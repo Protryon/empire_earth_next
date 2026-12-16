@@ -338,11 +338,13 @@ mod tests {
         assert_eq!(host.node(2, 7), None);
         let node = host.0.update(|w| {
             let tech = w.tech_mut();
+            tech.begin_database();
             let tree = tech.new_tree();
             let epoch = tech.prepare_epoch(tree, 0);
             let node = tech.prepare_node(epoch);
             tech.node_data_mut(node).unwrap().fields.mID = 7;
             tech.index_database_node(epoch, 0, node);
+            tech.finish_database(tree, 1);
             w.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.mTechnologies = Some(tree);
             node
         });
