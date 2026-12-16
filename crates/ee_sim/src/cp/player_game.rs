@@ -277,15 +277,14 @@ fn clock(w: &crate::World) -> u32 {
     WorldView::from_world(w).map_or(0, |v| v.game_time() as u32)
 }
 
-impl Cp<'_> {
-    /// Resolve the clock and the current player on the same side of any
-    /// intervening callback. The timer operation only sees the fields.
-    fn edit_timers<R>(&self, change: impl FnOnce(&mut EeCpFields, u32) -> R) -> R {
-        self.owner.update(|world| {
-            let now = clock(world);
-            let player = world.player_by_handle_mut(self.me()).expect("registered player");
-            change(&mut player.computer_mut().expect("computer player").fields, now)
-        })
+struct StartIslands(u64);
+
+impl PlayerMutation for StartIslands {
+    type Output = bool;
+    fn apply_in(self, world: &mut crate::World) -> bool {
+        let now = clock(world);
+        let player = world.player_by_handle_mut(self.0).expect("registered player");
+        player.computer_mut().expect("computer player").fields.begin_island_expansion(now)
     }
 }
 
@@ -1221,7 +1220,7 @@ impl Update {
                 crate::units::tile_sight_host::explore_unseen_in(scripts.owner, player);
             }
             trace_start(&cp, scripts.owner, scripts.catalog);
-            let regroup_islands = cp.edit_timers(EeCpFields::begin_island_expansion);
+            let regroup_islands = cp.notify(StartIslands(player));
             if regroup_islands {
                 regroup_in(&cp, scripts.owner);
             }
@@ -1359,7 +1358,76 @@ fn placement_restore(cp: &Cp<'_>) -> i32 {
     r
 }
 
-/// The rest of RepairPointers: the placement, the centres, the timers, the favourites, the stranded units.
+/// Snapshot the centre handles after placement restoration, alongside
+/// the attack timer. Centre callbacks can change the expansion clock.
+struct RestoreCenters(u64);
+impl PlayerMutation for RestoreCenters {
+    type Output = Vec<u64>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let now = clock(world);
+        let p = world.player_by_handle_mut(self.0).expect("registered player");
+        let f = &mut p.computer_mut().expect("computer player").fields;
+        f.rebase_attack_time(now);
+        f.lists().handles().collect()
+    }
+}
+
+struct RestoreRoster {
+    player: u64,
+    seed: u32,
+    version: (u32, u32),
+}
+
+impl PlayerMutation for RestoreRoster {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let p = world.player_by_handle_mut(self.player).expect("registered player");
+        p.computer_mut().expect("computer player").fields.mSeed = self.seed as _;
+        let p = world.player_by_handle(self.player).expect("registered player");
+        let stranded = PlayerView::from_player(p)
+            .units_in(world)
+            .filter_map(|u| {
+                let c = u.class_in(world);
+                ops::stranded(
+                    u.tile_xy().0 as i32,
+                    u.complex_unit_handle_in(world) != 0,
+                    u.tile_in(world).map(|t| t.terrain_type()),
+                    c.map_or(0, |c| c.unit_type()) as u32,
+                    c.map_or(0, |c| c.domains()),
+                    c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
+                    || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
+                )
+                .then(|| u.handle())
+            })
+            .collect();
+        crate::units::player_lists::append_stranded(world, self.player, stranded);
+        let p = world.player_by_handle_mut(self.player).expect("registered player");
+        p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version.0, self.version.1);
+    }
+}
+
+/// If a class disappeared, favorite selection can enter gameplay. Resume
+/// the roster walk after the replacement choices in that case.
+struct RestoreFavorites {
+    success: bool,
+    roster: RestoreRoster,
+}
+impl PlayerMutation for RestoreFavorites {
+    type Output = Option<RestoreRoster>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let now = clock(world);
+        let p = world.player_by_handle_mut(self.roster.player).expect("registered player");
+        let f = &mut p.computer_mut().expect("computer player").fields;
+        f.finish_center_restore(now, self.success);
+        let favorites = [f.mFavoriteAirType, f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteSpaceType];
+        if favorites.into_iter().any(|ty| super::place_world::SiteClass(ty as i32).select_in(world).is_none()) {
+            return Some(self.roster);
+        }
+        self.roster.apply_in(world);
+        None
+    }
+}
+
 fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32 {
     let s = cp.scope(cpev::RESTORE_MANAGERS);
     s.i(major as i64).i(minor as i64).i(result as i64);
@@ -1368,34 +1436,14 @@ fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32
         r = placement_restore(cp);
     }
     if r == 0 {
-        cp.edit_timers(EeCpFields::rebase_attack_time);
-        r = pg::centers_restore_in(cp.owner, &cp.ctx, (major as u32, minor as u32)) as i32;
+        let centers = cp.notify(RestoreCenters(cp.me()));
+        r = pg::centers_restore_in(cp.owner, &cp.ctx, (major, minor), &centers);
     }
-    cp.edit_timers(|fields, now| fields.finish_center_restore(now, r == 0));
-    pg::restore_favorites_in(cp.owner, &cp.ctx);
-    cp.edit_fields(|f| f.mSeed = (cp.ctx.player_id % 10) as _);
-    for unit in cp.own_units() {
-        let stranded = cp
-            .read_unit(unit, |w, u| {
-                let c = u.class_in(w);
-                ops::stranded(
-                    u.tile_xy().0 as i32,
-                    u.complex_unit_handle_in(w) != 0,
-                    u.tile_in(w).map(|t| t.terrain_type()),
-                    c.map_or(0, |c| c.unit_type()) as u32,
-                    c.map_or(0, |c| c.domains()),
-                    c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
-                    || pw::can_move_on(w, &u, ops::TERRAIN_CLIFF as i32),
-                )
-                .then(|| u.handle())
-            })
-            .flatten();
-        if let Some(unit) = stranded {
-            use crate::units::player_lists::{player_op_in, ListOp, PlayerList};
-            player_op_in(cp.owner, cp.me(), PlayerList::Stranded, ListOp::Add(unit));
-        }
+    let roster = RestoreRoster { player: cp.me(), seed: cp.ctx.player_id % 10, version: (major, minor) };
+    if let Some(roster) = cp.notify(RestoreFavorites { success: r == 0, roster }) {
+        pg::restore_favorites_in(cp.owner, &cp.ctx);
+        cp.notify(roster);
     }
-    cp.edit_fields(|f| f.old_expansion_timers(u32::from(major > 0), minor as u32));
     s.i(r as i64);
     r
 }

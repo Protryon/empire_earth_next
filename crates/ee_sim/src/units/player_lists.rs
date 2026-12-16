@@ -419,6 +419,18 @@ impl ListEdit {
     }
 }
 
+/// Stranded additions never release an existing entry. Keep the duplicate
+/// check and every successful retain in the same edit as the roster walk.
+pub(crate) fn append_stranded(world: &mut crate::World, player: u64, units: Vec<u64>) {
+    let mut changes = Vec::new();
+    for unit in units {
+        ListEdit::Entry(player.into(), PlayerList::Stranded, ListOp::Add(unit)).apply(world, &mut changes);
+    }
+    let mut changes = changes.into_iter();
+    retain_prefix(world, &mut changes);
+    debug_assert!(changes.as_slice().is_empty());
+}
+
 fn retain_prefix(world: &mut crate::World, changes: &mut std::vec::IntoIter<RefChange>) {
     while let Some(RefChange::Retain(object)) = changes.as_slice().first().copied() {
         changes.next();
