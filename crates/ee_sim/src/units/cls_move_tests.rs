@@ -212,10 +212,6 @@ impl MoveHost for Mock {
     fn occupants(&mut self, [x, y]: Tile) -> Option<Vec<u64>> {
         self.tiles.contains_key(&(x, y)).then(|| self.on_tile.get(&(x, y)).cloned().unwrap_or_default())
     }
-    fn waypoint_height(&mut self, p: Ge3DPoint, snap: bool) -> Option<f32> {
-        let [x, y] = floor_tile(p);
-        self.tiles.get(&(x, y)).copied().or(snap.then_some(2.0))
-    }
     fn passable_by(&mut self, obj: u64, _by: u64) -> bool {
         self.u(obj).passable
     }
@@ -258,9 +254,6 @@ impl MoveHost for Mock {
     }
     fn direction_to(&mut self, _: &crate::app::capture::Recording, _from: u64, _to: u64) -> i32 {
         6
-    }
-    fn path_stride(&mut self, unit: u64) -> PathStride {
-        PathStride::new(self.u(unit).max_velocity, 1.0, self.unit_class_fields(unit).mCruiseAltitude)
     }
     fn random_1_2(&mut self, _: &ee_base::random::RandomStream) -> i32 {
         self.say("random".into());
@@ -333,12 +326,57 @@ impl MoveHost for Mock {
         self.u(unit).waypoints.clear();
         self.say("drop_path".into());
     }
-    fn add_waypoint(&mut self, unit: u64, p: Ge3DPoint, snap: bool) {
-        self.u(unit).waypoints.push(p);
-        self.say(format!("waypoint {} {} {} {snap}", p.x, p.y, p.z));
-    }
-    fn next_waypoint(&mut self, _unit: u64) {
-        self.say("next_waypoint".into());
+    fn install_route(&mut self, unit: u64, route: RouteEdit) {
+        let append = |this: &mut Self, p: Ge3DPoint, snap: bool| {
+            this.u(unit).waypoints.push(p);
+            this.say(format!("waypoint {} {} {} {snap}", p.x, p.y, p.z));
+        };
+        match route {
+            RouteEdit::Detour { path, trim } => {
+                self.say("merge".into());
+                let previous: Vec<_> = self.u(unit).waypoints.iter().map(|p| [p.x, p.y, p.z]).collect();
+                let points = detour_points(path, &previous, trim, self.unit_tile(unit));
+                self.drop_path(unit);
+                for [x, y, z] in points {
+                    append(self, Ge3DPoint { x, y, z }, false);
+                }
+                let cx = &mut self.u(unit).cx;
+                cx.mHasArrived = false;
+                cx.mCollisionState = 1;
+            }
+            RouteEdit::Sidestep { points, attack, goal } => {
+                for p in points {
+                    append(self, p, false);
+                }
+                self.sidestep(attack, Sidestep::Completed { path: goal });
+            }
+            RouteEdit::Advance { blocked } => {
+                let u = self.u(unit);
+                if blocked {
+                    u.cx.mCollisionState = 2;
+                }
+                u.cx.mCollisionResolutionCount = 0.;
+                if !u.waypoints.is_empty() {
+                    u.waypoints.remove(0);
+                }
+                self.say("next_waypoint".into());
+            }
+            RouteEdit::Flight { from, to, snap } => {
+                let stride =
+                    PathStride::new(self.u(unit).max_velocity, 1., self.unit_class_fields(unit).mCruiseAltitude);
+                for p in flight_points(
+                    from,
+                    to,
+                    || stride,
+                    |p| {
+                        let [x, y] = floor_tile(p);
+                        self.tiles.get(&(x, y)).copied().or(snap.then_some(2.))
+                    },
+                ) {
+                    append(self, p, snap);
+                }
+            }
+        }
     }
     fn clear_bounded_tiles(&mut self, _unit: u64) {
         self.say("bounded clear".into());
@@ -350,9 +388,6 @@ impl MoveHost for Mock {
         let kind = bounded_kind(self.unit_class_fields(unit).mDomains);
         self.say(format!("find {kind} {} {}", to[0], to[1]));
         self.path.clone()
-    }
-    fn merge_waypoints(&mut self, _unit: u64, _path: &mut Vec<Ge3DPoint>) {
-        self.say("merge".into());
     }
     fn start_action(&mut self, _unit: u64, action: i32) {
         self.say(format!("action {action}"));
@@ -554,6 +589,34 @@ fn melee_sidestep_retargets_first() {
 }
 
 #[test]
+fn detour_and_advance_record_collision_state_on_the_same_unit() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mTileX = 2;
+    u.rts.mTileY = 3;
+    u.complex.mCollisionResolutionCount = 7.;
+    u.complex.mHasArrived = true;
+    let path = vec![Ge3DPoint { x: 2.1, y: 3., z: 0. }, Ge3DPoint { x: 4., y: 5., z: 1. }];
+    let mut old = Box::<crate::units::waypoints::EeUnitsWaypoints>::default();
+    for x in [4., 6., 7.] {
+        old.add([x, 5., 1.], [0.; 3]);
+    }
+    u.waypoints = Some(old);
+    let (id, unit) = world.units_mut().insert(u, true);
+    RouteEdit::Detour { path, trim: true }.install(UnitStep::for_tick(&mut world, unit));
+    let u = world.units().get(id).unwrap();
+    assert_eq!(u.waypoints.as_deref().unwrap().locations(), [[4., 5., 1.], [6., 5., 1.]]);
+    assert_eq!(u.complex.mCollisionResolutionCount, 0.);
+    assert_eq!(u.complex.mCollisionState, 1);
+    assert!(!u.complex.mHasArrived);
+    RouteEdit::Advance { blocked: true }.install(UnitStep::for_tick(&mut world, unit));
+    let u = world.units().get(id).unwrap();
+    assert_eq!(u.waypoints.as_deref().unwrap().locations(), [[6., 5., 1.]]);
+    assert_eq!(u.complex.mCollisionState, 2);
+}
+
+#[test]
 fn next_waypoint_notes_a_blocked_tile() {
     let mut m = Mock::map(10, 10);
     let c = m.class(|_| {});
@@ -581,6 +644,7 @@ fn next_waypoint_cut_corners() {
     assert_eq!(m.log, ["next_waypoint"]);
     // the second corner off the map: blocked by the first corner's unit
     m.tiles.remove(&(3, 2));
+    m.u(u).waypoints.push(Ge3DPoint { x: 3.5, y: 3.5, z: 0. });
     m.log.clear();
     next_waypoint(&mut m, c, u);
     assert_eq!(m.log, [format!("blocking {b}"), "next_waypoint".to_string()]);
