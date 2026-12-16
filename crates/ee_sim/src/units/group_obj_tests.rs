@@ -287,6 +287,27 @@ impl PathWaits for World {
 }
 
 #[test]
+fn identical_group_handles_use_their_hosts_reference_counts_and_formations() {
+    let mut first = World::default();
+    let mut second = World::default();
+    let a = new(&mut first, GroupKind::Saved, PLAYER, 0);
+    let b = new(&mut second, GroupKind::Saved, PLAYER, 0);
+    assert_eq!(a, b);
+
+    reference_in(&first, a);
+    set_formation_in(&first, a as u64, crate::formations::units::FormationSource::New(6));
+    assert_eq!(first.inspect(|w, _| (references(w, a), marker_assets(w, a as u64).0)), (2, 6));
+    assert_eq!(second.inspect(|w, _| (references(w, b), marker_assets(w, b as u64).0)), (1, 0));
+
+    dereference(&mut second, b);
+    assert!(second.inspect(|w, _| w.formations.is_empty()));
+    dereference(&mut first, a);
+    assert_eq!(first.inspect(|w, _| references(w, a)), 1);
+    dereference(&mut first, a);
+    assert!(first.inspect(|w, _| w.formations.is_empty()));
+}
+
+#[test]
 fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 0b01);
