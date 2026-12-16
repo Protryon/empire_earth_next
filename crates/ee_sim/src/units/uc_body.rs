@@ -1899,7 +1899,6 @@ pub(crate) mod game {
     use crate::units::eu_more::UnitRecords;
     pub(crate) struct SessionGame<'a> {
         pub(crate) records: crate::units::eu_more::OwnedGame<'a>,
-        pub(crate) capture: crate::combat::cg_query::CaptureScope,
     }
 
     pub(crate) use SessionGame as Game;
@@ -1918,7 +1917,7 @@ pub(crate) mod game {
         }
 
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-            Self { records: crate::units::eu_more::Game::for_owner(owner), capture: Default::default() }
+            Self { records: crate::units::eu_more::Game::for_owner(owner) }
         }
     }
 

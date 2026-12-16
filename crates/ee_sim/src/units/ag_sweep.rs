@@ -244,36 +244,33 @@ mod live {
     ) {
         let mut targets_cache = None;
         let mut p = 1;
-        loop {
-            let Some((roster, resource, target)) = groups.inspect(|world, _| {
-                if targets_cache.is_none() {
-                    targets_cache = targets(world);
-                }
-                let (resources, newest) = targets_cache.as_ref()?;
-                let n = newest.len();
-                while p < n {
-                    let index = p;
-                    p += 1;
-                    let Some(roster) = roster(world, index) else { continue };
-                    let target = (1..n).map(|k| newest[(index + k) % n]).find(|&u| u != 0).unwrap_or(0);
-                    let resource = if resources.is_empty() { 0 } else { resources[index % resources.len()] };
-                    let view = |u| UnitView::from_world_handle(world, u).expect("a live unit");
-                    let target =
-                        if target == 0 || view(target).player_in(world).map(|q| q.handle()) == Some(roster.player) {
-                            *roster.mobile.last().expect("a mobile unit")
-                        } else {
-                            target
-                        };
-                    let far = position(&view(target));
-                    let mut near = position(&view(roster.mobile[0]));
-                    near[0] += 2.;
-                    near[1] += 2.;
-                    return Some((roster, resource, (target, far, near, view(target).tile_xy())));
-                }
-                None
-            }) else {
-                break;
-            };
+        while let Some((roster, resource, target)) = groups.inspect(|world, _| {
+            if targets_cache.is_none() {
+                targets_cache = targets(world);
+            }
+            let (resources, newest) = targets_cache.as_ref()?;
+            let n = newest.len();
+            while p < n {
+                let index = p;
+                p += 1;
+                let Some(roster) = roster(world, index) else { continue };
+                let target = (1..n).map(|k| newest[(index + k) % n]).find(|&u| u != 0).unwrap_or(0);
+                let resource = if resources.is_empty() { 0 } else { resources[index % resources.len()] };
+                let view = |u| UnitView::from_world_handle(world, u).expect("a live unit");
+                let target = if target == 0 || view(target).player_in(world).map(|q| q.handle()) == Some(roster.player)
+                {
+                    *roster.mobile.last().expect("a mobile unit")
+                } else {
+                    target
+                };
+                let far = position(&view(target));
+                let mut near = position(&view(roster.mobile[0]));
+                near[0] += 2.;
+                near[1] += 2.;
+                return Some((roster, resource, (target, far, near, view(target).tile_xy())));
+            }
+            None
+        }) {
             let Roster { player, mobile, buildings } = roster;
             let (target, far, near, (tx, ty)) = target;
             let mut all = mobile.clone();
