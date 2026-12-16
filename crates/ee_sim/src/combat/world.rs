@@ -596,7 +596,7 @@ pub fn attack_reachable<H: WorldHost>(
         Destination::Unavailable => return (false, None),
         Destination::Ready(approach) => approach,
         Destination::Flight(tile) => {
-            use crate::units::cu_body::CuHost;
+            use crate::units::cu_body::UnitActions;
             let reachable = crate::units::cu_body::game::Game::for_owner(h.action_session()).can_get_to(unit, tile);
             // Reachability can change the class. Recheck planet and prepare
             // path bounds from the same fresh generation after the callback.

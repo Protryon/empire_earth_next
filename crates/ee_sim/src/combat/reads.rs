@@ -786,18 +786,20 @@ impl<'a, H: QueryHost> Stored<'a, H> {
     }
 
     pub(super) fn read_records<R>(&mut self, f: impl FnOnce(&crate::World) -> R) -> R {
-        store::read_records(
-            #[cfg(not(test))]
-            self.host.action_session(),
-            #[cfg(test)]
-            self.host.world_owner(),
-            #[cfg(test)]
-            self.world,
-            |w| {
-                self.trace.get_or_insert_with(|| super::captured::FormulaTrace::for_session(&w.shared));
-                f(w)
-            },
-        )
+        let trace = &mut self.trace;
+        let read = |w: &crate::World| {
+            trace.get_or_insert_with(|| super::captured::FormulaTrace::for_session(&w.shared));
+            f(w)
+        };
+        #[cfg(test)]
+        if let Some(world) = self.world {
+            return read(world);
+        }
+        #[cfg(test)]
+        let owner = self.host.world_owner().expect("record fixture requires an owner or a borrowed world");
+        #[cfg(not(test))]
+        let owner = self.host.action_session();
+        owner.inspect(read)
     }
 }
 
