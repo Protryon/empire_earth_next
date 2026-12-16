@@ -164,8 +164,8 @@ impl HerdHost for World {
     fn area(&mut self, _: u32) -> u64 {
         0
     }
-    fn map_edge(&mut self) -> u64 {
-        0
+    fn map_edge_point(&mut self) -> Option<EeHerdPoint> {
+        None
     }
     fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
         self.hull = tiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect();
