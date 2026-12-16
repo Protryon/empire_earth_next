@@ -160,7 +160,7 @@ pub(crate) fn seltx(
     transfer: crate::screens::editor_selt::Transfer<'_>,
 ) -> Option<i64> {
     use crate::screens::editor_selt::*;
-    let mut file = ee_base::fs::CppFile(p[1] as *mut c_void);
+    let mut file = unsafe { ee_base::fs::CppFile::from_raw(p[1] as *mut c_void) };
     if op == EE_SCREENS_SELTX_POST_TEXT {
         let Transfer::Text(text) = transfer else { return None };
         // Each queued notification owns its text until the UI consumes it.

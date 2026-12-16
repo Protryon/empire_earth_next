@@ -1,6 +1,6 @@
 //! Plain screen state. Each static fixes the type at the declaration site.
 //! Handle lifetimes still belong to the UI flow that created the object.
-use ee_base::fs::path_obj::EeFsPath;
+use ee_base::fs::path_obj::FsPath;
 use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -43,15 +43,15 @@ pub(crate) static SERVER: Mutex<([u8; 32], [u8; 20])> = Mutex::new(([0; 32], [0;
 // the paths on that thread with their result lists and drop the copied
 // directory specs at the end of each enumeration.
 thread_local! {
-    static EDITOR_PATHS: std::cell::RefCell<[EeFsPath; 2]> = Default::default();
-    static PICKER_PATH: std::cell::RefCell<EeFsPath> = Default::default();
+    static EDITOR_PATHS: std::cell::RefCell<[FsPath; 2]> = Default::default();
+    static PICKER_PATH: std::cell::RefCell<FsPath> = Default::default();
 }
 
-pub(crate) fn with_campaign_path<R>(index: u32, f: impl FnOnce(&mut EeFsPath) -> R) -> R {
+pub(crate) fn with_campaign_path<R>(index: u32, f: impl FnOnce(&mut FsPath) -> R) -> R {
     EDITOR_PATHS.with_borrow_mut(|paths| f(&mut paths[index.min(1) as usize]))
 }
 
-pub(crate) fn with_picker_path<R>(f: impl FnOnce(&mut EeFsPath) -> R) -> R {
+pub(crate) fn with_picker_path<R>(f: impl FnOnce(&mut FsPath) -> R) -> R {
     PICKER_PATH.with_borrow_mut(f)
 }
 
@@ -66,7 +66,7 @@ mod tests {
         assert_eq!(with_campaign_path(0, |path| path.directory_count()), 0);
         assert_eq!(with_picker_path(|path| path.directory_count()), 0);
         assert_eq!(with_campaign_path(u32::MAX, |path| path.directory_count()), 1);
-        with_campaign_path(1, |path| *path = EeFsPath::default());
+        with_campaign_path(1, |path| *path = FsPath::default());
         assert_eq!(with_campaign_path(1, |path| path.directory_count()), 0);
     }
 

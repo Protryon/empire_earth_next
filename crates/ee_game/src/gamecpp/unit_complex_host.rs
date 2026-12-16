@@ -6,7 +6,7 @@ use ee_base::fs::spec::EeFsSpec;
 use ee_base::fs::CppFile;
 
 fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {
-    CppFile(spec.cast()).as_file_mut().write_bytes(s);
+    unsafe { CppFile::from_raw(spec.cast()) }.as_file_mut().write_bytes(s);
 }
 
 pub(crate) fn dump_unit_leaks(file: *mut EeFsSpec, leaks: Vec<ee_sim::units::player_rest::LeakedUnit>) {

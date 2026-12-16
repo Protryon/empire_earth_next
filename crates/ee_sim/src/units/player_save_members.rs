@@ -19,7 +19,7 @@ pub fn ee_units_statistics_file(
     save: bool,
 ) -> i32 {
     let f = file.as_ptr();
-    let mut cpp_file = ee_base::fs::CppFile(f);
+    let mut cpp_file = unsafe { ee_base::fs::CppFile::from_raw(f) };
     let r = if save { s.mName.save(&mut cpp_file) } else { s.mName.load(&mut cpp_file) };
     if r != 0 {
         r
@@ -102,10 +102,18 @@ pub(super) fn transfer(
                     );
                     0
                 }
-                Section::Civilization if save => pl.civilization.save(&mut ee_base::fs::CppFile(f)),
-                Section::Civilization => pl.civilization.load(major, minor, &mut ee_base::fs::CppFile(f)),
-                Section::CivilizationFile if save => pl.names.mCivilizationFile.save(&mut ee_base::fs::CppFile(f)),
-                Section::CivilizationFile => pl.names.mCivilizationFile.load(&mut ee_base::fs::CppFile(f)),
+                Section::Civilization if save => {
+                    pl.civilization.save(&mut unsafe { ee_base::fs::CppFile::from_raw(f) })
+                }
+                Section::Civilization => {
+                    pl.civilization.load(major, minor, &mut unsafe { ee_base::fs::CppFile::from_raw(f) })
+                }
+                Section::CivilizationFile if save => {
+                    pl.names.mCivilizationFile.save(&mut unsafe { ee_base::fs::CppFile::from_raw(f) })
+                }
+                Section::CivilizationFile => {
+                    pl.names.mCivilizationFile.load(&mut unsafe { ee_base::fs::CppFile::from_raw(f) })
+                }
                 Section::Events => crate::units::player_events::ee_units_events_file(
                     &mut pl.events,
                     &mut crate::units::player_save::SaveCtx(file.file),

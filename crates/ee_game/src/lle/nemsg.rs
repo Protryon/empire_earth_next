@@ -238,14 +238,14 @@ pub(crate) fn message_io(recording: std::sync::Arc<ee_sim::app::capture::Recordi
         set_transfer_data: copy_xfer_block,
         create_transfer_file: crate::gamecpp::server::create_transfer_file,
         file_name: |file| {
-            let spec = CppFile(file as *mut c_void);
+            let spec = unsafe { CppFile::from_raw(file as *mut c_void) };
             let name = spec.file_name_bytes();
             let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
             name[..end].to_vec()
         },
-        file_write: |file, data| CppFile(file as *mut c_void).write_bytes(data),
-        file_read: |file, buf| CppFile(file as *mut c_void).read_bytes(buf),
-        file_read_u32: |file, value| CppFile(file as *mut c_void).read_u32(value),
+        file_write: |file, data| unsafe { CppFile::from_raw(file as *mut c_void) }.write_bytes(data),
+        file_read: |file, buf| unsafe { CppFile::from_raw(file as *mut c_void) }.read_bytes(buf),
+        file_read_u32: |file, value| unsafe { CppFile::from_raw(file as *mut c_void) }.read_u32(value),
     }
 }
 
@@ -277,11 +277,11 @@ pub(crate) fn client_host(op: EeNetClOp, a: usize, b: usize) -> isize {
         O::MsgGet => value(a, b as u32) as isize,
         O::MsgAddInput => add_input(a, b) as isize,
         O::FsClose => {
-            CppFile(a as *mut c_void).close();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.close();
             0
         }
         O::FsDelete => {
-            CppFile(a as *mut c_void).delete();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.delete();
             0
         }
         // (ProcessLocalUserInput: the Rust client's own, ee_net client.rs local_user_input; FsFree and the game's
@@ -354,15 +354,15 @@ pub(crate) fn manager_host(server: usize, op: EeNetMmOp, a: usize, b: usize) -> 
             set_originating_slot(response, NESlot::kSlotServer as u8);
             response as isize
         }
-        O::FileIsOpen => CppFile(a as *mut c_void).is_open() as isize,
-        O::FileOpen => (CppFile(a as *mut c_void).open(1) == 0) as isize,
+        O::FileIsOpen => unsafe { CppFile::from_raw(a as *mut c_void) }.is_open() as isize,
+        O::FileOpen => (unsafe { CppFile::from_raw(a as *mut c_void) }.open(1) == 0) as isize,
         O::FileClose => {
-            CppFile(a as *mut c_void).close();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.close();
             0
         }
         O::FileLength => {
             let mut length: u32 = 0;
-            CppFile(a as *mut c_void).length(&mut length);
+            unsafe { CppFile::from_raw(a as *mut c_void) }.length(&mut length);
             length as u32 as isize
         }
         _ => 0,
@@ -411,14 +411,14 @@ pub(crate) fn queue_host(_ctx: usize, op: EeNetQOp, a: usize, b: usize, _c: usiz
             0
         }
         O::MsgExportSize => export_size(a) as isize,
-        O::FileCreate => CppFile(a as *mut c_void).create() as isize,
-        O::FileDelete => CppFile(a as *mut c_void).delete() as isize,
-        O::FileOpen => CppFile(a as *mut c_void).open(b as u32) as isize,
+        O::FileCreate => unsafe { CppFile::from_raw(a as *mut c_void) }.create() as isize,
+        O::FileDelete => unsafe { CppFile::from_raw(a as *mut c_void) }.delete() as isize,
+        O::FileOpen => unsafe { CppFile::from_raw(a as *mut c_void) }.open(b as u32) as isize,
         O::FileClose => {
-            CppFile(a as *mut c_void).close();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.close();
             0
         }
-        O::FileWriteU32 => CppFile(a as *mut c_void).write_u32(b as u32) as isize,
+        O::FileWriteU32 => unsafe { CppFile::from_raw(a as *mut c_void) }.write_u32(b as u32) as isize,
         _ => 0,
     }
 }

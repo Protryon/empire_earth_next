@@ -259,10 +259,10 @@ const GOBJ_HOST: gobj_media::EeGfxGobjHost = gobj_media::EeGfxGobjHost {
 fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
     #[cfg(not(test))]
     {
-        let data_path = crate::gamecpp::globals::get!(gDataPath);
+        let data_path = crate::gamecpp::startup::data_path();
         let load = crate::gamecpp::global_objects::with_pref(|p| gobj_media::EeGfxGobjLoad {
             collision,
-            data_path,
+            data_path: data_path.as_deref(),
             pixel_depth: p.mTextureBitDepth as u32,
             mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
             trilinear: p.mTrilinearFilter,
@@ -321,7 +321,7 @@ pub(crate) fn print(file: P, line: &[u8]) {
     if file == 0 {
         return;
     }
-    let file = CppFile(file as *mut c_void);
+    let file = unsafe { CppFile::from_raw(file as *mut c_void) };
     let stream = file.as_file().as_spec().stream;
     let text = line.split(|&byte| byte == 0).next().unwrap_or_default();
     crate::gamecpp::fwrite_bytes(stream as P, text);
@@ -839,7 +839,7 @@ fn read_table<T>(
     each: impl FnMut(u32, &[u8], T),
 ) -> i32 {
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
-    let result = read_prefixed(&mut CppFile(file as *mut c_void), size, begin, lead, each);
+    let result = read_prefixed(&mut unsafe { CppFile::from_raw(file as *mut c_void) }, size, begin, lead, each);
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result
 }

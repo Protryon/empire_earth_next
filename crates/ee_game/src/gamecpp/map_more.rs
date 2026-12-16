@@ -443,10 +443,12 @@ impl MapIo for MapTransfer {
     }
     fn load_mesh(&mut self) -> i32 {
         let valid = self.owner.terrain_views.read(self.ctx.map).valid_texture_sets();
-        terrain_of_mut(self.ctx.map).load(&mut CppFileIo(ee_base::fs::CppFile(self.ctx.file as *mut c_void)), &valid)
+        terrain_of_mut(self.ctx.map)
+            .load(&mut CppFileIo(unsafe { ee_base::fs::CppFile::from_raw(self.ctx.file as *mut c_void) }), &valid)
     }
     fn save_mesh(&mut self) -> i32 {
-        terrain_of(self.ctx.map).save(&mut CppFileIo(ee_base::fs::CppFile(self.ctx.file as *mut c_void)))
+        terrain_of(self.ctx.map)
+            .save(&mut CppFileIo(unsafe { ee_base::fs::CppFile::from_raw(self.ctx.file as *mut c_void) }))
     }
     fn choose_default(&mut self, saved: bool) {
         self.ctx.default = super::map::pick_default_terrain(self.ctx.map, saved);

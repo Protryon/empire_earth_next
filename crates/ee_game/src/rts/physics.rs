@@ -207,7 +207,7 @@ pub(crate) mod rust {
         crate::gamecpp::net::global().current_ct() as u32
     }
     fn file(file: usize) -> CppFile {
-        CppFile(file as *mut c_void)
+        unsafe { CppFile::from_raw(file as *mut c_void) }
     }
     pub fn read_ulong(f: usize, out: ShimOut<u32>) -> i32 {
         file(f).read_u32(crate::gamecpp::records::at_head_mut(out.0 as usize, 0))

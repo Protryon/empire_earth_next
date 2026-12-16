@@ -136,7 +136,7 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
     };
     let load = EeGfxGobjLoad {
         collision: &ee_sim::geom::collision::CollisionStore::new(),
-        data_path: std::ptr::null_mut(),
+        data_path: None,
         pixel_depth: 32,
         mip_levels_to_drop: 0,
         trilinear: false,

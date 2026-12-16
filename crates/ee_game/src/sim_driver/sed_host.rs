@@ -499,7 +499,7 @@ fn direct(
                 owner,
                 scope.view(),
                 Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
-                ee_base::fs::CppFile(a[0] as *mut c_void),
+                unsafe { ee_base::fs::CppFile::from_raw(a[0] as *mut c_void) },
                 export,
                 if export { 0 } else { a[1] as u32 },
                 !export && a[2] != 0,
@@ -1069,7 +1069,7 @@ pub fn spec_text(spec: usize) -> Vec<u8> {
     if spec == 0 {
         return Vec::new();
     }
-    let mut file = ee_base::fs::CppFile(spec as *mut _);
+    let mut file = unsafe { ee_base::fs::CppFile::from_raw(spec as *mut _) };
     match file.as_file_mut() {
         ee_base::fs::spec::FsFileMut::Spec(s) => s.read_stream(),
         ee_base::fs::spec::FsFileMut::Mem(_) => Vec::new(),
@@ -1081,7 +1081,7 @@ pub fn spec_puts(spec: usize, text: &[u8]) {
     if spec == 0 {
         return;
     }
-    let file = ee_base::fs::CppFile(spec as *mut _);
+    let file = unsafe { ee_base::fs::CppFile::from_raw(spec as *mut _) };
     let stream = file.as_file().as_spec().stream;
     if !stream.is_null() {
         let first = text.split(|&b| b == 0).next().unwrap_or_default();
@@ -1092,7 +1092,7 @@ pub fn spec_puts(spec: usize, text: &[u8]) {
 /// A memory file's position.
 pub fn mem_position(file: usize) -> i32 {
     let mut n: i32 = 0;
-    ee_base::fs::CppFile(file as *mut _).position(&mut n);
+    unsafe { ee_base::fs::CppFile::from_raw(file as *mut _) }.position(&mut n);
     n
 }
 

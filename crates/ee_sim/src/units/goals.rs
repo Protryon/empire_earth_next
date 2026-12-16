@@ -641,7 +641,7 @@ struct FileRecords<'a> {
 
 impl FileRecords<'_> {
     fn body(&mut self, op: GoalAction, goal: u64) -> i32 {
-        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file.0, ..Default::default() };
+        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file.as_ptr(), ..Default::default() };
         let (major, minor) = self.version;
         goal_obj::call_for_owner(self.owner, op, goal, (major as u64, minor as u64), context) as i32
     }
@@ -713,7 +713,7 @@ fn file_host<'a>(
     version: (u32, u32),
     unit: u64,
 ) -> FileQueueHost<'a, FileRecords<'a>> {
-    FileQueueHost { owner, file: ee_base::fs::CppFile(file.0), records: FileRecords { owner, file, version }, unit }
+    FileQueueHost { owner, file: unsafe { file.duplicate() }, records: FileRecords { owner, file, version }, unit }
 }
 
 // ---- the container's entry points (file I/O and tick)
@@ -746,7 +746,7 @@ pub(super) fn tick(owner: &dyn crate::world::game_hooks::GameWorld, queries: &Un
     update_unit(
         owner,
         queries,
-        &mut file_host(owner, ee_base::fs::CppFile(std::ptr::null_mut()), (0, 0), queries.unit),
+        &mut file_host(owner, unsafe { ee_base::fs::CppFile::from_raw(std::ptr::null_mut()) }, (0, 0), queries.unit),
         &mut ScopedGoals(owner),
     );
 }

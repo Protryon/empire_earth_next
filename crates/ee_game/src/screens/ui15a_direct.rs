@@ -361,7 +361,7 @@ pub(crate) fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, p
 
 /// `gUserInterface->PostLoadSavedGame(*spec)`.
 pub(crate) fn post_load_saved_game(spec: usize) {
-    let source = CppFile(spec as *mut c_void);
+    let source = unsafe { CppFile::from_raw(spec as *mut c_void) };
     let copy = TempSpec::clone_from(source.as_file().as_spec());
     ui_post(0x408, Box::into_raw(Box::new(copy.into_inner())) as usize, 0);
 }
@@ -1220,11 +1220,11 @@ pub(crate) fn mf_fps(_call: &FormCallHead) -> f32 {
 }
 
 pub(crate) fn mff_read_bool(file: usize, field: &mut bool) -> i64 {
-    CppFile(file as *mut c_void).read_bool(field) as i64
+    unsafe { CppFile::from_raw(file as *mut c_void) }.read_bool(field) as i64
 }
 
 pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
-    CppFile(file as *mut c_void).write_bool(value) as i64
+    unsafe { CppFile::from_raw(file as *mut c_void) }.write_bool(value) as i64
 }
 
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
@@ -1619,7 +1619,7 @@ pub(crate) fn um_load_database(manager: usize) {
     database::load(
         db_text::find_in_data_path,
         |table, handle| {
-            let mut file = ee_base::fs::CppFile(ptr(handle));
+            let mut file = unsafe { ee_base::fs::CppFile::from_raw(ptr(handle)) };
             match table {
                 database::Table::Hud => match database::hud_layout(&mut file, EE_SCREENS_UMC_FORM_MAIN_GAME) {
                     Ok(Some(layout)) => {
@@ -1705,12 +1705,12 @@ pub(crate) fn ug_save_error() {
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().GetLength()`.
 pub(crate) fn ug_file_name_length(file: usize) -> u64 {
-    CppFile(file as *mut c_void).as_file().as_spec().file.length() as u64
+    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file().as_spec().file.length() as u64
 }
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().Find(gScenarioExtension, 0)`.
 pub(crate) fn ug_file_scenario_at(file: usize) -> u64 {
-    let file = CppFile(file as *mut c_void);
+    let file = unsafe { CppFile::from_raw(file as *mut c_void) };
     let name = &file.as_file().as_spec().file;
     ee_base::ustring::find(name.text_bytes(), &scenario_extension(), 0) as u64
 }
@@ -1905,7 +1905,7 @@ pub(crate) fn cem_line(index: u32, out: EeScreensShimOut) {
 }
 
 pub(crate) fn tt_spec_scan_server(spec: usize) {
-    let mut file = CppFile(spec as *mut c_void);
+    let mut file = unsafe { CppFile::from_raw(spec as *mut c_void) };
     let mut file = file.as_file_mut();
     let stream = file.as_spec_mut();
     if stream.stream.is_null() {

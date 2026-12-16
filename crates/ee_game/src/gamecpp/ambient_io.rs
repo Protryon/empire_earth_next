@@ -231,7 +231,7 @@ fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut EeAppAmbientCoun
 fn load_sounds(m: P, file: P) -> i32 {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
-    let mut cf = CppFile(file as *mut c_void);
+    let mut cf = unsafe { CppFile::from_raw(file as *mut c_void) };
     cf.open(1);
     // mRandom.SetSeed(TMGetTime())
     head(m).mRandom.seed = ee_base::time::ee_time_get();

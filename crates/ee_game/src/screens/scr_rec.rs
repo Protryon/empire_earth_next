@@ -294,8 +294,8 @@ pub(crate) fn sci_file_name(m: usize, o: crate::screens::game_cpp::EeScreensShim
 /// `*spec = *static_cast<FSFileSpec*>(file)`.
 fn spec_assign(spec: usize, file: usize) {
     use ee_base::fs::cppfile::CppFile;
-    let mut dst = CppFile(spec as *mut _);
-    let src = CppFile(file as *mut _);
+    let mut dst = unsafe { CppFile::from_raw(spec as *mut _) };
+    let src = unsafe { CppFile::from_raw(file as *mut _) };
     if spec == file {
         // Assignment resets open/search state even for the same spec. Snapshot the name first.
         let copy = ee_base::fs::spec::TempSpec::clone_from(src.as_file().as_spec());

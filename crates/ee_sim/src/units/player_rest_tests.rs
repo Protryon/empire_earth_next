@@ -120,12 +120,12 @@ impl UnitLoader for World {
 }
 
 impl ReloadHost for World {
-    fn save_tree(&mut self, _: u64, file: &mut EeFsMemFileObj) {
-        assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).write_i32(0x4321), 0);
+    fn save_tree(&mut self, _: u64, file: &mut MemoryFile) {
+        assert_eq!(unsafe { ee_base::fs::CppFile::from_raw(std::ptr::from_mut(file).cast()) }.write_i32(0x4321), 0);
     }
-    fn load_tree(&mut self, _: u64, file: &mut EeFsMemFileObj) -> i32 {
+    fn load_tree(&mut self, _: u64, file: &mut MemoryFile) -> i32 {
         let mut marker = 0;
-        assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).read_i32(&mut marker), 0);
+        assert_eq!(unsafe { ee_base::fs::CppFile::from_raw(std::ptr::from_mut(file).cast()) }.read_i32(&mut marker), 0);
         assert_eq!(marker, 0x4321);
         self.observe(TechLoad, 0, 0, 0);
         self.tech_load_result

@@ -2,156 +2,133 @@
 //! removing, and every search ([`path_find`], [`path_list_directories`]).
 
 use std::ffi::{c_void, CStr, CString};
+use std::sync::{Arc, Mutex};
 
 use crate::fs::archive_obj::EeFsArchiveObj;
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{
-    startup_directory, startup_volume, EeFsMemFileObj, EeFsSpec, EeFsString, FsFileMut, FsFileRef, TempSpec,
-    EE_FS_KIND_MEMORY,
+    startup_directory, startup_volume, EeFsSpec, EeFsString, FsFileMut, FsFileRef, MemoryFile, TempSpec,
 };
 use crate::fs::status;
 use crate::ustring::compare as ustring_compare;
 
-fn rust_spec_new(spec: &EeFsSpec) -> *mut EeFsSpec {
-    Box::into_raw(Box::new(TempSpec::clone_from(spec).into_inner()))
-}
-
-fn rust_memory_file_new(spec: TempSpec, member: EeFsMemFile) -> *mut EeFsSpec {
-    Box::into_raw(Box::new(EeFsMemFileObj::with_spec(spec, member))).cast()
-}
-
-/// Search results own both the specification and, for an archive, the
-/// decompressed bytes. The result remains usable after the path is replaced.
-pub enum FoundFile {
-    Disk(TempSpec),
-    Memory(Box<EeFsMemFileObj>),
-}
+/// A file found on a path: its spec and, for an archive's member, the decompressed bytes. It owns them, so it stays
+/// usable after the path changes.
+pub struct FoundFile(TempSpec);
 
 impl FoundFile {
     pub fn file(&self) -> FsFileRef<'_> {
-        match self {
-            Self::Disk(s) => FsFileRef::Spec(&s.0),
-            Self::Memory(m) => FsFileRef::Mem(m),
-        }
+        self.0 .0.as_file()
     }
 
     pub fn file_mut(&mut self) -> FsFileMut<'_> {
-        match self {
-            Self::Disk(s) => FsFileMut::Spec(&mut s.0),
-            Self::Memory(m) => FsFileMut::Mem(m),
-        }
+        self.0 .0.as_file_mut()
     }
 
-    /// For synchronous mixer calls only. Neither variant transfers ownership.
-    pub fn as_mut_ptr(&mut self) -> *mut EeFsSpec {
-        match self {
-            Self::Disk(s) => &mut s.0,
-            Self::Memory(m) => std::ptr::from_mut(&mut **m).cast(),
-        }
+    /// The spec (borrowed).
+    pub fn spec_mut(&mut self) -> &mut EeFsSpec {
+        &mut self.0 .0
     }
 
-    /// Transfer ownership to a legacy caller of FindFile.
+    /// The file as a handle the caller owns (freed by [`delete_found_file`]).
     pub fn into_raw(self) -> *mut EeFsSpec {
-        match self {
-            Self::Disk(s) => Box::into_raw(Box::new(s.into_inner())),
-            Self::Memory(m) => Box::into_raw(m).cast(),
-        }
+        into_handle(self.0)
     }
+}
+
+/// A file made a handle (`FSFileSpec*`, a memory file's too) for the game's records; [`delete_found_file`] frees it.
+pub fn into_handle(file: TempSpec) -> *mut EeFsSpec {
+    Box::into_raw(Box::new(file)).cast()
 }
 
 /// Name a member before transferring the spec and contents to the returned file.
 pub(super) fn new_archive_member(archive: &EeFsArchiveObj, name: &EeFsString, member: EeFsMemFile) -> FoundFile {
     let mut spec = TempSpec::startup();
     archive.name_member(&mut spec.0, name);
-    FoundFile::Memory(Box::new(EeFsMemFileObj::with_spec(spec, member)))
+    FoundFile(MemoryFile::with_spec(spec, member).into_spec())
 }
 
-/// An `FSPath` object (lle/FSPath.h): `UReferenceCounter`'s vtable pointer and count, then its Rust path.
-#[repr(C)]
-struct PathObj {
-    vtable: *const c_void,
-    count: u32,
-    rust: Box<EeFsPath>,
-}
-
-/// `new FSPath` made in Rust: reference-counted object (`UReferenceCounter`'s kind word and count, then its Rust
-/// path); one reference. Its last `Dereference` frees it by its kind.
-pub fn path_object_from(path: EeFsPath) -> *mut c_void {
-    unsafe fn delete(object: *mut c_void) {
-        drop(Box::from_raw(object.cast::<PathObj>()));
-    }
-    // SAFETY: the deletion frees exactly this kind's objects
-    let kind = unsafe { crate::util::refcount::ee_ref_kind_rust(crate::util::refcount::EeRefKind::FsPathRust, delete) };
-    let rust = Box::new(path);
-    Box::into_raw(Box::new(PathObj { vtable: kind as *const c_void, count: 1, rust })).cast()
-}
-
-/// `new FSFileSpec` (a copy of a fresh spec: the startup volume and directory, no file, closed).
+/// `new FSFileSpec` (a fresh spec: the startup volume and directory, no file, closed) as a handle.
 pub fn spec_object_new() -> *mut EeFsSpec {
     let mut fresh = TempSpec::new();
     fresh.0.basic_init();
     fresh.0.init(&startup_volume(), &startup_directory());
-    rust_spec_new(&fresh.0)
+    into_handle(TempSpec::clone_from(&fresh.0))
 }
 
-/// Search a retained legacy path. The result owns its file independently.
-///
-/// # Safety
-/// `path` is a live counted `FSPath` with no concurrent mutation.
-pub unsafe fn path_find_file_status(path: *mut c_void, name: &CStr) -> Result<FoundFile, i32> {
-    let object = &*path.cast::<PathObj>();
-    object.rust.find_owned(name.to_bytes())
-}
-
-/// `new FSMemoryFile(member, true)` as its `FSFileSpec`.
+/// `new FSMemoryFile(member, true)` as a handle.
 pub fn new_memory_file(member: EeFsMemFile) -> *mut c_void {
-    rust_memory_file_new(TempSpec::startup(), member).cast()
+    into_handle(MemoryFile::with_spec(TempSpec::startup(), member).into_spec()).cast()
 }
 
-/// `delete static_cast<FSFileSpec*>(file)` of a file found by `FSPath` (a memory file too).
+/// `delete file` of a file handle ([`into_handle`] and the makers above; NULL: nothing).
 ///
 /// # Safety
-/// `file` is a live `FSFileSpec` the caller owns.
+/// `file` is NULL or a handle the caller owns, not used again.
 pub unsafe fn delete_found_file(file: *mut c_void) {
-    let spec = file.cast::<EeFsSpec>();
-    if spec.is_null() {
-        return;
-    }
-    if (*spec).kind == EE_FS_KIND_MEMORY {
-        drop(Box::from_raw(spec.cast::<EeFsMemFileObj>()));
-    } else {
-        drop(TempSpec(*Box::from_raw(spec)));
+    if !file.is_null() {
+        // SAFETY: the caller's contract; a handle is a boxed `TempSpec` (`repr(transparent)` over `EeFsSpec`)
+        drop(unsafe { Box::from_raw(file.cast::<TempSpec>()) });
     }
 }
 
-/// Look up a file on a retained render or audio path. Reject embedded NULs as before.
-pub fn path_find_file_handle(path: usize, name: &str) -> Option<FoundFile> {
-    if path == 0 {
-        return None;
-    }
-    let name = CString::new(name).ok()?;
-    // SAFETY: the calling manager retains its counted path through the lookup.
-    unsafe { path_find_file_status(path as *mut c_void, &name) }.ok()
-}
-
-/// Safe handle wrapper for `delete_found_file` (`file == 0` is a no-op).
-pub fn delete_found_file_handle(file: usize) {
-    if file != 0 {
-        // SAFETY: `file` is a live `FSFileSpec` handle from `path_find_file_handle`.
-        unsafe { delete_found_file(file as *mut c_void) };
-    }
-}
-
-/// The search path.
+/// The search path. Shared as `Arc<FsPath>` by the game and its resource managers.
 #[derive(Default)]
-pub struct EeFsPath {
+pub struct FsPath {
     #[allow(clippy::vec_box)] // boxed so archive addresses remain stable across Vec reallocations
     archives: Vec<Box<EeFsArchiveObj>>,
     directories: Vec<TempSpec>,
 }
 
-impl EeFsPath {
+// SAFETY: a path owns its directory specs and archives outright (no handle or string is shared with another
+// object), so it may move to another thread; shared use goes through [`SharedPath`]'s mutex.
+unsafe impl Send for FsPath {}
+
+/// A search path shared by the game and its resource managers (the C++ `FSPath` and its reference count): adding an
+/// archive through one owner is seen by every other.
+pub type SharedPath = Arc<Mutex<FsPath>>;
+
+/// The borrowed address of a shared path, for a resource manager that keeps it as an opaque handle (the texture
+/// manager's host operations). The handle stays valid while the caller's `Arc` (or a reference taken with
+/// [`retain_handle`]) lives.
+pub fn shared_handle(path: &SharedPath) -> usize {
+    Arc::as_ptr(path).expose_provenance()
+}
+
+/// Takes one more reference to the path behind `handle` (`Arc::increment_strong_count`).
+///
+/// # Safety
+/// `handle` is from [`shared_handle`] and its path is still alive.
+pub unsafe fn retain_handle(handle: usize) {
+    // SAFETY: the caller's contract
+    unsafe { Arc::increment_strong_count(std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle)) }
+}
+
+/// Gives back a reference taken with [`retain_handle`]; the last one frees the path.
+///
+/// # Safety
+/// The caller owns a reference taken with [`retain_handle`] on `handle` and does not use it again.
+pub unsafe fn release_handle(handle: usize) {
+    // SAFETY: the caller's contract
+    unsafe { Arc::decrement_strong_count(std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle)) }
+}
+
+/// The shared path behind a handle.
+///
+/// # Safety
+/// `handle` is from [`shared_handle`] and a reference to it is held for `'a`.
+pub unsafe fn from_handle<'a>(handle: usize) -> &'a Mutex<FsPath> {
+    // SAFETY: the caller's contract
+    unsafe { &*std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle) }
+}
+
+impl FsPath {
+    /// A new shared path.
+    pub fn into_shared(self) -> SharedPath {
+        Arc::new(Mutex::new(self))
+    }
+
     /// Search a single startup-relative directory. The path owns the copied
     /// directory, so callers can use it without retaining a file spec.
     pub fn startup_directory_path(subdirectory: &[u8]) -> Self {
@@ -251,7 +228,7 @@ impl EeFsPath {
             lowered.change_case(false);
             Ok(new_archive_member(&self.archives[archive], &lowered, member))
         } else {
-            Ok(FoundFile::Disk(TempSpec::clone_from(&file.0)))
+            Ok(FoundFile(TempSpec::clone_from(&file.0)))
         }
     }
 
@@ -319,7 +296,7 @@ impl EeFsPath {
 
     /// `ListFiles`' searches into `out` (the list already cleared): every archive's matching members, then the
     /// files of each directory; the directories' last search result (the archives' when there is no directory).
-    pub fn list_into(&self, pattern: &CStr, out: &mut EeFsNameList) -> i32 {
+    pub fn list_into(&self, pattern: &CStr, out: &mut FsNameList) -> i32 {
         let mut result = status::OK;
         let pat_bytes = pattern.to_bytes();
         for a in &self.archives {
@@ -343,11 +320,11 @@ impl EeFsPath {
 
 /// Unique file names kept in the original `std::set<UString>` order.
 #[derive(Debug, Default)]
-pub struct EeFsNameList {
+pub struct FsNameList {
     names: Vec<CString>,
 }
 
-impl EeFsNameList {
+impl FsNameList {
     pub const fn new() -> Self {
         Self { names: Vec::new() }
     }
@@ -374,8 +351,8 @@ mod tests {
     #[test]
     fn startup_searches_own_their_directory_and_do_not_modify_each_other() {
         let startup = startup_directory().bytes().to_vec();
-        let data = EeFsPath::startup_directory_path(br"data\");
-        let civs = EeFsPath::startup_directory_path(br"Users\default\Civilizations\");
+        let data = FsPath::startup_directory_path(br"data\");
+        let civs = FsPath::startup_directory_path(br"Users\default\Civilizations\");
         assert_eq!(data.directory_count(), 1);
         assert_eq!(data.directory(0).unwrap().directory.bytes(), [startup.as_slice(), br"data\"].concat());
         assert_eq!(
@@ -393,7 +370,7 @@ mod tests {
 
     #[test]
     fn directories_and_archives_keep_their_order_and_owners() {
-        let mut p = EeFsPath::default();
+        let mut p = FsPath::default();
         let (a, b, c) = (spec("a"), spec("b"), spec("c"));
         p.add_directory(&a.0, true);
         p.add_directory(&b.0, true);
@@ -411,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_name_list_keeps_the_sets_order_once_each() {
-        let mut l = EeFsNameList::new();
+        let mut l = FsNameList::new();
         assert!(l.names().is_empty());
         for n in [c"b.cpn", c"A.cpn", c"a.cpn", c"b.cpn"] {
             l.insert(n);

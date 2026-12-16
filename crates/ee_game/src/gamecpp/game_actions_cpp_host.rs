@@ -565,7 +565,7 @@ pub(crate) fn ga(
             if p == 0 {
                 return 0;
             }
-            let mut file = ee_base::fs::CppFile(p as *mut c_void);
+            let mut file = unsafe { ee_base::fs::CppFile::from_raw(p as *mut c_void) };
             let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() else { return 0 };
             if op == EE_SCREENS_GAH_E_SPEC_QUICK {
                 let name = crate::gamecpp::persist_text::quick_save_name(r.data.name.as_slice());
@@ -588,9 +588,11 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_E_SAVE_INTO => {
             #[cfg(not(test))]
             {
-                let mut source = ee_base::fs::CppFile(p as *mut c_void);
+                let mut source = unsafe { ee_base::fs::CppFile::from_raw(p as *mut c_void) };
                 if let ee_base::fs::spec::FsFileMut::Mem(memory) = source.as_file_mut() {
-                    memory.state_mut().save_prefixed(&mut ee_base::fs::CppFile(i[1] as usize as *mut c_void));
+                    memory
+                        .state_mut()
+                        .save_prefixed(&mut unsafe { ee_base::fs::CppFile::from_raw(i[1] as usize as *mut c_void) });
                 }
             }
             0

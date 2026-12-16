@@ -321,7 +321,7 @@ pub fn ee_sound_sample_set_pitch(s: usize, v: f32) -> i32 {
     mixerobj::spim(sample_mixer(s)).set_sample_pitch.expect("SPIMSetSamplePitch")(s, v)
 }
 /// `LoadWaveData(spec)` (`SPIMLoadWaveData`).
-pub fn ee_sound_sample_load_wave_data(s: usize, spec: usize) -> i32 {
+pub fn ee_sound_sample_load_wave_data(s: usize, spec: &crate::sound::manager::FileSpec) -> i32 {
     mixerobj::spim(sample_mixer(s)).load_wave_data.expect("SPIMLoadWaveData")(spec, s)
 }
 

@@ -195,8 +195,8 @@ mod tests {
 
     #[test]
     fn civilization_round_trip_keeps_points_flags_name_and_upgrade_order() {
-        use ee_base::fs::{spec::EeFsMemFileObj, CppFile, EeFsMemFile};
-        let mut data = EeFsMemFileObj::new(EeFsMemFile::new(64, true, 1));
+        use ee_base::fs::{spec::MemoryFile, CppFile, EeFsMemFile};
+        let mut data = MemoryFile::new(EeFsMemFile::new(64, true, 1));
         let mut civ = EeGameCivFields {
             mName: WideText::new(),
             mAvailablePoints: u32::MAX,
@@ -207,7 +207,7 @@ mod tests {
         civ.mPurchasedUpgrades.push(0x10017);
         civ.mPurchasedUpgrades.push(0x30001);
         civ.mName.assign_bytes(b"Rome");
-        let mut file = CppFile(std::ptr::from_mut(&mut data).cast());
+        let mut file = unsafe { CppFile::from_raw(std::ptr::from_mut(&mut data).cast()) };
         assert_eq!(civ.save(&mut file), 0);
         assert_eq!(data.state_mut().set_position(0, 0), 0);
         let mut loaded = EeGameCivFields { mName: WideText::new(), ..Default::default() };

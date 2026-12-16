@@ -2,9 +2,8 @@
 //! files, `archive.rs`) opened and mapped, its members found and decompressed, built from a directory walk or a
 //! list of files, extracted.
 
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 use std::io::Write as _;
-use std::ptr;
 
 use crate::ustring::find;
 
@@ -40,12 +39,38 @@ pub struct EeFsArchiveObj {
     archive_file: TempSpec,
     /// `mTable`: the file and tag tables
     table: Archive,
-    /// `mMapping`: `PlatFileMap`'s mapping
-    mapping: *mut c_void,
-    /// `mView`
+    /// `mMapping`, `mView`, `mViewLength`: the open archive file mapped
+    view: Option<MappedView>,
+}
+
+/// A file mapped read-only (`PlatFileMap`): its bytes until it drops (`PlatFileUnmap`).
+struct MappedView {
+    mapping: *mut crate::plat_sys::file::imp::PlatFileMapping,
     view: *const u8,
-    /// `mViewLength`
-    view_length: u32,
+    length: usize,
+}
+
+impl MappedView {
+    /// The open file `spec` mapped, `length` bytes of it; None (the platform's error left) when it cannot be.
+    fn map(spec: &EeFsSpec, length: u32) -> Option<Self> {
+        let (mapping, view) = sys::file_map(spec.handle.cast());
+        (!mapping.is_null()).then(|| Self { mapping, view: view.cast(), length: length as usize })
+    }
+
+    fn bytes(&self) -> &[u8] {
+        if self.view.is_null() {
+            &[]
+        } else {
+            // SAFETY: the mapping is live, `length` bytes from `view`, until `self` drops
+            unsafe { std::slice::from_raw_parts(self.view, self.length) }
+        }
+    }
+}
+
+impl Drop for MappedView {
+    fn drop(&mut self) {
+        sys::file_unmap(self.mapping, self.view.cast());
+    }
 }
 
 /// The archive file as an `FSFile` for the tables' readers and writers.
@@ -216,7 +241,7 @@ impl EeFsArchiveObj {
         } else {
             TempSpec::startup()
         };
-        Self { archive_file, table: Archive::new(), mapping: ptr::null_mut(), view: ptr::null(), view_length: 0 }
+        Self { archive_file, table: Archive::new(), view: None }
     }
 
     pub fn archive_file(&self) -> &EeFsSpec {
@@ -230,12 +255,7 @@ impl EeFsArchiveObj {
     }
 
     fn view_bytes(&self) -> &[u8] {
-        if self.view.is_null() {
-            &[]
-        } else {
-            // SAFETY: `self.view` is a live mapping of `self.view_length` bytes until `reset`.
-            unsafe { std::slice::from_raw_parts(self.view, self.view_length as usize) }
-        }
+        self.view.as_ref().map_or(&[], MappedView::bytes)
     }
 
     /// `operator=`: closed, then the other archive's file name (not its contents).
@@ -253,12 +273,7 @@ impl EeFsArchiveObj {
 
     /// `Reset`: the view unmapped, the archive file closed, the file table emptied.
     fn reset(&mut self) {
-        if !self.mapping.is_null() {
-            sys::file_unmap(self.mapping.cast(), self.view.cast());
-            self.mapping = ptr::null_mut();
-        }
-        self.view = ptr::null();
-        self.view_length = 0;
+        self.view = None;
         self.archive_file.0.close();
         self.table.clear_fat();
     }
@@ -291,12 +306,8 @@ impl EeFsArchiveObj {
         if result == status::OK {
             let mut length: u32 = 0;
             self.archive_file.0.get_length(&mut length);
-            let (mapping, view) = sys::file_map(self.archive_file.0.handle.cast());
-            self.mapping = mapping.cast();
-            if !self.mapping.is_null() {
-                self.view = view.cast();
-                self.view_length = length;
-            } else {
+            self.view = MappedView::map(&self.archive_file.0, length);
+            if self.view.is_none() {
                 record_native();
                 result = code::NATIVE_ERROR;
             }
@@ -661,11 +672,11 @@ mod tests {
         // A path copies the file name, not the open mapping or in-memory tags.
         a.close();
         a.set_tag(b"Name", b"private");
-        let mut path = crate::fs::path_obj::EeFsPath::default();
+        let mut path = crate::fs::path_obj::FsPath::default();
         path.add_archive(&a, true);
         drop(a);
         assert_eq!(path.archive(0).unwrap().get_tag(b"Name"), Some(&b"value"[..]));
-        let mut found = ptr::null_mut();
+        let mut found = std::ptr::null_mut();
         let mut source = startup.spec();
         let name = crate::ustring::UString::from_bytes(b"A.TXT");
         assert_eq!(path.find_file(&name, &mut found, &mut source.0), status::OK);
@@ -680,11 +691,13 @@ mod tests {
         assert_eq!(&prefix, b"hello");
         assert_eq!(owned.file_mut().close(), status::OK);
         // A found memory file owns both its lowered name and its decompressed bytes.
-        let file = crate::fs::CppFile(found.cast());
+        // SAFETY: the handle found above, owned here
+        let file = unsafe { &*found };
         assert_eq!(file.file_name_bytes(), b"a.txt");
         let FsFileRef::Mem(member) = file.as_file() else { panic!("expected an archive member") };
         assert_eq!(member.state().contents(), b"hello hello hello hello hello");
-        crate::fs::path_obj::delete_found_file_handle(found as usize);
+        // SAFETY: the handle is not used again
+        unsafe { crate::fs::path_obj::delete_found_file(found.cast()) };
         crate::plat_core::test_remove_dir(&dir);
     }
 }

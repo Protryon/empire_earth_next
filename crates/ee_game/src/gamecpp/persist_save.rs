@@ -218,12 +218,12 @@ impl Chunk {
         if result != PF_OK {
             return result;
         }
-        self.0.save_to_file(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64
+        self.0.save_to_file(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64
     }
 
     /// `LoadChunkFromFile(file)`.
     pub(crate) fn load_from_file(&mut self, file: P) -> i64 {
-        self.0.load_from_file(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64
+        self.0.load_from_file(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64
     }
 }
 
@@ -689,11 +689,13 @@ fn check_header(header: P, message: P, file: P) -> bool {
                 let mut i = 0;
                 while i < tags.len() && err == PF_OK {
                     let mut chunk = Chunk::new();
-                    err = chunk.0.load_header(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64;
+                    err =
+                        chunk.0.load_header(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64;
                     if err == PF_OK {
                         if let Some(size) = chunk.0.size() {
                             if size as u64 <= 0x8000_0000 {
-                                err = chunk.0.skip(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64;
+                                err = chunk.0.skip(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) })
+                                    as i64;
                             } else {
                                 err = 0xe;
                             }
@@ -732,7 +734,7 @@ pub fn ee_gamecpp_ps_write_save(name: &[u8], time: u32, file: *mut c_void, other
 /// `EEGameStateLoader::Load`: a saved game or scenario file loaded into memory and the game state restored from it.
 fn loader_load(state: P, file: P) -> Option<&'static crate::sim_world::WorldCell> {
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let source = ee_base::fs::CppFile(file as *mut c_void);
+    let source = unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) };
     let scenario = super::persist_text::is_scenario_file(source.file_name_bytes());
     let owner = crate::sim_world::cell();
     ee_sim::scenario::store::during_load_for(owner, scenario, || {
@@ -1011,7 +1013,7 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
                     }
                     break;
                 }
-                chunk.0.skip(&mut ee_base::fs::CppFile(memory.0 as *mut c_void));
+                chunk.0.skip(&mut unsafe { ee_base::fs::CppFile::from_raw(memory.0 as *mut c_void) });
             }
         }
         super::file_spec_delete(found);

@@ -1312,32 +1312,37 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 /// `file.Read(*value)` (an `unsigned long`).
 pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    CppFile(file as *mut _).read_u32(value.0)
+    unsafe { CppFile::from_raw(file as *mut _) }.read_u32(value.0)
 }
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
 pub fn cl_read_string(file: usize) -> i32 {
-    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString)).load(&mut CppFile(file as *mut _))
+    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString))
+        .load(&mut unsafe { CppFile::from_raw(file as *mut _) })
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
 pub fn cl_read_colour(file: usize) -> i32 {
-    ee_render::geval::values::ee_ge_color_load(&mut colour(), file as *mut c_void)
+    ee_render::geval::values::ee_ge_color_load(&mut colour(), unsafe {
+        ee_base::fs::CppFile::from_raw(file as *mut c_void)
+    })
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
 pub fn cl_write_ulong(file: usize, value: u32) -> i32 {
-    CppFile(file as *mut _).as_file_mut().write_value(&value.to_ne_bytes())
+    unsafe { CppFile::from_raw(file as *mut _) }.as_file_mut().write_value(&value.to_ne_bytes())
 }
 
 /// `EEShimText(text).Save(file)`.
 pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
-    UWideString::from_bytes(text.bytes()).save(&mut CppFile(file as *mut _))
+    UWideString::from_bytes(text.bytes()).save(&mut unsafe { CppFile::from_raw(file as *mut _) })
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
 pub fn cl_write_colour(file: usize) -> i32 {
-    ee_render::geval::values::ee_ge_color_save(&colour(), file as *mut c_void)
+    ee_render::geval::values::ee_ge_color_save(&colour(), unsafe {
+        ee_base::fs::CppFile::from_raw(file as *mut c_void)
+    })
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp
@@ -1527,7 +1532,7 @@ pub fn last_quick_save(o: EeScreensShimOut) {
 pub fn tt_spec_installed_directory(spec: usize) {
     wstr::narrow::copy_to(
         settings_member(gobj::SET_INSTALLED_DIRECTORY),
-        &mut CppFile(spec as *mut _).as_file_mut().as_spec_mut().directory,
+        &mut unsafe { CppFile::from_raw(spec as *mut _) }.as_file_mut().as_spec_mut().directory,
     );
 }
 
@@ -1602,7 +1607,7 @@ pub fn world_dump_media(spec: usize, leaks: bool) {
 
 /// `*target = file.GetIndexedSubstring(0, file.GetLength() - 5)` (the file name without its extension).
 fn name_from_file(target: gobj::LoadName, spec: usize) {
-    let file = CppFile(spec as *mut _);
+    let file = unsafe { CppFile::from_raw(spec as *mut _) };
     let name = &file.as_file().as_spec().file;
     if !name.is_allocated() {
         return;
@@ -1629,7 +1634,7 @@ pub fn load_scenario_name_from_intro() {
 
 /// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
 pub fn lobby_options_map_type_from_spec(spec: usize) {
-    let file = CppFile(spec as *mut _);
+    let file = unsafe { CppFile::from_raw(spec as *mut _) };
     set_lobby_text(gobj::OPT_MAP_TYPE, file.file_name_bytes());
 }
 

@@ -38,7 +38,7 @@ pub struct EeSoundSpim {
     pub get_volume: Option<fn() -> f32>,
     pub initialize_mixer: Option<fn(usize)>,
     pub is_channel_busy_playing: FChan,
-    pub load_wave_data: Option<fn(usize, usize) -> i32>,
+    pub load_wave_data: Option<fn(&crate::sound::manager::FileSpec, usize) -> i32>,
     pub play_channel: FChan,
     pub process_message: Option<fn(u32, usize, usize) -> bool>,
     pub set_channel_sample: Option<fn(u32, usize) -> i32>,

@@ -398,7 +398,7 @@ impl GoalHost for TableHost<'_> {
     }
 
     fn file(&mut self) -> impl GoalFile + '_ {
-        ee_base::fs::CppFile(self.0.context.file)
+        unsafe { ee_base::fs::CppFile::from_raw(self.0.context.file) }
     }
     fn unit_host(&self) -> OpHost<'_> {
         OpHost::with_owner(self.0, self.1)

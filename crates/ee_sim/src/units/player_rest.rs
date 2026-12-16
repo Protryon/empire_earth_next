@@ -28,7 +28,7 @@ impl ChecksumTarget for ee_base::error::checksum::EeErrorChecksum {
 }
 
 use ee_base::error::checksum::EeErrorChecksum;
-use ee_base::fs::spec::EeFsMemFileObj;
+use ee_base::fs::spec::MemoryFile;
 
 /// Retain the session while clearing each occupant. Placement callbacks can
 /// replace the building, so the ring must keep the original dimensions.
@@ -603,8 +603,8 @@ trait ReloadHost {
     /// `ResetTechTree` (player_body.rs) and `RefreshUpgrades` (selection.rs)
     fn reset_tech_tree(&mut self, p: u64);
     fn refresh_upgrades(&mut self, p: u64);
-    fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj);
-    fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32;
+    fn save_tree(&mut self, player: u64, file: &mut MemoryFile);
+    fn load_tree(&mut self, player: u64, file: &mut MemoryFile) -> i32;
     fn remove_shared_bonus(&mut self);
     fn reset_epoch_range(&mut self, player: u64, epochs: (i32, i32));
     fn apply_saved_tech(&mut self, player: u64, research: bool);
@@ -618,7 +618,7 @@ trait ReloadHost {
 pub struct TechTreeReload {
     player: u64,
     epoch_range: (i32, i32),
-    file: ee_base::fs::spec::EeFsMemFileObj,
+    file: ee_base::fs::spec::MemoryFile,
     media: Vec<i32>,
 }
 
@@ -638,7 +638,7 @@ impl TechTreeReload {
 
     fn save_and_reset<H: ReloadHost + ?Sized>(h: &mut H, p: u64) -> Self {
         let ((start, end), media) = h.tree_media(p);
-        let mut file = ee_base::fs::spec::EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
+        let mut file = ee_base::fs::spec::MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
 
         h.save_tree(p, &mut file);
         h.remove_shared_bonus();
@@ -1013,12 +1013,12 @@ pub mod game {
     }
 
     impl ReloadHost for Reload<'_> {
-        fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) {
+        fn save_tree(&mut self, player: u64, file: &mut MemoryFile) {
             if let Some(id) = self.tree_for(player) {
                 crate::tech::nodes::save_player_tree_in(self.0, id, crate::units::player_save::SaveCtx::from_ptr(file));
             }
         }
-        fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32 {
+        fn load_tree(&mut self, player: u64, file: &mut MemoryFile) -> i32 {
             let Some(id) = self.tree_for(player) else { return 0 };
             crate::tech::nodes::load_player_tree_in(
                 self.0,

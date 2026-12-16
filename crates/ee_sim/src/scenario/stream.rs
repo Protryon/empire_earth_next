@@ -112,7 +112,8 @@ impl<'a> EeScenarioStream<'a> {
     }
     fn string(&mut self, slot: u32, save: bool) -> i32 {
         use crate::wide_text::WideText;
-        let mut file = self.file;
+        // SAFETY: the stream does not use its file while this copy is in use
+        let mut file = unsafe { self.file.duplicate() };
         let owner = self.owner;
         let io_str = |s: &mut WideText, file: &mut CppFile| if save { s.save(file) } else { s.load(file) };
         match &mut self.target {
@@ -365,7 +366,8 @@ impl Stream for EeScenarioStream<'_> {
     fn element_load(&mut self, kind: ScenarioElementKind) -> i32 {
         use super::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
         let id = self.update(|w| w.scenario_mut().new_element(kind));
-        let result = record_io_for(self.owner, kind, id, self.file, (self.major, self.minor), false);
+        let result =
+            record_io_for(self.owner, kind, id, unsafe { self.file.duplicate() }, (self.major, self.minor), false);
         // The original drops conditions on object zero, and restores pending
         // effects only for saved games. Failed reads still free the new record.
         let mid = self.manager_id();
@@ -394,16 +396,20 @@ impl Stream for EeScenarioStream<'_> {
         let id = self
             .inspect(|w| w.scenario().manager(mid).map(|mgr| mgr.lists.list(kind)[index as usize]))
             .expect("live manager");
-        record_io_for(self.owner, kind, id, self.file, (self.major, self.minor), true)
+        record_io_for(self.owner, kind, id, unsafe { self.file.duplicate() }, (self.major, self.minor), true)
     }
     fn element_count(&mut self, kind: ScenarioElementKind) -> u32 {
         let mid = self.manager_id();
         self.inspect(|w| w.scenario().manager(mid).map_or(0, |mgr| mgr.lists.list(kind).len() as u32))
     }
     fn media(&mut self, save: bool) -> i32 {
-        with_target_stream(self.owner, self.file, StreamTarget::ManagerMedia(self.manager_id()), (0, 0), |stream| {
-            save::strings(stream, 7, save)
-        })
+        with_target_stream(
+            self.owner,
+            unsafe { self.file.duplicate() },
+            StreamTarget::ManagerMedia(self.manager_id()),
+            (0, 0),
+            |stream| save::strings(stream, 7, save),
+        )
     }
     fn messages(&mut self, save: bool) -> i32 {
         let mid = self.manager_id();
@@ -424,7 +430,14 @@ impl Stream for EeScenarioStream<'_> {
             if result != 0 {
                 break;
             }
-            result = manager_message_io(self.owner, mid, index as usize, self.file, (self.major, self.minor), save);
+            result = manager_message_io(
+                self.owner,
+                mid,
+                index as usize,
+                unsafe { self.file.duplicate() },
+                (self.major, self.minor),
+                save,
+            );
         }
         result
     }
@@ -734,10 +747,10 @@ mod tests {
 
     #[test]
     fn file_scalars_keep_the_saved_bytes_and_bypass_record_dispatch() {
-        use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+        use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
         let owner = crate::scenario::world_views::TestOwner::new();
-        let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
-        let file = CppFile(std::ptr::from_mut(&mut memory).cast());
+        let mut memory = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
+        let file = unsafe { CppFile::from_raw(std::ptr::from_mut(&mut memory).cast()) };
         let mid = owner.update(|w| w.scenario_mut().new_manager());
         let mut stream = EeScenarioStream::for_manager_with_owner(&owner, file, mid, (1, 0));
         assert_eq!(stream.write_ulong(0x81234567), 0);
@@ -766,10 +779,10 @@ mod tests {
     fn scenario_file(
         test: impl FnOnce(&crate::scenario::world_views::TestOwner, &mut EeScenarioStream<'_>, ScenarioManagerId),
     ) {
-        use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+        use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
         let owner = crate::scenario::world_views::TestOwner::new();
-        let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1024, true, 1));
-        let file = CppFile(std::ptr::from_mut(&mut memory).cast());
+        let mut memory = MemoryFile::new(EeFsMemFile::new(1024, true, 1));
+        let file = unsafe { CppFile::from_raw(std::ptr::from_mut(&mut memory).cast()) };
         let mid = owner.update(|w| w.scenario_mut().new_manager());
         test(&owner, &mut EeScenarioStream::for_manager_with_owner(&owner, file, mid, (1, 300)), mid);
         owner.update(|w| w.scenario_mut().remove_manager(mid));
@@ -795,7 +808,7 @@ mod tests {
             // Standalone campaign media uses the same bytes as a manager record.
             let mut media = super::super::elements::EESMMediaStrings::new();
             assert_eq!(s.file.set_position(0, 0, false), 0);
-            assert_eq!(media_io(&mut media, s.file, false), 0);
+            assert_eq!(media_io(&mut media, unsafe { s.file.duplicate() }, false), 0);
             assert_eq!(media.mAftermath.bytes(), b"A");
             assert_eq!(media.mHints.bytes(), b"H");
             assert_eq!(media.mMapFile.bytes(), b"X");
@@ -836,7 +849,7 @@ mod tests {
                     }
                     id
                 });
-                assert_eq!(record_io_for(owner, kind, id, s.file, (s.major, s.minor), true), 0);
+                assert_eq!(record_io_for(owner, kind, id, unsafe { s.file.duplicate() }, (s.major, s.minor), true), 0);
                 owner.update(|w| w.scenario_mut().remove_element(id));
                 assert_eq!(s.file.set_position(0, 0, false), 0);
                 assert_eq!(store::during_load_for(owner, scenario, || s.element_load(kind)), 0);

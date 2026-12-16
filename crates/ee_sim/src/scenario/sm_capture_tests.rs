@@ -39,23 +39,17 @@ impl CaptureWorld for Table {
         f(&mut self.session)
     }
 
-    fn new_file(&mut self) -> EeFsMemFileObj {
+    fn new_file(&mut self) -> MemoryFile {
         self.made += 1;
-        EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1))
+        MemoryFile::new(EeFsMemFile::new(1000, true, 1))
     }
 
-    fn finish_file(&mut self, file: EeFsMemFileObj) {
+    fn finish_file(&mut self, file: MemoryFile) {
         drop(file);
         self.freed += 1;
     }
 
-    fn save_file(
-        &mut self,
-        _kind: CaptureSave,
-        object: u64,
-        file: &mut EeFsMemFileObj,
-        _: EeScenarioCapVersion,
-    ) -> i64 {
+    fn save_file(&mut self, _kind: CaptureSave, object: u64, file: &mut MemoryFile, _: EeScenarioCapVersion) -> i64 {
         file.state_mut().write(&object.to_le_bytes());
         0
     }

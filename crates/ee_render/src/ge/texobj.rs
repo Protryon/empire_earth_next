@@ -113,14 +113,16 @@ pub(crate) unsafe fn direct_op(owner: *mut c_void, op: EeGeManOp, obj: usize, a:
         EeGeManOp::LockDestroy => ee_ts_section_free(obj as *mut EeTsSection),
         EeGeManOp::LockEnter => ee_ts_section_enter(obj as *const EeTsSection),
         EeGeManOp::LockLeave => ee_ts_section_leave(obj as *const EeTsSection),
-        EeGeManOp::PathReference => cppobj::reference(obj),
-        EeGeManOp::PathDereference | EeGeManOp::BaseDereference => cppobj::release(obj),
+        EeGeManOp::PathReference => ee_base::fs::path_obj::retain_handle(obj),
+        EeGeManOp::PathDereference => ee_base::fs::path_obj::release_handle(obj),
+        EeGeManOp::BaseDereference => cppobj::release(obj),
         EeGeManOp::DumpText => {
             crate::ge::managers::write_dump(obj, std::ffi::CStr::from_ptr(a as *const c_char).to_bytes())
         }
         EeGeManOp::TexFindFile => {
             let name = std::ffi::CStr::from_ptr(a as *const std::ffi::c_char).to_bytes();
-            let (r, tex) = crate::openformats::find::find_texture_in_path(obj, name);
+            let path = (obj != 0).then(|| ee_base::fs::path_obj::from_handle(obj));
+            let (r, tex) = crate::openformats::find::find_texture_in_path(path, name);
             *(c as *mut *mut ee_base::png::PngTexture) =
                 tex.map_or(std::ptr::null_mut(), |t| Box::into_raw(Box::new(t)));
             return Some(r as isize);

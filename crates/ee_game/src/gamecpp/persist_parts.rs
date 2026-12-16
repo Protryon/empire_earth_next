@@ -532,7 +532,7 @@ fn load_header_text(s: &mut UString, file: Pf) -> i64 {
     if !s.is_allocated() {
         return PF_FAILED;
     }
-    s.load(&mut ee_base::fs::CppFile(file.0 as *mut c_void)) as i64
+    s.load(&mut unsafe { ee_base::fs::CppFile::from_raw(file.0 as *mut c_void) }) as i64
 }
 
 fn save_header_text(s: &UString, file: Pf) -> i64 {
@@ -543,7 +543,7 @@ fn save_header_text(s: &UString, file: Pf) -> i64 {
 }
 
 fn save_text(rec: &UString, file: Pf) -> i64 {
-    rec.save(&mut ee_base::fs::CppFile(file.0 as *mut c_void)) as i64
+    rec.save(&mut unsafe { ee_base::fs::CppFile::from_raw(file.0 as *mut c_void) }) as i64
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
@@ -605,7 +605,11 @@ fn media_io(header: P, file: Pf, save: bool) -> i64 {
                     if !src.is_allocated() { WideText::null() } else { WideText::from_bytes(src.bytes()) };
             }
         });
-        let r = ee_sim::scenario::entry::ee_scenario_en_media_io(&mut media, file.0 as *mut c_void, save);
+        let r = ee_sim::scenario::entry::ee_scenario_en_media_io(
+            &mut media,
+            unsafe { ee_base::fs::CppFile::from_raw(file.0 as *mut c_void) },
+            save,
+        );
         if !save {
             hdr_media(header, |strings| {
                 for (src, dst) in media.as_array().into_iter().zip(strings.iter_mut()) {

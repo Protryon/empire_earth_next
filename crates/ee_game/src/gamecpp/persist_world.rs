@@ -395,9 +395,9 @@ impl WorldBlock {
 fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
     let path = |part: SavedPart| {
         if load {
-            i64::from(load_part(ctx.owner(), part, CppFile(file), ctx.fixups()).err().unwrap_or(0))
+            i64::from(load_part(ctx.owner(), part, unsafe { CppFile::from_raw(file) }, ctx.fixups()).err().unwrap_or(0))
         } else {
-            save_part(ctx.owner(), part, CppFile(file));
+            save_part(ctx.owner(), part, unsafe { CppFile::from_raw(file) });
             0
         }
     };
@@ -408,12 +408,12 @@ fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -
         WorldPart::GraphSearches => path(SavedPart::GraphSearches),
         WorldPart::ContinentRegions if !load => {
             let bytes = ctx.owner().inspect(std::panic::Location::caller(), cm_file::encode_regions);
-            cm_file::save(&mut CppFile(file), &bytes);
+            cm_file::save(&mut unsafe { CppFile::from_raw(file) }, &bytes);
             0
         }
         WorldPart::ContinentRegions => {
             // A short read still replaces the old block with an empty one.
-            let (status, bytes) = cm_file::load(&mut CppFile(file));
+            let (status, bytes) = cm_file::load(&mut unsafe { CppFile::from_raw(file) });
             WorldBlock::Regions(bytes).transfer(ctx);
             i64::from(status)
         }

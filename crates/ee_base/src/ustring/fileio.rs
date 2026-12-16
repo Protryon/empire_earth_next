@@ -81,7 +81,7 @@ mod tests {
 
     #[test]
     fn interleaved_saves_decode_header_and_chunk_text_from_their_own_files() {
-        use crate::fs::{spec::EeFsMemFileObj, CppFile, EeFsChunk, EeFsMemFile, TextDecoding};
+        use crate::fs::{spec::MemoryFile, CppFile, EeFsChunk, EeFsMemFile, TextDecoding};
         let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
         // The same bytes encode one UTF-8 character or two Windows-1252
@@ -94,12 +94,12 @@ mod tests {
             data.extend([2, 0, 0, 0, 0xc3, 0xa9]);
             let mut file = EeFsMemFile::over(data.into_boxed_slice(), 64, false);
             file.set_text_decoding(mode);
-            EeFsMemFileObj::new(file)
+            MemoryFile::new(file)
         };
         let mut old = make(TextDecoding::Windows1252);
         let mut new = make(TextDecoding::Auto);
-        let mut old_file = CppFile(std::ptr::from_mut(&mut old).cast());
-        let mut new_file = CppFile(std::ptr::from_mut(&mut new).cast());
+        let mut old_file = unsafe { CppFile::from_raw(std::ptr::from_mut(&mut old).cast()) };
+        let mut new_file = unsafe { CppFile::from_raw(std::ptr::from_mut(&mut new).cast()) };
         let mut name = Record::new();
         assert_eq!(ustring_load(&mut name, &mut old_file), OK);
         assert_eq!(name.as_bytes(), "\u{c3}\u{a9}".as_bytes());
