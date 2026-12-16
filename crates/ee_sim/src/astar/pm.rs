@@ -39,7 +39,7 @@ const STEP_LIMIT: i64 = 0xf;
 pub(super) const STEP_BUDGET: i64 = 0x20;
 
 use crate::astar::graph_search::{GraphSpec, GraphStart, GraphTarget};
-use crate::astar::path_search::TileStart;
+use crate::astar::path_search::{TileSpec, TileStart};
 /// Time-related values sampled at one boundary. Refresh after callbacks
 /// that can advance or change the simulation.
 #[derive(Clone, Copy, Debug, Default)]
@@ -260,10 +260,6 @@ impl PathManager {
         self.node_mut(n).unit = if unit == 0 { EE_PATH_NO_UNIT } else { host.path_unit_id(unit, true) };
     }
 
-    fn release_request(&mut self, host: &dyn PathHost, n: u32) {
-        self.set_request(host, n, 0);
-    }
-
     fn set_request(&mut self, host: &dyn PathHost, n: u32, request: u64) {
         let previous = self.node(n).request;
         if previous != 0 || request != 0 {
@@ -282,8 +278,9 @@ impl PathManager {
         }
     }
 
-    /// `NewNode`: an empty node from the pool (`Clear`: its unit and request released, `mL04`/`mL34` kept).
-    fn new_node(&mut self, host: &mut dyn PathHost) -> u32 {
+    /// Reuse a node, keeping mL04/mL34. The old unit's destructor can reenter.
+    /// Only then retire the previous request and retain the new one together.
+    fn new_node(&mut self, host: &mut dyn PathHost, request: u64) -> u32 {
         let n = match self.free.pop() {
             Some(n) => n,
             None => {
@@ -292,7 +289,7 @@ impl PathManager {
             }
         };
         self.release_unit(host, n);
-        self.release_request(host, n);
+        self.set_request(host, n, request);
         let node = self.node_mut(n);
         node.l20 = 0;
         node.l28 = 0;
@@ -315,7 +312,7 @@ impl PathManager {
     fn free_nodes(&mut self, host: &mut dyn PathHost) {
         for n in (0..self.nodes.len() as u32).rev() {
             self.release_unit(host, n);
-            self.release_request(host, n);
+            self.set_request(host, n, 0);
         }
         self.nodes.clear();
         self.free.clear();
@@ -338,19 +335,14 @@ impl PathManager {
 
     /// `NewPathMachine`: a spare one built for the map, else a new one; the modifier and type of `kind`.
     fn new_path_machine(&mut self, host: &mut dyn PathHost, kind: i64, map: u64) -> u64 {
-        let machine = match self.spare_paths.pop_back() {
-            Some(m) => {
-                if map != host.tile_map(m) {
-                    self.during_callback(|| host.delete_tile(m));
-                    host.new_tile(map)
-                } else {
-                    m
-                }
+        let spec = TileSpec { map, kind };
+        if let Some(h) = self.spare_paths.pop_back() {
+            if host.reuse_tile(h, spec) {
+                return h;
             }
-            None => host.new_tile(map),
-        };
-        host.set_tile_kind(machine, kind);
-        machine
+            self.during_callback(|| host.delete_tile(h));
+        }
+        host.new_tile(spec)
     }
 
     /// `ReleaseGraphMachine`
@@ -553,42 +545,6 @@ impl PathManager {
         self.during_callback(|| crate::astar::pm_bounded::finish_path(host, m, unit));
     }
 
-    /// `RequestPath`: a new request with the next id, its graph search started; the request (one reference, the
-    /// caller's).
-    #[allow(clippy::too_many_arguments)]
-    pub fn request_path(
-        &mut self,
-        host: &mut dyn PathHost,
-        player: i64,
-        from: (i32, i32),
-        to: (i32, i32),
-        flags: crate::astar::request::EePathAsgFlags,
-        kind: i64,
-        revs: i64,
-        modifier: Option<super::modifier_obj::GraphPlanner>,
-        unlimited: bool,
-    ) -> u64 {
-        let (request, count) = request::new_graph(
-            host.session(),
-            self.next_request_id,
-            player as i32,
-            from.into(),
-            to.into(),
-            &flags.flags,
-        );
-        self.next_request_id = self.next_request_id.wrapping_add(1);
-        let spec = GraphSpec { kind: kind as i32, count };
-        let start = GraphStart {
-            target: GraphTarget { unit: 0, request },
-            modifier,
-            tiles: [from, to],
-            player: player as i32,
-            unlimited,
-        };
-        self.start_graph_path(host, start, spec, revs);
-        request
-    }
-
     /// `StartGraphPath`: queued while it runs (true), else applied and freed at once (false).
     fn start_graph_path(&mut self, host: &mut dyn PathHost, start: GraphStart, spec: GraphSpec, revs: i64) -> bool {
         let GraphTarget { unit, request } = start.target;
@@ -600,8 +556,7 @@ impl PathManager {
         host.set_graph_budget(machine, [from, to], revs, &self.record);
         let started = self.during_callback(|| host.run_graph(machine, false)).0;
         if started {
-            let n = self.new_node(host);
-            self.set_request(host, n, request);
+            let n = self.new_node(host, request);
             self.set_unit(host, n, unit);
             let node = self.node_mut(n);
             node.graph_machine = machine;
@@ -684,7 +639,7 @@ impl PathManager {
             }
         }
         if graph != GraphAttempt::Started {
-            let n = self.new_node(host);
+            let n = self.new_node(host, 0);
             let machine = self.new_path_machine(host, kind, map);
             let limit = if unlimited { -1 } else { STEP_LIMIT };
             let max_revs = (revs > 0).then_some(revs as i32);
@@ -692,10 +647,9 @@ impl PathManager {
             let node = self.node_mut(n);
             node.path_machine = machine;
             node.tile = to;
-            self.during_callback(|| {
+            if self.during_callback(|| {
                 host.start_tile(machine, TileStart { unit, tiles: [from, to], limit: limit as i32, max_revs })
-            });
-            if self.during_callback(|| host.run_tile(machine)) {
+            }) {
                 self.node_mut(n).passes = 1;
                 self.paths.push_back(n);
             } else {
@@ -762,13 +716,7 @@ impl PathManager {
             Queue::Graph => manager.node(n).graph_machine,
         };
         let (running, steps) = match queue {
-            Queue::Tile => {
-                if complete {
-                    host.set_tile_limit(machine, -1);
-                }
-                let running = manager.during_callback(|| host.run_tile(machine));
-                (running, if complete { 0 } else { host.tile_progress(machine).0 })
-            }
+            Queue::Tile => manager.during_callback(|| host.run_tile(machine, complete)),
             Queue::Graph => manager.during_callback(|| host.run_graph(machine, complete)),
         };
         let spent = if complete {
@@ -782,12 +730,7 @@ impl PathManager {
         if queue.entries(manager).contains(&n) {
             if resume {
                 match queue {
-                    Queue::Tile => {
-                        let current = host.tile_limit(machine);
-                        if (current as u32) < STEP_BUDGET as u32 {
-                            host.set_tile_limit(machine, current + 1);
-                        }
-                    }
+                    Queue::Tile => host.grow_tile_limit(machine),
                     Queue::Graph => host.grow_graph_limit(machine),
                 }
             } else if queue == Queue::Graph {
@@ -1509,7 +1452,7 @@ impl PathManager {
                 self.release_path_machine(host, machine);
                 continue;
             }
-            let n = self.new_node(host);
+            let n = self.new_node(host, 0);
             self.set_unit(host, n, unit);
             let node = self.node_mut(n);
             node.path_machine = machine;
@@ -1609,8 +1552,7 @@ impl PathManager {
                 ok = self.during_callback(|| host.load_graph(machine, modifier, goal_unit, &s.g, &s.storage));
             }
             if ok {
-                let n = self.new_node(host);
-                self.set_request(host, n, request);
+                let n = self.new_node(host, request);
                 self.set_unit(host, n, unit);
                 let node = self.node_mut(n);
                 node.graph_machine = machine;
@@ -2095,10 +2037,18 @@ impl PathReply {
     }
 }
 
+/// A request is allocated with its queue ID and graph dimensions before
+/// starting a search. Other callbacks can replace the queues only afterwards.
+enum CallPlan {
+    Answer(PathReply, super::pm_host::MissingUnit),
+    Graph { start: GraphStart, spec: GraphSpec, revs: i64 },
+    Callbacks(PathCall),
+}
+
 impl PathManager {
     /// Resolve a query against the queues and the unit table from the same
     /// generation. Empty queues do not consume the missing-unit diagnostic.
-    fn immediate(&mut self, world: &mut crate::World, c: PathCall) -> Option<(PathReply, super::pm_host::MissingUnit)> {
+    fn prepare_call(&mut self, world: &mut crate::World, c: PathCall) -> CallPlan {
         use PathCall as C;
         let mut missing = None;
         let mut id_for = |unit, empty: bool| {
@@ -2124,14 +2074,39 @@ impl PathManager {
                 self.pending.push(Pending { unit, x: tile.0, y: tile.1 });
                 PathReply::Done
             }
-            _ => return None,
+            C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
+                let player = player as i32;
+                let (request, count) =
+                    request::new_graph(world, self.next_request_id, player, from.into(), to.into(), &flags.flags);
+                self.next_request_id = self.next_request_id.wrapping_add(1);
+                let start = GraphStart {
+                    target: GraphTarget { unit: 0, request },
+                    modifier,
+                    tiles: [from, to],
+                    player,
+                    unlimited,
+                };
+                return CallPlan::Graph { start, spec: GraphSpec { kind: kind as i32, count }, revs };
+            }
+            _ => return CallPlan::Callbacks(c),
         };
-        Some((reply, super::pm_host::MissingUnit::record(world, missing)))
+        CallPlan::Answer(reply, super::pm_host::MissingUnit::record(world, missing))
     }
 
-    /// Only calls that can leave the manager for callbacks reach this point.
-    fn run_callbacks(&mut self, host: &mut dyn PathHost, c: PathCall) -> PathReply {
+    /// Any diagnostics, callbacks and searches occur after the opening borrow.
+    fn run_plan(&mut self, host: &mut dyn PathHost, plan: CallPlan) -> PathReply {
         use PathCall as C;
+        let c = match plan {
+            CallPlan::Answer(reply, missing) => {
+                missing.emit();
+                return reply;
+            }
+            CallPlan::Graph { start, spec, revs } => {
+                self.start_graph_path(host, start, spec, revs);
+                return PathReply::Request(start.target.request);
+            }
+            CallPlan::Callbacks(c) => c,
+        };
         match c {
             C::Reset => self.reset(host),
             C::Clear => self.clear(host),
@@ -2141,15 +2116,11 @@ impl PathManager {
             C::CancelAutoPathRequest { request } => self.cancel_auto_path_request(host, request),
             C::CompletePath { unit } => self.complete_path(host, unit),
             C::CompleteAutoPath { request } => self.complete_auto_path(host, request),
-            C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
-                return PathReply::Request(
-                    self.request_path(host, player, from, to, flags, kind, revs, modifier, unlimited),
-                )
-            }
             C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } => {
                 self.request_unit_path(host, unit, from, to, unlimited, revs, graph, modifier, arg8)
             }
-            C::AddPending { .. }
+            C::RequestPath { .. }
+            | C::AddPending { .. }
             | C::HasAutoPath { .. }
             | C::IsPathDone { .. }
             | C::PathGoal { .. }
@@ -2186,31 +2157,25 @@ fn run_call<'a, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     inputs: impl FnOnce(&crate::World) -> (PathCall, T),
 ) -> Option<Completed<'a, T>> {
-    let (mut host, mut running, (c, data, mut scope, immediate)) = prepare_path(owner, None, |world, m, host| {
+    let (mut host, mut running, (c, data, mut scope, plan)) = prepare_path(owner, None, |world, m, host| {
         let (c, data) = inputs(world);
         let mut scope = super::pm_capture::open_call(world, m, host, &c);
-        let immediate = m.immediate(world, c);
-        if let (Some(s), Some((reply, _))) = (&mut scope, &immediate) {
+        let plan = m.prepare_call(world, c);
+        if let (Some(s), CallPlan::Answer(reply, _)) = (&mut scope, &plan) {
             s.finish(world, m, Some((&c, reply)));
         }
-        (c, data, scope, immediate)
+        (c, data, scope, plan)
     })?
     .into_manager()?;
-    let reply = if let Some((reply, missing)) = immediate {
-        missing.emit();
-        reply
-    } else {
-        let reply = running.manager.run_callbacks(&mut host, c);
-        if let Some(s) = scope.as_mut() {
-            let (_, resumed, ()) = prepare_path(owner, Some((host, running)), |world, m, _| {
-                s.finish(world, m, Some((&c, &reply)));
-            })
-            .and_then(Prepared::into_manager)
-            .expect("retained path queues");
-            running = resumed;
-        }
-        reply
-    };
+    let reply = running.manager.run_plan(&mut host, plan);
+    if let Some(s) = scope.as_mut().filter(|s| s.active()) {
+        let (_, resumed, ()) = prepare_path(owner, Some((host, running)), |world, m, _| {
+            s.finish(world, m, Some((&c, &reply)));
+        })
+        .and_then(Prepared::into_manager)
+        .expect("retained path queues");
+        running = resumed;
+    }
     if let Some(s) = &scope {
         s.commit();
     }
