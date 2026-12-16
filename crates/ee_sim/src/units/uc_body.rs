@@ -1278,6 +1278,8 @@ pub trait UcHost {
         })
         .unwrap_or_default()
     }
+    #[cfg(not(test))]
+    fn goal_type(&mut self, goal: u64) -> u8;
     #[cfg(test)]
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_base(goal).map_or(0, |base| base.kind)
@@ -2199,6 +2201,9 @@ pub(crate) mod game {
                 }
                 (sound != 0).then(|| (sound, crate::units::audio::UnitAudio::read(world, unit)))
             })
+        }
+        fn goal_type(&mut self, goal: u64) -> u8 {
+            self.records.records(|world| crate::units::goal_obj::goal_kind_at_in(world, goal as usize))
         }
         fn queued_goal_at(&mut self, unit: u64, (queue, index): (usize, usize)) -> Option<u64> {
             self.records
