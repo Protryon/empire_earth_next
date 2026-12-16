@@ -144,12 +144,12 @@ query_reads! {
         Enemy is_enemy(object:u64, player:u32) -> bool |w| store::player_of_in(w,object)?.enemies.get(player as usize).map(|&v|v!=0);
     }
     direct {
-        Model has_model(object:u64) -> bool;
+        #[cfg(test)] Model has_model(object:u64) -> bool;
         #[cfg(test)] Targetable class_targetable(object:u64, include_attacker:bool) -> bool;
         FiringHigh firing_high(object:u64) -> bool;
         Passable passable(object:u64) -> bool;
-        UnitSet in_unit_set(object:u64, set:i32) -> bool;
-        Scale model_scale(object:u64) -> f32;
+        #[cfg(test)] UnitSet in_unit_set(object:u64, set:i32) -> bool;
+        #[cfg(test)] Scale model_scale(object:u64) -> f32;
         PathAttempts path_attempts(object:u64) -> u32;
         CanReachUnit can_reach_unit(object:u64) -> bool;
         AttackReachable attack_reachable(object:u64) -> bool;
@@ -165,10 +165,10 @@ query_reads! {
         #[cfg(test)] InRangeToHit in_range_to_hit(object:u64) -> bool;
         BallisticHit ballistic_hit(object:u64) -> bool;
         #[cfg(test)] ContactRange in_contact_range(object:u64, distance_squared:f32) -> bool;
-        AttackGoal has_attack_goal(object:u64) -> bool;
-        ContactX contact_x(object:u64) -> f32;
-        ContactY contact_y(object:u64) -> f32;
-        ContactZ contact_z(object:u64) -> f32;
+        #[cfg(test)] AttackGoal has_attack_goal(object:u64) -> bool;
+        #[cfg(test)] ContactX contact_x(object:u64) -> f32;
+        #[cfg(test)] ContactY contact_y(object:u64) -> f32;
+        #[cfg(test)] ContactZ contact_z(object:u64) -> f32;
         #[cfg(test)] TileSize tile_size(object:u64) -> i32;
         IgnoredCount ignored_count(object:u64) -> u32;
         #[cfg(test)] ClassMaxVelocity class_max_velocity(object:u64) -> f32;
@@ -177,7 +177,7 @@ query_reads! {
         ResourceType resource_type(object:u64) -> u32;
         #[cfg(test)] InnerSphere inner_sphere(object:u64) -> f32;
         #[cfg(test)] ShootsHigh shoots_high(object:u64) -> bool;
-        Tower is_tower(object:u64) -> bool;
+        #[cfg(test)] Tower is_tower(object:u64) -> bool;
     }
 }
 
@@ -257,7 +257,7 @@ mod live {
     use crate::world::UnitView;
     type Host<'a> = EeCombatQueryHost<'a>;
 
-    use crate::units::{rec, unit_geom::geometry_for, unit_queries::UnitQueries};
+    use crate::units::{unit_geom::geometry_for, unit_queries::UnitQueries};
 
     fn field<T: Default>(
         h: &Host<'_>,
@@ -275,12 +275,6 @@ mod live {
     fn source(h: &Host<'_>) -> Option<u64> {
         h.ctx.map(|ctx| ctx.borrow().unit)
     }
-    pub(super) fn has_model(h: &Host<'_>, object: u64) -> bool {
-        crate::units::rec::with_unit_in(h.owner, object, |u| {
-            u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some()
-        })
-        .unwrap_or(false)
-    }
 
     pub(super) fn firing_high(h: &Host<'_>, object: u64) -> bool {
         field(h, object, true, |_, u, _| u.complex_fields().mIsFiringHigh)
@@ -288,20 +282,6 @@ mod live {
 
     pub(super) fn passable(h: &Host<'_>, object: u64) -> bool {
         source(h).is_some_and(|unit| crate::units::unit_calls::game::is_passable_by(h.owner, object, unit))
-    }
-
-    pub(super) fn in_unit_set(h: &Host<'_>, object: u64, set: i32) -> bool {
-        if h.ctx.is_none() {
-            return false;
-        }
-        rec::with_unit_and_class_in(h.owner, object, |w, _, class| {
-            class.is_some_and(|c| crate::app::unit_sets::contains_in(w, set as u32 as usize, c.fields.mUnitType))
-        })
-        .unwrap_or(false)
-    }
-
-    pub(super) fn model_scale(h: &Host<'_>, object: u64) -> f32 {
-        geometry_for(h.owner, object, |w, u| Some(u.model_scale_in(w))).unwrap_or_default()
     }
 
     pub(super) fn path_attempts(h: &Host<'_>, _object: u64) -> u32 {
@@ -350,22 +330,6 @@ mod live {
         source(h).is_some_and(|unit| crate::units::uu_body::game::can_ballistic_hit(h.owner, unit, object))
     }
 
-    pub(super) fn has_attack_goal(h: &Host<'_>, object: u64) -> bool {
-        field(h, object, true, |w, u, _| u.goal_in(w).is_some_and(|g| g.0 == 2))
-    }
-
-    pub(super) fn contact_x(h: &Host<'_>, object: u64) -> f32 {
-        geometry_for(h.owner, object, |_, u| Some(u.contact_location()[0])).unwrap_or_default()
-    }
-
-    pub(super) fn contact_y(h: &Host<'_>, object: u64) -> f32 {
-        geometry_for(h.owner, object, |_, u| Some(u.contact_location()[1])).unwrap_or_default()
-    }
-
-    pub(super) fn contact_z(h: &Host<'_>, object: u64) -> f32 {
-        geometry_for(h.owner, object, |_, u| Some(u.contact_location()[2])).unwrap_or_default()
-    }
-
     pub(super) fn ignored_count(h: &Host<'_>, object: u64) -> u32 {
         crate::units::rec::with_unit_in(h.owner, object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
     }
@@ -377,9 +341,5 @@ mod live {
 
     pub(super) fn resource_type(h: &Host<'_>, object: u64) -> u32 {
         field(h, object, false, |_, u, _| u.resource_type() as u32)
-    }
-
-    pub(super) fn is_tower(h: &Host<'_>, object: u64) -> bool {
-        field(h, object, false, |_, _, c| c.unit_class().fields.mIsTower)
     }
 }
