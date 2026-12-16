@@ -252,12 +252,15 @@ pub trait UnitServices {
     fn reset_complex(&mut self, unit: u64);
     #[cfg(test)]
     fn free_node(&mut self, unit: u64);
+    #[cfg(test)]
     fn reset_rts(&mut self, unit: u64);
     #[cfg(test)]
     fn generated_count(&mut self, unit: u64) -> usize;
+    #[cfg(test)]
     fn reset_unit(&mut self, unit: u64);
     fn action_changed(&mut self, unit: u64);
     fn unit_action_changed(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn unit_copy_from(&mut self, unit: u64, other: u64);
 
     fn unit_taken(&mut self, unit: u64, suppress: bool);
@@ -272,7 +275,6 @@ pub trait UnitServices {
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     #[cfg(test)]
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
-    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
     fn sight_on_here(&mut self, unit: u64);
     fn record_death(&mut self, unit: u64, count: DeathCount);

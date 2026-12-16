@@ -256,7 +256,7 @@ fn exit_state_in(world: &crate::World, unit: u64) -> super::herd::ExitState {
     if leaving {
         ExitState::HeadingOut
     } else {
-        ExitState::NeedsGoal
+        ExitState::NeedsGoal(())
     }
 }
 
@@ -399,6 +399,7 @@ pub mod game {
     use crate::astar::objects;
     use ee_base::math::types::Ge3DPoint;
 
+    use crate::astar::cm_inline::{AreaSample, TerrainRegion};
     use crate::cp::place_world::Grid;
     use crate::world::game_hooks::GameWorld;
 
@@ -562,6 +563,22 @@ pub mod game {
             UnitKey::Handle(handle).read_for(self.owner, |w, id| Some(read(w, w.units().get(id)?))).flatten()
         }
 
+        /// Sampled from the same terrain as the exit or grazing decision.
+        /// Draw callbacks can replace that terrain before the next phase.
+        fn finish_sample(
+            &self,
+            mut phase: std::ops::ControlFlow<Option<EeHerdPoint>, AreaSample>,
+        ) -> Option<EeHerdPoint> {
+            loop {
+                let next = match phase {
+                    std::ops::ControlFlow::Break(result) => return result,
+                    std::ops::ControlFlow::Continue(read) => read,
+                };
+                let draw = Grid.read_for(self.owner, |world, _| next.read(world)).expect("terrain");
+                phase = draw.draw();
+            }
+        }
+
         fn detach_unit(
             &self,
             handle: u64,
@@ -708,7 +725,7 @@ pub mod game {
             Grid.read_for(self.owner, |w, _| continent_at_unit(w, u)).unwrap_or(0)
         }
         fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)> {
-            self.with_unit(unit, |world, u| {
+            let (area, origin, continent, first) = self.with_unit(unit, |world, u| {
                 let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
                 let area = manager.map_or(0, |r| r.tables().area(area));
                 if world.units().handle_of_opt(u.complex.mHolder) != 0 {
@@ -716,9 +733,11 @@ pub mod game {
                 }
                 let (x, y) = (u.rts.mTileX, u.rts.mTileY);
                 let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
-                Some((area, EeHerdPoint::new(x, y), continent))
-            })
-            .flatten()
+                let first = (area != 0).then(|| AreaSample::at(area).read(world));
+                Some((area, EeHerdPoint::new(x, y), continent, first))
+            })??;
+            let start = first.map_or(origin, |draw| self.finish_sample(draw.draw()).expect("supplied grazing area"));
+            Some((area, start, continent))
         }
         fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)> {
             Grid.read_for(self.owner, |w, _| {
@@ -731,10 +750,6 @@ pub mod game {
                 Some((cat, bounds_in(w, c)))
             })
             .flatten()
-        }
-        fn map_edge_point(&mut self) -> Option<EeHerdPoint> {
-            use crate::astar::cm_inline::{random_terrain_point, TerrainRegion};
-            random_terrain_point(self.owner, TerrainRegion::MapEdge, &self.ctx.assets.random)
         }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
             let points: Vec<_> = tiles.iter().map(|t| TilePoint { x: t.mX, y: t.mY }).collect();
@@ -847,8 +862,21 @@ pub mod game {
                 })
                 .unwrap_or_default()
         }
-        fn exit_state(&mut self, u: u64) -> ExitState {
-            Grid.read_for(self.owner, |world, _| exit_state_in(world, u)).expect("terrain")
+        fn exit_state(&mut self, u: u64) -> ExitState<Option<EeHerdPoint>> {
+            let state = Grid
+                .read_for(self.owner, |world, _| match exit_state_in(world, u) {
+                    ExitState::Outside => ExitState::Outside,
+                    ExitState::HeadingOut => ExitState::HeadingOut,
+                    ExitState::NeedsGoal(()) => ExitState::NeedsGoal(
+                        AreaSample::terrain(TerrainRegion::MapEdge, &self.ctx.assets.random).read(world),
+                    ),
+                })
+                .expect("terrain");
+            match state {
+                ExitState::Outside => ExitState::Outside,
+                ExitState::HeadingOut => ExitState::HeadingOut,
+                ExitState::NeedsGoal(draw) => ExitState::NeedsGoal(self.finish_sample(draw.draw())),
+            }
         }
         fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint {
             Grid.read_for(self.owner, |_, grid| {
@@ -890,7 +918,7 @@ pub mod game {
 
     impl HerdTickHost for Game<'_> {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
-            crate::astar::cm_inline::sample_point(self.owner, area)
+            self.finish_sample(std::ops::ControlFlow::Continue(AreaSample::at(area))).expect("supplied grazing area")
         }
         fn finish_growth(&mut self, unit: u64, time: u32) -> u64 {
             self.notify(FinishGrowth { unit, time })
@@ -964,7 +992,7 @@ mod tests {
             ..Default::default()
         }));
         let (id, unit) = w.units_mut().insert(animal, false);
-        assert_eq!(exit_state_in(&w, unit), ExitState::NeedsGoal);
+        assert_eq!(exit_state_in(&w, unit), ExitState::NeedsGoal(()));
         let location = EeUnitsLocationGoal { location: [-0.25, 0.5, 0.], ..Default::default() };
         w.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(location));
         assert_eq!(exit_state_in(&w, unit), ExitState::HeadingOut);

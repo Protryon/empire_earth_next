@@ -688,11 +688,13 @@ fn copy_dispatch_uses_live_kinds_before_animation() {
     let mut w = crate::World::new();
     let mut source = Box::new(Unit::new(true));
     source.complex.mProjectileStart.x = 9.0;
+    source.unit.mResourceAmount = 125;
     source.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
     let (src_id, src) = w.units_mut().insert(source, true);
     let (id, dst) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), None);
+    assert_eq!(w.units().get(id).unwrap().unit.mResourceAmount, 125);
     w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(dst), Some(dst));
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), Some(src));

@@ -242,6 +242,7 @@ impl super::step::UnitStep<'_> {
         use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let dst = self.world.units().get(self.key?)?;
         if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
+            super::eu_more::copy_from(self.world, self.handle, source);
             return None;
         }
         if !super::rec::unit_in(self.world, source)
@@ -405,7 +406,7 @@ fn copy_records<H: CuHost + ?Sized, R>(
 }
 
 /// `CopyFrom(other)`: a replaced unit's state into this one (position, timers, the record's scaled copies, goals,
-/// cargo, links). Returns false for a base-only destination, before any callback.
+/// cargo, links). A base-only destination is copied in the first edit and returns false.
 pub fn copy_from<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,
@@ -497,8 +498,16 @@ pub fn copy_from<H: CuHost + ?Sized>(
     if container != 0 {
         s.h.replace_cargo_with_this(s.unit, (container, other));
     }
-    s.h.refresh_goals(s.unit);
-    s.h.unit_copy_from(s.unit, rts);
+    #[cfg(not(test))]
+    super::step::UnitStep::for_owner(s.h.world_owner(), s.unit, |step| {
+        super::goals::refresh_both_in(step.world, step.handle);
+        super::eu_more::copy_from(step.world, step.handle, rts);
+    });
+    #[cfg(test)]
+    {
+        s.h.refresh_goals(s.unit);
+        s.h.unit_copy_from(s.unit, rts);
+    }
     true
 }
 
@@ -731,18 +740,11 @@ pub fn init<H: CuHost + ?Sized>(
 }
 
 /// `FreeNode()`: the turret angles, orbitals, wheels and model freed, then the base unit's data.
-pub fn free_node<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
-    #[cfg(test)]
-    {
-        _h.update_life(unit, LifeUpdate::FreeParts);
-        _h.clear_model(unit);
-        _h.unit_free_node(unit);
-    }
-    #[cfg(not(test))]
-    {
-        let owner = _h.world_owner();
-        super::step::UnitStep::for_owner(owner, unit, PendingModelRelease::free_parts).free(owner, unit, false);
-    }
+#[cfg(test)]
+pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    h.update_life(unit, LifeUpdate::FreeParts);
+    h.clear_model(unit);
+    h.unit_free_node(unit);
 }
 
 /// Copied while the event walk still holds the matching class and upgrade.

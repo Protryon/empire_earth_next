@@ -164,35 +164,38 @@ fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
 /// largest water (rain), a random cliff or hill (snow) or any continent, the path shaped around the start, the weather
 /// effect over the tiles it visited, the route request; state 2.
 fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environment, s: P) {
-    let sample = |area: P| {
-        let p = ee_sim::astar::cm_inline::sample_point(world, area as u64);
-        [p.mX, p.mY]
+    use ee_sim::astar::cm_inline::{AreaSample, TerrainRegion};
+    use ee_sim::units::player_lists::StormTowns;
+    // A draw or capture writer can reenter and change the live area.
+    let sample = |mut next: AreaSample| loop {
+        let draw = world.inspect(|arena| next.read(arena));
+        match draw.draw() {
+            std::ops::ControlFlow::Break(result) => break result.map(|p| [p.mX, p.mY]),
+            std::ops::ControlFlow::Continue(read) => next = read,
+        }
     };
+    let area_point = |area: P| sample(AreaSample::at(area as u64)).expect("supplied storm area");
     let pl = super::app_direct::random_player(&env.random);
-    let mut a = if pl == 0 {
-        0
-    } else {
-        world.inspect(|arena| ee_sim::units::player_lists::random_town(arena, pl as u64, &env.random)) as P
-    };
+    let mut a =
+        if pl == 0 { 0 } else { world.inspect(|arena| StormTowns::read(arena, pl as u64)).draw(&env.random) as P };
     if a == 0 {
         a = largest_continent(world, 1);
         if a == 0 {
             a = largest_continent(world, 0);
         }
     }
-    sm(s).goal = sample(a);
+    sm(s).goal = area_point(a);
     let kind = fields(s).mType;
     let start = if is_rain(kind) {
         let water = largest_continent(world, 2);
-        (water != 0).then(|| sample(water))
+        (water != 0).then(|| area_point(water))
     } else if is_snow(kind) {
-        use ee_sim::astar::cm_inline::{random_terrain_point, TerrainRegion};
         let region = if env.random.generate() <= 0.5 { TerrainRegion::Cliff } else { TerrainRegion::Hill };
-        random_terrain_point(world, region, &env.random).map(|p| [p.mX, p.mY])
+        sample(AreaSample::terrain(region, &env.random))
     } else {
         None
     };
-    sm(s).start = start.unwrap_or_else(|| sample(largest_continent(world, 0)));
+    sm(s).start = start.unwrap_or_else(|| area_point(largest_continent(world, 0)));
     let start = sm(s).start;
     let goal = sm(s).goal;
     let size = super::records::world_map_rts().mSize;

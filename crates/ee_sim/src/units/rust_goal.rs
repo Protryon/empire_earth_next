@@ -1016,7 +1016,17 @@ impl ExploreHost for OpHost<'_> {
     fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::Fallback {
         use super::explore::Fallback;
         match read_unit_for(self.owner, unit, |w, u| search.fallback_in(w, u)) {
-            Fallback::OnMap(choice) => Fallback::OnMap(choice.and_then(|choice| choice.draw(self.owner))),
+            Fallback::OnMap(choice) => Fallback::OnMap(choice.and_then(|choice| {
+                use crate::cp::Selection;
+                match choice.choose() {
+                    std::ops::ControlFlow::Break(result) => result,
+                    std::ops::ControlFlow::Continue(area) => {
+                        let sample = area.read_for(self.owner, |_, sample| sample)?;
+                        let point = sample.draw();
+                        Some((point.mX, point.mY))
+                    }
+                }
+            })),
             Fallback::OffMap { limits, random } => Fallback::OffMap { limits, random },
         }
     }
@@ -2443,9 +2453,6 @@ pub enum GoalAction {
     LoadNewEmpty,
     /// `a`: a unit to load (referenced, unless listed)
     LoadAddUnit,
-    /// `a`: whether the unit is listed
-    LoadHasUnit,
-    LoadUnitCount,
     /// `a`: the index; the unit
     LoadUnitAt,
     /// the container (the result), `io.i`: the container and unit tiles, the garrison's valid flag, the unit count
