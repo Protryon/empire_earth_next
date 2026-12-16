@@ -334,7 +334,7 @@ pub fn link(script: &mut Script) {
 }
 
 /// File reads, linking and departure callbacks run outside the class owner.
-pub(super) fn prepare_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> Box<Script> {
+pub fn prepare_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> Box<Script> {
     let mut script = Box::new(Script::default());
     load(name, &mut script, source);
     link(&mut script);

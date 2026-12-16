@@ -8,16 +8,10 @@ use crate::world::UnitClassTable;
 use core::mem::offset_of;
 use ee_data::tables::DbUnitClass as D;
 
-/// Read a registered dbobjects row by value. Its address identifies a byte
-/// buffer, whose alignment is not guaranteed to match `DbUnitClass`.
+/// Owned dbobjects bytes may not have the alignment of `DbUnitClass`.
 struct ClassRow([u8; ee_data::tables::EE_DATA_OBJECT_RECORD]);
 
 impl ClassRow {
-    #[cfg(not(test))]
-    fn get(handle: u64) -> Option<Self> {
-        ee_data::tables::object_bytes_by_addr(handle as usize).map(Self)
-    }
-
     fn name(&self) -> &[u8] {
         let start = offset_of!(D, mName);
         &self.0[start..start + 100]
@@ -232,6 +226,21 @@ fn slot_count(count: usize, specs: &[ClassSpec]) -> usize {
     specs.iter().fold(count, |n, s| n.max(s.kind as usize + 1))
 }
 
+/// Rows for one object load. A failed load leaves the previous slots intact,
+/// whereas a valid table of zero rows clears them.
+#[derive(Default)]
+pub struct ClassRows {
+    slots: Option<usize>,
+    specs: Vec<ClassSpec>,
+}
+
+impl ClassRows {
+    pub fn decode(rows: &[[u8; ee_data::tables::EE_DATA_OBJECT_RECORD]]) -> Self {
+        let specs: Vec<_> = rows.iter().filter_map(|row| ClassRow(*row).enabled()).collect();
+        Self { slots: Some(slot_count(rows.len(), &specs)), specs }
+    }
+}
+
 fn retained_effects(
     ids: [u32; EFFECTS],
     mut lookup: impl FnMut(u32) -> u64,
@@ -294,36 +303,37 @@ impl Pending<'_> {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::script::{prepare_script, ScriptSource};
+    use crate::units::script::Script;
     use crate::world::unit_class_fields::{
         ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, PhysicsModelHandle, SoundObjectHandle,
         UpgradeDataHandle,
     };
 
     impl<'a> Pending<'a> {
+        pub fn script_name(&self) -> &[u8] {
+            self.name.as_bytes()
+        }
+
         fn prepare(world: &mut crate::World, spec: &'a ClassSpec, model_id: i8) -> Self {
             let row = &spec.row;
             let physics =
                 if model_id >= 0 { crate::units::pm::ee_units_pm_model(i32::from(model_id)) as usize } else { 0 };
             let media = ClassMedia::decode(&row.0);
-            let animal = ee_data::db_tables::find_animal_id(spec.kind);
+            let animal = world.data.find_animal_id(spec.kind);
             let tree = world.tech_mut().global_tree();
             let tech = world.tech();
             let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).mEpoch);
-            let upgrade = ee_data::tables::ee_data_list_get(
-                ee_data::tables::EeDataList::Upgrades,
-                row.integer(offset_of!(D, mUpgradeTableIndex)) as usize,
-            );
+            let upgrade = world.data.upgrade_handle(row.integer(offset_of!(D, mUpgradeTableIndex)) as usize);
             let sound = |id| SoundObjectHandle::from_raw(world.shared.sounds.handle(id));
             let mut links = crate::world::unit_class_fields::EeUnitsUnitClassLinks {
-                mButton: ButtonHandle::from_index(media.button),
-                mModel: GraphicObjectHandle::from_media_index(media.graphic),
+                mButton: ButtonHandle::from_index(&world.data, media.button),
+                mModel: GraphicObjectHandle::from_media_index(&world.data, media.graphic),
                 mCreationSound: sound(media.creation),
                 mAcknowledgeSounds: media.acknowledge.map(sound),
                 mSelectionSounds: media.selection.map(sound),
                 mDeathSound: sound(media.death),
                 mPhysicsModel: PhysicsModelHandle::from_raw(physics),
-                mImprovements: UpgradeDataHandle::from_ptr(upgrade.cast()),
+                mImprovements: UpgradeDataHandle::from_raw(upgrade),
                 ..Default::default()
             };
             let catalog = &world.shared.graphic_effects;
@@ -341,11 +351,27 @@ pub mod game {
         specs: &'a [ClassSpec],
         remaining: std::slice::Iter<'a, ClassSpec>,
         slots: Option<usize>,
-        resume: Option<(Pending<'a>, Box<crate::units::script::Script>)>,
+        resume: Option<(Pending<'a>, Box<Script>)>,
         sort: bool,
     }
 
+    impl ClassRows {
+        pub fn begin(&self) -> LoadClasses<'_> {
+            LoadClasses {
+                specs: &self.specs,
+                remaining: self.specs.iter(),
+                slots: self.slots,
+                resume: None,
+                sort: self.slots.is_some(),
+            }
+        }
+    }
+
     impl<'a> LoadClasses<'a> {
+        pub fn resume(&mut self, pending: Pending<'a>, script: Box<Script>) {
+            self.resume = Some((pending, script));
+        }
+
         pub fn apply_in(&mut self, world: &mut crate::World) -> Option<Pending<'a>> {
             if let Some(count) = self.slots.take() {
                 world.unit_classes_mut().assign_slots(count);
@@ -370,39 +396,6 @@ pub mod game {
             }
             crate::tech::nodes::build_class_info(world);
             None
-        }
-    }
-
-    pub fn load_classes(
-        mut publish: impl for<'a> FnMut(&mut LoadClasses<'a>) -> Option<Pending<'a>>,
-        objects: Result<(), u32>,
-        scripts: &mut impl ScriptSource,
-    ) {
-        // If verification is ignored, keep the previous classes and still
-        // build the global tree's media index, as the startup caller did.
-        let count = match objects {
-            Ok(()) => ee_data::tables::ee_data_objects_count() as usize,
-            Err(line) => {
-                ee_base::error::verify("EEUnitClass.cpp", line, "verify");
-                0
-            }
-        };
-        let specs: Vec<_> = (0..count)
-            .filter_map(|i| ClassRow::get(ee_data::tables::ee_data_objects_get(i) as u64)?.enabled())
-            .collect();
-        let mut load = LoadClasses {
-            specs: &specs,
-            remaining: specs.iter(),
-            slots: objects.ok().map(|()| slot_count(count, &specs)),
-            resume: None,
-            sort: objects.is_ok(),
-        };
-        while let Some(pending) = publish(&mut load) {
-            let script = prepare_script(pending.name.as_bytes(), scripts);
-            load.resume = Some((pending, script));
-        }
-        if objects.is_ok() {
-            ee_data::tables::ee_data_objects_clear();
         }
     }
 }

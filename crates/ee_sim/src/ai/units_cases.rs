@@ -12,8 +12,11 @@ use crate::ai::units_command::{CommandSlot, BORROWED_SLOT};
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
 pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
+    if !(0..16).contains(&imp) {
+        return false;
+    }
     let owner = crate::cp::Owner::Player(g.me_ptr.0);
-    let Some((table, costs)) = g
+    let Some((upg, costs)) = g
         .world_owner()
         .inspect(|world| {
             owner.read_in(world, |world, player| {
@@ -21,18 +24,15 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
                 let tech = world.tech();
                 let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
                 let costs = tech.node_data(node)?.fields.mCosts;
-                (tech.is_available(node) && !tech.is_obsolete(node))
-                    .then_some((class.links().mImprovements.raw(), costs))
+                if !tech.is_available(node) || tech.is_obsolete(node) {
+                    return None;
+                }
+                let upgrade = world.data.upgrade_by_addr(class.links().mImprovements.raw())?;
+                Some((upgrade, costs))
             })
         })
         .flatten()
     else {
-        return false;
-    };
-    if !(0..16).contains(&imp) || table == 0 {
-        return false;
-    }
-    let Some(upg) = ee_data::tables::upgrade_by_addr(table as usize) else {
         return false;
     };
     let upgrade = g.me.player().objects.upgrades.get(ty as usize).copied().unwrap_or(0);

@@ -318,14 +318,13 @@ pub trait PlayerHost {
         self.live().read(super::player_upgrades::UpgradeLevel(t, index))
     }
     fn improvement(&mut self, t: u32, index: i32) -> Option<Improvement> {
-        let (table, quote) = self.live().read(super::player_upgrades::Quote(t, index))?;
-        let row = ee_data::tables::upgrade_by_addr(table);
-        let limit = ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
-        Some(quote.priced(
-            index as usize,
-            row.as_ref(),
-            ee_data::tables::ee_data_world_entry(limit as u32).mLongValue as i32,
-        ))
+        let player = self.live();
+        player.owner.inspect(|world| {
+            let (table, quote) = super::player_upgrades::Quote(t, index).read(world, player.player as u64)?;
+            let row = world.data.upgrade_by_addr(table);
+            let limit = ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
+            Some(quote.priced(index as usize, row.as_ref(), world.data.entry(limit as u32).mLongValue as i32))
+        })
     }
     fn queued_cost(&mut self, _: u32, index: i32) -> i32 {
         super::improve::cost(index)
@@ -1374,9 +1373,9 @@ impl PlayerMutation for ChangeLevel {
         let Some(&handle) = world.player_by_handle(self.player).and_then(|p| p.objects.upgrades.get(index)) else {
             return;
         };
-        let Some((upgrade, classes)) = world.upgrade_and_class_table_mut(handle) else { return };
+        let Some((upgrade, classes, data)) = world.upgrade_with_data_mut(handle) else { return };
         let (base, projectile) = upgrade.linked_classes(classes);
-        super::improvement::change_level_with_classes(upgrade, base, projectile, self.improvement, self.delta);
+        super::improvement::change_level_with_classes(data, upgrade, base, projectile, self.improvement, self.delta);
     }
 }
 

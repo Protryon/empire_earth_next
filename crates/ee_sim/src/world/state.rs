@@ -351,7 +351,16 @@ impl World {
 
     /// Borrow the disjoint parts used during an upgrade without resolving class pointers.
     pub fn upgrade_and_class_table_mut(&mut self, handle: u64) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {
-        self.upgrades.get_mut(&handle).map(|u| (u.as_mut(), &self.unit_classes))
+        self.upgrade_with_data_mut(handle).map(|(upgrade, classes, _)| (upgrade, classes))
+    }
+
+    /// A level change reads both class links and upgrade factors from this world.
+    pub fn upgrade_with_data_mut(
+        &mut self,
+        handle: u64,
+    ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable, &ee_data::tables::SimulationData)> {
+        let upgrade = self.upgrades.get_mut(&handle)?;
+        Some((upgrade.as_mut(), &self.unit_classes, &self.data))
     }
 
     /// Removes a live [`UnitClassUpgrade`] from this world and returns ownership to the caller.

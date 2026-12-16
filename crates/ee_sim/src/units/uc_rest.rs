@@ -575,6 +575,7 @@ fn initial_media(
 }
 
 fn reset_stats(
+    data: &ee_data::tables::SimulationData,
     u: &mut crate::world::UnitClassUpgrade,
     base: &crate::world::UnitClass,
     projectile: Option<&crate::world::UnitClass>,
@@ -588,6 +589,7 @@ fn reset_stats(
     );
     crate::units::stats::init(&mut u.fields, class);
     crate::units::improvement::reapply(&mut crate::units::improvement::Record {
+        data,
         upgrade: u,
         classes: (Some(base), projectile),
         file: (),
@@ -605,7 +607,7 @@ pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
         upgrade.links.set_media_slot(slot, value as u64);
     }
     let projectile = base.links.mProjectileClass.and_then(|id| world.class(id));
-    reset_stats(&mut upgrade, base, projectile);
+    reset_stats(&world.data, &mut upgrade, base, projectile);
     world.register_upgrade(upgrade)
 }
 
@@ -647,12 +649,12 @@ struct FinishUpgrade(crate::ids::StatsHandle);
 impl PlayerMutation for FinishUpgrade {
     type Output = UpgradeValues;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let Some((u, classes)) = world.upgrade_and_class_table_mut(self.0.raw_u64()) else {
+        let Some((u, classes, data)) = world.upgrade_with_data_mut(self.0.raw_u64()) else {
             return UpgradeValues::default();
         };
         let (base, projectile) = u.linked_classes(classes);
         if let Some(base) = base {
-            reset_stats(u, base, projectile);
+            reset_stats(data, u, base, projectile);
         }
         upgrade_values(u, base)
     }
