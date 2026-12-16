@@ -881,7 +881,7 @@ impl PatrolGroupHost for Ffi<'_> {
     fn kill_unit(&mut self, unit: u64, kill: bool) {
         if kill {
             // SAFETY: a live unit's `Kill(true)`
-            crate::units::unit_calls::game::kill_for(Some(self.owner), unit, true, false, false);
+            crate::units::unit_calls::game::kill_for(self.owner, unit, true, false, false);
         }
         crate::units::player_units::kill_unit(
             self.owner,

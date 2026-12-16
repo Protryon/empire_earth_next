@@ -152,7 +152,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
         crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), self.unit, i64::from(hp));
     }
     fn kill(&mut self) {
-        crate::units::unit_calls::game::kill_for(Some(self.scene.owner()), self.unit, false, false, false);
+        crate::units::unit_calls::game::kill_for(self.scene.owner(), self.unit, false, false, false);
     }
     fn resource_taken(&mut self) {
         unit_taken(

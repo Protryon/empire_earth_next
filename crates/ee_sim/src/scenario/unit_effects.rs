@@ -233,7 +233,7 @@ mod live {
         }
         fn kill_unit(&mut self, id: u32, kill: bool) {
             super::kill_and_remove(self.scene.owner(), self.scene.saved_unit(id as i32, |_, unit| unit), |unit| {
-                crate::units::unit_calls::game::kill_for(Some(self.scene.owner()), unit, kill, false, false)
+                crate::units::unit_calls::game::kill_for(self.scene.owner(), unit, kill, false, false)
             });
         }
         fn convert_unit(&mut self, id: u32, player: i32) {

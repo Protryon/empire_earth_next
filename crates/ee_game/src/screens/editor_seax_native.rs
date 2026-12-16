@@ -164,7 +164,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_UNIT_KILL | EE_SCREENS_SEAX_COMPLEX_KILL => {
-            ee_sim::units::unit_calls::game::kill_for(Some(cell), p as u64, false, false, false);
+            ee_sim::units::unit_calls::game::kill_for(cell, p as u64, false, false, false);
             0
         }
         EE_SCREENS_SEAX_UNIT_PLAYER_KILL => {
@@ -196,7 +196,7 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_UNIT_LOAD_MEDIA => {
             let complex = rts(p).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             let foundation = complex && cx(p).mIsFoundation;
-            ee_sim::units::unit_calls::game::load_media(Some(cell), p as u64, foundation);
+            ee_sim::units::unit_calls::game::load_media(cell, p as u64, foundation);
             0
         }
         EE_SCREENS_SEAX_CLASS => class_at(i(0) as usize) as isize,

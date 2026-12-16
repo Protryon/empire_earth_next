@@ -1326,7 +1326,7 @@ impl Update {
         };
         for i in (0..kills).rev() {
             let unit = resolve(i);
-            crate::units::unit_calls::game::kill_for(Some(scripts.owner), unit, true, false, false);
+            crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false);
             let unit = resolve(i);
             crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit);
         }

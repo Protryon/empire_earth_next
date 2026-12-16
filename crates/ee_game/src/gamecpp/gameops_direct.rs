@@ -621,7 +621,7 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_sim::units::unit_calls::game::kill(p as u64, b(a[0]), b(a[1]), b(a[2]));
+            ee_sim::units::unit_calls::game::kill_for(crate::sim_world::cell(), p as u64, b(a[0]), b(a[1]), b(a[2]));
             0
         }
     }

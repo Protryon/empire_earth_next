@@ -156,7 +156,7 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_PICK_UNIT => slot(pick_unit(f[0], f[1])),
         EE_SCREENS_SEUNX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[1] as _),
         EE_SCREENS_SEUNX_UNIT_KILL => {
-            ee_sim::units::unit_calls::game::kill(p[1] as u64, false, false, false);
+            ee_sim::units::unit_calls::game::kill_for(owner, p[1] as u64, false, false, false);
         }
         EE_SCREENS_SEUNX_L_DOUBLE => return Some(crate::screens::input_direct::mouse_left_just_double_pressed() as i32),
         EE_SCREENS_SEUNX_KEY_DELETE => slot(crate::screens::input_direct::key(0xd3).0),

@@ -462,7 +462,7 @@ mod game {
             self.world_owner().update(|w| UnitStep::for_tick(w, unit).prepare_ambient_removal())
         }
         fn kill(&mut self, unit: u64) {
-            crate::units::unit_calls::game::kill_for(Some(self.world_owner()), unit, false, false, false);
+            crate::units::unit_calls::game::kill_for(self.world_owner(), unit, false, false, false);
         }
         fn player_kill(&mut self, unit: u64) {
             crate::units::player_units::kill_unit(

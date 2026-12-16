@@ -809,7 +809,7 @@ impl PlayerHost for Game<'_> {
         crate::combat::cg_query::is_seen_by_for(self.owner, unit, player, true)
     }
     fn kill(&mut self, unit: u64) {
-        crate::units::unit_calls::game::kill_for(Some(self.owner), unit, true, false, false);
+        crate::units::unit_calls::game::kill_for(self.owner, unit, true, false, false);
     }
     fn is_transport(&mut self, unit: u64) -> bool {
         self.read_unit(unit, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_transport()))
