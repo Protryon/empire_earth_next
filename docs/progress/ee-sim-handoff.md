@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 98, 2026-12-16. Code checkpoint `2680419fce`. Fetch `origin/rust`
+Round 99, 2026-12-16. Code checkpoint `49b60c1adb`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -100,6 +100,7 @@ removed from the count before measuring round 65.
 | 96 (`a632356b73`) | 0 | 0 | 0 | 0 | 0 |
 | 97 (`545fe870d2`) | 0 | 0 | 0 | 0 | 0 |
 | 98 (`2680419fce`) | 0 | 0 | 0 | 0 | 0 |
+| 99 (`49b60c1adb`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -500,6 +501,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 96 | 386 | 260 | 646 | 1,476 |
 | 97 | 340 | 252 | 592 | 1,446 |
 | 98 | 309 | 237 | 546 | 1,424 |
+| 99 | 275 | 220 | 495 | 1,408 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -729,6 +731,10 @@ The [unit exercise driver](ee-sim-ownership-pivot.md#who-drives-the-unit-exercis
 
 Scenario object capture now inherits its nesting scope from the caller. This retires a thread-keyed map on the session that the static-global scan could not identify. Trigger selection and commit surround condition evaluation. Unit streams capture the record kind with scalar fields before writing. Two duplicate archive adapters were folded into existing typed record methods, so the site reduction includes adapter cleanup. Network dumps, patrol transfers, takeoff queues and contact expiry now read their related records together.
 
+## Round 99
+
+Removed the last GoalOp and restored three queue queries that returned zero. See [Unit goal queue parity](ee-sim-queue-parity.md) for the isolated replay comparison. The swap cursor delivers camera changes before replacement and effects before final release. Pathfinding, player rosters, events and unit phases share borrowed records. Three UI and fixture sites moved to ee_game and the AI lifecycle shed four game accesses.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -789,6 +795,8 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 99 evidence.** The Linux workspace gate passed 8,938 tests with seven ignored. Windows x64 MSVC cross-target Clippy, source guards, release, editor, live tour, two AI, LAN, all 28 scenarios, 16 save/load cases and the 686-tick long reload passed. Units and scenario seeds 2–7 plus oracle, effects and groups seed 2 matched 728 golden digests and 671 additional Round 80 records.
 
 **Round 98 evidence.** The focused suite passed 4,066 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units and scenario seeds 2–7 plus oracle, effects, groups, app and placement seed 2 matched 743 golden digests and 881 additional Round 80 records.
 
