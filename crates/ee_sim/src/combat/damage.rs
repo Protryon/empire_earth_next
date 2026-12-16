@@ -46,7 +46,6 @@ pub(super) struct DamageSample {
 impl DamageSample {
     fn read(world: &crate::World, class: u64, pair: [u64; 2], call: &EeCombatDamageCall) -> Self {
         use super::store::{player_of_in, stats_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
-        use crate::world::UnitView;
         let [unit, target] = pair;
         let source = unit_of_in(world, unit).unwrap_or_default();
         let victim = unit_of_in(world, target).unwrap_or_default();
@@ -78,11 +77,16 @@ impl DamageSample {
         };
         let mut factor = None;
         if call.form != DAMAGE_DIRECT || call.attack > 0. {
-            factor = super::captured::attack_factor_in(world, unit, target, Some(call.ammo));
+            let mut column = 0;
+            if let Some((input, weapon)) = world
+                .units()
+                .get_by_handle(target)
+                .and_then(|row| super::captured::attack_factor_in(world, unit, row, Some(call.ammo)))
+            {
+                factor = Some(input);
+                column = weapon;
+            }
             input.attack_factor = factor.as_ref().map_or(0., super::attack_factor);
-            let column = UnitView::from_world_handle(world, target)
-                .and_then(|u| u.class_in(world))
-                .map_or(0, |class| class.unit_class().fields.mWeapon);
             input.weapon_factor = data.hit_factors[column as usize][call.weapon as usize];
         }
         let mut elevation = None;

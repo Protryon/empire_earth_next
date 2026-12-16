@@ -1,7 +1,7 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
 use crate::combat::world_views::write_unit_for;
-use crate::units::goal_obj::GoalFile;
+use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalHost as UnitGoalHost, OpHost};
 use crate::world::goal::GoalKind;
@@ -539,22 +539,54 @@ pub(super) fn read_goal<R>(
     owner.inspect(|w| read(GoalRecord::in_world(w, goal)))
 }
 
-/// Clone, patch or clear a body while borrowing the source and destination
-/// together. The caller handles any unit lifecycle callbacks outside this edit.
-pub(super) fn replace_goal(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    source: u64,
+/// Install an already prepared body without fetching the previous record.
+struct GoalBody {
     destination: u64,
-    next: impl FnOnce(GoalRecord<'_>) -> Option<GoalKind>,
-) {
-    owner.update(|w| {
-        let state = next(GoalRecord::in_world(w, source));
-        w.goals_mut().replace_kind_state(destination, state);
-    });
+    state: Option<GoalKind>,
+}
+
+impl GoalMutation for GoalBody {
+    type Pending = ();
+
+    fn prepare_in(self, world: &mut crate::World) {
+        world.goals_mut().replace_kind_state(self.destination, self.state);
+    }
+}
+
+/// Refresh the source after any reference or allocation callbacks and
+/// publish the resulting body before releasing the same world borrow.
+pub(super) enum GoalPatch {
+    CopyGround { source: u64, destination: u64 },
+    Attacker { goal: u64, attacker: u64 },
+    Healee { goal: u64, target: u64 },
+}
+
+impl GoalMutation for GoalPatch {
+    type Pending = ();
+
+    fn prepare_in(self, world: &mut crate::World) {
+        let (destination, state) = match self {
+            Self::CopyGround { source, destination } => {
+                (destination, GoalKind::AttackGround(GoalRecord::in_world(world, source).ground()))
+            }
+            Self::Attacker { goal, attacker } => {
+                let mut state = GoalRecord::in_world(world, goal).attack();
+                state.attacker = attacker;
+                (goal, GoalKind::AttackUnit(state))
+            }
+            Self::Healee { goal, target } => {
+                let mut state = GoalRecord::in_world(world, goal).heal();
+                state.target = target;
+                state.elapsed = 0;
+                (goal, GoalKind::Heal(state))
+            }
+        };
+        world.goals_mut().set_kind_state(destination, state);
+    }
 }
 
 pub(crate) fn set_goal_kind_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, kind: GoalKind) {
-    replace_goal(owner, goal, goal, |_| Some(kind));
+    GoalBody { destination: goal, state: Some(kind) }.commit_for(owner);
 }
 
 pub(super) fn ground_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> GroundGoal {
@@ -602,7 +634,7 @@ pub fn ground_create(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64,
 }
 
 pub fn goal_drop(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) {
-    replace_goal(owner, goal, goal, |_| None);
+    GoalBody { destination: goal, state: None }.commit_for(owner);
 }
 
 #[cfg(test)]

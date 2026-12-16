@@ -3,9 +3,10 @@
 use crate::combat::goal_attack::{self as attack, attack_of_for};
 use crate::combat::goal_heal::{self as heal, heal_of_for, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
-    goal_drop, ground_create, ground_destination, ground_load, ground_of_for, ground_save, read_goal, replace_goal,
-    EeCombatGoalIo, EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
+    goal_drop, ground_create, ground_destination, ground_load, ground_of_for, ground_save, read_goal, EeCombatGoalIo,
+    EeCombatGoalTable, GoalCapture, GoalHost, GoalPatch, TableHost, ACTION_CHECK_RANGE,
 };
+use crate::units::goal_obj::GoalMutation;
 use crate::units::rust_goal::GoalAction;
 
 /// `kGoalAttackUnit`, `kGoalAttackGround`.
@@ -306,9 +307,7 @@ pub fn body<H: GoalHost>(
         GoalAction::Clone => {
             let copy = h.allocate_goal(kind, b != 0);
             if ground {
-                replace_goal(h.session(), goal, copy, |record| {
-                    Some(crate::world::goal::GoalKind::AttackGround(record.ground()))
-                });
+                GoalPatch::CopyGround { source: goal, destination: copy }.commit_for(h.session());
             } else {
                 let x = attack::attack_of_for(h.session(), goal);
                 attack::create(h, copy, x.attacker, x.target, x.convert != 0);
@@ -422,11 +421,7 @@ pub fn body<H: GoalHost>(
         }
         GoalAction::SetPathAttempts => {
             if !ground && a == 0 {
-                replace_goal(h.session(), goal, goal, |record| {
-                    let mut x = record.attack();
-                    x.sidestep = 0;
-                    Some(crate::world::goal::GoalKind::AttackUnit(x))
-                });
+                (goal, attack::Sidestep::Reset).commit_for(h.session());
             }
             0
         }

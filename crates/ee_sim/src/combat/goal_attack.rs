@@ -311,11 +311,8 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
 }
 
 pub fn set_attacker(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, attacker: u64) {
-    super::goal_objects::replace_goal(owner, goal, goal, |record| {
-        let mut r = record.attack();
-        r.attacker = attacker;
-        Some(GoalKind::AttackUnit(r))
-    });
+    use crate::units::goal_obj::GoalMutation;
+    super::goal_objects::GoalPatch::Attacker { goal, attacker }.commit_for(owner);
 }
 
 /// A completed detour also charges eight attempts to the path goal.
@@ -324,6 +321,14 @@ pub enum Sidestep {
     Reset,
     Blocked,
     Completed { path: u64 },
+}
+
+impl crate::units::goal_obj::GoalMutation for (u64, Sidestep) {
+    type Pending = ();
+
+    fn prepare_in(self, world: &mut crate::World) {
+        self.1.apply_in(world, self.0);
+    }
 }
 
 impl Sidestep {
