@@ -1032,10 +1032,9 @@ pub(crate) fn cur_convert(ctx: &CursorRead, index: u32) -> bool {
 }
 
 pub(crate) fn cur_seen(ctx: &CursorRead) -> bool {
-    // SAFETY: live target unit and player
-    {
-        ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(ctx.target as usize as u64, ctx.player as usize as u64, true)
-    }
+    ctx.owner.is_some_and(|owner| {
+        ee_sim::combat::cg_query::is_seen_by_for(owner, ctx.target as usize as u64, ctx.player as usize as u64, true)
+    })
 }
 
 pub(crate) fn cur_can_heal(ctx: &CursorRead) -> bool {
@@ -1056,8 +1055,9 @@ pub(crate) fn cur_cargo_can_attack(ctx: &CursorRead, index: u32, cargo: u32) -> 
 pub(crate) fn picked_seen_by_current(call: &FormCallHead) -> bool {
     let picked = r::unit_handle_opt(call.o.mPicked) as u64;
     let player = es_direct::current_player() as u64;
-    // SAFETY: live picked unit and current player
-    ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(picked, player, true)
+    call.owner
+        .or(call.scope.owner)
+        .is_some_and(|owner| ee_sim::combat::cg_query::is_seen_by_for(owner, picked, player, true))
 }
 
 pub(crate) fn mf_first_selected(call: &mut FormCallHead) -> bool {

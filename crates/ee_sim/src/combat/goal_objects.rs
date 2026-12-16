@@ -49,6 +49,9 @@ impl GoalCapture {
 
 /// Combat goal operations supplied by the simulation or a test host.
 pub trait GoalHost {
+    #[cfg(not(test))]
+    fn session(&self) -> &dyn crate::world::game_hooks::GameWorld;
+
     fn file(&mut self) -> impl GoalFile + '_;
     fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         None
@@ -81,7 +84,7 @@ pub trait GoalHost {
         #[cfg(not(test))]
         {
             use crate::combat::cg_goal::game::{step_for_owner, GoalStepCall};
-            step_for_owner(self.world_owner(), GoalStepCall { kind, unit, goal, target });
+            step_for_owner(self.session(), GoalStepCall { kind, unit, goal, target });
         }
         #[cfg(test)]
         panic!("unexpected step {kind:?} {unit} {goal} {target}")
@@ -90,7 +93,7 @@ pub trait GoalHost {
         #[cfg(not(test))]
         {
             use crate::combat::cg_goal::game::{condition_for_owner, GoalConditionCall};
-            condition_for_owner(self.world_owner(), GoalConditionCall { kind, unit, event, target, goal, class: 0 })
+            condition_for_owner(self.session(), GoalConditionCall { kind, unit, event, target, goal, class: 0 })
         }
         #[cfg(test)]
         panic!("unexpected condition {kind:?} {unit} {event} {target} {goal}")
@@ -243,14 +246,14 @@ pub trait GoalHost {
     }
     fn attack_position(&mut self, attacker: u64, target: u64, firing: bool, point: &mut [f32; 3]) {
         #[cfg(not(test))]
-        crate::combat::cg_query::attack_position_for(self.world_owner(), firing, (attacker, target), point);
+        crate::combat::cg_query::attack_position_for(self.session(), firing, (attacker, target), point);
         #[cfg(test)]
         panic!("unexpected attack position {attacker} {target} {firing} {point:?}")
     }
     fn can_reach(&mut self, unit: u64, tile: [i32; 2]) -> bool {
         #[cfg(not(test))]
         return crate::units::cu_world::can_reach_tile(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game::for_owner(self.session()),
             unit,
             tile[0].into(),
             tile[1].into(),
@@ -266,7 +269,10 @@ pub trait GoalHost {
     }
     fn release_heal_effect(&mut self, unit: u64) {
         #[cfg(not(test))]
-        crate::units::cu_small::release_heal_effect(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_small::release_heal_effect(
+            &mut crate::units::cu_body::game::Game::for_owner(self.session()),
+            unit,
+        );
         #[cfg(test)]
         panic!("unexpected heal release {unit}")
     }
@@ -365,6 +371,11 @@ fn linked_parts(w: &crate::World, u: &UnitView<'_>) -> u8 {
 }
 
 impl GoalHost for TableHost<'_> {
+    #[cfg(not(test))]
+    fn session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.1
+    }
+
     fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         Some(self.1)
     }

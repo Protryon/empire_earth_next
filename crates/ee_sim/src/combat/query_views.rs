@@ -258,12 +258,12 @@ mod tests {
 mod live {
     use super::EeCombatQueryHost;
     use crate::combat::cg_query::*;
-    use crate::combat::world_views::{inspect_or_global, read_unit_for, stats_in};
+    use crate::combat::world_views::{read_unit_for, stats_in};
     use crate::world::UnitView;
     type Host<'a> = EeCombatQueryHost<'a>;
 
     fn inspect<R>(h: &Host<'_>, f: impl FnOnce(&crate::World) -> R) -> R {
-        inspect_or_global(h.owner, f)
+        h.owner.inspect(f)
     }
 
     // Copy the context handles before calling any nested query.
@@ -313,12 +313,17 @@ mod live {
     pub(super) fn path_attempts(h: &Host<'_>, _object: u64) -> u32 {
         let Some(ctx) = h.ctx else { return 0 };
         let goal = ctx.borrow().goal;
-        crate::units::goal_obj::goal_path_attempts(goal) as u32
+        h.owner.inspect(|w| crate::units::goal_obj::goal_path_attempts_in(w, goal) as u32)
     }
 
     pub(super) fn can_reach_unit(h: &Host<'_>, object: u64) -> bool {
         source(h).is_some_and(|unit| {
-            crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), unit, object, false)
+            crate::units::cu_small::reach(
+                &mut crate::units::cu_body::game::Game::for_owner(h.owner),
+                unit,
+                object,
+                false,
+            )
         })
     }
 
@@ -329,7 +334,7 @@ mod live {
     pub(super) fn target_ignored(h: &Host<'_>, object: u64) -> bool {
         source(h).is_some_and(|unit| {
             crate::units::cu_small::is_target_ignored(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(h.owner),
                 unit,
                 object,
                 true,
@@ -384,8 +389,8 @@ mod live {
         source(h).map_or(0., |unit| hit_distance_squared_for(h.owner, unit, object, (-10000., -10000.)))
     }
 
-    pub(super) fn weapon_tag_count(_: &Host<'_>, object: u64) -> u32 {
-        let model = crate::units::host_fwd::unit_model_state(object);
+    pub(super) fn weapon_tag_count(h: &Host<'_>, object: u64) -> u32 {
+        let model = crate::units::host_fwd::unit_model_state(h.owner, object);
         let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
         part.tag_count.unwrap_or(0) as u32
     }
@@ -433,7 +438,7 @@ mod live {
     }
 
     pub(super) fn ignored_count(h: &Host<'_>, object: u64) -> u32 {
-        read_unit_for(h.owner, object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
+        read_unit_for(Some(h.owner), object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
     }
 
     pub(super) fn class_max_velocity(h: &Host<'_>, object: u64) -> f32 {
@@ -451,7 +456,7 @@ mod live {
     }
 
     pub(super) fn targets_enemies(h: &Host<'_>, object: u64) -> bool {
-        read_unit_for(h.owner, object, |u| {
+        read_unit_for(Some(h.owner), object, |u| {
             crate::world::unit_fields::behavior_fields(u.complex.mBehavior).is_some_and(|b| b.mCanTargetEnemies)
         })
         .unwrap_or(false)
@@ -472,8 +477,8 @@ mod live {
         inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mAmmunition)).unwrap_or_default()
     }
 
-    pub(super) fn turret_parts(_: &Host<'_>, object: u64) -> u32 {
-        let model = crate::units::host_fwd::unit_model_state(object);
+    pub(super) fn turret_parts(h: &Host<'_>, object: u64) -> u32 {
+        let model = crate::units::host_fwd::unit_model_state(h.owner, object);
         model.assets.graphics.turret_count(model.handle) as u32
     }
 
@@ -512,7 +517,7 @@ mod live {
         if h.ctx.is_none() {
             return 0;
         }
-        read_unit_for(h.owner, object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
+        read_unit_for(Some(h.owner), object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
     }
 
     pub(super) fn lead_speeds(h: &Host<'_>, attacker: u64, target: u64) -> (f32, f32) {

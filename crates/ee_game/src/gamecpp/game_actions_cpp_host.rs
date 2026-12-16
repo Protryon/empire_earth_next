@@ -214,7 +214,7 @@ mod sys {
     pub(crate) use crate::screens::civ_whole_ffi::apply_player_civilization;
     pub(crate) use crate::screens::single_player_ffi::ee_screens_valid_name;
 
-    pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
+    pub(crate) use ee_sim::combat::cg_query::is_seen_by_for;
     pub(crate) use ee_sim::units::player_events::ee_units_events_next;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
 }
@@ -326,7 +326,7 @@ pub(crate) fn ga(
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_SEEN) => {
             #[cfg(not(test))]
             {
-                i64::from(sys::ee_units_cgq_is_seen_by(p as u64, cur_pl() as u64, true))
+                i64::from(owner.is_some_and(|owner| sys::is_seen_by_for(owner, p as u64, cur_pl() as u64, true)))
             }
             #[cfg(test)]
             0

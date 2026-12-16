@@ -53,10 +53,8 @@ pub enum EeFixtureOp {
     Distance,
     /// the continents let unit h reach tile (i0, i1)
     CanGetTo = 32,
-    /// EEIsSeenBy(unit h, player h2, true)
-    SeenBy,
     /// unit h's class has the action kActionGetNextPatrolPoint
-    PatrolAction,
+    PatrolAction = 34,
     /// unit h's nearest town's patrol route: its point nearest the unit -> the point's id and h2 the route, -1 none
     NearestRoute,
     /// goal h -> its kind; i0 the class (0 gather, 1 location, 2 attack, 3 ground, 4 patrol, 5 build, 6 explore,

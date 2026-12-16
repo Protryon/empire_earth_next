@@ -1134,9 +1134,11 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
     } else if is(kind::CAL_K_DROP_OBJECT, 1) {
         // the dropped unit next to the target, attacking it
         let dropper = complex(caster_unit);
-        let mut at = Ge3DPoint::default();
+        let mut point = [0.; 3];
         let drop_target =
-            crate::gamecpp::gameops_direct::combat_find_drop(dropper, &[pa(target_unit), ptr(&mut at)], &[]) as usize;
+            ee_sim::combat::cg_query::find_drop_location_for(r.owner, dropper as u64, target_unit as u64, &mut point)
+                as usize;
+        let at = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
         let class = crate::tech_tree::objects::class_at(klass(kl).mUnitClassIndex as i64);
         let player = player_id(unit_player(dropper));
         let u = crate::gamecpp::gameops_direct::uc_create_unit(

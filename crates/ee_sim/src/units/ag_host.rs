@@ -241,7 +241,7 @@ impl AgHost for AgGame<'_> {
     fn seen_by(&mut self, target: u64, player: u64) -> bool {
         // `EECombatIsSeenBy(target, player, true)` (cg_query.rs)
         // SAFETY: a live unit and player
-        crate::combat::cg_query::ee_units_cgq_is_seen_by(target, player, true)
+        crate::combat::cg_query::is_seen_by_for(self.owner, target, player, true)
     }
     fn can_priest_convert(&mut self, u: u64, target: u64) -> bool {
         crate::units::uu_body::game::can_priest_convert(self.owner, u, target)

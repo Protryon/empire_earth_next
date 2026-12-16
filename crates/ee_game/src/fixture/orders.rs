@@ -717,8 +717,10 @@ fn can_gather(
     })
 }
 
-fn seen_by(unit: &UnitView, player: &PlayerView) -> bool {
-    Call::new(Op::SeenBy).h(unit.handle()).h2(player.handle()).go() != 0
+fn seen_by(scope: &crate::sim_world::WorldScope, unit: &UnitView, player: &PlayerView) -> bool {
+    scope
+        .owner
+        .is_some_and(|owner| ee_sim::combat::cg_query::is_seen_by_for(owner, unit.handle(), player.handle(), true))
 }
 
 /// Gather: the world player's resource nearest `worker` that it could gather were its tile in view and that it can
@@ -815,7 +817,7 @@ fn choose(scope: &crate::sim_world::WorldScope, kind: i32, plan: &mut OrderPlan)
                 || owner.map_or(0, |p| p.id()) != 0
                 || u.resource_amount() <= 0
                 || u.class().map_or(0, |c| c.family()) == EE_FIXTURE_FAMILY_ANIMAL
-                || !seen_by(&u, &player)
+                || !seen_by(scope, &u, &player)
                 || !{
                     let (x, y) = u.tile_xy();
                     can_gather(scope, &worker, &u, x, y, false)
@@ -973,7 +975,7 @@ fn scout(kind: i32, plan: &mut OrderPlan) {
             let player = scope.view().and_then(|w| w.current_player());
             match (unit, worker, player) {
                 (Some(u), Some(w), Some(p)) => {
-                    u.resource_amount() > 0 && seen_by(&u, &p) && can_gather(scope, &w, &u, x, y, false)
+                    u.resource_amount() > 0 && seen_by(scope, &u, &p) && can_gather(scope, &w, &u, x, y, false)
                 }
                 _ => false,
             }

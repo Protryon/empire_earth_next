@@ -1262,7 +1262,7 @@ pub trait UcHost {
     fn seen_by_current(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_query::seen_by_current(self.session_owner(), unit)
+            crate::combat::cg_query::seen_by_current(self.session_owner().expect("visibility requires a session"), unit)
         }
         #[cfg(test)]
         panic!("unexpected visibility query on unit {unit}");
@@ -1318,6 +1318,7 @@ pub trait UcHost {
             let mut params = [0.; 3];
             let [volume, pan, pitch] = &mut params;
             crate::units::uck_dispatch::game::sound_params(
+                self.session_owner().expect("unit sound requires a session"),
                 [class, unit, sound],
                 &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
             );
@@ -1421,7 +1422,11 @@ pub trait UcHost {
     fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_query::heal_in_range_for(self.session_owner(), unit, target)
+            crate::combat::cg_query::heal_in_range_for(
+                self.session_owner().expect("healing requires a session"),
+                unit,
+                target,
+            )
         }
         #[cfg(test)]
         panic!("unexpected range query on {unit} for {target}");

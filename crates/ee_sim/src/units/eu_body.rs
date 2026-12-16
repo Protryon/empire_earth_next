@@ -426,12 +426,6 @@ pub mod game {
             .unwrap_or_default();
         nearest_footprint_tile(source, target, size)
     }
-
-    pub(crate) fn run_nearest_footprint_tile(unit: u64, other: u64) -> (i32, i32) {
-        let (_, x, y) = (&crate::astar::world_view::RegisteredWorld as &dyn GameWorld)
-            .inspect(|world| nearest_tile_in(world, (unit, other)));
-        (x as i32, y as i32)
-    }
 }
 
 #[cfg(test)]

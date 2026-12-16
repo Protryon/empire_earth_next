@@ -131,7 +131,7 @@ pub(crate) mod game {
     use crate::combat::capture_fold::{
         EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,
     };
-    use crate::combat::world_views::{read_world, unit_id_in};
+    use crate::combat::world_views::unit_id_in;
     use crate::world::UnitView;
 
     /// A unit's id through the units arena (0 for no unit), resolved against `w`.
@@ -271,15 +271,12 @@ pub(crate) mod game {
         pub extra: [u32; 3],
     }
 
-    pub(crate) fn capture_read_for(world_owner: Option<&dyn crate::world::game_hooks::GameWorld>, cap: ReadCapture) {
+    pub(crate) fn capture_read_for(world_owner: &dyn crate::world::game_hooks::GameWorld, cap: ReadCapture) {
         let e = cap.extra;
         let sample = |w: &crate::World| {
             w.shared.recording.active().then(|| (w.shared.recording.clone(), id_in(w, cap.unit), id_in(w, cap.target)))
         };
-        let Some((owner, unit_id, target_id)) = (match world_owner {
-            Some(owner) => owner.inspect(sample),
-            None => read_world(sample),
-        }) else {
+        let Some((owner, unit_id, target_id)) = world_owner.inspect(sample) else {
             return;
         };
         let head = [cap.func, unit_id, target_id, cap.result as u32];

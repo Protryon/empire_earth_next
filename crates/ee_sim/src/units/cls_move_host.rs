@@ -245,8 +245,7 @@ impl MoveHost for ClsGame<'_> {
         // units round 19 (was the C++ case over EEFOFindNewTargetInMeleeRange): `EEFindNewTarget(the melee screen of
         // (unit, target), attack, unit, its tile, 1, target && target's class mIsWall, 1)`
         use crate::units::uu_search::{game::find_new_target_screened, TargetScreen};
-        let range =
-            crate::combat::cg_query::hit_distance_squared_for(Some(self.owner), unit, target, (-10000.0, -10000.0));
+        let range = crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, (-10000.0, -10000.0));
         let (publication, (x, y), wall) = super::uu_cases::read_records_in(self.owner, |view| {
             let world = view.0;
             let tile = rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));

@@ -99,8 +99,14 @@ pub(super) fn conversion_cost_and_trace(
     (trace.conversion_cost(&input), trace)
 }
 
-pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::units::uc_rest::SoundOuts<'_>) {
-    base_sound(&mut crate::units::uc_body::game::Game::default(), class, unit, sound, outs);
+pub(super) fn air_sound(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    sound: u64,
+    outs: &mut crate::units::uc_rest::SoundOuts<'_>,
+) {
+    base_sound(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, sound, outs);
     crate::units::uu_ffi::doppler_pitch(unit, *outs.volume, outs.pitch, false);
 }
 

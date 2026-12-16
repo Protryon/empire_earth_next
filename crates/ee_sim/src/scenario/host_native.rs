@@ -65,7 +65,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::UnitSeenBy(a, b) => {
             let u = scene.saved_unit(a, |_, handle| handle);
             let player = scene.player(b as usize).unwrap_or(0);
-            crate::combat::cg_query::is_seen_by_for(scene.owner, u, player, false) as i64
+            crate::combat::cg_query::is_seen_by_for(scene.owner(), u, player, false) as i64
         }
         ScenarioRead::ChatContains => {
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);

@@ -137,15 +137,11 @@ pub(crate) fn goal_fwd(
                         .query_in(w, crate::units::player_units::Roster::OwnerOf(a))
                 }) as i64
             }
-            GoalOp::FacesTarget => i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(
-                Some(world_owner),
-                class_of(a),
-                a,
-                b,
-                false,
-            )),
+            GoalOp::FacesTarget => {
+                i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(world_owner, class_of(a), a, b, false))
+            }
             GoalOp::FacesPoint => i64::from(crate::units::ucn_noted::ee_units_ucn_faces_point(
-                Some(world_owner),
+                world_owner,
                 class_of(a),
                 a,
                 io.f[0],
@@ -203,7 +199,7 @@ pub(crate) fn goal_fwd(
                 }
             }
             GoalOp::InContactRange => {
-                i64::from(crate::combat::cg_query::in_contact_range_for(Some(world_owner), a, b, io.f[0]))
+                i64::from(crate::combat::cg_query::in_contact_range_for(world_owner, a, b, io.f[0]))
             }
             GoalOp::FindNearbyTarget => {
                 crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(world_owner), a)
@@ -414,7 +410,7 @@ pub(crate) fn goal_fwd(
                 io.i[3] = out_unit[1] as i64;
                 0
             }
-            GoalOp::GateSidePart => i64::from(crate::combat::cg_context::side_part(a)?),
+            GoalOp::GateSidePart => i64::from(crate::combat::cg_context::side_part_for(world_owner, a)?),
             // area `a`'s `GetHullBounds()`' sides; `GetContinentAt(a)` as an area
             GoalOp::AreaTop | GoalOp::AreaBottom | GoalOp::AreaLeft | GoalOp::AreaRight => {
                 let read = |w: &crate::World| {

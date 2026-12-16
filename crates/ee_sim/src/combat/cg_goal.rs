@@ -29,7 +29,7 @@ pub(crate) mod game {
         cg_view,
         goals::{self, Actions, CombatGoal, Triggers},
         store,
-        world_views::{inspect_or_global, stats_in, write_unit_for},
+        world_views::{stats_in, write_unit_for},
     };
     use crate::units::{cu_body::game::Game, ucn_noted};
     use crate::world::game_hooks::GameWorld;
@@ -54,7 +54,7 @@ pub(crate) mod game {
     }
 
     struct Context<'a> {
-        owner: Option<&'a dyn GameWorld>,
+        owner: &'a dyn GameWorld,
         kind: CombatGoal,
         unit: u64,
         goal: u64,
@@ -63,22 +63,22 @@ pub(crate) mod game {
         impact: u64,
     }
 
-    fn class_of(owner: Option<&dyn GameWorld>, unit: u64) -> Option<u64> {
-        inspect_or_global(owner, |w| UnitView::from_world_handle(w, unit)?.class_in(w).map(|k| k.handle()))
+    fn class_of(owner: &dyn GameWorld, unit: u64) -> Option<u64> {
+        owner.inspect(|w| UnitView::from_world_handle(w, unit)?.class_in(w).map(|k| k.handle()))
     }
-    fn complex_of(owner: Option<&dyn GameWorld>, target: u64) -> u64 {
-        inspect_or_global(owner, |w| UnitView::from_world_handle(w, target).map_or(0, |t| t.complex_unit_handle_in(w)))
+    fn complex_of(owner: &dyn GameWorld, target: u64) -> u64 {
+        owner.inspect(|w| UnitView::from_world_handle(w, target).map_or(0, |t| t.complex_unit_handle_in(w)))
     }
 
     impl Context<'_> {
         fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
-            inspect_or_global(self.owner, f)
+            self.owner.inspect(f)
         }
         fn target(&self) -> u64 {
             if self.kind == CombatGoal::Heal {
-                crate::combat::goal_heal::heal_target_for(self.owner, self.goal)
+                crate::combat::goal_heal::heal_target_for(Some(self.owner), self.goal)
             } else {
-                crate::combat::goal_attack::attack_of_for(self.owner, self.goal).target
+                crate::combat::goal_attack::attack_of_for(Some(self.owner), self.goal).target
             }
         }
         fn faces_target(&self, target: u64, tolerance: bool) -> bool {
@@ -106,7 +106,7 @@ pub(crate) mod game {
         fn in_reach(&mut self) -> bool {
             crate::units::u12a_small::is_in_reach(
                 Default::default(),
-                &mut self.owner.map_or_else(Game::default, Game::for_owner),
+                &mut Game::for_owner(self.owner),
                 self.unit,
                 self.target(),
             )
@@ -141,12 +141,7 @@ pub(crate) mod game {
             })
         }
         fn bordering(&mut self) -> bool {
-            crate::units::cu_small::reach(
-                &mut self.owner.map_or_else(Game::default, Game::for_owner),
-                self.unit,
-                self.target(),
-                true,
-            )
+            crate::units::cu_small::reach(&mut Game::for_owner(self.owner), self.unit, self.target(), true)
         }
         fn line_blocked(&mut self) -> bool {
             crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target())
@@ -164,7 +159,7 @@ pub(crate) mod game {
             match self.kind {
                 CombatGoal::Heal => i32::from(heal_location_condition(
                     self.event,
-                    || GeTransformation { m: cg_view::cg_location_for(self.owner, self.unit) },
+                    || GeTransformation { m: cg_view::cg_location_for(Some(self.owner), self.unit) },
                     |m| cg_view::cg_set_transformation(self.unit, m),
                 )),
                 CombatGoal::Torpedo => condition_for_owner(
@@ -178,30 +173,22 @@ pub(crate) mod game {
                         class: self.class,
                     },
                 ),
-                CombatGoal::Missile | CombatGoal::Projectile => crate::units::cls_host::ee_units_cls_base_condition(
-                    self.owner.expect("projectile condition requires the firing session"),
-                    self.class,
-                    self.unit,
-                    self.event,
-                ),
+                CombatGoal::Missile | CombatGoal::Projectile => {
+                    crate::units::cls_host::ee_units_cls_base_condition(self.owner, self.class, self.unit, self.event)
+                }
                 CombatGoal::AttackGround | CombatGoal::AttackUnit => {
                     unreachable!("attack goals have no class condition")
                 }
             }
         }
         fn can_reach_tile(&mut self) -> bool {
-            let p = crate::combat::goal_objects::ground_target_point_for(self.owner, self.goal);
+            let p = crate::combat::goal_objects::ground_target_point_for(Some(self.owner), self.goal);
             let (x, y) = ground_tile(p.x, p.y);
-            crate::units::cu_world::can_reach_tile(
-                &mut self.owner.map_or_else(Game::default, Game::for_owner),
-                self.unit,
-                x,
-                y,
-            )
+            crate::units::cu_world::can_reach_tile(&mut Game::for_owner(self.owner), self.unit, x, y)
         }
         fn faces_point(&mut self) -> bool {
             class_of(self.owner, self.unit).is_some_and(|class| {
-                let p = crate::combat::goal_objects::ground_target_point_for(self.owner, self.goal);
+                let p = crate::combat::goal_objects::ground_target_point_for(Some(self.owner), self.goal);
                 ucn_noted::ee_units_ucn_faces_point(self.owner, class, self.unit, p.x, p.y, true)
             })
         }
@@ -218,10 +205,7 @@ pub(crate) mod game {
             .unwrap_or(false)
         }
         fn impact_unit(&mut self) -> bool {
-            self.impact = ucn_noted::ee_units_ucn_impact_unit(
-                self.owner.expect("projectile impact requires the firing session"),
-                self.unit,
-            );
+            self.impact = ucn_noted::ee_units_ucn_impact_unit(self.owner, self.unit);
             self.impact != 0
         }
         fn targetable(&mut self) -> bool {
@@ -232,25 +216,15 @@ pub(crate) mod game {
             ) != 0
         }
         fn ground_impact(&mut self) -> bool {
-            crate::units::uck_dispatch::game::check_impact(
-                self.owner.expect("projectile impact requires the firing session"),
-                self.class,
-                self.unit,
-                false,
-            )
+            crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, false)
         }
         fn water_impact(&mut self) -> bool {
-            crate::units::uck_dispatch::game::check_impact(
-                self.owner.expect("projectile impact requires the firing session"),
-                self.class,
-                self.unit,
-                true,
-            )
+            crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, true)
         }
     }
     impl Actions for Context<'_> {
         fn physics_action(&mut self, action: i32) {
-            write_unit_for(self.owner, self.unit, |u| u.complex.mCurrentPhysicsAction = action as u32);
+            write_unit_for(Some(self.owner), self.unit, |u| u.complex.mCurrentPhysicsAction = action as u32);
         }
         fn faces(&mut self) -> bool {
             self.faces_target(self.target(), false)
@@ -262,7 +236,7 @@ pub(crate) mod game {
         }
         fn set_animation(&mut self, index: i32) {
             crate::units::cu_body::set_animation(
-                &mut self.owner.map_or_else(Game::default, Game::for_owner),
+                &mut Game::for_owner(self.owner),
                 self.unit,
                 i64::from(index),
                 -1,
@@ -295,36 +269,32 @@ pub(crate) mod game {
         }
         fn fire_shot(&mut self) {
             if let Some(class) = class_of(self.owner, self.unit) {
-                ucn_noted::ee_units_ucn_fire_shot(
-                    self.owner.expect("combat step requires a firing session"),
-                    class,
-                    self.unit,
-                );
+                ucn_noted::ee_units_ucn_fire_shot(self.owner, class, self.unit);
             }
         }
         fn reload_timer(&mut self, time: i32) {
             crate::units::cu_world::refresh_reload_timer(
-                self.owner,
+                Some(self.owner),
                 self.unit,
                 crate::combat::world::ReloadSource::Goal(time),
             );
         }
         fn search_timer(&mut self, time: i32) {
-            write_unit_for(self.owner, self.unit, |u| {
+            write_unit_for(Some(self.owner), self.unit, |u| {
                 if u.complex.mTargetSearchTimer != time {
                     u.complex.mTargetSearchTimer = time;
                 }
             });
         }
         fn path_attempts(&mut self, count: i32) {
-            crate::units::goal_calls::ee_units_goal_set_path_attempts(self.goal, count);
+            crate::units::goal_calls::set_path_attempts_for(self.owner, self.goal, count);
         }
     }
 
-    pub(crate) fn condition_for_owner(owner: Option<&dyn GameWorld>, call: GoalConditionCall) -> i32 {
+    pub(crate) fn condition_for_owner(owner: &dyn GameWorld, call: GoalConditionCall) -> i32 {
         let GoalConditionCall { kind, unit, event, target, goal, class } = call;
         let mut record = goals::EeCombatConditionIn::default();
-        let recording = inspect_or_global(owner, |w| {
+        let recording = owner.inspect(|w| {
             let complex = if target == 0 {
                 0
             } else {
@@ -341,7 +311,7 @@ pub(crate) mod game {
             w.shared.recording.active().then(|| w.shared.recording.clone())
         });
         if kind == CombatGoal::AttackUnit {
-            let attack = crate::combat::goal_attack::attack_of_for(owner, goal);
+            let attack = crate::combat::goal_attack::attack_of_for(Some(owner), goal);
             record.goal_tile = attack.tile;
             record.convert = i32::from(attack.convert != 0);
         }
@@ -357,10 +327,10 @@ pub(crate) mod game {
         out.result
     }
 
-    pub(crate) fn step_for_owner(owner: Option<&dyn GameWorld>, call: GoalStepCall) {
+    pub(crate) fn step_for_owner(owner: &dyn GameWorld, call: GoalStepCall) {
         let GoalStepCall { kind, unit, goal, target } = call;
         let mut record = goals::EeCombatStepIn::default();
-        let recording = inspect_or_global(owner, |w| {
+        let recording = owner.inspect(|w| {
             store::fill_step(w, &mut record, kind as i32, unit, target);
             w.shared.recording.active().then(|| w.shared.recording.clone())
         });

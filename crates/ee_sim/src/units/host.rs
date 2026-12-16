@@ -901,7 +901,7 @@ pub mod game {
         fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
             // `EECombatIsSeenBy(UnitOf(unit), player, true)` (cg_query.rs)
             // SAFETY: a registered unit and a live player
-            crate::combat::cg_query::ee_units_cgq_is_seen_by(self.by_id(unit), player.0 as u64, true)
+            crate::combat::cg_query::is_seen_by_for(self.owner, self.by_id(unit), player.0 as u64, true)
         }
         fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
             let object = self.by_id(unit);

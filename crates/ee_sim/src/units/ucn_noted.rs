@@ -571,7 +571,7 @@ pub(crate) fn tiles_level(owner: &dyn crate::world::game_hooks::GameWorld, tiles
 
 /// FacesTarget owns the query record, including its nested FacesPoint.
 pub fn ee_units_ucn_faces_target(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     unit: u64,
     target: u64,
@@ -579,20 +579,9 @@ pub fn ee_units_ucn_faces_target(
 ) -> bool {
     use crate::units::uc_body::game::Game;
     let capture = CaptureScope::default().in_query();
-    let faces = match owner {
-        Some(owner) => {
-            let mut host = Game::for_owner(owner);
-            host.capture = capture;
-            crate::units::uc_rest::faces_target(&mut host, class, unit, target, tolerance)
-        }
-        None => crate::units::uc_rest::faces_target(
-            &mut Game { capture, ..Default::default() },
-            class,
-            unit,
-            target,
-            tolerance,
-        ),
-    };
+    let mut host = Game::for_owner(owner);
+    host.capture = capture;
+    let faces = crate::units::uc_rest::faces_target(&mut host, class, unit, target, tolerance);
     capture_read_for(
         owner,
         ReadCapture {
@@ -609,7 +598,7 @@ pub fn ee_units_ucn_faces_target(
 
 /// Standalone point queries record the point and tolerance.
 pub fn ee_units_ucn_faces_point(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     unit: u64,
     x: f32,
@@ -620,7 +609,7 @@ pub fn ee_units_ucn_faces_point(
 }
 
 pub(crate) fn faces_point(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     scope: CaptureScope,
     class: u64,
     unit: u64,
@@ -698,10 +687,8 @@ pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
 /// with the shot's target.
 pub fn ee_units_ucn_fire_shot(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
     use crate::combat::cg_query as q;
-    crate::combat::cg_context::with_stored_query_for(Some(owner), unit, class, |h| {
-        crate::combat::world::fire_shot(h, unit)
-    });
-    let target = q::shot_target_for(Some(owner), unit);
+    crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::fire_shot(h, unit));
+    let target = q::shot_target_for(owner, unit);
     use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
     capture_x_action_for(owner, XActionCapture { func: q::EE_COMBAT_XA_FIRE_SHOT, unit, target, before: 0 });
 }
@@ -718,9 +705,7 @@ pub fn ee_units_ucn_attacked(owner: &dyn crate::world::game_hooks::GameWorld, cl
             .and_then(|id| units.get(id))
             .map_or(0, |u| u.rts.mUnitID)
     });
-    crate::combat::cg_context::with_stored_query_for(Some(owner), unit, class, |h| {
-        crate::combat::world::attacked(h, unit)
-    });
+    crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::attacked(h, unit));
     capture_x_action_for(
         owner,
         XActionCapture { func: crate::combat::cg_query::EE_COMBAT_XA_ATTACKED, unit, target: 0, before },
