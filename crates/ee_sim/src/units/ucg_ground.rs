@@ -16,8 +16,8 @@ use ee_base::math::um::floor;
 const UNIT_TYPE_RADIO_MAN: u32 = 0x2ef;
 const UNIT_TYPE_PARATROOPER_PLANE: u32 = 0x2e1;
 const ACTION_FLY: u32 = 1006;
+#[cfg(test)]
 const ACTION_RESOURCES_ROTTING: u32 = 6001;
-const ACTION_UNIT_ROTTING: u32 = 6002;
 #[cfg(test)]
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `3.1415927f` (the paratroop plane's yaw)
@@ -182,12 +182,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit:
 /// `UpdateResourceUnit(unit)`: a fish's orbitals; its resources rot, or a rotting unit counts its time down.
 pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     h.advance_orbitals(unit);
-    let command = h.unit_command(unit);
-    if command == ACTION_RESOURCES_ROTTING {
-        h.decay_resources(unit);
-    } else if command == ACTION_UNIT_ROTTING {
-        h.advance_rot(unit);
-    }
+    h.advance_decay(unit, Decay::BodyOrResources);
 }
 
 #[cfg(not(test))]

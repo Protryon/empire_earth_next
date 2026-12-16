@@ -24,6 +24,7 @@ const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
 const ACTION_ATTACK_LOCATION: u32 = 2002;
 const ACTION_TRACK_ENEMY_UNIT: u32 = 2011;
 const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
+#[cfg(test)]
 const ACTION_UNIT_ROTTING: u32 = 6002;
 const ACTION_RESOURCES_ROTTING: u32 = 6001;
 const ACTION_CONVERT_ENEMY_UNIT: u32 = 2004;
@@ -111,7 +112,9 @@ pub trait UcbRust {
     fn runway(&mut self, unit: u64) -> ([i32; 2], i32);
     #[cfg(test)]
     fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool);
+    #[cfg(test)]
     fn disabled(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn moving(&mut self, unit: u64) -> bool;
     fn turn_turrets(&mut self, unit: u64);
     fn converting(&mut self, unit: u64) -> bool;
@@ -616,12 +619,12 @@ fn is_firing_command(command: u32, track: bool) -> bool {
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
 /// attack frame; disabled ones and standing foundations skipped.
 pub fn update_armed<H: TickHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let (frame, physics) = if let Some((t, physics)) = h.armed_tick(class, unit) {
-        if t.skip_armed() {
-            return;
-        }
-        (t.frame, physics)
-    } else {
+    #[cfg(not(test))]
+    let Some((frame, physics)) = h.start_tick(class, unit, TickStart::Armed) else {
+        return;
+    };
+    #[cfg(test)]
+    let (frame, physics) = {
         let frame = h.animation_frame(unit);
         if h.disabled(unit) && h.living(unit) {
             return;
@@ -640,11 +643,9 @@ pub fn update_armed<H: TickHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit:
     h.advance_combat_timers(unit);
     let attack = crate::units::uc_anim::animate(h, class, unit);
     crate::units::uc_body::refresh_sound(h, class, unit);
-    let command = h.unit_command(unit);
+    let command = h.advance_decay(unit, Decay::Body);
     if is_firing_command(command, true) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame);
-    } else if command == ACTION_UNIT_ROTTING {
-        h.advance_rot(unit);
     }
 }
 
@@ -667,15 +668,13 @@ pub fn priest_update<H: BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u
         crate::units::uc_anim::regenerate(h, class, unit);
     }
     h.regenerate_power(class, unit);
-    let command = h.unit_command(unit);
+    let command = h.advance_decay(unit, Decay::Body);
     if is_firing_command(command, false) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame);
     } else if command == ACTION_CONVERT_ENEMY_UNIT {
         return true;
     } else if command == ACTION_RESOURCES_ROTTING {
         return false;
-    } else if command == ACTION_UNIT_ROTTING {
-        h.advance_rot(unit);
     }
     if h.converting(unit) {
         h.edit_unit(unit, UnitEdit::ClearConversionStart);
@@ -1007,12 +1006,6 @@ pub(crate) mod game {
                 let [x, y] = tile(world, unit);
                 uu_cloak::space_dock_yaw(&mut world, x.wrapping_add(1), y.wrapping_add(1))
             })
-        }
-        fn disabled(&mut self, unit: u64) -> bool {
-            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mIsDisabled).unwrap_or(false)
-        }
-        fn moving(&mut self, unit: u64) -> bool {
-            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mCurrentPhysicsAction == 2).unwrap_or(false)
         }
         fn turn_turrets(&mut self, unit: u64) {
             self.update_turrets(unit);
