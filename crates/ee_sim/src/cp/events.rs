@@ -229,7 +229,8 @@ fn resources_near_town<H: PlayerHost + ?Sized>(h: &mut H, town: Tile, any: bool)
 pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
     let layout = h.layout();
     let range = layout.drop_off_distance;
-    let water = water_map(layout.map_flags.unwrap_or_default());
+    let flags = layout.map_flags.unwrap_or_default();
+    let water = water_map(flags);
     let town = layout.town();
     if !h.has_player0() || town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
         return;
