@@ -5,7 +5,7 @@ use crate::world::UnitView;
 #[cfg(not(test))]
 use crate::world::{ClassView, WorldView};
 #[derive(Clone, Copy)]
-pub(crate) struct UnitQueries<U = u64> {
+pub struct UnitQueries<U = u64> {
     pub unit: U,
     pub class: u64,
 }
@@ -113,7 +113,7 @@ impl UnitMembership {
 #[derive(Clone, Copy)]
 pub(super) struct OrderId(u32);
 
-pub(crate) trait UnitAddress: Copy {
+pub trait UnitAddress: Copy {
     fn handle(self, world: &crate::World) -> u64;
 }
 impl UnitAddress for u64 {
