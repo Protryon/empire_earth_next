@@ -43,7 +43,6 @@ pub enum SingleSelection {
 pub enum ResourceChange {
     Add,
     Take,
-    Trade,
     Tribute { received: bool },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +80,6 @@ pub enum PlayerCommand {
     LockCiv,
     Remove,
     RemoveImprovement { category: i64, item: i64 },
-    UpdateHelp,
     UpdateJit,
     PatrolGroup { unit_id: i64 },
 }
@@ -135,7 +133,6 @@ pub enum MessageSound {
 }
 
 const SLOT_NONE: u8 = 0xff;
-const RESOURCE_GOLD: i64 = 5;
 const UNIT_TYPE_GRANARY: u32 = 0x34;
 const UNIT_TYPE_AIRPORT: u32 = 0x42;
 const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
@@ -330,7 +327,6 @@ pub trait MsgHost {
     #[cfg(test)]
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R;
 
-    #[cfg(not(test))]
     fn simulation_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     #[cfg(not(test))]
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
@@ -1302,35 +1298,9 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
                 );
             }
         }
-        // EEMExchangeResources (0x4be3b1): 100 of a resource sold for gold or bought with gold at the market
-        // price, once or five times (partly when short), the traded amount tallied; the help refreshed
         t::EXCHANGE_RESOURCES => {
-            let p = b.sender();
-            let (sell, resource) = (b.m.u8(1), b.m.i32(2) as i64);
-            let count = if b.m.u8(3) != 0 { 5 } else { 1 };
-            for _ in 0..count {
-                let (price, have) = b.h.inspect(|v| {
-                    (
-                        i64::from(v.price(p as usize, resource as i32, sell != 0)),
-                        i64::from(v.resource(p, (if sell != 0 { resource } else { RESOURCE_GOLD }) as usize)),
-                    )
-                });
-                let s = decide::ee_netmsg_exchange_step(sell, price, have);
-                b.decision(DecisionKind::ExchangeStep, &[sell as i64, price, have, s.apply as i64, s.cost, s.amount]);
-                if s.apply != 0 {
-                    let (cost, amount) = (s.cost, s.amount);
-                    if sell != 0 {
-                        b.h.resource(p, ResourceChange::Take, resource, cost);
-                        b.h.resource(p, ResourceChange::Add, RESOURCE_GOLD, amount);
-                        b.h.resource(p, ResourceChange::Trade, resource, cost.wrapping_neg());
-                    } else {
-                        b.h.resource(p, ResourceChange::Add, resource, cost);
-                        b.h.resource(p, ResourceChange::Take, RESOURCE_GOLD, amount);
-                        b.h.resource(p, ResourceChange::Trade, resource, cost);
-                    }
-                }
-            }
-            b.h.player_command(p, PlayerCommand::UpdateHelp);
+            let sender = b.sender();
+            crate::ai::command_trade::exchange(b.h.simulation_owner(), sender, &b.m);
         }
         // EEMPayTribute (0x4c315b): the resources given and tallied for both; the giver and the receiver get a chat
         // line listing the amounts
@@ -1705,7 +1675,6 @@ pub trait Simulation {
 
     fn player_count(&mut self) -> u64;
     fn current_index(&mut self) -> i32;
-    fn price(&mut self, player: usize, resource: i32, buy: bool) -> i32;
 }
 
 struct View<'a>(&'a crate::World);
@@ -1874,9 +1843,6 @@ impl Simulation for View<'_> {
     fn current_index(&mut self) -> i32 {
         crate::world::WorldView::from_world(self.0).map_or(0, |v| v.fields().get().mCurrentPlayer)
     }
-    fn price(&mut self, player: usize, resource: i32, buy: bool) -> i32 {
-        decide::player_trade_price_in(self.0, player, resource, buy)
-    }
 }
 
 /// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1) or `ExecuteMessage` (2): the type's
@@ -1980,6 +1946,7 @@ mod tests {
     }
     #[derive(Default)]
     struct Script {
+        owner: Box<crate::world::game_hooks::TestOwner>,
         inspections: usize,
         commands: Vec<(u64, UnitCommand)>,
         replies: LoadingReplies,
@@ -2123,11 +2090,11 @@ mod tests {
         fn current_index(&mut self) -> i32 {
             0
         }
-        fn price(&mut self, _player: usize, _resource: i32, _buy: bool) -> i32 {
-            0
-        }
     }
     impl MsgHost for Script {
+        fn simulation_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            self.owner.as_ref()
+        }
         type Server = ();
         fn loading_server(&mut self) {}
         fn with_replies<R>(&mut self, _: (), edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
@@ -2378,6 +2345,63 @@ mod tests {
             h.world,
             [WorldCommand::TributeText { from: 0x50, to_player: 0x60, viewer: 2, order: vec![2, 3, 4, 5, 6], amounts }]
         );
+    }
+
+    fn market(food: i32, gold: i32) -> (Script, u64) {
+        let h = Script::default();
+        let sender = h.simulation_owner().update(|world| {
+            let mut data = ee_data::tables::SimulationData::default();
+            let rate = ee_data::world_constants::EEWorldConstant::kWorldTradeRateFoodWood as usize;
+            data.world_entries.resize(rate + 1, Default::default());
+            data.world_entries[rate].mFloatValue = 1.0;
+            world.install_data(std::sync::Arc::new(data));
+            let mut player = Box::new(crate::world::Player::new());
+            player.saved.mResourceCaps[2] = food;
+            player.saved.mResourceCaps[5] = gold;
+            let sender = player.as_handle();
+            assert!(world.set_player(crate::ids::PlayerId::new(2).unwrap(), player).is_none());
+            sender
+        });
+        (h.on(Question::Sender, sender as i64), sender)
+    }
+
+    #[test]
+    fn five_sales_reprice_each_lot_and_capture_empty_attempts() {
+        let (mut h, sender) = market(250, 0);
+        let recording = h.simulation_owner().inspect(|world| world.shared.recording.clone());
+        let mut r = record(t::EXCHANGE_RESOURCES, &[(1, &[1]), (2, &2i32.to_le_bytes()), (3, &[1])]);
+        let bytes = crate::app::capture::tests::recorded_on("market", recording, |_| {
+            run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[])
+        });
+        let expected = [
+            [1, 99, 250, 1, 100, 99],
+            [1, 98, 150, 1, 100, 98],
+            [1, 98, 50, 1, 50, 49],
+            [1, 97, 0, 0, 0, 0],
+            [1, 97, 0, 0, 0, 0],
+        ]
+        .into_iter()
+        .flat_map(|row| {
+            let payload = crate::netmsg::decisions::payload(DecisionKind::ExchangeStep, &row);
+            crate::app::capture::record_bytes(u32::from_le_bytes(*b"NMDC"), &payload)
+        })
+        .collect::<Vec<_>>();
+        assert_eq!(bytes, expected);
+        h.simulation_owner().inspect(|world| {
+            let s = &world.player_by_handle(sender).unwrap().saved;
+            assert_eq!((s.mResourceCaps[2], s.mResourceCaps[5], s.mResourceTrade[0]), (0, 246, -250));
+        });
+    }
+
+    #[test]
+    fn single_purchase_buys_one_lot_and_tallies_food() {
+        let (mut h, sender) = market(0, 250);
+        let mut r = record(t::EXCHANGE_RESOURCES, &[(2, &2i32.to_le_bytes())]);
+        run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[]);
+        h.simulation_owner().inspect(|world| {
+            let s = &world.player_by_handle(sender).unwrap().saved;
+            assert_eq!((s.mResourceCaps[2], s.mResourceCaps[5], s.mResourceTrade[0]), (100, 149, 100));
+        });
     }
 
     #[test]

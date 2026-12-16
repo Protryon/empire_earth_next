@@ -11,7 +11,6 @@
 
 #[cfg(not(test))]
 use crate::units::player_native::PlayerMutation;
-use std::ffi::c_void;
 
 #[cfg(not(test))]
 use crate::cp::player_game as cp;
@@ -159,18 +158,9 @@ pub fn add_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64
     }
 }
 
-/// `TakeResource(index, amount)`.
-///
-/// # Safety
-/// `player` is a live player.
+/// Deduct stock using the player's own resource policy.
 #[cfg(not(test))]
-pub fn ee_units_player_take_resource(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: *mut c_void,
-    index: i32,
-    amount: i32,
-) {
-    let p = player as u64;
+pub fn take_resource(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, index: i32, amount: i32) {
     match owner.inspect(|w| kind_of(w, p)) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_take_resource(owner, p, index, amount),
         _ => own_take_resource(owner, p, index, amount),
