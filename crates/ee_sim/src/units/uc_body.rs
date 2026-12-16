@@ -732,12 +732,6 @@ pub trait UcHost {
     fn projectile_class(&mut self, class: u64) -> u64 {
         self.class_profile(class).projectile
     }
-    #[cfg(not(test))]
-    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot;
-    #[cfg(test)]
-    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
-        panic!("unexpected shot {class} {unit}")
-    }
     fn turn_mounts(&mut self, unit: u64, input: super::turret::EeUnitsTurretsIn) {
         #[cfg(not(test))]
         {
@@ -886,14 +880,6 @@ pub trait UcHost {
     fn wake_timer(&mut self, unit: u64) -> i32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mWakeTimer).unwrap_or_default()
     }
-    fn physical_scale(&mut self, unit: u64) -> f32 {
-        #[cfg(not(test))]
-        {
-            crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.physical_model.scale).unwrap_or(1.0)
-        }
-        #[cfg(test)]
-        panic!("unexpected model scale for {unit}")
-    }
     /// Emit first, then consult the class again for the reset delay.
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
         #[cfg(not(test))]
@@ -912,18 +898,6 @@ pub trait UcHost {
         }
         #[cfg(test)]
         panic!("unexpected ripple timing for {class}, {unit}")
-    }
-    #[cfg(not(test))]
-    fn ripple_points(&mut self, unit: u64) -> usize;
-    #[cfg(test)]
-    fn ripple_points(&mut self, unit: u64) -> usize {
-        panic!("unexpected ripple points for {unit}")
-    }
-    #[cfg(not(test))]
-    fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint;
-    #[cfg(test)]
-    fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
-        panic!("unexpected ripple point {index} for {unit}")
     }
     fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
         #[cfg(not(test))]
@@ -1451,6 +1425,46 @@ pub trait UcHost {
 
 /// Visibility and sound queries run against the same session as the unit action.
 pub trait UnitActionHost: UcHost {
+    fn ripple_source(&mut self, unit: u64) -> Option<super::uc_anim::RippleSource> {
+        #[cfg(not(test))]
+        {
+            let (model, mut pose, scale) = self.map_records(|world| {
+                let u = world.units().get_by_handle(unit)?;
+                Some((
+                    super::host_fwd::UnitModel::linked(world, Some(u)),
+                    u.physical_model.location,
+                    u.physical_model.scale,
+                ))
+            })?;
+            let part = model.assets.graphics.part(
+                model.handle,
+                model.animation as u8 as usize,
+                crate::geom::graphic::Tags::Kind(0x22),
+            );
+            if part.points.is_empty() || !self.seen_by_current(unit) {
+                return None;
+            }
+            crate::geom::graphic::scale(&mut pose, scale);
+            Some(super::uc_anim::RippleSource { model: pose, tags: part.points })
+        }
+        #[cfg(test)]
+        panic!("unexpected ripple points for {unit}")
+    }
+    fn ripple_sample(
+        &mut self,
+        unit: u64,
+        model: &ee_base::math::types::GeTransformation,
+        tag: crate::geom::graphic::Tag,
+    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+        use ee_base::math::um::floor;
+        self.map_records(|world| {
+            let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
+            let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
+            let xy = [floor(location.x) as i32, floor(location.y) as i32];
+            let ground = placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
+            (location, ground)
+        })
+    }
     fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
             let healer = step.world.units().get(step.key?)?;
@@ -1804,7 +1818,6 @@ pub(crate) mod game {
     pub(crate) struct SessionGame<'a> {
         pub(crate) records: crate::units::eu_more::OwnedGame<'a>,
         pub(crate) capture: crate::combat::cg_query::CaptureScope,
-        pub(crate) tags: Vec<crate::geom::graphic::Tag>,
     }
 
     pub(crate) use SessionGame as Game;
@@ -1823,11 +1836,7 @@ pub(crate) mod game {
         }
 
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-            Self {
-                records: crate::units::eu_more::Game::for_owner(owner),
-                capture: Default::default(),
-                tags: Vec::new(),
-            }
+            Self { records: crate::units::eu_more::Game::for_owner(owner), capture: Default::default() }
         }
     }
 
@@ -2015,9 +2024,6 @@ pub(crate) mod game {
         fn advance_combat_timers(&mut self, unit: u64) {
             self.records.records(|world| crate::units::ucp_people::game::combat_timers(world, unit))
         }
-        fn shot(&mut self, class: u64, unit: u64) -> crate::units::uc_create::Shot {
-            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).shot(class))
-        }
         fn special_shot(&mut self, unit: u64, flaming: bool) -> crate::units::uc_create::SpecialShot {
             self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming))
         }
@@ -2100,22 +2106,6 @@ pub(crate) mod game {
             EditTarget::Direct(unit).edit(&mut self.records, edit);
         }
 
-        fn ripple_points(&mut self, unit: u64) -> usize {
-            let model = crate::units::host_fwd::unit_model_state(
-                self.session_owner().expect("unit model requires the tick session"),
-                unit,
-            );
-            let part = model.assets.graphics.part(
-                model.handle,
-                model.animation as u8 as usize,
-                crate::geom::graphic::Tags::Kind(0x22),
-            );
-            self.tags = part.points;
-            part.tag_count.map_or(0, |_| self.tags.len())
-        }
-        fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
-            self.tag_chain_at(unit, index).map(|point| point.offset()).unwrap_or_default()
-        }
         fn armed_tick(&mut self, class: u64, unit: u64) -> Option<(UnitTick, bool)> {
             self.records.records(|world| {
                 let t = UnitTick::read(world.units().get_by_handle(unit)?);

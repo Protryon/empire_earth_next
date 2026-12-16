@@ -10,7 +10,7 @@ use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
-use ee_base::math::um::{floor, um_arctan2};
+use ee_base::math::um::um_arctan2;
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 const GOAL_ATTACK_GROUND: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8;
@@ -467,19 +467,19 @@ pub fn update_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u
     }
 }
 
+/// The pose and tag list stay fixed during emission. Each point resolves
+/// its frame and terrain again after any previous effect callback.
+pub struct RippleSource {
+    pub model: GeTransformation,
+    pub tags: Vec<crate::geom::graphic::Tag>,
+}
+
 /// Only visible units leave ripples, at model tags below the water surface.
 pub fn create_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let count = h.ripple_points(unit);
-    if count == 0 || !h.seen_by_current(unit) {
-        return;
-    }
-    let mut model = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut model.m);
-    crate::geom::graphic::scale(&mut model, h.physical_scale(unit));
+    let Some(RippleSource { model, tags }) = h.ripple_source(unit) else { return };
     let mut effect = GeTransformation::IDENTITY;
-    for index in 0..count {
-        let location = model.apply_point(h.ripple_offset(unit, index));
-        let ground = h.ground_height_at([floor(location.x) as i32, floor(location.y) as i32]);
+    for tag in tags {
+        let (location, ground) = h.ripple_sample(unit, &model, tag);
         if ground < 0.0 && location.z < 0.0 {
             effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
             effect.m[0][3] = location.x;
