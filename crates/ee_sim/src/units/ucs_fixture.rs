@@ -4,10 +4,8 @@ use crate::units::{uc_mock::Mock, ucs_impact::ImpactActions};
 #[derive(Debug, PartialEq)]
 pub enum Event {
     Pitch([f32; 3]),
-    Update,
     Unload(u64),
     Launch(u64, u64),
-    Flight,
     Capture(bool),
     Attack([f32; 3]),
     Decal,
@@ -20,12 +18,10 @@ pub enum Event {
 pub struct Shots {
     pub events: Vec<Event>,
     pub trail: u64,
-    pub flight: i32,
     pub drop_target: u64,
     pub cargo: u64,
     pub tiles: Vec<u64>,
     pub size: i32,
-    pub start_z: f32,
 }
 impl ShotHost for Mock {
     fn resolve_arc(
@@ -50,16 +46,6 @@ impl ShotHost for Mock {
     fn detailed(&mut self, _: u64) -> bool {
         self.shots.events.push(Event::Detail);
         true
-    }
-    fn is_complex(&mut self, target: u64) -> bool {
-        target != 0
-    }
-    fn flight(&mut self, _: u64) -> (i32, f32) {
-        self.shots.events.push(Event::Flight);
-        (self.shots.flight, self.shots.start_z)
-    }
-    fn update(&mut self, _: u64, _: u64) {
-        self.shots.events.push(Event::Update);
     }
     fn find_drop(&mut self, _: u64) -> (u64, [f32; 3]) {
         (self.shots.drop_target, [0.; 3])

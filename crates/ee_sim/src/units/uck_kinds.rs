@@ -174,8 +174,16 @@ pub(super) struct ClassUpdate {
 }
 
 impl ClassUpdate {
-    pub(super) fn for_unit(world: &crate::World, unit: &crate::world::Unit) -> Option<Self> {
-        Some(Self::read(world, unit, world.class(unit.unit.mUnitClass?)?))
+    pub(super) fn for_unit(world: &mut crate::World, handle: u64) -> Option<Self> {
+        let unit = world.units().get_by_handle(handle)?;
+        let class = world.class(unit.unit.mUnitClass?)?;
+        let step = Self::read(world, unit, class);
+        if step.update == Update::Bomb {
+            if let Some(blink) = super::ucs_shots::BombBlink::read(world, unit, class) {
+                blink.apply(world);
+            }
+        }
+        Some(step)
     }
 
     fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
@@ -427,10 +435,11 @@ pub mod game {
                     crate::units::ucp_people::game::convert_due(owner, class, unit);
                 }
             }
-            Update::Bomb => ucs_shots::bomb_update(&mut Game::for_owner(owner), class, unit),
             Update::Torpedo => shots::torpedo_update_for_owner(owner, CaptureScope::default(), class, unit),
             Update::Missile => shots::missile_update_for_owner(owner, CaptureScope::default(), class, unit),
-            Update::Projectile => shots::projectile_update_for_owner(owner, CaptureScope::default(), class, unit),
+            Update::Bomb | Update::Projectile => {
+                shots::projectile_update_for_owner(owner, CaptureScope::default(), class, unit)
+            }
             Update::Citizen => crate::units::ucp_people::game::citizen(owner, unit),
             Update::None => {}
         }

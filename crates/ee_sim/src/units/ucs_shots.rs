@@ -161,9 +161,6 @@ pub(crate) trait ShotHost: PlacementHost {
     type Emission;
     fn trail(&mut self, class: u64, unit: u64) -> ProjectileTrail<Self::Emission>;
     fn detailed(&mut self, effect: Self::Emission) -> bool;
-    fn is_complex(&mut self, target: u64) -> bool;
-    fn flight(&mut self, unit: u64) -> (i32, f32);
-    fn update(&mut self, class: u64, unit: u64);
     fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn first_cargo(&mut self, unit: u64) -> u64;
     fn unload(&mut self, unit: u64, cargo: u64);
@@ -243,27 +240,43 @@ pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, un
     }
 }
 
-/// `BombUpdate(unit)`: an SAS explosive's target blinks red every half second while it attacks; then the
-/// projectile's update.
-pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let s = UnitContext { h, class, unit };
-    if s.h.unit_type_id(unit) == UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
-        let goal = s.h.current_goal(s.unit);
-        if goal != 0 && s.h.goal_type(goal) == GOAL_ATTACK_UNIT {
-            let attacked = s.h.attack_unit_target(goal);
-            if attacked != 0 && s.h.is_complex(attacked) {
-                let target = attacked;
-                let time = (s.h.flight(unit).0 as u32) % 1000;
-                if time > 500 {
-                    s.h.edit_unit(target, UnitEdit::Tinted(true));
-                    s.h.edit_unit(target, UnitEdit::Color(GeColor { red: 0.9, green: 0., blue: 0.2 }));
-                } else {
-                    s.h.edit_unit(target, UnitEdit::Tinted(false));
-                }
-            }
+/// The SAS bomb flashes the attacked unit before the projectile step.
+/// Resolve the goal generation and the current unit class together.
+pub(super) struct BombBlink {
+    target: u64,
+    tinted: bool,
+}
+
+impl BombBlink {
+    pub(super) fn read(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        class: &crate::world::UnitClass,
+    ) -> Option<Self> {
+        if class.fields.mUnitType != UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
+            return None;
+        }
+        let goal = world.goals().get(unit.complex.mGoalState?)?;
+        if goal.kind != GOAL_ATTACK_UNIT {
+            return None;
+        }
+        let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
+            return None;
+        };
+        let target = attack.target;
+        let victim = world.units().get_by_handle(target)?;
+        if victim.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        Some(Self { target, tinted: (unit.complex.mFlightTime as u32) % 1000 > 500 })
+    }
+
+    pub(super) fn apply(self, world: &mut crate::World) {
+        UnitEdit::Tinted(self.tinted).apply_in(world, self.target);
+        if self.tinted {
+            UnitEdit::Color(GeColor { red: 0.9, green: 0., blue: 0.2 }).apply_in(world, self.target);
         }
     }
-    s.h.update(class, unit);
 }
 
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
@@ -356,18 +369,6 @@ mod game {
         }
         fn detailed(&mut self, effect: Self::Emission) -> bool {
             effect.detailed()
-        }
-        fn is_complex(&mut self, target: u64) -> bool {
-            crate::world::RecordRead::scope_for(self.records.owner, |t| {
-                rec::unit_view(t, target).is_some_and(|v| v.is_complex())
-            })
-        }
-        fn flight(&mut self, unit: u64) -> (i32, f32) {
-            rec::with_unit_in(self.records.owner, unit, |u| (u.complex.mFlightTime, u.complex.mProjectileStart.z))
-                .unwrap_or_default()
-        }
-        fn update(&mut self, class: u64, unit: u64) {
-            crate::combat::shots::game::projectile_update_for_owner(self.records.owner, self.capture, class, unit);
         }
         fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]) {
             let mut at = [0.; 3];
