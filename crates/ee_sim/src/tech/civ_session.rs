@@ -7,6 +7,7 @@ use super::civ_apply::{self, EeTechCivStats, PlayerChange, StatStep, UpgradeChan
 use super::civilization::cost_now;
 use super::nodes::{active_tree, BoundTree};
 use crate::ids::TechNodeId;
+use crate::units::player_objects::SelectedGroupHandle;
 use crate::units::player_units::Roster;
 use crate::units::uu_body::HealthUpgrade;
 use crate::world::game_hooks::GameWorld;
@@ -175,7 +176,7 @@ fn research_target(
 
 enum Resume {
     Health(HealthUpgrade),
-    Area,
+    Area(SelectedGroupHandle),
     Population(i32),
 }
 
@@ -223,7 +224,9 @@ impl<'a> CivilizationEdit<'a> {
                 StatStep::Write(stat) => {
                     stat.write(world, player.into(), unit);
                     if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
-                        return Some(Resume::Area);
+                        use crate::units::player::PlayerQuery;
+                        crate::units::uu_body::GeneratedEffects.read(world, player);
+                        return Some(Resume::Area(world.player_by_handle(player)?.objects.mSelectedGroup));
                     }
                 }
                 StatStep::HitPoints => {
@@ -351,7 +354,9 @@ impl CivHost for Session<'_> {
             });
             match next {
                 Some(Resume::Health(post)) => post.apply(self.owner),
-                Some(Resume::Area) => self.area_effects(player),
+                Some(Resume::Area(group)) => {
+                    crate::units::group_obj::show_selection_areas(&mut GameGroups::for_owner(self.owner), group.cast())
+                }
                 Some(Resume::Population(mode)) => civ_apply::population(self, player, mode, value),
                 None => break,
             }
@@ -381,15 +386,6 @@ impl CivHost for Session<'_> {
     fn population_limit(&mut self, player: i32) -> i32 {
         use crate::cp::player_game::{population_limit_in, PopulationSeat};
         population_limit_in(self.owner, PopulationSeat::Slot(player as usize))
-    }
-    fn area_effects(&mut self, player: i32) {
-        use crate::units::player::PlayerQuery;
-        if let Some(group) = self.read(player, |world, p| {
-            crate::units::uu_body::GeneratedEffects.read(world, p.as_handle());
-            Some(p.objects.mSelectedGroup)
-        }) {
-            crate::units::group_obj::show_selection_areas(&mut GameGroups::for_owner(self.owner), group.cast());
-        }
     }
     fn research(&mut self, player: i32, tech: i64) {
         let tree = self.read(player, |w, p| BoundTree::resolve(w, active_tree(w, p.as_handle())?));
@@ -591,6 +587,7 @@ mod tests {
         let old = w.register_upgrade(old);
         let mut p = Box::new(Player::new());
         p.objects.upgrades = vec![0, old];
+        p.objects.mSelectedGroup = SelectedGroupHandle::from_raw(73);
         let handle = w.register_unplaced_player(p);
         let changes = [
             K_CIV_STAT_ATTACK,
@@ -602,7 +599,9 @@ mod tests {
         ]
         .map(|stat| CivApply { stat, mode: K_CIV_MODE_ADD, ..Default::default() });
         let mut iter = changes.iter();
-        assert!(matches!(CivilizationEdit::new(&mut w, handle.into()).advance(1, 2., &mut iter), Some(Resume::Area)));
+        assert!(
+            matches!(CivilizationEdit::new(&mut w, handle.into()).advance(1, 2., &mut iter), Some(Resume::Area(group)) if group.raw() == 73)
+        );
         assert_eq!(w.upgrade(old).unwrap().fields.mAttack, 9.);
         let mut new = crate::world::UnitClassUpgrade::new(Some(id));
         new.fields.mAttack = 20.;
