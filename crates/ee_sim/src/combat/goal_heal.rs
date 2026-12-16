@@ -15,7 +15,7 @@
 //! `RepairPointers` the target holds the saved id. Determinism: plain copies; the work's arithmetic is shots.rs's
 //! `heal_work` (the original's `Work` already called it).
 
-use crate::combat::goal_objects::{set_goal_kind, with_goal_kind, GoalCapture, GoalHost};
+use crate::combat::goal_objects::{set_goal_kind, GoalCapture, GoalHost};
 use crate::units::goal_obj::GoalFile;
 use crate::world::goal::GoalKind;
 
@@ -47,7 +47,11 @@ pub(crate) fn heal_target_for(owner: Option<&dyn crate::world::game_hooks::GameW
 }
 
 pub fn heal_of(goal: u64) -> EeCombatHealGoal {
-    with_goal_kind(goal, |k| match k {
+    heal_of_for(None, goal)
+}
+
+fn heal_of_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> EeCombatHealGoal {
+    crate::combat::goal_objects::with_goal_kind_for(owner, goal, |k| match k {
         Some(GoalKind::Heal(x)) => *x,
         _ => EeCombatHealGoal::default(),
     })
@@ -55,7 +59,7 @@ pub fn heal_of(goal: u64) -> EeCombatHealGoal {
 
 #[cfg(test)]
 pub(crate) fn has_heal_state(goal: u64) -> bool {
-    with_goal_kind(goal, |k| matches!(k, Some(GoalKind::Heal(_))))
+    crate::combat::goal_objects::with_goal_kind(goal, |k| matches!(k, Some(GoalKind::Heal(_))))
 }
 
 fn put(goal: u64, x: EeCombatHealGoal) {
@@ -80,21 +84,29 @@ pub fn create_empty(goal: u64) {
 
 /// `~EEUGHealUnit`: the target's heal effect ended and its reference released.
 pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
-    let x = heal_of(goal);
+    let x = heal_of_for(h.world_owner(), goal);
     if x.target != 0 {
         h.release_heal_effect(x.target);
         h.dereference(x.target);
-        put(goal, EeCombatHealGoal { target: 0, elapsed: 0, ..x });
+        crate::combat::goal_objects::set_goal_kind_for(
+            h.world_owner(),
+            goal,
+            GoalKind::Heal(EeCombatHealGoal { target: 0, elapsed: 0, ..x }),
+        );
     }
 }
 
 /// `SetTarget(inTarget)`: the reference moved, the heal timer restarted.
 pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
-    let x = heal_of(goal);
+    let x = heal_of_for(h.world_owner(), goal);
     if x.target != 0 {
         h.dereference(x.target);
     }
-    put(goal, EeCombatHealGoal { target, elapsed: 0, ..heal_of(goal) });
+    crate::combat::goal_objects::set_goal_kind_for(
+        h.world_owner(),
+        goal,
+        GoalKind::Heal(EeCombatHealGoal { target, elapsed: 0, ..heal_of_for(h.world_owner(), goal) }),
+    );
     if target != 0 {
         h.reference(target);
     }
@@ -102,7 +114,7 @@ pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
 
 /// `ReplaceUnit(inOld, inNew, ...)`: the goal follows its target's replacement.
 pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
-    if old == heal_of(goal).target {
+    if old == heal_of_for(h.world_owner(), goal).target {
         set_target(h, goal, new);
     }
 }
@@ -110,7 +122,7 @@ pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
 /// `GetGoalLocation`: the target's position (`GetPosition`); a goal without a target leaves the point as it was (the
 /// original faulted).
 pub fn location<H: GoalHost>(h: &mut H, goal: u64, inout: [u32; 3]) -> [u32; 3] {
-    let target = heal_of(goal).target;
+    let target = heal_of_for(h.world_owner(), goal).target;
     if target == 0 {
         return inout;
     }
@@ -126,14 +138,14 @@ pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]
 
 /// `GetOutOfSynchChecksum`'s own part: the target's id (0 without one) plus the elapsed time (`long`s).
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let x = heal_of(goal);
+    let x = heal_of_for(h.world_owner(), goal);
     let id = if x.target != 0 { h.unit_id(x.target) as i32 } else { 0 };
     id.wrapping_add(x.elapsed as i32)
 }
 
 /// `Suits(inUnit)`: whether the unit can heal the target (`EECanHeal`); CBGO records it.
 pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
-    let target = heal_of(goal).target;
+    let target = heal_of_for(h.world_owner(), goal).target;
     h.can_heal(unit, target)
 }
 
@@ -141,7 +153,7 @@ pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
 /// points each full second, up to the target's maximum (shots.rs's `heal_work` over the store's reads); CBSO records
 /// the outcome.
 pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
-    let target = heal_of(goal).target;
+    let target = heal_of_for(h.world_owner(), goal).target;
     let mut input = crate::combat::store::read_records(
         #[cfg(not(test))]
         h.session(),
@@ -157,22 +169,26 @@ pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
     );
     let (cinematic, tick_ms) = h.heal_environment();
     input.cinematic = i32::from(cinematic);
-    input.elapsed = heal_of(goal).elapsed;
+    input.elapsed = heal_of_for(h.world_owner(), goal).elapsed;
     input.tick_ms = tick_ms;
     let out = crate::combat::shots::heal_work(&input);
     if out.work != 0 {
-        put(goal, EeCombatHealGoal { elapsed: out.elapsed, ..heal_of(goal) });
+        crate::combat::goal_objects::set_goal_kind_for(
+            h.world_owner(),
+            goal,
+            GoalKind::Heal(EeCombatHealGoal { elapsed: out.elapsed, ..heal_of_for(h.world_owner(), goal) }),
+        );
         if out.heal != 0 {
             h.set_hit_points(target, out.hit_points);
         }
     }
-    let x = heal_of(goal);
+    let x = heal_of_for(h.world_owner(), goal);
     h.capture(unit, x.target, GoalCapture::HealWork { elapsed: x.elapsed });
 }
 
 /// `Save` (no base goal data): a has-target flag, then the target's id and the elapsed time; the first error.
 pub fn save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let x = heal_of(goal);
+    let x = heal_of_for(h.world_owner(), goal);
     let has = x.target != 0;
     let r = h.file().write_bool(has);
     if r != 0 || !has {
@@ -189,27 +205,30 @@ pub fn save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 /// `Load` (no base goal data): the has-target flag, then the target's saved id and the elapsed time; a failed read
 /// keeps what was read before it; the first error.
 pub fn load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let mut x = heal_of(goal);
-    let mut file = h.file();
-    let mut has = false;
-    let r = file.read_bool(&mut has);
-    if r != 0 || !has {
-        return r;
-    }
-    let mut id = NO_ID;
-    let mut r = file.read_u32(&mut id);
-    if r == 0 {
-        x.target = u64::from(id);
-        r = file.read_u32(&mut x.elapsed);
-    }
-    put(goal, x);
+    let mut x = heal_of_for(h.world_owner(), goal);
+    let r = {
+        let mut file = h.file();
+        let mut has = false;
+        let r = file.read_bool(&mut has);
+        if r != 0 || !has {
+            return r;
+        }
+        let mut id = NO_ID;
+        let mut r = file.read_u32(&mut id);
+        if r == 0 {
+            x.target = u64::from(id);
+            r = file.read_u32(&mut x.elapsed);
+        }
+        r
+    };
+    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::Heal(x));
     r
 }
 
 /// `RepairPointers`: the saved id back to the unit's complex unit, referenced; 3 and no target when it is gone (a
 /// unit without a complex unit leaves 3 and no target too).
 pub fn repair<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let mut x = heal_of(goal);
+    let mut x = heal_of_for(h.world_owner(), goal);
     if x.target == 0 {
         return 0;
     }
@@ -224,7 +243,7 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     } else {
         x.target = 0;
     }
-    put(goal, x);
+    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::Heal(x));
     result
 }
 

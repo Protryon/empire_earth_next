@@ -462,7 +462,7 @@ fn ground_of(goal: u64) -> GroundGoal {
 /// `EEUGAttackGround::GetDestination(inUnit, outLocation)`: where the unit stands when it can reach the target's tile,
 /// else the target; the unit's group told. Returns the location's bits.
 pub fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> [u32; 3] {
-    let target = ground_of(goal).target;
+    let target = ground_of_for(h.world_owner(), goal).target;
     let y = ee_base::math::um::floor(f32::from_bits(target[1]));
     let x = ee_base::math::um::floor(f32::from_bits(target[0]));
     let out = if h.can_reach(unit, [x as i32, y as i32]) { h.location(unit) } else { target };
@@ -478,15 +478,16 @@ pub fn ground_checksum(goal: u64) -> i32 {
 
 /// `Save`'s own part after the base goal's: the target point (`GE3DPoint::Save`: x, y, z as floats, the first error).
 pub fn ground_save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    save_point(&mut h.file(), ground_of(goal).target)
+    let target = ground_of_for(h.world_owner(), goal).target;
+    save_point(&mut h.file(), target)
 }
 
 /// `Load`'s own part after the base goal's: the target point (`GE3DPoint::Load`: each coordinate read in place, the
 /// first error stops; the ones read are kept).
 pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let mut t = ground_of(goal).target;
+    let mut t = ground_of_for(h.world_owner(), goal).target;
     let result = load_point(&mut h.file(), &mut t);
-    set_goal_kind(goal, GoalKind::AttackGround(GroundGoal { target: t }));
+    set_goal_kind_for(h.world_owner(), goal, GoalKind::AttackGround(GroundGoal { target: t }));
     result
 }
 
