@@ -23,7 +23,6 @@ mod sys {
     pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
     pub(crate) use ee_sim::units::player_rest::game::CloakChange;
     pub(crate) use ee_sim::units::ucn_noted::facing_quarter;
-    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_can_place_unit_on_tile;
 }
 
 /// `kUnitTypePathPoint`, `kUnitCategoryResource` (rust/sim/unit_ids.h)
@@ -177,7 +176,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_PLANT_CAN_PLACE => {
-            sys::ee_units_uu_can_place_unit_on_tile(g_player(0) as u64, 0, i(0), i(1), i(2), 0, 0, None) as isize
+            ee_sim::units::uu_ffi::can_build_at(cell, g_player(0) as u64, i(0), [i(1), i(2)], false) as isize
         }
         EE_SCREENS_SEAX_PLANT_CREATE => {
             let player = crate::gamecpp::player_id(g_player(0));

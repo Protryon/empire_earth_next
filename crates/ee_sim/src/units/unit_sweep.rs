@@ -255,30 +255,28 @@ fn producer_plan(
 }
 
 /// `EECanPlaceOnTile(player, NULL, type, x, y, false, 1, NULL)` (uu_ffi.rs; never in a unit test).
-fn can_place(player: u64, ty: i64, x: i64, y: i64) -> bool {
+fn can_place(owner: &dyn GameWorld, player: u64, ty: i64, x: i64, y: i64) -> bool {
     #[cfg(not(test))]
-    return crate::units::uu_ffi::can_place_unit_on_tile(crate::units::uu_ffi::PlaceTileCheck {
-        player,
-        unit: 0,
-        unit_type: ty as i32,
-        tile: [x as i32, y as i32],
-        skip_player_checks: false,
-        ignore_owner: true,
-    })
-    .0;
+    return crate::units::uu_ffi::can_build_at(owner, player, ty as i32, [x as i32, y as i32], true);
     #[cfg(test)]
     {
-        let _ = (player, ty, x, y);
+        let _ = (owner, player, ty, x, y);
         unreachable!("the game's placement test")
     }
 }
 
-fn find_spot(world: WorldView<'_>, player: u64, ty: i64, (cx, cy): (i64, i64)) -> Option<(i64, i64)> {
+fn find_spot(
+    owner: &dyn GameWorld,
+    world: WorldView<'_>,
+    player: u64,
+    ty: i64,
+    (cx, cy): (i64, i64),
+) -> Option<(i64, i64)> {
     // Re-read the published map after every placement callback.
     let map = world.map()?;
     ring_tiles(cx, cy, 40)
         .into_iter()
-        .find(|&(x, y)| x >= 0 && y >= 0 && map.tile(x, y).is_some() && can_place(player, ty, x, y))
+        .find(|&(x, y)| x >= 0 && y >= 0 && map.tile(x, y).is_some() && can_place(owner, player, ty, x, y))
 }
 
 fn make_producers(
@@ -304,7 +302,7 @@ fn make_producers(
             });
         });
         let Some((i, ty, class, origin)) = plan else { break };
-        let Some((x, y)) = find_spot(world, player.handle(), ty, origin) else { continue };
+        let Some((x, y)) = find_spot(owner, world, player.handle(), ty, origin) else { continue };
         let id = create(h, owner, class, player.handle(), (x, y), finish);
         if id != 0 {
             producers[i] = id as u32;

@@ -11,8 +11,8 @@ pub trait UuCalls {
     fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32;
     fn tile_in_direction(&mut self, x: i32, y: i32, direction: i32, distance: i32, out: &mut [i32; 2]);
     fn slot_tile(&mut self, x: i32, y: i32, direction: i32, out: &mut [i32; 2]);
+    #[cfg(test)]
     fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32;
-    fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool, wall: &mut u64) -> bool;
     /// the wall written only when `written` is set
     fn line_blocked(
         &mut self,
@@ -22,6 +22,10 @@ pub trait UuCalls {
         written: &mut u8,
         last: &mut [i32; 2],
     ) -> bool;
+}
+
+/// Placement involves the current world even when the free camera chooses the editor path.
+pub trait PlacementQueries {
     /// `flag` 2 until the tile's blockers were asked
     #[allow(clippy::too_many_arguments)]
     fn can_place_unit_on_tile(
@@ -56,6 +60,7 @@ pub fn footprint_distance<U: UuCalls + ?Sized>(u: &mut U, unit: u64, x: i32, y: 
 }
 
 /// `EEGetPathLengthTo(unit, ioTile, limit, walls)`: the tile in and out.
+#[cfg(test)]
 pub fn path_length<U: UuCalls + ?Sized>(
     u: &mut U,
     unit: u64,
@@ -98,7 +103,7 @@ pub fn line_blocked<U: UuCalls + ?Sized>(
 /// `EECanPlaceUnitOnTile(player, unit, type, x, y, skip, ignoreOwner, outFlag)`: the flag written only when the
 /// tile's blockers were asked (as the C++ wrote it).
 #[allow(clippy::too_many_arguments)]
-pub fn can_place_on_tile<U: UuCalls + ?Sized>(
+pub fn can_place_on_tile<U: PlacementQueries + ?Sized>(
     u: &mut U,
     player: u64,
     unit: u64,
@@ -128,7 +133,7 @@ pub fn can_place_on_tile<U: UuCalls + ?Sized>(
 /// `EECanPlace(player, type, location, x, y, skip, ignoreOwner)`: the editor's test under the free camera
 /// (`gFreeCamera`), else the tile's (its flag dropped).
 #[allow(clippy::too_many_arguments)]
-pub fn can_place<U: UuCalls + ?Sized>(
+pub fn can_place<U: PlacementQueries + ?Sized>(
     u: &mut U,
     free_camera: bool,
     player: u64,
@@ -168,14 +173,6 @@ mod game {
         fn slot_tile(&mut self, x: i32, y: i32, direction: i32, out: &mut [i32; 2]) {
             *out = f::slot_tile(x, y, direction);
         }
-        fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
-            f::path_length_to(unit, tile, limit, walls)
-        }
-        fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool, wall: &mut u64) -> bool {
-            let (above, found) = f::tile_top_above(x, y, height, bare);
-            *wall = found;
-            above
-        }
         fn line_blocked(
             &mut self,
             from: [i32; 2],
@@ -190,6 +187,10 @@ mod game {
             *last = last_tile;
             blocked
         }
+    }
+
+    pub struct Placement<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+    impl PlacementQueries for Placement<'_> {
         fn can_place_unit_on_tile(
             &mut self,
             player: u64,
@@ -201,21 +202,24 @@ mod game {
             ignore: i32,
             flag: &mut u8,
         ) -> bool {
-            let (ok, f) = f::can_place_unit_on_tile(f::PlaceTileCheck {
-                player,
-                unit,
-                unit_type,
-                tile: [x, y],
-                skip_player_checks: skip,
-                ignore_owner: ignore != 0,
-            });
+            let (ok, f) = f::can_place_unit_on_tile_in(
+                self.0,
+                f::PlaceTileCheck {
+                    player,
+                    unit,
+                    unit_type,
+                    tile: [x, y],
+                    skip_player_checks: skip,
+                    ignore_owner: ignore != 0,
+                },
+            );
             if let Some(f) = f {
                 *flag = u8::from(f);
             }
             ok
         }
         fn editor_can_place(&mut self, player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool {
-            f::editor_can_place(player, unit_type, at, x, y)
+            f::editor_can_place_in(self.0, player, unit_type, at, [x, y])
         }
     }
 }
@@ -259,7 +263,8 @@ pub fn ee_units_uu_line_blocked_at(
 
 /// Safe `EECanPlace` entry point for Rust callers.
 #[cfg(not(test))]
-pub(crate) fn can_place_at(
+pub fn can_place_at(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     free_camera: bool,
     target: (u64, i32),
     at: [f32; 3],
@@ -267,23 +272,7 @@ pub(crate) fn can_place_at(
     skip_player_checks: bool,
     ignore_owner: i32,
 ) -> bool {
-    can_place(&mut game::Game, free_camera, target.0, target.1, at, tile, skip_player_checks, ignore_owner)
-}
-
-/// `EECanPlace` (`free_camera` the C++'s `gFreeCamera`)
-#[cfg(not(test))]
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_uu_can_place_at(
-    free_camera: bool,
-    player: u64,
-    unit_type: i32,
-    at: [f32; 3],
-    x: i32,
-    y: i32,
-    skip_player_checks: bool,
-    ignore_owner: i32,
-) -> bool {
-    can_place(&mut game::Game, free_camera, player, unit_type, at, [x, y], skip_player_checks, ignore_owner)
+    can_place(&mut game::Placement(owner), free_camera, target.0, target.1, at, tile, skip_player_checks, ignore_owner)
 }
 
 #[cfg(test)]
@@ -315,9 +304,6 @@ mod tests {
             *tile = [tile[0] + 1, tile[1] + 1];
             4.0
         }
-        fn tile_top_above(&mut self, _: i32, _: i32, _: f32, _: bool, _: &mut u64) -> bool {
-            false
-        }
         fn line_blocked(
             &mut self,
             from: [i32; 2],
@@ -332,6 +318,9 @@ mod tests {
             *last = [3, 4];
             true
         }
+    }
+
+    impl PlacementQueries for Mock {
         fn can_place_unit_on_tile(
             &mut self,
             player: u64,

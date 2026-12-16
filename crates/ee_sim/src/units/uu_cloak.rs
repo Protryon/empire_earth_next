@@ -31,14 +31,20 @@ pub struct DockTile {
     edge: bool,
     free_camera: bool,
 }
-pub trait CkHost {
+pub trait DockTerrain {
     fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile>;
     fn terrain(&mut self, x: i32, y: i32) -> Option<i64> {
         self.dock_tile(x, y).map(|t| t.kind)
     }
     fn land(&mut self, terrain: i64) -> bool;
-    fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
     fn facing(&mut self, x: i32, y: i32) -> usize;
+}
+
+pub trait DockPlacement: DockTerrain {
+    fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
+}
+
+pub trait CkHost {
     type Target;
     fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated);
     fn set_cloak(&mut self, target: Self::Target, handle: u32);
@@ -125,7 +131,7 @@ impl Appearance {
 
 /// `EEGetSpaceDockYaw(x, y, size)`: a space dock's yaw from which of the 2 x 2 tiles at (x, y) are space (one or
 /// two space tiles), else the dock facing's.
-pub fn space_dock_yaw<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32) -> f32 {
+pub fn space_dock_yaw<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32) -> f32 {
     let left = trunc(x as f32 - 1.5) + 1;
     let bottom = trunc(y as f32 - 1.5) + 1;
     let right = trunc(x as f32 + 1.5);
@@ -185,7 +191,7 @@ pub fn space_dock_yaw<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32) -> f32 {
 
 /// `EECountTilesAround(x, y, any)`: the 3 x 3 tiles around (x, y) that are land (`any`) or space; 0 when the centre
 /// is off the map.
-pub fn count_tiles_around<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, any: bool) -> u16 {
+pub fn count_tiles_around<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32, any: bool) -> u16 {
     if h.terrain(x, y).is_none() {
         return 0;
     }
@@ -207,7 +213,7 @@ pub fn count_tiles_around<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, any: bo
 
 /// `EEIsSpaceDockSiteOpen(x, y, player)`: whether a space dock fits at (x, y): its inner tiles placeable, its border
 /// on the map with at least two land tiles, its inner land and space fitting a dock.
-pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, player: u64) -> bool {
+pub fn space_dock_site_open<H: DockPlacement + ?Sized>(h: &mut H, x: i32, y: i32, player: u64) -> bool {
     let mut ok = true;
     let mut blocking: i32 = 0;
     let mut inner = 0u16;
@@ -481,7 +487,7 @@ pub mod game {
     use crate::units::rec;
     pub struct Game;
 
-    impl CkHost for Game {
+    impl DockTerrain for Game {
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
             rec::MapSource::Active(0)
                 .read(|w, m| {
@@ -492,8 +498,31 @@ pub mod game {
         fn land(&mut self, terrain: i64) -> bool {
             crate::astar::continent_grid::is_land(terrain as i32)
         }
+        fn facing(&mut self, x: i32, y: i32) -> usize {
+            crate::units::ucn_noted::dock_facing(x, y) as usize
+        }
+    }
+    pub(crate) struct Dock<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+
+    impl DockTerrain for Dock<'_> {
+        fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
+            self.0.inspect(|w| {
+                let (kind, edge) = dock_tile(w.map()?, x, y)?;
+                Some(DockTile { kind, edge, free_camera: w.shared.camera.free() })
+            })
+        }
+        fn land(&mut self, terrain: i64) -> bool {
+            crate::astar::continent_grid::is_land(terrain as i32)
+        }
+        fn facing(&mut self, x: i32, y: i32) -> usize {
+            crate::units::ucn_noted::dock_facing(x, y) as usize
+        }
+    }
+
+    impl DockPlacement for Dock<'_> {
         fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
             crate::units::uu_adapt::can_place_at(
+                self.0,
                 free_camera,
                 (player, crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as i32),
                 point,
@@ -502,9 +531,9 @@ pub mod game {
                 0,
             )
         }
-        fn facing(&mut self, x: i32, y: i32) -> usize {
-            crate::units::ucn_noted::dock_facing(x, y) as usize
-        }
+    }
+
+    impl CkHost for Game {
         type Target = crate::units::uu_cases::Attachment;
         fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated) {
             let target = crate::units::uu_cases::read_records(|v| Self::Target::capture(v.0, unit));
@@ -613,21 +642,26 @@ mod tests {
         created: EffectCreated,
         destroyed: Vec<(u64, u32)>,
     }
-    impl CkHost for Mock {
+    impl DockTerrain for Mock {
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
             self.tiles.get(&(x.into(), y.into())).map(|&kind| DockTile { kind, edge: false, free_camera: false })
         }
         fn land(&mut self, t: i64) -> bool {
             t == 1
         }
+        fn facing(&mut self, _: i32, _: i32) -> usize {
+            self.facing
+        }
+    }
+    impl DockPlacement for Mock {
         fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
             assert!(!free_camera);
             self.placed.push((player, tile, point));
             true
         }
-        fn facing(&mut self, _: i32, _: i32) -> usize {
-            self.facing
-        }
+    }
+
+    impl CkHost for Mock {
         type Target = u64;
         fn create_cloak(&mut self, unit: u64) -> (u64, EffectCreated) {
             (unit, self.created)

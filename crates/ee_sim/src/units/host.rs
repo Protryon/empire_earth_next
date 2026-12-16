@@ -697,16 +697,13 @@ pub mod game {
         }
         fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)
-            crate::units::uu_ffi::ee_units_uu_can_place_unit_on_tile(
+            crate::units::uu_ffi::can_build_at(
+                self.owner,
                 player.0 as usize as u64,
-                0,
                 unit_type,
-                x as i32,
-                y as i32,
-                0,
-                1,
-                None,
-            ) != 0
+                [x as i32, y as i32],
+                true,
+            )
         }
         fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>) {
             uh::free_farms(&mut UhGame(self.owner), unit, out)

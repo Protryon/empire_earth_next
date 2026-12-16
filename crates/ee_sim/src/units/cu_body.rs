@@ -1570,7 +1570,7 @@ pub mod game {
     /// the game's host (the other cu_* modules' extern functions use it too)
     #[derive(Default)]
     pub struct Game<'a> {
-        owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+        pub(in crate::units) owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
     }
 
     impl<'a> Game<'a> {

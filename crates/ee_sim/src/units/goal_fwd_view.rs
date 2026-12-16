@@ -93,7 +93,7 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::CanCastAt => {
                 use crate::tech::calamity_cast_world::Cast;
-                let cast = UnitQuery::Unit(b).read(|world, caster| Cast::prepare(world, [a, caster, 0])).flatten();
+                let cast = world_owner.inspect(|world| Cast::prepare(world_owner, world, [a, b, 0]));
                 let tile = [io.i[0] as u32, io.i[1] as u32];
                 i64::from(cast.is_some_and(|cast| cast.check(&[0.; 3], tile, true) == 0))
             }

@@ -154,13 +154,12 @@ mod live {
         }
         fn can_place(&mut self, g: u64, at: [f32; 3], x: i32, y: i32) -> bool {
             let p = self.placement(g);
-            crate::units::uu_adapt::ee_units_uu_can_place_at(
+            crate::units::uu_adapt::can_place_at(
+                self.owner,
                 p.free_camera,
-                p.player,
-                p.class.kind as i32,
+                (p.player, p.class.kind as i32),
                 at,
-                x,
-                y,
+                [x, y],
                 false,
                 0,
             )
@@ -176,7 +175,7 @@ mod live {
                     .and_then(|m| m.tile(x.into(), y.into()))
                     .map_or(0, |t| t.as_handle())
             });
-            crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(p.player, p.class.kind as i32, tile) != 0
+            crate::units::uu_ffi::is_tile_unblocked_in(self.owner, (p.player, tile), p.class.kind as i32)
         }
         fn edge(&self, x: i32, y: i32) -> bool {
             host_fwd::is_edge_tile(x, y)
@@ -190,11 +189,11 @@ mod live {
         fn space_site_open(&self, g: u64) -> bool {
             let p = self.placement(g);
             let [x, y] = p.tile;
-            uu_cloak::space_dock_site_open(&mut uu_cloak::game::Game, x, y, p.player)
+            uu_cloak::space_dock_site_open(&mut uu_cloak::game::Dock(self.owner), x, y, p.player)
         }
         fn space_yaw(&self, g: u64) -> f32 {
             let [x, y] = self.placement(g).tile;
-            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Game, x, y)
+            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(self.owner), x, y)
         }
         fn facing(&self, [x, y]: [i32; 2], airport: bool) -> usize {
             (if airport { ucn_noted::facing_quarter(x, y) } else { ucn_noted::dock_facing(x, y) }) as usize

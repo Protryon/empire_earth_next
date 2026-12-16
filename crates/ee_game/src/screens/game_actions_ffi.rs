@@ -761,7 +761,7 @@ fn direct_case(
                 use ee_sim::tech::calamity_cast_world::Cast;
                 let request = screen.owner.and_then(|owner| {
                     read_unit_in(owner, UnitKey::Handle(i[1] as usize), |world, caster| {
-                        Cast::prepare(world, [p as u64, caster.as_handle(), i[5] as u64])
+                        Cast::prepare(owner, world, [p as u64, caster.as_handle(), i[5] as u64])
                     })
                 });
                 i64::from(request.map_or(1, |cast| cast.check(&pt, [i[2] as u32, i[3] as u32], i[4] != 0)))

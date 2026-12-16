@@ -34,8 +34,14 @@ pub(super) fn land_building(class: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_land_building(class.category() as usize)
 }
 
-pub(super) fn can_place(me: CpHandle, ty: i32, x: i32, y: i32) -> bool {
-    crate::units::uu_ffi::ee_units_uu_can_place_unit_on_tile(me.0, 0, ty, x, y, 0, 1, None) != 0
+pub(super) fn can_place(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    ty: i32,
+    x: i32,
+    y: i32,
+) -> bool {
+    crate::units::uu_ffi::can_build_at(owner, me.0, ty, [x, y], true)
 }
 
 fn behaviors() -> usize {

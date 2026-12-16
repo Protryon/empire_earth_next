@@ -546,7 +546,7 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
             // Resolve both IDs through the reload-aware registry, including
             // its sentinel handling for an absent caster or target.
             let [caster, target] = [unit, target].map(|id| world.unit_ids.resolve(id, UnitLookup::Live) as u64);
-            crate::tech::calamity_cast_world::Cast::prepare(world, [class, caster, target])
+            crate::tech::calamity_cast_world::Cast::prepare(self.0, world, [class, caster, target])
         });
         cast.map_or(1, |cast| cast.check(&[0.; 3], point.map(|v| v as u32), true))
     }
@@ -703,12 +703,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         cm().region_id(x as i32, y as i32, PATH_NON_SPACE)
     }
     fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
-        let resource = super::step::UnitStep::live(unit, |step| step.release_resource())?;
-        Some(if resource == 0 {
-            0
-        } else {
-            crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), resource)
-        })
+        use super::uu_ffi::ResourceSearch;
+        let search = UnitStep::for_optional_owner(self.owner, unit, ResourceSearch::release)?;
+        Some(search.map_or(0, |search| search.waiting_worker(self.owner)))
     }
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
         crate::units::goals::append_copy(unit, entry);
