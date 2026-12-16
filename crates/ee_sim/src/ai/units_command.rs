@@ -7,7 +7,11 @@ use crate::message_ids::EEMessageID;
 /// use a fresh stateless executor per call, without keeping a game borrow.
 pub trait CommandExecutor {
     /// Diplomacy applies directly without borrowing a human network slot.
-    fn set_diplomacy(&self, order: crate::units::player_diplomacy::WorldStance);
+    fn set_diplomacy(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        order: crate::units::player_diplomacy::WorldStance,
+    );
     fn execute(
         &self,
         owner: &dyn crate::world::game_hooks::GameWorld,

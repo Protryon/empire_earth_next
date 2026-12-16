@@ -1,4 +1,15 @@
 use super::*;
+
+// The diplomacy recorder owns its players. These tests must never touch a live session.
+struct UnusedWorld;
+impl GameWorld for UnusedWorld {
+    fn read(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+        unreachable!()
+    }
+    fn write(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&mut crate::World)) {
+        unreachable!()
+    }
+}
 use crate::units::player::EeUnitsPlayerFields;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::units::player_stats::EeUnitsPlayerStats;
@@ -48,7 +59,7 @@ impl Diplomacy for World {
     fn ally(&mut self, p: u64, other: u64, add: bool) {
         self.log.push(format!("ally {p} {other} {add}"));
     }
-    fn events(&mut self, p: u64, show: bool) {
+    fn events(&mut self, _: &dyn GameWorld, p: u64, show: bool) {
         self.log.push(format!("events {p} {show}"));
     }
     fn refresh_local(&mut self, other: u64) {
@@ -134,7 +145,7 @@ fn a_mutual_alliance_moves_both_players_sight_and_lists_the_allies() {
     let mut w = world(0);
     let mut r = Records::new();
     r.fields.mWonderState.powers = vec![5, 3, 5];
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, true, redraw));
+    r.run(&mut w, |p| p.set_diplomatic_stance(&UnusedWorld, 7, 0, true, redraw));
     assert_eq!(r.saved.mEnemies[2], 0);
     assert_eq!(
         w.log,
@@ -167,18 +178,18 @@ fn a_one_sided_alliance_only_changes_the_stance() {
     let mut w = world(1);
     w.current = 99;
     let mut r = Records::new();
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, true, redraw));
+    r.run(&mut w, |p| p.set_diplomatic_stance(&UnusedWorld, 7, 0, true, redraw));
     assert_eq!(r.saved.mEnemies[2], 0);
     assert_eq!(w.log, ["store", "share true", "share false", "redraw"]);
     // without a map the ally is listed at once
     let mut w = world(1);
     w.current = 99;
     let mut r = Records::new();
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, false, redraw));
+    r.run(&mut w, |p| p.set_diplomatic_stance(&UnusedWorld, 7, 0, false, redraw));
     assert_eq!(w.log[0], "ally 0 7 true");
     // the same stance: nothing
     let mut w = world(1);
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, false, redraw));
+    r.run(&mut w, |p| p.set_diplomatic_stance(&UnusedWorld, 7, 0, false, redraw));
     assert!(w.log.is_empty());
 }
 
@@ -190,7 +201,7 @@ fn breaking_a_mutual_alliance_drops_the_allies_and_the_viewed_unit() {
     let mut r = Records::new();
     r.saved.mEnemies[2] = 0;
     r.fields.mWonderState.powers = vec![5];
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 2, true, redraw));
+    r.run(&mut w, |p| p.set_diplomatic_stance(&UnusedWorld, 7, 2, true, redraw));
     assert_eq!(r.saved.mEnemies[2], 2);
     assert_eq!(
         w.log,
@@ -219,7 +230,7 @@ fn without_the_saved_visibility_only_the_stance_changes() {
     w.save_vis = false;
     w.current = 99;
     let mut r = Records::new();
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, true, redraw));
+    r.run(&mut w, |p| p.set_diplomatic_stance(&UnusedWorld, 7, 0, true, redraw));
     assert_eq!(w.log, ["store", "share true", "share false", "redraw"]);
 }
 
@@ -245,8 +256,8 @@ fn sight_sharers_and_the_shared_line_of_sight() {
     w.log.clear();
     r.saved.mSharedLOS = true;
     r.run(&mut w, |p| {
-        p.set_shared_los(true);
-        p.set_shared_los(false);
+        p.set_shared_los(&UnusedWorld, true);
+        p.set_shared_los(&UnusedWorld, false);
     });
     assert!(!r.saved.mSharedLOS);
     assert_eq!(w.log, ["sight 0 false false", "events 0 false", "sight 0 true false", "events 0 true"]);
@@ -257,12 +268,14 @@ fn team_change_rechecks_the_reciprocal_stance_after_redraw() {
     let mut w = world(1);
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        let change = p.change_stance([1, 2], 7, 0, true, |w| {
+        let change = p.change_stance(&UnusedWorld, [1, 2], 7, 0, true, |w| {
             assert_eq!(w.log.last().unwrap(), "share false");
             w.other_stance = 0;
         });
         assert!(matches!(change, Some(TeamChange::Ally(1, 2))));
-        assert!(p.change_stance([1, 2], 7, 0, true, |_| panic!("unchanged stance must not redraw")).is_none());
+        assert!(p
+            .change_stance(&UnusedWorld, [1, 2], 7, 0, true, |_| panic!("unchanged stance must not redraw"))
+            .is_none());
     });
 }
 
@@ -271,15 +284,15 @@ fn only_mutual_stance_transitions_change_teams() {
     let mut w = world(1);
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        assert!(p.change_stance([1, 2], 7, 0, true, redraw).is_none());
-        assert!(p.change_stance([1, 2], 7, 1, true, redraw).is_none());
+        assert!(p.change_stance(&UnusedWorld, [1, 2], 7, 0, true, redraw).is_none());
+        assert!(p.change_stance(&UnusedWorld, [1, 2], 7, 1, true, redraw).is_none());
     });
     w.other_stance = 0;
     r.run(&mut w, |p| {
-        assert!(matches!(p.change_stance([1, 2], 7, 0, true, redraw), Some(TeamChange::Ally(1, 2))));
-        assert!(p.change_stance([1, 2], 7, 0, true, redraw).is_none());
-        assert!(matches!(p.change_stance([1, 2], 7, 1, true, redraw), Some(TeamChange::Break(1, 2))));
-        assert!(p.change_stance([1, 2], 7, 2, true, redraw).is_none());
+        assert!(matches!(p.change_stance(&UnusedWorld, [1, 2], 7, 0, true, redraw), Some(TeamChange::Ally(1, 2))));
+        assert!(p.change_stance(&UnusedWorld, [1, 2], 7, 0, true, redraw).is_none());
+        assert!(matches!(p.change_stance(&UnusedWorld, [1, 2], 7, 1, true, redraw), Some(TeamChange::Break(1, 2))));
+        assert!(p.change_stance(&UnusedWorld, [1, 2], 7, 2, true, redraw).is_none());
     });
 }
 

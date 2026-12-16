@@ -554,7 +554,13 @@ pub fn clear_ghosts(owner: &crate::sim_world::WorldCell) {
 
 /// EEWorld::SetDiplomaticStance: the stance; the teams joined when the alliance becomes mutual, split when a mutual
 /// alliance ends.
-pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: i32) {
+pub fn ee_gamecpp_world_set_stance(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    w: *mut c_void,
+    id: u32,
+    other: i32,
+    stance: i32,
+) {
     let w = w as P;
     let pl = player(w, id);
     let ot = player(w, other as u32);
@@ -564,19 +570,19 @@ pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: 
         stance: stance as u32,
         map: map(w) != 0,
     }
-    .apply(super::minimap::redraw_if_installed);
+    .apply(owner, super::minimap::redraw_if_installed);
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
-pub fn ee_gamecpp_world_gaia_stances(w: *mut c_void) {
+pub fn ee_gamecpp_world_gaia_stances(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: *mut c_void) {
     let w = w as P;
     let gaia = player(w, 0);
     for k in 1..num_players(w) {
-        super::app_direct::set_stance(gaia, player(w, k), 1, map(w) != 0);
+        super::app_direct::set_stance(owner, gaia, player(w, k), 1, map(w) != 0);
     }
     for m in 1..num_players(w) {
         if player(w, m) != 0 {
-            super::app_direct::set_stance(player(w, m), player(w, 0), 1, map(w) != 0);
+            super::app_direct::set_stance(owner, player(w, m), player(w, 0), 1, map(w) != 0);
         }
     }
 }
@@ -722,7 +728,7 @@ fn start_teams(owner: &crate::sim_world::WorldCell, w: P) {
     } else {
         let players = num_players(w);
         owner.update(std::panic::Location::caller(), |world| ee_sim::app::teams_ffi::rebuild_in(world, players));
-        ee_gamecpp_world_gaia_stances(w as *mut c_void);
+        ee_gamecpp_world_gaia_stances(owner, w as *mut c_void);
     }
 }
 

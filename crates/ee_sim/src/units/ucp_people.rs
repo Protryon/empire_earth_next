@@ -204,7 +204,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `BasicPriestUpdateConversion(unit)`: a conversion worked with enough faith (stopped at an ally or own unit; the
 /// effects shown and the owner warned; after the minimum time a try a second, converting on success).
-fn update_conversion<H: ConversionHost + ?Sized>(
+fn update_conversion<H: ConversionTick + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
@@ -380,6 +380,10 @@ impl ConversionStep {
     }
 }
 
+trait ConversionTick: ConversionHost {
+    fn warn(&mut self, unit: u64, target: u64);
+}
+
 trait ConversionHost: UcHost {
     fn power(&self, unit: u64) -> i32;
     fn cost(&mut self, unit: u64) -> i32;
@@ -388,7 +392,6 @@ trait ConversionHost: UcHost {
     fn clear_goals(&mut self, unit: u64);
     fn conversion_effects(&self, unit: u64) -> ConversionEffects;
     fn create_effect(&mut self, effects: &EffectSource, unit: u64, effect: u32, handle: &mut u32) -> bool;
-    fn warn(&mut self, unit: u64, target: u64);
     fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep>;
     fn available(&self, target: u64) -> bool;
     fn owner(&self, unit: u64) -> u64;
@@ -725,6 +728,12 @@ pub mod game {
         }
     }
 
+    impl ConversionTick for crate::units::uc_body::game::SessionGame<'_> {
+        fn warn(&mut self, unit: u64, target: u64) {
+            crate::units::player_events::UnitAlert::Conversion(unit).post(self.records.owner, target);
+        }
+    }
+
     impl<R: crate::units::eu_more::UnitRecords> ConversionHost for crate::units::uc_body::game::ClassGame<R> {
         fn power(&self, unit: u64) -> i32 {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }
@@ -757,9 +766,6 @@ pub mod game {
                 *handle = created.handle.0;
             }
             created.result == 0
-        }
-        fn warn(&mut self, unit: u64, target: u64) {
-            crate::units::player_events::UnitAlert::Conversion(unit).post(None, target);
         }
         fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep> {
             let queries = crate::units::unit_queries::UnitQueries { unit, class };

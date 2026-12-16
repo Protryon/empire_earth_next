@@ -1185,12 +1185,15 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let v = if ally { 0 } else { 1 };
     let target = g.world.player(other as usize).expect("validated target").handle();
-    g.commands.expect("diplomacy command binding").set_diplomacy(crate::units::player_diplomacy::WorldStance {
-        ids: [g.me.id(), other as u32],
-        players: [g.me.handle(), target],
-        stance: v as u32,
-        map: g.world.map().is_some(),
-    });
+    g.commands.expect("diplomacy command binding").set_diplomacy(
+        g.world_owner(),
+        crate::units::player_diplomacy::WorldStance {
+            ids: [g.me.id(), other as u32],
+            players: [g.me.handle(), target],
+            stance: v as u32,
+            map: g.world.map().is_some(),
+        },
+    );
     trace_cmd(&g, s, "diplomacy", OK, 1, other, v as i32);
     result(l, OK, 1, 0)
 }
