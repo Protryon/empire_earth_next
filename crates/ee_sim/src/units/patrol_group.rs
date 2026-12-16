@@ -5,6 +5,7 @@
 //! Points are handles (the units' addresses). Between `Load` and `RepairPointers` a point is the saved id in the
 //! pointer's place, as the original kept it (`USavedID` reads it back as its low 32 bits).
 
+use super::goal_obj::GoalMutation;
 use super::player::PlayerMutation;
 use crate::arena::Arena;
 use crate::ids::PatrolGroupId;
@@ -534,7 +535,7 @@ fn append_after(world: &mut crate::World, group: u64, at: [i32; 2]) -> Option<u6
 #[derive(Debug, PartialEq)]
 enum RouteAction {
     Delete(u64),
-    Relink { after: u64, unit: u64 },
+    Detach { after: u64, unit: u64, retire: Release, points: Vec<u64> },
     Create { at: [i32; 2], after: u64, player: u32 },
 }
 enum Resume {
@@ -542,7 +543,7 @@ enum Resume {
     Append { at: [i32; 2], player: u32 },
     Deleted,
     Created { after: u64, unit: u64 },
-    Relinked { after: u64, unit: u64 },
+    Detached { after: u64, unit: u64, retire: Release },
 }
 
 /// Both manual and town routes publish a new point in the same borrow
@@ -555,6 +556,8 @@ enum RouteEdit<'a> {
 
 impl RouteEdit<'_> {
     fn advance(&mut self, w: &mut crate::World, group: u64, resume: Resume) -> Option<RouteAction> {
+        let deleted = matches!(resume, Resume::Deleted);
+        let starting = matches!(resume, Resume::Start);
         match resume {
             Resume::Append { at, player } => {
                 let after = append_after(w, group, at)?;
@@ -562,22 +565,27 @@ impl RouteEdit<'_> {
             }
             Resume::Created { after, unit } => {
                 let unit = super::rec::complex_handle_in(w, unit);
-                if w.units().get_by_handle(unit).and_then(|u| u.complex.mPatrolGroup).is_some() {
-                    return Some(RouteAction::Relink { after, unit });
+                if let std::ops::ControlFlow::Continue((retire, points)) =
+                    (Release::Relink { unit, next: group }).prepare_in(w)
+                {
+                    return Some(RouteAction::Detach { after, unit, retire, points });
                 }
-                super::cu_records::Change::PatrolGroup(group).apply(w, unit);
                 insert_created(w, group, after, unit);
             }
-            Resume::Relinked { after, unit } => insert_created(w, group, after, unit),
+            Resume::Detached { after, unit, retire } => {
+                let retired = retire.prepare_in(w);
+                debug_assert!(matches!(retired, std::ops::ControlFlow::Break(true)));
+                insert_created(w, group, after, unit);
+            }
             Resume::Start | Resume::Deleted => {}
         }
         let Self::Town(edit) = self else { return None };
-        if matches!(resume, Resume::Deleted) {
+        if deleted {
             edit.points.remove(edit.remove);
             w.patrol_groups_mut().get_raw_mut(group).expect("live patrol group").points.clone_from(&edit.points);
         } else {
             edit.points.clone_from(&w.patrol_groups().get_raw(group).expect("live patrol group").points);
-            if matches!(resume, Resume::Start) {
+            if starting {
                 edit.player = w.player_by_handle(edit.owner).map_or(0, crate::world::Player::raw_id);
             } else {
                 edit.remove = edit.points.len();
@@ -660,11 +668,7 @@ impl<'a> Ffi<'a> {
 #[cfg(not(test))]
 impl PatrolGroupHost for Ffi<'_> {
     fn set_patrol_group(&mut self, unit: u64, group: u64) {
-        crate::units::cu_world::set_patrol_group(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
-            group,
-        );
+        Release::Relink { unit, next: group }.run(self.owner, self);
     }
     fn kill_unit(&mut self, unit: u64, kill: bool) {
         if kill {
@@ -695,22 +699,50 @@ impl PatrolGroupHost for Ffi<'_> {
     }
 }
 
+/// Commands resolve the player, target and tail together before creating a point.
+pub(super) enum PatrolAppend {
+    Target { unit: u32, target: u32 },
+    Tile { group: u64, at: [i32; 2] },
+}
+
+impl PatrolAppend {
+    #[cfg(not(test))]
+    pub(super) fn issue(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+        run_edit(owner, RouteEdit::Single, RouteCursor::Ordered { player, command: self });
+    }
+}
+
 /// A new patrol takes its player ID and prepares the first point in
 /// the allocation borrow. Subsequent phases always resume a live route.
 enum RouteCursor {
     Lone { owner: u64, at: [i32; 2] },
+    Ordered { player: u64, command: PatrolAppend },
     Existing(u64, Resume),
 }
 
-impl RouteCursor {
-    fn advance(self, world: &mut crate::World, edit: &mut RouteEdit<'_>) -> (u64, Option<RouteAction>) {
-        let (group, resume) = match self {
-            Self::Lone { owner, at } => {
+impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
+    type Pending = (u64, Option<RouteAction>);
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let (cursor, edit) = self;
+        let (group, resume) = match cursor {
+            RouteCursor::Lone { owner, at } => {
                 let group = new_group_in(world.patrol_groups_mut());
                 let player = world.player_by_handle(owner).map_or(0, crate::world::Player::raw_id);
                 (group, Resume::Append { at, player })
             }
-            Self::Existing(group, resume) => (group, resume),
+            RouteCursor::Ordered { player, command } => {
+                let (group, at) = match command {
+                    PatrolAppend::Tile { group, at } => (group, at),
+                    PatrolAppend::Target { unit, target } => {
+                        let group = world.command_member(unit).map_or(0, |u| u.patrol_group_handle());
+                        let (x, y) = world.command_member(target).map_or((0, 0), |u| u.tile_xy());
+                        (group, [x as f32 as i32, y as f32 as i32])
+                    }
+                };
+                let player = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
+                (group, Resume::Append { at, player })
+            }
+            RouteCursor::Existing(group, resume) => (group, resume),
         };
         (group, edit.advance(world, group, resume))
     }
@@ -736,7 +768,7 @@ pub(crate) fn game_set_points(
 fn run_edit(owner: &dyn crate::world::game_hooks::GameWorld, mut edit: RouteEdit<'_>, mut cursor: RouteCursor) -> u64 {
     let mut host = Ffi::new(owner);
     loop {
-        let (group, action) = owner.update(|w| cursor.advance(w, &mut edit));
+        let (group, action) = (cursor, &mut edit).commit_for(owner);
         let Some(action) = action else { return group };
         let resume = match action {
             RouteAction::Delete(unit) => {
@@ -744,9 +776,9 @@ fn run_edit(owner: &dyn crate::world::game_hooks::GameWorld, mut edit: RouteEdit
                 host.kill_unit(unit, true);
                 Resume::Deleted
             }
-            RouteAction::Relink { after, unit } => {
-                host.set_patrol_group(unit, group);
-                Resume::Relinked { after, unit }
+            RouteAction::Detach { after, unit, retire, points } => {
+                detach_points(points, &mut host);
+                Resume::Detached { after, unit, retire }
             }
             RouteAction::Create { at, after, player } => {
                 let unit = host.create_point(at, player);
@@ -832,48 +864,63 @@ pub(super) fn take_last_or_retain(world: &mut crate::World, group: u64) -> Optio
 
 /// Invalidation drops the point and its reference together. Both forms
 /// of release keep the original list readable until the last callback.
+#[derive(Debug, PartialEq)]
 enum Release {
     Group(PatrolGroupId),
     Point(u64),
-    Retire { group: PatrolGroupId, point: Option<u64> },
+    Relink { unit: u64, next: u64 },
+    Retire { group: PatrolGroupId, link: Option<(u64, u64)> },
 }
 
-impl Release {
-    fn advance(self, world: &mut crate::World) -> std::ops::ControlFlow<bool, (Self, Vec<u64>)> {
+impl GoalMutation for Release {
+    type Pending = std::ops::ControlFlow<bool, (Self, Vec<u64>)>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         use std::ops::ControlFlow::{Break, Continue};
-        fn clear_link(world: &mut crate::World, point: Option<u64>) {
-            if let Some(unit) = point.and_then(|h| world.units_mut().get_by_handle_mut(h)) {
-                unit.complex.mPatrolGroup = None;
+        fn set_link(world: &mut crate::World, link: Option<(u64, u64)>) {
+            if let Some((unit, next)) = link {
+                super::cu_records::Change::PatrolGroup(next).apply(world, unit);
             }
         }
-        let (group, point) = match self {
+        let (group, link) = match self {
             Self::Group(group) => (group, None),
             Self::Point(unit) => {
                 let Some(group) = world.units().get_by_handle(unit).and_then(|u| u.complex.mPatrolGroup) else {
                     return Break(false);
                 };
                 remove_point(world, group.to_raw(), unit);
-                (group, Some(unit))
+                (group, Some((unit, 0)))
             }
-            Self::Retire { group, point } => {
+            Self::Relink { unit, next } => {
+                // SetPatrolGroup releases the old link even when the replacement
+                // is the same group. Unlike invalidation, keep the point list.
+                let link = Some((unit, next));
+                let Some(group) = world.units().get_by_handle(unit).and_then(|u| u.complex.mPatrolGroup) else {
+                    set_link(world, link);
+                    return Break(false);
+                };
+                (group, link)
+            }
+            Self::Retire { group, link } => {
                 RetireRoute(group).apply_in(world);
-                clear_link(world, point);
+                set_link(world, link);
                 return Break(true);
             }
         };
         match ReleaseRoute(group).apply_in(world) {
-            Some(points) if !points.is_empty() => Continue((Self::Retire { group, point }, points)),
+            Some(points) if !points.is_empty() => Continue((Self::Retire { group, link }, points)),
             released => {
-                clear_link(world, point);
+                set_link(world, link);
                 Break(released.is_some())
             }
         }
     }
+}
 
+impl Release {
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, host: &mut dyn PatrolGroupHost) -> bool {
         use std::ops::ControlFlow::{Break, Continue};
         loop {
-            match owner.update(|world| self.advance(world)) {
+            match self.commit_for(owner) {
                 Break(removed) => return removed,
                 Continue((resume, points)) => {
                     detach_points(points, host);
@@ -882,6 +929,11 @@ impl Release {
             }
         }
     }
+}
+
+#[cfg(not(test))]
+pub(super) fn relink_point(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, next: u64) {
+    Release::Relink { unit, next }.run(owner, &mut Ffi::new(owner));
 }
 
 #[cfg(not(test))]

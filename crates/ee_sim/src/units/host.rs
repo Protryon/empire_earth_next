@@ -466,15 +466,6 @@ pub mod game {
         }
     }
 
-    fn order_unit(world: &crate::World, id: u32) -> Option<crate::world::UnitView<'_>> {
-        if id == u32::MAX {
-            return None;
-        }
-        let key = crate::units::rec::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
-        let (unit, _) = key.resolve(world)?;
-        crate::world::UnitView::from_world_id(world, unit)
-    }
-
     use crate::units::uh_body::{self as uh, game::UhGame};
 
     /// Freeze IDs before an order can change membership, preserving holes.
@@ -621,14 +612,7 @@ pub mod game {
             uh::town_patrol_point(&mut UhGame(self.owner), unit, town)
         }
         fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
-            let (route, (x, y), sender) = UhGame(self.owner).inspect_order(unit, |order| {
-                (
-                    order_unit(order.world, unit).map_or(0, |u| u.patrol_group_handle()),
-                    order_unit(order.world, target).map_or((0, 0), |u| u.tile_xy()),
-                    order.sender_id(player.0 as u64),
-                )
-            });
-            pg::game_add_point(self.owner, route, x as f32, y as f32, sender)
+            pg::PatrolAppend::Target { unit, target }.issue(self.owner, player.0 as u64)
         }
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
             href(self.view_of(unit, |_, u| u.patrol_group_handle()).unwrap_or(0))
@@ -681,7 +665,7 @@ pub mod game {
         }
         fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
             let (object, route, sender) = UhGame(self.owner).inspect_order(unit, |order| {
-                let route = order_unit(order.world, unit).map_or(0, |u| u.patrol_group_handle());
+                let route = order.world.command_member(unit).map_or(0, |u| u.patrol_group_handle());
                 (order.handle, route, order.sender_id(player.0 as u64))
             });
             pg::game_insert_at(self.owner, route, x, y, sender, object)
@@ -690,7 +674,8 @@ pub mod game {
             href(UhGame(self.owner).unit_goal_patrol_route(unit))
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
-            pg::game_add_point(self.owner, route.0 as usize as u64, x, y, self.sender(player).0)
+            pg::PatrolAppend::Tile { group: route.0 as u64, at: [x as i32, y as i32] }
+                .issue(self.owner, player.0 as u64)
         }
         fn goal_patrol_add_point(&mut self, goal: &GoalHandle, x: f32, y: f32, player: HostRef) {
             // a goal the host created and nothing consumed yet
@@ -932,7 +917,7 @@ pub mod game {
         }
         fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
             UhGame(self.owner).inspect_order(unit, |order| {
-                let Some(target) = order_unit(order.world, target).and_then(|u| u.class_in(order.world)) else {
+                let Some(target) = order.world.command_member(target).and_then(|u| u.class_in(order.world)) else {
                     return false;
                 };
                 crate::world::UnitView::from_world_handle(order.world, order.handle).is_some_and(|actor| {

@@ -363,10 +363,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let frame = crate::units::host_fwd::unit_frame(self.world_owner(), other);
         crate::units::cu_small::set_animation_frame(self, unit, ulong(frame));
     }
-    fn patrol_dereference(&mut self, _unit: u64, group: u64) {
-        crate::units::patrol_group::game_dereference(self.world_owner(), group);
-    }
-
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
         atc::remove_airport(self.world_owner(), unit, traffic_type);
     }

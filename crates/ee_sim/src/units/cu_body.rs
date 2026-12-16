@@ -152,6 +152,7 @@ pub trait UnitProperties {
     fn copy_animation_frame(&mut self, unit: u64, other: u64);
     #[cfg(test)]
     fn patrol_remove(&mut self, unit: u64, group: u64);
+    #[cfg(test)]
     fn patrol_dereference(&mut self, unit: u64, group: u64);
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64);
