@@ -191,10 +191,9 @@ mod imp {
                     r as i64
                 }
                 AppCmd::StPlayerIsLocalName(pl) => {
-                    let owned = std::ffi::CString::new(ee_sim::units::player_objects::player_name(
-                        crate::sim_world::cell(),
-                        pl as u64,
-                    ))
+                    let owned = std::ffi::CString::new(
+                        crate::civilization::profile::Text::Name.read(crate::sim_world::cell(), pl as u64),
+                    )
                     .unwrap_or_default();
                     let other = wstr::c_string(gobj::settings_addr() + gobj::SET_PLAYER_NAME);
                     let other = other.as_deref().unwrap_or(c"");

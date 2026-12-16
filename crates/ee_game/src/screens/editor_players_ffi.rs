@@ -32,18 +32,12 @@ impl CivHost for Host {
     }
 
     fn file(&self, player: i32) -> Vec<u8> {
-        ee_sim::units::player_objects::player_civ_file(
-            self.0,
-            crate::gamecpp::records::g_player(player as usize) as u64,
-        )
+        crate::civilization::profile::Text::File.read(self.0, crate::gamecpp::records::g_player(player as usize) as u64)
     }
 
     fn set_file(&mut self, player: i32, file: &[u8]) {
-        ee_sim::units::player_objects::set_player_civ_file(
-            self.0,
-            crate::gamecpp::records::g_player(player as usize) as u64,
-            file,
-        );
+        crate::civilization::profile::Change::File(file)
+            .apply(self.0, crate::gamecpp::records::g_player(player as usize) as u64);
     }
 }
 
@@ -97,7 +91,7 @@ impl SeplHost for Host {
             &mut [0.0; 4],
             |_, _| {
                 let player = crate::gamecpp::records::g_player(player as usize);
-                name = ee_sim::units::player_objects::player_name(self.0, player as u64);
+                name = crate::civilization::profile::Text::Name.read(self.0, player as u64);
                 0
             },
         );
@@ -111,7 +105,7 @@ impl SeplHost for Host {
             &mut [0.0; 4],
             |_, _| {
                 let player = crate::gamecpp::records::g_player(player as usize);
-                ee_sim::units::player_objects::set_player_name(self.0, player as u64, name);
+                crate::civilization::profile::Change::Name(name).apply(self.0, player as u64);
                 0
             },
         );
@@ -125,7 +119,7 @@ impl SeplHost for Host {
             &mut [0.0; 4],
             |_, _| {
                 let player = crate::gamecpp::records::g_player(player as usize);
-                name = String::from_utf8_lossy(&ee_sim::units::player_objects::player_name(self.0, player as u64))
+                name = String::from_utf8_lossy(&crate::civilization::profile::Text::Name.read(self.0, player as u64))
                     .into_owned();
                 0
             },
