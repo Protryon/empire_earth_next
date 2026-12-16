@@ -307,6 +307,8 @@ pub fn surf_load_png(surface: usize, file: &TextureFile) -> i32 {
     }
     file.with_file(|f| {
         update_surface(surface, |object| ee_render::openformats::surface_file::load_surface_png(object, f))
+            .err()
+            .unwrap_or(0)
     })
 }
 
@@ -318,9 +320,10 @@ pub(crate) fn save_capture(
     jpeg: bool,
 ) {
     if capture.surface() != 0 {
-        update_surface(capture.surface(), |object| {
-            ee_render::openformats::surface_file::save_screenshot(object, file, jpeg)
-        });
+        use ee_render::openformats::surface_file::{save_screenshot, ScreenshotFormat};
+        let format = if jpeg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
+        // a screenshot that cannot be written is skipped, as the original's
+        let _ = update_surface(capture.surface(), |object| save_screenshot(object, file, format));
     }
 }
 
