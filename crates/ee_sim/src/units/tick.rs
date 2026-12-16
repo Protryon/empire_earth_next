@@ -44,16 +44,11 @@ fn step_target(world: &World, index: usize) -> (u32, usize, bool) {
     (id, address, run_ai)
 }
 
-/// Run the player and unit callbacks without retaining a borrow across either.
-pub(super) fn run_ordered_units<T>(
+/// Player callbacks have completed. Release the read before each unit step.
+pub(super) fn run_ordered_units(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    players: impl IntoIterator<Item = T>,
-    mut update_player: impl FnMut(T),
-    mut step: impl FnMut(u32, usize, bool),
+    mut step: impl FnMut(u32, usize, UnitTurn),
 ) {
-    for player in players {
-        update_player(player);
-    }
     // Freeze the count with the first target after the player callbacks.
     // Later steps re-resolve the current contents of each original slot.
     let mut remaining = None;
@@ -89,28 +84,17 @@ mod tests {
             begin_unit_tick(&mut world, 1);
         }
         let mut seen = Vec::new();
-        let next_player = std::cell::Cell::new(10);
-        let mut players_seen = Vec::new();
-        run_ordered_units(
-            &owner,
-            (0..2).map(|_| next_player.get()),
-            |player| {
-                players_seen.push(player);
-                next_player.set(11);
-                owner.0.try_lock().unwrap().update_order.reset(&[first, second]);
-            },
-            |id, address, _| {
-                seen.push((id, address));
-                if id == second {
-                    owner.0.try_lock().unwrap().unit_ids.register(first, replacement);
-                }
-            },
-        );
+        owner.0.try_lock().unwrap().update_order.reset(&[first, second]);
+        run_ordered_units(&owner, |id, address, _| {
+            seen.push((id, address));
+            if id == second {
+                owner.0.try_lock().unwrap().unit_ids.register(first, replacement);
+            }
+        });
         let mut world = owner.0.into_inner().unwrap();
         assert_eq!(world.collision_period, 1);
         begin_unit_tick(&mut world, 1);
         assert_eq!(world.collision_period, 2);
-        assert_eq!(players_seen, [10, 11]);
         assert_eq!(seen, [(second, b), (first, replacement)]);
     }
 
@@ -128,19 +112,14 @@ mod tests {
     }
 
     #[test]
-    fn players_then_the_units_last_first() {
+    fn units_last_first() {
         let mut w = World::new();
         w.update_order.reset(&[11, 12, 13]);
         begin_unit_tick(&mut w, 2000);
         assert_eq!(w.tick_count(), 1);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
-        let log = std::cell::RefCell::new(Vec::new());
-        run_ordered_units(
-            &owner,
-            0..2,
-            |index| log.borrow_mut().push(format!("player {index}")),
-            |id, _, _| log.borrow_mut().push(format!("step {id}")),
-        );
-        assert_eq!(log.into_inner(), ["player 0", "player 1", "step 13", "step 12", "step 11"]);
+        let mut seen = Vec::new();
+        run_ordered_units(&owner, |id, _, _| seen.push(id));
+        assert_eq!(seen, [13, 12, 11]);
     }
 }
