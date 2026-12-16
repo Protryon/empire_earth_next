@@ -145,9 +145,6 @@ pub trait GoalHost {
         0
     }
 
-    fn unit_id(&mut self, unit: u64) -> u32 {
-        rec::with_unit_in(self.session(), unit, |u| u.rts.mUnitID).unwrap_or_default()
-    }
     fn location(&mut self, unit: u64) -> [u32; 3] {
         rec::with_unit_in(self.session(), unit, |u| {
             let at = &u.physical_model.location;

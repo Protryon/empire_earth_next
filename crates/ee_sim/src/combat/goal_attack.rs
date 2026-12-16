@@ -326,49 +326,52 @@ pub(super) fn destination<H: GoalHost>(
     (out, capture)
 }
 
-/// `Suits(inUnit)`: the target is another player's, an enemy of the unit's player, and (with an ammunition type) can
-/// be attacked and is damaged by it (`EEDamageFactor` of its family).
-pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
-    super::goal_objects::read_goal(h.session(), goal, |record| record.suits(unit))
+/// IDs and target health must describe the same generation as the goal.
+/// A missing handle contributes zero to the checksum and NO_ID to the file.
+struct AttackSnapshot {
+    state: EeCombatAttackGoal,
+    target: Option<u32>,
+    attacker: Option<u32>,
+    alive: bool,
+}
+
+impl AttackSnapshot {
+    fn read(h: &impl GoalHost, goal: u64) -> Self {
+        read_goal(h.session(), goal, |record| {
+            let state = record.attack();
+            let target = rec::unit_in(record.world, state.target);
+            let attacker = rec::unit_in(record.world, state.attacker);
+            Self {
+                state,
+                target: (state.target != 0).then(|| target.map_or(0, |u| u.rts.mUnitID)),
+                attacker: (state.attacker != 0).then(|| attacker.map_or(0, |u| u.rts.mUnitID)),
+                alive: target.is_some_and(|u| u.unit.mHitPoints > 0),
+            }
+        })
+    }
 }
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    read_goal(h.session(), goal, |record| {
-        let a = record.attack();
-        let mut sum = 0i32;
-        for b in a.location {
-            sum = sum.wrapping_add(b as i32);
-        }
-        for handle in [a.attacker, a.target] {
-            if let Some(u) = rec::unit_in(record.world, handle) {
-                sum = sum.wrapping_add(u.rts.mUnitID as i32);
-            }
-        }
-        sum.wrapping_add(a.tile[0].wrapping_add(a.tile[1]))
-    })
+    let AttackSnapshot { state, target, attacker, .. } = AttackSnapshot::read(h, goal);
+    let mut sum = target.unwrap_or_default().wrapping_add(attacker.unwrap_or_default());
+    for bits in state.location {
+        sum = sum.wrapping_add(bits);
+    }
+    (sum as i32).wrapping_add(state.tile[0].wrapping_add(state.tile[1]))
 }
 
 /// `Save`'s own part after the base goal's: the target's id while the goal holds it (alive, or dying with the goal
 /// ghosts' format `ghosts`), else -1; the attacker's id or -1; the target's last tile; the convert flag; with the live
 /// state (`live`), the destination and the sidestep count. The first error is answered.
 pub fn save<H: GoalHost>(h: &mut H, goal: u64, live: bool, ghosts: bool) -> i32 {
-    let (a, id) = read_goal(h.session(), goal, |record| {
-        let a = record.attack();
-        let target = rec::unit_in(record.world, a.target);
-        let id = if a.target != 0 && (target.is_some_and(|u| u.unit.mHitPoints > 0) || ghosts) {
-            target.map_or(0, |u| u.rts.mUnitID)
-        } else {
-            NO_ID
-        };
-        (a, id)
-    });
+    let AttackSnapshot { state: a, target, attacker, alive } = AttackSnapshot::read(h, goal);
+    let id = if ghosts || alive { target.unwrap_or(NO_ID) } else { NO_ID };
     let mut r = h.file().write_u32(id);
     if r != 0 {
         return r;
     }
-    let id = if a.attacker != 0 { h.unit_id(a.attacker) } else { NO_ID };
-    r = h.file().write_u32(id);
+    r = h.file().write_u32(attacker.unwrap_or(NO_ID));
     if r != 0 {
         return r;
     }
