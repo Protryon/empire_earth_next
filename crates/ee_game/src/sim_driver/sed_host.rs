@@ -550,7 +550,7 @@ fn scenario(
     f: &[f32; 4],
     s: Option<&CStr>,
 ) -> Option<i64> {
-    use crate::screens::editor_records::{Edit, Fields, Text};
+    use crate::screens::editor_records::{Edit, Fields, RecordText};
     use ee_sim::ids::ScenarioElementId;
     use ee_sim::scenario::lists::{self, ScenarioElementKind};
     let index = a[0] as usize;
@@ -616,12 +616,12 @@ fn scenario(
         O::TriggerSetIsOn => commit(Edit::Enabled(a[0] != 0)),
         O::TriggerSetIsLooping => commit(Edit::Looping(a[0] != 0)),
         O::TriggerSetConditionDuration => commit(Edit::Duration(a[0] as u32)),
-        O::TriggerSetName => commit(Edit::Text(Text::TriggerName, bytes())),
-        O::TriggerSetText => commit(Edit::Text(Text::TriggerText, bytes())),
-        O::ConditionSetChatText => commit(Edit::Text(Text::ConditionChat, bytes())),
-        O::EffectSetDescription => commit(Edit::Text(Text::EffectDescription, bytes())),
-        O::EffectSetMessage => commit(Edit::Text(Text::EffectMessage, bytes())),
-        O::EffectSetNewName => commit(Edit::Text(Text::EffectNewName, bytes())),
+        O::TriggerSetName => commit(Edit::Text(RecordText::TriggerName, bytes())),
+        O::TriggerSetText => commit(Edit::Text(RecordText::TriggerText, bytes())),
+        O::ConditionSetChatText => commit(Edit::Text(RecordText::ConditionChat, bytes())),
+        O::EffectSetDescription => commit(Edit::Text(RecordText::EffectDescription, bytes())),
+        O::EffectSetMessage => commit(Edit::Text(RecordText::EffectMessage, bytes())),
+        O::EffectSetNewName => commit(Edit::Text(RecordText::EffectNewName, bytes())),
         O::EffectClearObjects => commit(Edit::Objects(&[])),
         O::EffectPushObject => commit(Edit::AddObject(a[0] as u32)),
         O::EffectObjectCount | O::EffectObjectAt | O::ObjectUnitCount | O::ObjectUnitAt => {
@@ -657,7 +657,7 @@ fn scenario(
 
 /// Finish reading text before any fallback to another fixture operation.
 fn scenario_text(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64) -> Option<Vec<u8>> {
-    use crate::screens::editor_records::Text;
+    use crate::screens::editor_records::RecordText;
     use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
     let text = match op {
         O::SmImportError | O::SmExportFileName => {
@@ -670,18 +670,18 @@ fn scenario_text(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64) -
                 })
             })
         }
-        O::ConditionName => Text::ConditionName,
-        O::ConditionText => Text::ConditionText,
-        O::ConditionChatText => Text::ConditionChat,
-        O::EffectName => Text::EffectName,
-        O::EffectText => Text::EffectText,
-        O::EffectMessage => Text::EffectMessage,
-        O::EffectNewName => Text::EffectNewName,
-        O::EffectFileName => Text::EffectFile,
-        O::EffectDescription => Text::EffectDescription,
-        O::ObjectName => Text::ObjectName,
-        O::AreaName => Text::AreaName,
-        O::AreaText => Text::AreaText,
+        O::ConditionName => RecordText::ConditionName,
+        O::ConditionText => RecordText::ConditionText,
+        O::ConditionChatText => RecordText::ConditionChat,
+        O::EffectName => RecordText::EffectName,
+        O::EffectText => RecordText::EffectText,
+        O::EffectMessage => RecordText::EffectMessage,
+        O::EffectNewName => RecordText::EffectNewName,
+        O::EffectFileName => RecordText::EffectFile,
+        O::EffectDescription => RecordText::EffectDescription,
+        O::ObjectName => RecordText::ObjectName,
+        O::AreaName => RecordText::AreaName,
+        O::AreaText => RecordText::AreaText,
         _ => return None,
     };
     text.read(owner, ScenarioElementId::from_raw(p as u64)?)
