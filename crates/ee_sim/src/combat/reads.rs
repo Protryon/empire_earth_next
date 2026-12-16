@@ -106,6 +106,7 @@ pub trait QueryHost: QueryReads {
         Ge3DPoint { x: t.x(), y: t.y(), z: t.z() }
     }
     /// the call's unit's `GetNearestFootprintTile(<object>, &x, &y)`.
+    #[cfg(test)]
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32);
 }
 
@@ -834,6 +835,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         }
         self.host.position(object)
     }
+    #[cfg(test)]
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
         self.host.footprint_tile(object)
     }
@@ -929,22 +931,10 @@ impl QueryHost for EeCombatQueryHost<'_> {
             matrix(&(self.location)(self.ctx, object))
         }
     }
+    #[cfg(test)]
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
-        #[cfg(not(test))]
-        {
-            let owner = self.owner;
-            let unit = self.ctx.map_or(0, |c| c.borrow().unit);
-            let (_, x, y) = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_link_for(owner, |world, source| {
-                    crate::units::eu_body::game::nearest_tile_from(world, source, object)
-                });
-            (x as i32, y as i32)
-        }
-        #[cfg(test)]
-        {
-            let out = (self.footprint_tile)(self.ctx, object);
-            (out[0], out[1])
-        }
+        let out = (self.footprint_tile)(self.ctx, object);
+        (out[0], out[1])
     }
 }
 

@@ -118,11 +118,9 @@ pub fn orient_wall_piece(t: &mut GeTransformation, corner: i32) -> i32 {
 }
 
 /// `EEIsCornerBlocked` (23).
-pub fn is_corner_blocked_in(owner: &dyn GameWorld, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
-    let (r, session) = super::uu_cases::read_records_in(owner, |reader| {
-        (uu::corner_blocked_in(reader, [x1, y1], [x2, y2]), Session::from_world(reader.0))
-    });
-    let n = Note::for_session(23, Some(session));
+pub(crate) fn is_corner_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
+    let r = uu::corner_blocked_in(&mut super::uu_cases::View(world), [x1, y1], [x2, y2]);
+    let n = Note::for_session(23, Some(Session::borrowed(&world.shared.recording)));
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     n.b(r);
     r
