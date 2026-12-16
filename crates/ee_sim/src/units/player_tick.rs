@@ -398,6 +398,8 @@ mod sweep {
         ai, notes,
         tick::{UnitSweep, UnitTurn},
         uck_kinds,
+        update::Read,
+        update_steps::{ClassAction, Sequence},
     };
     use crate::world::game_hooks::{GameWorld, SharedWorld};
     use std::ops::ControlFlow;
@@ -428,11 +430,13 @@ mod sweep {
         Unit(u32, u64, UnitTurn),
         Effect(ActiveAi, ai::Effect),
         Class(u32, Option<uck_kinds::ClassUpdate>),
+        Sequence(u32, Sequence, ClassAction),
     }
 
     enum Resume {
         Player(PlayerResume),
         Ai(ActiveAi, Option<ai::Answer>),
+        Sequence(u32, Sequence, Read),
         NextUnit,
     }
 
@@ -469,6 +473,11 @@ mod sweep {
                     });
                     return;
                 }
+                Resume::Sequence(id, sequence, read) => {
+                    let action = sequence.prepare(world, read);
+                    sweep.work = Some(Work::Sequence(id, sequence, action));
+                    return;
+                }
                 Resume::NextUnit => {}
             }
             sweep.work = sweep.units.next(world).map(|(id, address, turn)| Work::Unit(id, address as u64, turn));
@@ -490,22 +499,30 @@ mod sweep {
                     self.shared().stepping_unit.store(if unit == 0 { 0 } else { id }, Ordering::Relaxed);
                     match turn {
                         UnitTurn::Ai => Resume::Ai(ActiveAi { id, unit, step: ai::AiStep::new() }, None),
-                        UnitTurn::Class(class) => self.commit_unit(owner, id, class)?,
+                        UnitTurn::Class(class) => self.start_class(owner, id, class)?,
                     }
                 }
                 Work::Effect(active, effect) => {
                     let answer = effect.deliver(owner, active.unit);
                     Resume::Ai(active, answer)
                 }
-                Work::Class(id, class) => self.commit_unit(owner, id, class)?,
+                Work::Class(id, class) => self.start_class(owner, id, class)?,
+                Work::Sequence(id, sequence, action) => match sequence.run(owner, action) {
+                    Some(read) => Resume::Sequence(id, sequence, read),
+                    None => self.commit_unit(id)?,
+                },
             };
             Some(UnitPhase { sweep: self, resume })
         }
 
-        fn commit_unit(&self, owner: &dyn GameWorld, id: u32, class: Option<uck_kinds::ClassUpdate>) -> Option<Resume> {
-            if let Some(update) = class {
-                uck_kinds::game::run_update(owner, update);
+        fn start_class(&self, owner: &dyn GameWorld, id: u32, class: Option<uck_kinds::ClassUpdate>) -> Option<Resume> {
+            if let Some(sequence) = class.and_then(|update| uck_kinds::game::run_update(owner, update)) {
+                return Some(Resume::Sequence(id, sequence, Read::Begin));
             }
+            self.commit_unit(id)
+        }
+
+        fn commit_unit(&self, id: u32) -> Option<Resume> {
             notes::ee_units_note_update_commit(id, &self.shared().recording);
             (!self.units.finished()).then_some(Resume::NextUnit)
         }

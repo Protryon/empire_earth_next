@@ -10,21 +10,61 @@ use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::game::update_effects;
 
 use super::unit_queries::UnitQueries;
-use super::update::{MiningTick, TickData, UpdateSteps};
+use super::update::{Action, MiningTick, Read, TickData, UpdateSequence, UpdateSteps};
 use super::update_views::{UnitStore, UpdateTrace};
 
 use crate::units::ucp_people::game as people;
 
-pub(super) struct LiveUpdate<'a> {
-    pub id: u32,
-    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub calamities: &'a crate::tech::calamity_record::Calamities,
-    pub queries: UnitQueries,
-    pub capture: Option<&'a crate::app::capture::Recording>,
-    pub conversion_due: bool,
+/// The original class, frame and capture target stay fixed. Each read
+/// resolves the current records again after the preceding action returns.
+pub(super) struct Sequence {
+    pub kind: UpdateSequence,
+    pub target: super::upd_entry::UpdateTarget,
+    pub class: u64,
+    pub calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
+    pub capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
 }
 
-pub(super) struct LiveTick<'w> {
+pub(super) type ClassAction = Action<super::goal_obj::GoalCall>;
+
+impl Sequence {
+    fn queries(&self) -> UnitQueries {
+        UnitQueries { unit: self.target.unit, class: self.class }
+    }
+
+    pub(super) fn prepare(&self, world: &mut crate::World, read: Read) -> ClassAction {
+        let mut tick =
+            LiveTick { world, id: self.target.id, queries: self.queries(), capture: self.capture.as_deref() };
+        read.prepare(self.kind, &mut tick)
+    }
+
+    pub(super) fn run(&self, owner: &dyn crate::world::game_hooks::GameWorld, action: ClassAction) -> Option<Read> {
+        let mut effects = LiveUpdate {
+            owner,
+            id: self.target.id,
+            queries: self.queries(),
+            calamities: &self.calamities,
+            capture: self.capture.as_deref(),
+            conversion_due: false,
+        };
+        let next = action.run(self.kind, self.target.frame, &mut effects);
+        if effects.conversion_due {
+            people::convert_due(owner, self.class, self.target.unit);
+        }
+        next
+    }
+}
+
+struct LiveUpdate<'a> {
+    id: u32,
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    calamities: &'a crate::tech::calamity_record::Calamities,
+    queries: UnitQueries,
+    capture: Option<&'a crate::app::capture::Recording>,
+    conversion_due: bool,
+}
+
+struct LiveTick<'w> {
     world: &'w mut crate::World,
     queries: UnitQueries,
     capture: Option<&'w crate::app::capture::Recording>,
@@ -293,11 +333,6 @@ impl TickData for LiveTick<'_> {
 
 impl UpdateSteps for LiveUpdate<'_> {
     type Heal = super::goal_obj::GoalCall;
-    type Data<'w> = LiveTick<'w>;
-    fn phase<R>(&mut self, run: impl FnOnce(&mut Self::Data<'_>) -> R) -> R {
-        self.owner
-            .update(|world| run(&mut LiveTick { world, id: self.id, queries: self.queries, capture: self.capture }))
-    }
     fn calamity_camouflage(&self) -> bool {
         self.calamities.is_active(0x17)
     }
