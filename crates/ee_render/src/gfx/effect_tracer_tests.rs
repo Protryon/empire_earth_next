@@ -115,13 +115,13 @@ fn made_it_starts_fresh_and_aims() {
     r.tracer.timed = true;
     r.tracer.impact_created = true;
     r.tracer.scroll = 0.5;
-    r.tracer.draw_age = 0.5;
+    r.tracer_draw.age = 0.5;
     let mut h = Host::default();
     // a fresh beam (age 0) grows from its start: length 0 at its start point
     assert_eq!(run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h).0, 0);
     assert_eq!(h.calls, ["ends", "move"]);
     assert_eq!(
-        (r.tracer.age, r.tracer.timed, r.tracer.impact_created, r.tracer.scroll, r.tracer.draw_age),
+        (r.tracer.age, r.tracer.timed, r.tracer.impact_created, r.tracer.scroll, r.tracer_draw.age),
         (0.0, false, false, 0.0, 0.0)
     );
     assert_eq!(r.tracer.length, 0.0);
@@ -147,12 +147,12 @@ fn set_up_and_queue() {
     r.tracer.scroll = 0.125;
     let mut h = Host { base: 10, ..Default::default() };
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, 10);
-    assert_eq!((h.calls.len(), r.tracer.draw_length), (1, 0.0));
+    assert_eq!((h.calls.len(), r.tracer_draw.length), (1, 0.0));
     h.base = 0;
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, 0);
     assert_eq!(h.calls, ["base", "base", "queue 4"]);
     assert_eq!(
-        (r.tracer.draw_age, r.tracer.draw_length, r.tracer.draw_scroll, r.tracer.draw_width),
+        (r.tracer_draw.age, r.tracer_draw.length, r.tracer_draw.scroll, r.tracer_draw.width),
         (0.25, 6.0, 0.125, 0.3)
     );
 }
@@ -162,9 +162,9 @@ fn the_draw_stretches_the_model_and_restores_it() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACER_BEAM);
     r.transformation.m[0][3] = 3.0;
     r.transformation.m[1][3] = 4.0;
-    r.tracer.draw_length = 6.0;
-    r.tracer.draw_width = 0.5;
-    r.tracer.draw_scroll = 0.25;
+    r.tracer_draw.length = 6.0;
+    r.tracer_draw.width = 0.5;
+    r.tracer_draw.scroll = 0.25;
     let mut h = Host::default();
     let (result, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
     assert_eq!(result, 0);
