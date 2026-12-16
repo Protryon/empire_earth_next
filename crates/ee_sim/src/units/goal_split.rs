@@ -10,16 +10,6 @@ const TECH_WALL_SPACE: i64 = 15013;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 /// `kResourceStone`
 const RESOURCE_STONE: u64 = 4;
-/// the hunt's action (0x7e0)
-const HUNT_ACTION: i64 = 0x7e0;
-
-/// A unit's plain member the splits read (the world views').
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnitRead {
-    ActiveGroup,
-    HitPoints,
-}
-
 /// The carrier and destination belong to the same simulation tick. Release
 /// both records before depositing, which can change the load and play audio.
 #[derive(Clone, Copy)]
@@ -75,6 +65,11 @@ impl GatherTime {
         Self { ticks, work_factor }
     }
 
+    pub(super) fn start(world: &mut crate::World, unit: u64, resource: u64) {
+        let ticks = Self::read(world, unit, resource).work_ticks();
+        let _ = super::uc_body::UnitEdit::WorkTimer(ticks).apply_in(world, unit);
+    }
+
     fn work_ticks(self) -> i32 {
         self.work_factor.map_or(self.ticks, |factor| ee_base::math::um::lrintf(factor * self.ticks as f32))
     }
@@ -111,13 +106,6 @@ impl crate::units::cu_records::RecordQuery for GoalSound {
 
 /// Goal statements that can deliver callbacks or modify the world.
 pub trait GoalSplitHost {
-    /// Create at the resource position and return the fire slot value.
-    #[cfg(not(test))]
-    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32;
-    #[cfg(test)]
-    fn beam_effect(&mut self, _: u64, _: u64) -> u32 {
-        panic!("unexpected mining beam")
-    }
     #[cfg(not(test))]
     fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64;
     #[cfg(test)]
@@ -184,14 +172,11 @@ pub trait GoalSplitHost {
     #[cfg(not(test))]
     fn needs_energy_wall(&mut self, player: u64, building: u64) -> bool;
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64;
-    /// unit `unit`'s member
-    fn read(&mut self, unit: u64, what: UnitRead) -> i64;
     /// Resolve the target first and then the moving unit in the same world.
     fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2];
     /// `ee_units_uu_deposit_load(unit, container)` (uu_world.rs)
     fn deposit_load(&mut self, unit: u64, container: u64);
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit>;
-    fn gather_time(&mut self, unit: u64, resource: u64) -> i32;
 }
 
 fn op0<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64) -> i64 {
@@ -220,12 +205,6 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             op_ints(h, GoalOp::BeginAction, a, 0, &[io.i[0]]);
             if io.i[1] == 0 {
                 op0(h, GoalOp::ActionChanged, a, 0);
-            }
-            0
-        }
-        GoalOp::TellGroup => {
-            if h.read(a, UnitRead::ActiveGroup) != 0 {
-                h.raw(GoalOp::NotifyGroup, a, b, io);
             }
             0
         }
@@ -324,28 +303,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             op0(h, GoalOp::PartFinished, a, 0);
             0
         }
-        // the gather goal's
-        GoalOp::Hunt => {
-            if !(h.read(b, UnitRead::HitPoints) > 0 && op_ints(h, GoalOp::FindAction, a, 0, &[HUNT_ACTION]) != 0) {
-                return Some(0);
-            }
-            op_ints(h, GoalOp::SetAttackGoal, a, b, &[io.i[0]]);
-            op_ints(h, GoalOp::BeginAction, a, 0, &[HUNT_ACTION]);
-            op0(h, GoalOp::ActionChanged, a, 0);
-            1
-        }
-        // the gathering's (world.rs)
-        GoalOp::TakeOne => {
-            op0(h, GoalOp::DepleteOne, a, 0);
-            op0(h, GoalOp::CreditGatherer, b, a);
-            0
-        }
-        GoalOp::WorkTimer => {
-            let rate = h.gather_time(a, b);
-            op_ints(h, GoalOp::SetWorkTimer, a, 0, &[i64::from(rate)]);
-            0
-        }
-        _ => return crate::units::goal_more::split_more(h, op, a, b, io),
+        _ => return None,
     })
 }
 
@@ -398,22 +356,6 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     }
 
     #[cfg(not(test))]
-    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
-        use crate::world::effects::{EffectPlace, EffectRequest};
-        let ([x, y, z], catalog) = super::unit_geom::geometry_for(self.owner, resource, |world, source| {
-            Some((super::unit_geom::position(source), world.shared.graphic_effects.clone()))
-        })
-        .expect("a live unit");
-        let graphic_effect =
-            catalog.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32) as u64;
-        self.owner.emit_effect(EffectRequest {
-            graphic_effect,
-            place: EffectPlace::UnitToPoint { unit, at: ee_base::math::types::Ge3DPoint { x, y, z }, goal_index: 0 },
-        });
-        // The original beam request always stored zero, even after successful creation.
-        0
-    }
-    #[cfg(not(test))]
     fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
         use super::cu_records::RecordQuery;
         sound.live_in(self.owner, unit)
@@ -444,16 +386,6 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
         }
         0
     }
-    fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
-        let project = |u: &crate::world::UnitView<'_>| match what {
-            UnitRead::ActiveGroup => u.active_group_handle() as i64,
-            UnitRead::HitPoints => u.hit_points(),
-        };
-        self.owner.inspect(|w| {
-            let u = crate::world::UnitView::from_world_handle(w, unit).expect("a unit handle");
-            project(&u)
-        })
-    }
     fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2] {
         use super::unit_geom::{geometry_for, position, position_of_in};
         geometry_for(self.owner, target, |world, target| Some([position(target), position_of_in(world, unit)]))
@@ -473,15 +405,6 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     #[cfg(test)]
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
         self.owner.inspect(|world| Deposit::read(world, unit, container))
-    }
-    #[cfg(not(test))]
-    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
-        use crate::units::cu_records::RecordQuery;
-        crate::units::goal_view::GatherFrom(resource).live_in(self.owner, unit).work_ticks()
-    }
-    #[cfg(test)]
-    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
-        self.owner.inspect(|world| GatherTime::read(world, unit, resource)).work_ticks()
     }
 }
 

@@ -4,14 +4,10 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rust_goal::*;
-use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::{UnitView, WorldView};
 
 pub(super) use super::goal_split::RESOURCE_ANY;
-use crate::units::{
-    cu_records::RecordQuery,
-    goal_split::{Deposit, GatherTime},
-};
+use crate::units::{cu_records::RecordQuery, goal_split::Deposit};
 
 /// The statement `op` of the goals' host when it is a plain one (None for the C++ table's).
 pub(crate) fn goal_view_in(
@@ -27,30 +23,8 @@ pub(crate) fn goal_view_in(
         if let Some(v) = crate::units::goal_fwd_view::goal_fwd(owner, op, a, b, io) {
             return Some(v);
         }
-        match op {
-            GoalOp::LineToUnitBlocked => {
-                return Some(i64::from(crate::units::uu_line::line_blocked_for(owner, a, b)));
-            }
-            // units round 16 (fork C): the one-call statements
-            GoalOp::Regrow => {
-                crate::units::eu_more::regrow_forest(&mut crate::units::eu_more::game::Game::for_owner(owner), a, b);
-                return Some(0);
-            }
-            _ => {}
-        }
         let i0 = io.i[0];
         Some(match op {
-            GoalOp::FindAction => Query::FindAction(i0 as i32).live_in(owner, a).unwrap_or(0),
-            GoalOp::SetWorkTimer => {
-                EditTarget::Direct(a)
-                    .edit(&mut super::eu_more::Game::for_owner(owner), UnitEdit::WorkTimer(i0 as i32))?;
-                0
-            }
-            GoalOp::SetFireEffect => {
-                EditTarget::Direct(a)
-                    .edit(&mut super::eu_more::Game::for_owner(owner), UnitEdit::FireEffect(b as u32))?;
-                0
-            }
             GoalOp::UnitPlayer => Query::Player.live_in(owner, a)?,
             GoalOp::CurrentPlayer => Query::CurrentPlayer.live_in(owner, a)?,
             GoalOp::NextPart => Query::NextPart.live_in(owner, a)?,
@@ -122,27 +96,6 @@ pub(crate) fn goal_view_in(
                 crate::units::cu_small::part_finished(&mut crate::units::cu_body::game::Game::for_owner(owner), a);
                 0
             }
-            GoalOp::SetGathered => {
-                crate::units::cu_misc::set_gathered_resource(
-                    &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    a,
-                    b as u64,
-                );
-                0
-            }
-            GoalOp::ReleaseFire => {
-                crate::units::cu_misc::release_fire_effect(&mut crate::units::cu_body::game::Game::for_owner(owner), a);
-                0
-            }
-            GoalOp::CreditGatherer => {
-                let change = crate::units::step::UnitStep::for_owner(owner, a, |step| step.credit_gatherer(b));
-                change.apply(&mut crate::units::cu_body::game::Game::for_owner(owner), a);
-                0
-            }
-            GoalOp::DepleteOne => {
-                crate::units::eu_body::game::deplete_resource_in(owner, a, 1);
-                0
-            }
             _ => return None,
         })
     }
@@ -166,7 +119,6 @@ pub(super) fn class_has_action(owner: &dyn crate::world::game_hooks::GameWorld, 
 #[derive(Clone, Copy)]
 pub(super) enum Query {
     ClassAction(u64, i32),
-    FindAction(i32),
     Player,
     CurrentPlayer,
     NextPart,
@@ -182,9 +134,6 @@ impl RecordQuery for Query {
         Some(match self {
             Self::ClassAction(class, id) => {
                 crate::units::script::class_action(world, world.unit_classes().by_handle(class)?, id) as i64
-            }
-            Self::FindAction(id) => {
-                crate::units::script::class_action(world, u()?.class_in(world)?.unit_class(), id) as i64
             }
             Self::Player => u()?.player_in(world).map_or(0, |q| q.handle() as i64),
             Self::CurrentPlayer => WorldView::from_world(world)?.current_player().map_or(0, |q| q.handle() as i64),
@@ -205,14 +154,5 @@ impl RecordQuery for DepositAt {
     type Value = Option<Deposit>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
         Deposit::read(world, unit, self.0)
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct GatherFrom(pub u64);
-impl RecordQuery for GatherFrom {
-    type Value = GatherTime;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        GatherTime::read(world, unit, self.0)
     }
 }

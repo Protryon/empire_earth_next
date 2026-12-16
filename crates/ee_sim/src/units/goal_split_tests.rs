@@ -6,21 +6,15 @@ use std::collections::BTreeMap;
 struct Mock {
     log: Vec<(GoalOp, u64, u64, [i64; 4])>,
     answers: BTreeMap<(GoalOp, u64), i64>,
-    reads: BTreeMap<(u64, u8), i64>,
     positions: BTreeMap<u64, [f32; 3]>,
     deposits: Vec<(u64, u64)>,
     float_answer: f32,
     load: Option<Deposit>,
-    rate: GatherTime,
 }
 
 impl Mock {
     fn answer(mut self, op: GoalOp, a: u64, value: i64) -> Self {
         self.answers.insert((op, a), value);
-        self
-    }
-    fn with_read(mut self, unit: u64, what: UnitRead, value: i64) -> Self {
-        self.reads.insert((unit, what as u8), value);
         self
     }
     fn ops(&self) -> Vec<GoalOp> {
@@ -52,9 +46,6 @@ impl GoalSplitHost for Mock {
         }
         *self.answers.get(&(op, a)).unwrap_or(&0)
     }
-    fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
-        *self.reads.get(&(unit, what as u8)).unwrap_or(&0)
-    }
     fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2] {
         [self.positions[&target], self.positions[&unit]]
     }
@@ -64,10 +55,6 @@ impl GoalSplitHost for Mock {
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
         assert_eq!((unit, container), (2, 9));
         self.load
-    }
-    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
-        assert_eq!((unit, resource), (2, 9));
-        self.rate.work_ticks()
     }
 }
 
@@ -93,16 +80,6 @@ fn start_action_changes_the_action_unless_asked_not_to() {
     let mut h = Mock::default();
     split(&mut h, GoalOp::StartAction, 5, 0, &mut io_ints(&[6000, 1]));
     assert_eq!(h.ops(), [GoalOp::BeginAction]);
-}
-
-#[test]
-fn tell_group_only_with_a_group() {
-    let mut h = Mock::default();
-    split(&mut h, GoalOp::TellGroup, 3, 0, &mut EeUnitsGoalIo::default());
-    assert!(h.log.is_empty());
-    let mut h = Mock::default().with_read(3, UnitRead::ActiveGroup, 77);
-    split(&mut h, GoalOp::TellGroup, 3, 0, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.ops(), [GoalOp::NotifyGroup]);
 }
 
 #[test]
@@ -144,9 +121,6 @@ fn contact_range_hands_the_squared_distance() {
             self.1 = io.f[0];
             self.0.raw(op, a, b, io)
         }
-        fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
-            self.0.read(unit, what)
-        }
         fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2] {
             assert_eq!((target, unit), (2, 1));
             self.0.contact_positions(target, unit)
@@ -156,9 +130,6 @@ fn contact_range_hands_the_squared_distance() {
         }
         fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
             self.0.deposit(unit, container)
-        }
-        fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
-            self.0.gather_time(unit, resource)
         }
     }
     let mut s = Spy(h, 0.0);
@@ -263,26 +234,6 @@ fn cancelling_a_foundation_refunds_five_resources() {
 }
 
 #[test]
-fn the_hunt_and_the_gathering() {
-    let mut h = Mock::default().with_read(9, UnitRead::HitPoints, 10);
-    assert_eq!(split(&mut h, GoalOp::Hunt, 2, 9, &mut io_ints(&[1])), Some(0));
-    let mut h = h.answer(GoalOp::FindAction, 2, 1);
-    assert_eq!(split(&mut h, GoalOp::Hunt, 2, 9, &mut io_ints(&[1])), Some(1));
-    assert_eq!(&h.ops()[1..], [GoalOp::FindAction, GoalOp::SetAttackGoal, GoalOp::BeginAction, GoalOp::ActionChanged]);
-    let mut h = Mock::default();
-    split(&mut h, GoalOp::TakeOne, 9, 2, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.log, [(GoalOp::DepleteOne, 9, 0, [0; 4]), (GoalOp::CreditGatherer, 2, 9, [0; 4])]);
-    // the work timer: the variant's factor for all but stone
-    let mut h = Mock { rate: GatherTime { ticks: 3, work_factor: Some(1.5) }, ..Default::default() };
-    split(&mut h, GoalOp::WorkTimer, 2, 9, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.log, [(GoalOp::SetWorkTimer, 2, 0, [4, 0, 0, 0])]);
-    h.log.clear();
-    h.rate.work_factor = None;
-    split(&mut h, GoalOp::WorkTimer, 2, 9, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.log, [(GoalOp::SetWorkTimer, 2, 0, [3, 0, 0, 0])]);
-}
-
-#[test]
 fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
     use crate::world::{Unit, UnitClassUpgrade};
     use ee_data::tables::{EeDataGameVariantFields, SimulationData};
@@ -305,11 +256,12 @@ fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
         (world, unit, resource)
     }
 
-    let (a, worker_a, wood_a) = fixture(1.5);
-    let (b, worker_b, wood_b) = fixture(0.5);
-    let first = GatherTime::read(&a, worker_a, wood_a);
-    assert_eq!(GatherTime::read(&b, worker_b, wood_b).work_ticks(), 4);
-    assert_eq!(first.work_ticks(), 12);
+    let (mut a, worker_a, wood_a) = fixture(1.5);
+    let (mut b, worker_b, wood_b) = fixture(0.5);
+    GatherTime::start(&mut a, worker_a, wood_a);
+    GatherTime::start(&mut b, worker_b, wood_b);
+    assert_eq!(b.units().get_by_handle(worker_b).unwrap().complex.mWorkTimer, 4);
+    assert_eq!(a.units().get_by_handle(worker_a).unwrap().complex.mWorkTimer, 12);
 }
 
 #[test]

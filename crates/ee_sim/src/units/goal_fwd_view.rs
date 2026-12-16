@@ -99,15 +99,8 @@ pub(crate) fn goal_fwd(
                 let cost = pricing.resource(io.i[0] as i32, 1.0);
                 i64::from(computer.map_or(cost, |scale| scale.apply(cost)))
             }
-            GoalOp::HighTechTools => {
-                i64::from(world_owner.inspect(|world| crate::units::host_fwd::high_tech_tools(world, a)))
-            }
             GoalOp::PostUnloadClass => {
                 crate::units::host_fwd::unit_media(world_owner, a, false, true);
-                0
-            }
-            GoalOp::NotifyGroup => {
-                crate::units::group_host::notify_group(world_owner, a, [io.f[0], io.f[1], io.f[2]]);
                 0
             }
             GoalOp::Dereference => {
@@ -125,32 +118,12 @@ pub(crate) fn goal_fwd(
                 io.f[1],
                 false,
             )),
-            GoalOp::FindStorage => {
-                crate::units::ucn_noted::ee_units_ucn_find_storage(world_owner, class_of(a), a, io.i[0] != 0) as i64
-            }
             GoalOp::InContactRange => {
                 i64::from(crate::combat::cg_query::in_contact_range_for(world_owner, a, b, io.f[0]))
             }
             GoalOp::FindNearbyTarget => {
                 crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(world_owner), a)
                     as i64
-            }
-            GoalOp::NextTree => crate::units::uu_gather_tree::game::ee_units_gather_next_tree(world_owner, a, b) as i64,
-            GoalOp::SetAttackGoal => {
-                use crate::units::goals::{unit_set_goal_in, QueueEntry};
-                let goal = crate::units::goal_calls::attack_in(world_owner, io.i[0] != 0, a, b, false);
-                unit_set_goal_in(world_owner, a, QueueEntry { index: 0, goal }, true);
-                0
-            }
-            // `mWaypoints.back().mLocation` into `f[0..3]`
-            GoalOp::LastWaypoint => {
-                let loc = read_unit(world_owner, a, |u| {
-                    u.waypoints.as_deref().and_then(|wps| wps.back().map(|wp| wp.location))
-                })
-                .flatten()
-                .expect("the unit's path has a last waypoint");
-                io.f[..3].copy_from_slice(&loc);
-                0
             }
             GoalOp::CheckButtons => {
                 world_owner
@@ -200,62 +173,9 @@ pub(crate) fn goal_fwd(
                 0
             }
             // `ee_units_eu_take_hit(a, b, UMFloatToLong(b->mStats->mAttack), 0, 1)`
-            GoalOp::TakeHit => {
-                let damage =
-                    ee_base::math::um::lrintf(crate::units::cu_records::FloatField::Attack.live_in(world_owner, b))
-                        as i64;
-                crate::units::eu_hit::game::run_take_hit(world_owner, (a, b), damage, 0, 1);
-                0
-            }
             GoalOp::InWorkReach => i64::from(crate::combat::cg_query::cgq_in_work_reach(world_owner, a, b)),
             GoalOp::NoticeForeignUnit => {
                 crate::units::uai_fwd_view::notice_foreign(world_owner, cu_fwd_view::owner_in(world_owner, a), b);
-                0
-            }
-            GoalOp::SelectNextResource | GoalOp::LookupResourceOfKind => {
-                let (class, category) = rec::with_unit_and_class_in(world_owner, a, |_, _, c| {
-                    c.map(|c| (c.as_handle(), c.fields.mCategory))
-                })
-                .flatten()
-                .unwrap_or_default();
-                if op == GoalOp::SelectNextResource {
-                    crate::units::uc_rest::find_next_resource(
-                        &mut crate::units::uc_body::game::Game::for_owner(world_owner),
-                        class,
-                        a,
-                        |center, range| {
-                            crate::units::ucn_noted::ee_units_ucn_resource_of_kind(
-                                world_owner,
-                                class,
-                                category,
-                                a,
-                                center,
-                                b,
-                                range,
-                                io.i[0] as u32,
-                                &io.list,
-                                true,
-                            )
-                        },
-                    ) as i64
-                } else {
-                    crate::units::ucn_noted::ee_units_ucn_resource_of_kind(
-                        world_owner,
-                        class,
-                        category,
-                        a,
-                        b,
-                        io.i[3] as u64,
-                        io.i[0] as i32,
-                        io.i[1] as u32,
-                        &io.list,
-                        io.i[2] != 0,
-                    ) as i64
-                }
-            }
-            GoalOp::SurroundingFill => {
-                let tiles = crate::units::uu_host::surrounding_tiles_of(world_owner, class_of(a), a, 1);
-                io.tiles.extend(tiles.into_iter().map(|[x, y]| (x, y)));
                 0
             }
             GoalOp::GateSidePart => i64::from(crate::combat::cg_context::side_part_for(world_owner, a)?),
@@ -272,9 +192,6 @@ pub(crate) fn goal_fwd(
                     io.i[0] as i32,
                 );
                 0
-            }
-            GoalOp::RestoreTarget { complex } => {
-                crate::units::world_save::restore_goal_target(world_owner, a as u32, complex) as i64
             }
             _ => return None,
         })
