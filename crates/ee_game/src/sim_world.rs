@@ -135,6 +135,8 @@ pub struct WorldCell {
     pub(crate) llm: crate::ai_host::LlmInbox,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
+    #[cfg(not(test))]
+    alerts: crate::gamecpp::player_hosts::AlertChannels,
     gate: RwGate,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
     #[cfg(not(test))]
@@ -195,6 +197,8 @@ impl WorldCell {
             llm: Default::default(),
             farms: Default::default(),
             calamity_classes: Default::default(),
+            #[cfg(not(test))]
+            alerts: Default::default(),
             session: OnceLock::new(),
             #[cfg(not(test))]
             shared,
@@ -596,8 +600,10 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::DestroyEffect(handle) => ee_render::gfx::sim_effects::RenderEffects::destroy(handle),
+                #[cfg(not(test))]
+                Output::PlayerAlert(alert) => self.alerts.deliver(alert),
                 #[cfg(test)]
-                Output::Effect { .. } | Output::DestroyEffect(_) => {}
+                Output::Effect { .. } | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
                 Output::RefreshGroup => {
                     if crate::screens::ui_objects::main_game_form() as usize != 0 {
