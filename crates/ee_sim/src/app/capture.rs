@@ -21,6 +21,9 @@ pub enum Divergence {
     GroupCommand,
 }
 
+#[cfg(not(test))]
+type Sink = std::io::BufWriter<std::fs::File>;
+#[cfg(test)]
 type Sink = Box<dyn Write + Send>;
 
 #[derive(Default)]
@@ -108,9 +111,19 @@ impl std::fmt::Debug for Recording {
 impl Recording {
     /// Attach the game-provided writer once, before running the session.
     /// A second attachment cannot redirect an existing session's records.
-    pub fn attach(&self, writer: impl Write + Send + 'static, full_combat_tags: &[u32]) -> std::io::Result<()> {
+    #[cfg(not(test))]
+    pub fn attach(&self, writer: Sink, full_combat_tags: &[u32]) -> std::io::Result<()> {
+        self.install(writer, full_combat_tags)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn attach(&self, writer: impl Write + Send + 'static, full_combat_tags: &[u32]) -> std::io::Result<()> {
+        self.install(Box::new(writer), full_combat_tags)
+    }
+
+    fn install(&self, writer: Sink, full_combat_tags: &[u32]) -> std::io::Result<()> {
         self.stream
-            .set(Mutex::new(CaptureStream::new(Box::new(writer), full_combat_tags)))
+            .set(Mutex::new(CaptureStream::new(writer, full_combat_tags)))
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::AlreadyExists, "capture already attached"))
     }
 }

@@ -541,13 +541,10 @@ mod live {
         impl PathWaits for $($ty)+ {
             fn await_path(&mut self, request_id: i64, group: G, key: i64) {
                 // the group referenced for the wait (group_obj.rs restore_active); the attach releases it
-                let g = group as u64;
-                request::await_request(self.world_owner(),
+                request::await_request(
+                    self.world_owner(),
                     request_id as i32 as i64,
-                    Box::new(move |owner,r| {
-                        // SAFETY: the waiting group, referenced until now
-                        go::path_resolved(&mut GameGroups::for_owner(owner), g as G, key, r)
-                    }),
+                    request::Attach { group: group as usize, key },
                 );
             }
         }

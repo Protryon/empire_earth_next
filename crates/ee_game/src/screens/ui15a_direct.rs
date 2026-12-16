@@ -752,7 +752,7 @@ pub(crate) fn move_technology(form: usize, arrow: crate::screens::editor_players
 
 pub(crate) fn sh_tree_mark_player(tree: usize) {
     // SetPlayer records the owner's ID in the tree, including on reset and copy.
-    let pid = crate::tech_tree::load::player_index(tree) as u32;
+    let pid = crate::tech_tree::objects::with_tree(tree, |t| t.mPlayerIndex) as u32;
     se_player_call(|tab, _| tab.mark_changed(pid, false));
 }
 

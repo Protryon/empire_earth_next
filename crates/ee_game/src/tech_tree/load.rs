@@ -7,19 +7,12 @@ use ee_sim::tech::tech_ids::DatabaseEntry;
 use ee_sim::world::unit_class_fields::ButtonHandle;
 use std::panic::Location;
 
-use super::objects as ob;
 use crate::gamecpp::persistent::Pf;
-use crate::gamecpp::P;
 
 /// `kErrorOK`.
 const TB_OK: i64 = 0;
 /// `kTechFirstNodeID` (static_assert'd in EETechTreeEpoch.cpp): the first id of a node (an epoch's ids are below).
 const TB_FIRST_NODE_ID: i32 = 1000;
-
-/// The tree's player index (`mPlayerIndex`).
-pub(crate) fn player_index(tree: P) -> i32 {
-    ob::with_tree(tree, |t| t.mPlayerIndex)
-}
 
 /// Read the complete entry before borrowing the database. As in the original,
 /// the class count supplies the status, even if a later class read fails.

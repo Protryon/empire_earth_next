@@ -105,8 +105,27 @@ pub fn set_path(owner: &dyn GameWorld, h: u64, tiles: &[(i32, i32)], length: i32
 
 // ---- the owners waiting for their loaded requests
 
-/// An owner's attach: the rebuilt request (one reference, the owner's) or 0 (it asks again).
-pub type Attach = Box<dyn FnOnce(&dyn GameWorld, u64) + Send + Sync>;
+/// The restored group holds a reference until the search resolves or fails.
+#[cfg(not(test))]
+pub(crate) struct Attach {
+    pub group: usize,
+    pub key: i64,
+}
+
+#[cfg(test)]
+pub(crate) type Attach = Box<dyn FnOnce(&dyn GameWorld, u64) + Send + Sync>;
+
+fn resolve(owner: &dyn GameWorld, waiting: Attach, request: u64) {
+    #[cfg(not(test))]
+    crate::units::group_obj::path_resolved(
+        &mut crate::units::group_host::GameGroups::for_owner(owner),
+        waiting.group as crate::units::group_obj::G,
+        waiting.key,
+        request,
+    );
+    #[cfg(test)]
+    waiting(owner, request);
+}
 
 #[derive(Default)]
 pub(crate) struct Waits {
@@ -127,11 +146,11 @@ impl std::fmt::Debug for Waits {
 
 /// `EEAwaitAutoPathRequest(id, attach)`: the owner of the running request `id` of a saved graph search waits for it
 /// until the loaded game's first tick (ids are unique: a second owner of one makes the first ask again).
-pub fn await_request(owner: &dyn GameWorld, id: i64, attach: Attach) {
+pub(crate) fn await_request(owner: &dyn GameWorld, id: i64, attach: Attach) {
     // Detach callbacks before invoking them, so they can access the simulation again.
     let old = owner.update(|w| w.path_waits.awaited.remove(&id));
     if let Some(old) = old {
-        old(owner, 0);
+        resolve(owner, old, 0);
     }
     queue_resolve(owner, Some((id, attach)));
 }
@@ -140,13 +159,14 @@ pub fn await_request(owner: &dyn GameWorld, id: i64, attach: Attach) {
 pub(super) fn queue_resolve(owner: &dyn GameWorld, waiting: Option<(i64, Attach)>) {
     // Publish the new owner and mark the queue in one write. A displaced owner's
     // callback can register another request, so drop any replacement outside the borrow.
-    let (fixups, replaced) = owner.update(|world| {
+    let (fixups, _replaced) = owner.update(|world| {
         let waits = &mut world.path_waits;
         let replaced = waiting.and_then(|(id, attach)| waits.awaited.insert(id, attach));
         let first = !std::mem::replace(&mut waits.queued, true);
         (first.then(|| world.shared.fixups.clone()), replaced)
     });
-    drop(replaced);
+    #[cfg(test)]
+    drop(_replaced);
     if let Some(fixups) = fixups {
         use crate::world::game_hooks::{LoadPhase, WorldFixup};
         fixups.queue_at(
@@ -178,14 +198,14 @@ pub(super) fn is_awaited(owner: &dyn GameWorld, id: i32) -> bool {
 /// Transfer the loaded request's reference after releasing the world.
 pub(super) fn attach_request(owner: &dyn GameWorld, id: i32, request: u64) {
     if let Some(attach) = owner.update(|w| w.path_waits.resolving.remove(&i64::from(id))) {
-        attach(owner, request);
+        resolve(owner, attach, request);
     }
 }
 
 pub(super) fn finish_resolve(owner: &dyn GameWorld) {
     let rest = owner.update(|w| std::mem::take(&mut w.path_waits.resolving));
     for (_, attach) in rest {
-        attach(owner, 0);
+        resolve(owner, attach, 0);
     }
 }
 

@@ -2,9 +2,42 @@
 //! Simulation callbacks only add counters or write a complete line. Counter updates
 //! can run while the World is borrowed and must never take the writer lock.
 
-use std::io::Write;
+use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard};
+
+/// Match C text mode for the game file only. On Windows every LF is
+/// expanded, including an LF preceded by an explicit CR.
+struct GameText<W> {
+    output: W,
+    crlf: bool,
+}
+
+impl<W: Write> Write for GameText<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if !self.crlf || !bytes.contains(&b'\n') {
+            return self.output.write(bytes);
+        }
+        let mut encoded = Vec::with_capacity(bytes.len() + 1);
+        for &byte in bytes {
+            if byte == b'\n' {
+                encoded.push(b'\r');
+            }
+            encoded.push(byte);
+        }
+        self.output.write_all(&encoded)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.output.flush()
+    }
+}
+
+#[cfg(not(test))]
+type LogFile = std::fs::File;
+#[cfg(test)]
+type LogFile = tests::Memory;
 
 pub const MAX_PLAYERS: usize = 64;
 
@@ -35,7 +68,7 @@ impl Counters {
 
 /// The current game's sample schedule and header state, guarded with the output.
 pub struct LogState {
-    output: Option<Box<dyn Write + Send>>,
+    output: Option<GameText<LogFile>>,
     pub last_time: u64,
     pub started: bool,
     pub ended: bool,
@@ -60,13 +93,31 @@ impl Default for LogState {
 
 /// Diagnostics are independent of the sample schedule. Emit every part
 /// of a message together, including any prefix, even with the game log closed.
-pub trait Diagnostics: Send + Sync {
-    fn write(&self, parts: &[&[u8]]);
+pub(crate) enum Diagnostics {
+    Stderr(std::io::Stderr),
+    #[cfg(test)]
+    Memory(std::sync::Arc<Mutex<Vec<u8>>>),
+}
+
+impl Diagnostics {
+    pub(crate) fn write(&self, parts: &[&[u8]]) {
+        fn emit(mut stream: impl Write, parts: &[&[u8]]) {
+            for part in parts {
+                let _ = stream.write_all(part);
+            }
+            let _ = stream.flush();
+        }
+        match self {
+            Self::Stderr(stream) => emit(stream.lock(), parts),
+            #[cfg(test)]
+            Self::Memory(bytes) => emit(&mut *bytes.lock().unwrap(), parts),
+        }
+    }
 }
 
 pub struct GameLog {
     pub(crate) last_selection: Mutex<Vec<String>>,
-    diagnostics: std::sync::OnceLock<Box<dyn Diagnostics>>,
+    diagnostics: std::sync::OnceLock<Diagnostics>,
     state: Mutex<LogState>,
     open: AtomicBool,
     totals: [Counters; MAX_PLAYERS],
@@ -96,12 +147,12 @@ impl Default for GameLog {
 impl GameLog {
     /// The simulator mirrors AI diagnostics even when the regular game log is closed.
     /// Attach the stream before loading the AI catalog or starting the physics loop.
-    pub fn attach_diagnostics(&self, stream: impl Diagnostics + 'static) {
-        assert!(self.diagnostics.set(Box::new(stream)).is_ok(), "simulator diagnostics already attached");
+    pub fn attach_diagnostics(&self, stream: std::io::Stderr) {
+        assert!(self.diagnostics.set(Diagnostics::Stderr(stream)).is_ok(), "simulator diagnostics already attached");
     }
 
-    pub(crate) fn diagnostics(&self) -> Option<&dyn Diagnostics> {
-        self.diagnostics.get().map(Box::as_ref)
+    pub(crate) fn diagnostics(&self) -> Option<&Diagnostics> {
+        self.diagnostics.get()
     }
 
     pub fn is_open(&self) -> bool {
@@ -175,8 +226,8 @@ pub struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    pub fn open(&mut self, output: impl Write + Send + 'static) {
-        self.state.output = Some(Box::new(output));
+    pub fn open(&mut self, output: LogFile) {
+        self.state.output = Some(GameText { output, crlf: cfg!(windows) && !cfg!(test) });
         self.state.ended = false;
         self.state.epoch = [-1; MAX_PLAYERS];
         self.state.next_sample = 0;
@@ -246,8 +297,23 @@ mod tests {
     use crate::ids::{ClassId, PlayerId};
     use crate::world::{player::Player, Unit, UnitClass};
 
+    #[test]
+    fn game_files_expand_each_lf_only_in_windows_text_mode() {
+        let raw = b"a\nb\r\nc\0d\n";
+        for crlf in [false, true] {
+            let mut writer = GameText { output: Vec::new(), crlf };
+            writer.write_all(raw).unwrap();
+            writer.flush().unwrap();
+            if crlf {
+                assert_eq!(writer.output.as_slice(), b"a\r\nb\r\r\nc\0d\r\n");
+            } else {
+                assert_eq!(writer.output.as_slice(), raw);
+            }
+        }
+    }
+
     #[derive(Clone, Default)]
-    struct Memory(std::sync::Arc<Mutex<Vec<u8>>>);
+    pub struct Memory(std::sync::Arc<Mutex<Vec<u8>>>);
 
     impl Write for Memory {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -260,22 +326,13 @@ mod tests {
         }
     }
 
-    impl Diagnostics for Memory {
-        fn write(&self, parts: &[&[u8]]) {
-            let mut lines = self.0.lock().unwrap();
-            for part in parts {
-                lines.extend_from_slice(part);
-            }
-        }
-    }
-
     #[test]
     fn only_the_drivers_session_mirrors_ai_diagnostics() {
         let mut simulator = crate::World::new();
         let game = crate::World::new();
         let output = Memory::default();
         assert!(simulator.ai_session.shared.log.diagnostics().is_none());
-        simulator.shared.log.attach_diagnostics(output.clone());
+        assert!(simulator.shared.log.diagnostics.set(Diagnostics::Memory(output.0.clone())).is_ok());
         simulator.clear();
         assert!(!simulator.shared.log.is_open());
         crate::ai::manifest::write_engine_log(&simulator.ai_session.shared.log, b"one\xff\0two", |_| {});
@@ -287,7 +344,7 @@ mod tests {
     fn replacing_the_game_output_preserves_the_raw_diagnostic_stream() {
         let log = GameLog::default();
         let (first, second, mirror) = (Memory::default(), Memory::default(), Memory::default());
-        log.attach_diagnostics(mirror.clone());
+        assert!(log.diagnostics.set(Diagnostics::Memory(mirror.0.clone())).is_ok());
         log.writer().open(first.clone());
         crate::ai::manifest::write_engine_log(&log, b"first\xff", |_| {});
         log.writer().open(second.clone());
