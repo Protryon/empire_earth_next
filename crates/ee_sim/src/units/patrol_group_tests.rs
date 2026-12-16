@@ -619,3 +619,30 @@ fn ordered_points_resolve_the_saved_target_and_sender_before_creation() {
         );
     }
 }
+
+#[test]
+fn point_creation_registers_the_goals_current_route_after_the_callback() {
+    use crate::units::{goal_obj::goal_new_in, patrol::Patrol, player_lists::PlayerList, rust_goal::GOAL_PATROL};
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 7;
+    player.lists = Some(Box::default());
+    let owner = world.register_unplaced_player(player);
+    let goal = goal_new_in(&mut world, GOAL_PATROL, false, 0);
+    let old = new_group_in(world.patrol_groups_mut());
+    let new = new_group_in(world.patrol_groups_mut());
+    world.goals_mut().set_kind_state(goal, GoalKind::Patrol(Patrol::empty(old)));
+    let mut edit = RouteEdit::Register { owner, goal: Some(goal) };
+    let at = [3, 4];
+    let first = RouteCursor::Goal { owner, goal, at };
+    assert_eq!((first, &mut edit).prepare_in(&mut world), (old, Some(RouteAction::Create { at, after: 0, player: 7 })));
+    assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
+    let unit = point(&mut world, 3, 4);
+    world.goals_mut().set_kind_state(goal, GoalKind::Patrol(Patrol::empty(new)));
+    let resume = RouteCursor::Existing(old, Resume::Created { after: 0, unit });
+    assert_eq!((resume, &mut edit).prepare_in(&mut world), (old, None));
+    assert_eq!(world.patrol_groups().get_raw(old).unwrap().points(), &[unit]);
+    assert_eq!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [new]);
+    assert_eq!(world.patrol_groups().get_raw(new).unwrap().refs, 2);
+}

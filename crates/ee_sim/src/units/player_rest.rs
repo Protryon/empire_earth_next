@@ -6,7 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::units::player_lists::{ListOp, PlayerList};
+use crate::units::player_lists::PlayerList;
 use crate::units::player_upgrades::LoadedClass;
 
 /// IDS_MSG_GAME, IDS_PLAYER_HAS_BEEN_DEFEATED, IDS_PLAYER_IS_VICTORIOUS (ee/EEStringIDs.h)
@@ -60,12 +60,6 @@ trait FootprintRecords {
     fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
 }
 
-/// Player lists and their linked town, route and unit records.
-pub trait ListHost {
-    /// the player's lists (player_lists.rs): one operation
-    fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
-    fn pg_dereference(&mut self, g: u64);
-}
 pub trait MediaCheck {
     fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>>;
     /// Append a warning to the player's media list.
@@ -199,15 +193,12 @@ pub fn unit_removed<H: RemovedUnitOrders + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// `RemoveAlly(player)`: its first entry out of `mAllies`.
-pub fn remove_ally<H: ListHost + ?Sized>(h: &mut H, p: u64, other: u64) {
-    h.list_op(p, PlayerList::Allies, ListOp::Remove(other));
-}
-
-/// `RemovePatrolGroup(group)`: out of `mPatrolGroups`, dereferenced.
-pub fn remove_patrol_group<H: ListHost + ?Sized>(h: &mut H, p: u64, group: u64) {
-    h.list_op(p, PlayerList::Patrols, ListOp::EraseFirst(group));
-    h.pg_dereference(group);
+/// Remove the first matching ally for each player retained by the load.
+pub fn remove_ally(world: &mut crate::World, players: &[u64], other: u64) {
+    for &player in players {
+        let lists = world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player lists");
+        lists.remove(PlayerList::Allies, other);
+    }
 }
 
 /// Finish the player's roster in list order. Legacy foundations interrupt the
@@ -1085,7 +1076,6 @@ pub fn wonder_time(world: &crate::World, player: u64, index: usize) -> i32 {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::patrol_group::game_dereference;
 
     use crate::units::rec;
 
@@ -1258,15 +1248,6 @@ pub mod game {
         }
     }
 
-    pub struct Lists<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-    impl ListHost for Lists<'_> {
-        fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
-            crate::units::player_lists::player_op_in(self.0, p, list, op)
-        }
-        fn pg_dereference(&mut self, group: u64) {
-            game_dereference(self.0, group)
-        }
-    }
     impl MediaCheck for crate::World {
         fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
             use crate::units::player::PlayerQuery;
