@@ -522,13 +522,25 @@ pub(crate) fn player_register_herds(player: u32) {
     player_register(player, 1)
 }
 pub(crate) fn player_assign_herds(player: u32) {
-    ee_sim::units::player::refs_of(r::g_player(player as usize) as u64).expect("registered player").assign_herds()
+    use ee_sim::units::player_areas::Areas;
+    let world = r::PublishedWorld::capture();
+    ee_sim::units::player_native::OwnedPlayerAreas {
+        owner: world.owner.expect("registered player"),
+        player: world.at(player as i64) as u64,
+    }
+    .assign_herds()
 }
 pub(crate) fn player_register_towns(player: u32) {
     player_register(player, 0)
 }
 pub(crate) fn player_assign_towns(player: u32) {
-    ee_sim::units::player::refs_of(r::g_player(player as usize) as u64).expect("registered player").assign_towns()
+    use ee_sim::units::player_areas::Areas;
+    let world = r::PublishedWorld::capture();
+    ee_sim::units::player_native::OwnedPlayerAreas {
+        owner: world.owner.expect("registered player"),
+        player: world.at(player as i64) as u64,
+    }
+    .assign_towns()
 }
 /// `gResource->GetString(id, text)`: the text left alone without the string.
 fn load_string(id: i64, text: &mut CppWide) {

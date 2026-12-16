@@ -370,12 +370,6 @@ pub trait PlayerHost {
         scenario_for_player(self.live().player as u64)
     }
 
-    #[cfg(test)]
-    fn areas(&mut self) -> &mut dyn super::player_areas::Areas {
-        panic!("unexpected area operation")
-    }
-    #[cfg(not(test))]
-    fn areas(&mut self) -> &mut dyn super::player_areas::Areas;
     fn next_unit(&mut self, previous: u64) -> u64 {
         super::player_units::UnitQuery::Next { player: self.live().player as u64, previous }
             .read(|_, unit| unit)
@@ -1515,11 +1509,6 @@ impl PlayerHost for EeUnitsPlayerRefs {
     }
     fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
         self.read(super::player_units::ImprovedUnits(unit_type))
-    }
-
-    #[cfg(not(test))]
-    fn areas(&mut self) -> &mut dyn super::player_areas::Areas {
-        self
     }
 }
 

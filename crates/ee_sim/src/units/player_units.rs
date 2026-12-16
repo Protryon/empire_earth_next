@@ -96,11 +96,11 @@ pub trait UnitChanges {
     fn activate(&mut self, unit: u64);
     fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn reset_deaths(&mut self, unit: u64);
-    fn join_town(&mut self, unit: u64);
-    fn join_herd(&mut self, unit: u64);
-    fn leave_town(&mut self, unit: u64);
-    fn leave_herd(&mut self, unit: u64);
-    fn remove_site(&mut self, unit: u64);
+    fn join_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn join_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn leave_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn leave_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn remove_site(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn lost(&mut self, unit: u64);
     fn pulse(&mut self, unit: u64);
     fn wall(&mut self, unit: u64, remove: bool);
@@ -148,20 +148,25 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
             super::player_stats::series(self.player as u64, series).raise(1);
         }
     }
-    fn join_town(&mut self, unit: u64) {
-        super::player::with_ref(self, |p| p.add_unit_to_town(unit));
+    fn join_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::player_areas::Areas;
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.add_unit_to_town(unit);
     }
-    fn join_herd(&mut self, unit: u64) {
-        super::player::with_ref(self, |p| p.add_unit_to_herd(unit));
+    fn join_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::player_areas::Areas;
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.add_unit_to_herd(unit);
     }
-    fn leave_town(&mut self, unit: u64) {
-        super::player::with_ref(self, |p| p.remove_unit_from_town(unit));
+    fn leave_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::player_areas::Areas;
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.remove_unit_from_town(unit);
     }
-    fn leave_herd(&mut self, unit: u64) {
-        super::player::with_ref(self, |p| p.remove_unit_from_herd(unit));
+    fn leave_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::player_areas::Areas;
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.remove_unit_from_herd(unit);
     }
-    fn remove_site(&mut self, unit: u64) {
-        super::player_lists::player_op(
+    fn remove_site(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        super::player_lists::player_op_in(
+            owner,
             self.player as u64,
             super::player_lists::PlayerList::Sites,
             super::player_lists::ListOp::Remove(unit),
@@ -994,7 +999,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::UnitPlaced` (outside a load, on the game screen): the heroes and teleporters, the town and the
     /// herd, the exploration pulse, the walls.
-    pub fn unit_placed(&mut self, x: u64) {
+    pub fn unit_placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
         let state = self.h.play_state();
         if state.loading || !state.game_screen {
             return;
@@ -1008,9 +1013,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 self.fields_mut(|f| f.mNumTeleporters = f.mNumTeleporters.wrapping_add(1));
             }
             if !self.h.foundation(x) {
-                self.h.changes().join_town(u.complex);
+                self.h.changes().join_town(owner, u.complex);
             }
-            self.h.changes().join_herd(u.complex);
+            self.h.changes().join_herd(owner, u.complex);
             let unit_type = self.unit(x).unit_type;
             self.exploration_pulse(x, unit_type);
         }
@@ -1025,7 +1030,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UnitTaken`: the game log (unless swapped), the population, the vital units, the wonder, the vital
     /// buildings, the town, the herd, the heroes and teleporters, the construction site, the capitols (the last one
     /// allows a capitol again), the houses' area effects, the walls and the forest.
-    pub fn unit_taken(&mut self, x: u64, swapped: bool) {
+    pub fn unit_taken(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64, swapped: bool) {
         if !swapped {
             self.h.changes().lost(x);
         }
@@ -1058,11 +1063,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
         let u = self.unit(x);
         if u.complex != 0 && !self.h.play_state().clearing {
-            self.h.changes().leave_town(u.complex);
+            self.h.changes().leave_town(owner, u.complex);
         }
         let u = self.unit(x);
         if u.complex != 0 {
-            self.h.changes().leave_herd(u.complex);
+            self.h.changes().leave_herd(owner, u.complex);
         }
         let u = self.unit(x);
         if u.complex != 0 && self.unit(u.complex).ai_kind == AI_KIND_HERO {
@@ -1076,7 +1081,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.fields_mut(|f| f.mNumTeleporters = f.mNumTeleporters.wrapping_sub(1));
         }
         if u.wall && u.on_tile && u.complex != 0 && !u.built {
-            self.h.changes().remove_site(u.complex);
+            self.h.changes().remove_site(owner, u.complex);
         }
         let u = self.unit(x);
         if self.h.citizen_contains(u.unit_type) {
@@ -1114,7 +1119,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UnitCompleted`: the owner's wonder, the vital
     /// units and buildings, the exploration pulse, the footprint, the houses' area effects, a wall's construction
     /// site, then (outside a load, on the game screen) the town and the walls.
-    pub fn unit_completed(&mut self, c: u64) {
+    pub fn unit_completed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, c: u64) {
         let tech = self.unit(c).technology;
         let node = self.h.node(tech);
         if self.is_wonder_node(node) {
@@ -1141,13 +1146,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.changes().recompute();
         }
         if self.unit(c).wall {
-            self.h.changes().remove_site(c);
+            self.h.changes().remove_site(owner, c);
         }
         let state = self.h.play_state();
         if state.loading || !state.game_screen {
             return;
         }
-        self.h.changes().join_town(c);
+        self.h.changes().join_town(owner, c);
         let u = self.unit(c);
         if u.blocks_tile || u.category == CATEGORY_GATE {
             self.h.changes().wall(c, u.category == CATEGORY_GATE);

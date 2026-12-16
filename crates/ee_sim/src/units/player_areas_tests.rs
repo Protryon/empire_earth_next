@@ -1,9 +1,4 @@
 use super::*;
-use crate::units::player::EeUnitsPlayerFields;
-use crate::units::player_save::EeUnitsPlayerSaved;
-use crate::units::player_stats::EeUnitsPlayerStats;
-use crate::units::player_units::EeUnitsPlayerUnit;
-
 /// The player's areas: towns and herds by address (towns 100.., herds 200..) with the units they hold or can take
 /// and their tile counts; the units (1..) as the bookkeeping's records; the random draw's answer; the log of the
 /// changes.
@@ -27,21 +22,6 @@ struct World {
     log: Vec<String>,
 }
 
-impl PlayerHost for World {
-    fn next_unit(&mut self, previous: u64) -> u64 {
-        if (previous as usize) < self.units.len() {
-            previous + 1
-        } else {
-            0
-        }
-    }
-    fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
-        self.units[unit as usize - 1]
-    }
-    fn areas(&mut self) -> &mut dyn Areas {
-        self
-    }
-}
 impl World {
     fn list(&self, kind: AreaKind) -> &[u64] {
         match kind {
@@ -57,6 +37,12 @@ impl World {
     }
 }
 impl Areas for World {
+    fn next_unit_info(&self, previous: u64) -> Option<(u64, EeUnitsPlayerUnit)> {
+        self.units.get(previous as usize).map(|u| (previous + 1, *u))
+    }
+    fn complex_of(&self, unit: u64) -> EeUnitsPlayerUnit {
+        self.units[unit as usize - 1]
+    }
     fn count(&self, kind: AreaKind) -> usize {
         self.list(kind).len()
     }
@@ -171,21 +157,12 @@ impl Areas for World {
     }
 }
 
-fn run<R>(w: &mut World, body: impl FnOnce(&mut Player<World>) -> R) -> R {
-    let saved = std::rc::Rc::new(std::cell::RefCell::new(EeUnitsPlayerSaved::default()));
-    let fields = std::rc::Rc::new(std::cell::RefCell::new(EeUnitsPlayerFields::default()));
-    let stats = EeUnitsPlayerStats::default();
-    let mut p =
-        Player { h: w, backing: crate::units::player::PlayerBacking::Test { saved, fields, stats: Some(&stats) } };
-    body(&mut p)
-}
-
 #[test]
 fn a_town_building_joins_the_only_town_or_a_new_one() {
     let mut w = World { towns: vec![100, 101], town_units: vec![1, 2], takes: vec![(101, 1)], ..Default::default() };
-    assert!(run(&mut w, |p| p.add_unit_to_town(1)));
-    assert!(run(&mut w, |p| p.add_unit_to_town(2)));
-    assert!(!run(&mut w, |p| p.add_unit_to_town(3)), "not a town building");
+    assert!(w.add_unit_to_town(1));
+    assert!(w.add_unit_to_town(2));
+    assert!(!w.add_unit_to_town(3), "not a town building");
     assert_eq!(w.log, ["add Town 101 1", "new Town 2", "publish 150", "add Town 150 2", "append 150"]);
 }
 
@@ -200,7 +177,7 @@ fn of_several_towns_the_largest_merges_the_others() {
         patrols: vec![(1, 3, 7)],
         ..Default::default()
     };
-    assert!(run(&mut w, |p| p.add_unit_to_town(1)));
+    assert!(w.add_unit_to_town(1));
     assert_eq!(
         w.log,
         [
@@ -226,7 +203,7 @@ fn of_several_towns_the_largest_merges_the_others() {
         tiles: vec![(100, 5), (101, 5)],
         ..Default::default()
     };
-    run(&mut w, |p| p.add_unit_to_town(1));
+    w.add_unit_to_town(1);
     assert_eq!(w.log, ["merge 100 101", "unregister 101", "erase Town 1", "delete 101", "add Town 100 1"]);
 }
 
@@ -240,22 +217,22 @@ fn an_animal_joins_a_herd_by_its_holder_or_at_random() {
         holds: vec![(201, 9), (202, 9)],
         ..Default::default()
     };
-    assert!(run(&mut w, |p| p.add_unit_to_herd(1)));
+    assert!(w.add_unit_to_herd(1));
     assert_eq!(w.log, ["add Herd 201 1"]);
     w.log.clear();
     w.holds.clear();
     w.random = 0;
-    run(&mut w, |p| p.add_unit_to_herd(1));
+    w.add_unit_to_herd(1);
     assert_eq!(w.log, ["random 0 2", "add Herd 202 1"], "the candidates from the back: index 0 is the last herd");
     // a herd that holds it already: nothing
     w.log.clear();
     w.holds = vec![(202, 1)];
-    assert!(run(&mut w, |p| p.add_unit_to_herd(1)));
+    assert!(w.add_unit_to_herd(1));
     assert!(w.log.is_empty());
     // none can take it: a new herd
     w.takes.clear();
     w.holds.clear();
-    run(&mut w, |p| p.add_unit_to_herd(1));
+    w.add_unit_to_herd(1);
     assert_eq!(w.log, ["new Herd 1", "publish 250", "add Herd 250 1", "append 250"]);
 }
 
@@ -271,10 +248,8 @@ fn leaving_units_drop_the_emptied_areas() {
         contains: vec![(100, (20, 21)), (101, (20, 21))],
         ..Default::default()
     };
-    run(&mut w, |p| {
-        p.remove_unit_from_herd(1);
-        p.remove_unit_from_town(2);
-    });
+    w.remove_unit_from_herd(1);
+    w.remove_unit_from_town(2);
     assert_eq!(
         w.log,
         [
@@ -303,10 +278,8 @@ fn the_assignments_take_the_units_no_area_holds() {
         animals: vec![3],
         ..Default::default()
     };
-    run(&mut w, |p| {
-        p.assign_towns();
-        p.assign_herds();
-    });
+    w.assign_towns();
+    w.assign_herds();
     // unit 1's tile is in town 100; unit 2 joins a new town; every town gets its patrol; unit 3 a new herd
     assert_eq!(
         w.log,

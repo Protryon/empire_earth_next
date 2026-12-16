@@ -1402,8 +1402,9 @@ pub mod game {
                     crate::save_versions::EESaveHasLiveState(version.0, version.1)
                 }
                 fn add_to_town(&mut self, player: u64, unit: u64) {
-                    if let Some(refs) = player::refs_of(player) {
-                        player::with_ref(&refs, |p| p.add_unit_to_town(unit));
+                    use crate::units::player_areas::Areas;
+                    if player!=0 {
+                        native::OwnedPlayerAreas { owner: self.world_owner(), player }.add_unit_to_town(unit);
                     }
                 }
                 fn has_civ_points(&mut self, player: u64) -> bool {
