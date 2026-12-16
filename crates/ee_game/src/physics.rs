@@ -842,7 +842,9 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
     }
     if flags & 0x10 != 0 {
         crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
-        crate::gamecpp::calamity_objects::contagion_rust()
+        frame
+            .owner
+            .inspect(std::panic::Location::caller(), |world| world.contagions.clone())
             .dump(&mut crate::gamecpp::calamity_io::GameContagion(frame.owner), file as u64);
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
@@ -1493,15 +1495,10 @@ fn queue_message(p: P, message: P) {
 
 /// Run while the simulation still holds both units, before it replaces
 /// references in scenario objects.
-pub(crate) fn swap_camera_and_contagion(owner: &crate::sim_world::WorldCell, pair: ee_sim::world::outputs::UnitSwap) {
+pub(crate) fn swap_camera(owner: &crate::sim_world::WorldCell, pair: ee_sim::world::outputs::UnitSwap) {
     let [old, new] =
         owner.inspect(std::panic::Location::caller(), |world| pair.handles(world)).expect("held swap units");
     crate::gamecpp::camera_io::swap_unit(owner, &owner.shared().camera, old as P, new as P);
-    crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
-        &mut crate::gamecpp::calamity_io::GameContagion(owner),
-        old,
-        new,
-    );
 }
 
 /// Scenario references have changed, but the swap queue has yet to release its holders.

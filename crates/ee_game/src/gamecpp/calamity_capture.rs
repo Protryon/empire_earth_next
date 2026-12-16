@@ -412,7 +412,7 @@ pub fn ee_gamecpp_capture_contagion_save(
         return;
     }
     let minor = super::global_objects::kSaveGameMinorVersion;
-    let m = super::calamity_objects::contagion_rust();
+    let mut m = owner.inspect(|world| world.contagions.clone());
     let mut r = Record::default();
     r.u32(1);
     r.u32(m.checksum(&mut GameContagion(owner)) as u32);
@@ -771,7 +771,7 @@ fn unit_state(r: &mut Record, u: P) {
     r.u32(f.mNumAreaEffects as u32);
 }
 
-fn start_state(r: &mut Record, k: P) {
+fn start_state(owner: &dyn ee_sim::world::game_hooks::GameWorld, r: &mut Record, k: P) {
     calamity_state(r, k);
     let rect = super::records::cal_links(k).mRectangle;
     for v in [rect.left, rect.top, rect.right, rect.bottom] {
@@ -783,9 +783,9 @@ fn start_state(r: &mut Record, k: P) {
     );
     unit_state(r, super::records::cal_links(k).mTargetUnit as P);
     unit_state(r, super::records::cal_links(k).mCasterUnit as P);
-    let m = super::calamity_objects::contagion_rust();
-    r.u32(m.helpers().len() as u32);
-    r.i32(m.next_id as i32);
+    let (count, next_id) = owner.inspect(|w| (w.contagions.helpers().len(), w.contagions.next_id));
+    r.u32(count as u32);
+    r.i32(next_id);
     let effects = !super::records::g_fields().mEffectManager.is_null();
     // the effect manager's only member, its Rust manager
     // SAFETY: the live effect manager's first word
@@ -841,7 +841,7 @@ pub fn ee_gamecpp_capture_calamity_start(
     let mut r = Record::default();
     r.i32(stop as i32);
     r.i32(klass(kl).mClassEnum as i32);
-    start_state(&mut r, k);
+    start_state(owner, &mut r, k);
     {
         let mut e = events(&START_EVENTS);
         e.clear();
@@ -849,7 +849,7 @@ pub fn ee_gamecpp_capture_calamity_start(
     }
     let result = run(kl, k);
     events(&START_EVENTS).collecting -= 1;
-    start_state(&mut r, k);
+    start_state(owner, &mut r, k);
     r.i32(result as i32);
     events(&START_EVENTS).drain_into(&mut r);
     r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALT"));
@@ -910,11 +910,9 @@ pub fn ee_gamecpp_capture_contagion(
     owner: &crate::sim_world::WorldCell,
     recording: &ee_sim::app::capture::Recording,
     random: &ee_base::random::RandomStream,
-    helper: *mut c_void,
+    hl: &mut EeContagionHelper,
     elapsed: f32,
 ) {
-    // SAFETY: the world's manager's live helper, by address (calamity.rs `HelperUpdate`)
-    let hl = super::records::at_head_mut::<EeContagionHelper>(helper as usize, 0);
     if !recording.active() || events(&CONTAGION_EVENTS).collecting != 0 {
         helper_update(owner, random, hl, elapsed);
         return;

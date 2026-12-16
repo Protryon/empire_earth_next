@@ -60,7 +60,10 @@ impl ContagionWorld for World {
     fn reference(&mut self, unit: u64, on: bool) {
         *self.refs.entry(unit).or_default() += if on { 1 } else { -1 };
     }
-    fn mark(&mut self, unit: u64, _calamity: u64, on: bool) {
+    fn class_flags(&mut self, _: u64) -> u32 {
+        0x20
+    }
+    fn mark(&mut self, unit: u64, _flags: u32, on: bool) {
         self.marked.insert(unit, on);
     }
     fn infect(&mut self, _functor: u64, unit: u64, _calamity: u64) {
@@ -176,16 +179,71 @@ fn ids_go_on_from_the_last_and_a_loaded_game_keeps_its_helpers() {
 }
 
 #[test]
-fn swap_replaces_a_held_unit_without_a_cure() {
+fn swaps_transfer_holders_and_flags_after_camera_before_effects() {
+    use crate::world::{outputs::Output, Unit};
+    let mut active = crate::World::new();
+    let mut insert = |alive| {
+        let mut unit = Unit::new(true);
+        unit.unit.mHitPoints = i32::from(alive);
+        let (id, handle) = active.units_mut().insert(Box::new(unit), false);
+        let record = active.units_mut().get_mut(id).unwrap();
+        record.unit.mComplexUnit = Some(id);
+        record.complex.mCalamityFlags = 0x80;
+        (id, handle)
+    };
+    let (a, old) = insert(true);
+    let (b, new) = insert(true);
+    let (_, dead) = insert(false);
+    let mut helper = active.contagions.new_helper(InfectionSource { functor: 50, calamity: 9 }, 0x20);
+    helper.units.push(old);
+    active.units_mut().add_holder(a).unwrap();
+    mark(active.units_mut(), old, 0x20, true);
+    active.contagions.helpers.push(helper);
+
+    let pair = active.begin_unit_swap(old, new);
+    assert_eq!(active.take_outputs().unwrap(), [Output::SwapCamera(pair)]);
+    assert_eq!(active.contagions.helper(1).unwrap().units, [old]);
+    assert_eq!(active.units().holders(a), Some(2));
+    active.finish_unit_swap(pair, None);
+    assert_eq!(active.take_outputs().unwrap(), [Output::SwapEffects(pair)]);
+    assert_eq!(active.contagions.helper(1).unwrap().units, [new]);
+    assert_eq!(active.units().holders(a), Some(1));
+    assert_eq!(active.units().holders(b), Some(2));
+    assert_eq!(active.units().get(a).unwrap().complex.mCalamityFlags, 0x80);
+    assert_eq!(active.units().get(b).unwrap().complex.mCalamityFlags, 0xa0);
+
+    let pair = active.begin_unit_swap(old, dead);
+    active.finish_unit_swap(pair, None);
+    assert_eq!(active.contagions.helper(1).unwrap().units, [new]);
+    let pair = active.begin_unit_swap(new, dead);
+    active.finish_unit_swap(pair, None);
+    assert!(active.contagions.helper(1).unwrap().units.is_empty());
+    assert_eq!(active.units().holders(b), Some(1));
+    assert_eq!(active.units().get(b).unwrap().complex.mCalamityFlags, 0x80);
+}
+
+#[test]
+fn helper_callbacks_can_reenter_their_world_without_redirecting_other_sessions() {
+    use crate::world::game_hooks::WorldStore;
+    let a = WorldStore::default();
+    let b = WorldStore::default();
     let mut w = world();
-    let mut h = EeContagionHelper::new(50, 9);
-    h.add_unit(&mut w, 1, false);
-    h.swap_unit(&mut w, 2, 4);
-    assert_eq!(h.units, vec![1], "an unheld unit is not swapped");
-    h.swap_unit(&mut w, 1, 4);
-    assert_eq!(h.units, vec![4]);
-    assert!(w.log.is_empty());
-    assert_eq!((w.refs[&1], w.refs[&4]), (0, 1));
+    let id = create(&a, &mut w, InfectionSource { functor: 50, calamity: 9 }, 1);
+    assert_eq!(create(&b, &mut w, InfectionSource { functor: 52, calamity: 8 }, 0), id);
+    with_helper(&a, id, |helper| {
+        let helper = helper.unwrap();
+        assert_eq!(helper.class_flags, 0x20);
+        assert_eq!(create(&a, &mut w, InfectionSource { functor: 51, calamity: 10 }, 0), 2);
+        helper.add_unit(&mut w, 2, true);
+    });
+    a.inspect(|world| {
+        let list = world.contagions.helpers().map(|h| h.calamity).collect::<Vec<_>>();
+        assert_eq!(list, [9, 10]);
+        assert_eq!(world.contagions.helper(id).unwrap().units, [1, 2]);
+    });
+    assert!(destroy(&a, &mut w, id));
+    assert_eq!(w.log, ["infect 1", "infect 2", "cure 1", "cure 2"]);
+    assert_eq!(b.inspect(|world| world.contagions.helper(id).unwrap().calamity), 8);
 }
 
 #[test]
@@ -240,7 +298,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     loaded.restore(&mut w, &[0, 40]);
     assert_eq!(loaded.helpers.len(), 1);
     let h = loaded.helper_mut(1).unwrap();
-    assert_eq!((h.units.clone(), h.calamity, h.functor), (vec![1], 40, 140));
+    assert_eq!((h.units.clone(), h.calamity, h.functor, h.class_flags), (vec![1], 40, 140, 0x20));
     assert!(h.unit_ids.is_empty() && loaded.calamity_indexes.is_empty());
 }
 

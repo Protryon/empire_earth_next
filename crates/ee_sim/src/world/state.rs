@@ -102,6 +102,8 @@ pub struct World {
     pub area_ids: crate::units::player_areas::AreaIds,
     /// Owned scenario managers, elements, trigger wrappers, and dialog messages.
     scenario: ScenarioStore,
+    /// Installed contagions. A staged load has a separate manager until the world switches.
+    pub contagions: crate::tech::contagion_store::EeContagionManager,
 
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
@@ -229,6 +231,7 @@ impl World {
             towns: TownTable::default(),
             area_ids: Default::default(),
             scenario: ScenarioStore::new(),
+            contagions: Default::default(),
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),
             app_ghosts: Vec::new(),
@@ -295,6 +298,7 @@ impl World {
         self.groups.clear();
         self.patrol_groups.clear();
         self.pending_towns = None;
+        self.contagions = Default::default();
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
@@ -714,6 +718,10 @@ impl World {
         let roster =
             crate::app::active::Roster { ids: &self.unit_ids, units: &mut self.units, classes: &self.unit_classes };
         f(&mut self.active_lists, &mut self.update_order, Some(roster))
+    }
+
+    pub(super) fn swap_contagions(&mut self, pair: super::outputs::UnitSwap) {
+        self.contagions.swap_unit(&mut self.units, pair);
     }
 
     /// Shared access to the owned [`Units`] arena.

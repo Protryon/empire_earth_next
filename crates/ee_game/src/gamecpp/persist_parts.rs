@@ -928,9 +928,8 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
         // SAFETY: a live calamity and the open file (EECalamity::Save)
         super::calamity_io_call(active, calamity, file.0, false);
     }
-    // the world's contagions (gWorld.GetContagionManager(): its calamity chunk's)
-    // the world's chunk's contagion manager and the open file (EEContagionManager::Save)
-    pch(world_helper).contagion_manager().save(
+    // Snapshot before file operations and unit lookups reenter the world.
+    source.inspect(std::panic::Location::caller(), |world| world.contagions.clone()).save(
         &mut crate::gamecpp::calamity_io::GameContagion(source),
         file.0 as u64,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
@@ -942,7 +941,7 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
 
 /// `EEPCalamityHelper` (player/tech round 12: a Rust allocation; units round 22: its C++ header and the world's
 /// GetContagionManager went, the C++ names it only as `class EEPCalamityHelper*`): the tag, the loaded calamities (null until a load; were a C++
-/// `std::vector<EECalamity*>*`) and the contagion manager (the chunk's own; None only while it is deleted).
+/// `std::vector<EECalamity*>*`) and the staged contagion manager (transferred to World on installation).
 #[repr(C)]
 pub(super) struct PchRecord {
     tag: i32,
@@ -973,7 +972,11 @@ impl PchRecord {
     }
     /// The contagion manager (`mContagionManager`).
     pub(super) fn contagion_manager(&mut self) -> &mut ContagionManager {
-        self.contagion.as_mut().expect("a chunk always holds its manager")
+        self.contagion.as_mut().expect("staged contagion manager")
+    }
+
+    pub(super) fn take_contagions(&mut self) -> ContagionManager {
+        *self.contagion.take().expect("install staged contagions only once")
     }
     /// The destructor's part (`clear`: the calamity list and the contagion manager deleted) and the constructor's
     /// (`fresh`: a new contagion manager); Reset does both.

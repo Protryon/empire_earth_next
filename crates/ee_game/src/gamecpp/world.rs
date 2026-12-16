@@ -418,8 +418,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
     active_clear(owner);
     super::globals::set!(gCollisionDetectionUnit, 2000);
-    super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
-    wf(w).mCalamityHelper = core::ptr::null_mut();
+    set_calamity_helper(owner, w, 0);
     super::app_direct_ops::w_delete_influence(w);
     wf(w).mInfluenceTable = core::ptr::null_mut();
     wf(w).mLagStatus = 0;
@@ -936,7 +935,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         let enabled = super::records::settings().mDisplayWeatherEffects && !super::cheats::multiplayer_session();
         super::weather::ee_gamecpp_env_set_enabled(wf(w).mEnvironmentManager as *mut c_void, enabled);
     }
-    set_calamity_helper(w, sf(st).mCalamityHelper as P);
+    set_calamity_helper(owner, w, sf(st).mCalamityHelper as P);
     let helper = super::persist_parts::pch(wf(w).mCalamityHelper as P);
     helper.owner = Some(environment.clone());
     if let Some(list) = helper.calamities() {
@@ -1244,7 +1243,7 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
     }
     let helper = super::persist_parts::new_calamities();
     super::persist_parts::pch(helper).owner = owner;
-    set_calamity_helper(w, helper);
+    set_calamity_helper(world, w, helper);
     world_remove_all_units(w, world);
     super::app_direct_ops::w_delete_scenario(world, w);
     wf(w).mScenarioManager = core::ptr::null_mut();
@@ -1531,9 +1530,12 @@ pub(crate) mod direct {
 }
 
 /// `EEWorld::SetCalamityHelper` (0x13c1ad): the old chunk deleted unless it is the new one.
-fn set_calamity_helper(w: P, helper: P) {
+fn set_calamity_helper(owner: &crate::sim_world::WorldCell, w: P, helper: P) {
     if helper != wf(w).mCalamityHelper as P {
         super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
+        let contagions =
+            if helper == 0 { Default::default() } else { super::persist_parts::pch(helper).take_contagions() };
+        owner.update(std::panic::Location::caller(), |world| world.contagions = contagions);
         wf(w).mCalamityHelper = helper as *mut _;
     }
 }

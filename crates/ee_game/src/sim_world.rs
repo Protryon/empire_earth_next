@@ -632,7 +632,7 @@ impl WorldCell {
                     crate::gamecpp::message::msg_chat_text(ee_sim::netmsg::bodies::ChatText::MayNotUnpack, true)
                 }
                 Output::UpdateJit => crate::gamecpp::msg_direct::ui_update_jit(),
-                Output::SwapCameraAndContagion(pair) => crate::physics::swap_camera_and_contagion(self, pair),
+                Output::SwapCamera(pair) => crate::physics::swap_camera(self, pair),
                 Output::SwapEffects(pair) => crate::physics::swap_effects(self, pair),
                 Output::GroupMarker(marker) => crate::gamecpp::message::group_marker(marker),
                 Output::ImprovementRejected(bytes) => crate::gamecpp::message::improvement_feedback(&bytes),

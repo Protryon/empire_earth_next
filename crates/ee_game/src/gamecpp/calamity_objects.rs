@@ -367,24 +367,12 @@ pub fn calamity_set_sound(c: P, node: P, secondary: bool) {
 
 // ---- the world's contagion manager
 
-/// `gWorld.GetContagionManager()->mRust` (the world's calamity helper's contagion manager; `mRust` is its only
-/// member).
-pub fn contagion_rust<'a>() -> &'a mut ee_sim::tech::contagion_store::EeContagionManager {
-    let helper = super::records::world(super::records::g_world()).mCalamityHelper as P;
-    super::persist_parts::pch(helper).contagion_manager()
-}
-
-/// `GetContagionHelper(id)` (NULL for none).
-pub fn contagion_helper(id: i32) -> P {
-    contagion_rust().helper_mut(id).map_or(0, |h| h as *mut ee_sim::tech::contagion_store::EeContagionHelper as P)
-}
-
 /// `CreateContagionHelper(functor, calamity, target)`: the new id.
 pub fn contagion_create(owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: P, c: P, target: P) -> i32 {
-    contagion_rust().create(
+    ee_sim::tech::contagion_store::create(
+        owner,
         &mut crate::gamecpp::calamity_io::GameContagion(owner),
-        functor as u64,
-        c as u64,
+        ee_sim::tech::contagion_store::InfectionSource { functor: functor as u64, calamity: c as u64 },
         target as u64,
     )
 }
