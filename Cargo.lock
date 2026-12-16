@@ -1266,6 +1266,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ee_lobby_bot"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "ee_lobby_api",
+ "ee_lobby_client",
+ "ee_lobby_server",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "ee_lobby_client"
 version = "0.1.0"
 dependencies = [
