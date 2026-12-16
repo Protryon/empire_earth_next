@@ -240,23 +240,27 @@ pub(crate) mod session {
 
     /// EELobbyHostGame for an Internet game: the server (over the relay), the options and players from the plan,
     /// then the host's own connection request. False when the server was not published.
+    ///
+    /// The options and players are filled before the server's threads start: over the relay a client connects as
+    /// soon as the launch reaches it, and one seated into the defaults would lose its ready mark to `fill_players`
+    /// (the host then waits for a player who is already connected).
     pub(crate) fn host_game(plan: &Plan) -> bool {
         op(Op::HostMeNew, 0, 0);
         set_player_name(&plan.name);
         op(Op::SetNetworkAdapter, 0, 0);
         delete_communications();
         op(Op::ServerNew, 0, 0);
-        op(Op::ServerStartThreads, 0, 0);
-        if op(Op::ServerPublished, 0, 0) == 0 {
-            delete_communications();
-            return false;
-        }
         options_begin();
         fill_options(&plan.options);
         fill_players(&plan.players);
         op(Op::OptionsEnd, 0, 0);
         op(Op::HostMeReady, 0, 0);
         op(Op::HostMeHuman, 0, 0);
+        op(Op::ServerStartThreads, 0, 0);
+        if op(Op::ServerPublished, 0, 0) == 0 {
+            delete_communications();
+            return false;
+        }
         op(Op::HostRequest, 0, 0);
         true
     }
