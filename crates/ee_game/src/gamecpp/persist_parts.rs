@@ -552,17 +552,26 @@ fn save_text(rec: &EeUString, file: Pf) -> i64 {
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
 /// text, converted as it loads); the first read error.
-pub fn ee_gamecpp_hdr_load(header: *mut c_void, file: *mut c_void) -> i32 {
-    let (header, file) = (header as P, Pf(file as P));
-    let mut r = load_header(header, file);
-    if r == PF_OK {
-        let f = hdr_mut(header);
-        let (maj, min) = (f.mMajorVersion, f.mMinorVersion);
-        ee_base::ustring::ee_ustring_set_legacy_text_load(!ee_sim::save_versions::EESaveTextIsUtf8(maj, min));
-        r = load_body(header, file);
-        ee_base::ustring::ee_ustring_set_legacy_text_load(false);
+pub(crate) fn load_save_header(header: P, memory: &mut super::persistent::MemFile) -> i64 {
+    use ee_base::fs::TextDecoding;
+    let file = Pf(memory.0);
+    // The name and description precede the version and have always been auto-detected.
+    memory.state().set_text_decoding(TextDecoding::Auto);
+    let result = load_header(header, file);
+    if result != PF_OK {
+        return result;
     }
-    r as i32
+    let f = hdr_mut(header);
+    if !ee_sim::save_versions::EESaveTextIsUtf8(f.mMajorVersion, f.mMinorVersion) {
+        memory.state().set_text_decoding(TextDecoding::Windows1252);
+    }
+    // The save version governs all chunks, including preview scans. Their
+    // individual version numbers describe the payload layouts only.
+    let result = load_body(header, file);
+    if result != PF_OK {
+        memory.state().set_text_decoding(TextDecoding::Auto);
+    }
+    result
 }
 
 /// LoadHeader: the name, description and version; fails for saves older than 0.197.
@@ -677,7 +686,7 @@ pub fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut c_void) -> 
     r = memory.load(file);
     if r == PF_OK {
         Pf(file).close();
-        r = ee_gamecpp_hdr_load(header as *mut c_void, memory.0 as *mut c_void) as i64;
+        r = load_save_header(header, &mut memory);
         Pf(memory.0).close();
     }
     r as i32

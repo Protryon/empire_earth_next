@@ -73,11 +73,6 @@ fn minor() -> i64 {
     super::global_objects::kSaveGameMinorVersion as i64
 }
 
-/// EEPSaveGameHeader::Load: the header read from a file (the versions are the header's own).
-fn header_load(header: P, file: P) -> i64 {
-    super::persist_parts::ee_gamecpp_hdr_load(header as *mut c_void, file as *mut c_void) as i64
-}
-
 /// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed).
 pub fn build_chunks() -> Vec<P> {
     let mut list = Vec::new();
@@ -661,7 +656,7 @@ pub fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void) -> bool {
     Pf(file).close();
     if Pf(file).open(PS_READ) == PF_OK {
         if memory.load(file) == PF_OK
-            && header_load(header.0, memory.0) == PF_OK
+            && super::persist_parts::load_save_header(header.0, &mut memory) == PF_OK
             && check_header(header.0, message, memory.0)
         {
             result = true;
@@ -747,7 +742,7 @@ fn loader_load(state: P, file: P) -> Option<&'static crate::sim_world::WorldCell
             return None;
         }
         Pf(file).close();
-        let result = load_game(owner, state, memory.0, memory.0);
+        let result = load_game(owner, state, &mut memory);
         Pf(memory.0).close();
         result
     })
@@ -761,8 +756,7 @@ pub fn ee_gamecpp_loader_load(state: *mut c_void, file: *mut c_void) -> bool {
 fn load_game(
     owner: &'static crate::sim_world::WorldCell,
     st: P,
-    header_file: P,
-    file: P,
+    memory: &mut super::persistent::MemFile,
 ) -> Option<&'static crate::sim_world::WorldCell> {
     let header = super::persist_parts::Header::new();
     // The destination owns every restored chunk and, on a reload,
@@ -773,7 +767,7 @@ fn load_game(
     if crate::screens::ui_objects::in_scenario_editor() {
         tail(st).mInScenarioEditor = true;
     }
-    if header_load(header.0, header_file) == PF_OK {
+    if super::persist_parts::load_save_header(header.0, memory) == PF_OK {
         // SAFETY: the header's versions
         let (hmaj, hmin) = hdr_versions(header.0);
         tail(st).mMajorVersion = hmaj as i32;
@@ -784,13 +778,9 @@ fn load_game(
             super::persist_parts::hdr_options(header.0) as *const c_void,
         );
         let tags = header_tags(header.0);
-        // port (decision D6): the chunks of a save older than 0.255 hold Windows-1252 text, converted as it loads
-        ee_base::ustring::ee_ustring_set_legacy_text_load(!ee_sim::save_versions::EESaveTextIsUtf8(hmaj, hmin));
-        if restore_persistents(owner, st, &tags, file) == PF_OK {
+        if restore_persistents(owner, st, &tags, memory.0) == PF_OK {
             result = Some(owner);
         }
-        // (EEGameState::FinishLoad(hmaj, hmin): empty)
-        ee_base::ustring::ee_ustring_set_legacy_text_load(false);
     }
     if result.is_none() {
         super::utilities::ee_gamecpp_report_load_failure(c"Load game file is corrupt.", false, std::ptr::null_mut());
@@ -1004,12 +994,8 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
         r = Pf(found).open(PS_READ);
         if r == PF_OK {
             memory.load(found);
-            r = header_load(header.0, memory.0);
+            r = super::persist_parts::load_save_header(header.0, &mut memory);
             let tags = header_tags(header.0);
-            let (hmaj, hmin) = hdr_versions(header.0);
-            // port (decision D6): a chunk of a save older than 0.255 holds Windows-1252 text
-            let legacy = r == PF_OK && !ee_sim::save_versions::EESaveTextIsUtf8(hmaj, hmin);
-            ee_base::ustring::ee_ustring_set_legacy_text_load(legacy);
             for &t in &tags {
                 let mut chunk = Chunk::new();
                 if i64::from(t) == PS_TAG_SCENARIO {
@@ -1029,7 +1015,6 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
                 }
                 chunk.0.skip(&mut ee_base::fs::CppFile(memory.0 as *mut c_void));
             }
-            ee_base::ustring::ee_ustring_set_legacy_text_load(false);
         }
         super::file_spec_delete(found);
     }
