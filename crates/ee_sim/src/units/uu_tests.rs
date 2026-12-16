@@ -212,6 +212,12 @@ impl SearchHost for Mock {
     fn continent_number(&mut self, continent: u64) -> u16 {
         continent as u16
     }
+}
+
+impl FarmScan for Mock {
+    fn placement<R>(&mut self, f: impl FnOnce(&mut dyn PlacementReader) -> R) -> R {
+        f(self)
+    }
     fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
         let other = UuView(self.unit(unit));
         if !other.on_map() {
@@ -556,14 +562,18 @@ fn a_wall_line_extends_along_the_players_walls() {
 #[test]
 fn flat_wall_lines_have_flat_pieces_and_junctions_take_the_plain_piece() {
     let mut m = Mock::with_tiles(16, 16);
+    let before = m.reads;
     assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [2, 3], [2, 4], [2, 5]]), vec![0, 2, 2, 0]);
+    assert_eq!(m.reads - before, 1, "one terrain read for the full line");
     assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [3, 2], [4, 2]]), vec![0, 1, 0]);
     assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [3, 3], [4, 4]]), vec![0, 4, 0]);
     assert!(pick_wall_pieces(&mut m, MAP, &[]).is_empty());
     let w = m.add(5, 5, 9, 1, |c| c.mIsWall = true);
     m.add(4, 5, 9, 1, |c| c.mIsWall = true);
     m.add(6, 5, 9, 1, |c| c.mIsWall = true);
+    let before = m.reads;
     make_wall_junctions(&mut m, &[w], &[], 1, MAP);
+    assert_eq!(m.reads - before, 1, "one read for all adjacent wall tiles");
     assert_eq!(m.u(w).cx.mAnimation, 0);
     // a placed tile below-right counts (the unsigned difference 0 or 1); one above-left does not
     make_wall_junctions(&mut m, &[w], &[[4, 4]], 1, MAP);
@@ -696,6 +706,7 @@ fn a_farm_is_found_on_the_slot_tiles_and_granaries_beside_a_farm() {
     let farm = m.add(6, 10, UU_TYPE_FARM, 1, |_| {});
     let farmer = UuView(m.unit(me));
     let plot = UuView(m.unit(farm));
+    let reads = m.reads;
     let mut ring = 0;
     assert_eq!(find_free_farm(&mut m, farmer, false, &mut ring), farm);
     assert_eq!(ring, 2);
@@ -707,6 +718,7 @@ fn a_farm_is_found_on_the_slot_tiles_and_granaries_beside_a_farm() {
     let g = m.add(7, 11, UU_TYPE_GRANARY, 1, |_| {});
     assert!(farm_drop_sites(&mut m, plot, &mut out));
     assert_eq!(out, vec![g]);
+    assert_eq!(m.reads, reads);
 }
 
 #[test]

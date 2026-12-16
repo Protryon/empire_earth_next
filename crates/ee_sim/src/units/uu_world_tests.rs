@@ -111,13 +111,6 @@ impl SearchHost for World {
     fn continent_number(&mut self, continent: u64) -> u16 {
         continent as u16
     }
-    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
-        let other = UuView(self.unit(unit));
-        if !other.on_map() {
-            return None;
-        }
-        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
-    }
 }
 
 impl UuHost for World {
