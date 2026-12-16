@@ -404,12 +404,17 @@ fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mPlayer = Some(id);
     unit.rts.mTileX = -4;
+    unit.unit.mUnitClass = Some(ClassId::new(2));
     unit.complex.mContainer = Some(carrier);
     let (_, u) = world.units_mut().insert(unit, true);
     let query = crate::units::unit_queries::UnitQueries { class, unit: u };
     assert!(query.resolve(&world).dispatch().unwrap().spawn().is_none());
     let target = world.unit_classes_mut().insert(ClassId::new(3), UnitClass::new());
-    let spawned = query.resolve(&world).dispatch().unwrap().spawn().unwrap();
+    let (record, source_class) = crate::units::rec::unit_and_class_in(&world, u).unwrap();
+    world.shared.camera.set_free(true);
+    assert!(death_spawn(&world, record, source_class).is_none());
+    world.shared.camera.set_free(false);
+    let spawned = death_spawn(&world, record, source_class).unwrap();
     assert_eq!((spawned.class, spawned.tile[0], spawned.position[1], spawned.owner), (target, 42, 18., Some(6)));
     world.units_mut().remove(carrier);
     world.units_mut().insert(Box::new(Unit::new(true)), true);

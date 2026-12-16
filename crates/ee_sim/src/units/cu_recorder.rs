@@ -139,8 +139,10 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn hold_peer(&mut self, unit: u64, other: u64) {
         self.record(Trace::HoldPeer, unit, other, 0, 0, &mut [0.0; 4]);
     }
-    fn create_death_unit(&mut self, unit: u64) {
-        self.record(Trace::CreateDeathUnit, unit, 0, 0, 0, &mut [0.0; 4]);
+    fn try_spawn_on_death(&mut self, unit: u64) {
+        if self.read_record(unit, super::DeathObject::Spawn) {
+            self.record(Trace::CreateDeathUnit, unit, 0, 0, 0, &mut [0.0; 4]);
+        }
     }
     fn start_action(&mut self, unit: u64, action: i64) {
         self.record(Trace::StartAction, unit, 0, action, 0, &mut [0.0; 4]);
@@ -501,10 +503,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool {
         self.record(Trace::PartIsLandBuilding, unit, part, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn affecting_count(&mut self, unit: u64) -> usize {
-        self.record(Trace::AffectingCount, unit, 0, 0, 0, &mut [0.0; 4]) as usize
-    }
-
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         self.record(Trace::TransportHasRoom, unit, check.complex, 0, 0, &mut [0.0; 4]) != 0
     }
@@ -577,14 +575,12 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32 {
         f32::from_bits(self.record(Trace::AreaEffectRadius, unit, 0, index as i64, 0, &mut [0.0; 4]) as u32)
     }
-    fn affecting_removed_from(&mut self, unit: u64, index: usize) {
-        self.record(Trace::AffectingRemovedFrom, unit, 0, index as i64, 0, &mut [0.0; 4]);
-    }
-    fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        self.record(Trace::AffectingChecksum, unit, 0, index as i64, 0, &mut [0.0; 4]) as i32
-    }
-    fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        self.record(Trace::AreaEffectChecksum, unit, 0, index as i64, 0, &mut [0.0; 4]) as i32
+    fn detach_affecting_effects(&mut self, unit: u64) {
+        let mut index = 0;
+        while index < self.record(Trace::AffectingCount, unit, 0, 0, 0, &mut [0.0; 4]) {
+            self.record(Trace::AffectingRemovedFrom, unit, 0, index, 0, &mut [0.0; 4]);
+            index += 1;
+        }
     }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
         self.record(Trace::UnitStatsReset, 0, other, series, 0, &mut [0.0; 4]);

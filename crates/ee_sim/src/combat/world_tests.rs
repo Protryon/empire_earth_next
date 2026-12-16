@@ -1,6 +1,5 @@
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads};
-use crate::combat::reads::EE_COMBAT_CLASS_PROJECTILE;
 use crate::combat::reads::{Effect, Link};
 use ee_base::math::types::{Ge3DLine, GeTransformation};
 use std::collections::HashMap;
@@ -33,17 +32,14 @@ pub(crate) struct World {
     handles: HashMap<(Link, u64), u64>,
     ignored: HashMap<u64, Vec<Ignored>>,
     shot: ShotClass,
+    ammunition: u32,
+    turret: bool,
     drop_target: u64,
     obstruction: Option<Obstruction>,
     sparks: Option<u64>,
     can_attack: Vec<u64>,
     separate: bool,
     footprint: (i32, i32),
-    attacker: u64,
-    neighbors: Vec<u64>,
-    reachable_helper: Option<u64>,
-    ignoring_helper: Option<u64>,
-    response: Vec<Response>,
     direct_reach: bool,
     continents: HashMap<u64, u64>,
     continent_reads: Vec<u64>,
@@ -107,9 +103,6 @@ impl QueryHost for World {
     fn attack_target(&mut self) -> u64 {
         0
     }
-    fn active_goal_target(&mut self, object: u64) -> u64 {
-        self.handles.get(&(Link::ActiveGoalTarget, object)).copied().unwrap_or(0)
-    }
     fn mark_firing_high(&mut self, object: u64) {
         self.acts.push(Effect::FiringHigh(object));
     }
@@ -130,44 +123,7 @@ impl QueryHost for World {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Response {
-    Retaliate(u64, u64, bool),
-    Nearby,
-    Check(u64),
-    Assist(u64, u64),
-    Ignore(u64, u64),
-    Release(u64),
-}
 impl WorldHost for World {
-    fn last_attacker(&mut self, _: u64) -> u64 {
-        self.attacker
-    }
-    fn retaliate(&mut self, unit: u64, target: u64, location: bool) -> u64 {
-        self.response.push(Response::Retaliate(unit, target, location));
-        987
-    }
-    fn nearby_allies(&mut self, _: u64) -> Vec<u64> {
-        self.response.push(Response::Nearby);
-        self.neighbors.clone()
-    }
-    fn helper_ignores(&mut self, unit: u64, _: u64) -> bool {
-        self.response.push(Response::Check(unit));
-        self.ignoring_helper == Some(unit)
-    }
-    fn helper_can_reach(&mut self, unit: u64, _: u64, _: &mut [i32; 2]) -> bool {
-        self.reachable_helper == Some(unit)
-    }
-    fn assist(&mut self, unit: u64, goal: u64) {
-        self.response.push(Response::Assist(unit, goal));
-    }
-    fn ignore_attacker(&mut self, unit: u64, target: u64) {
-        self.response.push(Response::Ignore(unit, target));
-    }
-    fn release_attacker(&mut self, unit: u64) {
-        self.response.push(Response::Release(unit));
-    }
-
     fn hit_class(&mut self, _: u64) -> HitClass {
         HitClass::default()
     }
@@ -175,67 +131,13 @@ impl WorldHost for World {
     fn capture_hit(&mut self, _: u64, target: u64) {
         self.log.push(Hit(target));
     }
-    fn shot_class(&mut self) -> ShotClass {
-        self.shot
-    }
     fn other_continent(&mut self, _: u64, _: u64) -> bool {
         self.separate
-    }
-    fn can_attack_class(&mut self, unit: u64, _: u64) -> bool {
-        self.log.push(CanAttack);
-        self.can_attack.contains(&unit)
-    }
-    fn launch_stored(&mut self, _: u64) {
-        self.log.push(StoredMissile);
-    }
-    fn reload(&mut self, unit: u64, source: ReloadSource) {
-        use crate::combat::query_views::QueryReads;
-        if let Some(time) = source.duration(self.reload_timer(unit), || self.reload_time(unit)) {
-            self.log.push(Reload(time));
-        }
-    }
-    fn drop_location(&mut self, _: u64) -> (u64, [f32; 3]) {
-        self.log.push(Drop);
-        (self.drop_target, [1., 2., 3.])
     }
     fn obstruction(&mut self, _: u64, _: u64) -> Option<Obstruction> {
         self.log.push(Line);
         self.obstruction
     }
-    fn impact_sparks(&mut self, obstacle: Obstruction) {
-        match obstacle {
-            Obstruction::Unit(unit) if self.sparks == Some(unit) => self.log.push(Sparks(unit)),
-            Obstruction::Unit(_) => {}
-            Obstruction::Terrain(tile) => self.log.push(Terrain(tile)),
-        }
-    }
-    fn launch(&mut self, _: u64, _: u64, point: [f32; 3], turret: bool) {
-        assert_eq!(point, [1., 2., 3.]);
-        self.log.push(if turret { Turret } else { Launch });
-    }
-    fn idle(&mut self, _: u64) {
-        self.log.push(Idle);
-    }
-    fn special_effect(&mut self, _: u64, _: u64) {
-        self.log.push(Special);
-    }
-    fn flash(&mut self, _: u64) {
-        self.log.push(Flash);
-    }
-    fn shot_effect(&mut self, _: u64, target: u64, point: [f32; 3]) {
-        assert_eq!(point, [1., 2., 3.]);
-        self.log.push(if target == 0 { At } else { Between });
-    }
-    fn set_ammunition(&mut self, _: u64, count: u32) {
-        self.log.push(Ammo(count));
-    }
-    fn end_flight(&mut self, _: u64) {
-        self.log.push(EndFlight);
-    }
-    fn end_special_attack(&mut self, _: u64) {
-        self.log.push(EndSpecial);
-    }
-
     fn direct_reach(&mut self, _: u64, _: u64) -> bool {
         self.direct_reach
     }
@@ -519,131 +421,116 @@ fn the_short_limit_is_doubled() {
 
 const PLAYER: u64 = 0x1;
 const ENEMY: u64 = 0x2;
-const GOAL_TARGET: u64 = 0x300;
-
-fn attacked_world() -> World {
-    let mut w = World { attacker: TARGET, ..Default::default() };
-    w.set(Field::Seen, TARGET, 1);
-    w.handles.insert((Link::Player, UNIT), PLAYER);
-    w.handles.insert((Link::Player, TARGET), ENEMY);
-    w.set(Field::PlayerId, PLAYER, 2).set(Field::PlayerId, ENEMY, 3);
-    w
-}
-
-fn helper(w: &mut World, near: u64) {
-    w.handles.insert((Link::Player, near), PLAYER);
-    w.set(Field::HitPoints, near, 10).set(Field::TargetsEnemies, near, 1);
-    w.set(Field::MovesFreely, near, 1).set(Field::GoalKind, near, u32::MAX);
-    w.can_attack.push(near);
-}
-
-#[test]
-fn an_attacked_unit_attacks_a_seen_attacker_and_goes_to_an_unseen_one() {
-    let mut w = attacked_world();
-    w.set(Field::PlayerId, PLAYER, 0);
-    attacked(&mut w);
-    assert_eq!(w.response, [Response::Retaliate(UNIT, TARGET, false), Response::Release(UNIT)]);
-    w.set(Field::Seen, TARGET, 0);
-    w.response.clear();
-    attacked(&mut w);
-    assert_eq!(w.response[0], Response::Retaliate(UNIT, TARGET, false));
-    w.real(Field::StatsMaxVelocity, UNIT, 1.5);
-    w.response.clear();
-    attacked(&mut w);
-    assert_eq!(w.response[0], Response::Retaliate(UNIT, TARGET, true));
-}
-
-fn attacked(w: &mut World) {
-    super::attacked(w, UNIT);
-}
-
-#[test]
-fn a_citizen_calls_for_help_only_against_a_player_not_nature() {
-    let mut w = attacked_world();
-    w.set(Field::Category, UNIT, W_CATEGORY_NAVAL_CITIZEN).set(Field::PlayerId, ENEMY, 0);
-    attacked(&mut w);
-    assert!(!w.response.contains(&Response::Nearby));
-    w.set(Field::PlayerId, ENEMY, 3);
-    attacked(&mut w);
-    assert!(w.response.contains(&Response::Nearby));
-}
-
-#[test]
-fn the_helpers_go_backwards_and_join_or_ignore_by_reach() {
-    let (a, b, c) = (0x401, 0x402, 0x403);
-    let mut w = attacked_world();
-    w.neighbors = vec![a, b, c];
-    for near in [a, b, c] {
-        helper(&mut w, near);
-    }
-    w.reachable_helper = Some(a);
-    w.ignoring_helper = Some(c);
-    attacked(&mut w);
-    use Response::*;
-    assert_eq!(
-        w.response,
-        [
-            Retaliate(UNIT, TARGET, false),
-            Nearby,
-            Check(c),
-            Check(b),
-            Ignore(b, TARGET),
-            Check(a),
-            Assist(a, 987),
-            Release(UNIT)
-        ]
-    );
-}
-
-#[test]
-fn a_helper_must_be_idle_or_besieging_an_unarmed_building() {
-    let near = 0x401;
-    let screen = |setup: &dyn Fn(&mut World)| {
-        let mut w = attacked_world();
-        helper(&mut w, near);
-        setup(&mut w);
-        helps(&mut w, near, PLAYER, TARGET)
-    };
-    assert!(screen(&|_| {}));
-    assert!(!screen(&|w| {
-        w.set(Field::HitPoints, near, 0);
-    }));
-    assert!(!screen(&|w| {
-        w.handles.insert((Link::Player, near), ENEMY);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::TargetsEnemies, near, 0);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::MovesFreely, near, 0);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::ClassFlags, near, EE_COMBAT_CLASS_PROJECTILE);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::Category, near, W_CATEGORY_LAND_CITIZEN);
-    }));
-    assert!(!screen(&|w| {
-        w.can_attack.clear();
-    }));
-    let goal = |b1c: u32, kind: u32, building: u32, attack: f32| {
-        move |w: &mut World| {
-            w.set(Field::GoalKind, near, kind).set(Field::GoalB1C, near, b1c);
-            w.handles.insert((Link::GoalTarget, near), GOAL_TARGET);
-            w.set(Field::LandBuilding, GOAL_TARGET, building).real(Field::Attack, GOAL_TARGET, attack);
-        }
-    };
-    assert!(screen(&goal(0, W_GOAL_ATTACK_UNIT, 1, 0.0)));
-    assert!(!screen(&goal(1, W_GOAL_ATTACK_UNIT, 1, 0.0)));
-    assert!(!screen(&goal(0, 3, 1, 0.0)));
-    assert!(!screen(&goal(0, W_GOAL_ATTACK_UNIT, 0, 0.0)));
-    assert!(!screen(&goal(0, W_GOAL_ATTACK_UNIT, 1, 4.0)));
-}
-
 // ---- FireShot
 
 const DROP: u64 = 0x500;
 const BLOCKER: u64 = 0x600;
+
+impl ShotHost for World {
+    fn can_attack_class(&mut self, unit: u64, _: u64) -> bool {
+        self.log.push(CanAttack);
+        self.can_attack.contains(&unit)
+    }
+
+    fn launch_stored(&mut self, _: u64) {
+        self.log.push(StoredMissile);
+    }
+    fn reload(&mut self, unit: u64, source: ReloadSource) {
+        use crate::combat::query_views::QueryReads;
+        if let Some(time) = source.duration(self.reload_timer(unit), || self.reload_time(unit)) {
+            self.log.push(Reload(time));
+        }
+    }
+    fn drop_location(&mut self, _: u64) -> (u64, [f32; 3]) {
+        self.log.push(Drop);
+        (self.drop_target, [1., 2., 3.])
+    }
+    fn launch(&mut self, _: u64, _: u64, point: [f32; 3], turret: bool) {
+        assert_eq!(point, [1., 2., 3.]);
+        self.log.push(if turret { Turret } else { Launch });
+    }
+    fn idle(&mut self, _: u64) {
+        self.log.push(Idle);
+    }
+
+    fn shot_plan(&mut self, unit: u64) -> ShotPlan {
+        use crate::combat::query_views::QueryReads;
+        ShotPlan {
+            class: self.shot,
+            turret: self.turret,
+            check_line: self.range(unit) > 1. && !self.fire_over_walls(unit),
+            unit_type: self.unit_type(unit),
+            special: self.special_attack(unit),
+        }
+    }
+
+    fn show(&mut self, _unit: u64, effect: ShotVisual) {
+        self.log.push(match effect {
+            ShotVisual::Impact(Obstruction::Unit(unit)) if self.sparks == Some(unit) => Sparks(unit),
+            ShotVisual::Impact(Obstruction::Unit(_)) => return,
+            ShotVisual::Impact(Obstruction::Terrain(tile)) => Terrain(tile),
+            ShotVisual::Special { target } => {
+                assert_eq!(target, self.drop_target);
+                Special
+            }
+            ShotVisual::Muzzle => Flash,
+            ShotVisual::Trail { target, point } => {
+                assert_eq!(point, [1., 2., 3.]);
+                if target == 0 {
+                    At
+                } else {
+                    Between
+                }
+            }
+        });
+    }
+
+    fn finish_shot(&mut self, unit: u64, end: ShotEnd) {
+        use crate::combat::query_views::QueryReads;
+        let changes = end.changes(
+            capital(self.unit_type(unit)),
+            self.special_attack(unit),
+            self.ammunition,
+            self.weapon_tag(unit),
+        );
+        if let Some(left) = changes.ammunition {
+            self.log.push(Ammo(left));
+            if left == 0 {
+                self.log.push(EndFlight);
+            }
+        }
+        if changes.end_special {
+            self.log.push(EndSpecial);
+        }
+        if let Some(tag) = changes.tag {
+            self.set_weapon_tag(unit, tag);
+        }
+    }
+}
+
+#[test]
+fn after_effects_the_last_round_ends_flight_and_skips_the_special_tag() {
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut ship = crate::world::UnitClass::new();
+    ship.fields.mUnitType = W_TYPE_SP15_CAPITAL_SHIP;
+    world.unit_classes_mut().insert(class, ship);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(class);
+    unit.complex.mWeaponTagPoint = 1;
+    unit.complex.mFlightTime = 200;
+    unit.complex.mIsSpecialAttack = true;
+    unit.complex.mAmmunition = 1;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    let end = ShotEnd { tags: 3, uses_ammunition: true };
+    end.commit(&mut world, handle);
+    let u = &world.units().get(key).unwrap().complex;
+    assert_eq!((u.mAmmunition, u.mFlightTime, u.mWeaponTagPoint), (0, 0, 0));
+    assert!(!u.mIsSpecialAttack);
+    world.units_mut().remove(key);
+    end.commit(&mut world, handle);
+}
 
 fn shot_world(shot: ShotClass) -> World {
     let mut w = World { shot, drop_target: DROP, ..Default::default() };
@@ -722,7 +609,7 @@ fn a_projectile_class_launches_from_the_model_or_its_turrets() {
     let mut w = shot_world(ShotClass { projectile: true, ..Default::default() });
     fire_shot(&mut w, UNIT);
     assert_eq!(w.log, vec![Drop, Launch]);
-    w.set(Field::TurretParts, UNIT, 2);
+    w.turret = true;
     w.log.clear();
     fire_shot(&mut w, UNIT);
     assert_eq!(w.log, vec![Drop, Turret]);
@@ -786,10 +673,10 @@ fn the_effects_follow_the_tag_points_and_a_low_tech_citizen_plays_no_shot() {
 #[test]
 fn the_ammunition_runs_down_and_the_last_round_ends_the_flight() {
     let mut w = shot_world(ShotClass { ammunition: true, ..Default::default() });
-    w.set(Field::Ammunition, UNIT, 4);
+    w.ammunition = 4;
     fire_shot(&mut w, UNIT);
     assert_eq!(w.log.last(), Some(&Ammo(3)));
-    w.set(Field::Ammunition, UNIT, 1);
+    w.ammunition = 1;
     w.log.clear();
     fire_shot(&mut w, UNIT);
     assert!(w.log.ends_with(&[Ammo(0), EndFlight]));

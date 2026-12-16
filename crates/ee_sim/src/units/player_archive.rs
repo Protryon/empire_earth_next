@@ -56,34 +56,6 @@ impl PlayerMutation for UpgradeRecord {
     }
 }
 
-impl PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
-    fn herd(&self, index: u32, save: bool) -> i32 {
-        use crate::cp::herd_game;
-        let index = index as usize;
-        let capture = |w: &crate::World| {
-            let lists =
-                w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
-            let handle = lists[PlayerList::Herds].get(index).copied().unwrap_or(0);
-            crate::astar::objects::HerdSnapshot::archive(w, handle)
-        };
-        let snapshot = if save {
-            self.owner.inspect(capture)
-        } else {
-            let herd = herd_game::new_default(self.owner);
-            self.owner.update(|w| {
-                let lists = w
-                    .player_by_handle_mut(self.player)
-                    .and_then(|p| p.lists.as_deref_mut())
-                    .expect("live player for mLists");
-                if let Some(slot) = lists[PlayerList::Herds].get_mut(index) {
-                    *slot = herd;
-                }
-                capture(w)
-            })
-        };
-        herd_game::transfer(self.owner, snapshot, self.file.major, self.file.minor, SaveCtx(self.file.file), save)
-    }
-}
 impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
     type Records<'w> = PlayerFile<&'w mut crate::World, &'w mut EeUnitsQueued>;
     fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R {
@@ -121,11 +93,19 @@ impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
     fn save_group(&mut self, index: u32) -> i32 {
         members::transfer_external(self.owner, self.player, self.file, members::External::Group(index), true)
     }
-    fn load_herd(&mut self, index: u32) -> i32 {
-        self.herd(index, false)
+    type HerdSnapshot = crate::astar::objects::HerdSnapshot;
+    fn new_herd(&mut self) -> u64 {
+        crate::cp::herd_game::new_default(self.owner)
     }
-    fn save_herd(&mut self, index: u32) -> i32 {
-        self.herd(index, true)
+    fn transfer_herd(&mut self, herd: Self::HerdSnapshot, save: bool) -> i32 {
+        crate::cp::herd_game::transfer(
+            self.owner,
+            herd,
+            self.file.major,
+            self.file.minor,
+            SaveCtx(self.file.file),
+            save,
+        )
     }
     fn missing_upgrade(&mut self, line: u32) {
         verify(line);
@@ -137,27 +117,16 @@ impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
         self.dummy = 0;
     }
     type Technology = crate::ids::TechTreeId;
-    fn tech_header(&mut self) -> (u32, Option<Self::Technology>) {
-        self.owner.inspect(|w| SavedTree.read(w, self.player))
+    fn delete_tech(&mut self, id: Self::Technology) {
+        tree::delete_tree_in(self.owner, id);
     }
-    fn reset_tech(&mut self, goal_counter: Option<u32>) {
-        let old = self.owner.update(|w| ArchiveTree::BeforeDelete { player: self.player, goal_counter }.resolve(w));
-        if let Some(id) = old {
-            tree::delete_tree_in(self.owner, id);
-        }
-        self.owner.update(|w| {
-            if let Some(pl) = w.player_by_handle_mut(self.player) {
-                pl.objects.mTechnologies = None
-            }
-        });
-    }
-    fn load_tech(&mut self) -> i32 {
-        let id = self.owner.update(|w| crate::units::player_body::game::CreateTechTree(self.player).apply_in(w));
+    fn copy_database(&mut self, id: Self::Technology) {
         tree::copy_database_in(self.owner, id);
-        let loaded = self.owner.update(|w| ArchiveTree::AfterCopy { player: self.player }.resolve(w));
+    }
+    fn load_tech(&mut self, loaded: Self::Technology) -> i32 {
         crate::tech::nodes::load_player_tree_in(
             self.owner,
-            loaded.expect("loaded player tree"),
+            loaded,
             SaveCtx(self.file.file),
             (self.file.major, self.file.minor),
         )
@@ -187,6 +156,39 @@ impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
     }
 }
 impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
+    type Herd = crate::astar::objects::HerdSnapshot;
+    fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd {
+        let lists = self
+            .owner
+            .player_by_handle_mut(self.player)
+            .and_then(|p| p.lists.as_deref_mut())
+            .expect("live player for mLists");
+        let handle = lists[PlayerList::Herds].get_mut(index as usize).map_or(0, |slot| {
+            if let Some(herd) = replacement {
+                *slot = herd;
+            }
+            *slot
+        });
+        crate::astar::objects::HerdSnapshot::archive(self.owner, handle)
+    }
+    type Tree = crate::ids::TechTreeId;
+    fn tech_header(&mut self) -> (u32, Option<Self::Tree>) {
+        SavedTree.read(self.owner, self.player)
+    }
+    fn before_delete(&mut self, goal_counter: Option<u32>) -> Option<Self::Tree> {
+        ArchiveTree::BeforeDelete { player: self.player, goal_counter }.resolve(self.owner)
+    }
+    fn clear_tech(&mut self) {
+        if let Some(pl) = self.owner.player_by_handle_mut(self.player) {
+            pl.objects.mTechnologies = None;
+        }
+    }
+    fn create_tech(&mut self) -> Self::Tree {
+        crate::units::player_body::game::CreateTechTree(self.player).apply_in(self.owner)
+    }
+    fn after_copy(&mut self) -> Self::Tree {
+        ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree")
+    }
     fn begin_upgrades(&mut self, _line: u32) -> bool {
         self.dummy = StandInUpgrade.apply_in(self.owner);
         self.dummy != 0

@@ -199,6 +199,14 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
     }
 }
 
+/// Read the live goal, but only count cargo from the original transport
+/// generation. A callback may have replaced the unit at this handle.
+pub(super) fn empty_load_goal(world: &crate::World, unit: u64, original: Option<crate::ids::UnitId>) -> bool {
+    crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| {
+        u.goal_in(world).is_some_and(|g| g.0 == GOAL_LOAD_TRANSPORT) && (u.unit_id() != original || u.cargo_len() == 0)
+    })
+}
+
 /// A held unit keeps its AI detachment. Both kinds leave their active group
 /// after the borrow ends. The generation here predates transport callbacks.
 pub(super) fn finish_idle(world: &mut crate::World, id: crate::ids::UnitId, held: bool) -> Option<crate::ids::GroupId> {
@@ -580,6 +588,7 @@ mod tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (id, handle) = world.units_mut().insert(unit, false);
         ReturnToBase { unit: handle, queued: false }.apply_in(&mut world);
+        assert!(!empty_load_goal(&world, handle, Some(id)));
         assert_eq!(world.units().get(id).unwrap().complex.mAIState, 290008);
         assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
         assert!(finish_idle(&mut world, id, true).is_none());

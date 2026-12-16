@@ -367,7 +367,6 @@ pub struct Candidate {
 
 /// The world the herd asks.
 pub trait HerdHost {
-    fn hull_bounds(&mut self) -> EeHerdRect;
     fn random_long(&mut self, min: i32, max: i32) -> i32;
     fn cancel_request(&mut self, request: u64);
     /// The `EEHerd*` the herd is.
@@ -392,7 +391,7 @@ pub trait HerdHost {
     fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)>;
     fn area(&mut self, id: u32) -> u64;
     fn map_edge(&mut self) -> u64;
-    fn area_create(&mut self, tiles: &[EeHerdPoint]);
+    fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect;
     fn num_tiles(&mut self) -> i64;
     fn within_range(&mut self, tile: [i32; 2], continent: u16, radius_squared: i32) -> bool;
     fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
@@ -851,7 +850,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// `Create` (the area's override): the area made, then (unless a load) the territory widened by a random
     /// margin; then `PickLeader`. A 0.254 save's loaded area keeps its territory and leader.
     pub fn create(&mut self, tiles: &[EeHerdPoint]) {
-        self.h.area_create(tiles);
+        let bounds = self.h.area_create(tiles);
         let (loading, _) = self.h.flags();
         if loading && self.lists().loaded_tiles.is_some() {
             return;
@@ -859,7 +858,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let b = self.f().mBounds2;
         let big = b.mRight.wrapping_sub(b.mLeft) > 4 || b.mBottom.wrapping_sub(b.mTop) > 4;
         if !(loading && big) {
-            let bounds = self.h.hull_bounds();
             self.f().mBounds2 = bounds;
             let a = self.animal();
             let margin = self

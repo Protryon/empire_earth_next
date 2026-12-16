@@ -244,14 +244,14 @@ pub fn host_attack_position(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Sight {
+pub(super) enum Sight {
     Visible(bool),
     Footprint(u64),
 }
 
 /// Resolve the viewer, cloak diplomacy and single-tile visibility together.
 /// Only a large unit or gate needs the separately recorded footprint call.
-fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool) -> Sight {
+pub(super) fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool) -> Sight {
     use super::store::{player_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
     let tracked = || {
         world.map()?;
@@ -283,7 +283,7 @@ fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool
     Sight::Visible(crate::units::tile_sight::sees_tile_in(world, player, [record.tile_x, record.tile_y], explored))
 }
 
-fn footprint_seen(
+pub(super) fn footprint_seen(
     world: &crate::World,
     player: u64,
     tiles: impl IntoIterator<Item = [i32; 2]>,
@@ -371,35 +371,68 @@ pub(super) fn drop_input_in(
     }
 }
 
-/// `EEFindDropLocation(unit, &target, &point, target_in)`: use the target or the active goal's target.
-/// Without either, use the active goal's location. When no drop point exists, clear the target and point.
-pub fn find_drop_location<H: WorldHost>(
-    h: &mut H,
-    unit: EeCombatHandle,
-    target_in: EeCombatHandle,
-) -> (EeCombatHandle, Ge3DPoint) {
-    let mut input = EeCombatDropIn::default();
-    let mut location = Ge3DPoint::default();
-    let mut target = target_in;
-    if target == 0 && h.active_goal_kind(unit) != GOAL_ATTACK_UNIT {
-        input.kind = DROP_KIND_GOAL;
-        location = h.goal_location(unit);
-    } else {
-        if target == 0 {
-            target = h.active_goal_target(unit);
-        }
-        let complex = h.complex_unit(target);
-        input = h.drop_input(target, complex);
-        if input.kind == DROP_KIND_NONE {
-            target = 0;
+/// A location goal can reenter the world. An attack target, its model,
+/// and its capture ID instead belong to the same borrowed prediction.
+#[derive(Clone, Copy)]
+enum DropPlan {
+    Goal(u64),
+    Target { target: u64, id: i32, input: EeCombatDropIn },
+}
+
+impl DropPlan {
+    fn read(world: &crate::World, unit: u64, target: u64) -> Self {
+        use super::store::{unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
+        let target = if target != 0 {
+            target
         } else {
-            let p = drop_point(&input);
-            location = Ge3DPoint { x: p.x, y: p.y, z: p.z };
-        }
+            let source = crate::world::UnitView::from_world_handle(world, unit).filter(|u| u.is_complex());
+            let goal = source.as_ref().map_or(0, |u| u.active_goal_handle());
+            let kind = source
+                .and_then(|u| {
+                    u.class_in(world)?;
+                    u.active_goal_in(world)
+                })
+                .map(|g| u32::from(g.0));
+            if kind != Some(GOAL_ATTACK_UNIT) {
+                return Self::Goal(goal);
+            }
+            super::goal_objects::GoalRecord::in_world(world, goal).attack().target
+        };
+        let row = unit_of_in(world, target).unwrap_or_default();
+        // Stored combat links identify the current model whenever a complex
+        // link is present, including units that are parts of another unit.
+        let complex = if row.complex == EE_COMBAT_STORED_COMPLEX_SELF { target } else { 0 };
+        #[cfg(not(test))]
+        let offset = if complex == 0 {
+            None
+        } else {
+            let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(target));
+            let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
+            part.main.map(|_| part.default_point)
+        };
+        #[cfg(test)]
+        let offset = None;
+        let input = drop_input_in(world, target, complex, offset);
+        Self::Target { target, id: row.id as i32, input }
     }
-    let id = if target != 0 { h.unit_id(target) as i32 } else { -1 };
-    capture(h, TAG_DROP, &input, &DropRecord { x: location.x, y: location.y, z: location.z, target: id });
-    (target, location)
+
+    fn resolve(self, h: &mut impl WorldHost) -> (u64, Ge3DPoint) {
+        let (target, id, input, location) = match self {
+            Self::Goal(goal) => {
+                (0, -1, EeCombatDropIn { kind: DROP_KIND_GOAL, ..Default::default() }, h.goal_location(goal))
+            }
+            Self::Target { target, id, input } => {
+                if input.kind == DROP_KIND_NONE {
+                    (0, -1, input, Ge3DPoint::default())
+                } else {
+                    let p = drop_point(&input);
+                    (target, if target == 0 { -1 } else { id }, input, Ge3DPoint { x: p.x, y: p.y, z: p.z })
+                }
+            }
+        };
+        capture(h, TAG_DROP, &input, &DropRecord { x: location.x, y: location.y, z: location.z, target: id });
+        (target, location)
+    }
 }
 
 fn hit_position(w: &crate::World, target: u64) -> Ge3DPoint {
@@ -415,25 +448,31 @@ fn hit_position(w: &crate::World, target: u64) -> Ge3DPoint {
     Ge3DPoint { x, y, z }
 }
 
-/// A melee hit needs only the two positions. Ranged hits run the drop
-/// calculation after releasing the borrow, preserving CBDP before CBHD.
-fn hit_positions(world: &crate::World, unit: u64, target: u64) -> (Ge3DPoint, Option<Ge3DPoint>) {
+#[derive(Clone, Copy)]
+enum HitAim {
+    Melee(Ge3DPoint),
+    Ranged(DropPlan),
+}
+
+fn hit_positions(world: &crate::World, unit: u64, target: u64) -> (Ge3DPoint, HitAim) {
     let [x, y, z] =
         crate::world::UnitView::from_world_handle(world, unit).map(|u| u.location_in(world)).unwrap_or_default();
     let melee =
         super::store::unit_of_in(world, unit).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_MELEE != 0);
-    (Ge3DPoint { x, y, z }, melee.then(|| hit_position(world, target)))
+    let aim = if melee {
+        HitAim::Melee(hit_position(world, target))
+    } else {
+        HitAim::Ranged(DropPlan::read(world, unit, target))
+    };
+    (Ge3DPoint { x, y, z }, aim)
 }
 
-fn hit_distance_squared<H: WorldHost>(
-    h: &mut H,
-    unit: u64,
-    target: u64,
-    x: f32,
-    y: f32,
-    (from, melee): (Ge3DPoint, Option<Ge3DPoint>),
-) -> f32 {
-    let to = melee.unwrap_or_else(|| find_drop_location(h, unit, target).1);
+/// Drop resolution can call into goals and must record CBDP before CBHD.
+fn hit_distance_squared(h: &mut impl WorldHost, x: f32, y: f32, (from, aim): (Ge3DPoint, HitAim)) -> f32 {
+    let to = match aim {
+        HitAim::Melee(to) => to,
+        HitAim::Ranged(plan) => plan.resolve(h).1,
+    };
     let input = EeCombatHitDistanceIn { from: [from.x, from.y, from.z], to: [to.x, to.y, to.z], x, y };
     let distance = screen_hit_distance(&input);
     capture(h, TAG_HIT_DISTANCE, &input, &distance);
@@ -449,7 +488,8 @@ pub fn host_find_drop_location(
 ) -> u64 {
     let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
-    let (target, location) = find_drop_location(h, unit, target);
+    let plan = h.read_records(|w| DropPlan::read(w, unit, target));
+    let (target, location) = plan.resolve(h);
     *point = [location.x, location.y, location.z];
     target
 }
@@ -465,7 +505,7 @@ pub fn host_hit_distance_squared(
     let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
     let positions = h.read_records(|w| hit_positions(w, unit, target));
-    hit_distance_squared(h, unit, target, x, y, positions)
+    hit_distance_squared(h, x, y, positions)
 }
 
 /// Class and attacker facts resolved from a single world snapshot.

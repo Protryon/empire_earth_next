@@ -1,4 +1,4 @@
-//! Compound boarding, resource search and mining requests.
+//! Compound resource search and mining requests.
 use crate::units::goal_split::GoalSplitHost;
 use crate::units::rust_goal::*;
 
@@ -15,14 +15,6 @@ pub fn split_more<H: GoalSplitHost + ?Sized>(
     io: &mut EeUnitsGoalIo,
 ) -> Option<i64> {
     Some(match op {
-        GoalOp::Boarding => {
-            // FindBoardingLocation(unit, container, f[0..3], out f[3..6]): the out point starts as the one handed
-            let mut q = EeUnitsGoalIo::default();
-            q.f[..6].copy_from_slice(&io.f[..6]);
-            h.raw(GoalOp::BoardingFind, a, b, &mut q);
-            io.f[3..6].copy_from_slice(&q.f[3..6]);
-            0
-        }
         GoalOp::SurroundingTiles => h.raw(GoalOp::SurroundingFill, a, 0, io),
         GoalOp::NextResource => h.raw(GoalOp::SelectNextResource, a, b, io),
         GoalOp::ResourceOfKind => h.raw(GoalOp::LookupResourceOfKind, a, b, io),

@@ -925,6 +925,85 @@ impl EeUnitsPlayerWonders {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CapitolChange {
+    Placed,
+    Taken,
+}
+
+impl CapitolChange {
+    fn count(self, saved: &mut EeUnitsPlayerSaved) -> bool {
+        let count = &mut saved.mNumCapitols;
+        match self {
+            Self::Placed => {
+                *count = count.wrapping_add(1);
+                *count == 1
+            }
+            Self::Taken => {
+                *count = count.wrapping_sub(1);
+                *count == 0
+            }
+        }
+    }
+
+    fn permissions(self, obsolete: bool, mut allow: impl FnMut(i64, bool)) {
+        match self {
+            Self::Placed => {
+                if !obsolete {
+                    allow(TECH_SETTLEMENT, true);
+                }
+                allow(TECH_TOWN_CENTER, obsolete);
+                allow(TECH_CAPITOL, false);
+            }
+            Self::Taken => {
+                allow(TECH_CAPITOL, true);
+                allow(if obsolete { TECH_TOWN_CENTER } else { TECH_SETTLEMENT }, false);
+            }
+        }
+    }
+
+    fn apply_permissions(self, world: &mut crate::World, player: u64) {
+        let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.mTechnologies) else { return };
+        let obsolete = world.tech().tree_get(tree, TECH_SETTLEMENT as i32).is_some_and(|n| world.tech().is_obsolete(n));
+        self.permissions(obsolete, |id, allowed| {
+            if let Some(node) = world.tech().tree_get(tree, id as i32) {
+                world.tech_mut().fields_mut(node).mIsAllowed = allowed;
+            }
+        });
+    }
+
+    /// The only external step is the first/last capitol's button refresh.
+    /// Re-resolve the current tree afterwards without counting the unit again.
+    fn account(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
+        use super::player::{CitizenContains, PlayerQuery};
+        let mut refreshed = false;
+        while let Some(ui) = owner.update(|world| {
+            if !refreshed {
+                let u = super::player_views::unit_info(world, unit);
+                if self == Self::Placed && !u.land_building && u.vital && (u.complex == 0 || u.first_part) {
+                    let saved = &mut world.player_by_handle_mut(player).expect("placed unit owner").saved;
+                    saved.mEndOfGameCount = saved.mEndOfGameCount.wrapping_add(1);
+                }
+                if !CitizenContains(u.unit_type as i32).read(world, player) {
+                    return None;
+                }
+                let saved = &mut world.player_by_handle_mut(player).expect("capitol owner").saved;
+                if !self.count(saved) || (self == Self::Placed && world.shared.shutting_down()) {
+                    return None;
+                }
+                if let Some(ui) = world.shared.ui.current() {
+                    return Some(ui);
+                }
+            }
+            self.apply_permissions(world, player);
+            None
+        }) {
+            ui.refresh_group();
+            refreshed = true;
+        }
+    }
+}
+
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// unit `unit`'s record now
     fn unit(&mut self, unit: u64) -> EeUnitsPlayerUnit {
@@ -985,6 +1064,34 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         node != 0 && self.h.node_info(node).kind == NODE_KIND_WONDER
     }
 
+    fn account_unit(&mut self, unit: u64, change: CapitolChange) {
+        use super::player::PlayerBacking;
+        match &self.backing {
+            PlayerBacking::World(player) => change.account(self.h.live().owner, *player, unit),
+            #[cfg(test)]
+            PlayerBacking::Test { .. } => {
+                let u = self.unit(unit);
+                if change == CapitolChange::Placed && !u.land_building && u.vital && (u.complex == 0 || u.first_part) {
+                    self.saved_mut(|s| s.mEndOfGameCount = s.mEndOfGameCount.wrapping_add(1));
+                }
+                if !self.h.citizen_contains(u.unit_type) || !self.saved_mut(|s| change.count(s)) {
+                    return;
+                }
+                let state = self.h.play_state();
+                if change == CapitolChange::Placed && state.shutdown {
+                    return;
+                }
+                if change == CapitolChange::Placed || state.interface {
+                    self.h.refresh_group();
+                }
+                let obsolete = self.h.obsolete(TECH_SETTLEMENT);
+                change.permissions(obsolete, |id, allowed| self.h.allow(id, allowed));
+            }
+            #[cfg(not(test))]
+            PlayerBacking::_Marker(_) => unreachable!(),
+        }
+    }
+
     /// `EEPlayer::AddUnit`: the population, `RTSPlayer::AddUnit`, the activation, the unit's technology made
     /// available for a moment (researched when the unit is built), `UnitPlaced`, the vital units, the capitols (the
     /// first one allows the settlement or town center and no further capitol) and the dead units' statistic.
@@ -1007,26 +1114,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
         self.h.unit_technology(owner, x);
         self.h.changes().placed(owner, x);
-        let u = self.unit(x);
-        if !u.land_building && u.vital && (u.complex == 0 || u.first_part) {
-            self.saved_mut(|s| s.mEndOfGameCount = s.mEndOfGameCount.wrapping_add(1));
-        }
-        if self.h.citizen_contains(u.unit_type) {
-            let capitols = self.saved_mut(|s| {
-                s.mNumCapitols = s.mNumCapitols.wrapping_add(1);
-                s.mNumCapitols
-            });
-            if capitols == 1 && !self.h.play_state().shutdown {
-                self.h.refresh_group();
-                if self.h.obsolete(TECH_SETTLEMENT) {
-                    self.h.allow(TECH_TOWN_CENTER, true);
-                } else {
-                    self.h.allow(TECH_SETTLEMENT, true);
-                    self.h.allow(TECH_TOWN_CENTER, false);
-                }
-                self.h.allow(TECH_CAPITOL, false);
-            }
-        }
+        self.account_unit(x, CapitolChange::Placed);
         if self.h.counts_death(x) {
             self.h.changes().reset_deaths(x);
         }
@@ -1125,24 +1213,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if u.wall && u.on_tile && u.complex != 0 && !u.built {
             self.h.changes().remove_site(owner, u.complex);
         }
-        let u = self.unit(x);
-        if self.h.citizen_contains(u.unit_type) {
-            let capitols = self.saved_mut(|s| {
-                s.mNumCapitols = s.mNumCapitols.wrapping_sub(1);
-                s.mNumCapitols
-            });
-            if capitols == 0 {
-                if self.h.play_state().interface {
-                    self.h.refresh_group();
-                }
-                self.h.allow(TECH_CAPITOL, true);
-                if self.h.obsolete(TECH_SETTLEMENT) {
-                    self.h.allow(TECH_TOWN_CENTER, false);
-                } else {
-                    self.h.allow(TECH_SETTLEMENT, false);
-                }
-            }
-        }
+        self.account_unit(x, CapitolChange::Taken);
         let u = self.unit(x);
         if u.unit_type == TYPE_HOUSE {
             self.h.changes().recompute();

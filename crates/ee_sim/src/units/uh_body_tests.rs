@@ -48,6 +48,7 @@ enum Trace {
 /// else). Float answers are kept separately.
 #[derive(Default)]
 struct Mock {
+    reads: usize,
     rings: Vec<i32>,
     farm_limit: Option<usize>,
     created: Option<[[f32; 4]; 4]>,
@@ -133,7 +134,7 @@ impl UhHost for Mock {
     fn add_load_units(&mut self, _goal: u64, _units: &[u64]) {
         self.rust.push("add_load");
     }
-    fn filter_loadable(&mut self, _transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
+    fn filter_loadable(&mut self, _transport: Transport, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
         // the mock rejects the odd handles
         rejected.extend(units.iter().copied().filter(|u| u % 2 == 1));
         units.retain(|u| u % 2 == 0);
@@ -317,7 +318,9 @@ fn transport_filter_and_research() {
         .answer(Trace::ObjectId, 0, 40, 0, 4)
         .answer(Trace::ObjectId, 0, 51, 0, 5);
     assert_eq!(transport_filter(&mut h, 1, &[4, 5]), (vec![4], vec![5]));
+    assert_eq!(h.reads, 2, "one registry pass on each side of the filter");
     assert_eq!(load_goal_new(&mut h, 3, 4, &[5, 4], false), 0);
+    assert_eq!(h.reads, 3, "carrier and passengers resolve together");
     assert_eq!(h.loads, vec![(3, 40, vec![51, 40], false)]);
 }
 
@@ -401,11 +404,25 @@ fn ghost_requires_a_live_image_of_this_unit_on_its_current_tile() {
 }
 
 impl UnitProperties for Mock {
-    fn object_id(&mut self, unit: u64) -> u32 {
-        self.record(Trace::ObjectId, 0, unit, 0, 0) as u32
+    type Records<'a> = &'a mut Mock;
+    fn read_orders<R>(&mut self, read: impl FnOnce(Self::Records<'_>) -> R) -> R {
+        self.reads += 1;
+        read(self)
     }
     fn set_shift_queued(&mut self, unit: u32) {
         self.record(Trace::SetShiftQueued, unit as u64, 0, 0, 0);
+    }
+}
+
+impl OrderRecords for &mut Mock {
+    fn patrol_group(&mut self, goal: u64) -> u64 {
+        self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64
+    }
+    fn transport_class(&mut self, _: u64) -> u64 {
+        0
+    }
+    fn object_id(&mut self, unit: u64) -> u32 {
+        self.record(Trace::ObjectId, 0, unit, 0, 0) as u32
     }
     fn player_id(&mut self, player: u64) -> u32 {
         self.record(Trace::PlayerId, player, 0, 0, 0) as u32
@@ -489,9 +506,6 @@ impl UnitOrders for Mock {
         }
         *ring += 1;
         self.record(Trace::FindFreeFarm, 0, unit, 0, 0) as u64
-    }
-    fn goal_patrol_group(&mut self, goal: u64) -> u64 {
-        self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64
     }
 }
 
@@ -736,4 +750,17 @@ fn attack_order_uses_the_live_targets_family_and_flare_flag() {
     assert!(!Order::new(&world, 3).attackable(0));
     world.unit_classes_mut().get_mut(class_id).unwrap().fields.mIsFlare = true;
     assert!(!Order::new(&world, 3).attackable(1));
+}
+
+#[test]
+fn transport_registry_preserves_order_duplicates_and_missing_units() {
+    let mut world = crate::World::new();
+    let mut passenger = Box::new(crate::world::Unit::new(true));
+    passenger.rts.mUnitID = 17;
+    let (_, handle) = world.units_mut().insert(passenger, false);
+    world.unit_ids.register(17, handle as usize);
+    let mut records = &world;
+    let units = units_in(&mut records, &[17, 8, 17]);
+    assert_eq!(units, [handle, 0, handle]);
+    assert_eq!(ids_of(&mut records, &units), [17, 0, 17]);
 }

@@ -464,6 +464,14 @@ pub fn can_produce_in(
 // ---------------------------------------------------------------------------------------------------------------
 // The units' events
 
+impl Cp<'_> {
+    /// Finish the notification and collect any reaction inputs before live
+    /// placement, tracing or reflexes can reenter the player.
+    fn notify<N: PlayerMutation>(&self, notice: N) -> N::Output {
+        self.owner.update(|world| notice.apply_in(world))
+    }
+}
+
 enum UnitArrival {
     Placed,
     Completed,
@@ -532,7 +540,7 @@ pub fn unit_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     s.u(unit).i(swapped as i64);
     pk::own_unit_taken(owner, player, unit, swapped);
     if unit != 0 && !swapped {
-        crate::ai::units_bind::on_taken_in(owner, cp.cp_handle(), unit);
+        cp.notify(crate::ai::units_bind::taken_notice(cp.cp_handle(), unit));
     }
     let trace = cp.trace_on();
     if trace && !swapped {
@@ -562,7 +570,7 @@ pub fn units_swapped_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(swaps.len() as i64);
-    crate::ai::units_bind::on_swaps_in(owner, cp.cp_handle(), swaps);
+    cp.notify(crate::ai::units_bind::swaps_notice(cp.cp_handle(), swaps));
     for &(_, new) in swaps {
         if cp
             .read_unit(new, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_drop_site()))
@@ -603,19 +611,13 @@ pub fn damage_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: 
     let s = cp.scope(cpev::DAMAGE_TAKEN);
     s.i(attacker as i64).i(amount as i64).u(unit);
     pk::own_damage_taken(owner, player, attacker, amount);
-    crate::ai::units_bind::on_damage_in(
-        owner,
-        cp.cp_handle(),
-        crate::ai::units_bind::DamageNotice { attacker_player: attacker, amount, unit },
-    );
-    let (building, complex) = uid
-        .and_then(|id| {
-            cp.read_unit(id, |w, u| (u.class_in(w).is_some_and(|c| c.land_building()), u.complex_unit_handle_in(w)))
-        })
-        .unwrap_or_default();
-    if building {
-        cp.edit_fields(|f| f.mBuildingDamaged = true);
-    }
+    let (building, complex) = cp.notify(crate::ai::units_bind::DamageNotice {
+        me: cp.cp_handle(),
+        attacker_player: attacker,
+        amount,
+        unit,
+        uid,
+    });
     if attacker > 0 && cp.session().switches().naval_flee_on(cp.id()) && !building && complex != 0 {
         let last = cp
             .enemy_damage(attacker, |world, _| {
@@ -830,11 +832,14 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
 
 /// `SendToNearestBase`: an empty naval, helicopter or space transport to the berth of its nearest dock, airport or
 /// space dock, detached from the AI.
-fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
-    let Some(uid) = uid else { return };
+fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) -> Option<ops::ReturnToBase> {
     let slot = cp.ctx.player_id as i32;
-    let Some((base, class, tile, mut sorted, session)) = cp
+    let (base, class, tile, mut sorted, session) = cp
         .read_unit(uid, |world, u| {
+            // The idle action may remove or replace the original transport.
+            if !pw::repairable(world, &u) || u.cargo_len() != 0 {
+                return None;
+            }
             let class = u.class_in(world)?;
             let base = match class.category() as u32 {
                 ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
@@ -855,10 +860,7 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>)
                 crate::units::uu_note::Session::from_world(world),
             ))
         })
-        .flatten()
-    else {
-        return;
-    };
+        .flatten()?;
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
         let note = crate::units::uu_note::Note::for_session(40, Some(session));
@@ -866,7 +868,7 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>)
         note.i(i64::from(sorted.len() as i32)).ids(sorted.iter().map(|u| u.id));
     }
     if sorted.is_empty() {
-        return;
+        return None;
     }
     crate::units::msvc_sort::sort_by(&mut sorted, |a, b| {
         ops::tile_distance(tile, a.tile) < ops::tile_distance(tile, b.tile)
@@ -895,7 +897,9 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>)
             unit,
             crate::units::goals::QueueEntry { index: 0, goal },
         );
-        cp.owner.update(|world| ops::ReturnToBase { unit, queued }.apply_in(world));
+        Some(ops::ReturnToBase { unit, queued })
+    } else {
+        None
     }
 }
 
@@ -914,22 +918,29 @@ pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player
     });
     let s = cp.scope(cpev::UNIT_GOAL_DONE);
     s.u(unit);
-    if let Some(count) = transport_goals {
+    if transport_goals.is_some() {
         transport_idle(&cp, unit, uid);
-        // The action can remove the original transport. As in the separate
-        // reads, only count cargo belonging to the original generational ID.
-        let empty = |u: &UnitView<'_>| u.unit_id() != uid || u.cargo_len() == 0;
-        if count == 1 && cp.read_unit(unit, |w, u| pw::repairable(w, &u) && empty(&u)).unwrap_or(false) {
-            send_to_nearest_base(&cp, unit, uid);
-        }
-        if cp
-            .read_unit(unit, |w, u| u.goal_in(w).map(|g| g.0) == Some(ops::GOAL_LOAD_TRANSPORT) && empty(&u))
-            .unwrap_or(false)
-        {
-            pw::clear_goals(cp.owner, unit);
-        }
     }
-    if let Some(group) = owner.update(|world| (IdleUnit { player: cp.cp_handle(), unit, uid }).apply_in(world)) {
+    let mut returning = uid.filter(|_| transport_goals == Some(1)).and_then(|id| send_to_nearest_base(&cp, unit, id));
+    let mut check_load = transport_goals.is_some();
+    let group = loop {
+        // Refresh a new order before inspecting its queue. Clearing a stale
+        // load goal may reenter, so only that case needs a second edit.
+        let result = owner.update(|world| {
+            if let Some(order) = returning.take() {
+                order.apply_in(world);
+            }
+            if std::mem::take(&mut check_load) && ops::empty_load_goal(world, unit, uid) {
+                return std::ops::ControlFlow::Continue(());
+            }
+            std::ops::ControlFlow::Break((IdleUnit { player: cp.cp_handle(), unit, uid }).apply_in(world))
+        });
+        if let std::ops::ControlFlow::Break(group) = result {
+            break group;
+        }
+        pw::clear_goals(cp.owner, unit);
+    };
+    if let Some(group) = group {
         crate::units::group_obj::remove_unit(
             &mut crate::units::group_host::GameGroups::for_owner(owner),
             ptr_mut(group.to_raw()),
@@ -1118,11 +1129,13 @@ fn trace_start(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld, ent
 /// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
 /// population cap), then the engine's tick.
 fn next_update(cp: &Cp<'_>, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
-    crate::ai::next_game::ensure_next_state(scripts.owner, cp.cp_handle());
     let mut tick = ops::Tick::Begin;
     loop {
         tick = scripts.owner.update(|world| {
             let player = world.player_by_handle_mut(cp.me()).expect("registered player");
+            if matches!(tick, ops::Tick::Begin) {
+                crate::ai::next_game::ensure_next_state(player);
+            }
             tick.resume(player, time)
         });
         match tick {

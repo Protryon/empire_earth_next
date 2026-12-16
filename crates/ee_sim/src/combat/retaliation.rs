@@ -1,0 +1,287 @@
+//! Respond to the current attacker, then recruit nearby allies in reverse scan order.
+//! A goal change, visibility footprint, or ignore check can reenter simulation.
+
+use super::leaves::{sight_in, Sight};
+use super::store::{player_of_in, stats_of_in, unit_of_in};
+use crate::world::UnitView;
+use crate::World;
+
+const NAVAL_CITIZEN: u32 = 0x16;
+const ATTACK_UNIT: i32 = 2;
+
+pub(super) struct Behavior {
+    targets_enemies: bool,
+    pub(super) moves_freely: bool,
+}
+
+impl Behavior {
+    pub(super) fn read(world: &World, unit: &crate::world::Unit) -> Option<Self> {
+        let b = crate::world::unit_fields::behavior_fields(world, unit.complex.mBehavior)?;
+        let melee = world.class(unit.unit.mUnitClass?)?.fields.mIsMelee;
+        Some(Self {
+            targets_enemies: b.mCanTargetEnemies,
+            moves_freely: b.mCanMoveFreely || if melee { b.mMeleeCanMoveFreely } else { b.mRangedCanMoveFreely },
+        })
+    }
+}
+
+fn attacker_in(world: &World, unit: u64) -> Option<u64> {
+    let id = world.units().get_by_handle(unit)?.complex.mLastAttacker?;
+    Some(world.units().handle_of(id).unwrap_or(0))
+}
+
+#[derive(Clone, Copy)]
+struct Retaliation {
+    unit: u64,
+    target: u64,
+}
+
+impl Retaliation {
+    fn begin(world: &World, unit: u64) -> (Self, Sight) {
+        let target = attacker_in(world, unit).unwrap_or(0);
+        let player =
+            UnitView::from_world_handle(world, unit).and_then(|u| u.player_in(world)).map_or(0, |p| p.handle());
+        (Self { unit, target }, sight_in(world, target, Some(player), true))
+    }
+
+    fn destination(self, world: &World, visible: bool) -> Option<[f32; 3]> {
+        if visible {
+            return None;
+        }
+        let record = unit_of_in(world, self.unit)?;
+        let velocity = stats_of_in(world, record.stats).map_or(0., |s| f32::from_bits(s.max_velocity));
+        if velocity == 0. {
+            return None;
+        }
+        let [x, y, _] =
+            UnitView::from_world_handle(world, self.target).map(|u| u.location_in(world)).unwrap_or_default();
+        Some([x, y, 0.])
+    }
+
+    /// The defending player can change during retaliation. Citizens do
+    /// not call allies against nature, and nature never calls for help.
+    fn recruit_for(self, world: &World) -> Option<u64> {
+        let caller = unit_of_in(world, self.unit)?;
+        if player_of_in(world, caller.player)?.id == 0 {
+            return None;
+        }
+        if matches!(caller.category, super::world::W_CATEGORY_LAND_CITIZEN | NAVAL_CITIZEN) {
+            let other = unit_of_in(world, self.target)?;
+            if player_of_in(world, other.player)?.id == 0 {
+                return None;
+            }
+        }
+        Some(caller.player)
+    }
+}
+
+/// Read each helper just before asking it. An earlier helper may have changed
+/// its owner, its orders, or even whether it is still alive.
+fn eligible_in(world: &World, helper: u64, player: u64) -> bool {
+    let Some(unit) = unit_of_in(world, helper) else { return false };
+    if unit.hit_points <= 0
+        || unit.player != player
+        || unit.category == super::world::W_CATEGORY_LAND_CITIZEN
+        || u32::from(unit.class_flags) & super::reads::EE_COMBAT_CLASS_PROJECTILE != 0
+    {
+        return false;
+    }
+    world
+        .units()
+        .get_by_handle(helper)
+        .and_then(|u| Behavior::read(world, u))
+        .is_some_and(|b| b.targets_enemies && b.moves_freely)
+}
+
+/// Check the current order after the recorded ignore test. An idle unit may
+/// help, as may one besieging a land building with no attack strength.
+fn available_in(world: &World, helper: u64) -> bool {
+    let Some(unit) = unit_of_in(world, helper) else { return false };
+    if unit.goal_kind == -1 {
+        return true;
+    }
+    if unit.goal_kind != ATTACK_UNIT {
+        return false;
+    }
+    let Some(goal) = world.units().get_by_handle(helper).and_then(|u| u.complex.mGoalState) else { return false };
+    if crate::units::goal_obj::goal_b1c_in(world, goal.to_raw()) {
+        return false;
+    }
+    let target = super::goal_objects::GoalRecord::in_world(world, goal.to_raw()).attack().target;
+    let Some(building) = unit_of_in(world, target) else { return false };
+    building.land_building != 0 && stats_of_in(world, building.stats).is_none_or(|s| f32::from_bits(s.attack) == 0.)
+}
+
+#[cfg(not(test))]
+pub(super) fn can_attack_in(world: &World, unit: u64, target: u64) -> bool {
+    let class = crate::units::rec::unit_class_handle_in(world, target);
+    crate::units::ag_host::attack_class(world, unit, class)
+}
+
+#[cfg(not(test))]
+pub(crate) fn attacked(h: &mut super::reads::Stored<'_, super::world::EeCombatWorldHost<'_>>, unit: u64) {
+    use super::{cg_context, cg_query, cg_world, leaves, world_views};
+    use crate::units::{cu_body::game::Game, cu_small};
+    let owner = h.host.query.owner;
+    let (response, sight) = h.read_records(|w| Retaliation::begin(w, unit));
+    let target = response.target;
+    let location = match sight {
+        Sight::Visible(true) => None,
+        Sight::Visible(false) => h.read_records(|w| response.destination(w, false)),
+        Sight::Footprint(viewer) => {
+            let tiles = crate::units::uu_direct::footprint_tiles(owner, target);
+            h.read_records(|w| response.destination(w, leaves::footprint_seen(w, viewer, tiles, true)))
+        }
+    };
+    let goal = cg_context::retaliate(owner, unit, target, location);
+    let allies = h.read_records(|w| Some((response.recruit_for(w)?, cg_world::nearby_allies(w, unit, 5.))));
+    if let Some((player, nearby)) = allies {
+        let mut tile = [0; 2];
+        for near in nearby.into_iter().rev() {
+            if !h.read_records(|w| eligible_in(w, near, player) && can_attack_in(w, near, target)) {
+                continue;
+            }
+            if cu_small::is_target_ignored(&mut Game::for_owner(owner), near, target, true)
+                || !h.read_records(|w| available_in(w, near))
+            {
+                continue;
+            }
+            // Reachability can leave its input unchanged. Reuse the previous tile.
+            let [x, y] = &mut tile;
+            if cg_query::is_attack_reachable_for(owner, near, target, (x, y)) {
+                cg_context::assist(owner, near, goal);
+            } else {
+                cu_small::ignore_target(&mut Game::for_owner(owner), near, target);
+            }
+        }
+    }
+    // Release the current link before clearing it. Last dereference can
+    // destroy either unit and must see the original link.
+    if let Some(previous) = h.read_records(|w| attacker_in(w, unit)) {
+        crate::units::cu_fwd_view::release_unit_ref_in(owner, previous);
+    }
+    world_views::write_unit_for(owner, unit, |u| u.complex.mLastAttacker = None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{BehaviorId, ClassId, PlayerId, StatsHandle};
+    use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
+    use ee_data::tables::{EeDataUnitBehaviorFields, SimulationData};
+
+    fn arena() -> (World, [u64; 3]) {
+        let mut w = World::new();
+        let mut data = SimulationData::default();
+        data.behaviors.push(Some((
+            1,
+            EeDataUnitBehaviorFields { mCanTargetEnemies: true, mRangedCanMoveFreely: true, ..Default::default() },
+        )));
+        data.behaviors.push(Some((2, EeDataUnitBehaviorFields { mCanMoveFreely: true, ..Default::default() })));
+        w.install_data(std::sync::Arc::new(data));
+        for slot in [1u8, 2] {
+            let mut p = Box::new(Player::new());
+            p.rts.mPlayerID = u32::from(slot);
+            w.set_player(PlayerId::new(slot).unwrap(), p);
+        }
+        let handles = [1u16, 2, 3].map(|n| {
+            let class = ClassId::new(n);
+            w.unit_classes_mut().insert(class, UnitClass::new());
+            let mut u = Box::new(Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.mPlayer = PlayerId::new(if n == 2 { 2 } else { 1 });
+            u.unit.mHitPoints = 10;
+            u.unit.mUnitClass = Some(class);
+            u.complex.mBehavior = Some(BehaviorId::new(0));
+            u.physical_model.location.m[0][3] = f32::from(n);
+            u.physical_model.location.m[1][3] = 5.;
+            u.physical_model.location.m[2][3] = 8.;
+            let (id, h) = w.units_mut().insert(u, false);
+            w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            h
+        });
+        let target = w.units().id_of_handle(handles[1]);
+        w.units_mut().get_by_handle_mut(handles[0]).unwrap().complex.mLastAttacker = target;
+        (w, handles)
+    }
+
+    #[test]
+    fn hidden_attacker_gets_a_ground_goal_only_for_a_mobile_defender() {
+        let (mut w, [unit, target, helper]) = arena();
+        let (response, sight) = Retaliation::begin(&w, unit);
+        assert_eq!(sight, Sight::Visible(true));
+        assert_eq!(response.target, target);
+        assert_eq!(response.destination(&w, false), None);
+        let mut stats = UnitClassUpgrade::new(None);
+        stats.fields.mMaxVelocity = 1.5;
+        let id = StatsHandle::from_u64(w.register_upgrade(stats));
+        w.units_mut().get_by_handle_mut(unit).unwrap().unit.mStats = id;
+        assert_eq!(response.destination(&w, true), None);
+        assert_eq!(response.destination(&w, false), Some([2., 5., 0.]));
+        let next = w.units().id_of_handle(helper);
+        w.units_mut().get_by_handle_mut(unit).unwrap().complex.mLastAttacker = next;
+        assert_eq!(attacker_in(&w, unit), Some(helper));
+        w.units_mut().remove(next.unwrap());
+        assert_eq!(attacker_in(&w, unit), Some(0));
+    }
+
+    #[test]
+    fn caller_uses_current_player_and_citizens_do_not_recruit_against_nature() {
+        let (mut w, [unit, _, _]) = arena();
+        let (response, _) = Retaliation::begin(&w, unit);
+        let second = PlayerId::new(2).unwrap();
+        w.player_mut(second).unwrap().rts.mPlayerID = 0;
+        assert_eq!(response.recruit_for(&w), Some(w.player_handle(PlayerId::new(1).unwrap())));
+        w.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.mCategory = NAVAL_CITIZEN;
+        assert_eq!(response.recruit_for(&w), None);
+        w.units_mut().get_by_handle_mut(unit).unwrap().rts.mPlayer = Some(second);
+        w.player_mut(second).unwrap().rts.mPlayerID = 2;
+        assert_eq!(response.recruit_for(&w), Some(w.player_handle(second)));
+    }
+
+    #[test]
+    fn helpers_need_live_allied_units_with_matching_movement_and_target_permissions() {
+        let (mut w, [unit, _, helper]) = arena();
+        let player = Retaliation::begin(&w, unit).0.recruit_for(&w).unwrap();
+        assert!(eligible_in(&w, helper, player));
+        assert!(!eligible_in(&w, helper, w.player_handle(PlayerId::new(2).unwrap())));
+        let class = ClassId::new(3);
+        w.unit_classes_mut().get_mut(class).unwrap().fields.mIsMelee = true;
+        assert!(!eligible_in(&w, helper, player));
+        w.unit_classes_mut().get_mut(class).unwrap().fields.mIsMelee = false;
+        w.units_mut().get_by_handle_mut(helper).unwrap().complex.mBehavior = Some(BehaviorId::new(1));
+        assert!(!eligible_in(&w, helper, player));
+        w.units_mut().get_by_handle_mut(helper).unwrap().complex.mBehavior = Some(BehaviorId::new(0));
+        w.unit_classes_mut().get_mut(class).unwrap().fields.mIsProjectile = true;
+        assert!(!eligible_in(&w, helper, player));
+        w.unit_classes_mut().get_mut(class).unwrap().fields.mIsProjectile = false;
+        assert!(eligible_in(&w, helper, player));
+        w.units_mut().get_by_handle_mut(helper).unwrap().unit.mHitPoints = 0;
+        assert!(!eligible_in(&w, helper, player));
+    }
+
+    #[test]
+    fn only_idle_and_interruptible_unarmed_building_attacks_can_assist() {
+        use crate::combat::goal_attack::EeCombatAttackGoal;
+        use crate::world::goal::GoalKind;
+        let (mut w, [_, target, helper]) = arena();
+        assert!(available_in(&w, helper));
+        let goal = w.goals_mut().alloc(2, false, 0);
+        w.units_mut().get_by_handle_mut(helper).unwrap().complex.mGoalState = Some(goal);
+        w.goals_mut()
+            .set_kind_state(goal.to_raw(), GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
+        assert!(!available_in(&w, helper));
+        w.unit_classes_mut().get_mut(ClassId::new(2)).unwrap().fields.mIsLandBuildingClass = true;
+        assert!(available_in(&w, helper));
+        w.goals_mut().get_mut(goal).unwrap().b1c = true;
+        assert!(!available_in(&w, helper));
+        w.goals_mut().get_mut(goal).unwrap().b1c = false;
+        let mut stats = UnitClassUpgrade::new(None);
+        stats.fields.mAttack = 4.;
+        let id = StatsHandle::from_u64(w.register_upgrade(stats));
+        w.units_mut().get_by_handle_mut(target).unwrap().unit.mStats = id;
+        assert!(!available_in(&w, helper));
+        w.goals_mut().remove(goal);
+        assert!(!available_in(&w, helper));
+    }
+}

@@ -10,9 +10,6 @@
 #![cfg_attr(test, allow(dead_code, unused_variables, unused_imports))] // the bodies are the game's (not(test))
 
 #[cfg(not(test))]
-use crate::units::player_native::PlayerMutation;
-
-#[cfg(not(test))]
 use crate::cp::player_game as cp;
 
 /// What kind of player an `EEPlayer` is (`EeUnitsPlayerKind::mKind`).
@@ -37,6 +34,21 @@ pub struct EeUnitsPlayerKind {
 /// Player `p`'s kind (`Plain` for none).
 pub fn kind_of(world: &crate::World, p: u64) -> EeUnitsPlayerKindTag {
     crate::units::player::with_player_in(world, p, |pl| pl.kind.mKind).unwrap_or(EeUnitsPlayerKindTag::Plain)
+}
+
+/// The recipient and dispatch kind must refer to the same owner. Do not
+/// hold either record across notifications to the player or computer.
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+struct UnitRecipient;
+#[cfg(not(test))]
+impl crate::units::cu_records::RecordQuery for UnitRecipient {
+    type Value = (u64, EeUnitsPlayerKindTag);
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let player = super::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
+        let handle = super::rec::player_handle_in(world, player);
+        (handle, kind_of(world, handle))
+    }
 }
 
 /// Whether player `p` is a computer player.
@@ -168,7 +180,7 @@ pub fn take_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
 /// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
 #[cfg(not(test))]
 pub fn detach_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    owner.update(|w| super::player_native::PlayerEdit::Detach { player, unit }.apply_in(w));
+    owner.update(|w| detach_in(w, player, unit));
 }
 
 pub(super) fn detach_in(world: &mut crate::World, player: u64, unit: u64) {
@@ -233,8 +245,27 @@ pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit
 
 /// `UnitTaken(unit, swapped)`.
 #[cfg(not(test))]
-pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64, swapped: bool) {
-    if is_computer(owner, p) {
+pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, swapped: bool) {
+    use crate::units::cu_records::RecordQuery;
+    notify_taken(owner, UnitRecipient.live_in(owner, unit), unit, swapped);
+}
+
+/// Scenario depletion attributes the removal to the player observed at
+/// depletion, even if a callback has since transferred the resource.
+#[cfg(not(test))]
+pub(crate) fn resource_taken(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
+    let kind = owner.inspect(|world| kind_of(world, player));
+    notify_taken(owner, (player, kind), unit, false);
+}
+
+#[cfg(not(test))]
+fn notify_taken(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    (p, kind): (u64, EeUnitsPlayerKindTag),
+    unit: u64,
+    swapped: bool,
+) {
+    if kind == EeUnitsPlayerKindTag::Computer {
         cp::unit_taken_in(owner, p, unit, swapped);
     } else {
         own_unit_taken(owner, p, unit, swapped);
@@ -253,8 +284,10 @@ pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, u
 
 /// `DamageTaken(attacker, amount, unit)`.
 #[cfg(not(test))]
-pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, attacker: i32, amount: i32, unit: u64) {
-    if is_computer(owner, p) {
+pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, (attacker, amount): (i32, i32)) {
+    use crate::units::cu_records::RecordQuery;
+    let (p, kind) = UnitRecipient.live_in(owner, unit);
+    if kind == EeUnitsPlayerKindTag::Computer {
         cp::damage_taken_in(owner, p, (attacker, amount), unit);
     } else {
         own_damage_taken(owner, p, attacker, amount);
@@ -279,10 +312,8 @@ pub fn epoch_reached(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
 /// Keep the initial ally order across reentrant event callbacks.
 #[cfg(not(test))]
 pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) -> Vec<u64> {
-    use super::player_lists::{with_player_lists_in, PlayerList};
-    owner
-        .inspect(|world| with_player_lists_in(world, sender, |lists| lists[PlayerList::Allies].clone()))
-        .unwrap_or_default()
+    use super::player_lists::{player_list, PlayerList};
+    player_list(owner, sender, PlayerList::Allies)
 }
 
 /// Resolve the current player again after the flare has been shown.

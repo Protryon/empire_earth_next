@@ -96,7 +96,7 @@ fn execute_local(g: &Game<'_>, message: &EeAiUnitsMessage, slot: u8) {
     let owner = g.world_owner();
     let kind = message.kind as u8;
     let mut fields = message.fields();
-    let mut record = Record::new(kind, &mut fields);
+    let record = Record::new(kind, &mut fields);
     let sender = (1..g.world.num_players()).filter_map(|i| g.world.player(i as usize)).find(|p| p.slot() == slot);
 
     if let Some(order) = decode_order(&record, kind) {
@@ -114,6 +114,7 @@ fn execute_local(g: &Game<'_>, message: &EeAiUnitsMessage, slot: u8) {
         crate::units::ffi::unit_order(owner, player, group, order);
         return;
     }
+    let seat = sender;
     let sender = sender.map_or(0, |p| p.handle());
     match message.kind {
         kMessageChangeFormation => crate::ai::command_improve::change_formation(owner, sender, &record),
@@ -126,7 +127,7 @@ fn execute_local(g: &Game<'_>, message: &EeAiUnitsMessage, slot: u8) {
         kMessageExchangeResources => crate::ai::command_trade::exchange(owner, sender, &record),
         _ => {
             assert!(
-                crate::netmsg::ai_units::execute(owner, sender, kind, &mut record),
+                crate::netmsg::ai_units::execute(owner, seat, kind, &record),
                 "unsupported AI order {:?}",
                 message.kind
             );

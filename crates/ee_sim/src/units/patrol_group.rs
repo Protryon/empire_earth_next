@@ -318,7 +318,7 @@ impl PatrolGroups {
 }
 
 /// Pin a matching route before releasing the same roster it was selected from.
-struct RetainRoute<F>(F);
+pub(crate) struct RetainRoute<F>(pub F);
 
 impl<F: FnOnce(&crate::World) -> Option<PatrolGroupId>> PlayerMutation for RetainRoute<F> {
     type Output = Option<PatrolGroupId>;
@@ -735,8 +735,7 @@ impl TownPatrol {
     }
 }
 
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for TownPatrol {
+impl PlayerMutation for TownPatrol {
     type Output = PatrolGroupId;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         self.attach(world)

@@ -25,6 +25,7 @@ pub trait Records {
     fn transport_capacity(&mut self, unit: u64) -> i32;
     fn cargo_room(&mut self, unit: u64) -> i32;
     fn is_wall_not_tower(&mut self, unit: u64) -> bool;
+    fn tile_visibility(&mut self, unit: u64, player: u64) -> u32;
     fn max_hit_points(&mut self, unit: u64) -> i32;
     fn paid(&mut self, unit: u64) -> bool;
     fn category(&mut self, unit: u64) -> i32;
@@ -52,16 +53,12 @@ pub trait UuOps {
     fn clear_goals(&mut self, unit: u64);
     fn start_idle(&mut self, unit: u64);
     fn action_changed(&mut self, unit: u64);
-    fn tile_add(&mut self, tile: u64, unit: u64);
-    fn tile_remove(&mut self, tile: u64, unit: u64);
     fn prepare_ambient_removal(&mut self, unit: u64) -> bool;
     fn kill(&mut self, unit: u64);
     fn player_kill(&mut self, unit: u64);
     fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
     fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64;
-    fn raised_corners(&mut self, x: i32, y: i32) -> i32;
     fn set_hit_points(&mut self, unit: u64, amount: i32);
-    fn tile_visibility(&mut self, unit: u64, player: u64) -> u32;
     fn add_unseen(&mut self, unit: u64);
     fn pay(&mut self, class: u64, player: u64);
     fn add_construction_site(&mut self, unit: u64);
@@ -75,7 +72,7 @@ pub trait UuOps {
         super::uu_note::event(stream, words);
     }
     /// `ee_units_uu_shape_wall(complex, corner, raised)`
-    fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32);
+    fn shape_new_wall(&mut self, piece: u64, at: [i32; 2], corner: i32) -> u64;
 }
 
 /// `AddBuildTarget` with its UUTL note
@@ -92,15 +89,6 @@ pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: u64) {
     h.clear_goals(unit);
     h.start_idle(unit);
     h.action_changed(unit);
-}
-
-/// a tile's unit added or removed
-pub fn tile_unit<H: UuOps + ?Sized>(h: &mut H, tile: u64, unit: u64, add: bool) {
-    if add {
-        h.tile_add(tile, unit);
-    } else {
-        h.tile_remove(tile, unit);
-    }
 }
 
 /// The resource check is last and only runs on removable ambient units.
@@ -157,15 +145,12 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
     use crate::units::uu_world::WallPlacement;
     let foundation = matches!(placement, WallPlacement::Foundation);
     let piece = h.create_unit(class, player, x, y, foundation);
-    let complex = h.read(|r| r.complex(piece));
-    let raised = h.raised_corners(x, y);
-    h.shape_wall(complex, corner, raised);
+    let complex = h.shape_new_wall(piece, [x, y], corner);
     match placement {
         WallPlacement::Foundation => {
             h.set_hit_points(piece, 1);
             // (the original calls RTSTile::GetVisibility out of line through a helper level, 0x2035cf)
-            let visibility = h.tile_visibility(piece, player);
-            if visibility > 0 && h.tile_visibility(piece, player) <= 1 {
+            if h.read(|r| r.tile_visibility(piece, player) > 0 && r.tile_visibility(piece, player) <= 1) {
                 h.add_unseen(piece);
             }
             h.pay(class, player);
@@ -186,25 +171,27 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
     piece
 }
 
-/// `EEIsTileTopAbove`'s wall rise: its box top's z (a gate's 1.2) by its scale, in part while it is built
-// (the C++'s operand order)
-#[allow(clippy::assign_op_pattern)]
+/// Keep the original operand order for partially built walls.
+fn scaled_rise(r: &mut dyn Records, wall: u64, z: f32) -> f32 {
+    let rise = z * r.stats_scale(wall);
+    if r.complex_built(wall) {
+        return rise;
+    }
+    let hp = r.complex_hp(wall);
+    let max = r.complex_max_hp(wall);
+    (hp / max) * rise
+}
+
+/// A gate uses a fixed height. Other pieces consume the frame bounds before
+/// resolving the current location, scale and construction progress together.
 pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: u64) -> f32 {
-    let z = if h.read(|r| r.category(wall)) != CATEGORY_GATE {
-        // the z of the wall's location applied to its model's box top (the original's `Apply` into a local point)
-        let top = h.box_top(wall);
-        h.read(|r| r.apply(wall, top))[2]
-    } else {
-        GATE_RISE_Z
-    };
+    if let Some(rise) = h.read(|r| (r.category(wall) == CATEGORY_GATE).then(|| scaled_rise(r, wall, GATE_RISE_Z))) {
+        return rise;
+    }
+    let top = h.box_top(wall);
     h.read(|r| {
-        let mut rise = z * r.stats_scale(wall);
-        if !r.complex_built(wall) {
-            let hp = r.complex_hp(wall);
-            let max = r.complex_max_hp(wall);
-            rise = (hp / max) * rise;
-        }
-        rise
+        let z = r.apply(wall, top)[2];
+        scaled_rise(r, wall, z)
     })
 }
 

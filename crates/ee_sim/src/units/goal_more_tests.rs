@@ -3,13 +3,12 @@ use crate::units::goal_split::UnitRead;
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, i[0], f[0..3]), its answer from `answers` keyed by (op, i[0])
-/// (0 by default); X_BOARDING_FIND writes `point` into f[3..6].
+/// (0 by default).
 #[derive(Default)]
 struct Mock {
     beams: Vec<(u64, [f32; 3], usize)>,
     log: Vec<(GoalOp, u64, u64, i64, [f32; 3])>,
     answers: BTreeMap<(GoalOp, i64), i64>,
-    point: [f32; 3],
     lists: Vec<Vec<u64>>,
 }
 
@@ -37,10 +36,6 @@ impl GoalSplitHost for Mock {
         if matches!(op, GoalOp::SelectNextResource | GoalOp::LookupResourceOfKind) {
             self.lists.push(io.list.clone());
         }
-        if op == GoalOp::BoardingFind {
-            assert_eq!(&io.f[3..6], &[4.0, 5.0, 6.0]);
-            io.f[3..6].copy_from_slice(&self.point);
-        }
         *self.answers.get(&(op, io.i[0])).unwrap_or(&0)
     }
     fn read(&mut self, _unit: u64, _what: UnitRead) -> i64 {
@@ -61,18 +56,8 @@ impl GoalSplitHost for Mock {
 #[test]
 fn other_operations_are_not_split() {
     let mut h = Mock::default();
-    assert_eq!(split_more(&mut h, GoalOp::CanLoad, 1, 2, &mut EeUnitsGoalIo::default()), None);
+    assert_eq!(split_more(&mut h, GoalOp::LoadCargo, 1, 2, &mut EeUnitsGoalIo::default()), None);
     assert!(h.log.is_empty());
-}
-
-#[test]
-fn boarding_hands_the_out_point_in_and_back() {
-    let mut h = Mock { point: [7.0, 8.0, 9.0], ..Default::default() };
-    let mut io = EeUnitsGoalIo::default();
-    io.f[..6].copy_from_slice(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-    assert_eq!(split_more(&mut h, GoalOp::Boarding, 10, 11, &mut io), Some(0));
-    assert_eq!(&io.f[..6], &[1.0, 2.0, 3.0, 7.0, 8.0, 9.0]);
-    assert_eq!(h.log, vec![(GoalOp::BoardingFind, 10, 11, 0, [1.0, 2.0, 3.0])]);
 }
 
 #[test]

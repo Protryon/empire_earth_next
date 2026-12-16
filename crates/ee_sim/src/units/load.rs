@@ -17,7 +17,8 @@
 use crate::units::goal_obj::GoalOrder;
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalAction;
-use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
+use crate::units::rust_goal::TransportRepair;
+use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
 use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
 use std::sync::Arc;
@@ -198,7 +199,7 @@ pub struct LoadUnit {
 }
 
 /// The world calls of the load goals (the FFI adapter; the tests' mock).
-pub trait LoadHost: GoalHost {
+pub trait LoadHost: TransportRepair {
     /// the unit's class's fields; the unit's
     fn load_class(&mut self, unit: u64) -> LoadClass;
     fn load_unit(&mut self, unit: u64) -> LoadUnit;
@@ -219,9 +220,8 @@ pub trait LoadHost: GoalHost {
     fn rendezvous_tiles(&mut self, container: u64, units: &[u64], base: bool, tiles: &mut [Tile; 2]);
     /// the container's `AddCenterOffset(x, y)` (in and out)
     fn center_offset(&mut self, container: u64, point: &mut [f32; 2]);
-    /// the garrison technology's upgrade: whether its tech node exists, the event's new unit class, whether that
-    /// class exists and its node is available
-    fn garrison_upgrade(&mut self, container: u64, technology: i32) -> (bool, i32, bool);
+    /// Class and selected upgrade after the rendezvous callback.
+    fn garrison_plan(&mut self, container: u64) -> (LoadClass, Option<(i32, bool)>);
     /// Active load order membership. When boarding, remove from the
     /// current order of the given kind instead of the active one.
     fn contains_passenger(&mut self, container: u64, unit: u64) -> bool;
@@ -241,13 +241,12 @@ pub trait LoadHost: GoalHost {
     fn play_sound(&mut self, unit: u64, sound: i64);
     /// `EEReplaceUnit(container, its player, gUnitClassTable[class])` when that class exists
     fn replace_class(&mut self, container: u64, class: i32);
-    /// Current animation and the simulation stream for choosing a waiting animation.
-    fn waiting_animation(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>);
+    /// Stop movement and sample the animation before the random draw.
+    fn begin_waiting(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>);
     fn fires_over_walls(&mut self, unit: u64) -> bool;
-    /// whether the two units' players are one; `mHitPoints`; `mComplexUnit`
+    /// whether the two units' players are one; `mHitPoints`
     fn same_player(&mut self, unit: u64, other: u64) -> bool;
     fn hit_points(&mut self, unit: u64) -> i32;
-    fn complex_unit(&mut self, unit: u64) -> u64;
     /// the typed `float` file calls
     fn write_f32(&mut self, value: f32) -> i32;
     fn read_f32(&mut self, value: &mut f32) -> i32;
@@ -471,21 +470,15 @@ fn garrison_rendezvous(l: &mut Load, host: &mut dyn LoadHost) {
     l.destination[1] = point[1];
 }
 
-/// The garrison's `ComputeLoadDistance`: (1.2 x the building's tile size, at least 2) squared.
-fn garrison_distance(l: &mut Load, host: &mut dyn LoadHost) {
-    let d = host.load_class(l.container.object()).tile_size as f32 * 1.2f32;
+/// Resolve the current building and technology together after rendezvous.
+fn garrison_initialize(l: &mut Load, host: &mut dyn LoadHost) {
+    garrison_rendezvous(l, host);
+    let (class, upgrade) = host.garrison_plan(l.container.object());
+    let d = class.tile_size as f32 * 1.2f32;
     let m = if 2.0f32 > d { 2.0f32 } else { d };
     l.distance = m * m;
-}
-
-/// The garrison's `ComputeUpgrade`: the class the garrison technology turns the building into; valid (cost the
-/// capacity) when it is available, or with no upgrade for a capitol or an improved granary.
-fn garrison_upgrade(l: &mut Load, host: &mut dyn LoadHost) {
-    let c = l.container.object();
-    let class = host.load_class(c);
     l.valid = false;
-    let (node, upgrade, available) = host.garrison_upgrade(c, class.garrison_technology);
-    if node {
+    if let Some((upgrade, available)) = upgrade {
         l.upgrade = upgrade;
         if available {
             l.cost = class.garrison_capacity;
@@ -496,13 +489,6 @@ fn garrison_upgrade(l: &mut Load, host: &mut dyn LoadHost) {
         l.valid = true;
         l.cost = class.garrison_capacity;
     }
-}
-
-/// The garrison's `Initialize`.
-fn garrison_initialize(l: &mut Load, host: &mut dyn LoadHost) {
-    garrison_rendezvous(l, host);
-    garrison_distance(l, host);
-    garrison_upgrade(l, host);
 }
 
 /// The transport's `ComputeRendezvous`: its class picks both tiles (its base class's rule without units).
@@ -662,8 +648,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn LoadHost) {
             remove_unit(goal, unit, host);
         }
         ACTION_REACQUIRE_GOAL | ACTION_WAIT_FOR_PASSENGERS | ACTION_WAIT_FOR_TRANSPORT => {
-            host.set_physics_action(unit, 3);
-            let (animation, random) = host.waiting_animation(unit);
+            let (animation, random) = host.begin_waiting(unit);
             if animation != 7 && animation != 8 {
                 let eight = random.generate() >= 0.5f32 && !host.fires_over_walls(unit);
                 host.set_animation(unit, if eight { 8 } else { 7 });
@@ -1045,22 +1030,16 @@ pub fn load(goal: u64, kind: u8, major: u32, minor: u32, host: &mut dyn LoadHost
 pub fn repair(goal: u64, kind: u8, host: &mut dyn LoadHost) -> i32 {
     let mut l = state_or(host, goal, kind);
     let ids = std::mem::take(&mut l.unit_ids);
-    let unit = host.find_unit(l.container.saved_id(), false);
-    if unit == 0 {
+    let Some(c) = host.saved_complex(l.container.saved_id()) else {
         l.container = Held::None;
         put_for(host, goal, l);
         return 3;
-    }
-    let c = host.complex_unit(unit);
+    };
     l.container = Held::of(c);
     put_for(host, goal, l);
     host.reference(c, false);
     for id in ids {
-        let u = host.find_unit(id, false);
-        if u == 0 {
-            continue;
-        }
-        let complex = host.complex_unit(u);
+        let Some(complex) = host.saved_complex(id) else { continue };
         if complex != 0 {
             add_unit(goal, kind, complex, host);
         }
@@ -1302,6 +1281,12 @@ mod tests {
         }
     }
 
+    impl TransportRepair for World {
+        fn saved_complex(&mut self, id: u32) -> Option<u64> {
+            let unit = self.find_unit(id, false);
+            (unit != 0).then_some(unit)
+        }
+    }
     impl LoadHost for World {
         fn load_class(&mut self, u: u64) -> LoadClass {
             self.classes.get(&u).copied().unwrap_or_default()
@@ -1340,9 +1325,11 @@ mod tests {
             p[0] += 0.5;
             p[1] += 1.5;
         }
-        fn garrison_upgrade(&mut self, _c: u64, t: i32) -> (bool, i32, bool) {
-            self.log.push(format!("upgrade of {t}"));
-            self.upgrade
+        fn garrison_plan(&mut self, container: u64) -> (LoadClass, Option<(i32, bool)>) {
+            let class = self.load_class(container);
+            self.log.push(format!("upgrade of {}", class.garrison_technology));
+            let (node, upgrade, available) = self.upgrade;
+            (class, node.then_some((upgrade, available)))
         }
         fn contains_passenger(&mut self, u: u64, unit: u64) -> bool {
             self.log.push(format!("goal of {u:x} false"));
@@ -1385,7 +1372,8 @@ mod tests {
         fn replace_class(&mut self, c: u64, k: i32) {
             self.log.push(format!("replace {c:x} {k}"));
         }
-        fn waiting_animation(&mut self, _unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>) {
+        fn begin_waiting(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>) {
+            self.set_physics_action(unit, 3);
             self.log.push("read animation".into());
             (self.animation, self.random.clone())
         }
@@ -1397,9 +1385,6 @@ mod tests {
         }
         fn hit_points(&mut self, u: u64) -> i32 {
             self.units.get(&u).map_or(0, |x| x.hit_points)
-        }
-        fn complex_unit(&mut self, u: u64) -> u64 {
-            u
         }
         fn write_f32(&mut self, v: f32) -> i32 {
             self.file.push(format!("f{v}"));

@@ -38,7 +38,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn clear_events(&mut self, player: u64, owned: bool);
     #[cfg(not(test))]
     fn release_technology_and_upgrades(&mut self, player: u64);
-    fn reset_controls_and_events(&mut self, player: u64) -> Self::MediaOwner;
+    fn reset_player_state(&mut self, player: u64) -> Self::MediaOwner;
     fn repair_traffic(&mut self, player: u64) -> TrafficRepair;
     fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64;
     fn media_load(&mut self, assets: &Self::MediaOwner, media: u64);
@@ -77,7 +77,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn record_damage(&mut self, player: u64, damage: (usize, i32));
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
-    fn reset_record_and_tree(&mut self, player: u64);
     /// the player's lists (player_lists.rs): one operation; length, entry, cleared (released)
     fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64;
     fn list_len(&mut self, player: u64, list: PlayerList) -> usize {
@@ -363,8 +362,7 @@ pub(super) fn reset_after_groups<H: PlayerBodyHost>(h: &mut H, p: u64) {
     go::release_running(h, p);
     go::clear_selections(h, p);
     drop_viewed(h, p);
-    h.reset_record_and_tree(p);
-    let assets = h.reset_controls_and_events(p);
+    let assets = h.reset_player_state(p);
     load_player_effects(h, p, &assets);
 }
 
@@ -771,11 +769,13 @@ pub fn nearest_construction_site<H: GroupHost>(h: &mut H, p: u64, unit: u64) -> 
 
 /// `GetCitizenPassability()`: the citizens' terrain mask as passability flags (1 land 4, 0x200 1, 2 2, 0x1000 8).
 pub fn citizen_passability<H: GroupHost>(h: &mut H, p: u64) -> i32 {
+    h.inspect(|world, _| citizen_passability_in(world, p))
+}
+
+pub(crate) fn citizen_passability_in(world: &crate::World, p: u64) -> i32 {
     use super::player::PlayerQuery;
-    h.inspect(|world, _| {
-        let stats = super::player_upgrades::SlotAt(TYPE_CITIZEN).read(world, p).upgrade;
-        world.upgrade(stats).map_or(0, |s| passability(s.fields.mTerrainMask))
-    })
+    let stats = super::player_upgrades::SlotAt(TYPE_CITIZEN).read(world, p).upgrade;
+    world.upgrade(stats).map_or(0, |s| passability(s.fields.mTerrainMask))
 }
 
 fn passability(flags: u32) -> i32 {
@@ -1067,6 +1067,59 @@ impl FinishReset {
     }
 }
 
+enum RetireAssets {
+    Tree,
+    Unlink,
+    Traffic(super::atc::RetireTraffic),
+    Clear,
+}
+
+enum ReleaseAsset {
+    Tree(crate::ids::TechTreeId),
+    Airport(super::atc::AirportRelease),
+    Upgrades(usize),
+}
+
+impl RetireAssets {
+    /// Keep the tree linked during deletion. After the last airport release,
+    /// freeze the class count for the media callbacks and clear the live slots
+    /// only when the entire batch has returned.
+    fn advance(&mut self, world: &mut crate::World, player: u64) -> Option<ReleaseAsset> {
+        loop {
+            match self {
+                Self::Tree => {
+                    *self = Self::Unlink;
+                    if let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
+                        return Some(ReleaseAsset::Tree(tree));
+                    }
+                }
+                Self::Unlink => {
+                    if let Some(pl) = world.player_by_handle_mut(player) {
+                        pl.objects.mTechnologies = None;
+                    }
+                    *self = Self::Traffic(super::atc::RetireTraffic::new(player));
+                }
+                Self::Traffic(cursor) => {
+                    if let Some(airport) = cursor.advance(world) {
+                        return Some(ReleaseAsset::Airport(airport));
+                    }
+                    *self = Self::Clear;
+                    let count = world.unit_classes().len();
+                    if count != 0 {
+                        return Some(ReleaseAsset::Upgrades(count));
+                    }
+                }
+                Self::Clear => {
+                    if let Some(pl) = world.player_by_handle_mut(player) {
+                        pl.objects.upgrades.clear();
+                    }
+                    return None;
+                }
+            }
+        }
+    }
+}
+
 struct RetirePlayer(u64);
 
 impl RetirePlayer {
@@ -1269,6 +1322,56 @@ pub mod game {
         }
     }
 
+    use std::ops::ControlFlow::{self, Break, Continue};
+
+    enum ResetPhase {
+        Record,
+        Controls,
+        Trade,
+    }
+
+    enum ResetCallback {
+        Copy(crate::ids::TechTreeId),
+        Clear(player_events::PendingClear),
+    }
+
+    impl ResetPhase {
+        /// Only tree copying and event cleanup can call the game. With no events
+        /// pending the trade reset belongs to the same edit as the controls.
+        fn advance(
+            self,
+            world: &mut crate::World,
+            player: u64,
+        ) -> ControlFlow<ResetCallback, std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+            match self {
+                Self::Record => {
+                    crate::units::players::reset_record(world, player);
+                    for index in 0..world.unit_classes().len() {
+                        CreateUpgrade { player, index }.apply_in(world);
+                    }
+                    return Break(ResetCallback::Copy(CreateTechTree(player).apply_in(world)));
+                }
+                Self::Controls => {
+                    crate::units::atc::initialize_player(world, player);
+                    let starting = world.data.entry(WORLD_STARTING_CITIZENS).mLongValue;
+                    let limit = world.data.entry(WORLD_GATHERERS_MAX).mLongValue;
+                    if let Some(pl) = world.player_by_handle_mut(player) {
+                        player::reset_fields(&mut pl.fields, starting, limit);
+                        pl.objects.mHealedUnitSet = crate::units::player_objects::UnitSetHandle::NONE;
+                        if let Some(clear) = player_events::PendingClear::take(pl) {
+                            return Break(ResetCallback::Clear(clear));
+                        }
+                    }
+                }
+                Self::Trade => {}
+            }
+            if let Some(p) = world.player_by_handle_mut(player) {
+                crate::units::player_tick::reset_trade_and_buildings(&mut p.saved);
+            }
+            Continue(world.shared.clone())
+        }
+    }
+
     /// The fast client path already has its network group active.
     pub fn mark_local_selection(owner: &dyn crate::world::game_hooks::GameWorld, local: bool) {
         owner.update(|w| native::PlayerEdit::LocalSelection(local).apply_in(w));
@@ -1307,59 +1410,36 @@ pub mod game {
                     player_events::clear(self.world_owner(),player, owned);
                 }
                 fn release_technology_and_upgrades(&mut self, player: u64) {
-                    use std::ops::ControlFlow::{Break, Continue};
                     let owner = self.world_owner();
-                    let tree = owner.inspect(|world| world.player_by_handle(player)?.objects.mTechnologies);
-                    if let Some(id) = tree {
-                        to::delete_tree_in(owner, id);
-                    }
-                    // Keep the tree link during its deletion callbacks. Clearing
-                    // it begins the first traffic edit. Read the class count
-                    // only after the last queued plane and airport are released.
-                    let mut traffic = None;
-                    let count = loop {
-                        let next = owner.update(|world| {
-                            let cursor = traffic.get_or_insert_with(|| {
-                                if let Some(pl) = world.player_by_handle_mut(player) {
-                                    pl.objects.mTechnologies = None;
+                    let mut phase = RetireAssets::Tree;
+                    while let Some(callback) = owner.update(|world| phase.advance(world, player)) {
+                        match callback {
+                            ReleaseAsset::Tree(id) => to::delete_tree_in(owner, id),
+                            ReleaseAsset::Airport(airport) => airport.release(owner),
+                            ReleaseAsset::Upgrades(count) => {
+                                for index in 0..count {
+                                    upgrade_media::game::destroy_player_upgrade(owner, player, index);
                                 }
-                                crate::units::atc::RetireTraffic::new(player)
-                            });
-                            match cursor.advance(world) {
-                                Some(airport) => Break(airport),
-                                None => Continue(world.unit_classes().len()),
                             }
-                        });
-                        match next {
-                            Break(airport) => airport.release(owner),
-                            Continue(count) => break count,
                         }
-                    };
-                    for index in 0..count {
-                        upgrade_media::game::destroy_player_upgrade(owner, player, index);
                     }
-                    player_upgrades::clear(owner, player);
                 }
-                fn reset_controls_and_events(&mut self, player: u64) -> Self::MediaOwner {
+                fn reset_player_state(&mut self, player: u64) -> Self::MediaOwner {
                     let owner = self.world_owner();
-                    let pending = owner.update(|world| {
-                        crate::units::atc::initialize_player(world, player);
-                        let starting = world.data.entry(WORLD_STARTING_CITIZENS).mLongValue;
-                        let limit = world.data.entry(WORLD_GATHERERS_MAX).mLongValue;
-                        let pl = world.player_by_handle_mut(player)?;
-                        player::reset_fields(&mut pl.fields, starting, limit);
-                        pl.objects.mHealedUnitSet = crate::units::player_objects::UnitSetHandle::NONE;
-                        player_events::PendingClear::take(pl)
-                    });
-                    if let Some(clear) = pending {
-                        clear.run(owner, player);
+                    let mut phase = ResetPhase::Record;
+                    loop {
+                        phase = match owner.update(|world| phase.advance(world, player)) {
+                            Continue(assets) => return assets,
+                            Break(ResetCallback::Copy(tree)) => {
+                                to::copy_database_in(owner, tree);
+                                ResetPhase::Controls
+                            }
+                            Break(ResetCallback::Clear(clear)) => {
+                                clear.run(owner, player);
+                                ResetPhase::Trade
+                            }
+                        };
                     }
-                    owner.update(|world| {
-                        if let Some(p) = world.player_by_handle_mut(player) {
-                            crate::units::player_tick::reset_trade_and_buildings(&mut p.saved);
-                        }
-                        world.shared.clone()
-                    })
                 }
                 fn repair_traffic(&mut self, player: u64) -> TrafficRepair {
                     self.update_world(|world| repair_traffic(world, player))
@@ -1536,19 +1616,6 @@ pub mod game {
                 }
                 fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
                     crate::units::atc::replace_player_units(self.world_owner(), player, swaps);
-                }
-                fn reset_record_and_tree(&mut self, player: u64) {
-                    // Fresh upgrades only copy media links. Database copying can
-                    // call back into the player and must run after this edit.
-                    let owner = self.world_owner();
-                    let tree = owner.update(|world| {
-                        crate::units::players::reset_record(world,player);
-                        for index in 0..world.unit_classes().len() {
-                            CreateUpgrade { player, index }.apply_in(world);
-                        }
-                        CreateTechTree(player).apply_in(world)
-                    });
-                    to::copy_database_in(owner, tree);
                 }
                 fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64 {
                     crate::units::player_lists::player_op_in(self.world_owner(), player, list, op)
@@ -2217,4 +2284,40 @@ fn sight_pulse_rereads_the_part_and_tile_after_each_callback() {
     assert_eq!(on, Some(SightChange { unit: source, tile: [6, 1], on: true }));
     assert_eq!(done, None);
     assert_eq!(world.units().get(second).unwrap().complex.mSight, 0.);
+}
+
+#[test]
+fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
+    let mut world = crate::World::new();
+    let tree = world.tech_mut().new_tree();
+    let mut player = Box::new(crate::world::Player::new());
+    player.objects.mTechnologies = Some(tree);
+    let player = world.register_unplaced_player(player);
+    let mut phase = RetireAssets::Tree;
+    assert!(matches!(phase.advance(&mut world, player), Some(ReleaseAsset::Tree(id)) if id == tree));
+    assert_eq!(world.player_by_handle(player).unwrap().objects.mTechnologies, Some(tree));
+    // Simulate slots installed by the deletion callback.
+    super::atc::initialize_player(&mut world, player);
+    let control = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().add_holder(id);
+    let mut slot = super::atc::Slot::new(std::ptr::null_mut());
+    slot.airport = super::player_objects::UnitPtrHandle::from_raw(handle as usize);
+    world.atcs_mut().get_mut(control).unwrap().slots.push(slot);
+    let Some(ReleaseAsset::Airport(airport)) = phase.advance(&mut world, player) else { panic!("airport release") };
+    assert!(world.player_by_handle(player).unwrap().objects.mTechnologies.is_none());
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    airport.release(&owner);
+    let mut world = owner.0.into_inner().unwrap();
+    assert_eq!(world.units().holders(id), Some(1));
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::unit_class::UnitClass::new());
+    world.player_by_handle_mut(player).unwrap().objects.upgrades.push(0);
+    assert!(
+        matches!(phase.advance(&mut world, player), Some(ReleaseAsset::Upgrades(n)) if n == world.unit_classes().len())
+    );
+    assert_eq!(world.player_by_handle(player).unwrap().objects.upgrades.len(), 1);
+    assert!(phase.advance(&mut world, player).is_none());
+    let records = &world.player_by_handle(player).unwrap().objects;
+    assert!(records.mAirTraffic.iter().all(Option::is_none));
+    assert!(records.upgrades.is_empty());
 }

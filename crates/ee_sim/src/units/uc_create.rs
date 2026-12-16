@@ -179,17 +179,13 @@ impl CreationEvent {
                 records.records(|w| add_pending(w, player, unit, place_after))
             }
             Self::ClassMedia { player, buttons } => {
-                let Some((unit_type, assets)) = records.records(|world| {
-                    let target = (crate::units::unit_queries::UnitQueries { class, unit: 0 }).resolve(world);
-                    let ctx = target.dispatch()?;
-                    Some((ctx.class.fields.mUnitType as i32, ctx.world.shared.clone()))
-                }) else {
-                    return;
-                };
-                if buttons && assets.camera.free() {
-                    return;
-                }
-                records.records(|world| crate::units::player_rest::media_check(world, player, unit_type, buttons));
+                records.records(|world| {
+                    let Some(source) = world.unit_classes().by_handle(class) else { return };
+                    let unit_type = source.fields.mUnitType as i32;
+                    if !buttons || !world.shared.camera.free() {
+                        crate::units::player_rest::media_check(world, player, unit_type, buttons);
+                    }
+                });
             }
             Self::UnitMedia { unit, foundation } => {
                 crate::units::unit_calls::game::load_media(records.owner, unit, foundation)
@@ -575,6 +571,20 @@ pub struct RemainsSite {
     pub tile: [i32; 2],
     pub size: i32,
     pub human: bool,
+}
+
+/// Resolve eligibility, launch class and origin from the same dying unit.
+/// The remains check must wait until after the spawn runs its scripts.
+pub(super) fn death_spawn(
+    world: &crate::World,
+    unit: &crate::world::Unit,
+    class: Option<&crate::world::UnitClass>,
+) -> Option<DeathSpawn> {
+    use super::cu_records::RecordQuery;
+    if !super::cu_body::DeathObject::Spawn.resolve(world, unit.as_handle()) {
+        return None;
+    }
+    super::rec::ClassUnit { world, class: class?, unit: Some(unit) }.spawn()
 }
 
 /// Placement can replace records. Each spawn consults its current

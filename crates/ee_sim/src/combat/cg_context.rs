@@ -20,8 +20,7 @@ fn unit<R>(owner: &dyn GameWorld, object: u64, f: impl FnOnce(&crate::World, &Un
 }
 
 pub(crate) fn side_part_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
-    owner.inspect(|w| {
-        let u = UnitView::from_world_handle(w, object)?;
+    unit(owner, object, |w, u| {
         let g = u.complex_unit_in(w)?;
         let (next, previous) = (g.next_part_id(), g.previous_part_id());
         let after_next = next.and_then(|nid| UnitView::from_world_id(w, nid)?.next_part_id());
@@ -31,12 +30,7 @@ pub(crate) fn side_part_for(owner: &dyn GameWorld, object: u64) -> Option<bool> 
 }
 
 pub(crate) fn moves_freely_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
-    owner.inspect(|w| {
-        let u = w.units().get_by_handle(object)?;
-        let b = crate::world::unit_fields::behavior_fields(w, u.complex.mBehavior)?;
-        let melee = w.class(u.unit.mUnitClass?)?.fields.mIsMelee;
-        Some(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely))
-    })
+    owner.inspect(|w| super::retaliation::Behavior::read(w, w.units().get_by_handle(object)?).map(|b| b.moves_freely))
 }
 
 pub(super) fn damage_inputs(
@@ -68,20 +62,18 @@ pub(super) fn damage_inputs(
     });
 }
 
-pub(super) fn goal_location(owner: &dyn GameWorld, object: u64) -> ee_base::math::types::Ge3DPoint {
-    let goal = unit(owner, object, |_, u| Some(u.active_goal_handle())).unwrap_or(0);
+pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::types::Ge3DPoint {
     let mut p = [0.; 3];
     crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut p, true);
     ee_base::math::types::Ge3DPoint::new(p[0], p[1], p[2])
 }
 
-pub(super) fn retaliate(owner: &dyn GameWorld, object: u64, target: u64, location: bool) -> u64 {
-    let goal = if location {
-        let [x, y, _] = unit(owner, target, |w, u| Some(u.location_in(w))).unwrap_or_default();
+pub(super) fn retaliate(owner: &dyn GameWorld, object: u64, target: u64, location: Option<[f32; 3]>) -> u64 {
+    let goal = if let Some(location) = location {
         crate::units::goal_calls::goal_new_location_in(
             owner,
             false,
-            crate::units::location::EeUnitsLocationGoal { location: [x, y, 0.], ..Default::default() },
+            crate::units::location::EeUnitsLocationGoal { location, ..Default::default() },
         )
     } else {
         crate::units::goal_calls::attack_in(owner, false, object, target, false)

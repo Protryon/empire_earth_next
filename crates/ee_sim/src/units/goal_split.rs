@@ -18,8 +18,6 @@ const HUNT_ACTION: i64 = 0x7e0;
 pub enum UnitRead {
     ActiveGroup,
     HitPoints,
-    TileX,
-    TileY,
 }
 
 /// The carrier and destination belong to the same simulation tick. Release
@@ -206,18 +204,6 @@ fn op_ints<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, int
     h.raw(op, a, b, &mut io)
 }
 
-/// A call over tiles handed in place via `io.i[2k], io.i[2k + 1]`.
-fn with_tiles<H: GoalSplitHost + ?Sized>(
-    h: &mut H,
-    op: GoalOp,
-    a: u64,
-    b: u64,
-    io: &mut EeUnitsGoalIo,
-    _n: usize,
-) -> i64 {
-    h.raw(op, a, b, io)
-}
-
 /// `GetSoundParameters` then `Play` of sound `sound` for unit `unit` (nothing for no sound).
 fn play_unit_sound<H: GoalSplitHost + ?Sized>(h: &mut H, unit: u64, sound_id: i64) {
     let (cue, class) = h.goal_sound(unit, GoalSound::Spatial(sound_id));
@@ -261,45 +247,11 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             }
             0
         }
-        // the unload transport's
-        GoalOp::CanUnloadAt => {
-            if op0(h, GoalOp::IsTransport, a, 0) != 0 {
-                op_ints(h, GoalOp::TransportCanUnloadAt, a, 0, &[io.i[0], io.i[1]])
-            } else {
-                op_ints(h, GoalOp::TileFree, a, 0, &[io.i[0], io.i[1]])
-            }
-        }
-        GoalOp::FindUnloadTiles => {
-            let op = if op0(h, GoalOp::IsTransport, a, 0) != 0 {
-                GoalOp::TransportUnloadTiles
-            } else {
-                GoalOp::AirplaneUnloadTiles
-            };
-            with_tiles(h, op, a, 0, io, 4);
-            0
-        }
-        GoalOp::CanUnloadNear => with_tiles(h, GoalOp::CanUnloadAtPoint, a, 0, io, 3),
-        GoalOp::UnloadSound | GoalOp::PlaySound => {
-            if op == GoalOp::UnloadSound {
-                io.i[0] = if io.i[0] != 0 { op0(h, GoalOp::SpaceUnloadSound, 0, 0) } else { 0x184 };
-            }
+        GoalOp::PlaySound => {
             play_unit_sound(h, a, io.i[0]);
             0
         }
         // Load goals
-        GoalOp::CanLoad => {
-            i64::from(op0(h, GoalOp::IsTransport, a, 0) != 0 && op0(h, GoalOp::TransportCanLoad, a, b) != 0)
-        }
-        GoalOp::Rendezvous => {
-            if io.i[4] == 0 {
-                with_tiles(h, GoalOp::FindRendezvous, a, 0, io, 2);
-            } else {
-                // the transport base's rendezvous: its own tile for both
-                let (x, y) = (h.read(a, UnitRead::TileX), h.read(a, UnitRead::TileY));
-                io.i[..4].copy_from_slice(&[x, y, x, y]);
-            }
-            0
-        }
         GoalOp::Deposit => {
             if h.deposit(a, b).is_some_and(|load| load.allowed()) {
                 h.deposit_load(a, b);
@@ -496,8 +448,6 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
         let project = |u: &crate::world::UnitView<'_>| match what {
             UnitRead::ActiveGroup => u.active_group_handle() as i64,
             UnitRead::HitPoints => u.hit_points(),
-            UnitRead::TileX => u.tile_xy().0,
-            UnitRead::TileY => u.tile_xy().1,
         };
         self.owner.inspect(|w| {
             let u = crate::world::UnitView::from_world_handle(w, unit).expect("a unit handle");

@@ -86,118 +86,178 @@ pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
     cond::sunk(&mut ClsGame::new(owner), unit)
 }
 
-impl TrHost for ClsGame<'_> {
+/// Registered terrain, continent and unit records for one uninterrupted search.
+pub struct TransportView<'w> {
+    world: &'w crate::World,
+    manager: Option<&'w crate::astar::cm::EeAStarCmRecord>,
+    map: u64,
+}
+
+impl<'w> TransportView<'w> {
+    fn new(world: &'w crate::World) -> Self {
+        use super::uu::PlacementReader;
+        Self {
+            world,
+            manager: crate::astar::world_view::RegisteredManager::in_world(world).record(),
+            map: super::uu_cases::View(world).map_handle(),
+        }
+    }
+    fn class(&self, handle: u64) -> Cls {
+        Cls(crate::units::host_fwd::class_fields_in(self.world, handle).unwrap_or_default())
+    }
+    fn complex(&self, unit: u64) -> Option<&crate::world::Unit> {
+        rec::unit_in(self.world, unit)
+            .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+    }
+}
+
+impl tr::TransportMap for TransportView<'_> {
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
-        crate::units::uu_cases::read_records_in(self.owner, |v| {
-            let tile = crate::units::rec::unit_in(v.0, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
-            (tile, crate::units::uu_line::CombatCapture::new(&v.0.shared.recording))
-        })
+        let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
+        (tile, crate::units::uu_line::CombatCapture::new(&self.world.shared.recording))
     }
     fn unit(&mut self, obj: u64) -> tr::TrUnit {
-        rec::with_unit_and_class_in(self.owner, obj, |world, u, cls| tr::TrUnit {
-            uu: crate::units::uu::unit_record(world, obj),
+        let Some((u, cls)) = rec::unit_and_class_in(self.world, obj) else { return Default::default() };
+        tr::TrUnit {
+            uu: crate::units::uu::unit_record(self.world, obj),
             tile: [u.rts.mTileX, u.rts.mTileY],
             class: cls.map(|c| c.fields).unwrap_or_default(),
             cx: u.complex.clone(),
-        })
-        .unwrap_or_default()
-    }
-    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        class_fields(self.owner, class)
+        }
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        let map = self.queries.map();
-        self.queries.map_tile(map, x, y)
+        use super::uu::PlacementReader;
+        super::uu_cases::View(self.world).tile_handle(self.map, [x, y])
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
-        self.queries.tile_terrain(tile)
+        rec::TileSource::Handle(tile)
+            .in_world(self.world)
+            .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32)
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        self.queries.is_edge_tile(x, y)
+        self.world.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
     }
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
-        self.queries.tile_visible_to(tile, player)
+        use crate::units::player::PlayerQuery;
+        crate::units::tile_sight::VisibleTile(tile).query_in(self.world, player)
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
-        point(rec::MapSource::Active(0).read(self.owner, |_, m| m.tile_location(x, y)).flatten().unwrap_or_default())
+        point(self.world.map().and_then(|m| m.tile_location(x, y)).unwrap_or_default())
     }
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
-        self.queries.continent_id(x, y)
+        self.manager.map_or(0, |r| r.continent_id_at_in(self.world, crate::astar::continent_grid::EePoint { x, y }))
     }
     fn continent_at(&mut self, x: i32, y: i32) -> u64 {
-        self.queries.continent_at(x, y)
+        let id = self.continent_id(x, y);
+        self.manager.map_or(0, |r| r.continent_of_id(id))
     }
     fn continent_number(&mut self, continent: u64) -> u16 {
-        self.queries.continent_number(continent)
+        crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.id).unwrap_or(0)
     }
     fn continent_category(&mut self, continent: u64) -> u8 {
-        self.owner.inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category)).unwrap_or(0)
+        crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.category).unwrap_or(0)
     }
     fn continent_by_id(&mut self, id: u16) -> u64 {
-        self.queries.continent_by_id(id)
+        self.manager.map_or(0, |r| r.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize))
     }
     fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
-        self.queries.continent_of(x, y, kind)
+        self.manager.map_or(0, |r| r.region_id_in(self.world, crate::astar::continent_grid::EePoint { x, y }, kind))
     }
     fn continent_link(&mut self, row: u16, column: u16) -> bool {
-        self.queries.continent_link(row, column)
+        self.manager.is_some_and(|r| r.adjacent(row as usize, column as usize))
     }
     fn next_to_area(&mut self, x: i32, y: i32, id: u16) -> bool {
-        self.owner.inspect(|world| {
-            crate::astar::world_view::RegisteredManager::in_world(world)
-                .record()
-                .is_some_and(|r| crate::astar::cm_queries::is_next_to_area(world, r, x, y, id))
-        })
+        self.manager.is_some_and(|r| crate::astar::cm_queries::is_next_to_area(self.world, r, x, y, id))
     }
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16> {
-        self.owner.inspect(|world| {
-            crate::astar::world_view::RegisteredManager::in_world(world)
-                .record()
-                .map(|r| crate::astar::cm_queries::adjacent_ids(r, id, false))
-                .unwrap_or_default()
-        })
+        self.manager.map(|r| crate::astar::cm_queries::adjacent_ids(r, id, false)).unwrap_or_default()
     }
     fn shore_in_region(&mut self, continent: u64, id: u16, kind: i32) -> Vec<Tile> {
-        use crate::astar::area_shore::continent_shore_in_regions_in;
-        self.owner
-            .inspect(|world| continent_shore_in_regions_in(world, continent, &[id], kind))
+        crate::astar::area_shore::continent_shore_in_regions_in(self.world, continent, &[id], kind)
             .into_iter()
             .map(|(x, y)| [x, y])
             .collect()
     }
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {
-        self.owner
-            .inspect(|world| crate::astar::area_shore::continent_shore_next_to(world, continent, id))
+        crate::astar::area_shore::continent_shore_next_to(self.world, continent, id)
             .into_iter()
             .map(|(x, y)| [x, y])
             .collect()
     }
     fn blocked(&mut self, player: u64, unit_type: u32, tile: u64) -> bool {
-        // EEGetBlockingUnits' answer (ee_units_uu_tile_units_standing's, its note included)
-        crate::units::uu_ffi::tile_units_standing_in(
-            self.owner,
-            (player, crate::units::rec::TileSource::Handle(tile)),
+        super::uu_ffi::standing_units(
+            &mut super::uu_cases::View(self.world),
+            (player, rec::TileSource::Handle(tile)),
             (unit_type as i32, 2),
             false,
         )
+        .finish()
         .0
     }
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
-        self.queries.line_blocked(x1, y1, x2, y2)
-    }
     fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
-        self.queries.tile_line(capture, from, to, true, false)
+        crate::units::uu_line::tile_line_recorded(
+            crate::app::capture_record::Record::commit,
+            capture,
+            from,
+            to,
+            true,
+            false,
+        )
+        .iter()
+        .map(|&(x, y)| [x, y])
+        .collect()
     }
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile> {
         let mut tiles = Vec::new();
-        let recording = self.owner.inspect(|world| world.shared.recording.clone());
-        crate::units::uu_ffi::tiles_in_radius(&recording, at[0], at[1], 2, true, &mut tiles);
+        crate::units::uu_ffi::tiles_in_radius(&self.world.shared.recording, at[0], at[1], 2, true, &mut tiles);
         tiles
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
-        // `U2DPoint(from).GetLineTiles(U2DPoint(to), 1.0f, list)` (ee_base u2d.rs)
-        let (from, to) = ([from[0] as i32, from[1] as i32], [to[0] as i32, to[1] as i32]);
-        ee_base::math::u2d::line_tiles(from, to, 1.0).iter().map(|t| [t[0] as i32, t[1] as i32]).collect()
+        ee_base::math::u2d::line_tiles(from, to, 1.0)
+    }
+    fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
+        let goal = UnitQueries { unit, class: 0 }.resolve(self.world).current_goal();
+        if !goal.is_kind(K::kGoalLoadTransport) {
+            return None;
+        }
+        Some(match &goal.record?.state {
+            crate::world::GoalKind::Load(load) => load.unit_tile(),
+            _ => [0; 2],
+        })
+    }
+    fn cargo(&mut self, unit: u64, index: i32) -> u64 {
+        let cargo =
+            self.complex(unit).and_then(|u| u.complex.mCargo.get(usize::try_from(index).ok()?)).copied().flatten();
+        self.world.units().handle_of_opt(cargo)
+    }
+    fn container(&mut self, unit: u64) -> u64 {
+        self.world.units().handle_of_opt(self.complex(unit).and_then(|u| u.complex.mContainer))
+    }
+    fn waypoints(&mut self, unit: u64) -> i32 {
+        rec::unit_in(self.world, unit).and_then(|u| u.waypoints.as_deref()).map_or(0, |l| l.len() as i32)
+    }
+    fn next_waypoint(&mut self, unit: u64) -> Ge3DPoint {
+        rec::unit_in(self.world, unit)
+            .and_then(|u| u.waypoints.as_deref()?.front())
+            .map(|w| point(w.location))
+            .unwrap_or_default()
+    }
+    fn queue_goals(&mut self, unit: u64, index: i32) -> i32 {
+        crate::units::goals::with_queue_in(self.world, unit, index as u32 as usize, |q| q.len()).unwrap_or(0) as i32
+    }
+    fn goal_kind(&mut self, unit: u64) -> i32 {
+        use super::uu::PlacementReader;
+        super::uu_cases::View(self.world).goal(unit)
+    }
+}
+
+impl TrHost for ClsGame<'_> {
+    type Map<'w> = TransportView<'w>;
+    fn survey<R>(&mut self, read: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
+        self.owner.inspect(|world| read(&mut TransportView::new(world)))
+    }
+    fn line_blocked(&mut self, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
+        self.queries.line_blocked(x1, y1, x2, y2)
     }
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32 {
         // EEGetPathLengthTo(unit, tile, 0x10, walls) (its note included)
@@ -213,48 +273,6 @@ impl TrHost for ClsGame<'_> {
         // `unit->mUnitClass->GetSurroundingTiles(unit, tiles, 0, false)` (units round 21: was the host's)
         let class = self.owner.inspect(|w| crate::units::rec::unit_class_handle_in(w, unit));
         crate::units::uu_host::surrounding_tiles_of(self.owner, class, unit, 0)
-    }
-    fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
-        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
-            let goal = target.current_goal();
-            if !goal.is_kind(K::kGoalLoadTransport) {
-                return None;
-            }
-            Some(match &goal.record?.state {
-                crate::world::GoalKind::Load(load) => load.unit_tile(),
-                _ => [0; 2],
-            })
-        })
-    }
-    fn cargo(&mut self, unit: u64, index: i32) -> u64 {
-        UnitQueries { unit, class: 0 }
-            .inspect_link_for(self.owner, |w, u| {
-                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
-                Some(w.units().handle_of_opt(*u.complex.mCargo.get(usize::try_from(index).ok()?)?))
-            })
-            .unwrap_or_default()
-    }
-    fn container(&mut self, unit: u64) -> u64 {
-        UnitQueries { unit, class: 0 }
-            .inspect_link_for(self.owner, |w, u| {
-                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
-                Some(w.units().handle_of_opt(u.complex.mContainer))
-            })
-            .unwrap_or_default()
-    }
-    fn waypoints(&mut self, unit: u64) -> i32 {
-        rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref().map_or(0, |l| l.len())).unwrap_or(0) as i32
-    }
-    fn next_waypoint(&mut self, unit: u64) -> Ge3DPoint {
-        self.next_flight_point(unit).unwrap_or_default()
-    }
-    fn queue_goals(&mut self, unit: u64, index: i32) -> i32 {
-        self.owner
-            .inspect(|world| crate::units::goals::with_queue_in(world, unit, index as u32 as usize, |q| q.len()))
-            .unwrap_or(0) as i32
-    }
-    fn goal_kind(&mut self, unit: u64) -> i32 {
-        self.queries.goal_kind(unit)
     }
 }
 
@@ -470,9 +488,7 @@ impl ConditionHost for ClsGame<'_> {
 
 /// The game host and a class object's record.
 fn game(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> (ClsGame<'_>, Cls) {
-    let mut h = ClsGame::new(owner);
-    let fields = TrHost::class(&mut h, class);
-    (h, Cls(fields))
+    (ClsGame::new(owner), Cls(class_fields(owner, class)))
 }
 
 /// A `U2DPoint<long>`.
@@ -485,8 +501,10 @@ pub fn ee_units_tr_can_unload_at(
     x: i32,
     y: i32,
 ) -> bool {
-    let (mut h, cls) = game(owner, class);
-    tr::can_unload_at(&mut h, cls, transport, x, y)
+    ClsGame::new(owner).survey(|view| {
+        let cls = view.class(class);
+        tr::can_unload_at(view, cls, transport, x, y)
+    })
 }
 
 /// `EEUnitClass::CanLoad`.
@@ -554,14 +572,16 @@ pub fn tr_filter_loadable_list(
     transport: u64,
     rejected: &mut Vec<u64>,
 ) {
-    let (mut h, cls) = game(owner, class);
-    tr::filter_loadable(&mut h, cls, units, transport, rejected);
+    ClsGame::new(owner).survey(|view| {
+        let cls = view.class(class);
+        tr::filter_loadable(view, cls, units, transport, rejected)
+    });
 }
 
 /// `EEUnitClass::HasArrived` of the naval transport.
 pub fn ee_units_tr_naval_has_arrived(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, value: f32) -> bool {
     let mut h = ClsGame::new(owner);
-    tr::naval_has_arrived(&mut h, unit, value)
+    h.survey(|view| tr::naval_has_arrived(view, unit, value))
 }
 
 fn class_fields(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> EeUnitsUnitClassFields {

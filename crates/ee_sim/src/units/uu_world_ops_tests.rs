@@ -8,8 +8,6 @@ enum Event {
     ClearGoals,
     StartIdle,
     ActionChanged,
-    TileAdd,
-    TileRemove,
     IsAmbient,
     ClassType,
     Deletable,
@@ -79,6 +77,10 @@ impl Mock {
     }
 }
 impl Records for Mock {
+    fn tile_visibility(&mut self, unit: u64, _player: u64) -> u32 {
+        self.record(TileVisibility, unit, 0) as u32
+    }
+
     fn utility_stream(&self) -> Option<crate::units::notes::NoteStream<128>> {
         None
     }
@@ -189,12 +191,6 @@ impl UuOps for Mock {
     fn action_changed(&mut self, unit: u64) {
         self.record(ActionChanged, unit, 0);
     }
-    fn tile_add(&mut self, tile: u64, _unit: u64) {
-        self.record(TileAdd, tile, 0);
-    }
-    fn tile_remove(&mut self, tile: u64, _unit: u64) {
-        self.record(TileRemove, tile, 0);
-    }
     fn prepare_ambient_removal(&mut self, unit: u64) -> bool {
         let Some(has_resource) = self.read(|r| ambient_resource(r, unit)) else { return false };
         if has_resource {
@@ -214,14 +210,8 @@ impl UuOps for Mock {
     fn create_unit(&mut self, class: u64, _player: u64, x: i32, _y: i32, _foundation: bool) -> u64 {
         self.record(CreateUnit, class, x)
     }
-    fn raised_corners(&mut self, x: i32, _y: i32) -> i32 {
-        self.record(RaisedCorners, 0, x) as i32
-    }
     fn set_hit_points(&mut self, unit: u64, amount: i32) {
         self.record(SetHitPoints, unit, amount);
-    }
-    fn tile_visibility(&mut self, unit: u64, _player: u64) -> u32 {
-        self.record(TileVisibility, unit, 0) as u32
     }
     fn add_unseen(&mut self, unit: u64) {
         self.record(AddUnseen, unit, 0);
@@ -253,8 +243,11 @@ impl UuOps for Mock {
     fn note_event(&mut self, _stream: Option<crate::units::notes::NoteStream<128>>, [a, b, c]: [i32; 3]) {
         self.notes.push((a, b, c));
     }
-    fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {
+    fn shape_new_wall(&mut self, piece: u64, [x, _]: [i32; 2], corner: i32) -> u64 {
+        let complex = self.complex(piece);
+        let raised = self.record(RaisedCorners, 0, x) as i32;
         self.shaped.push((complex, corner, raised));
+        complex
     }
 }
 
@@ -298,14 +291,6 @@ fn clear_ambient_only_a_deletable_ambient() {
     m.world_any.insert(ClassType, 0xdf);
     clear_ambient(&mut m, 5);
     assert_eq!(m.which(), vec![IsAmbient, ClassType]);
-}
-
-#[test]
-fn tile_unit_adds_or_removes() {
-    let mut m = Mock::default();
-    tile_unit(&mut m, 1, 2, true);
-    tile_unit(&mut m, 1, 2, false);
-    assert_eq!(m.which(), vec![TileAdd, TileRemove]);
 }
 
 #[test]
@@ -364,6 +349,7 @@ fn wall_rise_of_a_gate_and_of_a_site() {
     m.world_any.insert(ComplexBuilt, 1);
     m.floats.insert(ComplexStatsScale, 2.0);
     assert_eq!(wall_rise(&mut m, 5), 2.4);
+    assert_eq!(m.reads, 1);
     assert!(!m.log.iter().any(|l| l.1 == BoxTop));
     let mut m = Mock::default();
     m.floats.insert(ComplexStatsScale, 2.0);
@@ -371,6 +357,7 @@ fn wall_rise_of_a_gate_and_of_a_site() {
     m.floats.insert(ComplexMaxHitPoints, 4.0);
     // the box top (0, 0, -7) through the location (+10): z 3
     assert_eq!(wall_rise(&mut m, 5), 1.5);
+    assert_eq!(m.reads, 2);
     assert_eq!(m.log.iter().filter(|l| l.0 == 's').map(|l| l.1).collect::<Vec<_>>(), vec![BoxTop, Apply]);
 }
 

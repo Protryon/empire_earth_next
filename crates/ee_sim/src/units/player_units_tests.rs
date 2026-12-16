@@ -1230,3 +1230,50 @@ fn capacity_changes_touch_only_matching_complex_units_in_the_supplied_roster() {
         [(13, 37), (8, 30), (8, 30)]
     );
 }
+
+#[test]
+fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
+    let mut world = crate::World::new();
+    let store = world.tech_mut();
+    let global = store.global_tree();
+    store.grow_epochs(global, 1);
+    let tree = store.create_player_tree();
+    store.grow_epochs(tree, 1);
+    let epoch = store.tree_fields(tree).epochs()[0];
+    let citizen = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i64;
+    let [_, capitol, settlement, center] = [citizen, TECH_CAPITOL, TECH_SETTLEMENT, TECH_TOWN_CENTER].map(|id| {
+        let node = store.new_node(id == TECH_SETTLEMENT);
+        let data = store.new_data();
+        let record = store.data_mut(data).unwrap();
+        record.fields.mID = id as i32;
+        if id == citizen {
+            record.classes.classes.push(TYPE_CAPITOL);
+        }
+        store.fields_mut(node).mData = Some(data);
+        store.index_database_node(epoch, 0, node);
+        node
+    });
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.objects.mTechnologies = Some(tree);
+    let player = world.register_unplaced_player(pl);
+    let class = crate::ids::ClassId::new(1);
+    let mut definition = crate::world::unit_class::UnitClass::new();
+    definition.fields.mUnitType = TYPE_CAPITOL;
+    world.unit_classes_mut().insert(class, definition);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    let flags = || {
+        let w = owner.0.lock().unwrap();
+        [capitol, settlement, center].map(|node| w.tech().fields(node).mIsAllowed)
+    };
+    CapitolChange::Placed.account(&owner, player, unit);
+    assert_eq!(flags(), [false, true, false]);
+    owner.0.lock().unwrap().tech_mut().fields_mut(settlement).mIsAllowed = false;
+    CapitolChange::Placed.account(&owner, player, unit);
+    CapitolChange::Taken.account(&owner, player, unit);
+    assert_eq!(flags(), [false, false, false]);
+    CapitolChange::Taken.account(&owner, player, unit);
+    assert_eq!(flags(), [true, false, false]);
+}

@@ -417,10 +417,6 @@ impl UuWorld for World {
     fn restart_idle(&mut self, unit: u64) {
         self.acts.push(format!("restart {}", h_of(unit)));
     }
-    fn tile_unit(&mut self, tile: u64, unit: u64, add: bool) {
-        let (x, y) = tile_of(tile);
-        self.acts.push(format!("{} {} {x} {y}", if add { "add" } else { "remove" }, h_of(unit)));
-    }
     fn clear_ambient(&mut self, unit: u64) {
         self.acts.push(format!("clear {}", h_of(unit)));
     }
@@ -576,14 +572,56 @@ fn the_escape_point_flees_the_widest_gap() {
     assert!(out[0] > 8.0 && out[1] > 8.0, "{out:?}");
 }
 
+fn footprint_map() -> Box<crate::world::Map> {
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 2;
+    map.reserve_tiles(4);
+    map.reset_grid(4);
+    for x in 0..2 {
+        for y in 0..2 {
+            let (slot, _) = map.take_next_tile(0.0).unwrap();
+            map.set_grid_slot(x, y, Some(slot));
+        }
+    }
+    map
+}
+
+#[test]
+fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let map = world.install_map(footprint_map());
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut tiles = footprint_order([0, 0], 3);
+    assert!(!link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, true));
+    assert_eq!(world.units().holders(id), Some(5));
+    for [x, y] in footprint_order([0, 0], 2) {
+        assert_eq!(world.map().unwrap().tile(x.into(), y.into()).unwrap().units(), &[unit]);
+    }
+    // Remove the external reference and leave only the four tile holders.
+    assert_eq!(world.units_mut().release_holder(id), Some(4));
+    let mut tiles = footprint_order([0, 0], 3);
+    assert!(link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, false));
+    assert_eq!(world.units().holders(id), Some(1));
+    assert_eq!(tiles.next(), Some([1, 2]));
+    for [x, y] in footprint_order([0, 0], 2) {
+        assert!(world.map().unwrap().tile(x.into(), y.into()).unwrap().units().is_empty());
+    }
+    // A callback can replace the active map. The old footprint must not
+    // acquire any occupants in the replacement.
+    world.install_map(footprint_map());
+    assert!(!link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut footprint_order([0, 0], 2), true));
+    assert_eq!(world.units().holders(id), Some(1));
+    assert!(world.map().unwrap().tile(0, 0).unwrap().units().is_empty());
+}
+
 #[test]
 fn a_footprint_is_linked_tile_by_tile_its_own_tile_first() {
     let mut w = World::new(8, 8);
     let fort = w.add(6, 6, 0x50, 1, |c| c.mTileSize = 2);
     let fort_view = UuView(w.unit(fort));
-    footprint_link(&mut w, fort, fort_view, true);
-    assert_eq!(w.acts, vec!["add 0 6 6", "add 0 6 7", "add 0 7 6", "add 0 7 7"]);
-    w.acts.clear();
+    assert_eq!(footprint_order([6, 6], 2).collect::<Vec<_>>(), [[6, 6], [6, 7], [7, 6], [7, 7]]);
+    assert_eq!(footprint_order([6, 6], 0).collect::<Vec<_>>(), [[6, 6]]);
     let tree = w.add(7, 7, 2, 0, |_| {});
     building_region(&mut w, fort, fort_view, true);
     assert_eq!(w.acts, vec!["regions 6 6 2 0 true", "clear 0", "clear 1"]);

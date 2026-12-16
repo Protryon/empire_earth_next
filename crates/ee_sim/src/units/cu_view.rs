@@ -24,34 +24,16 @@ use crate::ids::GoalId;
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
-    fn object_id(&mut self, unit: u64) -> u32 {
-        self.0.inspect(|w| w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID))
+    type Records<'a> = &'a crate::World;
+
+    fn read_orders<R>(&mut self, read: impl FnOnce(Self::Records<'_>) -> R) -> R {
+        self.0.inspect(read)
     }
     fn set_shift_queued(&mut self, unit: u32) {
         self.0.update(|w| {
             let actor = w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64;
             UnitEdit::QueueShiftBuild.apply_in(w, actor);
         });
-    }
-    fn player_id(&mut self, player: u64) -> u32 {
-        self.0.inspect(|w| w.player_by_handle(player).map_or(0, |p| p.rts.mPlayerID))
-    }
-    fn resolve_unit(&mut self, unit: u32) -> u64 {
-        self.0.inspect(|w| w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64)
-    }
-    fn max_velocity(&mut self, unit: u32) -> f32 {
-        self.inspect_order(unit, |order| {
-            order
-                .unit()
-                .and_then(|u| order.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                .map_or(0., |stats| stats.fields.mMaxVelocity)
-        })
-    }
-    fn placed_building(&mut self, unit: u64) -> Option<u64> {
-        self.0.inspect(|world| {
-            world.units().get_by_handle(unit)?.rts.mTileNode?;
-            Some(rec::UnitKey::ComplexOf(unit).resolve(world).map_or(0, |(_, u)| u.as_handle()))
-        })
     }
 }
 
@@ -422,10 +404,11 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn goal_queue_count(&mut self, unit: u64) -> usize {
         goals::queue_count(self.world_owner(), unit)
     }
-    fn create_death_unit(&mut self, unit: u64) {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        let class = owner.inspect(|world| crate::units::rec::unit_class_handle_in(world, unit));
-        crate::units::uc_body::create_death_unit(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit);
+    fn try_spawn_on_death(&mut self, unit: u64) {
+        let owner = self.world_owner();
+        if let Some(spawn) = rec::with_unit_and_class_in(owner, unit, super::uc_create::death_spawn).flatten() {
+            super::uc_body::create_death_unit(&mut super::uc_body::game::Game::for_owner(owner), spawn, unit);
+        }
     }
     fn start_action(&mut self, unit: u64, action: i64) {
         crate::units::cu_body::start_action(self, unit, action as i32 as i64);

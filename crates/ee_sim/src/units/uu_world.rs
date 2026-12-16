@@ -114,8 +114,6 @@ pub trait UuWorld: SearchHost {
     /// `mUnitClass->ActionChanged(unit)`)
     fn add_build_target(&mut self, unit: u64, piece: u64);
     fn restart_idle(&mut self, unit: u64);
-    /// `tile->mUnits = tile->AddUnit(unit, tile->mUnits)` (`add`) or `tile->RemoveUnit(unit)`
-    fn tile_unit(&mut self, tile: u64, unit: u64, add: bool);
     /// `EEClearUnderBuilding`'s step for one unit: a deletable ambient unit other than a path point loses its
     /// resources and is killed (`Kill`, its player's `KillUnit`)
     fn clear_ambient(&mut self, unit: u64);
@@ -548,31 +546,38 @@ pub fn escape_point<H: WorldSearch + ?Sized>(h: &mut H, unit: u64, complex: u64,
 
 // ---- the buildings' footprint and regions ----
 
-/// `EEAddToFootprintTiles` (0x24caef, `add`) / `EERemoveFromFootprintTiles` (0x24d946): the unit in (or out of) the
-/// unit list of every tile of its footprint, its own tile first.
-pub fn footprint_link<H: UuWorld + ?Sized>(h: &mut H, unit: u64, u: UuView, add: bool) {
-    let size = u.class().tile_size();
-    let (x, y) = (u.tile_x(), u.tile_y());
-    let map = h.map();
-    let tile = h.map_tile(map, x, y);
-    if tile != 0 {
-        h.tile_unit(tile, unit, add);
-    }
-    let (end_x, end_y) = (x.wrapping_add(size), size.wrapping_add(y));
-    let mut tx = x;
-    while tx < end_x {
-        let mut ty = y;
-        while ty < end_y {
-            if !(tx == x && ty == y) {
-                let tile = h.map_tile(map, tx, ty);
-                if tile != 0 {
-                    h.tile_unit(tile, unit, add);
-                }
+/// The origin is always visited, including for zero-size footprints. After
+/// the origin, walk x first and then y within each column.
+pub(super) fn footprint_order([x, y]: Tile, size: i32) -> impl Iterator<Item = Tile> {
+    let columns = x..x.wrapping_add(size);
+    let rows = y..y.wrapping_add(size);
+    std::iter::once([x, y]).chain(columns.flat_map(move |tx| rows.clone().map(move |ty| [tx, ty])).skip(1))
+}
+
+/// Commit tile membership and its ownership together. Only a final release
+/// needs to yield to the class destructor. The cursor then resumes at the
+/// next tile, checking that the original map is still active.
+pub(super) fn link_footprint(
+    mut step: super::step::UnitStep<'_>,
+    map: u64,
+    tiles: &mut impl Iterator<Item = Tile>,
+    add: bool,
+) -> bool {
+    for [x, y] in tiles {
+        let Some(active) = step.world.map_mut().filter(|m| map == 0 || m.as_handle() == map) else { break };
+        let Some(tile) = active.tile_mut(x.into(), y.into()) else { continue };
+        if add {
+            tile.add_unit_raw(step.handle);
+            step.retain();
+        } else if tile.remove_unit_raw(step.handle) {
+            // A count of zero leaves the final holder in place for
+            // release_unit_ref_in to dispatch after this borrow.
+            if step.key.and_then(|id| step.world.units_mut().release_holder(id)) == Some(0) {
+                return true;
             }
-            ty += 1;
         }
-        tx += 1;
     }
+    false
 }
 
 /// `EEClearUnderBuilding` (0x2450f1): the deletable ambient units on the square cleared (each tile's list as it

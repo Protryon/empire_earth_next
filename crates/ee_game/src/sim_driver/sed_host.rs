@@ -467,6 +467,19 @@ fn call(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64], f: &[f3
     scenario(owner, op, p, &ai, &fi, text.as_deref()).unwrap_or(0)
 }
 
+/// A single editor command can change the list, its generated entries and
+/// every trigger referring to them. Keep the store borrowed through remapping.
+#[track_caller]
+fn edit_lists<R>(
+    owner: &crate::sim_world::WorldCell,
+    manager: ee_sim::ids::ScenarioManagerId,
+    edit: impl FnOnce(&mut ee_sim::scenario::lists::LiveLists<'_>) -> R,
+) -> R {
+    owner.update(std::panic::Location::caller(), |world| {
+        edit(&mut ee_sim::scenario::lists::LiveLists::in_world(world, manager))
+    })
+}
+
 /// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
 /// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp). The pattern of sim_ops.rs' `direct`.
 fn direct(
@@ -479,11 +492,8 @@ fn direct(
 ) -> Option<i64> {
     use ee_sim::scenario::entry as en;
     let _ = f;
-    let cpp = p as *mut c_void;
     use ee_sim::scenario::lists;
-    let manager = || {
-        lists::LiveLists::for_owner(owner, ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id"))
-    };
+    let manager = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
     let r = match op {
         // the world, the brush (the Rust bodies the C++ forwarded to)
         O::WorldMap => gc::map::world_map() as i64,
@@ -491,7 +501,8 @@ fn direct(
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmObjectIndex => {
             let objects = ee_sim::scenario::lists::ScenarioElementKind::Objects;
-            lists::index_of(&mut manager(), objects, a[0] as *mut c_void) as i64
+            let object = ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64);
+            edit_lists(owner, manager(), |l| lists::index_of(l, objects, object)) as i64
         }
         O::SmExportText | O::SmImportText => crate::sim_world::WorldScope::with_current(|scope| {
             let export = matches!(op, O::SmExportText);
@@ -506,24 +517,20 @@ fn direct(
             ) as i64
         }),
         O::SmAddPendingCopy => {
-            en::add_pending_copy(
-                owner,
-                ee_sim::ids::ScenarioManagerId::from_raw(cpp as usize as u64).expect("live manager"),
-                ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64),
-            );
+            let effect = ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64);
+            owner.update(std::panic::Location::caller(), |world| {
+                world.scenario_mut().add_pending_copy(manager(), effect)
+            });
             0
         }
         O::SmSortList => {
-            lists::sort(&mut manager(), lists::ScenarioElementKind::from_slot(a[0] as u32));
+            edit_lists(owner, manager(), |l| lists::sort(l, lists::ScenarioElementKind::from_slot(a[0] as u32)));
             0
         }
         O::SmMoveEntry => {
-            lists::move_entry(
-                &mut manager(),
-                lists::ScenarioElementKind::from_slot(a[0] as u32),
-                a[1] as u32,
-                a[2] != 0,
-            );
+            edit_lists(owner, manager(), |l| {
+                lists::move_entry(l, lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32, a[2] != 0)
+            });
             0
         }
         _ => return crate::test_fixture::sed_direct(op, p, a, f, s),
@@ -563,8 +570,9 @@ fn scenario(
         .unwrap_or(0)
     };
     use ee_sim::scenario::lists;
-    let manager = || lists::LiveLists::for_owner(owner, mgr_id());
-    let find = |list: ScenarioElementKind| lists::find(&mut manager(), list, a[0] as i32) as usize as i64;
+    let find = |list: ScenarioElementKind| {
+        edit_lists(owner, mgr_id(), |l| lists::find(l, list, a[0] as i32)).map_or(0, |id| id.to_raw() as i64)
+    };
     Some(match op {
         O::SmTimedCount => {
             store::with_manager(owner, mgr_id(), |mgr| mgr.timed.entries.len() as u32 as i64).unwrap_or(0)
@@ -594,14 +602,16 @@ fn scenario(
             store::with_manager(owner, mgr_id(), |mgr| mgr.data.mImportErrors.items.len() as i64).unwrap_or(0)
         }
         O::SmNewEntry => {
-            lists::new(&mut manager(), lists::ScenarioElementKind::from_slot(a[0] as u32));
+            edit_lists(owner, mgr_id(), |l| lists::new(l, lists::ScenarioElementKind::from_slot(a[0] as u32)));
             0
         }
-        O::SmDeleteEntry => {
-            lists::delete(&mut manager(), lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32) as i64
-        }
+        O::SmDeleteEntry => edit_lists(owner, mgr_id(), |l| {
+            lists::delete(l, lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32)
+        }) as i64,
         O::SmDuplicateEntry => {
-            lists::duplicate(&mut manager(), lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32);
+            edit_lists(owner, mgr_id(), |l| {
+                lists::duplicate(l, lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32)
+            });
             0
         }
         O::TriggerSetIsOn => {
@@ -1035,9 +1045,9 @@ pub fn sm_names(owner: &crate::sim_world::WorldCell, which: ee_sim::scenario::li
     }
     #[cfg(not(test))]
     {
-        use ee_sim::scenario::lists::names;
+        use ee_sim::scenario::lists::names_in;
         let mid = ee_sim::ids::ScenarioManagerId::from_raw(sm() as u64).expect("live manager");
-        let names = names(owner, mid, which);
+        let names = owner.update(std::panic::Location::caller(), |world| names_in(world.scenario_mut(), mid, which));
         names.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect()
     }
 }

@@ -28,7 +28,7 @@ use crate::world::game_hooks::GameWorld;
 
 /// The registered record outlives an individual read. Only project the
 /// requested sector data while its owning world is still borrowed.
-fn sub_sectors<R>(owner: &dyn GameWorld, read: impl FnOnce(&[u64]) -> R) -> R {
+pub(super) fn sub_sectors<R>(owner: &dyn GameWorld, read: impl FnOnce(&[u64]) -> R) -> R {
     owner.inspect(|world| read(sub_sectors_in(world)))
 }
 
@@ -284,29 +284,17 @@ fn graph_ends(world: &crate::World, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
 }
 
 impl GraphWorld for PathServices<'_> {
-    fn sector_count(&self) -> usize {
-        sub_sectors(self.owner, <[u64]>::len)
-    }
-    fn object(&self, id: i32) -> Obj {
-        sub_sectors(self.owner, |table| table.get(id as usize).copied().unwrap_or(0) as Obj)
-    }
-    fn sector(&self, obj: Obj) -> SubSector {
-        self.owner.inspect(|w| sector(w, obj))
-    }
     fn reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
-    }
-    fn unit_id(&self, unit: u64) -> u32 {
-        unit_id(self.owner, unit)
     }
     fn endpoints(&self, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
         self.owner.inspect(|world| graph_ends(world, tiles))
     }
-    fn apply_path(&mut self, unit: u64, request: u64, ids: &[i32], start: Obj) {
+    fn apply_path(&mut self, unit: u64, ids: &[i32]) {
         #[cfg(not(test))]
-        crate::astar::pm_apply::request_unit_paths(self.owner, unit, request, ids, start as u64);
+        crate::astar::pm_apply::request_unit_paths(self.owner, unit, ids);
         #[cfg(test)]
-        let _ = (unit, request, ids, start);
+        let _ = (unit, ids);
     }
 }
 
@@ -393,7 +381,6 @@ pub trait PathUnits {
     fn recording(&mut self) -> bool;
     fn commit_record(&mut self, tag: u32, bytes: &[u8]);
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
-    fn unit_player(&mut self, unit: u64) -> i64;
     fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest>;
     fn path_budget(&mut self, unit: u64, from: Tile, to: Tile) -> i32;
     fn drop_path(&mut self, unit: u64);
@@ -422,10 +409,10 @@ impl PathUnits for PathServices<'_> {
         crate::astar::cm_passes::rebuild(owner, map)
     }
     fn sub_sectors(&mut self) -> i64 {
-        self.sector_count() as i64
+        sub_sectors(self.owner, <[u64]>::len) as i64
     }
     fn has_sector(&mut self, id: i32) -> bool {
-        self.object(id) != 0
+        sub_sectors(self.owner, |table| table.get(id as usize).copied().unwrap_or(0) != 0)
     }
     fn current_map(&mut self) -> u64 {
         self.map_info().0
@@ -441,10 +428,6 @@ impl PathUnits for PathServices<'_> {
     }
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition {
         rec::with_unit_in(self.owner, unit, |u| PathPosition::read(u, points)).unwrap_or_default()
-    }
-    fn unit_player(&mut self, unit: u64) -> i64 {
-        self.owner
-            .inspect(|w| UnitView::from_world_handle(w, unit).and_then(|u| u.player_in(w)).map_or(0, |p| p.id().into()))
     }
     fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest> {
         self.owner.update(|world| TileRequest::prepare(world, unit, to, graph))

@@ -780,12 +780,6 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     }
     #[cfg(test)]
     s.h.edit_unit(s.unit, crate::units::uc_body::UnitEdit::NextFrame(frame as i32));
-    #[cfg(not(test))]
-    super::step::UnitStep::for_owner(s.h.world_owner(), unit, |step| {
-        if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-            u.complex.mNextFrame = frame as i32;
-        }
-    });
     // Read the complete replacement before borrowing the unit to apply its old angles.
     let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(&new);
     let old_count = if count == 0 { 0 } else { s.h.graphic_num_parts(s.unit, &old) };
@@ -798,6 +792,7 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     #[cfg(not(test))]
     super::step::UnitStep::for_owner(s.h.world_owner(), unit, |step| {
         if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+            u.complex.mNextFrame = frame as i32;
             for change in changes {
                 change.apply(&mut u.complex);
             }
@@ -1029,7 +1024,8 @@ pub(super) fn record_checksums(flags: u32, mut read: impl FnMut(Query) -> i64) -
 /// they were.
 pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64 {
     let s = &mut S { h, unit };
-    let [tile, physics] = record_checksums(flags, |q| s.h.read_record(s.unit, q));
+    let [tile, physics] =
+        if flags & 3 != 0 { s.h.read_record(s.unit, super::cu_records::RecordChecksums(flags)) } else { [0, 0] };
     let mut sum = tile.wrapping_add(physics) as i32;
 
     if flags & 0x20 != 0 {
@@ -1043,16 +1039,7 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
         }
     }
     if flags & 8 != 0 {
-        let mut k = 0;
-        while k < s.h.affecting_count(s.unit) {
-            sum = sum.wrapping_add(s.h.affecting_checksum(s.unit, k));
-            k += 1;
-        }
-        let mut k = 0;
-        while k < s.h.generated_count(s.unit) {
-            sum = sum.wrapping_add(s.h.area_effect_checksum(s.unit, k));
-            k += 1;
-        }
+        sum = sum.wrapping_add(s.h.read_record(s.unit, super::cu_records::AreaChecksum));
     }
     s.h.unit_checksum(i64::from(flags)).wrapping_add(sum) as i64
 }

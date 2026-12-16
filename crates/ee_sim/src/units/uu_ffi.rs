@@ -465,22 +465,45 @@ fn standing_tile(
 
 pub(super) fn tile_units_standing_in(
     owner: &dyn GameWorld,
+    source: (u64, super::rec::TileSource),
+    filter: (i32, i32),
+    ignore_owner: bool,
+) -> (bool, Vec<u64>) {
+    super::uu_cases::read_records_in(owner, |reader| standing_units(reader, source, filter, ignore_owner)).finish()
+}
+
+pub(super) struct StandingUnits {
+    units: Vec<u64>,
+    ids: Vec<u32>,
+    player_id: i64,
+    session: Session<'static>,
+    unit_type: i32,
+    standing: i32,
+    ignore_owner: bool,
+}
+
+impl StandingUnits {
+    pub(super) fn finish(self) -> (bool, Vec<u64>) {
+        let Self { units, ids, player_id, session, unit_type, standing, ignore_owner } = self;
+        let any = !units.is_empty();
+        let n = Note::for_session(if standing == 2 { 2 } else { 3 }, Some(session));
+        n.i(player_id).i(unit_type.into()).b(ignore_owner).b(any).ids(ids.into_iter());
+        (any, units)
+    }
+}
+
+pub(super) fn standing_units(
+    reader: &mut super::uu_cases::View<'_>,
     (player, tile): (u64, super::rec::TileSource),
     (unit_type, standing): (i32, i32),
     ignore_owner: bool,
-) -> (bool, Vec<u64>) {
-    let (units, ids, player_id, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let (occupancy, player_id, session) = standing_tile(reader.0, tile, player);
-        let mut units = Vec::new();
-        let check = uu::StandingCheck { player, unit_type, ignore_owner };
-        uu::collect_standing(reader, &check, &occupancy.units, standing, &mut units);
-        let ids = session.unit_ids(reader.0, &units);
-        (units, ids, player_id, session)
-    });
-    let any = !units.is_empty();
-    let n = Note::for_session(if standing == 2 { 2 } else { 3 }, Some(session));
-    n.i(player_id).i(unit_type.into()).b(ignore_owner).b(any).ids(ids.into_iter());
-    (any, units)
+) -> StandingUnits {
+    let (occupancy, player_id, session) = standing_tile(reader.0, tile, player);
+    let mut units = Vec::new();
+    let check = uu::StandingCheck { player, unit_type, ignore_owner };
+    uu::collect_standing(reader, &check, &occupancy.units, standing, &mut units);
+    let ids = session.unit_ids(reader.0, &units);
+    StandingUnits { units, ids, player_id, session, unit_type, standing, ignore_owner }
 }
 
 /// `EEIsTileUnblocked` (50).
@@ -955,10 +978,16 @@ fn note_footprint(owner: &dyn GameWorld, note: &Note, record: &uu::UuView) {
 }
 
 pub fn footprint_link_in(owner: &dyn GameWorld, unit: u64, add: bool) {
-    let (record, session) = recorded_actor_in(owner, unit);
+    let (map, record, session) = super::uu_cases::read_records_in(owner, |view| {
+        let (record, session) = recorded_actor(view.0, unit);
+        (view.map_handle(), record, session)
+    });
     let n = Note::for_session(if add { 66 } else { 67 }, Some(session));
     n.i(recorded_id(&record));
-    uu_world::footprint_link(&mut Scoped(owner), unit, record, add);
+    let mut tiles = uu_world::footprint_order([record.tile_x(), record.tile_y()], record.class().tile_size());
+    while super::step::UnitStep::for_owner(owner, unit, |step| uu_world::link_footprint(step, map, &mut tiles, add)) {
+        super::cu_fwd_view::release_unit_ref_in(owner, unit);
+    }
     note_footprint(owner, &n, &record);
 }
 
@@ -1055,17 +1084,35 @@ pub fn plan_wall_in(
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
 pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, (corner, raised_corners): (i32, i32)) {
-    let (transform, id, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let actor = UnitView::from_world_handle(reader.0, complex);
+    super::uu_cases::read_records_in(owner, |reader| WallShape::read(reader.0, complex, raised_corners))
+        .apply(owner, corner);
+}
+
+/// The wall and its geometry are selected after creation, before animation
+/// callbacks. Resolve the final transform again when tracing the result.
+pub(super) struct WallShape {
+    complex: u64,
+    raised: i32,
+    id: i64,
+    transform: GeTransformation,
+    session: Session<'static>,
+}
+
+impl WallShape {
+    pub(super) fn read(world: &crate::World, complex: u64, raised: i32) -> Self {
+        let actor = UnitView::from_world_handle(world, complex);
         let id = actor.as_ref().map_or(-2, |u| i64::from(u.id()));
-        let transform = GeTransformation { m: actor.map(|u| u.transform_in(reader.0)).unwrap_or_default() };
-        (transform, id, Session::from_world(reader.0))
-    });
-    let n = Note::for_session(76, Some(session));
-    n.i(id).i(corner.into()).i(raised_corners.into());
-    uu_world::shape_wall(&mut Scoped(owner), complex, corner, transform);
-    if n.on() {
-        n.m(&with_unit_in(owner, complex, |w, u| u.transform_in(w)));
+        let transform = GeTransformation { m: actor.map(|u| u.transform_in(world)).unwrap_or_default() };
+        Self { complex, raised, id, transform, session: Session::from_world(world) }
+    }
+    pub(super) fn apply(self, owner: &dyn GameWorld, corner: i32) -> u64 {
+        let n = Note::for_session(76, Some(self.session));
+        n.i(self.id).i(corner.into()).i(self.raised.into());
+        uu_world::shape_wall(&mut Scoped(owner), self.complex, corner, self.transform);
+        if n.on() {
+            n.m(&with_unit_in(owner, self.complex, |w, u| u.transform_in(w)));
+        }
+        self.complex
     }
 }
 

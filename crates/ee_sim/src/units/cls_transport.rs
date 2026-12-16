@@ -5,11 +5,9 @@
 //! `FindRendezvousTiles`, `FindUnloadTiles`, `FilterLoadable`) as kind tests deepest first, as
 //! EEUnitClassKinds.cpp's did.
 //!
-//! The world is the [`TrHost`]: the map's tiles, the continent manager's ids, categories, links and shore lists,
-//! the unit utilities' C++ leaves (`EEGetBlockingUnits`, `EEGetTilesInRadius`, `EEGetTileLine`, `EEIsLineBlocked`:
-//! called through the C++ so their UUTL and CBTL records stay), the path lengths, a cargo's trial location. A unit's
-//! plain members are read in place from the records its object derives from ([`EeUnitsUuUnit`]), never across a
-//! host call.
+//! Transport searches use one borrowed [`TransportMap`] for a complete shore,
+//! loading or meeting decision. [`TrHost`] handles trial moves, pathfinding,
+//! line checks and surrounding tile dispatch between those borrows.
 //!
 //! Determinism (RUST_PLAN 2.1): the C++'s statements in order, the host's questions in the C++'s order and number
 //! where a question writes a record (the shore lists' AREA, the leaves' UUTL/CBTL), its float operations in order,
@@ -64,12 +62,10 @@ pub struct TrUnit {
     pub cx: crate::units::unit_fields::EeUnitsComplexUnitFields,
 }
 
-/// The world the transports' bodies ask (the game's: cls_host.rs).
-pub trait TrHost {
+/// Unit and map data available together during one search.
+pub trait TransportMap {
     /// a unit's snapshot (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: u64) -> TrUnit;
-    /// a class object's record
-    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields;
     /// `gWorld.mMap->GetTile(x, y)` (0: off the map), its `mTerrainType`, `IsEdgeTile`, `IsVisibleTo(player)`
     fn map_tile(&mut self, x: i32, y: i32) -> u64;
     fn tile_terrain(&mut self, tile: u64) -> i32;
@@ -94,19 +90,10 @@ pub trait TrHost {
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile>;
     /// `EEGetBlockingUnits(player, unit_type, tile, 0, out)`'s answer
     fn blocked(&mut self, player: u64, unit_type: u32, tile: u64) -> bool;
-    /// `EEIsLineBlocked(x1, y1, x2, y2, ...)`; `EEGetTileLine(x1, y1, x2, y2, &out, 1, 0)`; `EEGetTilesInRadius(x,
-    /// y, 2, true, out)`; `U2DPoint(from).GetLineTiles(to, 1.0f, out)`
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool;
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture);
     fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile>;
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile>;
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile>;
-    /// `EEGetPathLengthTo(unit, tile, 0x10, walls)` (it may move the tile: written back)
-    fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32;
-    /// `unit->SetLocation(point, false)`
-    fn set_location(&mut self, unit: u64, point: Ge3DPoint);
-    /// `unit->mUnitClass->GetSurroundingTiles(unit, out, 0, false)` (the dispatcher)
-    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile>;
     /// the unit's load transport goal's `GetLoadUnitTile()` (None: no such goal)
     fn load_goal_tile(&mut self, unit: u64) -> Option<Tile>;
     /// `mCargo[index]`, `mContainer`, `mWaypoints.size()`, `GetNextWaypointPoint(out)`, `GetQueueGoals(index).size()`,
@@ -117,6 +104,19 @@ pub trait TrHost {
     fn next_waypoint(&mut self, unit: u64) -> Ge3DPoint;
     fn queue_goals(&mut self, unit: u64, index: i32) -> i32;
     fn goal_kind(&mut self, unit: u64) -> i32;
+}
+
+/// Commands that may enter other simulation systems must release the map first.
+pub trait TrHost {
+    type Map<'w>: TransportMap;
+    fn survey<R>(&mut self, read: impl FnOnce(&mut Self::Map<'_>) -> R) -> R;
+    fn line_blocked(&mut self, from: Tile, to: Tile) -> bool;
+    /// `EEGetPathLengthTo(unit, tile, 0x10, walls)` (it may move the tile: written back)
+    fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32;
+    /// `unit->SetLocation(point, false)`
+    fn set_location(&mut self, unit: u64, point: Ge3DPoint);
+    /// `unit->mUnitClass->GetSurroundingTiles(unit, out, 0, false)` (the dispatcher)
+    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile>;
 }
 
 /// A class record's members.
@@ -225,7 +225,7 @@ pub fn ring_tiles(x: i32, y: i32) -> [Tile; 8] {
 }
 
 /// `TransportFindGatheringTile`: the index of the unit nearest `from` and its tile (0 and nothing for no units).
-pub fn gathering_tile<H: TrHost + ?Sized>(h: &mut H, units: &[u64], from: Tile, out: &mut Tile) -> i32 {
+pub fn gathering_tile<H: TransportMap + ?Sized>(h: &mut H, units: &[u64], from: Tile, out: &mut Tile) -> i32 {
     let mut result = 0;
     if let Some(&first) = units.first() {
         let tile = Un(h.unit(first)).tile();
@@ -246,7 +246,13 @@ pub fn gathering_tile<H: TrHost + ?Sized>(h: &mut H, units: &[u64], from: Tile, 
 }
 
 /// `FindGatheringTile`'s dispatch.
-pub fn find_gathering_tile<H: TrHost + ?Sized>(h: &mut H, cls: Cls, units: &[u64], from: Tile, out: &mut Tile) -> i32 {
+pub fn find_gathering_tile<H: TransportMap + ?Sized>(
+    h: &mut H,
+    cls: Cls,
+    units: &[u64],
+    from: Tile,
+    out: &mut Tile,
+) -> i32 {
     if cls.kinds() & EE_CLASS_KIND_TRANSPORT != 0 {
         return gathering_tile(h, units, from, out);
     }
@@ -254,7 +260,7 @@ pub fn find_gathering_tile<H: TrHost + ?Sized>(h: &mut H, cls: Cls, units: &[u64
 }
 
 /// `FindMeetingTiles`: the unit's boarding tile.
-pub fn meeting_tiles<H: TrHost + ?Sized>(
+pub fn meeting_tiles<H: TransportMap + ?Sized>(
     h: &mut H,
     cls: Cls,
     transport: u64,
@@ -295,7 +301,7 @@ pub fn meeting_tiles<H: TrHost + ?Sized>(
 }
 
 /// `TransportCanCarry`: whether the unit may enter this kind of transport.
-fn transport_can_carry<H: TrHost + ?Sized>(h: &mut H, cls: Cls, cargo: u64) -> bool {
+fn transport_can_carry<H: TransportMap + ?Sized>(h: &mut H, cls: Cls, cargo: u64) -> bool {
     let c = Un(h.unit(cargo)).class();
     let f = c.f();
     match cls.category() {
@@ -310,7 +316,7 @@ fn transport_can_carry<H: TrHost + ?Sized>(h: &mut H, cls: Cls, cargo: u64) -> b
 
 /// `CanCarry`'s dispatch: the land transport's (one continent), the naval and space transports' (connected
 /// continents), the common test.
-pub fn can_carry<H: TrHost + ?Sized>(h: &mut H, cls: Cls, unit1: u64, unit2: u64) -> bool {
+pub fn can_carry<H: TransportMap + ?Sized>(h: &mut H, cls: Cls, unit1: u64, unit2: u64) -> bool {
     let kinds = cls.kinds();
     if kinds & EE_CLASS_KIND_LAND_TRANSPORT != 0 {
         let (a, b) = (Un(h.unit(unit1)).tile(), Un(h.unit(unit2)).tile());
@@ -335,7 +341,7 @@ pub fn can_carry<H: TrHost + ?Sized>(h: &mut H, cls: Cls, unit1: u64, unit2: u64
 }
 
 /// `TransportCanUnloadAt`: on the map, not a cliff, space or a map edge tile.
-fn transport_can_unload_at<H: TrHost + ?Sized>(h: &mut H, x: i32, y: i32) -> bool {
+fn transport_can_unload_at<H: TransportMap + ?Sized>(h: &mut H, x: i32, y: i32) -> bool {
     let tile = h.map_tile(x, y);
     if tile == 0 {
         return false;
@@ -345,14 +351,14 @@ fn transport_can_unload_at<H: TrHost + ?Sized>(h: &mut H, x: i32, y: i32) -> boo
 }
 
 /// `LandTransportCanUnloadAt`: on the transport's own continent.
-fn land_can_unload_at<H: TrHost + ?Sized>(h: &mut H, transport: u64, x: i32, y: i32) -> bool {
+fn land_can_unload_at<H: TransportMap + ?Sized>(h: &mut H, transport: u64, x: i32, y: i32) -> bool {
     let t = Un(h.unit(transport)).tile();
     h.continent_id(t[0], t[1]) == h.continent_id(x, y) && transport_can_unload_at(h, x, y)
 }
 
 /// `NavalTransportCanUnloadAt` and `SpaceTransportCanUnloadAt` (`region` the continent category whose links
 /// decide: water for the naval transport, space for the space one).
-fn region_can_unload_at<H: TrHost + ?Sized>(h: &mut H, transport: u64, x: i32, y: i32, region: u8) -> bool {
+fn region_can_unload_at<H: TransportMap + ?Sized>(h: &mut H, transport: u64, x: i32, y: i32, region: u8) -> bool {
     let tile = h.map_tile(x, y);
     if tile == 0 {
         return false;
@@ -386,7 +392,7 @@ fn region_can_unload_at<H: TrHost + ?Sized>(h: &mut H, transport: u64, x: i32, y
 
 /// `CanUnloadAt`'s dispatch (the fortress's range or teleporter's sight, the helicopter's ground, the land
 /// transport's continent, the naval and space transports' links, the common test).
-pub fn can_unload_at<H: TrHost + ?Sized>(h: &mut H, cls: Cls, transport: u64, x: i32, y: i32) -> bool {
+pub fn can_unload_at<H: TransportMap + ?Sized>(h: &mut H, cls: Cls, transport: u64, x: i32, y: i32) -> bool {
     let kinds = cls.kinds();
     if kinds & EE_CLASS_KIND_FORTRESS != 0 {
         if cls.unit_type() != TR_TYPE_TELEPORTER {
@@ -424,7 +430,7 @@ pub fn can_unload_at<H: TrHost + ?Sized>(h: &mut H, cls: Cls, transport: u64, x:
 
 /// `ContinentsConnect`: the same continent, or a neighbour of the first that is the second or (not a cliff) is
 /// linked to it (the last neighbour first).
-pub fn continents_connect<H: TrHost + ?Sized>(h: &mut H, from: u16, to: u16) -> bool {
+pub fn continents_connect<H: TransportMap + ?Sized>(h: &mut H, from: u16, to: u16) -> bool {
     let mut result = from == to;
     if !result && from != 0 && to != 0 {
         let ids = h.adjacent_ids(from);
@@ -442,62 +448,56 @@ pub fn continents_connect<H: TrHost + ?Sized>(h: &mut H, from: u16, to: u16) -> 
 
 /// `CanLoad`: whether the transport can pick the unit up now.
 pub fn can_load<H: TrHost + ?Sized>(h: &mut H, cls: Cls, transport: u64, unit: u64) -> bool {
-    let goal_tile = h.load_goal_tile(transport);
-    let mut range = cls.f().mLoadRange;
-    let t = Un(h.unit(transport));
-    let u = Un(h.unit(unit));
-    let (tt, ut) = (t.tile(), u.tile());
-    let from = h.continent_id(tt[0], tt[1]);
-    let to = h.continent_id(ut[0], ut[1]);
-    range *= range;
-    let mut result = false;
-    let mut transport_tile = tt;
-    if from == to {
-        let d1 = h.path_length(unit, &mut transport_tile, false);
-        let d2 = h.path_length(unit, &mut transport_tile, false);
-        if d2 * d1 <= range {
-            result = true;
-        } else {
-            let tiles = h.surrounding_tiles(transport);
-            let cargo_tile = Un(h.unit(unit)).tile();
-            for it in tiles {
-                if result {
-                    break;
-                }
-                result = it == cargo_tile;
-            }
-        }
-    } else {
-        let cargo_tile = ut;
-        let mut unit_tile: Tile = [0, 0];
-        match goal_tile {
-            None => {
-                best_shore_tile(h, transport, transport_tile, cargo_tile, transport_tile, false, &mut unit_tile);
-            }
-            Some(g) => unit_tile = g,
-        }
-        if unit_tile[0] != TR_NONE {
-            let u = Un(h.unit(unit));
-            let d = u.distance_squared_to_tile(unit_tile);
-            if d < range {
-                let t = Un(h.unit(transport));
-                if !(t.distance_squared_to_tile(unit_tile) + d < range) {
-                    result = false;
-                } else if h.path_length(unit, &mut unit_tile, false) != TR_NO_PATH {
-                    result = true;
-                } else {
-                    let (t, u) = (Un(h.unit(transport)), Un(h.unit(unit)));
-                    if t.distance_squared_to(&u) < range {
-                        let (a, b) = (u.tile(), t.tile());
-                        result = !h.line_blocked(a[0], a[1], b[0], b[1]);
-                    } else {
-                        result = false;
-                    }
-                }
-            }
-        }
+    enum Boarding {
+        SameContinent(Tile),
+        Shore(Tile),
+        OutOfRange,
     }
-    result
+    let range = cls.f().mLoadRange * cls.f().mLoadRange;
+    let boarding = h.survey(|map| {
+        let goal_tile = map.load_goal_tile(transport);
+        let t = Un(map.unit(transport));
+        let u = Un(map.unit(unit));
+        let (tt, ut) = (t.tile(), u.tile());
+        if map.continent_id(tt[0], tt[1]) == map.continent_id(ut[0], ut[1]) {
+            return Boarding::SameContinent(tt);
+        }
+        let tile = goal_tile.unwrap_or_else(|| {
+            let mut tile = [0, 0];
+            best_shore_tile(map, transport, tt, ut, tt, false, &mut tile);
+            tile
+        });
+        if tile[0] != TR_NONE {
+            let d = u.distance_squared_to_tile(tile);
+            if d < range && t.distance_squared_to_tile(tile) + d < range {
+                return Boarding::Shore(tile);
+            }
+        }
+        Boarding::OutOfRange
+    });
+    match boarding {
+        Boarding::SameContinent(mut tile) => {
+            let d1 = h.path_length(unit, &mut tile, false);
+            let d2 = h.path_length(unit, &mut tile, false);
+            if d2 * d1 <= range {
+                return true;
+            }
+            let surrounding = h.surrounding_tiles(transport);
+            h.survey(|map| surrounding.contains(&Un(map.unit(unit)).tile()))
+        }
+        Boarding::Shore(mut tile) => {
+            if h.path_length(unit, &mut tile, false) != TR_NO_PATH {
+                return true;
+            }
+            // A path attempt may have moved either participant.
+            let line = h.survey(|map| {
+                let (t, u) = (Un(map.unit(transport)), Un(map.unit(unit)));
+                (t.distance_squared_to(&u) < range).then(|| (u.tile(), t.tile()))
+            });
+            line.is_some_and(|(from, to)| !h.line_blocked(from, to))
+        }
+        Boarding::OutOfRange => false,
+    }
 }
 
 /// `CanUnloadNear`: whether cargo unloaded here reaches the destination within unload range (the cargo set on the
@@ -513,44 +513,35 @@ pub fn can_unload_near<H: TrHost + ?Sized>(
 ) -> bool {
     let mut dest = destination;
     let range = cls.f().mUnloadRange * cls.f().mUnloadRange;
-    let from = h.continent_id(unload[0], unload[1]);
-    let to = h.continent_id(destination[0], destination[1]);
-    let invalid = Ge3DPoint { x: -10000.0, y: -10000.0, z: 0.0 };
-    let tower = cls.is_tower();
-    if from == to {
-        let at = if (cls.category() == TR_CATEGORY_LAND_TRANSPORT || cls.category() == TR_CATEGORY_FORTRESS)
-            && transport != 0
-        {
-            Un(h.unit(transport)).tile()
-        } else {
-            // (a land transport's search always has its transport; the naval search's first cargo tile otherwise)
-            first
-        };
-        let position = h.tile_location(at[0], at[1]);
-        h.set_location(cargo, position);
-        let d1 = h.path_length(cargo, &mut dest, tower);
-        let d2 = h.path_length(cargo, &mut dest, tower);
-        let distance = d2 * d1;
-        h.set_location(cargo, invalid);
-        distance < range
-    } else {
-        let position = h.tile_location(first[0], first[1]);
-        let distance = if transport != 0 {
-            Un(h.unit(transport)).distance_squared_3d(position)
-        } else {
-            h.tile_location(unload[0], unload[1]).distance_to_squared(position)
-        };
-        if distance < range {
-            h.set_location(cargo, position);
-            let d1 = h.path_length(cargo, &mut dest, tower);
-            let d2 = h.path_length(cargo, &mut dest, tower);
-            let cargo_distance = d2 * d1;
-            h.set_location(cargo, invalid);
-            distance + cargo_distance < range
-        } else {
-            false
+    let trial = h.survey(|map| {
+        let from = map.continent_id(unload[0], unload[1]);
+        let to = map.continent_id(destination[0], destination[1]);
+        if from == to {
+            let at = if (cls.category() == TR_CATEGORY_LAND_TRANSPORT || cls.category() == TR_CATEGORY_FORTRESS)
+                && transport != 0
+            {
+                Un(map.unit(transport)).tile()
+            } else {
+                first
+            };
+            return Some((map.tile_location(at[0], at[1]), None));
         }
-    }
+        let position = map.tile_location(first[0], first[1]);
+        let distance = if transport != 0 {
+            Un(map.unit(transport)).distance_squared_3d(position)
+        } else {
+            map.tile_location(unload[0], unload[1]).distance_to_squared(position)
+        };
+        (distance < range).then_some((position, Some(distance)))
+    });
+    let Some((position, approach)) = trial else { return false };
+    let tower = cls.is_tower();
+    h.set_location(cargo, position);
+    let d1 = h.path_length(cargo, &mut dest, tower);
+    let d2 = h.path_length(cargo, &mut dest, tower);
+    let cargo_distance = d2 * d1;
+    h.set_location(cargo, Ge3DPoint { x: -10000.0, y: -10000.0, z: 0.0 });
+    approach.map_or(cargo_distance, |d| d + cargo_distance) < range
 }
 
 /// `FindLandingTile`: where cargo lands (None: the tile is off the map and the out tile stays).
@@ -561,53 +552,56 @@ pub fn landing_tile<H: TrHost + ?Sized>(
     unload: Tile,
     target: Tile,
 ) -> Option<Tile> {
-    let tile = h.map_tile(unload[0], unload[1]);
-    if tile == 0 {
-        return None;
+    enum Landing {
+        Direct(Tile),
+        Ring { continent: u64, player: u64 },
     }
-    let terrain = h.tile_terrain(tile);
-    if terrain != TR_TERRAIN_SHALLOW_WATER {
-        if terrain == TR_TERRAIN_DEEP_WATER || terrain == TR_TERRAIN_SPACE {
-            let continent = h.continent_at(unload[0], unload[1]);
-            let player = Un(h.unit(transport)).player();
-            let mut best = 0.0f32;
-            let mut out = None;
-            for it in ring_tiles(unload[0], unload[1]) {
-                let tile = h.map_tile(it[0], it[1]);
-                let id = h.continent_number(continent);
-                if tile == 0 {
-                    continue;
-                }
-                let terrain = h.tile_terrain(tile);
-                if terrain == TR_TERRAIN_DEEP_WATER
-                    || terrain == TR_TERRAIN_CLIFF
-                    || terrain == TR_TERRAIN_SPACE
-                    || !h.next_to_area(it[0], it[1], id)
-                    || h.blocked(player, cls.unit_type(), tile)
-                    || h.line_blocked(unload[0], unload[1], it[0], it[1])
-                {
-                    continue;
-                }
-                let d = tile_distance_squared(it, target);
-                if !(d <= best) && best != 0.0 {
-                    continue;
-                }
-                best = d;
-                out = Some(it);
-            }
-            if out.is_some() {
-                return out;
-            }
-        } else if terrain == TR_TERRAIN_CLIFF {
-            return Some(Un(h.unit(transport)).tile());
+    let start = h.survey(|map| {
+        let tile = map.map_tile(unload[0], unload[1]);
+        if tile == 0 {
+            return None;
         }
+        Some(match map.tile_terrain(tile) {
+            TR_TERRAIN_DEEP_WATER | TR_TERRAIN_SPACE => Landing::Ring {
+                continent: map.continent_at(unload[0], unload[1]),
+                player: Un(map.unit(transport)).player(),
+            },
+            TR_TERRAIN_CLIFF => Landing::Direct(Un(map.unit(transport)).tile()),
+            _ => Landing::Direct(unload),
+        })
+    })?;
+    let (continent, player) = match start {
+        Landing::Direct(tile) => return Some(tile),
+        Landing::Ring { continent, player } => (continent, player),
+    };
+    let mut best = 0.0f32;
+    let mut out = None;
+    for it in ring_tiles(unload[0], unload[1]) {
+        // Occupancy and line checks both emit records. Preserve their interleaving.
+        let open = h.survey(|map| {
+            let tile = map.map_tile(it[0], it[1]);
+            let id = map.continent_number(continent);
+            tile != 0
+                && !matches!(map.tile_terrain(tile), TR_TERRAIN_DEEP_WATER | TR_TERRAIN_CLIFF | TR_TERRAIN_SPACE)
+                && map.next_to_area(it[0], it[1], id)
+                && !map.blocked(player, cls.unit_type(), tile)
+        });
+        if !open || h.line_blocked(unload, it) {
+            continue;
+        }
+        let d = tile_distance_squared(it, target);
+        if !(d <= best) && best != 0.0 {
+            continue;
+        }
+        best = d;
+        out = Some(it);
     }
-    Some(unload)
+    Some(out.unwrap_or(unload))
 }
 
 /// Whether a tile passes the unload tile tests (`EETestUnloadTile`'s and `EEUpdateBestUnloadTile`'s common part:
 /// on the map, of the transport's terrain when restricted, not blocked).
-fn unload_tile_open<H: TrHost + ?Sized>(h: &mut H, t: &Un, tile_at: Tile, restrict: bool) -> bool {
+fn unload_tile_open<H: TransportMap + ?Sized>(h: &mut H, t: &Un, tile_at: Tile, restrict: bool) -> bool {
     let tile = h.map_tile(tile_at[0], tile_at[1]);
     if tile == 0 {
         return false;
@@ -626,14 +620,21 @@ fn unload_tile_open<H: TrHost + ?Sized>(h: &mut H, t: &Un, tile_at: Tile, restri
 }
 
 /// `EETestUnloadTile`: the tile when it passes and lies within 5 tiles of the target.
-fn test_unload_tile<H: TrHost + ?Sized>(h: &mut H, t: &Un, tile: Tile, target: Tile, restrict: bool, out: &mut Tile) {
+fn test_unload_tile<H: TransportMap + ?Sized>(
+    h: &mut H,
+    t: &Un,
+    tile: Tile,
+    target: Tile,
+    restrict: bool,
+    out: &mut Tile,
+) {
     if unload_tile_open(h, t, tile, restrict) && tile_distance_squared(tile, target) < 25.0 {
         *out = tile;
     }
 }
 
 /// `EEUpdateBestUnloadTile`: the tile when it passes and is no further from the target than the best (0: none).
-fn update_best_unload_tile<H: TrHost + ?Sized>(
+fn update_best_unload_tile<H: TransportMap + ?Sized>(
     h: &mut H,
     t: &Un,
     tile: Tile,
@@ -655,7 +656,7 @@ fn update_best_unload_tile<H: TrHost + ?Sized>(
 /// The shore scan the searches repeat: from the last tile down, the tiles next to area `id` as unload tiles, then
 /// `from` itself when it was one of them.
 #[allow(clippy::too_many_arguments)] // the C++'s inputs
-fn scan_shore<H: TrHost + ?Sized>(
+fn scan_shore<H: TransportMap + ?Sized>(
     h: &mut H,
     t: &Un,
     tiles: &[Tile],
@@ -684,7 +685,7 @@ fn scan_shore<H: TrHost + ?Sized>(
 /// `FindShoreTile`: a shore tile of the transport's region next to the destination's continent, nearest the
 /// target; the destination when there is no region, (0, 0) when no tile fits.
 #[allow(clippy::too_many_arguments)] // the C++'s inputs
-pub fn shore_tile<H: TrHost + ?Sized>(
+pub fn shore_tile<H: TransportMap + ?Sized>(
     h: &mut H,
     transport: u64,
     from: Tile,
@@ -732,7 +733,7 @@ pub fn shore_tile<H: TrHost + ?Sized>(
 /// `FindBestShoreTile`: the shore tile between the start's and destination's continents nearest the target (else
 /// the first shore tile); its distance from the start, or 0 with the out tile -10000 when there is none.
 #[allow(clippy::too_many_arguments)] // the C++'s inputs
-pub fn best_shore_tile<H: TrHost + ?Sized>(
+pub fn best_shore_tile<H: TransportMap + ?Sized>(
     h: &mut H,
     transport: u64,
     from: Tile,
@@ -795,7 +796,7 @@ pub fn best_shore_tile<H: TrHost + ?Sized>(
 
 /// `FilterLoadable` (the transport kinds): moves the units that cannot board (not commandable, calamity flags 0x10
 /// or 1, inside something, off the map or on deep water, or not carried by this class) to `rejected`, in order.
-pub fn filter_loadable<H: TrHost + ?Sized>(
+pub fn filter_loadable<H: TransportMap + ?Sized>(
     h: &mut H,
     cls: Cls,
     units: &mut Vec<u64>,
@@ -841,48 +842,55 @@ pub fn rendezvous_tiles<H: TrHost + ?Sized>(
     out_unit: &mut Tile,
 ) {
     let kinds = cls.kinds();
-    if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-        own_rendezvous(h, transport, out_transport, out_unit);
-    } else if kinds & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
-        let from = Un(h.unit(transport)).tile();
-        find_gathering_tile(h, cls, units, from, out_transport);
-        *out_unit = *out_transport;
-    } else if kinds & EE_CLASS_KIND_LAND_TRANSPORT != 0 {
-        let from = Un(h.unit(transport)).tile();
-        let mut nearest: Tile = [0, 0];
-        let index = find_gathering_tile(h, cls, units, from, &mut nearest);
-        let unit = units[index as usize];
-        let line = h.line_tiles(from, nearest);
-        let share = Un(h.unit(transport)).class().f().mMaxVelocity;
-        let other = Un(h.unit(unit)).class().f().mMaxVelocity;
-        *out_transport = line[floor_unsigned(line.len() as f32 * share / (share + other)) as usize];
-        let mut tile = *out_transport;
-        meeting_tiles(h, cls, transport, unit, &mut tile, out_transport);
-        *out_unit = *out_transport;
-    } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_SPACE_TRANSPORT) != 0 {
-        let first = units[0];
-        let from = Un(h.unit(transport)).tile();
-        let unit_tile = Un(h.unit(first)).tile();
-        let unit_continent = h.continent_id(unit_tile[0], unit_tile[1]);
-        let transport_continent = h.continent_id(from[0], from[1]);
-        let mut gather: Tile = [0, 0];
-        find_gathering_tile(h, cls, units, from, &mut gather);
-        if unit_continent == transport_continent {
+    let landing = h.survey(|h| {
+        if kinds & EE_CLASS_KIND_FORTRESS != 0 {
             own_rendezvous(h, transport, out_transport, out_unit);
-        } else {
-            shore_tile(h, transport, from, unit_tile, from, true, out_transport);
-            if let Some(t) = landing_tile(h, cls, transport, *out_transport, unit_tile) {
-                *out_unit = t;
+        } else if kinds & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
+            let from = Un(h.unit(transport)).tile();
+            find_gathering_tile(h, cls, units, from, out_transport);
+            *out_unit = *out_transport;
+        } else if kinds & EE_CLASS_KIND_LAND_TRANSPORT != 0 {
+            let from = Un(h.unit(transport)).tile();
+            let mut nearest: Tile = [0, 0];
+            let index = find_gathering_tile(h, cls, units, from, &mut nearest);
+            let unit = units[index as usize];
+            let line = h.line_tiles(from, nearest);
+            let share = Un(h.unit(transport)).class().f().mMaxVelocity;
+            let other = Un(h.unit(unit)).class().f().mMaxVelocity;
+            *out_transport = line[floor_unsigned(line.len() as f32 * share / (share + other)) as usize];
+            let mut tile = *out_transport;
+            meeting_tiles(h, cls, transport, unit, &mut tile, out_transport);
+            *out_unit = *out_transport;
+        } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_SPACE_TRANSPORT) != 0 {
+            let first = units[0];
+            let from = Un(h.unit(transport)).tile();
+            let unit_tile = Un(h.unit(first)).tile();
+            let unit_continent = h.continent_id(unit_tile[0], unit_tile[1]);
+            let transport_continent = h.continent_id(from[0], from[1]);
+            let mut gather: Tile = [0, 0];
+            find_gathering_tile(h, cls, units, from, &mut gather);
+            if unit_continent == transport_continent {
+                own_rendezvous(h, transport, out_transport, out_unit);
+            } else {
+                shore_tile(h, transport, from, unit_tile, from, true, out_transport);
+                return Some((first, unit_tile));
             }
+            meeting_tiles(h, cls, transport, first, out_transport, out_unit);
+        } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+            own_rendezvous(h, transport, out_transport, out_unit);
         }
-        meeting_tiles(h, cls, transport, first, out_transport, out_unit);
-    } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
-        own_rendezvous(h, transport, out_transport, out_unit);
+        None
+    });
+    if let Some((first, unit_tile)) = landing {
+        if let Some(t) = landing_tile(h, cls, transport, *out_transport, unit_tile) {
+            *out_unit = t;
+        }
+        h.survey(|map| meeting_tiles(map, cls, transport, first, out_transport, out_unit));
     }
 }
 
 /// `TransportFindRendezvousTiles`: the transport's own tile for both.
-fn own_rendezvous<H: TrHost + ?Sized>(h: &mut H, transport: u64, out_transport: &mut Tile, out_unit: &mut Tile) {
+fn own_rendezvous<H: TransportMap + ?Sized>(h: &mut H, transport: u64, out_transport: &mut Tile, out_unit: &mut Tile) {
     *out_transport = Un(h.unit(transport)).tile();
     *out_unit = *out_transport;
 }
@@ -898,7 +906,11 @@ pub fn unload_tiles<H: TrHost + ?Sized>(
 ) -> bool {
     let kinds = cls.kinds();
     if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-        let at = if cls.unit_type() != TR_TYPE_TELEPORTER { Un(h.unit(transport)).tile() } else { destination };
+        let at = if cls.unit_type() != TR_TYPE_TELEPORTER {
+            h.survey(|map| Un(map.unit(transport)).tile())
+        } else {
+            destination
+        };
         *out = [at, at, at];
     } else if kinds & EE_CLASS_KIND_AIRPLANE != 0 {
         *out = [destination; 3];
@@ -923,31 +935,39 @@ fn region_unload_tiles<H: TrHost + ?Sized>(
     out: &mut [Tile; 3],
 ) {
     let range = cls.f().mUnloadRange * cls.f().mUnloadRange;
-    let (from, capture) = h.unload_origin(transport);
-    shore_tile(h, transport, from, destination, destination, true, &mut out[0]);
+    let capture = h.survey(|map| {
+        let (from, capture) = map.unload_origin(transport);
+        shore_tile(map, transport, from, destination, destination, true, &mut out[0]);
+        capture
+    });
     if let Some(t) = landing_tile(h, cls, transport, out[0], destination) {
         out[1] = t;
     }
     let (unload, first) = (out[0], out[1]);
     if tile_distance_squared(unload, destination) < range && {
-        let cargo = h.cargo(transport, 0);
+        let cargo = h.survey(|map| map.cargo(transport, 0));
         can_unload_near(h, cls, 0, cargo, unload, first, destination)
     } {
-        let cargo = h.cargo(transport, 0);
+        let cargo = h.survey(|map| map.cargo(transport, 0));
         out[2] = if can_unload_near(h, cls, 0, cargo, unload, first, destination) { destination } else { first };
     } else {
-        let tiles = h.tile_line(&capture, first, destination);
-        let player = Un(h.unit(transport)).player();
+        let (tiles, player) =
+            h.survey(|map| (map.tile_line(&capture, first, destination), Un(map.unit(transport)).player()));
         let mut index = 0;
         while index < tiles.len() {
             let point = tiles[index];
-            let d = tile_distance_squared(unload, point);
-            let tile = h.map_tile(point[0], point[1]);
-            // port: a tile off the map ends the line (AI_RESEARCH.md §8.27)
-            if tile == 0 || d > range || h.blocked(player, cls.unit_type(), tile) || {
-                let cargo = h.cargo(transport, 0);
-                !can_unload_near(h, cls, 0, cargo, unload, first, point)
-            } {
+            let cargo = h.survey(|map| {
+                let d = tile_distance_squared(unload, point);
+                let tile = map.map_tile(point[0], point[1]);
+                if tile == 0 || d > range || map.blocked(player, cls.unit_type(), tile) {
+                    return None;
+                }
+                Some(map.cargo(transport, 0))
+            });
+            let Some(cargo) = cargo else {
+                break;
+            };
+            if !can_unload_near(h, cls, 0, cargo, unload, first, point) {
                 break;
             }
             index += 1;
@@ -960,7 +980,7 @@ fn region_unload_tiles<H: TrHost + ?Sized>(
 }
 
 /// `NavalTransportHasArrived`: sinking, at its path's end tile with its speed reached, or slow.
-pub fn naval_has_arrived<H: TrHost + ?Sized>(h: &mut H, unit: u64, value: f32) -> bool {
+pub fn naval_has_arrived<H: TransportMap + ?Sized>(h: &mut H, unit: u64, value: f32) -> bool {
     let u = Un(h.unit(unit));
     if u.cx().mCollisionState == 8 {
         return true;

@@ -112,7 +112,6 @@ query_reads! {
     stored {
         GameTime game_time() -> u32 |w| game_time(w);
         MapSize map_size() -> i32 |w| w.map().map(|map|map.size() as i32);
-        ActiveGoalKind active_goal_kind(object:u64) -> u32 |w| class_value(w, object, true, |u, _| u.active_goal_in(w).map_or(u32::MAX, |g| u32::from(g.0)));
         Id unit_id(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.id);
         TileX tile_x(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_x);
         TileY tile_y(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_y);
@@ -178,11 +177,6 @@ query_reads! {
         IgnoredCount ignored_count(object:u64) -> u32;
         ClassMaxVelocity class_max_velocity(object:u64) -> f32;
         DistanceSquared distance_squared(object:u64) -> f32;
-        TargetsEnemies targets_enemies(object:u64) -> bool;
-        MovesFreely moves_freely(object:u64) -> bool;
-        GoalB1C goal_b1c(object:u64) -> bool;
-        Ammunition ammunition(object:u64) -> u32;
-        TurretParts turret_parts(object:u64) -> u32;
         HighTechTools high_tech_tools(object:u64) -> bool;
         ResourceType resource_type(object:u64) -> u32;
         InnerSphere inner_sphere(object:u64) -> f32;
@@ -193,7 +187,7 @@ query_reads! {
 
 /// Unit-class fields are available only for a live EEUnit with a class.
 /// Check the complex kind before reading a complex member.
-fn class_value<T>(
+pub(super) fn class_value<T>(
     w: &crate::World,
     object: u64,
     complex: bool,
@@ -253,11 +247,10 @@ mod live {
         h.ctx.map(|ctx| ctx.borrow().unit)
     }
     pub(super) fn has_model(h: &Host<'_>, object: u64) -> bool {
-        h.owner.inspect(|w| {
-            w.units()
-                .get_by_handle(object)
-                .is_some_and(|u| u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some())
+        crate::combat::world_views::read_unit_for(h.owner, object, |u| {
+            u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some()
         })
+        .unwrap_or(false)
     }
 
     pub(super) fn class_targetable(h: &Host<'_>, object: u64, include_attacker: bool) -> bool {
@@ -299,7 +292,7 @@ mod live {
     pub(super) fn path_attempts(h: &Host<'_>, _object: u64) -> u32 {
         let Some(ctx) = h.ctx else { return 0 };
         let goal = ctx.borrow().goal;
-        h.owner.inspect(|w| crate::units::goal_obj::goal_path_attempts_in(w, goal) as u32)
+        crate::combat::goal_objects::read_goal(h.owner, goal, |r| r.attempts as u32)
     }
 
     pub(super) fn can_reach_unit(h: &Host<'_>, object: u64) -> bool {
@@ -439,33 +432,6 @@ mod live {
             transform(me).zip(transform(object))
         });
         pair.map_or(0., |(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b))
-    }
-
-    pub(super) fn targets_enemies(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |w| {
-            let behavior = w.units().get_by_handle(object).and_then(|u| u.complex.mBehavior);
-            crate::world::unit_fields::behavior_fields(w, behavior).is_some_and(|b| b.mCanTargetEnemies)
-        })
-    }
-
-    pub(super) fn moves_freely(h: &Host<'_>, object: u64) -> bool {
-        crate::combat::cg_context::moves_freely_for(h.owner, object).unwrap_or(false)
-    }
-
-    pub(super) fn goal_b1c(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |w| {
-            UnitView::from_world_handle(w, object)
-                .is_some_and(|u| crate::units::goal_obj::goal_b1c_in(w, u.goal_handle()))
-        })
-    }
-
-    pub(super) fn ammunition(h: &Host<'_>, object: u64) -> u32 {
-        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mAmmunition)).unwrap_or_default()
-    }
-
-    pub(super) fn turret_parts(h: &Host<'_>, object: u64) -> u32 {
-        let model = crate::units::host_fwd::unit_model_state(h.owner, object);
-        model.assets.graphics.turret_count(model.handle) as u32
     }
 
     pub(super) fn high_tech_tools(h: &Host<'_>, object: u64) -> bool {
