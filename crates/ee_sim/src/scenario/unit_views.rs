@@ -23,6 +23,10 @@ impl<'a> SavedUnit<'a> {
         views::effect_unit_in(self.world, &view, self.handle)
     }
 
+    pub(super) fn identity(&self) -> super::unit_change::UnitIdentity {
+        super::unit_change::UnitIdentity::read(self.world, self.handle)
+    }
+
     pub(super) fn selected_by(&self, player: u64) -> bool {
         super::object_reads::selected_by(self.world, player, self.handle)
     }
@@ -74,9 +78,6 @@ impl<'a> SavedUnit<'a> {
 
 #[cfg(not(test))]
 impl SavedUnit<'_> {
-    pub(super) fn identity(&self) -> super::unit_change::UnitIdentity {
-        super::unit_change::UnitIdentity::read(self.world, self.handle)
-    }
     pub(super) fn transform(&self) -> Option<ee_base::math::types::GeTransformation> {
         views::unit_transform(self.world, self.handle)
     }

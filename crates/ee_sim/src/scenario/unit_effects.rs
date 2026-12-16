@@ -1,7 +1,7 @@
 //! Scenario effects that act on a unit by its runtime ID.
 
 use super::effect_types::AttributeChange;
-use super::unit_change::UnitMutation;
+use super::unit_change::{ChangePhase, FollowUp, UnitIdentity, UnitMutation};
 /// Stance changes that need no gameplay callback. The selected part must be
 /// alive, while the changes themselves belong to its complex root.
 #[derive(Clone, Copy)]
@@ -183,7 +183,7 @@ pub trait UnitEffects {
     fn explore(&mut self, id: u32);
     fn set_member_stance(&mut self, object: u32, stance: Stance);
     fn patrol_town(&mut self, id: u32);
-    fn change_unit_attribute(&mut self, id: Option<u32>, change: AttributeChange);
+    fn change_unit_attribute(&mut self, targets: AttributeTargets, change: AttributeChange);
 }
 
 #[cfg(test)]
@@ -284,12 +284,32 @@ impl<T: super::host::Host> UnitEffects for T {
     fn patrol_town(&mut self, id: u32) {
         self.record(Trace::StanceTownPatrol, &[i64::from(id)]);
     }
-    fn change_unit_attribute(&mut self, id: Option<u32>, change: AttributeChange) {
+    fn change_unit_attribute(&mut self, targets: AttributeTargets, change: AttributeChange) {
+        use super::effect::{count, unit_at};
         let AttributeChange { attribute, percent, amount, mode } = change;
-        self.record(
-            Trace::ChangeUnit,
-            &[id.map_or(-1, i64::from), i64::from(attribute), i64::from(percent), i64::from(amount), i64::from(mode)],
-        );
+        let record = |host: &mut Self, id: Option<u32>| {
+            host.record(
+                Trace::ChangeUnit,
+                &[
+                    id.map_or(-1, i64::from),
+                    i64::from(attribute),
+                    i64::from(percent),
+                    i64::from(amount),
+                    i64::from(mode),
+                ],
+            );
+        };
+        match targets {
+            AttributeTargets::Single(id) => record(self, id),
+            AttributeTargets::Members { object, selected } => {
+                for i in 0..count(self, object) {
+                    let id = unit_at(self, object, i);
+                    if self.effect_unit(id as u32).is_some_and(|u| !selected || u.hit_points > 0 || u.tree) {
+                        record(self, u32::try_from(id).ok());
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -357,7 +377,7 @@ fn gate_lock_resolves_parts_from_the_end_and_ignores_a_stale_tail() {
 
 #[cfg(not(test))]
 mod live {
-    use super::{AttributeChange, MemberAction, MemberEffect, Stance, UnitEffects};
+    use super::{AttributeChange, AttributeTargets, MemberAction, MemberEffect, Stance, UnitEffects};
     use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
     use crate::units::{cu_body::game::Game, cu_misc, unit_queries::SavedComplex};
 
@@ -515,19 +535,66 @@ mod live {
             state.mGroupGoal = crate::units::goal_calls::patrol_in(self.scene.owner(), true, patrol.to_raw(), target);
             self.plan_group(GroupTask::Patrol);
         }
-        fn change_unit_attribute(&mut self, id: Option<u32>, change: AttributeChange) {
+        fn change_unit_attribute(&mut self, targets: AttributeTargets, change: AttributeChange) {
             if self.scene.view.is_none() {
                 return;
             }
-            use crate::scenario::unit_change::UnitIdentity;
-            crate::scenario::entry::ee_scenario_en_change_unit::<G>(
-                self.scene,
-                id.map_or(UnitIdentity::MISSING, |id| self.scene.records(|records| records.saved(id).identity())),
-                change,
-                0,
-                false,
-            );
+            crate::scenario::entry::apply_attributes::<G>(self.scene, targets, change);
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum AttributeTargets {
+    Single(Option<u32>),
+    Members { object: u32, selected: bool },
+}
+
+pub(super) struct AttributeWalk {
+    targets: AttributeTargets,
+    change: AttributeChange,
+    scan: MemberScan,
+}
+
+impl AttributeWalk {
+    pub(super) fn new(targets: AttributeTargets, change: AttributeChange) -> Self {
+        Self { targets, change, scan: MemberScan::default() }
+    }
+
+    pub(super) fn finished(&self) -> bool {
+        self.scan.finished()
+    }
+
+    /// Single-target effects record even a missing unit. Objects skip missing
+    /// members and recheck the list after each callback or capture.
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        recording: bool,
+    ) -> Option<(UnitIdentity, Option<FollowUp>)> {
+        use super::unit_views::SavedUnit;
+        while !self.finished() {
+            let target = match self.targets {
+                AttributeTargets::Single(id) => {
+                    self.scan.limit = Some(0);
+                    id.map_or(UnitIdentity::MISSING, |id| SavedUnit::resolve(world, id).identity())
+                }
+                AttributeTargets::Members { object, selected } => {
+                    let lists = super::store::ScenarioLists::current(world);
+                    let members = lists.object(object as usize).expect("live object");
+                    self.scan.remaining(&members.mUnits.items).find_map(|id| {
+                        let unit = SavedUnit::resolve(world, id);
+                        let target = unit.effect()?;
+                        (!selected || target.hit_points > 0 || target.tree).then(|| unit.identity())
+                    })?
+                }
+            };
+            let next = ChangePhase::Start(self.change).apply(world, target.handle);
+            if recording || next.is_some() || world.has_outputs() {
+                return Some((target, next));
+            }
+        }
+        None
     }
 }
 
@@ -647,6 +714,34 @@ fn facing_compares_the_heading_within_one_degree() {
     assert!(!needs_turn(None, um_arctan2(0., 0.)));
 }
 
+#[cfg(test)]
+fn check_attribute_members(
+    scene: super::world_views::ScenarioContext<'_>,
+    owner: &super::world_views::TestOwner,
+    id: crate::ids::UnitId,
+    saved: u32,
+) {
+    owner.update(|world| world.units_mut().get_mut(id).unwrap().complex.mUnitVariables = vec![4]);
+    let targets = AttributeTargets::Members { object: 0, selected: true };
+    let change = AttributeChange { attribute: 17, amount: 2, mode: 0, percent: false };
+    let variable = || owner.inspect(|w| w.units().get(id).unwrap().complex.mUnitVariables[0]);
+    let mut walk = AttributeWalk::new(targets, change);
+    assert_eq!(scene.edit(|edit| edit.apply_attributes(&mut walk, false)), None);
+    assert_eq!(variable(), 8);
+    let mut walk = AttributeWalk::new(targets, change);
+    let (unit, next) = scene.edit(|edit| edit.apply_attributes(&mut walk, true)).unwrap();
+    assert_eq!(unit.id, saved as i32);
+    assert_eq!(next, None);
+    assert_eq!(variable(), 10);
+    owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0);
+    assert!(scene.edit(|edit| edit.apply_attributes(&mut walk, true)).is_none());
+    assert_eq!(variable(), 10);
+    owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1);
+    let mut missing = AttributeWalk::new(AttributeTargets::Single(None), change);
+    assert_eq!(scene.edit(|edit| edit.apply_attributes(&mut missing, true)), Some((UnitIdentity::MISSING, None)));
+    assert!(missing.finished());
+}
+
 #[test]
 fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     let arena = super::world_views::TestOwner::new();
@@ -683,6 +778,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         GameSession::publish(world, WorldView::fixture(&header).fixture_records());
         (id, held, object)
     });
+    check_attribute_members(scene, &arena, id, saved);
     let mut actions = Vec::new();
     MemberEffect::Freeze.walk(scene, 0, |action| {
         actions.push(action);

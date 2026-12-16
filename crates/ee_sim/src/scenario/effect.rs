@@ -650,6 +650,7 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
 /// Unit-Attribute / Class-Attribute: the object's units' attribute, or a class attribute of each (type, player) the
 /// object covers; without an object, the effect's own unit or the player's class upgrade.
 fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
+    use super::unit_effects::AttributeTargets;
     let change = super::effect_types::AttributeChange {
         attribute: e.mAttribute,
         percent: e.mUsesPercent,
@@ -661,13 +662,10 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         Some(f) if e.mAttributeUnit == NONE && e.mAttributeUnitType == 0 => {
             if e.mAttribute < ATTRIBUTE_CLASS_FIRST {
                 evaluate(h, e.mObject);
-                let n = count(h, e.mObject);
-                for i in 0..n {
-                    let id = unit_at(h, e.mObject, i);
-                    if h.effect_unit(id as u32).is_some_and(|u| !f.mIsSelectOnMap || u.hit_points > 0 || u.tree) {
-                        h.change_unit_attribute(u32::try_from(id).ok(), change);
-                    }
-                }
+                h.change_unit_attribute(
+                    AttributeTargets::Members { object: e.mObject, selected: f.mIsSelectOnMap },
+                    change,
+                );
                 return;
             }
             let mut targets: Vec<(Option<u32>, i32)> = Vec::new();
@@ -706,7 +704,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                 modify_unit_attribute(h, p, class, change);
             } else {
                 let id = (e.mAttributeUnit != NONE).then_some(e.mAttributeUnit);
-                h.change_unit_attribute(id, change);
+                h.change_unit_attribute(AttributeTargets::Single(id), change);
             }
         }
     }
