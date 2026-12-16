@@ -70,15 +70,12 @@ impl CaptureFiles for Files {
 }
 
 impl CaptureWorld for Table {
-    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        crate::scenario::world_views::fixture_scene(None).owner()
-    }
     fn commit(&mut self, record: Record) {
         self.committed.push(record);
     }
 
     type Files = Files;
-    fn files(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
+    fn source(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
         (crate::scenario::world_views::fixture_scene(None).owner(), &mut self.files)
     }
 
@@ -109,7 +106,7 @@ impl CaptureWorld for Table {
 }
 
 fn round_save(w: &mut Table, manager: ScenarioManagerId, version: EeScenarioCapVersion) {
-    let (owner, files) = w.files();
+    let (owner, files) = w.source();
     let record = owner.update(|world| round_save_in(world, files, manager, version));
     w.commit(record);
 }
@@ -211,7 +208,6 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     crate::scenario::store::with_object_mut(owner, oid, |o| {
         o.mFields = EeScenarioObjectFields { mOwner: 4, mIsDynamic: true, ..Default::default() };
     });
-    let o = oid.to_raw();
 
     store::with_object_mut(owner, oid, |o| o.mUnits.items = vec![7, 8]);
     let mid = store::new_manager(owner);
@@ -219,7 +215,7 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Objects).extend([a, b, oid]));
     w.manager = mid.to_raw();
     let scene = crate::scenario::world_views::fixture_scene(None);
-    let before = object_begin(&mut w, o);
+    let before = store::with_object(owner, oid, |o| object_before(&o.mUnits.items, w.seed)).unwrap();
     let parent = scene.for_object();
     let nested = parent.for_object();
     let mut hash = FNV_BASIS;
@@ -234,7 +230,7 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
         assert!(area(parent.capture_scope, &lists, oid, AreaResult::Unit { id: 0, hit: false }).is_none());
     });
     store::with_object_mut(owner, oid, |o| o.mUnits.items = vec![9]);
-    object_end(&mut w, o, true, true, &before);
+    object_end(&mut w, oid, true, true, &before);
     store::remove_manager(owner, mid);
     players(&mut w, scene.capture_scope, 1, true, 2, None, 0);
     let r = &w.committed;
@@ -406,8 +402,8 @@ fn the_object_record_is_read_in_the_store_by_id() {
     crate::scenario::store::with_object_mut(owner, oid, |o| {
         o.mFields = EeScenarioObjectFields { mL64: 12, mOwner: 3, ..Default::default() };
     });
-    let before = object_begin(&mut w, oid.to_raw());
-    object_end(&mut w, oid.to_raw(), false, false, &before);
+    let before = object_before(&[], w.seed);
+    object_end(&mut w, oid, false, false, &before);
     crate::scenario::store::remove_element(owner, oid);
     assert_eq!(words(&w.committed[0])[1..3], [12, 3]);
 }
@@ -498,7 +494,8 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
         }));
     });
     let mut w = Table { seed: 13, ..Default::default() };
-    let identity = w.owner().inspect(|world| UnitIdentity::read(world, unit));
+    let identity =
+        crate::scenario::world_views::fixture_scene(None).owner().inspect(|world| UnitIdentity::read(world, unit));
     unit_change(&mut w, ChangeTarget::Unit(identity), &[1, 2, 3, 4, 5, 6, 7], 11, (0, 0));
     assert_eq!(w.committed[0].tag, u32::from_le_bytes(*b"SMCU"));
     assert_eq!(

@@ -79,10 +79,9 @@ pub trait CaptureFiles {
 
 /// The world as the records read it.
 pub trait CaptureWorld {
-    /// Unit and player snapshots must belong to the world being recorded.
-    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     type Files: CaptureFiles;
-    fn files(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Self::Files);
+    /// Snapshots and saved bytes always use the same world and serializer.
+    fn source(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Self::Files);
 
     /// Deliver the complete record to this world's capture stream.
     fn commit(&mut self, record: Record);
@@ -161,12 +160,22 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     fn manager(&mut self) -> u64 {
         self.w.scene().manager
     }
+    /// Complete a read-only phase from a single generation of the world
+    /// and its manager. The clock, checksums and sink run outside this borrow.
+    fn snapshot(&mut self, manager: u64, write: impl FnOnce(&mut Record, &crate::World, &ScenarioLists<'_>)) {
+        let (owner, _) = self.w.source();
+        owner.inspect(|world| {
+            let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(manager));
+            write(&mut self.r, world, &lists);
+        });
+    }
+
     fn serialize<T>(
         &mut self,
         version: EeScenarioCapVersion,
         write: impl FnOnce(&mut Archive<'_, W::Files>) -> T,
     ) -> T {
-        let (owner, files) = self.w.files();
+        let (owner, files) = self.w.source();
         owner.update(|world| write(&mut Archive { world, files, version, record: &mut self.r }))
     }
 }
@@ -238,12 +247,9 @@ impl<F: CaptureFiles> Archive<'_, F> {
 /// runs only after releasing the lists. Saves and checksums can re-enter
 /// the simulation, so their records have separate phases below.
 fn emit(w: &mut impl CaptureWorld, name: &[u8; 4], manager: u64, write: impl FnOnce(&mut Record, &ScenarioLists<'_>)) {
-    let mut record = Record::payload(tag(name));
-    w.owner().inspect(|world| {
-        let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(manager));
-        write(&mut record, &lists);
-    });
-    w.commit(record);
+    let mut record = R::new(w, name);
+    record.snapshot(manager, |r, _, lists| write(r, lists));
+    record.commit();
 }
 
 fn index_of(lists: &ScenarioLists<'_>, kind: ScenarioElementKind, raw: u64) -> i32 {
@@ -336,18 +342,15 @@ fn object_units(ids: &[u32]) -> (u32, u64) {
 }
 
 /// SMOB's state before an object's Evaluate.
-pub fn object_begin<W: CaptureWorld>(w: &mut W, object: u64) -> EeScenarioCapObjectBefore {
-    let (count, hash) = ScenarioElementId::from_raw(object)
-        .and_then(|id| store::with_object(w.owner(), id, |o| object_units(&o.mUnits.items)))
-        .unwrap_or((0, FNV_BASIS));
-    let seed = w.seed();
+pub(super) fn object_before(units: &[u32], seed: u32) -> EeScenarioCapObjectBefore {
+    let (count, hash) = object_units(units);
     EeScenarioCapObjectBefore { mCount: count, mHash: hash, mSeed: seed }
 }
 
 /// SMOB: an object's Evaluate.
 pub fn object_end<W: CaptureWorld>(
     w: &mut W,
-    object: u64,
+    object: ScenarioElementId,
     include_dead: bool,
     result: bool,
     before: &EeScenarioCapObjectBefore,
@@ -355,8 +358,8 @@ pub fn object_end<W: CaptureWorld>(
     let manager = w.scene().manager;
     let now = w.seed();
     emit(w, b"SMOB", manager, |r, lists| {
-        r.i32(index_of(lists, ScenarioElementKind::Objects, object));
-        let object = ScenarioElementId::from_raw(object).and_then(|id| lists.object_by_id(id));
+        r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
+        let object = lists.object_by_id(object);
         let o = object.map(|o| o.mFields).unwrap_or_default();
         for v in [
             o.mL64,
@@ -614,11 +617,10 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     // Collect only the published handles before borrowing the live records.
     let players: Vec<_> = (0..r.w.scene().players).map(|p| r.w.player(p)).collect();
     // the manager, the world and the camera
-    r.w.owner().inspect(|world| {
-        let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(m));
-        effect_units(&mut r.r, world, &lists, &e);
-        effect_players(&mut r.r, world, &players);
-        effect_manager(&mut r.r, &lists);
+    r.snapshot(m, |record, world, lists| {
+        effect_units(record, world, lists, &e);
+        effect_players(record, world, &players);
+        effect_manager(record, lists);
     });
     let clock = r.w.clock();
     r.f32(clock.time);

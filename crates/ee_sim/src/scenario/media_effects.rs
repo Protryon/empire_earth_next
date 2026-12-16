@@ -325,7 +325,7 @@ mod live {
                     scene.owner(),
                     request,
                     |object| {
-                        entry::ee_scenario_en_object_evaluate::<G>(scene, entry::elem_ptr(object), false);
+                        entry::evaluate_object::<G>(scene, object, false);
                     },
                     G::sound_path,
                     || scene.manager(),

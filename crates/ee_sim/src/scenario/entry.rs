@@ -422,23 +422,28 @@ pub mod game {
 
     // ------------------------------------------------------------------------------------------ the object
     /// `EESMObject::Evaluate` (with the SMOB record).
-    pub(crate) fn ee_scenario_en_object_evaluate<G: ScenarioGame>(
+    pub(crate) fn evaluate_object<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
-        o: *mut c_void,
+        id: ScenarioElementId,
         include_dead: bool,
     ) -> bool {
-        let run = || {
-            let mut ctx = EeScenarioHostContext { object: o, ..Default::default() };
-
-            objeval::evaluate(&mut host::<G>(&mut ctx, scene.for_object()), include_dead)
-        };
-        if !scene.capturing() {
-            return run();
+        let seed = scene.capturing().then(|| scene.seed());
+        let (fields, before) = scene.current_lists(|lists| {
+            let object = lists.object_by_id(id);
+            let fields = object.map(|o| o.mFields).unwrap_or_default();
+            let before = seed.map(|seed| {
+                let units = object.map_or(&[][..], |o| o.mUnits.items.as_slice());
+                sm_capture::object_before(units, seed)
+            });
+            (fields, before)
+        });
+        let mut ctx = EeScenarioHostContext { object: elem_ptr(id), ..Default::default() };
+        let mut h = host::<G>(&mut ctx, scene.for_object());
+        let result = objeval::evaluate_from(&mut h, include_dead, fields);
+        if let Some(before) = before {
+            cap::ee_scenario_cap_object_end::<G>(scene, id, include_dead, result, &before);
         }
-        let before = cap::ee_scenario_cap_object_begin::<G>(scene, o);
-        let r = run();
-        cap::ee_scenario_cap_object_end::<G>(scene, o, include_dead, r, &before);
-        r
+        result
     }
 
     /// `EESMObject::PickUnitType`.
