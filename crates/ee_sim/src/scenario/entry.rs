@@ -118,8 +118,6 @@ pub mod game {
     use crate::app::capture_record::Record;
     use crate::ids::ScenarioElementId;
     use crate::scenario::area;
-    use crate::scenario::area_fields::EeScenarioAreaRect;
-    use crate::scenario::elements::EESMArea;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists;
     use crate::scenario::round::EeScenarioRoundHost;
@@ -176,7 +174,8 @@ pub mod game {
         core::ptr::with_exposed_provenance_mut(id.to_raw() as usize)
     }
     pub(crate) fn area_state(scene: v::ScenarioContext<'_>, index: u32) -> Option<(bool, bool)> {
-        scene.current_lists(|lists| {
+        scene.records(|records| {
+            let lists = records.current_lists();
             let area = &lists.area(index as usize)?.mFields;
             Some((area.is_unset(), area.is_off_map()))
         })
@@ -207,7 +206,7 @@ pub mod game {
         }
         fn restore_camera(&mut self) {
             if let Some(camera) = G::camera() {
-                camera.restore_camera(self.scene.owner(), self.manager)
+                camera.restore_camera(self.scene, self.manager)
             }
         }
         fn restore_game_speed(&mut self) {
@@ -239,7 +238,7 @@ pub mod game {
         }
         fn save_camera(&mut self) {
             if let Some(camera) = G::camera() {
-                camera.save_camera(self.scene.owner(), self.manager)
+                camera.save_camera(self.scene, self.manager)
             }
         }
         fn unselect(&mut self, index: u32) {
@@ -258,7 +257,8 @@ pub mod game {
     impl<G: ScenarioGame> objeval::ObjectHost for EeScenarioHost<'_, G> {
         fn fields(&mut self) -> crate::scenario::fields::EeScenarioObjectFields {
             let id = elem_id(self.ctx.host().object);
-            self.scene.current_lists(|lists| lists.object_by_id(id).map(|o| o.mFields).unwrap_or_default())
+            self.scene
+                .records(|records| records.current_lists().object_by_id(id).map(|o| o.mFields).unwrap_or_default())
         }
 
         fn edit_object(&mut self, edit: objeval::ObjectEdit<'_>) {
@@ -270,8 +270,8 @@ pub mod game {
         use objeval::ObjectEdit;
         // No unit slice survives a random draw, which can trigger nested gameplay.
         let shuffled = matches!(edit, ObjectEdit::FinishRebuild).then(|| {
-            let mut items =
-                scene.current_lists(|lists| lists.object_by_id(id).expect("live object").mUnits.items.clone());
+            let mut items = scene
+                .records(|records| records.current_lists().object_by_id(id).expect("live object").mUnits.items.clone());
             crate::units::uu_direct::ai_random_shuffle(&mut items, |low, high| scene.draw(low, high));
             items
         });
@@ -292,7 +292,8 @@ pub mod game {
             ScenarioRead::ObjectUnitAt(index, unit) => (Some(index), Some(unit)),
             _ => return None,
         };
-        Some(scene.current_lists(|lists| {
+        Some(scene.records(|records| {
+            let lists = records.current_lists();
             let object = match object {
                 Some(index) => lists.object(index as usize),
                 None => lists.object_by_id(elem_id(ctx.host().object)),
@@ -324,7 +325,7 @@ pub mod game {
         scene: v::ScenarioContext<'_>,
         index: i32,
     ) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        scene.current_lists(|lists| lists.object(index as u32 as usize).map(|o| o.mFields))
+        scene.records(|records| records.current_lists().object(index as u32 as usize).map(|o| o.mFields))
     }
 
     fn host<'a, G: ScenarioGame>(
@@ -379,7 +380,7 @@ pub mod game {
         include_dead: bool,
     ) -> Option<bool> {
         let seed = scene.capturing().then(|| scene.seed());
-        let start = scene.current_lists(|lists| objeval::Start::at(&lists, index, seed))?;
+        let start = scene.records(|records| objeval::Start::at(&records.current_lists(), index, seed))?;
         Some(evaluate_object::<G>(scene, start, include_dead))
     }
 
@@ -400,7 +401,8 @@ pub mod game {
 
     /// `EESMObject::PickUnitType`.
     pub(crate) fn pick_object_type<G: ScenarioGame>(scene: v::ScenarioContext<'_>, index: u32) -> i32 {
-        let filter = scene.current_lists(|lists| {
+        let filter = scene.records(|records| {
+            let lists = records.current_lists();
             let fields = &lists.object(index as usize).expect("live object").mFields;
             crate::scenario::object::EeScenarioObjectFilter::from(fields)
         });
@@ -569,7 +571,8 @@ pub mod game {
     /// become the object's units when it made any.
     pub(crate) fn ee_scenario_en_effect_create_units<G: ScenarioGame>(scene: v::ScenarioContext<'_>, e: *mut c_void) {
         with_run::<G>(e, scene, |h| {
-            let Some((index, object, fields)) = scene.current_lists(|lists| {
+            let Some((index, object, fields)) = scene.records(|records| {
+                let lists = records.current_lists();
                 let index = lists.by_id(elem_id(e)).and_then(|e| e.as_effect()).expect("live effect").mFields.mObject;
                 let object = *lists.list(lists::ScenarioElementKind::Objects).get(index as usize)?;
                 let fields = lists.object_by_id(object).expect("live object").mFields;
@@ -741,43 +744,6 @@ pub mod game {
     }
 
     // -------------------------------------------------------------------------------------------- the area
-    /// Run `f` on the live area `a` in [`crate::scenario::store::ScenarioStore`].
-    fn with_area<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        a: *mut c_void,
-        f: impl FnOnce(&mut EESMArea) -> R,
-    ) -> R {
-        crate::scenario::store::with_area_mut(owner, elem_id(a), f).expect("live area")
-    }
-
-    /// `EESMArea::SetAnchor`.
-    pub fn ee_scenario_en_area_set_anchor(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        a: *mut c_void,
-        x: i32,
-        y: i32,
-    ) {
-        with_area(owner, a, |area| {
-            area.mFields.set_anchor(x, y);
-            area.mTiles.clear();
-        });
-    }
-
-    /// `EESMArea::SetRectangle` (as `GERectangle(left, top, right, bottom)`).
-    pub fn ee_scenario_en_area_set_rectangle(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        a: *mut c_void,
-        left: f32,
-        top: f32,
-        right: f32,
-        bottom: f32,
-    ) {
-        with_area(owner, a, |area| {
-            area.mFields.set_rectangle(EeScenarioAreaRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top });
-            area.mTiles.clear();
-        });
-    }
-
     fn deliver_area(scene: v::ScenarioContext<'_>, record: Option<Record>) {
         if let (Some(sink), Some(record)) = (scene.recording, record) {
             sink.commit(record.tag, &record.data);

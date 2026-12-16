@@ -1029,7 +1029,10 @@ fn with_scenario<R>(
     view: WorldView<'_>,
     f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R,
 ) -> R {
-    ee_sim::scenario::store::with_manager_mut(owner, scenario_id(view), |mgr| f(&mut mgr.fields))
+    owner
+        .update(std::panic::Location::caller(), |world| {
+            world.scenario_mut().manager_mut(scenario_id(view)).map(|mgr| f(&mut mgr.fields))
+        })
         .expect("live scenario manager")
 }
 

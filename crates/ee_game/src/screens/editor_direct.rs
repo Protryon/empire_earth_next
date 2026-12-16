@@ -37,10 +37,26 @@ pub fn seet(
         }
         // the effect's objects (the effect screen's only: its record's list)
         EE_SCREENS_SEET_OP_OBJECT_COUNT if !condition => ee_sim::ids::ScenarioElementId::from_raw(p[1] as u64)
-            .and_then(|id| ee_sim::scenario::store::with_effect(owner, id, |e| e.mObjects.items.len() as i32))
+            .and_then(|id| {
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    world
+                        .scenario()
+                        .element(id)
+                        .and_then(|element| element.as_effect())
+                        .map(|e| e.mObjects.items.len() as i32)
+                })
+            })
             .unwrap_or(0),
         EE_SCREENS_SEET_OP_OBJECT if !condition => ee_sim::ids::ScenarioElementId::from_raw(p[1] as u64)
-            .and_then(|id| ee_sim::scenario::store::with_effect(owner, id, |e| e.mObjects.items[i[2] as usize] as i32))
+            .and_then(|id| {
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    world
+                        .scenario()
+                        .element(id)
+                        .and_then(|element| element.as_effect())
+                        .map(|e| e.mObjects.items[i[2] as usize] as i32)
+                })
+            })
             .unwrap_or(0),
         EE_SCREENS_SEET_OP_STRING => call.write(&string(i[2])),
         _ => return None,

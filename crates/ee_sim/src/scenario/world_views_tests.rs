@@ -356,14 +356,14 @@ fn the_capture_reads_a_goal_s_kind_from_its_head() {
 
 #[test]
 fn capture_rejects_an_object_id_when_querying_an_area() {
-    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let _f = fixture();
-    let oid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Objects);
+    let oid =
+        write_world(|world| world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects));
     read_world(|world| {
         let lists = crate::scenario::store::ScenarioLists::new(world.scenario(), None);
         assert!(crate::scenario::sm_capture::capture_area(&lists, oid.to_raw()).is_none());
     });
-    crate::scenario::store::remove_element(owner, oid);
+    write_world(|world| world.scenario_mut().remove_element(oid));
 }
 
 #[test]
@@ -473,6 +473,8 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let view = WorldView::fixture(&fixture.world);
     let read = |op| read_from(fixture_scene(Some(view)), op);
     fixture_scene(Some(view)).records(|records| {
+        assert!(records.current_lists().manager().is_none());
+        assert!(records.lists().manager().is_some());
         assert!(records.selection(0).is_none());
         assert!(records.selection(1).is_some());
         assert_eq!(records.endpoints([None, Some(u32::MAX)]), [0; 2]);

@@ -39,7 +39,8 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         }
         ScenarioRead::ChatContains => {
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
-            let (needle, haystack) = scene.current_lists(|lists| {
+            let (needle, haystack) = scene.records(|records| {
+                let lists = records.current_lists();
                 let needle = cond
                     .and_then(|id| lists.by_id(id)?.as_condition())
                     .map(|c| c.mChatText.bytes_vec())

@@ -162,14 +162,20 @@ impl ConditionScreen {
         // back, as the original wrote through its pointer (`write_back_numbers`)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
         let before = id
-            .and_then(|id| ee_sim::scenario::store::with_condition(self.owner, id, |c| c.mFields))
+            .and_then(|id| {
+                self.owner.inspect(std::panic::Location::caller(), |world| {
+                    world.scenario().element(id).and_then(|element| element.as_condition()).map(|c| c.mFields)
+                })
+            })
             .unwrap_or_default();
         let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
         let r = f(&mut c);
         let local = c.fields;
         if let Some(id) = id {
-            ee_sim::scenario::store::with_condition_mut(self.owner, id, |c| {
-                write_back_numbers(&mut c.mFields, before, local, std::convert::identity)
+            self.owner.update(std::panic::Location::caller(), |world| {
+                if let Some(c) = world.scenario_mut().element_mut(id).and_then(|element| element.as_condition_mut()) {
+                    write_back_numbers(&mut c.mFields, before, local, std::convert::identity);
+                }
             });
         }
         r
@@ -326,14 +332,21 @@ impl EffectScreen {
         // as the condition screen's: the entry's numbers a copy out of the scenario store by id, the body's changes
         // written back (the Switch Trigger type's Change Action sets `mTrigger` / `mTriggerState` here)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let before =
-            id.and_then(|id| ee_sim::scenario::store::with_effect(self.owner, id, |ef| ef.mFields)).unwrap_or_default();
+        let before = id
+            .and_then(|id| {
+                self.owner.inspect(std::panic::Location::caller(), |world| {
+                    world.scenario().element(id).and_then(|element| element.as_effect()).map(|ef| ef.mFields)
+                })
+            })
+            .unwrap_or_default();
         let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
         let r = f(&mut c);
         let local = c.fields;
         if let Some(id) = id {
-            ee_sim::scenario::store::with_effect_mut(self.owner, id, |ef| {
-                write_back_numbers(&mut ef.mFields, before, local, effect_key)
+            self.owner.update(std::panic::Location::caller(), |world| {
+                if let Some(ef) = world.scenario_mut().element_mut(id).and_then(|element| element.as_effect_mut()) {
+                    write_back_numbers(&mut ef.mFields, before, local, effect_key);
+                }
             });
         }
         r
@@ -488,7 +501,11 @@ mod tests {
     }
 
     fn effect_type(h: &Log) -> u32 {
-        ee_sim::scenario::store::with_effect(crate::sim_world::cell(), h.effect, |e| e.mFields.mType).unwrap()
+        crate::sim_world::cell()
+            .inspect(std::panic::Location::caller(), |world| {
+                world.scenario().element(h.effect).and_then(|element| element.as_effect()).map(|e| e.mFields.mType)
+            })
+            .unwrap()
     }
 
     #[test]
@@ -581,7 +598,11 @@ mod tests {
             target.select(5);
         }
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_ACTION, 0);
-        let numbers = ee_sim::scenario::store::with_effect(owner, h.effect, |e| e.mFields).unwrap();
+        let numbers = owner
+            .inspect(std::panic::Location::caller(), |world| {
+                world.scenario().element(h.effect).and_then(|element| element.as_effect()).map(|e| e.mFields)
+            })
+            .unwrap();
         assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 3, 3));
     }
 

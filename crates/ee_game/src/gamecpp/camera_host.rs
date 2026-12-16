@@ -94,7 +94,7 @@ fn set_world_camera(
     let w = crate::gamecpp::records::g_rts();
     let manager = crate::gamecpp::records::g_fields().mScenarioManager as P;
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(manager as u64) {
-        if ee_sim::scenario::store::with_manager(owner, mid, |mgr| mgr.fields.mIsMovingCamera).unwrap_or(false) {
+        if owner.inspect(|world| world.scenario().manager(mid).map(|mgr| mgr.fields.mIsMovingCamera)).unwrap_or(false) {
             return;
         }
     }

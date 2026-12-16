@@ -2,7 +2,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::screens::editor_world::current_manager;
-use core::ffi::c_void;
 
 use crate::screens::editor_trigx::{self as trgx, *};
 use crate::screens::hud_direct::resource_string;
@@ -11,14 +10,17 @@ use crate::screens::hud_direct::resource_string;
 fn record(owner: &'static crate::sim_world::WorldCell, op: u32, p: [usize; 3]) -> Option<i32> {
     use crate::screens::editor_trigger::*;
     use ee_sim::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId};
-    use ee_sim::scenario::store;
     const ON: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_ON as u32;
     const DURATION: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_DURATION as u32;
     const LOOPING: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_LOOPING as u32;
     const CINEMATIC: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CINEMATIC as u32;
     let trigger = || {
         ScenarioElementId::from_raw(p[0] as u64)
-            .and_then(|id| store::with_trigger(owner, id, |t| t.mFields))
+            .and_then(|id| {
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    world.scenario().element(id).and_then(|element| element.as_trigger()).map(|t| t.mFields)
+                })
+            })
             .unwrap_or_default()
     };
     let calamity = || {
@@ -28,10 +30,18 @@ fn record(owner: &'static crate::sim_world::WorldCell, op: u32, p: [usize; 3]) -
     };
     Some(match op {
         EE_SCREENS_SETRX_CONDITION_NOT => ScenarioCondEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(owner, |lists| lists.condition_entry(id).copied()))
+            .and_then(|id| {
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    ee_sim::scenario::store::ScenarioLists::current(world).condition_entry(id).copied()
+                })
+            })
             .is_some_and(|c| c.mIsNot) as i32,
         EE_SCREENS_SETRX_EFFECT_DELAY => ScenarioEffEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(owner, |lists| lists.effect_entry(id).copied()))
+            .and_then(|id| {
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    ee_sim::scenario::store::ScenarioLists::current(world).effect_entry(id).copied()
+                })
+            })
             .map_or(0, |e| e.mDelay as i32),
         ON => trigger().mIsOn as i32,
         DURATION => trigger().mConditionDuration as i32,
@@ -75,7 +85,9 @@ pub(crate) fn scenario_element(
     list: ee_sim::scenario::lists::ScenarioElementKind,
     index: u32,
 ) -> Option<ee_sim::ids::ScenarioElementId> {
-    ee_sim::scenario::store::current_lists(owner, |lists| lists.list(list).get(index as usize).copied())
+    owner.inspect(std::panic::Location::caller(), |world| {
+        ee_sim::scenario::store::ScenarioLists::current(world).list(list).get(index as usize).copied()
+    })
 }
 
 /// Resolve scenario elements by id and borrow the caller's text and object lists.
@@ -88,10 +100,9 @@ fn scenario(
 ) -> Option<i32> {
     use crate::screens::editor_trigger::*;
     use ee_sim::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId};
-    use ee_sim::scenario::entry::*;
+    use ee_sim::scenario::entry::{object_set_name_for, object_set_parent_for};
     use ee_sim::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
     use ee_sim::scenario::lists::*;
-    use ee_sim::scenario::store;
     use ee_sim::scenario::trigger_members::TriggerList;
     use ee_sim::world::unit_arrays::VecMember;
     const GET_CONDITIONS: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CONDITIONS as u32;
@@ -106,31 +117,34 @@ fn scenario(
     const SET_CONDITION_TEXT_END: u32 = EE_SCREENS_SEETX_SET_CONDITION_TEXT + 2;
     const RECT_END: u32 = EE_SCREENS_SEARX_RECT + 3;
     let p = call.args;
-    let e = p[0] as *mut c_void;
     let eid = || ScenarioElementId::from_raw(p[0] as u64).expect("live scenario element id");
     let input = call.input;
     let index = |v: i32| v as u32 as u32;
     let with_effect_text = |k: u32, f: &mut dyn FnMut(&mut ee_sim::wide_text::WideText)| {
-        store::with_effect_mut(owner, eid(), |r| {
-            let s = match k {
-                0 => &mut r.mNewName,
-                1 => &mut r.mMessage,
-                2 => &mut r.mFileName,
-                3 => &mut r.mDescription,
-                4 => &mut r.mText,
-                _ => &mut r.mName,
-            };
-            f(s);
+        owner.update(std::panic::Location::caller(), |world| {
+            if let Some(r) = world.scenario_mut().element_mut(eid()).and_then(|element| element.as_effect_mut()) {
+                let s = match k {
+                    0 => &mut r.mNewName,
+                    1 => &mut r.mMessage,
+                    2 => &mut r.mFileName,
+                    3 => &mut r.mDescription,
+                    4 => &mut r.mText,
+                    _ => &mut r.mName,
+                };
+                f(s);
+            }
         });
     };
     let with_condition_text = |k: u32, f: &mut dyn FnMut(&mut ee_sim::wide_text::WideText)| {
-        store::with_condition_mut(owner, eid(), |r| {
-            let s = match k {
-                0 => &mut r.mChatText,
-                1 => &mut r.mText,
-                _ => &mut r.mName,
-            };
-            f(s);
+        owner.update(std::panic::Location::caller(), |world| {
+            if let Some(r) = world.scenario_mut().element_mut(eid()).and_then(|element| element.as_condition_mut()) {
+                let s = match k {
+                    0 => &mut r.mChatText,
+                    1 => &mut r.mText,
+                    _ => &mut r.mName,
+                };
+                f(s);
+            }
         });
     };
     fn edit_lists<R>(owner: &crate::sim_world::WorldCell, edit: impl FnOnce(&mut LiveLists<'_>) -> R) -> R {
@@ -141,12 +155,24 @@ fn scenario(
         // ee_screenscpp_seetx: the elements and their texts
         EE_SCREENS_SEETX_OBJECT => call.found(scenario_entry(owner, ScenarioElementKind::Objects, index(i[0]))),
         EE_SCREENS_SEETX_OBJECT_NAME => {
-            let b = store::with_object(owner, eid(), |o| o.mName.bytes_vec()).unwrap_or_default();
+            let b = owner
+                .inspect(std::panic::Location::caller(), |world| {
+                    world.scenario().element(eid()).and_then(|element| element.as_object()).map(|o| o.mName.bytes_vec())
+                })
+                .unwrap_or_default();
             call.write(&b)
         }
         EE_SCREENS_SEETX_TRIGGER => call.found(scenario_entry(owner, ScenarioElementKind::Triggers, index(i[0]))),
         EE_SCREENS_SEETX_TRIGGER_NAME => {
-            let b = store::with_trigger(owner, eid(), |t| t.mName.bytes_vec()).unwrap_or_default();
+            let b = owner
+                .inspect(std::panic::Location::caller(), |world| {
+                    world
+                        .scenario()
+                        .element(eid())
+                        .and_then(|element| element.as_trigger())
+                        .map(|t| t.mName.bytes_vec())
+                })
+                .unwrap_or_default();
             call.write(&b)
         }
         EE_SCREENS_SEETX_EFFECT_ENTRY => call.found(scenario_entry(owner, ScenarioElementKind::Effects, index(i[0]))),
@@ -172,7 +198,11 @@ fn scenario(
             0
         }
         EE_SCREENS_SEETX_SET_OBJECTS => {
-            store::with_effect_mut(owner, eid(), |ef| ef.mObjects.assign(call.ids));
+            owner.update(std::panic::Location::caller(), |world| {
+                if let Some(ef) = world.scenario_mut().element_mut(eid()).and_then(|element| element.as_effect_mut()) {
+                    ef.mObjects.assign(call.ids);
+                }
+            });
             0
         }
         // the manager's lists
@@ -214,46 +244,59 @@ fn scenario(
             0
         }
         // ee_screenscpp_setrx: the trigger and its entries
-        EE_SCREENS_SETRX_SET_NAME => {
-            store::with_trigger_mut(owner, eid(), |tr| tr.mName.assign_bytes(input));
+        EE_SCREENS_SETRX_SET_NAME | EE_SCREENS_SETRX_SET_TEXT | SET_ON | SET_DURATION | SET_LOOPING | SET_CINEMATIC => {
+            owner.update(std::panic::Location::caller(), |world| {
+                let Some(t) = world.scenario_mut().element_mut(eid()).and_then(|e| e.as_trigger_mut()) else { return };
+                match op {
+                    EE_SCREENS_SETRX_SET_NAME => t.mName.assign_bytes(input),
+                    EE_SCREENS_SETRX_SET_TEXT => t.mText.assign_bytes(input),
+                    SET_ON => t.mFields.mIsOn = i[0] != 0,
+                    SET_DURATION => t.mFields.mConditionDuration = i[0] as u32,
+                    SET_LOOPING => t.mFields.mIsLooping = i[0] != 0,
+                    _ => t.mFields.mIsInCinematic = i[0] != 0,
+                }
+            });
             0
         }
-        EE_SCREENS_SETRX_SET_TEXT => {
-            store::with_trigger_mut(owner, eid(), |tr| tr.mText.assign_bytes(input));
-            0
-        }
-        EE_SCREENS_SETRX_NAME => {
-            let b = store::with_trigger(owner, eid(), |t| t.mName.bytes_vec()).unwrap_or_default();
+        EE_SCREENS_SETRX_NAME | EE_SCREENS_SETRX_TEXT => {
+            let b = owner
+                .inspect(std::panic::Location::caller(), |world| {
+                    let tr = world.scenario().element(eid())?.as_trigger()?;
+                    Some(if op == EE_SCREENS_SETRX_NAME { tr.mName.bytes_vec() } else { tr.mText.bytes_vec() })
+                })
+                .unwrap_or_default();
             call.write(&b)
         }
-        EE_SCREENS_SETRX_TEXT => {
-            let b = store::with_trigger(owner, eid(), |t| t.mText.bytes_vec()).unwrap_or_default();
-            call.write(&b)
+        EE_SCREENS_SETRX_CONDITION | EE_SCREENS_SETRX_EFFECT => {
+            let id = owner.inspect(std::panic::Location::caller(), |world| {
+                let t = world.scenario().element(eid())?.as_trigger()?;
+                let index = i[0] as u32 as usize;
+                Some(if op == EE_SCREENS_SETRX_CONDITION {
+                    t.mConditions.items.get(index)?.to_raw()
+                } else {
+                    t.mEffects.items.get(index)?.to_raw()
+                })
+            });
+            call.found(id.unwrap_or(0) as usize)
         }
-        EE_SCREENS_SETRX_CONDITION => call.found(
-            store::with_trigger(owner, eid(), |t| {
-                t.mConditions.items.get(i[0] as u32 as usize).map_or(0, |id| id.to_raw() as usize)
+        EE_SCREENS_SETRX_CONDITION_VALUE | EE_SCREENS_SETRX_CONDITION_OPERATOR => {
+            ScenarioCondEntryId::from_raw(p[0] as u64)
+                .and_then(|id| {
+                    owner.inspect(std::panic::Location::caller(), |world| world.scenario().cond_entry(id).copied())
+                })
+                .map_or(
+                    0,
+                    |c| if op == EE_SCREENS_SETRX_CONDITION_VALUE { c.mValue as i32 } else { c.mOperator as i32 },
+                )
+        }
+        EE_SCREENS_SETRX_EFFECT_INDEX | EE_SCREENS_SETRX_EFFECT_OPERATOR => ScenarioEffEntryId::from_raw(p[0] as u64)
+            .and_then(|id| {
+                owner.inspect(std::panic::Location::caller(), |world| world.scenario().eff_entry(id).copied())
             })
-            .unwrap_or_default(),
-        ),
-        EE_SCREENS_SETRX_EFFECT => call.found(
-            store::with_trigger(owner, eid(), |t| {
-                t.mEffects.items.get(i[0] as u32 as usize).map_or(0, |id| id.to_raw() as usize)
-            })
-            .unwrap_or_default(),
-        ),
-        EE_SCREENS_SETRX_CONDITION_VALUE => ScenarioCondEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(owner, |lists| lists.condition_entry(id).copied()))
-            .map_or(0, |c| c.mValue as i32),
-        EE_SCREENS_SETRX_CONDITION_OPERATOR => ScenarioCondEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(owner, |lists| lists.condition_entry(id).copied()))
-            .map_or(0, |c| c.mOperator as i32),
-        EE_SCREENS_SETRX_EFFECT_INDEX => ScenarioEffEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(owner, |lists| lists.effect_entry(id).copied()))
-            .map_or(0, |e| e.mEffectIndex as i32),
-        EE_SCREENS_SETRX_EFFECT_OPERATOR => ScenarioEffEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(owner, |lists| lists.effect_entry(id).copied()))
-            .map_or(0, |e| e.mOperator as i32),
+            .map_or(
+                0,
+                |e| if op == EE_SCREENS_SETRX_EFFECT_INDEX { e.mEffectIndex as i32 } else { e.mOperator as i32 },
+            ),
         EE_SCREENS_SETRX_SET_CONDITION_OPERATOR | EE_SCREENS_SETRX_SET_EFFECT_OPERATOR => {
             let k =
                 if op == EE_SCREENS_SETRX_SET_EFFECT_OPERATOR { TriggerList::Effects } else { TriggerList::Conditions };
@@ -269,33 +312,23 @@ fn scenario(
             });
             0
         }
-        EE_SCREENS_SETRX_CONDITION_IS_OBJECT => store::current_lists(owner, |lists| {
+        EE_SCREENS_SETRX_CONDITION_IS_OBJECT => owner.inspect(std::panic::Location::caller(), |world| {
+            let lists = ee_sim::scenario::store::ScenarioLists::current(world);
             lists
                 .element(ScenarioElementKind::Conditions, index(i[0]) as usize)
                 .and_then(|e| e.as_condition())
                 .is_some_and(|c| c.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32) as i32
         }),
-        EE_SCREENS_SETRX_CONDITION_COUNT => {
-            store::current_lists(owner, |lists| lists.list(ScenarioElementKind::Conditions).len() as u32 as i32)
-        }
-        GET_CONDITIONS => store::with_trigger(owner, eid(), |t| t.mConditions.items.len() as i32).unwrap_or(0),
-        GET_EFFECTS => store::with_trigger(owner, eid(), |t| t.mEffects.items.len() as i32).unwrap_or(0),
-        SET_ON => {
-            store::with_trigger_mut(owner, eid(), |t| t.mFields.mIsOn = i[0] != 0);
-            0
-        }
-        SET_DURATION => {
-            store::with_trigger_mut(owner, eid(), |t| t.mFields.mConditionDuration = i[0] as i32 as u32);
-            0
-        }
-        SET_LOOPING => {
-            store::with_trigger_mut(owner, eid(), |t| t.mFields.mIsLooping = i[0] != 0);
-            0
-        }
-        SET_CINEMATIC => {
-            store::with_trigger_mut(owner, eid(), |t| t.mFields.mIsInCinematic = i[0] != 0);
-            0
-        }
+        EE_SCREENS_SETRX_CONDITION_COUNT => owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::scenario::store::ScenarioLists::current(world).list(ScenarioElementKind::Conditions).len() as u32
+                as i32
+        }),
+        GET_CONDITIONS | GET_EFFECTS => owner
+            .inspect(std::panic::Location::caller(), |world| {
+                let t = world.scenario().element(eid())?.as_trigger()?;
+                Some(if op == GET_CONDITIONS { t.mConditions.items.len() } else { t.mEffects.items.len() })
+            })
+            .unwrap_or(0) as i32,
         EE_SCREENS_SETRX_SET_CONDITION => {
             owner.update(std::panic::Location::caller(), |world| {
                 let mut entries = world.scenario_mut().trigger_entries(eid());
@@ -312,44 +345,56 @@ fn scenario(
         }
         // ee_screenscpp_searx: the area
         EE_SCREENS_SEARX_AREA => call.found(scenario_entry(owner, ScenarioElementKind::Areas, i[0] as u32)),
-        EE_SCREENS_SEARX_NAME => {
-            let b = store::with_area(owner, eid(), |a| a.mName.bytes_vec()).unwrap_or_default();
+        EE_SCREENS_SEARX_NAME | EE_SCREENS_SEARX_TEXT => {
+            let b = owner
+                .inspect(std::panic::Location::caller(), |world| {
+                    let area = world.scenario().element(eid())?.as_area()?;
+                    Some(if op == EE_SCREENS_SEARX_NAME { area.mName.bytes_vec() } else { area.mText.bytes_vec() })
+                })
+                .unwrap_or_default();
             call.write(&b)
         }
-        EE_SCREENS_SEARX_TEXT => {
-            let b = store::with_area(owner, eid(), |a| a.mText.bytes_vec()).unwrap_or_default();
-            call.write(&b)
+        EE_SCREENS_SEARX_RECT..=RECT_END
+        | EE_SCREENS_SEARX_ANCHOR_X
+        | EE_SCREENS_SEARX_ANCHOR_Y
+        | EE_SCREENS_SEARX_HAS
+        | EE_SCREENS_SEARX_SELECT_MODE => {
+            let area = owner.inspect(std::panic::Location::caller(), |world| {
+                world.scenario().element(eid())?.as_area().map(|a| a.mFields)
+            });
+            match op {
+                EE_SCREENS_SEARX_RECT..=RECT_END => {
+                    let r = area.map(|a| a.mRect).unwrap_or_default();
+                    f[0] = [r.mLeft, r.mTop, r.mRight, r.mBottom][(op - EE_SCREENS_SEARX_RECT) as usize];
+                    0
+                }
+                EE_SCREENS_SEARX_ANCHOR_X => area.map_or(0, |a| a.mAnchor.mX),
+                EE_SCREENS_SEARX_ANCHOR_Y => area.map_or(0, |a| a.mAnchor.mY),
+                EE_SCREENS_SEARX_HAS => area.map_or(0, |a| (a.mHasRectangle as i32) | ((a.mHasAnchor as i32) << 1)),
+                _ => area.map_or(0, |a| a.mSelectMode as i32),
+            }
         }
-        EE_SCREENS_SEARX_RECT..=RECT_END => {
-            let r = store::with_area(owner, eid(), |a| a.mFields.mRect).unwrap_or_default();
-            f[0] = [r.mLeft, r.mTop, r.mRight, r.mBottom][(op - EE_SCREENS_SEARX_RECT) as usize];
-            0
-        }
-        EE_SCREENS_SEARX_ANCHOR_X => store::with_area(owner, eid(), |a| a.mFields.mAnchor.mX as i32).unwrap_or(0),
-        EE_SCREENS_SEARX_ANCHOR_Y => store::with_area(owner, eid(), |a| a.mFields.mAnchor.mY as i32).unwrap_or(0),
-        EE_SCREENS_SEARX_HAS => {
-            store::with_area(owner, eid(), |a| (a.mFields.mHasRectangle as i32) | ((a.mFields.mHasAnchor as i32) << 1))
-                .unwrap_or(0)
-        }
-        EE_SCREENS_SEARX_SELECT_MODE => store::with_area(owner, eid(), |a| a.mFields.mSelectMode as i32).unwrap_or(0),
-        EE_SCREENS_SEARX_SET_NAME => {
-            store::with_area_mut(owner, eid(), |a| a.mName.assign_bytes(input));
-            0
-        }
-        EE_SCREENS_SEARX_SET_TEXT => {
-            store::with_area_mut(owner, eid(), |a| a.mText.assign_bytes(input));
-            0
-        }
-        EE_SCREENS_SEARX_SET_SELECT_MODE => {
-            store::with_area_mut(owner, eid(), |a| a.mFields.mSelectMode = i[0] as _);
-            0
-        }
-        EE_SCREENS_SEARX_SET_RECT => {
-            ee_scenario_en_area_set_rectangle(owner, e, f[0], f[1], f[2], f[3]);
-            0
-        }
-        EE_SCREENS_SEARX_SET_ANCHOR => {
-            ee_scenario_en_area_set_anchor(owner, e, i[0] as i32, i[1] as i32);
+        EE_SCREENS_SEARX_SET_NAME
+        | EE_SCREENS_SEARX_SET_TEXT
+        | EE_SCREENS_SEARX_SET_SELECT_MODE
+        | EE_SCREENS_SEARX_SET_RECT
+        | EE_SCREENS_SEARX_SET_ANCHOR => {
+            owner.update(std::panic::Location::caller(), |world| {
+                let area = world.scenario_mut().element_mut(eid()).and_then(|e| e.as_area_mut());
+                match op {
+                    EE_SCREENS_SEARX_SET_RECT => area.expect("live area").set_rectangle(*f),
+                    EE_SCREENS_SEARX_SET_ANCHOR => area.expect("live area").set_anchor(i[0], i[1]),
+                    _ => {
+                        if let Some(a) = area {
+                            match op {
+                                EE_SCREENS_SEARX_SET_NAME => a.mName.assign_bytes(input),
+                                EE_SCREENS_SEARX_SET_TEXT => a.mText.assign_bytes(input),
+                                _ => a.mFields.mSelectMode = i[0] as _,
+                            }
+                        }
+                    }
+                }
+            });
             0
         }
         _ => return None,
@@ -486,7 +531,7 @@ pub fn ee_screens_trgx_trigger_jump(kind: u32, selection: u32) {
 #[cfg(test)]
 mod record_tests {
     use super::*;
-    use ee_sim::scenario::{lists::ScenarioElementKind, store};
+    use ee_sim::scenario::lists::ScenarioElementKind;
 
     #[test]
     fn record_statements_read_the_trigger_entries() {
@@ -498,7 +543,15 @@ mod record_tests {
             entries.set_effect(0, 0xffff_fffe, 0);
             trigger
         });
-        let (w, e) = store::with_trigger(owner, trigger, |t| (t.mConditions.items[0], t.mEffects.items[0])).unwrap();
+        let (w, e) = owner
+            .inspect(std::panic::Location::caller(), |world| {
+                world
+                    .scenario()
+                    .element(trigger)
+                    .and_then(|element| element.as_trigger())
+                    .map(|t| (t.mConditions.items[0], t.mEffects.items[0]))
+            })
+            .unwrap();
         assert_eq!(record(owner, EE_SCREENS_SETRX_CONDITION_NOT, [w.to_raw() as usize, 0, 0]), Some(1));
         assert_eq!(
             record(owner, EE_SCREENS_SETRX_EFFECT_DELAY, [e.to_raw() as usize, 0, 0]),
