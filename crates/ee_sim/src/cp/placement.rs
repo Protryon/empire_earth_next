@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use ee_base::random::float_to_long;
 
 use super::place_host::{
-    distance_squared, shuffle, sort_by_key, within, CitizenTarget, PlaceHost, Rect, SiteSafety, SiteShore, Tile,
+    distance_squared, shuffle, sort_by_key, within, LandAccess, PlaceHost, Rect, SiteSafety, SiteShore, Tile,
     CP_NO_TILE,
 };
 use super::resource_center as rc;
@@ -268,7 +268,7 @@ pub fn has_wall_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) ->
 
 /// `HasEnemyNear`: a real threat the player sees or remembers (`EECPNextSiteThreat`).
 pub fn has_enemy_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
-    h.site_safety(t, false) == SiteSafety::Blocked
+    h.site_safety(t, false, None) == SiteSafety::Blocked
 }
 
 // ---- the site tiles
@@ -361,13 +361,6 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     } else {
         h.block_takes(class, x, y, size, size)
     };
-    if result && !is_site_class(class) && !is_anti_air(class) {
-        if h.has_pathfinding() && (from[0] != -1 || from[1] != -1) {
-            result = h.citizen_connected(from, CitizenTarget::Site { tile: t, land_mass: continent });
-        } else {
-            result = h.tile_continent(t) == continent;
-        }
-    }
     if result && is_site_class(class) {
         let tiles = h.side_tiles([x, y], size);
         result = h.touches_continent(&tiles, continent);
@@ -379,7 +372,8 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     if !result {
         return false;
     }
-    let safety = h.site_safety(t, strict);
+    let access = (!is_site_class(class) && !is_anti_air(class)).then_some(LandAccess { from, continent });
+    let safety = h.site_safety(t, strict, access);
     if !strict || safety == SiteSafety::Blocked {
         return safety != SiteSafety::Blocked;
     }

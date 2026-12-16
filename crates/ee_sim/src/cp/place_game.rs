@@ -11,7 +11,7 @@ use super::fields::EeCpFields;
 use super::file::SaveFile;
 use super::lists;
 use super::place_capture as pc;
-use super::place_host::{AreaSite, Building, Layout};
+use super::place_host::{AreaSite, Building, LandAccess, Layout};
 use super::place_host::{EeCpUnitInfo, PlaceHost, Rect, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
@@ -81,12 +81,31 @@ struct AssessSite {
     player: crate::ai::CpHandle,
     tile: Tile,
     strict: bool,
+    access: Option<LandAccess>,
 }
 
 impl crate::units::player::PlayerMutation for AssessSite {
     type Output = SiteSafety;
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        // A rejected site must not initialize the strategy VM or run its threat check.
+        if let Some(LandAccess { from, continent }) = self.access {
+            let power = crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32;
+            let pathfinding = world
+                .player_by_handle(self.player.0)
+                .is_some_and(|player| crate::units::player_civ::has_power(world.data(), player, power));
+            let regions = Regions.select_in(world).expect("live continent manager");
+            let reachable = if pathfinding && from != [-1, -1] {
+                let target = super::place_host::CitizenTarget::Site { tile: self.tile, land_mass: continent };
+                pw::citizen_connected(world, regions, self.player.0, from, target)
+            } else {
+                let [x, y] = self.tile;
+                regions.region_id_in(world, TilePoint { x, y }, 2) == continent
+            };
+            if !reachable {
+                return SiteSafety::Blocked;
+            }
+        }
         if crate::ai::next_game::next_site_threat(world, self.player, self.tile) {
             return SiteSafety::Blocked;
         }
@@ -133,14 +152,6 @@ impl PlaceHost for Game<'_> {
     }
     fn wonders(&mut self) -> Vec<u64> {
         self.cp.select(Owner::Player(self.cp.me()), players::wonders).unwrap_or_default()
-    }
-    fn has_pathfinding(&mut self) -> bool {
-        let power = crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32;
-        self.cp
-            .select(Owner::Player(self.cp.me()), |world, player| {
-                crate::units::player_civ::has_power(world.data(), player, power)
-            })
-            .unwrap_or(false)
     }
     fn claim_range_on(&mut self) -> bool {
         self.cp.session().switches().claim_range_on(self.cp.ctx.player_id as u64)
@@ -439,8 +450,8 @@ impl PlaceHost for Game<'_> {
             })
             .flatten()
     }
-    fn site_safety(&mut self, tile: Tile, strict: bool) -> SiteSafety {
-        self.cp.notify(AssessSite { player: self.cp.cp_handle(), tile, strict })
+    fn site_safety(&mut self, tile: Tile, strict: bool, access: Option<LandAccess>) -> SiteSafety {
+        self.cp.notify(AssessSite { player: self.cp.cp_handle(), tile, strict, access })
     }
     fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool {
         crate::units::uu_ffi::tile_unit_of_type_in(self.cp.owner, t, unit_type as u32) != 0

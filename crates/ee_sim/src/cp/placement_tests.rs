@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use super::place_host::{
     corner_tiles_all, distance_squared, distance_to, shuffle, square_block_ring_all, within, Building, CitizenTarget,
-    EeCpUnitInfo, Layout, PlaceHost, Rect, RectFilter, SiteSafety, SiteShore, Tile, CP_NO_TILE,
+    EeCpUnitInfo, LandAccess, Layout, PlaceHost, Rect, RectFilter, SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
 
@@ -136,9 +136,6 @@ impl PlaceHost for Fake {
     }
     fn wonders(&mut self) -> Vec<u64> {
         Vec::new()
-    }
-    fn has_pathfinding(&mut self) -> bool {
-        false
     }
     fn claim_range_on(&mut self) -> bool {
         false
@@ -324,8 +321,8 @@ impl PlaceHost for Fake {
         self.tile_terrain(t)?;
         self.citizen_connected(center, CitizenTarget::Tile(t)).then_some(0)
     }
-    fn site_safety(&mut self, t: Tile, strict: bool) -> SiteSafety {
-        if self.threats.contains(&t) {
+    fn site_safety(&mut self, t: Tile, strict: bool, access: Option<LandAccess>) -> SiteSafety {
+        if access.is_some_and(|land| self.tile_continent(t) != land.continent) || self.threats.contains(&t) {
             SiteSafety::Blocked
         } else if strict {
             strict_site(self.layout().map_flags.unwrap_or_default(), |_| false)
@@ -639,4 +636,15 @@ fn builder_reaches_across_water_only_for_shore_sites_and_the_current_tower() {
     assert!(!h.has_builder_for(tile, tower_class(2)));
     h.units[0].hit_points = 0;
     assert!(!h.has_builder_for(tile, CP_TYPE_DOCK));
+}
+
+#[test]
+fn anti_air_ignores_land_mass_but_still_checks_threats() {
+    let mut h = Fake::default();
+    let tile = [8, 9];
+    let allowed = |h: &mut Fake, class| can_build_at(h, 2, class, tile, 1, false, false, [-1, -1]);
+    assert!(!allowed(&mut h, CP_TYPE_BARRACKS));
+    assert!(allowed(&mut h, CP_TYPE_AA_GUN_88MM));
+    h.threats.insert(tile);
+    assert!(!allowed(&mut h, CP_TYPE_AA_GUN_88MM));
 }
