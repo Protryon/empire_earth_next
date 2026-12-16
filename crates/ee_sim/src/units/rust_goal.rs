@@ -2436,9 +2436,6 @@ pub enum GoalAction {
     LoadNewEmpty,
     /// `a`: a unit to load (referenced, unless listed)
     LoadAddUnit,
-    /// `a`: whether the unit is listed
-    LoadHasUnit,
-    LoadUnitCount,
     /// `a`: the index; the unit
     LoadUnitAt,
     /// the container (the result), `io.i`: the container and unit tiles, the garrison's valid flag, the unit count
