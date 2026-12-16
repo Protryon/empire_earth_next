@@ -1157,38 +1157,9 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_events(&mut self, _player: u64, owned: bool) {
         self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
     }
-    fn reset_player_state(&mut self, player: u64) {
-        self.log.push("record".to_string());
-        self.log.push("body stats_clear 0x0 0 0".to_owned());
-        self.log.push("body stats_name 0x0 0 0".to_owned());
-        self.log.push("body store_table 0x0 0 0".to_owned());
-        self.log.push("body class_count 0x0 0 0".to_owned());
-        let size = self.answer("class_count") as usize;
-        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
-        self.log.push("body class_count 0x0 0 0".to_owned());
-        for index in 0..self.answer("class_count") as usize {
-            self.log.push(format!("body upgrade_new 0x0 {} 0", index));
-        }
-        self.log.push("body tech_new 0x0 0 0".to_owned());
-        self.log.push("body tech_copy 0x0 0 0".to_owned());
-        for index in 0..crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
-            self.log.push("body atc_new 0x0 0 0".to_owned());
-            let control = self.answer("atc_new") as u64;
-            self.log.push(format!("body atc_set {:#x} {} 0", control, index));
-        }
-        let starting_citizens = self.world_long(crate::units::player_body::WORLD_STARTING_CITIZENS);
-        let mining_limit = self.world_long(crate::units::player_body::WORLD_GATHERERS_MAX);
-        self.log.push(format!("fields {starting_citizens} {mining_limit}"));
-        self.log.push("body healed_clear 0x0 0 0".to_owned());
-        self.clear_events(player, true);
-        self.log.push("record trade and buildings".to_string());
-    }
     fn graphic_effect(&mut self, _: &Self::MediaOwner, id: i64) -> u64 {
         self.log.push(format!("body effect 0x0 {} 0", id));
         self.answer("effect") as u64
-    }
-    fn media_load(&mut self, _: &Self::MediaOwner, media: u64) {
-        self.log.push(format!("body media_load {:#x} 0 0", media));
     }
     fn media_unload(&mut self, _: &Self::MediaOwner, media: u64) {
         self.log.push(format!("body media_unload {:#x} 0 0", media));
@@ -1489,17 +1460,13 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
 }
 
 #[test]
-fn reset_makes_the_groups_and_runs_the_record_in_order() {
+fn reset_releases_the_viewed_unit_after_registration() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_answers.insert("class_count", [2, 2].into());
-    w.body_answers.insert("atc_new", [0xa1, 0xa2, 0xa3, 0xa4].into());
-    w.body_answers.insert("world_long", [5, 3].into());
-    w.body_answers.insert("effect", [0xe1, 0, 0xe3].into());
     w.viewed = w.unit(0x10, 1, 7, 0);
     w.refs.insert(0x10, 1);
     w.reset_groups(PLAYER);
-    reset_after_groups(&mut w, PLAYER);
+    clear_reset_groups(&mut w, PLAYER);
     assert_eq!(w.hot_keys.len(), 20);
     assert_ne!(w.selections[0], w.selections[1]);
     assert_eq!(w.viewed, 0);
@@ -1514,38 +1481,6 @@ fn reset_makes_the_groups_and_runs_the_record_in_order() {
             format!("body set_selected {s:#x} 0 0"),
             "body unit_dereference 0x10 0 0".to_owned(),
             "body set_viewed 0x0 0 0".to_owned(),
-            "record".to_string(),
-            "body stats_clear 0x0 0 0".to_owned(),
-            "body stats_name 0x0 0 0".to_owned(),
-            "body store_table 0x0 0 0".to_owned(),
-            "body class_count 0x0 0 0".to_owned(),
-            "body upgrades_resize 0x0 2 0".to_owned(),
-            "body class_count 0x0 0 0".to_owned(),
-            "body upgrade_new 0x0 0 0".to_owned(),
-            "body upgrade_new 0x0 1 0".to_owned(),
-            "body tech_new 0x0 0 0".to_owned(),
-            "body tech_copy 0x0 0 0".to_owned(),
-            "body atc_new 0x0 0 0".to_owned(),
-            "body atc_set 0xa1 0 0".to_owned(),
-            "body atc_new 0x0 0 0".to_owned(),
-            "body atc_set 0xa2 1 0".to_owned(),
-            "body atc_new 0x0 0 0".to_owned(),
-            "body atc_set 0xa3 2 0".to_owned(),
-            "body atc_new 0x0 0 0".to_owned(),
-            "body atc_set 0xa4 3 0".to_owned(),
-            "body world_long 0x0 48 0".to_owned(),
-            "body world_long 0x0 22 0".to_owned(),
-            "fields 5 3".to_string(),
-            "body healed_clear 0x0 0 0".to_owned(),
-            "body events_clear 0x0 1 0".to_owned(),
-            "record trade and buildings".to_string(),
-            "body effect 0x0 271 0".to_owned(),
-            "body media_load 0xe1 0 0".to_owned(),
-            format!("list {:?} {:?}", PlayerList::Media, ListOp::Add(0xe1)),
-            "body effect 0x0 274 0".to_owned(),
-            "body effect 0x0 275 0".to_owned(),
-            "body media_load 0xe3 0 0".to_owned(),
-            format!("list {:?} {:?}", PlayerList::Media, ListOp::Add(0xe3)),
         ]
     );
 }
