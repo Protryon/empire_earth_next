@@ -297,18 +297,28 @@ pub mod game {
             })
         }
         fn class_type(&mut self, class: u64) -> u32 {
-            crate::units::rec::with_class(class, |c| c.unit_class().fields.mUnitType as u32).unwrap_or(0)
+            self.refs.owner.inspect(|w| {
+                crate::units::rec::ClassRef::Handle(class).resolve(w).map_or(0, |c| c.fields.mUnitType as u32)
+            })
         }
         fn unit_max_hit_points(&mut self, unit: u64) -> u32 {
-            crate::world::RecordRead::scope(|t| {
-                crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u32)
+            self.refs.owner.inspect(|w| {
+                crate::units::rec::unit_in(w, unit)
+                    .and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                    .map_or(0, |s| s.fields.mMaxHitPoints as u32)
             })
         }
         fn unit_technology(&mut self, unit: u64) -> i32 {
-            crate::units::rec::with_unit_class(unit, |_, c| c.fields.mTechnology as i32).unwrap_or(0)
+            crate::units::rec::with_unit_and_class_in(self.refs.owner, unit, |_, _, c| {
+                c.map_or(0, |c| c.fields.mTechnology as i32)
+            })
+            .unwrap_or(0)
         }
         fn unit_type(&mut self, unit: u64) -> u32 {
-            crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType as u32).unwrap_or(0)
+            crate::units::rec::with_unit_and_class_in(self.refs.owner, unit, |_, _, c| {
+                c.map_or(0, |c| c.fields.mUnitType as u32)
+            })
+            .unwrap_or(0)
         }
         fn reason_text(&mut self, text: &mut EeUWideStringObj, reason: Option<Rejection>) -> i32 {
             let label = if let Some(rejection) = reason {

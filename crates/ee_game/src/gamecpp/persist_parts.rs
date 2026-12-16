@@ -182,7 +182,7 @@ pub(super) fn ee_gamecpp_pph_load(
             }
         }
     }
-    ee_sim::units::player_diplomacy::restore_shared_sight(players(helper));
+    ee_sim::units::player_diplomacy::restore_shared_sight(owner, players(helper));
     r as i32
 }
 

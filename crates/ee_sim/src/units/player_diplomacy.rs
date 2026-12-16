@@ -57,9 +57,9 @@ impl PlayerMutation for RestoreSight<'_> {
 }
 
 #[cfg(not(test))]
-pub fn restore_shared_sight(players: &[usize]) {
+pub fn restore_shared_sight(owner: &dyn GameWorld, players: &[usize]) {
     if players.len() > 1 {
-        RestoreSight(players).apply();
+        owner.update(|w| RestoreSight(players).apply_in(w));
     }
 }
 
@@ -231,7 +231,7 @@ fn walk_sight(mut step: impl FnMut(u64) -> Option<(u64, bool)>, mut apply: impl 
 #[cfg(not(test))]
 impl Diplomacy for super::player::EeUnitsPlayerRefs<'_> {
     fn reconcile(&self, other: u64, change: TeamChange) -> bool {
-        Reconcile { other: self.resolve(other), change }.apply()
+        self.owner.update(|w| Reconcile { other: self.resolve(other), change }.apply_in(w))
     }
     fn view(&self, player: u64, toward: usize) -> View {
         self.read(Stance { player, toward })
@@ -271,18 +271,28 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs<'_> {
         );
     }
     fn store_stance(&mut self, target: usize, stance: u32) {
-        super::player_native::PlayerEdit::Stance { player: self.resolve(0), target, stance }.apply();
+        self.owner.update(|w| {
+            super::player_native::PlayerEdit::Stance { player: self.resolve(0), target, stance }.apply_in(w)
+        });
     }
     fn viewing(&self, other: u64) -> bool {
         self.read(ViewedOwner) == Some(self.resolve(other))
     }
     fn clear_view(&mut self) {
-        crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, self.resolve(0), 0, true);
+        crate::units::selection::update_selection(
+            &mut crate::units::group_host::GameGroups::for_owner(self.owner),
+            self.resolve(0),
+            0,
+            true,
+        );
     }
     fn refresh_local(&mut self, other: u64) {
         if let Some(p) = super::player::local_player(self.owner, self.resolve(0)) {
             if p == self.resolve(0) || p == self.resolve(other) {
-                super::player_body::refresh_terrain_visibility(&mut super::group_host::GameGroups, p);
+                super::player_body::refresh_terrain_visibility(
+                    &mut super::group_host::GameGroups::for_owner(self.owner),
+                    p,
+                );
             }
         }
     }

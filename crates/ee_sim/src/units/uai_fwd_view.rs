@@ -30,7 +30,7 @@ pub(super) fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
 pub(crate) fn notice_foreign(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
     let other = crate::units::cu_fwd_view::owner_in(owner, unit);
     owner.update(|w| {
-        let non_gaia = crate::world::PlayerView::from_world_handle(w, other).is_some_and(|p| p.id() != 0);
+        let non_gaia = w.player_by_handle(other).is_some_and(|p| p.raw_id() != 0);
         if non_gaia {
             crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
                 if p.saved.mCombatState == 0 {
