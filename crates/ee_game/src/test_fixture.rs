@@ -267,13 +267,23 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::goal_obj::goal_kind_at(c.h as usize) as i64
+                ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), c.h as usize) as i64
             }
         }
         Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
         Op::FxGoalGatherResource => goal_obj::gather_units(c.h).0 as i64,
-        Op::FxGoalPatrolTarget => goal_obj::invoke(c.h, ee_sim::units::rust_goal::GoalAction::PatrolTarget, (0, 0)),
-        Op::FxGoalPatrolGroup => goal_obj::invoke(c.h, ee_sim::units::rust_goal::GoalAction::PatrolGroup, (0, 0)),
+        Op::FxGoalPatrolTarget => goal_obj::invoke_in(
+            crate::sim_world::cell(),
+            c.h,
+            ee_sim::units::rust_goal::GoalAction::PatrolTarget,
+            (0, 0),
+        ),
+        Op::FxGoalPatrolGroup => goal_obj::invoke_in(
+            crate::sim_world::cell(),
+            c.h,
+            ee_sim::units::rust_goal::GoalAction::PatrolGroup,
+            (0, 0),
+        ),
         Op::FxGoalLocationAt => {
             if c.h == 0 {
                 c.f[0] = 0.0;

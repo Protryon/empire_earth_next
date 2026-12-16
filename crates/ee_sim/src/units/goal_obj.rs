@@ -27,8 +27,8 @@ pub fn goal_kind_at_in(w: &World, goal: usize) -> u8 {
 }
 
 /// A goal object's `mKind` (0 for none/stale).
-pub fn goal_kind_at(goal: usize) -> u8 {
-    goal_base(goal as u64).map_or(0, |base| base.kind)
+pub fn goal_kind_at(owner: &dyn crate::world::game_hooks::GameWorld, goal: usize) -> u8 {
+    owner.inspect(|world| goal_kind_at_in(world, goal))
 }
 
 /// A goal object's `mID` in `w` (0 for none/stale).
@@ -115,8 +115,8 @@ pub fn goal_creation_time_in(w: &World, goal: u64) -> u32 {
 }
 
 /// A goal object's `mCreationTime` (0 for none/stale).
-pub fn goal_creation_time(goal: u64) -> u32 {
-    goal_base(goal).map_or(0, |base| base.creation_time)
+pub fn goal_creation_time(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u32 {
+    owner.inspect(|world| goal_creation_time_in(world, goal))
 }
 
 /// Sets a goal object's `mAction` in `w`.

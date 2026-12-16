@@ -1252,9 +1252,13 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
             .unwrap_or_default()
     }
+    #[cfg(not(test))]
+    fn goal_type(&mut self, goal: u64) -> u8;
+    #[cfg(test)]
     fn goal_type(&mut self, goal: u64) -> u8 {
-        crate::units::goal_obj::goal_kind_at(goal as usize)
+        crate::units::goal_obj::goal_base(goal).map_or(0, |base| base.kind)
     }
+
     #[cfg(test)]
     fn cinematic(&self) -> bool {
         crate::scenario::world_views::in_cinematic()
@@ -1951,6 +1955,9 @@ pub(crate) mod game {
                 BreathWeather::CheckStorm(tile) => environment.in_snow(tile),
                 BreathWeather::MissingUnit => false,
             }
+        }
+        fn goal_type(&mut self, goal: u64) -> u8 {
+            self.records.records(|world| crate::units::goal_obj::goal_kind_at_in(world, goal as usize))
         }
         fn queued_goal_at(&mut self, unit: u64, (queue, index): (usize, usize)) -> Option<u64> {
             self.records
