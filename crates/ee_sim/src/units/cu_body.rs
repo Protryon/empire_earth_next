@@ -147,6 +147,7 @@ pub trait UnitProperties {
     fn copy_sound(&mut self, unit: u64, other: u64);
     fn set_animation_frame(&mut self, unit: u64, frame: i64);
     fn copy_animation_frame(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn patrol_remove(&mut self, unit: u64, group: u64);
     fn patrol_dereference(&mut self, unit: u64, group: u64);
 
@@ -1144,14 +1145,19 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         h.write_record(unit, Change::Field(Field::ClearBuildTargets));
         release_links(h, unit, &initial);
     }
-    let group = h.read_record(unit, Query::PatrolGroup) as u64;
-    if group != 0 {
-        h.patrol_remove(unit, group);
-        // Removal may have changed the unit's route through a callback.
-        let remaining = h.read_record(unit, Query::PatrolGroup) as u64;
-        if remaining != 0 {
-            h.patrol_dereference(unit, remaining);
-            h.write_record(unit, Change::PatrolGroup(0));
+    #[cfg(not(test))]
+    super::patrol_group::invalidate_point(h.world_owner(), unit);
+    #[cfg(test)]
+    {
+        let group = h.read_record(unit, Query::PatrolGroup) as u64;
+        if group != 0 {
+            h.patrol_remove(unit, group);
+            // Removal may have changed the unit's route through a callback.
+            let remaining = h.read_record(unit, Query::PatrolGroup) as u64;
+            if remaining != 0 {
+                h.patrol_dereference(unit, remaining);
+                h.write_record(unit, Change::PatrolGroup(0));
+            }
         }
     }
     release_links(

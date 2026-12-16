@@ -66,7 +66,7 @@ pub struct Cluster {
 /// A group handle (packed generational [`crate::ids::GroupId`]).
 pub type G = *mut EeUnitsGroup;
 
-fn raw_of(g: G) -> u64 {
+pub(super) fn raw_of(g: G) -> u64 {
     g as usize as u64
 }
 
@@ -456,6 +456,7 @@ pub trait GroupHost {
     }
     /// Append to the end of the specified list.
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
+    fn publish_finished(&mut self, group: G);
     /// the goal's `GetGoalLocation`
     fn goal_location(&mut self, goal: u64) -> [f32; 3];
     /// `delete goal`
@@ -2092,13 +2093,17 @@ pub fn clear_goal<H: GroupHost>(h: &mut H, g: G) {
     drop_goal(h, g, false);
 }
 
-fn drop_goal<H: GroupHost>(h: &mut H, g: G, reset_offsets: bool) -> u64 {
+fn delete_current_goal<H: GroupHost>(h: &mut H, g: G) {
     let goal = h.inspect(|world, _| group_in(world, g).goal);
     if goal != 0 {
         h.delete_goal(goal);
     }
+}
+
+fn drop_goal<H: GroupHost>(h: &mut H, g: G, reset_offsets: bool) {
+    delete_current_goal(h, g);
     apply_group_mutation(h, GroupOrder { group: raw_of(g), goal: Some(0), reset_offsets, ..Default::default() })
-        .expect("live group handle")
+        .expect("live group handle");
 }
 
 /// `SetGoal(goal, queued)`: the group moves together for a location goal asking for it.
@@ -2126,9 +2131,18 @@ pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool,
 
 /// `Finish()`: the goal dropped, the group (referenced) into the player's finished groups.
 pub fn finish<H: GroupHost>(h: &mut H, g: G) {
-    let player = drop_goal(h, g, false);
-    h.player_groups_push(player, GroupList::Finished, g as u64);
-    apply_group_mutation(h, HoldGroup { group: g, finished: true });
+    delete_current_goal(h, g);
+    h.publish_finished(g);
+}
+
+/// Publish only after goal destruction returns. Clearing the link, taking
+/// the list's reference and marking completion need no further callbacks.
+pub(super) fn finish_in(world: &mut World, group: G) -> u64 {
+    let gr = live_group(world, group);
+    gr.goal = 0;
+    let player = gr.player;
+    HoldGroup { group, finished: true }.apply_in(world);
+    player
 }
 
 /// `Fill(selection, sort, slot)`: emptied, idle, the selection's formation; the selection's valid living units of the

@@ -421,9 +421,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let frame = crate::units::host_fwd::unit_frame(self.world_owner(), other);
         crate::units::cu_small::set_animation_frame(self, unit, ulong(frame));
     }
-    fn patrol_remove(&mut self, unit: u64, group: u64) {
-        crate::units::patrol_group::game_remove(self.world_owner(), group, unit);
-    }
     fn patrol_dereference(&mut self, _unit: u64, group: u64) {
         crate::units::patrol_group::game_dereference(self.world_owner(), group);
     }

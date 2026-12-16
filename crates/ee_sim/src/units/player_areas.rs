@@ -95,12 +95,10 @@ pub trait Areas {
     fn merge_members(&mut self, town: u64, old: u64);
     fn group(&self, town: u64) -> u64;
     fn refresh(&mut self, town: u64);
-    fn last_point(&self, group: u64) -> u64;
-    fn remove_point(&mut self, group: u64, point: u64);
+    fn take_last_or_retain(&mut self, group: u64) -> Option<u64>;
     fn unpatrol(&mut self, point: u64);
     fn kill(&mut self, point: u64);
     fn queue_kill(&mut self, point: u64);
-    fn retain(&mut self, group: u64);
     fn release(&mut self, group: u64);
     fn next_patrol(&self, previous: u64) -> Option<(u64, u64)>;
     fn patrol_group(&self, goal: u64) -> u64;
@@ -135,17 +133,11 @@ pub trait Areas {
         }
         let group = self.group(old);
         if group != 0 {
-            loop {
-                let point = self.last_point(group);
-                if point == 0 {
-                    break;
-                }
-                self.remove_point(group, point);
+            while let Some(point) = self.take_last_or_retain(group) {
                 self.unpatrol(point);
                 self.kill(point);
                 self.queue_kill(point);
             }
-            self.retain(group);
         }
         self.delete(Town, old);
         group

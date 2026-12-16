@@ -104,7 +104,7 @@ fn adjacent(points: &[u64], index: Option<usize>, direction: Direction, looped: 
 
 /// File reads can fail after any word. A missing count retains the old
 /// points and a missing counter must not advance the saved ID floor.
-struct RestoredRoute {
+pub(super) struct RestoredRoute {
     fields: GroupFields,
     points: Option<Vec<u64>>,
     floor: u32,
@@ -165,11 +165,22 @@ impl RestoredRoute {
     }
 }
 
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for RestoredRoute {
-    type Output = (u64, i32);
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        self.install(world.patrol_groups_mut())
+impl RestoredRoute {
+    /// Publication transfers the loader's reference to the player list. A
+    /// partial route still belongs to the loader until its callbacks finish.
+    pub(super) fn publish(self, world: &mut crate::World, player: u64) -> Result<(), (u64, i32)> {
+        let (group, status) = self.install(world.patrol_groups_mut());
+        if status != OK {
+            return Err((group, status));
+        }
+        let lists = world
+            .player_by_handle_mut(player)
+            .expect("live patrol owner")
+            .lists
+            .as_deref_mut()
+            .expect("live player lists");
+        lists[super::player_lists::PlayerList::Patrols].push(group);
+        Ok(())
     }
 }
 
@@ -329,13 +340,6 @@ impl<F: FnOnce(&crate::World) -> Option<PatrolGroupId>> PlayerMutation for Retai
     }
 }
 
-pub(crate) fn reference_matching(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>,
-) -> Option<PatrolGroupId> {
-    owner.update(|w| RetainRoute(select).apply_in(w))
-}
-
 /// The route stays visible while its points detach. Reentrant releases
 /// can still wrap the counter, but cannot retire it twice.
 struct ReleaseRoute(PatrolGroupId);
@@ -393,11 +397,6 @@ pub(super) fn new_group_in(pg: &mut PatrolGroups) -> u64 {
         fields: GroupFields { id: pg.take_id(), is_loop: false, is_town_patrol: false },
     };
     pg.alloc(g).to_raw()
-}
-
-/// `Reference()`
-pub fn reference(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) {
-    reference_matching(owner, |_| PatrolGroupId::from_raw(group)).expect("live patrol group handle");
 }
 
 /// `Dereference()`: at 0 the destructor's body (`~EEPPatrolGroup`), then the object freed; true when freed. A
@@ -808,23 +807,58 @@ pub fn game_insert_at(
     run_edit(owner, group, RouteEdit::Single, Resume::Created { after, unit });
 }
 
-/// `GetLast()` (0: none)
-#[cfg(not(test))]
-pub(super) fn last_in(groups: &PatrolGroups, group: u64) -> u64 {
-    groups.get_raw(group).and_then(|g| g.points.last().copied()).unwrap_or(0)
+/// Remove one point in the town merge walk. The last iteration
+/// holds the emptied route before the old town can release it.
+pub(super) fn take_last_or_retain(world: &mut crate::World, group: u64) -> Option<u64> {
+    let route = world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group");
+    let Some(point) = route.points.last().copied().filter(|&unit| unit != 0) else {
+        route.retain();
+        return None;
+    };
+    remove_point(world, group, point);
+    Some(point)
 }
 
-/// `RemoveUnit(unit)` (the last point gone releases the group from its player)
-#[cfg(not(test))]
-pub fn game_remove(owner: &dyn crate::world::game_hooks::GameWorld, group: u64, unit: u64) {
-    owner.update(|w| remove_point(w, group, unit));
+/// Invalidation removes the point and drops its reference together.
+/// If the last reference owns other points, the old group remains visible
+/// until all detach and kill callbacks have returned.
+impl super::step::UnitStep<'_> {
+    fn remove_patrol(self) -> Option<(PatrolGroupId, Vec<u64>)> {
+        let key = self.key?;
+        let group = self.world.units().get(key)?.complex.mPatrolGroup?;
+        remove_point(self.world, group.to_raw(), self.handle);
+        if let Some(points) = ReleaseRoute(group).apply_in(self.world) {
+            if !points.is_empty() {
+                return Some((group, points));
+            }
+        }
+        self.world.units_mut().get_mut(key)?.complex.mPatrolGroup = None;
+        None
+    }
 }
 
-/// `Load(major, minor, file)`: the first read error
 #[cfg(not(test))]
-pub fn game_load(owner: &dyn crate::world::game_hooks::GameWorld, major: u32, minor: u32, file: u64) -> (u64, i32) {
-    let restored = RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { owner, file });
-    owner.update(|w| restored.apply_in(w))
+pub(super) fn invalidate_point(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    use super::step::UnitStep;
+    let Some((group, points)) = UnitStep::for_owner(owner, unit, |step| step.remove_patrol()) else { return };
+    detach_points(points, &mut Ffi::new(owner));
+    UnitStep::for_owner(owner, unit, |step| {
+        RetireRoute(group).apply_in(step.world);
+        if let Some(point) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
+            point.complex.mPatrolGroup = None;
+        }
+    });
+}
+
+/// Read the route outside the archive borrow, including partial records.
+#[cfg(not(test))]
+pub(super) fn read_route(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    major: u32,
+    minor: u32,
+    file: u64,
+) -> RestoredRoute {
+    RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { owner, file })
 }
 
 /// `Save(major, minor, file)`: the first write error

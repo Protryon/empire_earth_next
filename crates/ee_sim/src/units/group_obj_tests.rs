@@ -239,6 +239,10 @@ impl GroupHost for World {
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
     }
+    fn publish_finished(&mut self, group: G) {
+        let player = self.update_world(|world| finish_in(world, group));
+        self.player_groups_push(player, GroupList::Finished, raw_of(group));
+    }
     fn goal_location(&mut self, _goal: u64) -> [f32; 3] {
         [9.5, 3.25, 0.0]
     }
