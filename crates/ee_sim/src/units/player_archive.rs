@@ -58,9 +58,13 @@ impl PlayerMutation for UpgradeRecord {
 
 impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
     type Records<'w> = PlayerFile<&'w mut crate::World, &'w mut EeUnitsQueued>;
-    fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R {
+    fn record_phase<R>(
+        &mut self,
+        commit: QueueCommit,
+        phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R,
+    ) -> R {
         self.owner.update(|world| {
-            record_section(world, self.player, &mut self.queued, |world, saved, queue| {
+            record_section(world, self.player, &mut self.queued, commit, |world, saved, queue| {
                 let mut records =
                     PlayerFile { owner: world, queued: queue, player: self.player, file: self.file, dummy: self.dummy };
                 let result = phase(&mut records, saved);
