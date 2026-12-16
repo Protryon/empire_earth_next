@@ -11,7 +11,6 @@ use ee_render::dx7::gx::{RawGx, RawHost};
 use ee_render::dx7::surfobj::EeDx7Surface;
 use ee_render::ge::cppobj::{CppScreen, CppSurface};
 
-use crate::gamecpp::rast::screen_clear_rect;
 use crate::gamecpp::records;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_render::gfx::mouse_frame::EeGfxMouseSurfaces;
@@ -60,8 +59,6 @@ pub(crate) fn rs(rasterizer: usize, screen: u32) -> crate::gamecpp::rast::Rast {
     crate::gamecpp::rast::rast_of(rasterizer as *mut c_void, screen)
 }
 
-const BLACK_RGB: [f32; 3] = [0.0, 0.0, 0.0];
-
 // ---- the graphics thread's (rts graphics.rs GraphicsCpp)
 
 /// `inRasterizer->GetScreen(inScreen)` restored.
@@ -86,7 +83,7 @@ pub fn raster_clear_view(rasterizer: usize, screen: u32) {
 }
 /// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
 pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) {
-    rs(rasterizer, screen).dx7().clear(screen_clear_rect(right, bottom), BLACK_RGB, screen);
+    rs(rasterizer, screen).clear_black(&GeRectangle { bottom, left: 0.0, right, top: 0.0 });
 }
 /// `BeginScene(inSurface, inScreen)`.
 pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
@@ -94,7 +91,7 @@ pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
 }
 /// Finish the scene on the selected screen.
 pub fn raster_end(rasterizer: usize, screen: u32) -> i32 {
-    rs(rasterizer, screen).dx7().end_scene(screen)
+    rs(rasterizer, screen).end_scene()
 }
 /// `ShowScene(inScreen)`.
 pub fn raster_show(rasterizer: usize, screen: u32) -> i32 {

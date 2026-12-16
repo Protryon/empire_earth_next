@@ -91,68 +91,32 @@ pub(crate) fn rast_on(screen: u32) -> Rast {
     Rast { dx7, ge, screen }
 }
 
-enum RastCmd<'a> {
-    ReadScreen(Rast, &'a mut dyn FnMut(&EeGeRastScreen)),
-    SetScreenState(Rast, EeGeRastState, isize),
-    GetVal(Rast, EeGeRastVal),
-    Activate(Rast),
-    SetScreenId(Rast, u32),
-    TexStage(usize, TexStage, u32),
-    TexMipBias(usize, f32),
-}
-
-fn exec(cmd: RastCmd<'_>) -> isize {
-    // SAFETY: live rasterizer/texture/terrain-mesh objects owned by the game globals
-    unsafe {
-        match cmd {
-            RastCmd::ReadScreen(r, read) => {
-                read((*r.ge).screen(r.screen));
-                0
-            }
-            RastCmd::SetScreenState(r, state, value) => {
-                (*r.ge).screen_mut(r.screen).set_state(state, value);
-                0
-            }
-            RastCmd::GetVal(r, val) => ee_ge_rast_get(r.ge, val),
-            RastCmd::Activate(r) => ee_render::ge::rastobj::EeGeRasterizer::activate(r.ge) as isize,
-            RastCmd::SetScreenId(r, id) => {
-                ee_ge_rast_set(r.ge, EeGeRastVal::ScreenId, id as isize);
-                0
-            }
-            RastCmd::TexStage(tex, field, mode) => {
-                ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(tex), field, mode);
-                0
-            }
-            RastCmd::TexMipBias(tex, bias) => {
-                ee_ge_tex_set_stage_bias(cppobj::counted::<EeGeTexture>(tex), bias);
-                0
-            }
-        }
-    }
-}
-
 impl Rast {
-    pub(crate) fn dx7(&self) -> &EeDx7Rasterizer {
+    /// The DX7 rasterizer, borrowed for one call.
+    fn with_dx7<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer) -> R) -> R {
         assert!(!self.dx7.is_null(), "rasterizer not initialized");
-        super::records::ref_of(self.dx7)
+        // SAFETY: `gRasterizer`'s DX7 object lives from the start-up to the shutdown; the borrow ends with the call
+        f(unsafe { &mut *self.dx7 })
     }
 
-    fn update_dx7(self, update: impl FnOnce(&mut EeDx7Rasterizer)) {
-        assert!(!self.dx7.is_null(), "rasterizer not initialized");
-        update(super::records::ref_mut(self.dx7));
+    /// The GE rasterizer, borrowed for one call (a screen record borrowed from it cannot outlive the call nor be
+    /// kept across a deactivation).
+    fn with_base<R>(self, f: impl FnOnce(&mut EeGeRasterizer) -> R) -> R {
+        assert!(!self.ge.is_null(), "rasterizer not initialized");
+        // SAFETY: as `with_dx7`: `gRasterizer`'s GE object, borrowed for the call
+        f(unsafe { &mut *self.ge })
     }
-    /// Copy just the requested field. A screen borrow cannot outlive the
-    /// command or be retained across a callback that deactivates the rasterizer.
+
+    /// Copy just the requested field of the screen's record.
     fn read_screen<T: Copy>(self, field: fn(&EeGeRastScreen) -> T) -> T {
-        let mut value = None;
-        exec(RastCmd::ReadScreen(self, &mut |screen| value = Some(field(screen))));
-        value.expect("ReadScreen always runs its reader")
+        self.with_base(|base| field(base.screen(self.screen)))
     }
     fn set_screen_state(self, state: EeGeRastState, value: isize) {
-        exec(RastCmd::SetScreenState(self, state, value));
+        self.with_base(|base| base.screen_mut(self.screen).set_state(state, value));
     }
     fn get_val(self, val: EeGeRastVal) -> isize {
-        exec(RastCmd::GetVal(self, val))
+        // SAFETY: `gRasterizer`'s GE object (as `with_base`)
+        self.with_base(|base| unsafe { ee_ge_rast_get(base, val) })
     }
     #[cfg(not(test))]
     pub(crate) fn frames_per_second(self) -> f32 {
@@ -184,23 +148,24 @@ impl Rast {
     }
     /// `ShowScene`.
     pub(crate) fn show_scene(self) -> i32 {
-        let mut result = 0;
-        self.update_dx7(|d| result = d.show_scene(self.screen));
-        result
+        self.with_dx7(|d| d.show_scene(self.screen))
     }
     /// `BeginScene(target)`: `target` is the render target's `GESurface*`.
     pub(crate) fn begin_scene(self, target: *mut c_void) -> i32 {
-        let mut result = 0;
-        self.update_dx7(|d| result = d.begin_scene(target, self.screen));
-        result
+        self.with_dx7(|d| d.begin_scene(target, self.screen))
     }
     /// `Activate`.
     pub(crate) fn activate(self) -> i64 {
-        exec(RastCmd::Activate(self)) as i64
+        // SAFETY: `gRasterizer`'s GE object (as `with_base`)
+        self.with_base(|base| unsafe { EeGeRasterizer::activate(base) }) as i64
+    }
+    /// `EndScene`.
+    pub(crate) fn end_scene(self) -> i32 {
+        self.with_dx7(|d| d.end_scene(self.screen))
     }
     /// `Deactivate`.
     pub(crate) fn deactivate(self) {
-        self.update_dx7(EeDx7Rasterizer::deactivate);
+        self.with_dx7(EeDx7Rasterizer::deactivate);
     }
     /// `GetIsActivated`.
     pub(crate) fn is_activated(self) -> bool {
@@ -238,27 +203,28 @@ impl Rast {
     }
     /// `GetTotalVideoMemory(screen)`: the bytes, None when the card's memory cannot be read.
     pub(crate) fn total_video_memory(self) -> Option<u32> {
-        self.dx7().total_video_memory(self.screen).ok()
+        self.with_dx7(|d| d.total_video_memory(self.screen).ok())
     }
     /// `SetScreenID`.
     pub(crate) fn set_screen_id(self, id: u32) {
-        exec(RastCmd::SetScreenId(self, id));
+        // SAFETY: as `get_val`
+        self.with_base(|base| unsafe { ee_ge_rast_set(base, EeGeRastVal::ScreenId, id as isize) });
     }
     /// `ClearZBuffer(z, rectangle)`.
     pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {
-        self.dx7().clear_z(clear_rect(rectangle), z, self.screen);
+        self.with_dx7(|d| d.clear_z(clear_rect(rectangle), z, self.screen));
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)`.
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
-        self.dx7().clear(clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen);
+        self.with_dx7(|d| d.clear(clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
     }
     /// `GetCanModulateTextureAlpha` (the card flags' first).
     pub(crate) fn can_modulate_alpha(self) -> bool {
-        self.dx7().can_modulate_texture_alpha(self.screen)
+        self.with_dx7(|d| d.can_modulate_texture_alpha(self.screen))
     }
     /// `SetViewport(viewport)`.
     pub(crate) fn set_viewport(self, viewport: &GeViewport) {
-        self.update_dx7(|d| d.set_viewport(viewport, self.screen));
+        self.with_dx7(|d| d.set_viewport(viewport, self.screen));
     }
     /// Copy the active screen bounds for pointer hit testing.
     #[cfg_attr(test, allow(dead_code))]
@@ -312,11 +278,6 @@ pub(crate) fn clear_rect(r: &GeRectangle) -> [f32; 4] {
     [r.left, r.top, r.right, r.bottom]
 }
 
-/// `GERectangle(0, 0, inRight, inBottom)` as the rasterizer's clear takes it (left, top, right, bottom).
-pub(crate) fn screen_clear_rect(right: f32, bottom: f32) -> [f32; 4] {
-    clear_rect(&GeRectangle { bottom, left: 0.0, right, top: 0.0 })
-}
-
 fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
     super::records::at_head_mut(viewport as usize, 0)
 }
@@ -341,12 +302,14 @@ pub(crate) fn rear_clipping(viewport: *const GeViewport) -> f32 {
 
 /// `texture->SetStage<Field>Mode(mode, -1)`.
 pub(crate) fn tex_stage(texture: usize, field: TexStage, mode: i64) {
-    exec(RastCmd::TexStage(texture, field, mode as u32));
+    // SAFETY: a live texture of the game's (its reference-counted object)
+    unsafe { ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(texture), field, mode as u32) };
 }
 
 /// `texture->SetStageMipMapBias(bias, -1)`.
 pub(crate) fn tex_mip_bias(texture: usize, bias: f32) {
-    exec(RastCmd::TexMipBias(texture, bias));
+    // SAFETY: as `tex_stage`
+    unsafe { ee_ge_tex_set_stage_bias(cppobj::counted::<EeGeTexture>(texture), bias) };
 }
 
 /// `texture->Reference()`.
@@ -453,6 +416,7 @@ mod tests {
     fn the_screen_clear_is_the_whole_screen() {
         // rts::ge_direct raster_clear_rect (the boxed WON lobby's letterbox): GERectangle(0, 0, inRight, inBottom),
         // not the zero-height [bottom, 0, right, 0] that the direct call took after ee_dx7r_clear's reorder went
-        assert_eq!(screen_clear_rect(640.0, 480.0), [0.0, 0.0, 640.0, 480.0]);
+        let screen = GeRectangle { bottom: 480.0, left: 0.0, right: 640.0, top: 0.0 };
+        assert_eq!(clear_rect(&screen), [0.0, 0.0, 640.0, 480.0]);
     }
 }
