@@ -636,7 +636,7 @@ impl PlayerHost for Game<'_> {
         self.ctx().edit_fields_in(self.owner, f)
     }
     fn behavior_float(&mut self, i: i32) -> f32 {
-        ee_data::tables::cp_behavior(i as usize).mFloatValue
+        self.ctx.session.data().cp_behavior(i as usize).mFloatValue
     }
     fn base_population_limit(&mut self) -> i32 {
         super::player_world::base_population_limit(self.owner, self.ctx.player)

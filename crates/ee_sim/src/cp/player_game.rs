@@ -259,27 +259,6 @@ fn land_building_in(owner: &dyn crate::world::game_hooks::GameWorld, key: impl I
 fn init_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
     let ctx = ctx_of_in(owner, player);
     let player_id = ctx.player_id;
-    let behaviors_guard = ee_data::tables::cp_behaviors();
-    let behaviors: [super::init::EeCpBehavior; super::init::EE_CP_BEHAVIORS] = std::array::from_fn(|i| {
-        let b = behaviors_guard[i];
-        super::init::EeCpBehavior {
-            unused1: b.mUnused1,
-            index: b.mIndex,
-            i1_min: b.mIntValue1Min,
-            i1_max: b.mIntValue1Max,
-            i1: b.mIntValue1,
-            i2_min: b.mIntValue2Min,
-            i2_max: b.mIntValue2Max,
-            i2: b.mIntValue2,
-            unused2: b.mUnused2,
-            float_min: b.mFloatSliderMin,
-            float_max: b.mFloatSliderMax,
-            float_scale: b.mFloatSliderScale,
-            fv: b.mFloatValue,
-            settable: b.mIsSettable,
-        }
-    });
-    drop(behaviors_guard);
     let difficulty = ctx.lobby_options().mDifficulty;
     let level = crate::tech::civ::rules()
         .game_options
@@ -288,12 +267,13 @@ fn init_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
         .map_or(difficulty as i32, |d| d.ai_level as i32);
     crate::ai::personality::initialize_trace(&ctx.session);
     let cheat = ctx.session.switches().cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
+    let data = ctx.session.data();
     // The settings and cheat lookups above may access the World.
     owner
         .update(|world| {
             crate::units::player::with_player_mut_in(world, player, |pl| {
                 let cp_state = pl.computer_mut().expect("ee_sim::cp: computer player");
-                super::init::init(&mut cp_state.fields, &behaviors, level, player_id as u32, cheat);
+                super::init::init(&mut cp_state.fields, &data.cp_behaviors, level, player_id as u32, cheat);
                 cp_state.fields.mLists = Some(Box::default());
                 cp_state.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
                 // `mComputerPlayer = this` (the `EEPlayer` base is at offset 0: EEWorldLayout.cpp checks it)
