@@ -1110,7 +1110,9 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         }
         super::app_direct_ops::tech_apply_saved(tree);
         let mut start = 0;
-        while let Some(next) = ee_sim::units::player_upgrades::next_upgrade(owner, pl as u64, start) {
+        while let Some(next) = owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::units::player_upgrades::next_upgrade(world, pl as u64, start)
+        }) {
             super::app_direct::upgrade_hit_points(owner, next.upgrade as P, i64::from(next.unit_type), next.factor, pl);
             start = next.index + 1;
         }
@@ -1298,7 +1300,8 @@ pub fn ee_gamecpp_world_set_count(
             crate::civilization::ee_gamecpp_civ_apply_level21(owner, pl as u64);
         }
     }
-    super::player_hosts::share_bonus(owner, false);
+    #[cfg(not(test))]
+    owner.update(|world| ee_sim::units::player_units::share_bonus_in(world, false));
 }
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).

@@ -1542,12 +1542,7 @@ pub struct ShareView {
 }
 
 /// Apply or withdraw the current wonder bonus in one player roster edit.
-#[cfg(not(test))]
-pub fn share_bonus(owner: &dyn crate::world::game_hooks::GameWorld, remove: bool) {
-    owner.update(|w| share_bonus_in(w, remove));
-}
-
-pub(super) fn share_bonus_in(world: &mut crate::World, remove: bool) {
+pub fn share_bonus_in(world: &mut crate::World, remove: bool) {
     let Some(view) = crate::world::WorldView::from_world(world) else { return };
     let players = view.num_players() as usize;
     if players == 0 {

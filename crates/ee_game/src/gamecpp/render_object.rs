@@ -60,8 +60,11 @@ fn scaffolding_model(owner: &crate::sim_world::WorldCell, class: P, player: usiz
     let Some(scaffolding) = super::records::uc_links(class).mScaffoldingClass else {
         return 0;
     };
-    let upgrade = super::records::player_upgrade(owner, super::records::g_player(player), u32::from(scaffolding.raw()));
-    super::records::stats_links(upgrade).mModel.raw()
+    owner.inspect(std::panic::Location::caller(), |world| {
+        let Some(owner) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.player(player)) else { return 0 };
+        let upgrade = ee_sim::units::player_upgrades::at(world, owner.handle(), usize::from(scaffolding.raw()));
+        world.upgrade(upgrade).map_or(0, |u| u.links.mModel.raw())
+    })
 }
 
 /// A render unit of the pool by its head (the fill's `out`).
@@ -1309,7 +1312,7 @@ fn fill_ghost_records(owner: &crate::sim_world::WorldCell, session: &ee_sim::wor
     for obj in ee_sim::app::ghosts::draw_records(owner, &session.ghost_units) {
         let g = &obj.fields;
         let class = obj.class.handle as P;
-        let upgrade = super::records::player_upgrade(owner, g.mPlayer.raw(), obj.class.kind as u32);
+        let upgrade = obj.upgrade as P;
         let source = super::records::stats_links(upgrade).mModel.raw();
         record.unit.head.source = source as u64;
         super::media_load(source, true);
