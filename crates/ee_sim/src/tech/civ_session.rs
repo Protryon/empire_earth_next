@@ -244,30 +244,25 @@ impl Session<'_> {
     }
 
     fn walk_type(&self, player: i32, unit: i64, mut visit: impl FnMut(u64)) {
-        let player = self.player(player);
-        let mut current = 0;
-        // A sight callback can relink the list. Scan only to the next
-        // matching unit, then resume from its live successor.
-        while let Some(next) = self.owner.inspect(|w| {
-            let mut previous = current;
-            loop {
-                let handle = crate::units::player_units::next_unit_in(w, player, previous)?;
-                if handle == 0 {
-                    return None;
-                }
-                let kind = w
-                    .units()
-                    .get_by_handle(handle)
-                    .and_then(|u| w.class(u.unit.mUnitClass?))
-                    .map_or(0, |c| c.fields.mUnitType);
+        use crate::units::player_units::UnitQuery;
+
+        let matching = |w: &crate::World, mut handle: u64| {
+            while let Some(row) = w.units().get_by_handle(handle) {
+                let kind = row.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mUnitType);
                 if kind == unit as u32 {
                     return Some(handle);
                 }
-                previous = handle;
+                handle = w.units().handle_of_opt(row.rts.mNext);
             }
-        }) {
-            visit(next);
-            current = next;
+            None
+        };
+        // Resolve the slot and scan the head together. Sight callbacks can
+        // relink the list, so follow the live successor only after each visit.
+        let (player, mut next) =
+            self.read(player, |w, p| (p.as_handle(), matching(w, p.objects.mFirstUnit.raw() as u64)));
+        while let Some(previous) = next {
+            visit(previous);
+            next = UnitQuery::Next { player, previous }.read_for(self.owner, matching).flatten();
         }
     }
 

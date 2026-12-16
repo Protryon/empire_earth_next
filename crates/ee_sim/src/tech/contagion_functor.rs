@@ -198,6 +198,7 @@ impl ContagionFunctor {
 }
 
 use crate::ids::UnitId;
+use crate::units::step::UnitStep;
 use crate::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 use crate::World;
 
@@ -215,8 +216,12 @@ struct Victim {
 }
 
 impl Victim {
+    #[cfg(test)]
     fn read(world: &World, unit: u64) -> Option<Self> {
-        let key = world.units().id_of_handle(unit)?;
+        Self::resolve(world, world.units().id_of_handle(unit)?)
+    }
+
+    fn resolve(world: &World, key: UnitId) -> Option<Self> {
         Some(Self { key, complex: world.units().get(key)?.unit.mComplexUnit })
     }
 
@@ -307,9 +312,13 @@ impl ContagionFunctor {
         }
     }
 
-    pub(super) fn apply_in(self, world: &mut World, unit: u64) -> Option<Tick> {
+    pub(super) fn apply_step(self, step: UnitStep<'_>) -> Option<Tick> {
+        let victim = Victim::resolve(step.world, step.key?)?;
+        self.tick_in(step.world, step.handle, victim)
+    }
+
+    fn tick_in(self, world: &mut World, unit: u64, victim: Victim) -> Option<Tick> {
         let kind = self.fields.mKind;
-        let victim = Victim::read(world, unit)?;
         if kind == EE_CALAMITY_FUNCTOR_FIRE {
             if let Some(cx) = victim.complex.and_then(|id| world.units_mut().get_mut(id)) {
                 cx.complex.mIsDeletable = false;
@@ -455,11 +464,10 @@ mod live {
         pub fn infect(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
             // CONT records append to the capture stream only. They precede
             // any graphic output from this same infection.
-            let Some((victim, after)) = owner.update(|world| {
-                let victim = Victim::read(world, unit)?;
-                let id = world.units().get(victim.key)?.rts.mUnitID;
-                world.contagion_event(ContagionEvent::Infect { id });
-                Some((victim, self.infect_in(world, victim, unit, cast)))
+            let Some((victim, after)) = UnitStep::for_owner(owner, unit, |step| {
+                let victim = Victim::resolve(step.world, step.key?)?;
+                step.world.contagion_event(ContagionEvent::Infect { id: step.id });
+                Some((victim, self.infect_in(step.world, victim, step.handle, cast)))
             }) else {
                 return;
             };
@@ -500,17 +508,16 @@ mod live {
         }
 
         pub(in crate::tech) fn cure_marked(self, owner: &dyn GameWorld, unit: u64, flags: u32) {
-            let Some((victim, (cx, alive))) = owner.update(|world| {
-                if flags != 0 {
-                    crate::tech::contagion_store::mark(world.units_mut(), unit, flags, false);
+            let Some((victim, (cx, alive))) = UnitStep::for_owner(owner, unit, |step| {
+                let victim = Victim::resolve(step.world, step.key?)?;
+                if let Some(cx) = victim.complex.filter(|_| flags != 0) {
+                    crate::tech::contagion_store::mark_complex(step.world.units_mut(), cx, flags, false);
                 }
                 if matches!(self.fields.mKind, EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_AREA) {
                     return None;
                 }
-                let victim = Victim::read(world, unit)?;
-                let id = world.units().get(victim.key)?.rts.mUnitID;
-                world.contagion_event(ContagionEvent::Cure { id });
-                Some((victim, self.cure_in(world, victim)?))
+                step.world.contagion_event(ContagionEvent::Cure { id: step.id });
+                Some((victim, self.cure_in(step.world, victim)?))
             }) else {
                 return;
             };
@@ -529,7 +536,7 @@ mod live {
         /// Apply one standalone tick. The manager already holds the World
         /// when selecting a victim and calls the two phases directly.
         pub fn apply(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
-            if let Some(tick) = owner.update(|world| self.apply_in(world, unit)) {
+            if let Some(tick) = UnitStep::for_owner(owner, unit, |step| self.apply_step(step)) {
                 self.finish_tick(owner, cast, tick);
             }
         }
