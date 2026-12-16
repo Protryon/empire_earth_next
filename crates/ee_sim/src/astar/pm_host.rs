@@ -216,11 +216,20 @@ pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
 }
 
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
-fn unit_id(owner: &dyn crate::world::game_hooks::GameWorld, h: u64) -> u32 {
-    let id = rec::with_unit_in(owner, h, |u| u.rts.mUnitID).unwrap_or(u32::MAX);
-    if id == u32::MAX {
-        report_missing(owner, h);
-    }
+fn unit_id(owner: &dyn crate::world::game_hooks::GameWorld, h: u64, retain: bool) -> u32 {
+    let (id, missing) = crate::units::step::UnitStep::for_owner(owner, h, |step| {
+        let id = if step.key.is_some() { step.id } else { EE_PATH_NO_UNIT };
+        let missing = MissingUnit::record(step.world, (id == EE_PATH_NO_UNIT).then_some(h));
+        #[cfg(not(test))]
+        if retain {
+            let mut step = step;
+            step.retain();
+        }
+        #[cfg(test)]
+        let _ = retain;
+        (id, missing)
+    });
+    missing.emit();
     id
 }
 
@@ -228,10 +237,21 @@ pub(super) fn unit_id_in(world: &crate::World, h: u64) -> u32 {
     world.units().get_by_handle(h).map_or(u32::MAX, |u| u.rts.mUnitID)
 }
 
-pub(super) fn report_missing(owner: &dyn GameWorld, h: u64) {
-    let reported = owner.update(|world| std::mem::replace(&mut world.reported_missing_path_unit, true));
-    if !reported {
-        eprintln!("EE-HANDLE: a handle to a unit without an id ({h:#x}): it resolves to nothing");
+/// Claim the world's once-only diagnostic alongside the lookup. Write to
+/// stderr only after returning the machine and releasing the world.
+pub(super) struct MissingUnit(Option<u64>);
+impl MissingUnit {
+    pub(super) fn record(world: &mut crate::World, handle: Option<u64>) -> Self {
+        let first = handle.filter(|h| *h != 0 && !world.reported_missing_path_unit);
+        if first.is_some() {
+            world.reported_missing_path_unit = true;
+        }
+        Self(first)
+    }
+    pub(super) fn emit(self) {
+        if let Some(h) = self.0 {
+            eprintln!("EE-HANDLE: a handle to a unit without an id ({h:#x}): it resolves to nothing");
+        }
     }
 }
 
@@ -403,7 +423,7 @@ pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) ->
 /// The manager's world reads and unit updates. Unit path callbacks may
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
-    fn path_unit_id(&mut self, unit: u64) -> u32;
+    fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32;
     fn resolve_unit(&mut self, id: u32) -> u64;
     fn unit_reference(&mut self, unit: u64, add: bool);
     fn rebuild_regions(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool;
@@ -423,8 +443,8 @@ pub trait PathUnits {
     fn path_done(&mut self, unit: u64);
 }
 impl PathUnits for PathServices<'_> {
-    fn path_unit_id(&mut self, unit: u64) -> u32 {
-        unit_id(self.owner, unit)
+    fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32 {
+        unit_id(self.owner, unit, retain)
     }
     fn resolve_unit(&mut self, id: u32) -> u64 {
         if id == u32::MAX {
@@ -461,12 +481,13 @@ impl PathUnits for PathServices<'_> {
         rec::with_unit_in(self.owner, unit, |u| PathPosition::read(u, points)).unwrap_or_default()
     }
     fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest> {
-        let request = crate::units::step::UnitStep::for_owner(self.owner, unit, |step| {
-            TileRequest::prepare(step.world, step.key, to, graph)
+        let (request, missing) = crate::units::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let request = TileRequest::prepare(step.world, step.key, to, graph)?;
+            let missing =
+                MissingUnit::record(step.world, matches!(request.history, Some((EE_PATH_NO_UNIT, _))).then_some(unit));
+            Some((request, missing))
         })?;
-        if matches!(request.history, Some((EE_PATH_NO_UNIT, _))) {
-            report_missing(self.owner, unit);
-        }
+        missing.emit();
         Some(request)
     }
     fn drop_path(&mut self, unit: u64) {
@@ -609,6 +630,17 @@ mod tests {
         assert_eq!(request.to, (3, -2));
         assert_eq!(request.history, None);
         assert_eq!(world.units().get(id).unwrap().complex.mNumPathRequests, 1);
+    }
+
+    #[test]
+    fn a_missing_path_unit_is_reported_once_per_world() {
+        let mut first = crate::World::new();
+        let mut second = crate::World::new();
+        assert_eq!(MissingUnit::record(&mut first, None).0, None);
+        assert_eq!(MissingUnit::record(&mut first, Some(0)).0, None);
+        assert_eq!(MissingUnit::record(&mut first, Some(7)).0, Some(7));
+        assert_eq!(MissingUnit::record(&mut first, Some(8)).0, None);
+        assert_eq!(MissingUnit::record(&mut second, Some(8)).0, Some(8));
     }
 
     #[test]

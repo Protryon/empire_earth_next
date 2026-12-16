@@ -112,16 +112,22 @@ pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
     with_request(owner, h, PathRequest::record).expect("live path request handle")
 }
 
-/// `Reference()`.
-pub fn reference(owner: &dyn GameWorld, h: u64) {
-    if h != 0 {
-        owner.update(|w| reference_in(w, h));
-    }
+/// The path manager can replace the node's reference in one arena edit.
+/// Keep release before retain, including for a stale or null handle.
+pub(super) fn replace_reference(owner: &dyn GameWorld, previous: u64, next: u64) {
+    owner.update(|world| {
+        if previous != 0 {
+            release_in(world, previous);
+        }
+        if next != 0 {
+            reference_in(world, next);
+        }
+    });
 }
 
 /// `Dereference()`: freed at the last reference.
 pub fn dereference(owner: &dyn GameWorld, h: u64) {
-    owner.update(|w| release_in(w, h));
+    replace_reference(owner, h, 0);
 }
 
 /// A found graph path's tiles, its summed length; done (`RequestUnitPaths`' request half).
@@ -353,7 +359,7 @@ mod tests {
         let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let shared = new(session, 1, 1, [0, 0], [1, 1], &[true; 17]);
         let unique = new(session, 2, 1, [0, 0], [1, 1], &[true; 17]);
-        reference(session, shared);
+        replace_reference(session, 0, shared);
         session.update(|world| {
             release_in(world, unique);
             release_in(world, unique);
@@ -366,10 +372,25 @@ mod tests {
     }
 
     #[test]
+    fn replacing_a_request_moves_only_the_node_reference() {
+        let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let old = new(owner, 1, 1, [0, 0], [1, 1], &[true; 17]);
+        let next = new(owner, 2, 1, [0, 0], [2, 2], &[true; 17]);
+        replace_reference(owner, 0, old);
+        replace_reference(owner, old, next);
+        assert_eq!(references(owner, old), Some(1));
+        assert_eq!(references(owner, next), Some(2));
+        replace_reference(owner, next, 0);
+        assert_eq!(references(owner, next), Some(1));
+        dereference(owner, old);
+        dereference(owner, next);
+    }
+
+    #[test]
     fn the_path_set_marks_it_done_and_the_tiles_read_back() {
         let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let h = new(session, 1, 1, [0, 0], [9, 9], &[true; 17]);
-        reference(session, h);
+        replace_reference(session, 0, h);
         set_path(session, h, &[(1, 1), (5, 6), (9, 9)], 42);
         assert!(is_done(session, h));
         assert_eq!(path_tiles(session, h), vec![[1, 1], [5, 6], [9, 9]]);

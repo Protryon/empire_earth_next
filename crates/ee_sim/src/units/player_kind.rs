@@ -335,8 +335,10 @@ pub fn flare_received(owner: &dyn crate::world::game_hooks::GameWorld, player: u
 }
 
 #[cfg(not(test))]
-pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    if is_computer(owner, player) {
+pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    use crate::units::cu_records::RecordQuery;
+    let (player, kind) = UnitRecipient { pinned: None }.live_in(owner, unit);
+    if kind == EeUnitsPlayerKindTag::Computer {
         cp::unit_stranded_in(owner, player, unit);
     }
 }
