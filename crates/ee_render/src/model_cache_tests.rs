@@ -283,6 +283,49 @@ fn simulation_placements_share_renderer_references_and_collision_ids() {
     assert!(!owner.collision().contains(id));
 }
 
+#[test]
+fn simulation_release_invalidates_geometry_before_draw_resources_are_reclaimed() {
+    let cache = ModelCache::new();
+    let world = ee_sim::World::with_models(cache.model_reader());
+    let root = cache.store(world.collision(), b"retired", &hierarchy(), &[]).unwrap();
+    let child = cache.sub_model(root, 0).unwrap();
+    let collision = cache.collision_id(child);
+    let root_mesh = Arc::downgrade(&cache.mesh(root).unwrap());
+    let child_mesh = Arc::downgrade(&cache.mesh(child).unwrap());
+    let models = world.shared.models.clone();
+    std::thread::spawn(move || models.dereference(root)).join().unwrap();
+
+    assert!(!world.collision().contains(collision));
+    assert!(world.shared.models.info(root).is_none());
+    assert!(cache.mesh(child).is_none());
+    assert!(cache.render_entries(root).is_none());
+    assert!(cache.with_root_draw(child, |_, _| ()).is_none());
+    assert!(cache.draw_view(root, true).is_none());
+
+    // Nothing released on the simulation thread entered the draw cache.
+    assert!(root_mesh.upgrade().is_some());
+    assert!(child_mesh.upgrade().is_some());
+    cache.release_retired();
+    assert!(root_mesh.upgrade().is_none());
+    assert!(child_mesh.upgrade().is_none());
+    assert!(cache.draws.lock().is_empty());
+}
+
+#[test]
+fn cache_teardown_drains_simulation_releases_even_without_a_frame() {
+    let cache = ModelCache::new();
+    let world = ee_sim::World::with_models(cache.model_reader());
+    let first = cache.store(world.collision(), b"first", &hierarchy(), &[]).unwrap();
+    let second = cache.store(world.collision(), b"second", &hierarchy(), &[]).unwrap();
+    world.shared.models.dereference(first);
+    assert!(!cache.is_live(first));
+    assert!(cache.is_live(second));
+    assert_eq!(cache.remove_all(), OK);
+    assert!(!cache.is_live(second));
+    assert!(cache.draws.lock().is_empty());
+    assert!(cache.table.take_retired().is_empty());
+}
+
 /// The references: the cache holds one on a root; above two a dereference drops one; at two or one the root leaves
 /// the cache and goes with its sub-models (their collision geometry too), and its handles find nothing after.
 #[test]
