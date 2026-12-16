@@ -624,25 +624,26 @@ pub fn find_place_on_tile_in(
     square: i32,
     io: &mut [f32; 3],
 ) -> bool {
-    let (actor, session) = super::uu_cases::read_records_in(owner, |reader| {
-        (uu::PlacementActor::read(reader, unit, unit_class), Session::from_world(reader.0))
-    });
-    let n = Note::for_session(4, Some(session));
-    let class_id = if unit_class == 0 { -2 } else { i64::from(actor.class.unit_type()) };
-    n.i(actor.unit.as_ref().map_or(-2, recorded_id))
-        .i(class_id)
-        .i(x.into())
-        .i(y.into())
-        .i(size.into())
-        .i(to_x.into())
-        .i(to_y.into())
-        .i(square.into());
-    let mut p = *io;
-    let found = uu::place_on_tile(&mut Scoped(owner), actor, [x, y], size, [to_x, to_y], square, &mut p);
-    io[0] = p[0];
-    io[1] = p[1];
-    n.b(found).p(*io);
-    found
+    super::uu_cases::read_records_in(owner, |reader| {
+        let actor = uu::PlacementActor::read(reader, unit, unit_class);
+        let session = Session::from_world(reader.0);
+        let n = Note::for_session(4, Some(session));
+        let class_id = if unit_class == 0 { -2 } else { i64::from(actor.class.unit_type()) };
+        n.i(actor.unit.as_ref().map_or(-2, recorded_id))
+            .i(class_id)
+            .i(x.into())
+            .i(y.into())
+            .i(size.into())
+            .i(to_x.into())
+            .i(to_y.into())
+            .i(square.into());
+        let mut p = *io;
+        let found = uu::place_on_tile(reader, actor, [x, y], size, [to_x, to_y], square, &mut p);
+        io[0] = p[0];
+        io[1] = p[1];
+        n.b(found).p(*io);
+        found
+    })
 }
 
 pub(crate) fn tiles_around_in(
@@ -651,21 +652,19 @@ pub(crate) fn tiles_around_in(
     (range, corners): (i32, i32),
     virtual_call: bool,
 ) -> Vec<Tile> {
-    let (actor, destination, (x, y), size, recording) = super::uu_cases::read_records_in(owner, |reader| {
+    super::uu_cases::read_records_in(owner, |reader| {
         let world = reader.0;
         let actor = UnitView::from_world_handle(world, unit).map_or(-2, |u| i64::from(u.id()));
         let dst = UnitView::from_world_handle(world, target);
-        let id = dst.as_ref().map_or(-2, |u| i64::from(u.id()));
-        let origin = dst.as_ref().map_or((0, 0), UnitView::tile_xy);
+        let destination = dst.as_ref().map_or(-2, |u| i64::from(u.id()));
+        let (x, y) = dst.as_ref().map_or((0, 0), UnitView::tile_xy);
         let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.mTileSize);
-        (actor, id, origin, size, Session::from_world(world))
-    });
-    let n = Note::for_session(5, Some(recording));
-    n.i(actor).i(destination).i(range.into()).i(corners.into()).b(virtual_call);
-    let tiles =
-        uu::tiles_around(&mut Scoped(owner), unit, target, x as i32, y as i32, size, range, corners, virtual_call);
-    n.t(&tiles);
-    tiles
+        let n = Note::for_session(5, Some(Session::from_world(world)));
+        n.i(actor).i(destination).i(range.into()).i(corners.into()).b(virtual_call);
+        let tiles = uu::surrounding(reader, (unit, target), [x as i32, y as i32], size, (range, corners), virtual_call);
+        n.t(&tiles);
+        tiles
+    })
 }
 
 pub(crate) fn pick_tile_near_in(
