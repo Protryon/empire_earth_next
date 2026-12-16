@@ -6,7 +6,7 @@
 //!
 //! Only a game with a window runs the draws (the tour, gates.sh); RFIL's fill runs under its capture only.
 
-use std::ffi::{c_void, CStr};
+use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -686,47 +686,15 @@ fn sn_take_terrain() {
     }
 }
 
-// ---- EEMouse
-
-/// The extra mouse pointers, loaded in this order into the frame's slots 10..23 (0x4be124).
-const MO_POINTER_FILES: [&CStr; 14] = [
-    c"Textures\\Convert Pointer.png",
-    c"Textures\\Board Transport Pointer.png",
-    c"Textures\\Leave Transport Pointer.png",
-    c"Textures\\Calamity Pointer.png",
-    c"Textures\\Invalid Calamity Pointer.png",
-    c"Textures\\Rally Point Pointer.png",
-    c"Textures\\Protected Conversion Pointer.png",
-    c"Textures\\Protected Calamity Pointer.png",
-    c"Textures\\Heal.png",
-    c"Textures\\Invalid Heal.png",
-    c"Textures\\Patrol Pointer.png",
-    c"Textures\\Garrison Pointer.png",
-    c"Textures\\Flare Pointer.png",
-    c"Textures\\Attack Ground Pointer.png",
-];
-
-/// EEMouse::Load: the 14 extra pointer images into the frame's slots 10..23 (RTSMouse::LoadPointer), then the
-/// engine's pointers (RTSMouse::Load); the first load error.
-#[cfg(not(test))]
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> i32 {
-    exec_rv(RvCmd::MouseLoad(mouse as usize, screen as usize))
-}
-
 enum RvCmd<'a> {
-    #[cfg(not(test))]
-    MouseLoad(usize, usize),
     RfilWrite(&'a rfil::ClassNames, &'a rfil::EeGfxRfilFrame),
     StormMove(*mut c_void, i32, i32, &'a mut [i32; 4]),
 }
 
 fn exec_rv(cmd: RvCmd<'_>) -> i32 {
-    // SAFETY: live mouse/screen, rfil record, and storm effect handles
+    // SAFETY: live rfil record and storm effect handles
     unsafe {
         match cmd {
-            #[cfg(not(test))]
-            RvCmd::MouseLoad(mouse, screen) => crate::rts::mouse::ffi::load_direct(mouse, screen, &MO_POINTER_FILES),
             RvCmd::RfilWrite(classes, f) => {
                 rfil::write(classes, f);
                 0
@@ -736,13 +704,6 @@ fn exec_rv(cmd: RvCmd<'_>) -> i32 {
             }
         }
     }
-}
-
-/// Release the game's extra pictures before the engine's pictures and saved surfaces.
-#[cfg(not(test))]
-pub fn ee_gamecpp_mo_release(mouse: *mut c_void) -> i32 {
-    crate::rts::ge_direct::release_pointer_surfaces(mouse as usize);
-    0
 }
 
 // ---- RFIL (TEST ONLY: ee/EERenderCapture.h)
@@ -834,11 +795,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_pointer_files_and_the_panel_corners() {
-        assert_eq!(MO_POINTER_FILES.len(), 14);
-        assert_eq!(MO_POINTER_FILES[0].to_bytes(), b"Textures\\Convert Pointer.png");
-        assert_eq!(MO_POINTER_FILES[13].to_bytes(), b"Textures\\Attack Ground Pointer.png");
-        assert!(MO_POINTER_FILES.iter().all(|n| n.to_bytes().starts_with(b"Textures\\")));
+    fn the_panel_corners() {
         assert_eq!(GU_PANEL_TOP, 0.716_666_64_f32);
         assert_eq!((1024.0f32 * GU_RIGHT_PANEL_LEFT), 847.36);
     }
