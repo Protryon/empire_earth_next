@@ -327,7 +327,7 @@ pub fn ee_gamecpp_world_init(owner: &'static crate::sim_world::WorldCell, w: *mu
 /// cbindgen:ignore
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
-pub fn ee_player_set_game_result(player: *mut c_void, state: i32) {
+pub fn set_player_game_result(player: P, state: i32) {
     ee_sim::units::player_rest::set_game_result(
         &mut ee_sim::units::player_rest::game::Game(crate::sim_world::cell()),
         player as u64,
