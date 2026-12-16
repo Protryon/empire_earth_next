@@ -676,12 +676,6 @@ impl PlayerHost for Game<'_> {
             }
         });
     }
-    fn favorite_candidates(&mut self, kind: i32) -> Vec<(i32, i32)> {
-        super::player_game::favorite_candidates_in(self.cp, kind)
-    }
-    fn commit_favorite(&mut self, domain: i32, selected: Option<u32>) {
-        self.cp.notify(ev::FavoriteChoice { player: self.cp.me(), domain, selected });
-    }
     fn kill(&mut self, unit: u64) {
         crate::units::unit_calls::game::kill_for(self.cp.owner, unit, true, false, false);
     }
@@ -728,10 +722,6 @@ pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, center: T
         );
     }
     sites
-}
-
-pub(super) fn count_own_in(cp: &Cp<'_>, unit_type: i32) -> i32 {
-    pl::count_own(&mut game_in(cp), unit_type)
 }
 
 /// `EECPNextPlaceSearch`
@@ -811,14 +801,6 @@ pub(super) fn regroup_in(cp: &Cp<'_>) {
 
 pub(super) fn update_groups_in(cp: &Cp<'_>) {
     ev::update_groups(&mut game_in(cp))
-}
-
-pub(super) fn choose_favorite_in(cp: &Cp<'_>, domain_kind: i32) {
-    ev::choose_favorite(&mut game_in(cp), domain_kind)
-}
-
-pub(super) fn restore_favorites_in(cp: &Cp<'_>) {
-    ev::restore_favorites(&mut game_in(cp))
 }
 
 pub(super) fn choose_civilization_in(cp: &Cp<'_>, epoch: i32, waterless: bool, space: bool) -> Option<&'static [u8]> {

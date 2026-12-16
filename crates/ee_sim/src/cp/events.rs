@@ -105,15 +105,7 @@ pub trait PlayerHost: PlaceHost {
     fn center_set_active(&mut self, center: u64, active: bool);
     /// `std::sort(mResourceCenters, EECPCenterDistanceLess(tile))`
     fn centers_sort(&mut self, from: Tile);
-    /// Enabled classes passing the favourite screener, in class-table order.
-    /// Each pair is (mAIKind, mUnitType).
-    fn favorite_candidates(&mut self, kind: i32) -> Vec<(i32, i32)>;
-    fn commit_favorite(&mut self, domain: i32, selected: Option<u32>);
     fn kill(&mut self, unit: u64);
-}
-
-fn rec<H: PlayerHost + ?Sized, R>(h: &mut H, f: impl FnOnce(&EeCpFields) -> R) -> R {
-    h.with_fields(|fields| f(fields))
 }
 
 fn rec_mut<H: PlayerHost + ?Sized>(h: &mut H, f: impl FnOnce(&mut EeCpFields)) {
@@ -360,28 +352,6 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H) {
     }
 }
 
-/// `ChooseFavorite*Type`: a random unit type of a random line (AI kind) of the epoch's favourites of the kind, then the
-/// history's entry (the type as it is when none passes).
-pub fn choose_favorite<H: PlayerHost + ?Sized>(h: &mut H, kind: i32) {
-    let mut lines: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
-    for (ai_kind, unit_type) in h.favorite_candidates(kind) {
-        if let Some(list) = lines.get_mut(&ai_kind) {
-            list.push(unit_type);
-        } else if ai_kind != CP_AI_KIND_NONE {
-            lines.insert(ai_kind, vec![unit_type]);
-        }
-    }
-    let chosen = if !lines.is_empty() {
-        let index = h.random(lines.len() as i32 - 1);
-        let line = lines.values().nth(index as usize).cloned().unwrap_or_default();
-        let r = h.random(line.len() as i32 - 1);
-        Some(line[r as usize] as u32)
-    } else {
-        None
-    };
-    h.commit_favorite(kind, chosen);
-}
-
 pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: i32, selected: Option<u32>) -> u32 {
     let slot = match domain {
         EE_CP_FAVORITE_LAND => &mut fields.mFavoriteLandType,
@@ -412,35 +382,6 @@ impl crate::units::player::PlayerMutation for FavoriteChoice {
         let fields = &mut player.computer_mut().expect("computer player").fields;
         let favorite = apply_favorite(fields, self.domain, self.selected);
         fields.lists_mut().history.push((favorite, epoch));
-    }
-}
-
-/// RestoreManagers' favourites: a favourite whose class is gone is chosen again, else set to the kind's default
-/// (air 72, land 20, sea 242, space 730), in the original's order.
-pub fn restore_favorites<H: PlayerHost + ?Sized>(h: &mut H) {
-    for (kind, default) in
-        [(EE_CP_FAVORITE_AIR, 72), (EE_CP_FAVORITE_LAND, 20), (EE_CP_FAVORITE_SEA, 242), (EE_CP_FAVORITE_SPACE, 730)]
-    {
-        let get = |f: &EeCpFields| match kind {
-            EE_CP_FAVORITE_LAND => f.mFavoriteLandType,
-            EE_CP_FAVORITE_SEA => f.mFavoriteSeaType,
-            EE_CP_FAVORITE_AIR => f.mFavoriteAirType,
-            _ => f.mFavoriteSpaceType,
-        };
-        let fav = rec(h, get) as u32;
-        if h.building(fav as i32).size.is_some() {
-            continue;
-        }
-        choose_favorite(h, kind);
-        let fav = rec(h, get) as u32;
-        if h.building(fav as i32).size.is_none() {
-            rec_mut(h, |f| match kind {
-                EE_CP_FAVORITE_LAND => f.mFavoriteLandType = default,
-                EE_CP_FAVORITE_SEA => f.mFavoriteSeaType = default,
-                EE_CP_FAVORITE_AIR => f.mFavoriteAirType = default,
-                _ => f.mFavoriteSpaceType = default,
-            });
-        }
     }
 }
 

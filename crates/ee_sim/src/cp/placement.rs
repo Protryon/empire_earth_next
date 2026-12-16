@@ -194,8 +194,12 @@ fn is_anti_air(class: i32) -> bool {
 
 /// `EECPCountOwn`: the player's living units of a class.
 pub fn count_own<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> i32 {
+    count_living(&h.owned_placements(), unit_type)
+}
+
+pub(super) fn count_living(placements: &[super::place_host::OwnedPlacement], unit_type: i32) -> i32 {
     let mut n = 0;
-    for i in h.owned_placements() {
+    for i in placements {
         if i.unit_type == unit_type && i.complex && i.hit_points > 0 {
             n += 1;
         }
