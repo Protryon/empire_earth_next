@@ -120,6 +120,10 @@ pub enum TargetMode {
 /// Unit links, classes and capture IDs read together between combat calls.
 /// The view cannot invoke a reachability, visibility or retarget callback.
 pub trait SearchData {
+    fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate;
+    fn attacked_by(&mut self, unit: u64, t: u64) -> bool;
+    fn visible_class(&mut self, unit: u64, t: u64, mode: TargetMode) -> Option<u64>;
+
     fn stats(&self, unit: u64) -> EeCombatSearchIn;
     fn pursuit_record(&self) -> Option<Record>;
     fn footprint(&mut self, unit: u64, target: u64) -> (i32, i32);
@@ -144,9 +148,7 @@ pub trait SrHost {
     #[cfg(not(test))]
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn list_stats(&mut self, unit: u64) -> EeCombatSearchIn;
-    fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate;
-    fn attacked_by(&mut self, unit: u64, t: u64) -> bool;
-    fn visible_target(&mut self, unit: u64, t: u64, mode: TargetMode) -> bool;
+    fn region_part_allowed(&mut self, unit: u64, target_and_class: (u64, u64)) -> bool;
     fn can_convert(&mut self, unit: u64, t: u64) -> bool;
     fn ignored(&mut self, unit: u64, t: u64, check_location: bool) -> bool;
     fn ignore(&mut self, unit: u64, t: u64);
@@ -214,15 +216,17 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         if self.kind != Kind::Regions {
             return false;
         }
-        let c = self.h.candidate(self.unit, t, TechnologyOwner::Skip);
+        let c = self.h.read(|data| data.candidate(self.unit, t, TechnologyOwner::Skip));
         c.enemy && c.hp > 0 && !c.disabled
     }
     fn attacked_by(&mut self, t: u64) -> bool {
-        self.h.attacked_by(self.unit, t)
+        self.h.read(|data| data.attacked_by(self.unit, t))
     }
     fn visible_target(&mut self, t: u64, list: bool) -> bool {
         debug_assert_eq!(list, self.kind == Kind::AlongList);
-        self.h.visible_target(self.unit, t, if list { TargetMode::List } else { TargetMode::Region })
+        let mode = if list { TargetMode::List } else { TargetMode::Region };
+        let Some(class) = self.h.read(|data| data.visible_class(self.unit, t, mode)) else { return false };
+        list || self.h.region_part_allowed(self.unit, (t, class))
     }
     fn priest(&mut self, t: u64) -> bool {
         // Region scoring tests the candidate. List scoring tests the searching unit.
@@ -259,7 +263,7 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         self.pursuing(t)
     }
     fn list_target(&mut self, t: u64) -> TargetCheck {
-        let c = self.h.candidate(self.unit, t, TechnologyOwner::Target);
+        let c = self.h.read(|data| data.candidate(self.unit, t, TechnologyOwner::Target));
         TargetCheck { enemy: c.enemy, nature: c.nature, kind_six: c.kind_six }
     }
     fn hit_distance_squared(&mut self, unit: u64, x: f32, y: f32) -> f32 {
@@ -477,19 +481,15 @@ impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
     fn screen(&mut self, unit: u64, hp: i32) -> bool {
         self.h.screen_unit(self.unit, self.screen, unit, hp)
     }
-    fn check_target(&mut self, t: u64, skip_kind: bool) -> TargetCheck {
+    fn eligible(&mut self, t: u64, skip_kind: bool) -> bool {
         let technology = if skip_kind { TechnologyOwner::Skip } else { TechnologyOwner::Observer };
-        let c = self.h.candidate(self.unit, t, technology);
-        TargetCheck { enemy: c.enemy && !c.disabled, nature: c.nature, kind_six: c.kind_six }
-    }
-    fn attacked_by(&mut self, t: u64) -> bool {
-        self.h.attacked_by(self.unit, t)
-    }
-    fn visible_target(&mut self, t: u64) -> bool {
-        self.h.visible_target(self.unit, t, TargetMode::Retarget)
-    }
-    fn can_attack_class(&mut self, t: u64) -> bool {
-        self.h.read(|data| data.attackable(self.unit, t))
+        self.h.read(|data| {
+            let c = data.candidate(self.unit, t, technology);
+            let check = TargetCheck { enemy: c.enemy && !c.disabled, nature: c.nature, kind_six: c.kind_six };
+            check.acceptable(|| data.attacked_by(self.unit, t))
+                && data.visible_class(self.unit, t, TargetMode::Retarget).is_some()
+                && data.attackable(self.unit, t)
+        })
     }
     fn ignored(&mut self, t: u64) -> bool {
         self.h.read(|data| data.has_ignored(self.unit)) && self.h.ignored(self.unit, t, self.ignore_argument != 0)
@@ -579,6 +579,52 @@ pub mod game {
 
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uck_dispatch, uu_body};
     impl SearchData for crate::units::uu_cases::View<'_> {
+        fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
+            use crate::units::player::PlayerQuery;
+            let w = self.0;
+            let Some((target, class)) = rec::unit_and_class_in(w, t) else { return Candidate::default() };
+            let Some(observer) = rec::unit_in(w, unit) else { return Candidate::default() };
+            // List searches use the candidate's tree. Retargeting uses the observer's.
+            let owner = match technology {
+                TechnologyOwner::Skip => None,
+                TechnologyOwner::Target => Some(target),
+                TechnologyOwner::Observer => Some(observer),
+            };
+            let kind_six = owner.zip(class).is_some_and(|(owner, class)| {
+                let player = rec::player_handle_in(w, owner.rts.mPlayer);
+                player != 0
+                    && crate::tech::nodes::PlayerTechnology(class.fields.mTechnology)
+                        .read(w, player)
+                        .and_then(|node| w.tech().node_data(node))
+                        .is_some_and(|data| data.fields.mKind == 6)
+            });
+            Candidate { kind_six, ..candidate(w, observer, Some(target)) }
+        }
+        fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
+            crate::combat::leaves::is_attacked_by(self.0, unit, t)
+        }
+        fn visible_class(&mut self, unit: u64, t: u64, mode: TargetMode) -> Option<u64> {
+            // Along the sorted list the class and health belong to the part, while
+            // foundation and visibility tests use its complex unit.
+            let w = self.0;
+            let (target, class) = rec::unit_and_class_in(w, t)?;
+            let class = class?;
+            let input = crate::units::uh_body::targetable_input(w, unit, crate::world::ClassView::from_class(class));
+            if !crate::combat::leaves::can_target_class(&input) {
+                return None;
+            }
+            let complex = if mode == TargetMode::List { rec::complex_handle_in(w, t) } else { t };
+            if (complex != 0 && cu_fwd_view::is_foundation_in(w, complex))
+                || (mode == TargetMode::List && target.unit.mHitPoints <= 0)
+            {
+                return None;
+            }
+            let player = rec::player_handle_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.mPlayer));
+            let class = class.as_handle();
+            (crate::combat::leaves::seen_by_in(w, complex, Some(player), true)
+                && (mode == TargetMode::Region || !uck_dispatch::game::part_left_out_in(w, class, complex)))
+            .then_some(class)
+        }
         fn stats(&self, unit: u64) -> EeCombatSearchIn {
             rec::unit_and_class_in(self.0, unit)
                 .map_or_else(|| search_defaults(self.0), |(source, class)| search_stats(self.0, source, class))
@@ -631,59 +677,10 @@ pub mod game {
             self.recording = Some(recording);
             stats
         }
-        fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
-            use crate::units::player::PlayerQuery;
-            self.owner
-                .inspect(|w| {
-                    let (target, class) = rec::unit_and_class_in(w, t)?;
-                    let observer = rec::unit_in(w, unit)?;
-                    // List searches use the candidate's tree. Retargeting uses the observer's.
-                    let owner = match technology {
-                        TechnologyOwner::Skip => None,
-                        TechnologyOwner::Target => Some(target),
-                        TechnologyOwner::Observer => Some(observer),
-                    };
-                    let kind_six = owner.zip(class).is_some_and(|(owner, class)| {
-                        let player = rec::player_handle_in(w, owner.rts.mPlayer);
-                        player != 0
-                            && crate::tech::nodes::PlayerTechnology(class.fields.mTechnology)
-                                .read(w, player)
-                                .and_then(|node| w.tech().node_data(node))
-                                .is_some_and(|data| data.fields.mKind == 6)
-                    });
-                    Some(Candidate { kind_six, ..candidate(w, observer, Some(target)) })
-                })
-                .unwrap_or_default()
-        }
-        fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
-            self.read(|view| crate::combat::leaves::is_attacked_by(view.0, unit, t))
-        }
-        fn visible_target(&mut self, unit: u64, t: u64, mode: TargetMode) -> bool {
-            // Along the sorted list the class and health belong to the part, while
-            // foundation and visibility tests use its complex unit.
-            let Some((player, complex, class)) = self.owner.inspect(|w| {
-                let (target, class) = rec::unit_and_class_in(w, t)?;
-                let class = class?;
-                let input =
-                    crate::units::uh_body::targetable_input(w, unit, crate::world::ClassView::from_class(class));
-                if !crate::combat::leaves::can_target_class(&input) {
-                    return None;
-                }
-                let complex = if mode == TargetMode::List { rec::complex_handle_in(w, t) } else { t };
-                if (complex != 0 && cu_fwd_view::is_foundation_in(w, complex))
-                    || (mode == TargetMode::List && target.unit.mHitPoints <= 0)
-                {
-                    return None;
-                }
-                let player = rec::player_handle_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.mPlayer));
-                Some((player, complex, class.as_handle()))
-            }) else {
-                return false;
-            };
-            crate::combat::cg_query::is_seen_by_for(self.owner, complex, player, true)
-                && (mode != TargetMode::Region
-                    || !cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t))
-                && !uck_dispatch::game::part_left_out(self.owner, class, complex)
+        fn region_part_allowed(&mut self, unit: u64, (t, class): (u64, u64)) -> bool {
+            // Flight reachability may change the gate before the part test.
+            !cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t)
+                && !uck_dispatch::game::part_left_out(self.owner, class, t)
         }
         fn can_convert(&mut self, unit: u64, t: u64) -> bool {
             uu_body::game::can_priest_convert(self.owner, unit, t)
