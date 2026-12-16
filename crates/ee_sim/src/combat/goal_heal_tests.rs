@@ -67,10 +67,12 @@ impl GoalHost for World {
     fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
         self.capture = Some((self.log.len(), unit, target, sample));
     }
-    fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, target: u64) {
+    fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64) {
+        let target = crate::combat::goal_objects::read_goal(self.session(), goal, |state| state.target(kind, unit));
         self.step = Some((kind, unit, goal, target));
     }
-    fn evaluate(&mut self, kind: CombatGoal, unit: u64, event: u32, target: u64, goal: u64) -> i32 {
+    fn evaluate(&mut self, kind: CombatGoal, unit: u64, event: u32, goal: u64) -> i32 {
+        let target = crate::combat::goal_objects::read_goal(self.session(), goal, |state| state.target(kind, unit));
         self.condition = Some((kind, unit, event, target, goal));
         1
     }

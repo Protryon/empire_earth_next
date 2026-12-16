@@ -9,12 +9,10 @@ use crate::units::rust_goal::GoalAction;
 struct Log {
     session: crate::world::game_hooks::TestOwner,
     file: File<3>,
-    capture: Option<(usize, u64, u64, GoalCapture)>,
+    capture: Option<(u64, u64, GoalCapture)>,
     step: Option<(CombatGoal, u64, u64, u64)>,
     condition: Option<(CombatGoal, u64, u32, u64, u64)>,
-    projectile_reads: Vec<u64>,
     allocated: Option<(u8, bool)>,
-    projectile: bool,
     attempts: i32,
     id: u32,
     hp: i32,
@@ -28,12 +26,14 @@ impl GoalHost for Log {
         &mut self.file
     }
     fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
-        self.capture = Some((self.projectile_reads.len(), unit, target, sample));
+        self.capture = Some((unit, target, sample));
     }
-    fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, target: u64) {
+    fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64) {
+        let target = crate::combat::goal_objects::read_goal(self.session(), goal, |state| state.target(kind, unit));
         self.step = Some((kind, unit, goal, target));
     }
-    fn evaluate(&mut self, kind: CombatGoal, unit: u64, event: u32, target: u64, goal: u64) -> i32 {
+    fn evaluate(&mut self, kind: CombatGoal, unit: u64, event: u32, goal: u64) -> i32 {
+        let target = crate::combat::goal_objects::read_goal(self.session(), goal, |state| state.target(kind, unit));
         self.condition = Some((kind, unit, event, target, goal));
         1
     }
@@ -41,10 +41,6 @@ impl GoalHost for Log {
     fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64 {
         self.allocated = Some((kind, arg));
         0x9002
-    }
-    fn has_projectile(&mut self, u: u64) -> bool {
-        self.projectile_reads.push(u);
-        self.projectile
     }
     fn path_attempts(&mut self, _: u64) -> i32 {
         self.attempts
@@ -79,12 +75,29 @@ fn the_ground_goal_through_the_dispatch() {
     assert_eq!(run(GoalAction::StartAction, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q).0, 2013);
     assert_eq!(run(GoalAction::MaxPathAttempts, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q).0, 3);
     // Suits: the projectile class, CBGO with the target point
-    h.projectile = true;
-    assert_eq!(run(GoalAction::Suits, GOAL_ATTACK_GROUND, goal, 0x50, 0, &mut h, &mut q).0, 1);
-    assert_eq!(
-        h.capture,
-        Some((1, 0x50, 0, GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result: true, point: bits_of(p) }))
-    );
+    let projectile = crate::ids::ClassId::new(1);
+    let unit = h.session().update(|world| {
+        let shooter = crate::ids::ClassId::new(0);
+        let mut class = crate::world::UnitClass::new();
+        class.links.mProjectileClass = Some(projectile);
+        world.unit_classes_mut().insert(shooter, class);
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(shooter);
+        world.units_mut().insert(u, false).1
+    });
+    for result in [false, true] {
+        if result {
+            h.session().update(|world| {
+                world.unit_classes_mut().insert(projectile, crate::world::UnitClass::new());
+            });
+        }
+        assert_eq!(run(GoalAction::Suits, GOAL_ATTACK_GROUND, goal, unit, 0, &mut h, &mut q).0, i64::from(result));
+        assert_eq!(
+            h.capture,
+            Some((unit, 0, GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result, point: bits_of(p) }))
+        );
+    }
     // the clone: a new goal object of the kind with the base goal's flag, the same target
 
     assert_eq!(run(GoalAction::Clone, GOAL_ATTACK_GROUND, goal, 0, 1, &mut h, &mut q).0, 0x9002);

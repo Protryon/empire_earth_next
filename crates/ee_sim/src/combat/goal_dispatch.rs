@@ -3,7 +3,7 @@
 use crate::combat::goal_attack::{self as attack, attack_of_for};
 use crate::combat::goal_heal::{self as heal, heal_of_for, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
-    goal_drop, ground_create, ground_destination, ground_load, ground_of_for, ground_save, replace_goal,
+    goal_drop, ground_create, ground_destination, ground_load, ground_of_for, ground_save, read_goal, replace_goal,
     EeCombatGoalIo, EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
 };
 use crate::units::rust_goal::GoalAction;
@@ -187,7 +187,6 @@ fn heal_body<H: GoalHost>(
     h: &mut H,
     text: &mut dyn FnMut(&str),
 ) -> i64 {
-    let target = heal::heal_target_for(h.session(), goal);
     match op {
         GoalAction::NewHeal => {
             heal::create(h, goal, a);
@@ -203,6 +202,7 @@ fn heal_body<H: GoalHost>(
             0
         }
         GoalAction::Clone => {
+            let target = heal::heal_target_for(h.session(), goal);
             let copy = h.allocate_goal(GOAL_HEAL_UNIT, b != 0);
             heal::create(h, copy, target);
             copy as i64
@@ -222,10 +222,10 @@ fn heal_body<H: GoalHost>(
         }
         GoalAction::StartAction => ACTION_TURN_TO_FACE_HEALEE,
         GoalAction::Step => {
-            h.step(CombatGoal::Heal, a, goal, target);
+            h.step(CombatGoal::Heal, a, goal);
             0
         }
-        GoalAction::Evaluate => i64::from(h.evaluate(CombatGoal::Heal, a, b as u32, target, goal)),
+        GoalAction::Evaluate => i64::from(h.evaluate(CombatGoal::Heal, a, b as u32, goal)),
         GoalAction::Load => i64::from(heal::load(h, goal)),
         GoalAction::Save => i64::from(heal::save(h, goal)),
         GoalAction::Repair => i64::from(heal::repair(h, goal)),
@@ -235,8 +235,12 @@ fn heal_body<H: GoalHost>(
         }
         GoalAction::MaxPathAttempts => 3,
         GoalAction::Suits => {
-            let result = heal::suits(h, goal, a);
-            h.capture(a, target, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result, point: [0; 3] });
+            let target = heal::heal_target_for(h.session(), goal);
+            let result = h.can_heal(a, target);
+            read_goal(h.session(), goal, |record| {
+                record.observe(a, target, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result, point: [0; 3] })
+            })
+            .commit(h);
             i64::from(result)
         }
         GoalAction::Work => {
@@ -336,14 +340,18 @@ pub fn body<H: GoalHost>(
             let out =
                 if ground { ground_destination(h, goal, a) } else { attack::destination(h, goal, a, bits_of(*point)) };
             *point = floats(out);
-            let (target, tile) = if ground {
-                (0, [0, 0])
-            } else {
-                let attack = attack_of_for(h.session(), goal);
-                (attack.target, attack.tile)
-            };
-            let grouped = h.has_group(a);
-            h.capture(a, target, GoalCapture::Destination { kind, grouped, point: out, tile });
+            read_goal(h.session(), goal, |record| {
+                let (target, tile) = if ground {
+                    (0, [0, 0])
+                } else {
+                    let attack = record.attack();
+                    (attack.target, attack.tile)
+                };
+                let grouped = crate::world::UnitView::from_world_handle(record.world, a)
+                    .is_some_and(|u| u.active_group_handle() != 0);
+                record.observe(a, target, GoalCapture::Destination { kind, grouped, point: out, tile })
+            })
+            .commit(h);
             0
         }
         GoalAction::StartAction => i64::from(ACTION_CHECK_RANGE),
@@ -354,14 +362,10 @@ pub fn body<H: GoalHost>(
             0
         }
         GoalAction::Step => {
-            let target = if ground { 0 } else { attack_of_for(h.session(), goal).target };
-            h.step(combat_kind, a, goal, target);
+            h.step(combat_kind, a, goal);
             0
         }
-        GoalAction::Evaluate => {
-            let target = if ground { 0 } else { attack_of_for(h.session(), goal).target };
-            i64::from(h.evaluate(combat_kind, a, b as u32, target, goal))
-        }
+        GoalAction::Evaluate => i64::from(h.evaluate(combat_kind, a, b as u32, goal)),
         GoalAction::Load => {
             if ground {
                 i64::from(ground_load(h, goal))
@@ -405,13 +409,15 @@ pub fn body<H: GoalHost>(
             }
         }
         GoalAction::Suits => {
-            let (result, target, point) = if ground {
-                let r = h.has_projectile(a);
-                (r, 0, ground_of_for(h.session(), goal).target)
-            } else {
-                (attack::suits(h, goal, a), attack_of_for(h.session(), goal).target, [0; 3])
-            };
-            h.capture(a, target, GoalCapture::Suits { kind, result, point });
+            let (result, observation) = read_goal(h.session(), goal, |record| {
+                let (result, target, point) = if ground {
+                    (record.has_projectile(a), 0, record.ground().target)
+                } else {
+                    (record.suits(a), record.attack().target, [0; 3])
+                };
+                (result, record.observe(a, target, GoalCapture::Suits { kind, result, point }))
+            });
+            observation.commit(h);
             i64::from(result)
         }
         GoalAction::SetPathAttempts => {

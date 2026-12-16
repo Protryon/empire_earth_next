@@ -40,7 +40,6 @@ pub(crate) mod game {
         pub kind: CombatGoal,
         pub unit: u64,
         pub event: u32,
-        pub target: u64,
         pub goal: u64,
         pub class: u64,
     }
@@ -50,7 +49,6 @@ pub(crate) mod game {
         pub kind: CombatGoal,
         pub unit: u64,
         pub goal: u64,
-        pub target: u64,
     }
 
     struct Context<'a> {
@@ -177,7 +175,6 @@ pub(crate) mod game {
                         kind: CombatGoal::Missile,
                         unit: self.unit,
                         event: self.event,
-                        target: shot_target_for(self.owner, self.unit),
                         goal: 0,
                         class: self.class,
                     },
@@ -307,9 +304,11 @@ pub(crate) mod game {
     }
 
     pub(crate) fn condition_for_owner(owner: &dyn GameWorld, call: GoalConditionCall) -> i32 {
-        let GoalConditionCall { kind, unit, event, target, goal, class } = call;
+        let GoalConditionCall { kind, unit, event, goal, class } = call;
         let mut record = goals::EeCombatConditionIn::default();
-        let recording = owner.inspect(|w| {
+        let recording = crate::combat::goal_objects::read_goal(owner, goal, |state| {
+            let w = state.world;
+            let target = state.target(kind, unit);
             let complex = if target == 0 {
                 0
             } else {
@@ -324,7 +323,7 @@ pub(crate) mod game {
                     .is_some_and(|p| p.player().is_human()),
             );
             if kind == CombatGoal::AttackUnit {
-                let attack = crate::combat::goal_objects::GoalRecord::in_world(w, goal).attack();
+                let attack = state.attack();
                 record.goal_tile = attack.tile;
                 record.convert = i32::from(attack.convert != 0);
             }
@@ -348,9 +347,11 @@ pub(crate) mod game {
     }
 
     pub(crate) fn step_for_owner(owner: &dyn GameWorld, call: GoalStepCall) {
-        let GoalStepCall { kind, unit, goal, target } = call;
+        let GoalStepCall { kind, unit, goal } = call;
         let mut record = goals::EeCombatStepIn::default();
-        let recording = owner.inspect(|w| {
+        let recording = crate::combat::goal_objects::read_goal(owner, goal, |state| {
+            let w = state.world;
+            let target = state.target(kind, unit);
             store::fill_step(w, &mut record, kind as i32, unit, target);
             w.shared.recording.active().then(|| w.shared.recording.clone())
         });

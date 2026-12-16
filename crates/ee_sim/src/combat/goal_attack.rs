@@ -177,23 +177,7 @@ pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]
 /// `Suits(inUnit)`: the target is another player's, an enemy of the unit's player, and (with an ammunition type) can
 /// be attacked and is damaged by it (`EEDamageFactor` of its family).
 pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
-    let a = attack_of_for(h.session(), goal);
-    if a.target == 0 {
-        return false;
-    }
-    let (own, other) = (h.player(unit), h.player(a.target));
-    if other == own {
-        return false;
-    }
-    let other_id = h.player_id(other);
-    if !h.is_enemy(own, other_id) {
-        return false;
-    }
-    let kind = h.ammo_type(unit);
-    if kind < 0 {
-        return true;
-    }
-    h.can_damage(a.target, kind)
+    super::goal_objects::read_goal(h.session(), goal, |record| record.suits(unit))
 }
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.

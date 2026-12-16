@@ -807,10 +807,9 @@ pub fn ee_units_cls_condition(
         Answer::Combat(CombatKind::Missile) => CombatGoal::Missile,
         Answer::Combat(CombatKind::Projectile) => CombatGoal::Projectile,
     };
-    let target = crate::combat::cg_query::shot_target_for(owner, unit);
     crate::combat::cg_goal::game::condition_for_owner(
         owner,
-        crate::combat::cg_goal::game::GoalConditionCall { kind, unit, event, target, goal: 0, class },
+        crate::combat::cg_goal::game::GoalConditionCall { kind, unit, event, goal: 0, class },
     )
 }
 
