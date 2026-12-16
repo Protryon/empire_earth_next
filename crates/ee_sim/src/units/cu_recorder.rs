@@ -504,12 +504,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
         self.record(Trace::DisbandEffect, unit, 0, 0, 0, &mut [0.0; 4]);
         Some(player)
     }
-    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
-        use crate::units::cu_records::{ClassField, Query};
-        if self.read_record(unit, Query::Class(ClassField::UnitType)) == crate::units::cu_cargo::UNIT_TYPE_TELEPORTER {
-            self.record(Trace::TeleportInEffect, unit, cargo, 0, 0, &mut [0.0; 4]);
-        }
-    }
     fn reference_unit(&mut self, unit: u64) {
         self.record(Trace::ReferenceUnit, unit, 0, 0, 0, &mut [0.0; 4]);
     }
