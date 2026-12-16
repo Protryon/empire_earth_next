@@ -253,7 +253,6 @@ pub fn find_bucket_unit(units: &crate::world::unit::Units, bucket: EeRtsUnitBuck
 /// Resolve the requested link and any bookkeeping fields in one borrowed arena.
 /// No reference to a player or unit survives the next virtual call.
 pub(crate) enum UnitQuery {
-    Unit(u64),
     /// A saved ID may have no live bucket entry. Let the caller check
     /// alternate owners (such as the ghost list) in the same World.
     WorldId(u32),
@@ -274,7 +273,6 @@ impl UnitQuery {
     pub(crate) fn resolve(&self, world: &crate::World) -> Option<u64> {
         let units = world.units();
         match *self {
-            Self::Unit(handle) => Some(handle),
             Self::WorldId(id) => Some(super::uu_cases::world_unit_in(world, id)),
             Self::WorldComplex(id) => {
                 let handle = super::uu_cases::world_unit_in(world, id);
@@ -292,14 +290,6 @@ impl UnitQuery {
 
     pub(crate) fn read_in<R>(self, world: &crate::World, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
         self.resolve(world).map(|handle| project(world, handle))
-    }
-
-    pub(crate) fn read_for<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        project: impl FnOnce(&crate::World, u64) -> R,
-    ) -> Option<R> {
-        owner.inspect(|world| self.read_in(world, project))
     }
 }
 
@@ -481,12 +471,21 @@ pub(super) struct PendingCursor {
     pass: PendingPass,
     index: usize,
     pub(super) keep_id: bool,
+    paid_site: Option<u64>,
 }
 impl PendingCursor {
     pub(super) fn new(pass: PendingPass, keep_id: bool) -> Self {
-        Self { pass, index: 0, keep_id }
+        Self { pass, index: 0, keep_id, paid_site: None }
+    }
+    pub(super) fn construction(paid_site: Option<u64>) -> Self {
+        Self { paid_site, ..Self::new(PendingPass::Add { release: true }, false) }
     }
     pub(super) fn next(&mut self, world: &mut crate::World, player: u64) -> Option<(PendingPass, u64)> {
+        // Payment may move or replace the complex unit. Resolve it after
+        // payment, once, before any registration or sight callback.
+        if let Some(unit) = self.paid_site.take() {
+            super::step::UnitStep::for_tick(world, unit).pay_placed_site();
+        }
         let pl = world.player_by_handle_mut(player)?;
         loop {
             if self.index == 0 {

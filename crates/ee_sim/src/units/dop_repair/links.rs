@@ -163,10 +163,10 @@ pub(super) enum Resource {
 }
 
 impl RecordUpdate for Resource {
-    type Output = Option<u64>;
-    fn apply(self, world: &mut World, target: u64) -> Self::Output {
-        let unit = world.units_mut().get_by_handle_mut(target)?;
-        // Both resource setters can re-enter. They must see a cleared link.
+    type Output = ();
+    fn apply(self, world: &mut World, target: u64) {
+        let Some(unit) = world.units_mut().get_by_handle_mut(target) else { return };
+        // Discard the serialized link, never release it as a live holder.
         let saved = match self {
             Self::Gathered => {
                 unit.complex.mGatheredResource = None;
@@ -177,8 +177,22 @@ impl RecordUpdate for Resource {
                 unit.pending_load_refs().map_or(0, |p| p.last_resource)
             }
         };
-        let resource = world.units().get(ee_unit(world, saved)?)?;
-        (resource.rts.mUnitID != 0 || resource.unit.mResourceType != 0).then_some(resource.as_handle())
+        let Some(id) = ee_unit(world, saved) else { return };
+        let resource = world.units().get(id).expect("resolved resource");
+        if resource.rts.mUnitID == 0 && resource.unit.mResourceType == 0 {
+            return;
+        }
+        match self {
+            Self::Gathered => {
+                let handle = resource.as_handle();
+                crate::units::step::UnitStep::for_tick(world, target).acquire_resource(handle);
+            }
+            Self::Last => {
+                let units = world.units_mut();
+                units.get_by_handle_mut(target).unwrap().complex.mLastResource = Some(id);
+                units.add_holder(id);
+            }
+        }
     }
 }
 
@@ -287,6 +301,42 @@ mod tests {
     }
 
     #[test]
+    fn post_goal_repair_retains_both_resource_links_but_counts_only_one_worker() {
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        let mut world = World::new();
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 1;
+        let mut header = FakeWorld::default();
+        header.rts.mNumPlayers = 2;
+        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+        let saved = 0x0100_0001;
+        let mut resource = Box::new(Unit::new(true));
+        resource.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+        resource.rts.mUnitID = saved;
+        let (id, handle) = world.units_mut().insert(resource, true);
+        player.buckets[1].first = handle as usize;
+        player.buckets[1].count = 1;
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+        let mut worker = Box::new(Unit::new(true));
+        let links = worker.pending_load_refs_mut();
+        links.patrol_group = u32::MAX;
+        links.gathered_resource = saved;
+        links.last_resource = saved;
+        links.owner = 42;
+        let (_, target) = world.units_mut().insert(worker, true);
+        let count = world.units().holders(id).unwrap();
+        let repair = super::super::AfterGoals { status: 0, allow_ghosts: false };
+        assert!(matches!(repair.apply(&mut world, target), (false, ControlFlow::Continue(true))));
+        assert_eq!(world.units().holders(id), Some(count + 1));
+        Resource::Last.apply(&mut world, target);
+        let worker = &world.units().get_by_handle(target).unwrap().complex;
+        assert_eq!((worker.mGatheredResource, worker.mLastResource), (Some(id), Some(id)));
+        assert_eq!(world.units().holders(id), Some(count + 2));
+        assert_eq!(world.units_mut().resource_users(handle), 1);
+    }
+
+    #[test]
     fn missing_attacker_clears_old_link_before_reporting_missing_owner() {
         let mut world = World::new();
         let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
@@ -315,7 +365,7 @@ mod tests {
         Held.apply(&mut world, 0);
         assert!(!Parts.apply(&mut world, 0));
         assert!(!owner_and_mine(&mut world, 0));
-        assert_eq!(Resource::Gathered.apply(&mut world, 0), None);
-        assert_eq!(Resource::Last.apply(&mut world, 0), None);
+        Resource::Gathered.apply(&mut world, 0);
+        Resource::Last.apply(&mut world, 0);
     }
 }

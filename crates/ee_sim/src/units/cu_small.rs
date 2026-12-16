@@ -290,16 +290,35 @@ impl HoldTransfer {
 
 /// `ClearAllGoalQueues()`.
 pub fn clear_all_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut i = 0;
-    while i < h.goal_queue_count(unit) {
-        h.clear_goal_queue(unit, i);
-        i += 1;
+    #[cfg(not(test))]
+    clear_actor_queues(h, super::goals::QueueActor::Handle(unit));
+    #[cfg(test)]
+    {
+        let mut i = 0;
+        while i < h.goal_queue_count(unit) {
+            h.clear_goal_queue(unit, i);
+            i += 1;
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn clear_actor_queues<H: CuHost + ?Sized>(h: &mut H, mut actor: super::goals::QueueActor) {
+    let mut index = 0;
+    while let Some(unit) = super::goals::QueuePass::clear_existing(h.world_owner(), actor, index) {
+        super::cu_misc::finish_queue_clear(h, unit, index as u32);
+        actor = super::goals::QueueActor::Handle(unit);
+        index += 1;
     }
 }
 
 /// `PartFinished()`: the finished part's sight, and the minimap for another player's.
 pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.sight_on_here(unit);
+    show_finished_part(h, unit);
+}
+
+pub(super) fn show_finished_part<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if h.not_current_player(unit) {
         h.show_on_minimap(unit);
     }

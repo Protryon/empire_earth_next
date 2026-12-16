@@ -473,7 +473,7 @@ fn repair_loaded_player(
                     ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
                 }
             }
-            RepairCallback::Refresh(town) => ee_sim::cp::town_game::refresh_patrol_group_in(owner, town),
+            RepairCallback::Refresh(route) => route.apply(owner),
             RepairCallback::Diagnostic(text) => {
                 ee_base::error::debug_out(text.as_bytes());
             }
@@ -1295,7 +1295,13 @@ fn world_notify_loaded(owner: &crate::sim_world::WorldCell, w: P, major: u32, mi
         if current != 0 {
             let mut units = ee_sim::units::player_rest::LoadUnits::new(current as u64, (major, minor));
             while let Some(foundation) = owner.update(std::panic::Location::caller(), |world| units.advance(world)) {
-                foundation.reload(owner);
+                let unit = foundation.unload(owner);
+                // Unloading may have changed both the owner and the class.
+                owner
+                    .inspect(std::panic::Location::caller(), |world| {
+                        ee_sim::units::tech_cases::UnitPreload::class(world, unit, true)
+                    })
+                    .post();
             }
         }
     }

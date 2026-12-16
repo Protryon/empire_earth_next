@@ -108,6 +108,16 @@ impl SearchHost for World {
 }
 
 impl SearchTerrain for World {
+    fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
+        point
+    }
+    fn terrain_tilt(&mut self, _m: &GeTransformation, _roll: bool) -> f32 {
+        0.0
+    }
+    fn continent_of(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
+        1
+    }
+
     fn surrounding_tiles(&mut self, _target: u64, _virtual_call: bool) -> Vec<Tile> {
         Vec::new()
     }
@@ -136,11 +146,11 @@ impl SearchTerrain for World {
     fn flat_site(&mut self, [x, y]: Tile) -> bool {
         self.is_tile_flat(x, y)
     }
-    fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
-        self.continent_at(x, y)
+    fn tile_continent(&mut self, _tile: Tile) -> u64 {
+        1
     }
-    fn connected_for(&mut self, unit: u64, [a, b]: [u64; 2]) -> bool {
-        self.are_connected_for_unit(unit, a, b)
+    fn connected_for(&mut self, _unit: u64, [a, b]: [u64; 2]) -> bool {
+        a == b
     }
     fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
         a == b
@@ -240,12 +250,6 @@ impl UuHost for World {
     fn continent_by_id(&mut self, id: u16) -> u64 {
         u64::from(id)
     }
-    fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
-        1
-    }
-    fn are_connected_for_unit(&mut self, _unit: u64, a: u64, b: u64) -> bool {
-        a == b
-    }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
@@ -270,12 +274,6 @@ impl UuHost for World {
     }
     fn reserved(&mut self, _group: u64, _point: [f32; 3]) -> bool {
         false
-    }
-    fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
-        point
-    }
-    fn terrain_tilt(&mut self, _m: &GeTransformation, _roll: bool) -> f32 {
-        0.0
     }
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         player != other_id as u64
@@ -306,8 +304,9 @@ impl UuHost for World {
     fn set_animation(&mut self, complex: u64, animation: i32) {
         self.acts.push(format!("animation {} {animation}", h_of(complex)));
     }
-    fn set_transformation(&mut self, complex: u64, _m: &GeTransformation) {
+    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
         self.acts.push(format!("frame {}", h_of(complex)));
+        m.m
     }
     fn is_tile_flat(&mut self, _x: i32, _y: i32) -> bool {
         true
@@ -329,21 +328,6 @@ impl UuHost for World {
     }
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x, y)
-    }
-    fn open_water_tile(&mut self, [x, y]: [u32; 2], _shore: Tile) -> bool {
-        self.tiles.contains_key(&(x as i32, y as i32))
-    }
-    fn continent_of(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
-        1
-    }
-    fn footprint_continent(&mut self, _complex: u64, _kind: i32) -> u16 {
-        1
-    }
-    fn in_same_area(&mut self, _tiles: &[Tile], _kind: i32) -> bool {
-        true
-    }
-    fn has_shore_tile(&mut self, _tiles: &[Tile]) -> bool {
-        false
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         let l = self.u(target).location;

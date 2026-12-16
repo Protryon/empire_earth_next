@@ -96,9 +96,6 @@ impl World {
             mBottom: ys.max().unwrap_or(0),
         }
     }
-    fn map_tile(&mut self, _: i32, _: i32) -> bool {
-        !self.off_map
-    }
 }
 impl HerdHost for World {
     fn random_long(&mut self, min: i32, max: i32) -> i32 {
@@ -151,18 +148,16 @@ impl HerdHost for World {
     fn game_time(&mut self) -> i32 {
         1000
     }
-    fn continent_of(&mut self, _: u64) -> u16 {
-        1
-    }
     fn grazing_start(&mut self, unit: u64, _: u32) -> Option<(u64, EeHerdPoint, u16)> {
         let u = self.units[&unit];
         let area = if self.graze_checks.is_some() { 77 } else { 0 };
         (u.holder == 0).then_some((area, EeHerdPoint::new(u.tile_x, u.tile_y), 1))
     }
-    fn continent(&mut self, _: u16) -> Option<(i64, EeHerdRect)> {
+    fn ship_targets(&mut self, _: ShipSearch, _: u16, _: u32) -> Option<Vec<u64>> {
         None
     }
-    fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
+    fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
+        let HerdTerritory::Tiles(tiles) = territory else { panic!("save repair uses live roster") };
         self.hull = tiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect();
         self.tiles = tiles.len() as i64;
         self.hull_bounds()
@@ -181,12 +176,6 @@ impl HerdHost for World {
             return Vec::new();
         }
         self.prey.iter().map(|&id| self.lookup(id)).collect()
-    }
-    fn tiles(&mut self) -> Vec<EeHerdPoint> {
-        self.hull.iter().map(|&(x, y)| EeHerdPoint { mX: x as i32, mY: y as i32 }).collect()
-    }
-    fn units_in_rect(&mut self, _: EeHerdRect, _: u16, _: bool, _: bool) -> Vec<u64> {
-        vec![]
     }
     fn stand(&mut self, _: u64, x: i32, _: i32, _: &[u32]) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
@@ -224,9 +213,6 @@ impl HerdHost for World {
     fn distance_squared(&mut self, _: u64, _: u64) -> f32 {
         0.
     }
-    fn movement(&mut self, _: [i32; 2], _: u16) -> (f32, bool) {
-        (if self.off_map { 0. } else { self.height }, false)
-    }
     fn destination_side(&mut self, _: i32, _: i32, _: u16) -> Option<i32> {
         None
     }
@@ -236,15 +222,13 @@ impl HerdHost for World {
         }
         vec![Candidate { handle: HERD + 1, animal_id: 4, animal: ANIMAL + 1, continent: 0 }]
     }
-    fn exit_state(&mut self, _: u64) -> ExitState<Option<EeHerdPoint>> {
+    fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)> {
         if self.off_map {
-            ExitState::Outside
-        } else {
-            ExitState::NeedsGoal(None)
+            return None;
         }
-    }
-    fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint {
-        exit_tile(point, |x, y| self.map_tile(x, y))
+        let id = *walk.members.next()?;
+        walk.all_outside = false;
+        Some((self.lookup(id), EeHerdPoint::new(OFF_MAP, OFF_MAP)))
     }
     fn flags(&mut self) -> (bool, bool) {
         (self.loading, false)
@@ -256,15 +240,6 @@ impl HerdHost for World {
     fn goal_move(&mut self, u: u64, at: Ge3DPoint, _: MoveGoal) -> bool {
         self.goals.push(Goal::Move(u, at.x));
         true
-    }
-    fn player(&mut self, _: u32) -> u64 {
-        0
-    }
-    fn player_id(&mut self, _: u64) -> u32 {
-        4
-    }
-    fn restored_handle(&mut self, _: u32) -> u32 {
-        NO_UNIT
     }
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields {
         if animal == ANIMAL + 1 {
@@ -289,10 +264,9 @@ impl HerdTickHost for World {
         }
     }
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
-        let units =
-            if matches!(plan, Formation::MoveTo { place: false, .. }) { Vec::new() } else { self.resolve_members(ids) };
+        let units = if matches!(plan, Formation::MoveTo { .. }) { Vec::new() } else { self.resolve_members(ids) };
         let center = match plan {
-            Formation::MoveTo { center, .. } => center,
+            Formation::MoveTo { tile, .. } => movement_center(tile, if self.off_map { 0. } else { self.height }),
             Formation::Chase { target_id } => self.position(self.lookup(target_id)),
             Formation::Surround { target } => self.position(target),
         };
@@ -356,6 +330,21 @@ fn herd_of(w: &mut World, units: &[u64]) -> EeHerdFields {
         h.add_unit(u);
     }
     f
+}
+
+#[test]
+fn chase_keeps_only_a_live_moving_ship_while_hunt_releases_it() {
+    let mut ship = EeHerdUnit { tile_x: 0, waypoints: 2, hit_points: 10, ..Default::default() };
+    assert!(ShipSearch::Chase.keep_target(&ship));
+    assert!(!ShipSearch::Hunt.keep_target(&ship));
+    ship.waypoints = 1;
+    assert!(!ShipSearch::Chase.keep_target(&ship));
+    ship.waypoints = 2;
+    ship.tile_x = OFF_MAP;
+    assert!(!ShipSearch::Chase.keep_target(&ship));
+    ship.tile_x = 1;
+    ship.hit_points = 0;
+    assert!(!ShipSearch::Chase.keep_target(&ship));
 }
 
 #[test]
@@ -462,7 +451,23 @@ fn save_and_load_keep_the_record() {
     f.mCenter = EeHerdPoint { mX: 3, mY: 4 };
     f.mFB8 = 1.5;
     let mut bytes = test_file::Bytes::default();
-    assert_eq!(Herd::new(&mut w, &mut f).save(0, 300, &mut test_file::file(&mut bytes)), 0);
+    let mut world = crate::World::new();
+    let mut data = ee_data::tables::SimulationData::default();
+    data.animals.push((*w.animal, 0));
+    world.install_data(std::sync::Arc::new(data));
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 4;
+    f.mPlayer = world.register_unplaced_player(player);
+    f.mAnimal = 1;
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mUnitID = 11;
+    let (key, member) = world.units_mut().insert(unit, false);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(11, member)], false);
+    let (_, herd) = world.areas_mut().alloc_herd(9);
+    *world.areas_mut().herd_fields_mut(herd).unwrap() = f.clone();
+    let record_to_write = SavedHerd::read(&world, herd);
+    world.units_mut().remove(key);
+    assert_eq!(record_to_write.write(0, 300, &mut test_file::file(&mut bytes)), 0);
     let mut g = record();
     bytes.at = 0;
     assert_eq!(Herd::new(&mut w, &mut g).load(0, 300, &mut test_file::file(&mut bytes)), 0);

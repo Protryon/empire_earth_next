@@ -20,7 +20,7 @@ const ACTION_ADVANCE: u32 = 10003;
 
 /// Immutable inputs used before the first physics or production callback.
 /// Later statements must re-read any state those callbacks can change.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct UnitTick {
     pub(super) frame: u32,
     pub(super) on_map: bool,
@@ -29,25 +29,60 @@ pub struct UnitTick {
     standing_foundation: bool,
 }
 
+/// Armed buildings skip living disabled units and standing foundations.
+/// Animal and priest ticks instead record health before entering physics.
+#[derive(Clone, Copy)]
+pub enum TickStart {
+    Armed,
+    RememberHealth,
+}
+
+#[derive(Clone, Copy)]
+pub enum Decay {
+    Body,
+    BodyOrResources,
+}
+
 impl super::step::UnitStep<'_> {
-    fn remember_frame(self, class: u64) -> Option<(u32, bool)> {
-        let tick = UnitTick::read_and_remember(self.world.units_mut().get_mut(self.key?)?);
+    fn start_tick(self, class: u64, start: TickStart) -> Option<(u32, bool)> {
+        let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else {
+            // Missing rows previously read frame zero and tile [0, 0].
+            // Only the dispatch class can then rule out physics.
+            let missing = UnitTick { on_map: true, ..Default::default() };
+            return Some((missing.frame, missing.physics(self.world, class)));
+        };
+        let tick = match start {
+            TickStart::Armed => {
+                let tick = UnitTick::read(unit);
+                if tick.skip_armed() {
+                    return None;
+                }
+                tick
+            }
+            TickStart::RememberHealth => UnitTick::read_and_remember(unit),
+        };
         Some((tick.frame, tick.physics(self.world, class)))
     }
 }
 
-/// Inputs resolved before production can run callbacks and replace the unit.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum ProductionTick {
+/// A tick either skips the building, leaves it running, or expires an order.
+/// Expiry must leave the timer visible to research and creation callbacks.
+pub enum ProductionTick<T = Option<u64>> {
     Disabled,
-    Idle,
-    Advance { time: i32, tick: i32, instant: bool },
+    Running,
+    Expired(T),
 }
 
-impl ProductionTick {
-    fn read(world: &crate::World, u: &crate::world::Unit) -> Self {
+fn remaining_production(time: i32, tick: i32, instant: bool) -> Option<i32> {
+    let left = time.wrapping_sub(if tick == 0 { 1 } else { tick });
+    (!instant && left > 0).then_some(left)
+}
+
+impl ProductionTick<super::tech_cases::CompletionPlan> {
+    fn begin(world: &mut crate::World, unit: u64) -> Self {
+        let Some(u) = world.units().get_by_handle(unit) else { return Self::Running };
         if u.unit.mHitPoints <= 0 {
-            return Self::Idle;
+            return Self::Running;
         }
         if u.complex.mIsDisabled {
             return Self::Disabled;
@@ -55,11 +90,16 @@ impl ProductionTick {
         let time = u.complex.mProductionTime;
         let view = crate::world::WorldView::from_world(world);
         if time <= 0 || view.as_ref().is_some_and(|w| w.in_cinematic()) {
-            return Self::Idle;
+            return Self::Running;
         }
         let tick = view.map_or(0, |w| w.tick_ms() as i32);
         let instant = u.rts.mPlayer.and_then(|id| world.player(id)).is_some_and(|p| p.fields.mInstantBuild);
-        Self::Advance { time, tick, instant }
+        if let Some(left) = remaining_production(time, tick, instant) {
+            UnitEdit::ProductionTime(left).apply_in(world, unit);
+            Self::Running
+        } else {
+            Self::Expired(super::tech_cases::Completion::Queued.plan(world, unit).unwrap_or_default())
+        }
     }
 }
 
@@ -90,12 +130,16 @@ impl UnitTick {
     /// Animals and priests sample the frame before recording health. The
     /// physics test uses the dispatch class even when it differs from the unit's.
     pub(super) fn remember(h: &mut (impl UcHost + ?Sized), class: u64, unit: u64) -> (u32, bool) {
-        if let Some(start) = h.remember_tick(class, unit) {
-            return start;
+        #[cfg(not(test))]
+        {
+            h.start_tick(class, unit, TickStart::RememberHealth).unwrap_or_default()
         }
-        let frame = h.animation_frame(unit);
-        h.edit_unit(unit, UnitEdit::RememberHitPoints);
-        (frame, h.class_profile(class).physics && h.tile_coords(unit)[0] != -10000)
+        #[cfg(test)]
+        {
+            let frame = h.animation_frame(unit);
+            h.edit_unit(unit, UnitEdit::RememberHitPoints);
+            (frame, h.class_profile(class).physics && h.tile_coords(unit)[0] != -10000)
+        }
     }
 
     pub(super) fn skip_armed(self) -> bool {
@@ -148,6 +192,8 @@ pub enum UnitEdit {
         next: i32,
         fraction: f32,
     },
+    ResetTrailFrom(u64),
+    #[cfg(test)]
     TrailTimer(i32),
     RememberHitPoints,
     RememberMaxHitPoints,
@@ -218,6 +264,25 @@ pub(super) fn ready_placed_unit(world: &mut crate::World, unit: u64) -> Option<(
 
 pub(super) fn trail_remaining(time: i32, step: i32) -> i32 {
     time.wrapping_sub(step).max(0)
+}
+
+/// The class may change during delivery. Queue the effect observed at
+/// expiry and leave the reset delay for the next borrow.
+fn emit_trail_if_due(world: &mut crate::World, class: u64, unit: u64) -> bool {
+    if let Some(id) = world.units().id_of_handle(unit) {
+        let time = world.units().get(id).unwrap().complex.mTrailEffectTimer;
+        if time > 0 {
+            let step = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
+            world.units_mut().get_mut(id).unwrap().complex.mTrailEffectTimer = trail_remaining(time, step);
+            return false;
+        }
+    }
+    let Some(class) = world.unit_classes().by_handle(class) else { return false };
+    world.emit_effect(EffectRequest {
+        graphic_effect: class.links.mTrailEffect.raw() as u64,
+        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+    });
+    true
 }
 
 impl UnitEdit {
@@ -429,6 +494,12 @@ impl UnitEdit {
                 }
                 c.mNextFrame = next;
             }
+            Self::ResetTrailFrom(class) => {
+                let effect = world.unit_classes().by_handle(class)?.links.mTrailEffect.raw() as u64;
+                let duration = world.shared.graphic_effects.active_fields(effect).unwrap_or_default().mTime1;
+                world.units_mut().get_mut(id)?.complex.mTrailEffectTimer = duration as i32;
+            }
+            #[cfg(test)]
             Self::TrailTimer(time) => c.mTrailEffectTimer = time,
             Self::RememberHitPoints => c.mLastHitPoints = u.unit.mHitPoints,
             Self::OwnLauncher => c.mLauncherClass = u.unit.mUnitClass,
@@ -616,6 +687,15 @@ fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32
     [x, y]
 }
 
+/// The current animation and voice for a scheduled spatial sound refresh.
+pub struct SoundSchedule {
+    pub tick: u32,
+    pub id: u32,
+    pub audio: crate::units::audio::UnitAudio,
+    #[cfg(not(test))]
+    model: super::host_fwd::UnitModel,
+}
+
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
     #[cfg(not(test))]
@@ -656,8 +736,6 @@ pub trait UcHost {
                 .inspect_target_for(owner, |target| target.stats().is_some_and(|stats| stats.mCanFireOverWalls))
         })
     }
-    #[cfg(not(test))]
-    fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool;
     /// The animation state, pause flag and frame must come from one model tick.
     fn animation_progress(&mut self, unit: u64) -> (u32, bool, u32) {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
@@ -677,20 +755,16 @@ pub trait UcHost {
         #[cfg(test)]
         self.edit_unit(unit, UnitEdit::ModelFrame(frame));
     }
-    /// Arena-backed hosts return the initial fields under a single borrow.
-    fn armed_tick(&mut self, _class: u64, _unit: u64) -> Option<(UnitTick, bool)> {
-        None
-    }
-    /// Save health and return the frame and physics eligibility in one turn.
-    fn remember_tick(&mut self, _class: u64, _unit: u64) -> Option<(u32, bool)> {
-        None
-    }
+    #[cfg(not(test))]
+    fn start_tick(&mut self, class: u64, unit: u64, start: TickStart) -> Option<(u32, bool)>;
 
+    #[cfg(test)]
     fn animation_frame(&mut self, unit: u64) -> u32 {
         self.session_owner()
             .and_then(|owner| crate::units::rec::with_unit_in(owner, unit, |u| u.physical_model.frame))
             .unwrap_or_default()
     }
+    #[cfg(test)]
     fn foundation(&mut self, unit: u64) -> bool {
         use crate::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
         self.session_owner()
@@ -711,14 +785,27 @@ pub trait UcHost {
         panic!("unexpected advance_orbitals for {unit}")
     }
 
+    /// Read the command after callbacks and advance any decay timer in
+    /// that same generation. Firing and conversion run after release.
     #[cfg(not(test))]
-    fn advance_rot(&mut self, unit: u64) -> i32;
+    fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32;
+    #[cfg(test)]
+    fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32 {
+        let command = self.unit_command(unit);
+        match command {
+            ACTION_UNIT_ROTTING => {
+                self.advance_rot(unit);
+            }
+            ACTION_RESOURCES_ROTTING if matches!(policy, Decay::BodyOrResources) => self.decay_resources(unit),
+            _ => {}
+        }
+        command
+    }
+
     #[cfg(test)]
     fn advance_rot(&mut self, unit: u64) -> i32 {
         panic!("unexpected advance_rot for {unit}")
     }
-    #[cfg(not(test))]
-    fn decay_resources(&mut self, unit: u64);
     #[cfg(test)]
     fn decay_resources(&mut self, unit: u64) {
         panic!("unexpected decay_resources for {unit}")
@@ -731,12 +818,6 @@ pub trait UcHost {
     }
     fn projectile_class(&mut self, class: u64) -> u64 {
         self.class_profile(class).projectile
-    }
-    #[cfg(not(test))]
-    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot;
-    #[cfg(test)]
-    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
-        panic!("unexpected shot {class} {unit}")
     }
     fn turn_mounts(&mut self, unit: u64, input: super::turret::EeUnitsTurretsIn) {
         #[cfg(not(test))]
@@ -876,9 +957,16 @@ pub trait UcHost {
         0
     }
 
-    /// Returns true while a previous trail is still counting down.
+    /// Return the timer edit to apply after emission has completed.
     #[cfg(not(test))]
-    fn advance_trail(&mut self, unit: u64) -> bool;
+    fn trail_reset(&mut self, class: u64, unit: u64) -> Option<UnitEdit>;
+    #[cfg(test)]
+    fn trail_reset(&mut self, class: u64, unit: u64) -> Option<UnitEdit> {
+        if self.advance_trail(unit) {
+            return None;
+        }
+        self.emit_trail(class, unit).map(UnitEdit::TrailTimer)
+    }
     #[cfg(test)]
     fn advance_trail(&mut self, unit: u64) -> bool {
         panic!("unexpected trail tick for {unit}")
@@ -886,23 +974,8 @@ pub trait UcHost {
     fn wake_timer(&mut self, unit: u64) -> i32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mWakeTimer).unwrap_or_default()
     }
-    fn physical_scale(&mut self, unit: u64) -> f32 {
-        #[cfg(not(test))]
-        {
-            crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.physical_model.scale).unwrap_or(1.0)
-        }
-        #[cfg(test)]
-        panic!("unexpected model scale for {unit}")
-    }
-    /// Emit first, then consult the class again for the reset delay.
+    #[cfg(test)]
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
-        #[cfg(not(test))]
-        {
-            let trail = crate::units::uc_view::ClassEffect::trail(self.action_owner(), class)?;
-            crate::units::host_fwd::emit_unit_effect(self.action_owner(), unit, trail.handle, false);
-            Some(crate::units::uc_view::ClassEffect::trail(self.action_owner(), class)?.fields().mTime1 as i32)
-        }
-        #[cfg(test)]
         panic!("unexpected trail for {class}, {unit}")
     }
     fn ripple_step(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
@@ -912,18 +985,6 @@ pub trait UcHost {
         }
         #[cfg(test)]
         panic!("unexpected ripple timing for {class}, {unit}")
-    }
-    #[cfg(not(test))]
-    fn ripple_points(&mut self, unit: u64) -> usize;
-    #[cfg(test)]
-    fn ripple_points(&mut self, unit: u64) -> usize {
-        panic!("unexpected ripple points for {unit}")
-    }
-    #[cfg(not(test))]
-    fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint;
-    #[cfg(test)]
-    fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
-        panic!("unexpected ripple point {index} for {unit}")
     }
     fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
         #[cfg(not(test))]
@@ -1140,6 +1201,7 @@ pub trait UcHost {
     fn previous_part(&mut self, unit: u64) -> u64 {
         panic!("unexpected previous_part query for {unit}")
     }
+    #[cfg(test)]
     fn unit_command(&mut self, unit: u64) -> u32 {
         self.map_records(|world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()))
     }
@@ -1249,17 +1311,25 @@ pub trait UcHost {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
 
-    fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
-        let (audio, clock, id) =
-            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-                let u = target.unit()?;
-                let shared = &target.world.shared;
-                u.complex.mSound?;
-                let audio = crate::units::audio::UnitAudio::read(target.world, unit);
-                Some((audio, shared.clock.clone(), u.rts.mUnitID))
-            })?;
-        audio.sample()?;
-        Some((clock.snapshot().map_or(0, |p| p.mNumTicksDone), id, audio))
+    fn sound_schedule(&self, unit: u64) -> Option<SoundSchedule> {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
+            let u = target.unit()?;
+            u.complex.mSound?;
+            let audio = crate::units::audio::UnitAudio::read(target.world, unit);
+            audio.sample()?;
+            let tick = target.world.shared.clock.snapshot().map_or(0, |p| p.mNumTicksDone);
+            let id = u.rts.mUnitID;
+            if id % 3 != tick % 3 {
+                return None;
+            }
+            Some(SoundSchedule {
+                tick,
+                id,
+                audio,
+                #[cfg(not(test))]
+                model: super::host_fwd::UnitModel::linked(target.world, Some(u)),
+            })
+        })
     }
 
     #[cfg(test)]
@@ -1286,21 +1356,35 @@ pub trait UcHost {
         panic!("unexpected animation {animation} for unit {unit}");
     }
 
+    #[cfg(test)]
     fn model_sounds(&self, unit: u64, state: Option<usize>) -> [u64; 2] {
-        #[cfg(not(test))]
-        {
-            let model = crate::units::host_fwd::unit_model_state(
-                self.session_owner().expect("unit model requires the tick session"),
-                unit,
-            );
-            model
-                .assets
-                .graphics
-                .part(model.handle, state.unwrap_or(model.animation), crate::geom::graphic::Tags::Count)
-                .sounds
-        }
-        #[cfg(test)]
         panic!("unexpected model sounds on {unit}: {state:?}");
+    }
+    #[cfg(not(test))]
+    fn finish_animation(
+        &mut self,
+        unit: u64,
+        input: &super::animate::EeUnitsAnimateIn,
+        output: &super::animate::EeUnitsAnimateOut,
+    ) -> u64;
+    #[cfg(test)]
+    fn finish_animation(
+        &mut self,
+        unit: u64,
+        input: &super::animate::EeUnitsAnimateIn,
+        output: &super::animate::EeUnitsAnimateOut,
+    ) -> u64 {
+        let sound = match output.sound {
+            1 | 2 => self.model_sounds(unit, Some(input.state as usize))[output.sound as usize - 1],
+            _ => 0,
+        };
+        if !input.paused {
+            self.edit_unit(
+                unit,
+                UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction },
+            );
+        }
+        sound
     }
     fn unit_audio(&self, unit: u64) -> crate::units::audio::UnitAudio {
         #[cfg(not(test))]
@@ -1451,6 +1535,46 @@ pub trait UcHost {
 
 /// Visibility and sound queries run against the same session as the unit action.
 pub trait UnitActionHost: UcHost {
+    fn ripple_source(&mut self, unit: u64) -> Option<super::uc_anim::RippleSource> {
+        #[cfg(not(test))]
+        {
+            let (model, mut pose, scale) = self.map_records(|world| {
+                let u = world.units().get_by_handle(unit)?;
+                Some((
+                    super::host_fwd::UnitModel::linked(world, Some(u)),
+                    u.physical_model.location,
+                    u.physical_model.scale,
+                ))
+            })?;
+            let part = model.assets.graphics.part(
+                model.handle,
+                model.animation as u8 as usize,
+                crate::geom::graphic::Tags::Kind(0x22),
+            );
+            if part.points.is_empty() || !self.seen_by_current(unit) {
+                return None;
+            }
+            crate::geom::graphic::scale(&mut pose, scale);
+            Some(super::uc_anim::RippleSource { model: pose, tags: part.points })
+        }
+        #[cfg(test)]
+        panic!("unexpected ripple points for {unit}")
+    }
+    fn ripple_sample(
+        &mut self,
+        unit: u64,
+        model: &ee_base::math::types::GeTransformation,
+        tag: crate::geom::graphic::Tag,
+    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+        use ee_base::math::um::floor;
+        self.map_records(|world| {
+            let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
+            let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
+            let xy = [floor(location.x) as i32, floor(location.y) as i32];
+            let ground = placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
+            (location, ground)
+        })
+    }
     fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
             let healer = step.world.units().get(step.key?)?;
@@ -1497,37 +1621,13 @@ pub trait UnitActionHost: UcHost {
         #[cfg(test)]
         panic!("unexpected attack target query for {goal}")
     }
-    fn update_horse_breath(&mut self, unit: u64, state: u32) {
-        #[cfg(not(test))]
-        {
-            let model = crate::units::host_fwd::unit_model_state(self.action_owner(), unit);
-            if model
-                .assets
-                .graphics
-                .part(
-                    model.handle,
-                    state as u8 as usize,
-                    crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
-                )
-                .tag_count
-                .is_none()
-                || !self.cold_enough_for_breath(unit, &model.assets.environment)
-                || !self.seen_by_current(unit)
-            {
-                return;
-            }
-            let graphic_effect = model
-                .assets
-                .graphic_effects
-                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
-                as u64;
-            self.emit_effect_at(EffectRequest {
-                graphic_effect,
-                place: EffectPlace::BetweenUnits { from: unit, to: unit },
-            });
+    #[cfg(not(test))]
+    fn update_horse_breath(&mut self, source: (u64, u64), state: u32);
+    #[cfg(test)]
+    fn update_horse_breath(&mut self, (class, unit): (u64, u64), state: u32) {
+        if self.class_profile(class).horse {
+            panic!("unexpected horse breath {unit} {state}")
         }
-        #[cfg(test)]
-        panic!("unexpected horse breath {unit} {state}")
     }
     fn seen_by_current(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
@@ -1541,9 +1641,7 @@ pub trait UnitActionHost: UcHost {
         #[cfg(not(test))]
         {
             use super::cu_records::RecordQuery;
-            super::uck_dispatch::SoundClass(Some(class))
-                .live_in(self.action_owner(), unit)
-                .parameters(self.action_owner(), sound)
+            super::uck_dispatch::SoundClass(Some(class), sound).live_in(self.action_owner(), unit)
         }
         #[cfg(test)]
         panic!("unexpected sound parameters for {class} {unit} {sound}");
@@ -1559,7 +1657,46 @@ pub trait UnitActionHost: UcHost {
 }
 
 #[cfg(not(test))]
-impl UnitActionHost for game::SessionGame<'_> {}
+impl UnitActionHost for game::SessionGame<'_> {
+    fn update_horse_breath(&mut self, (class, unit): (u64, u64), state: u32) {
+        use super::eu_more::UnitRecords;
+        use super::uc_anim::BreathWeather;
+        let Some((assets, weather)) = self.records.records(|world| {
+            if !world.unit_classes().by_handle(class)?.fields.mIsHorse {
+                return None;
+            }
+            let model = super::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
+            model
+                .assets
+                .graphics
+                .part(
+                    model.handle,
+                    state as u8 as usize,
+                    crate::geom::graphic::Tags::Kind(super::uc_anim::TAGS_HORSE_BREATH),
+                )
+                .tag_count?;
+            let time = crate::world::WorldView::from_world(world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
+            let weather = super::step::UnitStep::for_tick(world, unit).breath_weather(time);
+            Some((model.assets, weather))
+        }) else {
+            return;
+        };
+        let cold = match weather {
+            BreathWeather::Cold => true,
+            BreathWeather::CheckStorm(tile) => assets.environment.in_snow(tile),
+            BreathWeather::MissingUnit => false,
+        };
+        if cold && self.seen_by_current(unit) {
+            let graphic_effect =
+                assets.graphic_effects.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
+                    as u64;
+            self.emit_effect_at(EffectRequest {
+                graphic_effect,
+                place: EffectPlace::BetweenUnits { from: unit, to: unit },
+            });
+        }
+    }
+}
 
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
@@ -1676,6 +1813,7 @@ pub trait BuildingHost: TickHost {
         self.continue_production(unit);
     }
 
+    #[cfg(test)]
     fn complete_research(&mut self, unit: u64) -> Option<u64>;
     #[cfg(not(test))]
     fn production_tick(&mut self, unit: u64) -> ProductionTick;
@@ -1686,10 +1824,13 @@ pub trait BuildingHost: TickHost {
         }
         let time = self.production_time(unit);
         if time > 0 && self.living(unit) && !self.cinematic() {
-            ProductionTick::Advance { time, tick: self.tick_ms(), instant: self.instant_build(unit) }
-        } else {
-            ProductionTick::Idle
+            if let Some(left) = remaining_production(time, self.tick_ms(), self.instant_build(unit)) {
+                self.edit_unit(unit, UnitEdit::ProductionTime(left));
+            } else {
+                return ProductionTick::Expired(self.complete_research(unit));
+            }
         }
+        ProductionTick::Running
     }
     fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool;
 }
@@ -1698,27 +1839,22 @@ pub trait BuildingHost: TickHost {
 /// technology researched), the orbitals, camouflage, effects, the rotting parts, the production queue and the
 /// garrison's healing.
 pub fn update_building<H: BuildingHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let production = h.production_tick(unit);
-    if production == ProductionTick::Disabled {
-        return;
-    }
-    if let ProductionTick::Advance { time, tick, instant } = production {
-        let step = if tick == 0 { 1 } else { tick };
-        let mut left = time.wrapping_sub(step);
-        if instant && left >= 0 {
-            left = -1;
+    match h.production_tick(unit) {
+        ProductionTick::Disabled => return,
+        ProductionTick::Running => {}
+        ProductionTick::Expired(Some(made)) => {
+            let retry = !h.is_land_building(made) && !h.finish_production(class, unit, made);
+            h.edit_unit(unit, UnitEdit::ProductionTime(if retry { 5000 } else { 0 }));
         }
-        if left <= 0 {
-            left = 0;
-            if let Some(made) = h.complete_research(unit) {
-                if !h.is_land_building(made) && !h.finish_production(class, unit, made) {
-                    left = 5000;
-                }
-            } else {
+        ProductionTick::Expired(None) => {
+            #[cfg(not(test))]
+            super::tech_cases::ResearchChange::FinishProduction { technology: None }.run(h.action_owner(), unit);
+            #[cfg(test)]
+            {
                 h.stop_unit_effect(unit);
+                h.edit_unit(unit, UnitEdit::ProductionTime(0));
             }
         }
-        h.edit_unit(unit, UnitEdit::ProductionTime(left));
     }
     h.advance_orbitals(unit);
     h.advance_camouflage(class, unit);
@@ -1737,33 +1873,36 @@ pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.advance_combat_timers(unit);
     let result = crate::units::uc_anim::animate(h, class, unit);
     refresh_sound(h, class, unit);
-    match h.unit_command(unit) {
-        ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
-            crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame);
-        }
-        ACTION_RESOURCES_ROTTING => {
-            h.decay_resources(unit);
-        }
-        ACTION_UNIT_ROTTING => {
-            h.advance_rot(unit);
-        }
-        _ => {}
+    if matches!(
+        h.advance_decay(unit, Decay::BodyOrResources),
+        ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD
+    ) {
+        crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame);
     }
 }
 
 /// `RefreshSound(unit)`: the volume, pan and pitch of the unit's animation sound every third tick (off-screen every
 /// 21st), when the sound playing is its animation's.
 pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let Some((tick, id, audio)) = h.sound_schedule(unit) else {
+    let Some(SoundSchedule {
+        tick,
+        id,
+        audio,
+        #[cfg(not(test))]
+        model,
+    }) = h.sound_schedule(unit)
+    else {
         return;
     };
     if id % 3 != tick % 3 || (id % 21 != tick % 21 && !h.sound_in_view(unit)) {
         return;
     }
     let sample = h.playing_sample(&audio);
-    if let Some(sound) =
-        h.model_sounds(unit, None).into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample)
-    {
+    #[cfg(not(test))]
+    let sounds = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count).sounds;
+    #[cfg(test)]
+    let sounds = h.model_sounds(unit, None);
+    if let Some(sound) = sounds.into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample) {
         let params = h.sound_parameters(UnitSound { class, unit, sound });
         h.adjust_sound(unit, params);
     }
@@ -1806,7 +1945,6 @@ pub(crate) mod game {
     pub(crate) struct SessionGame<'a> {
         pub(crate) records: crate::units::eu_more::OwnedGame<'a>,
         pub(crate) capture: crate::combat::cg_query::CaptureScope,
-        pub(crate) tags: Vec<crate::geom::graphic::Tag>,
     }
 
     pub(crate) use SessionGame as Game;
@@ -1825,11 +1963,7 @@ pub(crate) mod game {
         }
 
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-            Self {
-                records: crate::units::eu_more::Game::for_owner(owner),
-                capture: Default::default(),
-                tags: Vec::new(),
-            }
+            Self { records: crate::units::eu_more::Game::for_owner(owner), capture: Default::default() }
         }
     }
 
@@ -1972,14 +2106,12 @@ pub(crate) mod game {
             }
         }
 
-        fn complete_research(&mut self, unit: u64) -> Option<u64> {
-            crate::units::tech_cases::complete_research_in(self.records.owner, unit)
-        }
         fn production_tick(&mut self, unit: u64) -> ProductionTick {
-            crate::units::rec::with_world_unit_in(self.records.owner, unit, |world, _, u| {
-                ProductionTick::read(world, u)
-            })
-            .unwrap_or(ProductionTick::Idle)
+            match self.records.records(|world| ProductionTick::begin(world, unit)) {
+                ProductionTick::Disabled => ProductionTick::Disabled,
+                ProductionTick::Running => ProductionTick::Running,
+                ProductionTick::Expired(plan) => ProductionTick::Expired(plan.finish(self.records.owner).product),
+            }
         }
         fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
             crate::units::uc_produce::produce_unit(self, class, unit, made, true)
@@ -2008,17 +2140,24 @@ pub(crate) mod game {
         fn advance_orbitals(&mut self, unit: u64) {
             crate::units::uc_rest::update_orbitals(self, unit)
         }
-        fn advance_rot(&mut self, unit: u64) -> i32 {
-            self.records.records(|world| crate::units::ucp_people::game::rotting_time(world, unit))
-        }
-        fn decay_resources(&mut self, unit: u64) {
-            self.records.records(|world| crate::units::ucp_people::game::resources_rotting(world, unit))
+        fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32 {
+            use crate::units::ucp_people::game::{resources_rotting, rotting_time};
+            self.records.records(|world| {
+                let command = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
+                match command {
+                    ACTION_UNIT_ROTTING => {
+                        rotting_time(world, unit);
+                    }
+                    ACTION_RESOURCES_ROTTING if matches!(policy, Decay::BodyOrResources) => {
+                        resources_rotting(world, unit)
+                    }
+                    _ => {}
+                }
+                command
+            })
         }
         fn advance_combat_timers(&mut self, unit: u64) {
             self.records.records(|world| crate::units::ucp_people::game::combat_timers(world, unit))
-        }
-        fn shot(&mut self, class: u64, unit: u64) -> crate::units::uc_create::Shot {
-            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).shot(class))
         }
         fn special_shot(&mut self, unit: u64, flaming: bool) -> crate::units::uc_create::SpecialShot {
             self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming))
@@ -2058,18 +2197,32 @@ pub(crate) mod game {
         fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
             self.records.records(|world| scan.next_in(world, scan.carrier))
         }
-        fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool {
-            use crate::units::uc_anim::BreathWeather;
-            let weather = self.records.records(|world| {
-                let step = crate::units::step::UnitStep::for_tick(world, unit);
-                let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
-                step.breath_weather(time)
-            });
-            match weather {
-                BreathWeather::Cold => true,
-                BreathWeather::CheckStorm(tile) => environment.in_snow(tile),
-                BreathWeather::MissingUnit => false,
+        fn finish_animation(
+            &mut self,
+            unit: u64,
+            input: &crate::units::animate::EeUnitsAnimateIn,
+            output: &crate::units::animate::EeUnitsAnimateOut,
+        ) -> u64 {
+            if input.paused && !matches!(output.sound, 1 | 2) {
+                return 0;
             }
+            self.records.records(|world| {
+                let sound = if matches!(output.sound, 1 | 2) {
+                    let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
+                    model
+                        .assets
+                        .graphics
+                        .part(model.handle, input.state as usize, crate::geom::graphic::Tags::Count)
+                        .sounds[output.sound as usize - 1]
+                } else {
+                    0
+                };
+                if !input.paused {
+                    UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction }
+                        .apply_in(world, unit);
+                }
+                sound
+            })
         }
         fn goal_type(&mut self, goal: u64) -> u8 {
             self.records.records(|world| crate::units::goal_obj::goal_kind_at_in(world, goal as usize))
@@ -2085,47 +2238,18 @@ pub(crate) mod game {
         fn world_position(&mut self, unit: u64) -> [f32; 3] {
             self.records.records(|world| crate::units::unit_geom::position_of_in(world, unit))
         }
-        fn advance_trail(&mut self, unit: u64) -> bool {
-            self.records.records(|world| {
-                let Some(id) = world.units().id_of_handle(unit) else { return false };
-                let time = world.units().get(id).unwrap().complex.mTrailEffectTimer;
-                if time <= 0 {
-                    return false;
-                }
-                let step = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
-                world.units_mut().get_mut(id).unwrap().complex.mTrailEffectTimer = trail_remaining(time, step);
-                true
-            })
+        fn trail_reset(&mut self, class: u64, unit: u64) -> Option<UnitEdit> {
+            self.records
+                .records(|world| emit_trail_if_due(world, class, unit))
+                .then_some(UnitEdit::ResetTrailFrom(class))
         }
 
         fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
             EditTarget::Direct(unit).edit(&mut self.records, edit);
         }
 
-        fn ripple_points(&mut self, unit: u64) -> usize {
-            let model = crate::units::host_fwd::unit_model_state(
-                self.session_owner().expect("unit model requires the tick session"),
-                unit,
-            );
-            let part = model.assets.graphics.part(
-                model.handle,
-                model.animation as u8 as usize,
-                crate::geom::graphic::Tags::Kind(0x22),
-            );
-            self.tags = part.points;
-            part.tag_count.map_or(0, |_| self.tags.len())
-        }
-        fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
-            self.tag_chain_at(unit, index).map(|point| point.offset()).unwrap_or_default()
-        }
-        fn armed_tick(&mut self, class: u64, unit: u64) -> Option<(UnitTick, bool)> {
-            self.records.records(|world| {
-                let t = UnitTick::read(world.units().get_by_handle(unit)?);
-                Some((t, t.physics(world, class)))
-            })
-        }
-        fn remember_tick(&mut self, class: u64, unit: u64) -> Option<(u32, bool)> {
-            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).remember_frame(class))
+        fn start_tick(&mut self, class: u64, unit: u64, start: TickStart) -> Option<(u32, bool)> {
+            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).start_tick(class, start))
         }
     }
 }

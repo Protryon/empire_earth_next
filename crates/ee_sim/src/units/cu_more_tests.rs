@@ -30,9 +30,10 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) -> bool {
         self.placed = Some(*m);
         self.record(Trace::SetLocation, unit, 0, 0, 0, &mut [0.; 4]);
+        true
     }
     fn set_unit_transformation(&mut self, unit: u64, target: u64, m: &[[f32; 4]; 4]) {
         assert_eq!(target, unit);

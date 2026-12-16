@@ -104,6 +104,7 @@ pub trait QueryHost: QueryReads {
     /// a complex unit's `mPhysicalModel.GetLocation()`.
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation;
     /// a complex unit's location's x, y, z (the location's translation).
+    #[cfg(test)]
     fn position(&mut self, object: EeCombatHandle) -> Ge3DPoint {
         let t = self.location(object);
         Ge3DPoint { x: t.x(), y: t.y(), z: t.z() }
@@ -857,6 +858,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
         self.host.location(object)
     }
+    #[cfg(test)]
     fn position(&mut self, object: EeCombatHandle) -> Ge3DPoint {
         if let Some(r) = self
             .read_records(|w| store::unit_of_in(w, object))

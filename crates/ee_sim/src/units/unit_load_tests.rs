@@ -153,7 +153,7 @@ impl Writer for File {
         self.data.push_back((0, 0, 0));
         0
     }
-    fn save_goal_queues(&mut self) -> i32 {
+    fn save_goal_queues(&mut self, _count: usize) -> i32 {
         0
     }
     fn save_held_units(&mut self) -> i32 {

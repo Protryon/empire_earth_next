@@ -40,6 +40,7 @@ impl World {
     }
 }
 impl AreaRoster for World {
+    type Patrol = u64;
     type Draw = ();
     fn publish(&mut self, area: u64) {
         self.log.push(format!("publish {area}"));
@@ -117,8 +118,8 @@ impl AreaRoster for World {
     fn group(&self, town: u64) -> u64 {
         self.groups.iter().find(|g| g.0 == town).map_or(0, |g| g.1)
     }
-    fn missing_patrol(&mut self, _mode: TownRefresh, remaining: &mut Option<usize>) -> Option<u64> {
-        let cursor = remaining.get_or_insert(self.towns.len());
+    fn missing_patrol(&mut self, _mode: TownRefresh, scan: &mut super::super::player_rest::PatrolScan) -> Option<u64> {
+        let cursor = scan.remaining.get_or_insert(self.towns.len());
         while *cursor != 0 {
             *cursor -= 1;
             let town = self.towns.get(*cursor).copied().unwrap_or(0);
@@ -151,6 +152,7 @@ impl AreaRoster for World {
 }
 
 impl Areas for World {
+    type Patrol = u64;
     type Draw = ();
     type Records<'w> = World;
     fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {

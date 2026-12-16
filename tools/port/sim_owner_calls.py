@@ -34,7 +34,6 @@ BOUNDARIES = (
     ("tech/store.rs", None, "tech", ("with_in", "edit_in")),
     ("cp/player_game.rs", None, "cp", ("select", "notify")),
     ("units/player.rs", None, "player", ("read",)),
-    ("units/player_units.rs", None, "unit", ("read_for",)),
     ("units/unit_queries.rs", None, "target", ("inspect_target_for",)),
     ("units/uu_cases.rs", None, "utility", ("read_records_in",)),
     ("units/goal_obj.rs", None, "goal", ("read_goal",)),
@@ -44,7 +43,6 @@ BOUNDARIES = (
     ("units/cu_records.rs", "trait RecordQuery: Copy {", "query", ("live_in",)),
     ("units/dop_records.rs", "trait RecordUpdate<Target = u64>: Sized {", "record", ("commit_in",)),
     ("units/eu_more.rs", "trait UnitRecords {", "unit", ("records",)),
-    ("units/ag.rs", "trait AgHost {", "action", ("read_plan",)),
     ("units/group_obj.rs", "trait GroupHost {", "group", ("inspect", "update_world")),
     ("cp/mod.rs", "trait Selection: Sized {", "selection", ("read_for",)),
 )

@@ -661,12 +661,22 @@ fn detaching_contacts_unlinks_only_the_first_peer_before_releases() {
     // It is allocated but not linked in a player ID bucket. A stale
     // saved contact must leave both sides intact for the normal drain.
     assert!(UnitStep::new(&mut world, handle, false).detach_loaded_contacts(42).is_none());
-    let batch = UnitStep::new(&mut world, handle, false).detach_contacts().unwrap();
+    let mut batch = UnitStep::new(&mut world, handle, false).detach_contacts().unwrap();
     assert_eq!((batch.first, batch.reciprocal), (first, true));
     assert_eq!(batch.pending.as_slice(), &[next]);
     assert!(world.units().get(a).unwrap().contacts().is_empty());
     assert_eq!(world.units().get(b).unwrap().contacts(), &[handle]);
     assert!(UnitStep::new(&mut world, handle, false).detach_contacts().is_none());
+    world.units_mut().set_holders(id, 2);
+    world.units_mut().set_holders(a, 1);
+    world.units_mut().set_holders(b, 2);
+    assert_eq!(batch.advance(&mut world, handle).unwrap().unit, first);
+    assert_eq!(world.units().get(b).unwrap().contacts(), &[handle]);
+    // The first destructor removes the reciprocal link to the second peer.
+    assert!(world.units_mut().get_mut(b).unwrap().remove_contact(handle));
+    assert!(batch.advance(&mut world, handle).is_none());
+    assert_eq!(world.units().holders(id), Some(1));
+    assert_eq!(world.units().holders(b), Some(1));
 }
 
 #[test]
@@ -856,12 +866,23 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mPlayer = Some(id);
     let (key, handle) = world.units_mut().insert(source, true);
+    use crate::units::{patrol_group::EeUnitsPatrolGroup, unit_queries::UnitQueries};
+    let mut point = Box::new(crate::world::Unit::new(true));
+    point.rts.mUnitID = 77;
+    let point = world.units_mut().insert(point, false).1;
+    let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
+    world.towns_mut().get_mut(first).unwrap().town.mPatrolGroup = Some(route);
+    world.unit_ids.register(5, handle as usize);
     for (x, y, expected) in [(7, 2, first), (8, 2, second), (11, 2, second), (0, 0, 999)] {
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.rts.mTileX = x;
         unit.rts.mTileY = y;
         for capture in [GeometryCapture::Suppressed, GeometryCapture::TopLevel] {
             assert_eq!(NearestTown(capture).resolve(&world, handle), expected);
+            assert_eq!(
+                UnitQueries::order(5).resolve(&world).town_patrol_point(capture),
+                (expected == first).then_some(77)
+            );
         }
     }
 }

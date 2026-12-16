@@ -188,6 +188,12 @@ impl CondHost for Mock {
             Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate | Focus::AutoWaypoint | Focus::GoalClock(_) => {
                 unreachable!("mock supplies goal answers directly")
             }
+            Focus::DeathAnimation => {
+                state.animation_finished = self.units[&unit].cx.mIsAnimationPaused || {
+                    self.log.push((Trace::FrameCount, 0));
+                    int(Trace::FrameCount, 0) as u32 == 1
+                };
+            }
             Focus::Motion => {
                 self.log.push((Trace::MaxVelocity, 0));
                 state.max_velocity = float(Trace::MaxVelocity, 0);
@@ -305,11 +311,6 @@ impl CondHost for Mock {
         let key = (Trace::CanConvert, unit, target, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
-    }
-    fn frame_count(&mut self, unit: u64) -> u32 {
-        let key = (Trace::FrameCount, unit, 0, 0);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() as u32
     }
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
         let key = (Trace::SunkTopZ, unit, 0, 0);
@@ -904,4 +905,13 @@ fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
     assert_eq!(TriggerState::read(&world, Some(&source), Focus::Target(handle)).distance_squared, 25.);
     world.units_mut().remove(id);
     assert_eq!(TriggerState::read(&world, Some(&source), Focus::Target(handle)).distance_squared, 0.);
+}
+
+#[test]
+fn paused_death_animation_needs_no_graphic() {
+    let world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    assert!(!TriggerState::read(&world, Some(&unit), Focus::DeathAnimation).animation_finished);
+    unit.complex.mIsAnimationPaused = true;
+    assert!(TriggerState::read(&world, Some(&unit), Focus::DeathAnimation).animation_finished);
 }

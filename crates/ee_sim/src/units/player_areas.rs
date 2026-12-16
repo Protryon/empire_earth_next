@@ -98,6 +98,7 @@ pub(super) fn herd_choice<D>(
 
 /// Roster edits and decisions with no intervening draw or unit callback.
 pub trait AreaRoster {
+    type Patrol;
     type Draw;
     fn unassigned(&self, kind: AreaKind) -> Vec<u64>;
     fn previous_area(&self, kind: AreaKind, before: usize, tile: Option<(i32, i32)>) -> Option<(usize, u64)>;
@@ -108,7 +109,7 @@ pub trait AreaRoster {
     fn herd_has(&self, herd: u64, unit: u64) -> bool;
     fn tiles(&self, area: u64) -> i32;
     fn group(&self, town: u64) -> u64;
-    fn missing_patrol(&mut self, mode: TownRefresh, remaining: &mut Option<usize>) -> Option<u64>;
+    fn missing_patrol(&mut self, mode: TownRefresh, scan: &mut super::player_rest::PatrolScan) -> Option<Self::Patrol>;
     fn next_patrol(&self, previous: u64) -> Option<(u64, u64)>;
 
     /// Unregister first, then remove the original slot or find a merged town by handle.
@@ -149,8 +150,9 @@ pub trait AreaRoster {
 }
 
 pub trait Areas {
+    type Patrol;
     type Draw;
-    type Records<'w>: AreaRoster<Draw = Self::Draw>;
+    type Records<'w>: AreaRoster<Draw = Self::Draw, Patrol = Self::Patrol>;
     fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R;
     fn draw(&mut self, source: Self::Draw, hi: i32) -> i32;
     fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool;
@@ -158,7 +160,7 @@ pub trait Areas {
     fn create_herd(&mut self, animal: i32, id: u16) -> u64;
     fn delete(&mut self, kind: AreaKind, area: u64);
     fn merge_members(&mut self, town: u64, old: u64);
-    fn refresh(&mut self, town: u64);
+    fn refresh(&mut self, route: Self::Patrol);
     fn unpatrol(&mut self, point: u64);
     fn kill(&mut self, point: u64);
     fn queue_kill(&mut self, point: u64);
@@ -366,9 +368,9 @@ pub trait Areas {
     }
 
     fn refresh_towns(&mut self, mode: TownRefresh) {
-        let mut remaining = None;
-        while let Some(town) = self.roster(|r| r.missing_patrol(mode, &mut remaining)) {
-            self.refresh(town);
+        let mut scan = super::player_rest::PatrolScan::default();
+        while let Some(route) = self.roster(|r| r.missing_patrol(mode, &mut scan)) {
+            self.refresh(route);
         }
     }
 }

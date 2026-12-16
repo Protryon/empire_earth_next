@@ -635,10 +635,6 @@ impl CondHost for ClsGame<'_> {
     fn can_convert(&mut self, unit: u64, target: u64) -> bool {
         crate::units::ucp_people::game::conversion(self.owner, unit, target).0
     }
-    fn frame_count(&mut self, unit: u64) -> u32 {
-        let model = crate::units::host_fwd::unit_model_state(self.owner, unit);
-        model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameCounts[model.animation])
-    }
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
         UnitQueries { unit, class: 0 }
             .inspect_target_for(self.owner, crate::units::uai_fwd_view::SinkingModel::read)

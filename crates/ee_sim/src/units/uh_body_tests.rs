@@ -38,7 +38,6 @@ enum Trace {
     StartAction,
     StatsCreationSound,
     TechNode,
-    TownPatrolPoint,
     UpgradeCreationSound,
 }
 
@@ -128,14 +127,6 @@ impl UhHost for Mock {
     fn placed_building(&mut self, unit: u64) -> Option<u64> {
         (self.record(Trace::HasTileNode, 0, unit, 0, 0) != 0).then_some(unit)
     }
-}
-
-#[test]
-fn the_town_patrol_point_is_the_routes_nearest() {
-    let mut h = Mock::default().answer(Trace::TownPatrolPoint, 5, 40, 0, 77);
-    assert_eq!(town_patrol_point(&mut h, 5, 40), Some(77));
-    let mut h = Mock::default();
-    assert_eq!(town_patrol_point(&mut h, 5, 0), None);
 }
 
 #[test]
@@ -409,10 +400,6 @@ impl UnitOrders for Mock {
     }
     fn load_valid(&mut self, goal: u64) -> bool {
         self.record(Trace::LoadValid, 0, goal, 0, 0) != 0
-    }
-    fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32> {
-        let point = self.record(Trace::TownPatrolPoint, unit.into(), town, 0, 0);
-        (point != 0).then_some(point as u32)
     }
     fn delete_goal(&mut self, goal: u64) {
         self.record(Trace::DeleteGoal, 0, goal, 0, 0);

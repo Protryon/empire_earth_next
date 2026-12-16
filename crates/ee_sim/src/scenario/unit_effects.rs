@@ -354,7 +354,7 @@ fn gate_lock_resolves_parts_from_the_end_and_ignores_a_stale_tail() {
 mod live {
     use super::{AttributeChange, ComplexEdit, Stance, UnitEffects};
     use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
-    use crate::units::{cu_body::game::Game, cu_misc};
+    use crate::units::{cu_body::game::Game, cu_misc, unit_queries::SavedComplex};
 
     use super::{RenameResult, RenameTarget};
     use crate::scenario::group_orders::{assemble_group, GroupOrders, GroupTask, Members};
@@ -368,18 +368,14 @@ mod live {
 
     impl<G: ScenarioGame> UnitEffects for EeScenarioHost<'_, G> {
         fn clear_goals(&mut self, id: u32, queue: u32) {
-            crate::units::cu_life::clear_goals(
+            crate::units::cu_life::clear_actor_goals(
                 &mut Game::for_owner(self.scene.owner()),
-                self.scene.complex_unit(id),
-                queue.into(),
+                crate::units::step::StepUnit::SavedComplex(id),
+                queue as usize,
             );
         }
         fn clear_queue(&mut self, id: u32, queue: u32) {
-            cu_misc::clear_goal_queue(
-                &mut Game::for_owner(self.scene.owner()),
-                self.scene.complex_unit(id),
-                queue.into(),
-            );
+            cu_misc::clear_goal_queue(&mut Game::for_owner(self.scene.owner()), SavedComplex(id), queue.into());
         }
         fn unit_action(&mut self, id: u32, action: i32) {
             crate::units::cu_body::start_action(
@@ -402,7 +398,7 @@ mod live {
         fn apply_unit_goal(&mut self, id: u32) {
             crate::units::goals::unit_set_goal_in(
                 self.scene.owner(),
-                self.scene.complex_unit(id),
+                SavedComplex(id),
                 crate::units::goals::QueueEntry {
                     goal: self.ctx.run_state_mut().expect("effect run").mUnitGoal,
                     index: 0,
@@ -723,6 +719,14 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let (root, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(root);
         root
+    });
+    owner.update(|world| {
+        use crate::units::unit_queries::{SavedComplex, UnitAddress};
+        let part = world.units().handle_of(id).unwrap();
+        world.unit_ids.register(saved, part as usize);
+        let unit = SavedComplex(saved).handle(world);
+        assert_eq!(unit, world.units().handle_of(root).unwrap());
+        assert_ne!(unit, part);
     });
     scene.edit(|edit| edit.set_member_stance(0, Stance::Lock(true)));
     assert!(owner.inspect(|w| w.units().get(root).unwrap().complex.mIsLocked));

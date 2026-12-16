@@ -269,9 +269,9 @@ impl SpatialSound {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn parameters(self, owner: &dyn crate::world::game_hooks::GameWorld, sound: u64) -> [f32; 3] {
+    pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
         let mut params = self.render(sound);
-        if self.visibility.is_some_and(|unit| !crate::combat::cg_query::seen_by_current(owner, unit)) {
+        if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
             params[0] = 0.;
         }
         params
@@ -300,12 +300,12 @@ impl SpatialSound {
 
 #[cfg(not(test))]
 #[derive(Clone, Copy)]
-pub(super) struct SoundClass(pub Option<u64>);
+pub(super) struct SoundClass(pub Option<u64>, pub u64);
 #[cfg(not(test))]
 impl super::cu_records::RecordQuery for SoundClass {
-    type Value = SpatialSound;
+    type Value = [f32; 3];
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        SpatialSound::read(world, unit, self.0)
+        SpatialSound::read(world, unit, self.0).parameters(world, self.1)
     }
 }
 

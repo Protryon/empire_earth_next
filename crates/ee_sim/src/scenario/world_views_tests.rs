@@ -272,6 +272,10 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));
     assert_eq!(rd(ScenarioRead::NumPlayers), Some(2));
+    fixture_scene(world).records(|records| {
+        assert!(!records.matches_technology(&[-1, 12], 0, true));
+        assert!(!records.matches_technology(&[], 0, false));
+    });
     assert_eq!(rd(ScenarioRead::PlayerExists(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerHuman(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerId(1)), Some(1));
@@ -497,7 +501,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         }
     });
     assert_eq!(pick(0), 0x2e7);
-    assert_eq!(read(ScenarioRead::UnitSelectedBy(-1, -1)), Some(0));
+    assert!(!fixture_scene(Some(view)).records(|records| records.saved(u32::MAX).selected_by(0)));
     assert_eq!(read(ScenarioRead::MapTileDry(-1, -1)), Some(0));
     fixture_scene(Some(view)).records(|records| {
         use crate::scenario::placement::PlacementSource;
@@ -523,14 +527,14 @@ fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
     let id = owner.update(|world| world.scenario_mut().new_element(Objects));
     assert!(scene.edit(|edit| edit.current().is_none()));
     assert!(scene.edit(|mut edit| edit.player(-1).is_none()));
-    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[1, 2, 3]), None));
+    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[1, 2, 3])));
     owner.update(|world| {
         let object = world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap();
         assert_eq!(object.mUnits.items, [1, 2, 3]);
         object.mFields.mIsDynamic = false;
         object.mFields.mMaxCount = 1;
     });
-    scene.edit(|edit| edit.object(id, ObjectEdit::FinishRebuild, Some(vec![3, 1, 2])));
+    scene.edit(|edit| edit.object(id, ObjectEdit::FinishRebuild(vec![3, 1, 2])));
     let replacement = owner.update(|world| {
         let store = world.scenario_mut();
         let object = store.element(id).unwrap().as_object().unwrap();
@@ -539,18 +543,14 @@ fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
         store.remove_element(id);
         store.new_element(Objects)
     });
-    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[9]), None));
+    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[9])));
     owner.inspect(|world| {
         assert!(world.scenario().element(replacement).unwrap().as_object().unwrap().mUnits.items.is_empty())
     });
 }
 
-#[test]
-fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
-    use crate::scenario::{
-        lists::ScenarioElementKind,
-        player::{Plan, SetAttribute},
-    };
+fn player_effect_fixture(
+) -> (crate::world::view_tests::FakeWorld, crate::World, crate::ids::PlayerId, crate::ids::ScenarioManagerId) {
     let mut header = crate::world::view_tests::FakeWorld::default();
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(2).unwrap();
@@ -562,6 +562,37 @@ fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
     header.rts.mPlayerPopulationLimit = 200;
     let manager = world.scenario_mut().new_manager();
     header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+    (header, world, slot, manager)
+}
+
+#[test]
+fn deferred_computer_choice_uses_player_id_and_filters_human_and_missing_slots() {
+    use crate::scenario::lists::ScenarioElementKind;
+    use crate::units::player_kind::EeUnitsPlayerKindTag;
+    let (header, mut world, slot, manager) = player_effect_fixture();
+    let view = WorldView::fixture(&header);
+    crate::world::game_hooks::GameSession::publish(&mut world, view.fixture_records());
+    let player = world.player_mut(slot).unwrap();
+    player.rts.mPlayerID = 3;
+    player.kind.mKind = EeUnitsPlayerKindTag::Human;
+    let mut edit = ScenarioEdit::new(&mut world, Some(view));
+    assert_eq!(edit.computer_target(2), None);
+    assert_eq!(edit.computer_target(-1), None);
+    edit.player(2).unwrap().kind.mKind = EeUnitsPlayerKindTag::Plain;
+    assert!(edit.computer_target(2).is_some());
+    edit.defer_computer_effect(2, None);
+    let pending = world.scenario().manager(manager).unwrap().lists.list(ScenarioElementKind::Pending);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(world.scenario().element(pending[0]).unwrap().as_effect().unwrap().mFields.mPlayer, 9);
+}
+
+#[test]
+fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
+    use crate::scenario::{
+        lists::ScenarioElementKind,
+        player::{Plan, SetAttribute},
+    };
+    let (header, mut world, slot, manager) = player_effect_fixture();
     let view = WorldView::fixture(&header);
     crate::world::game_hooks::GameSession::publish(&mut world, view.fixture_records());
     let request = SetAttribute { attribute: 8, mode: 1, amount: 5 };

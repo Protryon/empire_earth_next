@@ -38,7 +38,7 @@ const SPARE_GRAPH_MACHINES: usize = 0x19;
 const STEP_LIMIT: i64 = 0xf;
 pub(super) const STEP_BUDGET: i64 = 0x20;
 
-use crate::astar::graph_search::{GraphSpec, GraphStart, GraphTarget};
+use crate::astar::graph_search::{GraphRun, GraphSpec, GraphStart, GraphTarget};
 use crate::astar::path_search::{TileSpec, TileStart};
 /// Time-related values sampled at one boundary. Refresh after callbacks
 /// that can advance or change the simulation.
@@ -552,9 +552,9 @@ impl PathManager {
         if unit != 0 {
             self.cancel_auto_paths(host, unit);
         }
-        let [from, to] = self.during_callback(|| host.start_graph(machine, start));
-        host.set_graph_budget(machine, [from, to], revs, &self.record);
-        let started = self.during_callback(|| host.run_graph(machine, false)).0;
+        let ([_, to], budget) = self.during_callback(|| host.start_graph(machine, start, revs));
+        let limit = budget.limit(to, &self.record);
+        let started = self.during_callback(|| host.run_graph(machine, GraphRun::Start(limit))).0;
         if started {
             let n = self.new_node(host, request);
             self.set_unit(host, n, unit);
@@ -717,7 +717,9 @@ impl PathManager {
         };
         let (running, steps) = match queue {
             Queue::Tile => manager.during_callback(|| host.run_tile(machine, complete)),
-            Queue::Graph => manager.during_callback(|| host.run_graph(machine, complete)),
+            Queue::Graph => manager.during_callback(|| {
+                host.run_graph(machine, if complete { GraphRun::Complete } else { GraphRun::Resume })
+            }),
         };
         let spent = if complete {
             0
@@ -2255,7 +2257,7 @@ fn run_call<'a, T>(
 /// Consume the reply in the same edit that retires the capture references.
 /// The caller sees the post-writer state and the restored manager. A missing
 /// or busy manager still permits cleanup and fallback queries.
-pub(super) fn call_then<T, R>(
+pub(crate) fn call_then<T, R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     inputs: impl FnOnce(&crate::World) -> (PathCall, T),
     consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>) -> R,

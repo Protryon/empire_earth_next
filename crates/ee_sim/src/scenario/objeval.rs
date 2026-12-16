@@ -15,7 +15,7 @@ use crate::scenario::object::accepts_class;
 use crate::scenario::object::EeScenarioObjectFilter;
 use crate::scenario::placement::near_unit;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum ObjectEdit<'a> {
     Clear,
     CopyParent(usize),
@@ -23,7 +23,7 @@ pub enum ObjectEdit<'a> {
     Erase(usize),
     Created(&'a [u32]),
     Rebuild(&'a [i32], &'a EeScenarioObjectFilter),
-    FinishRebuild,
+    FinishRebuild(Vec<u32>),
 }
 
 impl ObjectEdit<'_> {
@@ -34,7 +34,6 @@ impl ObjectEdit<'_> {
         world: &mut crate::World,
         view: Option<crate::world::WorldView<'_>>,
         id: crate::ids::ScenarioElementId,
-        shuffled: Option<Vec<u32>>,
     ) {
         use crate::world::unit_arrays::VecMember;
         let source = match self {
@@ -56,8 +55,7 @@ impl ObjectEdit<'_> {
         match self {
             Self::Created(items) => obj.mUnits.assign(items),
             Self::CopyParent(_) | Self::FilterParent(_) | Self::Rebuild(..) => obj.mUnits.items = source,
-            Self::FinishRebuild => {
-                let mut items = shuffled.expect("shuffled object list");
+            Self::FinishRebuild(mut items) => {
                 finish_rebuild(&mut obj.mFields, &mut items);
                 obj.mUnits.items = items;
             }
@@ -141,105 +139,220 @@ impl Selection {
     }
 }
 
-pub trait ObjectHost: Host {
+/// These operations access the same borrowed generation. A pass stops
+/// before anything that may replace the selected object or its members.
+pub(super) trait Members {
     fn selection(&mut self, member: Option<MemberCheck>) -> Selection;
     fn edit_object(&mut self, edit: ObjectEdit<'_>);
+    fn units(&self) -> Vec<u32>;
+    fn selected(&self, player: i32, unit: i32) -> bool;
+    fn visible(&self, player: i32, unit: i32) -> bool;
 }
 
-fn players<H: ObjectHost>(h: &mut H, player_selector: u32) -> Vec<i32> {
-    choose_player_recorded(h, player_selector as i32, false, true).1
+pub(super) struct Scan {
+    include_dead: bool,
+    rebuilt: bool,
+    index: usize,
 }
 
-/// `EESMObject::Evaluate(include_dead)`: whether a unit passes.
-pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
+/// Only the inputs needed after re-entry survive the pass.
+pub(super) enum Resume {
+    Start(EeScenarioObjectFields),
+    Parent(usize),
+    Owners { from_parent: bool, players: Vec<i32> },
+    Selected(Candidate, Vec<i32>),
+    Visible(i32, Vec<i32>),
+    Area(i32, i64),
+    Near(i64),
+    Shuffled(Vec<u32>),
+    Next,
+}
+
+pub(super) enum Boundary {
+    Parent(u32),
+    Owners { from_parent: bool, choice: u32 },
+    Selected(Candidate, u32),
+    Visible(i32, u32),
+    Area(i32),
+    Near(i32, i32),
+    Shuffle(Vec<u32>),
+    Complete(bool),
+}
+
+impl Scan {
+    pub(super) fn advance(&mut self, object: &mut impl Members, mut resume: Resume) -> Boundary {
+        loop {
+            let keep = match resume {
+                Resume::Start(f) => {
+                    if !f.mIsSelectOnMap {
+                        if f.mIsDynamic {
+                            object.edit_object(ObjectEdit::Clear);
+                        }
+                        let selection = object.selection(None);
+                        if selection.count == 0 {
+                            self.rebuilt = true;
+                            if selection.fields.mParent != 0 {
+                                return Boundary::Parent(f.mParent);
+                            }
+                            return Boundary::Owners { from_parent: false, choice: selection.fields.mOwner };
+                        }
+                    }
+                    resume = Resume::Next;
+                    continue;
+                }
+                Resume::Parent(index) => {
+                    object.edit_object(ObjectEdit::CopyParent(index));
+                    return Boundary::Owners { from_parent: true, choice: object.selection(None).fields.mOwner };
+                }
+                Resume::Owners { from_parent, players } => {
+                    if from_parent {
+                        object.edit_object(ObjectEdit::FilterParent(&players));
+                    } else {
+                        let filter = EeScenarioObjectFilter::from(&object.selection(None).fields);
+                        object.edit_object(ObjectEdit::Rebuild(&players, &filter));
+                    }
+                    if object.selection(None).below_minimum() {
+                        object.edit_object(ObjectEdit::Clear);
+                        return Boundary::Complete(false);
+                    }
+                    resume = Resume::Next;
+                    continue;
+                }
+                Resume::Next => {
+                    let selection =
+                        object.selection(Some(MemberCheck { index: self.index, include_dead: self.include_dead }));
+                    if self.index >= selection.count {
+                        if !self.rebuilt {
+                            return Boundary::Complete(false);
+                        }
+                        if selection.below_minimum() {
+                            object.edit_object(ObjectEdit::Clear);
+                            return Boundary::Complete(false);
+                        }
+                        return Boundary::Shuffle(object.units());
+                    }
+                    if let Some(candidate) = selection.candidate {
+                        if selection.fields.mSelectedByCheck != 0 {
+                            return Boundary::Selected(candidate, selection.fields.mSelectedByPlayer);
+                        }
+                        if candidate.passed {
+                            if let Some(check) = visibility_or_area(candidate.id, &selection.fields) {
+                                return check;
+                            }
+                        }
+                        candidate.passed
+                    } else {
+                        false
+                    }
+                }
+                Resume::Selected(candidate, players) => {
+                    let fields = object.selection(None).fields;
+                    let selected = fields.mSelectedByCheck == 1;
+                    let passed =
+                        candidate.passed && players.into_iter().all(|p| object.selected(p, candidate.id) == selected);
+                    if passed {
+                        if let Some(check) = visibility_or_area(candidate.id, &fields) {
+                            return check;
+                        }
+                    }
+                    passed
+                }
+                Resume::Visible(id, players) => {
+                    let fields = object.selection(None).fields;
+                    let visible = fields.mVisibleByCheck == 1;
+                    let passed = players.into_iter().all(|p| object.visible(p, id) == visible);
+                    if passed {
+                        if let Some(check) = area_or_near(id, &fields) {
+                            return check;
+                        }
+                    }
+                    passed
+                }
+                Resume::Area(id, inside) => {
+                    let fields = object.selection(None).fields;
+                    let passed = inside == i64::from(fields.mInAreaCheck == 1);
+                    if passed && fields.mNearCheck != 0 {
+                        return Boundary::Near(id, fields.mNearMode as i32);
+                    }
+                    passed
+                }
+                Resume::Near(near) => near == i64::from(object.selection(None).fields.mNearCheck == 1),
+                Resume::Shuffled(items) => {
+                    object.edit_object(ObjectEdit::FinishRebuild(items));
+                    return Boundary::Complete(object.selection(None).count != 0);
+                }
+            };
+            if keep && !self.rebuilt {
+                return Boundary::Complete(true);
+            }
+            if !keep && self.rebuilt {
+                object.edit_object(ObjectEdit::Erase(self.index));
+            } else {
+                self.index += 1;
+            }
+            resume = Resume::Next;
+        }
+    }
+}
+
+fn visibility_or_area(id: i32, fields: &EeScenarioObjectFields) -> Option<Boundary> {
+    if fields.mVisibleByCheck != 0 {
+        Some(Boundary::Visible(id, fields.mVisibleByPlayer))
+    } else {
+        area_or_near(id, fields)
+    }
+}
+
+fn area_or_near(id: i32, fields: &EeScenarioObjectFields) -> Option<Boundary> {
+    if fields.mInAreaCheck != 0 {
+        Some(Boundary::Area(id))
+    } else if fields.mNearCheck != 0 {
+        Some(Boundary::Near(id, fields.mNearMode as i32))
+    } else {
+        None
+    }
+}
+
+pub(super) trait ObjectHost: Host {
+    fn advance(&mut self, scan: &mut Scan, resume: Resume) -> Boundary;
+    fn shuffle(&mut self, items: &mut [u32]);
+}
+
+#[cfg(test)]
+pub(super) fn evaluate<H: ObjectHost + Members>(h: &mut H, include_dead: bool) -> bool {
     let fields = h.selection(None).fields;
     evaluate_from(h, include_dead, fields)
 }
 
-/// Only the parent, nearness target, area and initial flags come from
-/// this snapshot. Filters still read live fields after nested evaluations.
 pub(super) fn evaluate_from<H: ObjectHost>(h: &mut H, include_dead: bool, f: EeScenarioObjectFields) -> bool {
-    let (parent, target, area) = (f.mParent as i32, f.mNearObject as i32, f.mArea as i32);
-    let include = include_dead || EE_SCENARIO_DEAD_STATES.contains(&f.mState);
-    let mut rebuilt = false;
-    if !f.mIsSelectOnMap {
-        if f.mIsDynamic {
-            h.edit_object(ObjectEdit::Clear);
-        }
-        let selection = h.selection(None);
-        if selection.count == 0 {
-            rebuilt = true;
-            if selection.fields.mParent != 0 {
-                h.read(ScenarioRead::EvaluateObject(parent, include as i32));
-                h.edit_object(ObjectEdit::CopyParent(parent as usize));
-                let owner = h.selection(None).fields.mOwner;
-                let owners = players(h, owner);
-                h.edit_object(ObjectEdit::FilterParent(&owners));
-            } else {
-                let owners = players(h, selection.fields.mOwner);
-                let filter = EeScenarioObjectFilter::from(&h.selection(None).fields);
-                h.edit_object(ObjectEdit::Rebuild(&owners, &filter));
-            }
-            if h.selection(None).below_minimum() {
-                h.edit_object(ObjectEdit::Clear);
-            }
-        }
-    }
-    let mut index = 0;
+    let include_dead = include_dead || EE_SCENARIO_DEAD_STATES.contains(&f.mState);
+    let mut scan = Scan { include_dead, rebuilt: false, index: 0 };
+    let mut resume = Resume::Start(f);
+    let players = |h: &mut H, choice: u32| choose_player_recorded(h, choice as i32, false, true).1;
     loop {
-        let selection = h.selection(Some(MemberCheck { index, include_dead: include }));
-        if index >= selection.count {
-            if !rebuilt {
-                return false;
+        resume = match h.advance(&mut scan, resume) {
+            Boundary::Complete(result) => return result,
+            Boundary::Parent(index) => {
+                h.read(ScenarioRead::EvaluateObject(index as i32, include_dead as i32));
+                Resume::Parent(index as usize)
             }
-            if selection.below_minimum() {
-                h.edit_object(ObjectEdit::Clear);
-                return false;
-            }
-            h.edit_object(ObjectEdit::FinishRebuild);
-            return h.selection(None).count != 0;
-        }
-        let mut keep = false;
-        if let Some(Candidate { id, passed }) = selection.candidate {
-            keep = passed;
-            let mut fields = selection.fields;
-            if fields.mSelectedByCheck != 0 {
-                let chosen = players(h, fields.mSelectedByPlayer);
-                fields = h.selection(None).fields;
-                for player in chosen {
-                    keep = keep
-                        && ((fields.mSelectedByCheck == 1) == (h.read(ScenarioRead::UnitSelectedBy(player, id)) != 0));
-                }
-            }
-            if keep && fields.mVisibleByCheck != 0 {
-                let chosen = players(h, fields.mVisibleByPlayer);
-                fields = h.selection(None).fields;
-                for player in chosen {
-                    keep =
-                        keep && ((fields.mVisibleByCheck == 1) == (h.read(ScenarioRead::UnitSeenBy(id, player)) != 0));
-                }
-            }
-            if keep && fields.mInAreaCheck != 0 {
-                let inside = h.read(ScenarioRead::AreaContainsUnit(area, id));
-                fields = h.selection(None).fields;
-                keep = if fields.mInAreaCheck == 1 { inside == 1 } else { inside == 0 };
-            }
-            if keep && fields.mNearCheck != 0 {
+            Boundary::Owners { from_parent, choice } => Resume::Owners { from_parent, players: players(h, choice) },
+            Boundary::Selected(candidate, choice) => Resume::Selected(candidate, players(h, choice)),
+            Boundary::Visible(id, choice) => Resume::Visible(id, players(h, choice)),
+            Boundary::Area(id) => Resume::Area(id, h.read(ScenarioRead::AreaContainsUnit(f.mArea as i32, id))),
+            Boundary::Near(id, mode) => {
+                let target = f.mNearObject as i32;
                 let near = if h.read(ScenarioRead::ObjectExists(target)) == 0 {
                     -1
                 } else {
-                    near_unit(h, target, id, fields.mNearMode as i32, false) as i64
+                    near_unit(h, target, id, mode, false) as i64
                 };
-                keep = if h.selection(None).fields.mNearCheck == 1 { near == 1 } else { near == 0 };
+                Resume::Near(near)
             }
-        }
-        if keep && !rebuilt {
-            return true;
-        }
-        if !keep && rebuilt {
-            h.edit_object(ObjectEdit::Erase(index));
-        } else {
-            index += 1;
+            Boundary::Shuffle(mut items) => {
+                h.shuffle(&mut items);
+                Resume::Shuffled(items)
+            }
         }
     }
 }
@@ -342,8 +455,6 @@ mod tests {
                     self.log.push(format!("parent {a} {b}"));
                     1
                 }
-                ScenarioRead::UnitSelectedBy(a, b) => self.selected.contains(&(a, b)) as i64,
-                ScenarioRead::UnitSeenBy(_a, b) => (b != 1) as i64,
                 ScenarioRead::AreaContainsUnit(a, b) => {
                     if a == 9 {
                         -1
@@ -361,6 +472,26 @@ mod tests {
     }
 
     impl ObjectHost for World {
+        fn advance(&mut self, scan: &mut Scan, resume: Resume) -> Boundary {
+            scan.advance(self, resume)
+        }
+        fn shuffle(&mut self, items: &mut [u32]) {
+            items.reverse();
+            self.log.push("shuffle".into());
+        }
+    }
+
+    impl Members for World {
+        fn selected(&self, player: i32, id: i32) -> bool {
+            self.selected.contains(&(player, id))
+        }
+        fn visible(&self, player: i32, _: i32) -> bool {
+            player != 1
+        }
+        fn units(&self) -> Vec<u32> {
+            self.list.iter().map(|&id| id as u32).collect()
+        }
+
         fn selection(&mut self, member: Option<MemberCheck>) -> Selection {
             let candidate = member.and_then(|check| {
                 let id = *self.list.get(check.index)?;
@@ -400,9 +531,8 @@ mod tests {
                         }
                     }
                 }
-                ObjectEdit::FinishRebuild => {
-                    self.list.reverse();
-                    self.log.push("shuffle".into());
+                ObjectEdit::FinishRebuild(items) => {
+                    self.list = items.into_iter().map(|id| id as i32).collect();
                     finish_rebuild(&mut self.f, &mut self.list);
                 }
             }
@@ -466,6 +596,28 @@ mod tests {
         assert!(evaluate(&mut w, false));
         assert_eq!(w.log[0], "parent 6 0");
         assert_eq!(w.list, vec![1]);
+    }
+
+    #[test]
+    fn selection_resumes_on_live_fields_and_scans_until_the_next_callback() {
+        let fields =
+            EeScenarioObjectFields { mIsSelectOnMap: true, mSelectedByCheck: 1, mSelectedByPlayer: 7, ..fields() };
+        let mut w = world(fields);
+        w.list = vec![2, 4, 5, 0, 1]; // only the last two are eligible
+        let mut scan = Scan { include_dead: false, rebuilt: false, index: 0 };
+        let Boundary::Selected(candidate, 7) = scan.advance(&mut w, Resume::Start(fields)) else {
+            panic!("expected the first eligible unit")
+        };
+        assert_eq!((scan.index, candidate.id), (3, 0));
+        // The player choice changes the rule and replaces the remaining unit.
+        w.f.mSelectedByCheck = 2;
+        w.list[4] = 3;
+        w.selected.push((1, 0));
+        let Boundary::Selected(next, 7) = scan.advance(&mut w, Resume::Selected(candidate, vec![1])) else {
+            panic!("selection must use the updated rule and continue")
+        };
+        assert_eq!((scan.index, next.id), (4, 3));
+        assert!(matches!(scan.advance(&mut w, Resume::Selected(next, vec![1])), Boundary::Complete(true)));
     }
 
     #[test]

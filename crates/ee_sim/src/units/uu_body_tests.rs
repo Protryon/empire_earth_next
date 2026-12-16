@@ -356,8 +356,6 @@ impl UbHost for Mock {
     fn add_unseen(&mut self, unit: u64) {
         self.unseen.push(unit)
     }
-
-    fn pay_placed_site(&mut self, _unit: u64) {}
 }
 
 const UNIT: u64 = 10;
@@ -487,7 +485,8 @@ fn payment_and_replant_read_the_class_on_their_own_side_of_placement() {
         1,
         2,
         |_, _, _| panic!("farm construction must skip payment"),
-        |h, _| {
+        |h, _, paid_site| {
+            assert_eq!(paid_site, None);
             h.classes.get_mut(&CLASS).unwrap().kind = UNIT_TYPE_GRANARY;
             h.log.push(Event::Place(PLAYER));
         },
@@ -512,7 +511,11 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
         3,
         4,
         |h, player, class| h.paid.push((player, class)),
-        |h, player| h.log.push(Event::Place(player)),
+        |h, player, paid_site| {
+            assert_eq!(paid_site, Some(UNIT));
+            assert_eq!(h.paid, [(player, CLASS)]);
+            h.log.push(Event::Place(player))
+        },
     );
     assert_eq!(h.hits, [(UNIT, 1), (11, 1), (12, 1)]);
     assert_eq!(h.unseen, [UNIT]);

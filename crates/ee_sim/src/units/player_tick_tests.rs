@@ -8,7 +8,49 @@ fn install(world: &mut World, index: u8) -> u64 {
     player.lists = Some(Box::default());
     let handle = player.as_handle();
     world.set_player(PlayerId::new(index).unwrap(), player);
+    init_groups(world, handle);
     handle
+}
+
+fn init_groups(world: &mut World, player: u64) {
+    use super::super::player_objects::{GroupHandle, SelectedGroupHandle};
+    use crate::world::group::{Group, GroupKind};
+    let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
+    let active = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+    let selected = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+    let hot_keys = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
+    let p = world.player_by_handle_mut(player).unwrap();
+    p.objects.mActiveGroup = active;
+    p.objects.mSelectedGroup = selected;
+    p.objects.mGroups = hot_keys;
+    p.group_lists = Some(Default::default());
+    p.lists.get_or_insert_default();
+}
+
+#[test]
+fn tick_keeps_the_original_group_list_but_observes_members_changed_during_removal() {
+    use super::super::group_obj::{new_active_group, GroupAction};
+    let mut world = World::new();
+    let player = install(&mut world, 1);
+    let first = new_active_group(&mut world, player);
+    let later = new_active_group(&mut world, player);
+    let added = new_active_group(&mut world, player);
+    let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.groups_mut().get_raw_mut(first).unwrap().units.push(unit);
+    world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![first, later];
+    let mut sweep = PlayerSweep::new(TICK, None);
+    assert!(matches!(sweep.advance(&mut world,PlayerResume::Start(1)),
+        Some((_,PlayerAction::Group(GroupAction::Remove{group,unit:u}))) if group==first && u==unit));
+    world.groups_mut().get_raw_mut(first).unwrap().units.clear();
+    world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![added];
+    for expected in [first, later] {
+        assert!(matches!(sweep.advance(&mut world,PlayerResume::Validate(player)),
+            Some((_,PlayerAction::Group(GroupAction::Finish{group,goal:0}))) if group==expected));
+    }
+    assert!(matches!(
+        sweep.advance(&mut world, PlayerResume::Validate(player)),
+        Some((_, PlayerAction::Traffic(None)))
+    ));
 }
 
 #[test]
@@ -23,12 +65,9 @@ fn selected_view_is_checked_again_after_unview() {
     let pl = world.player_by_handle_mut(player).unwrap();
     pl.objects.mViewedUnit = RtsUnitHandle::from_raw(0);
     pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(handle as usize);
+    assert!(matches!(sweep.advance(&mut world, PlayerResume::Unviewed(player)), Some((_, PlayerAction::Unselect))));
     assert!(matches!(
-        sweep.advance(&mut world, PlayerResume::Unviewed(player)),
-        Some((_, PlayerAction::Validate { unselect: true }))
-    ));
-    assert!(matches!(
-        sweep.advance(&mut world, PlayerResume::Validated(player)),
+        sweep.advance(&mut world, PlayerResume::Validate(player)),
         Some((_, PlayerAction::Traffic(None)))
     ));
 }
@@ -36,10 +75,11 @@ fn selected_view_is_checked_again_after_unview() {
 #[test]
 fn timers_finish_before_the_next_live_slot_is_captured() {
     let (mut world, player) = queued(&[(4, 0.0, vec![1])]);
+    init_groups(&mut world, player);
     let old = install(&mut world, 3);
     let mut sweep = PlayerSweep::new(TICK, None);
     assert!(
-        matches!(sweep.advance(&mut world,PlayerResume::Start(2)),Some((p,PlayerAction::Validate{unselect:false})) if p==player)
+        matches!(sweep.advance(&mut world,PlayerResume::Start(2)),Some((p,PlayerAction::Traffic(None))) if p==player)
     );
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Events(player)),
@@ -48,7 +88,7 @@ fn timers_finish_before_the_next_live_slot_is_captured() {
     let replacement = install(&mut world, 3);
     assert_ne!(old, replacement);
     let after = PlayerResume::Timers(player, Resume::Advanced { key: 4, remove: true });
-    assert!(matches!(sweep.advance(&mut world,after),Some((p,PlayerAction::Validate{..})) if p==replacement));
+    assert!(matches!(sweep.advance(&mut world,after),Some((p,PlayerAction::Traffic(None))) if p==replacement));
     assert!(world.player_by_handle(player).unwrap().fields.mQueued.map.is_empty());
     assert!(sweep.advance(&mut world, PlayerResume::Timers(replacement, Resume::Start)).is_none());
 }
@@ -77,7 +117,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
             vec![due, ended, inactive, 0];
         let mut sweep = PlayerSweep::new(TICK, None);
         let Some((_, PlayerAction::KillHerd { index, members })) =
-            sweep.advance(&mut world, PlayerResume::Validated(player))
+            sweep.advance(&mut world, PlayerResume::Validate(player))
         else {
             panic!("ended herd")
         };

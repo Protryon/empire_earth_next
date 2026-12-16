@@ -408,9 +408,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn unit_remove(&mut self, unit: u64) {
         self.record(Trace::UnitRemove, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn unit_load_media(&mut self, unit: u64, foundation: bool) {
-        self.record(Trace::UnitLoadMedia, unit, 0, i64::from(foundation), 0, &mut [0.0; 4]);
-    }
     fn remove_cloak_effect(&mut self, unit: u64) {
         self.record(Trace::RemoveCloakEffect, unit, 0, 0, 0, &mut [0.0; 4]);
     }
@@ -696,8 +693,10 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn set_foundation_model(&mut self, unit: u64) {
         self.record(Trace::SetFoundationModel, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn set_graphic_model(&mut self, unit: u64, graphic: u64) {
-        self.record(Trace::SetGraphicModel, unit, graphic, 0, 0, &mut [0.0; 4]);
+    fn set_graphic_model(&mut self, unit: u64) -> Option<super::AnimationModel> {
+        let model = self.model(unit);
+        self.record(Trace::SetGraphicModel, unit, model.handle, 0, 0, &mut [0.; 4]);
+        Some(model)
     }
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {

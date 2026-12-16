@@ -237,7 +237,7 @@ impl super::player::PlayerQuery for ViewedUnits {
 enum PlayerResume {
     Start(u32),
     Unviewed(u64),
-    Validated(u64),
+    Validate(u64),
     HerdUpdated { player: u64, index: usize, write: Option<Box<crate::astar::objects::HerdWrite>> },
     HerdKilled { player: u64, index: usize },
     Events(u64),
@@ -246,7 +246,8 @@ enum PlayerResume {
 
 enum PlayerAction {
     Unview,
-    Validate { unselect: bool },
+    Unselect,
+    Group(super::group_obj::GroupAction),
     UpdateHerd { index: usize, herd: Box<crate::astar::objects::HerdSnapshot> },
     KillHerd { index: usize, members: Vec<u64> },
     Traffic(Option<Box<super::atc::PendingTraffic>>),
@@ -259,12 +260,13 @@ struct PlayerSweep<'a> {
     roster: Option<crate::world::WorldView<'a>>,
     slots: std::ops::Range<usize>,
     events: Option<super::player_events::EventBatch>,
+    validation: Option<super::group_obj::GroupValidation>,
 }
 
 impl<'a> PlayerSweep<'a> {
     fn new(tick: PlayerTick, roster: Option<crate::world::WorldView<'a>>) -> Self {
         let count = roster.map_or(crate::ids::PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
-        Self { tick, roster, slots: 0..count, events: None }
+        Self { tick, roster, slots: 0..count, events: None, validation: None }
     }
 
     /// Skip missing slots and inactive herds inside the current borrow. The
@@ -275,28 +277,17 @@ impl<'a> PlayerSweep<'a> {
             PlayerResume::Start(detection) => super::tick::begin_unit_tick(world, detection),
             PlayerResume::Unviewed(player) => {
                 let unselect = ViewedUnits::AfterUnview.read(world, player).1;
-                return Some((player, PlayerAction::Validate { unselect }));
+                return Some((player, self.validate(world, player, unselect)));
             }
-            PlayerResume::Validated(player)
-            | PlayerResume::HerdUpdated { player, .. }
-            | PlayerResume::HerdKilled { player, .. } => {
-                let position = match resume {
-                    PlayerResume::HerdUpdated { index, write, .. } => {
-                        if let Some(change) = write {
-                            change.publish(world);
-                        }
-                        Some((index, true))
-                    }
-                    PlayerResume::HerdKilled { index, .. } => Some((index, false)),
-                    _ => None,
-                };
-                let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
-                let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
-                let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
-                let action = self
-                    .herds(world, herds.unwrap_or_default(), end, recheck)
-                    .unwrap_or_else(|| PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player)));
-                return Some((player, action));
+            PlayerResume::Validate(player) => return Some((player, self.validate(world, player, false))),
+            PlayerResume::HerdUpdated { player, index, write } => {
+                if let Some(change) = write {
+                    change.publish(world);
+                }
+                return Some((player, self.herds_or_traffic(world, player, Some((index, true)))));
+            }
+            PlayerResume::HerdKilled { player, index } => {
+                return Some((player, self.herds_or_traffic(world, player, Some((index, false)))));
             }
             PlayerResume::Events(player) | PlayerResume::Timers(player, _) => {
                 let resume = if let PlayerResume::Timers(_, state) = resume {
@@ -321,7 +312,29 @@ impl<'a> PlayerSweep<'a> {
             None => world.player(crate::ids::PlayerId::from_index(i)?).map(|p| p.as_handle()),
         })?;
         let (unview, unselect) = ViewedUnits::Begin(self.tick.game_time).read(world, player);
-        Some((player, if unview { PlayerAction::Unview } else { PlayerAction::Validate { unselect } }))
+        Some((player, if unview { PlayerAction::Unview } else { self.validate(world, player, unselect) }))
+    }
+
+    /// Unselecting may replace the saved slots. Capture them only after
+    /// that callback, then check each member in the current world.
+    fn validate(&mut self, world: &mut crate::World, player: u64, unselect: bool) -> PlayerAction {
+        if unselect {
+            return PlayerAction::Unselect;
+        }
+        let validation = self.validation.get_or_insert_with(|| super::group_obj::GroupValidation::begin(world, player));
+        if let Some(action) = validation.advance(world) {
+            return PlayerAction::Group(action);
+        }
+        self.validation = None;
+        self.herds_or_traffic(world, player, None)
+    }
+
+    fn herds_or_traffic(&self, world: &mut crate::World, player: u64, position: Option<(usize, bool)>) -> PlayerAction {
+        let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
+        let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
+        let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
+        self.herds(world, herds.unwrap_or_default(), end, recheck)
+            .unwrap_or_else(|| PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player)))
     }
 
     /// Process the original slots backwards. A due herd can change its
@@ -357,12 +370,13 @@ impl PlayerTick {
                 super::selection::update_selection(&mut GameGroups::for_owner(owner), player, 0, true);
                 PlayerResume::Unviewed(player)
             }
-            PlayerAction::Validate { unselect } => {
-                if unselect {
-                    super::player_body::set_selected_viewed_unit(&mut GameGroups::for_owner(owner), player, 0);
-                }
-                super::group_obj::validate_player(&mut GameGroups::for_owner(owner), player);
-                PlayerResume::Validated(player)
+            PlayerAction::Unselect => {
+                super::player_body::set_selected_viewed_unit(&mut GameGroups::for_owner(owner), player, 0);
+                PlayerResume::Validate(player)
+            }
+            PlayerAction::Group(action) => {
+                action.deliver(&mut GameGroups::for_owner(owner));
+                PlayerResume::Validate(player)
             }
             PlayerAction::UpdateHerd { index, herd } => {
                 let write = crate::cp::herd_game::update(owner, *herd, self.game_time);

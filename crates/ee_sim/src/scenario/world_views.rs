@@ -76,15 +76,34 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
     #[cfg(not(test))]
-    pub(super) fn activate_computer(self, computer: u64, active: bool) {
+    pub(super) fn activate_computer(&mut self, computer: u64, active: bool) {
         crate::cp::player_ops::set_active_in(self.world, computer, active);
     }
 
     #[cfg(not(test))]
-    pub(super) fn schedule_attack(self, index: usize) {
+    pub(super) fn schedule_attack(&mut self, index: usize) {
         let player = self.view.and_then(|view| view.player(index)).map_or(0, |p| p.handle());
         let time = self.view.map_or(0, |view| view.game_time() as u32);
         crate::cp::player_game::set_next_attack_time_in(self.world, player, time);
+    }
+
+    /// Eligibility follows the retained slot. Field edits below resolve
+    /// the installed player again, as during a staged roster replacement.
+    pub(super) fn computer_target(&self, slot: i32) -> Option<u64> {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        let handle = self.recipient(slot)?.handle();
+        (kind_of(self.world, handle) != EeUnitsPlayerKindTag::Human).then_some(handle)
+    }
+
+    pub(super) fn defer_computer_effect(&mut self, player: i32, source: Option<crate::ids::ScenarioElementId>) {
+        let Some(manager) = super::entry::current_manager_in(self.world) else {
+            return;
+        };
+        let Some(slot) = self.recipient(player) else {
+            return;
+        };
+        let choice = slot.id().wrapping_add(6);
+        super::technology_effects::queue_for_player(self.world.scenario_mut(), manager, source, choice);
     }
 
     pub(super) fn archive<'save, F: super::sm_capture::CaptureFiles>(
@@ -179,13 +198,18 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         super::cinematic::Transition::new(self.world, manager, self.view)
     }
 
-    pub(super) fn object(
+    pub(super) fn object(self, id: crate::ids::ScenarioElementId, edit: super::objeval::ObjectEdit<'_>) {
+        edit.apply(self.world, self.view, id);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn evaluate_object(
         self,
         id: crate::ids::ScenarioElementId,
-        edit: super::objeval::ObjectEdit<'_>,
-        shuffled: Option<Vec<u32>>,
-    ) {
-        edit.apply(self.world, self.view, id, shuffled);
+        scan: &mut super::objeval::Scan,
+        resume: super::objeval::Resume,
+    ) -> super::objeval::Boundary {
+        scan.advance(&mut ObjectMembers { edit: self, id }, resume)
     }
 
     /// Resolve a staged player through the published slot before validating
@@ -455,6 +479,39 @@ pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::sc
     })
 }
 
+#[cfg(not(test))]
+struct ObjectMembers<'a, 'view> {
+    edit: ScenarioEdit<'a, 'view>,
+    id: crate::ids::ScenarioElementId,
+}
+
+#[cfg(not(test))]
+impl super::objeval::Members for ObjectMembers<'_, '_> {
+    fn selection(&mut self, member: Option<super::objeval::MemberCheck>) -> super::objeval::Selection {
+        ScenarioRecords { world: self.edit.world, view: self.edit.view }.object_selection(self.id, member)
+    }
+    fn edit_object(&mut self, operation: super::objeval::ObjectEdit<'_>) {
+        operation.apply(self.edit.world, self.edit.view, self.id);
+    }
+    fn units(&self) -> Vec<u32> {
+        super::store::ScenarioLists::current(self.edit.world)
+            .object_by_id(self.id)
+            .expect("live object")
+            .mUnits
+            .items
+            .clone()
+    }
+    fn selected(&self, player: i32, id: i32) -> bool {
+        let slot = self.edit.recipient(player).map_or(0, |p| p.handle());
+        super::unit_views::SavedUnit::resolve(self.edit.world, id as u32).selected_by(slot)
+    }
+    fn visible(&self, player: i32, id: i32) -> bool {
+        let slot = self.edit.recipient(player).map_or(0, |p| p.handle());
+        let handle = super::unit_views::SavedUnit::resolve(self.edit.world, id as u32).handle;
+        crate::combat::leaves::seen_by_in(self.edit.world, handle, Some(slot), false)
+    }
+}
+
 pub(super) struct Catalog<'a>(pub(super) &'a crate::World);
 impl super::host::Host for Catalog<'_> {
     fn read(&mut self, op: ScenarioRead) -> i64 {
@@ -625,18 +682,14 @@ impl<'a> ScenarioRecords<'a> {
         super::calamity_effects::CalamityChoices::new(self.world, published, slot)
     }
 
-    #[cfg(not(test))]
-    pub(super) fn human(&self, slot: i32) -> bool {
-        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-        self.view
-            .and_then(|view| view.player(slot as usize))
-            .is_some_and(|p| kind_of(self.world, p.handle()) == EeUnitsPlayerKindTag::Human)
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn technology_available(&self, player: i32, technology: i32) -> bool {
-        let published = self.view.and_then(|view| view.player(player as usize));
-        super::tech_native::technology_available_in(self.world, published, player, technology)
+    pub(super) fn matches_technology(&self, players: &[i32], technology: i32, any: bool) -> bool {
+        let available = players.iter().map(|&player| {
+            let Some(published) = self.view.and_then(|view| view.player(player as usize)) else {
+                return false;
+            };
+            super::tech_native::technology_available_in(self.world, published, technology)
+        });
+        super::condition::technology_matches(available, any)
     }
 
     pub(super) fn attribute(&self, unit: u32, attribute: u32, percent: bool) -> i32 {
@@ -800,11 +853,20 @@ impl ScenarioEdit<'_, '_> {
         self,
         slot: i32,
         source: Option<crate::ids::ScenarioElementId>,
-        phase: super::technology_effects::TechnologyPhase,
+        phase: Option<super::technology_effects::TechnologyPhase>,
     ) -> Option<(u64, super::technology_effects::TechnologyAction)> {
-        let handle = self.recipient(slot).map_or(0, |p| p.handle());
-        let action = super::technology_effects::advance_technology(self.world, handle, source, phase)?;
-        Some((handle, action))
+        if let Some(phase) = phase {
+            let handle = self.recipient(slot).map_or(0, |p| p.handle());
+            if let Some(action) = super::technology_effects::advance_technology(self.world, handle, source, phase) {
+                return Some((handle, action));
+            }
+        }
+        // Research and obsolescence end with a tree walk outside the borrow.
+        // Queue exactly once on their return or when a phase completes here.
+        if let Some((store, manager)) = self.current() {
+            store.add_pending_copy(manager, source);
+        }
+        None
     }
 
     #[cfg(not(test))]
@@ -945,8 +1007,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | UnitSetHas(..)
         | ObjectExists(_)
         | ObjectSelectedByCheck(_)
-        | UnitSelectedBy(..)
-        | UnitSeenBy(..)
         | Population(_)
         | BlockTakes(..)
         | MapTileDry(..)
@@ -980,16 +1040,6 @@ impl ScenarioRecords<'_> {
                 #[cfg(test)]
                 let count = crate::units::player::PlayerQuery::read(query, self.world, player.handle());
                 i64::from(count)
-            }
-            #[cfg(not(test))]
-            UnitSeenBy(unit, slot) => {
-                let handle = self.saved(unit as u32).handle;
-                let player = self.view.and_then(|w| w.player(slot as usize)).map_or(0, |p| p.handle());
-                i64::from(crate::combat::leaves::seen_by_in(self.world, handle, Some(player), false))
-            }
-            UnitSelectedBy(slot, unit) => {
-                let player = self.view.and_then(|w| w.player(slot as usize)).map_or(0, |p| p.handle());
-                i64::from(self.saved(unit as u32).selected_by(player))
             }
             MapTileDry(x, y) => i64::from(super::object_reads::dry_tile(
                 self.geography().tile(x, y).map(crate::world::Tile::terrain_type),

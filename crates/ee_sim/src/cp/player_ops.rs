@@ -104,24 +104,6 @@ impl crate::units::player::PlayerMutation for ClearAfterCenters<'_> {
     }
 }
 
-/// Keep the original epoch order across callbacks. A callback may edit
-/// the remaining node kinds, so cache only the next matching node.
-pub(super) struct EpochMedia(std::vec::IntoIter<crate::ids::TechNodeId>);
-
-impl EpochMedia {
-    pub fn new(nodes: Vec<crate::ids::TechNodeId>) -> Self {
-        Self(nodes.into_iter())
-    }
-
-    pub fn has_remaining(&self) -> bool {
-        !self.0.as_slice().is_empty()
-    }
-
-    pub fn next_in(&mut self, store: &crate::tech::store::TechStore) -> Option<crate::tech::node_media::NodeMedia> {
-        self.0.find_map(|node| crate::tech::node_media::NodeMedia::for_kind(store, node, 7))
-    }
-}
-
 /// Tick deadlines share the same player snapshot. A regroup can run
 /// callbacks, so finish reads the current fields again after regrouping.
 pub(super) struct TickTimers {
@@ -446,6 +428,20 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
     }
 }
 
+/// Load callbacks may change the manifest or remove units from the initial roster.
+pub(super) fn next_idle_passenger(
+    world: &crate::World,
+    roster: &mut impl Iterator<Item = crate::ids::UnitId>,
+    passengers: &[u64],
+) -> Option<u64> {
+    roster.find_map(|id| {
+        let u = crate::world::UnitView::from_world_id(world, id)?;
+        let complex = u.complex_unit_handle_in(world);
+        let ty = u.class_in(world)?.unit_type();
+        (complex != 0 && matches!(ty, 0x20 | 0x1e0) && passengers.contains(&complex)).then_some(complex)
+    })
+}
+
 /// Read the live goal, but only count cargo from the original transport
 /// generation. A callback may have replaced the unit at this handle.
 pub(super) fn empty_load_goal(world: &crate::World, unit: u64, original: Option<crate::ids::UnitId>) -> bool {
@@ -736,28 +732,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn epoch_media_checks_remaining_kinds_only_after_a_matching_callback() {
-        let mut world = crate::World::new();
-        let store = world.tech_mut();
-        let mut node = |kind| {
-            let n = store.new_node(false);
-            let data = store.new_data();
-            store.fields_mut(n).mData = Some(data);
-            store.data_mut(data).unwrap().fields.mKind = kind;
-            n
-        };
-        let nodes = [node(1), node(7), node(7), node(2)];
-        let mut walk = super::EpochMedia::new(nodes.to_vec());
-        assert!(walk.next_in(store).is_some());
-        assert_eq!(walk.0.as_slice(), &nodes[2..]);
-        store.node_data_mut(nodes[2]).unwrap().fields.mKind = 1;
-        store.node_data_mut(nodes[3]).unwrap().fields.mKind = 7;
-        assert!(walk.next_in(store).is_some());
-        assert!(!walk.has_remaining());
-        assert!(walk.next_in(store).is_none());
-    }
-
-    #[test]
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {
         let mut player = crate::world::Player::new_computer();
         player.computer_mut().unwrap().fields.mExtraResources = 5;
@@ -909,6 +883,33 @@ mod tests {
         assert_eq!(p.saved.mCombatState, 2);
         let f = &p.computer().unwrap().fields;
         assert!(!f.mRegroupPending && f.mCitizenDamaged);
+    }
+
+    #[test]
+    fn idle_passengers_use_the_live_manifest_and_original_roster_generations() {
+        let mut w = crate::World::new();
+        let class = crate::ids::ClassId::new(3);
+        let mut passenger = crate::world::UnitClass::new();
+        passenger.fields.mUnitType = 0x20;
+        w.unit_classes_mut().insert(class, passenger);
+        let insert = |world: &mut crate::World| {
+            let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let u = world.units_mut().get_mut(id).unwrap();
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.unit.mComplexUnit = Some(id);
+            u.unit.mUnitClass = Some(class);
+            (id, handle)
+        };
+        let (first, a) = insert(&mut w);
+        let (removed, _) = insert(&mut w);
+        let (miss, b) = insert(&mut w);
+        let (last, c) = insert(&mut w);
+        let mut roster = [first, removed, miss, last].into_iter();
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[a, b]), Some(a));
+        w.units_mut().remove(removed);
+        let (_, replacement) = insert(&mut w);
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[replacement, c]), Some(c));
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[b]), None);
     }
 
     #[test]

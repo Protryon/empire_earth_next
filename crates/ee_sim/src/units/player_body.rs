@@ -630,6 +630,7 @@ impl Routes {
 /// All methods operate on an already borrowed roster. Only the actions
 /// returned by advance_links are allowed to call back into the simulation.
 pub(super) trait RepairRecords: GroupRecords {
+    type Patrol;
     fn next_repair(
         &mut self,
         player: u64,
@@ -643,11 +644,17 @@ pub(super) trait RepairRecords: GroupRecords {
     fn next_player_unit(&mut self, player: u64, previous: u64) -> u64;
     fn has_civ_points(&mut self, player: u64) -> bool;
     fn restore_town_techs(&mut self, player: u64);
-    fn next_refresh(&mut self, player: u64, adopt: bool, remaining: &mut Option<usize>) -> Option<u64>;
+    fn next_refresh(
+        &mut self,
+        player: u64,
+        adopt: bool,
+        scan: &mut super::player_rest::PatrolScan,
+    ) -> Option<Self::Patrol>;
     fn finish_unit_repair(&mut self, player: u64, legacy: bool);
 }
 
 impl RepairRecords for crate::World {
+    type Patrol = crate::cp::town_world::PatrolPoints;
     fn next_repair(
         &mut self,
         player: u64,
@@ -686,8 +693,13 @@ impl RepairRecords for crate::World {
     fn restore_town_techs(&mut self, player: u64) {
         restore_town_techs(self, player)
     }
-    fn next_refresh(&mut self, player: u64, adopt: bool, remaining: &mut Option<usize>) -> Option<u64> {
-        super::player_rest::TownRefresh::Repair { adopt }.next(self, player, remaining)
+    fn next_refresh(
+        &mut self,
+        player: u64,
+        adopt: bool,
+        scan: &mut super::player_rest::PatrolScan,
+    ) -> Option<Self::Patrol> {
+        scan.advance(self, player, super::player_rest::TownRefresh::Repair { adopt })
     }
     fn finish_unit_repair(&mut self, player: u64, legacy: bool) {
         finish_unit_repair(self, player, legacy)
@@ -701,18 +713,18 @@ enum LinkPhase {
     Blink,
     Placements,
     Technologies,
-    Patrols(Option<usize>),
+    Patrols(super::player_rest::PatrolScan),
     Done,
 }
 
-pub enum RepairCallback {
+pub enum RepairCallback<T = crate::cp::town_world::PatrolPoints> {
     Unit(super::dop_repair::PendingRepair),
     Blink,
     Groups,
     Relink { unit: u64, group: u64 },
     AddBuilding(u64),
     Diagnostic(String),
-    Refresh(u64),
+    Refresh(T),
     Done,
 }
 
@@ -739,7 +751,7 @@ impl PlayerRepair {
         self.advance_links(world)
     }
 
-    pub(super) fn advance_links(&mut self, records: &mut impl RepairRecords) -> RepairCallback {
+    pub(super) fn advance_links<R: RepairRecords>(&mut self, records: &mut R) -> RepairCallback<R::Patrol> {
         let p = self.player;
         let (major, minor) = self.version;
         let live = crate::save_versions::EESaveHasLiveState(major, minor);
@@ -798,14 +810,14 @@ impl PlayerRepair {
                 LinkPhase::Technologies => {
                     records.restore_town_techs(p);
                     let (_, diagnostic) = records.saved_towns(p, true);
-                    self.phase = LinkPhase::Patrols(None);
+                    self.phase = LinkPhase::Patrols(Default::default());
                     if let Some(text) = diagnostic {
                         return RepairCallback::Diagnostic(text);
                     }
                 }
-                LinkPhase::Patrols(remaining) => {
-                    if let Some(town) = records.next_refresh(p, live, remaining) {
-                        return RepairCallback::Refresh(town);
+                LinkPhase::Patrols(scan) => {
+                    if let Some(route) = records.next_refresh(p, live, scan) {
+                        return RepairCallback::Refresh(route);
                     }
                     records.finish_unit_repair(p, major == 0 && minor < 0xd7);
                     self.phase = LinkPhase::Done;

@@ -158,14 +158,6 @@ pub trait GoalHost {
     fn path_attempts(&mut self, goal: u64) -> i32 {
         read_goal(self.session(), goal, |record| record.attempts)
     }
-    fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
-        #[cfg(not(test))]
-        {
-            crate::units::uu_direct::attack_part(self.session(), unit, target)
-        }
-        #[cfg(test)]
-        panic!("unexpected attack part {unit} {target}")
-    }
     fn attack_position(&mut self, attacker: u64, target: u64, firing: bool, point: &mut [f32; 3]) {
         #[cfg(not(test))]
         crate::combat::cg_query::attack_position_for(self.session(), firing, (attacker, target), point);
@@ -203,30 +195,6 @@ pub trait GoalHost {
     #[cfg(test)]
     fn unit_host(&self) -> OpHost<'_> {
         panic!("expected a live unit host")
-    }
-    fn verify_target(&mut self, attacker: u64, target: u64) {
-        #[cfg(not(test))]
-        {
-            let (valid, weapon) = rec::with_unit_and_class_in(self.session(), target, |world, _, class| {
-                let Some(class) = class else { return (false, -1) };
-                let input = crate::units::uh_body::targetable_input(
-                    world,
-                    attacker,
-                    crate::world::ClassView::from_class(class),
-                );
-                (crate::combat::leaves::targetable(&input), class.fields.mWeapon)
-            })
-            .unwrap_or((false, -1));
-            if !valid {
-                ee_base::error::verify("EEUnitAI.cpp", 729, "ee_units_uu_targetable(inA, target->GetClass(), 0) != 0");
-            }
-            const WEAPON_TOTAL: i32 = 6;
-            if !(0..WEAPON_TOTAL).contains(&weapon) {
-                ee_base::error::verify("EEUnitAI.cpp", 730, "weapon >= 0 && weapon < keeucwTotal");
-            }
-        }
-        #[cfg(test)]
-        panic!("unexpected target check {attacker} {target}")
     }
     fn reference(&mut self, unit: u64) {
         self.unit_host().reference(unit);
@@ -354,6 +322,7 @@ fn bits(p: [f32; 3]) -> [u32; 3] {
 }
 
 impl GroundGoal {
+    #[cfg(test)]
     pub(super) fn read(w: &crate::World, goal: u64) -> Self {
         GoalRecord::in_world(w, goal).ground()
     }
@@ -368,12 +337,6 @@ impl GroundGoal {
         let [x, y, z] = self.target;
         z.wrapping_add(x.wrapping_add(y)) as i32
     }
-}
-
-/// Reads the goal-kind state of `goal` from `w`.
-#[cfg(not(test))]
-pub(crate) fn goal_kind_in(w: &crate::World, goal: u64) -> Option<&GoalKind> {
-    w.goals().kind_state(goal)
 }
 
 #[cfg(not(test))]
@@ -513,7 +476,7 @@ impl GoalMutation for GoalBody {
 /// Refresh the source after any reference or allocation callbacks and
 /// publish the resulting body before releasing the same world borrow.
 pub(super) enum GoalPatch {
-    CopyGround { source: u64, destination: u64 },
+    Copy { source: u64, destination: u64, ground: bool },
     Attacker { goal: u64, attacker: u64 },
     Healee { goal: u64, target: u64 },
 }
@@ -523,7 +486,11 @@ impl GoalMutation for GoalPatch {
 
     fn prepare_in(self, world: &mut crate::World) {
         let (destination, state) = match self {
-            Self::CopyGround { source, destination } => {
+            Self::Copy { source, destination, ground: false } => {
+                let state = GoalRecord::in_world(world, source).attack();
+                return super::goal_attack::clone_in(world, destination, state);
+            }
+            Self::Copy { source, destination, ground: true } => {
                 (destination, GoalKind::AttackGround(GoalRecord::in_world(world, source).ground()))
             }
             Self::Attacker { goal, attacker } => {

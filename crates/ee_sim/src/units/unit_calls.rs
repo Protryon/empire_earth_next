@@ -135,10 +135,21 @@ pub mod game {
         LifecycleUnit { handle: unit, complex: is_complex(owner, unit) }.kill(owner, killed, keep_research, other);
     }
     pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool) {
-        if is_complex(owner, unit) {
-            cu_misc::load_media(&mut Complex::for_owner(owner), unit, foundation)
-        } else {
-            eu_more::load_media(&mut eu_more::Game::for_owner(owner), unit, foundation)
+        use crate::units::{tech_cases::UnitPreload, upgrade_media};
+        let source = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+        let (complex, background) = source.inspect_link_for(owner, |world, row| {
+            (
+                row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
+                foundation.then(|| UnitPreload::class(world, unit, true)),
+            )
+        });
+        if let Some(post) = background {
+            post.post();
+        } else if !foundation {
+            upgrade_media::game::unit_class_media(owner, unit, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
+        }
+        if complex {
+            cu_misc::finish_media(&mut Complex::for_owner(owner), unit, foundation);
         }
     }
 }

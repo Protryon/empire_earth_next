@@ -37,8 +37,6 @@ pub enum ScenarioRead {
     CaptureSeed,
     PlayerId(i32),
     EvaluateObject(i32, i32),
-    UnitSelectedBy(i32, i32),
-    UnitSeenBy(i32, i32),
     AreaContainsUnit(i32, i32),
     AreaContainsTile(i32, i32, i32),
     ObjectUnitCount(i32),
@@ -80,9 +78,6 @@ impl<G: super::entry::ScenarioGame> EffectHost for EeScenarioHost<'_, G> {}
 impl<T: Host> EffectHost for T {}
 
 pub trait Host {
-    fn technology_available(&mut self, _player: i32, _technology: i32) -> bool {
-        panic!("unexpected technology query")
-    }
     fn map_size(&mut self) -> (i32, i32) {
         panic!("unexpected map_size query")
     }
@@ -190,9 +185,6 @@ pub struct EeScenarioHost<'a, G> {
 
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
-    fn technology_available(&mut self, player: i32, technology: i32) -> bool {
-        self.scene.records(|records| records.technology_available(player, technology))
-    }
     fn map_size(&mut self) -> (i32, i32) {
         self.scene.view.and_then(|view| view.map()).map(crate::scenario::world_views::map_size).unwrap_or_default()
     }

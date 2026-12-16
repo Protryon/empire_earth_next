@@ -41,12 +41,10 @@ fn health_is_resolved_again_after_a_building_part_changes() {
     let mut outer = Box::new(Unit::new(true));
     outer.complex.mNextPart = Some(id);
     let (key, outer) = world.units_mut().insert(outer, false);
-    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    let owner: &dyn GameWorld = &session;
-    assert_eq!(next_part_health(owner, outer), Some((part, Some(250))));
-    assert_eq!(next_part_health(owner, part), None);
-    owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mNextPart = None);
-    assert_eq!(next_part_health(owner, outer), None);
+    assert_eq!(next_part_health(&world, outer), Some((part, Some(250))));
+    assert_eq!(next_part_health(&world, part), None);
+    world.units_mut().get_mut(key).unwrap().complex.mNextPart = None;
+    assert_eq!(next_part_health(&world, outer), None);
 }
 
 #[test]

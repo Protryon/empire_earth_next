@@ -103,12 +103,6 @@ impl UnitModel {
     }
 }
 
-pub(crate) fn unit_model_state(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> UnitModel {
-    super::player_units::UnitQuery::Unit(unit)
-        .read_for(owner, |world, handle| UnitModel::linked(world, world.units().get_by_handle(handle)))
-        .expect("model query on a registered game")
-}
-
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
 pub(crate) fn is_dummy_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64
@@ -238,7 +232,6 @@ enum ModelSource {
     Scaled(u64),
     Animation,
     Part(u64, usize),
-    Graphic(u64),
     Foundation,
 }
 
@@ -275,7 +268,6 @@ impl super::cu_records::RecordQuery for ModelSource {
                 u.complex.mAnimation as usize,
             ),
             Self::Part(graphic, part) => ModelAsset::Part(graphic, part),
-            Self::Graphic(graphic) => ModelAsset::Part(graphic, u.complex.mAnimation as usize),
             Self::Foundation => {
                 ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class()).raw() as u64)
             }
@@ -286,7 +278,14 @@ impl super::cu_records::RecordQuery for ModelSource {
 impl ModelSource {
     fn place(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, change: ModelChange) {
         use super::cu_records::RecordQuery;
-        let Some(ModelTarget { id, handle, current, asset, assets }) = self.live_in(owner, unit) else { return };
+        if let Some(target) = self.live_in(owner, unit) {
+            target.install(owner, change);
+        }
+    }
+}
+impl ModelTarget {
+    fn install(self, owner: &dyn crate::world::game_hooks::GameWorld, change: ModelChange) {
+        let Self { id, handle, current, asset, assets } = self;
         let model = match asset {
             ModelAsset::Main(graphic) => assets.graphics.main(graphic),
             ModelAsset::Part(graphic, part) => assets.graphics.model(graphic, part),
@@ -314,28 +313,6 @@ pub(super) fn apply_influence(prepared: Option<(usize, crate::cp::influence::Uni
     if let Some((table, movement)) = prepared {
         // SAFETY: the loaded world's influence table is exclusively updated by the simulation thread.
         movement.apply(unsafe { mut_at(table) });
-    }
-}
-
-/// Only queue media after releasing the owner and class records.
-pub(super) fn unit_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, load: bool, background: bool) {
-    if background {
-        super::player_units::UnitQuery::Unit(unit)
-            .read_for(owner, |world, key| {
-                let class =
-                    world.units().get_by_handle(key).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
-                super::tech_cases::UnitPreload::read(
-                    world,
-                    key,
-                    crate::world::preload::MediaPost::class(load),
-                    class.map_or(0, |c| c.fields.mUnitType as i32),
-                )
-            })
-            .expect("unit media requires an installed simulation")
-            .post();
-    } else {
-        use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
-        unit_class_media(owner, unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
     }
 }
 
@@ -496,9 +473,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             index = next;
         }
     }
-    fn take_over_load(&mut self, unit: u64, other: u64) {
-        crate::units::uu_body::game::take_over_load(crate::units::cu_body::CuHost::world_owner(self), unit, other);
-    }
     fn create_remains_unit(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
         let site = super::rec::with_unit_and_class_in(owner, unit, |world, u, class| {
@@ -529,12 +503,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             x as i32,
             y as i32,
         )
-    }
-    fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
-        use super::uu_ffi::ResourceSearch;
-        let owner = self.world_owner();
-        let search = UnitStep::for_owner(owner, unit, ResourceSearch::release);
-        Some(search?.map_or(0, |search| search.waiting_worker(owner)))
     }
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
         crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry);
@@ -660,8 +628,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn set_foundation_model(&mut self, unit: u64) {
         ModelSource::Foundation.place(self.world_owner(), unit, ModelChange::Placement);
     }
-    fn set_graphic_model(&mut self, unit: u64, graphic: u64) {
-        ModelSource::Graphic(graphic).place(self.world_owner(), unit, ModelChange::Placement);
+    fn set_graphic_model(&mut self, unit: u64) -> Option<super::cu_body::AnimationModel> {
+        let owner = self.world_owner();
+        let target = ModelSource::Animation.live_in(owner, unit)?;
+        let ModelAsset::Part(handle, _) = target.asset else { return None };
+        let model = super::cu_body::AnimationModel { handle, assets: target.assets.clone() };
+        target.install(owner, ModelChange::Placement);
+        Some(model)
     }
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
         let links = list.live_in(self.world_owner(), unit).expect("live effect owner");
@@ -700,10 +673,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         )
     }
 
-    fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
-        let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), unit);
-        super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
-    }
     fn report_unload_failure(&mut self, unit: u64, transport: bool) {
         use super::eu_more::{Game, UnitRecords};
         use super::player_events::{EventBatch, UnitAlert};
@@ -725,9 +694,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
     }
-    fn queue_pop_front_goal(&mut self, unit: u64, index: usize) {
-        crate::units::goals::pop_delete_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, true);
-    }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         current_order(crate::units::cu_body::CuHost::world_owner(self), unit, K::kGoalGather)
     }
@@ -742,38 +708,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)
     }
-    fn goal_suits(&mut self, unit: u64, goal: u64) -> bool {
-        invoke_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            goal,
-            crate::units::rust_goal::GoalAction::Suits,
-            (unit, 0),
-        ) != 0
-    }
-    fn goal_start(&mut self, unit: u64, goal: u64) {
-        invoke_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            goal,
-            crate::units::rust_goal::GoalAction::Start,
-            (unit, 0),
-        );
-    }
-    fn abandon_goal(&mut self, unit: u64, index: usize) {
-        let owner = self.world_owner();
-        super::goal_obj::GoalCall::queued(owner, unit, (0, index), super::rust_goal::GoalAction::Abandon)
-            .invoke_in(owner, (unit, 0));
-    }
-    fn queue_abandon_front(&mut self, unit: u64, index: usize) {
-        let owner = self.world_owner();
-        super::goal_obj::GoalCall::queued(owner, unit, (index, 0), super::rust_goal::GoalAction::Abandon)
-            .invoke_in(owner, (unit, 0));
-    }
     fn sight_ready(&mut self, unit: u64) -> bool {
         crate::units::uu_cases::sight_ready_in(crate::units::cu_body::CuHost::world_owner(self), unit) != 0
-    }
-    fn unit_model_parts(&mut self, _unit: u64, other: u64) -> usize {
-        let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), other);
-        model.assets.graphics.turret_count(model.handle)
     }
     fn graphic_num_parts(&mut self, _unit: u64, other: &super::cu_body::AnimationModel) -> usize {
         other.assets.graphics.turret_count(other.handle)

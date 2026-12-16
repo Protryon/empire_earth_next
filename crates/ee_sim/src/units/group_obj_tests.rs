@@ -409,7 +409,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
         // validate drops a unit given away and posts again when the first went
         w.u(b).player = OTHER_PLAYER;
         w.log.clear();
-        validate(&mut w, g);
+        drain_validation(&mut w, GroupValidation::single(g));
         assert_eq!(w.inspect(|world, _| len(world, g)), 0);
         assert_eq!(w.log, vec!["post saved 4", "post saved 4"]);
         assert_eq!(w.refs(b), 0);
@@ -668,7 +668,7 @@ fn an_active_group_fills_moves_members_and_finishes() {
         w.update_world(|world| tell_group(world, g, id, [1.0, 2.0, 3.0]));
         assert_eq!(w.inspect(|world, _| destinations(world, g)), vec![(3, [1.0, 2.0, 3.0])]);
         w.u(c).hit_points = 0;
-        validate(&mut w, g);
+        drain_validation(&mut w, GroupValidation::single(g));
         assert_eq!(w.inspect(|world, _| len(world, g)), 0);
         assert!(w.inspect(|world, _| destinations(world, g)).is_empty());
         assert!(w.inspect(|world, _| active_group_fields(world, g as usize as u64)).mIsFinished);
@@ -997,6 +997,12 @@ fn active_groups_save_load_and_restore() {
     }
 }
 
+fn drain_validation(w: &mut World, mut validation: GroupValidation) {
+    while let Some(action) = w.update_world(|world| validation.advance(world)) {
+        action.deliver(w);
+    }
+}
+
 #[test]
 fn the_players_groups_finish_release_and_validate() {
     let mut w = World::default();
@@ -1010,7 +1016,8 @@ fn the_players_groups_finish_release_and_validate() {
             [new(&mut w, GroupKind::Selected, PLAYER, 0) as u64, new(&mut w, GroupKind::Selected, PLAYER, 0) as u64];
         w.hot_keys = (0..20).map(|i| new(&mut w, GroupKind::Saved, PLAYER, i + 1) as u64).collect();
         w.u(a).hit_points = 0;
-        validate_player(&mut w, PLAYER);
+        let validation = GroupValidation::begin(&w, PLAYER);
+        drain_validation(&mut w, validation);
         assert_eq!(w.slot_reads.get(), 1);
         assert_eq!(w.inspect(|world, _| len(world, busy)), 0);
         assert_eq!(w.lists[&(PLAYER, GroupList::Finished)], vec![busy as u64]);
@@ -1480,7 +1487,7 @@ impl World {
     fn repair_links(
         &mut self,
         repair: &mut crate::units::player_body::PlayerRepair,
-    ) -> crate::units::player_body::RepairCallback {
+    ) -> crate::units::player_body::RepairCallback<u64> {
         use crate::units::player_body::RepairCallback;
         loop {
             self.log.push("repair borrow".into());
@@ -1495,6 +1502,7 @@ impl World {
     }
 }
 impl crate::units::player_body::RepairRecords for World {
+    type Patrol = u64;
     fn next_repair(&mut self, _: u64, _: u64, _: (u32, u32)) -> Option<crate::units::dop_repair::PendingRepair> {
         None
     }
@@ -1563,8 +1571,13 @@ impl crate::units::player_body::RepairRecords for World {
         }
         self.log.push("body recount_heroes 0x0 0 0".to_owned());
     }
-    fn next_refresh(&mut self, player: u64, adopt: bool, remaining: &mut Option<usize>) -> Option<u64> {
-        let cursor = remaining.get_or_insert_with(|| self.list_len(player, PlayerList::Towns));
+    fn next_refresh(
+        &mut self,
+        player: u64,
+        adopt: bool,
+        scan: &mut crate::units::player_rest::PatrolScan,
+    ) -> Option<u64> {
+        let cursor = scan.remaining.get_or_insert_with(|| self.list_len(player, PlayerList::Towns));
         while *cursor != 0 {
             *cursor -= 1;
             let index = *cursor;
@@ -1945,19 +1958,30 @@ fn live_validation_resumes_at_removed_member() {
     let id = world.groups_mut().alloc(Group { kind: GroupKind::Active, units: vec![a, b, a], ..Default::default() });
     let idle = world.groups_mut().alloc(Group::default());
     let empty = world.groups_mut().alloc(Group { kind: GroupKind::Active, ..Default::default() });
-    let batch = [idle.to_raw(), id.to_raw(), empty.to_raw()];
-    assert_eq!(
-        next_validation_in(&world, &batch, 0),
-        Some((1, Validation::Remove { index: 1, unit: b, refresh: None }))
-    );
-    world.groups_mut().get_mut(id).unwrap().units.remove(1);
-    assert_eq!(next_validation_in(&world, &[id.to_raw()], 1), None);
-    assert_eq!(next_validation_in(&world, &batch, 0), Some((2, Validation::Finish)));
+    let mut validation = GroupValidation::single(id.to_raw() as G);
+    assert!(matches!(
+        validation.advance(&mut world),
+        Some(GroupAction::Remove {group,unit}) if group==id.to_raw() && unit==b
+    ));
+    // A callback also invalidates an earlier member. Only this slot and
+    // later slots should be rechecked.
+    let gr = world.groups_mut().get_mut(id).unwrap();
+    gr.units.remove(1);
+    gr.units[0] = b;
+    assert!(validation.advance(&mut world).is_none());
+    let mut validation = GroupValidation::single(idle.to_raw() as G);
+    assert!(validation.advance(&mut world).is_none());
+    let mut validation = GroupValidation::single(empty.to_raw() as G);
+    assert!(matches!(validation.advance(&mut world),Some(GroupAction::Finish{group,goal:0}) if group==empty.to_raw()));
     let group = world.groups_mut().get_mut(id).unwrap();
     group.kind = GroupKind::Selected;
-    assert_eq!(next_validation_in(&world, &batch, 0), Some((1, Validation::ShowSelection)));
-    world.groups_mut().get_mut(id).unwrap().requests.insert(1, PathRequest::default());
-    assert_eq!(next_validation_in(&world, &batch, 0), Some((1, Validation::Move { selection: true })));
+    group.units[0] = a;
+    assert_eq!(Validation::after_members(group), Some(Validation::ShowSelection));
+    group.requests.insert(1, PathRequest::default());
+    let mut validation = GroupValidation::single(id.to_raw() as G);
+    assert!(matches!(validation.advance(&mut world),Some(GroupAction::Move(group)) if group==id.to_raw()));
+    world.groups_mut().get_mut(id).unwrap().units.clear();
+    assert!(validation.advance(&mut world).is_none());
 }
 
 #[test]
@@ -2128,6 +2152,24 @@ fn copied_selection_rechecks_each_source_and_only_retains_new_live_members() {
 }
 
 #[test]
+fn planned_removal_holds_only_active_members_and_defers_erasure() {
+    let mut world = crate::World::new();
+    let saved = new_in(&mut world, GroupKind::Saved, 0, 0);
+    let active = new_in(&mut world, GroupKind::Active, 0, 0);
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    let initial = world.units().holders(key).unwrap();
+    assert!(RemoveMember::hold_active(&mut world, saved, unit).is_none());
+    assert_eq!(world.units().holders(key), Some(initial));
+    world.groups_mut().get_raw_mut(raw_of(active)).unwrap().units.push(unit);
+    let removal = RemoveMember::hold_active(&mut world, active, unit).unwrap();
+    assert_eq!(world.units().holders(key), Some(initial + 1));
+    assert_eq!(units(&world, active), [unit]);
+    removal.erase(&mut world);
+    assert!(units(&world, active).is_empty());
+}
+
+#[test]
 fn removing_the_last_of_a_type_includes_members_added_by_the_release() {
     let mut w = World::default();
     let old = w.unit(0x10, 1, 7, 1);
@@ -2169,4 +2211,30 @@ fn group_removal_resumes_the_live_roster_after_goal_deletion() {
         assert_eq!(units(world, second), vec![member]);
         assert_eq!(references(world, second), 2);
     });
+}
+
+#[test]
+fn validation_refreshes_a_saved_button_once_after_rechecking_the_shifted_member() {
+    use crate::ids::PlayerId;
+    use crate::world::{Player, Unit};
+    let mut world = crate::World::new();
+    let slot = PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::new(Player::new()));
+    let player = world.player(slot).unwrap().as_handle();
+    let group = new_in(&mut world, GroupKind::Saved, player, 7);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mPlayer = Some(slot);
+    unit.rts.mIsValid = true;
+    unit.unit.mHitPoints = 10;
+    let (id, member) = world.units_mut().insert(unit, true);
+    world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![member, member];
+    assert!(GroupValidation::single(group).advance(&mut world).is_none());
+    world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
+    let mut validation = GroupValidation::single(group);
+    for _ in 0..2 {
+        assert!(matches!(validation.advance(&mut world), Some(GroupAction::Remove { unit, .. }) if unit == member));
+        world.groups_mut().get_raw_mut(group as u64).unwrap().units.remove(0);
+    }
+    assert!(matches!(validation.advance(&mut world), Some(GroupAction::Button(_, 7))));
+    assert!(validation.advance(&mut world).is_none());
 }

@@ -242,12 +242,11 @@ impl LoadUnits {
 
 #[cfg(not(test))]
 impl FoundationReload {
-    pub fn reload(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub fn unload(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
         use super::{host_fwd, upgrade_media};
         let Self { unit, media } = self;
         host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload);
-        // The unload can re-enter. Resolve the new owner and class together.
-        host_fwd::unit_media(owner, unit, true, true);
+        unit
     }
 }
 
@@ -311,10 +310,10 @@ pub(super) enum GoalFinish {
     Leave(crate::ids::GroupId),
 }
 
-/// The computer player's override and group callbacks run only after the
-/// queue read and the plain player's detach flag update have finished.
+/// Resolve the controller before changing any plain-player detach flags.
+/// Group and transport callbacks run after the unit step releases the world.
 impl super::step::UnitStep<'_> {
-    pub(super) fn finish_goal(self) -> GoalFinish {
+    pub(super) fn finish_goal(&mut self) -> GoalFinish {
         let Some(id) = self.key else { return GoalFinish::Done };
         let player = self.world.units().get(id).and_then(|u| u.rts.mPlayer);
         let owner = super::rec::player_handle_in(self.world, player);
@@ -331,17 +330,21 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(not(test))]
-impl GoalFinish {
-    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        match self {
-            Self::Computer(player) => crate::cp::player_game::unit_goal_done_in(owner, player, unit),
-            Self::Done => {}
-            Self::Leave(group) => crate::units::group_obj::remove_unit(
-                &mut crate::units::group_host::GameGroups::for_owner(owner),
-                std::ptr::with_exposed_provenance_mut(group.to_raw() as usize),
-                unit,
-            ),
+impl super::step::UnitStep<'_> {
+    pub(super) fn advance_goal(
+        mut self,
+        computer: &mut Option<crate::cp::player_game::GoalDone>,
+    ) -> Option<crate::cp::player_game::GoalCallback> {
+        if computer.is_none() {
+            match self.finish_goal() {
+                GoalFinish::Done => return None,
+                GoalFinish::Leave(group) => return Some(crate::cp::player_game::GoalCallback::Leave(group)),
+                GoalFinish::Computer(player) => {
+                    *computer = Some(crate::cp::player_game::GoalDone::start(&self, player))
+                }
+            }
         }
+        computer.as_mut()?.advance(self.world)
     }
 }
 
@@ -386,6 +389,34 @@ pub enum TownRefresh {
     Normal,
     Assigned,
     Repair { adopt: bool },
+}
+
+/// The initial list length is fixed, but each slot and town generation
+/// must be read after the previous route's unit callbacks.
+#[derive(Default)]
+pub struct PatrolScan {
+    pub(super) remaining: Option<usize>,
+    pending: Option<(crate::ids::AreaId, crate::ids::PatrolGroupId)>,
+}
+
+impl PatrolScan {
+    pub(crate) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        player: u64,
+        mode: TownRefresh,
+    ) -> Option<crate::cp::town_world::PatrolPoints> {
+        if let Some((town, group)) = self.pending.take() {
+            world.towns_mut().assign_patrol(town, group);
+        }
+        while let Some(town) = mode.next(world, player, &mut self.remaining) {
+            if let Some((id, route)) = crate::cp::town_world::PatrolPoints::plan(world, town) {
+                self.pending = Some((id, route.group()));
+                return Some(route);
+            }
+        }
+        None
+    }
 }
 
 impl TownRefresh {

@@ -49,6 +49,10 @@ pub fn attack_part<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> u64
     h.read_placement(|reader| attack_piece(reader, unit, target))
 }
 
+pub(crate) fn attack_part_in(world: &crate::World, unit: u64, target: u64) -> u64 {
+    attack_piece(&mut super::uu_cases::View(world), unit, target)
+}
+
 fn attack_piece(reader: &mut dyn crate::units::uu::PlacementReader, unit: u64, target: u64) -> u64 {
     let me = reader.record(unit);
     let at = reader.record(me.0.complex).0.location;
@@ -169,36 +173,38 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
     let me = UuView(h.unit(unit));
     let size = other.class().tile_size();
     let mut tiles = tiles_around(h, unit, target, other.tile_x(), other.tile_y(), size, 1, 0, true);
-    let mut keyed: Vec<(bool, Tile)> = h.read_placement(|reader| {
-        let area = reader.path_area([me.tile_x(), me.tile_y()]);
-        tiles.iter().map(|&t| (reader.path_area(t) != area, t)).collect()
-    });
-    // std::stable_sort by "in the area, the other not": the area's tiles first, each part in order
-    keyed.sort_by_key(|k| k.0);
-    tiles = keyed.into_iter().map(|k| k.1).collect();
-    if me.class().category() != UU_CATEGORY_NAVAL_CITIZEN {
-        let kind = if me.class().domains() & UU_MOVEMENT_SEA != 0 { 1 } else { 2 };
-        let continent = h.continent_of(me.tile_x(), me.tile_y(), kind);
-        let mut others = Vec::new();
-        let mut i = tiles.len() as i64 - 1;
-        while i >= 0 {
-            let t = tiles[i as usize];
-            if continent == 0 || continent == h.continent_of(t[0], t[1], kind) {
+    h.search_terrain(|reader| {
+        let mut keyed: Vec<(bool, Tile)> = {
+            let area = reader.path_area([me.tile_x(), me.tile_y()]);
+            tiles.iter().map(|&t| (reader.path_area(t) != area, t)).collect()
+        };
+        // std::stable_sort by "in the area, the other not": the area's tiles first, each part in order
+        keyed.sort_by_key(|k| k.0);
+        tiles = keyed.into_iter().map(|k| k.1).collect();
+        if me.class().category() != UU_CATEGORY_NAVAL_CITIZEN {
+            let kind = if me.class().domains() & UU_MOVEMENT_SEA != 0 { 1 } else { 2 };
+            let continent = reader.continent_of(me.tile_x(), me.tile_y(), kind);
+            let mut others = Vec::new();
+            let mut i = tiles.len() as i64 - 1;
+            while i >= 0 {
+                let t = tiles[i as usize];
+                if continent == 0 || continent == reader.continent_of(t[0], t[1], kind) {
+                    i -= 1;
+                    continue;
+                }
+                let from = reader.tile_continent([me.tile_x(), me.tile_y()]);
+                let to = reader.tile_continent(t);
+                if reader.connected_for(unit, [to, from]) {
+                    others.push(t);
+                }
+                tiles.remove(i as usize);
                 i -= 1;
-                continue;
             }
-            let from = h.continent_at(me.tile_x(), me.tile_y());
-            let to = h.continent_at(t[0], t[1]);
-            if h.are_connected_for_unit(unit, to, from) {
-                others.push(t);
+            if tiles.is_empty() && !others.is_empty() {
+                tiles = others;
             }
-            tiles.remove(i as usize);
-            i -= 1;
         }
-        if tiles.is_empty() && !others.is_empty() {
-            tiles = others;
-        }
-    }
+    });
     if tiles.is_empty() {
         return false;
     }

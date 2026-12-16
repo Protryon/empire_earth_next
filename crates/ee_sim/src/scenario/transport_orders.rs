@@ -155,7 +155,9 @@ mod live {
         world_views::ScenarioUnit::PlayerBucket,
     };
     use crate::unit_ids::EEUnitActionID::{kActionTakeoff, kActionTurnToFaceHealee};
-    use crate::units::{goal_calls, goal_obj, goals, group_host, group_obj, rust_goal::GoalAction};
+    use crate::units::{
+        goal_calls, goal_obj, goals, group_host, group_obj, rust_goal::GoalAction, unit_queries::SavedComplex,
+    };
 
     fn location(owner: &dyn crate::world::game_hooks::GameWorld, [x, y]: [f32; 2], forced: bool) -> u64 {
         goal_calls::goal_new_location_in(
@@ -171,12 +173,14 @@ mod live {
 
     impl<G: ScenarioGame> TransportOrders for EeScenarioHost<'_, G> {
         fn can_heal(&mut self, healer: u32, target: u32) -> bool {
-            let [healer, target] = self.scene.records(|records| [healer, target].map(|id| records.complex_handle(id)));
-            crate::units::uu_fill::game::ee_units_lf_can_heal(self.scene.owner(), healer, target) != 0
+            crate::units::uu_fill::game::ee_units_lf_can_heal(
+                self.scene.owner(),
+                SavedComplex(healer),
+                SavedComplex(target),
+            ) != 0
         }
         fn order_heal(&mut self, healer: u32, target: u32) {
-            let target_unit = self.scene.complex_unit(target);
-            let goal = goal_calls::heal_in(self.scene.owner(), true, target_unit);
+            let goal = goal_calls::heal_in(self.scene.owner(), true, SavedComplex(target));
             self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
             self.clear_queue(healer, 0);
             self.apply_unit_goal(healer);
@@ -220,17 +224,25 @@ mod live {
         }
         fn assign_load_goal(&mut self, target: u32) {
             self.clear_goals(target, 0);
-            let unit = self.scene.complex_unit(target);
             let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
-            goals::unit_set_goal_in(self.scene.owner(), unit, goals::QueueEntry { index: 0, goal }, false);
+            goals::unit_set_goal_in(
+                self.scene.owner(),
+                SavedComplex(target),
+                goals::QueueEntry { index: 0, goal },
+                false,
+            );
             self.unit_action(target, kActionPrepareToMove as i32);
         }
         fn assign_load_clone(&mut self, unit: u32) {
             self.clear_goals(unit, 0);
             let src = self.ctx.run_state_mut().expect("effect run").mGoal;
             let goal = goal_obj::clone_goal_in(self.scene.owner(), src);
-            let handle = self.scene.complex_unit(unit);
-            goals::unit_set_goal_in(self.scene.owner(), handle, goals::QueueEntry { index: 0, goal }, false);
+            goals::unit_set_goal_in(
+                self.scene.owner(),
+                SavedComplex(unit),
+                goals::QueueEntry { index: 0, goal },
+                false,
+            );
             self.unit_action(unit, kActionPrepareToMove as i32);
         }
         fn delete_load_goal(&mut self) {
@@ -285,12 +297,14 @@ mod live {
                 |queue| self.clear_queue(unit, queue),
                 |queue, p, forced| {
                     let goal = location(owner, p, forced);
-                    let cx = scene.complex_unit(unit);
-                    goals::unit_queue_goal_in(owner, cx, goals::QueueEntry { index: queue as usize, goal });
+                    goals::unit_queue_goal_in(
+                        owner,
+                        SavedComplex(unit),
+                        goals::QueueEntry { index: queue as usize, goal },
+                    );
                 },
                 |queue, delay| {
-                    let cx = scene.complex_unit(unit);
-                    goals::change_timer_in(owner, cx, queue, goals::TimerUpdate::Extend { delay });
+                    goals::change_timer_in(owner, SavedComplex(unit), queue, goals::TimerUpdate::Extend { delay });
                 },
             );
         }
@@ -307,8 +321,7 @@ mod live {
         }
         fn order_unload(&mut self, unit: u32, point: [f32; 2]) {
             let owner = self.scene.owner();
-            let transport = self.scene.complex_unit(unit);
-            let goal = goal_calls::unload_in(owner, true, transport, point.map(|v| v as i32));
+            let goal = goal_calls::unload_in(owner, true, SavedComplex(unit), point.map(|v| v as i32));
             self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
             let target = self.scene.records(|records| records.saved(unit).effect()).unwrap_or_default();
             let destination = unload_destination(

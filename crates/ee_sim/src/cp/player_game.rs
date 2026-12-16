@@ -951,7 +951,7 @@ pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u
 /// Capture the action and the initial roster together with the original
 /// queue length. Clearing each passenger may change the live manifest.
 enum IdleTransport {
-    Load { goal: u64, roster: Vec<crate::ids::UnitId> },
+    Load { goal: u64, roster: std::vec::IntoIter<crate::ids::UnitId>, changed: bool },
     RetryUnload(u64),
 }
 
@@ -960,8 +960,9 @@ impl IdleTransport {
         let goal = unit.active_goal_handle();
         match unit.active_goal_in(world)?.0 {
             ops::GOAL_LOAD_TRANSPORT if !crate::units::load::passengers_in(world, goal).is_empty() => {
-                let roster = PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
-                Some(Self::Load { goal, roster })
+                let roster: Vec<_> =
+                    PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
+                Some(Self::Load { goal, roster: roster.into_iter(), changed: false })
             }
             ops::GOAL_UNLOAD_TRANSPORT if unit.complex_fields().mIsDetachedFromAI && unit.cargo_len() > 0 => {
                 Some(Self::RetryUnload(goal))
@@ -969,42 +970,51 @@ impl IdleTransport {
             _ => None,
         }
     }
+}
 
-    fn issue(self, cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) {
+/// Only operations that can call the game leave the unit step.
+pub(crate) enum GoalCallback {
+    Passenger(u64),
+    ClearLoad(Option<u64>),
+    RetryUnload(u64),
+    Return { class: u64, berth: u64 },
+    ClearGoals,
+    Leave(crate::ids::GroupId),
+}
+
+impl GoalCallback {
+    pub(crate) fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        pending: Option<&mut GoalDone>,
+    ) {
         match self {
-            Self::Load { goal: g, roster } => {
-                let mut changed = false;
-                for cid in roster {
-                    let Some(complex) = cp
-                        .read_unit(cid, |world, u| {
-                            let complex = u.complex_unit_handle_in(world);
-                            let ty = u.class_in(world).map_or(0, |class| class.unit_type());
-                            (complex != 0
-                                && matches!(ty, 0x20 | 0x1e0)
-                                && crate::units::load::passengers_in(world, g).contains(&complex))
-                            .then_some(complex)
-                        })
-                        .flatten()
-                    else {
-                        continue;
-                    };
-                    pw::clear_goals(cp.owner, complex);
-                    pw::start_action(cp.owner, complex, ops::ACTION_IDLE);
-                    changed = true;
-                }
-                if changed {
-                    // Clearing passenger goals can change the transport's cargo.
-                    if cp.read_unit(uid, |_, u| u.cargo_len()).unwrap_or(0) > 0
-                        && crate::units::goal_obj::invoke_in(
-                            cp.owner,
-                            g,
-                            crate::units::rust_goal::GoalAction::Evaluate,
-                            (unit, ops::TRIGGER_AT_RENDEZVOUS as u32 as u64),
-                        ) != 0
+            Self::Leave(group) => crate::units::group_obj::remove_unit(
+                &mut crate::units::group_host::GameGroups::for_owner(owner),
+                ptr_mut(group.to_raw()),
+                unit,
+            ),
+            Self::Passenger(complex) => {
+                pw::clear_goals(owner, complex);
+                pw::start_action(owner, complex, ops::ACTION_IDLE);
+            }
+            Self::Return { class, berth } => {
+                pending.expect("computer transport").returning = send_to_nearest_base(owner, unit, (class, berth));
+            }
+            Self::ClearGoals => pw::clear_goals(owner, unit),
+            Self::ClearLoad(load) => {
+                if let Some(g) = load {
+                    if crate::units::goal_obj::invoke_in(
+                        owner,
+                        g,
+                        crate::units::rust_goal::GoalAction::Evaluate,
+                        (unit, ops::TRIGGER_AT_RENDEZVOUS as u32 as u64),
+                    ) != 0
                     {
                         let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
                         crate::units::goal_obj::invoke_io_in(
-                            cp.owner,
+                            owner,
                             g,
                             crate::units::rust_goal::GoalAction::LoadFields,
                             (0, 0),
@@ -1012,36 +1022,36 @@ impl IdleTransport {
                         );
                         let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
                         crate::units::cu_cargo::unload_cargo_at_tile(
-                            &mut crate::units::cu_body::game::Game::for_owner(cp.owner),
+                            &mut crate::units::cu_body::game::Game::for_owner(owner),
                             unit,
                             x,
                             y,
                             true,
                         );
                     }
-                    pw::clear_goals(cp.owner, unit);
                 }
+                pw::clear_goals(owner, unit);
             }
             Self::RetryUnload(g) => {
                 // GetUnloadTransport(&x, &y): the goal's own fields
                 let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
                 crate::units::goal_obj::invoke_io_in(
-                    cp.owner,
+                    owner,
                     g,
                     crate::units::rust_goal::GoalAction::UnloadFields,
                     (0, 0),
                     &mut gio,
                 );
-                let new = crate::units::goal_calls::unload_in(cp.owner, true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
+                let new = crate::units::goal_calls::unload_in(owner, true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
                 if crate::units::goal_obj::invoke_in(
-                    cp.owner,
+                    owner,
                     new,
                     crate::units::rust_goal::GoalAction::UnloadCanUnload,
                     (0, 0),
                 ) != 0
                 {
                     crate::units::goals::unit_queue_goal_in(
-                        cp.owner,
+                        owner,
                         unit,
                         crate::units::goals::QueueEntry { index: 0, goal: new },
                     );
@@ -1053,35 +1063,26 @@ impl IdleTransport {
 
 /// `SendToNearestBase`: an empty naval, helicopter or space transport to the berth of its nearest dock, airport or
 /// space dock, detached from the AI.
-fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) -> Option<ops::ReturnToBase> {
-    let slot = cp.ctx.player_id as i32;
-    let (base, class, tile, mut sorted, session) = cp
-        .read_unit(uid, |world, u| {
-            // The idle action may remove or replace the original transport.
-            if !pw::repairable(world, &u) || u.cargo_len() != 0 {
-                return None;
-            }
-            let class = u.class_in(world)?;
-            let base = match class.category() as u32 {
-                ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
-                ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
-                ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
-                _ => return None,
-            };
-            // Like Roster::Slot use the published player list even during loading.
-            let tiles = WorldView::from_world(world)
-                .and_then(|header| header.player(slot as usize))
-                .map(|owner| ops::base_tiles(world, owner, base))
-                .unwrap_or_default();
-            Some((
-                base,
-                class.handle(),
-                (u.rts_fields().mTileX, u.rts_fields().mTileY),
-                tiles,
-                crate::units::uu_note::Session::from_world(world),
-            ))
-        })
-        .flatten()?;
+fn nearest_base(world: &crate::World, slot: i32, uid: crate::ids::UnitId) -> Option<GoalCallback> {
+    let u = UnitView::from_world_id(world, uid)?;
+    // The idle action may remove or replace the original transport.
+    if !pw::repairable(world, &u) || u.cargo_len() != 0 {
+        return None;
+    }
+    let class = u.class_in(world)?;
+    let base = match class.category() as u32 {
+        ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
+        ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
+        ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
+        _ => return None,
+    };
+    // Like Roster::Slot use the published player list even during loading.
+    let mut sorted = WorldView::from_world(world)
+        .and_then(|header| header.player(slot as usize))
+        .map(|owner| ops::base_tiles(world, owner, base))
+        .unwrap_or_default();
+    let tile = (u.rts_fields().mTileX, u.rts_fields().mTileY);
+    let session = crate::units::uu_note::Session::from_world(world);
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
         let note = crate::units::uu_note::Note::for_session(40, Some(session));
@@ -1094,16 +1095,23 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) -> Opti
     crate::units::msvc_sort::sort_by(&mut sorted, |a, b| {
         ops::tile_distance(tile, a.tile) < ops::tile_distance(tile, b.tile)
     });
+    Some(GoalCallback::Return { class: class.handle(), berth: sorted[0].handle })
+}
+
+fn send_to_nearest_base(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    berth: (u64, u64),
+) -> Option<ops::ReturnToBase> {
     let point = [0.0f32; 3];
     let mut m = [[0.0f32; 4]; 4];
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;
     }
-    let found =
-        crate::units::uu_ffi::dock_ship_placement_in(cp.owner, point, (class, sorted[0].handle), (false, true), &mut m);
+    let found = crate::units::uu_ffi::dock_ship_placement_in(owner, point, berth, (false, true), &mut m);
     if found {
         let goal = crate::units::goal_calls::goal_new_location_in(
-            cp.owner,
+            owner,
             false,
             crate::units::location::EeUnitsLocationGoal {
                 location: [m[0][3], m[1][3], m[2][3]],
@@ -1114,7 +1122,7 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) -> Opti
             },
         );
         let queued = crate::units::goals::append_and_set_owner_in(
-            cp.owner,
+            owner,
             unit,
             crate::units::goals::QueueEntry { index: 0, goal },
         );
@@ -1124,83 +1132,96 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) -> Opti
     }
 }
 
-pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    let (cp, (uid, transport_goals, action)) = Cp::with_inputs(owner, player, |world, p| {
-        LiveUnit(unit.into())
-            .read_in(world, |w, u| {
-                let uid = u.unit_id();
-                let transport = u.class_in(w).is_some_and(|c| c.unit_class().fields.is_transport());
-                let held = transport && uid.is_some_and(|id| held_in(w, p, id));
-                let goals = (transport && !held)
-                    .then(|| crate::units::goals::with_queue_in(w, unit, 0, |q| q.goals.len()).unwrap_or(0));
-                let action = goals.and_then(|_| IdleTransport::read(w, p, &u));
-                (uid, goals, action)
-            })
-            .unwrap_or_default()
-    });
-    let s = cp.scope(cpev::UNIT_GOAL_DONE);
-    s.u(unit);
-    if let (Some(action), Some(id)) = (action, uid) {
-        action.issue(&cp, unit, id);
-    }
-    let returning = uid.filter(|_| transport_goals == Some(1)).and_then(|id| send_to_nearest_base(&cp, unit, id));
-    let idle = IdleUnit { player: cp.cp_handle(), unit, uid };
-    let group = match cp.notify(GoalDone { idle, returning, check_load: transport_goals.is_some() }) {
-        std::ops::ControlFlow::Break(group) => group,
-        std::ops::ControlFlow::Continue(idle) => {
-            pw::clear_goals(cp.owner, unit);
-            cp.notify(idle)
-        }
-    };
-    if let Some(group) = group {
-        crate::units::group_obj::remove_unit(
-            &mut crate::units::group_host::GameGroups::for_owner(owner),
-            ptr_mut(group.to_raw()),
-            unit,
-        );
-    }
-}
-
-/// Refresh transport orders before testing their queue. Only a stale
-/// load goal requires a callback before the idle notification can run.
-struct GoalDone {
-    idle: IdleUnit,
+/// Keep the original generation and queue length through transport callbacks.
+/// Re-read passengers, cargo and the current goals before each decision.
+pub(crate) struct GoalDone {
+    player: crate::ai::CpHandle,
+    slot: i32,
+    unit: u64,
+    uid: crate::ids::UnitId,
+    scope: Option<EeCpPlaceScope>,
+    transport: Option<IdleTransport>,
+    seek_base: bool,
     returning: Option<ops::ReturnToBase>,
     check_load: bool,
+    finished: bool,
 }
 
-impl PlayerMutation for GoalDone {
-    type Output = std::ops::ControlFlow<Option<crate::ids::GroupId>, IdleUnit>;
+impl GoalDone {
+    pub(crate) fn start(step: &crate::units::step::UnitStep<'_>, player: u64) -> Self {
+        let world = &*step.world;
+        let owner = world.player_by_handle(player).expect("registered computer player");
+        let uid = step.key.expect("completed unit");
+        let u = UnitView::from_world_id(world, uid).expect("completed unit");
+        let transport =
+            u.class_in(world).is_some_and(|c| c.unit_class().fields.is_transport()) && !held_in(world, owner, uid);
+        let seek_base = transport
+            && crate::units::goals::with_queue_in(world, step.handle, 0, |q| q.goals.len() == 1).unwrap_or(false);
+        let action = transport.then(|| IdleTransport::read(world, owner, &u)).flatten();
+        let mut scope = pc::event_in(world, &owner.ai_session().shared.recording, player, cpev::UNIT_GOAL_DONE);
+        if let Some(note) = scope.as_mut() {
+            note.word(u.id());
+        }
+        Self {
+            player: crate::ai::CpHandle(player),
+            slot: owner.raw_id() as i32,
+            unit: step.handle,
+            uid,
+            scope,
+            transport: action,
+            seek_base,
+            returning: None,
+            check_load: transport,
+            finished: false,
+        }
+    }
 
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        if let Some(order) = self.returning {
+    pub(crate) fn advance(&mut self, world: &mut crate::World) -> Option<GoalCallback> {
+        match &mut self.transport {
+            Some(IdleTransport::Load { goal, roster, changed }) => {
+                let passengers = crate::units::load::passengers_in(world, *goal);
+                if let Some(complex) = ops::next_idle_passenger(world, roster, passengers) {
+                    *changed = true;
+                    return Some(GoalCallback::Passenger(complex));
+                }
+                let (changed, goal) = (*changed, *goal);
+                self.transport = None;
+                if changed {
+                    let cargo = UnitView::from_world_id(world, self.uid).is_some_and(|u| u.cargo_len() > 0);
+                    return Some(GoalCallback::ClearLoad(cargo.then_some(goal)));
+                }
+            }
+            Some(IdleTransport::RetryUnload(goal)) => {
+                let retry = GoalCallback::RetryUnload(*goal);
+                self.transport = None;
+                return Some(retry);
+            }
+            None => {}
+        }
+        if std::mem::take(&mut self.seek_base) {
+            if let Some(callback) = nearest_base(world, self.slot, self.uid) {
+                return Some(callback);
+            }
+        }
+        if let Some(order) = self.returning.take() {
             order.apply_in(world);
         }
-        if self.check_load && ops::empty_load_goal(world, self.idle.unit, self.idle.uid) {
-            return std::ops::ControlFlow::Continue(self.idle);
+        if std::mem::take(&mut self.check_load) && ops::empty_load_goal(world, self.unit, Some(self.uid)) {
+            return Some(GoalCallback::ClearGoals);
         }
-        std::ops::ControlFlow::Break(self.idle.apply_in(world))
-    }
-}
-
-struct IdleUnit {
-    player: crate::ai::CpHandle,
-    unit: u64,
-    uid: Option<crate::ids::UnitId>,
-}
-
-impl PlayerMutation for IdleUnit {
-    type Output = Option<crate::ids::GroupId>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        if crate::units::goals::with_queue_in(world, self.unit, 0, |q| q.goals.len() > 1).unwrap_or(false) {
-            return None;
-        }
-        if self.unit != 0 {
+        if !std::mem::replace(&mut self.finished, true)
+            && !crate::units::goals::with_queue_in(world, self.unit, 0, |q| q.goals.len() > 1).unwrap_or(false)
+        {
             crate::ai::units_bind::unit_notice(self.player, 5, self.unit).apply_in(world);
+            let held = world.player_by_handle(self.player.0).is_some_and(|p| held_in(world, p, self.uid));
+            if let Some(group) = ops::finish_idle(world, self.uid, held) {
+                return Some(GoalCallback::Leave(group));
+            }
         }
-        let id = self.uid?;
-        let held = world.player_by_handle(self.player.0).is_some_and(|p| held_in(world, p, id));
-        ops::finish_idle(world, id, held)
+        if let Some(scope) = self.scope.take() {
+            scope.finish_event(world);
+        }
+        None
     }
 }
 
@@ -1275,7 +1296,7 @@ pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
 
 struct MediaEpoch(i32);
 impl crate::units::player::PlayerQuery for MediaEpoch {
-    type Output = Option<(ops::EpochMedia, crate::tech::node_media::NodeMedia, usize)>;
+    type Output = Option<(crate::tech::node_media::EpochMedia, usize)>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         if !(0..world.tech().epoch_count()).contains(&self.0) {
             return None;
@@ -1284,9 +1305,8 @@ impl crate::units::player::PlayerQuery for MediaEpoch {
         let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
         let owner = crate::tech::tree_objects::tree_owner_in(world, id);
         world.tech().tree(world.tech().fields(node).mTree?)?;
-        let mut nodes = ops::EpochMedia::new(world.tech().epoch_nodes(node));
-        let first = nodes.next_in(world.tech())?;
-        Some((nodes, first, owner as usize))
+        let media = crate::tech::node_media::EpochMedia::read(world.tech(), world.tech().epoch_nodes(node))?;
+        Some((media, owner as usize))
     }
 }
 
@@ -1294,12 +1314,8 @@ pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
     use crate::units::player::PlayerQuery;
     let target = recipient(owner, pk::Recipient::Player(player), |world, _| MediaEpoch(epoch).read(world, player))
         .expect("pinned recipient");
-    if let Some((_cp, Some((mut nodes, first, tree_owner)))) = target.computer {
-        first.apply(owner, tree_owner, loaded);
-        while nodes.has_remaining() {
-            let Some(media) = crate::tech::store::with_in(owner, |store, _| nodes.next_in(store)) else { break };
-            media.apply(owner, tree_owner, loaded);
-        }
+    if let Some((_cp, Some((media, tree_owner)))) = target.computer {
+        media.apply(owner, tree_owner, loaded);
     }
 }
 

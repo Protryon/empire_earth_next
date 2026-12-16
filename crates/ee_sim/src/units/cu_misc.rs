@@ -186,10 +186,8 @@ pub(super) fn initial_water_state(domains: i64, kind: impl FnOnce() -> i64) -> i
     }
 }
 
-/// `LoadMedia(foundation)`: the unit's media, its class's buttons (not a land building's), the foundation's model
-/// or the animation's with fresh turret angles, orbitals and wheels copied from the model.
-pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
-    h.unit_load_media(unit, foundation);
+/// After loading unit media, populate buttons, the model and its moving parts.
+pub(super) fn finish_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
     if !h.is_land_building(unit) {
         h.load_buttons(unit);
     }
@@ -198,8 +196,7 @@ pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
         h.set_foundation_model(unit);
         return;
     }
-    let model = h.model(unit);
-    h.set_graphic_model(unit, model.handle);
+    let Some(model) = h.set_graphic_model(unit) else { return };
     let parts = h.graphic_components(&model);
     h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
 }
@@ -366,44 +363,46 @@ impl super::step::UnitStep<'_> {
 /// `SetGatheredResource(resource)`: the old resource released (a gatherer waiting for it sent there, unless this
 /// one waits), the new one referenced and used.
 pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource: u64) {
+    #[cfg(test)]
     if let Some(waiting) = h.release_gatherer(unit) {
-        if waiting != 0 {
-            h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
-            h.unit_action_changed(unit, waiting);
-        }
-        // Waking a worker can change the resource before the release.
-        let old = h.read_record(unit, Query::Gathered) as u64;
-        h.dereference(unit, old);
-        h.write_record(unit, Change::Link(Link::GatheredResource, 0));
+        finish_release(h, unit, waiting);
     }
-    if resource == 0 {
-        return;
+    #[cfg(not(test))]
+    release_resource(h, super::step::StepUnit::Handle(unit));
+    if resource != 0 {
+        h.start_gathering(unit, resource);
     }
-    h.start_gathering(unit, resource);
+}
+
+#[cfg(not(test))]
+pub(super) fn release_resource<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit) -> u64 {
+    let owner = h.world_owner();
+    let (unit, search) = super::step::UnitStep::for_owner(owner, source, |step| {
+        (step.handle, super::uu_ffi::ResourceSearch::release(step))
+    });
+    if let Some(search) = search {
+        let waiting = search.map_or(0, |search| search.waiting_worker(owner));
+        finish_release(h, unit, waiting);
+    }
+    unit
+}
+
+fn finish_release<H: CuHost + ?Sized>(h: &mut H, unit: u64, waiting: u64) {
+    if waiting != 0 {
+        h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
+        h.unit_action_changed(unit, waiting);
+    }
+    // Waking a worker can change the resource before the release.
+    let old = h.read_record(unit, Query::Gathered) as u64;
+    h.dereference(unit, old);
+    h.write_record(unit, Change::Link(Link::GatheredResource, 0));
 }
 
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research
 /// set and its media loaded.
 pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
     #[cfg(not(test))]
-    {
-        use super::tech_cases::{ResearchChange, ResearchUnload};
-        use std::ops::ControlFlow::*;
-        let owner = h.world_owner();
-        let mut change = ResearchChange::new(technology as i32);
-        loop {
-            match super::step::UnitStep::for_owner(owner, unit, |step| change.advance(step)) {
-                Continue(ResearchUnload::Deferred(post)) => post.post(),
-                Continue(ResearchUnload::Immediate(media, player)) => media.apply(owner, player),
-                Break(load) => {
-                    if let Some(post) = load {
-                        post.post();
-                    }
-                    break;
-                }
-            }
-        }
-    }
+    super::tech_cases::ResearchChange::Play(technology as i32).run(h.world_owner(), unit);
     #[cfg(test)]
     {
         if h.read_record(unit, Query::Research) != 100000 {
@@ -569,6 +568,14 @@ pub(super) fn attach_part(step: &mut crate::units::step::UnitStep<'_>, previous:
 
 /// `ClearGoalQueue(index)`: the first queue's goals abandoned, the queue cleared, the gathered resource released,
 /// an air base's queue cleared, the goals refreshed.
+#[cfg(not(test))]
+pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, source: impl super::unit_queries::UnitAddress, index: i64) {
+    let index = index as u32;
+    let (unit, _) = super::goals::QueuePass::abandon(index as usize).run_for(h.world_owner(), source);
+    finish_queue_clear(h, unit, index);
+}
+
+#[cfg(test)]
 pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let index = index as u32;
     if index == 0 {
@@ -579,6 +586,10 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
         }
     }
     h.goal_queue_clear(unit, index as usize);
+    finish_queue_clear(h, unit, index);
+}
+
+pub(super) fn finish_queue_clear<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: u32) {
     h.clear_gathered_resource(unit);
     if h.read_record(unit, Query::HasClass) != 0 {
         if h.is_air_base(unit) && h.read_record(unit, Query::Class(ClassField::AirTrafficType)) != 0 {
