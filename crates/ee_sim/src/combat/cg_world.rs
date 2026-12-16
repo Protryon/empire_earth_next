@@ -59,13 +59,11 @@ mod game {
         range: i32,
         point: &mut Ge3DPoint,
     ) -> bool {
-        let ((x, y), size) = owner
-            .inspect(|w| {
-                let u = UnitView::from_world_handle(w, target)?;
-                Some((u.tile_xy(), u.class_in(w).map_or(0, |k| k.tile_size())))
-            })
-            .unwrap_or_default();
-        let ring = |r| crate::units::uu_ffi::sorted_ring_tiles(owner, origin, x as i32, y as i32, size as i32, r, 0);
+        let (x, y, size) = crate::units::rec::with_unit_and_class_in(owner, target, |_, unit, class| {
+            (unit.rts.mTileX, unit.rts.mTileY, class.map_or(0, |c| c.fields.mTileSize))
+        })
+        .unwrap_or_default();
+        let ring = |r| crate::units::uu_ffi::sorted_ring_tiles(owner, origin, x, y, size, r, 0);
         let tiles = combine_rings(origin, ring(range), ring(range.wrapping_add(1)));
         let mut p = [point.x, point.y, point.z];
         let found = crate::units::uu_direct::pick_tile_near(owner, &tiles, unit, target, false, &mut p);

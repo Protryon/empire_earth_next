@@ -338,16 +338,14 @@ struct Aim {
 
 #[cfg(not(test))]
 impl Aim {
-    fn read(w: &crate::World, class: u64, unit: u64) -> Self {
-        let u = crate::world::UnitView::from_world_handle(w, unit).expect("a live unit");
-        let kind = u.class_in(w).expect("a unit's class").unit_type() as i32;
+    fn read(w: &crate::World, class: u64, u: &crate::world::Unit, kind: i32) -> Self {
         let c = &w.unit_classes().by_handle(class).expect("a live class").fields;
         Self {
             arc: (c.mFiringArc, c.mFacingOffset, c.mFiresBroadside),
-            facts: (u.transform_in(w), kind, u.complex_fields().mIsSpecialAttack),
-            model: crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit)),
-            scale: crate::combat::world_views::stats_in(w, &u).map_or(0., |s| s.scale()),
-            angles: u.complex_fields().mTurretAngles.clone(),
+            facts: (u.physical_model.location.m, kind, u.complex.mIsSpecialAttack),
+            model: crate::units::host_fwd::UnitModel::linked(w, Some(u)),
+            scale: w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0., |s| s.fields.mScale),
+            angles: u.complex.mTurretAngles.clone(),
         }
     }
 }
@@ -389,7 +387,11 @@ pub(crate) fn faces_point_for(
     (x, y): (f32, f32),
     use_tolerance: bool,
 ) -> bool {
-    let mut aim = owner.inspect(|w| Aim::read(w, class, unit));
+    let mut aim = crate::units::rec::with_unit_and_class_in(owner, unit, |world, row, current| {
+        let kind = current.expect("a unit's class").fields.mUnitType;
+        Aim::read(world, class, row, kind as i32)
+    })
+    .expect("a live unit");
     faces_point(&mut aim, class, unit, x, y, use_tolerance)
 }
 

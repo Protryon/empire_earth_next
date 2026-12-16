@@ -62,7 +62,7 @@ impl AttackActivity {
         self == Self::Restore { live: false } || family != super::goal_attack::FAMILY_ANIMAL
     }
 
-    fn apply(self, world: &mut crate::World, attacker: u64, target: u64) {
+    fn apply(self, world: &mut crate::World, attacker: crate::ids::UnitId, target: u64) {
         let family = world
             .units()
             .get_by_handle(target)
@@ -72,7 +72,7 @@ impl AttackActivity {
             return;
         }
         let Some(player) =
-            UnitView::from_world_handle(world, attacker).and_then(|u| u.player_in(world)).map(|p| p.handle())
+            UnitView::from_world_id(world, attacker).and_then(|u| u.player_in(world)).map(|p| p.handle())
         else {
             return;
         };
@@ -176,7 +176,11 @@ pub trait GoalHost {
         write_unit_for(self.session(), unit, |u| u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_sub(1));
     }
     fn attack_activity(&mut self, attacker: u64, target: u64, activity: AttackActivity) {
-        self.session().update(|w| activity.apply(w, attacker, target));
+        crate::units::step::UnitStep::for_owner(self.session(), attacker, |step| {
+            if let Some(key) = step.key {
+                activity.apply(step.world, key, target);
+            }
+        });
     }
     fn attacker(&mut self, unit: u64) -> Attacker {
         rec::with_unit_and_class_in(self.session(), unit, |w, u, class| {
