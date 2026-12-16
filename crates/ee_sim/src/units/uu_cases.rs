@@ -355,13 +355,6 @@ impl Attachment {
     }
 }
 
-pub(super) fn last_resource_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (u64, Attachment) {
-    read_records_in(owner, |v| {
-        let resource = unit_in(v.0, unit).map_or(0, |u| v.0.units().handle_of_opt(u.complex.mLastResource));
-        (resource, Attachment::capture(v.0, unit))
-    })
-}
-
 #[cfg(not(test))]
 pub(crate) struct OwnedOps<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 

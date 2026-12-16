@@ -589,7 +589,9 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
     assert_eq!(tile_unit_standing(&mut m, foe, 1, 40, false), 0);
     let mut out = Vec::new();
     let t = m.map_tile(MAP, 3, 3);
+    let before = m.reads;
     assert!(tile_units_standing(&mut m, 1, 40, t, false, 2, &mut out));
+    assert_eq!(m.reads - before, 1, "all occupants share one standing check");
     assert_eq!(out, vec![friend]);
     assert!(!tile_units_standing(&mut m, 1, 40, 0, false, 2, &mut out));
     assert!(out.is_empty());
@@ -863,7 +865,8 @@ fn a_resource_spot_prefers_the_units_path_area() {
     // the mine's own tile first (a small target), then its ring nearest the unit; the path area (x >= 8) first
     assert_eq!(at[0].floor(), 8.0);
     let mut at2 = [0.0; 3];
-    assert!(find_next_free_tile(&mut m, me, mine, &mut at2));
+    let target = crate::units::uu_spots::FreeTileTarget::read(&mut m, me, mine);
+    assert!(find_next_free_tile(&mut m, me, target, &mut at2));
     let mut at3 = [0.0; 3];
     assert!(wall_spot(&mut m, me, mine, resource, &mut at3));
     assert_eq!(at2, at3);
