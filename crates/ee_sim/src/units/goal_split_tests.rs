@@ -68,10 +68,7 @@ impl GoalSplitHost for Mock {
     }
     fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
         assert_eq!((unit, resource), (2, 9));
-        self.rate.scaled(|variant| {
-            assert_eq!(variant, 4);
-            self.float_answer
-        })
+        self.rate.work_ticks()
     }
 }
 
@@ -409,13 +406,43 @@ fn the_hunt_and_the_gathering() {
     split(&mut h, GoalOp::TakeOne, 9, 2, &mut EeUnitsGoalIo::default());
     assert_eq!(h.log, [(GoalOp::DepleteOne, 9, 0, [0; 4]), (GoalOp::CreditGatherer, 2, 9, [0; 4])]);
     // the work timer: the variant's factor for all but stone
-    let mut h = Mock { float_answer: 1.5, rate: GatherTime { ticks: 3, variant: Some(4) }, ..Default::default() };
+    let mut h = Mock { rate: GatherTime { ticks: 3, work_factor: Some(1.5) }, ..Default::default() };
     split(&mut h, GoalOp::WorkTimer, 2, 9, &mut EeUnitsGoalIo::default());
     assert_eq!(h.log, [(GoalOp::SetWorkTimer, 2, 0, [4, 0, 0, 0])]);
     h.log.clear();
-    h.rate.variant = None;
+    h.rate.work_factor = None;
     split(&mut h, GoalOp::WorkTimer, 2, 9, &mut EeUnitsGoalIo::default());
     assert_eq!(h.log, [(GoalOp::SetWorkTimer, 2, 0, [3, 0, 0, 0])]);
+}
+
+#[test]
+fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
+    use crate::world::{Unit, UnitClassUpgrade};
+    use ee_data::tables::{EeDataGameVariantFields, SimulationData};
+
+    fn fixture(factor: f32) -> (crate::World, u64, u64) {
+        let mut world = crate::World::new();
+        let mut data = SimulationData::default();
+        data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: factor, ..Default::default() });
+        world.install_data(std::sync::Arc::new(data));
+        let mut stats = UnitClassUpgrade::new(None);
+        stats.fields.mGatherTimes[0] = 8;
+        let mut worker = Box::new(Unit::new(true));
+        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        let (_, unit) = world.units_mut().insert(worker, true);
+        let mut wood = Box::new(Unit::new(false));
+        wood.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        wood.unit.mResourceType = 3;
+        let (_, resource) = world.units_mut().insert(wood, false);
+        (world, unit, resource)
+    }
+
+    let (a, worker_a, wood_a) = fixture(1.5);
+    let (b, worker_b, wood_b) = fixture(0.5);
+    let first = GatherTime::read(&a, worker_a, wood_a);
+    assert_eq!(GatherTime::read(&b, worker_b, wood_b).work_ticks(), 4);
+    assert_eq!(first.work_ticks(), 12);
 }
 
 #[test]
@@ -426,12 +453,12 @@ fn a_resource_without_a_rate_still_controls_variant_scaling() {
     resource.unit.mResourceType = RESOURCE_STONE as u32;
     let (id, handle) = world.units_mut().insert(resource, false);
     let stone = GatherTime::read(&world, 0, handle);
-    assert_eq!(stone.variant, None);
-    assert_eq!(stone.scaled(|_| unreachable!()), 0);
+    assert_eq!(stone.work_factor, None);
+    assert_eq!(stone.work_ticks(), 0);
     assert_eq!(stone.ticks, 0);
     world.units_mut().get_mut(id).unwrap().unit.mResourceType = u32::MAX;
     let unknown = GatherTime::read(&world, 0, handle);
-    assert_eq!(unknown.variant, Some(0));
+    assert!(unknown.work_factor.is_some());
     assert_eq!(unknown.ticks, 0);
 }
 

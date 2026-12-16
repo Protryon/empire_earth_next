@@ -66,7 +66,7 @@ pub(super) const RESOURCE_ANY: u64 = 1;
 pub struct GatherTime {
     pub ticks: i32,
     /// Stone uses raw ticks and never reads the game variant table.
-    variant: Option<usize>,
+    work_factor: Option<f32>,
 }
 
 impl GatherTime {
@@ -81,15 +81,13 @@ impl GatherTime {
             .and_then(|u| u.stats())
             .and_then(|s| s.upgrade().fields.mGatherTimes.get(index as usize).copied())
             .unwrap_or_default();
-        Self { ticks, variant: (kind != RESOURCE_STONE).then(|| crate::world::view::game_variant_id(world)) }
-    }
-
-    fn scaled(self, scale: impl FnOnce(usize) -> f32) -> i32 {
-        self.variant.map_or(self.ticks, |id| ee_base::math::um::lrintf(scale(id) * self.ticks as f32))
+        let work_factor = (kind != RESOURCE_STONE)
+            .then(|| crate::world::view::game_variant(world).unwrap_or_default().mWorkTimeFactor);
+        Self { ticks, work_factor }
     }
 
     fn work_ticks(self) -> i32 {
-        self.scaled(|id| ee_data::tables::game_variant(id).unwrap_or_default().mWorkTimeFactor)
+        self.work_factor.map_or(self.ticks, |factor| ee_base::math::um::lrintf(factor * self.ticks as f32))
     }
 }
 

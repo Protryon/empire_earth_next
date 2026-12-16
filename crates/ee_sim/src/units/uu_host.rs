@@ -508,10 +508,10 @@ impl UuWorld for Session<'_> {
         // The original CanTake query is pure and its result is discarded.
     }
     fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit) {
-        let (variant, site) = super::uu_cases::read_records_in(self.0, |view| {
-            (crate::world::view::game_variant_id(view.0), super::uu::inspect_unit(view.0, container, None).0)
-        });
-        (ee_data::tables::game_variant(variant).unwrap_or_default().mDepositFactor, site)
+        self.0.inspect(|world| {
+            let factor = crate::world::view::game_variant(world).unwrap_or_default().mDepositFactor;
+            (factor, super::uu::inspect_unit(world, container, None).0)
+        })
     }
     type DepositTarget = crate::units::uu_cases::Attachment;
     fn last_resource(&mut self, unit: u64) -> (u64, Self::DepositTarget) {

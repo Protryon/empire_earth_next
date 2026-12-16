@@ -1637,10 +1637,14 @@ impl<'t> WorldView<'t> {
     }
 }
 
-/// Capture the variant with the unit records that depend on it. Game data
-/// can then be consulted after releasing the simulation borrow.
+/// Standalone worlds use variant zero until game options have been published.
 pub fn game_variant_id(world: &crate::World) -> usize {
     WorldView::from_world(world).map_or(0, |view| view.game_options().get().mVariant as usize)
+}
+
+/// Resolve a game's selected variant against its own installed data.
+pub fn game_variant(world: &crate::World) -> Option<ee_data::tables::EeDataGameVariantFields> {
+    world.data.game_variant(game_variant_id(world))
 }
 
 // ============================================================================

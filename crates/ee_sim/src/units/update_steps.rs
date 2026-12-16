@@ -133,7 +133,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         self.inspect_class(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[2])).unwrap_or_default()
     }
     fn grazing_rate(&self, recorded: Option<i32>) -> (i32, f32) {
-        let (ticks, variant) = self.owner.inspect(|world| {
+        self.owner.inspect(|world| {
             let target = self.queries.resolve(world);
             let ticks = recorded
                 .or_else(|| {
@@ -142,9 +142,8 @@ impl UpdateSteps for LiveUpdate<'_> {
                     Some(unit.stats()?.upgrade().fields.mGatherTimes[6])
                 })
                 .unwrap_or_default();
-            (ticks, crate::world::view::game_variant_id(target.world))
-        });
-        (ticks, ee_data::tables::game_variant(variant).unwrap_or_default().mWorkTimeFactor)
+            (ticks, crate::world::view::game_variant(world).unwrap_or_default().mWorkTimeFactor)
+        })
     }
     fn mining_tick(&self) -> MiningTick {
         self.owner.inspect(|world| {
