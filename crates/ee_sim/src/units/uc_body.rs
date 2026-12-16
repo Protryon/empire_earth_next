@@ -808,12 +808,14 @@ pub trait UcHost {
             .unwrap_or_default()
     }
     fn restore_health(&mut self, unit: u64) {
-        if let Some(max) = self
-            .action_owner()
-            .inspect(|world| Some(crate::world::UnitView::from_world_handle(world, unit)?.stats()?.max_hit_points()))
+        #[cfg(not(test))]
+        if let Some(panel) =
+            super::step::UnitStep::for_owner(self.action_owner(), unit, |step| restore_health_in(step.world, unit))
         {
-            self.set_unit_hit_points(unit, max as i32);
+            super::host_fwd::post_424(&panel);
         }
+        #[cfg(test)]
+        panic!("unexpected health restoration for {unit}");
     }
     fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
         #[cfg(not(test))]
@@ -953,10 +955,6 @@ pub trait UcHost {
         );
         #[cfg(test)]
         panic!("unexpected projectile {shot} owned by {owner}");
-    }
-    fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
-        (crate::units::unit_queries::UnitQueries { class, unit })
-            .inspect_target_for(self.action_owner(), |target| target.dispatch()?.spawn())
     }
     fn muzzle_flash(&mut self, unit: u64) -> Option<u64> {
         crate::units::rec::with_unit_and_class_in(self.action_owner(), unit, |_, _, class| {
@@ -1654,6 +1652,16 @@ pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     }
 }
 
+/// Resolve maximum health and the resulting activation and selection in
+/// one edit. The caller notifies the selected panel after this borrow.
+fn restore_health_in(
+    world: &mut crate::World,
+    unit: u64,
+) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    let maximum = crate::world::UnitView::from_world_handle(world, unit)?.stats()?.max_hit_points();
+    super::eu_body::set_points_in(world, unit, maximum)
+}
+
 /// Allocating and publishing units must target the same session throughout placement.
 pub trait TileSpawn: UcHost {
     fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64;
@@ -1790,10 +1798,8 @@ pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u6
 /// `CreateDeathUnit(unit)`: the class's death unit spawned on the unit's (or its container's) tile, launched at
 /// that point (a ground attack from there, owned by the dying unit), with the muzzle flash.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // the original's `!(z > 0)`: a NaN height is raised too
-pub fn create_death_unit<H: TileSpawn + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let Some(DeathSpawn { class: spawn, owner, position: mut point, tile }) = h.death_spawn(class, unit) else {
-        return;
-    };
+pub fn create_death_unit<H: TileSpawn + ?Sized>(h: &mut H, plan: DeathSpawn, unit: u64) {
+    let DeathSpawn { class: spawn, owner, position: mut point, tile } = plan;
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }

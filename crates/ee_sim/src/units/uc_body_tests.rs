@@ -166,15 +166,6 @@ impl UcHost for Mock {
     fn next_part(&mut self, u: u64) -> u64 {
         self.next_parts.get(&u).copied().unwrap_or_default()
     }
-    fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
-        assert_eq!(class, 100);
-        Some(DeathSpawn {
-            class: 40,
-            position: self.physical_position(unit),
-            tile: self.tile_coords(unit),
-            owner: self.spawn_owner(unit),
-        })
-    }
     fn muzzle_flash(&mut self, unit: u64) -> Option<u64> {
         assert_eq!(unit, 9);
         Some(3)
@@ -473,7 +464,9 @@ fn the_sound_is_refreshed_on_its_ticks() {
 #[test]
 fn the_death_unit_is_launched_from_the_ground() {
     let mut h = Mock::default().with_coords(5, 6);
-    create_death_unit(&mut h, 100, 1);
+    let spawn =
+        DeathSpawn { class: 40, owner: h.spawn_owner(1), position: h.physical_position(1), tile: h.tile_coords(1) };
+    create_death_unit(&mut h, spawn, 1);
     assert_eq!(h.spawned, [(40, 0, [5, 6], 3)]);
     assert_eq!(h.assigned, [(9, 77)]);
     assert_eq!(h.owners, [(9, 1)]);
@@ -787,4 +780,20 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     assert!(!other.unit_is_wall(unit));
     assert_eq!(other.next_part(unit), 0);
     assert_eq!(other.flight_height(unit), 0.0);
+}
+
+#[test]
+fn health_restoration_reads_the_units_current_upgrade() {
+    let mut world = crate::World::new();
+    let mut record = Box::new(crate::world::Unit::new(true));
+    record.unit.mHitPoints = 3;
+    let (id, unit) = world.units_mut().insert(record, false);
+    assert!(restore_health_in(&mut world, unit).is_none());
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 3);
+    let mut stats = crate::world::unit_class_upgrade::UnitClassUpgrade::new(None);
+    stats.fields.mMaxHitPoints = 71;
+    let stats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    world.units_mut().get_mut(id).unwrap().unit.mStats = stats;
+    assert!(restore_health_in(&mut world, unit).is_none());
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 71);
 }

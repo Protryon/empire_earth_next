@@ -404,10 +404,11 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn goal_queue_count(&mut self, unit: u64) -> usize {
         goals::queue_count(self.world_owner(), unit)
     }
-    fn create_death_unit(&mut self, unit: u64) {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        let class = owner.inspect(|world| crate::units::rec::unit_class_handle_in(world, unit));
-        crate::units::uc_body::create_death_unit(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit);
+    fn try_spawn_on_death(&mut self, unit: u64) {
+        let owner = self.world_owner();
+        if let Some(spawn) = rec::with_unit_and_class_in(owner, unit, super::uc_create::death_spawn).flatten() {
+            super::uc_body::create_death_unit(&mut super::uc_body::game::Game::for_owner(owner), spawn, unit);
+        }
     }
     fn start_action(&mut self, unit: u64, action: i64) {
         crate::units::cu_body::start_action(self, unit, action as i32 as i64);

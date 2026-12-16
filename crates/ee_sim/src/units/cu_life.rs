@@ -780,12 +780,6 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     }
     #[cfg(test)]
     s.h.edit_unit(s.unit, crate::units::uc_body::UnitEdit::NextFrame(frame as i32));
-    #[cfg(not(test))]
-    super::step::UnitStep::for_owner(s.h.world_owner(), unit, |step| {
-        if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-            u.complex.mNextFrame = frame as i32;
-        }
-    });
     // Read the complete replacement before borrowing the unit to apply its old angles.
     let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(&new);
     let old_count = if count == 0 { 0 } else { s.h.graphic_num_parts(s.unit, &old) };
@@ -798,6 +792,7 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     #[cfg(not(test))]
     super::step::UnitStep::for_owner(s.h.world_owner(), unit, |step| {
         if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+            u.complex.mNextFrame = frame as i32;
             for change in changes {
                 change.apply(&mut u.complex);
             }

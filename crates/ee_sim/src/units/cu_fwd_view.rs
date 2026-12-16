@@ -50,7 +50,7 @@ impl dyn crate::world::game_hooks::GameWorld + '_ {
     }
 
     pub(crate) fn release_generation(&self, unit: u64, key: crate::ids::UnitId) {
-        release_checked(self, unit, Some(key), |_, _| ());
+        release_checked(self, unit, Holder::Generation(key), |_, _| ());
     }
 
     pub fn effect_unit_by_id(&self, id: u32) -> u64 {
@@ -66,22 +66,37 @@ pub(crate) fn release_and_read_in<R>(
     unit: u64,
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
-    release_checked(owner, unit, None, inspect)
+    release_checked(owner, unit, Holder::Direct, inspect)
+}
+
+enum Holder {
+    Direct,
+    Generation(crate::ids::UnitId),
+    Camera(u32),
 }
 
 fn release_checked<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
-    generation: Option<crate::ids::UnitId>,
+    holder: Holder,
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
     use super::cu_records::Release;
-    match UnitStep::for_owner(owner, unit, |step| {
-        if generation.is_some() && generation != step.key {
-            return None;
-        }
-        step.release(inspect)
-    })? {
+    let (unit, release) = UnitStep::for_owner(owner, unit, |step| {
+        let step = match holder {
+            Holder::Generation(key) if step.key != Some(key) => return None,
+            Holder::Direct | Holder::Generation(_) => step,
+            Holder::Camera(id) => {
+                // Camera release reads its slot again. Resolve the ID it
+                // actually released and decrement that holder together.
+                step.key?;
+                let held = super::ffi::UnitLookup::Live.resolve_in(step.world, id) as u64;
+                UnitStep::for_tick(step.world, held)
+            }
+        };
+        Some((step.handle, step.release(inspect)?))
+    })?;
+    match release {
         Release::Retained(snapshot) => return Some(snapshot),
         Release::Complex(pending) => {
             crate::units::cu_small::last_dereference(
@@ -588,13 +603,6 @@ impl OwnedLiveUnit<'_> {
     fn cloaked_enemy(&self) -> bool {
         crate::units::uu_reads::cloaked_enemy(self.owner, self.unit)
     }
-    pub(super) fn current(&self) -> bool {
-        let local = self.owner.inspect(|w| super::cu_view::LocalOwnership.resolve(w, self.unit));
-        local.viewer == Some(local.owner)
-    }
-    pub(super) fn unit_owner(&self) -> u64 {
-        self.owner.inspect(|w| super::cu_view::LocalOwnership.resolve(w, self.unit).owner)
-    }
 }
 
 impl UnitLife for OwnedLiveUnit<'_> {
@@ -715,18 +723,13 @@ impl UnitLife for OwnedLiveUnit<'_> {
             });
             if let Some(owner) = selected {
                 owner.camera.release(slot, |id| {
-                    let held = self.owner.inspect(|world| {
-                        rec::unit_in(world, self.unit).map_or(0, |_| super::ffi::UnitLookup::Live.resolve_in(world, id))
-                    });
-                    if held != 0 {
-                        release_unit_ref_in(self.owner, held as u64);
-                    }
+                    release_checked(self.owner, self.unit, Holder::Camera(id), |_, _| ());
                 });
             }
         }
     }
     fn taken(&mut self, keep: bool) {
-        crate::units::player_kind::unit_taken(self.owner, self.unit_owner(), self.unit, keep);
+        crate::units::player_kind::unit_taken(self.owner, self.unit, keep);
     }
     fn remove(&mut self) {
         crate::units::player_units::kill_unit(
