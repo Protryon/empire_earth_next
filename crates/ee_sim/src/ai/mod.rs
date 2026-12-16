@@ -49,7 +49,7 @@ pub mod command_improve;
 pub(crate) mod command_trade;
 pub mod next_value;
 pub mod personality;
-mod reflex_times;
+pub(crate) mod reflex_times;
 pub mod seat;
 pub mod switches;
 pub mod trace_line;
@@ -77,7 +77,6 @@ pub struct Session {
     switches: std::sync::OnceLock<switches::Switches>,
     pub(crate) shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     traces: trace_line::Traces,
-    reflexes: reflex_times::ReflexTimes,
     names: names_db::Tables,
 }
 
@@ -93,7 +92,6 @@ impl Session {
             modules: Default::default(),
             switches: Default::default(),
             traces: Default::default(),
-            reflexes: Default::default(),
             names: Default::default(),
         }
     }

@@ -84,9 +84,9 @@ fn with_stats<R>(session: &Session, f: impl FnOnce(&mut Stats) -> R) -> R {
 /// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
 /// alone: the trace's counters and next sim hash time, the loss incidents (`EECPNextArmyNewGame`) and the reflexes'
 /// cool-downs (`EECPReflexesNewGame`)
-pub fn ee_ai_new_game(session: &Session) {
-    with_stats(session, Stats::reset);
-    session.reflexes.reset();
+pub fn ee_ai_new_game(world: &mut crate::World) {
+    with_stats(world.ai_session(), Stats::reset);
+    world.reflexes = Default::default();
 }
 
 pub(super) fn with_losses<R>(session: &Session, id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
@@ -834,7 +834,7 @@ mod tests {
 
     #[test]
     fn new_game_clears_the_per_game_statics() {
-        let world = crate::World::new();
+        let mut world = crate::World::new();
         let session = world.ai_session();
         counters(session, 5, |c| {
             c.lost[0] = 3;
@@ -848,7 +848,10 @@ mod tests {
             l.incidents.push(Incident::default());
             l.hits.insert(1, LossHit::default());
         });
-        ee_ai_new_game(session);
+        assert!(!world.reflexes.too_soon(5, true, 5000, 4000));
+        ee_ai_new_game(&mut world);
+        assert!(!world.reflexes.too_soon(5, true, 5001, 4000));
+        let session = world.ai_session();
         counters(session, 5, |c| {
             assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));
         });
