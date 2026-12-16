@@ -157,7 +157,7 @@ pub trait GoalHost {
         query(self.session(), unit, |w, u| Some(w.class(u.class_in(w)?.unit_class().links.mProjectileClass?).is_some()))
     }
     fn path_attempts(&mut self, goal: u64) -> i32 {
-        crate::units::goal_obj::goal_path_attempts(goal)
+        self.session().inspect(|world| crate::units::goal_obj::goal_path_attempts_in(world, goal))
     }
     fn can_damage(&mut self, unit: u64, ammo: i32) -> bool {
         query(self.session(), unit, |w, u| {

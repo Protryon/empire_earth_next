@@ -247,7 +247,12 @@ pub(crate) mod game {
             crate::units::waypoints::drop_path(self.owner, self.unit);
         }
         fn retarget_gate(&mut self) {
-            crate::units::goal_obj::invoke(self.goal, crate::units::rust_goal::GoalAction::RetargetGate, (0, 0));
+            crate::units::goal_obj::invoke_in(
+                self.owner,
+                self.goal,
+                crate::units::rust_goal::GoalAction::RetargetGate,
+                (0, 0),
+            );
         }
         fn shot_frames(&mut self, source: goals::ShotSource) -> (i32, i32) {
             let (set, model) = self.inspect(|w| {
@@ -318,7 +323,7 @@ pub(crate) mod game {
         let mut ctx = Context { owner, kind, unit, goal, class, event, impact: 0 };
         let out = goals::condition(kind, &mut record, &mut ctx);
         if out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT {
-            let new = crate::units::goal_calls::attack(false, unit, ctx.impact, false);
+            let new = crate::units::goal_calls::attack_in(owner, false, unit, ctx.impact, false);
             crate::units::goals::unit_set_goal_in(
                 owner,
                 unit,
