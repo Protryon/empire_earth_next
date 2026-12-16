@@ -48,6 +48,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
     use gc::records as rec;
     use EeFixtureOp as Op;
 
+    let owner = crate::sim_world::cell();
     let i = c.i;
     let r = match c.op {
         Op::CanGetTo => {
@@ -111,7 +112,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::default(), c.h))
+            i64::from(ee_sim::units::cu_world::can_delete(
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+                c.h,
+            ))
         }
         Op::Distance => {
             if c.h == 0 {
@@ -121,13 +125,11 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             c.f[0] = ee_sim::units::uc_rest::game::distance_3d(c.h, [c.f[0], c.f[1], c.f[2]]);
             0
         }
-        Op::PatrolAction => {
-            rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(c.h as usize), |world, unit| {
-                let class = world.class(unit.unit.mUnitClass?)?;
-                Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
-            })
-            .unwrap_or(0)
-        }
+        Op::PatrolAction => rec::read_unit_in(owner, rec::UnitKey::Handle(c.h as usize), |world, unit| {
+            let class = world.class(unit.unit.mUnitClass?)?;
+            Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
+        })
+        .unwrap_or(0),
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
             if rec::g_rts().mMap.is_null() {
@@ -140,7 +142,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             let idx = rec::g_fields().mCurrentPlayer as usize;
             let cur = if idx < 17 { rec::g_rts().mPlayers[idx] as usize } else { 0 };
             if cur != 0 {
-                ee_sim::units::player_lists::active_group(crate::sim_world::cell(), cur as u64).raw() as i64
+                ee_sim::units::player_lists::active_group(owner, cur as u64).raw() as i64
             } else {
                 0
             }
@@ -163,8 +165,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::cu_world::find_nearest_town(&mut ee_sim::units::cu_body::game::Game::default(), c.h)
-                    as i64
+                ee_sim::units::cu_world::find_nearest_town(
+                    &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+                    c.h,
+                ) as i64
             }
         }
         Op::FxGoalAttackTarget => {
@@ -182,7 +186,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::player_units::player_unit(crate::sim_world::cell(), c.h, i[0] as u32) as i64
+                ee_sim::units::player_units::player_unit(owner, c.h, i[0] as u32) as i64
             }
         }
         #[cfg(test)]
@@ -197,7 +201,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            rec::try_with_unit_in(crate::sim_world::cell(), c.h as usize, |u| {
+            rec::try_with_unit_in(owner, c.h as usize, |u| {
                 u.owned_goal_queue(0).and_then(|q| q.goals.last()).copied().unwrap_or(0) as i64
             })
             .unwrap_or(0)
@@ -322,16 +326,17 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
     use gc::records as rec;
     use EeSimDriverSim as O;
 
+    let owner = crate::sim_world::cell();
     let r = match op {
-        O::DmCxCommand => rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(p), |world, unit| {
+        O::DmCxCommand => rec::read_unit_in(owner, rec::UnitKey::Handle(p), |world, unit| {
             ee_sim::units::script::registered_command(world, unit.complex.mCommand)
         })
         .map_or(-1, |kind| i64::from(kind as i32)),
         O::DmCxAffectingUnitId => {
-            let Some((records, effect)) = unit_effect(p, a[0], true) else { return Some(0) };
+            let Some((records, effect)) = unit_effect(owner, p, a[0], true) else { return Some(0) };
             let unit =
                 ee_sim::ids::AreaOwnerHandle::opt_raw(crate::screens::area_effect_obj::fields(&records, effect).mUnit);
-            rec::try_with_unit_in(crate::sim_world::cell(), unit, |u| i64::from(u.rts.mUnitID)).unwrap_or(0)
+            rec::try_with_unit_in(owner, unit, |u| i64::from(u.rts.mUnitID)).unwrap_or(0)
         }
         O::PlayerSetStance => {
             if p == 0 || a[0] == 0 {
@@ -341,7 +346,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             let refs = ee_sim::units::player::ee_units_player_refs(cptr(p));
             {
                 ee_sim::units::player_diplomacy::set_stance(
-                    crate::sim_world::cell(),
+                    owner,
                     &refs,
                     a[0] as u64,
                     0,
@@ -357,7 +362,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
             let model = rec::uc_links(p).mPhysicsModel.raw();
             if let Some(kind) = ee_sim::units::pm::model_kind_of_raw(model) {
-                sys::ee_units_pm_step0(crate::sim_world::cell(), kind, ptr(a[0] as usize));
+                sys::ee_units_pm_step0(owner, kind, ptr(a[0] as usize));
             }
             0
         }
@@ -377,7 +382,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         }
         O::PlayerAddPendingUnits => {
             if p != 0 {
-                ee_sim::units::player_units::add_pending_units(crate::sim_world::cell(), p as u64, false, true);
+                ee_sim::units::player_units::add_pending_units(owner, p as u64, false, true);
             }
             0
         }
@@ -391,9 +396,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 gc::globals::get!(gScenarioSimDialogs)
                     && ee_sim::ids::ScenarioManagerId::from_raw(sm as u64)
                         .and_then(|mid| {
-                            ee_sim::scenario::store::with_manager(crate::sim_world::cell(), mid, |mgr| {
-                                mgr.fields.mIsShowingDialog
-                            })
+                            ee_sim::scenario::store::with_manager(owner, mid, |mgr| mgr.fields.mIsShowingDialog)
                         })
                         .unwrap_or(false),
             )
@@ -402,22 +405,19 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 {
                 return Some(0);
             }
-            rec::try_with_unit_in(crate::sim_world::cell(), p, |u| {
-                u.waypoints.as_deref().map_or(0, |wp| wp.len() as i64)
-            })
-            .unwrap_or(0)
+            rec::try_with_unit_in(owner, p, |u| u.waypoints.as_deref().map_or(0, |wp| wp.len() as i64)).unwrap_or(0)
         }
         O::DmCxFrame => {
             if p == 0 {
                 return Some(0);
             }
-            rec::try_with_unit_in(crate::sim_world::cell(), p, |u| u.physical_model.frame as i64).unwrap_or(0)
+            rec::try_with_unit_in(owner, p, |u| u.physical_model.frame as i64).unwrap_or(0)
         }
         O::DmCxQueues | O::DmCxQueueSize | O::DmCxGoal => {
             if p == 0 {
                 return Some(0);
             }
-            rec::try_with_unit_in(crate::sim_world::cell(), p, |u| goal_probe(u, op, a[0], a[1])).unwrap_or(0)
+            rec::try_with_unit_in(owner, p, |u| goal_probe(u, op, a[0], a[1])).unwrap_or(0)
         }
         _ => return None,
     };
@@ -441,6 +441,7 @@ fn goal_probe(u: &ee_sim::world::unit::Unit, op: EeSimDriverSim, queue: i64, goa
 /// Keep the effect identity paired with its table. The effect store and
 /// the owner unit are accessed separately, never with the world still held.
 fn unit_effect(
+    owner: &crate::sim_world::WorldCell,
     unit: usize,
     index: i64,
     affecting: bool,
@@ -449,7 +450,7 @@ fn unit_effect(
     if unit == 0 {
         return None;
     }
-    gc::records::read_unit_in(crate::sim_world::cell(), gc::records::UnitKey::Handle(unit), |world, u| {
+    gc::records::read_unit_in(owner, gc::records::UnitKey::Handle(unit), |world, u| {
         let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
         effects.items().get(index).map(|item| (world.shared.areas.clone(), item.raw()))
     })
@@ -459,9 +460,10 @@ fn unit_effect(
 /// Floating-point simulation probes. Missing units and rows read as zero.
 pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f64> {
     use EeSimDriverSim as O;
+    let owner = crate::sim_world::cell();
     Some(match op {
         O::DmCxAeX | O::DmCxAeY => {
-            let Some((records, effect)) = unit_effect(p, a[0], false) else { return Some(0.0) };
+            let Some((records, effect)) = unit_effect(owner, p, a[0], false) else { return Some(0.0) };
             let point = crate::screens::area_effect_obj::fields(&records, effect).mLocation;
             f64::from(if op == O::DmCxAeX { point.x } else { point.y })
         }
@@ -469,7 +471,7 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
             if p == 0 || a[0] < 0 {
                 return Some(0.0);
             }
-            gc::records::try_with_unit_in(crate::sim_world::cell(), p, |u| {
+            gc::records::try_with_unit_in(owner, p, |u| {
                 let wp = u.waypoints.as_deref()?.get(a[0] as usize)?;
                 Some(f64::from(match op {
                     O::DmCxWpX => wp.location[0],

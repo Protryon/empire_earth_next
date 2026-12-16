@@ -56,11 +56,11 @@ fn player_color(player: P) -> [f32; 3] {
 
 /// The class's scaffolding model for player `player` (`gWorld.mPlayers[player]`'s upgrade of the scaffolding class),
 /// 0 for a class without one.
-fn scaffolding_model(class: P, player: usize) -> P {
+fn scaffolding_model(owner: &crate::sim_world::WorldCell, class: P, player: usize) -> P {
     let Some(scaffolding) = super::records::uc_links(class).mScaffoldingClass else {
         return 0;
     };
-    let upgrade = super::records::player_upgrade(super::records::g_player(player), u32::from(scaffolding.raw()));
+    let upgrade = super::records::player_upgrade(owner, super::records::g_player(player), u32::from(scaffolding.raw()));
     super::records::stats_links(upgrade).mModel.raw()
 }
 
@@ -1259,7 +1259,7 @@ fn fill_doppelganger_unit(
     }
     if !image.object.is_built() && image.object.hit_points() > 1 {
         let player_id = list_unit_at(out).head.player_id;
-        let source2 = scaffolding_model(class.handle, player_id as usize);
+        let source2 = scaffolding_model(owner, class.handle, player_id as usize);
         list_unit_at(out).head.source2 = source2 as u64;
         if source2 != 0 {
             super::media_load(source2, true);
@@ -1299,7 +1299,7 @@ fn fill_ghost_records(owner: &crate::sim_world::WorldCell, session: &ee_sim::wor
     for obj in ee_sim::app::ghosts::draw_records(owner, &session.ghost_units) {
         let g = &obj.fields;
         let class = obj.class.handle as P;
-        let upgrade = super::records::player_upgrade(g.mPlayer.raw(), obj.class.kind as u32);
+        let upgrade = super::records::player_upgrade(owner, g.mPlayer.raw(), obj.class.kind as u32);
         let source = super::records::stats_links(upgrade).mModel.raw();
         record.unit.head.source = source as u64;
         super::media_load(source, true);
