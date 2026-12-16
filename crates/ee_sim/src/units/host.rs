@@ -13,6 +13,8 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
+use crate::units::commands::{CastCheck, Eligibility};
+use crate::units::hack;
 #[cfg(test)]
 use crate::units::players::PlayerRecord;
 use crate::units::store::EeUnitRecord;
@@ -166,10 +168,8 @@ pub trait Host {
     fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool;
     /// `player->mEvents.AddEvent(U2DPoint<long>(x, y), 2, player, 0x7c3b, false)`: "cannot unload there"
     fn unload_warning(&mut self, player: HostRef, x: i64, y: i64);
-    /// `player->mTechnologies->Get(technology)->mData->mUnitClass` (None: the player has no such node)
-    fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i32>;
-    /// `player->mNumCapitols`
-    fn player_num_capitols(&mut self, player: HostRef) -> i32;
+    /// Technology class and capitol count, absent if the node is missing.
+    fn building_technology(&mut self, player: HostRef, technology: i32) -> Option<(i32, i32)>;
     /// `player->CanProduce(technology, 0x20, 1, true, 3, NULL)`
     fn can_produce(&mut self, player: HostRef, technology: i32) -> bool;
     /// `EECanPlaceOnTile(player, unit_type, x, y, false, 1)`
@@ -210,10 +210,8 @@ pub trait Host {
     fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)>;
     /// `class->CanCastAt(unit, location, x, y, true, target (EE_UNIT_ID_NONE: NULL))`: 0 when it can
     fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32;
-    /// `player->mTechnologies->Get(technology)->Contains(unit_type)`
-    fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool;
-    /// The caster's power and its class's cost in the same world.
-    fn casting_power(&mut self, unit: u32, class: HostRef) -> (i32, i32);
+    /// Resolve the caster, technology and optional power requirement before dispatch.
+    fn caster(&mut self, player: HostRef, technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility>;
     /// `unit->mPlayer` (the player object, as the bodies' player references are)
     fn unit_player(&mut self, unit: u32) -> HostRef;
     /// `EEActiveGroup::SplitCalamityCasters(class, player's node of the technology, target)`
@@ -231,8 +229,6 @@ pub trait Host {
     fn group_remove_unit(&mut self, group: HostRef, unit: u32);
     /// `unit->ClearGoals(0)`
     fn unit_clear_goals(&mut self, unit: u32);
-    /// `unit->mHitPoints` read on the object, for a unit the store does not hold
-    fn object_hit_points(&mut self, unit: u32) -> i32;
     /// The target owner's stance towards the acting player, looked up in one table snapshot.
     fn hostile_to(&mut self, owner: u64, player: u64) -> bool;
     /// `player->mActiveGroup` (null: none)
@@ -320,12 +316,8 @@ pub trait Host {
     fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool);
     /// `unit->QueueResearch(technology, front)`
     fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool);
-    /// `player->mHackUnitClass`
-    fn player_hack_class(&mut self, player: HostRef) -> i32;
-    /// `gUnitClassTable[unit_type]`'s `mCategory` and `IsLandBuilding()`, None for no class
-    fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)>;
-    /// A lower-left corner when the player's class footprint fits the published map.
-    fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]>;
+    /// Resolve the cheat's effective class, player and optional valid footprint.
+    fn hack_placement(&mut self, sender: HostRef, request: hack::Request) -> (i32, Option<hack::Placement>);
     /// The cheat's unit of the class for the player at the point's ground, facing pi (its reload cleared, its power
     /// full; the creation sound for the current player)
     fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64);
@@ -696,16 +688,9 @@ pub mod game {
         fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
             self.player_event(player, x, y, 0x7c3b)
         }
-        fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i32> {
-            self.owner.inspect(|world| {
-                let tree = world.player_by_handle(player.0 as u64)?.objects.mTechnologies?;
-                let tech = world.tech();
-                let node = tech.tree_get(tree, technology)?;
-                Some(tech.node_data(node).map_or(-1, |d| d.fields.mUnitClass))
-            })
-        }
-        fn player_num_capitols(&mut self, player: HostRef) -> i32 {
-            self.with_player(player, |p| p.player().saved.mNumCapitols).unwrap_or(0)
+        fn building_technology(&mut self, player: HostRef, technology: i32) -> Option<(i32, i32)> {
+            crate::units::player::ee_units_player_refs(self.owner, player.0)
+                .read(crate::units::commands::BuildingTechnology(technology))
         }
         // `c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there
         #[allow(clippy::unnecessary_cast)]
@@ -734,7 +719,7 @@ pub mod game {
             uh::free_farms(&mut UhGame(self.owner), unit, out)
         }
         fn sort_farms(&mut self, farms: &mut [u32], x: i64, y: i64, greater: bool) {
-            uh::sort_farms(&mut UhGame(self.owner), farms, x, y, greater)
+            self.owner.inspect(|world| uh::sort_farms(world, farms, x, y, greater))
         }
         fn unit_add_farm_target(&mut self, unit: u32, target: u32) {
             crate::units::cu_cargo::add_build_target(
@@ -802,36 +787,11 @@ pub mod game {
         fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32 {
             uh::calamity_can_cast_at(&mut UhGame(self.owner), class.0 as usize as u64, unit, x, y, target)
         }
-        fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool {
-            // `mTechnologies->Get(technology)->Contains(unit_type)` (nodes.rs)
-            self.owner.inspect(|world| {
-                let tech = world.tech();
-                world
-                    .player_by_handle(player.0 as u64)
-                    .and_then(|p| p.objects.mTechnologies)
-                    .and_then(|tree| tech.tree_get(tree, technology))
-                    .and_then(|node| tech.node_data(node))
-                    .is_some_and(|data| data.contains_class(unit_type as i32))
-            })
-        }
-        fn casting_power(&mut self, unit: u32, class: HostRef) -> (i32, i32) {
-            use crate::units::rec::UnitKey;
-            self.owner.inspect(|world| {
-                let power = if unit == u32::MAX {
-                    0
-                } else {
-                    UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(unit))
-                        .resolve(world)
-                        .and_then(|(id, _)| crate::world::UnitView::from_world_id(world, id))
-                        .map_or(0, |u| u.complex_fields().mPower)
-                };
-                let cost = world
-                    .shared
-                    .environment
-                    .calamities
-                    .class(crate::tech::calamity_class::ClassKey::Handle(class.0 as usize as u64))
-                    .map_or(0, |c| c.cost);
-                (power, cost)
+        fn caster(&mut self, player: HostRef, technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility> {
+            crate::units::player::ee_units_player_refs(self.owner, player.0).read(crate::units::commands::Caster {
+                unit,
+                technology,
+                check,
             })
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
@@ -846,8 +806,8 @@ pub mod game {
             technology: i32,
             target: u32,
         ) {
-            let node = uh::ResearchQueries::tech_node(&mut UhGame(self.owner), player.0 as u64, i64::from(technology));
-            let target = self.by_id(target);
+            let (node, target) = crate::units::player::ee_units_player_refs(self.owner, player.0)
+                .read(crate::units::commands::SplitTarget { technology, target });
             crate::units::ag::split_calamity_casters(
                 &mut AgGame { owner: self.owner, markers: self.markers },
                 group.0 as u64,
@@ -871,9 +831,6 @@ pub mod game {
                 self.by_id(unit),
                 0,
             )
-        }
-        fn object_hit_points(&mut self, unit: u32) -> i32 {
-            self.view_of(unit, |u| u.unit_fields().mHitPoints).unwrap_or(0)
         }
         fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
             self.owner.inspect(|w| w.unit_players.hostile_to(owner, player))
@@ -1123,24 +1080,8 @@ pub mod game {
                 record.commit();
             }
         }
-        fn player_hack_class(&mut self, player: HostRef) -> i32 {
-            self.with_player(player, |p| p.player().fields.mHackUnitClass as i32).unwrap_or(0)
-        }
-        fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
-            self.owner.inspect(|w| {
-                let class = w.unit_classes().at(usize::try_from(unit_type).ok()?)?;
-                Some((class.fields.mCategory, class.fields.mIsLandBuildingClass))
-            })
-        }
-        fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
-            self.owner.inspect(|world| {
-                crate::units::host_fwd::placement_upgrade(
-                    world,
-                    player_id,
-                    crate::units::host_fwd::Placement::Origin(unit_type, center),
-                )
-                .origin
-            })
+        fn hack_placement(&mut self, sender: HostRef, request: hack::Request) -> (i32, Option<hack::Placement>) {
+            crate::units::player::ee_units_player_refs(self.owner, sender.0).read(request)
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             uh::hack_create_unit(&mut UhGame(self.owner), unit_type, x, y, player_id)
@@ -1630,13 +1571,13 @@ pub(crate) mod tests {
         fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
             self.calls.push(Call::UnloadWarning(player, x, y));
         }
-        fn technology_unit_class(&mut self, _player: HostRef, technology: i32) -> Option<i32> {
+        fn building_technology(&mut self, _player: HostRef, technology: i32) -> Option<(i32, i32)> {
             self.calls.push(Call::TechClass(technology));
-            self.tech_classes.get(&technology).copied()
-        }
-        fn player_num_capitols(&mut self, _player: HostRef) -> i32 {
-            self.calls.push(Call::Capitols);
-            self.capitols
+            let class = self.tech_classes.get(&technology).copied()?;
+            if class == crate::units::commands::EE_UNIT_TYPE_CAPITOL {
+                self.calls.push(Call::Capitols);
+            }
+            Some((class, self.capitols))
         }
         fn can_produce(&mut self, _player: HostRef, technology: i32) -> bool {
             self.calls.push(Call::CanProduce(technology));
@@ -1705,14 +1646,30 @@ pub(crate) mod tests {
             self.calls.push(Call::CanCast(unit, x, y, target));
             self.cast_at.get(&unit).copied().unwrap_or(1)
         }
-        fn technology_contains(&mut self, _player: HostRef, _technology: i32, unit_type: i64) -> bool {
-            self.calls.push(Call::Contains(unit_type));
-            self.contains.contains(&unit_type)
-        }
-        fn casting_power(&mut self, unit: u32, _class: HostRef) -> (i32, i32) {
-            self.calls.push(Call::Power(unit));
-            self.calls.push(Call::Cost);
-            (self.power.get(&unit).copied().unwrap_or(0), self.cost)
+        fn caster(&mut self, _player: HostRef, _technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility> {
+            let kind = if matches!(check, CastCheck::Split(_)) {
+                1
+            } else {
+                let hp = self.unit(unit).map_or_else(
+                    || {
+                        self.calls.push(Call::ObjectHitPoints(unit));
+                        i64::from(self.object_hp.get(&unit).copied().unwrap_or(0))
+                    },
+                    |u| u.hit_points,
+                );
+                if hp <= 0 || matches!(check, CastCheck::RejectedTarget) {
+                    return None;
+                }
+                self.command_unit_type(unit)
+            };
+            self.calls.push(Call::Contains(kind));
+            let contains = self.contains.contains(&kind);
+            let power = (contains && !matches!(check, CastCheck::All)).then(|| {
+                self.calls.push(Call::Power(unit));
+                self.calls.push(Call::Cost);
+                (self.power.get(&unit).copied().unwrap_or(0), self.cost)
+            });
+            Some(Eligibility { kind, contains, power })
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             self.calls.push(Call::UnitPlayer(unit));
@@ -1751,10 +1708,6 @@ pub(crate) mod tests {
         }
         fn unit_clear_goals(&mut self, unit: u32) {
             self.calls.push(Call::ClearGoals(unit));
-        }
-        fn object_hit_points(&mut self, unit: u32) -> i32 {
-            self.calls.push(Call::ObjectHitPoints(unit));
-            self.object_hp.get(&unit).copied().unwrap_or(0)
         }
         fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
             crate::units::players::hostile_to(&self.players, owner, player)
@@ -1913,19 +1866,19 @@ pub(crate) mod tests {
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
             self.calls.push(Call::QueueResearch(unit, technology, front));
         }
-        fn player_hack_class(&mut self, _player: HostRef) -> i32 {
-            self.hack_class
-        }
-        fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
-            if unit_type as u32 as usize >= self.class_count {
-                return None;
-            }
-            self.classes.get(&unit_type).copied()
-        }
-        fn building_origin(&mut self, _player_id: i64, _unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
-            crate::units::hack::building_origin(center, self.scale, |x, y| {
-                (0..self.map_size).contains(&x) && (0..self.map_size).contains(&y)
-            })
+        fn hack_placement(&mut self, _sender: HostRef, request: hack::Request) -> (i32, Option<hack::Placement>) {
+            let unit_type = request.class(|| self.hack_class);
+            let Some(&(category, building)) =
+                self.classes.get(&unit_type).filter(|_| (unit_type as u32 as usize) < self.class_count)
+            else {
+                return (unit_type, None);
+            };
+            let placement = request.placement(category, building, |_| {
+                hack::building_origin(request.center, self.scale, |x, y| {
+                    (0..self.map_size).contains(&x) && (0..self.map_size).contains(&y)
+                })
+            });
+            (unit_type, placement)
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             self.calls.push(Call::HackUnit(unit_type, x.to_bits(), y.to_bits(), player_id));

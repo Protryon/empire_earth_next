@@ -187,3 +187,55 @@ fn interleaved_cases_keep_their_draws_and_logs_separate() {
     assert_eq!(a.finish(), (vec![RANDOM, 10, 12, 10, RANDOM, 10, 12, 11], 0));
     assert_eq!(b.finish(), (vec![RANDOM, 10, 12, 10], 0));
 }
+
+#[test]
+fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
+    use crate::units::commands::EE_UNIT_TYPE_CAPITOL;
+    let mut h = dry(&[]);
+    h.game.capitols = 2;
+    h.game.tech_classes.insert(8, EE_UNIT_TYPE_CAPITOL);
+    assert_eq!(h.building_technology(player(), 8), Some((EE_UNIT_TYPE_CAPITOL, 2)));
+    h.game.object_hp.insert(42, 1);
+    h.game.object_types.insert(42, 3);
+    h.game.power.insert(42, 7);
+    h.game.cost = 9;
+    assert!(h.caster(player(), 8, 42, CastCheck::RejectedTarget).is_none());
+    assert!(!h.caster(player(), 8, 42, CastCheck::All).unwrap().allowed());
+    h.game.contains.push(3);
+    assert!(!h.caster(player(), 8, 42, CastCheck::Single(1)).unwrap().allowed());
+    assert!(h.caster(player(), 8, 42, CastCheck::All).unwrap().allowed());
+    let (log, _) = h.finish();
+    assert_eq!(
+        log,
+        [
+            TECH_CLASS,
+            7,
+            8,
+            1,
+            EE_UNIT_TYPE_CAPITOL as u32,
+            CAPITOLS,
+            7,
+            2,
+            CONTAINS,
+            7,
+            8,
+            3,
+            0,
+            CONTAINS,
+            7,
+            8,
+            3,
+            1,
+            POWER,
+            42,
+            7,
+            COST,
+            9,
+            CONTAINS,
+            7,
+            8,
+            3,
+            1
+        ]
+    );
+}
