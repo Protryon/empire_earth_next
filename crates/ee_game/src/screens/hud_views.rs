@@ -279,10 +279,13 @@ pub(crate) fn main_group(t: &WorldScope, op: u32, a: i64, b: i64, c: i64) -> Opt
         EE_SCREENS_MGR_OP_COMMAND => complex()
             .and_then(|u| u.class())
             .map_or(0, |cl| cl.unit_class().fields.mCommands.get(b as usize).map_or(0, |&k| k as i64)),
-        EE_SCREENS_MGR_OP_BEFORE_WW2 => complex()
-            .and_then(|u| u.player())
-            .and_then(|p| p.tech_tree())
-            .is_some_and(|tree| tree.current_epoch() < EPOCH_ATOMIC_WW2) as i64,
+        EE_SCREENS_MGR_OP_BEFORE_WW2 => {
+            complex().and_then(|u| u.player()).and_then(|p| p.player().objects.mTechnologies).is_some_and(|tree| {
+                t.owner.expect("live command panel").inspect(std::panic::Location::caller(), |w| {
+                    i64::from(w.tech().tree_fields(tree).mCurrentEpoch) < EPOCH_ATOMIC_WW2
+                })
+            }) as i64
+        }
         EE_SCREENS_MGR_OP_ON_MAP_LOCAL => unit(t, a).is_some_and(|u| u.has_tile_node() && is_local(t, &u)) as i64,
         EE_SCREENS_MGR_OP_WORKER => complex().is_some_and(|u| {
             let k = category(&u);
