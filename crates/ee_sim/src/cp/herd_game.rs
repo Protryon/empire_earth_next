@@ -80,11 +80,11 @@ pub(crate) fn update(
     owner: &dyn crate::world::game_hooks::GameWorld,
     step: crate::astar::objects::HerdSnapshot,
     time: u32,
-) {
-    step.run(owner, |herd, fields, runtime, assets| {
+) -> Option<Box<crate::astar::objects::HerdWrite>> {
+    step.tick(|herd, fields, runtime, assets| {
         let mut game = Game { owner, herd, runtime, assets };
         Herd::new(&mut game, fields).update(time);
-    });
+    })
 }
 
 /// `Create` (the area's override) over `tiles` in `owner`.

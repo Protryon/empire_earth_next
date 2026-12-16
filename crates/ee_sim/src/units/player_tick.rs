@@ -238,7 +238,7 @@ enum PlayerResume {
     Start(u32),
     Unviewed(u64),
     Validated(u64),
-    HerdUpdated { player: u64, index: usize },
+    HerdUpdated { player: u64, index: usize, write: Option<Box<crate::astar::objects::HerdWrite>> },
     HerdKilled { player: u64, index: usize },
     Timers(u64, Resume),
 }
@@ -277,13 +277,19 @@ impl<'a> PlayerSweep<'a> {
             PlayerResume::Validated(player)
             | PlayerResume::HerdUpdated { player, .. }
             | PlayerResume::HerdKilled { player, .. } => {
+                let position = match resume {
+                    PlayerResume::HerdUpdated { index, write, .. } => {
+                        if let Some(change) = write {
+                            change.publish(world);
+                        }
+                        Some((index, true))
+                    }
+                    PlayerResume::HerdKilled { index, .. } => Some((index, false)),
+                    _ => None,
+                };
                 let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
                 let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
-                let (end, recheck) = match resume {
-                    PlayerResume::HerdUpdated { index, .. } => (index, true),
-                    PlayerResume::HerdKilled { index, .. } => (index, false),
-                    _ => (herds.expect("live player for mLists").len(), false),
-                };
+                let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
                 return Some((player, self.herds(world, herds.unwrap_or_default(), end, recheck)));
             }
             PlayerResume::Timers(player, resume) => {
@@ -341,8 +347,8 @@ impl PlayerTick {
                 PlayerResume::Validated(player)
             }
             PlayerAction::UpdateHerd { index, herd } => {
-                crate::cp::herd_game::update(owner, *herd, self.game_time);
-                PlayerResume::HerdUpdated { player, index }
+                let write = crate::cp::herd_game::update(owner, *herd, self.game_time);
+                PlayerResume::HerdUpdated { player, index, write }
             }
             PlayerAction::KillHerd { index, members } => {
                 super::player_rest::kill_herd_units(&mut super::player_rest::game::Game(owner), &members, false);
