@@ -171,26 +171,41 @@ struct PendingSight {
     nodes: Vec<u64>,
 }
 
-impl PendingSight {
-    /// Sight is removed via the complex owner but restored on the original
-    /// list node. Follow next only after the removal callback has returned.
-    fn remove(
-        value: f32,
-        mut node: u64,
-        mut matching_owner: impl FnMut(u64) -> Option<u64>,
-        mut next: impl FnMut(u64) -> u64,
-        mut sight: impl FnMut(u64, bool),
-    ) -> Self {
-        let mut units = Vec::new();
-        while node != 0 {
-            if let Some(owner) = matching_owner(node) {
-                sight(owner, false);
-                units.push(node);
+struct SightChange {
+    first: u64,
+    class: u64,
+    result: f32,
+}
+
+impl SightChange {
+    /// Scan past nonmatching units in one borrow. Resume from the previous
+    /// match's live next link only after the sight callback has returned.
+    fn next(&self, world: &crate::World, previous: Option<u64>) -> Option<(u64, u64)> {
+        use crate::world::UnitView;
+        let mut unit = match previous {
+            None => UnitView::from_world_handle(world, self.first)?,
+            Some(handle) => UnitView::from_world_handle(world, handle)?.next_in(world)?,
+        };
+        loop {
+            let owner = unit.complex_unit_handle_in(world);
+            if owner != 0 && unit.class_in(world).map_or(0, |c| c.handle()) == self.class {
+                return Some((unit.handle(), owner));
             }
-            node = next(node);
+            unit = unit.next_in(world)?;
         }
-        Self { value, nodes: units }
     }
+
+    fn remove(self, arena: &dyn crate::world::game_hooks::GameWorld, mut sight: impl FnMut(u64)) -> PendingSight {
+        let mut nodes = Vec::new();
+        while let Some((node, owner)) = arena.inspect(|world| self.next(world, nodes.last().copied())) {
+            sight(owner);
+            nodes.push(node);
+        }
+        PendingSight { value: self.result, nodes }
+    }
+}
+
+impl PendingSight {
     fn restore(self, mut sight: impl FnMut(u64, bool)) {
         for unit in self.nodes {
             sight(unit, true)
@@ -202,8 +217,7 @@ impl PendingSight {
 mod live {
     use super::*;
     use crate::scenario::world_views::ScenarioContext;
-    use crate::world::game_hooks::GameWorld;
-    use crate::world::view::{PlayerView, UnitView};
+    use crate::world::view::PlayerView;
 
     #[derive(Default)]
     struct Target {
@@ -239,32 +253,6 @@ mod live {
         }
     }
 
-    struct SightChange {
-        first: u64,
-        class: u64,
-        result: f32,
-    }
-    impl SightChange {
-        fn remove(self, arena: &dyn GameWorld) -> PendingSight {
-            let Self { class, result, first } = self;
-            PendingSight::remove(
-                result,
-                first,
-                |node| {
-                    arena.inspect(|w| {
-                        let u = UnitView::from_world_handle(w, node)?;
-                        let owner = u.complex_unit_handle_in(w);
-                        (owner != 0 && u.class_in(w).map_or(0, |c| c.handle()) == class).then_some(owner)
-                    })
-                },
-                |node| {
-                    arena.inspect(|w| UnitView::from_world_handle(w, node)?.next_in(w).map(|u| u.handle())).unwrap_or(0)
-                },
-                |u, on| crate::units::unit_calls::game::sight_here_in(arena, u, on),
-            )
-        }
-    }
-
     impl<G: crate::scenario::entry::ScenarioGame> ClassEffects for crate::scenario::host::EeScenarioHost<'_, G> {
         fn modify_class(&mut self, slot: i32, ty: u32, change: AttributeChange) -> bool {
             let sight_change = (change.attribute == LINE_OF_SIGHT_PLUS).then_some(change);
@@ -276,28 +264,29 @@ mod live {
                 return true;
             }
             let owner = self.scene.owner();
-            let sight = target.sight.map(|s| s.remove(owner));
-            let updated = owner.update(|world| {
-                let (u, classes) = world.upgrade_and_class_table_mut(target.upgrade)?;
-                let (class, projectile) = u.linked_classes(classes);
-                if let Some(pending) = &sight {
-                    u.fields.mLineOfSight = pending.value;
-                } else {
-                    apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
+            let sight = target
+                .sight
+                .map(|s| s.remove(owner, |u| crate::units::unit_calls::game::sight_here_in(owner, u, false)));
+            owner.update(|world| {
+                let updated = world.upgrade_and_class_table_mut(target.upgrade).map(|(u, classes)| {
+                    let (class, projectile) = u.linked_classes(classes);
+                    if let Some(pending) = &sight {
+                        u.fields.mLineOfSight = pending.value;
+                    } else {
+                        apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
+                    }
+                    (class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized)
+                });
+                if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
+                    let (ty, active) = updated.unwrap_or_default();
+                    let Some(animal) = world.data.find_animal_id(ty as i32) else { return };
+                    let Some(player) = world.player_by_handle(target.player) else { return };
+                    let herds = crate::units::player_lists::matching_herds(world, player, animal as u32);
+                    set_herd_activity(world, &herds, active);
                 }
-                Some((class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized))
             });
             if let Some(pending) = sight {
                 pending.restore(|u, on| crate::units::unit_calls::game::sight_here_in(owner, u, on));
-            }
-            if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
-                let (ty, active) = updated.unwrap_or_default();
-                owner.update(|w| {
-                    let Some(animal) = w.data.find_animal_id(ty as i32) else { return };
-                    let Some(player) = w.player_by_handle(target.player) else { return };
-                    let herds = crate::units::player_lists::matching_herds(w, player, animal as u32);
-                    set_herd_activity(w, &herds, active);
-                });
             }
             true
         }
@@ -369,24 +358,30 @@ mod tests {
 
     #[test]
     fn sight_is_removed_from_owners_then_restored_on_matching_nodes() {
-        let log = std::cell::RefCell::new(Vec::new());
-        let value = std::cell::Cell::new(3.);
+        let f = crate::world::view_tests::fixture();
+        let arena = crate::scenario::world_views::fixture_scene(None).owner();
+        let class = crate::ids::ClassId::new(0);
+        let (soldier, cargo) = arena.update(|w| {
+            let soldier = w.units().handle_of(f.soldier_id).unwrap();
+            let cargo = w.units().handle_of(f.cargo_id).unwrap();
+            let u = w.units_mut().get_mut(f.cargo_id).unwrap();
+            u.unit.mUnitClass = Some(class);
+            u.unit.mComplexUnit = Some(f.soldier_id);
+            (soldier, cargo)
+        });
+        let mut log = Vec::new();
         let c = change(LINE_OF_SIGHT_PLUS, false, 9);
-        let pending = PendingSight::remove(
-            adjustment(c).scalar(3., value.get()),
-            100,
-            |unit| match unit {
-                100 => Some(500),
-                103 => Some(103),
-                _ => None,
-            },
-            |unit| if unit == 103 { 0 } else { unit + 1 },
-            |unit, on| log.borrow_mut().push((unit, on, value.get())),
-        );
-        assert_eq!(*log.borrow(), [(500, false, 3.), (103, false, 3.)]);
-        value.set(pending.value);
-        pending.restore(|unit, on| log.borrow_mut().push((unit, on, value.get())));
-        assert_eq!(log.into_inner(), [(500, false, 3.), (103, false, 3.), (100, true, 12.), (103, true, 12.)]);
+        let scan =
+            SightChange { first: f.tree_addr as u64, class: f.class_addr as u64, result: adjustment(c).scalar(3., 3.) };
+        let pending = scan.remove(arena, |unit| {
+            log.push((unit, false, 3.));
+            if log.len() == 1 {
+                arena.update(|w| w.units_mut().get_mut(f.soldier_id).unwrap().rts.mNext = Some(f.cargo_id));
+            }
+        });
+        let value = pending.value;
+        pending.restore(|unit, on| log.push((unit, on, value)));
+        assert_eq!(log, [(soldier, false, 3.), (soldier, false, 3.), (soldier, true, 12.), (cargo, true, 12.)]);
     }
 
     #[test]
