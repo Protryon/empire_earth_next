@@ -6,6 +6,7 @@
 //! `path_splice.rs`'s). The PMSP records (TEST ONLY) are written here in the C++'s layout and committed through
 //! the host. The bounded machine, its goal and modifiers, the units and the C++ vectors stay the host's.
 
+use crate::astar::path_search::BoundedBudget;
 use crate::astar::path_splice::{
     append_waypoints, bounds_around, detour_join_count, join_paths, short_path_revs, trim_index, um_floor,
     EePathBounds, EePathPoint,
@@ -290,9 +291,8 @@ pub fn try_short_path(
     if held {
         host.unit_reference(unit, true);
     }
-    host.bounded_endpoints(from, *to);
     let revs = short_path_revs(queued, from, *to);
-    host.bounded_limit(revs);
+    host.bounded_window([from, *to], BoundedBudget::Short(revs));
     let size = host.map_extent(map);
     let bounds = bounds_around(from, revs.wrapping_add(1), size);
     let mut rec = Record::new(host, true);
@@ -337,7 +337,6 @@ pub fn find_path(
 ) {
     let (raw_from, _) = (from, to);
     let mut b = bounds;
-    let mut revs = revs;
     let [from, to] = host.endpoints(map, [from, to]).tiles;
     host.prepare_bounded(map);
     if modifier != 0 {
@@ -346,26 +345,7 @@ pub fn find_path(
         host.bounded_kind(kind);
     }
     host.bounded_unit(unit);
-    host.bounded_endpoints(from, to);
-    if revs <= 0 {
-        if unit != 0 {
-            let r = host.path_budget(unit, from, to);
-            host.bounded_limit(r);
-        } else {
-            host.bounded_limit(200);
-        }
-        revs = i64::from(host.bounded_max());
-        if revs > 200 {
-            revs = 200;
-            host.bounded_limit(revs as i32);
-        }
-    } else {
-        if revs > 200 {
-            revs = 200;
-        }
-        host.bounded_limit(revs as i32);
-    }
-    let revs = revs as i32;
+    let revs = host.bounded_window([from, to], BoundedBudget::Find { unit, requested: revs });
     // the window grows from the unclamped start (bottom, left, right, top)
     if b[1] == b[2] || b[0] == b[3] {
         b[3] = raw_from.1.wrapping_sub(revs).wrapping_sub(1);
