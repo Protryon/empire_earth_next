@@ -71,12 +71,6 @@ pub trait EconHost {
     fn commit(&mut self, record: &[i32]);
     /// the node's id (-1: none or no data)
     fn node_id(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64) -> i32;
-    /// a unit class's `mUnitType`
-    fn class_type(&mut self, class: u64) -> u32;
-    /// a unit's `mStats->mMaxHitPoints`, `mUnitClass->GetTechnology()`, `mUnitClass->GetUnitType()`
-    fn unit_max_hit_points(&mut self, unit: u64) -> u32;
-    fn unit_technology(&mut self, unit: u64) -> i32;
-    fn unit_type(&mut self, unit: u64) -> u32;
     /// a `UWideString`'s `GetLength()`
     fn reason_text(&mut self, text: &mut UWideString, reason: Option<Rejection>) -> i32;
     /// the player's id, resources 2..6 and population
@@ -118,13 +112,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     }
     pub fn pay_improvement(self, class: u64, index: i32) {
         let s = Decision::new(self.e);
-        let ty = if class != 0 {
-            let ty = s.host.class_type(class);
-            self.p.pay_improvement(ty, index);
-            ty as i32
-        } else {
-            -1
-        };
+        let ty = if class != 0 { self.p.pay_class_improvement(class, index) as i32 } else { -1 };
         s.finish(Trace::PayImprovement, &[ty, index], 0);
     }
     pub fn refund(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, ty: i32, fraction: f32) {
@@ -178,13 +166,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     }
     pub fn can_repair(self, (unit, other): (u64, u64), amount: u32) -> bool {
         let s = Decision::new(self.e);
-        let maximum = s.host.unit_max_hit_points(unit);
-        let tech = s.host.unit_technology(unit);
-        let node = self.p.h.node(tech);
-        let other_type = s.host.unit_type(other) as i32;
-        let scale = amount as f32 / maximum as f32;
-        let ok = self.p.can_afford_scaled(node, other_type, scale, 1);
-        let ty = s.host.unit_type(unit) as i32;
+        let (ty, other_type, ok) = self.p.h.live().read(super::player::RepairCost { unit, other, amount });
         s.finish(Trace::Repair, &[ty, other_type, amount as i32], ok)
     }
     pub fn total_population(self, pending: bool, garrisoned: bool) -> i32 {
@@ -295,30 +277,6 @@ pub mod game {
                     .and_then(|id| world.tech().node_data(id))
                     .map_or(-1, |data| data.fields.mID)
             })
-        }
-        fn class_type(&mut self, class: u64) -> u32 {
-            self.refs.owner.inspect(|w| {
-                crate::units::rec::ClassRef::Handle(class).resolve(w).map_or(0, |c| c.fields.mUnitType as u32)
-            })
-        }
-        fn unit_max_hit_points(&mut self, unit: u64) -> u32 {
-            self.refs.owner.inspect(|w| {
-                crate::units::rec::unit_in(w, unit)
-                    .and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                    .map_or(0, |s| s.fields.mMaxHitPoints as u32)
-            })
-        }
-        fn unit_technology(&mut self, unit: u64) -> i32 {
-            crate::units::rec::with_unit_and_class_in(self.refs.owner, unit, |_, _, c| {
-                c.map_or(0, |c| c.fields.mTechnology as i32)
-            })
-            .unwrap_or(0)
-        }
-        fn unit_type(&mut self, unit: u64) -> u32 {
-            crate::units::rec::with_unit_and_class_in(self.refs.owner, unit, |_, _, c| {
-                c.map_or(0, |c| c.fields.mUnitType as u32)
-            })
-            .unwrap_or(0)
         }
         fn reason_text(&mut self, text: &mut UWideString, reason: Option<Rejection>) -> i32 {
             let label = if let Some(rejection) = reason {

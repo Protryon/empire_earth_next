@@ -71,18 +71,6 @@ impl EconHost for Econ {
             node as i32 - 1000
         }
     }
-    fn class_type(&mut self, class: u64) -> u32 {
-        class as u32 * 2
-    }
-    fn unit_max_hit_points(&mut self, _: u64) -> u32 {
-        200
-    }
-    fn unit_technology(&mut self, _: u64) -> i32 {
-        7
-    }
-    fn unit_type(&mut self, unit: u64) -> u32 {
-        unit as u32 + 1
-    }
     fn reason_text(&mut self, _: &mut UWideString, _: Option<Rejection>) -> i32 {
         12
     }
@@ -156,18 +144,57 @@ fn another_thread_does_not_record() {
 }
 
 #[test]
-fn repair_scales_by_the_hit_points_and_a_classless_payment_records_minus_one() {
+fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() {
+    use crate::units::player::{refs_of, with_ref};
+    let mut w = crate::World::new();
+    let tech = w.tech_mut();
+    let tree = tech.new_tree();
+    let epoch = tech.new_node(true);
+    let data = tech.new_data();
+    tech.fields_mut(epoch).mTree = Some(tree);
+    tech.fields_mut(epoch).mData = Some(data);
+    tech.tree_fields_mut(tree).epochs_mut().push(epoch);
+    let data = tech.data_mut(data).unwrap();
+    data.fields.mID = 0;
+    data.fields.mCosts = [0, 0, 90, 0, 0, 0, 0];
+    data.classes.costs.push((9, [0, 0, 10, 0, 0, 0, 0]));
+    let [damaged, other] = [6, 9].map(|ty| {
+        let id = crate::ids::ClassId::new(ty);
+        let mut class = crate::world::unit_class::UnitClass::new();
+        class.fields.mUnitType = ty as u32;
+        class.fields.mTechnology = 0;
+        w.unit_classes_mut().insert(id, class);
+        let mut unit = Box::new(crate::world::Unit::new(false));
+        unit.unit.mUnitClass = Some(id);
+        let mut stats = crate::world::UnitClassUpgrade::new(Some(id));
+        stats.fields.mMaxHitPoints = if ty == 6 { 200 } else { 20 };
+        unit.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+        w.units_mut().insert(unit, false).1
+    });
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.objects.mTechnologies = Some(tree);
+    pl.saved.mResourceCaps[2] = 5;
+    let player = w.register_unplaced_player(pl);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
+    let refs = refs_of(&owner, player).unwrap();
+    with_ref(&refs, |p| {
+        let mut e = Econ { on: true, ..Default::default() };
+        e.session.note_tick();
+        assert!((Economy { p, e: &mut e }).can_repair((damaged, other), 100));
+        assert!(!(Economy { p, e: &mut e }).can_repair((damaged, other), 200));
+        assert_eq!(&e.records[0][..6], &[18, 3, 6, 9, 100, 1]);
+        assert_eq!(&e.records[1][..6], &[18, 3, 6, 9, 200, 0]);
+    });
+}
+
+#[test]
+fn a_classless_payment_records_minus_one() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        // 100 of 200 hit points at a cost of 10 each: affordable
-        assert!((Economy { p, e: &mut e }).can_repair((5, 8), 100));
-        assert_eq!(&e.records[0][..6], &[18, 3, 6, 9, 100, 1]);
-        assert!(p.h.calls.contains(&"node"));
-        let calls = p.h.calls.len();
         Economy { p, e: &mut e }.pay_improvement(0, 3);
-        assert_eq!(&e.records[1][..5], &[7, 3, -1, 3, 0]);
-        assert_eq!(p.h.calls.len(), calls, "no class: nothing paid");
+        assert_eq!(&e.records[0][..5], &[7, 3, -1, 3, 0]);
+        assert!(p.h.calls.is_empty(), "no class: nothing paid");
     });
 }
 

@@ -709,6 +709,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.h.live().read(improvement::Charge(order))
     }
 
+    pub(super) fn pay_class_improvement(&mut self, class: u64, index: i32) -> u32 {
+        let (unit_type, charge) = self.h.live().read(improvement::ClassCharge { class, index });
+        if let Some((node, scale)) = charge {
+            self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale), None);
+        }
+        unit_type
+    }
+
     pub fn pay_improvement(&mut self, unit_type: u32, improvement: i32) {
         let Some((node, scale)) = self.improvement_scale(unit_type, improvement) else { return };
         self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale), None);
@@ -1291,6 +1299,35 @@ impl PlayerQuery for PlayerNode {
     type Output = Option<crate::ids::TechNodeId>;
     fn read(self, w: &crate::World, p: u64) -> Self::Output {
         w.tech().tree_get(w.player_by_handle(p)?.objects.mTechnologies?, self.0)
+    }
+}
+
+/// Repair uses the damaged unit's technology but the other unit's
+/// class price. Return both class codes for the trace with the decision.
+pub(super) struct RepairCost {
+    pub unit: u64,
+    pub other: u64,
+    pub amount: u32,
+}
+impl PlayerQuery for RepairCost {
+    type Output = (i32, i32, bool);
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let damaged = super::rec::unit_in(w, self.unit);
+        let maximum = damaged
+            .and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+            .map_or(0, |s| s.fields.mMaxHitPoints as u32);
+        let class = damaged.and_then(|u| w.class(u.unit.mUnitClass?));
+        let tech = class.map_or(0, |c| c.fields.mTechnology);
+        let unit_type = class.map_or(0, |c| c.fields.mUnitType as i32);
+        let other_type = super::rec::unit_in(w, self.other)
+            .and_then(|u| w.class(u.unit.mUnitClass?))
+            .map_or(0, |c| c.fields.mUnitType as i32);
+        let affordable = PlayerNode(tech).read(w, player).is_some_and(|node| {
+            let scale = self.amount as f32 / maximum as f32;
+            let price = Price { node: node.to_raw(), unit_class: other_type };
+            Afford::Scaled(scale).test(&mut Account::new(w, player, price), 1)
+        });
+        (unit_type, other_type, affordable)
     }
 }
 
