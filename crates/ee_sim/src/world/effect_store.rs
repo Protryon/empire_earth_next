@@ -4,6 +4,10 @@
 //! A host supplies nonzero keys for its records. No key is dereferenced here.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::{
+    atomic::{AtomicU32, Ordering},
+    Arc,
+};
 
 use super::effects::EFFECT_NOT_MADE;
 use super::graphic_effects::GraphicKind;
@@ -136,10 +140,22 @@ struct Link {
     next: EffectKey,
 }
 
+/// Saved effects, goals and retained unit effects share a single number
+/// space. Each staged manager starts with a private sequence. Only the
+/// installed manager joins the session's sequence.
+#[derive(Debug, Default, Clone)]
+pub struct EffectHandles(Arc<AtomicU32>);
+
+impl EffectHandles {
+    pub(crate) fn reserve(&self) -> u32 {
+        self.0.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+    }
+}
+
 /// `EEEffectManager`'s containers.
 #[derive(Debug, Default)]
 pub struct EffectStore {
-    last_handle: u32,
+    handles: EffectHandles,
     by_handle: BTreeMap<u32, EffectKey>,
     links: BTreeMap<EffectKey, Link>,
     head: EffectKey,
@@ -152,22 +168,25 @@ impl EffectStore {
     }
 
     pub fn last_handle(&self) -> u32 {
-        self.last_handle
+        self.handles.0.load(Ordering::Relaxed)
     }
 
     pub fn set_last_handle(&mut self, h: u32) {
-        self.last_handle = h;
+        self.handles.0.store(h, Ordering::Relaxed);
+    }
+
+    /// After retiring the previous manager, publish this manager's loaded
+    /// counter so the next retained request cannot collide with saved IDs.
+    pub fn activate(&mut self, handles: &EffectHandles) {
+        let last = self.last_handle();
+        self.handles = handles.clone();
+        self.set_last_handle(last);
     }
 
     /// `AddEffect`: a new handle when asked (else `own`), the effect at the head of the list and in the index under
     /// its handle (unless the handle is there already); returns the handle.
     pub fn add(&mut self, effect: EffectKey, new_handle: bool, own: u32) -> u32 {
-        let handle = if new_handle {
-            self.last_handle = self.last_handle.wrapping_add(1);
-            self.last_handle
-        } else {
-            own
-        };
+        let handle = if new_handle { self.handles.reserve() } else { own };
         self.unlink(effect);
         let old = self.head;
         if old != 0 {
@@ -332,6 +351,27 @@ mod tests {
         assert_eq!(s.at_or_after(8), None);
         assert!(s.erase(1) && !s.erase(1));
         assert_eq!(s.count(), 2);
+    }
+
+    #[test]
+    fn a_staged_store_keeps_its_own_sequence_until_installed() {
+        let handles = EffectHandles::default();
+        let mut live = EffectStore::new();
+        live.activate(&handles);
+        assert_eq!(live.add(10, true, 0), 1);
+        let reserved = handles.reserve();
+        let mut loaded = EffectStore::new();
+        loaded.set_last_handle(54);
+        assert_eq!(loaded.add(80, false, 40), 40);
+        assert_eq!(live.add(11, false, reserved), 2);
+        assert_eq!(live.last_handle(), 2);
+        assert_eq!(live.add(12, true, 0), 3);
+        drop(live);
+        loaded.activate(&handles);
+        assert_eq!(handles.reserve(), 55);
+        assert_eq!(loaded.last_handle(), 55);
+        assert_eq!(loaded.find(40), 80);
+        assert_eq!(loaded.add(81, true, 0), 56);
     }
 
     #[test]

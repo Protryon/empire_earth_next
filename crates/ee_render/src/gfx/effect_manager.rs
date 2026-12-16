@@ -67,7 +67,13 @@ pub fn remove_effect<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: Ef
 
 /// The registration of an entry point's new effect (null: none, 0): unsaved when the plan says so, set up, added
 /// under a new handle even when the set-up fails; returns the set-up's result and the handle (`None`: no effect).
-pub fn create<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr, saved: bool) -> (i32, Option<u32>) {
+pub fn create<S: StoreAccess, H: ManagerHost>(
+    s: &mut S,
+    h: &mut H,
+    e: EffectPtr,
+    saved: bool,
+    reserved: Option<u32>,
+) -> (i32, Option<u32>) {
     if e == 0 {
         return (0, None);
     }
@@ -75,7 +81,10 @@ pub fn create<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr
         h.set_saved(e, false);
     }
     let result = h.set_up(e);
-    add_effect(s, h, e, true);
+    if let Some(handle) = reserved {
+        h.set_handle(e, handle);
+    }
+    add_effect(s, h, e, reserved.is_none());
     (result, Some(h.handle(e)))
 }
 
@@ -471,7 +480,7 @@ mod tests {
             false,
             false,
         );
-        create(s, h, e, p.saved);
+        create(s, h, e, p.saved, None);
         e
     }
 
@@ -479,15 +488,31 @@ mod tests {
     fn creation_sets_up_then_adds_under_a_new_handle() {
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(create(&mut s, &mut h, 0, true), (0, None));
+        assert_eq!(create(&mut s, &mut h, 0, true, None), (0, None));
         let a = h.new_fx(Fx { kind: 0x3b, saved: true, handle: 77, ..Fx::default() });
-        assert_eq!(create(&mut s, &mut h, a, false), (0x3b, Some(1)));
+        assert_eq!(create(&mut s, &mut h, a, false, None), (0x3b, Some(1)));
         assert_eq!(h.log, vec![format!("unsaved {a}"), format!("setup {a}")]);
         assert!(!h.fx[&a].saved);
         assert_eq!(h.fx[&a].refs, 2);
         let b = made(&mut s, &mut h, 6);
         assert_eq!(h.fx[&b].handle, 2);
         assert_eq!(list(&s), vec![b, a]);
+    }
+
+    #[test]
+    fn a_reserved_effect_keeps_its_handle_even_on_setup_failure() {
+        let mut s = Plain(EffectStore::new());
+        let mut h = Host::default();
+        s.0.set_last_handle(12);
+        let fx = h.new_fx(Fx { kind: 3, ..Fx::default() });
+        assert_eq!(create(&mut s, &mut h, fx, true, Some(12)), (3, Some(12)));
+        assert_eq!(s.0.find(12), fx);
+        let next = made(&mut s, &mut h, 5);
+        assert_eq!(h.fx[&next].handle, 13);
+        s.0.queue_destroy(12);
+        assert_eq!(destroy_queued(&mut s, &mut h), 3);
+        assert_eq!(s.0.find(12), 0);
+        assert_eq!(list(&s), vec![next]);
     }
 
     #[test]
@@ -507,7 +532,7 @@ mod tests {
         update(&mut s, &mut h);
         // the effect c's step made, registered after the walk
         for e in std::mem::take(&mut h.spawned) {
-            create(&mut s, &mut h, e, true);
+            create(&mut s, &mut h, e, true, None);
         }
         assert_eq!(
             h.log,

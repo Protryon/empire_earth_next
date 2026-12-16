@@ -1,7 +1,7 @@
 //! Outputs of one simulation update. The game consumes them in sequence
 //! after releasing the world and before the next simulation operation.
 
-use super::effects::{EffectCreated, EffectHandle, EffectRequest};
+use super::effects::{EffectHandle, EffectRequest};
 use crate::ids::UnitId;
 use crate::units::ag::GroupMarker;
 
@@ -53,7 +53,7 @@ pub enum Output {
     PlayerAlert(PlayerAlert),
     Effect {
         request: EffectRequest<'static>,
-        reply: Option<std::sync::Arc<std::sync::OnceLock<EffectCreated>>>,
+        reserved: Option<EffectHandle>,
     },
     DestroyEffect(EffectHandle),
     FinishFire(EffectHandle),

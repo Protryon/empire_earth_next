@@ -1,11 +1,9 @@
-//! The effect manager as the simulation calls it: ee_sim's narrow effect interface (`ee_sim::world::effects`)
-//! over the game's current manager (`gEffectManager`, through the manager's world, ffi_manager.rs). ee_game's
-//! `ee_rust_init` registers its scoped effects adapter; a unit, goal or calamity body in ee_sim then makes its
-//! `CreateUnitEffect` .. `DestroyEffect` calls through it, as the C++ does through `EEEffectManager`'s methods
-//! (ee/EEEffectManager.h builds the same arguments).
+//! Present ordered simulation requests on the active manager. Retained
+//! requests already carry their session handle. Other effects receive one
+//! from the same sequence during registration, after their setup runs.
 
 use crate::gfx::effect_reads::EffectScope;
-use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
+use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
 use crate::gfx::ffi_manager::{self as fm, EeGfxEffectArgs};
 use ee_sim::world::effect_store::EffectEntry;
@@ -111,14 +109,12 @@ impl RenderEffects {
         Some(f(unsafe { &mut *(*e).record }))
     }
 
-    pub fn create(token: EffectScope<'_>, request: &EffectRequest) -> EffectCreated {
+    pub fn create(token: EffectScope<'_>, request: &EffectRequest, reserved: Option<EffectHandle>) {
         let Some(args) = args_of(request) else {
             place_decal(token, request);
-            return EffectCreated::default();
+            return;
         };
-        let mut handle = 0u32;
-        let result = fm::create(token, fm::current(), &args, &mut handle);
-        EffectCreated { result, handle: EffectHandle(handle) }
+        fm::create(token, fm::current(), &args, std::ptr::null_mut(), reserved.map(|id| id.0));
     }
 
     pub fn destroy(handle: EffectHandle) {
