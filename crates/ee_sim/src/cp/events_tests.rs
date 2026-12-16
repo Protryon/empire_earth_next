@@ -64,29 +64,19 @@ impl PlayerHost for Fake {
     fn history_push(&mut self, unit_type: u32, epoch: i32) {
         self.history.push((unit_type, epoch));
     }
-    fn is_epoch(&mut self, id: i32) -> bool {
-        (0..15).contains(&id)
-    }
-    fn unit_is_building(&mut self, unit: u64) -> bool {
-        self.unit(unit).land_building != 0
-    }
-    fn unit_research(&mut self, unit: u64) -> Vec<i32> {
-        vec![if self.unit(unit).technology == 0 { CP_TECH_NONE } else { self.unit(unit).technology }, 2000, 7]
-    }
-    fn unit_obsolete(&mut self, _unit: u64) -> bool {
-        true
+    fn obsolete_candidate(&mut self, unit: u64) -> Option<(u64, i32)> {
+        let c = self.unit(unit).complex;
+        if c == 0 {
+            return None;
+        }
+        let ci = self.unit(c);
+        (ci.hit_points > 0).then_some((c, ci.unit_type))
     }
     fn seen_by(&mut self, _unit: u64, _player: u64) -> bool {
         false
     }
     fn kill(&mut self, unit: u64) {
         self.units[unit as usize - 1].hit_points = 0;
-    }
-    fn is_transport(&mut self, unit: u64) -> bool {
-        self.unit(unit).unit_type == 0x99
-    }
-    fn cargo(&mut self, unit: u64) -> Vec<u64> {
-        (1..=self.units.len() as u64).filter(|&u| u != unit && self.units[u as usize - 1].wall != 0).collect()
     }
 }
 
@@ -177,24 +167,59 @@ fn favorite_by_line() {
 }
 
 #[test]
-fn avoids_enemies_and_pending_epoch() {
-    let mut h = Fake::default();
-    let citizen = h.add(0x20, [1, 1], true);
-    h.units[citizen as usize - 1].category = CP_CATEGORY_LAND_CITIZEN;
-    h.units[citizen as usize - 1].wall = 1;
-    let boat = h.add(0x99, [2, 2], true);
-    assert!(avoids_enemies(&mut h, citizen));
-    assert!(avoids_enemies(&mut h, boat));
-    let soldier = h.add(0x30, [3, 3], true);
-    h.units[soldier as usize - 1].wall = 1;
-    assert!(!avoids_enemies(&mut h, boat) && !avoids_enemies(&mut h, soldier));
-    // the queue's epoch at a living building
-    assert_eq!(pending_epoch(&mut h), CP_TECH_NONE);
-    let barracks = h.add(0x22, [5, 5], true);
-    h.units[barracks as usize - 1].land_building = 1;
-    assert_eq!(pending_epoch(&mut h), 7);
-    h.units[barracks as usize - 1].technology = 4;
-    assert_eq!(pending_epoch(&mut h), 4);
+fn transport_avoidance_requires_a_live_citizen_in_every_slot() {
+    use crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport;
+    let mut world = crate::World::new();
+    let mut insert = |index, category| {
+        let class_id = crate::ids::ClassId::new(index);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mCategory = category;
+        world.unit_classes_mut().insert(class_id, class);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(class_id);
+        world.units_mut().insert(unit, false)
+    };
+    let (boat_id, boat) = insert(1, kUnitCategoryLandTransport as u32);
+    let (citizen_id, citizen) = insert(2, CP_CATEGORY_LAND_CITIZEN as u32);
+    let (soldier_id, soldier) = insert(3, 0);
+    assert!(avoids_enemies(&world, citizen));
+    assert!(!avoids_enemies(&world, boat));
+    assert!(!avoids_enemies(&world, soldier));
+    world.units_mut().get_mut(boat_id).unwrap().complex.mCargo.push(Some(citizen_id));
+    assert!(avoids_enemies(&world, boat));
+    world.units_mut().get_mut(boat_id).unwrap().complex.mCargo.push(Some(soldier_id));
+    assert!(!avoids_enemies(&world, boat));
+    world.units_mut().get_mut(boat_id).unwrap().complex.mCargo.pop();
+    world.units_mut().remove(citizen_id).unwrap();
+    assert!(!avoids_enemies(&world, boat));
+}
+
+#[test]
+fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings() {
+    let mut world = crate::World::new();
+    let mut player = crate::world::Player::new_computer();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+    world.unit_classes_mut().insert(class_id, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(class_id);
+    unit.unit.mHitPoints = 10;
+    unit.complex.mCurrentResearch = CP_TECH_NONE;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
+    assert_eq!(pending_epoch(&world, &player), CP_TECH_NONE);
+    world.units_mut().get_mut(id).unwrap().complex.mBuildQueue.extend(
+        [2000, 7].map(|tech| crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: tech, mFlag: 0 }),
+    );
+    assert_eq!(pending_epoch(&world, &player), 7);
+    world.units_mut().get_mut(id).unwrap().complex.mCurrentResearch = 4;
+    assert_eq!(pending_epoch(&world, &player), 4);
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    assert_eq!(pending_epoch(&world, &player), CP_TECH_NONE);
 }
 
 #[test]
