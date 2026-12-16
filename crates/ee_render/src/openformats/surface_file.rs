@@ -19,11 +19,11 @@ const K_FILE_ACCESS_WRITE: u32 = 2;
 pub type FileResult<T = ()> = Result<T, i32>;
 
 #[cfg_attr(test, allow(dead_code))]
-fn status(code: i32) -> FileResult {
-    if code == 0 {
+fn status(result: i32) -> FileResult {
+    if result == 0 {
         Ok(())
     } else {
-        Err(code)
+        Err(result)
     }
 }
 

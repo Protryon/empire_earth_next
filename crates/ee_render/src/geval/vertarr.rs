@@ -263,8 +263,8 @@ pub enum VertexKind {
 
 impl VertexKind {
     /// The C++ type number: 0 standard, 1 coloured; None for any other (the rasterizer makes only these).
-    pub fn from_type(kind: u32) -> Option<VertexKind> {
-        match kind {
+    pub fn from_type(number: u32) -> Option<VertexKind> {
+        match number {
             0 => Some(VertexKind::Standard),
             1 => Some(VertexKind::Color),
             _ => None,
