@@ -62,6 +62,12 @@ impl ui_game::UiQueue for GameHost<'_> {
 
 impl UiHost for GameHost<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
+        if op == ui_game::EE_SCREENS_UG_OP_PLAYER && b == ui_game::EE_SCREENS_UG_PLAYER_CENTRES {
+            if let Some(cp) = super::hud_views::computer_player(a as u32) {
+                ee_sim::cp::player_game::refresh_resource_centers_in(self.0.owner, cp);
+            }
+            return 0;
+        }
         if op == ui_game::EE_SCREENS_UG_OP_APPLY_ENGINES {
             super::cpp_direct::ug_apply_engines(self.0.owner);
             return 0;

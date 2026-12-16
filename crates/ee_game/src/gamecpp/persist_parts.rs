@@ -195,8 +195,8 @@ fn load_player(owner: &crate::sim_world::WorldCell, helper: P, file: Pf, major: 
         return r;
     }
     let pl = match kind {
-        0 => super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0),
-        1 => super::player_alloc::new(super::player_alloc::NewKind::Computer, 0, 0),
+        0 => super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0),
+        1 => super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, 0, 0),
         3 => {
             verify(false, 251, c"false");
             0

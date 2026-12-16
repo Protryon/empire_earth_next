@@ -214,7 +214,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         }
     }
     fn part_unit_completed(&mut self, part: u64, player: u64) {
-        crate::units::player_kind::unit_completed(player, part);
+        crate::units::player_kind::unit_completed(self.world_owner(), player, part);
     }
     fn player_views(&mut self, part: u64, player: i64) -> bool {
         with_player_objects(player as u64, |o| o.mViewedUnit.raw() as u64 == part).unwrap_or(false)
@@ -412,7 +412,9 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
 
     fn unit_taken(&mut self, unit: u64, suppress: bool) {
-        crate::units::player_kind::unit_taken(owner(unit), unit, suppress);
+        let world = self.world_owner();
+        let player = world.inspect(|w| super::cu_view::LocalOwnership.resolve(w, unit).owner);
+        crate::units::player_kind::unit_taken(world, player, unit, suppress);
     }
     fn update_free_unit_power(&mut self, _unit: u64, player: u64) {
         // `UpdateFreeUnitPower()`: EEPlayerUnits(player, 12)
@@ -587,7 +589,7 @@ impl Relocation for OwnedLiveUnit<'_> {
         };
         if !same_region {
             game::region_membership(class_for(self.owner, unit), unit, false);
-            crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Leave);
+            crate::units::host_fwd::update_influence_in(self.owner, unit, crate::cp::influence::InfluenceChange::Leave);
         }
         game::tile_membership(class_for(self.owner, unit), unit, false);
         same_region
@@ -598,7 +600,8 @@ impl Relocation for OwnedLiveUnit<'_> {
         game::tile_membership(class_for(self.owner, unit), unit, true);
         if !same_region {
             game::region_membership(class_for(self.owner, unit), unit, true);
-            crate::units::host_fwd::update_influence(
+            crate::units::host_fwd::update_influence_in(
+                self.owner,
                 unit,
                 crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
             );
@@ -775,7 +778,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
         }
     }
     fn taken(&mut self, keep: bool) {
-        crate::units::player_kind::unit_taken(self.unit_owner(), self.unit, keep);
+        crate::units::player_kind::unit_taken(self.owner, self.unit_owner(), self.unit, keep);
     }
     fn remove(&mut self) {
         crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(self.unit), self.unit, false);

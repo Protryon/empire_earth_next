@@ -530,11 +530,6 @@ pub(crate) fn player_register_towns(player: u32) {
 pub(crate) fn player_assign_towns(player: u32) {
     ee_sim::units::player::refs_of(r::g_player(player as usize) as u64).expect("registered player").assign_towns()
 }
-pub(crate) fn player_refresh_resource_centres(player: u32) {
-    if let Some(cp) = super::hud_views::computer_player(player) {
-        ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp);
-    }
-}
 /// `gResource->GetString(id, text)`: the text left alone without the string.
 fn load_string(id: i64, text: &mut CppWide) {
     if let Some(s) = crate::screens::hud_direct::resource_string(id) {

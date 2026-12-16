@@ -107,15 +107,15 @@ fn player(w: P, i: u32) -> P {
 }
 
 /// `SetPlayer(index, player)` (RTSWorld's, rts world.rs; its FFI is absent from a test binary).
-fn set_player(w: P, index: i32, player: P, binding: pb::TreeBinding) -> P {
+fn set_player(owner: &crate::sim_world::WorldCell, w: P, index: i32, player: P, binding: pb::TreeBinding) -> P {
     #[cfg(not(test))]
     {
-        let tree = crate::rts::world::ffi::set_player_direct(w, index as usize, player, binding);
+        let tree = crate::rts::world::ffi::set_player_direct(owner, w, index as usize, player, binding);
         ee_sim::tech::tree_objects::tree_raw(tree)
     }
     #[cfg(test)]
     {
-        let _ = (w, index);
+        let _ = (owner, w, index);
         match binding {
             pb::TreeBinding::Keep => 0,
             pb::TreeBinding::Bind => {
@@ -467,7 +467,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     let file = memory.0;
     let old = player(w, index);
     ee_sim::units::placement::flush_in(owner);
-    let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
+    let new = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0);
     ee_sim::units::player_save::player_save(
         owner,
         old as u64,
@@ -510,7 +510,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     if !media_loaded(w) && prts(old).mPlayerID > 0 {
         unload_foundations(old);
     }
-    let tech = set_player(w, index as i32, new, pb::TreeBinding::Bind);
+    let tech = set_player(owner, w, index as i32, new, pb::TreeBinding::Bind);
     let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
     owner.update(std::panic::Location::caller(), |world| pending.queue_in(world, m as u64, false));
     rts_release_pending(new);
@@ -631,7 +631,7 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
 
 /// EEWorld::AddComputerPlayers: the empty slots after the state's players filled with computer players in unused
 /// colours and 999,999 of each resource (the scenario editor), their foundation media loaded.
-fn world_add_computers(w: P, _st: P) {
+fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
     let name = super::str_new();
     let mut used = [false; 17];
     let mut i: u32 = 0;
@@ -654,7 +654,7 @@ fn world_add_computers(w: P, _st: P) {
             continue;
         }
         super::wstr::resource(name, ee_base::string_ids::IDS_COMPUTER as i64);
-        let pl = super::player_alloc::new(super::player_alloc::NewKind::Computer, name, i as u32);
+        let pl = super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, name, i as u32);
         for c in 0..=16usize {
             if used[c] {
                 continue;
@@ -664,7 +664,7 @@ fn world_add_computers(w: P, _st: P) {
             break;
         }
         ee_sim::units::player_rest::set_all_resources(&mut ee_sim::units::player_rest::game::Game, pl as u64, 999999);
-        set_player(w, i as i32, pl, pb::TreeBinding::Keep);
+        set_player(owner, w, i as i32, pl, pb::TreeBinding::Keep);
         if media_loaded(w) || i == 0 {
             i += 1;
             continue;
@@ -1043,7 +1043,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
     let mut i: i64 = 0;
     while (i as usize) < super::state::players_len() {
         let pl = super::state::player(i as usize);
-        let tree = set_player(w, i as i32, pl, pb::TreeBinding::Bind);
+        let tree = set_player(owner, w, i as i32, pl, pb::TreeBinding::Bind);
         if !crate::tech_tree::objects::is_loaded(tree) {
             let o = state_options(st);
             let (start, end) = (o.mEpochStart as i64, o.mEpochEnd as i64);
@@ -1116,13 +1116,13 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
     }
     ee_sim::units::placement::flush_in(owner);
     if sf(st).mInScenarioEditor == true {
-        world_add_computers(w, st);
+        world_add_computers(owner, w, st);
     }
     let mut i: i64 = 0;
     while (i as usize) < super::state::loaded_len() {
         let pl = super::state::loaded(i as usize);
         repair_loaded_player(owner, pl as u64, (major as u32, minor as u32), None);
-        super::player_alloc::delete(super::state::loaded(i as usize));
+        super::player_alloc::delete(owner, super::state::loaded(i as usize));
         i += 1;
     }
 }

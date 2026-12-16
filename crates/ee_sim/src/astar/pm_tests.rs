@@ -110,7 +110,7 @@ impl PathHost for Fake {
     fn world_unit(&self, id: u32) -> u64 {
         unit(u64::from(id))
     }
-    fn unit_stranded(&mut self, _unit: u64) {}
+    fn unit_stranded(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, _unit: u64) {}
 }
 fn unit(id: u64) -> u64 {
     UNIT + id

@@ -118,21 +118,19 @@ pub(crate) fn own_unit_completed(player: u64, unit: u64) {
     }
 }
 
-/// `EEPlayer::DamageTaken`.
-pub fn own_damage_taken(p: u64, attacker: i32, amount: i32) {
-    #[cfg(not(test))]
+#[cfg(not(test))]
+pub(crate) fn own_damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, attacker: i32, amount: i32) {
     crate::units::player_body::damage_taken(
-        &mut crate::units::group_host::GameGroups,
+        &mut crate::units::group_host::GameGroups::for_owner(owner),
         p,
         attacker as i64,
         amount as i64,
     );
 }
 
-/// `EEPlayer::Clear`.
-pub fn own_clear(p: u64) {
-    #[cfg(not(test))]
-    crate::units::player_body::clear(&mut crate::units::group_host::GameGroups, p);
+#[cfg(not(test))]
+pub(crate) fn own_clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
+    crate::units::player_body::clear(&mut crate::units::group_host::GameGroups::for_owner(owner), p);
 }
 
 /// `EEPlayer::UnitsSwapped`: replace handles in physics order.
@@ -242,28 +240,31 @@ pub fn unit_placed(p: u64, unit: u64) {
 
 /// `UnitTaken(unit, swapped)`.
 #[cfg(not(test))]
-pub fn unit_taken(p: u64, unit: u64, swapped: bool) {
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_taken(p, unit, swapped),
-        _ => own_unit_taken(p, unit, swapped),
+pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64, swapped: bool) {
+    if computer_in(owner, p) {
+        cp::unit_taken_in(owner, p, unit, swapped);
+    } else {
+        own_unit_taken(p, unit, swapped);
     }
 }
 
 /// `UnitCompleted(unit)`.
 #[cfg(not(test))]
-pub fn unit_completed(p: u64, unit: u64) {
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_completed(p, unit),
-        _ => own_unit_completed(p, unit),
+pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64) {
+    if computer_in(owner, p) {
+        cp::unit_completed_in(owner, p, unit);
+    } else {
+        own_unit_completed(p, unit);
     }
 }
 
 /// `DamageTaken(attacker, amount, unit)`.
 #[cfg(not(test))]
-pub fn damage_taken(p: u64, attacker: i32, amount: i32, unit: u64) {
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_damage_taken(p, attacker, amount, unit),
-        _ => own_damage_taken(p, attacker, amount),
+pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, attacker: i32, amount: i32, unit: u64) {
+    if computer_in(owner, p) {
+        cp::damage_taken_in(owner, p, (attacker, amount), unit);
+    } else {
+        own_damage_taken(owner, p, attacker, amount);
     }
 }
 
@@ -308,14 +309,10 @@ pub fn flare_received(owner: &dyn crate::world::game_hooks::GameWorld, player: u
     }
 }
 
-/// `UnitStranded(unit)`: a computer player's only.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub(crate) fn unit_stranded(player: u64, unit: u64) {
-    if is_computer(player) {
-        cp::ee_cp_pl_unit_stranded(player, unit);
+pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
+    if computer_in(owner, player) {
+        cp::unit_stranded_in(owner, player, unit);
     }
 }
 
@@ -366,22 +363,15 @@ pub fn ee_units_player_refresh_town_groups(player: *mut c_void) {
 
 /// `UnitGoalDone(unit)`.
 #[cfg(not(test))]
-pub fn unit_goal_done(p: u64, unit: u64) {
-    use super::player_rest::{self, GoalFinish};
-    if let GoalFinish::Computer = player_rest::unit_goal_done(&mut player_rest::game::Game, p, unit) {
-        cp::ee_cp_pl_unit_goal_done(p, unit);
-    }
+pub fn unit_goal_done(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64) {
+    super::player_rest::game::finish_goal_in(owner, p, unit);
 }
 
-/// `Clear()`.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub fn ee_units_player_clear(player: *mut c_void) {
-    let p = player as u64;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_clear(p),
-        _ => own_clear(p),
+pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
+    if computer_in(owner, p) {
+        cp::clear_in(owner, p);
+    } else {
+        own_clear(owner, p);
     }
 }

@@ -275,7 +275,7 @@ pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_vo
     session.fixups.discard();
     let mut i: u32 = 0;
     while i < player_count(st) {
-        super::player_alloc::delete(player_at(st, i));
+        super::player_alloc::delete(owner, player_at(st, i));
         i += 1;
     }
     lists(|l| l.players.clear());
@@ -472,7 +472,10 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
     }
     players_resize(1);
     tail(st).mNumPlayersMade = 1;
-    player_set(0, super::player_alloc::new(super::player_alloc::NewKind::Human, wstr::WStr::from_text(b"World").0, 0));
+    player_set(
+        0,
+        super::player_alloc::new(owner, super::player_alloc::NewKind::Human, wstr::WStr::from_text(b"World").0, 0),
+    );
     let mut player_id: u32 = 1;
     let mut color: u32 = 0;
     let mut engines = [-1 as i32; 16];
@@ -490,8 +493,12 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
             slot_fields(l.slot.0).mColor = color;
             color += 1;
             super::wstr::resource(l.computer_name.0, IDS_COMPUTER as i32 as i64);
-            let computer =
-                super::player_alloc::new(super::player_alloc::NewKind::Computer, l.computer_name.0, player_id as u32);
+            let computer = super::player_alloc::new(
+                owner,
+                super::player_alloc::NewKind::Computer,
+                l.computer_name.0,
+                player_id as u32,
+            );
             let seed = super::records::user_interface().seed() as i64;
             // (the C++'s `unsigned long` arguments and result)
             let [engine, seed, slot, id] =
@@ -512,6 +519,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
                 color += 1;
             }
             pl = super::player_alloc::new(
+                owner,
                 super::player_alloc::NewKind::Human,
                 super::global_objects::opt_player_name(l.slot.0),
                 player_id as u32,

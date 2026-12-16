@@ -1054,17 +1054,19 @@ pub mod game {
     /// Register before group creation. The original named constructor
     /// binds the technology tree to the player only after Reset.
     pub fn construct(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         player: Box<crate::world::Player>,
         kind: NewKind,
         named: bool,
         game: impl crate::tech::nodes::TechGame + 'static,
     ) -> u64 {
-        let p = RegisterPlayer(player).apply();
-        let h = &mut GameGroups;
+        let p = owner.update(|w| RegisterPlayer(player).apply_in(w));
+        let h = &mut GameGroups::for_owner(owner);
         reset(h, p, std::sync::Arc::new(game));
-        FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.apply();
+        owner
+            .update(|w| FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.apply_in(w));
         if kind == NewKind::Computer {
-            crate::cp::player_game::ee_cp_pl_construct(p);
+            crate::cp::player_game::construct_in(owner, p);
         }
         p
     }
@@ -1072,9 +1074,9 @@ pub mod game {
     /// Release gameplay objects while the player is still registered.
     /// The detached allocation owns its remaining lists, so dropping them
     /// and shutting down game-side alerts cannot reenter a borrowed World.
-    pub fn destroy(p: u64) -> Option<Box<crate::world::Player>> {
-        release_resources(&mut GameGroups, p);
-        let mut pl = RetirePlayer(p).apply()?;
+    pub fn destroy(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Option<Box<crate::world::Player>> {
+        release_resources(&mut GameGroups::for_owner(owner), p);
+        let mut pl = owner.update(|w| RetirePlayer(p).apply_in(w))?;
         pl.lists = None;
         pl.group_lists = None;
         Some(pl)

@@ -12,11 +12,18 @@ use core::ffi::c_void;
 use ee_sim::records::EeRtsWorldFields;
 use ee_sim::units::player_body::TreeBinding;
 
-/// `player_clear`'s shim: the player's `Clear` (ee_sim player_kind.rs).
+/// Operations that need the caller's world to run computer player callbacks.
 #[cfg(not(test))]
-fn player_clear(player: usize) {
-    // SAFETY: the shim's contract: `player` is the world's live player
-    ee_sim::units::player_kind::ee_units_player_clear(player as *mut core::ffi::c_void)
+pub trait PlayerLifecycle {
+    fn player_delete(&mut self, player: usize);
+    fn player_clear(&mut self, player: usize);
+}
+
+#[cfg(test)]
+ee_base::cpp_shims! {
+    trait PlayerLifecycle;
+    fn player_delete(player: usize) = rust::player_delete;
+    fn player_clear(player: usize) = rust::player_clear;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -30,8 +37,6 @@ ee_base::cpp_shims! {
     fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
     fn active_players(roster: PopulationRoster) -> u32 = rust::active_players;
     fn player_recount(roster: PopulationRoster) = rust::player_recount;
-    fn player_delete(player: usize) = rust::player_delete;
-    fn player_clear(player: usize) = self::player_clear;
     fn player_checksum(player: usize, checksum: usize) = rust::player_checksum;
     fn player_unit(player: usize, id: u32) -> usize = rust::player_unit;
     fn map_delete(map: usize) = rust::map_delete;
@@ -65,10 +70,6 @@ mod rust {
     pub fn checksum_add_world(checksum: usize, players: u32) {
         use ee_sim::units::player_rest::ChecksumTarget;
         Checksum(checksum).target().add(b"RTSWorld", players);
-    }
-    /// `EEPlayer::Delete` (gamecpp player_alloc.rs)
-    pub fn player_delete(player: usize) {
-        crate::gamecpp::player_alloc::delete(player)
     }
     /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
     pub fn update_population_limit(world: usize, recount: bool) {
@@ -182,7 +183,7 @@ pub fn update_population_limit<C: WorldCpp>(c: &mut C, world: usize, recount: bo
 }
 
 /// `RTSWorld::Clear`: every player deleted, then the map.
-pub fn clear<C: WorldCpp>(c: &mut C, world: usize) {
+pub fn clear<C: WorldCpp + PlayerLifecycle>(c: &mut C, world: usize) {
     for i in 0..PLAYERS {
         let p = player(c, world, i);
         if p != 0 {
@@ -202,7 +203,7 @@ fn delete_map<C: WorldCpp>(c: &mut C, world: usize) {
 }
 
 /// `RTSWorld::Reset`: every player cleared (kept), the map deleted.
-pub fn reset<C: WorldCpp>(c: &mut C, world: usize) {
+pub fn reset<C: WorldCpp + PlayerLifecycle>(c: &mut C, world: usize) {
     for i in 0..PLAYERS {
         let p = player(c, world, i);
         if p != 0 {
@@ -247,7 +248,7 @@ pub fn unit<C: WorldCpp>(c: &mut C, world: usize, id: u32) -> usize {
 }
 
 /// `RTSWorld::SetPlayer`: the old player deleted unless it is the same one.
-pub fn set_player<C: WorldCpp>(
+pub fn set_player<C: WorldCpp + PlayerLifecycle>(
     c: &mut C,
     world: usize,
     index: usize,
@@ -311,6 +312,15 @@ pub(crate) mod ffi {
 
     struct WorldHost<'a>(&'a crate::sim_world::WorldCell);
 
+    impl PlayerLifecycle for WorldHost<'_> {
+        fn player_delete(&mut self, player: usize) {
+            crate::gamecpp::player_alloc::delete(self.0, player);
+        }
+        fn player_clear(&mut self, player: usize) {
+            ee_sim::units::player_kind::clear(self.0, player as u64);
+        }
+    }
+
     impl WorldCpp for WorldHost<'_> {
         fn fields(&mut self, world: usize) -> *mut EeRtsWorldFields {
             Ffi.fields(world)
@@ -320,12 +330,6 @@ pub(crate) mod ffi {
         }
         fn player_recount(&mut self, roster: PopulationRoster) {
             Ffi.player_recount(roster);
-        }
-        fn player_delete(&mut self, player: usize) {
-            Ffi.player_delete(player);
-        }
-        fn player_clear(&mut self, player: usize) {
-            Ffi.player_clear(player);
         }
         fn player_checksum(&mut self, player: usize, checksum: usize) {
             Ffi.player_checksum(player, checksum);
@@ -363,12 +367,13 @@ pub(crate) mod ffi {
 
     /// `RTSWorld::SetPlayer`.
     pub fn set_player_direct(
+        owner: &crate::sim_world::WorldCell,
         world: usize,
         index: usize,
         player: usize,
         binding: TreeBinding,
     ) -> Option<ee_sim::ids::TechTreeId> {
-        set_player(&mut Ffi, world, index, player, binding)
+        set_player(&mut WorldHost(owner), world, index, player, binding)
     }
 
     /// `RTSWorld::SetNumPlayers`.

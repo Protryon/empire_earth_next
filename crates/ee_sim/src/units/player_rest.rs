@@ -910,6 +910,21 @@ pub mod game {
         }
     }
 
+    /// Finish the queue edit before re-entering the group or computer player.
+    pub(crate) fn finish_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
+        match owner.update(|world| FinishGoal { player, unit }.apply_in(world)) {
+            GoalFinish::Computer => crate::cp::player_game::unit_goal_done_in(owner, player, unit),
+            GoalFinish::Done => {}
+            GoalFinish::Leave(group) => {
+                crate::units::group_obj::remove_unit(
+                    &mut crate::units::group_host::GameGroups::for_owner(owner),
+                    std::ptr::with_exposed_provenance_mut(group as usize),
+                    unit,
+                );
+            }
+        }
+    }
+
     struct FinishGoal {
         player: u64,
         unit: u64,
