@@ -397,8 +397,9 @@ pub trait HerdHost {
     fn reference(&mut self, u: u64);
     fn dereference(&mut self, u: u64);
     fn set_herd(&mut self, u: u64, herd: u64);
-    /// Admission, continent and retained membership before any random draw.
-    fn admit(&mut self, unit: u64, fields: &EeHerdFields) -> Option<(EeHerdUnit, u16)>;
+    /// Commit the timer after the draw and snapshot the live member tiles
+    /// and the joining unit's media before any media callbacks.
+    fn finish_join(&mut self, unit: u64, time: u32, ids: &[u32]) -> (Vec<EeHerdPoint>, EeHerdUnit);
     fn set_graze(&mut self, u: u64, t: u32);
     fn draw(&mut self) -> f32;
     fn game_time(&mut self) -> i32;
@@ -669,9 +670,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `AddUnit`: an animal joins (unchecked once the herd has tiles, else if `CanTake` accepts it); the area is made
     /// again when it is adult or the territory small.
-    pub fn add_unit(&mut self, unit: u64) -> bool {
-        let mut tiles = Vec::new();
-        let Some((u, continent)) = self.h.admit(unit, self.f) else { return false };
+    pub(super) fn join(&mut self, unit: u64, (u, continent): (EeHerdUnit, u16)) {
         if u.growth != 1.0 {
             self.f().mNumYoung = self.f().mNumYoung.wrapping_add(1);
         }
@@ -681,18 +680,13 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let graze_time = u.graze_time;
         let a = self.animal();
         let now = self.h.game_time();
-        if now >= 0 {
+        let time = if now >= 0 {
             let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
-            self.h.set_graze(unit, (now as i32).wrapping_add(r) as u32);
+            now.wrapping_add(r) as u32
         } else {
-            self.h.set_graze(unit, graze_time.wrapping_add(a.mMinGrazeTime as u32));
-        }
-        for i in (0..self.unit_count()).rev() {
-            let p = self.unit_at(i);
-            let t = self.h.unit(p);
-            tiles.push(EeHerdPoint::new(t.tile_x, t.tile_y));
-        }
-        let u = self.h.unit(unit);
+            graze_time.wrapping_add(a.mMinGrazeTime as u32)
+        };
+        let (tiles, u) = self.h.finish_join(unit, time, &self.f.mLists.units);
         self.set_unit_media(u.model, u.unit_id);
         let b = self.f().mBounds2;
         if u.growth == 1.0 || (b.mRight.wrapping_sub(b.mLeft) <= 4 && b.mBottom.wrapping_sub(b.mTop) <= 4) {
@@ -701,13 +695,11 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if self.h.unit(unit).regrowing {
             self.f().mState = 10;
         }
-        true
     }
 
     /// `HandleUnitHit`: a predator strikes back one time in four at an attacker it can hurt, else the animal flees;
     /// its last attacker is forgotten.
-    pub fn handle_unit_hit(&mut self, unit: u64) {
-        let u = self.h.unit(unit);
+    pub(super) fn handle_unit_hit(&mut self, unit: u64, u: EeHerdUnit) {
         let attacker = u.last_attacker;
         let herd = u.herd;
         let herd_animal = if herd == self.h.this() { self.f.mAnimal } else { u.herd_animal.expect("live herd fields") };
@@ -723,7 +715,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `Attack`: an attack goal per unit, from the last.
-    fn attack(&mut self, target: u64, units: &[u64]) {
+    pub(super) fn attack(&mut self, target: u64, units: &[u64]) {
         for &u in units.iter().rev() {
             self.h.goal_attack(u, target);
         }
@@ -1009,20 +1001,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let b = self.f().mBounds2;
         let y = self.h.random_long(0, b.mBottom.wrapping_sub(b.mTop));
         EeHerdPoint::new(px, b.mTop.wrapping_add(y))
-    }
-
-    /// `AttackBack`: the hit animal (or the whole herd) attacks its last attacker when it can hurt it.
-    pub fn attack_back(&mut self, unit: u64, all: bool) {
-        let u = self.h.unit(unit);
-        let attacker = u.last_attacker;
-        if attacker == 0 || u.attack <= 0 {
-            return;
-        }
-        if !self.h.can_damage(attacker, u.ammo_type) {
-            return;
-        }
-        let units = if all { self.units() } else { vec![unit] };
-        self.attack(attacker, &units);
     }
 
     /// `FollowNearestHerd`: the herd surrounds the animal nearest its leader in the nearest other herd of another,
