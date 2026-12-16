@@ -310,26 +310,6 @@ impl Rast {
     pub(crate) fn set_culling(self, mode: u32) {
         self.dx7().set_culling(mode);
     }
-    /// The 3D scene's render states (`scene`) set on the rasterizer, for a draw of the 3D scene still made by the
-    /// old UI's 2D path (the effects' screen lines): it draws in the states the scene's draws set, as when the two
-    /// shared GE's record.
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) fn set_scene_states(self) {
-        let s = scene(|s| s.clone());
-        self.update_dx7(|d| {
-            d.set_lighting(s.lighting, self.screen);
-            d.set_fog(s.fog_state, self.screen);
-            d.set_blending(s.blending.0, s.blending.1, self.screen);
-            d.set_z_buffer(s.z_buffer, self.screen);
-            d.set_z_compare(s.z_compare, self.screen);
-            d.set_alpha_testing(s.alpha_testing, self.screen);
-            d.set_alpha_testing_compare_state(s.alpha_compare, self.screen);
-            d.set_alpha_testing_ref_value(s.alpha_ref, self.screen);
-            d.set_shading_color_source(s.shading_color_source, self.screen);
-            d.set_color_keying(s.color_keying, self.screen);
-            d.set_culling(s.culling);
-        });
-    }
     /// `ClearZBuffer(z, rectangle)`.
     pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {
         self.dx7().clear_z(clear_rect(rectangle), z, self.screen);

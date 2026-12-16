@@ -281,16 +281,6 @@ impl EeDx7Rasterizer {
         host(owner as *mut c_void, op, obj, a, b)
     }
 
-    /// The base's object.
-    pub(crate) fn base(&self) -> *mut EeGeRasterizer {
-        self.base
-    }
-
-    /// The DX7 record of screen `screen`, for one draw call.
-    pub(crate) fn record(&mut self, screen: u32) -> *mut ScreenState {
-        self.screens[screen as usize].as_mut()
-    }
-
     fn ge_screen(&self, screen: u32) -> &EeGeRastScreen {
         // SAFETY: `self.base` is live and `screen` is one of its screens
         unsafe { (*self.base).screen(screen) }
@@ -536,11 +526,6 @@ impl EeDx7Rasterizer {
     }
 
     // ---- transforms, target, viewport ----------------------------------------------------------------------------------
-
-    /// `Set2DMode`.
-    pub(crate) fn set_2d_mode(&mut self, screen: u32) -> i32 {
-        raster::set_2d_mode(&mut RawGx, &mut self.screens[screen as usize])
-    }
 
     /// `Set3DMode`: the camera view (y and z swapped after the camera's inverse) and the perspective or orthographic
     /// projection of the screen's viewport.

@@ -143,6 +143,16 @@ pub fn record_placement_lines(lines: &[ee_render::gfx::raster::EeGfxScreenLine],
     let _ = (lines, start_u, end_u);
 }
 
+/// An effect's screen line (the raster table's `screen_line`: the marching order's line), from `from` to `to` in the
+/// scene viewport's pixels, fading from `opacity0` to `opacity1`, drawn now through `Pass::World2d`.
+pub fn record_effect_line(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
+    #[cfg(not(test))]
+    live::record_effect_line([x0, y0], [x1, y1], (opacity0, opacity1));
+    #[cfg(test)]
+    let _ = (x0, y0, x1, y1, opacity0, opacity1);
+    0
+}
+
 /// R3.7 in-world 2D floating label (unit labels + queue 3 `EEE3DGoal` text, `Pass::World2d`).
 pub fn record_label(
     text: &[u8],
@@ -569,6 +579,17 @@ mod live {
                     tex,
                 );
             }
+        });
+        crate::rts::frame::flush_world2d();
+    }
+
+    pub(super) fn record_effect_line(start: [f32; 2], end: [f32; 2], opacity: (f32, f32)) {
+        let r_ = rast::frame_viewport().view_rectangle;
+        let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
+        with_renderer(|r| {
+            let Some(frame) = r.frame_mut() else { return };
+            frame.world2d.viewport = Some(pixels);
+            frame.world2d.push_effect_line(start, end, opacity);
         });
         crate::rts::frame::flush_world2d();
     }
