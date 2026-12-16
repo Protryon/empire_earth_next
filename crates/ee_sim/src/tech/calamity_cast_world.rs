@@ -128,18 +128,6 @@ impl<'a> Cast<'a> {
         }
     }
 
-    /// Outermost CanCastAt record (kind zero). The caller's point is independent
-    /// of the integer map tile and must retain its exact floating point bits.
-    fn capture_record(&self, at: &[f32; 3], args: &EeCalamityCast, result: i32) -> super::capture_rec::Bytes {
-        let mut r = super::capture_rec::Bytes::default();
-        r.i32(0).i32(self.class.kind.into()).u32(self.ids[0]);
-        for v in at {
-            r.f32(*v);
-        }
-        r.u32(args.x).u32(args.y).u32(args.check.into()).u32(self.ids[1]).i32(result.into());
-        r
-    }
-
     pub(crate) fn valid_target(&mut self) -> bool {
         // Fire and plague use the contagion functor's unit set.
         if cc::targets_by_functor(self.class.kind) {
@@ -259,7 +247,7 @@ impl<'a> Cast<'a> {
         let result = can_cast_at(&mut self, &args);
         let recording = &self.world.shared.recording;
         if outermost && recording.active() {
-            let r = self.capture_record(at, &args, result);
+            let r = CastRecord::Direct.bytes(self.class.kind, self.ids, at, &args, result);
             recording.commit(super::capture_rec::tag(b"CCAS"), &r.0);
         }
         self.world.shared.environment.calamities.cast_depth.fetch_sub(1, Ordering::Relaxed);
@@ -267,10 +255,287 @@ impl<'a> Cast<'a> {
     }
 }
 
+/// CCAS uses the same payload for a direct check and its sweep record.
+/// Keep the point separate from the tile to preserve the original float bits.
+enum CastRecord {
+    Direct,
+    Sweep,
+}
+
+impl CastRecord {
+    fn bytes(
+        self,
+        class: i32,
+        ids: [u32; 2],
+        at: &[f32; 3],
+        args: &EeCalamityCast,
+        result: i32,
+    ) -> super::capture_rec::Bytes {
+        let mut r = super::capture_rec::Bytes::default();
+        r.i32(match self {
+            Self::Direct => 0,
+            Self::Sweep => 1,
+        })
+        .i32(class.into())
+        .u32(ids[0]);
+        for v in at {
+            r.f32(*v);
+        }
+        r.u32(args.x).u32(args.y).u32(args.check.into()).u32(ids[1]).i32(result.into());
+        r
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Participant {
+    handle: u64,
+    complex: u64,
+    tile: [i32; 2],
+}
+
+fn living_units(world: &World, first: u64) -> impl Iterator<Item = &Unit> {
+    std::iter::successors(rec::unit_in(world, first), move |u| world.units().get(u.rts.mNext?))
+        .filter(|u| u.unit.mComplexUnit.is_some() && u.unit.mHitPoints > 0)
+}
+
+fn participants(world: &World, first: u64) -> [Option<Participant>; 4] {
+    let mut living = living_units(world, first).map(|u| Participant {
+        handle: u.as_handle(),
+        complex: world.units().handle_of_opt(u.unit.mComplexUnit),
+        tile: [u.rts.mTileX, u.rts.mTileY],
+    });
+    std::array::from_fn(|_| living.next())
+}
+
+struct Probe {
+    units: [u64; 2],
+    tile: [i32; 2],
+    check: bool,
+}
+
+impl Probe {
+    fn run(self, world: &World, class: &ClassSnapshot, recording: &crate::app::capture::Recording) {
+        let [caster, target] = self.units;
+        let [x, y] = self.tile;
+        let at = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
+        let coords = self.tile.map(|v| v as u32);
+        let result =
+            Cast::prepare(world, [class.handle, caster, target]).map_or(1, |cast| cast.check(&at, coords, self.check));
+        // Cast::check emits the direct record first, including for nature.
+        let ids = self.units.map(|u| rec::unit_in(world, u).map_or(u32::MAX, |u| u.rts.mUnitID));
+        let args = EeCalamityCast { x: coords[0], y: coords[1], check: self.check, ..class.cast };
+        let r = CastRecord::Sweep.bytes(class.kind, ids, &at, &args, result);
+        recording.commit(super::capture_rec::tag(b"CCAS"), &r.0);
+    }
+}
+
+/// Each player casts at six points with four targets. Repeat the first
+/// two enemy checks without cost checks and probe nature for global classes.
+fn probes(
+    size: i32,
+    own: [Option<Participant>; 4],
+    other: [Option<Participant>; 4],
+    global: bool,
+    mut visit: impl FnMut(Probe),
+) {
+    let Some(caster) = own[0] else { return };
+    let center = [size / 2, size / 2];
+    let [x, y] = caster.tile;
+    let points = [
+        caster.tile,
+        other[0].map_or(center, |u| u.tile),
+        center,
+        [x + 3, y - 2],
+        other[3].map_or([1, size / 2], |u| u.tile),
+        [size + 5, size + 5],
+    ];
+    let targets = [None, other[0], own[0], own[1]].map(|u| u.map_or(0, |v| v.handle));
+    for (i, tile) in points.into_iter().enumerate() {
+        for (t, target) in targets.into_iter().enumerate() {
+            let units = [caster.complex, target];
+            visit(Probe { units, tile, check: true });
+            if t == 1 && i < 2 {
+                visit(Probe { units, tile, check: false });
+            }
+            if t == 0 && global {
+                visit(Probe { units: [0, 0], tile, check: true });
+            }
+        }
+    }
+}
+
+/// The five-minute CCAS sweep follows the published roster, which can
+/// differ from the installed slots during loading.
+pub fn capture_sweep(world: &World, db: &super::calamity_record::Calamities) {
+    if !db.loaded() {
+        return;
+    }
+    let Some(view) = WorldView::from_world(world) else { return };
+    let Some(map) = view.map() else { return };
+    let size = map.size() as i32;
+    let players: Vec<_> = (1..view.num_players() as usize)
+        .map(|p| view.player(p).map(|pl| participants(world, pl.player().objects.mFirstUnit.raw() as u64)))
+        .collect();
+    for row in 0..db.class_count() {
+        let Some(class) = db.class(ClassKey::Index(row)).filter(|c| c.handle != 0) else { continue };
+        let global = cc::target_kind(class.kind) == cc::EE_CALAMITY_TARGET_GLOBAL;
+        for (player, other) in players.iter().zip(players.iter().cycle().skip(1)) {
+            if let (Some(own), Some(other)) = (player, other) {
+                probes(size, *own, *other, global, |probe| probe.run(world, &class, &db.recording));
+            }
+        }
+    }
+}
+
+/// The active --calamities exercise begins at slot two, unlike the
+/// five-minute checks. Preserve the initial slot count and class order,
+/// but resolve both live units again after every Start callback.
+pub struct CastSweep {
+    rows: std::iter::StepBy<std::ops::Range<u32>>,
+    count: Option<usize>,
+    class: u32,
+    kind: u32,
+    slots: std::ops::Range<usize>,
+}
+
+impl CastSweep {
+    pub fn new(sweep_index: i32) -> Self {
+        let first = (sweep_index % 8) as u32;
+        Self { rows: (first..64).step_by(8), count: None, class: 0, kind: cc::EE_CALAMITY_TARGET_NONE, slots: 0..0 }
+    }
+
+    fn next(
+        &mut self,
+        world: &World,
+        db: &super::calamity_record::Calamities,
+    ) -> Option<super::calamity_record::CastOrder> {
+        use super::calamity_record::{CastOrder, CastTarget};
+        let view = WorldView::from_world(world)?;
+        let n = *self.count.get_or_insert_with(|| view.num_players() as usize);
+        let living = |slot| living_units(world, view.player(slot)?.player().objects.mFirstUnit.raw() as u64).next();
+        loop {
+            for p in self.slots.by_ref() {
+                let next = if p + 1 < n { p + 1 } else { 2 };
+                let (Some(player), Some(caster), Some(target)) = (view.player(p), living(p), living(next)) else {
+                    continue;
+                };
+                let target = match self.kind {
+                    cc::EE_CALAMITY_TARGET_UNIT => CastTarget::Unit(target.rts.mUnitID),
+                    cc::EE_CALAMITY_TARGET_LOCATION => CastTarget::Location(target.rts.mTileX, target.rts.mTileY),
+                    cc::EE_CALAMITY_TARGET_GLOBAL => CastTarget::Global,
+                    _ => continue,
+                };
+                return Some(CastOrder { class: self.class, caster: caster.rts.mUnitID, player: player.id(), target });
+            }
+            let row = self.rows.next()?;
+            let Some(class) = db.class(ClassKey::Index(row)).filter(|c| c.handle != 0) else { continue };
+            self.class = row;
+            self.kind = cc::target_kind(class.kind);
+            self.slots = 2..n;
+        }
+    }
+
+    /// Even rejected orders can produce capture records. Continue with
+    /// the next candidate after returning control to the output driver.
+    pub fn advance(&mut self, world: &mut World, db: &super::calamity_record::Calamities) -> bool {
+        let Some(order) = self.next(world, db) else { return false };
+        order.issue(world);
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tech::calamity_update::kind;
+
+    #[test]
+    fn sweep_keeps_linked_caster_and_target_distinct_and_repeats_checks_in_place() {
+        let caster = Participant { handle: 3, complex: 4, tile: [2, 1] };
+        let enemy = Participant { handle: 7, complex: 8, tile: [8, 9] };
+        let mut checks = Vec::new();
+        probes(40, [Some(caster), None, None, None], [Some(enemy), None, None, None], true, |p| {
+            checks.push((p.units, p.tile, p.check))
+        });
+        assert_eq!(checks.len(), 32);
+        assert_eq!(checks[0], ([4, 0], [2, 1], true));
+        assert_eq!(checks[1], ([0, 0], [2, 1], true));
+        assert_eq!(checks[2], ([4, 7], [2, 1], true));
+        assert_eq!(checks[3], ([4, 7], [2, 1], false));
+        assert_eq!(checks[4], ([4, 3], [2, 1], true));
+        assert_eq!(checks[9], ([4, 7], [8, 9], false));
+        assert_eq!(checks[17], ([4, 0], [5, -1], true));
+        assert_eq!(checks[22], ([4, 0], [1, 20], true));
+        assert_eq!(checks[31], ([4, 0], [45, 45], true));
+    }
+
+    #[test]
+    fn sweep_writes_direct_then_sweep_with_the_same_signed_tile_and_missing_ids() {
+        use crate::app::capture::{record_bytes, tests::recorded_on};
+        let world = World::new();
+        let fields = cc::EeCalamityClassFields { mClassEnum: kind::CLOAKING, ..Default::default() };
+        let class = ClassSnapshot::read(8, &fields);
+        let db = &world.shared.environment.calamities;
+        db.replace_classes(vec![Some(class)]);
+        let bytes = recorded_on("CCAS", world.shared.recording.clone(), |_| {
+            Probe { tile: [4, -2], units: [0, 0], check: true }.run(&world, &class, &db.recording);
+        });
+        let expected = [0, 1].map(|record| {
+            let words = [
+                record,
+                kind::CLOAKING as u32,
+                u32::MAX,
+                4.5f32.to_bits(),
+                (-1.5f32).to_bits(),
+                0,
+                4,
+                (-2i32) as u32,
+                1,
+                u32::MAX,
+                0,
+            ];
+            record_bytes(
+                u32::from_le_bytes(*b"CCAS"),
+                &words.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>(),
+            )
+        });
+        assert_eq!(bytes, expected.concat());
+    }
+
+    #[test]
+    fn cast_sweep_wraps_at_slot_two_and_rereads_surviving_units() {
+        use crate::units::player_objects::UnitPtrHandle;
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player};
+        let mut world = World::new();
+        let mut header = FakeWorld::default();
+        header.rts.mNumPlayers = 4;
+        let (first, h) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (second, h2) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        for (slot, id, handle) in [(2, first, h), (3, second, h2)] {
+            let unit = world.units_mut().get_mut(id).unwrap();
+            unit.rts.mUnitID = slot as u32 + 40;
+            unit.unit.mHitPoints = 10;
+            unit.unit.mComplexUnit = Some(id);
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = slot as u32;
+            player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            header.rts.mPlayers[slot] = std::ptr::from_ref(player.as_ref()).cast_mut().cast();
+            world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
+        }
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        let fields = cc::EeCalamityClassFields { mClassEnum: kind::CLOAKING, ..Default::default() };
+        let class = ClassSnapshot::read(8, &fields);
+        let env = world.shared.environment.clone();
+        let db = &env.calamities;
+        db.replace_classes(vec![None, Some(class)]);
+        assert!(CastSweep::new(0).next(&world, db).is_none());
+        let mut sweep = CastSweep::new(9);
+        let first_order = sweep.next(&world, db).unwrap();
+        assert_eq!((first_order.caster, first_order.player, first_order.class), (42, 2, 1));
+        world.units_mut().get_mut(second).unwrap().rts.mUnitID = 55;
+        assert_eq!(sweep.next(&world, db).unwrap().caster, 55);
+        assert!(sweep.next(&world, db).is_none());
+    }
 
     #[test]
     fn diagonal_extent_requires_all_four_tiles_and_rejects_wrapped_edges() {
@@ -329,7 +594,7 @@ mod tests {
             2,
         ];
         assert_eq!(
-            host.capture_record(&[10.5, 21.125, -0.0], &args, 2).0,
+            CastRecord::Direct.bytes(host.class.kind, host.ids, &[10.5, 21.125, -0.0], &args, 2).0,
             expected.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>()
         );
         assert_eq!(
