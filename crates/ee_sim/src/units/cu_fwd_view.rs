@@ -636,7 +636,7 @@ impl OwnedLiveUnit<'_> {
         })
     }
     fn cloaked_enemy(&self) -> bool {
-        crate::units::uu_reads::cloaked_enemy(self.unit)
+        crate::units::uu_reads::cloaked_enemy(self.owner, self.unit)
     }
     pub(super) fn current(&self) -> bool {
         let local = self.owner.inspect(|w| super::cu_view::LocalOwnership.resolve(w, self.unit));

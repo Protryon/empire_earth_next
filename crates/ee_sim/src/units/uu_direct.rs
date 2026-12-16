@@ -60,13 +60,13 @@ pub fn find_next_free_tile(owner: &dyn GameWorld, unit: u64, target: u64, io: &m
 }
 
 /// `EEIsWithinReachOf`.
-pub fn within_reach_of(point: [f32; 3], unit: u64, target: u64) -> bool {
-    game!(ffi::within_reach(unit, target, Some(point)))
+pub fn within_reach_of(owner: &dyn GameWorld, point: [f32; 3], unit: u64, target: u64) -> bool {
+    game!(ffi::within_reach(owner, unit, target, Some(point)))
 }
 
 /// `EEIsWithinReach(unit, target)` (from the unit's own position).
-pub fn within_reach(unit: u64, target: u64) -> bool {
-    game!(ffi::within_reach(unit, target, None))
+pub fn within_reach(owner: &dyn GameWorld, unit: u64, target: u64) -> bool {
+    game!(ffi::within_reach(owner, unit, target, None))
 }
 
 /// `EEGetPathLengthTo(unit, tile, limit, walls)` (the tile's update dropped).
@@ -101,17 +101,14 @@ pub fn tiles_around(
 
 /// `EEPickTileNear`.
 pub fn pick_tile_near(
-    owner: Option<&dyn GameWorld>,
+    owner: &dyn GameWorld,
     tiles: &[Tile],
     unit: u64,
     container: u64,
     ignore_blocked_line: bool,
     io: &mut [f32; 3],
 ) -> bool {
-    game!(match owner {
-        Some(owner) => ffi::pick_tile_near_in(owner, tiles, (unit, container), ignore_blocked_line, io),
-        None => ffi::pick_tile_near(tiles, unit, container, ignore_blocked_line, io),
-    })
+    game!(ffi::pick_tile_near_in(owner, tiles, (unit, container), ignore_blocked_line, io))
 }
 
 /// `EEGetFootprintTiles` (into an empty list).

@@ -164,11 +164,6 @@ pub fn is_corner_blocked_in(owner: &dyn GameWorld, [x1, y1]: Tile, [x2, y2]: Til
     r
 }
 
-/// `EEIsCornerBlocked` (23).
-pub fn ee_units_uu_is_corner_blocked(x1: i32, y1: i32, x2: i32, y2: i32) -> u8 {
-    u8::from(is_corner_blocked_in(&crate::astar::world_view::RegisteredWorld, [x1, y1], [x2, y2]))
-}
-
 /// `EEGetBlockRing` (21; `square`: `EEGetSquareBlockRing`, 22) on `tiles` (cleared unless `append`).
 #[allow(clippy::too_many_arguments)]
 pub fn block_ring(
@@ -331,11 +326,6 @@ pub fn player_units_of_type_in(owner: &dyn GameWorld, unit_type: i32, index: i32
         n.i(unit_type.into()).i(index.into()).ids(ids[..before].iter().copied()).i(count.into()).ids(ids.into_iter());
     }
     count
-}
-
-/// `EEGetPlayerUnitsOfType` (40): appended to `units`; their number.
-pub fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) -> i32 {
-    player_units_of_type_in(&crate::astar::world_view::RegisteredWorld, unit_type, index, units)
 }
 
 /// Use the utility's initial unit read for both its inputs and its replay id.
@@ -611,20 +601,6 @@ pub(crate) fn pick_tile_near_in(
     found
 }
 
-/// `EEPickTileNear` (7): `io` as [`ee_units_uu_find_place_on_tile`]'s.
-///
-/// # Safety
-/// `EEPickTileNear` (7): `io` (the location) gets the spot's x and y (its z stays).
-pub(crate) fn pick_tile_near(
-    tiles: &[Tile],
-    unit: u64,
-    container: u64,
-    ignore_blocked_line: bool,
-    io: &mut [f32; 3],
-) -> bool {
-    pick_tile_near_in(&crate::astar::world_view::RegisteredWorld, tiles, (unit, container), ignore_blocked_line, io)
-}
-
 /// Safe `EEFindPlacement` (10) over Rust values.
 pub fn find_placement_of_in(
     owner: &dyn GameWorld,
@@ -812,10 +788,6 @@ pub fn wall_spot_in(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32
     found
 }
 
-pub fn wall_spot(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    wall_spot_in(&crate::astar::world_view::RegisteredWorld, unit, target, io)
-}
-
 /// `EEGetAttackPart`.
 pub fn ee_units_uu_attack_part(unit: u64, target: u64) -> u64 {
     uu_spots::attack_part(&mut Game, unit, target)
@@ -887,9 +859,9 @@ pub fn heading_between(recording: &crate::app::capture::Recording, from: [f32; 3
 }
 
 /// `EEIsWithinReach` (`at` None, 60) and `EEIsWithinReachOf` (61).
-pub fn within_reach(unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
+pub fn within_reach(owner: &dyn GameWorld, unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
     // Resolve the worker in the same borrow that starts the capture.
-    let (session, position, ids) = super::uu_cases::read_records(|view| {
+    let (session, position, ids) = super::uu_cases::read_records_in(owner, |view| {
         (
             Session::from_world(view.0),
             at.is_none().then(|| super::unit_geom::position_of_in(view.0, unit)),
@@ -901,7 +873,7 @@ pub fn within_reach(unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
         n.p(p);
     }
     n.i(ids[0]).i(ids[1]);
-    let r = uu_world::within_reach_from(&mut Game, unit, target, at, position);
+    let r = uu_world::within_reach_from(&mut Scoped(owner), unit, target, at, position);
     n.b(r);
     r
 }
