@@ -88,7 +88,7 @@ impl<'a> Session<'a> {
         if self.stream.is_none() {
             return Vec::new();
         }
-        units.iter().map(|&u| unit_id_in(world, u) as u32).collect()
+        unit_ids_in(world, units)
     }
 
     /// Pure geometry can run before registration, on a standalone recording,
@@ -230,16 +230,6 @@ impl<'a> Note<'a> {
         self
     }
 
-    /// Resolve handles in the same session as the search, releasing the
-    /// world before writing to the note.
-    #[cfg(not(test))]
-    pub(crate) fn us_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, units: &[u64]) -> &Self {
-        if self.on {
-            self.ids(unit_ids(owner, units).into_iter());
-        }
-        self
-    }
-
     /// Encode the original prefix, count and full output in word order.
     pub(super) fn appended(&self, ids: Vec<u32>, before: usize, count: i32) {
         if !self.on {
@@ -325,13 +315,8 @@ pub(crate) fn unit_id_in(w: &crate::World, unit: u64) -> i64 {
     super::rec::unit_in(w, unit).map_or(-2, |record| i64::from(record.rts.mUnitID))
 }
 
-/// A missing handle uses the low word of -2, including null list nodes.
-#[cfg(not(test))]
-fn unit_ids(owner: &dyn crate::world::game_hooks::GameWorld, units: &[u64]) -> Vec<u32> {
-    if units.is_empty() {
-        return Vec::new();
-    }
-    owner.inspect(|w| units.iter().map(|&u| unit_id_in(w, u) as u32).collect())
+pub(super) fn unit_ids_in(world: &crate::World, units: &[u64]) -> Vec<u32> {
+    units.iter().map(|&u| unit_id_in(world, u) as u32).collect()
 }
 
 // the unit tests' world: handles are ids, every tile empty
