@@ -59,7 +59,8 @@ impl Power {
 
 /// The first entry grants a power. Removing an uncounted type leaves -1,
 /// and the final zero stays visible until all power callbacks return.
-fn transition(state: &mut EeUnitsPlayerWonders, kind: i32, add: bool) -> bool {
+fn transition(state: &mut EeUnitsPlayerWonders, unit: &EeUnitsPlayerUnit, add: bool) -> bool {
+    let kind = unit.unit_type as i32;
     if add {
         match state.counts.get_mut(&kind) {
             Some(n) => {
@@ -106,7 +107,7 @@ impl Change {
         let u = crate::units::player_views::unit_info(world, self.unit);
         let kind = u.unit_type as i32;
         let state = &mut world.player_by_handle_mut(player).expect("wonder owner").fields.mWonderState;
-        if !transition(state, kind, self.add) {
+        if !transition(state, &u, self.add) {
             return None;
         }
         let power = Power::of(&u, self.add);
@@ -223,7 +224,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 }
                 let u = self.unit(unit);
                 let kind = u.unit_type as i32;
-                if self.wonders(|w| transition(w, kind, add)) {
+                if self.wonders(|w| transition(w, &u, add)) {
                     self.fixture_power(owner, Power::of(&u, add));
                     if !add {
                         self.wonders(|w| w.counts.remove(&kind));

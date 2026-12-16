@@ -30,7 +30,7 @@ impl MediaRelease {
     }
     pub fn resume(&mut self, store: &mut ScenarioStore) -> Option<EeScenarioUnitClassMedia> {
         let media = &mut store.manager_mut(self.manager)?.data.mUnitClassMedia.items;
-        let slots = self.slots.get_or_insert_with(|| 0..media.len());
+        let slots = self.slots.get_or_insert(0..media.len());
         if let Some(entry) = slots.find_map(|i| media.get(i).copied()) {
             return Some(entry);
         }
