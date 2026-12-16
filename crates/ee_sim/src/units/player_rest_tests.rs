@@ -577,15 +577,26 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         let owner: &dyn GameWorld = &session;
         let mut host = World { tech_load_result: status, ..Default::default() };
         let before = owner.inspect(|w| w.tech().tree_fields(replacement).mEndEpoch);
-        TechTreeReload::run_with(owner, &mut host, player, false, |handle| {
-            assert_eq!(handle, player);
-            owner.update(|w| {
-                assert_eq!(w.tech().tree_fields(tree).mPlayer.raw() as u64, player);
-                let p = w.player_by_handle_mut(handle).unwrap();
-                assert_eq!(p.fields.mPopulationLimitBonus, 0);
-                p.objects.mTechnologies = Some(replacement);
-            });
-        });
+        let mut reload = TechTreeReload::new(player, false);
+        let mut refreshed = false;
+        loop {
+            let work = owner.update(|world| reload.advance(world));
+            match reload.apply_with(&mut host, work) {
+                ReloadProgress::Continue => {}
+                ReloadProgress::Finished => break,
+                ReloadProgress::RefreshPurchased => {
+                    assert!(!refreshed);
+                    refreshed = true;
+                    owner.update(|w| {
+                        assert_eq!(w.tech().tree_fields(tree).mPlayer.raw() as u64, player);
+                        let p = w.player_by_handle_mut(player).unwrap();
+                        assert_eq!(p.fields.mPopulationLimitBonus, 0);
+                        p.objects.mTechnologies = Some(replacement);
+                    });
+                }
+            }
+        }
+        assert!(refreshed);
         assert_eq!(host.saved_tree, Some(tree));
         assert_eq!(host.loaded_tree, Some(replacement));
         assert_eq!(host.refs, [('t', 0), ('u', 0)]);
@@ -677,7 +688,6 @@ fn a_herd_dies_from_its_last_unit() {
 #[test]
 fn media_report_owns_player_lines_and_walks_only_pooled_units_in_reverse() {
     use crate::ids::{ClassId, PlayerId};
-    use crate::units::player::PlayerQuery;
     use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let class = ClassId::new(7);
@@ -700,8 +710,8 @@ fn media_report_owns_player_lines_and_walks_only_pooled_units_in_reverse() {
         u.rts.mUnitID = id;
         world.units_mut().insert(u, id != 2);
     }
-    assert!(CaptureMedia { players: &players, leaks: false }.read(&world, 0).leaks.is_empty());
-    let report = CaptureMedia { players: &players, leaks: true }.read(&world, 0);
+    assert!(MediaReport::capture(&world, players, false).leaks.is_empty());
+    let report = MediaReport::capture(&world, players, true);
     drop(world);
     assert!(report.players[0].is_none());
     assert_eq!(report.leaks.iter().map(|row| row.id).collect::<Vec<_>>(), [3, 1]);
