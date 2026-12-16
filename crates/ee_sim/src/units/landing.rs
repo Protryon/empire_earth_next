@@ -111,12 +111,6 @@ pub fn find_landing_point_in(owner: &dyn crate::world::game_hooks::GameWorld, un
     find_landing_point(&mut |x, y| crate::units::uu_host::can_get_to(unit, x, y), [l[0], l[1]], target);
 }
 
-/// `EEFindLandingPoint(unit, ioTarget)` (EEWheel.cpp's forwarder).
-#[cfg(not(test))]
-pub fn ee_units_find_landing_point(unit: u64, target: &mut [f32; 3]) {
-    find_landing_point_in(&crate::astar::world_view::RegisteredWorld, unit, target);
-}
-
 #[cfg(not(test))]
 struct Ahead<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,

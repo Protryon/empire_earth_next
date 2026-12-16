@@ -1040,7 +1040,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     }
-    let side = host_ops::gate_side(me_ptr, s, map.handle(), x, y);
+    let side = host_ops::gate_side(g.world_owner(), me_ptr, s, map.handle(), x, y);
     if side == 0 {
         trace_cmd(&g, s, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y);
         return result(l, CANNOT_PLACE, 0, 0);
@@ -1823,7 +1823,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
             let mut five: [(i32, i32); 5] = [(0, 0); 5];
             s.with(|st| five.copy_from_slice(&st.tiles[a + m..a + m + 5]));
             let tiles: [[i32; 2]; 5] = five.map(|(x, y)| [x, y]);
-            level = crate::units::ucn_noted::tiles_level(&tiles);
+            level = crate::units::ucn_noted::tiles_level(input.owner, &tiles);
             m += 1;
         }
         let (pa, pb) = s.with(|st| (st.tiles[a], st.tiles[b]));
