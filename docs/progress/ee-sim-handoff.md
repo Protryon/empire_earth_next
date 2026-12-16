@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 89, 2026-12-16. Code checkpoint `c71ccbba30`. Fetch `origin/rust`
+Round 90, 2026-12-16. Code checkpoint `103caae1a7`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -91,6 +91,7 @@ removed from the count before measuring round 65.
 | 87 (`d86d3dc4f3`) | 0 | 0 | 0 | 0 | 0 |
 | 88 (`182056db73`) | 0 | 0 | 0 | 0 | 0 |
 | 89 (`c71ccbba30`) | 0 | 0 | 0 | 0 | 0 |
+| 90 (`103caae1a7`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -482,6 +483,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 87 | 719 | 386 | 1,105 | 1,592 |
 | 88 | 675 | 359 | 1,034 | 1,588 |
 | 89 | 633 | 342 | 975 | 1,564 |
+| 90 | 589 | 322 | 911 | 1,542 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -638,6 +640,25 @@ the resource ran out. Editor list operations use the borrowed scenario
 store, with fresh lookups after callbacks. Path repair, carrier state,
 retaliation and unit creation all gained borrowed phases.
 
+## Round 90
+
+The compiler found 64 fewer direct sites. Game selection readers pass
+their owner explicitly. The two existing game session entry points in
+`ee_game/src/sim_world.rs` remain the only implicit World sites in that
+crate. The UI owns pending dialog messages and the simulation no longer
+uses a scenario arena to retain them.
+
+Production debits follow the linked computer controller. Public resource
+operations still follow the player kind. Prices, income and debits use
+the same account within each transaction. Contagion management selects
+its victim and prepares the tick together. The standalone single-victim
+API still runs both phases, releasing the borrow before effects.
+
+Flight, gathering, preview placement, movement and selection now keep
+their records together through each uninterrupted decision. In particular
+the carrier can change after a filtering callback. Resolve the current
+links before issuing the order.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -698,6 +719,14 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 90 evidence.** At 103caae1a7 the Linux release build, Rust gate (8,831 passed,
+seven ignored), 25 isolation and replay tests, Windows x64 cross-target
+Clippy, safety checks and WON coverage passed. The live tour, two-AI
+and LAN games, all 28 scenarios, 9,358 editor lines and 686-tick reload
+passed. Units on seeds 2 through 7 plus scenario, effects, groups and
+oracle on seed 2 matched 636 golden digests and 232 additional round 80
+digests. All six tech cost streams matched.
 
 **Round 89 evidence.** Linux release, 3,936 simulation and isolation
 tests (one ignored), Linux simulation Clippy, Windows x64 cross-target
