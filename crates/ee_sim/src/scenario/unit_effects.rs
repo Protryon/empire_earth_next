@@ -280,7 +280,7 @@ mod live {
     use crate::units::{cu_body::game::Game, cu_misc};
 
     use super::RenameTarget;
-    use crate::scenario::group_orders::{assemble_group, clear_group_goal, plan_group, GroupOrders, Members};
+    use crate::scenario::group_orders::{assemble_group, GroupOrders, GroupTask, Members};
     use ee_base::math::types::Ge3DPoint;
 
     fn stance_group<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, id: u32) {
@@ -408,10 +408,7 @@ mod live {
         }
         fn explore(&mut self, id: u32) {
             stance_group(self, id);
-            let state = self.ctx.run_state_mut().expect("effect run");
-            clear_group_goal(self.scene.owner(), state);
-            state.mGroupGoal = crate::units::goal_calls::explore_in(self.scene.owner(), true);
-            plan_group(self.scene.owner(), state, crate::units::group::EE_ACTION_FIND_UNEXPLORED_AREA);
+            self.plan_group(GroupTask::Explore);
         }
         fn set_unit_stance(&mut self, id: u32, stance: Stance) {
             if self.scene.view.is_none() || (matches!(stance, Stance::Behavior(_)) && self.ctx.run_mut().is_none()) {
@@ -438,8 +435,7 @@ mod live {
             stance_group(self, id);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.mGroupGoal = crate::units::goal_calls::patrol_in(self.scene.owner(), true, patrol.to_raw(), target);
-            clear_group_goal(self.scene.owner(), state);
-            plan_group(self.scene.owner(), state, crate::units::group::EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
+            self.plan_group(GroupTask::Patrol);
         }
         fn change_unit_attribute(&mut self, id: Option<u32>, change: AttributeChange) {
             if self.scene.view.is_none() {

@@ -2415,7 +2415,7 @@ pub fn set_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool) {
     order_goal(h, g, goal, queued, None);
 }
 
-pub(super) fn install_goal<H: GroupHost>(world: &mut World, g: G, goal: u64, queued: bool, action: Option<i32>) {
+pub(crate) fn install_goal<H: GroupHost>(world: &mut World, g: G, goal: u64, queued: bool, action: Option<i32>) {
     let together = H::goal_moves_together(world, goal);
     GroupOrder {
         group: raw_of(g),
