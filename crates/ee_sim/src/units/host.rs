@@ -803,12 +803,8 @@ pub mod game {
             )
         }
         fn unit_order_build(&mut self, unit: u32, target: u32) {
-            let (unit, target) = self.live_pair(unit, target);
-            crate::units::cu_cargo::order_repair(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                target,
-            )
+            crate::units::cu_cargo::RepairOrder::Build { unit, target }
+                .issue(&mut crate::units::cu_body::game::Game::for_owner(self.owner));
         }
         fn unit_start_action(&mut self, unit: u32, action: i32) {
             uh::unit_start_action(&mut UhGame(self.owner), unit, action)
@@ -966,12 +962,10 @@ pub mod game {
             );
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
-            // SAFETY: the unit takes the goal the host created
-            crate::units::ag_host::queue_goal(
+            crate::units::goals::queue_and_refresh(
                 self.owner,
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-                goal.as_ptr() as usize as u64,
-                queue as i32,
+                UnitQueries::order(unit),
+                crate::units::goals::QueueEntry { index: queue as i32 as usize, goal: goal.as_ptr() as usize as u64 },
             )
         }
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
@@ -1002,11 +996,7 @@ pub mod game {
                 .unwrap_or(0)
         }
         fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
-            crate::units::goals::clear_queue_in(
-                self.owner,
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-                queue as usize,
-            );
+            crate::units::goals::clear_order_queue(self.owner, unit, queue as usize);
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {
             use crate::units::host_fwd::p;
@@ -1028,21 +1018,26 @@ pub mod game {
             (unit, QueueCommand::Refresh).commit_for(self.owner);
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
-            crate::units::cu_world::clear_build_targets(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-            )
+            use crate::units::{
+                cu_world::{drain_build_targets, BuildQueueStep},
+                step::StepUnit,
+            };
+            drain_build_targets(self.owner, StepUnit::Live(unit), BuildQueueStep::Start);
         }
         fn unit_action_changed(&mut self, unit: u32) {
-            let (complex, class) = UnitQueries::order(unit)
-                .inspect_target_for(self.owner, |order| (order.handle, order.class(order.handle)));
-            crate::units::uck_kinds::game::action_for_owner(self.owner, class, complex);
+            UnitQueries::order(unit)
+                .inspect_target_for(self.owner, |order| {
+                    crate::units::uck_kinds::ActionChange::for_unit(order.world, order.handle)
+                })
+                .deliver(self.owner);
         }
         fn unit_halt(&mut self, unit: u32) {
-            crate::units::cu_misc::halt(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-            )
+            use crate::units::{
+                cu_world::{drain_build_targets, BuildQueueStep},
+                step::StepUnit,
+            };
+            let handle = drain_build_targets(self.owner, StepUnit::Live(unit), BuildQueueStep::Start);
+            crate::units::cu_misc::finish_halt(&mut crate::units::cu_body::game::Game::for_owner(self.owner), handle);
         }
         fn unit_load_traits(&mut self, unit: u32) -> u8 {
             UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.load_traits())

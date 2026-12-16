@@ -67,6 +67,7 @@ impl ResearchProperties {
 }
 
 pub enum OrderAction {
+    Linked(i64),
     Explicit(i64),
     GarrisonLoad,
 }
@@ -74,7 +75,7 @@ pub enum OrderAction {
 impl OrderAction {
     pub(super) fn resolve(self, max_velocity: impl FnOnce() -> f32) -> i64 {
         match self {
-            Self::Explicit(action) => action,
+            Self::Explicit(action) | Self::Linked(action) => action,
             Self::GarrisonLoad if max_velocity() > 0.0 => ACTION_PREPARE_TO_MOVE,
             Self::GarrisonLoad => ACTION_PICKED_UP_LOADABLE_UNITS,
         }
@@ -88,10 +89,7 @@ pub trait ResearchQueries {
 }
 
 pub trait UnitOrders {
-    fn start_linked_action(&mut self, id: u32, action: i64);
-    fn linked_action_changed(&mut self, id: u32);
     fn start_unit_action(&mut self, id: u32, action: OrderAction);
-    fn unit_action_changed(&mut self, id: u32);
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64;
     fn add_build_target(&mut self, id: u32, target: u32);
     fn order_repair(&mut self, id: u32, target: u32);
@@ -185,14 +183,12 @@ pub fn unit_add_build_target<H: UhHost + ?Sized>(h: &mut H, unit: u32, target: u
 /// `ee_units_host_unit_order_repair`: the repair ordered, the unit idle.
 pub fn unit_order_repair<H: UhHost + ?Sized>(h: &mut H, unit: u32, target: u32) {
     h.order_repair(unit, target);
-    h.start_linked_action(unit, 5000);
-    h.linked_action_changed(unit);
+    h.start_unit_action(unit, OrderAction::Linked(5000));
 }
 
 /// `ee_units_host_unit_start_action`
 pub fn unit_start_action<H: UhHost + ?Sized>(h: &mut H, unit: u32, action: i32) {
     h.start_unit_action(unit, OrderAction::Explicit(i64::from(action)));
-    h.unit_action_changed(unit);
 }
 
 /// `ee_units_host_patrol_new_lone`: a lone patrol group with the point, registered with the player.
@@ -442,7 +438,6 @@ pub fn garrison_rally_load<H: UhHost + ?Sized>(h: &mut H, garrison: u32) -> u64 
     }
     h.set_goal(garrison, load);
     h.start_unit_action(garrison, OrderAction::GarrisonLoad);
-    h.unit_action_changed(garrison);
     h.goal_clone(load)
 }
 

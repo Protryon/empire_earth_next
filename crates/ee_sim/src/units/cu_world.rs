@@ -1062,14 +1062,21 @@ impl crate::units::step::UnitStep<'_> {
 /// Keep the front linked through its destructor and resume only on the
 /// original builder, even if the address is reused by the callback.
 #[cfg(not(test))]
-fn drain_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, mut action: BuildQueueStep) {
-    let owner = h.world_owner();
+pub(super) fn drain_build_targets(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    mut builder: super::step::StepUnit,
+    mut action: BuildQueueStep,
+) -> u64 {
     use super::step::{StepUnit, UnitStep};
-    let mut builder = StepUnit::Handle(unit);
-    while let Some((id, last)) = UnitStep::for_owner(owner, builder, |step| {
-        let id = step.key?;
-        Some((id, step.drain_targets(action)?))
-    }) {
+    let mut original = None;
+    loop {
+        let (unit, pending) = UnitStep::for_owner(owner, builder, |step| {
+            let handle = step.handle;
+            let pending = step.key.and_then(|id| step.drain_targets(action).map(|last| (id, last)));
+            (handle, pending)
+        });
+        let handle = *original.get_or_insert(unit);
+        let Some((id, last)) = pending else { return handle };
         builder = StepUnit::Retained(id);
         last.finish(owner);
         action = BuildQueueStep::RemoveFront;
@@ -1085,11 +1092,17 @@ fn drain_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, mut step: Build
 }
 
 pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    #[cfg(test)]
     drain_build_targets(h, unit, BuildQueueStep::Start);
+    #[cfg(not(test))]
+    drain_build_targets(h.world_owner(), super::step::StepUnit::Handle(unit), BuildQueueStep::Start);
 }
 
 pub(super) fn clear_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    #[cfg(test)]
     drain_build_targets(h, unit, BuildQueueStep::ResetProduction);
+    #[cfg(not(test))]
+    drain_build_targets(h.world_owner(), super::step::StepUnit::Handle(unit), BuildQueueStep::ResetProduction);
 }
 
 /// A detached list still owns each peer reference. We can unlink its
