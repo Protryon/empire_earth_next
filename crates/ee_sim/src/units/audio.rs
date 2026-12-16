@@ -209,6 +209,7 @@ pub struct Cue {
 }
 
 impl Cue {
+    #[cfg(not(test))]
     pub(crate) fn new(world: &crate::World, handle: u64) -> Self {
         Self { handle, catalog: world.shared.sounds.clone() }
     }

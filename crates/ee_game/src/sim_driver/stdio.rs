@@ -3,6 +3,7 @@
 //! handles. Keep writes and redirection on the same CRT there.
 
 use std::ffi::CString;
+#[cfg(any(unix, not(test)))]
 use std::io::Write as _;
 
 /// A NUL-ended copy of the text (any NUL in it dropped).

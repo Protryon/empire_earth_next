@@ -158,13 +158,12 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     assert_eq!(media_b, Some(FoundationMedia { player: 0, kind: 77 }));
     assert!((&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
 
-    // TakeImage + restore_model_in in world A leaves world B's identically numbered doppelganger untouched.
+    // TakeImage + ModelRepair in world A leaves world B's identically numbered doppelganger untouched.
     let taken_a = TakeImage.commit_in(&owner_a, dop_raw);
     assert_eq!(taken_a.model, Some(101));
     assert_eq!((&owner_b as &dyn GameWorld).inspect(|w| w.doppelganger(did_b).unwrap().complex.mModel.raw()), 202);
 
-    let placed_a =
-        restore_model_in(&owner_a, dop_raw, 101, || true, |_| Some(GraphicObjectHandle::from_raw(555)), |_| 10);
+    let placed_a = ModelRepair { dop: dop_raw, model: GraphicObjectHandle::from_raw(555) }.place(&owner_a, Some(10));
     assert_eq!(placed_a, Some((false, 4, 7)));
     assert_eq!(
         (&owner_a as &dyn GameWorld).inspect(|w| {
