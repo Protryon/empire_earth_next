@@ -1004,6 +1004,19 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
     changed.then_some(c)
 }
 
+/// Scenario capture requests exactly GetChecksum(3). The base unit adds
+/// zero, and only a live complex kind contributes its tile and physics
+/// fields. Goal and area callbacks are outside this flag set.
+pub(crate) fn tile_physics_checksum(world: &crate::World, unit: u64) -> u32 {
+    use super::cu_records::{RecordChecksums, RecordQuery};
+    let Some(source) = super::rec::unit_in(world, unit) else { return 0 };
+    if source.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        return 0;
+    }
+    let [tile, physics] = RecordChecksums(3).resolve(world, unit);
+    tile.wrapping_add(physics)
+}
+
 /// The first two checksum flags only inspect record fields. Keep their
 /// wrapping sums separate so the store can check both in a single walk.
 pub(super) fn record_checksums(flags: u32, mut read: impl FnMut(Query) -> i64) -> [u32; 2] {

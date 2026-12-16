@@ -392,13 +392,7 @@ fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
             speed += 0.1f32;
             h.set_game_speed(speed);
         }
-        5 => {
-            if h.dialog_idle() {
-                h.end_cinematic();
-            } else {
-                h.timed_not_run();
-            }
-        }
+        5 => h.end_after_dialogue(),
         6 => {
             h.set_ambient_weather(e.mIsOn);
         }

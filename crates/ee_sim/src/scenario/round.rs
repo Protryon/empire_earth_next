@@ -10,11 +10,6 @@ use crate::ids::ScenarioElementId;
 
 pub const TRIGGER_INTERVAL: f32 = 500.0;
 
-/// Run a manager-only edit. Release the borrow before a game or UI call.
-pub trait ManagerState {
-    fn edit_manager<R>(&mut self, edit: impl FnOnce(&mut ScenarioManager) -> R) -> R;
-}
-
 /// Resume a round at the next numeric position. The count is fixed, but the
 /// IDs, clock and timed queue must be read again after every gameplay call.
 pub(super) struct TriggerRound {
@@ -318,15 +313,6 @@ impl<'w, G> EeScenarioRoundHost<'w, G> {
         self.difficulty.expect("trigger evaluation during update")
     }
 }
-impl<G> ManagerState for EeScenarioRoundHost<'_, G> {
-    fn edit_manager<R>(&mut self, edit: impl FnOnce(&mut ScenarioManager) -> R) -> R {
-        let manager = self.manager;
-        self.scene
-            .owner()
-            .update(|world| edit(world.scenario_mut().manager_mut(manager).expect("live scenario manager")))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

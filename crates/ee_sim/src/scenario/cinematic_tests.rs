@@ -2,19 +2,16 @@
 
 use super::*;
 use crate::scenario::fields::EeScenarioTriggerFields;
-use crate::scenario::{
-    lists::ScenarioElementKind,
-    store::{ScenarioManager, ScenarioStore},
-};
+use crate::scenario::{lists::ScenarioElementKind, store::ScenarioManager};
 struct Fixture {
-    store: ScenarioStore,
+    world: crate::World,
     id: crate::ids::ScenarioManagerId,
 }
 impl Default for Fixture {
     fn default() -> Self {
-        let mut store = ScenarioStore::new();
-        let id = store.new_manager();
-        Self { store, id }
+        let mut world = crate::World::new();
+        let id = world.scenario_mut().new_manager();
+        Self { world, id }
     }
 }
 #[derive(Default)]
@@ -37,7 +34,7 @@ enum Action {
 use Action::*;
 impl Log {
     fn manager(&mut self) -> &mut ScenarioManager {
-        self.fixture.store.manager_mut(self.fixture.id).unwrap()
+        self.fixture.world.scenario_mut().manager_mut(self.fixture.id).unwrap()
     }
 }
 impl Cinematic for Log {
@@ -51,14 +48,13 @@ impl Cinematic for Log {
     fn latency(&mut self, ms: u32) {
         self.log.push(Latency(ms))
     }
-    fn delay_timers(&mut self, shift: i32) {
-        delay_timers(&mut self.fixture.store, self.fixture.id, shift);
+    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R) -> R {
+        step(&mut Transition::new(&mut self.fixture.world, self.fixture.id, None))
     }
     fn post_hide(&mut self) {}
     fn num_players(&mut self) -> u32 {
         self.players
     }
-    fn delay_wonders(&mut self, _index: u32, _elapsed: i32) {}
     fn letterbox_out(&mut self) {}
     fn restore_camera(&mut self) {
         let f = self.manager().fields;
@@ -87,12 +83,6 @@ impl Cinematic for Log {
     }
     fn letterbox_in(&mut self) {}
 }
-impl ManagerState for Log {
-    fn edit_manager<R>(&mut self, edit: impl FnOnce(&mut ScenarioManager) -> R) -> R {
-        edit(self.manager())
-    }
-}
-
 #[test]
 fn an_end_outside_a_cinematic_changes_nothing() {
     let mut l = Log::default();
@@ -109,7 +99,7 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     l.manager().fields.mSavedZoom = 0.5;
     l.cinematic = true;
     let mut mk = |f: EeScenarioTriggerFields| {
-        let store = &mut l.fixture.store;
+        let store = l.fixture.world.scenario_mut();
         let id = store.new_element(ScenarioElementKind::Triggers);
         store.element_mut(id).unwrap().as_trigger_mut().unwrap().mFields = f;
         id
@@ -131,7 +121,16 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     assert_eq!(
         triggers
             .iter()
-            .map(|&id| l.fixture.store.element(id).unwrap().as_trigger().unwrap().mFields.mConditionStartTime)
+            .map(|&id| l
+                .fixture
+                .world
+                .scenario()
+                .element(id)
+                .unwrap()
+                .as_trigger()
+                .unwrap()
+                .mFields
+                .mConditionStartTime)
             .collect::<Vec<_>>(),
         vec![100 + 8_500 + 3_000, 100, 100]
     );
@@ -161,15 +160,20 @@ fn a_start_unselects_every_player_but_nature() {
     assert_eq!(l.manager().fields.mSavedCameraMode, 4);
 }
 
+fn published_player(player: &crate::world::Player) -> crate::world::view_tests::FakeWorld {
+    let mut scene = crate::world::view_tests::FakeWorld::default();
+    scene.rts.mPlayers[1] = player.as_handle() as *mut _;
+    scene.rts.mNumPlayers = 2;
+    scene
+}
+
 #[test]
 fn a_human_plays_unless_observing() {
     let mut world = crate::World::new();
-    let mut scene = crate::world::view_tests::FakeWorld::default();
     let mut player = Box::new(crate::world::Player::new());
     player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
     let id = crate::ids::PlayerId::new(1).unwrap();
-    scene.rts.mPlayers[1] = player.as_handle() as *mut _;
-    scene.rts.mNumPlayers = 2;
+    let scene = published_player(&player);
     let view = crate::world::WorldView::fixture(&scene);
     assert!(!human_playing(&world, view));
     world.set_player(id, player);
@@ -179,4 +183,39 @@ fn a_human_plays_unless_observing() {
     world.player_mut(id).unwrap().rts.mObserverMode = false;
     let _removed = world.take_player(id);
     assert!(!human_playing(&world, view));
+}
+
+#[test]
+fn deferred_end_rearms_the_effect_without_starting_the_transition() {
+    let mut log = Log { cinematic: true, ..Default::default() };
+    let id = log.fixture.world.scenario_mut().new_element(ScenarioElementKind::Effects);
+    let m = log.manager();
+    m.lists.list_mut(ScenarioElementKind::Effects).push(id);
+    m.timed.add(0, 10, true);
+    m.timed.entries[0].mHasRun = true;
+    end_after_dialogue(&mut log, Some(id));
+    assert!(!log.manager().timed.entries[0].mHasRun);
+    assert!(log.log.is_empty());
+}
+
+#[test]
+fn cinematic_cleanup_uses_published_wonders_and_preserves_other_messages() {
+    use crate::units::player_lists::PlayerList;
+    let mut fixture = Fixture::default();
+    let world = &mut fixture.world;
+    let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists.get_or_insert_with(Default::default)[PlayerList::Wonders].push(handle);
+    let scene = published_player(&player);
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    let m = world.scenario_mut().manager_mut(fixture.id).unwrap();
+    m.fields.mCinematicStartTime = 50.;
+    m.messages.resize(2);
+    m.messages.items[1].mFields.mIsCinematic = true;
+    let view = crate::world::WorldView::fixture(&scene);
+    Transition::new(world, fixture.id, Some(view)).finish_messages(13);
+    let m = world.scenario().manager(fixture.id).unwrap();
+    assert_eq!(m.fields.mCinematicStartTime, 0.);
+    assert_eq!(m.messages.items.len(), 1);
+    assert_eq!(world.units().get(unit).unwrap().complex.mCloaked, 13);
 }

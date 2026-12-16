@@ -91,17 +91,18 @@ fn destroy(store: &mut ScenarioStore, manager: ScenarioManagerId) {
     store.remove_manager(manager);
 }
 
-pub fn set_timed_has_run<H: super::round::ManagerState>(
-    h: &mut H,
-    effect: Option<crate::ids::ScenarioElementId>,
+/// A pending dialogue re-arms the first matching timed entry, using its
+/// current index even after earlier effects have reordered the list.
+pub(super) fn set_timed_has_run(
+    manager: &mut super::store::ScenarioManager,
+    effect: Option<ScenarioElementId>,
     flag: bool,
 ) {
-    h.edit_manager(|m| {
-        let effects = m.lists.list(super::lists::ScenarioElementKind::Effects);
-        let index = effect.and_then(|id| effects.iter().position(|e| *e == id)).map(|i| i as u32);
-        m.timed.set_has_run(index, flag)
-    });
+    let effects = manager.lists.list(super::lists::ScenarioElementKind::Effects);
+    let index = effect.and_then(|id| effects.iter().position(|e| *e == id)).map(|i| i as u32);
+    manager.timed.set_has_run(index, flag);
 }
+
 /// `MoveCameraToStart`: the camera one step from the line's start towards the scenario's start (`mStartX`,
 /// `mStartY`), the step `(mZoom + 0.5) * gSideScrollSpeed`.
 pub fn move_camera_to_start(

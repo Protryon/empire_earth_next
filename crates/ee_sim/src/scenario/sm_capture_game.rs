@@ -96,16 +96,6 @@ impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
     fn restore_checksum(&mut self, sum: u32) {
         G::restore_checksum(sum);
     }
-    fn placed_after(&mut self, previous: Option<u64>) -> std::ops::ControlFlow<u32, u64> {
-        // Only effect_world walks placements, after resolving the live manager.
-        self.scene.owner().inspect(|world| super::world_views::capture_placed_after(world, previous))
-    }
-    fn unit_checksum(&mut self, unit: u64) -> u32 {
-        crate::units::unit_calls::game::checksum(self.scene.owner(), unit, 3) as u32
-    }
-    fn find_unit(&mut self, id: u32) -> u64 {
-        self.scene.saved_unit(id as i32, |_, unit| unit)
-    }
     fn clock(&mut self) -> sm_capture::CaptureClock {
         super::world_views::capture_clock(self.scene.view, || {
             G::camera().map_or((0, 0), |camera| (camera.path_progress)(&camera.session.camera))
