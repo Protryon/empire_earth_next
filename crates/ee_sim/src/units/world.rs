@@ -411,13 +411,12 @@ pub trait GatheringHost: WorldHost + GatherHost {
     /// the tree's `RegrowForest(unit)`
     fn regrow(&mut self, resource: u64, unit: u64);
     /// the work timer of the resource's gathering (the stats' gather time, variant-scaled but for stone)
-    fn work_timer(&mut self, unit: u64, resource: u64);
+    fn work_timer(&mut self, unit: u64, resource: u64, cycle: GatherCycle);
     /// the unit's player's epoch has high-tech tools; its `ReleaseFireEffect()`; the mining beam to the resource
     /// (the unit's fire effect)
     fn prepare_tools(&mut self, unit: u64) -> bool;
-    fn mining_beam(&mut self, unit: u64, resource: u64);
     /// Set the gathered type, then face the resource for a land citizen.
-    fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>);
+    fn adopt_resource(&mut self, unit: u64, work: AdoptResource);
     /// the naval citizen class's `FindResourceOfKind(unit, fish, fish, its sight times 5, the fish's type, ...)`
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64;
     /// Capture the controller and stream together, drawing only after facing the resource.
@@ -431,18 +430,58 @@ pub(super) enum Facing {
     Square { x: i32, y: i32, size: i32 },
 }
 
-/// The animation and beam callbacks have finished. Use the resource's live
-/// footprint when setting the carried type. Projection and turning run later.
-pub(super) struct AdoptResource {
-    pub kind: i32,
-    pub face: Option<u64>,
+/// Resolve the live resource after animation and tool release. The mining
+/// effect is queued before changing the carried type. Turning runs later.
+pub struct AdoptResource {
+    pub(super) kind: i32,
+    pub(super) face: Option<u64>,
+    pub(super) beam: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GatherCycle {
+    Begin,
+    Repeat,
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn gather_timer(mut self, resource: u64, cycle: GatherCycle) {
+        use super::dop_records::RecordUpdate;
+        super::goal_split::GatherTime::start(self.world, self.handle, resource);
+        if cycle == GatherCycle::Begin {
+            self.drop_path();
+            super::gather::ResetPath(None).apply(self.world, self.handle);
+            self.halt_goal(6);
+        }
+    }
 }
 
 impl crate::units::dop_records::RecordUpdate for AdoptResource {
     type Output = Option<Facing>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
         use crate::units::cu_records::{ClassField, Query};
+        if self.beam {
+            use crate::world::effects::{EffectPlace, EffectRequest};
+            let resource = self.face.expect("ore gathering faces the resource");
+            let [x, y, z] = super::unit_geom::position_of_in(world, resource);
+            let graphic_effect = world
+                .shared
+                .graphic_effects
+                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32)
+                as u64;
+            world.emit_effect(EffectRequest {
+                graphic_effect,
+                place: EffectPlace::UnitToPoint {
+                    unit,
+                    at: ee_base::math::types::Ge3DPoint { x, y, z },
+                    goal_index: 0,
+                },
+            });
+        }
         if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
+            if self.beam {
+                u.complex.mFireEffect.mValue = 0;
+            }
             u.unit.mResourceType = self.kind as u32;
         }
         let target = self.face?;
@@ -482,6 +521,7 @@ fn on_land(category: i32) -> bool {
 /// effect released, a mining beam for ore), the resource type, facing it, the work timer, the gatherer stopped
 pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
     let r = h.harvest(unit, resource);
+    let mut beam = false;
     if r.worker_category == CATEGORY_NAVAL_CITIZEN {
         h.set_animation(unit, 0xb);
     } else if on_land(r.category) {
@@ -495,18 +535,20 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
             }
             RESOURCE_STONE | RESOURCE_GOLD | RESOURCE_IRON => {
                 h.set_animation(unit, 9);
-                if h.prepare_tools(unit) {
-                    h.mining_beam(unit, resource);
-                }
+                beam = h.prepare_tools(unit);
             }
             _ => {}
         }
     }
-    h.adopt_resource(unit, r.resource_type, (r.worker_category != CATEGORY_NAVAL_CITIZEN).then_some(resource));
-    h.work_timer(unit, resource);
-    h.drop_path(unit);
-    h.reset_active_path(unit, None);
-    h.halt(unit, 6);
+    h.adopt_resource(
+        unit,
+        AdoptResource {
+            kind: r.resource_type,
+            face: (r.worker_category != CATEGORY_NAVAL_CITIZEN).then_some(resource),
+            beam,
+        },
+    );
+    h.work_timer(unit, resource, GatherCycle::Begin);
 }
 
 /// 0x62410b `Work`: one gathering tick: a living resource but a farm is hit with the gatherer's attack, else one unit
@@ -532,7 +574,7 @@ pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
     if h.build_unit(resource).is_tree {
         h.regrow(resource, unit);
     }
-    h.work_timer(unit, resource);
+    h.work_timer(unit, resource, GatherCycle::Repeat);
 }
 
 /// 0x624250 `SearchNavalResource`'s world part: 0 idle (no resource, or a computer player's farm), 1 another fish
@@ -589,8 +631,13 @@ mod gathering_tests {
         fn regrow(&mut self, resource: u64, _unit: u64) {
             self.log.push(format!("regrow {resource:x}"));
         }
-        fn work_timer(&mut self, unit: u64, resource: u64) {
+        fn work_timer(&mut self, unit: u64, resource: u64, cycle: GatherCycle) {
             self.log.push(format!("timer {unit:x} {resource:x}"));
+            if cycle == GatherCycle::Begin {
+                crate::units::rust_goal::GoalHost::drop_path(self, unit);
+                self.reset_active_path(unit, None);
+                self.halt(unit, 6);
+            }
         }
         fn prepare_tools(&mut self, unit: u64) -> bool {
             if self.knobs.get("tools").copied().unwrap_or(0) == 0 {
@@ -599,10 +646,11 @@ mod gathering_tests {
             self.log.push(format!("release {unit:x}"));
             true
         }
-        fn mining_beam(&mut self, unit: u64, resource: u64) {
-            self.log.push(format!("beam {unit:x} {resource:x}"));
-        }
-        fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>) {
+        fn adopt_resource(&mut self, unit: u64, work: AdoptResource) {
+            let AdoptResource { kind: resource_type, face, beam } = work;
+            if beam {
+                self.log.push(format!("beam {unit:x} {:x}", face.unwrap()));
+            }
             self.log.push(format!("type {unit:x} {resource_type}"));
             if let Some(target) = face {
                 crate::units::build::BuildHost::face_target(self, unit, target);
@@ -641,7 +689,7 @@ mod gathering_tests {
         resource.rts.mTileX = -3;
         resource.rts.mTileY = 13;
         let (_, target) = world.units_mut().insert(resource, false);
-        let adopt = |world: &mut crate::World, face| AdoptResource { kind: -1, face }.apply(world, unit);
+        let adopt = |world: &mut crate::World, face| AdoptResource { kind: -1, face, beam: false }.apply(world, unit);
         assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Point(target)));
         assert_eq!(world.units().get(id).unwrap().unit.mResourceType, u32::MAX);
         let mut c = crate::world::unit_class::UnitClass::new();
@@ -666,6 +714,33 @@ mod gathering_tests {
         let u = world.units().get(id).unwrap();
         assert_eq!(u.unit.mResourceAmount, 8);
         assert_eq!(u.complex.mLastResource, Some(old));
+    }
+
+    #[test]
+    fn only_the_first_work_timer_stops_motion_and_resets_path_attempts() {
+        use crate::units::step::UnitStep;
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(crate::units::gather::GOAL_GATHER, false, 0);
+        world.goals_mut().get_mut(goal).unwrap().path_attempts = 4;
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.complex.mActiveGoal = Some(goal);
+        worker.complex.mVelocity = 2.5;
+        worker.complex.mCurrentPhysicsAction = 17;
+        worker.complex.mWorkTimer = 5;
+        let (id, unit) = world.units_mut().insert(worker, true);
+        let mut target = Box::new(crate::world::Unit::new(false));
+        target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        target.unit.mResourceType = RESOURCE_STONE as u32;
+        let (_, resource) = world.units_mut().insert(target, false);
+        UnitStep::for_tick(&mut world, unit).gather_timer(resource, GatherCycle::Repeat);
+        let fields = &world.units().get(id).unwrap().complex;
+        assert_eq!((fields.mWorkTimer, fields.mVelocity, fields.mCurrentPhysicsAction), (0, 2.5, 17));
+        assert_eq!(world.goals().get(goal).unwrap().path_attempts, 4);
+        UnitStep::for_tick(&mut world, unit).gather_timer(resource, GatherCycle::Begin);
+        let fields = &world.units().get(id).unwrap().complex;
+        assert_eq!((fields.mVelocity, fields.mCurrentPhysicsAction), (0., 6));
+        assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
     }
 
     #[test]

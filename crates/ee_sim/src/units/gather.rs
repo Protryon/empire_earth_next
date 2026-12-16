@@ -317,7 +317,7 @@ pub trait GatherHost: BuildHost {
     /// the unit's `SetGatheredResource(resource)`
     fn set_gathered(&mut self, unit: u64, resource: u64);
     /// `HasGatherRoom(unit, resource)`
-    fn gather_room(&mut self, unit: u64, resource: u64) -> bool;
+    fn gather_room(&mut self, unit: u64, resource: u64, arrival: Option<Arrival>) -> bool;
     /// the unit's last waypoint's location
     fn last_waypoint(&mut self, unit: u64) -> [f32; 3];
     /// `EEIsWithinReachOf(point, unit, resource)`; the storage's inner radius times sqrt 2 (2D) holds the point
@@ -534,23 +534,50 @@ fn arrive(goal: u64, unit: u64, host: &mut dyn GatherHost) {
     let x = ru.tile_x as f32 + half;
     let y = ru.tile_y as f32 + half;
     host.set_gathered(unit, 0);
-    let at = host.build_unit(unit).location;
-    let dy = at[1] - y;
-    let dx = at[0] - x;
-    let distance = dx * dx + dy * dy;
-    if host.gather_room(unit, r) {
-        let wa = state(host, goal).waiting_area;
-        let start = distance <= WAIT_RANGE_SQUARED || {
-            let dy = wa[1] - y;
-            let dx = wa[0] - x;
-            distance < dx * dx + dy * dy
-        };
-        if start {
-            host.start_action(unit, ACTION_MOVE_TO_RESOURCE);
-            return;
-        }
+    if host.gather_room(unit, r, Some(Arrival { goal, center: [x, y] })) {
+        host.start_action(unit, ACTION_MOVE_TO_RESOURCE);
     }
-    Edit::Wait.apply_for(host, goal);
+}
+
+/// The centre belongs to the resource selected before the reference
+/// change. Read the worker and waiting area only after it returns.
+#[derive(Clone, Copy)]
+pub struct Arrival {
+    goal: u64,
+    center: [f32; 2],
+}
+
+impl Arrival {
+    fn near(self, at: [f32; 3], waiting: [f32; 3]) -> bool {
+        let [x, y] = self.center;
+        let distance = |point: [f32; 3]| {
+            let dy = point[1] - y;
+            let dx = point[0] - x;
+            dx * dx + dy * dy
+        };
+        let here = distance(at);
+        here <= WAIT_RANGE_SQUARED || here < distance(waiting)
+    }
+
+    pub(super) fn approach(self, world: &mut crate::World, worker: u64, resource: u64) -> bool {
+        let at = if worker == 0 {
+            [0.; 3]
+        } else {
+            let u = crate::world::UnitView::from_world_handle(world, worker).expect("a unit handle");
+            if u.is_complex() {
+                u.location()
+            } else {
+                [0.; 3]
+            }
+        };
+        if super::step::UnitStep::for_tick(world, resource).has_gather_room(worker)
+            && self.near(at, state_in(world, self.goal).waiting_area)
+        {
+            return true;
+        }
+        Edit::Wait.apply_in(world.goals_mut(), self.goal);
+        false
+    }
 }
 
 /// `Step`: the current command's handler.
@@ -700,7 +727,7 @@ fn evaluate_state(g: Gather, unit: u64, event: i64, host: &mut dyn GatherHost) -
             x == i64::from(um_floor(g.waiting_area[0])) && y == i64::from(um_floor(g.waiting_area[1]))
         }
         TRIGGER_RESOURCE_TARGET_IS_TREE => r != 0 && host.build_unit(r).resource_type == RESOURCE_WOOD,
-        TRIGGER_OPEN_POSITION_AVAILABLE => host.gather_room(unit, r),
+        TRIGGER_OPEN_POSITION_AVAILABLE => host.gather_room(unit, r, None),
         TRIGGER_IM_A_FARMER => r != 0 && host.build_unit(r).unit_type == UNIT_TYPE_FARM,
         TRIGGER_FARM_NOT_FOUND => true,
         TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA => host.at_resource_spot(unit, r),
@@ -1224,8 +1251,14 @@ mod tests {
         fn set_gathered(&mut self, u: u64, r: u64) {
             self.log.push(format!("gathered {u:x} {r:x}"));
         }
-        fn gather_room(&mut self, _u: u64, _r: u64) -> bool {
-            knob(self, "room") != 0
+        fn gather_room(&mut self, u: u64, _r: u64, arrival: Option<Arrival>) -> bool {
+            let room = knob(self, "room") != 0;
+            let Some(arrival) = arrival else { return room };
+            if room && arrival.near(self.unit(u).location, get(arrival.goal).waiting_area) {
+                return true;
+            }
+            Edit::Wait.apply(arrival.goal);
+            false
         }
         fn last_waypoint(&mut self, _u: u64) -> [f32; 3] {
             [30.5, 40.5, 0.0]
@@ -1437,6 +1470,29 @@ mod tests {
         step(g, W, &mut w);
         assert_eq!(w.log, ["gathered 200 0", "reset path 200"]);
         destroy(g, &mut w);
+    }
+
+    #[test]
+    fn approaching_a_farm_rechecks_the_waiting_area_after_release() {
+        let mut world = crate::World::new();
+        let class = crate::ids::ClassId::new(3);
+        let mut fields = crate::world::UnitClass::new();
+        fields.fields.mUnitType = UNIT_TYPE_FARM as u32;
+        world.unit_classes_mut().insert(class, fields);
+        let mut farm = Box::new(crate::world::Unit::new(false));
+        farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        farm.unit.mUnitClass = Some(class);
+        let (_, r) = world.units_mut().insert(farm, false);
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (_, unit) = world.units_mut().insert(worker, true);
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let arrival = Arrival { goal, center: [12., 0.] };
+        Edit::WaitingArea([30., 0., 0.]).apply_in(world.goals_mut(), goal);
+        assert!(arrival.approach(&mut world, unit, r));
+        Edit::WaitingArea([15., 0., 0.]).apply_in(world.goals_mut(), goal);
+        assert!(!arrival.approach(&mut world, unit, r));
+        assert!(state_in(&world, goal).waiting);
     }
 
     #[test]
