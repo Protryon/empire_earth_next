@@ -19,6 +19,7 @@ pub enum ObjectEdit<'a> {
     Clear,
     CopyParent(usize),
     Erase(usize),
+    Created(&'a [u32]),
     Rebuild(&'a [i32], &'a EeScenarioObjectFilter),
     FinishRebuild,
 }
@@ -277,6 +278,7 @@ mod tests {
         }
         fn edit_object(&mut self, op: ObjectEdit<'_>) {
             match op {
+                ObjectEdit::Created(_) => unreachable!("creation only runs in effects"),
                 ObjectEdit::Clear => self.list.clear(),
                 ObjectEdit::CopyParent(_) => self.list = self.parent.clone(),
                 ObjectEdit::Erase(b) => {

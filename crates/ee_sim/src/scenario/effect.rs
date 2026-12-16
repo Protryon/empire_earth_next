@@ -335,7 +335,7 @@ fn flare_tile<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i
 }
 
 fn media_effect<H: EffectHost>(h: &mut H, action: &super::media_effects::MediaAction, cinematic: bool) {
-    use super::media_effects::MediaAction;
+    use super::media_effects::{MediaAction, MessageTarget};
     match action {
         MediaAction::PlaySound(filename) => {
             h.play_sound(filename);
@@ -348,7 +348,7 @@ fn media_effect<H: EffectHost>(h: &mut H, action: &super::media_effects::MediaAc
             let list = players(h, *recipients);
             for &p in &list {
                 if p == h.current_player() {
-                    h.dialogue(cinematic);
+                    h.deliver_message(MessageTarget::Dialogue { cinematic });
                 } else {
                     h.display_empty();
                 }
@@ -362,7 +362,7 @@ fn media_effect<H: EffectHost>(h: &mut H, action: &super::media_effects::MediaAc
                     continue;
                 }
                 if *log {
-                    h.chat_log();
+                    h.deliver_message(MessageTarget::Log);
                 } else {
                     h.chat_box();
                 }
