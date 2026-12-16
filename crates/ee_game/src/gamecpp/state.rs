@@ -306,7 +306,14 @@ pub fn ee_gamecpp_state_repair_restorables(
                 super::persist_parts::pch_repair(owner, helper);
             }
             Restorable::Doppelganger(r) => {
-                ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw(), shared);
+                if let Some(repair) = ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw(), shared) {
+                    let handle = repair.handle();
+                    let frames = shared.graphics.lookup(handle).and_then(|row| {
+                        let status = crate::preload_media::graphic_request(&shared.graphics, row, true);
+                        (status == 0).then(|| shared.models.frame(shared.graphics.main(handle as u64), 0).count)
+                    });
+                    repair.finish(owner, frames);
+                }
             }
         }
         i += 1;

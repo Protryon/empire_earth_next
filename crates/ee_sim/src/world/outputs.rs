@@ -78,9 +78,11 @@ pub enum Output {
         load: bool,
     },
     ScenarioSound(std::num::NonZeroUsize),
-    GraphicMedia {
-        request: crate::geom::graphic_store::GraphicRequest,
-        reply: std::sync::Arc<std::sync::OnceLock<i32>>,
+    GraphicMedia(crate::geom::graphic_store::GraphicRequest),
+    SoundMedia {
+        handle: usize,
+        load: bool,
+        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
     },
     #[cfg(test)]
     Researched(i32),
@@ -103,12 +105,17 @@ impl crate::World {
         self.outputs.push(Output::Audio(request));
     }
 
-    pub(crate) fn graphic_request(
+    pub(crate) fn graphic_request(&mut self, request: crate::geom::graphic_store::GraphicRequest) {
+        self.outputs.push(Output::GraphicMedia(request));
+    }
+
+    pub(crate) fn sound_media(
         &mut self,
-        request: crate::geom::graphic_store::GraphicRequest,
-        reply: std::sync::Arc<std::sync::OnceLock<i32>>,
+        handle: usize,
+        load: bool,
+        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
     ) {
-        self.outputs.push(Output::GraphicMedia { request, reply });
+        self.outputs.push(Output::SoundMedia { handle, load, upgrade });
     }
 
     pub(crate) fn request_llm(&mut self, request: crate::ai::llm::LlmRequest) {
