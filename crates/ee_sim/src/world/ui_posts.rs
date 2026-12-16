@@ -17,9 +17,8 @@ pub struct ChatLogEntry {
 }
 
 /// The chat log's display time (`gWorldTable.GetLongValue(kWorldChatLogDisplayTime)`).
-pub fn chat_time() -> u32 {
-    ee_data::tables::ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32)
-        .mLongValue as u32
+pub fn chat_time(data: &ee_data::tables::SimulationData) -> u32 {
+    data.entry(ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32).mLongValue as u32
 }
 
 /// Borrow the producer's bytes only until a live queue is available.
@@ -32,8 +31,13 @@ pub struct ChatMessage<'a> {
 }
 
 impl<'a> ChatMessage<'a> {
-    pub fn announcement(colour: [f32; 3], name: &'a [u8], text: &'a [u8]) -> Self {
-        Self { colour, name, text, time: chat_time().wrapping_mul(2), kind: 0 }
+    pub fn announcement(
+        data: &ee_data::tables::SimulationData,
+        colour: [f32; 3],
+        name: &'a [u8],
+        text: &'a [u8],
+    ) -> Self {
+        Self { colour, name, text, time: chat_time(data).wrapping_mul(2), kind: 0 }
     }
 
     pub fn insurance(colour: [f32; 3], text: &'a [u8]) -> Self {
@@ -292,6 +296,23 @@ mod tests {
         assert!(sim.icon_bar_once());
         assert_eq!(thread.receive(&PlatHost, &scheduler).1.unwrap().message, 0x424);
         scheduler.shutdown(&PlatHost);
+    }
+
+    #[test]
+    fn announcements_use_the_originating_session_even_after_another_world_is_loaded() {
+        let session = |time| {
+            let mut world = crate::World::new();
+            let mut data = ee_data::tables::SimulationData::default();
+            let row = ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as usize;
+            data.world_entries.resize(row + 1, Default::default());
+            data.world_entries[row].mLongValue = time;
+            world.install_data(Arc::new(data));
+            world.shared.clone()
+        };
+        let old = session(4_000);
+        let new = session(9_000);
+        assert_eq!(ChatMessage::announcement(&old.data(), [1.0; 3], b"A", b"won").time, 8_000);
+        assert_eq!(ChatMessage::announcement(&new.data(), [1.0; 3], b"B", b"lost").time, 18_000);
     }
 
     #[test]

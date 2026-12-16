@@ -231,7 +231,7 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
         super::startup::load_sound(path, false)
     }
     fn chat_log(text: &[u8], color: u32) {
-        wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, color, 1);
+        wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, crate::screens::chat_log_ffi::ChatDuration::Fixed(color), 1);
     }
     fn display(text: &[u8]) {
         super::server_direct::display_message(text, false, true);

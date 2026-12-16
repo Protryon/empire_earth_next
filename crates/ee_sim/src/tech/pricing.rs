@@ -1,17 +1,11 @@
 //! Technology and epoch costs. Snapshot the node, roster and producing class together
 //! and release the World before recording prices or following prerequisites.
 use crate::ids::TechNodeId;
+use crate::tech::capture_rec::{tag, Bytes};
+use crate::tech::ffi::ee_tech_epoch_cost_scale;
 use crate::tech::store;
 use crate::tech::tree::{node_cost, EeTechCostInput};
 use ee_data::world_constants::EEWorldConstant as W;
-
-/// `gWorldTable.GetFloatValue(row)`.
-fn world_float(row: W) -> f32 {
-    ee_data::tables::ee_data_world_entry(row as u32).mFloatValue
-}
-
-use crate::tech::capture_rec::{tag, Bytes};
-use crate::tech::ffi::ee_tech_epoch_cost_scale;
 
 fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
     use crate::unit_ids::{EEUnitCategory, EEUnitTypeID};
@@ -60,16 +54,19 @@ impl CostSource {
     fn prepare(self, world: &crate::World) -> PreparedCost {
         let view = crate::world::WorldView::from_world(world);
         let variant_id = view.as_ref().map_or(0, |v| v.game_options().get().mVariant as usize);
-        let variant = (self.product.is_some() || self.epochs_advanced.is_some()).then(|| match &view {
-            Some(_) => ee_data::tables::game_variant(variant_id).expect("active world game variant"),
-            None => ee_data::tables::game_variant(variant_id).unwrap_or(ee_data::tables::EeDataGameVariantFields {
+        let variant = (self.product.is_some() || self.epochs_advanced.is_some()).then(|| {
+            let variant = world.data.game_variant(variant_id);
+            if view.is_some() {
+                return variant.expect("active world game variant");
+            }
+            variant.unwrap_or(ee_data::tables::EeDataGameVariantFields {
                 mEpochCostFactor: 1.0,
                 mFirstEpochCostFactor: 1.0,
                 mSecondEpochCostFactor: 1.0,
                 mCostSetFactor: 1.0,
                 mCostSet: -1,
                 ..Default::default()
-            }),
+            })
         });
         let mut input = EeTechCostInput::default();
         let epoch = self.epochs_advanced.map(|advanced| {
@@ -97,7 +94,7 @@ impl CostSource {
                 input.wonder_epoch_scaled = true;
                 input.epochs_since = self.current_epoch - epoch;
                 // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
-                input.epoch_cost_factor = world_float(W::kWorldUnitEpochCostFactor);
+                input.epoch_cost_factor = world.data.entry(W::kWorldUnitEpochCostFactor as u32).mFloatValue;
             }
             let variant = variant.as_ref().expect("variant for product or epoch");
             // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
@@ -123,11 +120,12 @@ impl CostSource {
             if input.jit {
                 // a deathmatch's (resources 4) or the other games' factor
                 let deathmatch = view.as_ref().is_some_and(|v| v.game_options().get().mResources == 4);
-                input.jit_factor = world_float(if deathmatch {
+                let row = if deathmatch {
                     W::kWorldJitManufacturingCostFactorDeathmatch
                 } else {
                     W::kWorldJitManufacturingCostFactor
-                });
+                };
+                input.jit_factor = world.data.entry(row as u32).mFloatValue;
             }
         }
         PreparedCost {
@@ -226,6 +224,34 @@ mod tests {
             assert_eq!(observed, [(0, 1.0, resource + 1)]);
             assert_eq!(default.calculate(resource, 1.0, |_, _, _| {}), (resource - 1) * 10);
         }
+    }
+
+    #[test]
+    fn epoch_prices_snapshot_the_world_variant_and_keep_the_detached_fallback() {
+        let source = || CostSource {
+            costs: [100; 7],
+            technology: 1,
+            unit_class: 2,
+            product: None,
+            wonder_epoch: None,
+            owner: 0,
+            player_index: 0,
+            current_epoch: 2,
+            epochs_advanced: Some(1),
+        };
+        let mut world = crate::World::new();
+        let fallback = source().prepare(&world);
+        let mut data = ee_data::tables::SimulationData::default();
+        data.variants.push(ee_data::tables::EeDataGameVariantFields {
+            mEpochCostFactor: 2.0,
+            mFirstEpochCostFactor: 0.25,
+            mSecondEpochCostFactor: 0.75,
+            ..Default::default()
+        });
+        world.install_data(std::sync::Arc::new(data));
+        let configured = source().prepare(&world);
+        assert_eq!(fallback.epoch, Some(EpochFactors { advanced: 1, later: 1.0, first: 1.0, second: 1.0 }));
+        assert_eq!(configured.epoch, Some(EpochFactors { advanced: 1, later: 2.0, first: 0.25, second: 0.75 }));
     }
 
     #[test]

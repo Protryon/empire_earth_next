@@ -586,12 +586,6 @@ pub fn pack_a4r4g4b4(c: ee_base::records::GeColor) -> u16 {
     ee_data::pixel::pack_float(2, c.red, c.green, c.blue, 1.0) as u16
 }
 
-fn pack_table_color(idx: i32, table_col: u32) -> u16 {
-    let mut c = [0.0f32; 3];
-    ee_data::tables::ee_data_player_color(idx as u32 as usize, table_col, &mut c);
-    ee_data::pixel::pack_float(2, c[0], c[1], c[2], 1.0) as u16
-}
-
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
 fn hides_units([category, unit_type]: [u32; 2], resource: i32) -> bool {
     category == MM_CATEGORY_RESOURCE
@@ -609,15 +603,8 @@ pub enum Dot {
     Unit,
 }
 
-/// Snapshot the class, owner, and complex part together. Resolve palette colours
-/// after returning the borrow, before handing the completed item to the layers.
-pub struct Snapshot {
-    item: EeAppMiniMapItem,
-    index: i32,
-    color: Option<ee_base::records::GeColor>,
-}
-
-impl Snapshot {
+impl EeAppMiniMapItem {
+    /// Snapshot all dot inputs, including the neutral palette, from the same world.
     pub fn read(world: &crate::World, unit: &crate::world::Unit, dot: Dot) -> Option<Self> {
         Self::from_class(world, unit, world.class(unit.unit.mUnitClass?)?, dot)
     }
@@ -656,34 +643,52 @@ impl Snapshot {
                 unit.unit.mResourceType as i32
             }
         };
-        let color = if item.shown {
+        if item.shown {
             let id = unit.rts.mPlayer?;
             // A loading map can refer to a staged owner before its slot is installed.
             let player = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)))?;
             item.player = player.rts.mPlayerID as u16;
             item.flag = i32::from(hides_units([class.mCategory, class.mUnitType], resource));
-            Some(if item.unit { player.objects.mColor } else { player.objects.mShadeColor })
-        } else {
-            None
-        };
-        Some(Self { item, index: class.mMiniMapColor, color })
-    }
-    pub fn finish(self) -> EeAppMiniMapItem {
-        let Self { mut item, index, color } = self;
-        if let Some(color) = color {
             item.color = if item.player == 0 {
-                pack_table_color(index, if item.unit { 1 } else { 2 })
+                let [r, g, b] =
+                    world.data.player_color(class.mMiniMapColor as u32 as usize, if item.unit { 1 } else { 2 });
+                ee_data::pixel::pack_float(2, r, g, b, 1.0) as u16
             } else {
-                pack_a4r4g4b4(color)
+                pack_a4r4g4b4(if item.unit { player.objects.mColor } else { player.objects.mShadeColor })
             };
         }
-        item
+        Some(item)
     }
 }
 
 #[cfg(test)]
 mod resource_tests {
     use super::*;
+    #[test]
+    fn neutral_dots_use_the_world_palette_and_distinct_unit_and_building_shades() {
+        let mut world = crate::World::new();
+        let neutral = crate::ids::PlayerId::new(0).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 0;
+        world.set_player(neutral, player);
+
+        let mut data = ee_data::tables::SimulationData::default();
+        data.colors.push(Some(ee_data::tables::EeDataPlayerColors {
+            colors: [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0; 3]],
+        }));
+        world.install_data(std::sync::Arc::new(data));
+        let mut unit = crate::world::Unit::new(false);
+        unit.rts.mPlayer = Some(neutral);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mMiniMapColor = 0;
+        let dot = |kind| EeAppMiniMapItem::from_class(&world, &unit, &class, kind).unwrap().color;
+        assert_eq!(dot(Dot::Unit), 0xff00);
+        assert_eq!(dot(Dot::Building(Some(false))), 0xf0f0);
+        class.fields.mMiniMapColor = -1;
+        let missing = EeAppMiniMapItem::from_class(&world, &unit, &class, Dot::Unit).unwrap();
+        assert_eq!(missing.color, 0xffff);
+    }
+
     #[test]
     fn the_resources_that_hide_the_units() {
         assert!(hides_units([1, 0x37], 0));
@@ -793,7 +798,7 @@ pub mod live {
             }
             None => (UnitKey::Handle(handle), Dot::Unit, None),
         };
-        let (snapshot, at, display, publication) = with_unit_and_class_in(owner, key, |world, unit, class| {
+        with_unit_and_class_in(owner, key, |world, unit, class| {
             let at = match site {
                 Some(Building::AddAt(source)) => {
                     world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
@@ -801,14 +806,13 @@ pub mod live {
                 Some(Building::RemoveAt(at)) => at,
                 None => [0, 0],
             };
-            Some((
-                Snapshot::from_class(world, unit, class?, dot)?,
+            Some(Item {
+                dot: EeAppMiniMapItem::from_class(world, unit, class?, dot)?,
                 at,
-                SightDisplay::new(world),
-                WorldPublication::from_world(world),
-            ))
-        })??;
-        Some(Item { dot: snapshot.finish(), at, display, publication })
+                display: SightDisplay::new(world),
+                publication: WorldPublication::from_world(world),
+            })
+        })?
     }
 
     pub(crate) fn count_cell(display: &SightDisplay, world: Option<WorldView<'_>>, x: i32, y: i32, on: bool) {

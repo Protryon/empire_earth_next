@@ -14,7 +14,7 @@ use crate::app::minimap::{EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
 use crate::app::world_capture::ee_app_capture_minimap_pixels;
 use crate::rts::minimap::{with_map, with_map_mut};
-use ee_sim::app::minimap::{pack_a4r4g4b4, CellVisibility, Dot, Snapshot};
+use ee_sim::app::minimap::{pack_a4r4g4b4, CellVisibility, Dot};
 use ee_sim::terrain::TerrainField;
 use ee_sim::units::obj_fields::DoppelgangerView;
 use ee_sim::world::camera_targets::CameraTargets;
@@ -23,7 +23,7 @@ use super::P;
 
 use super::records::PublishedWorld;
 
-fn item(world: &ee_sim::World, handle: P, dot: Dot, player: P, cell: [i32; 2]) -> Option<Snapshot> {
+fn item(world: &ee_sim::World, handle: P, dot: Dot, player: P, cell: [i32; 2]) -> Option<EeAppMiniMapItem> {
     let unit = world.units().get_by_handle(handle as u64).expect("live mini map item");
     if matches!(dot, Dot::Unit)
         && (unit.unit.mHitPoints == 0
@@ -32,7 +32,7 @@ fn item(world: &ee_sim::World, handle: P, dot: Dot, player: P, cell: [i32; 2]) -
     {
         return None;
     }
-    Some(Snapshot::read(world, unit, dot).expect("live mini map item"))
+    Some(EeAppMiniMapItem::read(world, unit, dot).expect("live mini map item"))
 }
 
 fn tile_sight(visibility: u32, sees_all: bool, camera: &CameraTargets) -> TileSight {
@@ -91,16 +91,15 @@ impl MiniMapHost for MiniMapIoHost<'_> {
             return;
         }
         let Some(owner) = self.owner else { return };
-        // Keep remembered buildings first. Palette lookups run outside the arena borrow.
-        let dots = owner.inspect(std::panic::Location::caller(), |world| {
+        // Resolve palette colours with each dot, keeping remembered buildings first.
+        owner.inspect(std::panic::Location::caller(), |world| {
             let buildings = images.into_iter().filter_map(|id| {
                 let unit = DoppelgangerView::new(world, id)?.minimap_unit(tile as u64, player)?;
                 item(world, unit, Dot::Building(None), player, [x, y])
             });
             let live = units.filter_map(|unit| item(world, unit, Dot::Unit, player, [x, y]));
-            buildings.chain(live).collect::<Vec<_>>()
+            out.extend(buildings.chain(live));
         });
-        out.extend(dots.into_iter().map(Snapshot::finish));
     }
     fn terrain_color(&mut self, id: u32) -> [f32; 3] {
         let c = super::db_media::terrain_color(id as i32);

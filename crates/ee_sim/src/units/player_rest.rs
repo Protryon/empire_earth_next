@@ -1341,7 +1341,7 @@ pub mod game {
         }
         type Chat = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
         fn chat_result(&mut self, owner: Self::Chat, title: &[u8], line: &[u8]) {
-            let message = crate::world::ui_posts::ChatMessage::announcement([1.0; 3], title, line);
+            let message = crate::world::ui_posts::ChatMessage::announcement(&owner.data(), [1.0; 3], title, line);
             owner.ui.post_chat(message);
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>, Self::Chat) {
