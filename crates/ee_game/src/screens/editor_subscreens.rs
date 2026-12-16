@@ -492,6 +492,7 @@ mod tests {
 
     #[test]
     fn model_selectors_keep_the_following_control_indices() {
+        let owner = crate::sim_world::cell();
         struct Empty;
         impl SeplHost for Empty {
             fn op(&mut self, _: u32, _: [usize; 3], _: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
@@ -500,9 +501,9 @@ mod tests {
         }
         let mut index = 151;
         let model = SharedEditorModel::default();
-        let _condition = ConditionScreen::new(crate::sim_world::cell(), &mut index, model.clone());
+        let _condition = ConditionScreen::new(owner, &mut index, model.clone());
         assert_eq!(index, 176);
-        let _effect = EffectScreen::new(crate::sim_world::cell(), &mut Empty, &mut index, model.clone());
+        let _effect = EffectScreen::new(owner, &mut Empty, &mut index, model.clone());
         assert_eq!(model.lock().trigger_draft.effect_slider_start, Some(216));
         assert_eq!(index, 227);
     }
@@ -568,7 +569,8 @@ mod tests {
     /// store (the original wrote through; a copy without the write-back lost them).
     #[test]
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
-        let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
+        let owner = crate::sim_world::cell();
+        let screen = EffectScreen { ty: AtomicU32::new(3), owner: owner, types: Default::default() };
         let mut h = log(3);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         screen.types.model.lock().trigger_draft.effect_choices[5].select(3);
@@ -578,7 +580,7 @@ mod tests {
             target.select(5);
         }
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_ACTION, 0);
-        let numbers = ee_sim::scenario::store::with_effect(crate::sim_world::cell(), h.effect, |e| e.mFields).unwrap();
+        let numbers = ee_sim::scenario::store::with_effect(owner, h.effect, |e| e.mFields).unwrap();
         assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 3, 3));
     }
 

@@ -994,7 +994,7 @@ pub fn msg_world_act(
             }
         }
         WorldCommand::LastChat => {
-            md::scenario_set_last_chat(&super::mrecord::string(m));
+            md::scenario_set_last_chat(owner, &super::mrecord::string(m));
         }
         WorldCommand::TributeText { from, to_player, viewer, order, amounts } => {
             // "<you tribute> <to> " (viewer 1) or "<from> <tributes you> ", the amounts

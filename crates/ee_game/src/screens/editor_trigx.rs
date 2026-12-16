@@ -428,7 +428,14 @@ pub fn seet(
 // --------------------------------------------------------------------------------------- the object screen's host
 
 /// The object screen's host op composed (`ee_screenscpp_seob`), or `None` for the C++ host's.
-pub fn seob(x: &mut Trgx, op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
+pub fn seob(
+    owner: &crate::sim_world::WorldCell,
+    x: &mut Trgx,
+    op: u32,
+    call: &mut Statement<'_>,
+    i: &mut [i32; 4],
+    _f: &mut [f32; 4],
+) -> Option<i32> {
     // the ops on a scenario object (the C++'s: nothing for a missing one but the existence test)
     let object_op = matches!(
         op,
@@ -453,7 +460,7 @@ pub fn seob(x: &mut Trgx, op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], _
             st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_SHOW_ALPHA_SORT, 0, 0, 0]);
             0
         }
-        EE_SCREENS_SEOB_OP_OBJ_GET => object_fields(o, |r| match seob_flag(r, i[1]) {
+        EE_SCREENS_SEOB_OP_OBJ_GET => object_fields(owner, o, |r| match seob_flag(r, i[1]) {
             Some(b) => *b as i32,
             None => *seob_field(r, i[1]) as i32,
         }),
@@ -462,7 +469,7 @@ pub fn seob(x: &mut Trgx, op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], _
             0
         }
         EE_SCREENS_SEOB_OP_OBJ_SET => {
-            object_fields(o, |r| match seob_flag(r, i[1]) {
+            object_fields(owner, o, |r| match seob_flag(r, i[1]) {
                 Some(b) => *b = i[2] != 0,
                 // (a none selection is all ones, as the original's unsigned long)
                 None => *seob_field(r, i[1]) = i[2] as i32 as u32,
@@ -511,11 +518,13 @@ pub fn seob(x: &mut Trgx, op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], _
 /// Runs `f` on the record of the scenario object `o` (`EE_SCREENS_SEETX_OBJECT`'s answer, a packed
 /// [`ee_sim::ids::ScenarioElementId`]) in the scenario store. An object no longer in the store reads 0 and takes no
 /// write, as a missing object does (the C++'s: nothing for a missing one).
-fn object_fields<R: Default>(o: usize, f: impl FnOnce(&mut EeScenarioObjectFields) -> R) -> R {
+fn object_fields<R: Default>(
+    owner: &crate::sim_world::WorldCell,
+    o: usize,
+    f: impl FnOnce(&mut EeScenarioObjectFields) -> R,
+) -> R {
     ee_sim::ids::ScenarioElementId::from_raw(o as u64)
-        .and_then(|id| {
-            ee_sim::scenario::store::with_object_mut(crate::sim_world::cell(), id, |obj| f(&mut obj.mFields))
-        })
+        .and_then(|id| ee_sim::scenario::store::with_object_mut(owner, id, |obj| f(&mut obj.mFields)))
         .unwrap_or_default()
 }
 

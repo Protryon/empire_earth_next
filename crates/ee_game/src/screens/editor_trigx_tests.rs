@@ -266,21 +266,22 @@ fn player_label_formats_the_localized_number_and_reports_its_full_length() {
 
 #[test]
 fn an_object_op_on_a_missing_object_does_nothing() {
+    let owner = crate::sim_world::cell();
     let (r, fake) = with(&[(EE_SCREENS_SEETX_OBJECT, 0)], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_OBJ_SET, &mut Statement::default(), &mut [4, 1, 2, 0], &mut [0.0; 4])
+        seob(owner, x, EE_SCREENS_SEOB_OP_OBJ_SET, &mut Statement::default(), &mut [4, 1, 2, 0], &mut [0.0; 4])
     });
     assert_eq!(r, Some(0));
     assert_eq!(fake.ops(), [EE_SCREENS_SEETX_OBJECT]);
     let (r, _) = with(&[(EE_SCREENS_SEETX_OBJECT, 0)], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_OBJ_EXISTS, &mut Statement::default(), &mut [4, 0, 0, 0], &mut [0.0; 4])
+        seob(owner, x, EE_SCREENS_SEOB_OP_OBJ_EXISTS, &mut Statement::default(), &mut [4, 0, 0, 0], &mut [0.0; 4])
     });
     assert_eq!(r, Some(0));
     let (r, _) = with(&[], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_OBJ_EXISTS, &mut Statement::default(), &mut [4, 0, 0, 0], &mut [0.0; 4])
+        seob(owner, x, EE_SCREENS_SEOB_OP_OBJ_EXISTS, &mut Statement::default(), &mut [4, 0, 0, 0], &mut [0.0; 4])
     });
     assert_eq!(r, Some(1));
     let (r, fake) = with(&[], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_SELECTED_COUNT, &mut Statement::default(), &mut [0; 4], &mut [0.0; 4])
+        seob(owner, x, EE_SCREENS_SEOB_OP_SELECTED_COUNT, &mut Statement::default(), &mut [0; 4], &mut [0.0; 4])
     });
     assert_eq!(r, None);
     assert!(fake.seen.is_empty(), "no object for the other ops");
@@ -288,9 +289,11 @@ fn an_object_op_on_a_missing_object_does_nothing() {
 
 #[test]
 fn the_object_fields_by_kind() {
+    let owner = crate::sim_world::cell();
     // the parent through SetParent; the flags and numbers in the object's record
     let (_, fake) = with(&[], |x| {
         seob(
+            owner,
             x,
             EE_SCREENS_SEOB_OP_OBJ_SET,
             &mut Statement::default(),
@@ -302,37 +305,42 @@ fn the_object_fields_by_kind() {
     assert_eq!(fake.seen[1].i[..2], [EE_SCREENS_SEOB_F_PARENT, -1]);
     assert_eq!(fake.seen[1].p0, handle(EE_SCREENS_SEETX_OBJECT));
     // the flags and numbers: in the object's record in the scenario store, by its id
-    let oid = ee_sim::scenario::store::new_element(
-        crate::sim_world::cell(),
-        ee_sim::scenario::lists::ScenarioElementKind::Objects,
-    );
+    let oid = ee_sim::scenario::store::new_element(owner, ee_sim::scenario::lists::ScenarioElementKind::Objects);
     let mut fake = Fake::new(&[]);
     fake.object = Some(oid.to_raw() as usize);
     {
         let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
         for (field, v) in [(EE_SCREENS_SEOB_F_DYNAMIC, 5), (EE_SCREENS_SEOB_F_OWNER, -1), (EE_SCREENS_SEOB_F_STATE, 7)]
         {
-            seob(&mut x, EE_SCREENS_SEOB_OP_OBJ_SET, &mut Statement::default(), &mut [4, field, v, 0], &mut [0.0; 4]);
+            seob(
+                owner,
+                &mut x,
+                EE_SCREENS_SEOB_OP_OBJ_SET,
+                &mut Statement::default(),
+                &mut [4, field, v, 0],
+                &mut [0.0; 4],
+            );
         }
         let get = |x: &mut Trgx, field| {
-            seob(x, EE_SCREENS_SEOB_OP_OBJ_GET, &mut Statement::default(), &mut [4, field, 0, 0], &mut [0.0; 4])
+            seob(owner, x, EE_SCREENS_SEOB_OP_OBJ_GET, &mut Statement::default(), &mut [4, field, 0, 0], &mut [0.0; 4])
         };
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_DYNAMIC), Some(1));
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_PERCENT), Some(0));
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_OWNER), Some(-1));
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_STATE), Some(7));
     }
-    let record = ee_sim::scenario::store::with_object(crate::sim_world::cell(), oid, |o| o.mFields).unwrap();
+    let record = ee_sim::scenario::store::with_object(owner, oid, |o| o.mFields).unwrap();
     assert!(record.mIsDynamic);
     assert_eq!(record.mOwner, u32::MAX, "a none selection is all ones");
     assert_eq!(record.mState, 7);
     // the fields go through the store alone: no statement but the object's lookup
     assert!(fake.ops().iter().all(|&op| op == EE_SCREENS_SEETX_OBJECT));
     // an object gone from the store reads 0 and takes no write (never a dereference of its id)
-    ee_sim::scenario::store::remove_element(crate::sim_world::cell(), oid);
+    ee_sim::scenario::store::remove_element(owner, oid);
     {
         let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
         let set = seob(
+            owner,
             &mut x,
             EE_SCREENS_SEOB_OP_OBJ_SET,
             &mut Statement::default(),
@@ -341,6 +349,7 @@ fn the_object_fields_by_kind() {
         );
         assert_eq!(set, Some(0));
         let get = seob(
+            owner,
             &mut x,
             EE_SCREENS_SEOB_OP_OBJ_GET,
             &mut Statement::default(),
