@@ -159,7 +159,7 @@ pub trait PlayerArchive {
     fn load_rts(&mut self) -> i32;
     fn save_rts(&mut self) -> i32;
     fn new_herd(&mut self) -> u64;
-    fn transfer_herd(&mut self, herd: Self::HerdSnapshot, save: bool) -> i32;
+    fn transfer_herd(&mut self, herd: Self::HerdSnapshot) -> i32;
     fn missing_upgrade(&mut self, line: u32);
     fn end_upgrades(&mut self);
     fn delete_tech(&mut self, tree: Self::Technology);
@@ -459,7 +459,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         for index in 0..count {
             let herd = h.new_herd();
             let snapshot = h.records(|h, _| h.herd_snapshot(index, Some(herd)));
-            result = h.transfer_herd(snapshot, false);
+            result = h.transfer_herd(snapshot);
             if result != OK {
                 break;
             }
@@ -742,13 +742,13 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         return result;
     }
     if let Some(first) = first {
-        result = h.transfer_herd(first, true);
+        result = h.transfer_herd(first);
         for index in 1..herds {
             if result != OK {
                 break;
             }
             let snapshot = h.records(|h, _| h.herd_snapshot(index, None));
-            result = h.transfer_herd(snapshot, true);
+            result = h.transfer_herd(snapshot);
         }
     }
     h.records(|h, saved| {

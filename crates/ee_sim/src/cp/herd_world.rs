@@ -213,6 +213,43 @@ impl Selection for RestoredMember {
     }
 }
 
+fn restore_link(world: &mut crate::World, saved: u32, herd: Option<u64>) -> u32 {
+    use super::herd::NO_UNIT;
+    if saved == NO_UNIT {
+        return NO_UNIT;
+    }
+    let id = RestoredMember(saved).select_in(world).unwrap_or(NO_UNIT);
+    if let Some(key) = SavedMember(id).select_in(world).and_then(|h| world.units().id_of_handle(h)) {
+        let _ = world.units_mut().add_holder(key);
+        if let Some(herd) = herd {
+            world.units_mut().get_mut(key).unwrap().complex.mHerd = crate::ids::HerdHandle::from_u64(herd);
+        }
+    }
+    id
+}
+
+/// The unit holder increment and the herd link have no callbacks. Restore
+/// in reverse order, retaining the leader's separate reference last.
+pub(super) fn restore_roster(world: &mut crate::World, herd: u64, f: &mut super::herd::EeHerdFields) {
+    f.mPlayer = super::Owner::Slot(f.mPlayer as u32).select_in(world).map_or(0, |p| p.as_handle());
+    f.mAnimal = world.data().animal_handle(f.mAnimal as i32);
+    let animal = world.data().animal_fields(f.mAnimal);
+    if let Some(a) = animal {
+        f.mRadiusSquared = a.mHerdRadius.wrapping_mul(a.mHerdRadius);
+    }
+    for saved in f.mLists.units.iter_mut().rev() {
+        *saved = restore_link(world, *saved, Some(herd));
+    }
+    f.mLists.units.retain(|&id| SavedMember(id).select_in(world).is_some());
+    if let Some(unit) = f.mLists.units.first().and_then(|&id| crate::units::ffi::resolve_unit_in(world, id)) {
+        let actual = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAnimalID);
+        if animal.is_none_or(|a| a.mAnimalID != actual) {
+            f.mAnimal = world.data().animal_handle(actual);
+        }
+    }
+    f.mLeader = restore_link(world, f.mLeader, None);
+}
+
 /// Growth callbacks can replace the holder. Read the resulting growth and
 /// holder alongside the timer write, before running any release callbacks.
 struct FinishGrowth {
@@ -489,14 +526,38 @@ pub mod game {
         EeHerdRect { mBottom: b.bottom as i32, mLeft: b.left as i32, mRight: b.right as i32, mTop: b.top as i32 }
     }
 
-    struct HerdHull {
+    struct HerdHull<'a> {
         herd: u64,
-        points: Vec<TilePoint>,
+        territory: HerdTerritory<'a>,
     }
-    impl PlayerMutation for HerdHull {
+    impl PlayerMutation for HerdHull<'_> {
         type Output = EeHerdRect;
         fn apply_in(self, world: &mut crate::World) -> Self::Output {
-            crate::astar::cm_host::area_create_in(world, self.herd, &self.points);
+            let points: Vec<_> = match self.territory {
+                HerdTerritory::Tiles(tiles) => tiles.iter().map(|t| TilePoint { x: t.mX, y: t.mY }).collect(),
+                HerdTerritory::Restore { fields, keep_continent } => {
+                    fields.mTarget = restore_link(world, fields.mTarget, None);
+                    let units = &fields.mLists.units;
+                    if !keep_continent && !units.is_empty() {
+                        let first = SavedMember(units[0]).select_in(world).unwrap_or(0);
+                        fields.mContinent = continent_at_unit(world, first);
+                    }
+                    if let Some(loaded) = &fields.mLists.loaded_tiles {
+                        loaded.iter().map(|t| TilePoint { x: t.mX, y: t.mY }).collect()
+                    } else {
+                        units
+                            .iter()
+                            .rev()
+                            .map(|&id| {
+                                crate::units::ffi::resolve_unit_in(world, id).map_or(TilePoint { x: 0, y: 0 }, |u| {
+                                    TilePoint { x: u.rts.mTileX, y: u.rts.mTileY }
+                                })
+                            })
+                            .collect()
+                    }
+                }
+            };
+            crate::astar::cm_host::area_create_in(world, self.herd, &points);
             bounds_in(world, self.herd)
         }
     }
@@ -723,9 +784,6 @@ pub mod game {
         fn game_time(&mut self) -> i32 {
             self.ctx.runtime.time.unwrap_or(-1)
         }
-        fn continent_of(&mut self, u: u64) -> u16 {
-            Grid.read_for(self.owner, |w, _| continent_at_unit(w, u)).unwrap_or(0)
-        }
         fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)> {
             let (area, origin, continent, first) = self.with_unit(unit, |world, u| {
                 let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
@@ -753,22 +811,14 @@ pub mod game {
             })
             .flatten()
         }
-        fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
-            let points: Vec<_> = tiles.iter().map(|t| TilePoint { x: t.mX, y: t.mY }).collect();
-            self.notify(HerdHull { herd: self.ctx.herd, points })
+        fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
+            self.notify(HerdHull { herd: self.ctx.herd, territory })
         }
         fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64> {
             let (members, measurements) =
                 NearestPrey { hunter, herds }.read_for(self.owner, |_, result| result).expect("prey roster");
             measurements.commit();
             members
-        }
-        fn tiles(&mut self) -> Vec<EeHerdPoint> {
-            let mut points = Vec::new();
-            HerdArea(self.ctx.herd).read_for(self.owner, |_, area| {
-                area.tiles.set.points(ee_base::sparse::set::PointList::All(1), &mut points);
-            });
-            points.into_iter().map(|p| EeHerdPoint { mX: p.x, mY: p.y }).collect()
         }
         fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64> {
             Self::units_in_rect(self, rect, continent, huntable, moving)
@@ -906,15 +956,6 @@ pub mod game {
                 },
             );
             self.give_goal(u, goal, move_goal.keep, ACTION_PREPARE_TO_MOVE)
-        }
-        fn player(&mut self, index: u32) -> u64 {
-            Owner::Slot(index).read_for(self.owner, |_, p| p.as_handle()).unwrap_or(0)
-        }
-        fn player_id(&mut self, player: u64) -> u32 {
-            Owner::Player(player).read_for(self.owner, |_, p| p.raw_id()).unwrap_or(0)
-        }
-        fn restored_handle(&mut self, id: u32) -> u32 {
-            RestoredMember(id).read_for(self.owner, |_, handle| handle).unwrap_or(NO_UNIT)
         }
     }
 
@@ -1114,6 +1155,22 @@ mod tests {
             }
             assert!(w.formations.is_empty());
         }
+    }
+
+    #[test]
+    fn roster_repair_resolves_player_and_drops_missing_members_before_media() {
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::from_index(2).unwrap();
+        world.set_player(slot, Box::new(crate::world::Player::new()));
+        let mut data = ee_data::tables::SimulationData::default();
+        data.animals.push((ee_data::tables::EeDataAnimalFields { mHerdRadius: 9, ..Default::default() }, 0));
+        world.install_data(std::sync::Arc::new(data));
+        let mut f = crate::cp::herd::EeHerdFields { mPlayer: 2, mAnimal: 0, mLeader: 42, ..Default::default() };
+        f.mLists.units = vec![42, u32::MAX, 13];
+        restore_roster(&mut world, 37, &mut f);
+        assert_eq!(f.mPlayer, world.player_handle(slot));
+        assert_eq!((f.mAnimal, f.mRadiusSquared, f.mLeader), (1, 81, u32::MAX));
+        assert!(f.mLists.units.is_empty());
     }
 
     #[test]

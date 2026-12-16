@@ -103,28 +103,35 @@ pub fn herd_create_in(owner: &dyn GameWorld, herd: u64, tiles: &[EeHerdPoint]) {
     with_herd_in(owner, herd, |h| h.create(tiles))
 }
 
+pub enum HerdArchive {
+    Save(Box<super::herd::SavedHerd>),
+    Load(Box<HerdSnapshot>),
+}
+
 /// Release the roster borrow before touching the archive or invoking game callbacks.
-pub fn transfer(
-    owner: &dyn GameWorld,
-    snapshot: HerdSnapshot,
-    major: u32,
-    minor: u32,
-    mut stream: SaveCtx,
-    save: bool,
-) -> i32 {
+pub fn transfer(owner: &dyn GameWorld, snapshot: HerdArchive, major: u32, minor: u32, mut stream: SaveCtx) -> i32 {
     let mut file = SaveFile::new(&mut stream);
-    snapshot.run(owner, |herd, fields, runtime, inputs| {
-        let mut game = Game::for_herd(owner, herd, runtime, inputs);
-        let mut h = Herd::new(&mut game, fields);
-        if save {
-            h.save(major, minor, &mut file)
-        } else {
-            h.load(major, minor, &mut file)
-        }
-    })
+    match snapshot {
+        HerdArchive::Save(record) => record.write(major, minor, &mut file),
+        HerdArchive::Load(snapshot) => snapshot.run(owner, |herd, fields, runtime, inputs| {
+            let mut game = Game::for_herd(owner, herd, runtime, inputs);
+            Herd::new(&mut game, fields).load(major, minor, &mut file)
+        }),
+    }
 }
 
 /// `RepairPointers` in `owner`.
 pub fn repair_pointers_in(owner: &dyn GameWorld, herd: u64, (major, minor): (u32, u32)) -> i32 {
-    with_herd_in(owner, herd, |h| h.repair_pointers(major, minor))
+    AreaEdit::<EeHerdFields>::run_phase(
+        owner,
+        |_| AreaEdit::Update(herd),
+        |world, handle, fields, runtime| {
+            super::herd_world::restore_roster(world, handle, fields);
+            std::ops::ControlFlow::Continue((runtime, crate::astar::objects::HerdInputs::read(world)))
+        },
+        |fields, (runtime, inputs)| {
+            let mut game = Game::for_herd(owner, herd, runtime, inputs);
+            Herd::new(&mut game, fields).finish_repair(major, minor)
+        },
+    )
 }
