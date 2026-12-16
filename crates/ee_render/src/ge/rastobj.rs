@@ -222,28 +222,6 @@ impl RasterizerHost for GameRasterizerHost {
     }
 }
 
-/// A field of the rasterizer (`ee_ge_rast_get`/`ee_ge_rast_set`). Floats cross as their bits.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeRastVal {
-    /// `mAmbientIntensity` (bits; read only: `SetAmbientIntensity` sets it).
-    AmbientIntensity = 1,
-    /// `mCulling` (read only: `SetCulling` sets it).
-    Culling,
-    /// `mIsPolyAreaProfiling`.
-    IsPolyAreaProfiling,
-    /// `mIsActivated` (read only).
-    IsActivated,
-    /// `mName`: the C++ `UString*` (read only).
-    Name,
-    /// `mScreenStates.size()` (read only).
-    ScreenCount,
-    /// `mScreenID`.
-    ScreenId,
-    /// `mDrawingAccess` (read only).
-    DrawingAccess,
-}
-
 /// A render state of one screen (`EeGeRastScreen::set_state`): the base's setters.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -506,38 +484,6 @@ impl Drop for EeGeRasterizer {
     }
 }
 
-/// A field read (the header's accessors).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_rast_get(p: *mut EeGeRasterizer, field: EeGeRastVal) -> isize {
-    let r = &*p;
-    match field {
-        EeGeRastVal::AmbientIntensity => r.ambient_intensity.to_bits() as isize,
-        EeGeRastVal::Culling => r.culling as isize,
-        EeGeRastVal::IsPolyAreaProfiling => r.is_poly_area_profiling as isize,
-        EeGeRastVal::IsActivated => r.is_activated as isize,
-        EeGeRastVal::Name => r.name as isize,
-        EeGeRastVal::ScreenCount => r.screens.len() as isize,
-        EeGeRastVal::ScreenId => r.screen_id as isize,
-        EeGeRastVal::DrawingAccess => r.drawing_access as isize,
-    }
-}
-
-/// A field write (`SetPolyAreaProfiling`, `SetScreenID`, the base's `SetCulling`); the read-only fields are ignored.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_rast_set(p: *mut EeGeRasterizer, field: EeGeRastVal, value: isize) {
-    let r = &mut *p;
-    match field {
-        EeGeRastVal::Culling => r.culling = value as u32,
-        EeGeRastVal::IsPolyAreaProfiling => r.is_poly_area_profiling = value != 0,
-        EeGeRastVal::ScreenId => r.screen_id = value as u32,
-        _ => {}
-    }
-}
-
 impl EeGeRastScreen {
     /// Base render state, with floating point values stored as their bits.
     pub fn set_state(&mut self, state: EeGeRastState, value: isize) {
@@ -583,7 +529,7 @@ pub fn active() -> *mut c_void {
 }
 
 /// `GERasterizer::SetActiveRasterizer(inRasterizer)` (the plug-in's activation).
-pub fn ee_ge_rast_set_active(rasterizer: *mut c_void) {
+pub fn set_active(rasterizer: *mut c_void) {
     ACTIVE.store(rasterizer as usize, Ordering::SeqCst);
 }
 

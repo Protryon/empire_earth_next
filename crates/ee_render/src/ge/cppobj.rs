@@ -322,14 +322,6 @@ impl ScreenShell {
     }
 }
 
-/// The vertices behind a `GELine`'s vertex pointer (`GetVertices()`): the screen line's array (prim.rs).
-///
-/// # Safety
-/// `array` is the address of a live screen line's vertex pointer (`ee_ge_prim_vertices`).
-pub unsafe fn vertices(array: usize) -> *mut c_void {
-    *(array as *const *mut c_void)
-}
-
 /// A C++ `UString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
 pub type CppUString = ee_base::ustring::EeUStringObj;
 

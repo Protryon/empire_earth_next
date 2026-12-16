@@ -749,14 +749,6 @@ impl Drop for EeGeTextureManager {
     }
 }
 
-/// `SetScreen(screen)` of the manager the DX7 plug-in reaches through its `GETextureManager*`.
-///
-/// # Safety
-/// `p` is a live manager, not borrowed.
-pub unsafe fn ee_ge_texman_set_screen(p: *mut EeGeTextureManager, screen: *mut c_void) {
-    (*p).set_screen(screen as usize)
-}
-
 #[cfg(test)]
 #[path = "texobj_tests.rs"]
 mod tests;
