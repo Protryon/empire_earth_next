@@ -1200,16 +1200,17 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
         ((), self.list_len(player, PlayerList::Media))
     }
-    fn repatrol_unit(&mut self, player: u64, index: usize) -> Option<u64> {
+    fn repatrol_target(&mut self, player: u64, index: usize) -> Option<crate::units::player_body::PatrolTarget> {
         let unit = self.list_at(player, PlayerList::Repatrol, index);
         self.log.push(format!("body disabled {:#x} 0 0", unit));
-        (self.answer("disabled") == 0).then_some(unit)
-    }
-    fn nearest_town(&mut self, unit: u64) -> u64 {
+        if self.answer("disabled") != 0 {
+            return None;
+        }
         self.log.push(format!("body nearest_town {:#x} 0 0", unit));
-        self.answer("nearest_town") as u64
-    }
-    fn repatrol_point(&mut self, town: u64, unit: u64) -> Option<(u64, u64)> {
+        let town = self.answer("nearest_town") as u64;
+        if town == 0 {
+            return None;
+        }
         self.log.push(format!("body town_patrol {:#x} 0 0", town));
         let patrol = self.answer("town_patrol");
         if patrol == 0 {
@@ -1223,7 +1224,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         self.log.push(format!("body patrol_of {:#x} 0 0", point));
         let group = self.answer("patrol_of") as u64;
-        (group != 0).then_some((point, group))
+        (group != 0).then_some(crate::units::player_body::PatrolTarget { unit, point, patrol: group })
     }
     fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
         self.log.push(format!("body new_patrol_goal {:#x} {} 0", point, patrol));

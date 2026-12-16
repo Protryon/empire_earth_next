@@ -350,14 +350,9 @@ pub trait PlayerHost {
         scenario_for_player(self.live().owner, self.live().player as u64)
     }
 
-    fn next_unit(&mut self, previous: u64) -> u64 {
-        super::player_units::UnitQuery::Next { player: self.live().player as u64, previous }
-            .read_for(self.live().owner, |_, unit| unit)
-            .unwrap_or(0)
-    }
     #[cfg(test)]
-    fn next_complex(&mut self, previous: u64) -> u64 {
-        panic!("no complex iterator for {previous}");
+    fn next_unit(&mut self, previous: u64) -> u64 {
+        panic!("missing test unit chain after {previous}");
     }
     #[cfg(test)]
     fn player_count(&mut self) -> u32 {
@@ -376,10 +371,6 @@ pub trait PlayerHost {
         self.unit_info(unit).complex != 0
     }
     #[cfg(test)]
-    fn queue_tech(&mut self, unit: u64, index: usize) -> i32 {
-        panic!("no queue for {unit} at {index}");
-    }
-    #[cfg(test)]
     fn pending_population(&mut self) -> i32 {
         panic!("no pending queue")
     }
@@ -393,15 +384,9 @@ pub trait PlayerHost {
     }
     /// Draw exactly once per matching producer. Release the world before
     /// advancing the stream, since its trace observer may reenter the game.
-    fn producer_draw(&mut self, unit: u64, producer: u32) -> Option<f32> {
-        super::player_units::UnitQuery::Unit(unit)
-            .read_for(self.live().owner, |world, handle| {
-                let unit = crate::world::UnitView::from_world_handle(world, handle)?;
-                let class = unit.class_in(world)?;
-                (class.unit_type() as u32 == producer).then(|| world.shared.random.clone())
-            })
-            .flatten()
-            .map(|random| random.generate())
+    fn next_producer(&mut self, previous: u64, producer: u32) -> Option<(u64, f32)> {
+        let (unit, stream) = self.live().read(super::player_units::NextProducer { previous, producer })?;
+        Some((unit, stream.generate()))
     }
     /// Snapshot of unit `unit` for player bookkeeping.
     fn unit_info(&mut self, _unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
@@ -409,10 +394,14 @@ pub trait PlayerHost {
     }
     /// Resolve one link and its bookkeeping record. The next link must be read
     /// after any intervening callback that could change the owner's unit list.
+    #[cfg(test)]
     fn next_unit_info(&mut self, previous: u64) -> Option<(u64, crate::units::player_units::EeUnitsPlayerUnit)> {
         let unit = self.next_unit(previous);
         (unit != 0).then(|| (unit, self.unit_info(unit)))
     }
+    #[cfg(not(test))]
+    fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)>;
+    #[cfg(test)]
     fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
         let mut units = Vec::new();
         let mut previous = 0;
@@ -1432,6 +1421,7 @@ impl PlayerHost for EeUnitsPlayerRefs<'_> {
             .unwrap_or_default()
     }
 
+    #[cfg(test)]
     fn next_unit_info(&mut self, previous: u64) -> Option<(u64, crate::units::player_units::EeUnitsPlayerUnit)> {
         crate::units::player_units::UnitQuery::Next { player: self.player as u64, previous }.bookkeeping(self.owner)
     }

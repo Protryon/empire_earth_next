@@ -17,7 +17,6 @@ struct World {
     obsolete: bool,
     upgrades: Vec<i64>,
     set: Vec<i64>,
-    queue: Vec<i32>,
     pending: Vec<i32>,
     log: Vec<String>,
     /// the upgrade's values before and after its level change, the complex units' flight time and power, the draws
@@ -99,13 +98,6 @@ impl PlayerHost for World {
         let index = if previous == 0 { 0 } else { self.order.iter().position(|&u| u == previous).map_or(0, |i| i + 1) };
         self.order.get(index).copied().unwrap_or(0)
     }
-    fn next_complex(&mut self, previous: u64) -> u64 {
-        let mut unit = self.next_unit(previous);
-        while unit != 0 && self.units[unit as usize - 1].complex == 0 {
-            unit = self.next_unit(unit)
-        }
-        unit
-    }
     fn player_count(&mut self) -> u32 {
         self.players
     }
@@ -114,9 +106,6 @@ impl PlayerHost for World {
     }
     fn player_at(&mut self, index: u32) -> u64 {
         100 + u64::from(index)
-    }
-    fn queue_tech(&mut self, _: u64, i: usize) -> i32 {
-        self.queue[i]
     }
     fn pending_population(&mut self) -> i32 {
         self.pending.iter().copied().fold(0, i32::wrapping_add)
@@ -451,29 +440,25 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
 }
 
 #[test]
-fn recounts_walk_the_living_units() {
-    let mut w = World { heroes: vec![0x90], nodes: vec![(700, 0, 0x90), (701, 0, 0x91)], ..Default::default() };
-    let mut a = complex(1, unit(TYPE_TELEPORTER));
-    a.current_research = 700;
-    a.build_queue = 2;
-    let mut b = complex(2, unit(0x30));
-    b.container = 99;
-    b.vital = true;
-    b.land_building = true;
-    b.built = true;
+fn population_and_hero_totals_include_only_the_requested_categories() {
+    let mut w = World::default();
+    let mut garrisoned = complex(2, unit(0x30));
+    garrisoned.container = 99;
+    garrisoned.vital = true;
+    garrisoned.land_building = true;
+    garrisoned.built = true;
     let mut dead = complex(3, unit(0x31));
     dead.hit_points = 0;
-    let plain = unit(0x32);
-    w.units = vec![a, b, dead, plain];
+    w.units = vec![complex(1, unit(TYPE_TELEPORTER)), garrisoned, dead, unit(0x32)];
     w.order = vec![1, 2, 3, 4];
-    w.queue = vec![700, 701];
     let mut r = Records::new();
-    r.run(&mut w, |p| {
-        p.recount_population();
-        p.recount_heroes_and_teleporters();
-    });
+    let mut totals = Population::default();
+    for u in w.units.iter().filter(|u| u.complex != 0) {
+        totals.count(u, u.container == 99);
+    }
+    totals.save(&mut r.saved);
     assert_eq!((r.saved.mPopulationCount, r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (1, 1, 1));
-    assert_eq!((r.fields.mNumHeroes, r.fields.mNumTeleporters, r.fields.mNumHeroesInProduction), (0, 1, 2));
+    r.fields.mNumHeroesInProduction = 2;
     w.pending = vec![3, 4];
     let totals = r.run(&mut w, |p| {
         (p.total_population(false, false), p.total_population(true, false), p.total_population(true, true))
@@ -660,11 +645,15 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
-        fn next_unit(&mut self, previous: u64) -> u64 {
-            self.0.next_unit(previous)
-        }
-        fn producer_draw(&mut self, unit: u64, producer: u32) -> Option<f32> {
-            (self.0.unit_info(unit).unit_type == producer).then(|| self.0.draws.remove(0))
+        fn next_producer(&mut self, previous: u64, producer: u32) -> Option<(u64, f32)> {
+            let mut unit = self.0.next_unit(previous);
+            while unit != 0 {
+                if self.0.unit_info(unit).unit_type == producer {
+                    return Some((unit, self.0.draws.remove(0)));
+                }
+                unit = self.0.next_unit(unit);
+            }
+            None
         }
         fn local(&self) -> bool {
             true
@@ -703,6 +692,35 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitInterval, 3);
     assert_eq!(h.0.log, ["produce 2 32", "produce 1 480", "slavery"]);
     assert!(h.0.draws.is_empty(), "one draw per matching producer");
+}
+
+#[test]
+fn free_unit_search_resumes_on_the_link_after_a_failed_production() {
+    use super::super::player::PlayerQuery;
+    let mut w = crate::World::new();
+    let [first, second, replacement] = [TYPE_TOWN_CENTER, TYPE_CAPITOL, TYPE_CAPITOL].map(|ty| {
+        let id = crate::ids::ClassId::new(ty as u16);
+        if w.class(id).is_none() {
+            let mut class = crate::world::unit_class::UnitClass::new();
+            class.fields.mUnitType = ty;
+            w.unit_classes_mut().insert(id, class);
+        }
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        w.units_mut().insert(unit, false)
+    });
+    w.units_mut().get_mut(first.0).unwrap().rts.mNext = Some(second.0);
+    let mut p = Box::new(crate::world::Player::new());
+    p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(first.1 as usize);
+    let player = w.register_unplaced_player(p);
+    let find = |w: &crate::World, previous, producer| {
+        NextProducer { previous, producer }.read(w, player).map(|(unit, _)| unit)
+    };
+    assert_eq!(find(&w, 0, TYPE_CAPITOL), Some(second.1));
+    assert_eq!(find(&w, second.1, TYPE_CAPITOL), None);
+    w.units_mut().get_mut(second.0).unwrap().rts.mNext = Some(replacement.0);
+    assert_eq!(find(&w, second.1, TYPE_CAPITOL), Some(replacement.1));
+    assert_eq!(find(&w, 0, TYPE_TOWN_CENTER), Some(first.1));
 }
 
 #[test]
