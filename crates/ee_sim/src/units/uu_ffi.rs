@@ -17,11 +17,6 @@ use crate::units::uu_world::{self, WorldSearch};
 use crate::world::game_hooks::GameWorld;
 use crate::world::UnitView;
 
-/// A unit's view for a note's reads (the unit is the caller's live unit).
-fn with_unit_in<R: Default>(owner: &dyn GameWorld, unit: u64, f: impl FnOnce(&crate::World, UnitView<'_>) -> R) -> R {
-    owner.inspect(|w| UnitView::from_world_handle(w, unit).map(|u| f(w, u)).unwrap_or_default())
-}
-
 fn note_in(owner: &dyn GameWorld, tag: u32) -> Note<'static> {
     Note::for_session(tag, Some(super::uu_cases::read_records_in(owner, |view| Session::from_world(view.0))))
 }
@@ -793,14 +788,15 @@ pub fn dock_ship_placement_in(
     let class_id = if unit_class == 0 { -2 } else { i64::from(site.class.unit_type()) };
     n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
     let mut t = GeTransformation { m: *m };
-    let found = uu_place::dock_ship_placement(&mut Scoped(owner), point, site, face_point, facing_only, &mut t);
+    let launch = uu_place::dock_ship_placement(&mut Scoped(owner), point, site, face_point, facing_only, &mut t);
     *m = t.m;
-    if n.on() {
-        let yaw: f32 =
-            with_unit_in(owner, unit, |w, u| u.complex_unit_in(w).map_or(0.0, |c| c.complex_fields().mLaunchYaw));
-        n.b(found).m(&t.m).f(yaw);
+    if launch.yaw.is_some() || n.on() {
+        let yaw = super::step::UnitStep::for_owner(owner, unit, |step| launch.finish(step, n.on()));
+        if let Some(yaw) = yaw {
+            n.b(launch.found).m(&t.m).f(yaw);
+        }
     }
-    found
+    launch.found
 }
 
 /// A spot search may choose a different linked piece. UUTL still records
@@ -1114,7 +1110,8 @@ impl WallShape {
         n.i(self.id).i(corner.into()).i(self.raised.into());
         uu_world::shape_wall(&mut Scoped(owner), self.complex, corner, self.transform);
         if n.on() {
-            n.m(&with_unit_in(owner, self.complex, |w, u| u.transform_in(w)));
+            let final_pose = super::uu_cases::read_records_in(owner, |reader| reader.transform(self.complex));
+            n.m(&final_pose.m);
         }
         self.complex
     }

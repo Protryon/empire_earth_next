@@ -298,10 +298,6 @@ impl UuHost for Session<'_> {
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         uu_world_ops::drop_point(&mut super::uu_cases::OwnedOps(self.0), target)
     }
-    fn set_launch_yaw(&mut self, unit: u64, yaw: f32) {
-        use crate::units::uc_body::{EditTarget, UnitEdit};
-        EditTarget::Direct(unit).edit(&mut crate::units::eu_more::Game::for_owner(self.0), UnitEdit::LaunchYaw(yaw));
-    }
 }
 
 /// Preserve slot zero for GetContinentByID. GetContinentAt treats zero as no continent.
