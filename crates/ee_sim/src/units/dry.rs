@@ -11,6 +11,8 @@
 
 use std::ffi::c_void;
 
+use crate::units::commands::{CastCheck, Eligibility};
+use crate::units::hack;
 use crate::units::host::EE_UNIT_ID_NONE;
 use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef};
 
@@ -230,7 +232,6 @@ pub(super) trait SweepReads: Host {
     fn resolved(&self, unit: u32) -> u32;
     fn pid(&self, player: HostRef) -> u32;
     fn keep_mobile(&self, units: &mut Vec<u32>);
-    fn caster_type(&self, id: u32) -> Option<u32>;
     fn goal_state_kind(&self, id: u32) -> u8;
     fn tile(&self, id: u32) -> (i64, i64);
     fn route_words(&self, route: *mut std::ffi::c_void) -> [u32; 2];
@@ -261,16 +262,6 @@ impl SweepReads for crate::units::host::GameHost<&dyn crate::world::game_hooks::
 
     fn keep_mobile(&self, units: &mut Vec<u32>) {
         self.owner.inspect(|world| retain_mobile(world, units));
-    }
-
-    /// Copy the caster's type before querying power, cost or technology.
-    fn caster_type(&self, id: u32) -> Option<u32> {
-        crate::units::uh_body::game::UhGame(self.owner).inspect_order(id, |order| {
-            let u = order.unit()?;
-            let class = order.world.class(u.unit.mUnitClass?)?;
-            (u.complex.mIsCommandable && u.unit.mHitPoints > 0 && class.fields.mHasSpecialAttack)
-                .then_some(class.fields.mUnitType)
-        })
     }
 
     fn goal_state_kind(&self, id: u32) -> u8 {
@@ -318,9 +309,6 @@ impl SweepReads for crate::units::host::tests::MockHost {
         player.0 as usize as u32
     }
     fn keep_mobile(&self, _units: &mut Vec<u32>) {}
-    fn caster_type(&self, _id: u32) -> Option<u32> {
-        Some(1)
-    }
     fn goal_state_kind(&self, _id: u32) -> u8 {
         0
     }
@@ -622,21 +610,20 @@ impl<G: SweepReads> Host for DryHost<G> {
     fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
         self.log(&[UNLOAD_WARNING, self.game.pid(player), x as u32, y as u32]);
     }
-    fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i32> {
-        let class = self.game.technology_unit_class(player, technology);
+    fn building_technology(&mut self, player: HostRef, technology: i32) -> Option<(i32, i32)> {
+        let choice = self.game.building_technology(player, technology);
+        let pid = self.game.pid(player);
         self.log(&[
             TECH_CLASS,
-            self.game.pid(player),
+            pid,
             technology as u32,
-            u32::from(class.is_some()),
-            class.unwrap_or(-1) as u32,
+            u32::from(choice.is_some()),
+            choice.map_or(-1, |(class, _)| class) as u32,
         ]);
-        class
-    }
-    fn player_num_capitols(&mut self, player: HostRef) -> i32 {
-        let n = self.game.player_num_capitols(player);
-        self.log(&[CAPITOLS, self.game.pid(player), n as u32]);
-        n
+        if let Some((crate::units::commands::EE_UNIT_TYPE_CAPITOL, n)) = choice {
+            self.log(&[CAPITOLS, pid, n as u32]);
+        }
+        choice
     }
     fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
         // yes without asking (so the sweep reaches the rest of the body; CanProduce's cost reads are the tech
@@ -721,16 +708,14 @@ impl<G: SweepReads> Host for DryHost<G> {
         self.log(&[CAN_CAST, unit, x as u32, y as u32, target]);
         0
     }
-    fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool {
-        let r = self.game.technology_contains(player, technology, unit_type);
-        self.log(&[CONTAINS, self.game.pid(player), technology as u32, unit_type as u32, u32::from(r)]);
-        r
-    }
-    fn casting_power(&mut self, unit: u32, class: HostRef) -> (i32, i32) {
-        let (p, c) = self.game.casting_power(unit, class);
-        self.log(&[POWER, unit, p as u32]);
-        self.log(&[COST, c as u32]);
-        (p, c)
+    fn caster(&mut self, player: HostRef, technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility> {
+        let result = self.game.caster(player, technology, unit, check)?;
+        self.log(&[CONTAINS, self.game.pid(player), technology as u32, result.kind as u32, u32::from(result.contains)]);
+        if let Some((p, c)) = result.power {
+            self.log(&[POWER, unit, p as u32]);
+            self.log(&[COST, c as u32]);
+        }
+        Some(result)
     }
     fn unit_player(&mut self, unit: u32) -> HostRef {
         let p = self.game.unit_player(unit);
@@ -751,10 +736,11 @@ impl<G: SweepReads> Host for DryHost<G> {
         let mut i = 0;
         while i < units.len() {
             let u = units[i];
-            if self.game.caster_type(u).is_some_and(|kind| {
-                let (power, cost) = self.game.casting_power(u, class);
-                power >= cost && self.game.technology_contains(player, technology, i64::from(kind))
-            }) {
+            if self
+                .game
+                .caster(player, technology, u, CastCheck::Split(class.0 as u64))
+                .is_some_and(|status| status.allowed())
+            {
                 i += 1;
             } else {
                 remove_first(units, u);
@@ -776,9 +762,6 @@ impl<G: SweepReads> Host for DryHost<G> {
     }
     fn unit_clear_goals(&mut self, unit: u32) {
         self.log(&[CLEAR_GOALS, unit]);
-    }
-    fn object_hit_points(&mut self, unit: u32) -> i32 {
-        self.game.object_hit_points(unit)
     }
     fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
         self.game.hostile_to(owner, player)
@@ -940,14 +923,8 @@ impl<G: SweepReads> Host for DryHost<G> {
     fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
         self.log(&[QUEUE_RESEARCH, unit, technology as u32, u32::from(front)]);
     }
-    fn player_hack_class(&mut self, player: HostRef) -> i32 {
-        self.game.player_hack_class(player)
-    }
-    fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
-        self.game.unit_class_info(unit_type)
-    }
-    fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
-        self.game.building_origin(player_id, unit_type, center)
+    fn hack_placement(&mut self, sender: HostRef, request: hack::Request) -> (i32, Option<hack::Placement>) {
+        self.game.hack_placement(sender, request)
     }
     fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
         self.log(&[HACK_UNIT, unit_type as u32, bits(x), bits(y), player_id as u32]);

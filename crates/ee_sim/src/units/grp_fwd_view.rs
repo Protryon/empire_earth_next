@@ -150,9 +150,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
             );
         }
     }
-    fn is_epoch(&mut self, tech: i64) -> bool {
-        tech >= 0 && tech < i64::from(crate::tech::tech_ids::epoch_count_in(self.0))
-    }
     fn load_valid(&mut self, goal: u64) -> bool {
         crate::units::load::is_valid(self.0, goal)
     }

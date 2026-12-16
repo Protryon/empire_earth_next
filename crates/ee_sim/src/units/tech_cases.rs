@@ -19,11 +19,6 @@ fn nd(handle: u64) -> Option<TechNodeId> {
     to::from_handle(handle as i64)
 }
 
-/// A node's handle for the statement's answer (0: none).
-fn h(n: Option<TechNodeId>) -> i64 {
-    to::handle(n)
-}
-
 #[cfg(not(test))]
 fn data(owner: &dyn GameWorld, node: u64) -> crate::tech::nodes::EeTechNodeDataFields {
     nd(node).and_then(|id| owner.inspect(|w| w.tech().node_data(id).map(|d| d.fields))).unwrap_or_default()
@@ -426,17 +421,15 @@ pub(crate) fn wall_class(owner: &dyn GameWorld, player: u64, tech: i64) -> u64 {
 #[cfg(not(test))]
 impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhGame<'_> {
     fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
-        self.0.inspect(|w| TechnologyClass(technology as i32).read(w, player).class.unwrap_or(0))
-    }
-    fn tech_node(&mut self, player: u64, technology: i64) -> u64 {
-        self.0.inspect(|w| h(crate::tech::nodes::PlayerTechnology(technology as i32).read(w, player)) as u64)
+        wall_class(self.0, player, technology)
     }
     fn research_properties(
         &mut self,
         player: u64,
         technology: i32,
     ) -> Option<crate::units::uh_body::ResearchProperties> {
-        self.0.inspect(|w| super::uh_body::ResearchOptions(technology).read(w, player))
+        super::player::ee_units_player_refs(self.0, player as *const _)
+            .read(super::uh_body::ResearchOptions(technology))
     }
 }
 

@@ -29,6 +29,7 @@ pub enum Creation {
 pub struct ResearchProperties {
     pub kind: i32,
     pub hero: bool,
+    pub epoch: bool,
     pub bundeswehr: bool,
     pub makes_unit: bool,
 }
@@ -43,7 +44,9 @@ impl super::player::PlayerQuery for ResearchOptions {
             return None;
         }
         let node = super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.0), world, player)?;
-        Some(ResearchProperties::from_node(world, node))
+        let mut properties = ResearchProperties::from_node(world, node);
+        properties.epoch = world.tech().is_epoch_id(self.0);
+        Some(properties)
     }
 }
 
@@ -59,7 +62,7 @@ impl ResearchProperties {
                 .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::EEUnitAIKind::kAIKindHero as u32);
         let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
         let bundeswehr = world.tech().civ.power(power).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology);
-        Self { kind: data.fields.mKind, hero, bundeswehr, makes_unit: data.fields.mMakesUnit }
+        Self { kind: data.fields.mKind, hero, bundeswehr, makes_unit: data.fields.mMakesUnit, epoch: false }
     }
 }
 
@@ -75,7 +78,6 @@ pub trait UnitProperties {
 
 pub trait ResearchQueries {
     fn tech_class(&mut self, player: u64, technology: i64) -> u64;
-    fn tech_node(&mut self, player: u64, technology: i64) -> u64;
     fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties>;
 }
 
@@ -88,7 +90,6 @@ pub trait UnitOrders {
     fn add_build_target(&mut self, id: u32, target: u32);
     fn order_repair(&mut self, id: u32, target: u32);
     fn set_goal(&mut self, id: u32, goal: u64);
-    fn is_epoch(&mut self, tech: i64) -> bool;
     fn load_valid(&mut self, goal: u64) -> bool;
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
     fn add_patrol_group(&mut self, player: u64, group: u64);
@@ -125,8 +126,6 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitPropert
     fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64) -> Vec<u64>;
     /// `ee_units_uu_farm_drop_sites(farm, sites)`
     fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>);
-    /// complex unit `unit`'s farm sort key
-    fn farm_key(&mut self, unit: u64) -> FarmKey;
     /// `EEUGRust::NewLoad(kind, container, units, arg)` (the units sorted by id, none twice)
     fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64;
     /// load goal `goal`'s `AddLoadUnits(units)`
@@ -359,21 +358,34 @@ pub fn free_farms<H: UhHost + ?Sized>(h: &mut H, unit: u32, out: &mut Vec<u32>) 
     }
 }
 
-/// `ee_units_host_sort_farms`: the farms sorted by `EESortFarms` (unchanged when one is not known): MSVC's
-/// `std::sort` of the complex units with [`farm_order`] around (x, y), ties in its order.
-pub fn sort_farms<H: UhHost + ?Sized>(h: &mut H, farms: &mut [u32], x: i64, y: i64, greater: bool) {
+/// Resolve the complete farm list before changing its order. A missing
+/// registration leaves the input intact, including earlier duplicate IDs.
+pub(super) fn sort_farms(world: &crate::World, farms: &mut [u32], x: i64, y: i64, greater: bool) {
     let mut keyed = Vec::with_capacity(farms.len());
     for &farm in farms.iter() {
-        let unit = h.resolve_unit(farm);
-        if unit == 0 {
+        let actor = Order::new(world, farm);
+        if actor.handle == 0 {
             return;
         }
-        keyed.push((unit, h.farm_key(unit)));
+        let entry = actor
+            .unit()
+            .map(|u| {
+                (
+                    u.rts.mUnitID,
+                    FarmKey {
+                        built: u.complex.mIsBuilt,
+                        paid: u.complex.mIsPaidFor,
+                        tile_x: u.rts.mTileX,
+                        tile_y: u.rts.mTileY,
+                    },
+                )
+            })
+            .unwrap_or_default();
+        keyed.push(entry);
     }
-    let (cx, cy) = (x as i32, y as i32);
-    crate::units::msvc_sort::sort_by(&mut keyed, |a, b| farm_order(cx, cy, &a.1, &b.1, greater));
-    for (farm, (unit, _)) in farms.iter_mut().zip(keyed) {
-        *farm = h.object_id(unit);
+    crate::units::msvc_sort::sort_by(&mut keyed, |a, b| farm_order(x as i32, y as i32, &a.1, &b.1, greater));
+    for (farm, (id, _)) in farms.iter_mut().zip(keyed) {
+        *farm = id;
     }
 }
 
@@ -537,7 +549,7 @@ pub fn research_node<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32
     if node.makes_unit {
         bits |= EE_UNITS_RESEARCH_MAKES_UNIT;
     }
-    if h.is_epoch(i64::from(technology)) {
+    if node.epoch {
         bits |= EE_UNITS_RESEARCH_EPOCH;
     }
     (bits, node.kind)
@@ -591,8 +603,9 @@ pub(crate) mod game {
             player: u64,
             technology: i32,
         ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
-            use crate::units::player::PlayerQuery;
-            self.0.inspect(|w| crate::units::tech_cases::TechnologyCalamity(technology).read(w, player))?.1
+            crate::units::player::ee_units_player_refs(self.0, player as *const _)
+                .read(crate::units::tech_cases::TechnologyCalamity(technology))?
+                .1
         }
 
         fn mesh_height(&mut self, [x, y]: [f32; 2]) -> f32 {
@@ -639,18 +652,6 @@ pub(crate) mod game {
         }
         fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
             crate::units::uu_ffi::farm_drop_sites_in(self.0, farm)
-        }
-        fn farm_key(&mut self, unit: u64) -> FarmKey {
-            self.0
-                .inspect(|w| {
-                    w.units().get_by_handle(unit).map(|u| FarmKey {
-                        built: u.complex.mIsBuilt,
-                        paid: u.complex.mIsPaidFor,
-                        tile_x: u.rts.mTileX,
-                        tile_y: u.rts.mTileY,
-                    })
-                })
-                .unwrap_or_default()
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
             crate::units::goal_calls::new_load_in(self.0, kind, arg, container, units)

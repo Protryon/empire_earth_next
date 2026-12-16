@@ -55,7 +55,6 @@ struct Mock {
     answers: BTreeMap<(Trace, u64, u64, i64), i64>,
     floats: BTreeMap<Trace, f32>,
     rust: Vec<&'static str>,
-    keys: BTreeMap<u64, FarmKey>,
     loads: Vec<(u8, u64, Vec<u64>, bool)>,
 }
 
@@ -86,7 +85,7 @@ impl UhHost for Mock {
         player: u64,
         technology: i32,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
-        let node = self.tech_node(player, i64::from(technology));
+        let node = self.record(Trace::TechNode, player, 0, i64::from(technology), 0) as u64;
         if node == 0 {
             return None;
         }
@@ -126,9 +125,6 @@ impl UhHost for Mock {
     fn farm_drop_sites(&mut self, _farm: u64) -> (bool, Vec<u64>) {
         self.rust.push("sites");
         (true, vec![12, 8, 12])
-    }
-    fn farm_key(&mut self, unit: u64) -> FarmKey {
-        self.keys.get(&unit).copied().unwrap_or_default()
     }
     fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
         self.loads.push((kind, container, units.clone(), arg));
@@ -182,24 +178,26 @@ fn farms_lists_and_sorting() {
     free_farms(&mut h, 8, &mut out);
     assert_eq!(out, vec![9, 9]);
     assert_eq!(h.rings, [1, 2, 3]);
-    // an unknown farm leaves the order
-    let mut h = Mock::default().answer(Trace::Complex, 1, 0, 0, 10);
-    let mut farms = [1, 2];
-    sort_farms(&mut h, &mut farms, 0, 0, true);
-    assert_eq!(farms, [1, 2]);
-    assert!(h.asked(Trace::ObjectId).is_empty());
-    // the farther first (greater): farm 2's tile is farther from (3, 4)
-    let mut h = Mock::default()
-        .answer(Trace::Complex, 1, 0, 0, 10)
-        .answer(Trace::Complex, 2, 0, 0, 20)
-        .answer(Trace::ObjectId, 0, 10, 0, 1)
-        .answer(Trace::ObjectId, 0, 20, 0, 2);
-    h.keys.insert(10, FarmKey { tile_x: 3, tile_y: 5, ..Default::default() });
-    h.keys.insert(20, FarmKey { tile_x: 9, tile_y: 9, ..Default::default() });
-    sort_farms(&mut h, &mut farms, 3, 4, true);
-    assert_eq!(farms, [2, 1]);
-    sort_farms(&mut h, &mut farms, 3, 4, false);
-    assert_eq!(farms, [1, 2]);
+}
+
+#[test]
+fn farm_sort_resolves_every_id_before_reordering_and_preserves_duplicates() {
+    let mut world = crate::World::new();
+    for (id, x, y) in [(1, 3, 5), (2, 9, 9)] {
+        let mut farm = Box::new(crate::world::Unit::new(true));
+        farm.rts.mUnitID = id;
+        farm.rts.mTileX = x;
+        farm.rts.mTileY = y;
+        let (_, handle) = world.units_mut().insert(farm, false);
+        world.unit_ids.register(id, handle as usize);
+    }
+    let mut farms = [1, 2, 1, 7];
+    sort_farms(&world, &mut farms, 3, 4, true);
+    assert_eq!(farms, [1, 2, 1, 7]);
+    sort_farms(&world, &mut farms[..3], 3, 4, true);
+    assert_eq!(farms, [2, 1, 1, 7]);
+    sort_farms(&world, &mut farms[..3], 3, 4, false);
+    assert_eq!(farms, [1, 1, 2, 7]);
 }
 
 fn key(built: bool, paid: bool, x: i32, y: i32) -> FarmKey {
@@ -428,16 +426,14 @@ impl ResearchQueries for Mock {
     fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
         self.record(Trace::TechClass, player, 0, technology, 0) as u64
     }
-    fn tech_node(&mut self, player: u64, technology: i64) -> u64 {
-        self.record(Trace::TechNode, player, 0, technology, 0) as u64
-    }
     fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties> {
-        let node = self.tech_node(player, i64::from(technology));
+        let node = self.record(Trace::TechNode, player, 0, i64::from(technology), 0) as u64;
         (node != 0).then(|| ResearchProperties {
             kind: self.record(Trace::NodeKind, 0, node, 0, 0) as i32,
             hero: self.record(Trace::NodeHero, 0, node, 0, 0) != 0,
             bundeswehr: self.record(Trace::NodeBundeswehr, 0, node, 0, 0) != 0,
             makes_unit: self.record(Trace::NodeMakesUnit, 0, node, 0, 0) != 0,
+            epoch: self.record(Trace::IsEpoch, 0, 0, i64::from(technology), 0) != 0,
         })
     }
 }
@@ -466,9 +462,6 @@ impl UnitOrders for Mock {
     }
     fn set_goal(&mut self, id: u32, goal: u64) {
         self.record(Trace::SetGoal, id as u64, goal, 0, 0);
-    }
-    fn is_epoch(&mut self, tech: i64) -> bool {
-        self.record(Trace::IsEpoch, 0, 0, tech, 0) != 0
     }
     fn load_valid(&mut self, goal: u64) -> bool {
         self.record(Trace::LoadValid, 0, goal, 0, 0) != 0

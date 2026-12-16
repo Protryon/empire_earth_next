@@ -171,22 +171,42 @@ pub(crate) fn player_id_of(owner: &dyn crate::world::game_hooks::GameWorld, play
     owner.inspect(|w| crate::units::player::with_player_in(w, player, |pl| pl.raw_id())).unwrap_or(0)
 }
 
-/// Charge the player for the class technology (shared by the UB and world statements).
+/// Class placement may supply either the class or its known technology.
+/// Resolve the player's node before charging, since payment can reenter.
+enum Purchase {
+    Class(u64),
+    Technology(i32),
+}
+impl super::player::PlayerQuery for Purchase {
+    type Output = u64;
+    fn read(self, world: &crate::World, player: u64) -> u64 {
+        let technology = match self {
+            Self::Class(class) => {
+                super::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| c.fields.mTechnology as i32)
+            }
+            Self::Technology(id) => id,
+        };
+        world
+            .player_by_handle(player)
+            .and_then(|p| p.objects.mTechnologies)
+            .and_then(|tree| world.tech().tree_get(tree, technology))
+            .map_or(0, crate::ids::TechNodeId::to_raw)
+    }
+}
+
+impl Purchase {
+    fn pay(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+        let node = super::player::ee_units_player_refs(owner, p(player)).read(self);
+        super::player_kind::pay(owner, player, node, 0x20, 1.);
+    }
+}
+
 pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
-    let tech_id = (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target_for(owner, |t| {
-        crate::units::rec::ClassRef::Handle(class).resolve(t.world).map_or(0, |c| i64::from(c.fields.mTechnology))
-    });
-    pay_class_tech(owner, player, tech_id);
+    Purchase::Class(class).pay(owner, player);
 }
 
 pub(super) fn pay_class_tech(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech_id: i64) {
-    let node = owner
-        .inspect(|world| {
-            let tree = world.player_by_handle(player)?.objects.mTechnologies?;
-            world.tech().tree_get(tree, tech_id as i32)
-        })
-        .map_or(0, crate::ids::TechNodeId::to_raw);
-    crate::units::player_kind::pay(owner, player, node, 0x20, 1.);
+    Purchase::Technology(tech_id as i32).pay(owner, player);
 }
 
 /// Resolve the unit's tile and the observer under the same borrow.
@@ -544,47 +564,42 @@ pub(super) fn deposit_resource(
     });
     super::uu_note::event(stream, [amount, i32::from(near), 3]);
     crate::units::player_kind::add_resource(owner, player, res_type as i32, amount);
-    let traced = owner
-        .inspect(|world| {
-            crate::units::player::with_player_in(world, player, |pl| {
-                (pl.is_computer() && crate::ai::personality::trace_on(pl.ai_session()))
-                    .then(|| (pl.raw_id(), pl.ai_session().clone()))
-            })
-        })
-        .flatten();
-    if let Some((pid, session)) = traced {
-        if session.switches().experiment(u64::from(pid), "deposits") {
-            let (b_id, b_cls, a_id, now) = owner.inspect(|world| {
-                let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
-                let unit = target.unit();
-                let class = unit.and_then(|u| target.world.class(u.unit.mUnitClass?));
-                let store = crate::units::rec::unit_in(target.world, container);
-                let now = target.world.shared.clock.snapshot().map_or(0, |p| p.mGameTime);
-                (
-                    unit.map_or(0, |u| u.rts.mUnitID),
-                    class.map_or(0, |c| c.fields.mUnitType),
-                    store.map_or(0, |u| u.rts.mUnitID),
-                    now,
-                )
-            });
-            let msg = format!(
-                "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
-                b_id,
-                b_cls,
-                res_type,
-                carried,
-                amount,
-                f64::from(bonus),
-                a_id,
-                i64::from(now),
-            );
-            crate::ai::trace_line::trace_out(
-                crate::ai::CpHandle::from_ptr(p(player)),
-                None,
-                b"deposit",
-                msg.as_bytes(),
-            );
+    // The resource change can trigger gameplay. Resolve trace settings and
+    // both current records together only after that action has returned.
+    let traced = owner.inspect(|world| {
+        let enabled = crate::units::player::with_player_in(world, player, |pl| {
+            pl.is_computer()
+                && crate::ai::personality::trace_on(pl.ai_session())
+                && pl.ai_session().switches().experiment(u64::from(pl.raw_id()), "deposits")
+        })?;
+        if !enabled {
+            return None;
         }
+        let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
+        let unit = target.unit();
+        let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
+        let store = crate::units::rec::unit_in(world, container);
+        let now = world.shared.clock.snapshot().map_or(0, |p| p.mGameTime);
+        Some((
+            unit.map_or(0, |u| u.rts.mUnitID),
+            class.map_or(0, |c| c.fields.mUnitType),
+            store.map_or(0, |u| u.rts.mUnitID),
+            now,
+        ))
+    });
+    if let Some((b_id, b_cls, a_id, now)) = traced {
+        let msg = format!(
+            "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
+            b_id,
+            b_cls,
+            res_type,
+            carried,
+            amount,
+            f64::from(bonus),
+            a_id,
+            i64::from(now),
+        );
+        crate::ai::trace_line::trace_out(crate::ai::CpHandle::from_ptr(p(player)), None, b"deposit", msg.as_bytes());
     }
 }
 
