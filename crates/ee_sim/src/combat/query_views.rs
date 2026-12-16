@@ -404,7 +404,7 @@ mod live {
     }
 
     pub(super) fn ballistic_hit(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| crate::units::uu_body::game::can_ballistic_hit(unit, object))
+        source(h).is_some_and(|unit| crate::units::uu_body::game::can_ballistic_hit(h.owner, unit, object))
     }
 
     pub(super) fn in_contact_range(h: &Host<'_>, object: u64, distance_squared: f32) -> bool {

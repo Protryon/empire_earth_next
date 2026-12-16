@@ -3,6 +3,7 @@
 //! them (ee/EEUnitClassKinds.h `EEUCNote` until this round): the inputs, the body's call, the outputs. The note
 //! builder is ucbd_note.rs's [`Note`]; the world it reads is the views ([`W`]).
 
+use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
 use crate::combat::cg_query::CaptureScope;
 use crate::units::rec::unit_view;
 use crate::units::ucbd_note::{Note, NoteWorld};
@@ -569,42 +570,77 @@ pub(crate) fn tiles_level(owner: &dyn crate::world::game_hooks::GameWorld, tiles
 // ---- EEUnitClass.cpp: the facing test's host-read record
 
 /// FacesTarget owns the query record, including its nested FacesPoint.
-pub fn ee_units_ucn_faces_target(class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
-    let mut host =
-        crate::units::uc_body::game::Game { capture: CaptureScope::default().in_query(), ..Default::default() };
-    let faces = crate::units::uc_rest::faces_target(&mut host, class, unit, target, tolerance);
-    crate::combat::cg_query::ee_combat_capture_read_of(
-        0,
-        crate::combat::cg_query::EE_COMBAT_HR_FACES_TARGET,
-        unit,
-        target,
-        i32::from(faces),
-        0,
-        0,
-        u32::from(tolerance),
+pub fn ee_units_ucn_faces_target(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    class: u64,
+    unit: u64,
+    target: u64,
+    tolerance: bool,
+) -> bool {
+    use crate::units::uc_body::game::Game;
+    let capture = CaptureScope::default().in_query();
+    let faces = match owner {
+        Some(owner) => {
+            let mut host = Game::for_owner(owner);
+            host.capture = capture;
+            crate::units::uc_rest::faces_target(&mut host, class, unit, target, tolerance)
+        }
+        None => crate::units::uc_rest::faces_target(
+            &mut Game { capture, ..Default::default() },
+            class,
+            unit,
+            target,
+            tolerance,
+        ),
+    };
+    capture_read_for(
+        owner,
+        ReadCapture {
+            which: 0,
+            func: crate::combat::cg_query::EE_COMBAT_HR_FACES_TARGET,
+            unit,
+            target,
+            result: i32::from(faces),
+            extra: [0, 0, u32::from(tolerance)],
+        },
     );
     faces
 }
 
 /// Standalone point queries record the point and tolerance.
-pub fn ee_units_ucn_faces_point(class: u64, unit: u64, x: f32, y: f32, tolerance: bool) -> bool {
-    faces_point(CaptureScope::default(), class, unit, x, y, tolerance)
+pub fn ee_units_ucn_faces_point(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    class: u64,
+    unit: u64,
+    x: f32,
+    y: f32,
+    tolerance: bool,
+) -> bool {
+    faces_point(owner, CaptureScope::default(), class, unit, x, y, tolerance)
 }
 
-pub(crate) fn faces_point(scope: CaptureScope, class: u64, unit: u64, x: f32, y: f32, tolerance: bool) -> bool {
+pub(crate) fn faces_point(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    scope: CaptureScope,
+    class: u64,
+    unit: u64,
+    x: f32,
+    y: f32,
+    tolerance: bool,
+) -> bool {
     use crate::combat::cg_query as q;
-    let faces = q::ee_units_cgq_faces_point(class, unit, x, y, tolerance);
+    let faces = q::faces_point_for(owner, (class, unit), (x, y), tolerance);
     if !scope.query {
-        let (e0, e1) = (x.to_bits(), y.to_bits());
-        q::ee_combat_capture_read_of(
-            0,
-            q::EE_COMBAT_HR_FACES_POINT,
-            unit,
-            0,
-            i32::from(faces),
-            e0,
-            e1,
-            u32::from(tolerance),
+        capture_read_for(
+            owner,
+            ReadCapture {
+                which: 0,
+                func: q::EE_COMBAT_HR_FACES_POINT,
+                unit,
+                target: 0,
+                result: i32::from(faces),
+                extra: [x.to_bits(), y.to_bits(), u32::from(tolerance)],
+            },
         );
     }
     faces

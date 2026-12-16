@@ -327,7 +327,7 @@ mod game {
         }
         fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]) {
             let mut at = [0.; 3];
-            let target = crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
+            let target = crate::combat::cg_query::find_drop_location_for(Some(self.records.owner), unit, 0, &mut at);
             (target, at)
         }
         fn first_cargo(&mut self, unit: u64) -> u64 {

@@ -95,30 +95,6 @@ pub const EE_COMBAT_XA_APPLY_HIT: u32 = 3;
 /// inBefore: the victims' FNV-1a 32 (id, hit points, resource amount)
 pub const EE_COMBAT_XA_AREA_DAMAGE: u32 = 4;
 
-#[cfg(not(test))]
-use crate::combat::capture_units::game::ee_combat_capture_read;
-
-/// `EECombatCaptureHostRead` (`which` 0, three extras) and `EECombatCaptureXRead` (1, two) with the extras as
-/// arguments.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_combat_capture_read_of(
-    which: u32,
-    func: u32,
-    unit: u64,
-    target: u64,
-    result: i32,
-    e0: u32,
-    e1: u32,
-    e2: u32,
-) {
-    #[cfg(not(test))]
-    {
-        ee_combat_capture_read(which, func, unit, target, result, &[e0, e1, e2]);
-    }
-    #[cfg(test)]
-    let _ = (which, func, unit, target, result, e0, e1, e2);
-}
-
 /// Combat decisions and the reads recorded alongside them.
 pub trait Queries {
     fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>);
@@ -452,12 +428,6 @@ pub(crate) fn faces_point_for(
     faces_point(&mut facing::Game(owner), class, unit, x, y, use_tolerance)
 }
 
-/// `EECombatFacesPoint(class, unit, location, useTolerance)` (the point's x, y)
-#[cfg(not(test))]
-pub fn ee_units_cgq_faces_point(class: u64, unit: u64, x: f32, y: f32, use_tolerance: bool) -> bool {
-    faces_point_for(None, (class, unit), (x, y), use_tolerance)
-}
-
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod game {
@@ -658,12 +628,6 @@ pub(crate) fn attack_position_for(
     game::Game::for_owner(owner).attack_position(firing, attacker, target, point)
 }
 
-/// `EECombatAttackPosition(firing, attacker, target, ioLocation)` (the point's three floats)
-#[cfg(not(test))]
-pub fn cgq_attack_position(firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]) {
-    attack_position_for(None, firing, (attacker, target), point)
-}
-
 #[cfg(not(test))]
 pub(crate) fn find_drop_location_for(
     owner: Option<&dyn crate::world::game_hooks::GameWorld>,
@@ -707,8 +671,8 @@ pub fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) fn seen_by_current(unit: u64) -> bool {
-    game::Game::default().is_seen_by(unit, None, true)
+pub(crate) fn seen_by_current(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) -> bool {
+    game::Game::for_owner(owner).is_seen_by(unit, None, true)
 }
 
 /// `EECombatFindImpactUnit(unit)`
@@ -719,8 +683,8 @@ pub fn cgq_impact_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
 
 /// `EECombatIsInReach(unit, target)`
 #[cfg(not(test))]
-pub fn cgq_in_reach(unit: u64, target: u64) -> bool {
-    game::Game::default().in_reach(unit, target)
+pub fn cgq_in_reach(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64, target: u64) -> bool {
+    game::Game::for_owner(owner).in_reach(unit, target)
 }
 
 #[cfg(not(test))]
@@ -765,8 +729,8 @@ pub fn cgq_near_old_screen(
 
 /// `EEIsInWorkReach(unit, target)` with its CBRW record
 #[cfg(not(test))]
-pub fn cgq_in_work_reach(unit: u64, target: u64) -> bool {
-    in_work_reach(&mut game::Game::default(), unit, target)
+pub fn cgq_in_work_reach(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
+    in_work_reach(&mut game::Game::for_owner(Some(owner)), unit, target)
 }
 
 /// `EEIsInGatherReach(distance, unit, target)` with its CBRT record
@@ -787,12 +751,6 @@ pub(crate) fn in_contact_range_for(
     })
 }
 
-/// `EEIsInContactRange(unit, target, distance)`
-#[cfg(not(test))]
-pub fn cgq_in_contact_range(unit: u64, target: u64, distance_squared: f32) -> bool {
-    in_contact_range_for(None, unit, target, distance_squared)
-}
-
 /// `EECombatCaptureIgnored(func, unit, target, result, checkLocation)` (CBXR's fold)
 #[cfg(not(test))]
 pub fn cgq_capture_ignored(
@@ -809,12 +767,6 @@ pub fn cgq_capture_ignored(
 #[cfg(not(test))]
 pub(crate) fn shot_target_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) -> u64 {
     shot_target(&mut game::Game::for_owner(owner), unit)
-}
-
-/// `EECombatShotTarget(unit)`
-#[cfg(not(test))]
-pub fn cgq_shot_target(unit: u64) -> u64 {
-    shot_target_for(None, unit)
 }
 
 #[cfg(not(test))]
@@ -834,12 +786,6 @@ pub(crate) fn heal_in_range_for(
     target: u64,
 ) -> bool {
     game::Game::for_owner(owner).heal_in_range(healer, target)
-}
-
-/// `EECombatHealInRange(healer, target)`
-#[cfg(not(test))]
-pub fn cgq_heal_in_range(healer: u64, target: u64) -> bool {
-    heal_in_range_for(None, healer, target)
 }
 
 #[cfg(test)]

@@ -135,12 +135,21 @@ pub(crate) fn goal_fwd(
                 crate::units::player_body::PatrolById(b as u32).query(crate::units::player_units::Roster::OwnerOf(a))
                     as i64
             }
-            GoalOp::FacesTarget => {
-                i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(class_of(a), a, b, false))
-            }
-            GoalOp::FacesPoint => {
-                i64::from(crate::units::ucn_noted::ee_units_ucn_faces_point(class_of(a), a, io.f[0], io.f[1], false))
-            }
+            GoalOp::FacesTarget => i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(
+                Some(world_owner),
+                class_of(a),
+                a,
+                b,
+                false,
+            )),
+            GoalOp::FacesPoint => i64::from(crate::units::ucn_noted::ee_units_ucn_faces_point(
+                Some(world_owner),
+                class_of(a),
+                a,
+                io.f[0],
+                io.f[1],
+                false,
+            )),
             // `gContinentManager.GetPathAreaAt(unit)`
             GoalOp::PathAreaAt => {
                 let r = crate::astar::world_view::cm()?;
@@ -191,7 +200,9 @@ pub(crate) fn goal_fwd(
                     }
                 }
             }
-            GoalOp::InContactRange => i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0])),
+            GoalOp::InContactRange => {
+                i64::from(crate::combat::cg_query::in_contact_range_for(Some(world_owner), a, b, io.f[0]))
+            }
             GoalOp::FindNearbyTarget => {
                 crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(world_owner), a)
                     as i64
@@ -310,7 +321,7 @@ pub(crate) fn goal_fwd(
                 crate::units::eu_hit::game::run_take_hit(world_owner, (a, b), damage, 0, 1);
                 0
             }
-            GoalOp::InWorkReach => i64::from(crate::combat::cg_query::cgq_in_work_reach(a, b)),
+            GoalOp::InWorkReach => i64::from(crate::combat::cg_query::cgq_in_work_reach(world_owner, a, b)),
             GoalOp::NoticeForeignUnit => {
                 crate::units::uai_fwd_view::notice_foreign(cu_fwd_view::owner_in(world_owner, a), b);
                 0

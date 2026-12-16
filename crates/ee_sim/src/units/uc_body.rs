@@ -1053,6 +1053,10 @@ pub trait UcHost {
         crate::units::rec::TileSource::Unit(unit).handle()
     }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
+        #[cfg(not(test))]
+        if let Some(owner) = self.session_owner() {
+            return crate::units::rec::with_unit_in(owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
+        }
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
     /// Resolve the table row and its construction inputs in one read, before any creation callback.
@@ -1269,7 +1273,7 @@ pub trait UcHost {
     fn seen_by_current(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_query::seen_by_current(unit)
+            crate::combat::cg_query::seen_by_current(self.session_owner(), unit)
         }
         #[cfg(test)]
         panic!("unexpected visibility query on unit {unit}");
@@ -1428,7 +1432,7 @@ pub trait UcHost {
     fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_query::cgq_heal_in_range(unit, target)
+            crate::combat::cg_query::heal_in_range_for(self.session_owner(), unit, target)
         }
         #[cfg(test)]
         panic!("unexpected range query on {unit} for {target}");

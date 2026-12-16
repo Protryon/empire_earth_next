@@ -2000,16 +2000,20 @@ pub mod game {
 
     /// Resolve the launch point, continent and destination in gameplay order. The
     /// pitch evaluation may re-enter the simulation, so read the wall flags afterwards.
-    pub(crate) fn can_ballistic_hit(unit: u64, target: u64) -> bool {
+    pub(crate) fn can_ballistic_hit(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        unit: u64,
+        target: u64,
+    ) -> bool {
         use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
-        let owner = &crate::astar::world_view::RegisteredWorld;
+        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
         let mut tag = [0.; 3];
         uu_fill::game::ee_units_lf_attach_point(unit, &mut tag);
-        if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::default(), unit, target) {
+        if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(owner), unit, target) {
             return false;
         }
         let mut drop = [0.; 3];
-        crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, target, &mut drop);
+        crate::combat::cg_query::find_drop_location_for(Some(owner), unit, target, &mut drop);
         let stats = rec::with_unit_in(owner, unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
         if uu_fill::game::ee_units_lf_ballistic_pitch(unit, stats, tag, drop, &mut 0.) == 0 {
             return false;
@@ -2020,7 +2024,7 @@ pub mod game {
                     .is_some_and(|s| s.fields.mCanFireOverWalls)
         })
         .unwrap_or(false);
-        over || !uu_line::line_blocked_in_game(unit, target)
+        over || !uu_line::line_blocked_for(Some(owner), unit, target)
     }
 
     pub(crate) fn can_priest_convert(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
