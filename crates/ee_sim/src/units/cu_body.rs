@@ -625,17 +625,8 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         }
     }
 
-    /// Placement can reenter the unit code. Only the first cargo part
-    /// changes its step membership, using its post-placement tile.
+    #[cfg(test)]
     fn unloaded_activity(&mut self, _unit: u64, cargo: u64) {
-        #[cfg(not(test))]
-        super::step::UnitStep::for_owner(self.world_owner(), cargo, |step| {
-            if Query::PreviousPart.get(step.world, cargo) == 0 {
-                let on_map = Query::TileX.get(step.world, cargo) as i32 != -10000;
-                crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
-            }
-        });
-        #[cfg(test)]
         if self.read_peer(_unit, cargo, Query::PreviousPart) == 0 {
             use crate::units::cu_records::Trace;
             let event = if self.read_peer(_unit, cargo, Query::TileX) as i32 != -10000 {

@@ -633,7 +633,9 @@ fn cargo_exchange_releases_the_live_container_and_keeps_the_slot_until_the_callb
     world.units_mut().set_holders(other, 2);
     world.units_mut().set_holders(b, 1);
     let request = TransferStep::Begin(CargoTransfer::Replace { old, new });
-    let ControlFlow::Continue((phase, release)) = request.advance(UnitStep::for_tick(&mut world, unit), None) else {
+    let ControlFlow::Continue((phase, TransferCallback::Release(release))) =
+        request.advance(UnitStep::for_tick(&mut world, unit), None)
+    else {
         panic!("expected final release")
     };
     assert_eq!(release.unit, old);
@@ -646,7 +648,7 @@ fn cargo_exchange_releases_the_live_container_and_keeps_the_slot_until_the_callb
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(b)]);
     assert_eq!(world.units().get(a).unwrap().complex.mContainer, None);
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
-    let release = TransferStep::Begin(CargoTransfer::Release(new));
+    let release = TransferStep::Remove { transport: None, cargo: new, kind: Removal::Release };
     assert!(matches!(release.advance(UnitStep::for_tick(&mut world, unit), None), ControlFlow::Break(false)));
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, None);
     assert_eq!(world.units().holders(carrier), Some(2));
@@ -666,7 +668,7 @@ fn replacing_a_part_takes_the_last_matching_cargo_slot() {
     assert!(pass.advance(UnitStep::for_tick(&mut world, unit), Some(old)).is_break());
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a), Some(b)]);
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
-    let pass = TransferStep::Begin(CargoTransfer::Detach(new));
+    let pass = TransferStep::ReleaseContainer { cargo: new, swap: None };
     assert!(pass.advance(UnitStep::for_tick(&mut world, unit), None).is_break());
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, None);
 }
@@ -731,4 +733,56 @@ fn cancellation_resumes_with_the_callback_suffix_and_keeps_later_matches() {
         queue.iter().map(|entry| (entry.mTechnology, entry.mFlag)).collect::<Vec<_>>(),
         [(8, 0), (11, 1), (0, 1)]
     );
+}
+
+#[test]
+fn unloading_rechecks_the_container_after_idle_and_removes_the_slot_before_last_release() {
+    use std::ops::ControlFlow;
+    let mut world = crate::World::new();
+    let (carrier, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (other, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (id, cargo) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(carrier).unwrap().complex.mCargo.push(Some(id));
+    let passenger = world.units_mut().get_mut(id).unwrap();
+    passenger.unit.mHitPoints = 1;
+    passenger.complex.mContainer = Some(carrier);
+    passenger.complex.mPreviousPart = Some(carrier);
+    world.units_mut().set_holders(carrier, 2);
+    world.units_mut().set_holders(other, 2);
+    world.units_mut().set_holders(id, 1);
+    let mut phase = TransferStep::Unload(Passenger { cargo, index: 0 }, UnloadPhase::Placed);
+    let mut events = vec![];
+    loop {
+        match phase.advance(UnitStep::for_tick(&mut world, unit), None) {
+            ControlFlow::Break(retained) => {
+                assert!(!retained);
+                break;
+            }
+            ControlFlow::Continue((next, event)) => {
+                match event {
+                    TransferCallback::Idle(handle) => {
+                        assert_eq!(handle, cargo);
+                        assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(id)]);
+                        assert_eq!(world.units().get(id).unwrap().complex.mContainer, Some(carrier));
+                        world.units_mut().get_mut(id).unwrap().complex.mContainer = Some(other);
+                        events.push("idle");
+                    }
+                    TransferCallback::Release(last) => {
+                        assert_eq!(last.unit, cargo);
+                        assert!(world.units().get(carrier).unwrap().complex.mCargo.is_empty());
+                        assert_eq!(world.units().get(id).unwrap().complex.mContainer, None);
+                        events.push("release");
+                    }
+                    TransferCallback::Panel(panel) => {
+                        assert!(std::sync::Arc::ptr_eq(&panel, &world.shared));
+                        events.push("panel");
+                    }
+                }
+                phase = next;
+            }
+        }
+    }
+    assert_eq!(events, ["idle", "release"]);
+    assert_eq!(world.units().holders(other), Some(1));
+    assert_eq!(world.units().holders(carrier), Some(2));
 }
