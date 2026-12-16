@@ -141,15 +141,6 @@ mod game {
                         ee_sound_node_dereference,
                     );
                 }),
-                PlayerAlert::Tile { x, y, show } => {
-                    let terrain = crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map());
-                    if show {
-                        terrain.reference_tile(x as _, y as _);
-                    } else {
-                        terrain.dereference_tile(x as _, y as _);
-                    }
-                    None
-                }
                 PlayerAlert::Ping { x, y } => {
                     crate::rts::minimap::with_map_mut(|map, _| {
                         map.mU1216C.x = x as f32;
