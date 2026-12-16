@@ -882,8 +882,8 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, uu_cloak};
-    fn tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [i32; 2] {
-        rec::with_unit_in(owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+    fn tile(world: &crate::World, unit: u64) -> [i32; 2] {
+        rec::unit_in(world, unit).map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
     impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
         fn attach_mine(&mut self, mine: u64, origin: [i32; 2], size: i32) {
@@ -976,14 +976,16 @@ pub(crate) mod game {
             })
         }
         fn navy_yard_facing(&mut self, unit: u64) -> i32 {
-            let owner = self.records.owner;
-            let [x, y] = tile(owner, unit);
-            ucn_noted::navy_yard_facing(owner, x, y)
+            self.map_records(|world| {
+                let [x, y] = tile(world, unit);
+                ucn_noted::navy_yard_facing_in(world, x, y)
+            })
         }
         fn space_dock_yaw(&mut self, unit: u64) -> f32 {
-            let owner = self.records.owner;
-            let [x, y] = tile(owner, unit);
-            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(owner), x.wrapping_add(1), y.wrapping_add(1))
+            self.map_records(|mut world| {
+                let [x, y] = tile(world, unit);
+                uu_cloak::space_dock_yaw(&mut world, x.wrapping_add(1), y.wrapping_add(1))
+            })
         }
         fn disabled(&mut self, unit: u64) -> bool {
             rec::with_unit_in(self.records.owner, unit, |u| u.complex.mIsDisabled).unwrap_or(false)
