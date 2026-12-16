@@ -53,8 +53,8 @@ impl<'a> ScriptInputs<'a> {
 }
 
 /// `EECPNextGetState`: computer player `me`'s next state, made when missing.
-pub(crate) fn ensure_next_state(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) {
-    LiveNext::ensure(owner, me);
+pub(crate) fn ensure_next_state(player: &mut crate::world::Player) {
+    LiveNext::ensure_in(&mut player.computer_mut().expect("computer player").objects);
 }
 
 pub fn select_next_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) {
