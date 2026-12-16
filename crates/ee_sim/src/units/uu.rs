@@ -1576,12 +1576,22 @@ pub fn tile_unit_standing<H: UuHost + ?Sized>(
     unit_type: i32,
     ignore_owner: bool,
 ) -> i32 {
-    h.read_placement(|reader| standing_in(reader, obj, player, unit_type, ignore_owner))
+    let check = StandingCheck { player, unit_type, ignore_owner };
+    h.read_placement(|reader| check.standing_in(reader, obj))
 }
 
-fn standing_in(reader: &mut dyn PlacementReader, obj: u64, player: u64, unit_type: i32, ignore_owner: bool) -> i32 {
-    let (record, overlap) = reader.placed(obj, Some(Overlap::Class(unit_type)));
-    standing_of(reader, UuView(record), overlap, player, ignore_owner)
+/// The same player and placement policy apply to every occupant of the tile.
+pub(super) struct StandingCheck {
+    pub player: u64,
+    pub unit_type: i32,
+    pub ignore_owner: bool,
+}
+
+impl StandingCheck {
+    fn standing_in(&self, reader: &mut dyn PlacementReader, obj: u64) -> i32 {
+        let (record, overlap) = reader.placed(obj, Some(Overlap::Class(self.unit_type)));
+        standing_of(reader, UuView(record), overlap, self.player, self.ignore_owner)
+    }
 }
 
 pub(super) fn standing_of(
@@ -1638,22 +1648,21 @@ pub fn tile_units_standing<H: UuHost + ?Sized>(
     out: &mut Vec<u64>,
 ) -> bool {
     let occupants = if tile == 0 { Vec::new() } else { units_of(h, tile) };
-    h.read_placement(|reader| collect_standing(reader, player, unit_type, &occupants, ignore_owner, standing, out))
+    let check = StandingCheck { player, unit_type, ignore_owner };
+    h.read_placement(|reader| collect_standing(reader, &check, &occupants, standing, out))
 }
 
 /// Preserve node order and skip null entries while checking one tile.
 pub(super) fn collect_standing(
     h: &mut dyn PlacementReader,
-    player: u64,
-    unit_type: i32,
+    check: &StandingCheck,
     occupants: &[u64],
-    ignore_owner: bool,
     standing: i32,
     out: &mut Vec<u64>,
 ) -> bool {
     out.clear();
     for &u in occupants {
-        if u != 0 && standing_in(h, u, player, unit_type, ignore_owner) == standing {
+        if u != 0 && check.standing_in(h, u) == standing {
             out.push(u);
         }
     }
@@ -1677,9 +1686,10 @@ pub(super) fn is_tile_unblocked(
     if tile.terrain == UU_TERRAIN_SPACE {
         return false;
     }
+    let check = StandingCheck { player, unit_type: unit_class, ignore_owner: true };
     let mut count = 0;
     for u in tile.units {
-        if u != 0 && !h.record(u).class().is_tree() && standing_in(h, u, player, unit_class, true) == 2 {
+        if u != 0 && !h.record(u).class().is_tree() && check.standing_in(h, u) == 2 {
             count += 1;
         }
     }
