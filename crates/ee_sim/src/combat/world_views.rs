@@ -1,4 +1,5 @@
 //! Short-lived record borrows for combat, with owned effect requests sent after reads finish.
+use super::world::Obstruction;
 use crate::world::effects::{EffectPlace, EffectRequest};
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
@@ -144,13 +145,18 @@ fn at_unit(world: &mut crate::World, unit: u64, graphic_effect: u64) {
     world.emit_effect(EffectRequest { graphic_effect, place });
 }
 
-pub(super) fn unit_sparks(world: &mut crate::World, unit: u64) {
-    let Some(class) = UnitView::from_world_handle(world, unit).and_then(|u| u.class_in(world)) else { return };
-    let effect = class.unit_class().links.mImpactSparksEffect.raw() as u64;
-    at_unit(world, unit, effect);
-}
-
-pub(super) fn terrain_sparks(world: &mut crate::World, [x, y]: [i32; 2]) {
+pub(super) fn impact_sparks(world: &mut crate::World, obstacle: Obstruction) {
+    let [x, y] = match obstacle {
+        Obstruction::Unit(unit) => {
+            let Some(class) = UnitView::from_world_handle(world, unit).and_then(|u| u.class_in(world)) else { return };
+            let effect = class.links().mImpactSparksEffect;
+            if !effect.is_null() {
+                at_unit(world, unit, effect.raw() as u64);
+            }
+            return;
+        }
+        Obstruction::Terrain(tile) => tile,
+    };
     const GRAPHIC_EFFECT_IMPACT_SPARKS: u32 = 0xf;
     let Some(tile) = world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))) else { return };
     let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: tile.height() };
@@ -210,7 +216,9 @@ mod tests {
         shooter.unit.mUnitClass = Some(class_id);
         let (_, unit) = w.units_mut().insert(Box::new(shooter), true);
         let target = 456;
-        unit_sparks(&mut w, unit);
+        impact_sparks(&mut w, Obstruction::Unit(unit));
+        w.unit_classes_mut().by_handle_mut(class).unwrap().links.mImpactSparksEffect = GraphicEffectHandle::from_raw(0);
+        impact_sparks(&mut w, Obstruction::Unit(unit));
         flash(&mut w, class, unit);
         shot_effect(&mut w, class, unit, target, [0.; 3]);
         special_effect(&mut w, class, unit, target);
@@ -234,15 +242,15 @@ mod tests {
         let (index, _) = map.take_next_tile(7.5).unwrap();
         map.set_grid_slot(0, 0, Some(index));
         w.install_map(map);
-        terrain_sparks(&mut w, [0, 0]);
+        impact_sparks(&mut w, Obstruction::Terrain([0, 0]));
         assert_eq!(w.take_outputs().unwrap(), [effect(0, EffectPlace::Placed { at: Ge3DPoint::new(0.5, 0.5, 7.5) })]);
     }
 
     #[test]
     fn only_a_ground_shot_keeps_its_request_without_a_class() {
         let mut w = crate::World::new();
-        terrain_sparks(&mut w, [0, 0]);
-        unit_sparks(&mut w, 1);
+        impact_sparks(&mut w, Obstruction::Terrain([0, 0]));
+        impact_sparks(&mut w, Obstruction::Unit(1));
         flash(&mut w, 0, 1);
         special_effect(&mut w, 0, 1, 2);
         shot_effect(&mut w, 0, 1, 2, [0.; 3]);

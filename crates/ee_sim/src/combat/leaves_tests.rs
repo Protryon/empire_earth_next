@@ -12,8 +12,6 @@ enum Event {
     Capture,
     OtherContinent,
     Line,
-    PathStart,
-    Tile([i32; 2]),
     Wall,
     Retarget(u64),
     Ring(i32),
@@ -35,7 +33,6 @@ struct World {
     handles: HashMap<(Link, u64), u64>,
     other_continent: bool,
     blocked: bool,
-    on_map: bool,
     wall: bool,
     ring: bool,
     track: bool,
@@ -46,7 +43,6 @@ struct World {
     goal: [f32; 3],
     hit: [f32; 3],
     locations: HashMap<u64, [f32; 3]>,
-    path_start: [f32; 3],
     log: Vec<Event>,
     captures: Vec<(u32, Vec<u8>)>,
 }
@@ -114,14 +110,6 @@ impl QueryHost for World {
 }
 
 impl WorldHost for World {
-    fn path_start(&mut self, _: u64) -> Ge3DPoint {
-        self.log.push(PathStart);
-        point(self.path_start)
-    }
-    fn has_tile(&mut self, at: [i32; 2]) -> bool {
-        self.log.push(Tile(at));
-        self.on_map
-    }
     fn wall_spot(&mut self, _: u64, _: u64, _: &mut Ge3DPoint) -> bool {
         self.log.push(Wall);
         self.wall
@@ -149,13 +137,34 @@ impl WorldHost for World {
         self.log.push(Goal);
         point(self.goal)
     }
-    fn model_offset(&mut self, _: u64) -> Option<[f32; 3]> {
-        self.log.push(Model);
-        self.model
-    }
-    fn tile_height(&mut self, _: u64) -> Option<f32> {
+    fn drop_input(&mut self, target: u64, complex: u64) -> EeCombatDropIn {
+        use crate::combat::query_views::QueryReads;
+        if complex != 0 {
+            self.log.push(Model);
+            if let Some(offset) = self.model {
+                return EeCombatDropIn {
+                    kind: DROP_KIND_MODEL,
+                    offset,
+                    scale: self.model_scale(complex),
+                    built: i32::from(self.built(complex)),
+                    hit_points: self.hit_points(target),
+                    max_hit_points: self.max_hit_points(target),
+                    transformation: self.location(complex).m,
+                    ..Default::default()
+                };
+            }
+        }
         self.log.push(Height);
-        self.height
+        if let Some(tile_height) = self.height {
+            return EeCombatDropIn {
+                kind: DROP_KIND_TILE,
+                tile_x: self.tile_x(target),
+                tile_y: self.tile_y(target),
+                tile_height,
+                ..Default::default()
+            };
+        }
+        EeCombatDropIn { kind: DROP_KIND_NONE, ..Default::default() }
     }
     fn hit_position(&mut self, _: u64) -> Ge3DPoint {
         self.log.push(Position);
@@ -261,50 +270,59 @@ fn attacked_by_needs_the_targets_attack_goal_on_the_unit() {
     assert!(!is_attacked_by(&mut w, UNIT, TARGET));
 }
 
-fn moving() -> World {
-    let mut w = World::default();
-    w.handles.insert((Link::Complex, TARGET), TARGET);
-    w.locations.insert(UNIT, [0.0, 0.0, 0.0]);
-    w.locations.insert(TARGET, [10.0, 0.0, 0.0]);
-    w.set(Field::Waypoints, TARGET, 2);
-    w.real(Field::MaxVelocity, UNIT, 2.0).real(Field::MaxVelocity, TARGET, 1.0);
-    w.on_map = true;
-    w
+fn moving(speed: f32, next: [f32; 3], second: bool) -> (crate::World, u64, u64) {
+    let mut w = crate::World::new();
+    let mut insert = |speed, x| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.physical_model.location = GeTransformation::IDENTITY;
+        unit.physical_model.location.m[0][3] = x;
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mMaxVelocity = speed;
+        unit.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+        w.units_mut().insert(unit, false).1
+    };
+    let attacker = insert(2., 0.);
+    let target = insert(speed, 10.);
+    let path = w.units_mut().get_by_handle_mut(target).unwrap().waypoints.insert(Box::default());
+    path.add(next, [10., 0., 0.]);
+    if second {
+        path.add([10., 8., 0.], next);
+    }
+    (w, attacker, target)
+}
+
+fn install_lead_tile(w: &mut crate::World, y: usize) {
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 16;
+    map.reserve_tiles(1);
+    map.reset_grid(16 * 16);
+    let (index, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(10, y, Some(index));
+    w.install_map(map);
 }
 
 #[test]
-fn lead_position_intercepts_a_moving_target() {
-    // the target moves along +y (its next waypoint), the attacker at the origin twice as fast
-    let mut w = moving();
-    w.path_start = [10.0, 5.0, 0.0];
-    let mut out = Ge3DPoint { x: 7.0, y: 7.0, z: 7.0 };
-    lead_position(&mut w, UNIT, TARGET, &mut out);
-    // the quadratic 3 t^2 + 0 t - 100: t = 10 / sqrt(3)
+fn lead_position_intercepts_a_moving_target_only_on_the_issuing_map() {
+    let (mut w, attacker, target) = moving(1., [10., 5., 0.], true);
+    let mut out = Ge3DPoint::default();
+    lead_position(&w, attacker, target, &mut out);
+    assert_eq!(out, Ge3DPoint::new(10., 0., 0.));
     let (first, _) = um_quadratic(3.0, 0.0, -100.0).unwrap();
-    assert_eq!(out, Ge3DPoint { x: 10.0, y: first, z: 0.0 });
-    assert!(w.log.contains(&Tile([10, first as i32])));
-    // off the map: the target's location
-    w.on_map = false;
-    lead_position(&mut w, UNIT, TARGET, &mut out);
-    assert_eq!(out, Ge3DPoint { x: 10.0, y: 0.0, z: 0.0 });
-    // one waypoint: no path read, the location
-    let mut w = moving();
-    w.set(Field::Waypoints, TARGET, 1);
-    let mut out = Ge3DPoint::default();
-    lead_position(&mut w, UNIT, TARGET, &mut out);
-    assert_eq!(out, Ge3DPoint { x: 10.0, y: 0.0, z: 0.0 });
-    assert!(w.log.is_empty());
+    install_lead_tile(&mut w, first as usize);
+    lead_position(&w, attacker, target, &mut out);
+    assert_eq!(out, Ge3DPoint::new(10., first, 0.));
 }
 
 #[test]
-fn lead_position_falls_back_when_no_root_is_ahead() {
-    // the target runs away along +x at the attacker's speed: a = 0, b > 0, root -c / b < 0
-    let mut w = moving();
-    w.real(Field::MaxVelocity, TARGET, 2.0);
-    w.path_start = [20.0, 0.0, 0.0];
-    let mut out = Ge3DPoint::default();
-    lead_position(&mut w, UNIT, TARGET, &mut out);
-    assert_eq!(out, Ge3DPoint { x: 10.0, y: 0.0, z: 0.0 });
+fn lead_position_falls_back_for_one_waypoint_or_no_forward_root() {
+    let (first, _) = um_quadratic(3.0, 0.0, -100.0).unwrap();
+    for (mut w, attacker, target) in [moving(1., [10., 5., 0.], false), moving(2., [20., 0., 0.], true)] {
+        install_lead_tile(&mut w, first as usize);
+        let mut out = Ge3DPoint::new(10., first, 0.);
+        lead_position(&w, attacker, target, &mut out);
+        assert_eq!(out, Ge3DPoint::new(10., 0., 0.));
+    }
 }
 
 fn class(category: i32, unit_type: u32) -> EeCombatTargetableIn {
@@ -479,6 +497,27 @@ fn seen_by_walks_a_large_units_footprint_until_a_tile_is_seen() {
     w.set(Field::TileSize, TARGET, 1).set(Field::Category, TARGET, 0x19);
     assert!(!is_seen_by(&mut w, TARGET, Some(PLAYER), true));
     assert_eq!(w.log.iter().filter(|c| matches!(c, Seen(..))).count(), 4);
+}
+
+#[test]
+fn drop_inputs_read_health_and_model_from_the_issuing_world() {
+    let mut w = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.physical_model.location = GeTransformation::IDENTITY;
+    unit.physical_model.location.m[1][3] = 18.;
+    unit.physical_model.scale = 3.;
+    unit.unit.mHitPoints = 27;
+    unit.complex.mIsBuilt = true;
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mMaxHitPoints = 42;
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+    let (_, target) = w.units_mut().insert(unit, false);
+    let input = drop_input_in(&w, target, target, Some([1., 2., 3.]));
+    assert_eq!((input.kind, input.scale, input.built), (DROP_KIND_MODEL, 3., 1));
+    assert_eq!((input.hit_points, input.max_hit_points), (27, 42));
+    assert_eq!(input.transformation[1][3], 18.);
+    assert_eq!(drop_input_in(&w, target, target, None).kind, DROP_KIND_NONE);
 }
 
 const DROP_COMPLEX: u64 = 0x40;

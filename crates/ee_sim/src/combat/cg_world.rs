@@ -27,14 +27,6 @@ mod game {
         let blocker = blocker.unwrap_or(0);
         Some(if blocker == 0 { Obstruction::Terrain([x, y]) } else { Obstruction::Unit(blocker) })
     }
-    pub(crate) fn path_start(world: &crate::World, unit: u64) -> Ge3DPoint {
-        let [x, y, z] = world
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| u.waypoints.as_deref()?.path_start().map(|(point, _)| point))
-            .unwrap_or_default();
-        Ge3DPoint { x, y, z }
-    }
     pub(crate) fn wall_spot(owner: &dyn GameWorld, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         let mut p = [point.x, point.y, point.z];
         let found = crate::units::uu_ffi::wall_spot_in(owner, unit, target, &mut p);
