@@ -93,6 +93,149 @@ impl EeUnitsPhysicsSaved {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CivNotice {
+    Warning,
+    Expired,
+}
+
+#[derive(Default, Debug, Eq, PartialEq)]
+pub struct CivTimer {
+    pub blink: bool,
+    pub notice: Option<CivNotice>,
+}
+
+impl SessionClock {
+    fn civilization(&self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
+        let mut result = CivTimer::default();
+        self.update(|s| {
+            if !s.mCivTimerRuns {
+                return;
+            }
+            result.blink = can_buy && needs_choice && (!server || s.mTickWorkCount == 0);
+            if !server || !can_buy {
+                s.mCivTimerRuns = false;
+                return;
+            }
+            // Preserve strict cutoffs and priority after a load that skipped a warning.
+            let now = s.mGameTime as u32;
+            result.notice = if now > 300_000 {
+                s.mCivTimerRuns = false;
+                Some(CivNotice::Expired)
+            } else if now > 270_000 && !s.mCivTimerSecondWarning {
+                s.mCivTimerSecondWarning = true;
+                Some(CivNotice::Warning)
+            } else if now > 240_000 && !s.mCivTimerFirstWarning {
+                s.mCivTimerFirstWarning = true;
+                Some(CivNotice::Warning)
+            } else {
+                None
+            };
+        });
+        result
+    }
+}
+
+/// One owed, playable step. The host supplies external facts between phases
+/// without holding a World borrow across input, rendering or networking.
+#[cfg(not(test))]
+#[must_use]
+pub struct PhysicsTick<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub clock_ms: f32,
+}
+
+#[cfg(not(test))]
+impl<'a> PhysicsTick<'a> {
+    pub const AREA_PERIOD_MS: f32 = 2000.0;
+
+    pub fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld, start_ms: u32) -> Option<Self> {
+        let shared = owner.inspect(|world| world.shared.clone());
+        let start = shared.clock.begin_tick(&shared.random, start_ms)?;
+        if start.game_over {
+            return None;
+        }
+        crate::app::active::update_active_units(owner);
+        Some(Self { owner, shared, clock_ms: start.clock_ms })
+    }
+
+    pub fn civilization(&self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
+        self.shared.clock.civilization(server, can_buy, needs_choice)
+    }
+
+    pub fn resource_timer_due(&self, delay_seconds: i32) -> bool {
+        let mut due = false;
+        self.shared.clock.update(|s| {
+            if s.mResourceTimerPending && delay_seconds.wrapping_mul(1000) as f32 <= s.mGameClock {
+                s.mResourceTimerPending = false;
+                due = true;
+            }
+        });
+        due
+    }
+
+    /// Process at most one interval per step even if a long step left debt.
+    pub fn advance_paths(&self) -> bool {
+        crate::astar::pm::update(self.owner);
+        let mut due = false;
+        self.shared.clock.update(|s| {
+            s.mAreaEffectsClock += s.mTickTime;
+            if s.mAreaEffectsClock >= Self::AREA_PERIOD_MS {
+                s.mAreaEffectsClock -= Self::AREA_PERIOD_MS;
+                due = true;
+            }
+        });
+        due
+    }
+
+    pub fn shift_check_due(&self) -> bool {
+        let mut due = false;
+        self.shared.clock.update(|s| {
+            s.mShiftModeClock += s.mTickTime;
+            if s.mShiftModeClock >= 4000.0 {
+                s.mShiftModeClock -= 4000.0;
+                due = true;
+            }
+        });
+        due
+    }
+
+    pub fn player_tick(&self) -> super::player_tick::PlayerTick {
+        let s = self.shared.clock.saved();
+        super::player_tick::PlayerTick { game_time: s.mGameTime as u32, tick_ms: s.mTickTimeMs, elapsed: s.mTickTime }
+    }
+
+    pub fn finish(self, end_ms: u32) {
+        crate::app::active::flush_world(self.owner);
+        self.shared.clock.finish_tick(end_ms);
+    }
+}
+
+#[test]
+fn civilization_thresholds_are_strict_and_expiry_is_final() {
+    let clock = SessionClock::default();
+    clock.update(|s| s.mCivTimerRuns = true);
+    for (time, notice) in [
+        (240000, None),
+        (240001, Some(CivNotice::Warning)),
+        (270000, None),
+        (270001, Some(CivNotice::Warning)),
+        (300000, None),
+        (300001, Some(CivNotice::Expired)),
+        (300002, None),
+    ] {
+        clock.update(|s| s.mGameTime = time);
+        assert_eq!(clock.civilization(true, true, true).notice, notice);
+    }
+    clock.update(|s| {
+        s.mCivTimerRuns = true;
+        s.mTickWorkCount = 8;
+    });
+    assert_eq!(clock.civilization(false, true, true), CivTimer { blink: true, notice: None });
+    assert!(!clock.saved().mCivTimerRuns);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

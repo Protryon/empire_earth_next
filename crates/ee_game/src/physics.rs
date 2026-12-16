@@ -20,11 +20,7 @@
 use std::ffi::c_void;
 use std::sync::Mutex;
 
-/// The civilization choice's time limit and its two warnings (300, 270 and 240 s: EEGetCivTimerLimit 0x27ffae,
-/// EEGetCivTimerSecondWarning 0x27ffba, EEGetCivTimerFirstWarning 0x27ffb4)
-const CIV_TIMER_LIMIT: u32 = 300_000;
-const CIV_TIMER_SECOND_WARNING: u32 = 270_000;
-const CIV_TIMER_FIRST_WARNING: u32 = 240_000;
+use ee_sim::units::physics_tick::{CivNotice, PhysicsTick};
 
 #[cfg(test)]
 use ee_base::math::transform::RotationOrder;
@@ -183,11 +179,6 @@ mod sys {
     pub(super) use crate::screens::area_effect_ffi::ee_screens_aem_tick;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     pub use ee_sim::units::player_civ::has_power as ee_screens_civm_has_power;
-    // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
-    pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
-    pub(crate) fn update_after_ai(owner: &crate::sim_world::WorldCell, unit: u64) {
-        ee_sim::units::uck_kinds::game::update_after_ai(owner, unit);
-    }
     pub(crate) use ee_sim::units::unit_calls::game::checksum;
     pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
         let publish =
@@ -294,12 +285,6 @@ mod sys {
     pub fn checksum(_: &crate::sim_world::WorldCell, _: u64, _: u32) -> i64 {
         panic!("no world in the tests")
     }
-    pub fn ee_units_cu_ai_step(_: &crate::sim_world::WorldCell, _: u64) {
-        panic!("no world in the tests")
-    }
-    pub fn update_after_ai(_: &crate::sim_world::WorldCell, _: u64) {
-        panic!("no world in the tests")
-    }
     pub fn ee_screens_aem_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
         panic!("no world in the tests")
     }
@@ -340,14 +325,6 @@ pub(crate) fn show_dialog(owner: &crate::sim_world::WorldCell, view: WorldView<'
     #[cfg(test)]
     panic!("no world in the tests");
 }
-/// `EEComplexUnit::Step`: the unit's AI step unless it is disabled, then its class's `Update(unit)`.
-fn unit_step(owner: &crate::sim_world::WorldCell, unit: P) {
-    if !crate::gamecpp::records::cx(unit).mIsDisabled {
-        sys::ee_units_cu_ai_step(owner, unit as u64);
-    }
-    sys::update_after_ai(owner, unit as u64);
-}
-
 /// `gWorld.mGameOptions.CanBuyCivilization()`
 fn can_buy_civilization() -> bool {
     let options = crate::gamecpp::records::world_options_ptr(crate::gamecpp::records::g_world());
@@ -510,8 +487,6 @@ const SLOT_SERVER: i64 = 0xfe;
 const SLOT_NONE: i64 = 0xff;
 /// kWorldDeathmatchJitManufacturingDelay
 const WORLD_JIT_DELAY: i64 = 94;
-/// the area effects' period (ms)
-const AREA_EFFECT_INTERVAL: f32 = 2000.0;
 
 /// Restore the current batch in file order. Work added during restoration
 /// stays in the queue according to its load phase.
@@ -1035,26 +1010,6 @@ fn idle(p: P) {
     ee_sim::app::active::flush_world(frame.owner);
 }
 
-/// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
-/// 1), every player updated, then each stepped unit stepped (last first).
-fn update_units(
-    owner: &crate::sim_world::WorldCell,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    view: WorldView<'_>,
-    tick: ee_sim::units::player_tick::PlayerTick,
-) {
-    let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    tick.update_units(owner, view, detection_unit, &mut |id, unit| {
-        shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
-        unit_step(owner, unit);
-        ee_sim::units::notes::ee_units_note_update_commit(id, &shared.recording);
-    });
-    shared.stepping_unit.store(0, std::sync::atomic::Ordering::Relaxed);
-    // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
-    let result = ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32, &shared.recording);
-    crate::sim_world::check_capture(&shared.recording, result);
-}
-
 /// The live game's physics ticks done (`mNumTicksDone`; None without a physics object).
 pub fn ticks_done() -> Option<u64> {
     let physics = crate::gamecpp::globals::get!(gPhysics) as P;
@@ -1108,28 +1063,28 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     {
         crate::gamecpp::camera_host::update(frame.owner, &session, crate::gamecpp::records::physics_rts(p).mSpeed);
     }
-    let Some(start) = session.clock.begin_tick(&session.random, time()) else { return };
-    HUD_CLOCK.store(start.clock_ms);
-    if start.game_over {
+    if get!(r, mTicksToProcess) == 0 {
         return;
     }
-    advance_tick(p, frame);
+    let Some(step) = PhysicsTick::begin(frame.owner, time()) else {
+        HUD_CLOCK.store(session.clock.saved().mGameClock);
+        return;
+    };
+    HUD_CLOCK.store(step.clock_ms);
+    advance_tick(p, frame, step);
 }
 
 // The layout is fixed for the duration of this tick. Each player lookup
 // still reads the current slot after any preceding callback.
-fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
+fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     let view = frame.world;
     let r = p;
-    ee_sim::app::active::update_active_units(frame.owner);
     if get!(r, mCivTimerRuns) {
-        update_civ_timer(p, view);
+        update_civ_timer(&step, view);
     }
     if get!(r, mResourceTimerPending) {
-        let resource_time =
-            (ee_data::tables::ee_data_world_entry(WORLD_JIT_DELAY as u32).mLongValue as u32 as i32).wrapping_mul(1000);
-        if resource_time as f32 <= get!(r, mGameClock) {
-            set!(r, mResourceTimerPending, false);
+        let delay = ee_data::tables::ee_data_world_entry(WORLD_JIT_DELAY as u32).mLongValue as i32;
+        if step.resource_timer_due(delay) {
             if options().mResources == 4
                 && sys::ee_screens_civm_has_power(
                     object(p).owner,
@@ -1142,22 +1097,22 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
         }
     }
     update_weather(p);
-    // `gPathManager.Update()`
-    ee_sim::astar::pm::update(frame.owner);
-    update_area_effects_clock(p);
-    check_shift_mode(p, view);
-    update_units(
-        object(p).owner,
-        &object(p).shared.clone(),
-        view,
-        ee_sim::units::player_tick::PlayerTick {
-            game_time: get!(r, mGameTime) as u32,
-            tick_ms: get!(r, mTickTimeMs),
-            elapsed: get!(r, mTickTime),
-        },
-    );
+    if step.advance_paths() {
+        sys::ee_screens_aem_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
+    }
+    if step.shift_check_due() {
+        check_shift_mode(p, view);
+    }
+    let shared = object(p).shared.clone();
+    let period = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
+    let result = frame.owner.defer_outputs(|| step.player_tick().update_units(frame.owner, view, period));
+    crate::sim_world::check_capture(&shared.recording, result);
     crate::sim_world::WorldScope::with_current(|scope| {
-        ee_render::gfx::ffi_manager::ee_gfx_manager_update(scope.token(), effect_manager())
+        ee_render::gfx::ffi_manager::ee_gfx_manager_update(
+            scope.token(),
+            effect_manager(),
+            crate::gamecpp::fx_world::tick(),
+        )
     });
     {
         let owner = object(p).owner;
@@ -1167,12 +1122,12 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
             get!(r, mTickTime),
         );
     }
-    finish_tick(p, frame);
+    finish_tick(p, frame, step);
 }
 
 /// The published World record stays in place throughout the physics write
 /// scope. Read its current fields again after AI and scenario callbacks.
-fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
+fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     let view = frame.world;
     let r = p;
     // The log can open on this tick. Sample its state after advancing it.
@@ -1192,21 +1147,23 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     };
     #[cfg(not(test))]
     if let Some(tick) = ai_tick {
-        let scripts = ee_sim::ai::next_game::ScriptInputs::new(
-            object(p).owner,
-            frame.token,
-            crate::screens::ui_objects::ui().map(|ui| ui.seed()),
-            crate::cp_engine::ais(),
-        );
-        if let Some(turn) = tick.prepare(scripts, frame.owner.llm.take_response(), || {
-            let start = std::time::Instant::now();
-            move || start.elapsed().as_micros() as i64
-        }) {
-            if let Some((player, path)) = turn.civilization_file() {
-                crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
+        frame.owner.defer_outputs(|| {
+            let scripts = ee_sim::ai::next_game::ScriptInputs::new(
+                object(p).owner,
+                frame.token,
+                crate::screens::ui_objects::ui().map(|ui| ui.seed()),
+                crate::cp_engine::ais(),
+            );
+            if let Some(turn) = tick.prepare(scripts, frame.owner.llm.take_response(), || {
+                let start = std::time::Instant::now();
+                move || start.elapsed().as_micros() as i64
+            }) {
+                if let Some((player, path)) = turn.civilization_file() {
+                    crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
+                }
+                turn.finish();
             }
-            turn.finish();
-        }
+        });
         let shared = object(p).shared.clone();
         crate::gamecpp::minimap::flush_redraw(&shared);
     }
@@ -1238,8 +1195,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     } else if result == 0 {
         end_game(p, new_result == 1, frame);
     }
-    ee_sim::app::active::flush_world(frame.owner);
-    object(p).shared.clock.finish_tick(time());
+    step.finish(time());
     if get!(r, mGameStarted) {
         set!(r, mGameStarted, false);
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
@@ -1485,54 +1441,21 @@ fn update_timing(p: P) {
     object(p).shared.clock.set_rate(rate, speed);
 }
 
-/// `UpdateAreaEffectsClock`: the area effects tick once per 2 s of game time.
-fn update_area_effects_clock(p: P) {
-    let r = p;
-    set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) + get!(r, mTickTime));
-    if get!(r, mAreaEffectsClock) >= AREA_EFFECT_INTERVAL {
-        let shared = object(p).shared.clone();
-        sys::ee_screens_aem_tick(object(p).owner, &shared, AREA_EFFECT_INTERVAL);
-        set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) - AREA_EFFECT_INTERVAL);
+/// Only the host knows the server role, current player and message queue.
+fn update_civ_timer(step: &PhysicsTick<'_>, view: WorldView<'_>) {
+    let server = gc::net::present() && gc::net::global().server != 0;
+    let can_buy = can_buy_civilization();
+    let needs_choice = can_buy
+        && view.current_player().is_some_and(|player| !player.player().saved.mCivilizationChosen && !player.observer());
+    let timer = step.civilization(server, can_buy, needs_choice);
+    if timer.blink {
+        sys::ee_screens_cb_set_blinking(true);
     }
-}
-
-/// `UpdateCivTimer`: on a server, the warnings at 240 s and 270 s and the expiry at 300 s, and the civilization
-/// builder's button blinks for a player with no civilization; elsewhere (or with no civilization to buy) the timer
-/// stops.
-fn update_civ_timer(p: P, view: WorldView<'_>) {
-    let r = p;
-    let needs_choice = || {
-        let player = view.current_player().expect("local player");
-        !player.player().saved.mCivilizationChosen && !player.observer()
-    };
-    if gc::net::present() && gc::net::global().server != 0 {
-        if can_buy_civilization() {
-            if get!(r, mTickWorkCount) == 0 && needs_choice() {
-                sys::ee_screens_cb_set_blinking(true);
-            }
-            let game_time = get!(r, mGameTime) as u32;
-            let message = if game_time > CIV_TIMER_LIMIT {
-                set!(r, mCivTimerRuns, false);
-                int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[0])
-            } else if game_time > CIV_TIMER_SECOND_WARNING && !get!(r, mCivTimerSecondWarning) {
-                set!(r, mCivTimerSecondWarning, true);
-                int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[1])
-            } else if game_time > CIV_TIMER_FIRST_WARNING && !get!(r, mCivTimerFirstWarning) {
-                set!(r, mCivTimerFirstWarning, true);
-                int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[1])
-            } else {
-                return;
-            };
-            if message != 0 {
-                h(O::ProcessLocalInput, message, &[SLOT_NONE]);
-            }
-        } else {
-            set!(r, mCivTimerRuns, false);
-        }
-    } else {
-        set!(r, mCivTimerRuns, false);
-        if can_buy_civilization() && needs_choice() {
-            sys::ee_screens_cb_set_blinking(true);
+    if let Some(notice) = timer.notice {
+        let warning = i64::from(notice == CivNotice::Warning);
+        let message = int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[warning]);
+        if message != 0 {
+            h(O::ProcessLocalInput, message, &[SLOT_NONE]);
         }
     }
 }
@@ -1574,11 +1497,6 @@ fn serve_load_save_requests(p: P, frame: PhysicsFrame<'_>) {
 /// `CheckShiftMode`: every 4 s of game time the current player leaves shift mode when the Shift key is up.
 fn check_shift_mode(p: P, view: WorldView<'_>) {
     let r = p;
-    set!(r, mShiftModeClock, get!(r, mShiftModeClock) + get!(r, mTickTime));
-    if !(get!(r, mShiftModeClock) >= 4000.0) {
-        return;
-    }
-    set!(r, mShiftModeClock, get!(r, mShiftModeClock) - 4000.0);
     if !view.current_player().expect("local player").player().fields.mShiftMode {
         return;
     }
