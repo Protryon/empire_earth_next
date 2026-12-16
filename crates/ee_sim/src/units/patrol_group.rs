@@ -838,11 +838,12 @@ impl PatrolGroupHost for Ffi {
         // `CreateUnit` of `gUnitClassTable[kUnitTypePathPoint]` at ((long)x, (long)y) for the player
         let tile = [x as i32, y as i32];
         let created = crate::units::uck_dispatch::game::create_from_slot(
+            None,
             crate::ids::ClassId::new(UNIT_TYPE_PATH_POINT),
             tile,
             player as i32,
         )
-        .unwrap_or_else(|| crate::units::uck_dispatch::game::create_unit(0, 0, tile, player as i32, false))
+        .unwrap_or_else(|| crate::units::uck_dispatch::game::create_unit(None, 0, 0, tile, player as i32, false))
             as u64;
         let unit = crate::units::rec::complex_handle(created);
         self.set_patrol_group(unit, group);

@@ -218,7 +218,7 @@ impl UuHost for Game {
         })
     }
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
-        crate::units::ucn_noted::facing_quarter(x, y)
+        crate::units::ucn_noted::facing_quarter(None, x, y)
     }
     fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
         super::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {

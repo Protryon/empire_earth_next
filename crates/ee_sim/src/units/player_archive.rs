@@ -362,7 +362,7 @@ impl UnitArchive for PlayerFile<'_> {
         if class_fits(slot.details, complex) {
             let off = (-10000i32 as u32) as f32 + 0.5;
             let unit = crate::units::uc_create::create_at_point(
-                &mut crate::units::uc_body::game::Game::default(),
+                &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 slot.handle,
                 self.player,
                 [off, off, 0.0],

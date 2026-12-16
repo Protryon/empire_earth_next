@@ -484,24 +484,9 @@ impl super::step::UnitStep<'_> {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::rec;
+
     pub struct Game;
 
-    impl DockTerrain for Game {
-        fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
-            rec::MapSource::Active(0)
-                .read(|w, m| {
-                    dock_tile(m, x, y).map(|(kind, edge)| DockTile { kind, edge, free_camera: w.shared.camera.free() })
-                })
-                .flatten()
-        }
-        fn land(&mut self, terrain: i64) -> bool {
-            crate::astar::continent_grid::is_land(terrain as i32)
-        }
-        fn facing(&mut self, x: i32, y: i32) -> usize {
-            crate::units::ucn_noted::dock_facing(x, y) as usize
-        }
-    }
     pub(crate) struct Dock<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
     impl DockTerrain for Dock<'_> {
@@ -515,7 +500,7 @@ pub mod game {
             crate::astar::continent_grid::is_land(terrain as i32)
         }
         fn facing(&mut self, x: i32, y: i32) -> usize {
-            crate::units::ucn_noted::dock_facing(x, y) as usize
+            crate::units::ucn_noted::dock_facing(self.0, x, y) as usize
         }
     }
 

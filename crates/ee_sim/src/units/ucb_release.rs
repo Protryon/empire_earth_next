@@ -644,12 +644,8 @@ pub(crate) mod game {
     use crate::units::uc_body::game::Game;
     use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, unit_geom::with_unit, uu_cloak};
     use crate::units::{goals, player_kind::EeUnitsPlayerKindTag};
-    fn tile(unit: u64) -> [i32; 2] {
-        with_unit(unit, |u| {
-            let (x, y) = u.tile_xy();
-            [x as i32, y as i32]
-        })
-        .unwrap_or_default()
+    fn tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [i32; 2] {
+        rec::with_unit_in(owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
     fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Passenger {
         let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
@@ -799,19 +795,21 @@ pub(crate) mod game {
             cu_body::game::clear_built(unit);
         }
         fn airport_quarter(&mut self, unit: u64) -> i32 {
-            let at = tile(unit);
+            let at = tile(self.records.session_owner().expect("airport placement requires a session"), unit);
             self.quarter(at)
         }
         fn navy_yard_facing(&mut self, unit: u64) -> i32 {
-            let [x, y] = tile(unit);
-            ucn_noted::navy_yard_facing(x, y)
+            let owner = self.records.session_owner().expect("dock placement requires a session");
+            let [x, y] = tile(owner, unit);
+            ucn_noted::navy_yard_facing(owner, x, y)
         }
         fn space_dock_yaw(&mut self, unit: u64) -> f32 {
-            let [x, y] = tile(unit);
-            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Game, x.wrapping_add(1), y.wrapping_add(1))
+            let owner = self.records.session_owner().expect("dock placement requires a session");
+            let [x, y] = tile(owner, unit);
+            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(owner), x.wrapping_add(1), y.wrapping_add(1))
         }
         fn quarter(&mut self, at: [i32; 2]) -> i32 {
-            ucn_noted::facing_quarter(at[0], at[1])
+            ucn_noted::facing_quarter(self.records.session_owner(), at[0], at[1])
         }
         fn runway(&mut self, unit: u64) -> ([i32; 2], i32) {
             let mut first = rec::complex_handle(unit);

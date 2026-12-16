@@ -26,7 +26,7 @@ impl HelicopterPath for Mock {
         target[2] = 9.0;
     }
 }
-impl UcxRust for Mock {
+impl TransportCargo for Mock {
     fn boarding(&self, _: u64) -> Boarding {
         self.transport.boarding
     }
@@ -35,12 +35,20 @@ impl UcxRust for Mock {
         *out = [4.0, 5.0, 1.0];
         true
     }
+    fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool) {
+        self.transport.unloaded = Some((unit, tile, tower))
+    }
+    fn fortress(&self, _: u64) -> Fortress {
+        self.transport.fortress
+    }
+    fn unload_event(&mut self, unit: u64, tile: [i32; 2]) {
+        self.transport.event = Some((unit, tile))
+    }
+}
+impl UcxRust for Mock {
     fn unload_now(&mut self, unit: u64, cargo: u64) {
         self.transport.passengers.clear();
         self.transport.released.push((unit, cargo));
-    }
-    fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool) {
-        self.transport.unloaded = Some((unit, tile, tower))
     }
     fn height_at(&mut self, class: u64, unit: u64, _: [f32; 3]) -> f32 {
         self.transport.resource_at_lift = self.edited(unit, UnitEdit::ResourceFrom(class));
@@ -51,12 +59,6 @@ impl UcxRust for Mock {
     }
     fn clear_built(&mut self, unit: u64) {
         self.transport.cleared = Some((unit, self.log.len()))
-    }
-    fn fortress(&self, _: u64) -> Fortress {
-        self.transport.fortress
-    }
-    fn unload_event(&mut self, unit: u64, tile: [i32; 2]) {
-        self.transport.event = Some((unit, tile))
     }
 }
 

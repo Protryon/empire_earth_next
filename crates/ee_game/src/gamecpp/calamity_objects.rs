@@ -664,7 +664,14 @@ pub(crate) fn create_unit(c: P, unit_class_index: i32, t: [[f32; 4]; 4], player:
     if class == 0 {
         return 0;
     }
-    ee_sim::units::uck_dispatch::game::create_unit_at(class as u64, 0, Some(t), number as i64, 0) as usize
+    ee_sim::units::uck_dispatch::game::create_unit_at(
+        Some(crate::sim_world::cell()),
+        class as u64,
+        0,
+        Some(t),
+        number as i64,
+        0,
+    ) as usize
 }
 
 // ---- EECalamityClass

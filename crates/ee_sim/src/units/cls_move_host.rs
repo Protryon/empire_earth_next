@@ -433,9 +433,3 @@ pub fn ee_units_mv_flee(owner: &dyn crate::world::game_hooks::GameWorld, class: 
 pub fn ee_units_mv_flee_attacker(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
     mv::flee_attacker(&mut ClsGame::new(owner), class, unit);
 }
-
-/// Ground and terrain callbacks still enter without a session.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_mv_path_toward(unit: u64, fx: f32, fy: f32, fz: f32, tx: f32, ty: f32, tz: f32, snap: u8) {
-    ee_units_mv_path_toward_in(&crate::astar::world_view::RegisteredWorld, unit, fx, fy, fz, tx, ty, tz, snap);
-}

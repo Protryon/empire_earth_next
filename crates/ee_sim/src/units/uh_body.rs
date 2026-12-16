@@ -598,6 +598,7 @@ pub(crate) mod game {
         }
         fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64 {
             crate::units::uck_dispatch::game::create_unit_at(
+                Some(self.0),
                 crate::units::rec::ClassRef::at(unit_type as usize).unwrap_or(crate::units::rec::ClassRef::Handle(0)),
                 0,
                 Some(transform),

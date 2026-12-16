@@ -26,7 +26,8 @@ fn position(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [f32;
 
 impl PlacementHost for UnitSweepHost<'_> {
     fn create_unit(&mut self, class: u64, player_id: i32, (x, y): (i64, i64)) -> u64 {
-        crate::units::uck_dispatch::game::create_unit(class, 0, [x as i32, y as i32], player_id, false) as u64
+        crate::units::uck_dispatch::game::create_unit(Some(self.0), class, 0, [x as i32, y as i32], player_id, false)
+            as u64
     }
     fn add_pending(&mut self, player: u64) {
         crate::units::player_units::add_pending_units(player, false, true);

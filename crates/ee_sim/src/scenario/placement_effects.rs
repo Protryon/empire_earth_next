@@ -486,7 +486,14 @@ mod live {
         let unit = if is_wall(host.scene, player, class) {
             create_wall::<G>(host.scene, run, class, player)
         } else {
-            units::uck_dispatch::game::create_unit(class, 0, [point.x as i32, point.y as i32], player, false) as u64
+            units::uck_dispatch::game::create_unit(
+                Some(host.scene.owner()),
+                class,
+                0,
+                [point.x as i32, point.y as i32],
+                player,
+                false,
+            ) as u64
         };
         let scene = host.scene;
         let initial = scene.owner().inspect(|world| {

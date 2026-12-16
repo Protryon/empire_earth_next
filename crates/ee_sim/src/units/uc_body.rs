@@ -1010,9 +1010,9 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             if let Some((death, owner, tile)) = (crate::units::unit_queries::UnitQueries { class, unit })
-                .inspect_target(|target| target.dispatch()?.immediate())
+                .inspect_target_for_owner(self.session_owner(), |target| target.dispatch()?.immediate())
             {
-                crate::units::uck_dispatch::game::create_unit(death, 0, tile, owner, false);
+                crate::units::uck_dispatch::game::create_unit(self.session_owner(), death, 0, tile, owner, false);
             }
         }
         #[cfg(test)]
@@ -1053,6 +1053,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             crate::units::uck_dispatch::game::create_unit_at(
+                self.session_owner(),
                 class,
                 creator.unwrap_or_default(),
                 Some(m),
@@ -1066,15 +1067,21 @@ pub trait UcHost {
     fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
         #[cfg(not(test))]
         {
-            crate::units::uck_dispatch::game::create_unit(class, creator.unwrap_or_default(), tile, player, false)
-                as u64
+            crate::units::uck_dispatch::game::create_unit(
+                self.session_owner(),
+                class,
+                creator.unwrap_or_default(),
+                tile,
+                player,
+                false,
+            ) as u64
         }
         #[cfg(test)]
         panic!("unexpected tile placement {class} {creator:?} {tile:?} {player}")
     }
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
         #[cfg(not(test))]
-        let owner = self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
+        let owner = self.session_owner().expect("unit allocation requires a placement session");
         #[cfg(not(test))]
         match placement {
             crate::units::uc_create::Placement::Tile(tile) => {
@@ -1095,6 +1102,10 @@ pub trait UcHost {
     }
     fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld {
         use super::player::PlayerQuery;
+        #[cfg(not(test))]
+        if let Some(owner) = self.session_owner() {
+            return owner.inspect(|w| PlacementForClass(class).query_in(w, super::player_units::Roster::Slot(slot)));
+        }
         PlacementForClass(class).query(super::player_units::Roster::Slot(slot))
     }
     fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
@@ -1106,9 +1117,14 @@ pub trait UcHost {
     fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32) {
         #[cfg(not(test))]
         {
-            use crate::units::uu::UuHost;
-            let mesh = if map == 0 { crate::units::uu_host::Game.map() } else { map };
+            let owner = self.session_owner().expect("terrain levelling requires a placement session");
+            let mesh = if map == 0 {
+                owner.inspect(|w| crate::units::rec::MapSource::Published.select(w).map_or(0, |m| m.as_handle()))
+            } else {
+                map
+            };
             crate::units::cls_level_host::ee_units_lv_level_ground(
+                owner,
                 class,
                 mesh,
                 xy[0] as u32 as u64,
@@ -1602,6 +1618,10 @@ pub trait UcHost {
     }
 
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
+        #[cfg(not(test))]
+        if let Some(owner) = self.session_owner() {
+            return crate::units::uc_create::ClassProfile::read_for(owner, class).unwrap_or_default();
+        }
         crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()
     }
 

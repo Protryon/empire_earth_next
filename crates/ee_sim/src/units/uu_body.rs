@@ -1449,6 +1449,7 @@ pub mod game {
 
         fn create(&mut self, request: Creation) -> u64 {
             crate::units::uck_dispatch::game::create_unit(
+                self.owner,
                 request.class,
                 0,
                 request.tile,
