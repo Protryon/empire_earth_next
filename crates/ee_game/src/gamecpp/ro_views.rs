@@ -709,33 +709,8 @@ const MO_POINTER_FILES: [&CStr; 14] = [
 /// EEMouse::Load: the 14 extra pointer images into the frame's slots 10..23 (RTSMouse::LoadPointer), then the
 /// engine's pointers (RTSMouse::Load); the first load error.
 #[cfg(not(test))]
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn load_mouse_pointers(mouse: *mut c_void, screen: *mut c_void) -> i32 {
-    exec_rv(RvCmd::MouseLoad(mouse as usize, screen as usize))
-}
-
-enum RvCmd<'a> {
-    #[cfg(not(test))]
-    MouseLoad(usize, usize),
-    RfilWrite(&'a rfil::ClassNames, &'a rfil::EeGfxRfilFrame),
-    StormMove(*mut c_void, i32, i32, &'a mut [i32; 4]),
-}
-
-fn exec_rv(cmd: RvCmd<'_>) -> i32 {
-    // SAFETY: live mouse/screen, rfil record, and storm effect handles
-    unsafe {
-        match cmd {
-            #[cfg(not(test))]
-            RvCmd::MouseLoad(mouse, screen) => crate::rts::mouse::ffi::load_direct(mouse, screen, &MO_POINTER_FILES),
-            RvCmd::RfilWrite(classes, f) => {
-                rfil::write(classes, f);
-                0
-            }
-            RvCmd::StormMove(effect, x, y, b) => {
-                ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x, y, b.as_mut_ptr()) as i32
-            }
-        }
-    }
+    crate::rts::mouse::ffi::load_direct(mouse as usize, screen as usize, &MO_POINTER_FILES)
 }
 
 /// Release the game's extra pictures before the engine's pictures and saved surfaces.
@@ -795,7 +770,8 @@ pub(super) fn rc_fill(
         f.world_key = super::render_object::world_key(owner, world, player, group);
         rfil::ClassNames::capture(world, handles)
     });
-    exec_rv(RvCmd::RfilWrite(&classes, &f));
+    // SAFETY: `f` holds the pools' lists, live for this frame's fill
+    unsafe { rfil::write(&classes, &f) };
 }
 
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)
@@ -816,7 +792,8 @@ fn fx_put_bounds(out: &mut StormRect, b: &[i32; 4]) {
 /// `effect` is a live effect, `bounds` its caller's rectangle.
 pub fn storm_move(effect: *mut c_void, x: i32, y: i32, out: &mut StormRect) {
     let mut b = [out.left as i32, out.top as i32, out.right as i32, out.bottom as i32];
-    if exec_rv(RvCmd::StormMove(effect, x as i32, y as i32, &mut b)) != 0 {
+    // SAFETY: `effect` is the caller's live storm effect; `b` holds the four bounds
+    if unsafe { ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x, y, b.as_mut_ptr()) } {
         fx_put_bounds(out, &b);
     }
 }
