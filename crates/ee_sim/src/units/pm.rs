@@ -5,8 +5,8 @@
 //! one): every value they read or write is the unit's. So the move is the classes' virtual dispatch and their bodies:
 //! `Step` (by the unit's physics action, then `AfterStep`), every `Step0`..`Step5`, `Move`, `Collide`, `Push`,
 //! `PushMoving`, `ClipStep`, the bobs, the turns, the speed and pitch modes and the displayed pitch and roll, each
-//! kind's override chosen as its vtable chose it ([`Kind`]). The C++ `EEPhysicsModel` is one class with its kind and
-//! three forwarders (`Step`, `Step0` for EE-SIM's missile sweep, `ComputeRoll` for the classes' death rolls).
+//! kind's override chosen as its vtable chose it ([`Kind`]). Aircraft death rolls use the same arithmetic with a
+//! motion sample borrowed during the class update.
 //!
 //! The unit's plain members are its records (`EeUnitsRtsUnitFields`, `EeUnitsUnitFields`,
 //! `EeUnitsComplexUnitFields`, the C++ object's bases): read and written in place through [`EeUnitsPmUnit`]'s
@@ -1216,13 +1216,12 @@ pub(crate) fn compute_pitch(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32) -> f
 
 /// `ComputeRoll` (the airplanes', the helicopter's, the sea animal's; the others have none: 0).
 pub fn compute_roll(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32) -> f32 {
-    model_roll(c.h, k, u, v)
-}
-
-fn model_roll(h: &mut dyn PmHost, k: Kind, u: EeUnitsPmUnit, v: f32) -> f32 {
+    let h = &mut *c.h;
     match k {
-        Kind::Airplane | Kind::AirAnimal | Kind::SeaAnimal => crate::units::pm_air::bank_for_turn(h, u, v),
-        Kind::Helicopter => crate::units::pm_air::heli_compute_roll(h, u, v),
+        Kind::Airplane | Kind::AirAnimal | Kind::SeaAnimal => {
+            crate::units::pm_air::bank_for_turn(v, h.stats(u.obj).max_angular_velocity, h.class(u.obj).max_roll)
+        }
+        Kind::Helicopter => crate::units::pm_air::heli_compute_roll(h.motion(u.obj), v),
         _ => 0.0,
     }
 }
@@ -2146,18 +2145,6 @@ pub fn ee_units_pm_step0(owner: &dyn crate::world::game_hooks::GameWorld, kind: 
         (recording, StepStart::prepare(step, k, 0))
     });
     start.run(owner, obj as u64, k, None, recording.as_ref());
-}
-
-/// The kind's `ComputeRoll(unit, value)` (the airplane classes' death roll).
-#[cfg(not(test))]
-pub fn ee_units_pm_compute_roll(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    kind: i32,
-    obj: *mut std::ffi::c_void,
-    value: f32,
-) -> f32 {
-    let Some(k) = Kind::from_index(kind) else { return 0.0 };
-    model_roll(&mut super::pm_host::Game { owner, recording: None }, k, EeUnitsPmUnit { obj: obj as u64 }, value)
 }
 
 /// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:
