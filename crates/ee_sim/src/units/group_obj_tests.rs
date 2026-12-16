@@ -807,25 +807,29 @@ impl crate::units::selection::SelectionRecords for World {
 }
 
 impl crate::units::selection::SelectionHost for World {
-    fn play_sound(&mut self, _player: u64, unit: u64, cue: crate::units::selection::Sound) {
-        self.log.push(format!("sound {cue:?} {unit:#x}"));
-    }
     fn set_viewed_unit(&mut self, _player: u64, unit: u64) {
         self.viewed = unit;
         if unit != 0 {
             self.reference_unit(unit);
         }
     }
-    fn acknowledge(&mut self, player: u64, speaker: crate::units::selection::Speaker) {
-        let (change, now) = self.inspect(|world, records| {
-            (change_time_of(world, records.selection_pair(player).active), world.shared.clock.presentation_ms())
-        });
-        if !crate::units::selection::acknowledgement_due(self.acks, change, now, 5) {
-            return;
+    fn play_sound(
+        &mut self,
+        player: u64,
+        speaker: crate::units::selection::Speaker,
+        cue: crate::units::selection::Sound,
+    ) {
+        if cue == crate::units::selection::Sound::Acknowledgement {
+            let (change, now) = self.inspect(|world, records| {
+                (change_time_of(world, records.selection_pair(player).active), world.shared.clock.presentation_ms())
+            });
+            if !crate::units::selection::acknowledgement_due(self.acks, change, now, 5) {
+                return;
+            }
+            self.acks = (change, now as i32);
         }
-        self.acks = (change, now as i32);
         let unit = self.inspect(|world, _| speaker.resolve(world));
-        self.play_sound(player, unit, crate::units::selection::Sound::Acknowledgement);
+        self.log.push(format!("sound {cue:?} {unit:#x}"));
     }
     fn select_pick(&mut self, _player: u64, ids: &[u32]) -> Vec<u32> {
         ids.iter().copied().filter(|i| i % 2 == 1).collect()

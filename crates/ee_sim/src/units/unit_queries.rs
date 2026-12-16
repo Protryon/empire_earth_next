@@ -462,7 +462,7 @@ mod tests {
         assert_eq!(FloatField::Growth.live_in(&owner_a, unit_a), 1.5);
         assert_eq!(FloatField::Growth.live_in(&owner_b, unit_b), 3.25);
 
-        // UnitQueries::{inspect_target_for, inspect_link_for} and ClassProfile::read_for.
+        // UnitQueries::{inspect_target_for, inspect_link_for} and ClassProfile::in_world.
         let qa = UnitQueries { unit: unit_a, class: class_a };
         let qb = UnitQueries { unit: unit_b, class: class_b };
         assert_eq!(
@@ -475,8 +475,14 @@ mod tests {
         assert!(qa.inspect_target_for(&owner_b, |t| t.unit().is_none() && t.dispatch().is_none()));
         assert_eq!(qb.inspect_target_for(&owner_b, |t| t.view().unwrap().hit_points()), 80,);
         assert_eq!(qa.inspect_link_for(&owner_a, |_, u| u.map(|u| u.unit.mHitPoints)), Some(60));
-        assert_eq!(ClassProfile::read_for(&owner_a, ClassId::new(1)).unwrap().unit_type, 7);
-        assert_eq!(ClassProfile::read_for(&owner_b, ClassId::new(1)).unwrap().unit_type, 9);
+        assert_eq!(
+            qa.inspect_target_for(&owner_a, |t| ClassProfile::in_world(t.world, ClassId::new(1))).unwrap().unit_type,
+            7
+        );
+        assert_eq!(
+            qb.inspect_target_for(&owner_b, |t| ClassProfile::in_world(t.world, ClassId::new(1))).unwrap().unit_type,
+            9
+        );
 
         // UnitMembership::read_for and Query::InUnitSet isolate set membership per owner.
         assert!(UnitMembership { unit: unit_a, index: 0 }.read_for(&owner_a));

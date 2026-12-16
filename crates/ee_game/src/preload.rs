@@ -108,38 +108,13 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
             let _scope = crate::sim_world::WorldScope::write();
             let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
             if player != 0 {
-                if let Some(unit_type) =
-                    crate::gamecpp::records::with_class_at_in(dispatch.owner, parameter2 as isize as usize, |c| {
-                        c.unit_type() as i64
-                    })
-                {
-                    if message == MESSAGE_LOAD_CLASS {
-                        player_media(
-                            dispatch.owner,
-                            player,
-                            unit_type,
-                            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
-                        );
-                        player_media(
-                            dispatch.owner,
-                            player,
-                            unit_type,
-                            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
-                        );
-                    } else {
-                        player_media(
-                            dispatch.owner,
-                            player,
-                            unit_type,
-                            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-                        );
-                        player_media(
-                            dispatch.owner,
-                            player,
-                            unit_type,
-                            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
-                        );
-                    }
+                if let Ok(index) = u16::try_from(parameter2) {
+                    ee_sim::units::upgrade_media::game::preload_class(
+                        dispatch.owner,
+                        player as u64,
+                        ee_sim::ids::ClassId::new(index),
+                        message == MESSAGE_LOAD_CLASS,
+                    );
                 }
             }
         }

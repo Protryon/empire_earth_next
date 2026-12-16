@@ -679,7 +679,9 @@ fn saved_group_select(
                 shared.camera.set_following(false);
             }
             // The UI and camera callbacks may have changed the selection.
-            ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).play(owner, pl as u64);
+            groups.update_world(|world| {
+                ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).queue_in(world, pl as u64)
+            });
         }
     }
 }

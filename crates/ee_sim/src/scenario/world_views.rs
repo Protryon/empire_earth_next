@@ -627,6 +627,12 @@ impl ScenarioEdit<'_, '_> {
         self.view?.player(slot as usize)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn acknowledge_group(self, group: u64, player: u32) {
+        crate::units::upgrade_media::GroupCue::ScenarioOrder(group)
+            .queue_in(self.world, crate::units::player_units::Roster::Slot(player as usize));
+    }
+
     pub(super) fn change_technology(
         self,
         slot: i32,
