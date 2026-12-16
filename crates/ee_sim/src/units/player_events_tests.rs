@@ -558,3 +558,26 @@ fn flare_keeps_ally_order_across_callbacks_and_reserves_live_lists() {
     assert!(matches!(flare.reserve(&mut world), (None, None)));
     assert_eq!(world.player_by_handle(first).unwrap().events.deferred.as_ref().unwrap().len(), 2);
 }
+
+#[test]
+fn deferred_build_messages_follow_the_site_but_stay_with_the_builder() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let mut builder = Box::new(crate::world::Player::new());
+    builder.events.deferred = Some(Vec::new());
+    let owner = builder.as_handle();
+    world.set_player(slot, builder);
+    let mut site = Box::new(crate::world::Unit::new(true));
+    site.rts.mPlayer = crate::ids::PlayerId::new(2);
+    site.rts.mTileX = 8;
+    site.rts.mTileY = 11;
+    let (_, handle) = world.units_mut().insert(site, false);
+    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    post_build(&session, owner, handle, false);
+    post_build(&session, owner, 0, true);
+    let world = session.0.try_lock().unwrap();
+    let messages = world.player(slot).unwrap().events.deferred.as_ref().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!((messages[0].player, messages[0].tile, messages[0].text), (owner, (8, 11), 0x273a));
+    assert_eq!((messages[1].tile, messages[1].text), ((0, 0), 0x7c42));
+}

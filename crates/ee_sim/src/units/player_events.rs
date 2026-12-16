@@ -773,6 +773,11 @@ enum Delivery {
     #[cfg(not(test))]
     Unit(PostAlert),
     Flare(Flare),
+    Build {
+        player: u64,
+        target: u64,
+        repair: bool,
+    },
     Player(u64, Edit),
     Detached(ListAccess, u64),
 }
@@ -780,6 +785,13 @@ enum Delivery {
 impl Delivery {
     fn reserve(self, world: &mut crate::World, next: &mut Option<Self>) -> Option<(ListAccess, Edit)> {
         let event = match self {
+            Self::Build { player, target, repair } => {
+                let tile = world.units().get_by_handle(target).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+                let text = if repair { 0x7c42 } else { 0x273a };
+                let add = DeferredAdd { tile, from: (-10000, -10000), kind: 2, player, text, force: false };
+                let access = super::player::with_player_mut_in(world, player, |pl| ListAccess::take(pl, Some(add)))??;
+                Some((access, add))
+            }
             Self::Player(owner, edit) => {
                 let add = match &edit {
                     Edit::Add(add) => Some(*add),
@@ -963,6 +975,12 @@ pub(crate) fn show(owner: &dyn GameWorld, p: u64, show: bool) {
 #[cfg(not(test))]
 pub(crate) fn repair(owner: &dyn GameWorld, p: u64) {
     Delivery::Player(p, Edit::Repair).run(owner);
+}
+
+/// A construction or repair event belongs to the builder's player even
+/// when the target is owned by an ally. Resolve its tile when reserving the list.
+pub(super) fn post_build(session: &dyn GameWorld, player: u64, target: u64, repair: bool) {
+    Delivery::Build { player, target, repair }.run(session);
 }
 
 /// Add an event to the player's list, with no source location.

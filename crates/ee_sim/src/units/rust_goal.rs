@@ -11,7 +11,7 @@ use crate::units::{
 };
 
 use crate::units::build::{BuildHost, WorkSite, GOAL_BUILD_REPAIR};
-use crate::units::calamity::CalamityHost;
+use crate::units::calamity::{CalamityHost, CastClass};
 use crate::units::explore::ExploreHost;
 use crate::units::gather::{GatherHost, GOAL_GATHER};
 use crate::units::load::{LoadClass, LoadHost, LoadUnit, GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
@@ -837,27 +837,52 @@ impl StorageAction {
     }
 }
 
+impl CastClass {
+    fn read_in(world: &crate::World, unit: u64, technology: i32) -> Option<Self> {
+        let caster = super::tech_cases::Caster::read_in(world, unit, technology)?;
+        let class = caster.class?;
+        (class.handle != 0).then_some(Self {
+            index: i64::from(caster.index),
+            calamity: i64::from(caster.index),
+            target: i64::from(crate::tech::calamity_class::ee_calamity_class_target_kind(class.kind)),
+            cost: class.cost,
+            range: class.range,
+            volcano_unit: (class.kind == crate::tech::calamity_update::kind::VOLCANO).then_some(class.unit_class),
+        })
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    fn cast_after_animation(mut self, order: super::calamity::Cast) {
+        UnitEdit::PhysicsAction(6).apply_in(self.world, self.handle);
+        self.drop_path();
+        let Some(class) = CastClass::read_in(self.world, self.handle, order.technology()) else { return };
+        let source = order.source.object();
+        let made = matches!(class.target, 1..=3) && {
+            let cast = PendingCast {
+                class: class.calamity as u32,
+                caster: self.world.units().get_by_handle(source).map_or(0, |u| u.rts.mUnitID),
+                payer: self.handle,
+                target: CastAim::from_goal(class.target, order.target.object(), (order.x, order.y)),
+            }
+            .resolve(self.world);
+            // Start is an ordered world output. The attempt and payment
+            // can be committed before releasing this same borrow.
+            cast.issue(self.world)
+        };
+        super::player_stats::series(super::player_units::Roster::OwnerOf(source), 6).raise_in(self.world, 1);
+        if made {
+            if let Some(unit) = self.goal_unit() {
+                unit.complex.mPower = unit.complex.mPower.wrapping_sub(class.cost);
+            }
+        }
+    }
+}
+
 impl CalamityHost for OpHost<'_> {
-    fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<crate::units::calamity::CastClass> {
-        #[cfg(not(test))]
-        {
-            let caster = super::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_link_for(self.owner, |world, _| super::tech_cases::Caster::read_in(world, unit, technology))?;
-            let class = caster.class?;
-            (class.handle != 0).then_some(crate::units::calamity::CastClass {
-                index: i64::from(caster.index),
-                calamity: i64::from(caster.index),
-                target: i64::from(crate::tech::calamity_class::ee_calamity_class_target_kind(class.kind)),
-                cost: class.cost,
-                range: class.range,
-                volcano_unit: (class.kind == crate::tech::calamity_update::kind::VOLCANO).then_some(class.unit_class),
-            })
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, technology);
-            None
-        }
+    fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<CastClass> {
+        super::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_link_for(self.owner, |world, _| CastClass::read_in(world, unit, technology))
     }
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32) {
         #[cfg(not(test))]
@@ -878,35 +903,8 @@ impl CalamityHost for OpHost<'_> {
             let _ = (unit_class, unit, x, y);
         }
     }
-    fn create_calamity(
-        &mut self,
-        kind: i64,
-        calamity: i64,
-        source: u64,
-        target: u64,
-        tile: (i32, i32),
-        unit: u64,
-    ) -> bool {
-        super::step::UnitStep::for_owner(self.owner, source, |step| {
-            let order = PendingCast {
-                class: calamity as u32,
-                caster: step.id,
-                payer: unit,
-                target: CastAim::from_goal(kind, target, tile),
-            }
-            .resolve(step.world);
-            order.issue(step.world)
-        })
-    }
-    fn finish_cast(&mut self, source: u64, unit: u64, cost: Option<i32>) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            super::player_stats::series(super::player_units::Roster::OwnerOf(source), 6).raise_in(step.world, 1);
-            if let Some(cost) = cost {
-                if let Some(unit) = step.goal_unit() {
-                    unit.complex.mPower = unit.complex.mPower.wrapping_sub(cost);
-                }
-            }
-        });
+    fn cast(&mut self, unit: u64, order: super::calamity::Cast) {
+        super::step::UnitStep::for_owner(self.owner, unit, |step| step.cast_after_animation(order));
     }
     fn can_cast_at(&mut self, unit: u64, technology: i32, tile: [i32; 2]) -> bool {
         #[cfg(not(test))]
@@ -1899,17 +1897,7 @@ impl BuildHost for OpHost<'_> {
         }
     }
     fn build_event(&mut self, player: u64, target: u64, repair: bool) {
-        #[cfg(not(test))]
-        {
-            let (x, y) =
-                super::rec::with_unit_in(self.owner, target, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-            let text = if repair { 0x7c42 } else { 0x273a };
-            super::host_fwd::add_event(self.owner, player, x, y, super::host_fwd::NO_SOURCE, 2, text);
-        }
-        #[cfg(test)]
-        {
-            let _ = (player, target, repair);
-        }
+        super::player_events::post_build(self.owner, player, target, repair);
     }
     fn abandon_building(&mut self, _unit: u64, _target: u64) {
         // (main's stage 6: the C++ build manager is gone; the Lua verbs send builders to the foundations left
@@ -2851,6 +2839,18 @@ mod work_site_tests {
             host.fallback(handle, &mut Default::default()),
             super::super::explore::Fallback::OffMap { .. }
         ));
+    }
+
+    #[test]
+    fn missing_cast_class_stops_the_caster_without_spending_power() {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.complex.mPower = 9;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        super::super::step::UnitStep::for_tick(&mut world, handle).cast_after_animation(super::super::calamity::EMPTY);
+        let caster = &world.units().get(key).unwrap().complex;
+        assert_eq!((caster.mCurrentPhysicsAction, caster.mPower), (6, 9));
     }
 
     #[test]
