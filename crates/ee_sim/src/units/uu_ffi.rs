@@ -772,10 +772,15 @@ pub fn ee_units_uu_turn_away(shared: &crate::world::game_hooks::SharedWorld, dir
 }
 
 /// `EEJitterHeading` (48).
-pub fn ee_units_uu_jitter_heading(random: &ee_base::random::RandomStream, angle: f32, min: f32, max: f32) -> f32 {
-    let n = Note::begin(48);
+pub fn ee_units_uu_jitter_heading(
+    shared: &crate::world::game_hooks::SharedWorld,
+    angle: f32,
+    min: f32,
+    max: f32,
+) -> f32 {
+    let n = Note::for_session(48, Some(Session::borrowed(&shared.recording)));
     n.f(angle).f(min).f(max);
-    let r = uu::jitter(random, angle, min, max);
+    let r = uu::jitter(&shared.random, angle, min, max);
     n.f(r);
     r
 }
@@ -844,12 +849,13 @@ pub fn ee_units_uu_block_takes(
 }
 
 /// `EEAdjustNavalPath` (1): with `smooth`, the kept points' indices (every point without `smooth`).
-pub fn naval_path(unit: u64, path: &[[f32; 3]], smooth: bool) -> Vec<u32> {
-    let n = Note::begin(1);
-    n.u(unit).ps(path).i(i64::from(smooth));
+pub fn naval_path(owner: &dyn GameWorld, unit: u64, path: &[[f32; 3]], smooth: bool) -> Vec<u32> {
+    let (recording, id) = owner.inspect(|w| (Session::from_world(w), super::uu_note::unit_id_in(w, unit)));
+    let n = Note::for_session(1, Some(recording));
+    n.i(id).ps(path).i(i64::from(smooth));
     let out: Vec<u32> = if smooth {
         let xy: Vec<[f32; 2]> = path.iter().map(|p| [p[0], p[1]]).collect();
-        uu_place::naval_path(&mut Game, unit, &xy)
+        uu_place::naval_path(&mut Scoped(owner), unit, &xy)
     } else {
         (0..path.len() as u32).collect()
     };
@@ -940,10 +946,6 @@ pub fn seabed_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f32 {
     z
 }
 
-pub fn seabed_depth(unit: u64, at: [f32; 3]) -> f32 {
-    seabed_depth_in(&crate::astar::world_view::RegisteredWorld, unit, at)
-}
-
 pub fn adjust_dive_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f32 {
     let (map, session) =
         super::uu_cases::read_records_in(owner, |reader| (reader.map_handle(), Session::from_world(reader.0)));
@@ -967,10 +969,6 @@ pub(crate) fn unit_tiles_in(owner: &dyn GameWorld, unit: u64, margin: f32) -> Ve
     tiles
 }
 
-pub(crate) fn unit_tiles(unit: u64, margin: f32) -> Vec<Tile> {
-    unit_tiles_in(&crate::astar::world_view::RegisteredWorld, unit, margin)
-}
-
 pub fn unit_radius_in(owner: &dyn GameWorld, unit: u64, other: u64) -> f32 {
     let (actor, origin, other_id, transform, session) = super::uu_cases::read_records_in(owner, |reader| {
         let from = reader.record(other);
@@ -984,8 +982,8 @@ pub fn unit_radius_in(owner: &dyn GameWorld, unit: u64, other: u64) -> f32 {
     r
 }
 
-pub fn angle_from_north(from: [f32; 3], to: [f32; 3]) -> f32 {
-    let n = Note::begin(56);
+pub fn angle_from_north(owner: &dyn GameWorld, from: [f32; 3], to: [f32; 3]) -> f32 {
+    let n = note_in(owner, 56);
     n.p(from).p(to);
     let r = uu_world::angle_from_north(from, to);
     n.f(r);
@@ -993,8 +991,8 @@ pub fn angle_from_north(from: [f32; 3], to: [f32; 3]) -> f32 {
 }
 
 /// `EEGetHeadingBetween` (57): the ground heading from `from` to `to` (`UMArcTan2(-dx, dy)`).
-pub fn heading_between(from: [f32; 3], to: [f32; 3]) -> f32 {
-    let n = Note::begin(57);
+pub fn heading_between(recording: &crate::app::capture::Recording, from: [f32; 3], to: [f32; 3]) -> f32 {
+    let n = Note::for_session(57, Some(Session::borrowed(recording)));
     n.p(from).p(to);
     let r = uu_world::heading_between(from, to);
     n.f(r);

@@ -114,27 +114,25 @@ pub fn find_landing_point_in(owner: &dyn crate::world::game_hooks::GameWorld, un
 #[cfg(not(test))]
 struct Ahead<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
+    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
 }
 
 #[cfg(not(test))]
 impl AheadWorld for Ahead<'_> {
     fn heading(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         use crate::units::uu_ffi::{ee_units_uu_jitter_heading, heading_between};
-        ee_units_uu_jitter_heading(&self.random, heading_between(from, to), -20.0, 20.0)
+        ee_units_uu_jitter_heading(&self.shared, heading_between(&self.shared.recording, from, to), -20.0, 20.0)
     }
     fn land_mass(&mut self, x: i32, y: i32) -> u16 {
-        let r = self
-            .owner
-            .inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
-            .expect("the continent manager's record");
-        #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-        {
-            r.region_id(x as i32, y as i32, LAND_MASS as i32)
-        }
+        self.owner.inspect(|w| {
+            let r = crate::astar::world_view::RegisteredManager::in_world(w)
+                .record()
+                .expect("the continent manager's record");
+            r.region_id_in(w, crate::astar::continent_grid::EePoint { x, y }, LAND_MASS)
+        })
     }
     fn radius(&mut self) -> f32 {
-        self.random.generate() * 8.0 + 4.0
+        self.shared.random.generate() * 8.0 + 4.0
     }
     #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
     fn map_size(&mut self) -> (u32, u32) {
@@ -149,10 +147,10 @@ impl AheadWorld for Ahead<'_> {
 /// `EEGetRandomPointAhead(unit, outPoint)` in `owner` -> found.
 #[cfg(not(test))]
 pub fn random_point_ahead_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, out: &mut [f32; 2]) -> bool {
-    let (goal, position, tile, random) = crate::units::unit_geom::geometry_for(owner, unit, |world, u| {
+    let (goal, position, tile, shared) = crate::units::unit_geom::geometry_for(owner, unit, |world, u| {
         let goal = u.goal_handle();
         let (x, y) = u.tile_xy();
-        Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.shared.random.clone()))
+        Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.shared.clone()))
     })
     .expect("a live unit");
     let location = (goal != 0).then(|| {
@@ -167,7 +165,7 @@ pub fn random_point_ahead_in(owner: &dyn crate::world::game_hooks::GameWorld, un
         [io.f[0], io.f[1], io.f[2]]
     });
     let (found, p) =
-        point_ahead(&mut Ahead { owner, random }, location, if goal != 0 { position } else { [0.0; 3] }, tile);
+        point_ahead(&mut Ahead { owner, shared }, location, if goal != 0 { position } else { [0.0; 3] }, tile);
     *out = p;
     found
 }

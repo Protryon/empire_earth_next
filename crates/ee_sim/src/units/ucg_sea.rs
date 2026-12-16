@@ -40,7 +40,10 @@ pub trait UcgSeaRust {
     fn random_range(&mut self, random: &ee_base::random::RandomStream, low: f32, high: f32) -> f32 {
         self.random(random) * (high - low) + low
     }
+}
 
+/// Submerged creation queries the same arena where the unit was installed.
+pub trait SeabedHost: UcgSeaRust {
     /// `ee_units_uu_seabed(0, unit, at)` (its UUTL note is the original call's)
     fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32;
 }
@@ -157,7 +160,7 @@ pub fn submerged_ground_location<H: UcgSeaRust + ?Sized>(h: &mut H, location: &m
 }
 
 /// The unit's seabed placement after a creation: `unit->mComplexUnit->SetLocation(position at the seabed's depth)`
-fn to_seabed<H: UcHost + UcgSeaRust + ?Sized>(h: &mut H, unit: u64, mut position: [f32; 3]) {
+fn to_seabed<H: UcHost + SeabedHost + ?Sized>(h: &mut H, unit: u64, mut position: [f32; 3]) {
     let complex = h.complex_handle(unit);
     position[2] = h.seabed(complex, position);
     h.place(complex, position);
@@ -165,7 +168,7 @@ fn to_seabed<H: UcHost + UcgSeaRust + ?Sized>(h: &mut H, unit: u64, mut position
 
 /// `SubmergedNavalCreateUnitAt(t, player, foundation, creator)`: the unit at the grounded point of `t`, then on the
 /// seabed.
-pub fn submerged_create_unit_at<H: UcHost + UcgSeaRust + ?Sized>(
+pub fn submerged_create_unit_at<H: UcHost + SeabedHost + ?Sized>(
     h: &mut H,
     class: u64,
     t: &[[f32; 4]; 4],
@@ -187,7 +190,7 @@ pub fn submerged_create_unit_at<H: UcHost + UcgSeaRust + ?Sized>(
 /// `SubmergedNavalCreateUnit(x, y, player, foundation, creator)`: the unit at tile (`x`, `y`)'s grounded height,
 /// yaw pi, then on the seabed.
 #[allow(clippy::too_many_arguments)]
-pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
+pub fn submerged_create_unit<H: UcHost + SeabedHost + ?Sized>(
     h: &mut H,
     class: u64,
     mut position: [f32; 3],
@@ -313,14 +316,22 @@ pub(crate) mod game {
                 (depth, target.world.shared.random.clone())
             })
         }
+    }
+
+    impl SeabedHost for crate::units::uc_body::game::SessionGame<'_> {
         fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
-            crate::units::uu_ffi::seabed_depth(unit, at)
+            crate::units::uu_ffi::seabed_depth_in(self.records.owner, unit, at)
         }
     }
 
     /// `SeaAnimalAdjustPath(unit, path)` of `class` (the waypoints' class `AdjustPath` body 4).
-    pub fn sea_animal_path(class: u64, unit: u64, path: &mut [[f32; 3]]) {
-        sea_animal_adjust_path(&mut Game::default(), class, unit, path);
+    pub fn sea_animal_path(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+        path: &mut [[f32; 3]],
+    ) {
+        sea_animal_adjust_path(&mut Game::for_owner(owner), class, unit, path);
     }
 }
 

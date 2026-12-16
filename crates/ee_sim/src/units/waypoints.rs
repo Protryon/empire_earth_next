@@ -467,8 +467,7 @@ mod game {
     use crate::units::dop_records::RecordUpdate;
     use crate::units::goal_obj::{self, GoalMutation};
     use crate::units::kinds::*;
-    use crate::units::rec::{self, unit_view};
-    use crate::world::RecordRead;
+    use crate::units::rec;
 
     /// Starting the action may change the unit's class. Resolve it afterwards.
     pub(crate) fn prepare_to_move(unit: u64) {
@@ -745,18 +744,23 @@ mod game {
     }
 
     /// `EEUnitClass::AdjustPath(unit, path, smooth)`: the naval classes' bodies (ee_sim::units cls_dispatch.rs).
-    pub fn adjust_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-        let Some((kinds, sphere, class)) = RecordRead::scope(|t| {
-            let u = unit_view(t, unit)?;
-            let c = u.class()?;
+    pub fn adjust_path(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        path: &mut Vec<[f32; 3]>,
+        smooth: bool,
+    ) {
+        let Some((kinds, sphere, class)) = owner.inspect(|world| {
+            let u = crate::world::UnitView::from_world_handle(world, unit)?;
+            let c = u.class_in(world)?;
             Some((class_kinds_of(c.category() as u32), c.unit_class().fields.mInnerCollisionSphere, c.handle()))
         }) else {
             return;
         };
         if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
-            crate::units::ucg_sea::sea_animal_path(class, unit, path);
+            crate::units::ucg_sea::sea_animal_path(owner, class, unit, path);
         } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
-            let kept = crate::units::uu_ffi::naval_path(unit, path, smooth);
+            let kept = crate::units::uu_ffi::naval_path(owner, unit, path, smooth);
             if smooth {
                 *path = kept.iter().map(|&i| path[i as usize]).collect();
             }
@@ -773,13 +777,19 @@ mod game {
 
     /// `TakePath(path, smooth)`: the class's `AdjustPath`, then the points as waypoints, last first, skipping the
     /// start (and the unit's own tile).
-    pub fn take_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-        let tile = RecordRead::scope(|t| unit_view(t, unit).map_or((0, 0), |u| u.tile_xy()));
+    pub fn take_path(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        path: &mut Vec<[f32; 3]>,
+        smooth: bool,
+    ) {
+        let tile = owner
+            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map_or((0, 0), |u| u.tile_xy()));
         let skip = take_path_skip(tile, path);
-        adjust_path(unit, path, smooth);
+        adjust_path(owner, unit, path, smooth);
         let end = path.len().saturating_sub(skip - 1);
         if end > 0 {
-            UnitStep::live(unit, |mut step| step.edit_path(PathEdit::AppendReversed(&path[..end])));
+            UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::AppendReversed(&path[..end])));
         }
     }
 }
