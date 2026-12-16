@@ -86,6 +86,19 @@ impl PlayerQuery for Order {
     }
 }
 
+pub(super) struct ClassCharge {
+    pub class: u64,
+    pub index: i32,
+}
+impl PlayerQuery for ClassCharge {
+    type Output = (u32, Option<(u64, f32)>);
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let unit_type =
+            crate::units::rec::ClassRef::Handle(self.class).resolve(world).map_or(0, |c| c.fields.mUnitType);
+        (unit_type, Charge(Order { unit_type, index: self.index }).read(world, player))
+    }
+}
+
 pub(super) struct Charge(pub Order);
 impl PlayerQuery for Charge {
     type Output = Option<(u64, f32)>;
