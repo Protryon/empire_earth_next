@@ -142,7 +142,7 @@ pub(crate) fn heli_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut target;
     let distance;
     let climb;
-    if let Some(next) = c.h.next_waypoint(u.obj) {
+    if let Some(next) = c.h.waypoint_leg(u.obj).map(|leg| leg.target) {
         target = next;
         target.z = height;
         let d = l.distance_to(target);
@@ -509,7 +509,7 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
     c.h.set_location(u.obj, &t);
     let mut target;
     let distance;
-    if let Some(next) = c.h.next_waypoint(u.obj) {
+    if let Some(next) = c.h.waypoint_leg(u.obj).map(|leg| leg.target) {
         target = next;
         target.z = rd!(c, u, mHeight);
         let d = l.distance_to(target);
@@ -539,7 +539,7 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
     let mv = t.apply_vector(fwd(speed * step));
     l = add(l, mv);
     if !animal && (command == ACTION_DESCEND || command == ACTION_CONTINUE_TO_DESCEND) {
-        let ground = c.h.mesh_ground(l.x, l.y);
+        let ground = c.h.ground_point(Ge3DPoint::new(l.x, l.y, 0.), GroundSurface::Mesh).z;
         if l.z < ground {
             l.z = ground;
         }

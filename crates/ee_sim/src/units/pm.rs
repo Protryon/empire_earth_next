@@ -248,6 +248,35 @@ impl StepTile {
     }
 }
 
+/// Land units use their cruise altitude while swimming. Descending aircraft
+/// always test against the mesh itself.
+pub enum GroundSurface {
+    Land { unit: u64, cruise_altitude: f32 },
+    Mesh,
+}
+
+/// A motion decision uses one generation of the pose and waypoint list.
+#[derive(Clone, Copy)]
+pub struct RouteLeg {
+    pub location: GeTransformation,
+    pub target: Ge3DPoint,
+    pub count: i32,
+    pub remaining: f32,
+}
+
+impl RouteLeg {
+    pub(super) fn read(unit: &crate::world::Unit) -> Option<Self> {
+        let path = unit.waypoints.as_deref()?;
+        let ([x, y, z], remaining) = path.path_start()?;
+        Some(Self {
+            location: unit.physical_model.location,
+            target: Ge3DPoint::new(x, y, z),
+            count: path.len() as i32,
+            remaining,
+        })
+    }
+}
+
 /// A carrier's animated deck and the start of the taxi path in world space.
 pub struct CarrierDeck {
     pub deck: Ge3DPoint,
@@ -588,6 +617,7 @@ pub trait PmHost {
     /// Motion and waypoint inputs, before a terrain query can re-enter the host.
     fn speed_input(&mut self, obj: u64, helicopter: bool) -> EeUnitsSpeedIn {
         let motion = self.motion(obj);
+        let leg = self.waypoint_leg(obj);
         let mut i = EeUnitsSpeedIn {
             speed: motion.speed,
             max_speed: motion.linear.max,
@@ -595,30 +625,19 @@ pub trait PmHost {
             inverse_accel: motion.linear.inverse_accel,
             yaw_rate: self.angular_velocity(obj).yaw,
             slope_penalty: if helicopter { 0. } else { motion.slope_penalty },
-            waypoints: self.waypoint_count(obj),
+            waypoints: leg.map_or(0, |l| l.count),
             ..Default::default()
         };
-        if i.waypoints >= 2 {
-            self.path_length(obj, &mut i.path_length);
+        if let Some(leg) = leg.filter(|l| l.count >= 2) {
+            i.path_length = leg.remaining;
         }
         i
     }
-    /// The beginning and destination of a single movement leg.
-    fn waypoint_leg(&mut self, obj: u64) -> Option<(GeTransformation, Ge3DPoint)> {
-        let t = self.location(obj);
-        self.next_waypoint(obj).map(|target| (t, target))
-    }
-    /// `mWaypoints.size()`
-    fn waypoint_count(&mut self, obj: u64) -> i32;
-    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint>;
-    /// `mWaypoints.begin()->mLocation.GetZ()`
-    fn first_waypoint_z(&mut self, obj: u64) -> f32;
-    /// `GetPathLength(io)`
-    fn path_length(&mut self, obj: u64, io: &mut f32);
+    fn waypoint_leg(&mut self, obj: u64) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
     /// Recheck the selected graphic after a shuffle callback before advancing collision time.
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32);
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint>;
     /// `mTile`
     fn tile_of(&mut self, obj: u64) -> u64;
     fn motion_goal(&mut self, obj: u64) -> MotionGoal;
@@ -628,9 +647,6 @@ pub trait PmHost {
     /// an `EEUnit*`'s `mResourceType`, `mComplexUnit`, tile, class category, class `FliesOver()`
     fn resource_type(&mut self, unit: u64) -> u32;
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
-    /// the class's `HasArrived(unit, distance)`, the unit's `IsSwimming()`, `PlaceOnGround(p)`, the class's
-    /// `GetHeightAt(unit, p)`
-    fn is_swimming(&mut self, obj: u64) -> bool;
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32;
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool);
@@ -691,10 +707,9 @@ pub trait PmHost {
     fn unbuilt_land_building(&mut self, unit: u64) -> bool;
     /// the map's `GetGroundPoint`, `GetTerrainPitch`, `GetTerrainRoll`; the terrain mesh's left, right, front and back
     /// planes; the mesh height at a point (0 off the mesh's tiles: `GetIsValidTile` of the floors)
-    fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint;
+    fn ground_point(&mut self, p: Ge3DPoint, surface: GroundSurface) -> Ge3DPoint;
     fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32);
     fn edge_planes(&mut self) -> [Ge3DPlane; 4];
-    fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
     /// `EEAdjustDiveDepth(unit, io)`
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint);
     /// Apply terrain contact and emit splash, death and decal effects in that order.
@@ -1435,7 +1450,7 @@ pub(crate) fn accelerate_with(
         speed,
         max_speed,
         accel,
-        waypoints: c.h.waypoint_count(u.obj),
+        waypoints: c.h.waypoint_leg(u.obj).map_or(0, |l| l.count),
         ..Default::default()
     };
     let result = physics::accelerate(&i, distance, mode);
@@ -1578,8 +1593,8 @@ pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>,
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn finish_push(self, started_shuffle: bool, elapsed: f32) {
-        let Some(key) = self.key else { return };
+    pub(super) fn finish_push(&mut self, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
+        let Some(key) = self.key else { return on_ground.then(|| position(&GeTransformation::default())) };
         let frame = started_shuffle.then(|| {
             let model = super::cu_body::AnimationModel::read(self.world, self.handle);
             self.world.shared.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[13] as u32)
@@ -1587,6 +1602,10 @@ impl super::step::UnitStep<'_> {
         if let Some(u) = self.world.units_mut().get_mut(key) {
             finish_push(&mut u.complex, frame, elapsed);
         }
+        if !on_ground {
+            return None;
+        }
+        Some(position(&self.world.units().get(key).map(|u| u.physical_model.location).unwrap_or_default()))
     }
 }
 
@@ -1636,10 +1655,8 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
                     stopped = true;
                 }
             }
-            c.h.finish_push(u.obj, started_shuffle, c.t.tick_time);
-            if on_ground && !c.h.is_swimming(u.obj) {
-                let location = c.h.location(u.obj);
-                c.h.place_on_ground(u.obj, position(&location));
+            if let Some(at) = c.h.finish_push(u.obj, started_shuffle, c.t.tick_time, on_ground) {
+                c.h.place_on_ground(u.obj, at);
             }
             c.h.refresh_transformation(u.obj);
         } else {
@@ -1807,8 +1824,6 @@ fn push_moving_base(
     let mut ot = 0.0f32;
     let mut sign = 1.0f32;
     let mut other_sign = 1.0f32;
-    let mut other_left = 0.0f32;
-    let mut left = 0.0f32;
     let location = own.location;
     let mut direction = forward(&location);
     let other_location = other.location;
@@ -1865,12 +1880,8 @@ fn push_moving_base(
     if near || (crossing && t < 0.75 && ot < 0.75) {
         if other_speed <= speed && !near && other.max_velocity > 0.0 {
             if own.velocity > 0.0 && other.velocity > 0.0 && other_speed == speed {
-                if c.h.waypoint_count(o.obj) > 0 {
-                    c.h.path_length(o.obj, &mut other_left);
-                }
-                if c.h.waypoint_count(u.obj) > 0 {
-                    c.h.path_length(u.obj, &mut left);
-                }
+                let other_left = c.h.waypoint_leg(o.obj).map_or(0., |l| l.remaining);
+                let left = c.h.waypoint_leg(u.obj).map_or(0., |l| l.remaining);
                 if left > other_left || (other_left == left && unit_id(c, o) < unit_id(c, u)) {
                     let v = own.velocity * 0.25;
                     set_velocity(c, u, v);

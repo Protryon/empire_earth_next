@@ -49,10 +49,7 @@ fn land_place(
     moved: bool,
 ) -> ee_base::math::types::GeTransformation {
     let class = c.h.class(u.obj);
-    let mut ground = c.h.ground_point(l);
-    if c.h.is_swimming(u.obj) {
-        ground.z = class.cruise_altitude;
-    }
+    let ground = c.h.ground_point(l, GroundSurface::Land { unit: u.obj, cruise_altitude: class.cruise_altitude });
     if class.pitches_with_terrain == 0 && class.rolls_with_terrain == 0 {
         if moved {
             t = new;
@@ -71,7 +68,7 @@ fn land_place(
 /// `EEPMLand::Step0`: toward the next waypoint: turned, accelerated, the step clipped against blocked tiles and set
 /// on the ground (tilted with the terrain when the class does); arrived when close.
 pub(crate) fn land_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let Some((t, mut target)) = c.h.waypoint_leg(u.obj) else { return };
+    let Some(RouteLeg { location: t, mut target, .. }) = c.h.waypoint_leg(u.obj) else { return };
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
     let step = c.t.tick_seconds;
     target.z = 0.0;
@@ -245,7 +242,11 @@ fn tile_clip_step(
                 }
             }
             if blocker != 0 {
-                if c.h.next_waypoint(u.obj).is_some_and(|target| floor(target.x) == x && floor(target.y) == y) {
+                if c.h
+                    .waypoint_leg(u.obj)
+                    .map(|leg| leg.target)
+                    .is_some_and(|target| floor(target.x) == x && floor(target.y) == y)
+                {
                     c.h.set_blocking_unit(u.obj, blocker);
                     if rd!(c, u, mCollisionState) != 2 {
                         wr!(c, u, mCollisionState, 2);
@@ -397,7 +398,7 @@ pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, i
 
 /// `EEPMNaval::Step0`: toward the next waypoint: turned, accelerated, clipped, arrived when close, bobbed.
 pub(crate) fn naval_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let Some((mut t, mut target)) = c.h.waypoint_leg(u.obj) else { return };
+    let Some(RouteLeg { location: mut t, mut target, .. }) = c.h.waypoint_leg(u.obj) else { return };
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
     let step = c.t.tick_seconds;
     target.z = 0.0;
@@ -751,7 +752,7 @@ pub(crate) fn spaceship_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 
 /// `EEPMSubmergedNaval::Step0`: as the ship's without the bob.
 pub(crate) fn sub_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let Some((mut t, mut target)) = c.h.waypoint_leg(u.obj) else { return };
+    let Some(RouteLeg { location: mut t, mut target, .. }) = c.h.waypoint_leg(u.obj) else { return };
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
     let step = c.t.tick_seconds;
     target.z = 0.0;
@@ -889,7 +890,7 @@ pub(crate) fn sea_animal_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     c.h.set_location(u.obj, &t);
     let mut target;
     let distance;
-    if let Some(next) = c.h.next_waypoint(u.obj) {
+    if let Some(next) = c.h.waypoint_leg(u.obj).map(|leg| leg.target) {
         target = next;
         let mut d = l.distance_to(target);
         if d < 0.05 {
@@ -971,8 +972,8 @@ pub(crate) fn sea_animal_accelerate(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, dist
     let speed = sample.speed;
     let mut max_speed = sample.linear.max;
     let mut accel = sample.linear.accel;
-    if c.h.waypoint_count(u.obj) > 1 && c.h.first_waypoint_z(u.obj) > 0.0 && c.h.location(u.obj).z() < 0.3 {
-        let factor = leap_factor(c.h.first_waypoint_z(u.obj) - c.h.location(u.obj).z());
+    if let Some(leg) = c.h.waypoint_leg(u.obj).filter(|l| l.count > 1 && l.target.z > 0.0 && l.location.z() < 0.3) {
+        let factor = leap_factor(leg.target.z - leg.location.z());
         max_speed *= factor;
         accel *= factor;
     }
@@ -990,9 +991,10 @@ pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32
     let speed = sample.speed;
     let mut limit = distance;
     let penalty = sample.slope_penalty;
-    if c.h.waypoint_count(u.obj) > 1 {
-        let first = c.h.first_waypoint_z(u.obj);
-        let z = c.h.location(u.obj).z();
+    let route = c.h.waypoint_leg(u.obj).filter(|l| l.count > 1);
+    if let Some(leg) = route {
+        let first = leg.target.z;
+        let z = leg.location.z();
         if first > 0.0 {
             let factor = leap_factor(first - z);
             max_speed *= factor;
@@ -1008,7 +1010,7 @@ pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32
         }
     }
     let time = c.t.ticks_per_second;
-    let ticks = c.h.motion(u.obj).linear.inverse_accel * time * speed;
+    let ticks = sample.linear.inverse_accel * time * speed;
     let mut stop = (ticks + 1.0) * ticks * 0.5;
     stop = stop * (step * step) * brake;
     if stop < 0.0001 {
@@ -1034,11 +1036,7 @@ pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32
     } else {
         MotionMode::Accelerate
     };
-    let mut remaining = distance;
-    if c.h.waypoint_count(u.obj) > 1 {
-        remaining = 0.0;
-        c.h.path_length(u.obj, &mut remaining);
-    }
+    let remaining = route.map_or(distance, |leg| leg.remaining);
     if remaining <= stop {
         result = MotionMode::Brake;
     }
@@ -1071,7 +1069,7 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let planet = c.h.class(u.obj).category == CATEGORY_PLANET_SPACESHIP;
     let mut target;
     let distance;
-    if let Some(next) = c.h.next_waypoint(u.obj) {
+    if let Some(next) = c.h.waypoint_leg(u.obj).map(|leg| leg.target) {
         target = next;
         target.z = rd!(c, u, mHeight);
         distance = flat_distance(target, l);
@@ -1104,7 +1102,7 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     }
     c.set_has_arrived(u, distance);
     c.h.set_transformation(u.obj, &t);
-    if let Some(next) = c.h.next_waypoint(u.obj) {
+    if let Some(next) = c.h.waypoint_leg(u.obj).map(|leg| leg.target) {
         let height = c.h.height_at(u.obj, next);
         if rd!(c, u, mHeight) != height {
             wr!(c, u, mHeight, height);

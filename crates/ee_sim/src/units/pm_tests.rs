@@ -234,27 +234,22 @@ impl PmHost for World {
             slope_penalty: u.class.slope_penalty,
         }
     }
-    fn waypoint_count(&mut self, obj: u64) -> i32 {
-        self.u(obj).waypoints.len() as i32
-    }
-    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint> {
-        self.u(obj).waypoints.first().copied()
-    }
-    fn first_waypoint_z(&mut self, obj: u64) -> f32 {
-        self.u(obj).waypoints.first().map(|p| p.z).unwrap_or(0.0)
-    }
-    fn path_length(&mut self, obj: u64, io: &mut f32) {
+    fn waypoint_leg(&mut self, obj: u64) -> Option<RouteLeg> {
         let u = self.u(obj);
         let l = Ge3DPoint { x: u.location.x(), y: u.location.y(), z: 0.0 };
-        if let Some(p) = u.waypoints.last() {
-            *io = l.distance_to(*p);
-        }
+        Some(RouteLeg {
+            location: u.location,
+            target: *u.waypoints.first()?,
+            count: u.waypoints.len() as i32,
+            remaining: l.distance_to(*u.waypoints.last()?),
+        })
     }
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
     }
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32) {
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
         finish_push(&mut self.u(obj).cx, started_shuffle.then_some(400), elapsed);
+        on_ground.then(|| position(&self.u(obj).location))
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         let u = self.u(obj);
@@ -292,9 +287,6 @@ impl PmHost for World {
             radius: u.class.inner_collision_sphere,
         })
     }
-    fn is_swimming(&mut self, _obj: u64) -> bool {
-        false
-    }
     fn place_on_ground(&mut self, _obj: u64, _p: Ge3DPoint) {}
     fn height_at(&mut self, _obj: u64, p: Ge3DPoint) -> f32 {
         p.z
@@ -320,7 +312,7 @@ impl PmHost for World {
     fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs {
         PushInputs {
             motion: self.collision_motion(obj),
-            final_waypoint: (self.waypoint_count(obj) == 1).then(|| self.u(obj).waypoints[0]),
+            final_waypoint: self.waypoint_leg(obj).filter(|l| l.count == 1).map(|l| l.target),
             friendly: self.u(obj).player == self.u(other).player,
         }
     }
@@ -413,7 +405,7 @@ impl PmHost for World {
     fn unbuilt_land_building(&mut self, _unit: u64) -> bool {
         false
     }
-    fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
+    fn ground_point(&mut self, p: Ge3DPoint, _surface: GroundSurface) -> Ge3DPoint {
         Ge3DPoint { z: 0.0, ..p }
     }
     fn terrain_slopes(&mut self, _t: &GeTransformation, _pitch: bool, _roll: bool) -> (f32, f32) {
@@ -421,9 +413,6 @@ impl PmHost for World {
     }
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         [Ge3DPlane::default(); 4]
-    }
-    fn mesh_ground(&mut self, _x: f32, _y: f32) -> f32 {
-        0.0
     }
     fn adjust_dive_depth(&mut self, _obj: u64, _io: &mut Ge3DPoint) {}
     fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact) {
@@ -1232,10 +1221,10 @@ fn collision_time_uses_post_animation_state_only_when_shuffle_started() {
     unit.complex.mAnimationTime = 91;
     unit.complex.mIsAnimationPaused = true;
     let (id, handle) = world.units_mut().insert(unit, true);
-    UnitStep::new(&mut world, handle, false).finish_push(false, 0.5);
+    assert!(UnitStep::new(&mut world, handle, false).finish_push(false, 0.5, false).is_none());
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (true, 91, 2.75));
-    UnitStep::new(&mut world, handle, false).finish_push(true, 0.25);
+    assert!(UnitStep::new(&mut world, handle, false).finish_push(true, 0.25, true).is_some());
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (false, 0, 3.0));
 }
@@ -1285,4 +1274,19 @@ fn after_motion_rechecks_the_unit_after_roll_delivery_without_repeating_the_roll
     cx.mIsCollidable = 0;
     assert_eq!(UnitStep::new(&mut world, handle, false).after_motion(None), AfterMotion::Done);
     assert_eq!(world.units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
+}
+
+#[test]
+fn waypoint_leg_keeps_the_height_and_length_from_the_same_route() {
+    let mut unit = crate::world::Unit::new(true);
+    assert!(RouteLeg::read(&unit).is_none());
+    unit.waypoints = Some(Box::default());
+    assert!(RouteLeg::read(&unit).is_none());
+    let route = unit.waypoints.as_mut().unwrap();
+    route.add([3., 4., 0.], [0.; 3]);
+    route.add([3., 4., 2.], [0.; 3]);
+    let leg = RouteLeg::read(&unit).unwrap();
+    unit.waypoints = None;
+    assert_eq!((leg.count, leg.target.z, leg.remaining), (2, 0., 7.));
+    assert!(RouteLeg::read(&unit).is_none());
 }

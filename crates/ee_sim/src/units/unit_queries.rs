@@ -231,9 +231,6 @@ impl ActionQueries<'_> {
     pub(crate) fn animation(&self) -> u32 {
         self.inspect_target(|target| target.animation())
     }
-    pub(crate) fn swimming(&self) -> bool {
-        self.inspect_target(|t| crate::units::pm_host::is_swimming_in(t.world, self.unit))
-    }
     pub(crate) fn is_wall(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()
     }
