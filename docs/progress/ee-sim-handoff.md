@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 94, 2026-12-16. Code checkpoint `8802618f22`. Fetch `origin/rust`
+Round 95, 2026-12-16. Code checkpoint `a0f8eeecb9`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -96,6 +96,7 @@ removed from the count before measuring round 65.
 | 92 (`18236a75c6`) | 0 | 0 | 0 | 0 | 0 |
 | 93 (`cdaf25f4a5`) | 0 | 0 | 0 | 0 | 0 |
 | 94 (`8802618f22`) | 0 | 0 | 0 | 0 | 0 |
+| 95 (`a0f8eeecb9`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -492,6 +493,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 92 | 510 | 305 | 815 | 1,528 |
 | 93 | 478 | 296 | 774 | 1,528 |
 | 94 | 446 | 287 | 733 | 1,513 |
+| 95 | 408 | 273 | 681 | 1,496 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -700,6 +702,15 @@ upgrades resume at the next linked unit after each panel refresh.
 Computer-player saves retain their engine marker and the legacy reader.
 Scenario capture records now carry resolved area geometry and class IDs.
 
+## Round 95
+
+AI and network unit orders share a borrowed admission cursor. Placement
+takes the roster bound and queue together, then resolves each live unit
+before insertion. A regression test caught a missing early return when
+the chosen drop site is already the target tile. The forest walk again
+finishes without sampling that tile. Area and morale operations now
+resolve their inputs within the caller's World.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -760,6 +771,13 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 95 evidence.** The release build, Linux simulation Clippy,
+Windows x64 cross-target workspace Clippy, safety checks and 4,033
+simulation, replay and isolation tests passed with one ignored test.
+The editor matched all 9,358 lines. Units, scenario, effects, groups,
+oracle, app and placement on seed 2 matched 236 golden digests and
+316 additional round 80 digests.
 
 **Round 94 evidence.** The release build passed. Linux simulation
 and Windows x64 cross-target workspace Clippy passed. The focused run
