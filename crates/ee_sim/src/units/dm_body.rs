@@ -67,6 +67,9 @@ pub trait Records {
     fn map_size(&self) -> i64;
     fn snapshot_units(&self, tile: u64) -> Vec<u64>;
     fn tile_at(&self, x: i32, y: i32) -> u64;
+    fn land_building(&self, unit: u64) -> bool;
+    fn foundation(&self, complex: u64) -> bool;
+    fn wonder(&self, unit: u64) -> bool;
 }
 
 pub trait DmHost {
@@ -75,7 +78,6 @@ pub trait DmHost {
     fn set_file(&mut self, file: u64) -> i64;
     fn read_value(&mut self) -> u32;
     fn read_coordinate(&mut self) -> (i64, i32);
-    fn link(&mut self, tile: u64, image: u64, add: bool);
     fn dispose(&mut self, image: u64);
 }
 
@@ -83,14 +85,11 @@ pub trait ImageManager: DmHost {
     fn read_flag(&mut self) -> (i64, bool);
     fn allocate(&mut self, complex: bool) -> u64;
     fn queue_repair(&mut self, image: u64, tile: u64);
-    fn map_tile(&mut self, x: i32, y: i32) -> u64;
+    fn change_tiles(&mut self, image: u64, footprint: Footprint);
     fn create_image(&mut self, source: ImageSource) -> u64;
     fn load_image(&mut self, image: u64, version: (i64, i64));
     fn add_marker(&mut self, image: u64, unit: u64, wall: bool);
     fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool);
-    fn land_building(&self, unit: u64) -> bool;
-    fn foundation(&self, complex: u64) -> bool;
-    fn wonder(&self, unit: u64) -> bool;
     fn seen_by(&self, unit: u64, player: u64) -> bool;
 }
 pub struct ImageSource {
@@ -173,32 +172,114 @@ pub fn remembered_built(world: &crate::World, unit: &crate::world::Unit) -> Opti
     Some(world.doppelganger(crate::ids::DoppelgangerId::from_raw(handle)?)?.is_built())
 }
 
-/// `AddToTiles` (`add`) / `RemoveFromTiles`: a doppelganger on (off) every tile of its unit's square, for an
-/// airport also the 3 runway squares ahead.
-pub fn tiles<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runways: bool, add: bool) {
-    let image = h.read(|v| v.image(d));
-    let size = image.size as u32 as i64;
-    for i in 0..size {
-        for j in 0..size {
-            let tile = h.map_tile((x + j) as i32, (y + i) as i32);
-            if tile != 0 {
-                h.link(tile, d, add);
+/// A footprint is linked or unlinked after any minimap notifications.
+/// An addition can follow its live source, a removal uses the saved origin.
+pub struct Footprint {
+    origin: Origin,
+    runways: bool,
+    add: bool,
+}
+
+enum Origin {
+    At(i64, i64),
+    Unit(u64),
+}
+
+impl Footprint {
+    fn origin(&self, view: &impl Records) -> (i64, i64) {
+        match self.origin {
+            Origin::At(x, y) => (x, y),
+            Origin::Unit(unit) => view.source(unit).at,
+        }
+    }
+
+    /// Visit the base square first, followed by the three runway squares.
+    fn visit(&self, image: Image, (x, y): (i64, i64), mut tile: impl FnMut(i32, i32)) {
+        let size = i64::from(image.size as u32);
+        let squares = if self.runways { 4 } else { 1 };
+        for k in 0..squares {
+            let (dx, dy) = match image.facing {
+                0 => (0, k * size),
+                1 => (0, -k * size),
+                2 => (k * size, 0),
+                _ => (-k * size, 0),
+            };
+            for i in 0..size {
+                for j in 0..size {
+                    tile((x + dx + j) as i32, (y + dy + i) as i32);
+                }
             }
         }
     }
-    if !runways {
-        return;
+}
+
+/// Saved identities are resolved against the same world that receives
+/// the link. Retaining the unit can reenter before the viewer is restored.
+struct RestoreSource(u32);
+
+impl super::dop_records::RecordUpdate for RestoreSource {
+    type Output = u64;
+    fn apply(self, world: &mut crate::World, image: u64) -> u64 {
+        let unit = super::player_units::UnitQuery::WorldId(self.0).resolve(world).unwrap_or_default();
+        super::dop_records::RecordUpdate::apply(
+            super::dm_dop::Links { unit: Some(unit), ..Default::default() },
+            world,
+            image,
+        );
+        unit
     }
-    let facing = image.facing;
-    for k in 1..=3 {
-        let (dx, dy) = match facing {
-            0 => (0, k * size),
-            1 => (0, -k * size),
-            2 => (k * size, 0),
-            _ => (-k * size, 0),
-        };
-        tiles(h, d, (x + dx) as i32 as i64, (y + dy) as i32 as i64, false, add);
+}
+
+struct RestoreViewer {
+    index: i32,
+    source_found: bool,
+}
+
+impl super::dop_records::RecordUpdate for RestoreViewer {
+    type Output = (bool, Image);
+    fn apply(self, world: &mut crate::World, d: u64) -> Self::Output {
+        let player = world.player_at(i64::from(self.index));
+        super::dop_records::RecordUpdate::apply(
+            super::dm_dop::Links { player: Some(player), ..Default::default() },
+            world,
+            d,
+        );
+        let image = world.image(d);
+        let linked = self.source_found && player != 0;
+        if linked && !image.complex && image.tile != 0 {
+            if let (Some(id), Some(map)) = (super::obj_fields::doppelganger_id(d), world.map_mut()) {
+                if let Some(tile) =
+                    map.array_index_of_handle(image.tile).and_then(|i| map.tile_by_array_index_mut(i as usize))
+                {
+                    tile.add_doppelganger(id);
+                }
+            }
+        }
+        (linked, image)
     }
+}
+
+impl super::dop_records::RecordUpdate for Footprint {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, target: u64) {
+        let Some(id) = super::obj_fields::doppelganger_id(target) else { return };
+        let image = world.image(target);
+        let origin = self.origin(world);
+        let Some(map) = world.map_mut() else { return };
+        self.visit(image, origin, |x, y| {
+            if let Some(tile) = map.tile_mut(i64::from(x as u32), i64::from(y as u32)) {
+                if self.add {
+                    tile.add_doppelganger(id);
+                } else {
+                    tile.remove_doppelganger(id);
+                }
+            }
+        })
+    }
+}
+
+pub fn tiles<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runways: bool, add: bool) {
+    h.change_tiles(d, Footprint { origin: Origin::At(x, y), runways, add });
 }
 
 /// `TileHidden(tile, player)`: as a tile drops out of a player's sight, he is left doppelgangers of the resources,
@@ -216,22 +297,24 @@ pub fn tile_hidden<H: ImageManager + ?Sized>(h: &mut H, tile: u64, player: u64) 
         return;
     };
     for unit in units.into_iter().filter(|u| *u != 0) {
-        let source = h.read(|v| v.source(unit));
-        if source.transient || matches!(source.kind, UNIT_TYPE_PATH_POINT | UNIT_TYPE_WAYPOINT) {
+        let Some((mut part, airport)) = h.read(|v| {
+            let source = v.source(unit);
+            if source.transient || matches!(source.kind, UNIT_TYPE_PATH_POINT | UNIT_TYPE_WAYPOINT) {
+                return None;
+            }
+            if !(source.natural()
+                || v.land_building(unit) && source.alive && (!v.foundation(source.complex) || source.player == player))
+            {
+                return None;
+            }
+            if source.tile != 0 && get_doppelganger(v, source.tile, unit, viewer.id).is_some() {
+                return None;
+            }
+            let part = hidden_carrier(v, unit, player)?;
+            Some((part, v.source(part).kind == UNIT_TYPE_AIRPORT))
+        }) else {
             continue;
-        }
-        if !(source.natural()
-            || h.land_building(unit) && source.alive && (!h.foundation(source.complex) || source.player == player))
-        {
-            continue;
-        }
-        if has_doppelganger_of(h, source.tile, unit, viewer.id) || !is_out_of_sight(h, unit, player) {
-            continue;
-        }
-        let (mut part, airport) = h.read(|v| {
-            let part = carrier(v, unit);
-            (part, v.source(part).kind == UNIT_TYPE_AIRPORT)
-        });
+        };
         while part != 0 {
             let info = h.read(|v| v.source(part));
             if info.tile != 0 && info.scaled {
@@ -276,37 +359,33 @@ fn add_doppelganger<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64,
     if current {
         h.add_marker(d, unit, wall);
     }
-    let (x, y) = h.read(|v| v.source(unit).at);
-    tiles(h, d, x, y, wall, true);
+    h.change_tiles(d, Footprint { origin: Origin::Unit(unit), runways: wall, add: true });
 }
 
-pub fn is_out_of_sight<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64) -> bool {
-    let (mut part, complex, id) = h.read(|v| (carrier(v, unit), v.source(unit).complex != 0, v.viewer(player).id));
-    if complex && h.wonder(part) {
-        return false;
+/// No callbacks occur during the scan. Return the first part so that
+/// image creation starts at the same carrier whose visibility was checked.
+fn hidden_carrier(v: &impl Records, unit: u64, player: u64) -> Option<u64> {
+    let first = carrier(v, unit);
+    if v.source(unit).complex != 0 && (v.wonder(first) || v.source(first).cloaked) {
+        return None;
     }
-    // No mutations or host callbacks during the footprint scan. Resolve all
-    // part links, coordinates and visibility from the same active map.
-    h.read(|v| {
-        if complex && v.source(part).cloaked {
-            return false;
-        }
-        while part != 0 {
-            let info = v.source(part);
-            let size = (info.size as i32).max(1) as u32;
-            let (x, y) = (info.at.0 as u32, info.at.1 as u32);
-            for i in x..x.wrapping_add(size) {
-                for j in y..y.wrapping_add(size) {
-                    let tile = v.tile_at(i as i32, j as i32);
-                    if tile == 0 || v.visibility(tile, id) > OUT_OF_SIGHT {
-                        return false;
-                    }
+    let id = v.viewer(player).id;
+    let mut part = first;
+    while part != 0 {
+        let info = v.source(part);
+        let size = (info.size as i32).max(1) as u32;
+        let (x, y) = (info.at.0 as u32, info.at.1 as u32);
+        for i in x..x.wrapping_add(size) {
+            for j in y..y.wrapping_add(size) {
+                let tile = v.tile_at(i as i32, j as i32);
+                if tile == 0 || v.visibility(tile, id) > OUT_OF_SIGHT {
+                    return None;
                 }
             }
-            part = next(v, part);
         }
-        true
-    })
+        part = next(v, part);
+    }
+    Some(first)
 }
 
 pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
@@ -320,16 +399,18 @@ pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
     if h.seen_by(unit, player) {
         return;
     }
-    let info = h.read(|v| v.source(unit));
-    if !(info.natural()
-        || h.land_building(unit)
-            && info.alive
-            && !info.cloakable
-            && (!h.foundation(info.complex) || info.player == player))
-        || !info.scaled
-    {
+    let Some(info) = h.read(|v| {
+        let info = v.source(unit);
+        ((info.natural()
+            || v.land_building(unit)
+                && info.alive
+                && !info.cloakable
+                && (!v.foundation(info.complex) || info.player == player))
+            && info.scaled)
+            .then_some(info)
+    }) else {
         return;
-    }
+    };
     tile_shown(h, source.tile, info.at.0, info.at.1, info.player);
     let (airport, current) = h.read(|v| (v.source(unit).kind == UNIT_TYPE_AIRPORT, v.viewer(player).current));
     add_doppelganger(h, unit, player, current, airport);
@@ -365,7 +446,7 @@ pub fn unregister_player<H: ImageManager + ?Sized>(h: &mut H, player: u64) {
     let (current, size) = h.read(|v| (v.viewer(player).current, v.map_size()));
     for x in 0..size {
         for y in 0..size {
-            let tile = h.map_tile(x as i32, y as i32);
+            let tile = h.read(|v| v.tile_at(x as i32, y as i32));
             if tile == 0 {
                 continue;
             }
@@ -438,8 +519,8 @@ pub mod game {
     }
 
     impl ImageManager for Game<'_> {
-        fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-            self.read(|w| w.tile_at(x, y))
+        fn change_tiles(&mut self, image: u64, footprint: Footprint) {
+            footprint.commit_in(self.owner, image);
         }
         fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
             let created = NewImage::Live.commit_in(self.owner, unit);
@@ -487,29 +568,6 @@ pub mod game {
         fn queue_repair(&mut self, image: u64, tile: u64) {
             QueueImage { tile }.commit_in(self.owner, image);
         }
-        fn land_building(&self, unit: u64) -> bool {
-            self.read(|w| {
-                crate::units::rec::unit_in(w, unit)
-                    .and_then(|u| w.class(u.unit.mUnitClass?))
-                    .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
-            })
-        }
-        fn foundation(&self, complex: u64) -> bool {
-            self.read(|w| {
-                crate::units::rec::unit_in(w, complex).is_some_and(|u| {
-                    u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
-                })
-            })
-        }
-        fn wonder(&self, unit: u64) -> bool {
-            self.read(|w| {
-                let u = crate::world::UnitView::from_world_handle(w, unit)?;
-                let technology = u.class_in(w)?.technology();
-                let node = u.player_in(w)?.tech_tree_in(w)?.node(technology)?;
-                Some(node.data()?.mKind == 4)
-            })
-            .unwrap_or(false)
-        }
         fn seen_by(&self, unit: u64, player: u64) -> bool {
             #[cfg(not(test))]
             {
@@ -548,26 +606,6 @@ pub mod game {
             let s = self.saved.as_mut().unwrap();
             (i64::from(s.read_coordinate()), s.coordinate)
         }
-        fn link(&mut self, tile: u64, image: u64, add: bool) {
-            if tile == 0 {
-                return;
-            }
-            if let Some(d) = crate::units::obj_fields::doppelganger_id(image) {
-                self.owner.update(|w| {
-                    if let Some(m) = w.map_mut() {
-                        if let Some(idx) = m.array_index_of_handle(tile) {
-                            if let Some(t) = m.tile_by_array_index_mut(idx as usize) {
-                                if add {
-                                    t.add_doppelganger(d);
-                                } else {
-                                    t.remove_doppelganger(d);
-                                }
-                            }
-                        }
-                    }
-                });
-            }
-        }
         fn dispose(&mut self, image: u64) {
             let (assets, model) = crate::units::dm_dop::clear(self, image, |w| w.shared.clone());
             if let Some(model) = model {
@@ -603,10 +641,11 @@ pub mod game {
         fn write_id(&mut self, id: u32) -> i64 {
             i64::from(self.saved.as_mut().unwrap().write_id(id))
         }
-        fn resolve_unit(&self, id: u32) -> u64 {
-            self.owner
-                .inspect(|w| crate::units::player_units::UnitQuery::WorldId(id).read_in(w, |_, h| h))
-                .unwrap_or_default()
+        fn restore_source(&mut self, image: u64, id: u32) -> u64 {
+            RestoreSource(id).commit_in(self.owner, image)
+        }
+        fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, Image) {
+            RestoreViewer { index, source_found }.commit_in(self.owner, image)
         }
         fn reference(&mut self, unit: u64) {
             #[cfg(not(test))]

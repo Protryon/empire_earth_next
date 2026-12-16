@@ -21,6 +21,12 @@ pub(crate) struct UnitIds {
 }
 
 impl UnitIds {
+    /// Both generations can occur during reload. Resolve each key through
+    /// the normal live lookup so the clearing generation keeps precedence.
+    pub(super) fn live_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.live.keys().copied().chain(self.shadowed.iter().map(|&(id, _)| id))
+    }
+
     #[cfg(test)]
     pub(crate) fn reload_fixture(units: &[(u32, u64)], clearing: bool) -> Self {
         let mut ids = Self { clearing, ..Self::default() };

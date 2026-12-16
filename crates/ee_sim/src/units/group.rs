@@ -113,22 +113,21 @@ impl MemberFilter {
         mismatches
     }
 
+    #[cfg(test)]
     pub(super) fn check(self, world: &crate::World, members: &mut Vec<u32>) -> u32 {
-        self.retain(members, |id| {
-            let object = crate::units::ffi::resolve_unit_in(world, id).is_some_and(|unit| {
-                let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
-                if matches!(self, Self::GroundAttackers) {
-                    return class.is_some_and(|c| c.fields.mCanAttackGround);
-                }
-                let citizen = class.is_some_and(|c| {
-                    matches!(
-                        i64::from(c.fields.mCategory),
-                        EE_UNIT_CATEGORY_LAND_CITIZEN | EE_UNIT_CATEGORY_NAVAL_CITIZEN
-                    )
-                });
-                unit.complex.mIsCommandable && unit.unit.mHitPoints > 0 && citizen == matches!(self, Self::Citizens)
+        self.retain(members, |id| (world.unit_record(id), self.matches_object(world, id)))
+    }
+
+    pub(super) fn matches_object(self, world: &crate::World, id: u32) -> bool {
+        crate::units::ffi::resolve_unit_in(world, id).is_some_and(|unit| {
+            let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
+            if matches!(self, Self::GroundAttackers) {
+                return class.is_some_and(|c| c.fields.mCanAttackGround);
+            }
+            let citizen = class.is_some_and(|c| {
+                matches!(i64::from(c.fields.mCategory), EE_UNIT_CATEGORY_LAND_CITIZEN | EE_UNIT_CATEGORY_NAVAL_CITIZEN)
             });
-            (world.unit_record(id), object)
+            unit.complex.mIsCommandable && unit.unit.mHitPoints > 0 && citizen == matches!(self, Self::Citizens)
         })
     }
 }
