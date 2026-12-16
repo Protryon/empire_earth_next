@@ -280,12 +280,6 @@ pub trait MapGame {
     fn enemies(&self, player: usize, other: usize) -> bool;
     /// Supply the same bytes for repeated requests during a map generation.
     fn script(&self, name: &[u8]) -> Option<Vec<u8>>;
-    fn age_of_ai_options(&self) -> Option<Vec<u8>> {
-        None
-    }
-    fn script_size(&self, height: u32) -> Option<i32>;
-    fn terrain_names(&self) -> Vec<(Vec<u8>, i32)>;
-    fn cliff_names(&self) -> Vec<(Vec<u8>, i32)>;
 }
 
 #[derive(Clone, Copy)]
@@ -295,8 +289,6 @@ pub struct World<'a> {
     pub players: &'a [usize],
     /// the `EEMap*` (for the unit utilities' handles)
     pub map: usize,
-    /// `EEGameOptions::mEpochStart`
-    pub start_epoch: i32,
 }
 
 impl World<'_> {
@@ -711,6 +703,10 @@ pub struct GridLayout {
 }
 
 impl GridLayout {
+    pub fn height(&self) -> u32 {
+        self.dimensions.l195610 as u32
+    }
+
     fn capture(map: &crate::world::Map) -> Self {
         let rows = map.terrain.point_rows().iter().map(|row| (row.start, row.count)).collect();
         Self { dimensions: views::dimensions(map), rows }
@@ -732,26 +728,27 @@ impl GridLayout {
 impl RandomMap {
     /// `InitializeValues`: the seeds, the map dimensions and size class, the players, the start epoch, and the unit,
     /// terrain and cliff names (spaces removed) the scripts refer to.
-    pub fn initialize_values(&mut self, world: World, seed: u32) {
+    pub fn initialize_values(
+        &mut self,
+        grid: &GridLayout,
+        seed: u32,
+        slots: usize,
+        start_epoch: i32,
+        script_size: i32,
+    ) {
         self.sc.seed = seed as u32;
         self.random.0.seed = seed;
         self.random_integers.0.seed = seed;
-        let dimensions =
-            MapSource::Installed(world.map as u64).read(world.owner, |_, m| views::dimensions(m)).unwrap_or_default();
+        let dimensions = &grid.dimensions;
         let height = i64::from(dimensions.l195610);
         self.sc.maximum_y = (height << 1) as u32;
         self.sc.maximum_x = (i64::from(dimensions.l195614) << 1) as u32;
-        self.sc.tile_count = crate::app::map::tile_count(&dimensions);
+        self.sc.tile_count = crate::app::map::tile_count(dimensions);
         self.clump_circles.clear();
-        self.sc.player_count = (world.players.len() as i32).wrapping_sub(1);
-        self.sc.start_epoch = world.start_epoch;
-        // the scripts' size class: that of the smallest map size (gameoptions.yaml) at least this high
-        self.sc.map_size = world
-            .game
-            .script_size(height as u32)
-            .expect("Verification failure (no map size of the rules holds the map: EERandomMap.cpp 1735)");
+        self.sc.player_count = (slots as i32).wrapping_sub(1);
+        self.sc.start_epoch = start_epoch;
+        self.sc.map_size = script_size;
         self.features.clear();
-        self.terrain_names = world.game.terrain_names();
     }
 
     pub fn bind(&mut self, world: &mut crate::World, installed: u64) -> GridLayout {
@@ -764,7 +761,7 @@ impl RandomMap {
         GridLayout::capture(map)
     }
 
-    fn setup_textures(&mut self, world: World) {
+    fn setup_textures(&mut self) {
         // Port: "Age of AI" biome texture indices (found by name, case-insensitive substring)
         let find = |needle: &[u8]| -> i32 {
             self.terrain_names
@@ -804,7 +801,6 @@ impl RandomMap {
             list(&[b"Grass-Patches", b"Grass-Sparse", b"Sand-Medium"], self.aoi_sand),
             list(&[b"Grass-Overgrown", b"Grass-Tall", b"Grass", b"Grass-Tufts"], self.aoi_grass),
         ];
-        self.cliff_names = world.game.cliff_names();
     }
 
     fn bind_script_tables(&mut self, world: &mut crate::World) {
@@ -934,19 +930,15 @@ impl RandomMap {
     }
 
     /// `SetUp`: the state from the game, the script's values, then the grids, the valid map and the teams.
-    pub fn set_up(&mut self, world: World, script: &[u8], grid: GridLayout) -> u32 {
-        self.setup_textures(world);
+    pub fn set_up(&mut self, game: &dyn MapGame, script: &[u8], grid: GridLayout, options: Option<&[u8]>) -> u32 {
+        self.setup_textures();
         // Port: "Age of AI" (Grille's mapgen) has no .rmv of its own: it borrows the Default generator's script
         // for the settings (Continental) and shapes its own map inside the pipeline (land at `PlayerLandWater`,
         // rivers after `SmoothHeights`, biomes after `PaintTiles`).
         self.aoi = script == b"Age of AI";
-        self.aoi_opts = if self.aoi {
-            crate::rmap::game::Game::aoi_options(world.game.age_of_ai_options().as_deref())
-        } else {
-            [0, -1, 1, 1, 1]
-        };
+        self.aoi_opts = if self.aoi { crate::rmap::game::Game::aoi_options(options) } else { [0, -1, 1, 1, 1] };
         let effective = if self.aoi { b"Continental" } else { script };
-        self.set_random_map_values(effective, |name| world.game.script(name));
+        self.set_random_map_values(effective, |name| game.script(name));
         self.create_grids(grid)
     }
 
@@ -1270,15 +1262,6 @@ mod tests {
         fn script(&self, _: &[u8]) -> Option<Vec<u8>> {
             unreachable!()
         }
-        fn script_size(&self, _height: u32) -> Option<i32> {
-            unreachable!()
-        }
-        fn terrain_names(&self) -> Vec<(Vec<u8>, i32)> {
-            unreachable!()
-        }
-        fn cliff_names(&self) -> Vec<(Vec<u8>, i32)> {
-            unreachable!()
-        }
     }
 
     #[test]
@@ -1288,7 +1271,6 @@ mod tests {
             game: &TestGame { hostile: false },
             players: &[0, 41, 52],
             map: 0,
-            start_epoch: 0,
         };
         let hostile = World { game: &TestGame { hostile: true }, ..allied };
         let mut map = RandomMap::default();
@@ -1335,7 +1317,7 @@ mod tests {
         let installed = arena.install_map(map) as usize;
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(arena));
         let mut host = PassHost {
-            world: World { owner, game: &TestGame { hostile: false }, players: &[], map: installed, start_epoch: 0 },
+            world: World { owner, game: &TestGame { hostile: false }, players: &[], map: installed },
             classes: &[],
             recording: None,
             water_points: &mut Vec::new(),
@@ -1343,7 +1325,12 @@ mod tests {
         let other = owner.update(|w| w.install_map(Box::new(crate::world::Map::new(1.0))));
         let mut generator = RandomMap::default();
         generator.terrain_names.push((b"Space".to_vec(), 17));
-        let grid = owner.update(|w| generator.bind(w, installed as u64)).dimensions;
+        let layout = owner.update(|w| generator.bind(w, installed as u64));
+        assert_eq!(layout.height(), 7);
+        generator.initialize_values(&layout, 71, 4, 2, 5);
+        assert_eq!((generator.sc.maximum_x, generator.sc.maximum_y), (16, 14));
+        assert_eq!((generator.sc.player_count, generator.sc.start_epoch, generator.sc.map_size), (3, 2, 5));
+        let grid = layout.dimensions;
         let start = |position, characteristics| {
             owner.update(|w| StartPoint { installed: installed as u64, position, characteristics }.publish(w))
         };

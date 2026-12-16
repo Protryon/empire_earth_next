@@ -41,15 +41,21 @@ pub(crate) fn create_random_map(
     };
     let Some(script) = generator.default_script() else { return 7 };
     let game = RmapWorld { owner, map, directory, inputs: Default::default() };
-    let world = World { owner, game: &game, players, map, start_epoch };
+    let world = World { owner, game: &game, players, map };
     let mut attempts = 0;
     let mut seed = seed;
     loop {
         let mut generator = Box::<RandomMap>::default();
         let finish = game.start_profile("EERandomMap::CreateRandomMap processing");
-        generator.initialize_values(world, seed);
+        generator.terrain_names = game.terrain_names();
         let grid = owner.update(Location::caller(), |w| generator.bind(w, map as u64));
-        let count = generator.set_up(world, script, grid);
+        let size = game
+            .script_size(grid.height())
+            .expect("Verification failure (no map size of the rules holds the map: EERandomMap.cpp 1735)");
+        generator.initialize_values(&grid, seed, players.len(), start_epoch, size);
+        generator.cliff_names = game.cliff_names();
+        let options = if script == b"Age of AI" { game.read_input(b"AgeOfAI Options.txt") } else { None };
+        let count = generator.set_up(&game, script, grid, options.as_deref());
         game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
         generator.create_teams(world);
         let complete = game.generate(world, &mut generator);
@@ -176,11 +182,9 @@ impl MapGame for RmapWorld<'_> {
     fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.read_input(&[name, b".rmv"].concat())
     }
+}
 
-    fn age_of_ai_options(&self) -> Option<Vec<u8>> {
-        self.read_input(b"AgeOfAI Options.txt")
-    }
-
+impl RmapWorld<'_> {
     fn script_size(&self, height: u32) -> Option<i32> {
         ee_data::ffi::game_rules()
             .game_options
