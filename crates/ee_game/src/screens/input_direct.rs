@@ -11,7 +11,7 @@ use ee_base::input::system::{
     ee_input_mouse_suspend_window, system_keyboard, system_mouse,
 };
 
-use crate::gamecpp::globals::{get, have};
+use crate::gamecpp::globals::have;
 use crate::gamecpp::msg_direct;
 
 /// `kKeyControl`, `kKeyShift` (the either-side keys' scan codes).
@@ -161,7 +161,9 @@ pub(crate) fn manager_update_ui() {
             let _frame = FrameGuard::hold();
             crate::iced_ui::dispatch_nav_events(super::cpp_events::dispatch_nav_event);
         }
-        ee_audio::sound::menu_music::update(get!(gSoundManager) as usize);
+        if let Some(m) = crate::gamecpp::globals::sound_manager() {
+            ee_audio::sound::menu_music::update(m);
+        }
     }
 }
 pub(crate) fn manager_relayout_all() {

@@ -403,7 +403,7 @@ pub(crate) fn volume(music: bool) -> f32 {
     if music {
         conductor().and_then(ConductorId::fields).unwrap_or_default().volume
     } else {
-        ee_audio::sound::managerobj::ee_sound_manager_master_volume(sound_manager())
+        sound_manager().and_then(|m| m.master_volume()).unwrap_or(0.0)
     }
 }
 
@@ -414,14 +414,14 @@ pub(crate) fn set_volume(music: bool, v: f32) -> i64 {
             // (the result is not looked at)
             let _ = c.set_volume(v);
         }
-    } else {
-        ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(sound_manager(), v);
+    } else if let Some(m) = sound_manager() {
+        let _ = m.set_master_volume(v);
     }
     0
 }
 
-fn sound_manager() -> usize {
-    super::globals::get!(gSoundManager) as usize
+fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
+    super::globals::sound_manager()
 }
 
 /// `&gConductor->GetConductor()`.

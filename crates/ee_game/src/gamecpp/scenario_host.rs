@@ -4,7 +4,6 @@
 use core::ffi::c_void;
 use core::ptr::{addr_of, null_mut};
 
-use ee_audio::sound::managerobj::{ee_sound_manager_set_latency, ee_sound_manager_stop_all_one_shots};
 use ee_base::math::types::Ge3DPoint;
 use ee_render::ge::smallobj::ee_ge_win_size;
 use ee_sim::scenario::elements::ee_scenario_message_clone;
@@ -133,13 +132,17 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         g::get!(gF4BE374)
     }
     fn latency(value: u32) {
-        ee_sound_manager_set_latency(g::get!(gSoundManager) as usize, value);
+        if let Some(m) = g::sound_manager() {
+            let _ = m.set_latency(value);
+        }
     }
     fn hide_messages() {
         crate::screens::ui_objects::UiSignal::HideMessages.post();
     }
     fn stop_sounds() {
-        ee_sound_manager_stop_all_one_shots(g::get!(gSoundManager) as usize);
+        if let Some(m) = g::sound_manager() {
+            m.stop_all_one_shots();
+        }
     }
     fn letterbox_out() {
         graphics_post(0x509, 3000);
