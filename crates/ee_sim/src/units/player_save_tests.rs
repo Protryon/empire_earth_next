@@ -133,6 +133,10 @@ impl PlayerSaveHost for Mock {
     }
 }
 impl PlayerArchive for Mock {
+    fn stream(&mut self) -> &mut impl PlayerSaveHost {
+        self
+    }
+
     type Records<'w> = Self;
     fn record_phase<R>(
         &mut self,

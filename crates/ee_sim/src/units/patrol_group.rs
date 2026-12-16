@@ -105,7 +105,7 @@ fn adjacent(points: &[u64], index: Option<usize>, direction: Direction, looped: 
 
 /// File reads can fail after any word. A missing count retains the old
 /// points and a missing counter must not advance the saved ID floor.
-pub(super) struct RestoredRoute {
+pub struct RestoredRoute {
     fields: GroupFields,
     points: Option<Vec<u64>>,
     floor: u32,
@@ -943,12 +943,7 @@ pub(super) fn invalidate_point(owner: &dyn crate::world::game_hooks::GameWorld, 
 
 /// Read the route outside the archive borrow, including partial records.
 #[cfg(not(test))]
-pub(super) fn read_route(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    major: u32,
-    minor: u32,
-    file: u64,
-) -> RestoredRoute {
+pub fn read_route(owner: &dyn crate::world::game_hooks::GameWorld, major: u32, minor: u32, file: u64) -> RestoredRoute {
     RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { owner, file })
 }
 

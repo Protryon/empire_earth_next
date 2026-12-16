@@ -1660,46 +1660,54 @@ fn file_snapshot(
         .expect("registered player")
 }
 
-/// Freeze the controller before writing the player. Only computers append an AI block.
-pub fn save_player(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+/// Controller captured before transferring the base player. The computer
+/// block uses the same controller even if a nested load changes the roster.
+pub struct ComputerArchive<'a> {
+    cp: Cp<'a>,
     player: u64,
     archive: crate::units::player_save::SaveFile,
-) -> i32 {
-    let controller = Cp::controller(owner, player);
-    let r = crate::units::player_save::player_save(owner, player, archive);
-    let Some(cp) = controller else { return r };
-    let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
-    let (now, snapshot, placement) = file_snapshot(owner, player);
-    let mut stream = Stream(file);
-    let mut c = SaveCtx { owner, cp, placement, file: file as u64, major, minor };
-    let mut sf = SaveFile::new(&mut stream);
-    save::save(&mut c, &mut sf, &snapshot, major, minor, now, r)
 }
 
-/// Load the player, then the optional computer block. The favourites, history and running values are
-/// put back at the first tick (the load's EnterEpoch picks new favourites after this).
-pub fn load_player(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    archive: crate::units::player_save::SaveFile,
-) -> i32 {
-    let controller = Cp::controller(owner, player);
-    let r = crate::units::player_save::player_load(owner, player, archive);
-    let Some(cp) = controller else { return r };
-    let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
-    let mut stream = Stream(file);
-    let mut loaded = EeCpLoaded::default();
-    let mut sf = SaveFile::new(&mut stream);
-    // File operations call the live placement and centre handlers. Never borrow
-    // the world across them, and retain their changes even on a partial load.
-    let (_, mut snapshot, placement) = file_snapshot(owner, player);
-    let mut c = SaveCtx { owner, cp, placement, file: file as u64, major, minor };
-    let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
-    let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
-    let pending = c.cp.notify(change);
-    pending.enqueue();
-    r
+impl<'a> ComputerArchive<'a> {
+    pub fn capture(
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        archive: crate::units::player_save::SaveFile,
+    ) -> Option<Self> {
+        let cp = Cp::controller(owner, player)?;
+        Some(Self { cp, player, archive })
+    }
+
+    pub fn save(self, r: i32) -> i32 {
+        let Self { cp, player, archive } = self;
+        let owner = cp.owner;
+        let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
+        let (now, snapshot, placement) = file_snapshot(owner, player);
+        let mut stream = Stream(file);
+        let mut c = SaveCtx { owner, cp, placement, file: file as u64, major, minor };
+        let mut sf = SaveFile::new(&mut stream);
+        save::save(&mut c, &mut sf, &snapshot, major, minor, now, r)
+    }
+
+    /// Load the computer block after the player. The favourites, history and running values are
+    /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
+    pub fn load(self, r: i32) -> i32 {
+        let Self { cp, player, archive } = self;
+        let owner = cp.owner;
+        let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
+        let mut stream = Stream(file);
+        let mut loaded = EeCpLoaded::default();
+        let mut sf = SaveFile::new(&mut stream);
+        // File operations call the live placement and centre handlers. Never borrow
+        // the world across them, and retain their changes even on a partial load.
+        let (_, mut snapshot, placement) = file_snapshot(owner, player);
+        let mut c = SaveCtx { owner, cp, placement, file: file as u64, major, minor };
+        let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
+        let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
+        let pending = c.cp.notify(change);
+        pending.enqueue();
+        r
+    }
 }
 
 /// Pending work to apply on the first tick after loading a computer player's state.
