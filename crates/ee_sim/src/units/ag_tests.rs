@@ -257,6 +257,7 @@ impl AgHost for Mock {
         }))
     }
     fn join_split(&mut self, groups: &mut SplitGroups, unit: u64, route: SplitRoute) {
+        assert!(!self.groups[&groups.parent].units.contains(&unit), "remove from parent before split admission");
         let Some(split) = groups.destination(self, unit, route) else { return };
         let mut group = *split;
         if group == 0 {
