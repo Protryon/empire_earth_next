@@ -667,5 +667,5 @@ fn the_surface_description_follows_the_texture_description() {
     assert_eq!((d.pixel_depth, d.pixel_format, d.no_alpha), (32, managers::FORMAT_A8R8G8B8, true));
     assert_eq!((d.surface_volatility, d.is_3d_renderable, d.is_transparency_enabled), (2, true, false));
     assert_eq!((d.kind, d.width), (6, 9), "the rest as it was");
-    assert_eq!(buffered(vec![b'a'; 100], 64).len(), 64);
+    assert_eq!(buffered(vec![b'a'; 100], 64).len(), 63, "the text a 64-byte C buffer holds");
 }

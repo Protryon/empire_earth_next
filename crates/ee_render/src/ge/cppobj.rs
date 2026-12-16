@@ -323,6 +323,7 @@ pub mod owned {
 /// The GE shells Rust allocates: vertex arrays, textures, surfaces and screens.
 pub mod made {
     use super::*;
+    #[cfg(not(test))]
     use ee_base::util::refcount::{ee_ref_kind_rust, EeRefKind};
 
     // ---- Rust-allocated GE shells (Batch B: moved out of User Interface.cpp's C++ hosts) ----

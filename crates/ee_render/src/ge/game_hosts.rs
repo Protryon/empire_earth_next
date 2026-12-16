@@ -3,6 +3,7 @@
 //!
 //! [`GameManagerHost`]: crate::ge::texobj::GameManagerHost
 
+#[cfg(not(test))]
 use std::ffi::c_void;
 
 /// `GETextureManager(path)` over the game's host.

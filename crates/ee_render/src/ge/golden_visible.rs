@@ -21,7 +21,7 @@ use crate::renderer::terrain_visible::{
 };
 use crate::renderer::terrain_water::water_texture_indices;
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeBoundingBox, GeRectangle, GeTransformation, GeVector};
+use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeBoundingBox, GeRectangle, GeTransformation, GeVector};
 use ee_sim::terrain::mesh::{flat_mesh, GeTmTile};
 use ee_sim::terrain::view::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
 

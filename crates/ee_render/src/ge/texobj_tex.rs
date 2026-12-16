@@ -562,9 +562,12 @@ impl EeGeTexture {
 
     /// The setting on this texture's own stage; marked changed when it changes it.
     fn apply_stage(&mut self, setting: StageSetting) {
+        // stored only when it differs (the original's compare-and-set: a bias of -0.0 leaves 0.0)
         fn put<T: PartialEq>(slot: &mut T, value: T) -> bool {
             let changed = *slot != value;
-            *slot = value;
+            if changed {
+                *slot = value;
+            }
             changed
         }
         let s = &mut self.stage;
