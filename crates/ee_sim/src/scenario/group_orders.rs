@@ -252,12 +252,12 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     }
     fn group_can_gather(&mut self, target: u32) -> bool {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
-        can_gather(
-            |kind| {
-                group_obj::find_unit_with_flags(&mut go::GameGroups::for_owner(self.scene.owner()), group, kind as u32)
-            },
-            |worker| self.scene.records(|records| records.saved(target).can_gather(worker)),
-        )
+        self.scene.records(|records| {
+            can_gather(
+                |kind| records.group_worker(group, kind as u32),
+                |worker| records.saved(target).can_gather(worker),
+            )
+        })
     }
     fn group_gather(&mut self, target: u32) {
         let (_, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
@@ -371,7 +371,7 @@ fn service_aircraft(world: &mut crate::World, handle: u64) {
     }
 }
 
-// Both searches finish before the first gather check, which may run unit logic.
+// Both searches finish before the first gather check.
 fn can_gather(mut find: impl FnMut(Kind) -> u64, mut can: impl FnMut(u64) -> bool) -> bool {
     [Kind::kUnitKindCitizen, Kind::kUnitKindNavalCitizen].map(&mut find).into_iter().any(|id| id != 0 && can(id))
 }

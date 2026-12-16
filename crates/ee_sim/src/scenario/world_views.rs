@@ -536,6 +536,11 @@ impl<'a> ScenarioRecords<'a> {
         (handle, goal)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn group_worker(&self, group: crate::units::group_obj::G, flags: u32) -> u64 {
+        crate::units::group_obj::find_unit_with_flags(self.world, group, flags)
+    }
+
     pub(super) fn group_slot(&self, group: crate::units::group_obj::G, index: u32) -> super::group_orders::GroupSlot {
         super::group_orders::GroupSlot::read(self.world, group, index)
     }

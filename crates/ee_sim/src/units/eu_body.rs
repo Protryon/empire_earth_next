@@ -369,12 +369,7 @@ fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
 
 /// The class used for gather-point capture belongs to the same source
 /// that passed the gather test. No other query intervenes.
-pub(crate) fn gather_class_in(
-    world: &crate::World,
-    units: (u64, u64),
-    tile: (i64, i64),
-    flags: (bool, bool),
-) -> Option<u64> {
+pub fn gather_class_in(world: &crate::World, units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> Option<u64> {
     let (unit, class) = crate::units::rec::unit_and_class_in(world, units.0)?;
     let target = if units.1 == 0 { unit } else { crate::units::rec::unit_in(world, units.1)? };
     can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
@@ -569,10 +564,6 @@ pub mod game {
     pub(crate) fn deplete_resource_in(owner: &dyn GameWorld, unit: u64, amount: i64) {
         super::deplete_resource(&mut OwnedLiveUnit { owner, unit }, amount)
     }
-    pub fn run_can_gather_in(owner: &dyn GameWorld, units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
-        owner.inspect(|world| gather_class_in(world, units, tile, flags).is_some())
-    }
-
     pub(crate) fn nearest_tile_in(world: &crate::World, (unit, other): (u64, u64)) -> (f32, i64, i64) {
         let coords = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
         let source = crate::units::rec::unit_in(world, unit).map(coords).unwrap_or_default();

@@ -181,8 +181,11 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             i[1] as i32 as i64,
         ) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_FLAGS) => {
-            group_obj::find_unit_with_flags(&mut GameGroups::for_owner(screen.owner?), group(selection()), i[1] as u32)
-                as i64
+            let owner = screen.owner?;
+            let selected = group(selection());
+            owner.inspect(std::panic::Location::caller(), |world| {
+                group_obj::find_unit_with_flags(world, selected, i[1] as u32) as i64
+            })
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(screen.owner?, selection(), p) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FOREST) => {
