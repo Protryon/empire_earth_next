@@ -262,26 +262,14 @@ pub mod game {
         }
     }
     impl<G: ScenarioGame> objeval::ObjectHost for EeScenarioHost<'_, G> {
-        fn selection(&mut self, member: Option<objeval::MemberCheck>) -> objeval::Selection {
+        fn advance(&mut self, scan: &mut objeval::Scan, resume: objeval::Resume) -> objeval::Boundary {
             let id = elem_id(self.ctx.host().object);
-            self.scene.records(|records| records.object_selection(id, member))
+            self.scene.edit(|edit| edit.evaluate_object(id, scan, resume))
         }
 
-        fn edit_object(&mut self, edit: objeval::ObjectEdit<'_>) {
-            edit_object_units(self.scene, elem_id(self.ctx.host().object), edit);
+        fn shuffle(&mut self, items: &mut [u32]) {
+            crate::units::uu_direct::ai_random_shuffle(items, |low, high| self.scene.draw(low, high));
         }
-    }
-
-    fn edit_object_units(scene: v::ScenarioContext<'_>, id: ScenarioElementId, edit: objeval::ObjectEdit<'_>) {
-        use objeval::ObjectEdit;
-        // No unit slice survives a random draw, which can trigger nested gameplay.
-        let shuffled = matches!(edit, ObjectEdit::FinishRebuild).then(|| {
-            let mut items = scene
-                .records(|records| records.current_lists().object_by_id(id).expect("live object").mUnits.items.clone());
-            crate::units::uu_direct::ai_random_shuffle(&mut items, |low, high| scene.draw(low, high));
-            items
-        });
-        scene.edit(|phase| phase.object(id, edit, shuffled));
     }
 
     pub(crate) fn host_object(
@@ -556,7 +544,7 @@ pub mod game {
                         create_new(h, index, &fields);
                         let created = &h.ctx.run_state_mut().expect("effect run").lists().created;
                         if !created.is_empty() {
-                            edit_object_units(scene, object, objeval::ObjectEdit::Created(created));
+                            scene.edit(|edit| edit.object(object, objeval::ObjectEdit::Created(created)));
                         }
                         break;
                     }

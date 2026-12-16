@@ -179,13 +179,18 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         super::cinematic::Transition::new(self.world, manager, self.view)
     }
 
-    pub(super) fn object(
+    pub(super) fn object(self, id: crate::ids::ScenarioElementId, edit: super::objeval::ObjectEdit<'_>) {
+        edit.apply(self.world, self.view, id);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn evaluate_object(
         self,
         id: crate::ids::ScenarioElementId,
-        edit: super::objeval::ObjectEdit<'_>,
-        shuffled: Option<Vec<u32>>,
-    ) {
-        edit.apply(self.world, self.view, id, shuffled);
+        scan: &mut super::objeval::Scan,
+        resume: super::objeval::Resume,
+    ) -> super::objeval::Boundary {
+        scan.advance(&mut ObjectMembers { edit: self, id }, resume)
     }
 
     /// Resolve a staged player through the published slot before validating
@@ -453,6 +458,39 @@ pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::sc
             .and_then(|id| world.units().handle_of(id))
             .is_some_and(|handle| handle != 0),
     })
+}
+
+#[cfg(not(test))]
+struct ObjectMembers<'a, 'view> {
+    edit: ScenarioEdit<'a, 'view>,
+    id: crate::ids::ScenarioElementId,
+}
+
+#[cfg(not(test))]
+impl super::objeval::Members for ObjectMembers<'_, '_> {
+    fn selection(&mut self, member: Option<super::objeval::MemberCheck>) -> super::objeval::Selection {
+        ScenarioRecords { world: self.edit.world, view: self.edit.view }.object_selection(self.id, member)
+    }
+    fn edit_object(&mut self, operation: super::objeval::ObjectEdit<'_>) {
+        operation.apply(self.edit.world, self.edit.view, self.id);
+    }
+    fn units(&self) -> Vec<u32> {
+        super::store::ScenarioLists::current(self.edit.world)
+            .object_by_id(self.id)
+            .expect("live object")
+            .mUnits
+            .items
+            .clone()
+    }
+    fn selected(&self, player: i32, id: i32) -> bool {
+        let slot = self.edit.recipient(player).map_or(0, |p| p.handle());
+        super::unit_views::SavedUnit::resolve(self.edit.world, id as u32).selected_by(slot)
+    }
+    fn visible(&self, player: i32, id: i32) -> bool {
+        let slot = self.edit.recipient(player).map_or(0, |p| p.handle());
+        let handle = super::unit_views::SavedUnit::resolve(self.edit.world, id as u32).handle;
+        crate::combat::leaves::seen_by_in(self.edit.world, handle, Some(slot), false)
+    }
 }
 
 pub(super) struct Catalog<'a>(pub(super) &'a crate::World);
@@ -945,8 +983,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | UnitSetHas(..)
         | ObjectExists(_)
         | ObjectSelectedByCheck(_)
-        | UnitSelectedBy(..)
-        | UnitSeenBy(..)
         | Population(_)
         | BlockTakes(..)
         | MapTileDry(..)
@@ -980,16 +1016,6 @@ impl ScenarioRecords<'_> {
                 #[cfg(test)]
                 let count = crate::units::player::PlayerQuery::read(query, self.world, player.handle());
                 i64::from(count)
-            }
-            #[cfg(not(test))]
-            UnitSeenBy(unit, slot) => {
-                let handle = self.saved(unit as u32).handle;
-                let player = self.view.and_then(|w| w.player(slot as usize)).map_or(0, |p| p.handle());
-                i64::from(crate::combat::leaves::seen_by_in(self.world, handle, Some(player), false))
-            }
-            UnitSelectedBy(slot, unit) => {
-                let player = self.view.and_then(|w| w.player(slot as usize)).map_or(0, |p| p.handle());
-                i64::from(self.saved(unit as u32).selected_by(player))
             }
             MapTileDry(x, y) => i64::from(super::object_reads::dry_tile(
                 self.geography().tile(x, y).map(crate::world::Tile::terrain_type),
