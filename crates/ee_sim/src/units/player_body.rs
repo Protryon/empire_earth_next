@@ -1487,7 +1487,7 @@ pub mod game {
         }
         enum Callback {
             Script(Pause),
-            Released(crate::ai::units_state::Released),
+            Released(Box<crate::ai::units_state::Released>),
             Asset(ReleaseAsset),
             Areas,
         }
@@ -1500,7 +1500,7 @@ pub mod game {
                 Phase::Scripts(scripts) => match scripts.advance(world, crate::ai::CpHandle(p)) {
                     None => Break(None),
                     Some(Continue(pause)) => Continue(Callback::Script(pause)),
-                    Some(Break(released)) => Continue(Callback::Released(released)),
+                    Some(Break(released)) => Continue(Callback::Released(Box::new(released))),
                 },
                 Phase::Resources(cursor, _) => {
                     Continue(cursor.advance(world, p).map_or(Callback::Areas, Callback::Asset))
@@ -2577,7 +2577,7 @@ fn construction_copies_the_database_and_sets_up_controls_before_clearing_events(
     let owner: &dyn GameWorld = &cell;
     let (player, clear) = owner.update(|world| {
         let global = world.tech_mut().global_tree();
-        world.tech_mut().tree_fields_mut(global).mEpochNameID = 37;
+        world.tech_mut().tree_fields_mut(global).mStartEpoch = 3;
         let mut player = Box::new(crate::world::Player::new());
         player.fields.mHeroLimit = 19;
         player.saved.mNumVitalBuildings = 8;
@@ -2586,7 +2586,7 @@ fn construction_copies_the_database_and_sets_up_controls_before_clearing_events(
         let pl = world.player_by_handle(handle).unwrap();
         let tree = pl.objects.mTechnologies.unwrap();
         assert_ne!(tree, global);
-        assert_eq!(world.tech().tree_fields(tree).mEpochNameID, 37);
+        assert_eq!(world.tech().tree_fields(tree).mStartEpoch, 3);
         assert!(pl.objects.mAirTraffic.iter().all(Option::is_some));
         assert_eq!(pl.fields.mHeroLimit, 1);
         assert_eq!(pl.saved.mNumVitalBuildings, 8);
