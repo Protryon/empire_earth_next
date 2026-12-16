@@ -1072,7 +1072,7 @@ fn unselect_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
     );
 }
 
-/// a resource added (0), taken (1), traded (2) or a tribute recorded.
+/// A resource added or taken, or a tribute recorded.
 pub fn msg_resource(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: ResourceChange, r: i64, amount: i64) {
     match how {
         ResourceChange::Add => {
@@ -1080,17 +1080,7 @@ pub fn msg_resource(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how
             ee_sim::units::player_kind::add_resource(owner, pl as u64, r as i32, amount as i32);
         }
         ResourceChange::Take => {
-            // SAFETY: a live player
-            ee_sim::units::player_kind::ee_units_player_take_resource(
-                owner,
-                pl as *mut c_void,
-                r as i32,
-                amount as i32,
-            );
-        }
-        ResourceChange::Trade => {
-            let trade = &mut psaved(pl).mResourceTrade[(r - 2) as usize];
-            *trade = trade.wrapping_add(amount as i32);
+            ee_sim::units::player_kind::take_resource(owner, pl as u64, r as i32, amount as i32);
         }
         ResourceChange::Tribute { received } => {
             ee_sim::units::player_stats::Tribute { resource: r as i32, amount: amount as i32 }
@@ -1345,8 +1335,6 @@ pub fn msg_player_act(
                 refs.economy(|e| e.remove_queued(owner, ty, index, queued));
             }
         }
-        // Iced refreshes the hovered command's cost with the next HUD snapshot.
-        PlayerCommand::UpdateHelp => {}
         PlayerCommand::PatrolGroup { unit_id } => {
             let unit = crate::gamecpp::gameops_direct::un_cast_complex(
                 crate::gamecpp::gameops_direct::world_unit(0, &[unit_id], &[]) as usize,
