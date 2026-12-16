@@ -406,7 +406,7 @@ pub fn map_load_tile(owner: &crate::sim_world::WorldCell, m: P, major: u32, mino
             map_set_tile_terrain(owner, m, x, y, fields(m).mU195650 as i32, true);
         }
     }
-    super::tile::tile_load(tile, major, minor, file, rts(m).mU19561C);
+    super::tile::tile_load(owner, tile, (major, minor), file, rts(m).mU19561C);
     tile
 }
 

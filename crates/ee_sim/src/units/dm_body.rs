@@ -75,19 +75,12 @@ pub trait Records {
 pub trait DmHost {
     type View: Records;
     fn read<R>(&self, f: impl FnOnce(&Self::View) -> R) -> R;
-    fn set_file(&mut self, file: u64) -> i64;
-    fn read_value(&mut self) -> u32;
-    fn read_coordinate(&mut self) -> (i64, i32);
     fn dispose(&mut self, image: u64);
 }
 
 pub trait ImageManager: DmHost {
-    fn read_flag(&mut self) -> (i64, bool);
-    fn allocate(&mut self, complex: bool) -> u64;
-    fn queue_repair(&mut self, image: u64, tile: u64);
     fn change_tiles(&mut self, image: u64, footprint: Footprint);
     fn create_image(&mut self, source: ImageSource) -> u64;
-    fn load_image(&mut self, image: u64, version: (i64, i64));
     fn add_marker(&mut self, image: u64, unit: u64, wall: bool);
     fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool);
     fn seen_by(&self, unit: u64, player: u64) -> bool;
@@ -97,35 +90,52 @@ pub struct ImageSource {
     pub player: u64,
 }
 
+/// A tile's fields are primitive file operations. No repair callback runs
+/// until after every image is registered and the world borrow has ended.
+pub fn load_tile(world: &mut crate::World, file: ee_base::fs::FileHandle, version: (u32, u32), tile: u64, count: u32) {
+    if file.is_null() {
+        return;
+    }
+    let mut fields = ee_base::fs::field_io::FileFieldIo(file);
+    for _ in 0..count {
+        load(world, &mut fields, version, tile);
+    }
+}
+
 /// Legacy records are skipped. Modern ones are registered for repair even
 /// when the nested image load itself could not finish.
-pub fn load<H: ImageManager + ?Sized>(h: &mut H, file: u64, major: i64, minor: i64, tile: u64) -> u64 {
-    if h.set_file(file) != 0 {
-        return 0;
-    }
+fn load(
+    world: &mut crate::World,
+    file: &mut impl ee_base::fs::field_io::FieldIo,
+    version: (u32, u32),
+    tile: u64,
+) -> Option<crate::ids::DoppelgangerId> {
+    use super::dop_records::{queue_loaded_image, NewImage, RecordUpdate};
+    let (major, minor) = version;
     if major == 0 && minor < 0xbd {
-        h.read_value();
+        let mut value = 0;
+        let mut coordinate = 0;
+        file.read_u32(&mut value);
         for _ in 0..3 {
-            h.read_coordinate();
+            file.read_i32(&mut coordinate);
         }
-        h.read_value();
+        file.read_u32(&mut value);
         if minor <= 0x64 {
-            h.read_flag();
+            file.read_u8(&mut 0);
         }
         if minor >= 0x27 {
-            h.read_value();
-            h.read_value();
+            file.read_u32(&mut value);
+            file.read_u32(&mut value);
         }
-        return 0;
+        return None;
     }
-    let (status, complex) = h.read_flag();
-    if status != 0 {
-        return 0;
+    let mut flag = 0;
+    if file.read_u8(&mut flag) != 0 {
+        return None;
     }
-    let d = h.allocate(complex);
-    h.load_image(d, (major, minor));
-    h.queue_repair(d, tile);
-    d
+    let image = NewImage::Saved(flag != 0).apply(world, 0).id;
+    super::dop_file::load(world, image, file, version);
+    queue_loaded_image(world, image, tile)
 }
 
 /// `Free(doppelganger)`: cleared and returned to its pool.
@@ -582,54 +592,17 @@ pub fn unregister_player<H: ImageManager + ?Sized>(h: &mut H, player: u64) {
     }
 }
 
-/// The file and the last values read by one manager or doppelganger call.
-/// A nested load advances the same file but has its own result fields.
-struct DmFile<F> {
-    file: F,
-    value: u32,
-    coordinate: i32,
-    flag: u8,
-}
-
-impl<F: ee_base::fs::field_io::FieldIo> DmFile<F> {
-    fn new(file: F) -> Self {
-        Self { file, value: 0, coordinate: 0, flag: 0 }
-    }
-
-    fn read_value(&mut self) -> i32 {
-        self.file.read_u32(&mut self.value)
-    }
-
-    fn read_coordinate(&mut self) -> i32 {
-        self.file.read_i32(&mut self.coordinate)
-    }
-
-    fn read_flag(&mut self) -> i32 {
-        self.file.read_u8(&mut self.flag)
-    }
-
-    fn write_flag(&mut self, flag: bool) -> i32 {
-        self.file.write_u8(u8::from(flag))
-    }
-
-    fn write_id(&mut self, id: u32) -> i32 {
-        self.file.write_u32(id)
-    }
-}
-
 pub mod game {
     use super::*;
     use crate::world::game_hooks::GameWorld;
-    use ee_base::fs::{field_io::FileFieldIo, status, FileHandle};
 
     pub struct Game<'a> {
         owner: &'a dyn GameWorld,
-        saved: Option<DmFile<FileFieldIo<FileHandle>>>,
     }
 
     impl<'a> Game<'a> {
         pub fn for_owner(owner: &'a dyn GameWorld) -> Self {
-            Self { owner, saved: None }
+            Self { owner }
         }
     }
 
@@ -646,13 +619,6 @@ pub mod game {
                 (created.tile, created.complex),
             );
             created.id
-        }
-        fn load_image(&mut self, image: u64, (major, minor): (i64, i64)) {
-            // A nested load advances the same file but has separate scratch values.
-            if let Some(saved) = &self.saved {
-                let FileFieldIo(file) = saved.file;
-                crate::units::dop_file::game::load_in(self.owner, image, file, (major, minor));
-            }
         }
         fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
             #[cfg(not(test))]
@@ -673,16 +639,6 @@ pub mod game {
             let _ = (image, at, wall);
         }
 
-        fn read_flag(&mut self) -> (i64, bool) {
-            let s = self.saved.as_mut().unwrap();
-            (i64::from(s.read_flag()), s.flag != 0)
-        }
-        fn allocate(&mut self, complex: bool) -> u64 {
-            NewImage::Saved(complex).commit_in(self.owner, 0).id
-        }
-        fn queue_repair(&mut self, image: u64, tile: u64) {
-            QueueImage { tile }.commit_in(self.owner, image);
-        }
         fn seen_by(&self, unit: u64, player: u64) -> bool {
             #[cfg(not(test))]
             {
@@ -703,23 +659,6 @@ pub mod game {
         type View = crate::World;
         fn read<R>(&self, f: impl FnOnce(&Self::View) -> R) -> R {
             self.owner.inspect(f)
-        }
-        fn set_file(&mut self, file: u64) -> i64 {
-            if file == 0 {
-                self.saved = None;
-                return i64::from(status::FAILED);
-            }
-            self.saved = Some(DmFile::new(FileFieldIo(FileHandle::from_raw(file as usize))));
-            0
-        }
-        fn read_value(&mut self) -> u32 {
-            let s = self.saved.as_mut().unwrap();
-            s.read_value();
-            s.value
-        }
-        fn read_coordinate(&mut self) -> (i64, i32) {
-            let s = self.saved.as_mut().unwrap();
-            (i64::from(s.read_coordinate()), s.coordinate)
         }
         fn dispose(&mut self, image: u64) {
             let (assets, model) = crate::units::dm_dop::clear(self, image, |w| w.shared.clone());
@@ -747,15 +686,9 @@ pub mod game {
     }
     use crate::units::{
         dm_dop::{ImageRecord, LinkedImage, Links},
-        dop_records::{NewImage, QueueImage, RecordUpdate, RetireImage},
+        dop_records::{NewImage, RecordUpdate, RetireImage},
     };
     impl ImageRecord for Game<'_> {
-        fn write_flag(&mut self, flag: bool) -> i64 {
-            i64::from(self.saved.as_mut().unwrap().write_flag(flag))
-        }
-        fn write_id(&mut self, id: u32) -> i64 {
-            i64::from(self.saved.as_mut().unwrap().write_id(id))
-        }
         fn restore_source(&mut self, image: u64, id: u32) -> u64 {
             RestoreSource(id).commit_in(self.owner, image)
         }

@@ -11,7 +11,6 @@
 
 use ee_base::fs::{FileHandle, FsFile};
 
-#[cfg(not(test))]
 use ee_sim::units::dm_body;
 use ee_sim::units::dop_calls;
 use ee_sim::units::obj_fields::DoppelgangerView;
@@ -68,23 +67,13 @@ pub fn tile_checksum(owner: &dyn GameWorld, t: P, players: u32) -> i32 {
 }
 
 /// EETile::Load: the tile and its building images from the saved game; the image count's read result.
-pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
+pub fn tile_load(owner: &crate::sim_world::WorldCell, t: P, version: (u32, u32), file: P, players: u32) -> i32 {
     base(|c| rts_tile::load(c, t as usize, file, players));
     let mut count: u32 = 0;
-    let result = FileHandle::from_raw(file as usize).read_u32(&mut count) as i32;
-    if result == 0 {
-        for _ in 0..count {
-            #[cfg(not(test))]
-            dm_body::load(
-                &mut dm_body::game::Game::for_owner(crate::sim_world::cell()),
-                file as u64,
-                major as i64,
-                minor as i64,
-                t as u64,
-            );
-            #[cfg(test)]
-            let _ = (major, minor);
-        }
+    let mut file = FileHandle::from_raw(file as usize);
+    let result = file.read_u32(&mut count);
+    if result == 0 && count != 0 {
+        owner.update(std::panic::Location::caller(), |world| dm_body::load_tile(world, file, version, t as u64, count));
     }
     result
 }
@@ -116,7 +105,7 @@ pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, file: P, play
             if result != 0 {
                 break;
             }
-            result = image.write_in(owner, FileHandle::from_raw(file as usize)) as i32;
+            result = image.write(FileHandle::from_raw(file as usize));
         }
     }
     result
