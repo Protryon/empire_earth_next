@@ -128,12 +128,6 @@ fn class_of(owner: &dyn GameWorld, obj: u64) -> u64 {
     owner.inspect(|w| rec::unit_class_handle_in(w, obj))
 }
 
-/// `unit->IsPassableBy(obj)` (a unit's virtual).
-pub(crate) fn passable_by(unit: u64, obj: u64) -> bool {
-    // SAFETY: the caller's contract: live units
-    crate::units::unit_calls::game::is_passable_by(unit, obj)
-}
-
 fn flat(t: &GeTransformation) -> [f32; 16] {
     let mut out = [0.0f32; 16];
     for r in 0..4 {
@@ -628,7 +622,7 @@ impl PmHost for Game<'_> {
     }
     fn passable_by(&mut self, unit: u64, obj: u64) -> bool {
         // SAFETY: the live units
-        passable_by(unit, obj)
+        super::unit_calls::game::is_passable_by(self.owner, unit, obj)
     }
     fn unbuilt_land_building(&mut self, unit: u64) -> bool {
         // `mUnitClass->IsLandBuilding() && !mComplexUnit->mIsBuilt`

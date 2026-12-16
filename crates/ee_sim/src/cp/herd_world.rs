@@ -418,9 +418,9 @@ pub mod game {
             let Some(nodes) = self.with_unit(handle, |w, mover| stand_nodes(w, mover, pos, members)).flatten() else {
                 return false;
             };
-            nodes
-                .into_iter()
-                .all(|(unit, blocked)| crate::units::unit_calls::game::is_passable_by(unit, handle) && !blocked)
+            nodes.into_iter().all(|(unit, blocked)| {
+                crate::units::unit_calls::game::is_passable_by(self.tick.owner(), unit, handle) && !blocked
+            })
         }
 
         /// `GiveGoal` (0xa31b4): a live, enabled, placed animal takes the goal and starts the action; else the goal is

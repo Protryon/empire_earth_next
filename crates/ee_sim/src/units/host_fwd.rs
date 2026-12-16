@@ -283,11 +283,6 @@ pub(crate) fn has_power(unit: u64, id: i32) -> bool {
     super::player_civ::power_in(super::player_units::Roster::OwnerOf(unit), id)
 }
 
-/// `gUnitSetManager.GetSet(GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
-fn camouflage_set(missing: usize) -> u64 {
-    crate::units::uu_cases::power_set(POWER_CAMOUFLAGE, missing)
-}
-
 /// Camouflage can outlast a cloak aura. Visibility is sampled before
 /// restoring the class default, but the tile is resolved after the chain.
 fn restore_cloak(unit: u64) {
@@ -682,7 +677,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series).lower(1);
     }
     fn take_over_load(&mut self, unit: u64, other: u64) {
-        crate::units::uu_body::game::take_over_load(unit, other);
+        crate::units::uu_body::game::take_over_load(crate::units::cu_body::CuHost::world_owner(self), unit, other);
     }
     fn create_remains_unit(&mut self, unit: u64) {
         crate::units::uc_create::create_remains_unit(
@@ -881,7 +876,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         has_power(unit, POWER_CAMOUFLAGE)
     }
     fn camouflage_set(&mut self, _unit: u64) -> u64 {
-        camouflage_set(0)
+        crate::units::uu_cases::power_set_in(crate::units::cu_body::CuHost::world_owner(self), POWER_CAMOUFLAGE, 0)
     }
 
     fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
@@ -991,7 +986,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         invoke(g, crate::units::rust_goal::GoalAction::Abandon, (unit, 0));
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
-        crate::units::uu_cases::sight_ready(unit) != 0
+        crate::units::uu_cases::sight_ready_in(crate::units::cu_body::CuHost::world_owner(self), unit) != 0
     }
     fn install_area_effect(&mut self, unit: u64, template: super::cu_body::AreaTemplate) {
         let records = template.records;

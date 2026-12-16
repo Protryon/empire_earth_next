@@ -98,7 +98,11 @@ pub(crate) fn goal_fwd(
                 i64::from(cast.is_some_and(|cast| cast.check(&[0.; 3], tile, true) == 0))
             }
             GoalOp::SpaceWall => {
-                crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), a, false);
+                crate::units::uu_body::space_energy_wall(
+                    &mut crate::units::uu_body::game::Game::for_owner(world_owner, ()),
+                    a,
+                    false,
+                );
                 0
             }
             GoalOp::ScaledCost => {
@@ -189,7 +193,8 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::InContactRange => i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0])),
             GoalOp::FindNearbyTarget => {
-                crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), a) as i64
+                crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(world_owner), a)
+                    as i64
             }
             GoalOp::IsTransport => i64::from(crate::units::uc_is::is_transport(class_of(a))),
             GoalOp::TransportCanUnloadAt => {

@@ -105,11 +105,11 @@ pub mod game {
             crate::units::eu_more::rts_free_node(&mut eu_more::Game::for_owner(owner), unit)
         }
     }
-    pub(crate) fn is_passable_by(unit: u64, other: u64) -> bool {
-        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |world, unit, class| {
-            unit_is_passable_by(world, unit, class, other)
-        })
-        .unwrap_or(false)
+    pub(crate) fn is_passable_by(owner: &dyn GameWorld, unit: u64, other: u64) -> bool {
+        owner.inspect(|world| is_passable_by_in(world, unit, other))
+    }
+    pub(crate) fn is_passable_by_in(world: &crate::World, unit: u64, other: u64) -> bool {
+        rec::unit_and_class_in(world, unit).is_some_and(|(unit, class)| unit_is_passable_by(world, unit, class, other))
     }
     pub fn checksum(owner: &dyn GameWorld, unit: u64, flags: u32) -> i64 {
         let (owner, complex) = dispatch(Some(owner), unit);

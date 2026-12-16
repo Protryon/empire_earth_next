@@ -202,6 +202,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
             let class = order.world.class(other.unit.mUnitClass?)?;
             (class.fields.mTileSize > 1 && order.handle != 0).then(|| order.complex())
         });
-        actor.is_some_and(|actor| !crate::units::unit_calls::game::is_passable_by(other, actor))
+        actor.is_some_and(|actor| !crate::units::unit_calls::game::is_passable_by(self.0, other, actor))
     }
 }

@@ -533,18 +533,23 @@ pub mod game {
         }
     }
 
-    impl CkHost for Game {
+    pub struct Cloak<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+
+    impl CkHost for Cloak<'_> {
         type Target = crate::units::uu_cases::Attachment;
         fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated) {
-            let target = crate::units::uu_cases::read_records(|v| Self::Target::capture(v.0, unit));
+            let target = crate::units::uu_cases::read_records_in(self.0, |v| Self::Target::capture(v.0, unit));
             let created = target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape, false);
             (target, created)
         }
         fn set_cloak(&mut self, target: Self::Target, handle: u32) {
-            target.commit(&mut crate::units::eu_more::Game, crate::units::uc_body::UnitEdit::Cloaked(handle));
+            target.commit(
+                &mut crate::units::eu_more::Game::for_owner(self.0),
+                crate::units::uc_body::UnitEdit::Cloaked(handle),
+            );
         }
         fn cloak(&mut self, unit: u64) -> (Self::Target, u32) {
-            crate::units::uu_cases::read_records(|v| {
+            crate::units::uu_cases::read_records_in(self.0, |v| {
                 (Self::Target::capture(v.0, unit), v.0.units().get_by_handle(unit).map_or(0, |u| u.complex.mCloaked))
             })
         }
@@ -554,14 +559,15 @@ pub mod game {
     }
 
     /// Commit to the original generation after the recorded region query.
-    pub(crate) fn set_land_planet(unit: u64) -> Option<u16> {
+    pub(crate) fn set_land_planet(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) -> Option<u16> {
         use std::ops::ControlFlow::{Break, Continue};
         if unit == 0 {
             return None;
         }
+        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
         let mut previous = None;
         loop {
-            match crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
+            match crate::units::step::UnitStep::for_owner(owner, unit, |step| {
                 step.planet_step(PlanetScope::Single, previous)
             }) {
                 Break(result) => return result,

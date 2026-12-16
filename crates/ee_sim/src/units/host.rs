@@ -789,7 +789,7 @@ pub mod game {
             // `EEWorkFarm(ComplexOf(farm), ComplexOf(unit))` (uu_body.rs)
             // SAFETY: registered units are live
             crate::units::uu_body::work_farm(
-                &mut crate::units::uu_body::game::host(),
+                &mut crate::units::uu_body::game::Game::for_owner(self.owner, ()),
                 self.by_id(farm),
                 self.by_id(unit),
             );

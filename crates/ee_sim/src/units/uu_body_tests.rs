@@ -172,6 +172,23 @@ impl ConstructionHost for Mock {
     }
 }
 
+impl TargetSearchHost for Mock {
+    fn target_search(&mut self, _: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
+        self.profile.search(tile, scale, |player, area| {
+            self.influence.push((player, area));
+            true
+        })
+    }
+    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64 {
+        self.region_search = Some((unit, area, tile, scale));
+        99
+    }
+    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
+        self.list_search = Some((unit, tile));
+        88
+    }
+}
+
 impl UbHost for Mock {
     fn start_action(&mut self, unit: u64, action: i64) {
         self.actions.push((unit, action));
@@ -310,21 +327,6 @@ impl UbHost for Mock {
             .map(|&handle| ClassSummary { handle, kind: unit_type, ..Default::default() })
             .unwrap_or_default()
     }
-    fn target_search(&mut self, _: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
-        self.profile.search(tile, scale, |player, area| {
-            self.influence.push((player, area));
-            true
-        })
-    }
-    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64 {
-        self.region_search = Some((unit, area, tile, scale));
-        99
-    }
-    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
-        self.list_search = Some((unit, tile));
-        88
-    }
-
     fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
         self.applied.iter().rev().find(|entry| entry.0 == unit).map_or([[0.0; 4]; 4], |entry| entry.1)
     }

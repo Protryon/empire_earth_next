@@ -251,6 +251,7 @@ impl MoveHost for ClsGame<'_> {
             (crate::units::uu_search::game::SearchSource::read(world), tile, wall)
         });
         find_new_target_screened(
+            Some(self.owner),
             Some(publication),
             &TargetScreen::Melee { unit, range },
             attack,

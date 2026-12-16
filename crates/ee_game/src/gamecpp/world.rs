@@ -744,7 +744,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         super::records::world_options_ptr(w) as *mut c_void,
         super::records::state_options_ptr(core::ptr::addr_of!(super::global_objects::gGameState) as P) as *const c_void,
     );
-    ee_sim::units::uu_cases::set_sight_updates(false);
+    ee_sim::units::uu_cases::set_sight_updates_in(owner, false);
     set_ui_seed(sf(st).mRandomSeed);
     super::world_set_map(owner, w, sf(st).mMap as P);
     super::graphics_release_scene();
@@ -844,7 +844,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     camera.set_changed();
     super::state::ee_gamecpp_state_repair_restorables(owner, &session);
     progress(23);
-    ee_sim::units::uu_cases::set_sight_updates(true);
+    ee_sim::units::uu_cases::set_sight_updates_in(owner, true);
     if loaded {
         let checksum = st + super::global_objects::STATE_CHECKSUM;
         super::utilities::ee_gamecpp_report_load_failure(c"Game loaded.", false, checksum as *mut c_void);

@@ -604,7 +604,7 @@ pub mod game {
             crate::combat::cg_query::is_seen_by_for(self.owner, t, player, true)
         }
         fn other_continent(&mut self, unit: u64, t: u64) -> bool {
-            cu_world::is_on_other_continent_than(&mut cu_body::game::Game::default(), unit, t)
+            cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.world_owner()), unit, t)
         }
         fn part_left_out(&mut self, t: u64, complex: u64) -> bool {
             let class = self.world_owner().inspect(|w| rec::unit_class_handle_in(w, t));
@@ -614,7 +614,7 @@ pub mod game {
             uc_is::is_priest(class)
         }
         fn can_convert(&mut self, unit: u64, t: u64) -> bool {
-            uu_body::game::can_priest_convert(unit, t)
+            uu_body::game::can_priest_convert(self.world_owner(), unit, t)
         }
         fn can_attack_class(&mut self, unit: u64, class: u64) -> bool {
             host_fwd::can_attack_class(unit, class)
@@ -623,16 +623,21 @@ pub mod game {
             self.world_owner().inspect(|w| rec::unit_in(w, unit).is_some_and(|u| !u.complex.mIgnoredTargets.is_empty()))
         }
         fn ignored(&mut self, unit: u64, t: u64, check_location: bool) -> bool {
-            cu_small::is_target_ignored(&mut cu_body::game::Game::default(), unit, t, check_location)
+            cu_small::is_target_ignored(
+                &mut cu_body::game::Game::for_owner(self.world_owner()),
+                unit,
+                t,
+                check_location,
+            )
         }
         fn ignore(&mut self, unit: u64, t: u64) {
-            cu_small::ignore_target(&mut cu_body::game::Game::default(), unit, t)
+            cu_small::ignore_target(&mut cu_body::game::Game::for_owner(self.world_owner()), unit, t)
         }
         fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
             host_fwd::pursuing(t, unit, include_gather)
         }
         fn retarget(&mut self, unit: u64, goal: u64, t: u64) {
-            uu_body::retarget_attack(&mut uu_body::game::Game::new(()), unit, goal, t)
+            uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.world_owner(), ()), unit, goal, t)
         }
         fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32) -> f32 {
             crate::combat::cg_query::cgq_hit_distance_squared(unit, t, x, y)
@@ -728,10 +733,6 @@ pub mod game {
         })
     }
 
-    pub fn ee_units_sr_search_target(unit: u64, area: [i32; 4], [x, y]: [i32; 2], scale: f32) -> u64 {
-        search_target_in(&crate::astar::world_view::RegisteredWorld, unit, area, [x, y], scale)
-    }
-
     pub fn search_along_list_in(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
@@ -742,11 +743,6 @@ pub mod game {
         search_along_list(&mut game, unit, x, y, scale, &mut |i, _r, calls| {
             crate::combat::search::search_along_list(i, unit, &mut SearchWorld { unit_regions: None, calls })
         })
-    }
-
-    /// `EESearchTargetAlongList` (`unit` the searching unit, as an `EEUnit*` in the list).
-    pub fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64 {
-        search_along_list_in(&crate::astar::world_view::RegisteredWorld, unit, [x, y], scale)
     }
 
     pub fn pursuer_of_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
@@ -760,6 +756,7 @@ pub mod game {
     /// callers and their screens are Rust's)
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn find_new_target_screened(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
         source: Option<SearchSource>,
         screen: &TargetScreen,
         goal: u64,
@@ -772,8 +769,7 @@ pub mod game {
     ) -> u8 {
         let tile = (x, y);
         let publication = source.as_ref().map(|s| &s.publication);
-        let mut game =
-            Game { owner: None, screen: Some(*screen), recording: source.as_ref().map(|s| s.recording.clone()) };
+        let mut game = Game { owner, screen: Some(*screen), recording: source.as_ref().map(|s| s.recording.clone()) };
         u8::from(find_new_target(
             &mut game,
             0,

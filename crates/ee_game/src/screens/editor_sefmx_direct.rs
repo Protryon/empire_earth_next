@@ -70,7 +70,11 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_B529068_OFF => set!(gB529068, false),
         EE_SCREENS_SEFMX_SIGHT_UPDATES_OFF => {
             let _guard = crate::gamecpp::WorldReadGuard::acquire();
-            ee_sim::units::uu_cases::set_sight_updates(false);
+            if let Some(owner) =
+                super::editor_form_ffi::editor_owner(p[1]).or_else(|| super::ui_objects::ui().map(|ui| ui.owner))
+            {
+                ee_sim::units::uu_cases::set_sight_updates_in(owner, false);
+            }
         }
         // ---- the world, the camera and the view
         EE_SCREENS_SEFMX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),

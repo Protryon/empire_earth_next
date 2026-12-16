@@ -951,10 +951,14 @@ pub(crate) fn mg_queue_key(unit: usize, index: u32) -> i64 {
     r::uc(class_of(target)).mTechnology as i64
 }
 pub(crate) fn mg_remove_cloak(unit: usize) {
-    ee_sim::units::uu_cloak::remove_cloak_effect(&mut ee_sim::units::uu_cloak::game::Game, unit as u64)
+    if let Some(ui) = super::ui_objects::ui() {
+        ee_sim::units::uu_cloak::remove_cloak_effect(&mut ee_sim::units::uu_cloak::game::Cloak(ui.owner), unit as u64)
+    }
 }
 pub(crate) fn mg_add_cloak(unit: usize) {
-    ee_sim::units::uu_cloak::add_cloak_effect(&mut ee_sim::units::uu_cloak::game::Game, unit as u64)
+    if let Some(ui) = super::ui_objects::ui() {
+        ee_sim::units::uu_cloak::add_cloak_effect(&mut ee_sim::units::uu_cloak::game::Cloak(ui.owner), unit as u64)
+    }
 }
 pub(crate) fn pt_researched(unit: usize) -> i64 {
     super::hud_views::portrait_queue(unit).0.unwrap_or(0x10) as i32 as i64
