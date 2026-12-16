@@ -195,13 +195,8 @@ pub trait PlayerHost {
             panic!("unexpected complex sight {unit} {on}");
         }
     }
+    #[cfg(test)]
     fn local(&self) -> bool {
-        #[cfg(not(test))]
-        {
-            let player = self.live().player as u64;
-            self.live().read(CurrentPlayer) == Some(player)
-        }
-        #[cfg(test)]
         panic!("test did not provide a local player");
     }
     fn play_state(&mut self) -> PlayState {
@@ -212,12 +207,6 @@ pub trait PlayerHost {
         if let Some(ui) = self.live().read(GroupRefresh) {
             ui.refresh_group();
         }
-    }
-    #[cfg(test)]
-    fn play_slavery_sound(&mut self) {
-        let sounds = self.live().read(PlayerSounds);
-        let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
-        sounds.play(self.live().owner, sound, super::audio::Playback::Once([1., 0., 1.]));
     }
     #[cfg(test)]
     fn foundation(&mut self, unit: u64) -> bool {
@@ -295,22 +284,6 @@ pub trait PlayerHost {
     fn pay_upgrade(&mut self, _: &dyn crate::world::game_hooks::GameWorld, t: u32, index: i32) {
         panic!("unexpected payment {t} {index}");
     }
-    fn produce(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
-        let source = super::unit_queries::UnitQueries { unit: source, class: 0 };
-        let Some(production) = source.inspect_target_for(owner, |target| target.production(made)) else {
-            return false;
-        };
-        #[cfg(not(test))]
-        return super::uc_produce::produce_unit(
-            &mut super::uc_body::game::Game::for_owner(owner),
-            production.producer_class,
-            production.producer,
-            production.product_class,
-            false,
-        );
-        #[cfg(test)]
-        panic!("unexpected production {production:?}");
-    }
     #[cfg(test)]
     fn unit_node(&mut self, unit: u64) -> u64 {
         panic!("unexpected unit technology lookup {unit}")
@@ -353,12 +326,6 @@ pub trait PlayerHost {
     #[cfg(test)]
     fn container_category(&mut self, unit: u64) -> i32 {
         panic!("no container category for {unit}");
-    }
-    /// Draw exactly once per matching producer. Release the world before
-    /// advancing the stream, since its trace observer may reenter the game.
-    fn next_producer(&mut self, previous: u64, producer: u32) -> Option<(u64, f32)> {
-        let (unit, stream) = self.live().read(super::player_units::NextProducer { previous, producer })?;
-        Some((unit, stream.generate()))
     }
     /// Snapshot of unit `unit` for player bookkeeping.
     #[cfg(test)]
@@ -937,64 +904,7 @@ impl PlayerQuery for GroupRefresh {
     }
 }
 
-impl<H: PlayerHost + ?Sized> Player<'_, H> {
-    pub(super) fn free_unit_due(&mut self) -> bool {
-        fn tick(saved: &mut EeUnitsPlayerSaved) -> bool {
-            saved.mFreeUnitCounter = saved.mFreeUnitCounter.wrapping_add(1);
-            saved.mFreeUnitCounter >= saved.mFreeUnitInterval
-        }
-        use super::player_units::POWER_SLAVERY;
-        match &self.backing {
-            PlayerBacking::World(p) => PlayerEdit::run(self.h.live().owner, *p, |edit| {
-                super::player_civ::has_power_in(edit.world, *p, POWER_SLAVERY)
-                    && tick(&mut edit.world.player_by_handle_mut(*p).expect("free unit owner").saved)
-            }),
-            #[cfg(test)]
-            PlayerBacking::Test { saved, .. } => self.h.civ_power(POWER_SLAVERY) && tick(&mut saved.borrow_mut()),
-            #[cfg(not(test))]
-            PlayerBacking::_Marker(_) => unreachable!(),
-        }
-    }
-
-    pub(super) fn free_unit_created(&mut self) {
-        fn extend(saved: &mut EeUnitsPlayerSaved) {
-            saved.mFreeUnitInterval = saved.mFreeUnitInterval.wrapping_add(1);
-        }
-        match &self.backing {
-            PlayerBacking::World(p) => {
-                let owner = self.h.live().owner;
-                let sounds = PlayerEdit::run(owner, *p, |edit| {
-                    edit.world.player_by_handle_mut(*p).expect("free unit owner").saved.mFreeUnitCounter = 0;
-                    if CurrentPlayer.read(edit.world, *p) == Some(*p) {
-                        Some(PlayerSounds.read(edit.world, *p))
-                    } else {
-                        extend(&mut edit.world.player_by_handle_mut(*p).unwrap().saved);
-                        None
-                    }
-                });
-                if let Some(sounds) = sounds {
-                    let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
-                    sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]));
-                    PlayerEdit::run(owner, *p, |edit| {
-                        extend(&mut edit.world.player_by_handle_mut(*p).expect("free unit owner").saved)
-                    });
-                }
-            }
-            #[cfg(test)]
-            PlayerBacking::Test { saved, .. } => {
-                saved.borrow_mut().mFreeUnitCounter = 0;
-                if self.h.local() {
-                    self.h.play_slavery_sound();
-                }
-                extend(&mut saved.borrow_mut());
-            }
-            #[cfg(not(test))]
-            PlayerBacking::_Marker(_) => unreachable!(),
-        }
-    }
-}
-
-struct PlayerSounds;
+pub(super) struct PlayerSounds;
 impl PlayerQuery for PlayerSounds {
     type Output = std::sync::Arc<super::audio::Sounds>;
     fn read(self, world: &crate::World, _: u64) -> Self::Output {
@@ -1157,7 +1067,7 @@ fn published_for<R>(
     records.view().map(read)
 }
 
-struct CurrentPlayer;
+pub(super) struct CurrentPlayer;
 impl PlayerQuery for CurrentPlayer {
     type Output = Option<u64>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
