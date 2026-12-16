@@ -166,19 +166,6 @@ pub mod game {
         let scene = v::ScenarioContext { owner: Some(owner), ..v::ScenarioContext::from(view) };
         scene.round()
     }
-    /// Resolve the active manager in the same borrow as its queued changes.
-    /// Finish all game callbacks before entering this scope.
-    pub(crate) fn edit_current_scenario(
-        scene: v::ScenarioContext<'_>,
-        edit: impl FnOnce(&mut store::ScenarioStore, crate::ids::ScenarioManagerId),
-    ) -> bool {
-        scene.owner().update(|world| {
-            let Some(manager) = current_manager_in(world) else { return false };
-            edit(world.scenario_mut(), manager);
-            true
-        })
-    }
-
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
     }
@@ -207,9 +194,7 @@ pub mod game {
             G::latency(ms)
         }
         fn transition<R>(&mut self, step: impl FnOnce(&mut cinematic::Transition<'_, '_>) -> R) -> R {
-            self.scene
-                .owner()
-                .update(|world| step(&mut cinematic::Transition::new(world, self.manager, self.scene.view)))
+            self.scene.edit(|edit| step(&mut edit.transition(self.manager)))
         }
         fn post_hide(&mut self) {
             G::hide_messages()
@@ -290,34 +275,7 @@ pub mod game {
             crate::units::uu_direct::ai_random_shuffle(&mut items, |low, high| scene.draw(low, high));
             items
         });
-        scene.owner().update(|world| {
-            // Resolve all sources before mutating the destination. The
-            // parent may refer to the same object.
-            let source = match edit {
-                ObjectEdit::CopyParent(index) => store::current_lists_in(world, |lists| {
-                    lists.object(index).map_or_else(Vec::new, |obj| obj.mUnits.items.clone())
-                }),
-                ObjectEdit::Rebuild(players, filter) => v::matching_player_units(world, scene.view, players, filter),
-                _ => Vec::new(),
-            };
-            let obj = world.scenario_mut().element_mut(id).and_then(|e| e.as_object_mut());
-            // Unit creation can remove its destination via a callback.
-            let Some(obj) = obj else {
-                assert!(matches!(edit, ObjectEdit::Created(_)), "live object");
-                return;
-            };
-            match edit {
-                ObjectEdit::Created(items) => obj.mUnits.assign(items),
-                ObjectEdit::CopyParent(_) | ObjectEdit::Rebuild(..) => obj.mUnits.items = source,
-                ObjectEdit::FinishRebuild => {
-                    let mut items = shuffled.expect("shuffled object list");
-                    objeval::finish_rebuild(&mut obj.mFields, &mut items);
-                    obj.mUnits.items = items;
-                }
-                ObjectEdit::Clear => obj.mUnits.clear(),
-                ObjectEdit::Erase(index) => obj.mUnits.remove(index),
-            }
-        });
+        scene.edit(|phase| phase.object(id, edit, shuffled));
     }
 
     /// The object reads of the record (objeval.rs, placement.rs): a unit count and id of the context's object or of

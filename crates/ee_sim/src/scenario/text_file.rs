@@ -16,7 +16,7 @@ pub trait FormatError {
     fn format(resource: u16, args: ErrorArgs<'_>) -> Vec<u8>;
 }
 
-struct Document<'a> {
+pub(super) struct Document<'a> {
     world: &'a mut crate::World,
     view: Option<crate::world::WorldView<'a>>,
     manager: ScenarioManagerId,
@@ -37,13 +37,8 @@ pub(super) fn transfer<F: FormatError>(
     let mut import = Import::default();
     let mut pending: Option<Vec<u8>> = None;
     loop {
-        let result = scene.owner().update(|world| {
-            if let Some(message) = pending.take() {
-                if let Some(mgr) = world.scenario_mut().manager_mut(manager) {
-                    mgr.data.mImportErrors.push(&message);
-                }
-            }
-            let mut doc = Document { world, view: scene.view, manager, file, eof: false };
+        let result = scene.edit(|mut edit| {
+            let mut doc = edit.document(manager, file, pending.take());
             if export_file {
                 Ok(export(&mut doc))
             } else {
@@ -78,7 +73,22 @@ fn error_message<F: FormatError>(kind: u32, id: i32, line: &[u8], name: &[u8]) -
     message
 }
 
-impl Document<'_> {
+impl<'a> Document<'a> {
+    pub(super) fn resume(
+        world: &'a mut crate::World,
+        view: Option<crate::world::WorldView<'a>>,
+        manager: ScenarioManagerId,
+        file: &'a mut EeFsSpec,
+        message: Option<Vec<u8>>,
+    ) -> Self {
+        if let Some(message) = message {
+            if let Some(mgr) = world.scenario_mut().manager_mut(manager) {
+                mgr.data.mImportErrors.push(&message);
+            }
+        }
+        Self { world, view, manager, file, eof: false }
+    }
+
     fn element_text(&mut self, slot: TextSlot, id: ScenarioElementId) -> Option<&mut WideText> {
         let elem = self.world.scenario_mut().element_mut(id)?;
         Some(match slot {

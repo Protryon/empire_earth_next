@@ -254,7 +254,11 @@ mod live {
 
         fn queue_technology_effect(&mut self) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
-            entry::edit_current_scenario(self.scene, |s, manager| s.add_pending_copy(manager, source));
+            self.scene.edit(|edit| {
+                if let Some((s, manager)) = edit.current() {
+                    s.add_pending_copy(manager, source);
+                }
+            });
         }
         fn player_is_human(&mut self, player: i32) -> bool {
             self.scene.records(|records| records.human(player))
@@ -285,7 +289,11 @@ mod live {
         }
         fn queue_ai_effect(&mut self, player_choice: u32) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
-            entry::edit_current_scenario(self.scene, |s, manager| queue_for_player(s, manager, source, player_choice));
+            self.scene.edit(|edit| {
+                if let Some((s, manager)) = edit.current() {
+                    queue_for_player(s, manager, source, player_choice);
+                }
+            });
         }
     }
 }

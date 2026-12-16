@@ -353,10 +353,10 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             }
             PlayerChange::PendingPopulation(id, amount) => {
                 let source = crate::scenario::entry::opt_elem_id(self.ctx.host().effect);
-                let queued = crate::scenario::entry::edit_current_scenario(self.scene, |store, manager| {
+                self.scene.edit(|edit| {
+                    let (store, manager) = edit.current().expect("live manager");
                     crate::scenario::read_compose::pending_population(store, manager, source, id, amount);
                 });
-                assert!(queued, "live manager");
             }
             PlayerChange::AddTribute(direction, resource, amount) => {
                 if let Some(handle) = self.scene.player(player as usize) {
