@@ -730,13 +730,14 @@ fn detached_load_record_preserves_failure_and_matches_round_archive_bytes() {
 
 #[test]
 fn capture_releases_effect_reads_before_pending_saves_and_commits_in_order() {
-    let owner = crate::scenario::world_views::fixture_scene(None).owner();
-    let manager = store::new_manager(owner);
-    let pending = store::new_element(owner, ScenarioElementKind::Effects);
-    store::with_manager_mut(owner, manager, |m| {
-        m.lists.list_mut(ScenarioElementKind::Pending).push(pending);
+    let (manager, pending) = write_world(|world| {
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let pending = store.new_element(ScenarioElementKind::Effects);
+        store.manager_mut(manager).unwrap().lists.list_mut(ScenarioElementKind::Pending).push(pending);
+        store.element_mut(pending).unwrap().as_effect_mut().unwrap().mFields.mID = 17;
+        (manager, pending)
     });
-    store::with_effect_mut(owner, pending, |e| e.mFields.mID = 17);
     let mut table = Table { manager: manager.to_raw(), seed: 91, ..Default::default() };
     tokens(&mut table, b"raw", b"text", 7);
     effect(&mut table, pending.to_raw(), false, 8, (0, 0));
@@ -752,5 +753,5 @@ fn capture_releases_effect_reads_before_pending_saves_and_commits_in_order() {
         CaptureSave::Element(ScenarioElementKind::Effects, second)
     ] if *first==pending && *second==pending));
     assert_eq!((table.files.made, table.files.freed), (2, 2));
-    store::remove_manager(owner, manager);
+    write_world(|world| world.scenario_mut().remove_manager(manager));
 }
