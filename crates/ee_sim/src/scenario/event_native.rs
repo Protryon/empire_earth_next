@@ -3,7 +3,6 @@
 
 use crate::ids::{StatsHandle, TechNodeId};
 use crate::scenario::event::*;
-use crate::tech::tree_objects as to;
 use crate::units::upgrade_media::MediaSlot;
 use std::num::NonZeroUsize;
 
@@ -17,25 +16,8 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn current_player(&mut self) -> u64 {
         self.scene.view.and_then(|v| v.current_player()).map_or(0, |p| p.handle())
     }
-    fn button_class(&mut self, player: u64, node: TechNodeId) -> Option<ClassMedia> {
-        self.scene.owner().inspect(|world| {
-            let id = world.tech().node_data(node).expect("live node data").fields.mUnitClass as u32;
-            let class = EventClass::from(world.unit_classes().at(id as usize)?);
-            Some(ClassMedia::read(world, player, class))
-        })
-    }
     fn research(&mut self, target: TreeTarget<TechNodeId>) -> i32 {
         target.tree.walk_in(self.scene.owner()).research_node_now(target.technology)
-    }
-    fn tree_media(&mut self, player: u64, media: i32) {
-        self.scene.owner().update(|world| {
-            let tree = world
-                .player_id_of_addr(player as usize)
-                .and_then(|slot| world.player(slot))
-                .and_then(|p| p.objects.mTechnologies)
-                .expect("live tech tree");
-            world.tech_mut().tree_fields_mut(tree).mMediaID = media;
-        });
     }
     fn make_area_effects(&mut self, complex: u64) {
         crate::units::cu_world::make_area_effects(
@@ -55,12 +37,6 @@ impl EventEffects for EeScenarioEvGame<'_> {
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), unit, i64::from(value));
-    }
-    fn set_button(&mut self, node: TechNodeId, button: u32) {
-        to::set_button(self.scene.owner(), node, button);
-    }
-    fn button(&mut self, index: u32) -> Option<NonZeroUsize> {
-        NonZeroUsize::new(self.owner.data().button_handle(index as usize))
     }
     fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize) {
         crate::units::upgrade_media::game::set_slot(self.scene.owner(), upgrade, slot, value.get() as u64);

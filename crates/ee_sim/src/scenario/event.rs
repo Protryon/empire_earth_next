@@ -25,6 +25,7 @@ use crate::tech::effects::{
     EE_TECH_UNIT_BUILT, EE_TECH_UNIT_CARRIED, EE_TECH_UNIT_COMPLEX, EE_TECH_UNIT_ON_TILE,
 };
 use crate::tech::nodes::{ActiveTree, BoundTree, PlayerTechnology};
+use crate::tech::tree_objects::{ButtonSwap, ClassButtons};
 use crate::units::player::PlayerQuery;
 use crate::units::upgrade_media::MediaSlot;
 use crate::world::player_fields::EeUnitsPlayerFields;
@@ -191,6 +192,20 @@ impl ClassMedia {
     }
 }
 
+/// Class texture changes may invoke the game. Finish the node edit after
+/// the last change and resolve its current upgrade in that same borrow.
+pub struct EventButton {
+    node: TechNodeId,
+    player: u64,
+    index: u32,
+    classes: ClassButtons,
+}
+
+pub enum ButtonStep {
+    Swap(ButtonSwap),
+    Complete(Option<ClassMedia>),
+}
+
 pub struct EventMedia {
     pub target: ClassMedia,
     pub upgrade: StatsHandle,
@@ -314,6 +329,7 @@ impl ConversionWalk {
 pub trait EventRoster {
     fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64>;
     fn event_context(&self, player: u64, index: i32) -> EventContext;
+    fn button_asset(&self, index: u32) -> Option<NonZeroUsize>;
     fn tree_node(&self, player: u64, technology: i32) -> Option<TechNodeId>;
     fn research_target(&self, player: u64, technology: i32) -> Option<TreeTarget<TechNodeId>>;
     fn active_target(&self, player: u64, technology: i32) -> Option<TreeTarget<i32>>;
@@ -335,6 +351,9 @@ pub struct GroupClass {
 }
 
 impl EventRoster for crate::World {
+    fn button_asset(&self, index: u32) -> Option<NonZeroUsize> {
+        NonZeroUsize::new(self.data.button_handle(index as usize))
+    }
     fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64> {
         // An absent explicit class still has a null entry unless a set replaces it.
         let class = (e.mUnitClass != -1)
@@ -488,15 +507,11 @@ pub trait EventEffects {
     fn loading(&mut self) -> bool;
     fn player(&mut self, index: i32) -> u64;
     fn current_player(&mut self) -> u64;
-    fn button_class(&mut self, player: u64, node: TechNodeId) -> Option<ClassMedia>;
     fn research(&mut self, target: TreeTarget<TechNodeId>) -> i32;
-    fn tree_media(&mut self, player: u64, media: i32);
     fn make_area_effects(&mut self, complex: u64);
     fn sight(&mut self, unit: u64, on: bool);
     fn set_flight(&mut self, unit: u64, value: i32);
     fn set_hit_points(&mut self, unit: u64, value: i32);
-    fn set_button(&mut self, node: TechNodeId, button: u32);
-    fn button(&mut self, index: u32) -> Option<NonZeroUsize>;
     fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize);
     fn refresh_group(&mut self, group: usize);
     fn background(&mut self);
@@ -562,9 +577,9 @@ enum EventAction {
     Prerequisite(TreeTarget<i32>),
     Obsolete(TreeTarget<i32>),
     UnitModel(EventMedia),
-    TreeMedia,
+    RefreshBackground,
     Research(TreeTarget<TechNodeId>),
-    Button(Option<TechNodeId>),
+    Button { change: EventButton, asset: NonZeroUsize, step: ButtonStep },
     Sound,
     UnitSound(EventMedia),
     Convert,
@@ -577,7 +592,7 @@ struct PreparedStep {
 }
 
 impl EventStep {
-    fn prepare(self, records: &impl EventRoster, context: EventContext, id: i32) -> PreparedStep {
+    fn prepare(self, records: &mut (impl EventRoster + EventEdits), context: EventContext, id: i32) -> PreparedStep {
         use EeTechEffectHandler as Handler;
         use EventAction as Action;
         let e = self.effect.unwrap_or_default();
@@ -609,8 +624,21 @@ impl EventStep {
                 records.research_target(player, e.mTechnology).map_or(Action::Return(0), Action::Research)
             }
             Handler::TechTreeMedia if player == 0 => Action::Return(0),
-            Handler::TechTreeMedia => Action::TreeMedia,
-            Handler::Button => Action::Button(records.tree_node(player, e.mTechnology)),
+            Handler::TechTreeMedia => {
+                records.set_tree_media(player, e.mMediaIndex);
+                Action::RefreshBackground
+            }
+            Handler::Button => {
+                let index = e.mButton as u32;
+                match (records.tree_node(player, e.mTechnology), records.button_asset(index)) {
+                    (Some(node), Some(asset)) => {
+                        let mut change = EventButton { node, player, index, classes: ClassButtons::default() };
+                        let step = records.advance_button(&mut change);
+                        Action::Button { change, asset, step }
+                    }
+                    _ => Action::Return(9),
+                }
+            }
             Handler::Sound => Action::Sound,
             Handler::UnitModel => records.media_target(player, &e, id).map_or(Action::Return(9), Action::UnitModel),
             Handler::UnitSound => records.media_target(player, &e, id).map_or(Action::Return(9), Action::UnitSound),
@@ -649,6 +677,8 @@ pub trait EvHost: EventEffects {
 /// Scenario edits share one borrow of the upgrade, player, class and
 /// unit-set tables. Effects that invoke gameplay code finish this borrow first.
 pub trait EventEdits {
+    fn advance_button(&mut self, change: &mut EventButton) -> ButtonStep;
+    fn set_tree_media(&mut self, player: u64, media: i32);
     fn conversion_source(&self, player: u64, source: ConversionSource) -> Option<(u32, bool)>;
     fn player_number(&self, player: u64) -> u32;
     fn class_data(&mut self, player: u64, class: u64) -> (EeUnitsUnitClassFields, Option<StatsHandle>);
@@ -675,6 +705,25 @@ impl ClassTarget {
 }
 
 impl EventEdits for crate::World {
+    fn advance_button(&mut self, change: &mut EventButton) -> ButtonStep {
+        if let Some(swap) = change.classes.next(self, change.node, Some(change.index)) {
+            return ButtonStep::Swap(swap);
+        }
+        let new = self.data.button_handle(change.index as usize);
+        self.tech_mut().fields_mut(change.node).mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new);
+        let id = self.tech().node_data(change.node).expect("live node data").fields.mUnitClass as u32;
+        let target =
+            self.unit_classes().at(id as usize).map(|class| ClassMedia::read(self, change.player, class.into()));
+        ButtonStep::Complete(target)
+    }
+    fn set_tree_media(&mut self, player: u64, media: i32) {
+        let tree = self
+            .player_id_of_addr(player as usize)
+            .and_then(|slot| self.player(slot))
+            .and_then(|p| p.objects.mTechnologies)
+            .expect("live tech tree");
+        self.tech_mut().tree_fields_mut(tree).mMediaID = media;
+    }
     fn conversion_source(&self, player: u64, source: ConversionSource) -> Option<(u32, bool)> {
         source.read(self, player)
     }
@@ -798,7 +847,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let (count, mut step) = first;
         for i in 0..count {
             if i != 0 {
-                step = self.h.read_records(|records| actor.read_slot(records, key, i)).1;
+                step = self.h.edit_records(|records| actor.begin_slot(records, key, i)).1;
             }
             if let Some(slot) = step.take() {
                 result = self.run_effect(slot, key.id, &actor);
@@ -844,8 +893,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 0
             }
             EventAction::UnitModel(media) => self.unit_model(&e, p, media),
-            EventAction::TreeMedia => {
-                self.h.tree_media(p, e.mMediaIndex);
+            EventAction::RefreshBackground => {
                 self.h.background();
                 if p == self.h.current_player() {
                     self.h.background();
@@ -853,7 +901,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 0
             }
             EventAction::Research(target) => self.h.research(target),
-            EventAction::Button(node) => self.button(&e, p, node),
+            EventAction::Button { change, asset, step } => self.button(change, asset, step),
             EventAction::Sound => {
                 let Some(sound) = self.h.sound(e.mSoundID) else { return 9 };
                 self.h.play(sound);
@@ -865,11 +913,16 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventButton`.
-    fn button(&mut self, e: &EeScenarioEvEffect, p: u64, node: Option<TechNodeId>) -> i32 {
-        let button = self.h.button(e.mButton as u32);
-        let (Some(node), Some(button)) = (node, button) else { return 9 };
-        self.h.set_button(node, e.mButton as u32);
-        if let Some(target) = self.h.button_class(p, node) {
+    fn button(&mut self, mut change: EventButton, button: NonZeroUsize, mut step: ButtonStep) -> i32 {
+        let p = change.player;
+        let target = loop {
+            match step {
+                ButtonStep::Swap(swap) => swap.apply(),
+                ButtonStep::Complete(target) => break target,
+            }
+            step = self.h.edit_records(|records| records.advance_button(&mut change));
+        };
+        if let Some(target) = target {
             let class = target.class.handle;
             if let Some(slot) = target.active {
                 self.h.class_media(slot, MediaSlot::Button, button);
@@ -1417,7 +1470,7 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
 pub fn trigger<H: EvHost + ?Sized>(h: &mut H, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
     let mut actor = EventActor { player_index: index, player, unit, unit_number: -1 };
     let key = EventKey { event, id };
-    let first = h.read_records(|records| actor.read_slot(records, key, 0));
+    let first = h.edit_records(|records| actor.begin_slot(records, key, 0));
     Ev { h }.trigger(key, actor, first)
 }
 
@@ -1577,9 +1630,9 @@ struct EventActor {
 impl EventActor {
     /// Refresh capture identities with the slot after every callback. The
     /// original handles stay fixed, including an actor removed by an effect.
-    fn read_slot(
+    fn begin_slot(
         &mut self,
-        records: &(impl EventRoster + EventEdits),
+        records: &mut (impl EventRoster + EventEdits),
         key: EventKey,
         index: usize,
     ) -> (usize, Option<PreparedStep>) {
@@ -1590,9 +1643,14 @@ impl EventActor {
         self.prepare_slot(records, key, index)
     }
 
-    /// Bind only the current effect to its tree, media or class targets.
-    /// The callback for this slot may replace any of them before the next.
-    fn prepare_slot(&self, records: &impl EventRoster, key: EventKey, index: usize) -> (usize, Option<PreparedStep>) {
+    /// Resolve only this slot and apply local tree and button edits up to the
+    /// first callback. That callback can replace the next slot's targets.
+    fn prepare_slot(
+        &self,
+        records: &mut (impl EventRoster + EventEdits),
+        key: EventKey,
+        index: usize,
+    ) -> (usize, Option<PreparedStep>) {
         let (count, step) = records.event_slot(key.event, index);
         let prepared = step.map(|step| {
             let context = records.event_context(self.player, self.player_index);
@@ -1676,7 +1734,7 @@ pub(crate) fn ee_scenario_ev_trigger(
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
     let key = EventKey { event, id };
-    let (actor, first, owner, recording, publication) = arena.inspect(|world| {
+    let (actor, first, owner, recording, publication) = arena.update(|world| {
         let actor = EventActor::from_tree(world, tree, unit);
         let first = actor.prepare_slot(world, key, 0);
         (
