@@ -1,7 +1,7 @@
 //! Entry points for the civilization builder, file application, and area effects.
 
 use core::ffi::c_void;
-use ee_sim::world::game_hooks::{LoadPhase, LoadQueue};
+use ee_sim::world::game_hooks::{LoadQueue, RestoreRecord};
 
 use crate::screens::civ_builder_model::{form_op, FormOp};
 use crate::screens::civ_whole::{self, CbHost, EeScreensCbOut};
@@ -159,24 +159,19 @@ pub(crate) fn ee_screens_aes_save(owner: &crate::sim_world::WorldCell, records: 
 }
 
 /// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
-pub(crate) fn ee_screens_aes_load(
-    owner: &'static crate::sim_world::WorldCell,
-    records: std::sync::Arc<AreaRecords>,
-    file: *mut c_void,
-    fixups: &LoadQueue,
-) -> i32 {
+pub(crate) fn ee_screens_aes_load(file: *mut c_void, fixups: &LoadQueue) -> i32 {
     let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
-    crate::screens::area_effect_running::load(&mut io, |state| {
-        fixups.after_load(
-            LoadPhase::Restore,
-            Box::new(move || {
-                crate::screens::area_effect_running::restore(
-                    &mut AreaFfi { owner: Some(owner), records: &records },
-                    &state,
-                );
-            }),
-        );
-    })
+    crate::screens::area_effect_running::load(&mut io, |state| fixups.restore(RestoreRecord::Areas(state)))
+}
+
+pub(crate) fn restore_areas(
+    owner: &crate::sim_world::WorldCell,
+    state: &ee_sim::tech::area_effect_save::EeAreaEffectRunning,
+) {
+    crate::screens::area_effect_running::restore(
+        &mut AreaFfi { owner: Some(owner), records: &owner.shared().areas },
+        state,
+    );
 }
 
 pub(crate) fn ee_screens_ael_remove(

@@ -158,16 +158,16 @@ impl dyn GameWorld + '_ {
 }
 
 /// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
-pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
+pub(crate) type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
 /// Work that must run without the World borrow, before the next queued
 /// restore. A caller can return a final edit after this work re-enters gameplay.
 /// Supply the owner at execution so queued work never needs to retain it.
-pub type AfterWorld = Box<dyn FnOnce(&dyn GameWorld) -> Option<AfterLoadWorldFn> + Send>;
-pub type WorldStep = Box<dyn FnOnce(&mut crate::World) -> Option<AfterWorld> + Send>;
+pub(crate) type AfterWorld = Box<dyn FnOnce(&dyn GameWorld) -> Option<AfterLoadWorldFn> + Send>;
+pub(crate) type WorldStep = Box<dyn FnOnce(&mut crate::World) -> Option<AfterWorld> + Send>;
 
 /// A single first-tick queue entry. Pure edits need no continuation.
-pub enum WorldFixup {
+pub(crate) enum WorldFixup {
     Apply(AfterLoadWorldFn),
     Then(WorldStep),
 }
@@ -186,14 +186,14 @@ impl WorldFixup {
 
 /// Owners must restore their saved requests before graph searches attach to them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoadPhase {
+pub(crate) enum LoadPhase {
     Restore,
     Resolve,
 }
 
 #[path = "load_queue.rs"]
 mod load_queue;
-pub use load_queue::LoadQueue;
+pub use load_queue::{LoadQueue, RestoreRecord};
 
 /// Only the test fixture has an implicit resource owner. Live clients pass
 /// their own session or borrow the specific resource from their World.

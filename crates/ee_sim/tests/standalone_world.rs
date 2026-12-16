@@ -114,22 +114,18 @@ fn recording_access_is_independent_of_a_state_borrow() {
     assert!(Arc::ptr_eq(&recording, &owner.recording()));
 }
 
-/// A restore callback is an input to one world. Scheduling another world's
-/// restore and random draws between ticks must not alter any later observation.
+/// Interleaving two sessions must not perturb either restored sequence.
 #[test]
 fn interleaving_a_second_session_preserves_the_entire_input_trace() {
-    fn start(seed: u32) -> WorldAccess {
-        let owner = WorldAccess::new(World::new());
+    fn start(seed: u32) -> WorldStore {
+        let owner = WorldStore::default();
         owner.shared().clock.publish();
-        owner.shared().fixups.after_load_world(Box::new(move |world| {
-            world.shared.random.set_seed(seed);
-            world.shared.clock.update(|clock| clock.mCurrentTick = 7);
-        }));
+        owner.shared().fixups.restore_tick(7, seed);
         owner
     }
 
-    fn step(owner: &WorldAccess, elapsed: i32) -> (u64, u32, i32, i32, u32) {
-        owner.shared().fixups.run(|task| assert!(owner.update(|world| task.apply(world)).is_none()));
+    fn step(owner: &WorldStore, elapsed: i32) -> (u64, u32, i32, i32, u32) {
+        owner.shared().fixups.run_for(owner, |_| panic!("unexpected host record"));
         owner.update(|world| {
             world.note_tick();
             world.shared.clock.update(|clock| {

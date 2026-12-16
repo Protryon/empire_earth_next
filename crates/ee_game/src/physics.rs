@@ -520,32 +520,10 @@ const AREA_EFFECT_INTERVAL: f32 = 2000.0;
 /// the wind direction's random walk step
 const WIND_DRIFT: f32 = 0.005;
 
-use ee_sim::world::game_hooks::{LoadQueue, WorldFixup};
-
-/// Unit release can re-enter the simulation. Clear the records immediately
-/// afterwards without letting the next fixup observe a partial cleanup.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_ghosts(queue: &LoadQueue) {
-    queue.queue(WorldFixup::Then(Box::new(|world| {
-        let release = ee_sim::units::world_save::take_ghost_references(world);
-        Some(Box::new(move |owner| {
-            for unit in release {
-                ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit as u64);
-            }
-            Some(Box::new(ee_sim::units::world_save::clear_ghost_records))
-        }))
-    })));
-}
-
-/// Run both batches in order. Restoring the active list updates the tick's
-/// World order directly. Reentrant fixups for the current batch wait for the next tick.
-fn run_after_load(owner: &crate::sim_world::WorldCell, queue: &LoadQueue) {
-    queue.run(|mut task| {
-        while let Some(next) = owner.update(std::panic::Location::caller(), |world| task.apply(world)) {
-            let Some(edit) = next(owner) else { break };
-            task = WorldFixup::Apply(edit);
-        }
-    });
+/// Restore the current batch in file order. Work added during restoration
+/// stays in the queue according to its load phase.
+fn run_after_load(owner: &'static crate::sim_world::WorldCell, queue: &ee_sim::world::game_hooks::LoadQueue) {
+    queue.run_for(owner, |record| crate::gamecpp::persist_world::restore_record(owner, record));
 }
 
 /// IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW (ee/EEStringIDs.h).

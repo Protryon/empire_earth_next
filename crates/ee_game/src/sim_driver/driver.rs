@@ -1347,10 +1347,7 @@ impl Driver {
             if !self.process.dump_load.is_empty() {
                 if let Some(queue) = queue {
                     let path = self.process.dump_load.clone();
-                    queue.after_load(
-                        ee_sim::world::game_hooks::LoadPhase::Restore,
-                        Box::new(move || super::dump::dump_state(&path)),
-                    );
+                    queue.restore(ee_sim::world::game_hooks::RestoreRecord::Dump(path));
                 }
             }
         } else {
