@@ -112,6 +112,7 @@ pub trait UnitProperties {
     fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64>;
     #[cfg(test)]
     fn citizen_front_dereference(&mut self, unit: u64, target: u64);
+    #[cfg(test)]
     fn cargo_dereference_at(&mut self, unit: u64, index: i64);
     #[cfg(test)]
     fn first_queue_len(&mut self, unit: u64) -> usize;
@@ -265,6 +266,7 @@ pub trait UnitServices {
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool;
     fn part_set_away(&mut self, part: u64);
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool;
+    #[cfg(test)]
     fn unit_container_dereference(&mut self, other: u64);
     fn holder_release(&mut self, unit: u64);
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
@@ -306,6 +308,7 @@ pub trait UnitServices {
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     #[cfg(test)]
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
+    #[cfg(test)]
     fn reference_unit(&mut self, unit: u64);
     fn sight_on_here(&mut self, unit: u64);
     fn record_death(&mut self, unit: u64, count: DeathCount);
@@ -705,10 +708,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         }
     }
 
-    #[cfg(not(test))]
-    fn write_peer(&mut self, _unit: u64, peer: u64, change: Change) {
-        super::step::UnitStep::for_owner(self.world_owner(), peer, |mut step| step.change(change));
-    }
     #[cfg(test)]
     fn write_peer(&mut self, unit: u64, peer: u64, change: Change) {
         let (key, a, b, c) = change.trace(Some(peer));

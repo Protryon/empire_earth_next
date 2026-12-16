@@ -1374,7 +1374,7 @@ impl QueueCleanup {
                         }
                     });
                 }
-                Self::Held(held) => return held.run_in(owner, unit, true),
+                Self::Held(held) => return super::cu_world::HeldRelease::drain(owner, unit, Some(held)),
             }
         }
     }

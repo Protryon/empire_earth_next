@@ -165,10 +165,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let target = crate::units::cu_records::Query::Container.live_in(self.world_owner(), unit) as u64;
         crate::units::cu_cargo::release_cargo(self, target, unit);
     }
-    fn cargo_dereference_at(&mut self, unit: u64, index: i64) {
-        let target = crate::units::cu_records::Query::Cargo(index as usize).live_in(self.world_owner(), unit) as u64;
-        crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), target);
-    }
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize {
         goals::queue_len(self.world_owner(), unit, queue).unwrap_or(0)
     }
