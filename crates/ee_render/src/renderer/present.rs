@@ -517,6 +517,14 @@ fn surface_target(native: &NativeWindow) -> Option<SurfaceTargetUnsafe> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_copy_shader_validates() {
+        let module = naga::front::wgsl::parse_str(SHADER).expect("the WGSL parses");
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+            .validate(&module)
+            .expect("the WGSL validates");
+    }
+
     fn caps(formats: Vec<TextureFormat>, present_modes: Vec<PresentMode>) -> SwapCaps {
         SwapCaps { formats, present_modes }
     }
