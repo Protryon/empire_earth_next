@@ -188,6 +188,21 @@ fn disabling_an_air_base_and_the_time_warp() {
 }
 
 #[test]
+fn revealing_a_unit_clears_both_cloak_flags_and_clocks() {
+    let mut world = crate::World::new();
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let fields = &mut world.units_mut().get_mut(key).unwrap().complex;
+    fields.mIsCloakable = true;
+    fields.mIsCloaked = true;
+    fields.mCamouflageTimer = 8;
+    fields.mU32C = 3;
+    crate::units::step::UnitStep::for_tick(&mut world, handle).clear_camouflage();
+    let fields = &world.units().get(key).unwrap().complex;
+    assert!(!fields.mIsCloakable && !fields.mIsCloaked);
+    assert_eq!((fields.mCamouflageTimer, fields.mU32C), (0, 0));
+}
+
+#[test]
 fn the_camouflage_clock() {
     let base = || {
         Mock::default()
