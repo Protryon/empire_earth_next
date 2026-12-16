@@ -215,6 +215,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
     }
     fn built(&mut self, built: bool) {
         crate::units::cu_body::game::set_built_with_input(
+            Some(self.scene.owner()),
             self.scene.owner().inspect(|world| complex_in(world, self.unit)),
             built,
             true,

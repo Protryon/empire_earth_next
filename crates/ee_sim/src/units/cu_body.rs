@@ -1633,11 +1633,11 @@ pub mod game {
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
-            crate::units::uc_body::EditTarget::Direct(unit).set_transform(*m);
+            crate::units::uc_body::EditTarget::Direct(unit).set_transform_in(self.world_owner(), *m);
         }
 
         fn set_unit_transformation(&mut self, _unit: u64, target: u64, m: &[[f32; 4]; 4]) {
-            crate::units::u12a_small::game::set_transformation_of(target, m, true);
+            crate::units::u12a_small::set_transformation(self, target, m, true);
         }
 
         fn ballistic_pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> bool {
@@ -1671,8 +1671,8 @@ pub mod game {
         }
 
         fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>) {
-            let (recording, (x, y, size)) =
-                crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let (recording, (x, y, size)) = crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target_for(self.world_owner(), |target| {
                     let bounds = target
                         .unit()
                         .and_then(|u| {
@@ -1691,26 +1691,37 @@ pub mod game {
     }
 
     /// Safe typed `UnloadCargoAt(index, location)` entry point.
-    pub fn unload_cargo_at_matrix(unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
-        crate::units::cu_cargo::unload_cargo_at(&mut Game::default(), unit, index as u32 as i64, location)
+    pub fn unload_cargo_at_matrix(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        unit: u64,
+        index: i64,
+        location: &[[f32; 4]; 4],
+    ) -> u64 {
+        crate::units::cu_cargo::unload_cargo_at(&mut Game { owner }, unit, index as u32 as i64, location)
     }
 
     /// Safe typed `UnloadCargoByID(id, location)` entry point.
-    pub fn unload_cargo_by_id_matrix(unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
-        crate::units::cu_world::unload_cargo_by_id(&mut Game::default(), unit, id, location)
+    pub fn unload_cargo_by_id_matrix(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        unit: u64,
+        id: i64,
+        location: &[[f32; 4]; 4],
+    ) -> u64 {
+        crate::units::cu_world::unload_cargo_by_id(&mut Game { owner }, unit, id, location)
     }
 
     /// Removing the built flag does not update sight, load buttons or send local input.
-    pub fn clear_built(unit: u64) {
-        clear_built_parts(&mut Game::default(), unit);
+    pub fn clear_built(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) {
+        clear_built_parts(&mut Game { owner }, unit);
     }
 
-    pub(in crate::units) fn complete_space(unit: u64) {
-        set_built_with(&mut Game::default(), unit, false, true, |_, order| order.source.farms.replant(order.id));
+    pub(in crate::units) fn complete_space(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) {
+        set_built_with(&mut Game { owner }, unit, false, true, |_, order| order.source.farms.replant(order.id));
     }
 
     /// Complete the unit using the initiating command's synchronous local input.
     pub fn set_built_with_input(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
         unit: u64,
         built: bool,
         update_sight: bool,
@@ -1718,9 +1729,9 @@ pub mod game {
         mut input: impl FnMut(u32),
     ) {
         if built {
-            set_built_with(&mut Game::default(), unit, update_sight, load_buttons, |_, order| input(order.id));
+            set_built_with(&mut Game { owner }, unit, update_sight, load_buttons, |_, order| input(order.id));
         } else {
-            clear_built(unit);
+            clear_built(owner, unit);
         }
     }
 }

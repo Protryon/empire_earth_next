@@ -1016,6 +1016,12 @@ impl<'a> OpHost<'a> {
 }
 
 impl OpHost<'_> {
+    fn edit_unit(&self, unit: u64, edit: UnitEdit) {
+        match self.owner {
+            Some(owner) => owner.update(|world| edit.apply_in(world, unit)),
+            None => EditTarget::Direct(unit).edit(&mut super::eu_more::Game, edit),
+        };
+    }
     pub(crate) fn call(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
         self.call_in(self.owner, op, a, b, io)
     }
@@ -1143,7 +1149,7 @@ impl GoalHost for OpHost<'_> {
         self.op_with_point(GoalOp::TellGroup, unit, 0, point);
     }
     fn set_physics_action(&mut self, unit: u64, action: i64) {
-        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::PhysicsAction(action as u32));
+        self.edit_unit(unit, UnitEdit::PhysicsAction(action as u32));
     }
     fn set_animation(&mut self, unit: u64, animation: i64) {
         crate::units::uu_direct::with_game(|g| g.set_animation(unit, animation as i32));
@@ -1295,7 +1301,7 @@ impl CalamityHost for OpHost<'_> {
         self.op(GoalOp::ResetSavedGroup, unit, 0);
     }
     fn spend_power(&mut self, unit: u64, cost: i32) {
-        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::SpendFaith(cost));
+        self.edit_unit(unit, UnitEdit::SpendFaith(cost));
     }
     fn can_cast_at(&mut self, class: u64, unit: u64, x: i32, y: i32) -> bool {
         self.op_ints(GoalOp::CanCastAt, class, unit, &[i64::from(x), i64::from(y)]) != 0
@@ -2090,7 +2096,7 @@ impl BuildHost for OpHost<'_> {
         read_class_for(self.owner, class, |c| c.unit_type() as i32)
     }
     fn builders_add(&mut self, unit: u64, delta: i32) {
-        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::BuilderDelta(delta));
+        self.edit_unit(unit, UnitEdit::BuilderDelta(delta));
     }
     fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::uu_direct::attack_part(unit, target)
@@ -2110,10 +2116,10 @@ impl BuildHost for OpHost<'_> {
         self.op_ints(GoalOp::PlayEffect, unit, 0, &[i64::from(effect)]);
     }
     fn set_production_time(&mut self, unit: u64, time: i32) {
-        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::ProductionTime(time));
+        self.edit_unit(unit, UnitEdit::ProductionTime(time));
     }
     fn set_work_timer(&mut self, unit: u64, time: i32) {
-        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::WorkTimer(time));
+        self.edit_unit(unit, UnitEdit::WorkTimer(time));
     }
     fn face_target(&mut self, unit: u64, target: u64) {
         self.op(GoalOp::FaceTarget, unit, target);
@@ -2274,7 +2280,7 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         crate::units::uu_direct::with_game(|g| g.set_transformation(unit, t));
     }
     fn set_target_search_timer(&mut self, unit: u64, value: i64) {
-        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::SearchTimer(value as i32));
+        self.edit_unit(unit, UnitEdit::SearchTimer(value as i32));
     }
     fn goal_queue_len(&mut self, unit: u64) -> i64 {
         self.op(GoalOp::GoalQueueLen, unit, 0)

@@ -23,11 +23,33 @@ use std::sync::Arc;
 /// The group bodies the sweep calls (ag_host.rs; a unit test reaches none of them).
 #[cfg(test)]
 mod ag_host {
-    pub fn ee_units_ag_spread_around_unit(_: crate::units::ag::MarkerSender, _g: u64, _t: u64, _x: i32, _y: i32) {}
-    pub fn ee_units_ag_spread_around_resource(_: crate::units::ag::MarkerSender, _g: u64, _t: u64) {}
-    pub fn ee_units_ag_spread_around_tile(_: crate::units::ag::MarkerSender, _g: u64, _x: i32, _y: i32, _u: u8) {}
-    pub fn ee_units_ag_keep_attackers(_g: u64) {}
-    pub fn ee_units_ag_keep_mobile(_g: u64) {}
+    pub fn ee_units_ag_spread_around_unit(
+        _: &dyn crate::world::game_hooks::GameWorld,
+        _: crate::units::ag::MarkerSender,
+        _g: u64,
+        _t: u64,
+        _x: i32,
+        _y: i32,
+    ) {
+    }
+    pub fn ee_units_ag_spread_around_resource(
+        _: &dyn crate::world::game_hooks::GameWorld,
+        _: crate::units::ag::MarkerSender,
+        _g: u64,
+        _t: u64,
+    ) {
+    }
+    pub fn ee_units_ag_spread_around_tile(
+        _: &dyn crate::world::game_hooks::GameWorld,
+        _: crate::units::ag::MarkerSender,
+        _g: u64,
+        _x: i32,
+        _y: i32,
+        _u: u8,
+    ) {
+    }
+    pub fn ee_units_ag_keep_attackers(_: &dyn crate::world::game_hooks::GameWorld, _g: u64) {}
+    pub fn ee_units_ag_keep_mobile(_: &dyn crate::world::game_hooks::GameWorld, _g: u64) {}
 }
 use super::{group_obj::GroupOrder, player::PlayerMutation};
 use crate::units::unit_geom::position;
@@ -185,6 +207,7 @@ fn roster(world: &crate::World, index: usize) -> Option<Roster> {
 
 /// Exercise the group commands without retaining a world borrow across any order.
 pub fn sweep(
+    arena: &dyn crate::world::game_hooks::GameWorld,
     owner: &Arc<Recording>,
     markers: super::ag::MarkerSender,
     groups: &impl crate::units::group_obj::GroupHost,
@@ -272,31 +295,31 @@ pub fn sweep(
             let g = s.group(&all, 1);
             let goal = moving(s.h, far, false, 0.0);
             s.run(g, goal, -1, false, false);
-            ag_host::ee_units_ag_spread_around_unit(markers, g, target, tx as i32, ty as i32);
+            ag_host::ee_units_ag_spread_around_unit(arena, markers, g, target, tx as i32, ty as i32);
             s.record(g, &all, &[]);
             if resource != 0 {
                 let g = s.group(&all, 1);
                 let goal = moving(s.h, far, false, 0.0);
                 s.run(g, goal, -1, true, false);
-                ag_host::ee_units_ag_spread_around_resource(markers, g, resource);
+                ag_host::ee_units_ag_spread_around_resource(arena, markers, g, resource);
                 s.record(g, &all, &[]);
             }
             let (sx, sy) = view(storage).tile_xy();
             let g = s.group(&all, 2);
             let goal = moving(s.h, far, false, 0.0);
             s.run(g, goal, -1, false, false);
-            ag_host::ee_units_ag_spread_around_tile(markers, g, sx as i32, sy as i32, 0);
+            ag_host::ee_units_ag_spread_around_tile(arena, markers, g, sx as i32, sy as i32, 0);
             s.record(g, &all, &[]);
             let g = s.group(&all, 2);
             let goal = moving(s.h, far, false, 0.0);
             s.run(g, goal, -1, false, false);
-            ag_host::ee_units_ag_spread_around_tile(markers, g, tx as i32, ty as i32, 1);
+            ag_host::ee_units_ag_spread_around_tile(arena, markers, g, tx as i32, ty as i32, 1);
             s.record(g, &all, &[]);
             let g = s.group(&all, 0);
-            ag_host::ee_units_ag_keep_attackers(g);
+            ag_host::ee_units_ag_keep_attackers(arena, g);
             s.record(g, &all, &[]);
             let g = s.group(&all, 0);
-            ag_host::ee_units_ag_keep_mobile(g);
+            ag_host::ee_units_ag_keep_mobile(arena, g);
             s.record(g, &all, &[]);
             // the reserved destinations: every unit's position told, then points at, near and away from them
             let g = s.group(&all, 0);
@@ -423,6 +446,7 @@ pub fn ee_units_ag_sweep(
     owner.only(&[TAG]);
     owner.exclusive(true);
     sweep(
+        arena,
         owner,
         markers,
         &crate::units::group_host::GameGroups::for_owner(arena),

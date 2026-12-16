@@ -1251,8 +1251,16 @@ pub mod game {
         helicopter_priest_destination(&mut Game::for_owner(owner, ()), unit, out);
     }
 
-    pub fn update_tile(unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
-        update_unit_tile(&mut Game::new(()), matrix, unit)
+    pub fn update_tile(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        unit: u64,
+        matrix: &[[f32; 4]; 4],
+    ) -> [i32; 2] {
+        let mut game = match owner {
+            Some(owner) => Game::for_owner(owner, ()),
+            None => Game::new(()),
+        };
+        update_unit_tile(&mut game, matrix, unit)
     }
 
     impl Purchases {
@@ -1348,15 +1356,15 @@ pub mod game {
                         let id = i64::from(h.player_id(player));
                         cargo = convert_unit(h, cargo, id, true);
                     }
-                    board(unit, cargo, conversion);
+                    board(owner, unit, cargo, conversion);
                 });
             });
         }
 
         fn rebuild(&mut self, complex: u64) {
             use crate::units::cu_body::game::{clear_built, set_built_with_input};
-            clear_built(complex);
-            set_built_with_input(complex, true, false, true, |unit_id| {
+            clear_built(self.owner, complex);
+            set_built_with_input(self.owner, complex, true, false, true, |unit_id| {
                 (self.commands)(UnitAction::Replant { unit_id });
             });
         }
@@ -1364,7 +1372,7 @@ pub mod game {
         fn finish_conversion(&mut self, unit: u64, new: u64, class: u64) {
             use crate::units::cu_body;
             let state = self.step_unit(new, |step| step.conversion_state(unit, class));
-            let mut host = cu_body::game::Game::default();
+            let mut host = cu_body::game::Game { owner: self.owner };
             match state {
                 Some(WallState::Animation(index)) => {
                     cu_body::set_animation(&mut host, new, i64::from(index), -1, false)
@@ -1401,9 +1409,9 @@ pub mod game {
         crate::units::uu_cases::clear_garrison(other);
     }
 
-    fn board(unit: u64, cargo: u64, conversion: bool) {
+    fn board(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64, cargo: u64, conversion: bool) {
         crate::units::cu_cargo::load_cargo(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game { owner },
             unit,
             cargo,
             false,
@@ -1417,7 +1425,10 @@ pub mod game {
         }
 
         fn set_hit_points(&mut self, unit: u64, value: i32) {
-            crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
+            match self.owner {
+                Some(owner) => crate::units::eu_body::game::set_hit_points_in(owner, unit, value.into()),
+                None => crate::units::eu_body::game::set_hit_points(unit, value.into()),
+            }
         }
 
         fn deselect(&mut self, unit: u64) {
@@ -1473,7 +1484,7 @@ pub mod game {
                 cu_records::{Change, Field},
                 cu_small, cu_world,
             };
-            let mut host = cu_body::game::Game::default();
+            let mut host = cu_body::game::Game { owner: self.owner };
             cu_small::clear_all_goal_queues(&mut host, unit);
             cu_world::clear_production(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
@@ -1569,12 +1580,16 @@ pub mod game {
         fn reset_path(&mut self, unit: u64) {
             use crate::units::{cu_body, cu_world, eu_more::record::UnitEdit, waypoints};
             self.edit_world(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
-            cu_world::set_blocking_unit(&mut cu_body::game::Game::default(), unit, 0);
+            cu_world::set_blocking_unit(&mut cu_body::game::Game { owner: self.owner }, unit, 0);
             self.edit_world(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
             waypoints::ee_units_waypoints_drop(unit);
         }
         fn ignore_target(&mut self, unit: u64, target: u64) {
-            crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, target);
+            crate::units::cu_small::ignore_target(
+                &mut crate::units::cu_body::game::Game { owner: self.owner },
+                unit,
+                target,
+            );
         }
         fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
             use crate::units::{player_units::UnitQuery, uu_search};
@@ -1602,7 +1617,7 @@ pub mod game {
         fn can_target_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small, uck_dispatch};
             !uck_dispatch::game::part_left_out(self.unit_class(part).handle, part)
-                && !cu_small::is_target_ignored(&mut cu_body::game::Game::default(), unit, part, false)
+                && !cu_small::is_target_ignored(&mut cu_body::game::Game { owner: self.owner }, unit, part, false)
         }
         fn attack_goal(&self, unit: u64) -> u64 {
             use crate::units::{goal_obj, player_units::UnitQuery};
@@ -1626,7 +1641,11 @@ pub mod game {
             })
         }
         fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
-            crate::units::eu_body::game::move_to(unit, (x.into(), y.into()), true);
+            let tile = (x.into(), y.into());
+            match self.owner {
+                Some(owner) => crate::units::eu_body::game::move_to_in(owner, unit, tile, true),
+                None => crate::units::eu_body::game::move_to(unit, tile, true),
+            }
         }
         fn waypoint_height(&self, unit: u64) -> Option<f32> {
             let (class, [x, y, z]) = self.inspect_world(|w| {
@@ -1711,7 +1730,7 @@ pub mod game {
                 UnitKey::ComplexOf(unit).resolve(w).and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.as_handle()))
             }) {
                 crate::units::cu_cargo::replace_research(
-                    &mut crate::units::cu_body::game::Game::default(),
+                    &mut crate::units::cu_body::game::Game { owner: self.owner },
                     complex,
                     i64::from(old),
                     i64::from(new),
@@ -1729,7 +1748,7 @@ pub mod game {
             let count = self
                 .inspect_world(|w| crate::units::rec::unit_in(w, container).map(|u| u.complex.mCargo.len() as u32))?;
             let index = count.checked_sub(1)?;
-            Some(crate::units::cu_body::game::unload_cargo_at_matrix(container, i64::from(index), &OFF_MAP))
+            Some(crate::units::cu_body::game::unload_cargo_at_matrix(self.owner, container, i64::from(index), &OFF_MAP))
         }
 
         fn clear_garrison(&mut self, unit: u64) {
@@ -1907,9 +1926,17 @@ pub mod game {
         replace(&mut Game::for_owner(owner, &mut commands), request, true)
     }
 
-    pub(crate) fn transfer_passengers(unit: u64, container: u64) {
-        move_passengers(&mut Game::new(()), 0, container, |_, cargo, _| {
-            board(unit, cargo, false);
+    pub(crate) fn transfer_passengers(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        unit: u64,
+        container: u64,
+    ) {
+        let mut game = match owner {
+            Some(owner) => Game::for_owner(owner, ()),
+            None => Game::new(()),
+        };
+        move_passengers(&mut game, 0, container, |_, cargo, _| {
+            board(owner, unit, cargo, false);
         });
     }
 

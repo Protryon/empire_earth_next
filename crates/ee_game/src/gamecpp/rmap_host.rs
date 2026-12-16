@@ -140,6 +140,7 @@ impl MapGame for RmapWorld {
         panic!("no game to build unit {unit}");
         #[cfg(not(test))]
         ee_sim::units::cu_body::game::set_built_with_input(
+            None,
             unit as u64,
             true,
             false,

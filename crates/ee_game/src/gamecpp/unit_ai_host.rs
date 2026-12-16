@@ -112,7 +112,7 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
         // The worker's FinishBuilding transaction may submit a local replant
         // before loading buttons or advancing to the next building part.
         GoalService::FinishBuilding { building: a } => {
-            ee_sim::units::cu_body::game::set_built_with_input(a, true, true, true, replant);
+            ee_sim::units::cu_body::game::set_built_with_input(None, a, true, true, true, replant);
             0
         }
         GoalService::RefreshGroup => {

@@ -104,7 +104,7 @@ impl ActiveGroups for UnitSweepHost<'_> {
         let mut groups = GameGroups::for_owner(self.0);
         let player = groups.inspect(|w, _| go::player_of_in(w, group));
         groups.player_groups_push(player, go::GroupList::Pending, group);
-        crate::units::ag_host::ee_units_ag_plan(markers, group);
+        crate::units::ag_host::ee_units_ag_plan(self.0, markers, group);
     }
     fn tell(&mut self, group: u64, unit: u64) {
         let at = position(self.0, unit);

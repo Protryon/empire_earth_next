@@ -13,13 +13,16 @@ use crate::units::group_obj as go;
 use super::{cu_body::game::Game as ComplexUnitGame, cu_misc, cu_world, goals};
 
 /// The game's world for the active group bodies.
-pub(crate) struct AgGame(pub(crate) Option<ag::MarkerSender>);
+pub(crate) struct AgGame<'a> {
+    pub(crate) owner: &'a dyn crate::world::game_hooks::GameWorld,
+    pub(crate) markers: Option<ag::MarkerSender>,
+}
 
-impl AgHost for AgGame {
+impl AgHost for AgGame<'_> {
     // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
     #[allow(clippy::unnecessary_cast)]
     fn group(&mut self, g: u64) -> EeUnitsAgGroup {
-        GameGroups.inspect(|world, _| {
+        GameGroups::for_owner(self.owner).inspect(|world, _| {
             let (f, goal, count) = world
                 .groups()
                 .get_raw(g)
@@ -42,78 +45,78 @@ impl AgHost for AgGame {
         })
     }
     fn group_unit(&mut self, g: u64, i: u32) -> u64 {
-        GameGroups.inspect(|w, _| go::unit_at(w, g as usize as go::G, i as usize))
+        GameGroups::for_owner(self.owner).inspect(|w, _| go::unit_at(w, g as usize as go::G, i as usize))
     }
     fn member(&mut self, g: u64, i: u32) -> (u64, EeUnitsAgUnit) {
-        GameGroups.inspect(|world, _| {
+        GameGroups::for_owner(self.owner).inspect(|world, _| {
             let unit = world.groups().get_raw(g).and_then(|gr| gr.units.get(i as usize)).copied().unwrap_or(0);
             (unit, ag_unit_fields(world, unit))
         })
     }
     fn remove(&mut self, g: u64, u: u64) {
-        go::remove_unit(&mut GameGroups, g as go::G, u)
+        go::remove_unit(&mut GameGroups::for_owner(self.owner), g as go::G, u)
     }
     fn finish(&mut self, g: u64) {
-        go::finish(&mut GameGroups, g as go::G)
+        go::finish(&mut GameGroups::for_owner(self.owner), g as go::G)
     }
     fn set_moves_together(&mut self, g: u64) {
-        go::GroupOrder { group: g, together: Some(true), ..Default::default() }.apply();
+        self.owner.update(|w| go::GroupOrder { group: g, together: Some(true), ..Default::default() }.apply_in(w));
     }
     fn request_all_paths(&mut self, g: u64) {
-        go::request_all_paths(&mut GameGroups, g as go::G)
+        go::request_all_paths(&mut GameGroups::for_owner(self.owner), g as go::G)
     }
     fn request_paths(&mut self, g: u64, units: &[u64]) {
-        go::request_paths(&mut GameGroups, g as go::G, units);
+        go::request_paths(&mut GameGroups::for_owner(self.owner), g as go::G, units);
     }
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
-        if let Some(send) = self.0 {
-            let id = GameGroups
+        if let Some(send) = self.markers {
+            let id = GameGroups::for_owner(self.owner)
                 .inspect(|w, _| w.player_by_handle(go::player_of_in(w, g)).map_or(0, crate::world::Player::raw_id));
             send(ag::GroupMarker { group: g, target, player_id: id, command: command as i32, queue: 0 });
         }
     }
     fn arrange(&mut self, group: u64, center: [f32; 3], facing: ag::FormationFacing) -> Option<ag::Arrangement> {
-        go::Arrange { group, center, facing }.apply()
+        self.owner.update(|w| go::Arrange { group, center, facing }.apply_in(w))
     }
     fn new_group(&mut self, g: u64) -> u64 {
-        let player = GameGroups.inspect(|w, _| go::player_of_in(w, g));
-        go::new(&mut GameGroups, crate::world::group::GroupKind::Active, player, 0) as u64
+        let player = GameGroups::for_owner(self.owner).inspect(|w, _| go::player_of_in(w, g));
+        go::new(&mut GameGroups::for_owner(self.owner), crate::world::group::GroupKind::Active, player, 0) as u64
     }
     fn add(&mut self, g: u64, u: u64) {
-        go::add(&mut GameGroups, g as go::G, u)
+        go::add(&mut GameGroups::for_owner(self.owner), g as go::G, u)
     }
     fn set_formation(&mut self, ng: u64, g: u64) {
         go::set_formation(ng, crate::formations::units::FormationSource::FromGroup(g))
     }
     #[allow(clippy::too_many_arguments)] // as the trait's
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
-        let player = GameGroups.inspect(|w, _| go::player_of_in(w, g));
-        go::order_goal(&mut GameGroups, ng as go::G, goal, queued, Some(action));
-        GameGroups.player_groups_push(player, go::GroupList::Pending, ng);
+        let player = GameGroups::for_owner(self.owner).inspect(|w, _| go::player_of_in(w, g));
+        go::order_goal(&mut GameGroups::for_owner(self.owner), ng as go::G, goal, queued, Some(action));
+        GameGroups::for_owner(self.owner).player_groups_push(player, go::GroupList::Pending, ng);
         crate::units::ag::plan(self, ng);
         self.send_command(ng, target, command);
-        let (count, random) = GameGroups.inspect(|world, _| {
+        let (count, random) = GameGroups::for_owner(self.owner).inspect(|world, _| {
             let count = world.groups().get_raw(ng).map_or(0, |group| group.units.len());
             (count, world.shared.random.clone())
         });
         if count > 0 {
             // A draw can invoke the trace observer. Read the member again afterwards.
             let i = random.generate_int(0, (count - 1) as i32);
-            let unit = GameGroups.inspect(|w, _| go::unit_at(w, ng as go::G, i as usize));
-            crate::units::selection::play_acknowledgement(&mut GameGroups, player, unit);
+            let unit = GameGroups::for_owner(self.owner).inspect(|w, _| go::unit_at(w, ng as go::G, i as usize));
+            crate::units::selection::play_acknowledgement(&mut GameGroups::for_owner(self.owner), player, unit);
         }
     }
     fn unit(&mut self, u: u64) -> EeUnitsAgUnit {
-        GameGroups.inspect(|world, _| ag_unit_fields(world, u))
+        GameGroups::for_owner(self.owner).inspect(|world, _| ag_unit_fields(world, u))
     }
     fn queued_goal(&mut self, u: u64, q: u32) -> u64 {
         crate::units::goals::ee_units_unit_queued_goal(u, q)
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32) {
-        cu_misc::clear_goal_queue(&mut ComplexUnitGame::default(), u, i64::from(q));
+        cu_misc::clear_goal_queue(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q));
     }
     fn clear_goals(&mut self, u: u64, q: u32) {
-        super::cu_life::clear_goals(&mut ComplexUnitGame::default(), u, i64::from(q as i32));
+        super::cu_life::clear_goals(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q as i32));
     }
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32) {
         queue_goal(u, goal, q as i32);
@@ -130,14 +133,14 @@ impl AgHost for AgGame {
         goals::change_timer(u, 1, goals::TimerUpdate::Extend { delay: 1 });
     }
     fn act(&mut self, u: u64, action: i32) {
-        super::cu_body::start_action(&mut ComplexUnitGame::default(), u, i64::from(action));
+        super::cu_body::start_action(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(action));
         let class = super::rec::unit_class_handle(u);
         if class != 0 {
             super::uai_fwd_view::action_changed(class, u);
         }
     }
     fn squadron(&mut self, u: u64, goal: u64, flag: bool, queued: bool) {
-        let mut game = ComplexUnitGame::default();
+        let mut game = ComplexUnitGame::for_owner(self.owner);
         if queued {
             cu_world::queue_squadron_goals(&mut game, u, goal, flag);
         } else {
@@ -145,18 +148,19 @@ impl AgHost for AgGame {
         }
     }
     fn clear_gathered(&mut self, u: u64) {
-        cu_misc::set_gathered_resource(&mut ComplexUnitGame::default(), u, 0);
+        cu_misc::set_gathered_resource(&mut ComplexUnitGame::for_owner(self.owner), u, 0);
     }
     fn set_special_attack(&mut self, u: u64, v: bool) {
-        EditTarget::Direct(u).edit(&mut super::eu_more::Game, UnitEdit::SpecialAttack(v));
+        EditTarget::Direct(u).edit(&mut super::eu_more::Game::for_owner(self.owner), UnitEdit::SpecialAttack(v));
     }
     fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32) {
-        EditTarget::Direct(u).edit(&mut super::eu_more::Game, UnitEdit::Formation { slot, rank });
+        EditTarget::Direct(u)
+            .edit(&mut super::eu_more::Game::for_owner(self.owner), UnitEdit::Formation { slot, rank });
     }
     fn can_take(&mut self, storage: u64, _unit: u64, resource_type: u32) -> bool {
         // Storage accepts any cargo of its own type, or everything for kResourceAny.
         const RESOURCE_ANY: u64 = 1;
-        super::rec::with_unit(storage, |unit| {
+        super::rec::with_unit_in(self.owner, storage, |unit| {
             let accepted = unit.unit.mResourceType as u64;
             accepted == RESOURCE_ANY || accepted == u64::from(resource_type)
         })
@@ -164,20 +168,25 @@ impl AgHost for AgGame {
     }
     fn nearest_footprint(&mut self, u: u64, target: u64, _x: i32, _y: i32) -> (i32, i32) {
         // `u->GetNearestFootprintTile(target, &x, &y)` (eu_body.rs)
-        crate::units::eu_body::game::run_nearest_footprint_tile(u, target)
+        let (_, x, y) = self.owner.inspect(|w| crate::units::eu_body::game::nearest_tile_in(w, (u, target)));
+        (x as i32, y as i32)
     }
     fn has_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::units::rec::MapSource::Active(0)
-            .read(|_, m| m.tile(i64::from(x), i64::from(y)).is_some())
+        self.owner
+            .inspect(|w| {
+                crate::units::rec::MapSource::Active(0).select(w).map(|m| m.tile(i64::from(x), i64::from(y)).is_some())
+            })
             .unwrap_or(false)
     }
     fn tile_at(&mut self, p: [f32; 3]) -> Option<(f32, i32)> {
         // `gWorld.mMap->GetTile(UMFloorUnsigned(p[0]), UMFloorUnsigned(p[1]))`: its `GetHeight()`, `mTerrainType`
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
-        crate::units::rec::MapSource::Active(0)
-            .read(|_, m| {
-                let tile = m.tile(i64::from(x), i64::from(y))?;
-                Some((tile.height(), tile.terrain_type()))
+        self.owner
+            .inspect(|w| {
+                crate::units::rec::MapSource::Active(0).select(w).map(|m| {
+                    let tile = m.tile(i64::from(x), i64::from(y))?;
+                    Some((tile.height(), tile.terrain_type()))
+                })
             })
             .flatten()
     }
@@ -193,19 +202,19 @@ impl AgHost for AgGame {
         )
     }
     fn can_attack_class(&mut self, u: u64, class: u64) -> bool {
-        can_attack_class(u, class)
+        self.owner.inspect(|world| attack_class(world, u, class))
     }
     fn has_action(&mut self, class: u64, action: i32) -> bool {
-        super::goal_view::class_has_action(class, action)
+        super::goal_view::class_has_action(self.owner, class, action)
     }
     fn command_type(&mut self, u: u64) -> i32 {
         // SAFETY: as above; `u` is a live complex unit
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, u).map_or(0, |v| v.command_type() as i32))
+        self.owner.inspect(|w| crate::world::UnitView::from_world_handle(w, u).map_or(0, |v| v.command_type() as i32))
     }
     fn num_cargo(&mut self, u: u64) -> u32 {
         // `GetComplexUnit()->GetNumCargoUnits()`
         use crate::units::rec::{self, UnitKey};
-        rec::with_unit(UnitKey::ComplexOf(u), |c| c.complex.mCargo.len() as u32).unwrap_or(0)
+        rec::with_unit_in(self.owner, UnitKey::ComplexOf(u), |c| c.complex.mCargo.len() as u32).unwrap_or(0)
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)
@@ -213,15 +222,19 @@ impl AgHost for AgGame {
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         // the tile's nodes' units in order (a NULL unit as 0)
-        crate::units::rec::MapSource::Active(0)
-            .read(|_, m| m.tile(i64::from(x), i64::from(y)).map_or_else(Vec::new, |t| t.units().to_vec()))
+        self.owner
+            .inspect(|w| {
+                crate::units::rec::MapSource::Active(0)
+                    .select(w)
+                    .map(|m| m.tile(i64::from(x), i64::from(y)).map_or_else(Vec::new, |t| t.units().to_vec()))
+            })
             .unwrap_or_default()
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         // `obj->IsPassableBy(by)` (unit_calls.rs)
         // SAFETY: two live units
         {
-            crate::units::unit_calls::game::is_passable_by(obj, by)
+            crate::units::unit_calls::game::is_passable_by(self.owner, obj, by)
         }
     }
     fn seen_by(&mut self, target: u64, player: u64) -> bool {
@@ -230,10 +243,10 @@ impl AgHost for AgGame {
         crate::combat::cg_query::ee_units_cgq_is_seen_by(target, player, true)
     }
     fn can_priest_convert(&mut self, u: u64, target: u64) -> bool {
-        crate::units::uu_body::game::can_priest_convert(u, target)
+        crate::units::uu_body::game::can_priest_convert(self.owner, u, target)
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {
-        super::rec::with_unit_and_class(u, |world, unit, class| {
+        super::rec::with_unit_and_class_in(self.owner, u, |world, unit, class| {
             let cost = world
                 .shared
                 .environment
@@ -250,10 +263,10 @@ impl AgHost for AgGame {
         .unwrap_or(false)
     }
     fn reference(&mut self, u: u64) {
-        GameGroups.reference_unit(u)
+        GameGroups::for_owner(self.owner).reference_unit(u)
     }
     fn dereference(&mut self, u: u64) {
-        GameGroups.dereference_unit(u)
+        GameGroups::for_owner(self.owner).dereference_unit(u)
     }
     fn rect_closest(&mut self, r: Rect, p: [f32; 2]) -> [f32; 2] {
         // `U2DRectangle<float>::GetClosestPoint` (ee_base math u2d.rs)
@@ -299,20 +312,28 @@ impl AgHost for AgGame {
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = x as i64;
         io.i[1] = y as i64;
-        goal_call(crate::units::rust_goal::GoalAction::NewUnload, goal, u, 0, &mut io);
+        goal_call(self.owner, crate::units::rust_goal::GoalAction::NewUnload, goal, u, 0, &mut io);
         goal
     }
     fn can_unload_at_destination(&mut self, goal: u64) -> bool {
-        goal_call(crate::units::rust_goal::GoalAction::UnloadCanUnload, goal, 0, 0, &mut EeUnitsGoalIo::default()) != 0
+        goal_call(
+            self.owner,
+            crate::units::rust_goal::GoalAction::UnloadCanUnload,
+            goal,
+            0,
+            0,
+            &mut EeUnitsGoalIo::default(),
+        ) != 0
     }
     fn prepare_formation_goal(&mut self, goal: u64, behind: bool) {
-        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind }).apply(goal);
+        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind })
+            .apply_for(Some(self.owner), goal);
     }
     fn gather_targets(&mut self, goal: u64) -> Option<(u64, u64)> {
         if goal == 0 {
             return None;
         }
-        GameGroups.inspect(|world, _| {
+        GameGroups::for_owner(self.owner).inspect(|world, _| {
             let record = world.goals().get_raw(goal)?;
             if i32::from(record.kind) != ag::GOAL_GATHER {
                 return None;
@@ -325,6 +346,7 @@ impl AgHost for AgGame {
     }
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
         goal_call(
+            self.owner,
             crate::units::rust_goal::GoalAction::GatherSetStorage,
             goal,
             storage,
@@ -349,22 +371,24 @@ impl AgHost for AgGame {
         crate::combat::goal_heal::heal_of(goal).target
     }
     fn suits(&mut self, goal: u64, u: u64) -> bool {
-        goal_call(crate::units::rust_goal::GoalAction::Suits, goal, u, 0, &mut EeUnitsGoalIo::default()) != 0
+        goal_call(self.owner, crate::units::rust_goal::GoalAction::Suits, goal, u, 0, &mut EeUnitsGoalIo::default())
+            != 0
     }
     fn set_explore_tile(&mut self, goal: u64, x: i32, y: i32) {
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = x as i64;
         io.i[1] = y as i64;
-        goal_call(crate::units::rust_goal::GoalAction::ExploreSetTile, goal, 0, 0, &mut io);
+        goal_call(self.owner, crate::units::rust_goal::GoalAction::ExploreSetTile, goal, 0, 0, &mut io);
     }
     fn patrol_point(&mut self, goal: u64) -> u64 {
         // `GetPatrolTarget()`, else `ee_units_pg_last(GetPatrolGroup())` (a patrol goal's)
-        GameGroups.inspect(|world, _| crate::units::patrol::order_point(world, goal))
+        GameGroups::for_owner(self.owner).inspect(|world, _| crate::units::patrol::order_point(world, goal))
     }
     fn new_attack_unit(&mut self, first: u64, target: u64) -> u64 {
         // `NewAttackUnit(first, target, true, false)`
         let goal = crate::units::goal_obj::goal_new(GOAL_ATTACK_UNIT, true);
         goal_call(
+            self.owner,
             crate::units::rust_goal::GoalAction::NewAttack { convert: false },
             goal,
             first,
@@ -383,8 +407,15 @@ const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 const GOAL_ATTACK_UNIT: u8 = 2;
 
 /// One body of a goal (`EEUnitGoal::Call`).
-fn goal_call(op: crate::units::rust_goal::GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-    crate::units::goal_obj::invoke_io(goal, op, (a, b), io)
+fn goal_call(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    op: crate::units::rust_goal::GoalAction,
+    goal: u64,
+    a: u64,
+    b: u64,
+    io: &mut EeUnitsGoalIo,
+) -> i64 {
+    crate::units::goal_obj::invoke_io_in(owner, goal, op, (a, b), io)
 }
 
 /// A goal's `mB1C`.
@@ -395,33 +426,52 @@ fn goal_b1c(goal: u64) -> bool {
 // ---- the entry points (the `EEActiveGroup` members; `group` is the group's address)
 
 /// `EEActiveGroup::Plan`.
-pub fn ee_units_ag_plan(send: ag::MarkerSender, group: u64) {
-    ag::plan(&mut AgGame(Some(send)), group)
+pub fn ee_units_ag_plan(owner: &dyn crate::world::game_hooks::GameWorld, send: ag::MarkerSender, group: u64) {
+    ag::plan(&mut AgGame { owner, markers: Some(send) }, group)
 }
 
 /// `EEActiveGroup::KeepAttackers`.
-pub fn ee_units_ag_keep_attackers(group: u64) {
-    ag::keep_attackers(&mut AgGame(None), group)
+pub fn ee_units_ag_keep_attackers(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) {
+    ag::keep_attackers(&mut AgGame { owner, markers: None }, group)
 }
 
 /// `EEActiveGroup::KeepMobileUnits`.
-pub fn ee_units_ag_keep_mobile(group: u64) {
-    ag::keep_mobile(&mut AgGame(None), group)
+pub fn ee_units_ag_keep_mobile(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) {
+    ag::keep_mobile(&mut AgGame { owner, markers: None }, group)
 }
 
 /// `EEActiveGroup::SpreadAroundUnit(target, x, y)`.
-pub fn ee_units_ag_spread_around_unit(send: ag::MarkerSender, group: u64, target: u64, x: i32, y: i32) {
-    ag::spread_around_unit(&mut AgGame(Some(send)), group, target, x, y)
+pub fn ee_units_ag_spread_around_unit(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    send: ag::MarkerSender,
+    group: u64,
+    target: u64,
+    x: i32,
+    y: i32,
+) {
+    ag::spread_around_unit(&mut AgGame { owner, markers: Some(send) }, group, target, x, y)
 }
 
 /// `EEActiveGroup::SpreadAroundResource(target)`.
-pub fn ee_units_ag_spread_around_resource(send: ag::MarkerSender, group: u64, target: u64) {
-    ag::spread_around_resource(&mut AgGame(Some(send)), group, target)
+pub fn ee_units_ag_spread_around_resource(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    send: ag::MarkerSender,
+    group: u64,
+    target: u64,
+) {
+    ag::spread_around_resource(&mut AgGame { owner, markers: Some(send) }, group, target)
 }
 
 /// `EEActiveGroup::SpreadAroundTile(x, y)` (`for_unload` 0) and `SpreadForUnload(x, y)` (1).
-pub fn ee_units_ag_spread_around_tile(send: ag::MarkerSender, group: u64, x: i32, y: i32, for_unload: u8) {
-    ag::spread_around_tile(&mut AgGame(Some(send)), group, x, y, for_unload != 0)
+pub fn ee_units_ag_spread_around_tile(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    send: ag::MarkerSender,
+    group: u64,
+    x: i32,
+    y: i32,
+    for_unload: u8,
+) {
+    ag::spread_around_tile(&mut AgGame { owner, markers: Some(send) }, group, x, y, for_unload != 0)
 }
 
 /// `kUnitCategory*` of `IsPriest()` and `IsTransport()`; the crusaders' unit types (`IsCrusader()`)
@@ -496,11 +546,12 @@ fn ag_unit_fields(world: &crate::World, unit: u64) -> EeUnitsAgUnit {
 /// the damage table's entry of the class's family against the unit's ammo is positive (units round 20: was C++,
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
-    GameGroups.inspect(|world, _| {
-        let Some(target) = world.unit_classes().by_handle(class) else { return false };
-        let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
-        can_attack_class_in(world, u, target)
-    })
+    GameGroups.inspect(|world, _| attack_class(world, unit, class))
+}
+fn attack_class(world: &crate::World, unit: u64, class: u64) -> bool {
+    let Some(target) = world.unit_classes().by_handle(class) else { return false };
+    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
+    can_attack_class_in(world, u, target)
 }
 
 /// Shared attack test for the simulation and the cursor, with the attack and

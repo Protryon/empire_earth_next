@@ -106,7 +106,7 @@ mod stubs {
         unreachable!("CxHalt: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_built(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_set_built(_: &crate::sim_world::WorldCell, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetBuilt: no C++ in the tests")
     }
 
@@ -870,9 +870,10 @@ mod imp {
 
     /// `CxSetBuilt`.
     #[allow(unused_variables)]
-    pub(crate) fn cx_set_built(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn cx_set_built(owner: &crate::sim_world::WorldCell, p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, _) = pad(a, f);
         ee_sim::units::cu_body::game::set_built_with_input(
+            Some(owner),
             p as u64,
             l(a[0]) != 0,
             l(a[1]) != 0,

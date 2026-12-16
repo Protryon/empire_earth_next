@@ -435,14 +435,22 @@ mod game {
             read_records_in(self.world_owner(), |view| f(view))
         }
         fn add_build_target(&mut self, unit: u64, piece: u64) {
-            crate::units::cu_cargo::add_build_target(&mut crate::units::cu_body::game::Game::default(), unit, piece);
+            crate::units::cu_cargo::add_build_target(
+                &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
+                unit,
+                piece,
+            );
         }
         fn clear_goals(&mut self, unit: u64) {
-            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+            crate::units::cu_life::clear_goals(
+                &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
+                unit,
+                0,
+            );
         }
         fn start_idle(&mut self, unit: u64) {
             crate::units::cu_body::start_action(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
                 unit,
                 crate::unit_ids::EEUnitActionID::kActionIdle as i64,
             );
@@ -522,7 +530,7 @@ mod game {
                 .unwrap_or(0) as i32
         }
         fn set_hit_points(&mut self, unit: u64, amount: i32) {
-            crate::units::eu_body::game::set_hit_points(unit, i64::from(amount));
+            crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(amount));
         }
         fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
             use crate::units::player::PlayerQuery;

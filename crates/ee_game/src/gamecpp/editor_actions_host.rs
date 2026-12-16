@@ -149,7 +149,7 @@ pub(crate) fn seax(
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_SET_LOCATION => {
             let unit = ee_sim::units::uc_body::EditTarget::EditorUnit(iv(0) as u32);
             let val = *t.expect("placement transformation");
-            unit.set_transform(val.m).expect("live editor unit");
+            unit.set_transform_in(cell, val.m).expect("live editor unit");
             0
         }
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_DELETE => {
@@ -302,6 +302,7 @@ pub(crate) fn seax(
                     (cls as u64, pl as u64),
                     ee_sim::units::uu_world::WallPlacement::Complete(&mut |unit| {
                         ee_sim::units::cu_body::game::set_built_with_input(
+                            Some(cell),
                             unit,
                             true,
                             false,
@@ -374,6 +375,7 @@ pub(crate) fn seax(
             {
                 let loc = rec::with_unit_in(cell, p as usize, |u| u.physical_model.location);
                 ee_sim::units::cu_body::game::unload_cargo_at_matrix(
+                    Some(cell),
                     p as usize as u64,
                     q as usize as u32 as i64,
                     &loc.m,

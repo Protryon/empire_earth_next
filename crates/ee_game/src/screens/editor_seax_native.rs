@@ -236,6 +236,7 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_UNIT_SET_BUILT => {
             ee_sim::units::cu_body::game::set_built_with_input(
+                Some(cell),
                 u_complex(p) as u64,
                 true,
                 false,
