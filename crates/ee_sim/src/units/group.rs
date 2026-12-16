@@ -153,7 +153,7 @@ impl CommandUnit {
 }
 
 impl crate::World {
-    fn rally_unit(&self, id: u32) -> Option<crate::world::UnitView<'_>> {
+    pub(super) fn command_member(&self, id: u32) -> Option<crate::world::UnitView<'_>> {
         if id == EE_UNIT_ID_NONE {
             return None;
         }
@@ -165,7 +165,7 @@ impl crate::World {
     pub(super) fn rally_source(&self, id: u32, target: Option<u32>) -> Option<RallySource> {
         let part = self.unit_record(id).filter(|u| u.owner == id >> 24)?;
         let complex =
-            self.rally_unit(part.id).and_then(|u| u.complex_unit_in(self)).map_or(EE_UNIT_ID_NONE, |u| u.id());
+            self.command_member(part.id).and_then(|u| u.complex_unit_in(self)).map_or(EE_UNIT_ID_NONE, |u| u.id());
         let building = self.unit_record(complex)?;
         let target = match target {
             Some(id) => Some(self.command_unit(id, Some(building.player)).target(id)?),
@@ -177,7 +177,7 @@ impl crate::World {
     pub(super) fn rally_member_category(&self, id: u32, building_type: i64) -> Option<i64> {
         let selected = self.command_unit(id, None);
         if selected.unit_type != building_type {
-            let class = self.rally_unit(id)?.class_in(self)?;
+            let class = self.command_member(id)?.class_in(self)?;
             if !crate::units::cls_answers::shares_rally_point(&class.unit_class().fields, building_type as u64) {
                 return None;
             }

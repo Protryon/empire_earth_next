@@ -1362,12 +1362,16 @@ pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
 
 /// `SetPatrolGroup(group)`: the unit's patrol group (reference counted).
 pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64) {
-    let s = &mut S { h, unit };
-    let old = s.h.read_record(s.unit, Query::PatrolGroup) as u64;
-    if old != 0 {
-        s.h.patrol_dereference(s.unit, old);
+    #[cfg(not(test))]
+    super::patrol_group::relink_point(h.world_owner(), unit, group);
+    #[cfg(test)]
+    {
+        let old = h.read_record(unit, Query::PatrolGroup) as u64;
+        if old != 0 {
+            h.patrol_dereference(unit, old);
+        }
+        h.write_record(unit, Change::PatrolGroup(group));
     }
-    s.h.write_record(s.unit, Change::PatrolGroup(group));
 }
 
 /// `FindPassenger(id)`: the cargo unit of an id, or 0.
