@@ -413,7 +413,7 @@ pub enum AddedMember {
 }
 
 impl AddedMember {
-    fn finish(self, h: &mut impl GroupHost, g: G) {
+    pub(super) fn finish(self, h: &mut impl GroupHost, g: G) {
         match self {
             Self::Done => {}
             Self::Saved(owner, index) => h.post_saved_group(&owner, index),
