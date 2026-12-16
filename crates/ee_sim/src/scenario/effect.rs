@@ -696,10 +696,11 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let n = count(h, e.mObject);
     for i in 0..n {
         let id = unit_at(h, e.mObject, i);
-        if !alive_complex(h, id) {
-            continue;
-        }
+        use super::unit_effects::Stance;
         match e.mStance {
+            2 | 3 => h.set_stance(id as u32, Stance::Lock(e.mStance == 2)),
+            5..=10 => h.set_stance(id as u32, Stance::Behavior((e.mStance - 5) as usize)),
+            _ if !alive_complex(h, id) => continue,
             0 => {
                 h.explore(id as u32);
             }
@@ -708,14 +709,8 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                 let action = if flies(i64::from(unit(h, id).category)) { 0x3f0 } else { 0x1388 };
                 h.unit_action(id as u32, action);
             }
-            2 | 3 => {
-                h.set_lock(id as u32, e.mStance == 2);
-            }
             4 => {
                 h.patrol_town(id as u32);
-            }
-            5..=10 => {
-                h.change_behavior(id as u32, (e.mStance - 5) as usize);
             }
             _ => {}
         }

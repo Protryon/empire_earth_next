@@ -42,27 +42,28 @@ pub(crate) fn complex_of_id_in(w: &crate::World, id: crate::ids::UnitId) -> Opti
 
 /// A staged player can have a different unit for a saved ID than the global
 /// command registry. Resolve its bucket and the complex part in the same arena.
-#[cfg(not(test))]
 pub(super) enum ScenarioUnit {
     Handle(u64),
     PlayerBucket(u32),
 }
 
-#[cfg(not(test))]
 impl From<u64> for ScenarioUnit {
     fn from(handle: u64) -> Self {
         Self::Handle(handle)
     }
 }
 
-#[cfg(not(test))]
 impl ScenarioUnit {
     pub(super) fn complex_in(self, world: &crate::World) -> Option<(u64, crate::ids::UnitId)> {
-        let handle = match self {
+        let handle = self.handle(world);
+        complex_of_id_in(world, unit_id_in(world, handle)?)
+    }
+
+    fn handle(self, world: &crate::World) -> u64 {
+        match self {
             Self::Handle(handle) => handle,
             Self::PlayerBucket(id) => crate::units::uu_cases::world_unit_in(world, id),
-        };
-        complex_of_id_in(world, unit_id_in(world, handle)?)
+        }
     }
 }
 
@@ -391,6 +392,19 @@ impl<'a> ScenarioRecords<'a> {
         super::store::ScenarioLists::new(self.world.scenario(), Some(manager))
     }
 
+    pub(super) fn calamities(&self, slot: u32) -> super::calamity_effects::CalamityChoices<'a> {
+        let published = self.view.and_then(|view| view.player(slot as usize)).map(|p| p.handle());
+        super::calamity_effects::CalamityChoices::new(self.world, published, slot)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn human(&self, slot: i32) -> bool {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        self.view
+            .and_then(|view| view.player(slot as usize))
+            .is_some_and(|p| kind_of(self.world, p.handle()) == EeUnitsPlayerKindTag::Human)
+    }
+
     #[cfg(not(test))]
     pub(super) fn technology_available(&self, player: i32, technology: i32) -> bool {
         let published = self.view.and_then(|view| view.player(player as usize));
@@ -645,16 +659,10 @@ impl<'w> ScenarioContext<'w> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn edit_complex(
-        self,
-        source: impl Into<ScenarioUnit>,
-        edit: impl FnOnce(&mut crate::world::unit::Unit),
-    ) {
+    pub(super) fn edit_complex(self, source: impl Into<ScenarioUnit>, edit: super::unit_effects::ComplexEdit) {
         self.owner().update(|world| {
-            let Some((_, id)) = source.into().complex_in(world) else { return };
-            if let Some(unit) = world.units_mut().get_mut(id) {
-                edit(unit);
-            }
+            let part = source.into().handle(world);
+            edit.apply(world, part);
         });
     }
 

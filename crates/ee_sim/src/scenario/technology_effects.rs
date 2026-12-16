@@ -224,7 +224,6 @@ mod live {
     use super::*;
     use crate::cp::player_game::{set_active_in, set_next_attack_time_in};
     use crate::scenario::{entry, host::EeScenarioHost};
-    use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
 
     impl<G: entry::ScenarioGame> TechnologyEffects for EeScenarioHost<'_, G> {
         fn change_technology(&mut self, player: i32, change: TechnologyChange) {
@@ -258,8 +257,7 @@ mod live {
             entry::edit_current_scenario(self.scene, |s, manager| s.add_pending_copy(manager, source));
         }
         fn player_is_human(&mut self, player: i32) -> bool {
-            let handle = self.scene.player(player as usize).unwrap_or_default();
-            self.scene.owner().inspect(|w| kind_of(w, handle)) == EeUnitsPlayerKindTag::Human
+            self.scene.records(|records| records.human(player))
         }
         fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
             if toggle == AiToggle::Active {

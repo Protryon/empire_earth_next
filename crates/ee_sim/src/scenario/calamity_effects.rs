@@ -92,28 +92,81 @@ fn try_cast_in(
     true
 }
 
+/// Resolve each group against its retained player slot. The caster and
+/// target are looked up afresh when the order is issued, after any previous
+/// caster's goal and movement callbacks.
+pub(super) struct CalamityChoices<'a> {
+    world: &'a crate::World,
+    player: u64,
+}
+
+struct CastGoal {
+    technology: i32,
+    unit: u64,
+    destination: u64,
+    tile: [i32; 2],
+}
+
+impl<'a> CalamityChoices<'a> {
+    pub(super) fn new(world: &'a crate::World, published: Option<u64>, slot: u32) -> Self {
+        use crate::units::player_units::Roster;
+        Self { world, player: published.unwrap_or_else(|| Roster::Slot(slot as usize).resolve(world)) }
+    }
+
+    fn node(&self, id: i32) -> crate::ids::TechNodeId {
+        use crate::units::player::PlayerQuery;
+        crate::tech::nodes::PlayerTechnology(id).read(self.world, self.player).expect("the tree's tech node")
+    }
+
+    fn collect(&self, state: &mut EeScenarioRunState, kind: CalamityIndex) {
+        let w = self.world;
+        let player = self.player;
+        let store = w.tech();
+        let ids = crate::tech::nodes::active_tree(w, player).into_iter().flat_map(|tree| store.node_keys(tree, None));
+        collect_nodes(state.lists(), ids, |id| {
+            let n = self.node(id);
+            store.node_data(n).expect("a loaded tech node").fields.mCalamity == kind.0 && store.fields(n).mIsAvailable
+        });
+    }
+
+    fn goal(&self, state: &mut EeScenarioRunState, caster: u32, target: TaskTarget) -> Option<CastGoal> {
+        use super::world_views::ScenarioUnit;
+        use crate::tech::{calamity_cast_world, calamity_class::ClassKey};
+        let w = self.world;
+        let handle = state.mCalamity;
+        if handle == 0 {
+            return None;
+        }
+        let class = w.shared.environment.calamities.class(ClassKey::Handle(handle))?;
+        if !accepts(target_kind(class.kind), target) {
+            return None;
+        }
+        let complex = ScenarioUnit::PlayerBucket(caster).complex_in(w);
+        let (destination, tile) = cast_destination(target, |id| crate::units::uu_cases::world_unit_in(w, id));
+        let mut cast = calamity_cast_world::Cast::read(w, class, complex.map_or(0, |v| v.0), destination, false);
+        let valid = match target {
+            TaskTarget::Unit(_) => cast.valid_target(),
+            TaskTarget::Tile(x, y) => cast.location(x as u32, y as u32),
+        };
+        if !valid {
+            return None;
+        }
+        let (unit, cid) = complex?;
+        let class = w.class(w.units().get(cid)?.unit.mUnitClass?)?;
+        let technology = first_compatible(&state.lists().calamities, |id| {
+            let node = self.node(id);
+            w.tech().node_data(node).expect("a loaded tech node's data").contains_class(class.fields.mUnitType as i32)
+        })?;
+        Some(CastGoal { technology, unit, destination, tile })
+    }
+}
+
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::ids::TechNodeId;
-
-    use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit};
-    use crate::tech::{calamity_cast_world, calamity_class::ClassKey};
+    use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost};
+    use crate::tech::calamity_class::ClassKey;
     use crate::units::goal_calls;
-
-    use crate::units::{player::PlayerQuery, player_units::Roster};
-
-    fn player_handle(
-        scene: crate::scenario::world_views::ScenarioContext<'_>,
-        world: &crate::World,
-        player: u32,
-    ) -> u64 {
-        scene.player(player as usize).unwrap_or_else(|| Roster::Slot(player as usize).resolve(world))
-    }
-
-    fn node_in(world: &crate::World, handle: u64, id: i32) -> TechNodeId {
-        crate::tech::nodes::PlayerTechnology(id).read(world, handle).expect("the tree's tech node")
-    }
 
     impl<G: ScenarioGame> CalamityEffects for EeScenarioHost<'_, G> {
         fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32> {
@@ -129,18 +182,7 @@ mod live {
 
         fn collect_calamity_nodes(&mut self, player: u32, kind: CalamityIndex) {
             let Some(state) = self.ctx.run_state_mut() else { return };
-            let scene = self.scene;
-            scene.owner().inspect(|w| {
-                let player = player_handle(scene, w, player);
-                let store = w.tech();
-                let ids =
-                    crate::tech::nodes::active_tree(w, player).into_iter().flat_map(|tree| store.node_keys(tree, None));
-                collect_nodes(state.lists(), ids, |id| {
-                    let n = node_in(w, player, id);
-                    store.node_data(n).expect("a loaded tech node").fields.mCalamity == kind.0
-                        && store.fields(n).mIsAvailable
-                });
-            });
+            self.scene.records(|records| records.calamities(player).collect(state, kind));
         }
 
         fn task_calamity_target(&mut self, kind: CalamityIndex) -> Option<u32> {
@@ -150,41 +192,11 @@ mod live {
         fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget) {
             let state = self.ctx.run_state_mut().expect("effect run");
             let scene = self.scene;
-            let Some((technology, unit, target, tile)) = scene.owner().inspect(|w| {
-                let handle = state.mCalamity;
-                if handle == 0 {
-                    return None;
-                }
-                let class = w.shared.environment.calamities.class(ClassKey::Handle(handle))?;
-                if !accepts(target_kind(class.kind), target) {
-                    return None;
-                }
-                let complex = ScenarioUnit::PlayerBucket(caster).complex_in(w);
-                let (destination, tile) = cast_destination(target, |id| crate::units::uu_cases::world_unit_in(w, id));
-                let mut cast =
-                    calamity_cast_world::Cast::read(w, class, complex.map_or(0, |v| v.0), destination, false);
-                let valid = match target {
-                    TaskTarget::Unit(_) => cast.valid_target(),
-                    TaskTarget::Tile(x, y) => cast.location(x as u32, y as u32),
-                };
-                if !valid {
-                    return None;
-                }
-                let player = player_handle(scene, w, player);
-                let (unit, cid) = complex?;
-                let class = w.class(w.units().get(cid)?.unit.mUnitClass?)?;
-                let technology = first_compatible(&state.lists().calamities, |id| {
-                    let node = node_in(w, player, id);
-                    w.tech()
-                        .node_data(node)
-                        .expect("a loaded tech node's data")
-                        .contains_class(class.fields.mUnitType as i32)
-                })?;
-                Some((technology, unit, destination, tile))
-            }) else {
+            let Some(goal) = scene.records(|records| records.calamities(player).goal(state, caster, target)) else {
                 return;
             };
-            state.mUnitGoal = goal_calls::calamity_in(scene.owner(), true, (unit, target), tile, technology);
+            state.mUnitGoal =
+                goal_calls::calamity_in(scene.owner(), true, (goal.unit, goal.destination), goal.tile, goal.technology);
             activate_cast(self, caster);
         }
     }
@@ -293,6 +305,8 @@ mod tests {
             world.shared.recording.clone()
         });
         let mut state = EeScenarioRunState::default();
+        owner.scene().records(|records| records.calamities(0).collect(&mut state, CalamityIndex(1)));
+        assert!(state.lists().calamities.is_empty());
         state.mCalamity = 9;
         state.mPoint = ee_base::math::types::Ge3DPoint::new(2.5, 1.5, -0.);
         let bytes = recorded_on("scenario location", recording, |_| {
@@ -355,6 +369,35 @@ mod tests {
             assert_eq!(state.mCalamity, 0);
         }
         assert_eq!(select(&mut state, Some(ClassSnapshot::default())), None);
+    }
+
+    #[test]
+    fn borrowed_choices_follow_the_selected_player_and_refilter_on_each_group() {
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(1).unwrap();
+        let store = world.tech_mut();
+        let tree = store.new_tree();
+        let epoch = store.prepare_epoch(tree, 0);
+        let node = store.prepare_node(epoch);
+        let data = store.fields(node).mData.unwrap();
+        let fields = &mut store.data_mut(data).unwrap().fields;
+        fields.mID = 100;
+        fields.mCalamity = 7;
+        store.fields_mut(node).mIsAvailable = true;
+        store.index_database_node(epoch, 0, node);
+        let mut player = Box::new(crate::world::Player::new());
+        player.objects.mTechnologies = Some(tree);
+        world.set_player(slot, player);
+        let published = Some(world.player_handle(slot));
+        let mut state = EeScenarioRunState::default();
+        CalamityChoices::new(&world, published, 0).collect(&mut state, CalamityIndex(7));
+        assert_eq!(state.lists().calamities, [100]);
+        world.tech_mut().fields_mut(node).mIsAvailable = false;
+        let choices = CalamityChoices::new(&world, published, 0);
+        choices.collect(&mut state, CalamityIndex(7));
+        assert_eq!(state.lists().node_ids, [100, 100]);
+        assert!(state.lists().calamities.is_empty());
+        assert!(choices.goal(&mut state, 0, TaskTarget::Unit(1)).is_none());
     }
 
     #[test]

@@ -29,11 +29,7 @@ impl EventEffects for EeScenarioEvGame<'_> {
         crate::units::unit_calls::game::sight_here_in(self.scene.owner(), unit, on);
     }
     fn set_flight(&mut self, unit: u64, value: i32) {
-        self.scene.edit_complex(unit, |u| {
-            if u.complex.mFlightTime != value {
-                u.complex.mFlightTime = value;
-            }
-        });
+        self.scene.edit_complex(unit, super::unit_effects::ComplexEdit::Flight(value));
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), unit, i64::from(value));
