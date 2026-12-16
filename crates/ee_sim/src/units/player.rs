@@ -1233,16 +1233,6 @@ pub fn with_player_in<R>(
     key.get(world).map(f)
 }
 
-/// Project a live player without holding the arena over callbacks.
-#[track_caller]
-pub fn with_player<R>(player: impl Into<PlayerLookup>, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
-    let key = player.into();
-    if key.missing() {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|world| key.get(world).map(f))
-}
-
 /// Update a live player in `world` through the same allocation or slot selection as `with_player_in`.
 pub fn with_player_mut_in<R>(
     world: &mut crate::World,
@@ -1254,19 +1244,6 @@ pub fn with_player_mut_in<R>(
         return None;
     }
     key.get_mut(world).map(f)
-}
-
-/// Update a live player through the same allocation or slot selection as `with_player`.
-#[track_caller]
-pub fn with_player_mut<R>(
-    player: impl Into<PlayerLookup>,
-    f: impl FnOnce(&mut crate::world::Player) -> R,
-) -> Option<R> {
-    let key = player.into();
-    if key.missing() {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|world| key.get_mut(world).map(f))
 }
 
 /// Optional simulation callers have no player before a slot is assigned.

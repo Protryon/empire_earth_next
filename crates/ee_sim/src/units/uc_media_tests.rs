@@ -140,7 +140,7 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
         panic!()
     };
     assert_eq!(base, class);
-    let Some(ClassMedia::Buttons { tree: selected, research, commands }) =
+    let Some(ClassMedia::Buttons { tree: selected, research, commands, .. }) =
         ClassMedia::resolve(&world, &upgrade, handle, true)
     else {
         panic!()
@@ -149,7 +149,8 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
     assert_eq!(selected, Some(tree));
     assert_eq!(research, [9, 3]);
     assert_eq!(commands[0], 26);
-    let Some(ClassMedia::Buttons { tree, research, commands }) = ClassMedia::resolve(&world, &upgrade, 0, true) else {
+    let Some(ClassMedia::Buttons { tree, research, commands, .. }) = ClassMedia::resolve(&world, &upgrade, 0, true)
+    else {
         panic!()
     };
     assert!(tree.is_none() && research.is_empty());

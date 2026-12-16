@@ -257,7 +257,8 @@ mod live {
             entry::edit_current_scenario(self.scene, |s, manager| s.add_pending_copy(manager, source));
         }
         fn player_is_human(&mut self, player: i32) -> bool {
-            kind_of(self.scene.player(player as usize).unwrap_or_default()) == EeUnitsPlayerKindTag::Human
+            let handle = self.scene.player(player as usize).unwrap_or_default();
+            self.scene.owner().inspect(|w| kind_of(w, handle)) == EeUnitsPlayerKindTag::Human
         }
         fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
             if toggle == AiToggle::Active {

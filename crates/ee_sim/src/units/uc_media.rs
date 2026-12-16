@@ -138,7 +138,7 @@ impl super::player::PlayerQuery for ClassAssets {
 pub(super) enum ClassMedia {
     Priest { class: u64 },
     Base(BaseMedia),
-    Buttons { tree: Option<crate::ids::TechTreeId>, research: Vec<i32>, commands: [u32; 9] },
+    Buttons { human: bool, tree: Option<crate::ids::TechTreeId>, research: Vec<i32>, commands: [u32; 9] },
 }
 
 impl ClassMedia {
@@ -159,13 +159,13 @@ impl ClassMedia {
         }
         let tree = world.player_id_of_addr(player as usize).and_then(|id| world.player(id)?.objects.mTechnologies);
         let research = if tree.is_some() { class.research_technologies().to_vec() } else { Vec::new() };
-        Some(Self::Buttons { tree, research, commands: class.fields.mCommands })
+        let human = super::player_kind::kind_of(world, player) == super::player_kind::EeUnitsPlayerKindTag::Human;
+        Some(Self::Buttons { human, tree, research, commands: class.fields.mCommands })
     }
 
     #[cfg(not(test))]
     pub(super) fn apply(self, shared: &crate::world::game_hooks::SharedWorld, player: u64, load: bool) {
-        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-        let (tree, research, commands) = match self {
+        let (human, tree, research, commands) = match self {
             Self::Priest { class } => {
                 use super::player::PlayerQuery;
                 let fx = shared
@@ -178,7 +178,7 @@ impl ClassMedia {
                 return;
             }
             Self::Base(base) => return base_media(shared, base, player, load),
-            Self::Buttons { tree, research, commands } => (tree, research, commands),
+            Self::Buttons { human, tree, research, commands } => (human, tree, research, commands),
         };
         #[cfg(not(test))]
         struct ResearchButton {
@@ -203,7 +203,7 @@ impl ClassMedia {
                 use super::player::PlayerQuery;
                 ResearchButton { tree, technology }.query(player)
             },
-            || kind_of(player) == EeUnitsPlayerKindTag::Human,
+            || human,
             |asset| match asset {
                 ResearchAsset::Button(button) => {
                     button.load_media(load);
