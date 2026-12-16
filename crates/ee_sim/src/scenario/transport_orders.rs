@@ -173,12 +173,14 @@ mod live {
 
     impl<G: ScenarioGame> TransportOrders for EeScenarioHost<'_, G> {
         fn can_heal(&mut self, healer: u32, target: u32) -> bool {
-            let [healer, target] = self.scene.records(|records| [healer, target].map(|id| records.complex_handle(id)));
-            crate::units::uu_fill::game::ee_units_lf_can_heal(self.scene.owner(), healer, target) != 0
+            crate::units::uu_fill::game::ee_units_lf_can_heal(
+                self.scene.owner(),
+                SavedComplex(healer),
+                SavedComplex(target),
+            ) != 0
         }
         fn order_heal(&mut self, healer: u32, target: u32) {
-            let target_unit = self.scene.complex_unit(target);
-            let goal = goal_calls::heal_in(self.scene.owner(), true, target_unit);
+            let goal = goal_calls::heal_in(self.scene.owner(), true, SavedComplex(target));
             self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
             self.clear_queue(healer, 0);
             self.apply_unit_goal(healer);
@@ -319,8 +321,7 @@ mod live {
         }
         fn order_unload(&mut self, unit: u32, point: [f32; 2]) {
             let owner = self.scene.owner();
-            let transport = self.scene.complex_unit(unit);
-            let goal = goal_calls::unload_in(owner, true, transport, point.map(|v| v as i32));
+            let goal = goal_calls::unload_in(owner, true, SavedComplex(unit), point.map(|v| v as i32));
             self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
             let target = self.scene.records(|records| records.saved(unit).effect()).unwrap_or_default();
             let destination = unload_destination(
