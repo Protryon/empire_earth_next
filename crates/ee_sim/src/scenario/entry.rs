@@ -127,6 +127,13 @@ pub mod game {
     use crate::scenario::{cinematic, objeval, placement};
     use crate::world::unit_arrays::VecMember;
 
+    /// Presentation commands use the same arena and shared records as their scenario.
+    #[derive(Clone, Copy)]
+    pub struct ScenarioSession<'w> {
+        pub owner: &'w dyn crate::world::game_hooks::GameWorld,
+        pub shared: &'w crate::world::game_hooks::SharedWorld,
+    }
+
     /// Engine-owned state and presentation for one scenario execution.
     pub trait ScenarioGame:
         crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
@@ -134,12 +141,12 @@ pub mod game {
         fn last_checksum() -> u32;
         fn checksum(flags: u32) -> u32;
         fn restore_checksum(value: u32) -> u32;
-        fn save_camera(owner: &dyn crate::world::game_hooks::GameWorld, manager: crate::ids::ScenarioManagerId);
-        fn restore_camera(owner: &dyn crate::world::game_hooks::GameWorld, manager: crate::ids::ScenarioManagerId);
-        fn camera_path_progress() -> (u32, u32);
-        fn reset_camera_path();
-        fn reset_camera_turn();
-        fn cinematic_camera_mode(zoom: Option<f32>);
+        fn save_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
+        fn restore_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
+        fn camera_path_progress(session: ScenarioSession<'_>) -> (u32, u32);
+        fn reset_camera_path(session: ScenarioSession<'_>);
+        fn reset_camera_turn(session: ScenarioSession<'_>);
+        fn cinematic_camera_mode(session: ScenarioSession<'_>, zoom: Option<f32>);
         fn latency(value: u32);
         fn hide_messages();
         fn stop_sounds();
@@ -164,9 +171,10 @@ pub mod game {
     /// manager anew even when a preceding operation used the same world.
     pub fn current_round<'w, G: ScenarioGame>(
         owner: &'w dyn crate::world::game_hooks::GameWorld,
+        shared: &'w crate::world::game_hooks::SharedWorld,
         view: crate::world::WorldView<'w>,
     ) -> EeScenarioRoundHost<'w, G> {
-        let scene = v::ScenarioContext { owner: Some(owner), ..v::ScenarioContext::from(view) };
+        let scene = v::ScenarioContext { owner: Some(owner), shared: Some(shared), ..v::ScenarioContext::from(view) };
         scene.round()
     }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
@@ -210,7 +218,7 @@ pub mod game {
             G::letterbox_out()
         }
         fn restore_camera(&mut self) {
-            G::restore_camera(self.scene.owner(), self.manager);
+            G::restore_camera(self.scene.session(), self.manager);
         }
         fn restore_game_speed(&mut self) {
             G::restore_game_speed()
@@ -240,7 +248,7 @@ pub mod game {
             G::close_main_form()
         }
         fn save_camera(&mut self) {
-            G::save_camera(self.scene.owner(), self.manager);
+            G::save_camera(self.scene.session(), self.manager);
         }
         fn unselect(&mut self, index: u32) {
             crate::units::player_body::unselect_all_units(

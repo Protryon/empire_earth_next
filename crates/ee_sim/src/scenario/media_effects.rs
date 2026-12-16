@@ -374,15 +374,15 @@ mod live {
         }
 
         fn camera_reset(&mut self) {
-            G::reset_camera_path();
+            G::reset_camera_path(self.scene.session());
         }
 
         fn camera_turn_reset(&mut self) {
-            G::reset_camera_turn();
+            G::reset_camera_turn(self.scene.session());
         }
 
         fn camera_zoom(&mut self, level: f32) {
-            G::cinematic_camera_mode(Some(level));
+            G::cinematic_camera_mode(self.scene.session(), Some(level));
         }
 
         fn camera_key(&mut self, id: u32, duration: i32) {
@@ -398,7 +398,7 @@ mod live {
         }
 
         fn camera_mode(&mut self) {
-            G::cinematic_camera_mode(None);
+            G::cinematic_camera_mode(self.scene.session(), None);
         }
 
         fn camera_move(
