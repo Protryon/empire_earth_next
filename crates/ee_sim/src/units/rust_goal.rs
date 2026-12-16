@@ -2088,17 +2088,27 @@ impl BuildHost for OpHost<'_> {
         }
         build_unit_fields_for(self.owner, unit, true)
     }
-    fn tech_node(&mut self, player: u64, technology: i32) -> u64 {
-        // GetTechTree()->Get(technology) (the tree's view)
+    fn building_technology(&mut self, unit: u64, player: u64) -> (EeUnitsBuildUnit, u64) {
+        if unit == 0 {
+            return Default::default();
+        }
         #[cfg(not(test))]
         {
-            read_player_for(self.owner, player, |p| {
-                p.tech_tree().and_then(|tree| tree.node(i64::from(technology))).map_or(0, |n| n.handle())
+            read_unit_for(self.owner, unit, |world, view| {
+                let fields = build_unit_in(world, view, true);
+                let node = world
+                    .player_by_handle(player)
+                    .and_then(|p| p.objects.mTechnologies)
+                    .and_then(|id| world.tech().tree_get(id, fields.table_technology))
+                    .map_or(0, crate::ids::TechNodeId::to_raw);
+                (fields, node)
             })
         }
         #[cfg(test)]
         {
-            self.op_ints(GoalOp::TechNode, player, 0, &[i64::from(technology)]) as u64
+            let fields = self.build_unit_basic(unit);
+            let node = self.op_ints(GoalOp::TechNode, player, 0, &[i64::from(fields.table_technology)]) as u64;
+            (fields, node)
         }
     }
     fn node_info(&mut self, node: u64) -> (i32, i32, i32) {

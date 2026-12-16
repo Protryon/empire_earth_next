@@ -29,7 +29,7 @@ fn unit_sight(world: &crate::World, u: u64) -> EeUnitsSightUnit {
         tile_size: class.tile_size() as i32,
         wonder_bonus,
         node_kind: player
-            .and_then(|p| p.tech_tree())
+            .and_then(|p| p.tech_tree_in(world))
             .and_then(|tree| tree.node(class.technology()))
             .and_then(|node| node.data().map(|d| d.mKind))
             .unwrap_or(-1),

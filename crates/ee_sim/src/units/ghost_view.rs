@@ -117,7 +117,7 @@ mod live {
             Class::resolve(crate::units::tech_cases::wall_class(player, tech))
         }
         fn farm_type(&self, player: u64) -> i64 {
-            i64::from(crate::units::uc_host_fwd::farm_type(player))
+            i64::from(crate::units::uc_host_fwd::farm_type(self.owner, player))
         }
         fn wall_piece(&mut self, index: i32) -> (usize, bool) {
             let mut flag = false;

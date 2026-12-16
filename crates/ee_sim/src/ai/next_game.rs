@@ -26,7 +26,7 @@ use crate::ai::next_save;
 use crate::ai::next_state::*;
 use crate::ai::next_value::ViewEvent;
 use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View};
-use crate::world::{ClassView, PlayerView, TechTreeView, UnitView, WorldRead, WorldView};
+use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
 /// Script inputs supplied by the game at the start of a physics tick.
@@ -425,8 +425,8 @@ impl<'t> G<'t> {
         let o = self.player(p)?;
         (!self.is_ally(&o) && !o.observer()).then_some(o)
     }
-    fn tree(&self) -> Option<TechTreeView<'t>> {
-        self.me.tech_tree()
+    fn tree(&self) -> Option<crate::ids::TechTreeId> {
+        self.me.tech_tree_id()
     }
     /// The active goal's (`GetLoadGoal`) kind and its target (`which`: 0 the gathered resource, 1 the attacked unit,
     /// 2 the built one) when the kind is `kind`
@@ -1007,7 +1007,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
                 if crate::tech::tree::is_epoch_id(id, epochs) {
                     continue;
                 }
-                let data = store.tree_get(tree.tree_id(), id).and_then(|node| store.node_data(node));
+                let data = store.tree_get(tree, id).and_then(|node| store.node_data(node));
                 if let Some(data) = data.filter(|data| data.fields.mMakesUnit) {
                     *in_production.entry(data.fields.mUnitClass).or_default() += 1;
                 }
@@ -1133,7 +1133,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
         }
         v.enemies.push(Enemy {
             player: p as i32,
-            epoch: o.tech_tree().map_or(0, |t| t.current_epoch() as i32),
+            epoch: o.epoch_for(g.world_owner()).unwrap_or(0),
             seen_army: s.seen_army[p as usize],
             seen_strength: s.seen_strength[p as usize],
             last_seen: s.last_seen[p as usize] as i32,
@@ -1265,7 +1265,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
             .inspect(|world| {
                 crate::cp::Owner::Player(me.0).select_in(world).map(|player| {
                     let store = world.tech();
-                    let tree = store.tree_fields(tr.tree_id());
+                    let tree = store.tree_fields(*tr);
                     let next = current + 1;
                     let count = tree.epochs().len() as i64;
                     let (first, second) = if next < epochs && i64::from(next) < count && current < epoch_end {
@@ -1280,7 +1280,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
                     };
                     let price = |id| {
                         let tech = store.node_data(id).map_or(-1, |d| d.fields.mID as i32);
-                        let node = store.tree_get(tr.tree_id(), tech)?;
+                        let node = store.tree_get(*tr, tech)?;
                         Some(Price::prepare(world, player, node, TYPE_TOWN_CENTER as i32))
                     };
                     let missing = first.map(|id| {
@@ -1293,7 +1293,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
                     for (id, class) in world.classes() {
                         let c = id.index() as i32;
                         let class = ClassView::from_class(class);
-                        let Some(node) = store.tree_get(tr.tree_id(), class.technology() as i32) else { continue };
+                        let Some(node) = store.tree_get(*tr, class.technology() as i32) else { continue };
                         let Some(data) = store.node_data(node) else {
                             continue;
                         };
@@ -1715,7 +1715,7 @@ pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me
         let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
         let now_doing = doing(&g, &c);
         let distance = town_distance(g.world_owner(), me, x, y);
-        let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
+        let epoch = g.me.epoch_for(g.world_owner()).unwrap_or(-1);
         let unit_id = u.id() as i32;
         let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
             let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
@@ -2114,7 +2114,7 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
     let (saved, id, view) = {
         let Some(g) = G::new(scripts.owner, scripts.world, me) else { return };
         let id = g.id();
-        with_next_mut(me, |s| s.note_epoch(g.tree().map_or(0, |t| t.current_epoch() as i32), time));
+        with_next_mut(me, |s| s.note_epoch(g.me.epoch_for(g.world_owner()).unwrap_or(0), time));
         let can_gather = g.me.player().computer().is_some_and(|cp| cp.fields.mCanGather);
         if can_gather {
             reflex::flee_raids(&g);

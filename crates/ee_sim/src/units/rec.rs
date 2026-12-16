@@ -233,11 +233,6 @@ pub(crate) fn stats_view<'t>(t: &'t RecordRead, stats: u64) -> Option<crate::wor
     }
 }
 
-/// Safe view of a live tech node handle (returns `None` when `node == 0`).
-pub(crate) fn node_view<'t>(t: &'t RecordRead, node: u64) -> Option<crate::world::tech_view::NodeView<'t>> {
-    crate::world::tech_view::NodeView::of(t, node)
-}
-
 /// Runs `f` on a live `TileView` (returns `None` when `tile == 0`).
 pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>) -> R) -> Option<R> {
     RecordRead::scope(|t| tile_view(t, tile).map(f))
@@ -305,11 +300,6 @@ pub(crate) fn with_group<R>(group: u64, f: impl FnOnce(crate::world::GroupView<'
 /// Runs `f` on a live `StatsView` (returns `None` when `stats == 0`).
 pub(crate) fn with_stats<R>(stats: u64, f: impl FnOnce(crate::world::view::StatsView<'_>) -> R) -> Option<R> {
     RecordRead::scope(|t| stats_view(t, stats).map(f))
-}
-
-/// Runs `f` on a live `NodeView` (returns `None` when `node == 0`).
-pub(crate) fn with_node<R>(node: u64, f: impl FnOnce(crate::world::tech_view::NodeView<'_>) -> R) -> Option<R> {
-    RecordRead::scope(|t| node_view(t, node).map(f))
 }
 
 /// The last installed map can differ from the game's RTS map in the editor.

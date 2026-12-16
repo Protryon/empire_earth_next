@@ -804,17 +804,6 @@ pub trait UcHost {
             self.set_unit_hit_points(unit, max as i32);
         }
     }
-    fn farm_type(&mut self, player: u64) -> u32 {
-        #[cfg(not(test))]
-        {
-            crate::units::uc_host_fwd::farm_type(player)
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected farm_type {player:?}")
-        }
-    }
-
     fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
         #[cfg(not(test))]
         {

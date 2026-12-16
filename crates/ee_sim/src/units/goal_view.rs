@@ -44,7 +44,7 @@ pub(crate) fn goal_view_in(
             GoalOp::FindAction => Query::FindAction(i0 as i32).live_in(owner, a).unwrap_or(0),
             GoalOp::InteriorTile => Query::InteriorTile(i0 as i32, io.i[1] as i32).live_in(owner, a).unwrap_or(0),
             GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
-            GoalOp::PlayerHasTech => crate::units::rec::with_player(a, |p| i64::from(p.tech_tree().is_some()))?,
+            GoalOp::PlayerHasTech => crate::units::rec::with_player(a, |p| i64::from(p.tech_tree_id().is_some()))?,
             GoalOp::SetWorkTimer => {
                 EditTarget::Direct(a)
                     .edit(&mut super::eu_more::Game::for_owner(owner), UnitEdit::WorkTimer(i0 as i32))?;

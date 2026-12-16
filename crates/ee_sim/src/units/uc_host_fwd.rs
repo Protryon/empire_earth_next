@@ -37,18 +37,14 @@ fn read_class<R>(class: u64, f: impl FnOnce(&ClassView<'_>) -> R) -> Option<R> {
     crate::units::uu_host::class_read(class, |k| Some(f(&k)))
 }
 
-/// Runs `f` on a live `PlayerView` (None when `player == 0`).
-fn read_player<R>(player: u64, f: impl FnOnce(&crate::world::view::PlayerView<'_>) -> R) -> Option<R> {
-    if player == 0 {
-        return None;
-    }
-    crate::units::uu_host::player_read(player, |p| Some(f(&p)))
-}
-
-/// `player->mTechnologies->Get(id)`'s answer `f` (None: no player, tree or node)
-pub(super) fn farm_type(player: u64) -> u32 {
-    let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;
-    match tech_node(player, robotic, |n| n.researched()) {
+/// Resolve the robotic farm upgrade in the session that owns the placement.
+pub(super) fn farm_type(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u32 {
+    let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i32;
+    match owner.inspect(|world| {
+        let tree = world.player_by_handle(player)?.objects.mTechnologies?;
+        let node = world.tech().tree_get(tree, robotic)?;
+        Some(world.tech().fields(node).mIsResearched)
+    }) {
         Some(true) => 0x33a,
         Some(false) => 0x2a,
         None => 0,
@@ -63,10 +59,6 @@ pub(super) fn farm_owner(owner: &dyn crate::world::game_hooks::GameWorld, player
     });
     let ok = crate::units::player_kind::can_produce(owner, player, (tech? as i32, 0x20, 1), false, 3, None);
     ok.then_some(id)
-}
-
-fn tech_node<R>(player: u64, id: i64, f: impl FnOnce(&crate::world::tech_view::NodeView<'_>) -> R) -> Option<R> {
-    read_player(player, |p| p.tech_tree()?.node(id).map(|n| f(&n))).flatten()
 }
 
 struct TechnologyClass(i32);

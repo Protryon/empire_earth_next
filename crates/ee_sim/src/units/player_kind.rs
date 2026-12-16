@@ -84,10 +84,10 @@ pub fn own_can_produce(
 }
 
 /// `EEPlayer::Pay`.
-pub fn own_pay(p: u64, tech: u64, unit_type: i32, fraction: f32) {
+pub fn own_pay(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, tech: u64, unit_type: i32, fraction: f32) {
     #[cfg(not(test))]
     if let Some(refs) = crate::units::player::refs_of(p) {
-        refs.economy(|e| e.pay(tech, unit_type, fraction));
+        refs.economy(|e| e.pay(owner, tech, unit_type, fraction));
     }
 }
 
@@ -338,7 +338,7 @@ pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u
     if computer_in(owner, player) {
         cp::pay_in(owner, player, (tech, unit_type, fraction));
     } else {
-        own_pay(player, tech, unit_type, fraction);
+        own_pay(owner, player, tech, unit_type, fraction);
     }
 }
 

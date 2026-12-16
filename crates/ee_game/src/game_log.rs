@@ -128,7 +128,7 @@ fn close(l: &mut Writer<'_>) {
 }
 
 fn epoch_of(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView) -> i64 {
-    p.tech_tree().map_or(-1, |t| owner.inspect(|world| t.current_epoch_in(world)))
+    i64::from(p.epoch_for(owner).unwrap_or(-1))
 }
 
 /// The player's civilization's name (`mCivilization.GetName()`).

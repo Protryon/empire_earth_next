@@ -84,9 +84,7 @@ fn tree_and_nodes() {
         assert_eq!((d.unit_classes().len(), d.unit_class(0), d.unit_class(1), d.unit_class(2)), (2, 0x20, 0x41, 0x20));
         assert!(d.contains_class(0x41) && !d.contains_class(0x99));
         assert_eq!(n.data().unwrap().mCosts[2], 150);
-        RecordRead::scope(|t| {
-            assert_eq!(NodeView::of(t, n.handle()).map(|v| v.node_id()), Some(a));
-        });
+        assert_eq!(TechNodeId::from_raw(n.handle()), Some(a));
         assert!(tv.node(1001).unwrap().researched());
         assert!(tv.node(5000).is_none());
     }
@@ -103,16 +101,14 @@ fn no_tree_no_data() {
     let bare = world.tech_mut().new_node(false);
     let p = PlayerView::from_world(&world, slot).unwrap();
     assert!(p.tech_tree_in(&world).is_none());
-    assert!(p.tech_tree().is_none());
+    assert!(p.tech_tree_id().is_none());
     let n = NodeView::from_world(&world, bare);
     assert!(n.data().is_none());
     assert_eq!(n.id(), -1);
     let d = world.tech().node_data(n.node_id());
     assert_eq!(d.map_or(0, |data| data.unit_classes().len()), 0);
     assert_eq!(d.map_or(0, |data| data.unit_class(0)), 0);
-    RecordRead::scope(|t| {
-        assert!(NodeView::of(t, 0).is_none());
-    });
+    assert!(TechNodeId::from_raw(0).is_none());
 }
 
 #[test]

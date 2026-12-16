@@ -522,6 +522,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
 }
 
 pub trait FarmHost: UcCreateRust + PlacementHost {
+    fn farm_type(&mut self, player: u64) -> u32;
     fn block_takes(&mut self, player: u64, unit_type: i32, at: [i32; 2], size: i32) -> bool;
     fn farm_owner(&mut self, player: u64, class: u64) -> Option<u32>;
 }
@@ -1021,6 +1022,9 @@ pub mod game {
     }
 
     impl FarmHost for crate::units::uc_body::game::SessionGame<'_> {
+        fn farm_type(&mut self, player: u64) -> u32 {
+            crate::units::uc_host_fwd::farm_type(self.records.owner, player)
+        }
         fn block_takes(&mut self, player: u64, unit_type: i32, at: [i32; 2], size: i32) -> bool {
             crate::units::uu_ffi::block_takes_in(self.records.owner, player, unit_type, at, [size; 2])
         }

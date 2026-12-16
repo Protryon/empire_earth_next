@@ -1,32 +1,17 @@
 //! Store-backed views of a player’s tech tree, epochs, nodes and computer-player fields.
 #![allow(clippy::unnecessary_cast)]
 
-use std::marker::PhantomData;
-
 use crate::cp::fields::EeCpFields;
 use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 use crate::tech::store;
-use crate::world::view::{PlayerView, Record, RecordRead};
-
-#[cfg(not(test))]
-#[track_caller]
-fn fallback_read<R>(f: impl FnOnce(&store::TechStore) -> R) -> R {
-    store::with_in(&crate::astar::world_view::RegisteredWorld, |s, _| f(s))
-}
-
-#[cfg(test)]
-#[track_caller]
-fn fallback_read<R>(f: impl FnOnce(&store::TechStore) -> R) -> R {
-    store::with(|s, _| f(s))
-}
+use crate::world::view::{PlayerView, Record};
 
 /// A player's tech tree: its id in the world's tech store.
 #[derive(Clone, Copy)]
 pub struct TechTreeView<'t> {
     id: TechTreeId,
-    store: Option<&'t store::TechStore>,
-    _t: PhantomData<&'t RecordRead>,
+    store: &'t store::TechStore,
 }
 
 /// A node of a tech tree (an `EETechTreeNode*`; an epoch is one too): its id in the world's tech store, read
@@ -34,21 +19,24 @@ pub struct TechTreeView<'t> {
 #[derive(Clone, Copy)]
 pub struct NodeView<'t> {
     id: TechNodeId,
-    store: Option<&'t store::TechStore>,
-    _t: PhantomData<&'t RecordRead>,
+    store: &'t store::TechStore,
 }
 
 impl<'t> PlayerView<'t> {
-    /// `mTechnologies` bound to `world`'s technology store.
-    pub fn tech_tree_in(&self, world: &'t crate::World) -> Option<TechTreeView<'t>> {
-        let id = self.player().objects.mTechnologies?;
-        Some(TechTreeView::from_world(world, id))
+    /// The player record stores the ID; resolving it requires the corresponding arena.
+    pub fn tech_tree_id(&self) -> Option<TechTreeId> {
+        self.player().objects.mTechnologies
     }
-    /// `mTechnologies` (None: the player has no tree yet)
-    pub fn tech_tree(&self) -> Option<TechTreeView<'t>> {
-        let id = self.player().objects.mTechnologies?;
-        Some(TechTreeView { id, store: self.store, _t: PhantomData })
+
+    pub fn tech_tree_in<'w>(&self, world: &'w crate::World) -> Option<TechTreeView<'w>> {
+        self.tech_tree_id().map(|id| TechTreeView::from_world(world, id))
     }
+
+    pub fn epoch_for(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<i32> {
+        let id = self.tech_tree_id()?;
+        Some(owner.inspect(|world| world.tech().tree_fields(id).mCurrentEpoch))
+    }
+
     /// The computer player's record (`EeCpFields`), when this player object is a computer player.
     pub fn computer_fields(&self) -> Record<'t, EeCpFields> {
         let cp = self.player().computer.as_ref().expect("ee_sim::world: player is not a computer player");
@@ -59,20 +47,11 @@ impl<'t> PlayerView<'t> {
 impl<'t> TechTreeView<'t> {
     /// The view of the tree `id` in `store`.
     pub fn from_store(store: &'t store::TechStore, id: TechTreeId) -> Self {
-        TechTreeView { id, store: Some(store), _t: PhantomData }
+        TechTreeView { id, store }
     }
     /// The view of the tree `id` in `world`.
     pub fn from_world(world: &'t crate::World, id: TechTreeId) -> Self {
         Self::from_store(world.tech(), id)
-    }
-    /// The view of the tree `id`.
-    pub fn of_id(token: &'t RecordRead, id: TechTreeId) -> Self {
-        let _ = token;
-        TechTreeView { id, store: None, _t: PhantomData }
-    }
-    /// The view of the tree `handle` ([`TechTreeId::to_raw`]; None for 0).
-    pub fn of(token: &'t RecordRead, handle: u64) -> Option<Self> {
-        TechTreeId::from_raw(handle).map(|id| Self::of_id(token, id))
     }
     /// The tree's id in the world's tech store.
     pub fn tree_id(&self) -> TechTreeId {
@@ -87,10 +66,7 @@ impl<'t> TechTreeView<'t> {
     }
     /// Reads the tree's record (`EeTechTreeFields`) in a short window.
     pub fn with_fields<R>(&self, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
-        match self.store {
-            Some(s) => f(s.tree_fields(self.id)),
-            None => fallback_read(|s| f(s.tree_fields(self.id))),
-        }
+        f(self.store.tree_fields(self.id))
     }
     /// `mCurrentEpoch` in `world`.
     pub fn current_epoch_in(&self, world: &crate::World) -> i64 {
@@ -106,31 +82,18 @@ impl<'t> TechTreeView<'t> {
     }
 
     pub fn node(&self, id: i64) -> Option<NodeView<'t>> {
-        let found = match self.store {
-            Some(s) => s.tree_get(self.id, id as i32),
-            None => fallback_read(|s| s.tree_get(self.id, id as i32)),
-        };
-        found.map(|id| NodeView { id, store: self.store, _t: PhantomData })
+        self.store.tree_get(self.id, id as i32).map(|id| NodeView::from_store(self.store, id))
     }
 }
 
 impl<'t> NodeView<'t> {
     /// The view of the node `id` in `store`.
     pub fn from_store(store: &'t store::TechStore, id: TechNodeId) -> Self {
-        NodeView { id, store: Some(store), _t: PhantomData }
+        NodeView { id, store }
     }
     /// The view of the node `id` in `world`.
     pub fn from_world(world: &'t crate::World, id: TechNodeId) -> Self {
         Self::from_store(world.tech(), id)
-    }
-    /// The view of the node `id`.
-    pub fn of_id(token: &'t RecordRead, id: TechNodeId) -> Self {
-        let _ = token;
-        NodeView { id, store: None, _t: PhantomData }
-    }
-    /// The view of the node a host call names by its handle ([`TechNodeId::to_raw`]; None for 0).
-    pub fn of(token: &'t RecordRead, handle: u64) -> Option<Self> {
-        TechNodeId::from_raw(handle).map(|id| Self::of_id(token, id))
     }
     /// The node's id in the world's tech store.
     pub fn node_id(&self) -> TechNodeId {
@@ -146,10 +109,7 @@ impl<'t> NodeView<'t> {
     }
     /// The node's record (`EeTechNodeFields`, a copy)
     pub fn fields(&self) -> EeTechNodeFields {
-        match self.store {
-            Some(s) => *s.fields(self.id),
-            None => fallback_read(|s| *s.fields(self.id)),
-        }
+        *self.store.fields(self.id)
     }
     /// `mData`'s record (`EeTechNodeDataFields`, a copy) in `world`.
     pub fn data_in(&self, world: &crate::World) -> Option<EeTechNodeDataFields> {
@@ -157,10 +117,7 @@ impl<'t> NodeView<'t> {
     }
     /// `mData`'s record (`EeTechNodeDataFields`, a copy; None while the node has no data)
     pub fn data(&self) -> Option<EeTechNodeDataFields> {
-        match self.store {
-            Some(s) => s.node_data(self.id).map(|d| d.fields),
-            None => fallback_read(|s| s.node_data(self.id).map(|d| d.fields)),
-        }
+        self.store.node_data(self.id).map(|d| d.fields)
     }
     /// `mData->mID` (-1 without data)
     pub fn id(&self) -> i64 {

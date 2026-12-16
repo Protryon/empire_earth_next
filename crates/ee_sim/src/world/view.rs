@@ -1220,30 +1220,26 @@ impl<'t> GroupView<'t> {
 #[derive(Clone, Copy)]
 pub struct PlayerView<'t> {
     object: usize,
-    pub(super) store: Option<&'t crate::tech::store::TechStore>,
     _t: PhantomData<&'t RecordRead>,
 }
 
 impl<'t> PlayerView<'t> {
     fn at(object: usize) -> Option<Self> {
-        (object != 0).then_some(PlayerView { object, store: None, _t: PhantomData })
+        (object != 0).then_some(PlayerView { object, _t: PhantomData })
     }
     /// Safe view of a borrowed [`Player`](crate::world::player::Player).
     pub fn from_player(player: &'t crate::world::player::Player) -> Self {
-        PlayerView { object: player.as_handle() as usize, store: None, _t: PhantomData }
-    }
-    fn from_world_player(world: &'t crate::World, player: &'t crate::world::player::Player) -> Self {
-        PlayerView { object: player.as_handle() as usize, store: Some(world.tech()), _t: PhantomData }
+        PlayerView { object: player.as_handle() as usize, _t: PhantomData }
     }
     /// Safe view of a player in `world` by its typed [`crate::ids::PlayerId`].
     pub fn from_world(world: &'t crate::World, id: crate::ids::PlayerId) -> Option<Self> {
-        world.player(id).map(|player| Self::from_world_player(world, player))
+        world.player(id).map(Self::from_player)
     }
     /// Resolve a published slot while a save is being loaded. Prefer an installed
     /// player, then validate the staged handle against the world's live players.
     pub fn from_slot_in(world: &'t crate::World, id: crate::ids::PlayerId) -> Option<Self> {
         let player = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)))?;
-        Some(Self::from_world_player(world, player))
+        Some(Self::from_player(player))
     }
     /// Safe view of a player in `world` by its handle (`None` for 0 or an unknown handle).
     pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {

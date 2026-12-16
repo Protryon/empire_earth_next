@@ -16,14 +16,6 @@ use crate::units::goal_obj::invoke;
 use crate::units::rec::with_unit;
 use crate::units::uc_body::UnitEdit;
 
-/// Player handles also cover players still under construction or destruction.
-pub(crate) fn player_view<'t>(
-    t: &'t crate::world::RecordRead,
-    player: u64,
-) -> Option<crate::world::view::PlayerView<'t>> {
-    crate::units::rec::player_view(t, player)
-}
-
 pub(crate) use crate::units::rec::with_unit_and_class;
 
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
@@ -238,13 +230,6 @@ pub(crate) fn player_id_of(player: u64) -> u32 {
     with_player(player, |pl| pl.raw_id()).unwrap_or(0)
 }
 
-/// `player->GetTechTree()->Get(id)` (0 for none).
-pub(crate) fn tech_node_ptr(player: u64, id: i64) -> u64 {
-    crate::world::RecordRead::scope(|t| {
-        player_view(t, player).and_then(|pl| pl.tech_tree()).and_then(|tt| tt.node(id)).map_or(0, |n| n.handle())
-    })
-}
-
 /// Charge the player for the class technology (shared by the UB and world statements).
 pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
     let tech_id = (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| {
@@ -254,7 +239,12 @@ pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player:
 }
 
 pub(super) fn pay_class_tech(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech_id: i64) {
-    let node = tech_node_ptr(player, tech_id);
+    let node = owner
+        .inspect(|world| {
+            let tree = world.player_by_handle(player)?.objects.mTechnologies?;
+            world.tech().tree_get(tree, tech_id as i32)
+        })
+        .map_or(0, crate::ids::TechNodeId::to_raw);
     crate::units::player_kind::pay(owner, player, node, 0x20, 1.);
 }
 
