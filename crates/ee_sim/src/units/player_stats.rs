@@ -309,6 +309,11 @@ impl PlayerSeries {
     pub fn raise(self, amount: i32) {
         self.write(SeriesChange::Raise(amount as u32));
     }
+
+    pub(super) fn raise_in(self, world: &mut crate::World, amount: i32) {
+        use super::player_native::PlayerMutation;
+        Record { series: self, change: SeriesChange::Raise(amount as u32) }.apply_in(world);
+    }
     pub fn lower(self, amount: i32) {
         self.write(SeriesChange::Lower(amount as u32));
     }
