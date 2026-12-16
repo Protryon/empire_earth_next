@@ -37,13 +37,7 @@ use ee_sim::tech::area_records::AreaRecords;
 
 /// `EEContagionHelperAddUnit(helper, unit, true)`: the unit joins the helper's list, the functors told.
 fn helper_add_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, id: i32, unit: P) {
-    ee_sim::tech::contagion_store::with_helper(owner, id, |helper| {
-        helper.expect("active contagion").add_unit(
-            &mut crate::gamecpp::calamity_io::contagion(owner),
-            unit as u64,
-            true,
-        );
-    });
+    ee_sim::tech::contagion_store::add_target(&mut crate::gamecpp::calamity_io::contagion(owner), id, unit as u64);
 }
 
 /// The calamity classes (`EECalamityEnum`, ee/EECalamityManager.h).
@@ -1237,18 +1231,18 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::CasterHandle => out.key = caster(c) as u64,
         C::WorldHandle => out.key = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as u64,
         C::HelperUpdate => {
-            ee_sim::tech::contagion_store::with_helper(r.owner, call.index as i32, |helper| {
-                capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, helper.is_some() as i64, 0.0, 0.0);
-                if let Some(helper) = helper {
-                    crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
-                        r.owner,
-                        r.recording,
-                        r.random,
-                        helper,
-                        call.x,
-                    );
-                }
-            });
+            let helper = ee_sim::tech::contagion_store::ActiveHelper::begin(r.owner, call.index as i32);
+            capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, helper.is_some() as i64, 0.0, 0.0);
+            if let Some(mut active) = helper {
+                crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
+                    r.owner,
+                    r.recording,
+                    r.random,
+                    &mut active.helper,
+                    call.x,
+                );
+                active.finish();
+            }
         }
         C::Sound => {
             let sound = ch(host).sounds[(call.index != 0) as usize];
