@@ -768,10 +768,9 @@ pub(crate) trait ShotHost: WorldHost {
     fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult;
     fn launch_stored(&mut self, unit: u64);
 
-    fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool);
     fn idle(&mut self, unit: u64);
-    fn shot_plan(&mut self, unit: u64) -> ShotPlan;
+    fn aim(&mut self, unit: u64) -> (u64, [f32; 3], ShotPlan);
     fn show(&mut self, unit: u64, effect: ShotVisual);
     fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>);
 }
@@ -806,11 +805,6 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
             unit,
         );
     }
-    fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
-        let mut point = [0.; 3];
-        let target = crate::combat::cg_query::find_drop_location_for(self.action_session(), unit, 0, &mut point);
-        (target, point)
-    }
     fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool) {
         let game = &mut crate::units::uc_body::game::Game::for_owner(self.action_session());
         if turret {
@@ -828,9 +822,9 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         );
     }
 
-    fn shot_plan(&mut self, unit: u64) -> ShotPlan {
+    fn aim(&mut self, unit: u64) -> (u64, [f32; 3], ShotPlan) {
         let class = self.combat_class();
-        self.read_records(|w| {
+        super::leaves::DropPlan::aim(self, unit, 0, |w| {
             let class = super::cg_view::shot_class(w, class);
             let record = super::store::unit_of_in(w, unit).unwrap_or_default();
             let check_line = !class.projectile
@@ -908,8 +902,7 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
         return;
     };
     let mut done = false;
-    let (mut target, point) = h.drop_location(unit);
-    let ShotPlan { class, check_line, unit_type, special, turret } = h.shot_plan(unit);
+    let (mut target, point, ShotPlan { class, check_line, unit_type, special, turret }) = h.aim(unit);
     if !class.projectile {
         let obstacle = if check_line && target != 0 { h.obstruction(unit, target) } else { None };
         match obstacle {

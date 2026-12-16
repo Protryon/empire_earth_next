@@ -2009,7 +2009,7 @@ pub mod game {
     }
 
     /// Resolve the launch point, continent and destination in gameplay order. The
-    /// pitch evaluation may re-enter the simulation, so read the wall flags afterwards.
+    /// location goal may re-enter the simulation before we sample flight parameters.
     pub(crate) fn can_ballistic_hit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
         use crate::units::{uu_fill, uu_line};
         let mut line = uu_line::game::Game::for_owner(owner);
@@ -2028,23 +2028,17 @@ pub mod game {
         if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(owner), unit, target) {
             return false;
         }
-        let mut drop = [0.; 3];
-        crate::combat::cg_query::find_drop_location_for(owner, unit, target, &mut drop);
         use uu_line::LfHost;
-        let (input, capture) = line.read_line(|world| {
-            let stats = rec::unit_in(world, unit).map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats));
-            (uu_fill::ballistic_input(world, unit, stats, tag, drop), line.active_capture(world))
+        let (_, drop, (arc, capture)) = crate::combat::cg_context::with_stored_query_for(owner, unit, 0, |h| {
+            crate::combat::leaves::DropPlan::aim(h, unit, target, |world| {
+                let stats = rec::unit_in(world, unit).map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+                (uu_fill::ArcParameters::read(world, unit, stats), line.active_capture(world))
+            })
         });
-        if !uu_fill::resolve_ballistic(line, input, capture).0 {
-            return false;
-        }
-        let over = rec::with_unit_and_class_in(owner, unit, |w, u, c| {
-            c.is_some_and(|c| c.fields.mShootsHigh)
-                || w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))
-                    .is_some_and(|s| s.fields.mCanFireOverWalls)
-        })
-        .unwrap_or(false);
-        over || !uu_line::line_blocked_for(owner, unit, target)
+        // The live pitch recorder writes bytes only. No gameplay callback
+        // intervenes between sampling the arc and using its wall flags.
+        uu_fill::resolve_ballistic(line, arc.input(tag, drop), capture).0
+            && (arc.clears_walls || !uu_line::line_blocked_for(owner, unit, target))
     }
 
     pub(crate) fn can_priest_convert(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {

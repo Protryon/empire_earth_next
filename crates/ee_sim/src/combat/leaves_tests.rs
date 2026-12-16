@@ -696,3 +696,16 @@ fn the_hit_distance_measures_to_the_drop_point_or_a_melee_targets_position() {
     assert_eq!(hit_distance_squared(&mut w, 3.0, 0.0, positions), 16.0);
     assert!(w.captures.iter().all(|c| c.0 == u32::from_le_bytes(*b"CBHD")));
 }
+
+#[test]
+fn shot_prediction_defers_the_shooter_read_only_for_a_goal_callback() {
+    let world = crate::World::new();
+    let mut host = World::default();
+    let mut h = Stored::with_world(&mut host, &world);
+    let (plan, sample) = DropPlan::predict(&mut h, UNIT, 0, |_| panic!("location goal must resolve first"));
+    assert!(matches!(plan, DropPlan::Goal(_)));
+    assert!(sample.is_none());
+    let (_, _, sample) = DropPlan::aim(&mut h, UNIT, TARGET, |_| 12);
+    assert_eq!(sample, 12);
+    assert_eq!(host.log, vec![Capture]);
+}

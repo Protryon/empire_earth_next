@@ -674,7 +674,7 @@ pub(super) fn drop_input_in(
 /// A location goal can reenter the world. An attack target, its model,
 /// and its capture ID instead belong to the same borrowed prediction.
 #[derive(Clone, Copy)]
-pub(super) enum DropPlan {
+pub(crate) enum DropPlan {
     Goal(u64),
     Target { target: u64, id: i32, input: EeCombatDropIn },
 }
@@ -714,6 +714,36 @@ impl DropPlan {
         let offset = None;
         let input = drop_input_in(world, target, complex, offset);
         Self::Target { target, id: row.id as i32, input }
+    }
+
+    /// An explicit target and a unit attack goal are pure predictions. A
+    /// location goal can run gameplay, so defer reading the shooter's state.
+    fn predict<R>(
+        h: &mut Stored<'_, impl WorldHost>,
+        unit: u64,
+        target: u64,
+        source: impl FnOnce(&crate::World) -> R,
+    ) -> (Self, Option<R>) {
+        h.read_records(|w| {
+            let plan = Self::read(w, unit, target);
+            let sample = match plan {
+                Self::Target { .. } => Some(source(w)),
+                Self::Goal(_) => None,
+            };
+            (plan, sample)
+        })
+    }
+
+    pub(crate) fn aim<R>(
+        h: &mut Stored<'_, impl WorldHost>,
+        unit: u64,
+        target: u64,
+        source: impl Fn(&crate::World) -> R,
+    ) -> (u64, [f32; 3], R) {
+        let (plan, sample) = Self::predict(h, unit, target, &source);
+        let (victim, point) = plan.resolve(h);
+        let sample = sample.unwrap_or_else(|| h.read_records(source));
+        (victim, [point.x, point.y, point.z], sample)
     }
 
     fn resolve(self, h: &mut impl WorldHost) -> (u64, Ge3DPoint) {
@@ -788,7 +818,7 @@ pub fn host_find_drop_location(
 ) -> u64 {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
-    let plan = h.read_records(|w| DropPlan::read(w, unit, target));
+    let (plan, _) = DropPlan::predict(h, unit, target, |_| ());
     let (target, location) = plan.resolve(h);
     *point = [location.x, location.y, location.z];
     target
