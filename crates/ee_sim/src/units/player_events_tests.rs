@@ -253,11 +253,13 @@ impl GameWorld for AddingOwner {
                 let owner: &dyn GameWorld = self;
                 let slot = crate::ids::PlayerId::new(1).unwrap();
                 let player = owner.inspect(|w| w.player_handle(slot));
-                player_add_from(owner, player, (80, 80), NONE, 3, -1).expect("a live player");
+                for tile in [(80, 80), (120, 120)] {
+                    player_add_from(owner, player, tile, NONE, 3, -1).expect("a live player");
+                }
                 assert_eq!(
                     owner.inspect(|w| w.player(slot).unwrap().events.deferred.as_ref().map(Vec::len)),
-                    Some(1),
-                    "the nested event is pending while the list is out"
+                    Some(2),
+                    "the nested events are pending while the list is out"
                 );
             }
         }
@@ -295,7 +297,7 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     };
     assert_eq!(tiles(), [(1, 1)]);
     player_add(owner, p, (40, 40), 3, 0, -1, false).unwrap();
-    assert_eq!(tiles(), [(80, 80), (40, 40), (1, 1)]);
+    assert_eq!(tiles(), [(120, 120), (80, 80), (40, 40), (1, 1)]);
     // the list's own operations run with the list out of the World as well
     clear(owner, p, true).unwrap();
     assert_eq!(tiles(), []);
@@ -320,6 +322,35 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
             PlayerAlert::Close(channel),
         ]
     );
+}
+
+#[test]
+fn alert_outputs_release_individually_and_cannot_replace_a_new_channel() {
+    use crate::world::outputs::Output;
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.events = EeUnitsPlayerEventList::new(&mut world);
+    let channel = player.events.channel.unwrap();
+    let owner = world.register_unplaced_player(player);
+    world.take_outputs();
+    let add = DeferredAdd { tile: (1, 2), from: NONE, kind: 3, player: 0, text: -1, force: true };
+    let mut batch = Batch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..Batch::default() };
+    for alert in [
+        PlayerAlert::StopPing,
+        PlayerAlert::PlayIfIdle { channel, sound: AlertSound::Flare },
+        PlayerAlert::Ping { x: 1, y: 2 },
+    ] {
+        assert!(matches!(batch.advance(&mut world), Some(Boundary::Alert)));
+        assert_eq!(world.take_outputs().unwrap(), [Output::PlayerAlert(alert)]);
+        assert!(world.player_by_handle(owner).unwrap().events.deferred.is_some());
+    }
+    let replacement = EeUnitsPlayerEventList::new(&mut world);
+    let new_channel = replacement.channel;
+    world.player_by_handle_mut(owner).unwrap().events = replacement;
+    assert!(batch.advance(&mut world).is_none());
+    let list = &world.player_by_handle(owner).unwrap().events;
+    assert_eq!(list.channel, new_channel);
+    assert!(list.events.as_ref().unwrap().events.is_empty());
 }
 
 #[test]
@@ -458,6 +489,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
         player.rts.mPlayerID = id as _;
         player.saved.mSharedLOS = true;
         player.saved.mEnemies.fill(0);
+        player.events.events = Some(Box::default());
         let handle = player.as_handle();
         world.set_player(PlayerId::new(id).unwrap(), player);
         handle
@@ -468,8 +500,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     header.rts.mPlayers[2] = ally as *mut _;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let store = WorldStore::new(world);
-    let mut host = LiveEvents { session: &store, player: ally, channel: None };
-    let mut list = EeUnitsPlayerEvents::default();
+
     let counts = || {
         store.inspect(|world| {
             (
@@ -478,17 +509,17 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
             )
         })
     };
-    list.add(&mut host, (1, 1), (4, 3), 1, -1, false);
+    player_add_from(&store, ally, (1, 1), (4, 3), 1, -1).unwrap();
     assert_eq!(counts(), (2, 0));
-    list.tick(&mut host, 4999.0);
+    tick(&store, ally, 4999.0);
     assert_eq!(counts(), (2, 0));
-    list.tick(&mut host, 2.0);
+    tick(&store, ally, 2.0);
     assert_eq!(counts(), (1, 0));
-    list.clear(&mut host);
+    clear(&store, ally, true).unwrap();
     assert_eq!(counts(), (1, 0));
 
     store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mSharedLOS = false);
-    list.add(&mut host, (1, 1), (4, 3), 1, -1, false);
+    player_add_from(&store, ally, (1, 1), (4, 3), 1, -1).unwrap();
     assert_eq!(counts(), (1, 0));
     assert!(store.update(crate::World::take_outputs).is_none());
 }
