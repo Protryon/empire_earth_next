@@ -82,19 +82,16 @@ pub(super) fn debit_stock(world: &mut crate::World, player: u64, index: i32, amo
 }
 
 /// `EEPlayer::CanProduce`.
-pub fn own_can_produce(
+#[cfg(not(test))]
+pub(crate) fn approved_production(
     owner: &dyn crate::world::game_hooks::GameWorld,
     p: u64,
     order: (i32, i32, i32),
     check: bool,
     wonder: i32,
     reason: Option<&mut ee_base::ustring::UWideString>,
-) -> bool {
-    #[cfg(not(test))]
-    return crate::units::player::refs_of(owner, p)
-        .is_some_and(|refs| refs.economy(|e| e.can_produce(order, check, wonder, reason)));
-    #[cfg(test)]
-    false
+) -> Option<i32> {
+    crate::units::player::refs_of(owner, p)?.economy(|e| e.approved_production(order, check, wonder, reason))
 }
 
 /// `EEPlayer::Pay`.
@@ -219,7 +216,7 @@ pub fn can_produce(
     if let Some(cp) = cp::Cp::controller(owner, p) {
         cp::can_produce(cp, tech_cls_cnt, check_cost, wonder_mode, reason)
     } else {
-        own_can_produce(owner, p, tech_cls_cnt, check_cost, wonder_mode, reason)
+        approved_production(owner, p, tech_cls_cnt, check_cost, wonder_mode, reason).is_some()
     }
 }
 

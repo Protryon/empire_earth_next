@@ -161,17 +161,24 @@ pub struct Economy<'a, 'p, H: PlayerHost + ?Sized, E: EconHost + ?Sized> {
     e: &'a mut E,
 }
 impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
-    pub fn can_produce(
+    pub fn approved_production(
         self,
         (tech, class, count): (i32, i32, i32),
         check: bool,
         wonder: i32,
         text: Option<&mut UWideString>,
-    ) -> bool {
+    ) -> Option<i32> {
         let s = Decision::new(self.e);
         let mut why = None;
-        let ok = self.p.can_produce((tech, class, count), check, wonder, &mut why);
-        s.explain(Trace::Produce, &[tech, class, count, check as i32, wonder, text.is_some() as i32], ok, text, why)
+        let approved = self.p.approved_production((tech, class, count), check, wonder, &mut why);
+        s.explain(
+            Trace::Produce,
+            &[tech, class, count, check as i32, wonder, text.is_some() as i32],
+            approved.is_some(),
+            text,
+            why,
+        );
+        approved
     }
     pub fn can_afford(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, order: (i32, i32)) -> bool {
         let s = Decision::new(self.e);

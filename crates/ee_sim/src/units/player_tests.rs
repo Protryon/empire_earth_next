@@ -291,42 +291,52 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     r.w.saved.borrow_mut().mPopulationCount = 9;
     // 2 + 9 > 0 + 10, and 9 == 10 - 1 but 11 > 10: over the limit
     let mut reason = None;
-    assert!(!r.p(|p| p.can_produce((1003, 0, 1), false, 3, &mut reason)));
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut reason)), None);
     assert_eq!(reason.take(), Some(Rejection::Population));
     assert_eq!(r.w.limit_checks, 3);
     assert!(r.w.hero_checks.is_empty());
     r.w.extra = 1;
     // the hero limit (1 hero of 1)
     r.w.log.clear();
-    assert!(!r.p(|p| p.can_produce((1003, 0, 1), false, 3, &mut reason)));
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut reason)), None);
     assert_eq!(reason.take(), Some(Rejection::HeroLimit));
     assert_eq!(r.w.limit_checks, 4);
-    assert!(!r.p(|p| p.can_produce((1003, 0, 1), true, 1, &mut None)));
-    assert!(!r.p(|p| p.can_produce((1003, 0, 1), true, 2, &mut None)));
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), true, 1, &mut None)), None);
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), true, 2, &mut None)), None);
     assert_eq!(r.w.hero_checks, [(true, true), (false, true), (true, false)]);
     assert!(r.w.log.is_empty());
     // no wonder mode: no hero test; the cost asked through the virtual CanAfford
     r.w.log.clear();
-    assert!(r.p(|p| p.can_produce((1003, 0, 1), true, 0, &mut reason)));
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), true, 0, &mut reason)), Some(0));
     assert_eq!(r.w.log, ["can afford"]);
     // a scenario game ignores the hero limit
     r.w.scenario = true;
-    assert!(r.p(|p| p.can_produce((1003, 0, 1), false, 3, &mut None)));
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), Some(0));
     r.w.scenario = false;
-    assert!(!r.p(|p| p.can_produce((1003, 0, 1), false, 3, &mut None)));
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
     // the teleporter: one
     r.w.classes[0].4 = true;
     r.fields.mNumTeleporters = 1;
-    assert!(!r.p(|p| p.can_produce((1003, 0, 1), false, 3, &mut None)));
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
     // an unavailable node or one without a unit class: no
     r.w.nodes[0].6 = false;
-    assert!(!r.p(|p| p.can_produce((1003, 0, 1), false, 3, &mut None)));
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
     r.w.nodes[0].6 = true;
     r.w.nodes[0].1 = false;
     // The listed producer has no class record. Presence alone suffices.
-    assert!(r.p(|p| p.can_produce((1003, 0, 1), false, 3, &mut None)));
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), Some(0));
     r.w.nodes[0].7.clear();
-    assert!(!r.p(|p| p.can_produce((1003, 0, 1), false, 3, &mut None)));
+    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
+}
+
+#[test]
+fn production_preserves_the_kind_for_the_computer_filter() {
+    let mut policy = World::default();
+    for kind in [0, 5, 12] {
+        let info = Node { kind, has_producer: true, ..Default::default() };
+        let candidate = Candidate::new(1, info, None, &Default::default(), &Default::default());
+        assert_eq!(candidate.check(&mut policy, None, 0, &mut None), Some(kind));
+    }
 }
 
 fn improving() -> Run {
