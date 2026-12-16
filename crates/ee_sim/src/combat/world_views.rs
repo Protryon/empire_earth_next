@@ -6,30 +6,6 @@ use crate::world::view::UnitView;
 #[cfg(not(test))]
 use ee_base::math::types::Ge3DPoint;
 
-/// Shared read access to the simulation [`crate::World`] at a `combat` boundary.
-pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    crate::scenario::world_views::read_world(f)
-}
-
-/// Exclusive write access to the simulation [`crate::World`] at a `combat` boundary.
-pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    crate::scenario::world_views::write_world(f)
-}
-
-pub(crate) fn inspect_or_global<R>(owner: Option<&dyn GameWorld>, f: impl FnOnce(&crate::World) -> R) -> R {
-    match owner {
-        Some(owner) => owner.inspect(f),
-        None => read_world(f),
-    }
-}
-
-pub(crate) fn update_or_global<R>(owner: Option<&dyn GameWorld>, f: impl FnOnce(&mut crate::World) -> R) -> R {
-    match owner {
-        Some(owner) => owner.update(f),
-        None => write_world(f),
-    }
-}
-
 /// Resolves a unit handle to its typed [`crate::ids::UnitId`] against `w`.
 pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
     crate::scenario::world_views::unit_id_in(w, handle)
@@ -42,39 +18,39 @@ pub(crate) fn stats_in<'w>(w: &'w crate::World, u: &UnitView<'_>) -> Option<crat
 }
 
 pub(crate) fn read_unit_for<R>(
-    owner: Option<&dyn GameWorld>,
+    owner: &dyn GameWorld,
     handle: u64,
     f: impl FnOnce(&crate::world::Unit) -> R,
 ) -> Option<R> {
-    inspect_or_global(owner, |w| unit_id_in(w, handle).and_then(|id| w.units().get(id)).map(f))
+    owner.inspect(|w| unit_id_in(w, handle).and_then(|id| w.units().get(id)).map(f))
 }
 
 pub(crate) fn write_unit_for<R>(
-    owner: Option<&dyn GameWorld>,
+    owner: &dyn GameWorld,
     handle: u64,
     f: impl FnOnce(&mut crate::world::Unit) -> R,
 ) -> Option<R> {
-    update_or_global(owner, |w| unit_id_in(w, handle).and_then(|id| w.units_mut().get_mut(id)).map(f))
+    owner.update(|w| unit_id_in(w, handle).and_then(|id| w.units_mut().get_mut(id)).map(f))
 }
 
 #[cfg(not(test))]
 pub(crate) fn read_class_for<R>(
-    owner: Option<&dyn GameWorld>,
+    owner: &dyn GameWorld,
     handle: u64,
     f: impl FnOnce(&crate::world::UnitClass) -> R,
 ) -> Option<R> {
-    inspect_or_global(owner, |w| w.unit_classes().by_handle(handle).map(f))
+    owner.inspect(|w| w.unit_classes().by_handle(handle).map(f))
 }
 
 pub(crate) fn read_player_for<R>(
-    owner: Option<&dyn GameWorld>,
+    owner: &dyn GameWorld,
     handle: u64,
     f: impl FnOnce(&crate::world::Player) -> R,
 ) -> Option<R> {
     if handle == 0 {
         return None;
     }
-    inspect_or_global(owner, |w| w.player_id_of_addr(handle as usize).and_then(|id| w.player(id)).map(f))
+    owner.inspect(|w| w.player_id_of_addr(handle as usize).and_then(|id| w.player(id)).map(f))
 }
 
 /// `EE_COMBAT_XA_APPLY_HIT`, `EE_COMBAT_XA_AREA_DAMAGE` (ee/EECombatGoals.h)

@@ -442,7 +442,7 @@ mod live {
     }
 
     pub(super) fn ignored_count(h: &Host<'_>, object: u64) -> u32 {
-        read_unit_for(Some(h.owner), object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
+        read_unit_for(h.owner, object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
     }
 
     pub(super) fn class_max_velocity(h: &Host<'_>, object: u64) -> f32 {
@@ -460,7 +460,7 @@ mod live {
     }
 
     pub(super) fn targets_enemies(h: &Host<'_>, object: u64) -> bool {
-        read_unit_for(Some(h.owner), object, |u| {
+        read_unit_for(h.owner, object, |u| {
             crate::world::unit_fields::behavior_fields(u.complex.mBehavior).is_some_and(|b| b.mCanTargetEnemies)
         })
         .unwrap_or(false)
@@ -521,7 +521,7 @@ mod live {
         if h.ctx.is_none() {
             return 0;
         }
-        read_unit_for(Some(h.owner), object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
+        read_unit_for(h.owner, object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
     }
 
     pub(super) fn lead_speeds(h: &Host<'_>, attacker: u64, target: u64) -> (f32, f32) {

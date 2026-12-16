@@ -1126,13 +1126,6 @@ pub trait UcHost {
             true,
         );
     }
-    fn attack_unit_target(&mut self, goal: u64) -> u64 {
-        if self.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
-            crate::combat::goal_attack::attack_of_for(self.session_owner(), goal).target
-        } else {
-            0
-        }
-    }
 
     fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
         #[cfg(not(test))]
@@ -1404,9 +1397,7 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected path drop on unit {unit}");
     }
-    fn heal_target(&self, goal: u64) -> u64 {
-        crate::combat::goal_heal::ee_combat_heal_target(goal)
-    }
+
     fn healing_graphic(&self, unit: u64) -> Option<(Provider, u64, u32)> {
         let (graphic, effects, provider) = crate::units::rec::with_unit_and_class(unit, |world, _, class| {
             let graphic = class?.links.mHealEffect.raw() as u64;
@@ -1555,6 +1546,23 @@ pub trait UnitActionHost: UcHost {
         }
         #[cfg(test)]
         panic!("unexpected planet assignment for unit {unit}");
+    }
+
+    fn attack_unit_target(&mut self, goal: u64) -> u64 {
+        #[cfg(not(test))]
+        if self.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
+            crate::combat::goal_attack::attack_of_for(self.action_owner(), goal).target
+        } else {
+            0
+        }
+        #[cfg(test)]
+        panic!("unexpected attack target query for {goal}")
+    }
+    fn heal_target(&self, goal: u64) -> u64 {
+        #[cfg(not(test))]
+        return crate::combat::goal_heal::heal_target_for(self.action_owner(), goal);
+        #[cfg(test)]
+        panic!("unexpected heal target query for {goal}")
     }
 
     fn update_horse_breath(&mut self, unit: u64, state: u32) {

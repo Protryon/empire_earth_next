@@ -64,8 +64,8 @@ pub(super) fn stats<'a>(
 }
 
 /// `EEGetTileLine(x1, y1, x2, y2, &tiles, ends, thin)`: the tiles (ee_combat's rasteriser); CBTL records them.
-pub fn tile_line_recorded<H: LfHost + ?Sized>(
-    h: &mut H,
+pub fn tile_line_recorded(
+    commit: impl FnOnce(&Record),
     capture: &CombatCapture,
     [x1, y1]: [i32; 2],
     [x2, y2]: [i32; 2],
@@ -82,7 +82,7 @@ pub fn tile_line_recorded<H: LfHost + ?Sized>(
             r.i32(x);
             r.i32(y);
         }
-        h.commit(&r);
+        commit(&r);
     }
     tiles
 }
@@ -201,7 +201,7 @@ impl<H: LfHost + ?Sized, F: FnMut(&mut H, i32, i32, f32, bool) -> (bool, u64)> L
         start_height(self.h, self.capture, self.unit, bare)
     }
     fn tile_line(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> Vec<(i32, i32)> {
-        tile_line_recorded(self.h, self.capture, [from_x, from_y], [to_x, to_y], false, true)
+        tile_line_recorded(|r| self.h.commit(r), self.capture, [from_x, from_y], [to_x, to_y], false, true)
     }
     fn target_top(&mut self) -> EeCombatTargetTop {
         target_top(self.h, self.target)
@@ -265,24 +265,17 @@ pub(crate) fn line_blocked_for(owner: &dyn crate::world::game_hooks::GameWorld, 
     game::line_blocked_with_blocker(owner, unit, target).0
 }
 
-/// The game's line of fire host (uu_fill.rs's bodies ask the same statements).
-#[cfg(not(test))]
-pub(crate) fn game_host() -> impl LfHost {
-    game::Game::default()
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
     use crate::world::game_hooks::GameWorld;
 
-    #[derive(Default)]
     pub(crate) struct Game<'a> {
-        owner: Option<&'a dyn GameWorld>,
+        owner: &'a dyn GameWorld,
     }
 
     impl<'a> Game<'a> {
-        pub(crate) fn for_owner(owner: Option<&'a dyn GameWorld>) -> Self {
+        pub(crate) fn for_owner(owner: &'a dyn GameWorld) -> Self {
             Self { owner }
         }
     }
@@ -290,7 +283,7 @@ pub(crate) mod game {
     impl LfHost for Game<'_> {
         type Model = crate::units::host_fwd::UnitModel;
         fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
-            crate::combat::world_views::inspect_or_global(self.owner, read)
+            self.owner.inspect(read)
         }
         fn model(&mut self, unit: u64) -> Self::Model {
             self.records(|w| crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit)))
@@ -324,7 +317,7 @@ pub(crate) mod game {
         unit: u64,
         target: u64,
     ) -> (bool, Option<u64>, i32, i32) {
-        line_to_unit_blocked(&mut Game::for_owner(Some(owner)), unit, target, |_, x, y, height, bare| {
+        line_to_unit_blocked(&mut Game::for_owner(owner), unit, target, |_, x, y, height, bare| {
             crate::units::uu_ffi::tile_top_above_in(owner, [x, y], height, bare)
         })
     }

@@ -125,7 +125,7 @@ pub(super) fn ballistic(
         Some((stats, world.units().handle_of_opt(u.complex.mOwner)))
     })??;
     Some(crate::units::uu_fill::ballistic_pitch(
-        &mut crate::units::uu_line::game::Game::for_owner(Some(owner)),
+        &mut crate::units::uu_line::game::Game::for_owner(owner),
         source,
         stats,
         from,

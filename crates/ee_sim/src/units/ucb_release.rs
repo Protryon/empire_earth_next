@@ -196,7 +196,12 @@ pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: 
 
 /// A copy of a rally goal for `cargo`: an attack it suits on a living target cloned, else a move to the target's
 /// tile; another goal it suits cloned, else a move to its location (`position` keeps it)
-fn copy_goal<H: UcHost + UcbRust + ?Sized>(h: &mut H, goal: u64, cargo: u64, position: &mut [f32; 3]) -> u64 {
+fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
+    h: &mut H,
+    goal: u64,
+    cargo: u64,
+    position: &mut [f32; 3],
+) -> u64 {
     if goal != 0 && h.rally(goal) == Rally::Attack {
         let attack = goal;
         if h.goal_suits(attack, cargo) && h.attack_unit_target(attack) != 0 && {

@@ -76,9 +76,9 @@ pub(crate) mod game {
         }
         fn target(&self) -> u64 {
             if self.kind == CombatGoal::Heal {
-                crate::combat::goal_heal::heal_target_for(Some(self.owner), self.goal)
+                crate::combat::goal_heal::heal_target_for(self.owner, self.goal)
             } else {
-                crate::combat::goal_attack::attack_of_for(Some(self.owner), self.goal).target
+                crate::combat::goal_attack::attack_of_for(self.owner, self.goal).target
             }
         }
         fn faces_target(&self, target: u64, tolerance: bool) -> bool {
@@ -182,13 +182,13 @@ pub(crate) mod game {
             }
         }
         fn can_reach_tile(&mut self) -> bool {
-            let p = crate::combat::goal_objects::ground_target_point_for(Some(self.owner), self.goal);
+            let p = crate::combat::goal_objects::ground_target_point_for(self.owner, self.goal);
             let (x, y) = ground_tile(p.x, p.y);
             crate::units::cu_world::can_reach_tile(&mut Game::for_owner(self.owner), self.unit, x, y)
         }
         fn faces_point(&mut self) -> bool {
             class_of(self.owner, self.unit).is_some_and(|class| {
-                let p = crate::combat::goal_objects::ground_target_point_for(Some(self.owner), self.goal);
+                let p = crate::combat::goal_objects::ground_target_point_for(self.owner, self.goal);
                 ucn_noted::ee_units_ucn_faces_point(self.owner, class, self.unit, p.x, p.y, true)
             })
         }
@@ -224,7 +224,7 @@ pub(crate) mod game {
     }
     impl Actions for Context<'_> {
         fn physics_action(&mut self, action: i32) {
-            write_unit_for(Some(self.owner), self.unit, |u| u.complex.mCurrentPhysicsAction = action as u32);
+            write_unit_for(self.owner, self.unit, |u| u.complex.mCurrentPhysicsAction = action as u32);
         }
         fn faces(&mut self) -> bool {
             self.faces_target(self.target(), false)
@@ -280,7 +280,7 @@ pub(crate) mod game {
             );
         }
         fn search_timer(&mut self, time: i32) {
-            write_unit_for(Some(self.owner), self.unit, |u| {
+            write_unit_for(self.owner, self.unit, |u| {
                 if u.complex.mTargetSearchTimer != time {
                     u.complex.mTargetSearchTimer = time;
                 }
@@ -311,7 +311,7 @@ pub(crate) mod game {
             w.shared.recording.active().then(|| w.shared.recording.clone())
         });
         if kind == CombatGoal::AttackUnit {
-            let attack = crate::combat::goal_attack::attack_of_for(Some(owner), goal);
+            let attack = crate::combat::goal_attack::attack_of_for(owner, goal);
             record.goal_tile = attack.tile;
             record.convert = i32::from(attack.convert != 0);
         }

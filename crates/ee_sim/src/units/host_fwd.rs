@@ -794,7 +794,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         )
     }
     fn ground_target(&mut self, target: u64, vertical: bool) -> f32 {
-        let t = crate::combat::goal_objects::ee_combat_ground_target_point(target);
+        let t = crate::combat::goal_objects::ground_target_point_for(
+            crate::units::cu_body::CuHost::world_owner(self),
+            target,
+        );
         if vertical {
             t.y
         } else {
@@ -1053,7 +1056,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackUnit)
     }
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool {
-        crate::combat::goal_attack::ee_combat_attack_of(attack).target == unit
+        crate::combat::goal_attack::attack_of_for(crate::units::cu_body::CuHost::world_owner(self), attack).target
+            == unit
     }
     fn ground_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackGround)

@@ -312,7 +312,7 @@ pub(crate) fn ga(
         EE_SCREENS_GA_OP_CAN_HEAL => {
             #[cfg(not(test))]
             {
-                i64::from(sys::ee_units_lf_can_heal(p as u64, i[0] as u64) != 0)
+                i64::from(owner.is_some_and(|owner| sys::ee_units_lf_can_heal(owner, p as u64, i[0] as u64) != 0))
             }
             #[cfg(test)]
             0

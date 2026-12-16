@@ -193,11 +193,11 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::uu_line::game_host;
+    use crate::units::uu_line::game::Game;
 
     /// `EECanHeal`
-    pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8 {
-        u8::from(can_heal_target(&mut game_host(), unit, target))
+    pub fn ee_units_lf_can_heal(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> u8 {
+        u8::from(can_heal_target(&mut Game::for_owner(owner), unit, target))
     }
 }
 

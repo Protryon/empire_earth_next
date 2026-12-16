@@ -365,10 +365,8 @@ mod facing {
 
     impl Facing for Game<'_> {
         fn class_arc(&mut self, class: u64) -> (f32, f32, bool) {
-            read_class_for(Some(self.0), class, |c| {
-                (c.fields.mFiringArc, c.fields.mFacingOffset, c.fields.mFiresBroadside)
-            })
-            .expect("a live class")
+            read_class_for(self.0, class, |c| (c.fields.mFiringArc, c.fields.mFacingOffset, c.fields.mFiresBroadside))
+                .expect("a live class")
         }
         fn unit_facts(&mut self, unit: u64) -> ([[f32; 4]; 4], i32, bool) {
             self.0
@@ -501,13 +499,13 @@ mod game {
             })
         }
         fn attack_target(&mut self, goal: u64) -> u64 {
-            crate::combat::goal_attack::attack_of_for(Some(self.world), goal).target
+            crate::combat::goal_attack::attack_of_for(self.world, goal).target
         }
         fn path_attempts(&mut self, goal: u64) -> u32 {
             self.world.inspect(|w| crate::units::goal_obj::goal_path_attempts_in(w, goal) as u32)
         }
         fn search_timer(&mut self, unit: u64) -> u32 {
-            read_unit_for(Some(self.world), unit, |u| u.complex.mTargetSearchTimer as u32).expect("a live unit")
+            read_unit_for(self.world, unit, |u| u.complex.mTargetSearchTimer as u32).expect("a live unit")
         }
         fn hit_points(&mut self, unit: u64) -> i32 {
             self.world.inspect(|w| {

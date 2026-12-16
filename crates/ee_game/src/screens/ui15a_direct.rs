@@ -1043,7 +1043,7 @@ pub(crate) fn cur_seen(ctx: &CursorRead) -> bool {
 
 pub(crate) fn cur_can_heal(ctx: &CursorRead) -> bool {
     let target_cx = r::complex_of(ctx.target as usize) as u64;
-    sys::ee_units_lf_can_heal(ctx.first as usize as u64, target_cx) != 0
+    ctx.owner.is_some_and(|owner| sys::ee_units_lf_can_heal(owner, ctx.first as usize as u64, target_cx) != 0)
 }
 
 pub(crate) fn cur_sel_can_attack(ctx: &CursorRead, index: u32) -> bool {

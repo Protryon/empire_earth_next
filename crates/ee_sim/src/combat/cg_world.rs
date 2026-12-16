@@ -15,7 +15,7 @@ pub(super) use game::*;
 mod game {
     use super::combine_rings;
     use crate::combat::world::Obstruction;
-    use crate::combat::world_views::{inspect_or_global, read_unit_for};
+    use crate::combat::world_views::read_unit_for;
     use crate::world::game_hooks::GameWorld;
     use crate::world::view::UnitView;
     use ee_base::math::types::Ge3DPoint;
@@ -28,7 +28,7 @@ mod game {
         let blocker = blocker.unwrap_or(0);
         Some(if blocker == 0 { Obstruction::Terrain([x, y]) } else { Obstruction::Unit(blocker) })
     }
-    pub(crate) fn path_start(owner: Option<&dyn GameWorld>, unit: u64) -> Ge3DPoint {
+    pub(crate) fn path_start(owner: &dyn GameWorld, unit: u64) -> Ge3DPoint {
         let [x, y, z] = read_unit_for(owner, unit, |u| u.waypoints.as_deref()?.path_start().map(|(point, _)| point))
             .flatten()
             .unwrap_or_default();
@@ -40,10 +40,10 @@ mod game {
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }
-    pub(crate) fn nearby_allies(owner: Option<&dyn GameWorld>, center: [f32; 3], radius: f32) -> Vec<u64> {
+    pub(crate) fn nearby_allies(owner: &dyn GameWorld, center: [f32; 3], radius: f32) -> Vec<u64> {
         use crate::units::uu_reads;
         let mut out = Vec::new();
-        inspect_or_global(owner, |world| {
+        owner.inspect(|world| {
             let Some(map) = crate::astar::world_view::published_map(world) else { return };
             let Some(regions) = map.unit_regions_ref() else { return };
             let footprint = |handle| {
@@ -80,19 +80,20 @@ mod game {
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }
-    pub(crate) fn sees_tile(owner: Option<&dyn GameWorld>, player: u64, point: [i32; 2], explored: bool) -> bool {
-        inspect_or_global(owner, |world| crate::units::tile_sight::sees_tile_in(world, player, point, explored))
+    pub(crate) fn sees_tile(owner: &dyn GameWorld, player: u64, point: [i32; 2], explored: bool) -> bool {
+        owner.inspect(|world| crate::units::tile_sight::sees_tile_in(world, player, point, explored))
     }
-    pub(crate) fn hit_position(owner: Option<&dyn GameWorld>, target: u64) -> Ge3DPoint {
-        let [x, y, z] = inspect_or_global(owner, |w| {
-            let u = UnitView::from_world_handle(w, target)?;
-            if u.is_complex() {
-                return Some(u.location_in(w));
-            }
-            let (x, y) = u.tile_xy();
-            Some(crate::units::unit_geom::tile_position(x, y, u.tile_in(w).map_or(0., |t| t.height())))
-        })
-        .unwrap_or_default();
+    pub(crate) fn hit_position(owner: &dyn GameWorld, target: u64) -> Ge3DPoint {
+        let [x, y, z] = owner
+            .inspect(|w| {
+                let u = UnitView::from_world_handle(w, target)?;
+                if u.is_complex() {
+                    return Some(u.location_in(w));
+                }
+                let (x, y) = u.tile_xy();
+                Some(crate::units::unit_geom::tile_position(x, y, u.tile_in(w).map_or(0., |t| t.height())))
+            })
+            .unwrap_or_default();
         Ge3DPoint { x, y, z }
     }
 }

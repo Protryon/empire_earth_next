@@ -165,9 +165,6 @@ pub trait UcRestRust {
     fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32);
 
     fn sight_range(&mut self, unit: u64) -> f32;
-    fn healing_candidate(&mut self, unit: u64, other: u64) -> bool;
-    fn target_reachable(&mut self, unit: u64, other: u64) -> bool;
-
     fn volcano_site(&mut self, unit: u64) -> VolcanoSite;
     fn missing_volcano(&mut self);
     fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
@@ -454,8 +451,13 @@ pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
     }
 }
 
+pub trait HealingSearch: UcHost + UcRestRust {
+    fn healing_candidate(&mut self, unit: u64, other: u64) -> bool;
+    fn target_reachable(&mut self, unit: u64, other: u64) -> bool;
+}
+
 /// Search from the end of the nearby-unit list. A zero range uses the healer's sight.
-pub fn find_target_near<H: UcHost + UcRestRust + ?Sized>(h: &mut H, unit: u64, range: f32) -> Option<u64> {
+pub fn find_target_near<H: HealingSearch + ?Sized>(h: &mut H, unit: u64, range: f32) -> Option<u64> {
     let range = if range == 0.0 { h.sight_range(unit) } else { range };
     let position = h.world_position(unit);
     h.units_near(position, range)
@@ -790,6 +792,19 @@ pub mod game {
         }
     }
 
+    impl HealingSearch for crate::units::uc_body::game::SessionGame<'_> {
+        fn healing_candidate(&mut self, unit: u64, other: u64) -> bool {
+            crate::units::uu_fill::game::ee_units_lf_can_heal(self.records.owner, unit, other) != 0
+        }
+        fn target_reachable(&mut self, unit: u64, other: u64) -> bool {
+            crate::units::cu_small::reach(
+                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+                unit,
+                other,
+                false,
+            )
+        }
+    }
     impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {
         fn elevation_site(
             &mut self,
@@ -838,17 +853,6 @@ pub mod game {
                     Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight())
                 })
                 .unwrap_or_default()
-        }
-        fn healing_candidate(&mut self, unit: u64, other: u64) -> bool {
-            crate::units::uu_fill::game::ee_units_lf_can_heal(unit, other) != 0
-        }
-        fn target_reachable(&mut self, unit: u64, other: u64) -> bool {
-            crate::units::cu_small::reach(
-                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                unit,
-                other,
-                false,
-            )
         }
         fn missing_volcano(&mut self) {
             ee_base::error::verify(

@@ -1643,7 +1643,7 @@ pub mod game {
             })
             .unwrap_or(0);
             crate::units::uu_fill::ballistic_pitch(
-                &mut crate::units::uu_line::game::Game::for_owner(self.owner),
+                &mut crate::units::uu_line::game::Game::for_owner(self.world_owner()),
                 unit,
                 stats,
                 from,

@@ -99,14 +99,14 @@ fn tags_are_first_letter_low() {
 fn tile_line_records_its_input_and_tiles() {
     let mut m = Mock { capture: true, ..Default::default() };
     let capture = m.active_capture(&m.world);
-    let tiles = tile_line_recorded(&mut m, &capture, [0, 0], [3, 0], true, false);
+    let tiles = tile_line_recorded(|r| m.commit(r), &capture, [0, 0], [3, 0], true, false);
     assert_eq!(tiles, tile_line(0, 0, 3, 0, true, false));
     let w = words(&m.records[0]);
     assert_eq!(&w[..7], &[0, 0, 3, 0, 1, 0, tiles.len() as i32]);
     assert_eq!(w.len(), 7 + 2 * tiles.len());
     let mut m = Mock::default();
     let capture = m.active_capture(&m.world);
-    tile_line_recorded(&mut m, &capture, [0, 0], [3, 0], true, false);
+    tile_line_recorded(|r| m.commit(r), &capture, [0, 0], [3, 0], true, false);
     assert!(m.records.is_empty());
 }
 
@@ -216,7 +216,7 @@ fn queued_line_commit_keeps_the_original_session() {
     let outer = recorded_as("shot", |owner| {
         let capture = CombatCapture::new(owner);
         let mut m = Mock::default();
-        tile_line_recorded(&mut m, &capture, [1, 1], [3, 2], false, true);
+        tile_line_recorded(|r| m.commit(r), &capture, [1, 1], [3, 2], false, true);
         let record = &m.records[0];
         expected = record_bytes(TAG_CBTL, &record.data);
         let nested = recorded_as("other", |_| record.commit());

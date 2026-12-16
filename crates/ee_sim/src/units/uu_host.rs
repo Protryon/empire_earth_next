@@ -216,7 +216,7 @@ impl UuHost for Session<'_> {
         thin: bool,
     ) -> Vec<Tile> {
         let tiles = crate::units::uu_line::tile_line_recorded(
-            &mut crate::units::uu_line::game_host(),
+            crate::app::capture_record::Record::commit,
             capture,
             from,
             to,

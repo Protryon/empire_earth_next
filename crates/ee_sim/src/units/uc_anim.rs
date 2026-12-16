@@ -373,7 +373,7 @@ pub fn turn_turrets_back<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) 
 }
 
 /// `TurnTurrets(unit)`: each turret turned toward the unit's attack, heal or calamity target; else back.
-pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn turn_turrets<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let goal = h.current_goal(unit);
     let kind = if goal != 0 { h.goal_type(goal) } else { 0 };
     if goal == 0

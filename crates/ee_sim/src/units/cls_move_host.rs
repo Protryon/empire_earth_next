@@ -207,13 +207,13 @@ impl MoveHost for ClsGame<'_> {
         point(p)
     }
     fn sidestep_count(&mut self, goal: u64) -> u32 {
-        crate::combat::goal_attack::attack_of_for(Some(self.owner), goal).sidestep as u32
+        crate::combat::goal_attack::attack_of_for(self.owner, goal).sidestep as u32
     }
     fn sidestep(&mut self, attack: u64, change: crate::combat::goal_attack::Sidestep) {
         self.owner.update(|w| change.apply_in(w, attack));
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
-        let target = crate::combat::goal_attack::attack_of_for(Some(self.owner), goal).target;
+        let target = crate::combat::goal_attack::attack_of_for(self.owner, goal).target;
         self.owner.inspect(|w| rec::complex_handle_in(w, target))
     }
     fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool {

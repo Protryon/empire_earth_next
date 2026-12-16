@@ -131,7 +131,7 @@ pub(super) fn rc_center(owner: &dyn crate::world::game_hooks::GameWorld, me: CpH
 
 pub(super) fn goal_unit(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, target: GoalTargetKind) -> u64 {
     if matches!(target, GoalTargetKind::Attack) {
-        return crate::combat::goal_attack::attack_of(goal).target;
+        return crate::combat::goal_attack::attack_of_for(owner, goal).target;
     }
     let what = match target {
         GoalTargetKind::Gather => GoalAction::GatherFields,

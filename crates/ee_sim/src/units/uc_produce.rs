@@ -79,7 +79,7 @@ impl TrafficLoad {
     }
 }
 
-pub trait Production: UcRust {
+pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn population_limit(&mut self, unit: u64) -> i32;
     fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool;
     fn dock_ship_placement(
@@ -517,7 +517,7 @@ pub(crate) mod game {
                 (from, crate::units::uu_line::CombatCapture::new(&view.0.shared.recording))
             });
             crate::units::uu_line::tile_line_recorded(
-                &mut crate::units::uu_line::game_host(),
+                crate::app::capture_record::Record::commit,
                 &capture,
                 from,
                 [x, y],

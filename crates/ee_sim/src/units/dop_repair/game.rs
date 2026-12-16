@@ -33,8 +33,8 @@ impl GoalRepair for Repair<'_> {
     }
     fn restore_attacker(&mut self, goal: u64) {
         use crate::combat::goal_attack::*;
-        if ee_combat_attack_of(goal).attacker != self.unit {
-            set_attacker(goal, self.unit);
+        if attack_of_for(self.owner, goal).attacker != self.unit {
+            set_attacker(self.owner, goal, self.unit);
         }
     }
     fn repatrol(&mut self) {

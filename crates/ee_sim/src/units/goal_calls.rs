@@ -615,22 +615,22 @@ mod tests {
 
     #[test]
     fn movement_point_preserves_heal_target_and_float_bits() {
-        use crate::combat::goal_heal::{heal_of, EeCombatHealGoal, GOAL_HEAL_UNIT};
-        let id = crate::units::goal_obj::goal_new(GOAL_HEAL_UNIT, true);
-        crate::units::goal_obj::with_goals_mut(|goals| {
-            goals.set_kind_state(
+        use crate::combat::goal_heal::{heal_of_for, EeCombatHealGoal, GOAL_HEAL_UNIT};
+        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let id = owner.update(|w| crate::units::goal_obj::goal_new_in(w, GOAL_HEAL_UNIT, true, 0));
+        owner.update(|w| {
+            w.goals_mut().set_kind_state(
                 id,
                 crate::world::GoalKind::Heal(EeCombatHealGoal { target: 17, elapsed: 8, ..Default::default() }),
             )
         });
         let nan = f32::from_bits(0x7fc00123);
-        ee_units_goal_set_location_point_any(id, -0.0, nan, 2.25);
-        let p = ee_units_goal_location_point_any(id);
+        owner.update(|w| goal_set_location_point_any_in(w, id, [-0.0, nan, 2.25]));
+        let p = owner.inspect(|w| goal_location_point_any_in(w, id));
         assert_eq!([p.x, p.y, p.z].map(f32::to_bits), [-0.0, nan, 2.25].map(f32::to_bits));
-        assert_eq!(crate::world::game_hooks::with_world(|w| goal_location_yaw_any_in(w, id)), 0.0);
-        let state = heal_of(id);
+        assert_eq!(owner.inspect(|w| goal_location_yaw_any_in(w, id)), 0.0);
+        let state = heal_of_for(owner, id);
         assert_eq!((state.target, state.elapsed), (17, 8));
-        crate::units::goal_obj::dealloc(id);
     }
 
     #[test]

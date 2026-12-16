@@ -408,6 +408,9 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         self.planet_units.push(unit);
     }
 
+    fn attack_unit_target(&mut self, _goal: u64) -> u64 {
+        self.target
+    }
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
         self.sound_params
     }
@@ -755,9 +758,7 @@ impl UcHost for Mock {
         self.queue_reads.push((unit, queue));
         self.first_goal
     }
-    fn attack_unit_target(&mut self, _goal: u64) -> u64 {
-        self.target
-    }
+
     fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3]) {
         if let Some(p) = self.goal_location {
             *point = p;
