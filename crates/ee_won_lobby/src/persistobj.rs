@@ -1150,6 +1150,9 @@ fn delete_file(name: &str) {
 /// `EeWonIpAddr*`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Some calls were only the Internet routing logic's (removed with the WON Internet stack); they keep their
+// numbers for the goldens until those are regenerated.
+#[allow(dead_code)]
 pub enum EeWonPersistCall {
     /// `GetFlag(a)` (an `EeWonPrefsFlag`); false without lobby data.
     Flag = 0,
@@ -1498,14 +1501,6 @@ pub(crate) fn game_name_ignored(name: &WonText) -> bool {
     call_on(lobby().as_ref(), EeWonPersistCall::IsIgnored, name.units().to_vec(), Vec::new(), 0, 0).0 != 0
 }
 
-/// [`route_op`] on the lobby's object, in the game only.
-pub(crate) fn game_route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: isize) -> Option<isize> {
-    if in_game() {
-        route_op(lobby().as_ref(), op, a, b)
-    } else {
-        None
-    }
-}
 /// `LobbyGetConnectionSpeed()` on the lobby's object (50 without lobby data).
 pub(crate) fn game_connection_speed() -> isize {
     num_call(lobby().as_ref(), EeWonPersistCall::ConnectionSpeed, 0, 0) as u16 as isize
@@ -1566,63 +1561,9 @@ pub(crate) fn game_text_out(call: EeWonPersistCall, a: i64, t: isize) -> Option<
     Some(crate::lobbytext::held_units(&units))
 }
 
-/// `LobbyUserText(user, which)`: a held text.
-pub(crate) fn user_text(user: isize, which: i32) -> isize {
-    if user == 0 {
-        return crate::lobbytext::held_units(&[]);
-    }
-    // SAFETY: a saved user's record (alive while saved)
-    let u = unsafe { &*(user as *const EeWonPersistUser) };
-    crate::lobbytext::held_units(if which == 0 { &u.name } else { &u.password })
-}
-
 /// `LobbyPC2(c, Txt(t1), Txt(t2), a)`.
 fn text_call(p: Option<&PersistRef>, call: EeWonPersistCall, t1: isize, t2: isize, a: i64) -> isize {
     call_on(p, call, crate::lobbytext::units(t1), crate::lobbytext::units(t2), a, 0).0
-}
-
-/// RoutingLogic's ops over the saved settings (RoutingLogic.cpp's cases), for the game's logic.
-pub(crate) fn route_op(
-    p: Option<&PersistRef>,
-    op: crate::routelogic::EeWonRouteLogicOp,
-    a: isize,
-    b: isize,
-) -> Option<isize> {
-    let lobby_call = |c, a, b| num_call(p, c, a, b);
-    let flag = |f: F| num_call(p, EeWonPersistCall::Flag, f as i64, 0);
-    use crate::routelogic::EeWonRouteLogicOp as O;
-    use EeWonPersistCall as C;
-    Some(match op {
-        // the original's `Pref` 1..7 (8 and 9 are the C++'s: the screen, the status op)
-        O::Pref if (1..=7).contains(&a) => flag(
-            [
-                F::ChatSoundEffects,
-                F::StagingSoundEffects,
-                F::LobbySoundEffects,
-                F::AutoPingGames,
-                F::LobbyMusic,
-                F::AnonymousToFriends,
-                F::FilterDirtyWords,
-            ][a as usize - 1],
-        ),
-        O::FindFriend => lobby_call(C::FindFriend, a as u32 as i64, 0),
-        O::RemoveFriend => lobby_call(C::RemoveFriend, a as u32 as i64, 0),
-        O::FriendCount => lobby_call(C::FriendCount, 0, 0),
-        O::FriendAt => lobby_call(C::FriendAt, a as i64, 0),
-        // `LobbyGetReconnectId(S(a)->GetAddress())`, `LobbySetReconnectId(S(a)->GetAddress(), (unsigned long)b)`
-        // (R6 WON lobby and network round 40; the id an int)
-        O::ReconnectId | O::SetReconnectId => {
-            let addr = crate::modelobj::server_address(a);
-            let at = &addr as *const EeWonIpAddr as i64;
-            if op == O::ReconnectId {
-                lobby_call(C::ReconnectId, at, 0)
-            } else {
-                lobby_call(C::SetReconnectId, at, i64::from(b as u32 as i32));
-                0
-            }
-        }
-        _ => return None,
-    })
 }
 
 /// The lobby logics' ops over the saved settings (LobbyLogicHost.cpp's and LanLogicHost.cpp's cases).

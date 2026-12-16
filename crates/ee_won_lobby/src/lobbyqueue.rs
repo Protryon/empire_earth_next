@@ -142,10 +142,6 @@ pub(crate) fn observe_input(input: Interaction) {
     UI.observe_input(input, tick());
 }
 
-pub(crate) fn last_input() -> u32 {
-    UI.lock().as_ref().map_or(0, |s| s.last_input)
-}
-
 // AccountLogic expects the WON layout (shift, alt, control). The platform swaps the last two.
 fn won_modifiers(modifiers: u32) -> i32 {
     use ee_base::plat_ui::keys::{PLAT_MOD_ALT, PLAT_MOD_CONTROL, PLAT_MOD_SHIFT};

@@ -54,9 +54,9 @@ The counts include tests and generated Rust. The last column summarizes the samp
 | `ee_sim` | 385,064 | 19 | Typed arenas and borrowed world state coexist with pervasive integer handles. |
 | `ee_game` | 291,184 | 51 | Strong iced UI, older screen adapters and high-risk record access in `gamecpp`. |
 | `ee_render` | 108,328 | 564 | New renderer uses owned state. Older GE, GFX and DX7 paths retain pointer dispatch. |
-| `ee_won_net` | 68,871 | 1,218 | Opaque pointers, callback tables and manual lifetime conventions. |
+| `ee_won_net` | 68,871 | 1,218 | Opaque pointers, callback tables and manual lifetime conventions. Reduced to 64,862 lines and 1,183 blocks by the WON Internet removal ([progress](progress/won-internet-removal.md)). |
 | `ee_base` | 49,073 | 136 | Mostly idiomatic with platform-specific low-level code. |
-| `ee_won_lobby` | 48,559 | 404 | Legacy object and callback interfaces remain widespread. |
+| `ee_won_lobby` | 48,559 | 404 | Legacy object and callback interfaces remain widespread. Reduced to 40,348 lines and 347 blocks by the WON Internet removal. |
 | `ee_data` | 19,499 | 0 | Layout-driven records alongside Rust conversion code. |
 | `ee_audio` | 13,248 | 0 | Mixer APIs still expose status codes and output parameters. |
 | `ee_net` | 12,665 | 0 | Typed hosts coexist with integer operation dispatch. |

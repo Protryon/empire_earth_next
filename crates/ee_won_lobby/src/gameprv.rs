@@ -24,7 +24,6 @@ use crate::logicshell::{self, EeWonLogicShellKind, EeWonLogicShellV};
 use crate::modelobj::{self, EeWonModelField, EeWonModelKind};
 use crate::persistobj::{self, EeWonPersistCall};
 use crate::resource::{self, EeWonLobbyRes};
-use crate::routelogic::RouteLogicRef;
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
 use crate::text_handle::{self, TextHandle};
 use ee_won_core::game::is_game as is_real_game;
@@ -240,15 +239,6 @@ pub(crate) fn set_cur_game_type(ty: i32) {
     }
 }
 
-pub(crate) fn init_failed() -> bool {
-    lock().init_error.is_some()
-}
-
-#[cfg(feature = "test_profile")]
-pub(crate) fn clear_init_failed() {
-    lock().init_error = None;
-}
-
 pub(crate) fn init_error() -> Option<String> {
     lock().init_error.clone()
 }
@@ -286,14 +276,6 @@ fn make_init(self_logic: *mut c_void) -> logicshell::LogicObj {
     };
     logicshell::ee_won_logicshell_made_set_slot(self_logic, 0, sess);
     logicshell::LogicObj::Logic(LogicRef::new(EeWonLogicKind::Init, self_logic, Some(crate::gamelogic::game_init_host)))
-}
-
-fn make_routing(self_logic: *mut c_void) -> logicshell::LogicObj {
-    let sl = modelobj::made_new(EeWonModelKind::ServerList);
-    let gl = modelobj::made_new_game_list(2);
-    logicshell::ee_won_logicshell_made_set_slot(self_logic, 0, sl);
-    logicshell::ee_won_logicshell_made_set_slot(self_logic, 1, gl);
-    logicshell::LogicObj::Routing(RouteLogicRef::new_model(self_logic, crate::gamelogic::game_routing_host, sl, gl))
 }
 
 fn make_staging(self_logic: *mut c_void) -> logicshell::LogicObj {
@@ -649,7 +631,6 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
         O::AccountLogicNew
         | O::DialogLogicNew
         | O::InitLogicNew
-        | O::RoutingLogicNew
         | O::StagingLogicNew
         | O::LanLogicNew
         | O::PingLogicNew => {
@@ -657,7 +638,6 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
                 O::AccountLogicNew => (0, EeWonLogicShellKind::Account, Some(make_account)),
                 O::DialogLogicNew => (1, EeWonLogicShellKind::Dialog, Some(make_dialog)),
                 O::InitLogicNew => (2, EeWonLogicShellKind::Init, Some(make_init)),
-                O::RoutingLogicNew => (3, EeWonLogicShellKind::Routing, Some(make_routing)),
                 O::StagingLogicNew => (4, EeWonLogicShellKind::Staging, Some(make_staging)),
                 O::LanLogicNew => (5, EeWonLogicShellKind::Lan, Some(make_lan)),
                 _ => (6, EeWonLogicShellKind::Ping, Some(make_ping)),
@@ -666,10 +646,7 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             let old = rc_assign(&mut p.logics[idx], l);
             rc_drop_val(old);
             match kind {
-                EeWonLogicShellKind::Account
-                | EeWonLogicShellKind::Init
-                | EeWonLogicShellKind::Ping
-                | EeWonLogicShellKind::Routing => l as isize,
+                EeWonLogicShellKind::Account | EeWonLogicShellKind::Init | EeWonLogicShellKind::Ping => l as isize,
                 _ => logicshell::ee_won_logicshell_made_rust(l as *const c_void) as isize,
             }
         }
@@ -678,13 +655,11 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
         | O::AddStagingLogic
         | O::AddInitLogic
         | O::AddLanLogic
-        | O::AddRoutingLogic
         | O::AddPingLogic => {
             let idx = match op {
                 O::AddAccountLogic => 0,
                 O::AddDialogLogic => 1,
                 O::AddInitLogic => 2,
-                O::AddRoutingLogic => 3,
                 O::AddStagingLogic => 4,
                 O::AddLanLogic => 5,
                 _ => 6,
@@ -892,13 +867,6 @@ pub(crate) fn ee_won_lobby_show_login_page(page: i32) {
         if let Some(prv) = lock().prv.as_mut() {
             prv.login_page = page;
         }
-    }
-}
-
-pub(crate) fn open_login_help(text: String) {
-    if let Some(session) = lock().prv.as_mut() {
-        session.login_help = text.into();
-        session.login_page = LoginPage::Help;
     }
 }
 

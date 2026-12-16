@@ -6,32 +6,30 @@ use std::ptr::{null, null_mut};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::account_data::with_fields;
-use crate::dirread::ee_won_lobby_dir_update;
 use crate::eegame::{EeWonEeGameCall, EeWonEeGameOp};
 use crate::flow::save_tou;
 use crate::gameprv::{
     self, ee_won_lobby_auth_context, ee_won_lobby_bind_udp_port, ee_won_lobby_exit, ee_won_lobby_game_screen_type,
-    ee_won_lobby_is_cdkey_valid, ee_won_lobby_on_internet_screen, ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir,
-    ee_won_lobby_set_client_ignored, ee_won_lobby_show_internet_screen, ee_won_lobby_show_lan_screen,
-    ee_won_lobby_show_login_page, ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes, show_lobby_error,
+    ee_won_lobby_is_cdkey_valid, ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir, ee_won_lobby_set_client_ignored,
+    ee_won_lobby_show_internet_screen, ee_won_lobby_show_lan_screen, ee_won_lobby_show_login_page,
+    ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes, show_lobby_error,
 };
 use crate::hostops::rc;
-use crate::lobbyconf::{self, EeWonLobbyConfNum};
+use crate::lobbyconf::{self};
 use crate::lobbyhost::{ee_won_lobby_sink, EeWonLobbyOp, EeWonLobbyResult};
 use crate::lobbyprv::{self, ee_won_lobbyprv_my_address, ee_won_lobbyprv_tou_newer};
 use crate::lobbytext;
 use crate::logics::{ee_won_pingop_body, EeWonLogicOp};
 use crate::logicshell::{
-    ee_won_logicshell_made_killed, ee_won_logicshell_made_rust, ee_won_logicshell_made_set_slot,
-    ee_won_logicshell_made_set_text, ee_won_logicshell_made_slot, promotion_link,
+    ee_won_logicshell_made_rust, ee_won_logicshell_made_set_slot, ee_won_logicshell_made_set_text,
+    ee_won_logicshell_made_slot, promotion_link,
 };
 use crate::modelbuf::{self, EeWonModelBufCall};
-use crate::modelobj::{self, EeWonModelCall, EeWonModelField, ModelText as MT};
+use crate::modelobj::{self, EeWonModelField, ModelText as MT};
 use crate::netdisp::{ee_won_netdisp_call, EeWonNetDispCall};
 use crate::persistobj::{self, ee_won_persist_user_number, ee_won_persist_user_set_tou, EeWonPersistCall};
 use crate::prefsobj::{EeWonPrefsFlag, EeWonPrefsText};
 use crate::resource::{self, EeWonLobbyRes};
-use crate::routelogic::EeWonRouteLogicOp;
 use crate::stagingobj::{ee_won_staging_call, EeWonStaging, EeWonStagingCall};
 use crate::text_handle::{self, EE_WON_GSTR_WCHAR};
 use ee_won_core::text::WonText;
@@ -42,7 +40,6 @@ use ee_won_net::authobj::{
 };
 use ee_won_net::buffer::{ee_won_reader_set, ee_won_writer_append, ee_won_writer_to_bytes, EeWonReadBuffer};
 use ee_won_net::cppcore::{EeWonCoreObject, EeWonCoreSocketOp};
-use ee_won_net::dirlist::EeWonDirList;
 use ee_won_net::hostbase::EeWonHostInit;
 use ee_won_net::hostop::ee_won_hostop_num;
 use ee_won_net::httpdoc::EE_WON_HTTPDOC_DOCUMENT;
@@ -61,32 +58,19 @@ use ee_won_net::qsock::{ee_won_queuesocket_queue_op, EeWonQueueSocket};
 use ee_won_net::reqdir::{EE_WON_REQOP_ACCOUNT_EMAIL, EE_WON_REQOP_ACCOUNT_NEWSLETTER};
 use ee_won_net::reqhost::ee_won_hostop_new_request;
 use ee_won_net::reqmake::{ee_won_reqmake_create_account, ee_won_reqmake_update_account};
-use ee_won_net::routeop::{
-    ee_won_routeop_data, ee_won_routeop_set_text_wide, EeWonRouteOp, EE_WON_RTT_COMMENT, EE_WON_RTT_TEXT,
-};
 use ee_won_net::udpmgr::{ee_won_udpmanager_send, EeWonUdpManager};
 use ee_won_net::udpops::{ee_won_udprecvop_address, EeWonUdpRecvOp};
-use ee_won_net::userstatus::ee_won_userstatus_body;
 use ee_won_net::wonfile::{ee_won_file_free, ee_won_file_new, ee_won_file_op, EE_WON_FILE_MODIFY_TIME};
 
 const AUTH_TYPE_SESSION: i32 = 1;
 const AUTH_TYPE_PERSISTENT: i32 = 2;
 const K_INIT_FIREWALL_SOCKET: i32 = 2;
-const K_ROUTING_SERVER_LIST: i32 = 0;
 const K_STAGING_GAME: i32 = 0;
 const K_STAGING_MY_CLIENT: i32 = 1;
 const HTTP_DOC_OWNER_SYS: isize = 0;
 
 fn persist_call(c: EeWonPersistCall, a: i64, b: i64) -> isize {
     persistobj::lobby_call_num(c, a, b)
-}
-
-fn persist_call1(c: EeWonPersistCall, t1: &[u32], a: i64) -> isize {
-    persistobj::lobby_call_text1(c, t1, a)
-}
-
-fn persist_call2(c: EeWonPersistCall, t1: &[u32], t2: &[u32]) -> isize {
-    persistobj::lobby_call_text2(c, t1, t2)
 }
 
 fn persist_text_units(c: EeWonPersistCall, a: i64) -> Vec<u32> {
@@ -145,62 +129,6 @@ fn gstr_ptr(gstring_ptr: isize) -> isize {
         unsafe { *(gstring_ptr as *const isize) }
     } else {
         text_handle::ee_won_gstr_empty() as isize
-    }
-}
-
-fn rt_op(op: isize) -> *mut EeWonRouteOp {
-    ee_won_net::cppcore::object_of(op as *mut c_void, EeWonCoreObject::RouteOp) as *mut EeWonRouteOp
-}
-
-enum RoutingText {
-    Message,
-    Comment,
-}
-
-impl RoutingText {
-    fn read<T>(self, handle: isize, decode: impl FnOnce(&[u16]) -> T) -> T {
-        let field = match self {
-            Self::Message => EE_WON_RTT_TEXT,
-            Self::Comment => EE_WON_RTT_COMMENT,
-        };
-        // SAFETY: the event holds its routing op through this synchronous read.
-        // A missing route object yields the same empty text as the old sink.
-        let route = unsafe { rt_op(handle).as_ref() };
-        decode(route.map_or(&[], |r| r.0.text(field)))
-    }
-
-    fn string(self, handle: isize) -> String {
-        self.read(handle, String::from_utf16_lossy)
-    }
-}
-
-fn invitation_text(
-    strings: &crate::lobbystrings::LobbyStrings,
-    received: bool,
-    invited: bool,
-    name: &str,
-    game: &str,
-    comment: &str,
-) -> String {
-    let key = match (received, invited) {
-        (true, true) => "SomeoneInvitesYou",
-        (true, false) => "SomeoneUninvitesYou",
-        (false, true) => "YouInviteSomeone",
-        (false, false) => "YouUninviteSomeone",
-    };
-    let template = (!comment.is_empty())
-        .then(|| strings.get("ChatCtrl", &format!("{key}Expl")))
-        .flatten()
-        .or_else(|| strings.get("ChatCtrl", key))
-        .unwrap_or(key);
-    crate::lobbystrings::chat_line(template, [name, game, ""], [game, comment])
-}
-
-unsafe extern "C" fn vec_u8_sink(ctx: *mut c_void, data: *const u8, len: usize) {
-    if !ctx.is_null() && !data.is_null() && len > 0 {
-        // SAFETY: `ctx` is `&mut Vec<u8>`, `data` has `len` bytes
-        let src = unsafe { std::slice::from_raw_parts(data, len) };
-        unsafe { &mut *(ctx as *mut Vec<u8>) }.extend_from_slice(src);
     }
 }
 
@@ -549,186 +477,6 @@ pub(crate) fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b
             0
         }
         O::CDKeyValid => isize::from(ee_won_lobby_is_cdkey_valid()),
-        _ => 0,
-    }
-}
-
-/// `RoutingHost` in Rust (replaces `WONLobbyPrv.cpp::RoutingHost`).
-///
-/// # Safety
-/// Arguments match `EeWonRouteLogicOp`'s FFI contract.
-pub(crate) fn game_routing_host(
-    obj: *mut c_void,
-    op: EeWonRouteLogicOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    e: isize,
-) -> isize {
-    use EeWonRouteLogicOp as O;
-    match op {
-        O::Killed => isize::from(ee_won_logicshell_made_killed(obj)),
-        O::LastInputTick => crate::lobbyqueue::last_input() as isize,
-        O::OnInternetScreen => isize::from(ee_won_lobby_on_internet_screen()),
-        O::Sound => {
-            ee_won_lobby_play_sound(a as usize);
-            0
-        }
-        O::ErrorDialog => {
-            show_lobby_error(a as usize, b as i32);
-            0
-        }
-        O::AuthContext => ee_won_lobby_auth_context() as isize,
-        O::Lobby => {
-            // ShowLobbyTab (4) follows leaving a game. Clearing staging already
-            // uncovers the Internet lobby, which has no toolkit tab selection.
-            if a == 8 {
-                ee_won_lobby_show_internet_screen();
-            }
-            0
-        }
-        O::HandleStaging => {
-            let r = rt_op(a);
-            if !r.is_null() {
-                let mut bytes = Vec::<u8>::new();
-                // SAFETY: `r` is a live `EeWonRouteOp*`
-                unsafe {
-                    ee_won_routeop_data(r, vec_u8_sink, &mut bytes as *mut Vec<u8> as *mut c_void);
-                    if !bytes.is_empty() {
-                        ee_won_lobby_staging_bytes(bytes.as_ptr() as *const c_void, bytes.len(), b as *mut c_void);
-                    }
-                }
-            }
-            0
-        }
-        O::SetBlocked => {
-            if !gameprv::has_prv() || lobbyconf::current_num(EeWonLobbyConfNum::CdKeyCheck) == 0 {
-                return 0;
-            }
-            // SAFETY: `a` is a live `LobbyClient`
-            let cur = modelobj::shell_get(a, EeWonModelField::ClientBlocked) != 0;
-            if cur == (b != 0) {
-                return 0;
-            }
-            // SAFETY: `a` is a live `LobbyClient`
-            modelobj::shell_set(a, EeWonModelField::ClientBlocked, isize::from(b != 0));
-            0
-        }
-        O::SetIgnored => {
-            ee_won_lobby_set_client_ignored(a as *mut c_void, b != 0);
-            0
-        }
-        O::SetLastRoom => {
-            let srv = modelobj::text(a, MT::ServerName);
-            let grp = modelobj::text(b, MT::GroupName);
-            persist_call2(EeWonPersistCall::SetLastRoom, srv.units(), grp.units());
-            0
-        }
-        O::ServerNum => {
-            let srv = modelobj::text(a, MT::ServerName);
-            let last = persist_text_units(EeWonPersistCall::Text, EeWonPrefsText::LastServerName as i64);
-            isize::from(srv.units() == last.as_slice())
-        }
-        O::GroupNum => {
-            let grp = modelobj::text(a, MT::GroupName);
-            if b == 7 {
-                grp.len() as isize
-            } else {
-                let last = persist_text_units(EeWonPersistCall::Text, EeWonPrefsText::LastRoomName as i64);
-                isize::from(grp.units() == last.as_slice())
-            }
-        }
-        O::AddFriendOfClient => {
-            let name = modelobj::text(a, MT::ClientName);
-            // SAFETY: `a` is a live `LobbyClient`
-            let uid = modelobj::shell_get(a, EeWonModelField::ClientWonUserId) as u32;
-            persist_call1(EeWonPersistCall::AddFriend, name.units(), i64::from(uid))
-        }
-        O::AddFriendNamed => {
-            let name = lobbytext::units(gstr_ptr(a));
-            persist_call1(EeWonPersistCall::AddFriend, &name, (b as u32) as i64)
-        }
-        O::RSetText => {
-            let r = rt_op(a);
-            if !r.is_null() {
-                let units = lobbytext::units(gstr_ptr(c));
-                // SAFETY: `r` is a live `EeWonRouteOp*`, `units` holds `u32` (width 4)
-                unsafe {
-                    ee_won_routeop_set_text_wide(r, b as i32, units.as_ptr() as *const c_void, 4, units.len());
-                }
-            }
-            0
-        }
-        O::BufFree => {
-            modelbuf::game_writer_free(a);
-            0
-        }
-        O::EvRecvChat => {
-            if let Some(route) = crate::logicshell::made_route(obj) {
-                let name = |client| modelobj::text(client, MT::ClientName).to_string();
-                route.record_chat(a, b as u16, c, (e != 0).then_some(e), RoutingText::Message.string(d), name);
-            }
-            0
-        }
-        O::EvJoinAttempt => {
-            if let Some(route) = crate::logicshell::made_route(obj) {
-                route.request_join(a, modelobj::text(a, MT::ClientName).to_string(), RoutingText::Comment.string(b));
-            }
-            0
-        }
-        O::EvInvitationRecv | O::EvInvitationSent => {
-            if let Some(route) = crate::logicshell::made_route(obj) {
-                let received = op == O::EvInvitationRecv;
-                let (game, comment) = if received {
-                    (modelobj::text(a, MT::GameName).to_string(), RoutingText::Comment.string(d))
-                } else {
-                    let comment = crate::lobbytext::units(crate::lobbytext::of(d))
-                        .into_iter()
-                        .filter_map(char::from_u32)
-                        .collect();
-                    (String::new(), comment)
-                };
-                let name = modelobj::text(b, MT::ClientName).to_string();
-                route.invitation_notice(invitation_text(
-                    crate::lobbystrings::strings(),
-                    received,
-                    c != 0,
-                    &name,
-                    &game,
-                    &comment,
-                ));
-            }
-            0
-        }
-        O::EvAlertPlain | O::EvAlertTimed => {
-            let text = RoutingText::Message.read(b, |units| {
-                let wide: Vec<u32> = units.iter().copied().map(u32::from).collect();
-                text_handle::gstr_from_units(&wide) as isize
-            });
-            chat_notice(text);
-            rc(false, text);
-            0
-        }
-        O::EvNotCaptain => {
-            chat_notice(resource::string_data(EeWonLobbyRes::RoutingLogic_NotCaptain_String as usize));
-            0
-        }
-        O::StatusOpNew => {
-            let sl = ee_won_logicshell_made_slot(obj, K_ROUTING_SERVER_LIST) as isize;
-            let addr = modelobj::shell_call(sl, EeWonModelCall::ServerListAddressAt, a, 0, 0) as *const EeWonIpAddr;
-            // SAFETY: `addr` is borrowed, `b` is `UDPManager*`
-            let op_ptr =
-                unsafe { ee_won_netmade_udp_sendrecvop(ee_won_userstatus_body(), addr, b as *mut c_void) } as isize;
-            rc(true, op_ptr);
-            op_ptr
-        }
-        O::DirUpdate => {
-            let sl = ee_won_logicshell_made_slot(obj, K_ROUTING_SERVER_LIST);
-            // SAFETY: `sl` is `LobbyServerList*`, `a` is `EeWonDirList*`
-            unsafe { ee_won_lobby_dir_update(sl, a as *const EeWonDirList, None) };
-            0
-        }
         _ => 0,
     }
 }
@@ -1094,23 +842,4 @@ pub(crate) fn game_lobbycpp_host(
         }
         _ => 0,
     }
-}
-
-#[test]
-fn invitations_use_the_installed_chat_wording_and_keep_names_and_comments_literal() {
-    let mut strings = crate::lobbystrings::LobbyStrings::default();
-    strings.parse(include_str!("../../../src/Empire Earth/Language/WONLobby/en/_LobbyResource.cfg"));
-    for (received, invited, expected) in [
-        (true, true, "Ada invites you to join Match."),
-        (true, false, "Ada uninvites you from Match."),
-        (false, true, "You invite Ada to join your game."),
-        (false, false, "You uninvite Ada from your game."),
-    ] {
-        assert_eq!(invitation_text(&strings, received, invited, "Ada", "Match", ""), expected);
-        assert_eq!(
-            invitation_text(&strings, received, invited, "Ada", "Match", "<s1> 🌍"),
-            format!("{expected} (<s1> 🌍)")
-        );
-    }
-    assert_eq!(invitation_text(&strings, true, true, "<l2>", "<s2>", "ok"), "<l2> invites you to join <s2>. (ok)");
 }

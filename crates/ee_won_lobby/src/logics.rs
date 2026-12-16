@@ -1529,29 +1529,6 @@ impl EeWonLogic {
         }
     }
 
-    pub(crate) fn init_warning(&self) -> Option<crate::lanview::InitWarning> {
-        use crate::lanview::InitWarning;
-        let current = flow::init_errors(self.errors.get(), self.ignored.get());
-        if !current.allow_ignore {
-            return None;
-        }
-        match current.errors {
-            1 => Some(InitWarning::NoConnection),
-            4 => Some(InitWarning::MissingAccountServer),
-            5 => Some(InitWarning::Both),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn ignore_warning(&self, warning: crate::lanview::InitWarning) -> bool {
-        if self.init_warning() != Some(warning) {
-            return false;
-        }
-        self.ignored.set(self.ignored.get() | self.errors.get());
-        self.start(true);
-        true
-    }
-
     pub fn call(&self, call: EeWonLogicCall, a: isize, b: isize, c: isize) -> isize {
         type C = EeWonLogicCall;
         match call {

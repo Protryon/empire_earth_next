@@ -30,8 +30,8 @@ pub enum AccountHelp {
 
 #[derive(Clone, Copy)]
 pub(super) enum AccountPanel {
-    Create = 1,
-    Password,
+    // 1 was Create Account (the service's now)
+    Password = 2,
     Username,
 }
 

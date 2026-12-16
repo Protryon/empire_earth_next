@@ -94,7 +94,7 @@ in their own worktrees, merged back with `--no-ff`.
 | Scenario/RTS | `EEMap`/`EETile`, the scenario manager and editor | [progress/scenario-rts.md](progress/scenario-rts.md) |
 | LLE/UI | the Low-Level Engine, the UI toolkit, `EEGraphics`, `EEUserInterface`, `EEScreens` | [progress/ui-cluster.md](progress/ui-cluster.md) |
 | Game core | `EEAction`, messages, `EEServer`/`EEClient`, the managers, the data loaders, physics | [progress/game-leaves.md](progress/game-leaves.md) |
-| WON | the lobby and Internet code: WONGUI, WONLobby, WONCommon, WONRouting, Communications | [progress/r6-won-internet-code.md](progress/r6-won-internet-code.md) and PORT_LEARNINGS "R6 WON" |
+| WON | the lobby and Internet code: WONGUI, WONLobby, WONCommon, WONRouting, Communications | [progress/r6-won-internet-code.md](progress/r6-won-internet-code.md) and PORT_LEARNINGS "R6 WON"; the Internet half is being removed ([progress/won-internet-removal.md](progress/won-internet-removal.md)) |
 | Dependencies | crate swaps from MODERNIZATION_PLAN | [progress/deps.md](progress/deps.md) |
 
 The other files in docs/progress are finished steps. [progress/README.md](progress/README.md) sorts them.

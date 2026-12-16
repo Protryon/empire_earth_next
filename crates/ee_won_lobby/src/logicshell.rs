@@ -4,7 +4,6 @@
 use crate::dlglogic::{ee_won_dlglogic_call, ee_won_dlglogic_free, EeWonDlgLogic, EeWonDlgLogicCall as Dc};
 use crate::lanobj::{EeWonLanCall as Nc, LanRef};
 use crate::logics::{EeWonLogicCall as Lc, LogicRef};
-use crate::routelogic::{EeWonRouteLogicCall as Rc, RouteLogicRef};
 use crate::stagingobj::{ee_won_staging_free, EeWonStaging};
 use ee_won_net::cppnet as net;
 use ee_won_net::opobj::{
@@ -23,8 +22,6 @@ pub enum EeWonLogicShellKind {
     Dialog,
     /// InitLogic: an `EeWonLogic`.
     Init,
-    /// RoutingLogic: an `EeWonRouteLogic`.
-    Routing,
     /// StagingLogic: an `EeWonStaging`.
     Staging,
     /// LanLogic: an `EeWonLan`.
@@ -59,8 +56,7 @@ pub enum EeWonLogicShellV {
     Logout,
 }
 
-/// The completions the logics' hosts make (the member each `LogicCompletion<T>` named; `RouteNotify` is
-/// `RoutingOpCompletion`, its code the completion's number).
+/// The completions the logics' hosts make (the member each `LogicCompletion<T>` named).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonLogicShellDone {
@@ -71,10 +67,6 @@ pub enum EeWonLogicShellDone {
     InitVersion,
     InitAccept,
     InitFirewall,
-    RouteUserStatus,
-    RouteGroups,
-    RouteClosed,
-    RouteNotify,
     LanSocketClosed,
     LanNetworkTimer,
     LanRecvMsg,
@@ -98,8 +90,6 @@ pub enum Route {
     Logic(Lc, isize, isize),
     /// `ee_won_dlglogic_call(rust, call, a)`.
     Dlg(Dc, isize),
-    /// `ee_won_routelogic_call(rust, call, a, b)`.
-    Routing(Rc, isize, isize),
     /// `ee_won_lan_call(rust, call, a, b, c, d)`.
     Lan(Nc, isize, isize, isize, isize),
 }
@@ -114,21 +104,6 @@ pub fn route(kind: EeWonLogicShellKind, v: EeWonLogicShellV, a: isize, b: isize,
         (K::Dialog, V::KillHook) => Route::Dlg(Dc::KillHook, 0),
         (K::Dialog, V::InitComponent) => Route::Dlg(Dc::Init, a),
         (K::Dialog, V::Reset) => Route::Dlg(Dc::Reset, 0),
-        (K::Routing, V::Reset) => Route::Routing(Rc::Reset, 0, 0),
-        (K::Routing, V::HostGame) => Route::Routing(Rc::HostGame, a, 0),
-        (K::Routing, V::JoinGame) => Route::Routing(Rc::JoinGame, a, 0),
-        (K::Routing, V::GetMyClient) => Route::Routing(Rc::MyClient, 0, 0),
-        (K::Routing, V::SendToCaptain) => Route::Routing(Rc::SendToCaptain, a, 0),
-        (K::Routing, V::BroadcastToGame) => Route::Routing(Rc::BroadcastToGame, a, 0),
-        (K::Routing, V::SendToClient) => Route::Routing(Rc::SendToClient, b, a),
-        (K::Routing, V::AdvertiseGame) => Route::Routing(Rc::Advertise, a, 0),
-        (K::Routing, V::RemoveGameAdvertisement) => Route::Routing(Rc::RemoveAdvertisement, 0, 0),
-        (K::Routing, V::KickClient) => Route::Routing(Rc::KickClient, a, b),
-        (K::Routing, V::SetGameInProgress) => Route::Routing(Rc::SetGameInProgress, a, 0),
-        (K::Routing, V::LeaveGame) => Route::Routing(Rc::LeaveGame, 0, 0),
-        (K::Routing, V::Suspend) => Route::Routing(Rc::Suspend, 0, 0),
-        (K::Routing, V::Resume) => Route::Routing(Rc::Resume, 0, 0),
-        (K::Routing, V::Logout) => Route::Routing(Rc::Logout, 0, 0),
         (K::Lan, V::HostGame) => Route::Lan(Nc::HostGame, a, 0, 0, 0),
         (K::Lan, V::JoinGame) => Route::Lan(Nc::JoinGame, a, 0, 0, 0),
         (K::Lan, V::GetMyClient) => Route::Lan(Nc::MyClient, 0, 0, 0, 0),
@@ -146,12 +121,12 @@ pub fn route(kind: EeWonLogicShellKind, v: EeWonLogicShellV, a: isize, b: isize,
     }
 }
 
-/// A completion as the call its member made on the kind's object, and whether `LogicCompletion`'s test runs first
-/// (`RoutingOpCompletion` had none). `None`: the completion is not this kind's.
+/// A completion as the call its member made on the kind's object, and whether `LogicCompletion`'s test runs first.
+/// `None`: the completion is not this kind's.
 pub(crate) fn done_route(
     kind: EeWonLogicShellKind,
     done: EeWonLogicShellDone,
-    code: isize,
+    _code: isize,
     op: isize,
 ) -> Option<(Route, bool)> {
     use EeWonLogicShellDone as D;
@@ -164,10 +139,6 @@ pub(crate) fn done_route(
         (K::Init, D::InitVersion) => Route::Logic(Lc::InitVersion, op, 0),
         (K::Init, D::InitAccept) => Route::Logic(Lc::InitAccept, op, 0),
         (K::Init, D::InitFirewall) => Route::Logic(Lc::InitFirewall, op, 0),
-        (K::Routing, D::RouteUserStatus) => Route::Routing(Rc::UserStatusDone, op, 0),
-        (K::Routing, D::RouteGroups) => Route::Routing(Rc::GroupsDone, op, 0),
-        (K::Routing, D::RouteClosed) => Route::Routing(Rc::ConnectionClosed, op, 0),
-        (K::Routing, D::RouteNotify) => return Some((Route::Routing(Rc::Notify, code, op), false)),
         (K::Lan, D::LanSocketClosed) => Route::Lan(Nc::SocketClosed, op, 0, 0, 0),
         (K::Lan, D::LanNetworkTimer) => Route::Lan(Nc::NetworkTimer, op, 0, 0, 0),
         (K::Lan, D::LanRecvMsg) => Route::Lan(Nc::RecvMsg, op, 0, 0, 0),
@@ -188,7 +159,6 @@ pub(crate) fn done_route(
 pub enum LogicObj {
     Raw(*mut c_void),
     Logic(LogicRef),
-    Routing(RouteLogicRef),
     Lan(LanRef),
 }
 
@@ -196,7 +166,7 @@ impl LogicObj {
     fn raw(&self) -> *mut c_void {
         match self {
             LogicObj::Raw(p) => *p,
-            LogicObj::Logic(_) | LogicObj::Routing(_) | LogicObj::Lan(_) => std::ptr::null_mut(),
+            LogicObj::Logic(_) | LogicObj::Lan(_) => std::ptr::null_mut(),
         }
     }
 }
@@ -216,10 +186,6 @@ unsafe fn run(rust: Option<&LogicObj>, r: Route) -> isize {
             let p = rust.map_or(std::ptr::null_mut(), LogicObj::raw);
             ee_won_dlglogic_call(p as *const EeWonDlgLogic, call, a)
         }
-        Route::Routing(call, a, b) => match rust {
-            Some(LogicObj::Routing(r)) => r.call(call, a, b),
-            _ => 0,
-        },
         Route::Lan(call, a, b, c, d) => match rust {
             Some(LogicObj::Lan(lan)) => lan.call(call, a as *mut c_void, b as *mut c_void, c, d),
             _ => 0,
@@ -329,7 +295,6 @@ unsafe fn free_made_logic(data: *mut c_void) {
             LogicObj::Raw(p) if !p.is_null() => ee_won_logicshell_free(m.kind, p),
             LogicObj::Raw(_) => {}
             LogicObj::Logic(l) => l.free(),
-            LogicObj::Routing(r) => r.free(),
             LogicObj::Lan(lan) => drop(lan),
         }
     }
@@ -408,17 +373,6 @@ pub(crate) fn made_logic(logic: *const c_void) -> Option<LogicRef> {
     }
 }
 
-/// Returns the `RouteLogicRef` owned by a Rust-made `RoutingLogic` shell, if present.
-pub(crate) fn made_route(logic: *const c_void) -> Option<RouteLogicRef> {
-    if logic.is_null() {
-        return None;
-    }
-    match made_of(logic).rust.borrow().as_ref() {
-        Some(LogicObj::Routing(r)) => Some(r.clone()),
-        _ => None,
-    }
-}
-
 /// Returns the `LanRef` owned by a Rust-made `LanLogic` shell, if present.
 pub(crate) fn made_lan(logic: *const c_void) -> Option<LanRef> {
     if logic.is_null() {
@@ -436,10 +390,6 @@ pub(crate) fn ee_won_logicshell_made_slot(logic: *const c_void, slot: i32) -> *m
 
 pub(crate) fn ee_won_logicshell_made_set_slot(logic: *mut c_void, slot: i32, obj: *mut c_void) {
     assign_rc(&made_of(logic).slots[slot as usize], obj);
-}
-
-pub(crate) fn ee_won_logicshell_made_killed(logic: *const c_void) -> bool {
-    made_of(logic).killed.get()
 }
 
 /// Stores `len` bytes from `data` into the promotion-link buffer of a Rust-made `RustLogic`.
@@ -595,121 +545,6 @@ fn run_op(logic: *mut c_void, op: isize, done: Option<(EeWonLogicShellDone, i32)
     net::op_run_async(op, if timeout == 0 { 60000 } else { timeout });
 }
 
-/// RoutingLogic's host cases of its completions and runs (RoutingLogic.cpp's until R6 WON lobby and network round
-/// 40), answered here in the game (`logic` the shell; `None`: the host's).
-pub(crate) fn route_op(
-    logic: *mut c_void,
-    op: crate::routelogic::EeWonRouteLogicOp,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> Option<isize> {
-    use crate::dlglogic::EeWonDlgLogicCall as DC;
-    use crate::lobbyprv::{dlg_call, logic_call, staging_call, Logic};
-    use crate::logics::EeWonLogicCall as LC;
-    use crate::routelogic::EeWonRouteLogicOp as R;
-    use crate::stagingobj::EeWonStagingCall as SC;
-    use EeWonLogicShellDone as D;
-    if !is_made(logic) {
-        return None;
-    }
-    let p = a as *mut c_void;
-    // the lobby's dialog and ping logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and network round
-    // 41; the texts resource rows)
-    match op {
-        R::UserCanceledLast => return dlg_call(DC::Field, 0).map(|r| (r != 0) as isize),
-        // a box shown, not waited for (P3-6: each comes last before its flow's end)
-        R::MessageBox => {
-            crate::lobbyops::begin_message_box_res(a as usize, b as usize);
-            return Some(0);
-        }
-        // `LobbyKillPings(NULL)`, `LobbyGetNumPingsToDo()`, `LobbyPingGame(a, false)`
-        R::Lobby if a == 1 => return logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
-        R::Lobby if a == 6 => return logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
-        R::PingGame => return logic_call(Logic::Ping, LC::PingGame, a, 0, 0).map(|_| 0),
-        // the staging logic's: `LobbyGameDisconnected(b)`, `LobbyLeaveGame(b)`, `LobbyHostGame()`, `LobbyLogout(false)`,
-        // a client's leave, kick (ours or the server's) and a game's join
-        R::Lobby if a == 2 => return staging_call(SC::HandleDisconnect, 0, 0, (b != 0) as isize).map(|_| 0),
-        R::Lobby if a == 3 => return staging_call(SC::LeaveGame, 0, 0, (b != 0) as isize).map(|r| (r != 0) as isize),
-        R::Lobby if a == 5 => return staging_call(SC::HostGame, 0, 0, 0).map(|_| 0),
-        R::Lobby if a == 7 => return staging_call(SC::Logout, 0, 0, 0).map(|_| 0),
-        R::ClientLeftGame => return staging_call(SC::HandleClientLeft, 0, a, 0).map(|_| 0),
-        R::ClientKicked => return staging_call(SC::HandleKicked, 0, a, (b != 0) as isize).map(|_| 0),
-        R::KickClient => return staging_call(SC::KickClient, 0, a, (b != 0) as isize).map(|_| 0),
-        R::JoinGame => return staging_call(SC::JoinGame, a, 0, 0).map(|_| 0),
-        // `GetMyLobbyGame()`, `GetMyLobbyClient()`, `LobbyGetServerList()` (the staging and routing logics' slots)
-        R::MyGame => return crate::lobbyprv::my_game(),
-        R::MyClient => return crate::lobbyprv::my_client(),
-        R::LobbyServerList => return crate::lobbyprv::server_list(),
-        // `LobbyGetChatCommandParser()`, `LobbyGetUDPManager()`
-        R::Parser => return crate::lobbyprv::chat_parser(),
-        R::UdpManager => return crate::lobbyprv::udp_manager(),
-        // `LobbyGetAccountServers()`, `LobbyGetRoomDirServers()` held (R6 WON lobby and network round 42)
-        R::AccountServers => return crate::lobbyprv::servers(crate::lobbyprv::Servers::Account).map(|p| p as isize),
-        R::RoomDirServers => {
-            let p = crate::lobbyprv::servers(crate::lobbyprv::Servers::RoomDir)?;
-            net::ref_add(p);
-            return Some(p as isize);
-        }
-        // the room directory's listing as its Rust list (`new DirList(RS(a)->GetEntities(EE_WON_REQOP_DIR_LIST))`,
-        // `->empty()`, `delete`: RoutingHost's until R6 WON lobby and network round 42; DirUpdate reads it so)
-        R::DirEntitiesNew => {
-            let h = ee_won_net::cppcore::host_op_of(p).map_or(std::ptr::null(), |h| h as *const _);
-            // SAFETY: the op's live Rust op or null (an empty listing)
-            return Some(unsafe {
-                ee_won_net::dirlist::ee_won_dirlist_of_op(h, ee_won_net::reqdir::EE_WON_REQOP_DIR_LIST, 0)
-            } as isize);
-        }
-        // SAFETY: a listing DirEntitiesNew made
-        R::DirListEmpty => return Some((unsafe { ee_won_net::dirlist::ee_won_dirlist_len(p.cast()) } == 0) as isize),
-        R::DirListFree => {
-            // SAFETY: as above, given back once
-            unsafe { ee_won_net::dirlist::ee_won_dirlist_free(p.cast()) };
-            return Some(0);
-        }
-        _ => {}
-    }
-    match op {
-        // `L->RunOp(AO(a), NULL, 0)`
-        R::RunOp => run_op(logic, a, None, false, 0),
-        // `L->RunOp(AO(a), new ShellCompletion(L, RouteUserStatus), 10000)`
-        R::StatusOpRun => run_op(logic, a, Some((D::RouteUserStatus, 0)), false, 10000),
-        // `L->RunTrackedOp(AO(a), new ShellCompletion(L, RouteGroups), 0)`
-        R::RunTrackedGroups => run_op(logic, a, Some((D::RouteGroups, 0)), true, 0),
-        // `RC(a)->SetOpCompletion(b, new ShellCompletion(L, RouteNotify, c))`
-        R::ConnSetNotice => {
-            net::routeconn_set_completion(p, b as i32, completion(logic, D::RouteNotify, c as i32, false))
-        }
-        // `RC(a)->SetCloseCompletion(new ShellCompletion(L, RouteClosed))`
-        R::ConnSetClose => net::queue_set_close_completion(p, completion(logic, D::RouteClosed, 0, false)),
-        // the game `b`'s summary advertised on the connection `a` as data object `c`: CreateDataObject(true, c, the
-        // game data type "G", L"", the summary, NULL) (RoutingHost's BufNew, GameWriteSummary, ConnCreateGameObject
-        // and BufFree until R6 WON lobby and network round 42)
-        R::ConnAdvertise => {
-            use ee_won_net::routecpp::{request, Value, EE_WON_RTQ_CREATE_DATA};
-            let summary = crate::modelbuf::summary_bytes(b as *mut c_void)?;
-            let n = |num: i64| Value { num, bytes: Vec::new() };
-            let values = [
-                n(1),
-                n(c as u16 as i64),
-                Value { num: 0, bytes: b"G".to_vec() },
-                n(0),
-                Value { num: 1, bytes: summary },
-            ];
-            request(p, EE_WON_RTQ_CREATE_DATA, &values, std::ptr::null_mut());
-        }
-        // SubscribeDataObject(0xffff, the game data type "G", false, the notice completion of code 21)
-        R::ConnSubscribeGames => {
-            use ee_won_net::routecpp::{request, Value, EE_WON_RTQ_READ_DATA};
-            let n = |num: i64| Value { num, bytes: Vec::new() };
-            let values = [n(1), n(0xffff), Value { num: 0, bytes: b"G".to_vec() }, n(0)];
-            request(p, EE_WON_RTQ_READ_DATA, &values, completion(logic, D::RouteNotify, 21, false));
-        }
-        _ => return None,
-    }
-    Some(0)
-}
-
 /// PingLogic's host cases of its completions, runs, receive and tracker (PingLogic.cpp's until R6 WON lobby and
 /// network round 40) and InitLogic's tracked runs, accept op and network op makers (round 41), answered here in the
 /// game (`None`: the host's).
@@ -753,10 +588,8 @@ pub(crate) fn logic_op(
             return Some(0);
         }
         // `LobbyEnterInternetScreen(a != 0)` (AccountLogic's), `LobbyNotifyPingChange(a)` (PingLogic's)
-        O::EnterInternet => {
-            use crate::routelogic::EeWonRouteLogicCall as RC;
-            return crate::lobbyprv::route_call(RC::EnterInternet, (a != 0) as isize, 0).map(|_| 0);
-        }
+        // (the routing logic went with the WON Internet stack)
+        O::EnterInternet => return Some(0),
         O::NotifyPing => {
             use crate::stagingobj::EeWonStagingCall as SC;
             return crate::lobbyprv::staging_call(SC::NotifyPingChange, a, 0, 0).map(|_| 0);
@@ -1120,7 +953,6 @@ pub(crate) fn ee_won_logicshell_free(kind: EeWonLogicShellKind, rust: *mut c_voi
     match kind {
         EeWonLogicShellKind::Account | EeWonLogicShellKind::Init | EeWonLogicShellKind::Ping => {}
         EeWonLogicShellKind::Dialog => ee_won_dlglogic_free(rust as *mut EeWonDlgLogic),
-        EeWonLogicShellKind::Routing => {}
         EeWonLogicShellKind::Staging => ee_won_staging_free(rust as *mut EeWonStaging),
         EeWonLogicShellKind::Lan => {}
     }
