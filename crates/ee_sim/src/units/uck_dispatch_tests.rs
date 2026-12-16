@@ -224,6 +224,7 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     building.fields.mTileSize = 2;
     let class = world.unit_classes_mut().insert(id, building);
     let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     u.rts.mTileX = 0;
     u.rts.mTileY = 0;
     u.unit.mUnitClass = Some(id);

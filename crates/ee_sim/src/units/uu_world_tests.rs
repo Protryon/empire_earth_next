@@ -615,6 +615,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     world.unit_classes_mut().insert(class, tree);
     let plant = |world: &mut crate::World, x: i64, y: i64| {
         let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         u.unit.mUnitClass = Some(class);
         u.unit.mResourceAmount = 25;
         let (id, handle) = world.units_mut().insert(u, true);
@@ -629,6 +630,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     world.unit_classes_mut().insert(building, c);
     let (id, fort) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units_mut().get_mut(id).unwrap();
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.rts.mTileX = 0;
     unit.rts.mTileY = 0;
     unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
