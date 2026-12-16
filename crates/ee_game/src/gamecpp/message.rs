@@ -1165,8 +1165,12 @@ pub fn msg_delete_refund(world_owner: &dyn ee_sim::world::game_hooks::GameWorld,
 pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: UnitCommand, u: P) {
     match command {
         UnitCommand::Halt => {
-            crate::gamecpp::gameops_direct::cx_clear_goals(u, &[0], &[]);
-            crate::gamecpp::gameops_direct::cx_start_action(u, &[MSG_ACTION_IDLE], &[]);
+            ee_sim::units::cu_life::clear_goals(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), u as u64, 0);
+            ee_sim::units::cu_body::start_action(
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+                u as u64,
+                MSG_ACTION_IDLE,
+            );
             crate::gamecpp::gameops_direct::uc_action_changed(unit_class(u), &[pa(u)], &[]);
         }
         UnitCommand::GoFanatic => {
