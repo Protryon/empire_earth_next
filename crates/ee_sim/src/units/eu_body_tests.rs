@@ -9,13 +9,6 @@ struct Mock {
     log: Vec<&'static str>,
 }
 impl UnitLife for Mock {
-    fn set_points(&mut self, points: i64) {
-        if i64::from(self.hp) != points {
-            self.hp = points as i32;
-            self.log.push("write");
-        }
-        self.log.push("refresh")
-    }
     fn begin_death(&mut self) -> bool {
         if self.hp == 0 {
             return false;
@@ -238,6 +231,32 @@ fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_wor
 }
 
 #[test]
+fn camera_releases_keep_the_last_target_visible_until_teardown() {
+    use crate::units::{cu_records::Release, step::UnitStep};
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    world.unit_ids.register(23, unit as usize);
+    world.units_mut().add_holder(id);
+    let session = world.shared.clone();
+    let camera = &session.camera;
+    camera.set_unit(0, 23);
+    camera.set_unit(1, 23);
+    let mut slots = 0..2;
+    let pending = UnitStep::for_tick(&mut world, unit).release_camera(&mut slots).unwrap();
+    assert_eq!((pending.unit, pending.slot, pending.id), (unit, 1, 23));
+    assert!(matches!(pending.release, Release::Simple));
+    assert_eq!(world.units().holders(id), Some(0));
+    assert_eq!(camera.unit(0), u32::MAX);
+    assert_eq!(camera.unit(1), 23);
+    assert!(!camera.take_target_reset());
+    world.units_mut().remove(id);
+    pending.session.camera.finish_release(pending.slot, pending.id);
+    assert!(camera.take_target_reset());
+    assert_eq!(camera.unit(1), u32::MAX);
+    assert!(UnitStep::for_tick(&mut world, unit).release_camera(&mut slots).is_none());
+}
+
+#[test]
 fn death_clears_resources_only_after_the_last_media_callback() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
@@ -252,7 +271,11 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     let (id, unit) = world.units_mut().insert(u, false);
     let start = DeathStart::read(&world, world.units().get(id).unwrap()).unwrap();
     assert_eq!((start.tile, start.off_map_owner, start.sight), (0, Some(0), None));
-    assert!(matches!(UnitStep::new(&mut world, unit, false).mark_dead(true), DeathPhase::Play { effect: None }));
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
+    let stats = world.register_upgrade(stats);
+    world.units_mut().get_mut(id).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+    assert!(matches!(UnitStep::new(&mut world, unit, false).mark_dead(true), DeathPhase::Sound { link: 55, class: 0 }));
     let u = world.units_mut().get_mut(id).unwrap();
     assert_eq!((u.unit.mHitPoints, u.unit.mResourceAmount), (0, 42));
     u.unit.mUnitClass = Some(class);
@@ -397,9 +420,13 @@ fn the_area_tile_of_a_large_unit_is_found_around_it() {
 #[test]
 fn hit_points_set_and_an_exhausted_resource_leaves() {
     let mut h = Mock { hp: 5, category: CATEGORY_RESOURCE, amount: 12, ..Default::default() };
-    h.set_points(5);
-    assert_eq!(h.log, ["refresh"]);
-    h.log.clear();
+    let mut world = crate::World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    set_points_key(&mut world, id, 5);
+    set_points_in(&mut world, handle, 5);
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 5);
+    world.units_mut().remove(id);
+    assert!(set_points_key(&mut world, id, 9).is_none());
     deplete_resource(&mut h, 10);
     assert_eq!(h.amount, 2);
     assert!(h.log.is_empty());
@@ -517,4 +544,24 @@ fn depletion_removes_only_an_exhausted_resource_in_the_issuing_world() {
     assert_eq!(w.units().get_by_handle(unit).unwrap().unit.mResourceAmount, 0);
     assert!(!take_resource(&mut w, other, 3));
     assert_eq!(w.units().get_by_handle(other).unwrap().unit.mResourceAmount, 0);
+}
+
+#[test]
+fn death_effect_keeps_resources_until_the_sound_decision() {
+    let mut world = crate::World::new();
+    let cls = crate::ids::ClassId::new(2);
+    let mut c = crate::world::UnitClass::new();
+    c.fields.mUnitType = UNIT_TYPE_FARM;
+    c.links.mDeathEffect = crate::world::unit_class_fields::GraphicEffectHandle::from_raw(41);
+    world.unit_classes_mut().insert(cls, c);
+    let mut u = Box::new(crate::world::Unit::new(false));
+    u.unit.mUnitClass = Some(cls);
+    u.unit.mResourceAmount = 8;
+    u.rts.mTileX = OFF_MAP as i32;
+    let (id, unit) = world.units_mut().insert(u, false);
+    let mut step = crate::units::step::UnitStep::for_tick(&mut world, unit);
+    assert!(matches!(step.mark_dead(true), DeathPhase::Effect(41)));
+    assert_eq!(step.world.units().get(id).unwrap().unit.mResourceAmount, 8);
+    assert!(matches!(step.death_sound(), DeathPhase::Ready { complex: false, sight: None }));
+    assert_eq!(step.world.units().get(id).unwrap().unit.mResourceAmount, 0);
 }
