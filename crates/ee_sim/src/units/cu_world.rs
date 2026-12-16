@@ -289,8 +289,8 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
 /// `FindAreaTile(land, range)`: the unit's (or its container's) tile, or for a large unit not on a continent of the
 /// wanted kind the first tile around it on one. (x, y).
 #[cfg(not(test))]
-pub fn find_area_tile<H: CuHost + ?Sized>(_: &mut H, unit: u64, land: bool, range: i64) -> (i64, i64) {
-    super::eu_body::area_tile(unit, land, range, true)
+pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, range: i64) -> (i64, i64) {
+    super::eu_body::area_tile(h.world_owner(), unit, land, range, true)
 }
 
 #[cfg(test)]

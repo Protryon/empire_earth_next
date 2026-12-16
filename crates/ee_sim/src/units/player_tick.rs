@@ -427,7 +427,7 @@ impl PlayerTickHost for LivePlayer<'_> {
     }
     fn apply_improvement(&mut self, key: u32, improvement: u32) {
         if let Some(refs) = crate::units::player::refs_of(self.player) {
-            refs.economy(|e| e.apply(key as i32, improvement as i32, false));
+            refs.economy(|e| e.apply(self.owner, key as i32, improvement as i32, false));
         }
     }
     fn advance_improvement(&mut self, key: u32) -> bool {

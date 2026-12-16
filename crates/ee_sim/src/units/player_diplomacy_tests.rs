@@ -1,15 +1,6 @@
 use super::*;
 
-// The diplomacy recorder owns its players. These tests must never touch a live session.
-struct UnusedWorld;
-impl GameWorld for UnusedWorld {
-    fn read(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&crate::World)) {
-        unreachable!()
-    }
-    fn write(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&mut crate::World)) {
-        unreachable!()
-    }
-}
+use super::super::player::UnusedWorld;
 use crate::units::player::EeUnitsPlayerFields;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::units::player_stats::EeUnitsPlayerStats;
@@ -53,7 +44,7 @@ impl Diplomacy for World {
             stance: if other { self.other_stance } else { 0 },
         }
     }
-    fn sight(&mut self, p: u64, on: bool, land: bool) {
+    fn sight(&mut self, _: &dyn GameWorld, p: u64, on: bool, land: bool) {
         self.log.push(format!("sight {p} {on} {land}"));
     }
     fn ally(&mut self, _: &dyn crate::world::game_hooks::GameWorld, p: u64, other: u64, add: bool) {

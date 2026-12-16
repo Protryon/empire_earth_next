@@ -389,7 +389,7 @@ fn remove_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, mu
                 player_rest::unit_removed(&mut player_rest::game::Game, unit);
             }
             Action::Release { unit, .. } => {
-                game::invalidate_for(Some(owner), unit);
+                game::invalidate(owner, unit);
                 cu_fwd_view::release_unit_ref_in(owner, unit);
             }
             Action::RemovalsDone => {

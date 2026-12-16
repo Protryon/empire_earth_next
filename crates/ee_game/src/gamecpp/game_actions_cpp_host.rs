@@ -520,7 +520,9 @@ pub(crate) fn ga(
                 let (pl, ut) = rec::owner_and_type(u).expect("live unit class");
                 let ut = ut as i32;
                 if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
-                    refs.economy(|e| e.apply(ut, r.mImprovement as i32, i[1] != 0));
+                    refs.economy(|e| {
+                        e.apply(owner.expect("editor improvement owner"), ut, r.mImprovement as i32, i[1] != 0)
+                    });
                 }
             }
             0

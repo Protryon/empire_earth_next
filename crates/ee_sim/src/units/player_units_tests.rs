@@ -172,7 +172,7 @@ impl PlayerHost for World {
     fn request_sharing(&mut self, _: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         self.log.push(format!("request {other} {add}"));
     }
-    fn complex_sight(&mut self, u: u64, on: bool) {
+    fn complex_sight(&mut self, _: &dyn crate::world::game_hooks::GameWorld, u: u64, on: bool) {
         self.log.push(format!("sight {u} {on}"));
     }
 
@@ -606,26 +606,26 @@ fn an_improvement_rescales_the_units_of_its_type() {
     w.units = vec![a, unbuilt, other];
     w.order = vec![1, 2, 3];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.apply_improvement(0x90, 9, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false));
     // 50 / 100 * 120 = 60; the unbuilt unit keeps its hit points
     assert_eq!(w.log, ["level 144 9 1", "hit_points 1 60"]);
     // the power (a class that does not fly): 30 / 40 * 50 = 37.5, truncated
     w.log.clear();
     w.upgrade = Some([0, 0, 40, 100]);
-    r.run(&mut w, |p| p.apply_improvement(0x90, 8, true));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, true));
     assert_eq!(w.log, ["level 144 8 -1", "power 1 37", "power 2 37"]);
     // A flying class rescales the remaining flight time and leaves power alone.
     w.log.clear();
     w.values = (8, 30);
     w.upgrade = Some([1, 12, 40, 100]);
     w.changed = Some([1, 20, 50, 120]);
-    r.run(&mut w, |p| p.apply_improvement(0x90, 8, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, false));
     assert_eq!(w.log, ["level 144 8 1", "flight 1 13", "flight 2 13"]);
     // the sight: off before, on after; another improvement only changes the level
     w.log.clear();
     r.run(&mut w, |p| {
-        p.apply_improvement(0x90, 11, false);
-        p.apply_improvement(0x90, 3, false);
+        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 11, false);
+        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 3, false);
     });
     assert_eq!(
         w.log,
@@ -634,7 +634,7 @@ fn an_improvement_rescales_the_units_of_its_type() {
     // no upgrade: nothing
     w.log.clear();
     w.upgrade = None;
-    r.run(&mut w, |p| p.apply_improvement(0x90, 9, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false));
     assert!(w.log.is_empty());
 }
 
@@ -769,59 +769,67 @@ fn arena_bucket_stops_at_count_and_stale_next_id() {
 #[test]
 fn pending_entries_are_reloaded_after_each_add() {
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
-    use crate::world::game_hooks::with_world_mut;
+    let owner: &dyn crate::world::game_hooks::GameWorld =
+        &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut pl = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists[PlayerList::Pending] = vec![11, 12];
     pl.lists = Some(lists);
-    let player = with_world_mut(|w| w.register_unplaced_player(pl));
+    let player = owner.update(|w| w.register_unplaced_player(pl));
     let mut seen = Vec::new();
-    visit_pending(player, PendingPass::Add { release: false }, |_, unit| {
+    visit_pending(owner, player, PendingPass::Add { release: false }, |_, unit| {
         seen.push(unit);
         if unit == 11 {
-            crate::units::player::with_player_mut(player, |p| {
-                p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(13)
+            owner.update(|world| {
+                crate::units::player::with_player_mut_in(world, player, |p| {
+                    p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(13)
+                })
             });
         }
     });
     assert_eq!(seen, [11, 12, 13]);
-    with_world_mut(|w| assert_eq!(pending_unit(w, player, 3), None));
-    with_world_mut(|w| {
+    owner.update(|w| assert_eq!(pending_unit(w, player, 3), None));
+    owner.update(|w| {
         assert_eq!(UnitQuery::Pending { player, index: 2 }.resolve(w), Some(13));
         assert_eq!(UnitQuery::Pending { player, index: 3 }.resolve(w), None);
     });
-    with_world_mut(|w| drop(w.take_player_by_addr(player as usize)));
+    owner.update(|w| drop(w.take_player_by_addr(player as usize)));
 }
 
 #[test]
 fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
     use crate::units::player_lists::PlayerList;
-    use crate::world::game_hooks::with_world_mut;
+    let owner: &dyn crate::world::game_hooks::GameWorld =
+        &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     use PendingPass::{Add, Release};
     let mut pl = Box::new(crate::world::Player::new());
     let groups = pl.group_lists.get_or_insert_with(Default::default);
     groups.pending.push(20);
     pl.lists = Some(Box::default());
     pl.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(1);
-    let player = with_world_mut(|w| w.register_unplaced_player(pl));
+    let player = owner.update(|w| w.register_unplaced_player(pl));
     let mut seen = Vec::new();
     let add = Add { release: true };
-    visit_pending(player, add, |pass, u| {
+    visit_pending(owner, player, add, |pass, u| {
         seen.push((pass, u));
-        crate::units::player::with_player_mut(player, |p| {
-            let groups = p.group_lists.as_ref().unwrap();
-            assert_eq!(groups.running, [20]);
-            assert_eq!(groups.pending.is_empty(), pass == Release);
-            if pass == Release && u == 1 {
-                p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(2);
-            }
+        owner.update(|world| {
+            crate::units::player::with_player_mut_in(world, player, |p| {
+                let groups = p.group_lists.as_ref().unwrap();
+                assert_eq!(groups.running, [20]);
+                assert_eq!(groups.pending.is_empty(), pass == Release);
+                if pass == Release && u == 1 {
+                    p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(2);
+                }
+            })
         });
     });
     assert_eq!(seen, [(add, 1), (Release, 1), (Release, 2)]);
-    with_world_mut(|w| assert_eq!(pending_unit(w, player, 0), None));
-    crate::units::player::with_player_mut(player, |p| p.group_lists.as_mut().unwrap().pending.push(21));
-    visit_pending(player, add, |_, _| panic!("no units queued"));
-    with_world_mut(|w| {
+    owner.update(|w| assert_eq!(pending_unit(w, player, 0), None));
+    owner.update(|world| {
+        crate::units::player::with_player_mut_in(world, player, |p| p.group_lists.as_mut().unwrap().pending.push(21))
+    });
+    visit_pending(owner, player, add, |_, _| panic!("no units queued"));
+    owner.update(|w| {
         let p = w.take_player_by_addr(player as usize).unwrap();
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running, [20, 21]);

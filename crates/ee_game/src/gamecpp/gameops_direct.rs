@@ -194,14 +194,6 @@ mod stubs {
         unreachable!("PlayUnitEffect: no C++ in the tests")
     }
 
-    pub(crate) fn cx_sight_off_here(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSightOffHere: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_sight_on_here(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSightOnHere: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set_sight(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetSight: no C++ in the tests")
     }
@@ -1115,32 +1107,6 @@ mod imp {
         {
             {
                 ee_sim::units::ucp_people::game::play_effect(crate::sim_world::cell(), p as u64, l(a[0]) as i32);
-                0
-            }
-        }
-    }
-
-    /// `CxSightOffHere`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_sight_off_here(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::unit_calls::game::sight_here(p as u64, false);
-                0
-            }
-        }
-    }
-
-    /// `CxSightOnHere`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_sight_on_here(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::unit_calls::game::sight_here(p as u64, true);
                 0
             }
         }

@@ -121,7 +121,7 @@ fn research_all(pl: P) {
                 let max = (crate::gamecpp::records::improvements(class).mMaxLevel as i64) as i32;
                 let mut n = max.wrapping_sub(upgrade_level(upgrade, j as usize) as i32).wrapping_add(1);
                 while n != 0 {
-                    refs.economy(|e| e.apply(i as i32, j as i32, false));
+                    refs.economy(|e| e.apply(owner, i as i32, j as i32, false));
                     n = n.wrapping_sub(1);
                 }
             }

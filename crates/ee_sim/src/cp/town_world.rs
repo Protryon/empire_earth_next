@@ -61,13 +61,17 @@ pub(crate) mod game {
     use crate::world::game_hooks::GameWorld;
 
     /// Unit `unit`'s `FindAreaTile(true, 1)` (the virtual: EEComplexUnit's for a complex unit, else EEUnit's).
-    fn area_tile(unit: u64, complex: bool) -> (i32, i32) {
+    fn area_tile(owner: &dyn GameWorld, unit: u64, complex: bool) -> (i32, i32) {
         if !complex {
-            let (x, y) = crate::units::eu_body::game::area_tile(unit, true, 1);
+            let (x, y) = crate::units::eu_body::game::area_tile(owner, unit, true, 1);
             return (x as i32, y as i32);
         }
-        let (x, y) =
-            crate::units::cu_world::find_area_tile(&mut crate::units::cu_body::game::Game::default(), unit, true, 1);
+        let (x, y) = crate::units::cu_world::find_area_tile(
+            &mut crate::units::cu_body::game::Game::for_owner(owner),
+            unit,
+            true,
+            1,
+        );
         (x as i32, y as i32)
     }
 
@@ -85,7 +89,7 @@ pub(crate) mod game {
         })?;
         // The area search re-enters the simulation. Revalidate the
         // generation and take the remaining facts only after it returns.
-        let (x, y) = area_tile(a, complex);
+        let (x, y) = area_tile(owner, a, complex);
         let (influence, is_wall, unit_type, player) = owner.inspect(|w| {
             let u = crate::world::UnitView::from_world_id(w, id?)?;
             let c = u.class_in(w)?;
@@ -133,7 +137,7 @@ pub(crate) mod game {
         }) else {
             return false;
         };
-        let (x, y) = area_tile(unit, complex);
+        let (x, y) = area_tile(owner, unit, complex);
         owner.inspect(|w| {
             let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() else { return false };
             if !((x as u32) < r.width && (y as u32) < r.height) {
