@@ -1388,7 +1388,7 @@ mod tests {
         GoalUpdate::Restore(fields).apply(goal);
         assert!(!goal_base(goal).unwrap().is_active);
         assert_eq!(host.base_fields(goal), fields);
-        let mut split = crate::units::goal_split::FfiSplit(&inner);
+        let mut split = crate::units::goal_split::ScopedFfiSplit { host: &inner, owner };
         assert_eq!(crate::units::goal_split::GoalSplitHost::raw(&mut split, GoalOp::RefreshGroup, 0, 0, &mut io), 3042);
         inner.append("goal dump");
         dealloc(goal);

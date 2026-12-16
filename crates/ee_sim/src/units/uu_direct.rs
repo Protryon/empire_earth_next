@@ -47,11 +47,8 @@ pub fn attack_part(unit: u64, target: u64) -> u64 {
 }
 
 /// `EEDepositLoad`.
-pub fn deposit_load(owner: Option<&dyn GameWorld>, unit: u64, container: u64) {
-    game!(match owner {
-        Some(owner) => ffi::deposit_load_in(owner, unit, container),
-        None => ffi::ee_units_uu_deposit_load(unit, container),
-    })
+pub fn deposit_load(owner: &dyn GameWorld, unit: u64, container: u64) {
+    game!(ffi::deposit_load_in(owner, unit, container))
 }
 
 pub fn find_resource_spot(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {

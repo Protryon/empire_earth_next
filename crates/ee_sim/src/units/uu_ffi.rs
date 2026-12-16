@@ -1159,11 +1159,6 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64) {
     uu_world::deposit_load(&mut Scoped(owner), unit, container, load);
 }
 
-/// `EEDepositLoad` (84).
-pub fn ee_units_uu_deposit_load(unit: u64, container: u64) {
-    deposit_load_in(&crate::astar::world_view::RegisteredWorld, unit, container);
-}
-
 // ---- round 3: the plain reads (uu_reads.rs) over the world views
 
 /// `EEIsUnitMovable`.
