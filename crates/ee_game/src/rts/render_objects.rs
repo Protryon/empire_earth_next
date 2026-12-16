@@ -35,7 +35,7 @@ pub fn new_terrain() {
 /// EEROTerrain::StepGridMode: the grid mode one step forwards or backwards through 0..17, wrapping around.
 pub fn step_grid_mode(backwards: bool) {
     let mode = GRID_MODE.load(Ordering::Relaxed);
-    GRID_MODE.store(ee_render::gfx::ffi::ee_gfx_terrain_grid_mode_step(mode, backwards), Ordering::Relaxed);
+    GRID_MODE.store(ee_render::gfx::terrain::grid_mode_step(mode, backwards), Ordering::Relaxed);
 }
 
 /// The terrain's grid mode (`mGridMode`).

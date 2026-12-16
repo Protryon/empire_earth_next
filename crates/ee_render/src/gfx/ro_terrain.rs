@@ -7,7 +7,6 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use std::ffi::c_void;
 use std::sync::Mutex;
 
 use ee_base::math::types::Ge3DPoint;
@@ -232,12 +231,11 @@ pub fn frame(x: &mut DrawList, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
 }
 
 /// The terrain mesh's draws (the game's, over the frame's snapshot).
-pub struct EeGfxTerrainScene {
-    pub context: *mut c_void,
+pub struct EeGfxTerrainScene<'a> {
     /// the terrain (`Draw(mesh, screen, gOrthographicView)`: the terrain pass, with its highlights, grid and lines)
-    pub draw_terrain: fn(context: *mut c_void),
+    pub draw_terrain: &'a dyn Fn(),
     /// the effects of render queue 2, batched per texture (`DrawPass4`)
-    pub draw_effects: fn(context: *mut c_void),
+    pub draw_effects: &'a dyn Fn(),
 }
 
 /// `RenderScene` (0x5131a4): the states the original set around its draws, the terrain and the ground effects (the
@@ -245,7 +243,7 @@ pub struct EeGfxTerrainScene {
 ///
 /// Its states are three draw lists, each replayed before the draw that follows it (`drawn` as
 /// `ro_units::render_scene`'s).
-pub fn render_scene(s: &EeGfxTerrainScene, mut drawn: impl FnMut(bool, &mut dyn FnMut(&mut DrawList))) {
+pub fn render_scene(s: &EeGfxTerrainScene<'_>, mut drawn: impl FnMut(bool, &mut dyn FnMut(&mut DrawList))) {
     let (mut alpha_ref, mut alpha_testing) = (0.0, 0);
     drawn(true, &mut |l| {
         alpha_ref = l.get_alpha_ref();
@@ -274,7 +272,7 @@ pub fn render_scene(s: &EeGfxTerrainScene, mut drawn: impl FnMut(bool, &mut dyn 
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
     });
-    (s.draw_terrain)(s.context);
+    (s.draw_terrain)();
     drawn(false, &mut |l| {
         l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
         l.set_zbuffer(ZBUFFER_DISABLED);
@@ -284,38 +282,12 @@ pub fn render_scene(s: &EeGfxTerrainScene, mut drawn: impl FnMut(bool, &mut dyn 
         l.set_zcompare(COMPARE_LESS);
         l.set_zcompare(COMPARE_LESS_EQUAL);
     });
-    (s.draw_effects)(s.context);
+    (s.draw_effects)();
     drawn(false, &mut |l| {
         l.depth_range(0.0, 1.0);
         l.set_alpha_testing(alpha_testing);
         l.set_alpha_ref(alpha_ref);
     });
-}
-
-/// `EEROTerrain::CreateSkyModel`.
-pub fn ee_gfx_ro_terrain_create(
-    raster: &crate::gfx::raster::EeGfxRaster,
-    media: &EeGfxTerrainMedia,
-) -> EeGfxTerrainTextures {
-    raster.drawn(false, |l| create_sky_model(l, media))
-}
-
-/// `EEROTerrain::ReleaseSkyModels`.
-pub fn ee_gfx_ro_terrain_release() {
-    release_sky_models();
-}
-
-/// `EEROTerrain::FrameStarting`'s sky and clouds.
-pub fn ee_gfx_ro_terrain_frame(
-    raster: &crate::gfx::raster::EeGfxRaster,
-    frame_facts: &EeGfxTerrainFrame,
-) -> EeGfxTerrainFrameOut {
-    raster.drawn(false, |l| frame(l, frame_facts))
-}
-
-/// `EEROTerrain::RenderScene`.
-pub fn ee_gfx_ro_terrain_render(raster: &crate::gfx::raster::EeGfxRaster, scene: &EeGfxTerrainScene) {
-    render_scene(scene, |draws, f| raster.drawn(draws, f));
 }
 
 // ---- the new renderer's sky (docs/progress/renderer-simplification-plan.md R3.1)
@@ -459,19 +431,6 @@ mod tests {
     /// The media are one set of statics: one test at a time.
     static LOCK: Mutex<()> = Mutex::new(());
 
-    fn log_call(context: *mut c_void) {
-        // SAFETY: the tests pass a Vec<String>
-        unsafe { (*(context as *mut Vec<String>)).push("host".into()) }
-    }
-
-    fn scene(log: &mut Vec<String>) -> EeGfxTerrainScene {
-        EeGfxTerrainScene {
-            context: log as *mut Vec<String> as *mut c_void,
-            draw_terrain: log_call,
-            draw_effects: log_call,
-        }
-    }
-
     #[test]
     fn the_sky_colours_are_the_tables_rows() {
         assert_eq!(SKY_COLORS[0], c(0.773, 0.255, 0.051));
@@ -556,13 +515,14 @@ mod tests {
     #[test]
     fn the_scene_draws_the_terrain_then_the_effects_and_restores_the_alpha_test() {
         let mut x = LogRaster { alpha_ref: 0.25, alpha_testing: 1, ..LogRaster::default() };
-        let mut log = Vec::new();
-        render_scene(&scene(&mut log), |draws, f| x.drawn(draws, f));
+        let log = std::cell::RefCell::new(Vec::new());
+        let host = || log.borrow_mut().push("host");
+        render_scene(&EeGfxTerrainScene { draw_terrain: &host, draw_effects: &host }, |draws, f| x.drawn(draws, f));
         assert_eq!(x.calls.iter().filter(|c| c.starts_with("sky") || c.starts_with("rear")).count(), 0);
         assert!(x.calls.contains(&"lighting SceneFog".to_string()));
         assert_eq!(x.calls[x.calls.len() - 2], "alphatest 1");
         assert_eq!(x.calls[x.calls.len() - 1], "alpharef 0.25");
-        assert_eq!(log, ["host", "host"]);
+        assert_eq!(*log.borrow(), ["host", "host"]);
     }
 
     fn points(mesh: &SkyMesh) -> Vec<Ge3DPoint> {

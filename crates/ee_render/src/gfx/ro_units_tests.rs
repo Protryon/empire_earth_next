@@ -7,10 +7,7 @@ static LOCK: Mutex<()> = Mutex::new(());
 
 fn no_models(_: bool) {}
 
-fn no_effects(context: *mut c_void) {
-    // SAFETY: the tests pass a Vec<String>
-    unsafe { (*(context as *mut Vec<String>)).push("effects".into()) }
-}
+fn no_effects() {}
 
 fn unit() -> EeGfxRenderUnit<'static> {
     let mut t = GeTransformation::IDENTITY;
@@ -21,7 +18,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         transformation: t,
         player_color: c(0.5, 0.25, 0.125),
         tint_color: c(0.0, 0.5, 1.0),
-        object: 0x10 as EeGfxObject,
+        object: Some(Gobj(0x10)),
         model: EeGfxModel::test_loaded(0x20),
         texture: EeGfxTexture::for_test(0x30),
         center: Ge3DPoint::default(),
@@ -29,7 +26,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         drawn: true,
         alpha_ref: 0.5,
         object_opacity: 0.8,
-        object2: std::ptr::null_mut(),
+        object2: None,
         model2: EeGfxModel::NULL,
         texture2: EeGfxTexture::NONE,
         drawn2: false,
@@ -69,17 +66,15 @@ struct Frame<'a> {
     units: Vec<EeGfxRenderUnit<'a>>,
     units0: Vec<u32>,
     selected: Vec<u32>,
-    log: Vec<String>,
 }
 
 impl<'a> Frame<'a> {
     fn new(units: Vec<EeGfxRenderUnit<'a>>) -> Frame<'a> {
         let all = (0..units.len() as u32).collect::<Vec<_>>();
-        Frame { vp: Default::default(), units, units0: all.clone(), selected: all, log: Vec::new() }
+        Frame { vp: Default::default(), units, units0: all.clone(), selected: all }
     }
     fn scene(&mut self) -> EeGfxUnitsScene<'_> {
         EeGfxUnitsScene {
-            context: &mut self.log as *mut Vec<String> as *mut c_void,
             viewport: &self.vp,
             orthographic: false,
             cinematic: false,
@@ -105,7 +100,7 @@ impl<'a> Frame<'a> {
             ghosts: &[],
             debug_unit: -1,
             debug_text: &[],
-            draw_effects: no_effects,
+            draw_effects: &no_effects,
             models: no_models,
         }
     }
@@ -190,7 +185,7 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
 #[test]
 fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let mut u = unit();
-    u.object2 = 0x40 as EeGfxObject;
+    u.object2 = Some(Gobj(0x40));
     u.model2 = EeGfxModel::test_loaded(0x50);
     u.drawn2 = true;
     u.second_full_opacity = true;
@@ -258,13 +253,16 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_fog_put_back() {
 #[test]
 fn the_scene_skips_the_rings_and_bars_in_cinematics() {
     let mut f = Frame::new(vec![unit()]);
+    let log = std::cell::RefCell::new(Vec::new());
+    let effects = || log.borrow_mut().push("effects");
     let mut s = f.scene();
     s.cinematic = true;
+    s.draw_effects = &effects;
     let mut x = LogRaster { alpha_ref: 0.75, ..LogRaster::default() };
     render_scene(&s, |draws, f| x.drawn(draws, f));
     assert!(!x.calls.iter().any(|c| c.starts_with("depth")));
     assert_eq!(x.calls.last().unwrap(), "alpharef 0.75");
-    assert_eq!(f.log, ["effects"]);
+    assert_eq!(*log.borrow(), ["effects"]);
 }
 
 #[test]

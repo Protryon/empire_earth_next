@@ -36,7 +36,6 @@ mod stubs {
         false
     }
     pub(crate) fn pl_add_pending_units(_: &crate::sim_world::WorldCell, _: P, _: bool, _: bool) {}
-    pub(crate) fn mouse_pointer_post_surface() {}
     pub(crate) fn mouse_set_window_bounds() {}
     pub(crate) fn screen_mode(_: u32, _: Option<u32>) -> ee_render::dx7::screen::VideoMode {
         Default::default()
@@ -112,7 +111,6 @@ mod imp {
 
     /// cbindgen:ignore
     mod sys {
-        pub(crate) use crate::rts::mouse_pointer::ee_rts_mouse_pointer_post;
         pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_construct;
         pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_destroy;
 
@@ -157,7 +155,6 @@ mod imp {
         DataAddArchive(P),
         DataArchivePresent,
 
-        MousePointerPostSurface,
         MouseSetWindowBounds,
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
         PreloadDelete(&'a ee_sim::world::preload::PreloadQueue),
@@ -243,12 +240,6 @@ mod imp {
                     (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
                 }
 
-                AppCmd::MousePointerPostSurface => {
-                    let sid = gobj::with_pref(|p| p.mScreenID as u32);
-                    let surf = super::super::rast::rast_on(sid).primary_surface();
-                    sys::ee_rts_mouse_pointer_post(0x405, surf);
-                    0
-                }
                 AppCmd::MouseSetWindowBounds => {
                     let window = &*game_window_rust();
                     let (w, h) = (window.width() as f32, window.height() as f32);
@@ -479,9 +470,6 @@ mod imp {
     }
     pub(crate) fn pl_add_pending_units(owner: &crate::sim_world::WorldCell, pl: P, a: bool, b: bool) {
         ee_sim::units::player_units::add_pending_units(owner, pl as u64, a, b);
-    }
-    pub(crate) fn mouse_pointer_post_surface() {
-        exec(AppCmd::MousePointerPostSurface);
     }
     pub(crate) fn mouse_set_window_bounds() {
         exec(AppCmd::MouseSetWindowBounds);

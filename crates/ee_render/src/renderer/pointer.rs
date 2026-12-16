@@ -44,8 +44,8 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 /// CPU description of the pointer sprite drawn last in the frame (tested without a device).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PointerDesc {
-    /// Cursor top-left position in logical screen pixels (floored to integer logical pixels, matching classic
-    /// `mouse_frame.rs`).
+    /// Cursor top-left position in logical screen pixels (floored to integer logical pixels, matching the original
+    /// pointer's save-under rectangle).
     pub position: [f32; 2],
     /// Cursor size in logical screen pixels (normally `[32.0, 32.0]`).
     pub size: [f32; 2],
@@ -56,7 +56,7 @@ pub struct PointerDesc {
 }
 
 impl PointerDesc {
-    /// Logical destination rectangle of the pointer sprite (floored origin, matching classic `save_under`/`draw`).
+    /// Logical destination rectangle of the pointer sprite (floored origin, as the original's save-under placed it).
     pub fn rect(&self) -> Rect {
         Rect::new(self.position[0].floor(), self.position[1].floor(), self.size[0], self.size[1])
     }
