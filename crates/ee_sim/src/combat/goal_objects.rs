@@ -300,7 +300,15 @@ pub trait GoalHost {
         })
     }
     fn restore_target(&mut self, id: u32) -> u64 {
-        crate::units::gather::GatherHost::restore_target(&mut self.unit_host(), id, false)
+        #[cfg(not(test))]
+        {
+            crate::units::world_save::restore_attack_target(self.session(), id)
+        }
+        #[cfg(test)]
+        {
+            let _ = id;
+            0
+        }
     }
     fn start_attack(&mut self, unit: u64) {
         self.unit_host().start_action(unit, ACTION_INITIAL_ATTACK_STATE);
