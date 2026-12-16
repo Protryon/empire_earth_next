@@ -41,10 +41,8 @@ pub struct EeAppStormFields {
 
 /// The C++ parts a step reaches.
 pub trait StormHost {
-    /// the route request: `None` none, else whether it is done
-    fn request(&mut self) -> Option<bool>;
-    /// `TakePath`: the finished route reversed, the request released
-    fn take_path(&mut self);
+    /// Take and reverse a finished route. Only a pending request blocks movement.
+    fn take_ready_path(&mut self) -> bool;
     /// `RequestRoute`: the old request cancelled, a new one with the kind's planner
     fn request_route(&mut self);
     /// the path's length
@@ -164,14 +162,7 @@ pub fn step(s: &mut EeAppStormFields, h: &mut impl StormHost, time: u32) {
         };
     }
     match s.mState {
-        2 => match h.request() {
-            Some(true) => {
-                h.take_path();
-                s.mState = 3;
-            }
-            Some(false) => {}
-            None => s.mState = 3,
-        },
+        2 if h.take_ready_path() => s.mState = 3,
         3 => {
             if s.mNextMoveTime <= time {
                 if h.path_len() != 0 {

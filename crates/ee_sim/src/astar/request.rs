@@ -40,11 +40,12 @@ fn id_of(h: u64) -> Option<PathRequestId> {
     PathRequestId::from_raw(h)
 }
 
-pub(crate) fn with_request<R>(owner: &dyn GameWorld, h: u64, f: impl FnOnce(&PathRequest) -> R) -> Option<R> {
+#[cfg(test)]
+fn with_request<R>(owner: &dyn GameWorld, h: u64, f: impl FnOnce(&PathRequest) -> R) -> Option<R> {
     owner.inspect(|w| get_in(w, h).map(f))
 }
 
-pub(super) fn get_in(world: &crate::World, h: u64) -> Option<&PathRequest> {
+pub(crate) fn get_in(world: &crate::World, h: u64) -> Option<&PathRequest> {
     world.path_requests.get(id_of(h)?)
 }
 
@@ -65,6 +66,18 @@ pub(crate) fn release_in(world: &mut crate::World, h: u64) {
     }
 }
 
+/// Consume a completed route's caller reference. A still-running request
+/// remains installed. Other owners retain their own view of the path.
+pub fn take_completed(world: &mut crate::World, handle: u64) -> Option<Vec<[i32; 2]>> {
+    let path = world.path_requests.get_mut(id_of(handle)?)?;
+    if !path.r.done {
+        return None;
+    }
+    let tiles = if path.refs == 1 { std::mem::take(&mut path.path) } else { path.path.clone() };
+    release_in(world, handle);
+    Some(tiles)
+}
+
 /// `new EEAutoPathRequest(id, player, from, to, flags)`: not done, no path; the flags' player 0 (the copy
 /// constructor's) -> its handle (one reference, the caller's).
 pub fn new(owner: &dyn GameWorld, id: i32, player: i32, from: [i32; 2], to: [i32; 2], flags: &[bool; 17]) -> u64 {
@@ -74,17 +87,27 @@ pub fn new(owner: &dyn GameWorld, id: i32, player: i32, from: [i32; 2], to: [i32
 
 /// A loaded request from its saved record (every field) -> its handle (one reference, the caller's).
 pub fn from_record(owner: &dyn GameWorld, rr: &RequestRecord) -> u64 {
+    owner.update(|world| from_record_in(world, rr))
+}
+
+pub(crate) fn from_record_in(world: &mut crate::World, rr: &RequestRecord) -> u64 {
     let req = PathRequest { refs: 1, r: rr.r, path: rr.path.clone() };
-    handle_of(owner.update(|w| w.path_requests.insert(req)))
+    handle_of(world.path_requests.insert(req))
 }
 
 impl PathRequest {
-    pub(super) fn record(&self) -> RequestRecord {
+    #[cfg(test)]
+    pub(crate) fn references(&self) -> u32 {
+        self.refs
+    }
+
+    pub(crate) fn record(&self) -> RequestRecord {
         RequestRecord { r: self.r, path: self.path.clone() }
     }
 }
 
 /// The request's saved record (`EERequestRecordOf`).
+#[cfg(test)]
 pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
     with_request(owner, h, PathRequest::record).expect("live path request handle")
 }
@@ -207,11 +230,13 @@ pub(super) fn references(owner: &dyn GameWorld, h: u64) -> Option<u32> {
 // ---- the request's readers
 
 /// `mIsDone` (false for a request that is gone).
+#[cfg(test)]
 pub fn is_done(owner: &dyn GameWorld, h: u64) -> bool {
     with_request(owner, h, |q| q.r.done).unwrap_or(false)
 }
 
 /// The request's finished path tiles (`mPath`).
+#[cfg(test)]
 pub fn path_tiles(owner: &dyn GameWorld, h: u64) -> Vec<[i32; 2]> {
     with_request(owner, h, |q| q.path.clone()).unwrap_or_default()
 }
@@ -292,6 +317,20 @@ pub fn path_reachable(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn taking_a_route_waits_for_completion_and_only_releases_the_callers_reference() {
+        let mut world = crate::World::new();
+        let handle = from_record_in(&mut world, &RequestRecord::default());
+        assert_eq!(take_completed(&mut world, handle), None);
+        reference_in(&mut world, handle);
+        set_path_in(&mut world, handle, &[(3, 4), (8, 1)], 6);
+        assert_eq!(take_completed(&mut world, handle), Some(vec![[3, 4], [8, 1]]));
+        assert_eq!(get_in(&world, handle).unwrap().refs, 1);
+        assert_eq!(take_completed(&mut world, handle), Some(vec![[3, 4], [8, 1]]));
+        assert!(get_in(&world, handle).is_none());
+        assert_eq!(take_completed(&mut world, handle), None);
+    }
 
     #[test]
     fn a_new_request_is_not_done_and_its_flags_player_is_zero() {

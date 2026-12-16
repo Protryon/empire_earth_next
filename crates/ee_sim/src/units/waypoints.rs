@@ -468,6 +468,16 @@ mod game {
     use crate::units::kinds::*;
     use crate::units::rec;
 
+    #[derive(Clone, Copy)]
+    struct MoveAction;
+
+    impl RecordQuery for MoveAction {
+        type Value = crate::units::uck_kinds::ActionChange;
+        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+            Self::Value::for_unit(world, unit)
+        }
+    }
+
     /// Starting the action may change the unit's class. Resolve it afterwards.
     pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         use crate::units::cu_body;
@@ -476,8 +486,7 @@ mod game {
             unit,
             crate::units::location::ACTION_PREPARE_TO_MOVE,
         );
-        let class = owner.inspect(|w| rec::unit_class_handle_in(w, unit));
-        crate::units::uck_kinds::game::action_changed_in(owner, class, unit);
+        MoveAction.live_in(owner, unit).deliver(owner);
     }
 
     #[derive(Clone, Copy)]

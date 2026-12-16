@@ -18,7 +18,6 @@ use ee_base::math::um;
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
 use ee_sim::app::{capture::Recording, capture_record::Payload};
 use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
-use ee_sim::astar::request::{dereference, is_done, path_tiles};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormArea, StormRect};
 
@@ -298,19 +297,6 @@ fn storm_request_route(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
     drop(planner);
 }
 
-/// `TakePath`: the finished route reversed (to pop from the back); the request released.
-fn take_path(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
-    let r = *request(s);
-    let tiles = path_tiles(world, r as u64);
-    let path = &mut sm(s).path;
-    path.clear();
-    for &t in tiles.iter().rev() {
-        path.push(t);
-    }
-    dereference(world, r as u64);
-    *request(s) = 0;
-}
-
 /// `Release`: the route request cancelled, the effect ended and released.
 fn storm_release(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
     cancel_request(world, s);
@@ -427,16 +413,20 @@ struct Host<'a> {
 }
 
 impl StormHost for Host<'_> {
-    fn request(&mut self) -> Option<bool> {
-        let r = *request(self.storm);
-        if r == 0 {
-            None
-        } else {
-            Some(is_done(self.world, r as u64))
+    fn take_ready_path(&mut self) -> bool {
+        let handle = *request(self.storm);
+        if handle == 0 {
+            return true;
         }
-    }
-    fn take_path(&mut self) {
-        take_path(self.world, self.storm);
+        let Some(mut tiles) = self.world.update(|world| ee_sim::astar::request::take_completed(world, handle as u64))
+        else {
+            return false;
+        };
+        tiles.reverse();
+        let storm = sm(self.storm);
+        storm.path = tiles;
+        storm.request = 0;
+        true
     }
     fn request_route(&mut self) {
         storm_request_route(self.world, self.storm);

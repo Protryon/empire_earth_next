@@ -3,6 +3,10 @@
 //! requests, the clusters, and the active groups' save and restore.
 
 use super::group_obj::*;
+use crate::astar::{
+    pm::{EePathRequestRecord, RequestRecord},
+    request,
+};
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::save_prim::{Primitive, SaveIo};
 use crate::world::group::GroupKind;
@@ -10,14 +14,6 @@ use std::collections::{BTreeMap, VecDeque};
 
 const PLAYER: u64 = 0x5000;
 const OTHER_PLAYER: u64 = 0x5100;
-
-#[derive(Default, Clone)]
-struct Path {
-    done: bool,
-    id: i64,
-    tiles: Vec<(i64, i64)>,
-    refs: i32,
-}
 
 #[derive(Default)]
 struct World {
@@ -27,8 +23,8 @@ struct World {
     refs: BTreeMap<u64, i32>,
     append_on_release: Option<(G, u64)>,
     flags: BTreeMap<u64, [u8; 17]>,
-    paths: BTreeMap<u64, Path>,
-    next_path: u64,
+    remove_on_delivery: Option<(G, u64)>,
+    next_path: i32,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
     log: Vec<String>,
     current: u64,
@@ -50,6 +46,13 @@ struct World {
 }
 
 impl World {
+    fn store_path(&self, id: i32, done: bool, path: Vec<[i32; 2]>) -> u64 {
+        let record = RequestRecord { r: EePathRequestRecord { id, done, ..Default::default() }, path };
+        self.update_world(|world| request::from_record_in(world, &record))
+    }
+    fn path_refs(&self, path: u64) -> u32 {
+        self.inspect(|world, _| request::get_in(world, path).map_or(0, request::PathRequest::references))
+    }
     fn unit(&mut self, handle: u64, id: u32, unit_type: i64, kind_flags: i64) -> u64 {
         self.units.insert(
             handle,
@@ -200,33 +203,20 @@ impl GroupHost for World {
     fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), _flags: &[u8; 17]) -> u64 {
         self.log.push(format!("request {player_id} {from:?} {to:?}"));
         self.next_path += 1;
-        let p = 0x7000 + self.next_path;
-        self.paths.insert(
-            p,
-            Path { done: false, id: 40 + self.next_path as i64, tiles: vec![from, (1, 1), (5, 2), to], refs: 1 },
-        );
-        p
+        self.store_path(
+            40 + self.next_path,
+            false,
+            vec![[from.0 as i32, from.1 as i32], [1, 1], [5, 2], [to.0 as i32, to.1 as i32]],
+        )
     }
     fn path_cancel(&mut self, path: u64) {
         self.log.push(format!("cancel {path:#x}"));
     }
-    fn path_reference(&mut self, path: u64) {
-        self.paths.get_mut(&path).unwrap().refs += 1;
-    }
-    fn path_dereference(&mut self, path: u64) {
-        self.paths.get_mut(&path).unwrap().refs -= 1;
-    }
-    fn path_done(&mut self, path: u64) -> bool {
-        self.paths[&path].done
-    }
-    fn path_id(&mut self, path: u64) -> i64 {
-        self.paths[&path].id
-    }
-    fn path_tiles(&mut self, path: u64) -> Vec<(i64, i64)> {
-        self.paths[&path].tiles.clone()
-    }
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
         self.group_paths.push((unit, points.to_vec()));
+        if let Some((group, member)) = self.remove_on_delivery.take() {
+            remove_unit(self, group, member);
+        }
     }
     fn clear_build_targets(&mut self, unit: u64) {
         self.log.push(format!("clear targets {unit:#x}"));
@@ -438,7 +428,7 @@ fn the_selection_sorter_follows_its_rules() {
 #[derive(Default)]
 struct File {
     values: VecDeque<(i32, i64, f32)>,
-    paths: Vec<u64>,
+    paths: Vec<RequestRecord>,
     loaded: VecDeque<u64>,
 }
 
@@ -465,8 +455,8 @@ impl SaveIo for File {
     }
 }
 impl SavedPaths for File {
-    fn save_path(&mut self, path: u64) {
-        self.paths.push(path);
+    fn save_path(&mut self, path: &RequestRecord) {
+        self.paths.push(path.clone());
     }
     fn load_path(&mut self) -> (i32, u64) {
         (0, self.loaded.pop_front().unwrap_or(0))
@@ -625,15 +615,18 @@ fn path_requests_wait_follow_and_cancel() {
         assert_eq!(r[0].0, 41);
         assert_eq!(r[0].1.unit_ids, vec![1, 2], "the cluster's units (from the last) reversed");
         let path = r[0].1.path;
-        assert_eq!(w.paths[&path].refs, 1, "the request's reference");
+        assert_eq!(w.path_refs(path), 1, "the request's reference");
         assert_eq!(w.inspect(|world, _| path_of_unit(world, g, 1)), path);
         // not found yet: kept; found: followed and dropped
         move_along_found_paths(&mut w, g);
         assert_eq!(w.inspect(|world, _| requests(world, g)).len(), 1);
-        w.paths.get_mut(&path).unwrap().done = true;
+        w.update_world(|world| {
+            let id = crate::ids::PathRequestId::from_raw(path).unwrap();
+            world.path_requests.get_mut(id).unwrap().r.done = true;
+        });
         move_along_found_paths(&mut w, g);
         assert!(w.inspect(|world, _| requests(world, g)).is_empty());
-        assert_eq!(w.paths[&path].refs, 0);
+        assert_eq!(w.path_refs(path), 0);
         // the units by id from the last: b then a; the inner steps' centres (1.5, 1.5) and (5.5, 2.5)
         assert_eq!(w.group_paths.len(), 2);
         assert_eq!(w.group_paths[0].0, a);
@@ -645,7 +638,7 @@ fn path_requests_wait_follow_and_cancel() {
         remove_unit(&mut w, g, b);
         assert!(w.inspect(|world, _| requests(world, g)).is_empty());
         assert!(w.log.contains(&format!("cancel {path:#x}")));
-        assert_eq!(w.paths[&path].refs, 0);
+        assert_eq!(w.path_refs(path), 0);
         dereference(&mut w, g);
     }
 }
@@ -710,10 +703,10 @@ fn active_groups_save_load_and_restore() {
         save_all(&mut w, &mut f);
         w.update_world(|world| free_detached(world, saved));
         let path = w.inspect(|world, _| requests(world, g))[0].1.path;
-        assert_eq!(f.paths, vec![path]);
+        assert_eq!(f.paths, vec![w.inspect(|world, _| request::get_in(world, path).unwrap().record())]);
         // the loaded request is a new one with one reference
-        w.paths.insert(0x7777, Path { id: 99, refs: 1, ..Default::default() });
-        f.loaded.push_back(0x7777);
+        let loaded = w.store_path(99, false, vec![]);
+        f.loaded.push_back(loaded);
         let mut lists = load_all(&mut w, &mut f).expect("loaded");
         assert!(f.values.is_empty(), "every value read back");
         assert_eq!(lists.len(), 4, "two players' running and pending lists");
@@ -747,15 +740,15 @@ fn active_groups_save_load_and_restore() {
         assert_eq!(w.inspect(|world, _| active_group_fields(world, r as usize as u64)).mAction, 77);
         assert!(w.inspect(|world, _| active_group_fields(world, r as usize as u64)).mIsQueued);
         assert_eq!(w.inspect(|world, _| destinations(world, r)), vec![(2, [4.0, 5.0, 6.0])]);
-        assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, 0x7777);
-        assert_eq!(w.paths[&0x7777].refs, 1, "the group request's reference");
+        assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, loaded);
+        assert_eq!(w.path_refs(loaded), 1, "the group request's reference");
         assert!(w.log.iter().any(|l| l.starts_with("await 99")));
         // the search resolved: the rebuilt request replaces the loaded one; the wait's group reference released
-        w.paths.insert(0x7778, Path { id: 99, refs: 1, ..Default::default() });
+        let rebuilt = w.store_path(99, false, vec![]);
         let before = w.inspect(|world, _| references(world, r));
-        path_resolved(&mut w, r, 41, 0x7778);
-        assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, 0x7778);
-        assert_eq!(w.paths[&0x7777].refs, 0);
+        path_resolved(&mut w, r, 41, rebuilt);
+        assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, rebuilt);
+        assert_eq!(w.path_refs(loaded), 0);
         assert_eq!(w.inspect(|world, _| references(world, r)), before - 1);
     }
 }
@@ -1773,6 +1766,29 @@ fn selection_outlines_clear_once_when_the_building_loses_its_template() {
 }
 
 #[test]
+fn delivering_a_route_can_cancel_a_later_route_before_it_is_followed() {
+    let mut w = World::default();
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
+    let first = w.unit(1, 1, 7, 0);
+    let second = w.unit(2, 2, 7, 0);
+    add(&mut w, g, first);
+    add(&mut w, g, second);
+    let a = w.store_path(10, true, vec![]);
+    let b = w.store_path(20, true, vec![]);
+    w.update_world(|world| {
+        let group = world.groups_mut().get_raw_mut(g as usize as u64).unwrap();
+        group.requests.insert(10, PathRequest { path: a, unit_ids: vec![1], ..Default::default() });
+        group.requests.insert(20, PathRequest { path: b, unit_ids: vec![2], ..Default::default() });
+    });
+    w.remove_on_delivery = Some((g, second));
+    move_along_found_paths(&mut w, g);
+    assert_eq!(w.group_paths, vec![(first, vec![])]);
+    assert!(w.log.contains(&format!("cancel {b:#x}")));
+    assert_eq!((w.path_refs(a), w.path_refs(b)), (0, 0));
+    dereference(&mut w, g);
+}
+
+#[test]
 fn path_members_preserve_request_order_and_skip_missing_dead_disabled_and_departed_units() {
     let mut w = World::default();
     let g = new(&mut w, GroupKind::Active, PLAYER, 0);
@@ -1785,14 +1801,14 @@ fn path_members_preserve_request_order_and_skip_missing_dead_disabled_and_depart
     w.u(2).hit_points = 0;
     w.u(3).disabled = true;
     w.u(4).has_tile = false;
+    let path = w.store_path(13, true, vec![]);
     let request =
-        PathRequest { path: 13, unit_ids: vec![6, 2, 3, 4, 99, 5, 6, 0x8000_0001_u32 as i32], ..Default::default() };
-    w.paths.insert(13, Path { done: true, refs: 1, ..Default::default() });
+        PathRequest { path, unit_ids: vec![6, 2, 3, 4, 99, 5, 6, 0x8000_0001_u32 as i32], ..Default::default() };
     w.update_world(|world| {
-        world.groups_mut().get_raw_mut(g as usize as u64).unwrap().requests.insert(1, request);
+        world.groups_mut().get_raw_mut(g as usize as u64).unwrap().requests.insert(i64::MAX, request);
     });
     move_along_found_paths(&mut w, g);
-    assert_eq!(w.paths[&13].refs, 0);
+    assert_eq!(w.path_refs(path), 0);
     assert_eq!(w.group_paths, vec![(6, vec![]), (6, vec![]), (1, vec![])]);
     dereference(&mut w, g);
 }
