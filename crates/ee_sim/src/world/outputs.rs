@@ -95,7 +95,15 @@ impl Output {
         matches!(
             self,
             Self::Llm(_)
-                | Self::PlayerAlert(_)
+                // Tile changes terrain reference counts read by the next sight capture.
+                | Self::PlayerAlert(
+                    PlayerAlert::Open(_)
+                        | PlayerAlert::Close(_)
+                        | PlayerAlert::PlayIfIdle { .. }
+                        | PlayerAlert::Ping { .. }
+                        | PlayerAlert::StopPing
+                        | PlayerAlert::Text(_)
+                )
                 | Self::RefreshGroup
                 | Self::WonderStarted { .. }
                 | Self::MayNotUnpack

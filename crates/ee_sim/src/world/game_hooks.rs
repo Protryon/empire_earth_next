@@ -585,6 +585,25 @@ mod phase_tests {
     }
 
     #[test]
+    fn tile_alerts_reach_terrain_before_the_next_sight_read() {
+        use crate::world::outputs::PlayerAlert;
+        let session = Session::default();
+        let owner: &dyn GameWorld = &session;
+        let phase = session.store.defer_outputs().unwrap();
+        for show in [true, false] {
+            let tile = PlayerAlert::Tile { x: 3, y: 7, show };
+            owner.update(|world| world.player_alert(PlayerAlert::StopPing));
+            assert!(session.delivered.lock().unwrap().is_empty());
+            owner.update(|world| world.player_alert(tile));
+            assert_eq!(
+                session.delivered.lock().unwrap().pop(),
+                Some(vec![Output::PlayerAlert(PlayerAlert::StopPing), Output::PlayerAlert(tile)])
+            );
+            assert_eq!(phase.take_pending(), None);
+        }
+    }
+
+    #[test]
     fn replant_flushes_the_prefix_before_a_route_can_change() {
         let session = Session::default();
         let owner: &dyn GameWorld = &session;
