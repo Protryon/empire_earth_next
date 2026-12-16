@@ -1165,6 +1165,14 @@ pub enum FormationOrder {
     Network { kind: i32, b5c: bool },
 }
 
+impl FormationOrder {
+    pub(crate) fn apply_in(self, world: &mut World, player: u64) {
+        if player != 0 {
+            GroupSetup::Order { player, order: self }.apply_in(world);
+        }
+    }
+}
+
 pub fn set_player_formation_in<H: GroupHost>(h: &H, player: u64, order: FormationOrder) {
     apply_group_mutation(h, GroupSetup::Order { player, order });
 }

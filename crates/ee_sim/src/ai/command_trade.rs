@@ -16,7 +16,7 @@ pub(crate) fn exchange(owner: &dyn GameWorld, sender: u64, record: &Record<'_>) 
 
 /// The market, stock and capture stream all belong to this World. Each
 /// lot observes the previous lot's balance before calculating a new price.
-pub(super) fn exchange_in(world: &mut crate::World, sender: u64, record: &Record<'_>) {
+pub(crate) fn exchange_in(world: &mut crate::World, sender: u64, record: &Record<'_>) {
     let sell = record.u8(1);
     let resource = record.i32(2);
     let count = if record.bool(3) { 5 } else { 1 };

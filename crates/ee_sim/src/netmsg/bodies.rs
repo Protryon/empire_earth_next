@@ -367,7 +367,6 @@ pub trait MsgHost {
     fn group_clear(&mut self, handle: u64);
     fn kill(&mut self, unit: u64);
     fn can_delete(&mut self, unit: u64) -> bool;
-    fn as_complex(&mut self, unit: u64) -> u64;
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
@@ -376,7 +375,7 @@ pub trait MsgHost {
     fn select(&mut self, player: u64, how: SingleSelection, id: i64);
     fn resource(&mut self, player: u64, change: ResourceChange, resource: i64, amount: i64);
     fn disband(&mut self, player: u64, unit: u64, fraction: f32);
-    fn delete_refund(&mut self, unit: u64);
+    fn refund(&mut self, quote: DeleteRefund);
     fn unit_command(&mut self, unit: u64, command: UnitCommand);
     fn player_command(&mut self, player: u64, command: PlayerCommand);
     fn world_command(&mut self, message: u64, command: WorldCommand);
@@ -498,6 +497,26 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
 }
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
+    fn edit_selection(&mut self, group: u64, edit: SelectionEdit) {
+        // Network commands can reenter, so retain the original group walks.
+        match edit {
+            SelectionEdit::Gate { locked } => {
+                if self.first(group) != 0 {
+                    self.each_unit(group, false, |b, u| b.h.unit_command(u, UnitCommand::LockGate { locked }));
+                }
+            }
+            SelectionEdit::Behavior { index } => self.each_selected(
+                group,
+                true,
+                |v, u| v.can_change_behavior(u),
+                |b, u, can_change| {
+                    if can_change {
+                        b.h.unit_command(u, UnitCommand::Behavior { index });
+                    }
+                },
+            ),
+        }
+    }
     fn sender(&mut self) -> u64 {
         self.h.sender(self.message)
     }
@@ -843,6 +862,11 @@ fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> boo
 
 /// The bodies over the sender's selected units.
 fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
+    if let Some(edit) = SelectionEdit::decode(&b.m) {
+        let (_, group) = b.selection();
+        b.edit_selection(group, edit);
+        return true;
+    }
     match message_type {
         // EEMDisband (0x4bd82a): the living, disbandable units refunded 75% of their cost scaled by health, killed;
         // the cash register for the local player
@@ -1080,13 +1104,21 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
 /// These two orders only change fields. Neither can change selection
 /// membership or call back into the game on the direct AI path.
 #[derive(Clone, Copy)]
-pub(super) enum SelectionEdit {
+enum SelectionEdit {
     Gate { locked: bool },
     Behavior { index: i64 },
 }
 
 impl SelectionEdit {
-    pub(super) fn apply_in(self, world: &mut crate::World, group: u64) {
+    fn decode(record: &Record<'_>) -> Option<Self> {
+        match record.message_type {
+            t::LOCK_UNLOCK => Some(Self::Gate { locked: record.bool(1) }),
+            t::SET_UNIT_BEHAVIOR => Some(Self::Behavior { index: i64::from(record.i32(1)) }),
+            _ => None,
+        }
+    }
+
+    fn apply_in(self, world: &mut crate::World, group: u64) {
         let count = View(world).group_count(group);
         if matches!(self, Self::Gate { .. }) && View(world).group_unit(group, 0) == 0 {
             return;
@@ -1106,6 +1138,30 @@ impl SelectionEdit {
     }
 }
 
+impl Record<'_> {
+    /// These orders have no callbacks. The AI can complete them, including
+    /// restoring its borrowed slot, before any selection cleanup runs.
+    pub(crate) fn apply_local(&self, world: &mut crate::World, sender: Option<crate::world::PlayerView<'_>>) -> bool {
+        let player = sender.map_or(0, |p| p.handle());
+        match self.message_type {
+            t::EXCHANGE_RESOURCES => crate::ai::command_trade::exchange_in(world, player, self),
+            t::CHANGE_FORMATION => self.formation().apply_in(world, player),
+            _ => {
+                let Some(edit) = SelectionEdit::decode(self) else {
+                    return false;
+                };
+                let group = sender.map_or(0, |p| p.player().objects.mActiveGroup.raw() as u64);
+                edit.apply_in(world, group);
+            }
+        }
+        true
+    }
+
+    pub(crate) fn formation(&self) -> crate::units::group_obj::FormationOrder {
+        crate::units::group_obj::FormationOrder::Network { kind: self.i32(1), b5c: self.bool(2) }
+    }
+}
+
 pub(super) enum OrderFeedback {
     MayNotUnpack,
     UpdateJit,
@@ -1117,13 +1173,11 @@ pub(super) trait UnitOrders: Sized {
     fn record(&self) -> &Record<'_>;
     fn selection(&mut self) -> (u64, u64);
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R;
-    fn first_complex(&mut self, group: u64) -> u64;
     fn can_delete(&mut self, unit: u64) -> bool;
-    fn delete_refund(&mut self, unit: u64);
+    fn refund(&mut self, quote: DeleteRefund);
     fn kill(&mut self, unit: u64);
     fn can_place(&mut self, player: u64, unit_type: u32, at: [i64; 2], tile: [i64; 2]) -> bool;
     fn replace(&mut self, request: Replacement, unpack_for: Option<u64>);
-    fn edit_selection(&mut self, group: u64, edit: SelectionEdit);
     fn toggle_jit(&mut self, unit: u64);
     fn remove_research(&mut self, unit: u64, technology: i64);
     fn replant(&mut self, unit: u64, player: u64);
@@ -1179,19 +1233,11 @@ impl<H: MsgHost + ?Sized> UnitOrders for Body<'_, '_, H> {
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
         self.h.inspect(read)
     }
-    fn first_complex(&mut self, group: u64) -> u64 {
-        let unit = self.first(group);
-        if unit != 0 {
-            self.h.as_complex(unit)
-        } else {
-            0
-        }
-    }
     fn can_delete(&mut self, unit: u64) -> bool {
         self.h.can_delete(unit)
     }
-    fn delete_refund(&mut self, unit: u64) {
-        self.h.delete_refund(unit);
+    fn refund(&mut self, quote: DeleteRefund) {
+        self.h.refund(quote);
     }
     fn kill(&mut self, unit: u64) {
         self.h.kill(unit);
@@ -1206,26 +1252,6 @@ impl<H: MsgHost + ?Sized> UnitOrders for Body<'_, '_, H> {
             None => UnitCommand::Pack { class, player_id },
         };
         self.h.unit_command(unit, command);
-    }
-    fn edit_selection(&mut self, group: u64, edit: SelectionEdit) {
-        // Network commands can reenter, so retain the original group walks.
-        match edit {
-            SelectionEdit::Gate { locked } => {
-                if self.first(group) != 0 {
-                    self.each_unit(group, false, |b, u| b.h.unit_command(u, UnitCommand::LockGate { locked }));
-                }
-            }
-            SelectionEdit::Behavior { index } => self.each_selected(
-                group,
-                true,
-                |v, u| v.can_change_behavior(u),
-                |b, u, can_change| {
-                    if can_change {
-                        b.h.unit_command(u, UnitCommand::Behavior { index });
-                    }
-                },
-            ),
-        }
     }
     fn toggle_jit(&mut self, unit: u64) {
         self.h.unit_command(unit, UnitCommand::JitToggle);
@@ -1258,17 +1284,21 @@ pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
             let (_, g) = b.selection();
             if g != 0 {
                 if b.record().u8(1) == 0 {
-                    let u = b.first_complex(g);
-                    delete_unit(b, u);
+                    let candidate = b.inspect(|v| {
+                        let u = v.group_unit(g, 0);
+                        (u != 0 && v.is_complex(u) && alive_or_path_point(v, u)).then_some(u)
+                    });
+                    if let Some(u) = candidate {
+                        delete_unit(b, u);
+                    }
                 } else {
-                    b.each_unit(g, false, |b, u| delete_unit(b, u));
+                    b.each_selected(g, false, alive_or_path_point, |b, u, alive| {
+                        if alive {
+                            delete_unit(b, u)
+                        }
+                    });
                 }
             }
-        }
-        // EEMLockUnlock (0x4c1fb6): every selected gate (with its second and fourth parts) locked or unlocked
-        t::LOCK_UNLOCK => {
-            let (_, g) = b.selection();
-            b.edit_selection(g, SelectionEdit::Gate { locked: b.record().bool(1) });
         }
         // EEMPackUnpack (0x4c2683): the living units replaced by their packed or unpacked class; a unit with no
         // room to unpack stays packed, and the local player is told
@@ -1378,32 +1408,34 @@ pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
                 }
             }
         }
-        // EEMSetUnitBehavior (0x4c8df1): the stance of the units that can change it
-        t::SET_UNIT_BEHAVIOR => {
-            let (_, g) = b.selection();
-            b.edit_selection(g, SelectionEdit::Behavior { index: i64::from(b.record().i32(1)) });
-        }
         _ => return false,
     }
     true
 }
 
-/// `EEMKillUnit`'s test for one unit: alive (or a path point) and deletable; an unfinished, paid-for land building
-/// that is not a granary refunded first (`IsRefundable` 0x4c04d0).
+fn alive_or_path_point(v: &mut dyn Simulation, u: u64) -> bool {
+    u != 0 && (v.unit_type(u) == UNIT_TYPE_PATH_POINT || v.hp(u) > 0)
+}
+
+/// Permission can reenter. Resolve the unfinished building and its refund from
+/// the same post-permission view, then release it before paying or killing.
 fn delete_unit(b: &mut impl UnitOrders, u: u64) {
-    if u == 0 || !b.inspect(|v| v.unit_type(u) == UNIT_TYPE_PATH_POINT || v.hp(u) > 0) || !b.can_delete(u) {
+    if !b.can_delete(u) {
         return;
     }
-    let refundable = b.inspect(|v| {
+    let quote = b.inspect(|v| {
         let c = v.complex(u);
         if c == 0 || !v.land_building(c) || !v.paid(c) {
-            return false;
+            return None;
         }
         let cc = v.complex(c);
-        !v.built(cc) && !is_granary(v.unit_type(c))
+        if v.built(cc) || is_granary(v.unit_type(c)) {
+            return None;
+        }
+        v.delete_quote(u)
     });
-    if refundable {
-        b.delete_refund(u);
+    if let Some(quote) = quote {
+        b.refund(quote);
     }
     b.kill(u);
 }
@@ -1771,9 +1803,17 @@ fn tribute_order<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, amounts: &[u32; 7
 #[cfg(not(test))]
 pub use crate::units::ffi::unit_order;
 
+pub struct DeleteRefund {
+    pub player: u64,
+    pub node: crate::ids::TechNodeId,
+    pub factor: f32,
+}
+
 /// A message may inspect several facts under one world borrow. Mutation and
 /// command execution are deliberately excluded from the view.
 pub trait Simulation {
+    fn is_complex(&mut self, unit: u64) -> bool;
+    fn delete_quote(&mut self, unit: u64) -> Option<DeleteRefund>;
     fn unit_by_id(&mut self, id: u32) -> u64;
     fn in_set(&mut self, unit: u64, set: usize) -> bool;
     fn land_building(&mut self, unit: u64) -> bool;
@@ -1821,6 +1861,22 @@ pub trait Simulation {
 
 pub(super) struct View<'a>(pub(super) &'a crate::World);
 impl Simulation for View<'_> {
+    fn is_complex(&mut self, unit: u64) -> bool {
+        use crate::units::kinds;
+        // Casting tests the selected object's kind, not its linked complex unit.
+        self.0
+            .units()
+            .get_by_handle(unit)
+            .is_some_and(|u| kinds::object_kinds_of(u.rts.mObjectKind.mValue) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0)
+    }
+    fn delete_quote(&mut self, unit: u64) -> Option<DeleteRefund> {
+        use crate::units::player::PlayerQuery;
+        use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
+        let player = self.owner(unit);
+        let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.mUnitClass?)?;
+        let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, player)?;
+        Some(DeleteRefund { player, node, factor: self.0.data.entry(kWorldDeleteRefundFactor as u32).mFloatValue })
+    }
     fn unit_by_id(&mut self, id: u32) -> u64 {
         let slot = (id >> 24) as usize;
         let Some(view) = crate::world::WorldView::from_world(self.0) else { return 0 };
@@ -2092,6 +2148,8 @@ mod tests {
         inspections: usize,
         commands: Vec<(u64, UnitCommand)>,
         killed: Vec<u64>,
+        quote: Option<DeleteRefund>,
+        refunds: Vec<(u64, usize)>,
         deletable: Vec<u64>,
         replies: LoadingReplies,
         answers: Vec<(Question, i64)>,
@@ -2119,6 +2177,12 @@ mod tests {
         }
     }
     impl Simulation for Script {
+        fn is_complex(&mut self, _unit: u64) -> bool {
+            true
+        }
+        fn delete_quote(&mut self, _unit: u64) -> Option<DeleteRefund> {
+            self.quote.take()
+        }
         fn unit_by_id(&mut self, _id: u32) -> u64 {
             self.answer(Question::FindUnit) as u64
         }
@@ -2126,7 +2190,7 @@ mod tests {
             false
         }
         fn land_building(&mut self, _unit: u64) -> bool {
-            false
+            self.quote.is_some()
         }
         fn group_count(&mut self, _handle: u64) -> u32 {
             self.answer(Question::Count) as u32
@@ -2294,9 +2358,6 @@ mod tests {
         fn can_delete(&mut self, unit: u64) -> bool {
             self.deletable.contains(&unit)
         }
-        fn as_complex(&mut self, unit: u64) -> u64 {
-            unit
-        }
         fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
             self.decisions.push((kind, values.to_vec()));
         }
@@ -2317,7 +2378,9 @@ mod tests {
         fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
             self.disbands.push((player, unit, fraction));
         }
-        fn delete_refund(&mut self, _unit: u64) {}
+        fn refund(&mut self, quote: DeleteRefund) {
+            self.refunds.push((quote.player, self.killed.len()));
+        }
         fn unit_command(&mut self, unit: u64, command: UnitCommand) {
             self.commands.push((unit, command));
         }
@@ -2640,8 +2703,25 @@ mod tests {
         h.deletable.push(0x22);
         run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[0])]), &[]);
         assert!(h.killed.is_empty());
+        assert_eq!(h.inspections, 1);
         run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[1])]), &[]);
         assert_eq!(h.killed, [0x22]);
+    }
+
+    #[test]
+    fn refund_is_quoted_after_permission_and_paid_before_the_kill() {
+        let mut h =
+            selected_pair().on(Question::Unit(UnitField::Complex), 0x11).on(Question::Unit(UnitField::PaidFor), 1);
+        h.quote =
+            Some(DeleteRefund { player: 0x55, node: crate::ids::TechNodeId::from_raw(1 << 32).unwrap(), factor: 0.5 });
+        let mut kill = record(t::KILL_UNIT, &[(1, &[0])]);
+        run(&mut h, t::KILL_UNIT, &mut kill, &[]);
+        assert!(h.quote.is_some());
+        h.deletable.push(0x11);
+        run(&mut h, t::KILL_UNIT, &mut kill, &[]);
+        assert_eq!(h.refunds, [(0x55, 0)]);
+        assert_eq!(h.killed, [0x11]);
+        assert_eq!(h.inspections, 3);
     }
 
     #[test]

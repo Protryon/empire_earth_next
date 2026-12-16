@@ -2,7 +2,7 @@
 
 use crate::netmsg::bodies::Record;
 use crate::units::group_host::GameGroups;
-use crate::units::group_obj::{set_player_formation_in, FormationOrder};
+use crate::units::group_obj::set_player_formation_in;
 use crate::units::player::refs_of;
 use crate::units::player_units::{player_unit_in, Roster};
 use crate::world::{game_hooks::GameWorld, WorldView};
@@ -13,11 +13,7 @@ pub fn change_formation(owner: &dyn GameWorld, player: u64, record: &Record<'_>)
     if player == 0 {
         return;
     }
-    set_player_formation_in(
-        &GameGroups::for_owner(owner),
-        player,
-        FormationOrder::Network { kind: record.i32(1), b5c: record.bool(2) },
-    );
+    set_player_formation_in(&GameGroups::for_owner(owner), player, record.formation());
 }
 
 /// The high byte addresses a published player bucket, which can differ from
