@@ -406,7 +406,7 @@ pub(crate) mod game {
             if let Some(cue) =
                 LocalCreation(created).live_in(self.records.owner, producer).filter(|cue| cue.handle != 0)
             {
-                cue.play(Playback::DefaultVolume);
+                cue.play(self.records.owner, Playback::DefaultVolume);
             }
         }
         fn inherit_build_target(&mut self, created: u64, goal: u64) {

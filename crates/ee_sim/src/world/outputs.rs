@@ -36,6 +36,7 @@ pub enum PlayerAlert {
 
 #[derive(Debug, PartialEq)]
 pub enum Output {
+    Audio(crate::units::audio::Audio),
     Llm {
         request: crate::ai::llm::LlmRequest,
         accepted: std::sync::Arc<std::sync::OnceLock<bool>>,
@@ -74,6 +75,10 @@ pub enum Output {
 }
 
 impl crate::World {
+    pub(crate) fn request_audio(&mut self, request: crate::units::audio::Audio) {
+        self.outputs.push(Output::Audio(request));
+    }
+
     pub(crate) fn request_llm(
         &mut self,
         request: crate::ai::llm::LlmRequest,

@@ -764,7 +764,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
             // Parameter lookup can invoke class behavior, so read the sound again.
             self.owner
                 .inspect(|w| audio::UnitCue::Death.resolve(w, unit))
-                .play(Playback::Spatial([volume, pan, pitch]));
+                .play(self.owner, Playback::Spatial([volume, pan, pitch]));
         }
     }
     fn class(&self) -> (i64, i64) {

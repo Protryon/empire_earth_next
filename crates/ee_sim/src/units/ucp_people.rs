@@ -76,7 +76,7 @@ trait CitizenHost: UcHost {
     fn place_effect(&mut self, effects: &GraphicEffects, id: u32, at: [f32; 3]);
     fn sound_at(&self, at: [f32; 3]) -> [f32; 3];
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
-        sound.one_shot(params);
+        sound.one_shot(self.action_owner(), params);
     }
     fn advance_work(&mut self, unit: u64) -> Option<i32>;
     fn work_timer(&self, unit: u64) -> i32;
@@ -815,7 +815,7 @@ pub mod game {
                 .inspect_target_for(self.records.owner, |t| source.resolve(t.world, unit))
         }
         fn play_full(&mut self, sound: audio::Cue) {
-            sound.play(audio::Playback::Once([1., 0., 1.]));
+            sound.play(self.records.owner, audio::Playback::Once([1., 0., 1.]));
         }
         fn temple(&self, class: u64) -> bool {
             crate::units::unit_queries::UnitQueries { unit: 0, class }.inspect_target_for(self.records.owner, |t| {
@@ -835,7 +835,7 @@ pub mod game {
         fn play_tower(&mut self, at: [f32; 3], catalog: &audio::Sounds) {
             let sound = catalog.handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32);
             let params = crate::units::uu_ffi::compute_sound_in(self.records.owner, catalog.volume(sound as u64), at);
-            catalog.play(sound, audio::Playback::Once(params));
+            catalog.play(self.records.owner, sound, audio::Playback::Once(params));
         }
         fn destroy(&mut self, handle: u32) {
             self.records.owner.destroy_effect(crate::world::effects::EffectHandle(handle));

@@ -131,6 +131,7 @@ impl RwGate {
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
+    pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
     pub(crate) terrain_views: crate::gamecpp::rast::TerrainViews,
@@ -196,6 +197,7 @@ impl WorldCell {
             gate: RwGate::new(),
             #[cfg(not(test))]
             llm: Default::default(),
+            voices: Default::default(),
             farms: Default::default(),
             calamity_classes: Default::default(),
             #[cfg(not(test))]
@@ -223,6 +225,7 @@ impl WorldCell {
         let shared = access.shared();
         Self {
             gate: RwGate::new(),
+            voices: Default::default(),
             farms: Default::default(),
             calamity_classes: Default::default(),
             terrain_views: Default::default(),
@@ -607,6 +610,7 @@ impl WorldCell {
                 Output::PlayerAlert(alert) => self.alerts.deliver(alert),
                 #[cfg(test)]
                 Output::Effect { .. } | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
+                Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
                 Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
                 Output::ScenarioSound(sound) => {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);

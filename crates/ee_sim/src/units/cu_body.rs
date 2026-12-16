@@ -1595,7 +1595,7 @@ pub mod game {
             let sound = catalog.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32);
             if sound != 0 {
                 let volume = catalog.volume(sound as u64);
-                catalog.one_shot(sound, [volume, 0., 1.]);
+                catalog.one_shot(self.world_owner(), sound, [volume, 0., 1.]);
             }
         }
 
