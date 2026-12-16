@@ -68,9 +68,9 @@ fn matching_handles_are_isolated_across_combat_sessions() {
     let second = Mock::default();
     ground_create(first.session(), GOAL, [1., 2., 3.]);
     ground_create(second.session(), GOAL, [4., 5., 6.]);
-    assert_eq!(ground_target_bits(first.session(), GOAL), bits([1., 2., 3.]));
+    assert_eq!(ground_of_for(first.session(), GOAL).target, bits([1., 2., 3.]));
     goal_drop(first.session(), GOAL);
-    assert_eq!(ground_target_bits(second.session(), GOAL), bits([4., 5., 6.]));
+    assert_eq!(ground_of_for(second.session(), GOAL).target, bits([4., 5., 6.]));
 }
 
 #[test]
@@ -79,9 +79,9 @@ fn the_checksum_sums_the_raw_bits() {
     let goal = GOAL + 1;
     ground_create(&h.session, goal, [-1.0, 2.0, 3.0]);
     let want = ((-1.0f32).to_bits() as i32).wrapping_add(2.0f32.to_bits() as i32).wrapping_add(3.0f32.to_bits() as i32);
-    assert_eq!(ground_checksum(&h.session, goal), want);
+    assert_eq!(ground_of_for(&h.session, goal).checksum(), want);
     goal_drop(&h.session, goal);
-    assert_eq!(ground_checksum(&h.session, goal), 0, "no record: 0, 0, 0");
+    assert_eq!(ground_of_for(&h.session, goal).checksum(), 0, "no record: 0, 0, 0");
 }
 
 #[test]
@@ -94,8 +94,8 @@ fn save_and_load_round_trip_and_stop_at_the_first_error() {
     let other = GOAL + 3;
     ground_create(&h.session, other, [0.0, 0.0, 0.0]);
     assert_eq!(ground_load(&mut h, other), 0);
-    let mut t = [0.0f32; 3];
-    ee_combat_ground_target(&h.session, other, &mut t);
+    let p = ground_target_point_for(&h.session, other);
+    let t = [p.x, p.y, p.z];
     assert_eq!(t, [4.0, 5.0, 6.0]);
     // a failed second write: one coordinate written, the error answered
     h.file = Default::default();
@@ -107,12 +107,13 @@ fn save_and_load_round_trip_and_stop_at_the_first_error() {
     h.file.fields = bits([7.0, 8.0, 9.0]).map(Field::Float).to_vec();
     h.file.fail_at = Some(1);
     assert_eq!(ground_load(&mut h, other), 3);
-    ee_combat_ground_target(&h.session, other, &mut t);
+    let p = ground_target_point_for(&h.session, other);
+    let t = [p.x, p.y, p.z];
     assert_eq!(t, [7.0, 5.0, 6.0]);
     h.file.closed = true;
     assert_eq!(ground_load(&mut h, other), 4);
     assert_eq!(ground_save(&mut h, goal), 4);
-    assert_eq!(ground_target_bits(&h.session, other), bits(t));
+    assert_eq!(ground_of_for(&h.session, other).target, bits(t));
     goal_drop(&h.session, goal);
     goal_drop(&h.session, other);
 }

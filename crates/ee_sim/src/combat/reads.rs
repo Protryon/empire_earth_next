@@ -818,8 +818,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
         #[cfg(not(test))]
         {
             let owner = self.owner;
-            let m =
-                owner.inspect(|w| UnitView::from_world_handle(w, object).map_or([[0.0; 4]; 4], |u| u.transform_in(w)));
+            let m = owner.inspect(|w| crate::combat::cg_view::location_in(w, object));
             GeTransformation { m }
         }
         #[cfg(test)]

@@ -354,53 +354,55 @@ pub fn is_attack_reachable<Q: Queries + ?Sized>(q: &mut Q, unit: u64, target: u6
     reachable
 }
 
-/// cbindgen:ignore
+/// Resolve both classes, the current model and its angles together. Access
+/// independently locked graphic parts only after releasing the unit arena.
 #[cfg(not(test))]
-mod facing {
-    use super::*;
-    use crate::combat::world_views::{read_class_for, stats_in};
-    use crate::world::game_hooks::GameWorld;
+struct Aim {
+    arc: (f32, f32, bool),
+    facts: ([[f32; 4]; 4], i32, bool),
+    model: crate::units::host_fwd::UnitModel,
+    scale: f32,
+    angles: Vec<f32>,
+}
 
-    pub struct Game<'a>(pub &'a dyn GameWorld);
+#[cfg(not(test))]
+impl Aim {
+    fn read(w: &crate::World, class: u64, unit: u64) -> Self {
+        let u = crate::world::UnitView::from_world_handle(w, unit).expect("a live unit");
+        let kind = u.class_in(w).expect("a unit's class").unit_type() as i32;
+        let c = &w.unit_classes().by_handle(class).expect("a live class").fields;
+        Self {
+            arc: (c.mFiringArc, c.mFacingOffset, c.mFiresBroadside),
+            facts: (u.transform_in(w), kind, u.complex_fields().mIsSpecialAttack),
+            model: crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit)),
+            scale: crate::combat::world_views::stats_in(w, &u).map_or(0., |s| s.scale()),
+            angles: u.complex_fields().mTurretAngles.clone(),
+        }
+    }
+}
 
-    impl Facing for Game<'_> {
-        fn class_arc(&mut self, class: u64) -> (f32, f32, bool) {
-            read_class_for(self.0, class, |c| (c.fields.mFiringArc, c.fields.mFacingOffset, c.fields.mFiresBroadside))
-                .expect("a live class")
+#[cfg(not(test))]
+impl Facing for Aim {
+    fn class_arc(&mut self, _: u64) -> (f32, f32, bool) {
+        self.arc
+    }
+    fn unit_facts(&mut self, _: u64) -> ([[f32; 4]; 4], i32, bool) {
+        self.facts
+    }
+    fn model_parts(&mut self, _: u64) -> i32 {
+        self.model.assets.graphics.turret_count(self.model.handle) as i32
+    }
+    fn stats_scale(&mut self, _: u64) -> f32 {
+        self.scale
+    }
+    fn turret(&mut self, _: u64, index: i32) -> crate::combat::reads::EeCombatTurret {
+        let mut out = crate::combat::reads::EeCombatTurret::default();
+        if let Some(part) = self.model.assets.graphics.turret(self.model.handle, index as usize) {
+            out.position = part.position;
+            out.transformation.copy_from_slice(part.transform.as_flattened());
         }
-        fn unit_facts(&mut self, unit: u64) -> ([[f32; 4]; 4], i32, bool) {
-            self.0
-                .inspect(|w| {
-                    let u = crate::world::UnitView::from_world_handle(w, unit)?;
-                    let class = u.class_in(w).expect("a unit's class");
-                    Some((u.transform_in(w), class.unit_type() as i32, u.complex_fields().mIsSpecialAttack))
-                })
-                .expect("a live unit")
-        }
-        fn model_parts(&mut self, unit: u64) -> i32 {
-            let model = crate::units::host_fwd::unit_model_state(self.0, unit);
-            model.assets.graphics.turret_count(model.handle) as i32
-        }
-        fn stats_scale(&mut self, unit: u64) -> f32 {
-            self.0
-                .inspect(|w| stats_in(w, &crate::world::UnitView::from_world_handle(w, unit)?).map(|s| s.scale()))
-                .unwrap_or_default()
-        }
-        fn turret(&mut self, unit: u64, index: i32) -> crate::combat::reads::EeCombatTurret {
-            let mut out = crate::combat::reads::EeCombatTurret::default();
-            let model = crate::units::host_fwd::unit_model_state(self.0, unit);
-            if let Some(part) = model.assets.graphics.turret(model.handle, index as usize) {
-                out.position = part.position;
-                out.transformation.copy_from_slice(part.transform.as_flattened());
-            } else {
-                out.transformation = [0.; 16];
-            }
-            out.angle = self.0.inspect(|w| {
-                crate::world::UnitView::from_world_handle(w, unit)
-                    .map_or(0., |u| u.complex_fields().mTurretAngles[index as usize])
-            });
-            out
-        }
+        out.angle = self.angles[index as usize];
+        out
     }
 }
 
@@ -416,7 +418,8 @@ pub(crate) fn faces_point_for(
     (x, y): (f32, f32),
     use_tolerance: bool,
 ) -> bool {
-    faces_point(&mut facing::Game(owner), class, unit, x, y, use_tolerance)
+    let mut aim = owner.inspect(|w| Aim::read(w, class, unit));
+    faces_point(&mut aim, class, unit, x, y, use_tolerance)
 }
 
 /// cbindgen:ignore

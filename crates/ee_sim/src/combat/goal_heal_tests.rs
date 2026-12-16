@@ -415,10 +415,9 @@ fn a_debug_text_without_a_target_and_the_load_kind() {
     );
     assert_eq!(run(GoalAction::DebugLine, goal, 0, 0, &mut w, &mut p).1, "loc 0.00,0.00,0.00: auto(0)");
     // the carrier landing's SetLocation
-    ee_combat_heal_set_location(&w.session, goal, 1.0f32.to_bits(), 0, 0);
+    put(&w.session, goal, EeCombatHealGoal { location: [1.0f32.to_bits(), 0, 0], ..heal_of_for(&w.session, goal) });
     assert_eq!(run(GoalAction::DebugLine, goal, 0, 0, &mut w, &mut p).1, "loc 1.00,0.00,0.00: auto(0)");
-    let mut out = EeCombatHealGoal::default();
-    ee_combat_heal_get(&w.session, goal, &mut out);
+    let out = heal_of_for(&w.session, goal);
     assert_eq!(out.location[0], 1.0f32.to_bits());
     crate::combat::goal_objects::goal_drop(&w.session, goal);
 }

@@ -142,9 +142,17 @@ impl EffectRequest<'_> {
     }
 }
 
+impl crate::World {
+    /// Queue a presentation event while resolving the effect in this world.
+    /// Delivery waits until the current arena borrow ends.
+    pub(crate) fn emit_effect(&mut self, request: EffectRequest<'static>) {
+        self.outputs.push(Output::Effect { request, reserved: None });
+    }
+}
+
 impl dyn GameWorld + '_ {
     pub fn emit_effect(&self, request: EffectRequest<'static>) {
-        self.update(|world| world.outputs.push(Output::Effect { request, reserved: None }));
+        self.update(|world| world.emit_effect(request));
     }
 
     /// Reserve the unit's saved handle before delivering the presentation

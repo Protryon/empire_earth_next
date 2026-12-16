@@ -70,7 +70,8 @@ pub trait WorldHost: QueryHost {
     fn shot_class(&mut self) -> ShotClass {
         #[cfg(not(test))]
         {
-            crate::combat::cg_view::shot_class(self.action_session(), self.combat_class())
+            let class = self.combat_class();
+            self.action_session().inspect(|w| crate::combat::cg_view::shot_class(w, class))
         }
         #[cfg(test)]
         {
@@ -153,7 +154,7 @@ pub trait WorldHost: QueryHost {
     fn unit_sparks(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::unit_sparks(self.action_session(), unit);
+            self.action_session().update(|w| crate::combat::world_views::unit_sparks(w, unit));
         }
         #[cfg(test)]
         {
@@ -164,7 +165,7 @@ pub trait WorldHost: QueryHost {
     fn terrain_sparks(&mut self, tile: [i32; 2]) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::terrain_sparks(self.action_session(), tile);
+            self.action_session().update(|w| crate::combat::world_views::terrain_sparks(w, tile));
         }
         #[cfg(test)]
         {
@@ -207,7 +208,8 @@ pub trait WorldHost: QueryHost {
     fn special_effect(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::special_effect(self.action_session(), self.combat_class(), unit, target);
+            let class = self.combat_class();
+            self.action_session().update(|w| crate::combat::world_views::special_effect(w, class, unit, target));
         }
         #[cfg(test)]
         {
@@ -218,7 +220,8 @@ pub trait WorldHost: QueryHost {
     fn flash(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::flash(self.action_session(), self.combat_class(), unit);
+            let class = self.combat_class();
+            self.action_session().update(|w| crate::combat::world_views::flash(w, class, unit));
         }
         #[cfg(test)]
         {
@@ -229,7 +232,8 @@ pub trait WorldHost: QueryHost {
     fn shot_effect(&mut self, unit: u64, target: u64, point: [f32; 3]) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::shot_effect(self.action_session(), self.combat_class(), unit, target, point);
+            let class = self.combat_class();
+            self.action_session().update(|w| crate::combat::world_views::shot_effect(w, class, unit, target, point));
         }
         #[cfg(test)]
         {
@@ -275,7 +279,7 @@ pub trait WorldHost: QueryHost {
     fn path_start(&mut self, unit: u64) -> Ge3DPoint {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::path_start(self.action_session(), unit)
+            self.action_session().inspect(|w| crate::combat::cg_world::path_start(w, unit))
         }
         #[cfg(test)]
         {
@@ -371,7 +375,7 @@ pub trait WorldHost: QueryHost {
     fn sees_tile(&mut self, player: u64, at: [i32; 2], explored: bool) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::sees_tile(self.action_session(), player, at, explored)
+            self.action_session().inspect(|w| crate::units::tile_sight::sees_tile_in(w, player, at, explored))
         }
         #[cfg(test)]
         {
@@ -420,7 +424,7 @@ pub trait WorldHost: QueryHost {
     fn hit_position(&mut self, unit: u64) -> Ge3DPoint {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::hit_position(self.action_session(), unit)
+            self.action_session().inspect(|w| crate::combat::cg_world::hit_position(w, unit))
         }
         #[cfg(test)]
         {
@@ -432,7 +436,7 @@ pub trait WorldHost: QueryHost {
     fn last_attacker(&mut self, unit: u64) -> u64 {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::last_attacker(self.action_session(), unit)
+            self.action_session().inspect(|w| crate::combat::world_views::last_attacker(w, unit))
         }
         #[cfg(test)]
         {
@@ -454,8 +458,7 @@ pub trait WorldHost: QueryHost {
     fn nearby_allies(&mut self, unit: u64) -> Vec<u64> {
         #[cfg(not(test))]
         {
-            let m = self.location(unit);
-            crate::combat::cg_world::nearby_allies(self.action_session(), [m.x(), m.y(), m.z()], 5.)
+            self.action_session().inspect(|w| crate::combat::cg_world::nearby_allies(w, unit, 5.))
         }
         #[cfg(test)]
         {
@@ -565,7 +568,8 @@ pub trait WorldHost: QueryHost {
     fn hit_class(&mut self, unit: u64) -> HitClass {
         #[cfg(not(test))]
         {
-            crate::combat::damage::hit_class(self.action_session(), self.combat_class(), unit)
+            let class = self.combat_class();
+            self.action_session().inspect(|w| crate::combat::damage::hit_class(w, class, unit))
         }
         #[cfg(test)]
         {
