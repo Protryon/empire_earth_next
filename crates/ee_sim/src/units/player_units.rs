@@ -294,6 +294,7 @@ impl UnitQuery {
         self.resolve(world).map(|handle| project(world, handle))
     }
 
+    #[cfg(not(test))]
     pub(crate) fn read_for<R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
