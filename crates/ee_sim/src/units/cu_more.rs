@@ -202,7 +202,7 @@ pub mod game {
             self.location_transform(unit).apply_point(top).z
         }
         fn location_transform(&mut self, unit: u64) -> GeTransformation {
-            GeTransformation { m: unit_transform(unit) }
+            GeTransformation { m: unit_transform(self.world_owner(), unit) }
         }
         fn ground_point(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3] {
             self.world_owner().inspect(|world| {
@@ -235,7 +235,8 @@ pub mod game {
             }
         }
         fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3] {
-            let loc = self.location_transform(crate::units::rec::complex_handle(target));
+            let complex = self.world_owner().inspect(|w| crate::units::rec::complex_handle_in(w, target));
+            let loc = self.location_transform(complex);
             let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(point[0], point[1], point[2]));
             [pt.x, pt.y, pt.z]
         }
@@ -249,8 +250,7 @@ pub mod game {
     /// Snapshot the position before the ground query and movement callbacks.
     pub fn place_unit_on_ground(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         const CAMERA_OBJECT: u32 = 0x167;
-        let at = crate::units::rec::with_unit_and_class_in(owner, unit, |_, u, class| {
-            let class = class?;
+        let at = crate::units::rec::with_unit_class_in(owner, unit, |u, class| {
             if u.rts.mTileNode.is_none() || class.fields.mUnitType == CAMERA_OBJECT {
                 return None;
             }

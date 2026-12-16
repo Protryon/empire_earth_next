@@ -14,7 +14,7 @@ use super::cu_small::ModelChange;
 use super::step::UnitStep;
 use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::goal_obj::invoke_in;
-use crate::units::rec::with_unit;
+use crate::units::rec::with_unit_in;
 use crate::units::uc_body::UnitEdit;
 
 use crate::units::rec::with_unit_and_class_in;
@@ -148,17 +148,13 @@ pub(crate) fn class_of_kind_in(world: &crate::World, class: u64, mask: u64) -> u
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.
-pub(crate) fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
-    with_unit(unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4])
+pub(crate) fn unit_transform(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [[f32; 4]; 4] {
+    with_unit_in(owner, unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4])
 }
 
-/// `unit->mPhysicalModel.GetScale()` / `SetScale(s)`.
-pub(crate) fn unit_scale(unit: u64) -> f32 {
-    with_unit(unit, |u| u.physical_model.scale).unwrap_or(1.0)
-}
 /// `unit->mPhysicalModel.GetFrame()` / `SetFrame(frame)`.
 pub(crate) fn unit_frame(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u32 {
-    crate::units::rec::with_unit_in(owner, unit, |u| u.physical_model.frame).unwrap_or(0)
+    with_unit_in(owner, unit, |u| u.physical_model.frame).unwrap_or(0)
 }
 /// The model and its current animation are consumed together by sound and tag queries.
 pub(crate) struct UnitModel {

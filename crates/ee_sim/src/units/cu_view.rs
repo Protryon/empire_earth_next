@@ -21,31 +21,6 @@ fn ulong(v: u32) -> i64 {
 }
 
 use crate::ids::GoalId;
-use crate::units::rec::with_unit;
-
-/// A unit object's records, by its handle.
-#[derive(Clone, Copy)]
-struct U(u64);
-
-impl U {
-    /// `mPhysicalModel.frame`
-    fn frame(self) -> u32 {
-        with_unit(self.0, |u| u.physical_model.frame).unwrap_or(0)
-    }
-    /// `mComplexUnit`
-    fn complex(self) -> U {
-        U(rec::complex_handle(self.0))
-    }
-    /// `mCommand ? mCommand->mType : 0`
-    fn command_type(self) -> u32 {
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, self.0).map_or(0, |u| u.command_type()))
-    }
-    /// `mPhysicalModel.GetLocation()`'s x, y, z (the transformation's last column)
-    fn location(self, i: usize) -> f32 {
-        with_unit(self.0, |u| u.physical_model.location.m[i][3]).unwrap_or(0.0)
-    }
-}
-
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
@@ -506,7 +481,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
 
     fn command_type(&mut self, unit: u64) -> u32 {
-        U(unit).command_type()
+        self.world_owner()
+            .inspect(|w| crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type()))
     }
     fn unit_tile(&mut self, unit: u64) -> u64 {
         rec::TileSource::Unit(unit).handle(self.world_owner())
@@ -588,7 +564,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::cu_body::pay_insurance(self, unit, amount);
     }
     fn copy_animation(&mut self, unit: u64, other: u64) {
-        let anim = with_unit(other, |x| x.complex.mAnimation as i32 as i64).unwrap_or(0);
+        let anim = rec::with_unit_in(self.world_owner(), other, |x| x.complex.mAnimation as i32 as i64).unwrap_or(0);
         crate::units::cu_body::set_animation(self, unit, anim, -1, false);
     }
     fn clear_holder(&mut self, unit: u64) {
@@ -604,14 +580,18 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::cu_small::release_sound(self, unit);
     }
     fn copy_sound(&mut self, unit: u64, other: u64) {
-        let sound = with_unit(other, |u| crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)).unwrap_or(0);
+        let sound = rec::with_unit_in(self.world_owner(), other, |u| {
+            crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)
+        })
+        .unwrap_or(0);
         crate::units::cu_small::set_sound(self, unit, sound as u64);
     }
     fn set_animation_frame(&mut self, unit: u64, frame: i64) {
         crate::units::cu_small::set_animation_frame(self, unit, frame as u32 as i64);
     }
     fn copy_animation_frame(&mut self, unit: u64, other: u64) {
-        crate::units::cu_small::set_animation_frame(self, unit, ulong(U(other).frame()));
+        let frame = crate::units::host_fwd::unit_frame(self.world_owner(), other);
+        crate::units::cu_small::set_animation_frame(self, unit, ulong(frame));
     }
     fn patrol_remove(&mut self, unit: u64, group: u64) {
         crate::units::patrol_group::game_remove(self.world_owner(), group, unit);
@@ -647,16 +627,16 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         );
     }
     fn model_frame(&mut self, unit: u64) -> u32 {
-        U(unit).frame()
+        crate::units::host_fwd::unit_frame(self.world_owner(), unit)
     }
     fn unit_player(&mut self, unit: u64) -> u64 {
         LocalOwnership.live_in(self.world_owner(), unit).owner
     }
     fn location_x(&mut self, unit: u64) -> f32 {
-        U(unit).location(0)
+        rec::with_unit_in(self.world_owner(), unit, |u| u.physical_model.location.m[0][3]).unwrap_or(0.0)
     }
     fn location_y(&mut self, unit: u64) -> f32 {
-        U(unit).location(1)
+        rec::with_unit_in(self.world_owner(), unit, |u| u.physical_model.location.m[1][3]).unwrap_or(0.0)
     }
 
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
@@ -676,10 +656,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         goals::unit_drop_finished_goals_in(self.world_owner(), unit, false);
     }
     fn is_transport(&mut self, unit: u64) -> bool {
-        rec::with_unit_class(unit, |_, c| c.fields.is_transport()).unwrap_or(false)
+        rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_transport()).unwrap_or(false)
     }
     fn is_air_base(&mut self, unit: u64) -> bool {
-        rec::with_unit_class(unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
+        rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }
     fn water_level(&mut self, unit: u64) -> Option<i8> {
         rec::TileSource::Unit(unit)
@@ -689,7 +669,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             .flatten()
     }
     fn complex_unit(&mut self, _unit: u64, other: u64) -> u64 {
-        U(other).complex().0
+        self.world_owner().inspect(|w| rec::complex_handle_in(w, other))
     }
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
         goals::queued_goal_in(self.world_owner(), unit, index as u32 as usize)

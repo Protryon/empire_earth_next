@@ -613,7 +613,10 @@ pub(crate) mod game {
                 .unwrap_or_default()
         }
         fn capacity(&self, carrier: u64) -> i32 {
-            crate::units::rec::with_unit_class(carrier, |_, class| class.fields.mTransportCapacity).unwrap_or_default()
+            crate::units::rec::with_unit_class_in(self.records.owner, carrier, |_, class| {
+                class.fields.mTransportCapacity
+            })
+            .unwrap_or_default()
         }
         fn create_fighter(&mut self, carrier: u64, class: u64, at: GeTransformation, player: i32) -> u64 {
             let plane = crate::units::uck_dispatch::game::create_unit_at(
@@ -624,7 +627,7 @@ pub(crate) mod game {
                 i64::from(player),
                 0,
             );
-            crate::units::rec::complex_handle(plane as u64)
+            self.records.owner.inspect(|w| crate::units::rec::complex_handle_in(w, plane as u64))
         }
         fn embark(&mut self, carrier: u64, aircraft: u64) {
             crate::units::cu_cargo::load_cargo(

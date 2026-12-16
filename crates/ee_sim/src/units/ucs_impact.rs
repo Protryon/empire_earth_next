@@ -321,7 +321,8 @@ mod game {
                 .expect("installed world")
         }
         fn shell_hole(&mut self, unit: u64) -> bool {
-            rec::with_unit_class(unit, |_, c| !c.links.mShellHoleEffect.is_null()).unwrap_or(false)
+            rec::with_unit_class_in(self.records.owner, unit, |_, c| !c.links.mShellHoleEffect.is_null())
+                .unwrap_or(false)
         }
         fn attack_ground(&mut self, unit: u64, point: [f32; 3]) {
             crate::units::uc_host_fwd::erupt_at(unit, point);

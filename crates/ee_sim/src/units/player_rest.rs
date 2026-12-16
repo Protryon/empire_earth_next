@@ -1334,7 +1334,7 @@ pub mod game {
             self.0.update(|w| crate::units::player::with_player_mut_in(w, p, |pl| f(&mut pl.saved)));
         }
         fn tile(&mut self, u: u64) -> (i32, i32) {
-            crate::units::rec::with_unit(u, |v| (v.rts.mTileX as i32, v.rts.mTileY as i32)).unwrap_or((0, 0))
+            crate::units::rec::with_unit_in(self.0, u, |v| (v.rts.mTileX as i32, v.rts.mTileY as i32)).unwrap_or((0, 0))
         }
         fn player_id(&mut self, p: u64) -> u32 {
             crate::units::host_fwd::player_id_of(self.0, p)

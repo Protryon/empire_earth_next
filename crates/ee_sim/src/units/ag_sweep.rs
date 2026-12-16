@@ -115,9 +115,8 @@ impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
     fn group(&mut self, units: &[u64], formation: i64) -> u64 {
         let g = self.h.create_group(self.player);
         for &u in units {
-            // SAFETY: the sweep runs on the physics thread inside its hold of the world
-            if self.groups.inspect(|w, _| {
-                crate::units::rec::unit_in(w, u).is_some_and(|v| v.unit.mHitPoints > 0 && v.rts.mIsValid)
+            if self.groups.inspect(|world, _| {
+                crate::units::rec::unit_in(world, u).is_some_and(|v| v.unit.mHitPoints > 0 && v.rts.mIsValid)
             }) {
                 self.h.add_member(g, u);
             }
