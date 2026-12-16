@@ -1588,7 +1588,9 @@ pub(crate) fn sbt_calamity_class(calamity: i64) -> usize {
     })
 }
 
-use ee_sim::units::player::current_upgrade_name as class_upgrade_name;
+fn class_upgrade_name(owner: &crate::sim_world::WorldCell, key: ee_sim::units::rec::ClassRef) -> Option<Vec<u8>> {
+    owner.inspect(std::panic::Location::caller(), |world| ee_sim::units::player::current_upgrade_name(world, key))
+}
 
 pub(crate) fn sbt_class_upgrade_named(class: usize) -> bool {
     class_upgrade_name(r::user_interface().owner, ee_sim::units::rec::ClassRef::Handle(class as u64))
