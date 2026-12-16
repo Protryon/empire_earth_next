@@ -4,6 +4,16 @@ use ee_sim::world::game_hooks;
 use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
 
+fn restore_simulation(owner: &dyn GameWorld, queue: &ee_sim::world::game_hooks::LoadQueue) {
+    for task in queue.tasks() {
+        let ee_sim::world::game_hooks::RestoreTask::Edit(mut edit) = task else { panic!("unexpected host record") };
+        while let Some(action) = owner.update(|w| edit.apply(w)) {
+            let Some(resume) = action.run(owner) else { break };
+            edit = resume;
+        }
+    }
+}
+
 #[test]
 fn standalone_owners_keep_separate_state_on_the_same_thread() {
     let first = WorldAccess::new(World::new());
@@ -125,7 +135,7 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
     }
 
     fn step(owner: &WorldStore, elapsed: i32) -> (u64, u32, i32, i32, u32) {
-        owner.shared().fixups.run_for(owner, |_| panic!("unexpected host record"));
+        restore_simulation(owner, &owner.shared().fixups);
         owner.update(|world| {
             world.note_tick();
             world.shared.clock.update(|clock| {
@@ -657,7 +667,7 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
 
     fn advance(owner: &dyn GameWorld, unit: u32) -> (u32, u32) {
         let shared = owner.inspect(|w| w.shared.clone());
-        shared.fixups.run_for(owner, |_| panic!("unexpected host record"));
+        restore_simulation(owner, &shared.fixups);
         owner.update(|w| {
             shared.clock.update(|clock| clock.mCurrentTick += 1);
             w.request_replant(unit);

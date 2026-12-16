@@ -493,7 +493,18 @@ const WORLD_JIT_DELAY: i64 = 94;
 /// Restore the current batch in file order. Work added during restoration
 /// stays in the queue according to its load phase.
 fn run_after_load(owner: &'static crate::sim_world::WorldCell, queue: &ee_sim::world::game_hooks::LoadQueue) {
-    queue.run_for(owner, |record| crate::gamecpp::persist_world::restore_record(owner, record));
+    use ee_sim::world::game_hooks::RestoreTask;
+    for task in queue.tasks() {
+        match task {
+            RestoreTask::Record(record) => crate::gamecpp::persist_world::restore_record(owner, record),
+            RestoreTask::Edit(mut edit) => {
+                while let Some(action) = owner.update(std::panic::Location::caller(), |w| edit.apply(w)) {
+                    let Some(resume) = action.run(owner) else { break };
+                    edit = resume;
+                }
+            }
+        }
+    }
 }
 
 /// IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW (ee/EEStringIDs.h).

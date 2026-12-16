@@ -892,10 +892,12 @@ mod tests {
             ctx.after_load_ai_schedule(SavedSchedule::default());
         }
         let store = ee_sim::world::game_hooks::WorldStore::default();
-        let unexpected = |_| panic!("unexpected host record");
-        assert_eq!(other.fixups.run_for(&store, unexpected), 0);
-        assert_eq!(destination.fixups.run_for(&store, unexpected), 1);
-        assert_eq!(destination.fixups.run_for(&store, unexpected), 0);
+        assert!(other.fixups.tasks().next().is_none());
+        let mut tasks = destination.fixups.tasks();
+        let Some(ee_sim::world::game_hooks::RestoreTask::Edit(edit)) = tasks.next() else { panic!("schedule") };
+        assert!(store.update(|world| edit.apply(world)).is_none());
+        assert!(tasks.next().is_none());
+        assert!(destination.fixups.tasks().next().is_none());
     }
 
     #[test]
