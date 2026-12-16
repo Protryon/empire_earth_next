@@ -258,6 +258,34 @@ fn reachable_world() -> World {
 }
 
 #[test]
+fn attack_destination_defers_only_an_on_map_flight() {
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mDomains = 1;
+    world.unit_classes_mut().insert(id, class);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.unit.mUnitClass = Some(id);
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (_, unit) = world.units_mut().insert(actor, false);
+    let mut other = Box::new(crate::world::Unit::new(true));
+    other.rts.mTileX = W_OFF_MAP;
+    other.rts.mTileY = 14;
+    other.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (key, target) = world.units_mut().insert(other, false);
+    assert!(matches!(Destination::read(&world, unit, target), Destination::Unavailable));
+    world.units_mut().get_mut(key).unwrap().rts.mTileX = 9;
+    assert!(matches!(Destination::read(&world, unit, target), Destination::Flight((9, 14))));
+    assert!(!high_shot(&world, unit));
+    let mut grounded = crate::world::UnitClass::new();
+    grounded.fields.mMaxVelocity = 0.;
+    let second = crate::ids::ClassId::new(2);
+    world.unit_classes_mut().insert(second, grounded);
+    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(second);
+    assert!(matches!(Destination::read(&world, target, unit), Destination::Ready(Approach::InRange)));
+}
+
+#[test]
 fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
@@ -426,10 +454,27 @@ impl ShotHost for World {
     fn launch_stored(&mut self, _: u64) {
         self.log.push(StoredMissile);
     }
-    fn reload(&mut self, unit: u64, source: ReloadSource) {
+    fn begin_shot(&mut self, unit: u64) -> Option<u32> {
         use crate::combat::query_views::QueryReads;
-        if let Some(time) = source.duration(self.reload_timer(unit), || self.reload_time(unit)) {
+        let count = self.weapon_tag_count(unit);
+        if self.unit_type(unit) == W_TYPE_CP_MISSILE_BASE {
+            return None;
+        }
+        if let Some(time) = ReloadSource::Expired.duration(self.reload_timer(unit), || self.reload_time(unit)) {
             self.log.push(Reload(time));
+        }
+        if self.fire_over_walls(unit) && self.firing_high(unit) {
+            if let Some(time) = ReloadSource::HighShot.duration(self.reload_timer(unit), || self.reload_time(unit)) {
+                self.log.push(Reload(time));
+            }
+        }
+        Some(count)
+    }
+    fn select_last_tag(&mut self, unit: u64) {
+        use crate::combat::query_views::QueryReads;
+        let last = self.weapon_tag_count(unit).wrapping_sub(1);
+        if self.weapon_tag(unit) != last {
+            self.set_weapon_tag(unit, last);
         }
     }
     fn drop_location(&mut self, _: u64) -> (u64, [f32; 3]) {
@@ -456,6 +501,13 @@ impl ShotHost for World {
     }
 
     fn show(&mut self, unit: u64, effect: ShotVisual) {
+        use crate::combat::query_views::QueryReads;
+        if matches!(&effect, ShotVisual::Trail { .. })
+            && self.category(unit) == W_CATEGORY_LAND_CITIZEN
+            && !self.high_tech_tools(unit)
+        {
+            return;
+        }
         if let (ShotVisual::Trail { .. }, Some(tag)) = (&effect, self.tag_during_trail) {
             assert!(self.acts.is_empty(), "trail must precede weapon tag advance");
             self.set(Field::WeaponTag, unit, tag);

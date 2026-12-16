@@ -205,7 +205,7 @@ pub(super) fn is_passable_by(
 /// Air reachability can assign a planet and perform path queries. All other
 /// domains can be decided while the tile, class and map are still borrowed.
 #[derive(Debug, PartialEq)]
-enum Continent {
+pub(crate) enum Continent {
     Different(bool),
     Flight((i64, i64)),
 }
@@ -228,7 +228,7 @@ impl Continent {
         let point = crate::astar::continent_grid::TilePoint { x: tile.0 as i32, y: tile.1 as i32 };
         Self::Different(current != manager.region_id_in(world, point, PATH_NON_SPACE))
     }
-    fn target(world: &crate::World, unit: u64, other: u64) -> Self {
+    pub(crate) fn target(world: &crate::World, unit: u64, other: u64) -> Self {
         let tile = (Query::TileX.get(world, other), Query::TileY.get(world, other));
         match Self::read(world, unit, tile) {
             Self::Different(true) => Self::Different(different_planet(world, unit, other)),
@@ -237,7 +237,7 @@ impl Continent {
     }
 }
 
-fn different_planet(world: &crate::World, unit: u64, other: u64) -> bool {
+pub(crate) fn different_planet(world: &crate::World, unit: u64, other: u64) -> bool {
     let kind = Query::Class(ClassField::UnitType).get(world, other);
     if !matches!(kind, UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION) {
         return true;
@@ -1433,7 +1433,7 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
 
 /// The timer and its source stats belong to the same unit generation.
 /// Publish the cached table range before the random draw can reenter.
-struct Reload {
+pub(crate) struct Reload {
     random: std::sync::Arc<ee_base::random::RandomStream>,
     owner: Option<crate::ids::UnitId>,
     time: i32,
@@ -1441,13 +1441,13 @@ struct Reload {
 }
 
 impl Reload {
-    fn range(data: &ee_data::tables::SimulationData) -> (f32, f32) {
+    pub(crate) fn range(data: &ee_data::tables::SimulationData) -> (f32, f32) {
         use ee_data::world_constants::EEWorldConstant as W;
         let row = data.entry(W::kWorldReloadTimeRandomRange as u32);
         (row.mFloatValue, row.mFloatValue2)
     }
 
-    fn prepare(
+    pub(crate) fn prepare(
         step: super::step::UnitStep<'_>,
         source: crate::combat::world::ReloadSource,
         range: impl FnOnce(&ee_data::tables::SimulationData) -> (f32, f32),
@@ -1467,7 +1467,7 @@ impl Reload {
         Some(Self { random: step.world.shared.random.clone(), owner: step.key, time, limits })
     }
 
-    fn draw(self, h: &mut impl CuHost, unit: u64) {
+    pub(crate) fn draw(self, h: &mut impl CuHost, unit: u64) {
         let (min, max) = self.limits;
         let factor = self.random.generate() * (max - min) + min;
         let timer = h.float_to_long(unit, factor * self.time as f32);
@@ -1482,7 +1482,14 @@ pub(crate) fn refresh_reload_timer(
     source: crate::combat::world::ReloadSource,
 ) {
     let mut game = crate::units::cu_body::game::Game::for_owner(owner);
-    let draw = super::step::UnitStep::for_owner(owner, unit, |step| Reload::prepare(step, source, Reload::range));
+    let draw = super::step::UnitStep::for_owner(owner, unit, |step| {
+        if matches!(source, crate::combat::world::ReloadSource::HighShot)
+            && !crate::combat::world::high_shot(step.world, unit)
+        {
+            return None;
+        }
+        Reload::prepare(step, source, Reload::range)
+    });
     if let Some(draw) = draw {
         draw.draw(&mut game, unit);
     }
