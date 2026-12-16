@@ -192,6 +192,7 @@ impl WorldHost for World {
             resource_amount: 125,
             placement: [[1.5; 4]; 4],
             is_complex: complex,
+            model_scale: complex.then_some(1.228_499_3),
         }
     }
     fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
@@ -316,12 +317,43 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
 }
 
 #[test]
+fn complex_ghost_scale_survives_a_round_trip_without_shifting_legacy_or_simple_records() {
+    for feature in [SaveFeature::TileTypes, SaveFeature::GhostScale] {
+        let mut saved = sample();
+        saved.has_upto = Some(feature);
+        save_live(&mut saved);
+        let mut loaded = World { file: saved.file, has_upto: Some(feature), ..Default::default() };
+        load_live(&mut loaded);
+        assert!(loaded.file.is_empty());
+        let ghost = loaded.ghost_find(40).unwrap();
+        assert!(loaded.ghost_find(41).unwrap().model_scale.is_none());
+        let mut animal = Box::new(crate::world::Unit::new(true));
+        animal.physical_model.scale = 1.;
+        let (id, handle) = loaded.destination.units_mut().insert(animal, false);
+        ghost.apply(&mut loaded.destination, handle);
+        let scale = loaded.destination.units().get(id).unwrap().physical_model.scale;
+        assert_eq!(scale, if feature == SaveFeature::GhostScale { 1.228_499_3 } else { 1. });
+    }
+}
+
+#[test]
 fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
     let mut old = World::default();
     let mut other = World::default();
     let ghost = EeUnitsWorldGhost { id: 34, ..Default::default() };
     install_ghost_records(&mut old.destination, vec![ghost]);
     old.file = VecDeque::from([1, 79]);
+    assert_eq!(load_ghosts(&mut old, true, true), 2);
+    assert_eq!(old.ghost_find(34), Some(ghost));
+    assert!(old.ghost_cleanup_at.is_none());
+    // The last field of the first complex ghost is its scale from 0.285.
+    let mut saved = sample();
+    saved.has_upto = Some(SaveFeature::GhostScale);
+    saved.ghosts.truncate(1);
+    save_ghosts(&mut saved);
+    saved.file.pop_back();
+    old.file = saved.file;
+    old.has_upto = saved.has_upto;
     assert_eq!(load_ghosts(&mut old, true, true), 2);
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(old.ghost_cleanup_at.is_none());

@@ -43,6 +43,7 @@ pub enum SaveFeature {
     GraphSearches,
     TechAllowed,
     TileTypes,
+    GhostScale,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +115,9 @@ pub struct EeUnitsWorldGhost {
     pub is_built: bool,
     /// 0.275: false for a simple unit; true before
     pub is_complex: bool,
+    /// 0.285 complex ghosts retain their scale separately from placement.
+    /// Older saves leave the model at its initialized scale.
+    pub model_scale: Option<f32>,
 }
 
 /// Next renewal time and the forest's tiles in sparse-array order.
@@ -276,8 +280,9 @@ fn load_indexed<H: WorldHost + ?Sized>(h: &mut H, region: bool) -> i32 {
     result
 }
 
-/// `LoadGhosts`: the records (0.272's resource and 0.275's kind by the save's version).
+/// `LoadGhosts`: the record layout depends on the version of the save.
 fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds: bool) -> i32 {
+    let has_scale = h.has(SaveFeature::GhostScale);
     let mut records = Vec::new();
     let mut count: u32 = 0;
     let mut result = h.read_ulong(&mut count);
@@ -320,6 +325,11 @@ fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds:
         g.is_complex = true;
         if has_kinds && result == OK {
             result = h.read_bool(&mut g.is_complex);
+        }
+        if has_scale && g.is_complex && result == OK {
+            let mut scale = 0.;
+            result = h.read_float(&mut scale);
+            g.model_scale = Some(scale);
         }
         records.push(g);
         i += 1;
@@ -597,6 +607,7 @@ fn save_region_order<H: WorldHost + ?Sized>(h: &mut H) {
 
 /// `SaveGhosts`: each unit's record (a simple unit: no placement, not built); the writes' results ignored.
 fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
+    let has_scale = h.has(SaveFeature::GhostScale);
     let (units, complex) = h.ghosts();
     h.write_ulong(units.len() as u32);
     for (i, &unit) in units.iter().enumerate() {
@@ -615,6 +626,9 @@ fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
         h.write_ulong(g.resource_type);
         h.write_long(g.resource_amount);
         h.write_bool(is_complex);
+        if has_scale && is_complex {
+            h.write_float(g.model_scale.expect("complex ghost model scale"));
+        }
     }
 }
 
@@ -880,6 +894,9 @@ impl RecordUpdate for EeUnitsWorldGhost {
         if g.is_complex {
             u.complex.mIsBuilt = g.is_built;
             u.physical_model.location.m = g.placement;
+            if let Some(scale) = g.model_scale {
+                u.physical_model.scale = scale;
+            }
         } else if let Some(tile) = tile {
             u.rts.mTile = tile;
         }

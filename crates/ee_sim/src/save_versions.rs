@@ -4,7 +4,7 @@
 #![allow(non_snake_case)]
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 284);
+pub const CURRENT: (u32, u32) = (0, 285);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -157,6 +157,12 @@ pub fn EESaveHasGoalPathAttempts(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 284
 }
 
+/// A dead animal's model scale affects the point where a gatherer meets it.
+/// Through 0.284 complex ghost records stored only the placement transform.
+pub fn EESaveHasGhostScale(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 285
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,6 +199,7 @@ mod tests {
         assert!(!EESaveHasGoalPathAttempts(0, 283));
         assert!(EESaveHasGoalPathAttempts(0, 284));
         assert!(EESaveHasGoalPathAttempts(1, 0));
+        assert!(!EESaveHasGhostScale(0, 284) && EESaveHasGhostScale(0, 285) && EESaveHasGhostScale(1, 0));
         assert!(!EESaveHasTileTypes(0, 282) && EESaveHasTileTypes(0, 283) && EESaveHasTileTypes(1, 0));
     }
 }
