@@ -9,7 +9,7 @@
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
 use std::collections::BTreeSet;
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 
@@ -1441,7 +1441,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(
     let free_camera = camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let pick = |rectangle: &ee_base::math::types::GeRectangle, player: P| {
-        let ids = super::picker::pick_ids(rectangle, player == 0, player as *mut c_void, 0);
+        let ids = super::picker::pick_ids(rectangle, player == 0, (player != 0).then_some(player as u64), 0);
         with_pools(|p| p.picked = ids);
     };
     if !free_camera {

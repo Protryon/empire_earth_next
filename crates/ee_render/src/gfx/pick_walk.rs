@@ -7,7 +7,6 @@
 //! The game owns the entry buffer and locks it for each walk. The host sees the current
 //! entry directly, including its temporary hit-test scale, and collects the chosen IDs.
 
-use std::ffi::c_void;
 
 use crate::ge::viewport::GeViewport;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
@@ -53,8 +52,8 @@ pub struct EeGfxPickBoxUnit {
     pub alive: bool,
     pub category: u32,
     pub unit_type: u32,
-    /// `mPlayer` (an `EEPlayer*`, compared only)
-    pub player: *const c_void,
+    /// `mPlayer`'s handle (compared only; None without a player)
+    pub player: Option<u64>,
     /// the outermost carrier's (a complex unit's `mPreviousPart` walked; else the unit's own) id and whether its
     /// class is a land building
     pub outer_id: u32,
@@ -308,7 +307,7 @@ fn is_shot(u: &EeGfxPickBoxUnit, torpedoes: bool) -> bool {
         || (torpedoes && u.category == CATEGORY_TORPEDO)
 }
 
-/// `PickUnitsOfType`: a player's (any player's for null) living pickable complex units of a type (any for 0) inside
+/// `PickUnitsOfType`: a player's (any player's for None) living pickable complex units of a type (any for 0) inside
 /// the frustum, their outermost carriers' ids; with no type the units, or failing those one land building; with a
 /// type the units, then the land buildings.
 #[allow(clippy::too_many_arguments)]
@@ -317,7 +316,7 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
     a: &M,
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
-    player: *const c_void,
+    player: Option<u64>,
     kind: u32,
 ) {
     let mut units = Vec::new();
@@ -331,7 +330,7 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
                 || !u.pickable
                 || !u.alive
                 || is_shot(&u, true)
-                || (!player.is_null() && u.player != player)
+                || player.is_some_and(|p| u.player != Some(p))
                 || (kind != 0 && u.unit_type != kind)
                 || !a.entry_in_view(&entries[i], planes)
             {
@@ -366,7 +365,7 @@ pub fn pick_units<H: PickHost, M: PickModels>(
     a: &M,
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
-    player: *const c_void,
+    player: Option<u64>,
     kind: u32,
 ) {
     if kind == TYPE_CITIZEN || kind == TYPE_FEMALE_CITIZEN {
@@ -559,7 +558,7 @@ mod tests {
             alive: true,
             category: 7,
             unit_type: 0x20,
-            player: std::ptr::null(),
+            player: None,
             outer_id: id,
             outer_land_building: building,
         })
