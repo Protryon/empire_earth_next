@@ -29,11 +29,6 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             };
             value as i32 as i64
         }
-        ScenarioRead::UnitSeenBy(a, b) => {
-            let u = scene.records(|records| records.saved(a as u32).handle);
-            let player = scene.player(b as usize).unwrap_or(0);
-            crate::combat::cg_query::is_seen_by_for(scene.owner(), u, player, false) as i64
-        }
         ScenarioRead::ObjectPick(a) => pick_object_type(scene, a as u32) as i64,
         ScenarioRead::EvaluateObject(a, b) => {
             i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))

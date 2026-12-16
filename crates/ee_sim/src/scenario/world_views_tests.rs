@@ -230,13 +230,13 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         let player = w.player_by_handle_mut(f.player_addr as u64).unwrap();
         player.buckets[SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
     });
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::World, None), Some(0));
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::PlayerHuman(1), None), Some(0));
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::NumPlayers, None), None);
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ObjectExists(0), None), None);
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ClassTileSize(1), None), Some(0));
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::EvaluateObject(1, 0), None), None);
-    let rd = |op| read_from(fixture_scene(world), op, None);
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::World), Some(0));
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::PlayerHuman(1)), Some(0));
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::NumPlayers), None);
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ObjectExists(0)), None);
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ClassTileSize(1)), Some(0));
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::EvaluateObject(1, 0)), None);
+    let rd = |op| read_from(fixture_scene(world), op);
     assert_eq!(rd(ScenarioRead::ObjectExists(0)), Some(0));
     assert_eq!(rd(ScenarioRead::UnitClassType(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32 + 128)), Some(0));
@@ -429,7 +429,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     fixture.world.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
     let view = WorldView::fixture(&fixture.world);
-    let read = |op| read_from(fixture_scene(Some(view)), op, None);
+    let read = |op| read_from(fixture_scene(Some(view)), op);
     fixture_scene(Some(view)).records(|records| {
         assert!(records.current_lists().manager().is_none());
         assert!(records.lists().manager().is_some());
@@ -480,15 +480,16 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         }
     });
     assert_eq!(pick(0), 0x2e7);
-    let context = |op| read_from(fixture_scene(Some(view)), op, Some(id));
-    assert_eq!(context(ScenarioRead::ContextUnitCount), Some(1));
-    assert_eq!(context(ScenarioRead::ContextUnitAt(0)), Some(SOLDIER as i64));
-    assert_eq!(context(ScenarioRead::UnitAttribute(-1, 0, 0)), Some(0));
-    assert_eq!(context(ScenarioRead::UnitSelectedBy(-1, -1)), Some(0));
-    assert_eq!(context(ScenarioRead::MapTileDry(-1, -1)), Some(0));
+    assert_eq!(read(ScenarioRead::UnitSelectedBy(-1, -1)), Some(0));
+    assert_eq!(read(ScenarioRead::MapTileDry(-1, -1)), Some(0));
     fixture_scene(Some(view)).records(|records| {
         use crate::scenario::{effect_types::Favorite, placement::PlacementSource};
         assert_eq!(records.live_lists().object(0).unwrap().mUnits.items, [SOLDIER as u32]);
+        let selection =
+            records.object_selection(id, Some(crate::scenario::objeval::MemberCheck { index: 0, include_dead: true }));
+        assert_eq!(selection.count, 1);
+        assert!(selection.candidate.is_none()); // no installed player bucket
+        assert_eq!(records.saved(u32::MAX).attribute(0, false), 0);
         assert_eq!(records.placement_sources(0, 1), [PlacementSource::Radius(1, 1, 5.5)]);
         assert_eq!(records.attribute(u32::MAX, 0, false), 0);
         assert!(!records.catalog().can_favor(Favorite::Air, -1));

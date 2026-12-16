@@ -162,10 +162,6 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
     }
 
     impl Host for ReentrantHost<'_> {
-        fn object_unit(&mut self, _: i32) -> Option<crate::scenario::host::ObjectUnit> {
-            Some(crate::scenario::host::ObjectUnit { alive: true, complex: true, ..Default::default() })
-        }
-
         fn read(&mut self, op: ScenarioRead) -> i64 {
             match op {
                 ScenarioRead::Condition(0) => {
@@ -178,16 +174,18 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
                     });
                     1
                 }
-                ScenarioRead::ContextUnitCount => self.units.len() as i64,
-                ScenarioRead::ContextUnitAt(i) => i64::from(self.units[i as usize]),
                 _ => 0,
             }
         }
     }
 
     impl objeval::ObjectHost for ReentrantHost<'_> {
-        fn fields(&mut self) -> crate::scenario::fields::EeScenarioObjectFields {
-            self.owner.inspect(|world| world.scenario().element(self.object).unwrap().as_object().unwrap().mFields)
+        fn selection(&mut self, member: Option<objeval::MemberCheck>) -> objeval::Selection {
+            let fields =
+                self.owner.inspect(|world| world.scenario().element(self.object).unwrap().as_object().unwrap().mFields);
+            let candidate =
+                member.and_then(|check| self.units.get(check.index)).map(|&id| objeval::Candidate { id, passed: true });
+            objeval::Selection { fields, count: self.units.len(), candidate }
         }
         fn edit_object(&mut self, edit: objeval::ObjectEdit<'_>) {
             match edit {

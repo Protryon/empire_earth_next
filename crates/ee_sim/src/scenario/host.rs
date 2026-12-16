@@ -37,13 +37,9 @@ pub enum ScenarioRead {
     ObjectPick(i32),
     CaptureSeed,
     PlayerId(i32),
-    ContextUnitCount,
-    ContextUnitAt(i32),
     EvaluateObject(i32, i32),
     UnitClassType(i32),
     UnitPlayer(i32),
-    UnitCommand(i32),
-    UnitAttribute(i32, i32, i32),
     UnitSelectedBy(i32, i32),
     UnitSeenBy(i32, i32),
     AreaContainsUnit(i32, i32),
@@ -239,11 +235,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
 
     fn read(&mut self, op: ScenarioRead) -> i64 {
         let ctx = self.ctx.host();
-        let object = match op {
-            ScenarioRead::ContextUnitCount | ScenarioRead::ContextUnitAt(_) => super::entry::opt_elem_id(ctx.object),
-            _ => None,
-        };
-        if let Some(value) = super::world_views::read_from(self.scene, op, object) {
+        if let Some(value) = super::world_views::read_from(self.scene, op) {
             return value;
         }
         if let ScenarioRead::Condition(index) = op {
