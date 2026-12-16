@@ -139,7 +139,7 @@ pub mod game {
         fn cursor_lock(locked: bool);
         fn mouse_pointer(index: i32);
         fn center_mouse();
-        fn post_dialog(msg: &elements::EESMDialogMessage);
+        fn post_dialog(owner: &dyn crate::world::game_hooks::GameWorld, msg: &elements::EESMDialogMessage);
         fn message_move(unit: u64, scroll_speed: i32, facing: bool);
         fn unload_media(player: u32, unit_class: i32);
     }
@@ -206,11 +206,15 @@ pub mod game {
         crate::ids::ScenarioManagerId::from_raw(m as usize as u64)
     }
     /// A copy of the manager `m`'s list `list` (`ScenarioElementKind`; a NULL manager's: empty).
-    pub fn manager_list(m: *mut c_void, list: lists::ScenarioElementKind) -> Vec<crate::ids::ScenarioElementId> {
+    pub fn manager_list(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        m: *mut c_void,
+        list: lists::ScenarioElementKind,
+    ) -> Vec<crate::ids::ScenarioElementId> {
         let Some(mid) = opt_mgr_id(m) else {
             return Vec::new();
         };
-        crate::scenario::store::with_manager(mid, |mgr| mgr.lists.list(list).clone()).unwrap_or_default()
+        crate::scenario::store::with_manager(owner, mid, |mgr| mgr.lists.list(list).clone()).unwrap_or_default()
     }
     fn save_version() -> EeScenarioCapVersion {
         let (major, minor) = crate::save_versions::CURRENT;
@@ -488,7 +492,7 @@ pub mod game {
             })
         }
         fn post_dialog(&mut self, index: usize) {
-            self.with_message(index, G::post_dialog)
+            self.with_message(index, |msg| G::post_dialog(self.scene.owner(), msg))
         }
         fn message_scroll(&mut self, index: usize) -> Option<i32> {
             let (unit, speed) = self.dialog_target(index)?;
@@ -505,20 +509,20 @@ pub mod game {
     impl<G: ScenarioGame> Media for EeScenarioRoundHost<'_, G> {
         fn media_count(&mut self) -> usize {
             self.scene
-                .inspect_or_global(|w| w.scenario().manager(self.manager).map_or(0, |m| m.data.mUnitClassMedia.len()))
+                .owner()
+                .inspect(|w| w.scenario().manager(self.manager).map_or(0, |m| m.data.mUnitClassMedia.len()))
         }
         fn media_unload(&mut self, index: usize) {
             let entry = self
                 .scene
-                .inspect_or_global(|w| {
-                    w.scenario().manager(self.manager).map(|m| m.data.mUnitClassMedia.as_slice()[index])
-                })
+                .owner()
+                .inspect(|w| w.scenario().manager(self.manager).map(|m| m.data.mUnitClassMedia.as_slice()[index]))
                 .expect("live manager");
             G::unload_media(entry.mPlayer as u32, entry.mUnitClass as i32);
         }
         fn media_clear(&mut self) {
             let manager = self.manager;
-            self.scene.update_or_global(|w| {
+            self.scene.owner().update(|w| {
                 if let Some(m) = w.scenario_mut().manager_mut(manager) {
                     m.data.mUnitClassMedia.clear();
                 }
@@ -528,11 +532,12 @@ pub mod game {
     impl<G: ScenarioGame> ManagerOps for EeScenarioRoundHost<'_, G> {
         fn delete_list(&mut self, kind: lists::ScenarioElementKind) {
             let manager = self.manager;
-            self.scene.update_or_global(|world| world.scenario_mut().delete_list(manager, kind));
+            self.scene.owner().update(|world| world.scenario_mut().delete_list(manager, kind));
         }
         fn effect_index(&mut self, effect: crate::ids::ScenarioElementId) -> Option<u32> {
             self.scene
-                .inspect_or_global(|w| {
+                .owner()
+                .inspect(|w| {
                     w.scenario()
                         .manager(self.manager)?
                         .lists
@@ -672,7 +677,7 @@ pub mod game {
 
     /// `to->Copy(*from)` of two elements of the Rust record kind `kind`.
     pub(crate) fn record_copy_for(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         kind: lists::ScenarioElementKind,
         (to_id, from_id): (crate::ids::ScenarioElementId, crate::ids::ScenarioElementId),
     ) {
@@ -710,10 +715,7 @@ pub mod game {
                 }
             }
         };
-        match owner {
-            Some(owner) => owner.update(copy),
-            None => v::write_world(copy),
-        }
+        owner.update(copy)
     }
 
     pub fn destroy_manager_for<G: ScenarioGame>(
@@ -725,11 +727,6 @@ pub mod game {
         owner.update(|world| {
             world.scenario_mut().remove_manager(manager);
         });
-    }
-
-    pub fn destroy_manager<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId) {
-        mc::destroy(&mut EeScenarioRoundHost::<G>::new(manager, None, Default::default()));
-        store::remove_manager(manager);
     }
 
     fn null() -> *mut c_void {
@@ -766,8 +763,12 @@ pub mod game {
     }
 
     /// `EESMCondition::Copy`: the name, text and chat text, then every number.
-    pub fn ee_scenario_en_condition_copy(c: *mut c_void, from: *mut c_void) {
-        crate::scenario::store::with_two_elements(elem_id(c), elem_id(from), |dst, src| {
+    pub fn ee_scenario_en_condition_copy(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        c: *mut c_void,
+        from: *mut c_void,
+    ) {
+        crate::scenario::store::with_two_elements(owner, elem_id(c), elem_id(from), |dst, src| {
             let (to, src) = (dst.as_condition_mut().unwrap(), src.as_condition().unwrap());
             elements::assign_wide(&mut to.mName, &src.mName);
             elements::assign_wide(&mut to.mText, &src.mText);
@@ -878,8 +879,12 @@ pub mod game {
     }
 
     /// `EESMObject::Copy`: the name, every number, the units when selected on the map.
-    pub fn ee_scenario_en_object_copy(o: *mut c_void, from: *mut c_void) {
-        crate::scenario::store::with_two_elements(elem_id(o), elem_id(from), |dst, src| {
+    pub fn ee_scenario_en_object_copy(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        o: *mut c_void,
+        from: *mut c_void,
+    ) {
+        crate::scenario::store::with_two_elements(owner, elem_id(o), elem_id(from), |dst, src| {
             let (to, src) = (dst.as_object_mut().unwrap(), src.as_object().unwrap());
             elements::assign_wide(&mut to.mName, &src.mName);
             to.mFields = src.mFields;
@@ -890,7 +895,7 @@ pub mod game {
     }
 
     pub(crate) fn object_set_name_for(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         id: crate::ids::ScenarioElementId,
         name: &[u8],
     ) {
@@ -899,22 +904,23 @@ pub mod game {
             obj.mName.assign_bytes(name);
             current_manager_in(world)
         };
-        let manager = match owner {
-            Some(owner) => owner.update(assign),
-            None => v::write_world(assign),
-        };
+        let manager = owner.update(assign);
         if let Some(manager) = manager {
             lists::rename_object_conditions(&mut LiveLists::for_owner(owner, manager), elem_ptr(id));
         }
     }
 
     /// `EESMObject::SetName` (the manager renames the conditions that use the object).
-    pub fn ee_scenario_en_object_set_name(o: *mut c_void, name: &[u8]) {
-        object_set_name_for(None, elem_id(o), name);
+    pub fn ee_scenario_en_object_set_name(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        o: *mut c_void,
+        name: &[u8],
+    ) {
+        object_set_name_for(owner, elem_id(o), name);
     }
 
     pub fn object_set_parent_for(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         id: crate::ids::ScenarioElementId,
         parent: i32,
     ) {
@@ -923,18 +929,19 @@ pub mod game {
             obj.mFields.mParent = parent as u32;
             current_manager_in(world)
         };
-        let manager = match owner {
-            Some(owner) => owner.update(set_field),
-            None => v::write_world(set_field),
-        };
+        let manager = owner.update(set_field);
         if let Some(manager) = manager {
             lists::set_parent(&mut LiveLists::for_owner(owner, manager), elem_ptr(id), parent);
         }
     }
 
     /// `EESMObject::SetParent` (the manager breaks a cycle).
-    pub fn ee_scenario_en_object_set_parent(o: *mut c_void, parent: i32) {
-        object_set_parent_for(None, elem_id(o), parent);
+    pub fn ee_scenario_en_object_set_parent(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        o: *mut c_void,
+        parent: i32,
+    ) {
+        object_set_parent_for(owner, elem_id(o), parent);
     }
 
     /// `EEChangeUnit` (with the SMCU record: the unit read again by id after, as a kill may free it).
@@ -1085,33 +1092,45 @@ pub mod game {
 
     // ----------------------------------------------------------------------------------------- the manager
     /// `EEScenarioManager::Load` (with the SMSV record): `Reset`, then the manager's save.
-    pub fn ee_scenario_en_manager_load(m: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> i32 {
-        manager_load_for(None, mgr_id(m), ee_base::fs::CppFile(file), (major, minor))
+    pub fn ee_scenario_en_manager_load(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        m: *mut c_void,
+        file: *mut c_void,
+        major: u32,
+        minor: u32,
+    ) -> i32 {
+        manager_load_for(owner, mgr_id(m), ee_base::fs::CppFile(file), (major, minor))
     }
 
     pub fn manager_load_for(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         mid: crate::ids::ScenarioManagerId,
         file: ee_base::fs::CppFile,
         (major, minor): (u32, u32),
     ) -> i32 {
         // `Reset()`
-        let recording = reset_manager_for(owner, mid);
+        let recording = reset_manager(owner, mid);
         let r = manager_io_for(owner, mid, file, (major, minor), false);
         if recording.active() {
             let ptr = core::ptr::with_exposed_provenance_mut(mid.to_raw() as usize);
-            cap::ee_scenario_cap_saved(&recording, ptr, 0, r, version(major, minor));
+            cap::ee_scenario_cap_saved(owner, &recording, ptr, 0, r, version(major, minor));
         }
         r
     }
 
     /// `EEScenarioManager::Save`.
-    pub fn ee_scenario_en_manager_save(m: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> i32 {
-        manager_io_for(None, mgr_id(m), ee_base::fs::CppFile(file), (major, minor), true) as i32
+    pub fn ee_scenario_en_manager_save(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        m: *mut c_void,
+        file: *mut c_void,
+        major: u32,
+        minor: u32,
+    ) -> i32 {
+        manager_save_for(owner, mgr_id(m), ee_base::fs::CppFile(file), (major, minor))
     }
 
     pub(crate) fn manager_save_for(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         mid: crate::ids::ScenarioManagerId,
         file: ee_base::fs::CppFile,
         version: (u32, u32),
@@ -1120,7 +1139,7 @@ pub mod game {
     }
 
     fn manager_io_for(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         mid: crate::ids::ScenarioManagerId,
         file: ee_base::fs::CppFile,
         (major, minor): (u32, u32),
@@ -1130,11 +1149,7 @@ pub mod game {
             let mgr = w.scenario().manager(mid)?;
             Some((mgr.fields, if save { mgr.timed.entries.clone() } else { Vec::new() }))
         };
-        let (mut f, entries) = match owner {
-            Some(owner) => owner.inspect(read_mgr),
-            None => v::read_world(read_mgr),
-        }
-        .expect("live manager");
+        let (mut f, entries) = owner.inspect(read_mgr).expect("live manager");
         let mut stream = EeScenarioStream::for_manager_with_owner(owner, file, mid, (major, minor));
         let r = if save {
             crate::scenario::manager::save(&mut stream, &f, &entries, minor)
@@ -1145,10 +1160,7 @@ pub mod game {
                         mgr.timed.entries.push(e);
                     }
                 };
-                match owner {
-                    Some(owner) => owner.update(push),
-                    None => v::write_world(push),
-                }
+                owner.update(push)
             })
         };
         if !save {
@@ -1157,10 +1169,7 @@ pub mod game {
                     mgr.fields = f;
                 }
             };
-            match owner {
-                Some(owner) => owner.update(put),
-                None => v::write_world(put),
-            }
+            owner.update(put)
         }
         r
     }
@@ -1194,25 +1203,18 @@ pub mod game {
         crate::scenario::round::update(&mut host);
     }
 
-    pub fn add_pending_copy_for(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    /// Queue a detached effect copy. Editor replay also uses this with no running game.
+    pub fn add_pending_copy(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         mid: crate::ids::ScenarioManagerId,
         effect: Option<crate::ids::ScenarioElementId>,
     ) {
         let add = |world: &mut crate::World| world.scenario_mut().add_pending_copy(mid, effect);
-        match owner {
-            Some(owner) => owner.update(add),
-            None => v::write_world(add),
-        }
+        owner.update(add)
     }
 
-    /// Queue a detached effect copy. Editor replay also uses this with no running game.
-    pub fn add_pending_copy(mid: crate::ids::ScenarioManagerId, effect: Option<crate::ids::ScenarioElementId>) {
-        add_pending_copy_for(None, mid, effect);
-    }
-
-    pub fn reset_manager_for(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    pub fn reset_manager(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         mid: crate::ids::ScenarioManagerId,
     ) -> std::sync::Arc<crate::app::capture::Recording> {
         let reset_fields = |world: &mut crate::World| {
@@ -1220,10 +1222,7 @@ pub mod game {
                 crate::scenario::manager::reset(&mut mgr.fields, &mut mgr.timed);
             }
         };
-        match owner {
-            Some(owner) => owner.update(reset_fields),
-            None => v::write_world(reset_fields),
-        }
+        owner.update(reset_fields);
         lists::reset(&mut LiveLists::for_owner(owner, mid));
         let finish = |world: &mut crate::World| {
             if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
@@ -1231,14 +1230,7 @@ pub mod game {
             }
             world.shared.recording.clone()
         };
-        match owner {
-            Some(owner) => owner.update(finish),
-            None => v::write_world(finish),
-        }
-    }
-
-    pub fn reset_manager(mid: crate::ids::ScenarioManagerId) -> std::sync::Arc<crate::app::capture::Recording> {
-        reset_manager_for(None, mid)
+        owner.update(finish)
     }
 
     pub fn prepare_and_apply_pending<G: ScenarioGame>(
@@ -1260,10 +1252,11 @@ pub mod game {
         cinematic::unload_media(&mut h, true);
         let mut ctx = EeScenarioHostContext::default();
         let mut sh = host::<G>(&mut ctx, scene);
-        lists::prepare_media(sh.scene, &mut LiveLists::for_owner(sh.scene.owner, manager), &mut sh);
+        lists::prepare_media(sh.scene, &mut LiveLists::for_owner(sh.scene.owner(), manager), &mut sh);
     }
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
     pub fn transfer_text<F: crate::scenario::text_file::FormatError>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         view: Option<crate::world::WorldView<'_>>,
         manager: Option<crate::ids::ScenarioManagerId>,
         mut stream: ee_base::fs::CppFile,
@@ -1273,7 +1266,7 @@ pub mod game {
     ) -> i32 {
         let mut stream = stream.as_file_mut();
         let file = stream.as_spec_mut();
-        let scene = v::ScenarioContext { view, ..Default::default() };
+        let scene = v::ScenarioContext { view, owner: Some(owner), ..Default::default() };
         let manager = manager.or_else(|| scene.manager()).expect("live text manager");
         let mut doc = crate::scenario::text_file::Document::<F> {
             scene,
@@ -1282,7 +1275,7 @@ pub mod game {
             eof: false,
             format: std::marker::PhantomData,
         };
-        let mut lists = LiveLists::new(manager);
+        let mut lists = LiveLists::for_owner(owner, manager);
         if export {
             text::export(&mut lists, &mut doc)
         } else {
@@ -1292,29 +1285,49 @@ pub mod game {
 
     // -------------------------------------------------------------------------------------------- the area
     /// Run `f` on the live area `a` in [`crate::scenario::store::ScenarioStore`].
-    fn with_area<R>(a: *mut c_void, f: impl FnOnce(&mut EESMArea) -> R) -> R {
-        crate::scenario::store::with_area_mut(elem_id(a), f).expect("live area")
+    fn with_area<R>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        a: *mut c_void,
+        f: impl FnOnce(&mut EESMArea) -> R,
+    ) -> R {
+        crate::scenario::store::with_area_mut(owner, elem_id(a), f).expect("live area")
     }
 
     /// `EESMArea::SetAnchor`.
-    pub fn ee_scenario_en_area_set_anchor(a: *mut c_void, x: i32, y: i32) {
-        with_area(a, |area| {
+    pub fn ee_scenario_en_area_set_anchor(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        a: *mut c_void,
+        x: i32,
+        y: i32,
+    ) {
+        with_area(owner, a, |area| {
             area.mFields.set_anchor(x, y);
             area.mTiles.clear();
         });
     }
 
     /// `EESMArea::SetRectangle` (as `GERectangle(left, top, right, bottom)`).
-    pub fn ee_scenario_en_area_set_rectangle(a: *mut c_void, left: f32, top: f32, right: f32, bottom: f32) {
-        with_area(a, |area| {
+    pub fn ee_scenario_en_area_set_rectangle(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        a: *mut c_void,
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+    ) {
+        with_area(owner, a, |area| {
             area.mFields.set_rectangle(EeScenarioAreaRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top });
             area.mTiles.clear();
         });
     }
 
     /// `EESMArea::Copy`: the name, the text, the numbers but the tile cache.
-    pub fn ee_scenario_en_area_copy(a: *mut c_void, from: *mut c_void) {
-        crate::scenario::store::with_two_elements(elem_id(a), elem_id(from), |dst, src| {
+    pub fn ee_scenario_en_area_copy(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        a: *mut c_void,
+        from: *mut c_void,
+    ) {
+        crate::scenario::store::with_two_elements(owner, elem_id(a), elem_id(from), |dst, src| {
             let (to, src) = (dst.as_area_mut().unwrap(), src.as_area().unwrap());
             elements::assign_wide(&mut to.mName, &src.mName);
             elements::assign_wide(&mut to.mText, &src.mText);

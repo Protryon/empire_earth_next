@@ -53,7 +53,8 @@ fn element_text<R: Default>(
 ) -> R {
     let id = ScenarioElementId::from_raw(element as usize as u64).expect("live text element");
     scene
-        .update_or_global(|w| {
+        .owner()
+        .update(|w| {
             let elem = w.scenario_mut().element_mut(id)?;
             if slot == EE_SCENARIO_TEXT_CHAT {
                 elem.as_condition_mut().map(|c| access(&mut c.mChatText))
@@ -118,7 +119,7 @@ impl<F: FormatError> Text for Document<'_, F> {
     }
     fn clear_errors(&mut self) {
         let manager = self.manager;
-        self.scene.update_or_global(|w| {
+        self.scene.owner().update(|w| {
             if let Some(mgr) = w.scenario_mut().manager_mut(manager) {
                 mgr.data.mImportErrors.clear();
             }
@@ -127,7 +128,7 @@ impl<F: FormatError> Text for Document<'_, F> {
     fn error(&mut self, kind: u32, id: i32, line: &[u8], name: &[u8]) {
         let message = error_message::<F>(kind, id, line, name);
         let manager = self.manager;
-        self.scene.update_or_global(|w| {
+        self.scene.owner().update(|w| {
             if let Some(mgr) = w.scenario_mut().manager_mut(manager) {
                 mgr.data.mImportErrors.push(&message);
             }
@@ -136,14 +137,15 @@ impl<F: FormatError> Text for Document<'_, F> {
     fn media(&mut self, slot: u32) -> Vec<u8> {
         let manager = self.manager;
         self.scene
-            .update_or_global(|w| {
+            .owner()
+            .update(|w| {
                 w.scenario_mut().manager_mut(manager).map(|mgr| mgr.media_strings.section(slot as usize).bytes_vec())
             })
             .unwrap_or_default()
     }
     fn set_media(&mut self, slot: u32, text: &[u8]) {
         let manager = self.manager;
-        self.scene.update_or_global(|w| {
+        self.scene.owner().update(|w| {
             if let Some(mgr) = w.scenario_mut().manager_mut(manager) {
                 mgr.media_strings.section(slot as usize).assign_bytes(before_nul(text));
             }
@@ -172,6 +174,7 @@ mod tests {
     }
     #[test]
     fn the_text_stream_keeps_fgets_boundaries_and_embedded_nul_rules() {
+        let owner = crate::scenario::world_views::fixture_scene(None).owner();
         use ee_base::fs::{spec::TempSpec, status};
         let dir = std::env::temp_dir();
         let filename = format!("scenario-text-{}.txt", std::process::id());
@@ -181,10 +184,10 @@ mod tests {
         file.0.volume.assign_bytes(&game.as_bytes()[..2]);
         file.0.directory.assign_bytes(&game.as_bytes()[2..]);
         file.0.file.assign_bytes(filename.as_bytes());
-        let manager = store::new_manager();
+        let manager = store::new_manager(owner);
         assert_eq!(file.0.fopen(c"wb"), status::OK);
         let mut doc = Document::<Format> {
-            scene: Default::default(),
+            scene: world_views::fixture_scene(None),
             file: &mut file.0,
             manager,
             eof: false,
@@ -203,18 +206,19 @@ mod tests {
         assert_eq!(doc.read_line().unwrap(), b"last");
         assert!(doc.eof());
         assert_eq!(doc.file.close(), status::OK);
-        store::remove_manager(manager);
+        store::remove_manager(owner, manager);
         std::fs::remove_file(dir.join(filename)).unwrap();
     }
 
     #[test]
     fn text_transfer_uses_its_own_published_player_slots() {
+        let owner = crate::scenario::world_views::fixture_scene(None).owner();
         let mut file = ee_base::fs::spec::TempSpec::new();
-        let manager = store::new_manager();
+        let manager = store::new_manager(owner);
         let mut world = crate::world::view_tests::FakeWorld::default();
         world.rts.mNumPlayers = 4;
         let mut doc = Document::<Format> {
-            scene: crate::world::WorldView::fixture(&world).into(),
+            scene: world_views::fixture_scene(Some(crate::world::WorldView::fixture(&world))),
             file: &mut file.0,
             manager,
             eof: false,
@@ -223,9 +227,9 @@ mod tests {
         assert_eq!(doc.players(), 4);
         doc.set_player_name(1, b"missing");
         assert_eq!(doc.player_name(1), None);
-        doc.scene = Default::default();
+        doc.scene = world_views::fixture_scene(None);
         assert_eq!(doc.players(), 0);
-        store::remove_manager(manager);
+        store::remove_manager(owner, manager);
     }
 
     #[test]

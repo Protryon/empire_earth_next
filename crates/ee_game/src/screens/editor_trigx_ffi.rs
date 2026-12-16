@@ -9,6 +9,7 @@ use crate::screens::hud_direct::resource_string;
 
 /// Look up trigger metadata from the handles produced by this editor request.
 fn record(op: u32, p: [usize; 3]) -> Option<i32> {
+    let owner = crate::sim_world::cell();
     use crate::screens::editor_trigger::*;
     use ee_sim::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId};
     use ee_sim::scenario::store;
@@ -18,7 +19,7 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
     const CINEMATIC: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CINEMATIC as u32;
     let trigger = || {
         ScenarioElementId::from_raw(p[0] as u64)
-            .and_then(|id| store::with_trigger(id, |t| t.mFields))
+            .and_then(|id| store::with_trigger(owner, id, |t| t.mFields))
             .unwrap_or_default()
     };
     let calamity = || {
@@ -28,10 +29,10 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
     };
     Some(match op {
         EE_SCREENS_SETRX_CONDITION_NOT => ScenarioCondEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(|lists| lists.condition_entry(id).copied()))
+            .and_then(|id| store::current_lists(owner, |lists| lists.condition_entry(id).copied()))
             .is_some_and(|c| c.mIsNot) as i32,
         EE_SCREENS_SETRX_EFFECT_DELAY => ScenarioEffEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(|lists| lists.effect_entry(id).copied()))
+            .and_then(|id| store::current_lists(owner, |lists| lists.effect_entry(id).copied()))
             .map_or(0, |e| e.mDelay as i32),
         ON => trigger().mIsOn as i32,
         DURATION => trigger().mConditionDuration as i32,
@@ -48,7 +49,7 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
 pub(crate) fn scenario_names(kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
     use ee_sim::scenario::lists::names;
     let manager = current_manager().expect("live manager");
-    names(manager, kind)
+    names(crate::sim_world::cell(), manager, kind)
 }
 
 pub(crate) fn display_names(kind: ee_sim::scenario::lists::NameList) -> Vec<String> {
@@ -64,11 +65,14 @@ pub(crate) fn scenario_element(
     list: ee_sim::scenario::lists::ScenarioElementKind,
     index: u32,
 ) -> Option<ee_sim::ids::ScenarioElementId> {
-    ee_sim::scenario::store::current_lists(|lists| lists.list(list).get(index as usize).copied())
+    ee_sim::scenario::store::current_lists(crate::sim_world::cell(), |lists| {
+        lists.list(list).get(index as usize).copied()
+    })
 }
 
 /// Resolve scenario elements by id and borrow the caller's text and object lists.
 fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+    let owner = crate::sim_world::cell();
     use crate::screens::editor_trigger::*;
     use ee_sim::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId};
     use ee_sim::scenario::entry::*;
@@ -94,7 +98,7 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
     let input = call.input;
     let index = |v: i32| v as u32 as u32;
     let with_effect_text = |k: u32, f: &mut dyn FnMut(&mut ee_sim::wide_text::WideText)| {
-        store::with_effect_mut(eid(), |r| {
+        store::with_effect_mut(owner, eid(), |r| {
             let s = match k {
                 0 => &mut r.mNewName,
                 1 => &mut r.mMessage,
@@ -107,7 +111,7 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         });
     };
     let with_condition_text = |k: u32, f: &mut dyn FnMut(&mut ee_sim::wide_text::WideText)| {
-        store::with_condition_mut(eid(), |r| {
+        store::with_condition_mut(owner, eid(), |r| {
             let s = match k {
                 0 => &mut r.mChatText,
                 1 => &mut r.mText,
@@ -116,17 +120,17 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             f(s);
         });
     };
-    let lists = || LiveLists::new(current_manager().expect("live manager"));
+    let lists = || LiveLists::for_owner(owner, current_manager().expect("live manager"));
     Some(match op {
         // ee_screenscpp_seetx: the elements and their texts
         EE_SCREENS_SEETX_OBJECT => call.found(scenario_entry(ScenarioElementKind::Objects, index(i[0]))),
         EE_SCREENS_SEETX_OBJECT_NAME => {
-            let b = store::with_object(eid(), |o| o.mName.bytes_vec()).unwrap_or_default();
+            let b = store::with_object(owner, eid(), |o| o.mName.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
         EE_SCREENS_SEETX_TRIGGER => call.found(scenario_entry(ScenarioElementKind::Triggers, index(i[0]))),
         EE_SCREENS_SEETX_TRIGGER_NAME => {
-            let b = store::with_trigger(eid(), |t| t.mName.bytes_vec()).unwrap_or_default();
+            let b = store::with_trigger(owner, eid(), |t| t.mName.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
         EE_SCREENS_SEETX_EFFECT_ENTRY => call.found(scenario_entry(ScenarioElementKind::Effects, index(i[0]))),
@@ -150,7 +154,7 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             0
         }
         EE_SCREENS_SEETX_SET_OBJECTS => {
-            store::with_effect_mut(eid(), |ef| ef.mObjects.assign(call.ids));
+            store::with_effect_mut(owner, eid(), |ef| ef.mObjects.assign(call.ids));
             0
         }
         // the manager's lists
@@ -181,100 +185,100 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         }
         // ee_screenscpp_seobx: the object
         EE_SCREENS_SEOBX_SET_PARENT => {
-            ee_scenario_en_object_set_parent(e, i[1] as i32);
+            ee_scenario_en_object_set_parent(owner, e, i[1] as i32);
             0
         }
         EE_SCREENS_SEOBX_SET_NAME => {
-            ee_scenario_en_object_set_name(e, input);
+            ee_scenario_en_object_set_name(owner, e, input);
             0
         }
         // ee_screenscpp_setrx: the trigger and its entries
         EE_SCREENS_SETRX_SET_NAME => {
-            store::with_trigger_mut(eid(), |tr| tr.mName.assign_bytes(input));
+            store::with_trigger_mut(owner, eid(), |tr| tr.mName.assign_bytes(input));
             0
         }
         EE_SCREENS_SETRX_SET_TEXT => {
-            store::with_trigger_mut(eid(), |tr| tr.mText.assign_bytes(input));
+            store::with_trigger_mut(owner, eid(), |tr| tr.mText.assign_bytes(input));
             0
         }
         EE_SCREENS_SETRX_NAME => {
-            let b = store::with_trigger(eid(), |t| t.mName.bytes_vec()).unwrap_or_default();
+            let b = store::with_trigger(owner, eid(), |t| t.mName.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
         EE_SCREENS_SETRX_TEXT => {
-            let b = store::with_trigger(eid(), |t| t.mText.bytes_vec()).unwrap_or_default();
+            let b = store::with_trigger(owner, eid(), |t| t.mText.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
         EE_SCREENS_SETRX_CONDITION => call.found(
-            store::with_trigger(eid(), |t| {
+            store::with_trigger(owner, eid(), |t| {
                 t.mConditions.items.get(i[0] as u32 as usize).map_or(0, |id| id.to_raw() as usize)
             })
             .unwrap_or_default(),
         ),
         EE_SCREENS_SETRX_EFFECT => call.found(
-            store::with_trigger(eid(), |t| {
+            store::with_trigger(owner, eid(), |t| {
                 t.mEffects.items.get(i[0] as u32 as usize).map_or(0, |id| id.to_raw() as usize)
             })
             .unwrap_or_default(),
         ),
         EE_SCREENS_SETRX_CONDITION_VALUE => ScenarioCondEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(|lists| lists.condition_entry(id).copied()))
+            .and_then(|id| store::current_lists(owner, |lists| lists.condition_entry(id).copied()))
             .map_or(0, |c| c.mValue as i32),
         EE_SCREENS_SETRX_CONDITION_OPERATOR => ScenarioCondEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(|lists| lists.condition_entry(id).copied()))
+            .and_then(|id| store::current_lists(owner, |lists| lists.condition_entry(id).copied()))
             .map_or(0, |c| c.mOperator as i32),
         EE_SCREENS_SETRX_EFFECT_INDEX => ScenarioEffEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(|lists| lists.effect_entry(id).copied()))
+            .and_then(|id| store::current_lists(owner, |lists| lists.effect_entry(id).copied()))
             .map_or(0, |e| e.mEffectIndex as i32),
         EE_SCREENS_SETRX_EFFECT_OPERATOR => ScenarioEffEntryId::from_raw(p[0] as u64)
-            .and_then(|id| store::current_lists(|lists| lists.effect_entry(id).copied()))
+            .and_then(|id| store::current_lists(owner, |lists| lists.effect_entry(id).copied()))
             .map_or(0, |e| e.mOperator as i32),
         EE_SCREENS_SETRX_SET_CONDITION_OPERATOR | EE_SCREENS_SETRX_SET_EFFECT_OPERATOR => {
             let k =
                 if op == EE_SCREENS_SETRX_SET_EFFECT_OPERATOR { TriggerList::Effects } else { TriggerList::Conditions };
-            store::edit_trigger(eid(), |mut entries| entries.set_operator(k, i[0] as u32 as usize, i[1]));
+            store::edit_trigger(owner, eid(), |mut entries| entries.set_operator(k, i[0] as u32 as usize, i[1]));
             0
         }
         EE_SCREENS_SETRX_DELETE_CONDITION | EE_SCREENS_SETRX_DELETE_EFFECT => {
             let k = if op == EE_SCREENS_SETRX_DELETE_EFFECT { TriggerList::Effects } else { TriggerList::Conditions };
-            store::edit_trigger(eid(), |mut entries| entries.delete(k, i[0] as u32 as usize));
+            store::edit_trigger(owner, eid(), |mut entries| entries.delete(k, i[0] as u32 as usize));
             0
         }
-        EE_SCREENS_SETRX_CONDITION_IS_OBJECT => store::current_lists(|lists| {
+        EE_SCREENS_SETRX_CONDITION_IS_OBJECT => store::current_lists(owner, |lists| {
             lists
                 .element(ScenarioElementKind::Conditions, index(i[0]) as usize)
                 .and_then(|e| e.as_condition())
                 .is_some_and(|c| c.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32) as i32
         }),
         EE_SCREENS_SETRX_CONDITION_COUNT => {
-            store::current_lists(|lists| lists.list(ScenarioElementKind::Conditions).len() as u32 as i32)
+            store::current_lists(owner, |lists| lists.list(ScenarioElementKind::Conditions).len() as u32 as i32)
         }
-        GET_CONDITIONS => store::with_trigger(eid(), |t| t.mConditions.items.len() as i32).unwrap_or(0),
-        GET_EFFECTS => store::with_trigger(eid(), |t| t.mEffects.items.len() as i32).unwrap_or(0),
+        GET_CONDITIONS => store::with_trigger(owner, eid(), |t| t.mConditions.items.len() as i32).unwrap_or(0),
+        GET_EFFECTS => store::with_trigger(owner, eid(), |t| t.mEffects.items.len() as i32).unwrap_or(0),
         SET_ON => {
-            store::with_trigger_mut(eid(), |t| t.mFields.mIsOn = i[0] != 0);
+            store::with_trigger_mut(owner, eid(), |t| t.mFields.mIsOn = i[0] != 0);
             0
         }
         SET_DURATION => {
-            store::with_trigger_mut(eid(), |t| t.mFields.mConditionDuration = i[0] as i32 as u32);
+            store::with_trigger_mut(owner, eid(), |t| t.mFields.mConditionDuration = i[0] as i32 as u32);
             0
         }
         SET_LOOPING => {
-            store::with_trigger_mut(eid(), |t| t.mFields.mIsLooping = i[0] != 0);
+            store::with_trigger_mut(owner, eid(), |t| t.mFields.mIsLooping = i[0] != 0);
             0
         }
         SET_CINEMATIC => {
-            store::with_trigger_mut(eid(), |t| t.mFields.mIsInCinematic = i[0] != 0);
+            store::with_trigger_mut(owner, eid(), |t| t.mFields.mIsInCinematic = i[0] != 0);
             0
         }
         EE_SCREENS_SETRX_SET_CONDITION => {
-            store::edit_trigger(eid(), |mut entries| {
+            store::edit_trigger(owner, eid(), |mut entries| {
                 entries.set_condition(i[0] as u32 as usize, i[1] != 0, i[2] as u32)
             });
             0
         }
         EE_SCREENS_SETRX_SET_EFFECT => {
-            store::edit_trigger(eid(), |mut entries| {
+            store::edit_trigger(owner, eid(), |mut entries| {
                 entries.set_effect(i[0] as u32 as usize, i[1] as u32, i[2] as u32)
             });
             0
@@ -282,43 +286,43 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         // ee_screenscpp_searx: the area
         EE_SCREENS_SEARX_AREA => call.found(scenario_entry(ScenarioElementKind::Areas, i[0] as u32)),
         EE_SCREENS_SEARX_NAME => {
-            let b = store::with_area(eid(), |a| a.mName.bytes_vec()).unwrap_or_default();
+            let b = store::with_area(owner, eid(), |a| a.mName.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
         EE_SCREENS_SEARX_TEXT => {
-            let b = store::with_area(eid(), |a| a.mText.bytes_vec()).unwrap_or_default();
+            let b = store::with_area(owner, eid(), |a| a.mText.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
         EE_SCREENS_SEARX_RECT..=RECT_END => {
-            let r = store::with_area(eid(), |a| a.mFields.mRect).unwrap_or_default();
+            let r = store::with_area(owner, eid(), |a| a.mFields.mRect).unwrap_or_default();
             f[0] = [r.mLeft, r.mTop, r.mRight, r.mBottom][(op - EE_SCREENS_SEARX_RECT) as usize];
             0
         }
-        EE_SCREENS_SEARX_ANCHOR_X => store::with_area(eid(), |a| a.mFields.mAnchor.mX as i32).unwrap_or(0),
-        EE_SCREENS_SEARX_ANCHOR_Y => store::with_area(eid(), |a| a.mFields.mAnchor.mY as i32).unwrap_or(0),
+        EE_SCREENS_SEARX_ANCHOR_X => store::with_area(owner, eid(), |a| a.mFields.mAnchor.mX as i32).unwrap_or(0),
+        EE_SCREENS_SEARX_ANCHOR_Y => store::with_area(owner, eid(), |a| a.mFields.mAnchor.mY as i32).unwrap_or(0),
         EE_SCREENS_SEARX_HAS => {
-            store::with_area(eid(), |a| (a.mFields.mHasRectangle as i32) | ((a.mFields.mHasAnchor as i32) << 1))
+            store::with_area(owner, eid(), |a| (a.mFields.mHasRectangle as i32) | ((a.mFields.mHasAnchor as i32) << 1))
                 .unwrap_or(0)
         }
-        EE_SCREENS_SEARX_SELECT_MODE => store::with_area(eid(), |a| a.mFields.mSelectMode as i32).unwrap_or(0),
+        EE_SCREENS_SEARX_SELECT_MODE => store::with_area(owner, eid(), |a| a.mFields.mSelectMode as i32).unwrap_or(0),
         EE_SCREENS_SEARX_SET_NAME => {
-            store::with_area_mut(eid(), |a| a.mName.assign_bytes(input));
+            store::with_area_mut(owner, eid(), |a| a.mName.assign_bytes(input));
             0
         }
         EE_SCREENS_SEARX_SET_TEXT => {
-            store::with_area_mut(eid(), |a| a.mText.assign_bytes(input));
+            store::with_area_mut(owner, eid(), |a| a.mText.assign_bytes(input));
             0
         }
         EE_SCREENS_SEARX_SET_SELECT_MODE => {
-            store::with_area_mut(eid(), |a| a.mFields.mSelectMode = i[0] as _);
+            store::with_area_mut(owner, eid(), |a| a.mFields.mSelectMode = i[0] as _);
             0
         }
         EE_SCREENS_SEARX_SET_RECT => {
-            ee_scenario_en_area_set_rectangle(e, f[0], f[1], f[2], f[3]);
+            ee_scenario_en_area_set_rectangle(owner, e, f[0], f[1], f[2], f[3]);
             0
         }
         EE_SCREENS_SEARX_SET_ANCHOR => {
-            ee_scenario_en_area_set_anchor(e, i[0] as i32, i[1] as i32);
+            ee_scenario_en_area_set_anchor(owner, e, i[0] as i32, i[1] as i32);
             0
         }
         _ => return None,
@@ -420,19 +424,21 @@ mod record_tests {
 
     #[test]
     fn record_statements_read_the_trigger_entries() {
-        let trigger = store::new_element(ScenarioElementKind::Triggers);
-        store::edit_trigger(trigger, |mut entries| {
+        let trigger = store::new_element(crate::sim_world::cell(), ScenarioElementKind::Triggers);
+        store::edit_trigger(crate::sim_world::cell(), trigger, |mut entries| {
             entries.set_condition(0, true, 0);
             entries.set_effect(0, 0xffff_fffe, 0);
         });
-        let (w, e) = store::with_trigger(trigger, |t| (t.mConditions.items[0], t.mEffects.items[0])).unwrap();
+        let (w, e) =
+            store::with_trigger(crate::sim_world::cell(), trigger, |t| (t.mConditions.items[0], t.mEffects.items[0]))
+                .unwrap();
         assert_eq!(record(EE_SCREENS_SETRX_CONDITION_NOT, [w.to_raw() as usize, 0, 0]), Some(1));
         assert_eq!(
             record(EE_SCREENS_SETRX_EFFECT_DELAY, [e.to_raw() as usize, 0, 0]),
             Some(-2),
             "(int32_t) of the delay"
         );
-        store::remove_element(trigger);
+        store::remove_element(crate::sim_world::cell(), trigger);
         assert_eq!(record(u32::MAX, [0; 3]), None);
     }
 }

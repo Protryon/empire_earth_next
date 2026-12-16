@@ -695,8 +695,12 @@ pub fn index_of<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, element
 /// The `Get*Names` lists, each name "[id]"-prefixed while the manager shows debug ids. The user lists leave out the
 /// built-ins (and the object conditions); the conditions' list first renames each object condition
 /// "<object name Exists>" (English text, as the original).
-pub fn names(manager: crate::ids::ScenarioManagerId, which: NameList) -> Vec<Vec<u8>> {
-    super::world_views::write_world(|world| names_in(world.scenario_mut(), manager, which))
+pub fn names(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    manager: crate::ids::ScenarioManagerId,
+    which: NameList,
+) -> Vec<Vec<u8>> {
+    owner.update(|world| names_in(world.scenario_mut(), manager, which))
 }
 
 pub fn names_in(
@@ -751,36 +755,23 @@ pub fn names_in(
 /// A manager's editable lists.
 #[cfg(not(test))]
 pub struct LiveLists<'a> {
-    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     manager: crate::ids::ScenarioManagerId,
 }
 
 #[cfg(not(test))]
-impl LiveLists<'static> {
-    pub fn new(manager: crate::ids::ScenarioManagerId) -> Self {
-        Self { owner: None, manager }
-    }
-}
-
-#[cfg(not(test))]
 impl<'a> LiveLists<'a> {
-    pub(crate) fn for_owner(
-        owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    pub fn for_owner(
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
         manager: crate::ids::ScenarioManagerId,
     ) -> Self {
         Self { owner, manager }
     }
     fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.inspect(f),
-            None => super::world_views::read_world(f),
-        }
+        self.owner.inspect(f)
     }
     fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.update(f),
-            None => super::world_views::write_world(f),
-        }
+        self.owner.update(f)
     }
     fn elem_id(p: Element) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")

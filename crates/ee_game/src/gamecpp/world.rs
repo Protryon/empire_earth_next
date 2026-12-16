@@ -367,7 +367,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     }
     world_remove_all_units(w, owner);
     crate::gamecpp::sim_calls::ae_clear(owner, &session.areas, true);
-    super::app_direct_ops::w_delete_scenario(w);
+    super::app_direct_ops::w_delete_scenario(owner, w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     owner.update(std::panic::Location::caller(), ee_sim::app::teams_ffi::clear_in);
     if session.environment.calamities.loaded() {
@@ -825,7 +825,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     let observer = prts(super::records::world_current_player(w)).mObserverMode;
     crate::gamecpp::globals::set!(gLocalPlayerOut, observer);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
-    super::app_direct_ops::w_delete_scenario(w);
+    super::app_direct_ops::w_delete_scenario(owner, w);
     wf(w).mScenarioManager = sf(st).mScenarioManager as *mut _;
     delete_environment(w);
     wf(w).mEnvironmentManager = sf(st).mEnvironmentManager as *mut _;
@@ -1217,7 +1217,7 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
     super::persist_parts::pch(helper).owner = owner;
     set_calamity_helper(w, helper);
     world_remove_all_units(w, world);
-    super::app_direct_ops::w_delete_scenario(w);
+    super::app_direct_ops::w_delete_scenario(world, w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     delete_environment(w);
     wf(w).mEnvironmentManager = core::ptr::null_mut();

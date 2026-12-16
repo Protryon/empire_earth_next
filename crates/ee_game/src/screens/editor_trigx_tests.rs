@@ -302,7 +302,10 @@ fn the_object_fields_by_kind() {
     assert_eq!(fake.seen[1].i[..2], [EE_SCREENS_SEOB_F_PARENT, -1]);
     assert_eq!(fake.seen[1].p0, handle(EE_SCREENS_SEETX_OBJECT));
     // the flags and numbers: in the object's record in the scenario store, by its id
-    let oid = ee_sim::scenario::store::new_element(ee_sim::scenario::lists::ScenarioElementKind::Objects);
+    let oid = ee_sim::scenario::store::new_element(
+        crate::sim_world::cell(),
+        ee_sim::scenario::lists::ScenarioElementKind::Objects,
+    );
     let mut fake = Fake::new(&[]);
     fake.object = Some(oid.to_raw() as usize);
     {
@@ -319,14 +322,14 @@ fn the_object_fields_by_kind() {
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_OWNER), Some(-1));
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_STATE), Some(7));
     }
-    let record = ee_sim::scenario::store::with_object(oid, |o| o.mFields).unwrap();
+    let record = ee_sim::scenario::store::with_object(crate::sim_world::cell(), oid, |o| o.mFields).unwrap();
     assert!(record.mIsDynamic);
     assert_eq!(record.mOwner, u32::MAX, "a none selection is all ones");
     assert_eq!(record.mState, 7);
     // the fields go through the store alone: no statement but the object's lookup
     assert!(fake.ops().iter().all(|&op| op == EE_SCREENS_SEETX_OBJECT));
     // an object gone from the store reads 0 and takes no write (never a dereference of its id)
-    ee_sim::scenario::store::remove_element(oid);
+    ee_sim::scenario::store::remove_element(crate::sim_world::cell(), oid);
     {
         let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
         let set = seob(

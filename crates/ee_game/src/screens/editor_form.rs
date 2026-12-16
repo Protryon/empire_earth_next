@@ -999,19 +999,19 @@ impl<H: EditorFormHost + ?Sized> ScenarioRecords for Records<'_, H> {
     }
     fn trigger(&mut self, index: usize) -> Option<EeScenarioTriggerFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_TRIGGERS, index) as u64)?;
-        ee_sim::scenario::store::with_trigger(id, |t| t.mFields)
+        ee_sim::scenario::store::with_trigger(crate::sim_world::cell(), id, |t| t.mFields)
     }
     fn condition(&mut self, index: usize) -> Option<EeScenarioConditionFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_CONDITIONS, index) as u64)?;
-        ee_sim::scenario::store::with_condition(id, |c| c.mFields)
+        ee_sim::scenario::store::with_condition(crate::sim_world::cell(), id, |c| c.mFields)
     }
     fn effect(&mut self, index: usize) -> Option<EeScenarioEffectFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_EFFECTS, index) as u64)?;
-        ee_sim::scenario::store::with_effect(id, |e| e.mFields)
+        ee_sim::scenario::store::with_effect(crate::sim_world::cell(), id, |e| e.mFields)
     }
     fn object(&mut self, index: usize) -> Option<EeScenarioObjectFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_OBJECTS, index) as u64)?;
-        ee_sim::scenario::store::with_object(id, |o| o.mFields)
+        ee_sim::scenario::store::with_object(crate::sim_world::cell(), id, |o| o.mFields)
     }
     fn text(&mut self, list: i32, index: usize, which: i32) -> Vec<u8> {
         self.0.scenario_text(list, index, which != 0)

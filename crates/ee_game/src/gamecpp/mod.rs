@@ -784,10 +784,12 @@ pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P) {
 pub(crate) use weather::delete_manager as delete_environment;
 
 /// Allocates a new `EEScenarioManager` handle.
-pub(crate) fn new_scenario_manager() -> P {
+pub(crate) fn new_scenario_manager(owner: &crate::sim_world::WorldCell) -> P {
+    #[cfg(test)]
+    let _ = owner;
     #[cfg(not(test))]
     {
-        app_direct_ops::scenario_manager_new() as P
+        app_direct_ops::scenario_manager_new(owner) as P
     }
     #[cfg(test)]
     0

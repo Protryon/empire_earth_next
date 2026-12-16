@@ -531,21 +531,6 @@ impl<'w> ScenarioContext<'w> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn inspect_or_global<R>(self, f: impl FnOnce(&crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.inspect(f),
-            None => read_world(f),
-        }
-    }
-
-    pub(super) fn update_or_global<R>(self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.update(f),
-            None => write_world(f),
-        }
-    }
-
-    #[cfg(not(test))]
     pub(super) fn current_lists<R>(self, read: impl FnOnce(super::store::ScenarioLists<'_>) -> R) -> R {
         self.owner().inspect(|world| {
             read(super::store::ScenarioLists::new(world.scenario(), super::entry::current_manager_in(world)))

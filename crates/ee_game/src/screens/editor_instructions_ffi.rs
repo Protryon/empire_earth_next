@@ -39,7 +39,7 @@ pub(super) fn call(model: &SharedEditorModel, slot: i32) {
         return;
     };
     if slot == EE_SCREENS_SEFM_GROUP_LOAD {
-        let Some((names, texts, file)) = with_manager(mid, |mgr| {
+        let Some((names, texts, file)) = with_manager(crate::sim_world::cell(), mid, |mgr| {
             let m = &mgr.media_strings;
             (
                 [m.mMapFile.bytes_vec(), m.mMovieFile.bytes_vec(), m.mSoundFile.bytes_vec()],
@@ -62,7 +62,7 @@ pub(super) fn call(model: &SharedEditorModel, slot: i32) {
     } else {
         // Leaving the tab also stores the current edits.
         let draft = model.lock().instructions.clone();
-        with_manager_mut(mid, |mgr| {
+        with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
             let m = &mut mgr.media_strings;
             for (value, media) in [&mut m.mMapFile, &mut m.mMovieFile, &mut m.mSoundFile].into_iter().zip(&draft.files)
             {

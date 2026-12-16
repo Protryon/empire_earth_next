@@ -335,14 +335,14 @@ impl Default for EESMDialogMessage {
 }
 
 /// Clones `m` into [`crate::scenario::store`] (the UI's posted copy, freed by [`ee_scenario_message_free`]).
-pub fn ee_scenario_message_clone(m: &EESMDialogMessage) -> u64 {
-    crate::scenario::store::clone_message(m).to_raw()
+pub fn ee_scenario_message_clone(owner: &dyn crate::world::game_hooks::GameWorld, m: &EESMDialogMessage) -> u64 {
+    crate::scenario::store::clone_message(owner, m).to_raw()
 }
 
 /// Frees a message [`ee_scenario_message_clone`] stored in [`crate::scenario::store`] (0: nothing).
-pub fn ee_scenario_message_free(m: usize) {
+pub fn ee_scenario_message_free(owner: &dyn crate::world::game_hooks::GameWorld, m: usize) {
     if let Some(id) = crate::ids::ScenarioMessageId::from_raw(m as u64) {
-        crate::scenario::store::remove_message(id);
+        crate::scenario::store::remove_message(owner, id);
     }
 }
 
@@ -544,12 +544,13 @@ mod tests {
     use crate::scenario::store::{self, ScenarioElement};
 
     fn with_new(list: ScenarioElementKind, set_id: Option<u32>, f: impl FnOnce(&mut ScenarioElement)) {
-        let id = store::new_element(list);
+        let owner = &crate::scenario::world_views::TestOwner::new();
+        let id = store::new_element(owner, list);
         if let Some(v) = set_id {
-            store::set_element_id(id, v);
+            store::set_element_id(owner, id, v);
         }
-        store::with_element_mut(id, f).expect("live element");
-        store::remove_element(id);
+        store::with_element_mut(owner, id, f).expect("live element");
+        store::remove_element(owner, id);
     }
 
     #[test]
@@ -588,8 +589,9 @@ mod tests {
 
     #[test]
     fn an_effect_resets_copies_and_frees() {
-        let e_id = store::new_element(ScenarioElementKind::Effects);
-        store::with_effect_mut(e_id, |e| {
+        let owner = &crate::scenario::world_views::TestOwner::new();
+        let e_id = store::new_element(owner, ScenarioElementKind::Effects);
+        store::with_effect_mut(owner, e_id, |e| {
             assert_eq!(e.mFields, effect_defaults());
             assert!(e.mName.bytes_vec().is_empty() && e.mObjects.is_empty());
             let mut boom = WideText::from_bytes(b"boom.wav");
@@ -599,20 +601,20 @@ mod tests {
             e.mObjects.push(4);
         })
         .unwrap();
-        let c_id = store::new_element(ScenarioElementKind::Pending);
-        store::set_element_id(c_id, 6);
-        store::with_two_elements(c_id, e_id, |dst, src| {
+        let c_id = store::new_element(owner, ScenarioElementKind::Pending);
+        store::set_element_id(owner, c_id, 6);
+        store::with_two_elements(owner, c_id, e_id, |dst, src| {
             dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
         });
-        store::with_effect_mut(c_id, |c| {
+        store::with_effect_mut(owner, c_id, |c| {
             assert_eq!((c.mFileName.bytes_vec().as_slice(), c.mFields.mObject), (&b"boom.wav"[..], 3));
             assert_eq!(c.mObjects.as_slice(), [4_u32]);
             c.mFields.mID = 6;
             assert_eq!(c.mFields.mID, 6);
         })
         .unwrap();
-        store::remove_element(c_id);
-        store::remove_element(e_id);
+        store::remove_element(owner, c_id);
+        store::remove_element(owner, e_id);
     }
 
     #[test]

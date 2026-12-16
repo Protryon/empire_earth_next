@@ -76,8 +76,8 @@ mod stubs {
         0
     }
     pub(crate) fn screen_release_window() {}
-    pub(crate) fn st_delete_scenario(_: P) {}
-    pub(crate) fn w_delete_scenario(_: P) {}
+    pub(crate) fn st_delete_scenario(_: &crate::sim_world::WorldCell, _: P) {}
+    pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell, _: P) {}
     pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap, _: P) {}
     pub(crate) fn ge_initialize() -> i64 {
         0
@@ -173,8 +173,8 @@ mod imp {
         RastActivateScreen(bool, u32),
         ScreenCapture,
         ScreenReleaseWindow(u32),
-        StDeleteScenario(P),
-        WDeleteScenario(P),
+        StDeleteScenario(&'a crate::sim_world::WorldCell, P),
+        WDeleteScenario(&'a crate::sim_world::WorldCell, P),
         WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap, P),
         GeInitialize,
         CreateGameWindow(f32, f32, u32, u32, u32),
@@ -393,11 +393,14 @@ mod imp {
                     });
                     0
                 }
-                AppCmd::StDeleteScenario(p) | AppCmd::WDeleteScenario(p) => {
-                    let target =
-                        if matches!(cmd, AppCmd::WDeleteScenario(_)) { rec::world(p).mScenarioManager as P } else { p };
+                AppCmd::StDeleteScenario(owner, p) | AppCmd::WDeleteScenario(owner, p) => {
+                    let target = if matches!(cmd, AppCmd::WDeleteScenario(..)) {
+                        rec::world(p).mScenarioManager as P
+                    } else {
+                        p
+                    };
                     if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(target as u64) {
-                        ee_sim::scenario::entry::destroy_manager::<crate::gamecpp::scenario_host::Game>(id);
+                        ee_sim::scenario::entry::destroy_manager_for::<crate::gamecpp::scenario_host::Game>(owner, id);
                     }
                     0
                 }
@@ -557,11 +560,11 @@ mod imp {
     pub(crate) fn release_window_on(screen: u32) {
         exec(AppCmd::ScreenReleaseWindow(screen));
     }
-    pub(crate) fn st_delete_scenario(p: P) {
-        exec(AppCmd::StDeleteScenario(p));
+    pub(crate) fn st_delete_scenario(owner: &crate::sim_world::WorldCell, p: P) {
+        exec(AppCmd::StDeleteScenario(owner, p));
     }
-    pub(crate) fn w_delete_scenario(w: P) {
-        exec(AppCmd::WDeleteScenario(w));
+    pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell, w: P) {
+        exec(AppCmd::WDeleteScenario(owner, w));
     }
     pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap, w: P) {
         exec(AppCmd::WCreateMiniMap(minimap, w));
@@ -596,10 +599,10 @@ mod imp {
         g::set!(gGraphics, obj.cast());
     }
 
-    pub(crate) fn scenario_manager_new() -> *mut c_void {
-        let id = ee_sim::scenario::store::new_manager();
+    pub(crate) fn scenario_manager_new(owner: &crate::sim_world::WorldCell) -> *mut c_void {
+        let id = ee_sim::scenario::store::new_manager(owner);
         let handle = id.to_raw() as usize as *mut c_void;
-        ee_sim::scenario::entry::reset_manager(id);
+        ee_sim::scenario::entry::reset_manager(owner, id);
         handle
     }
 

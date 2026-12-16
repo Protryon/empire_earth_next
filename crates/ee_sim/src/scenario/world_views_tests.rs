@@ -347,10 +347,11 @@ fn the_capture_reads_a_goal_s_kind_from_its_head() {
 
 #[test]
 fn capture_rejects_an_object_id_when_querying_an_area() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let _f = fixture();
-    let oid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Objects);
+    let oid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Objects);
     assert!(crate::scenario::sm_capture::capture_area(fixture_scene(None).owner(), oid.to_raw()).is_none());
-    crate::scenario::store::remove_element(oid);
+    crate::scenario::store::remove_element(owner, oid);
 }
 
 #[test]

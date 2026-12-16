@@ -123,17 +123,21 @@ fn statement(
             use crate::screens::editor_world::current_manager;
             let _world = crate::gamecpp::WorldReadGuard::acquire();
             let mid = current_manager().expect("live manager");
-            ee_sim::scenario::store::with_manager(mid, |mgr| {
-                let errors = &mgr.data.mImportErrors;
-                if op == EE_SCREENS_SELTX_ERROR_COUNT {
-                    return errors.items.len() as i64;
-                }
-                let Transfer::Output(out) = transfer else { return 0 };
-                if let Some(error) = errors.items.get(a[0] as usize) {
-                    *out = error.bytes_vec();
-                }
-                out.len() as i64
-            })
+            ee_sim::scenario::store::with_manager(
+                owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
+                mid,
+                |mgr| {
+                    let errors = &mgr.data.mImportErrors;
+                    if op == EE_SCREENS_SELTX_ERROR_COUNT {
+                        return errors.items.len() as i64;
+                    }
+                    let Transfer::Output(out) = transfer else { return 0 };
+                    if let Some(error) = errors.items.get(a[0] as usize) {
+                        *out = error.bytes_vec();
+                    }
+                    out.len() as i64
+                },
+            )
             .unwrap_or(0)
         }
         // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
@@ -143,15 +147,19 @@ fn statement(
             let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
             let file = spec.file_name_bytes();
             let mid = current_manager().expect("live manager");
-            ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
-                let name = &mut mgr.data.mExportFileName;
-                if op == EE_SCREENS_SELTX_NAME_CHANGED {
-                    i64::from(file != name.bytes_vec().as_slice())
-                } else {
-                    name.assign_bytes(file);
-                    0
-                }
-            })
+            ee_sim::scenario::store::with_manager_mut(
+                owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
+                mid,
+                |mgr| {
+                    let name = &mut mgr.data.mExportFileName;
+                    if op == EE_SCREENS_SELTX_NAME_CHANGED {
+                        i64::from(file != name.bytes_vec().as_slice())
+                    } else {
+                        name.assign_bytes(file);
+                        0
+                    }
+                },
+            )
             .unwrap_or(0)
         }
         EE_SCREENS_SELTX_WRITE_HEADER => {
@@ -240,6 +248,7 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
             let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
             return Some(crate::sim_world::WorldScope::with_current(|scope| {
                 ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
+                    scope.owner.expect("live text session"),
                     scope.view(),
                     None,
                     spec,

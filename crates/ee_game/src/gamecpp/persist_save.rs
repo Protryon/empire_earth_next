@@ -90,9 +90,7 @@ pub fn build_chunks() -> Vec<P> {
     list.push(super::persistent::new_camera(
         super::camera_io::CameraIoHost::new(ui.owner, &ui.session.camera).location(),
     ));
-    let scenario =
-        super::persistent::new_object_chunk(PS_TAG_SCENARIO, super::records::g_fields().mScenarioManager as P);
-    super::persistent::chunk_unown(scenario);
+    let scenario = super::persistent::borrowed_scenario(super::records::g_fields().mScenarioManager as P, ui.owner);
     list.push(scenario);
     let manager = super::records::g_fields().mEffectManager as P;
     let effects = super::persistent::new_object_chunk(PS_TAG_EFFECTS, manager);
@@ -145,7 +143,7 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
     #[cfg(not(test))]
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(scenario as u64) {
         // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
-        ee_sim::scenario::store::with_manager(mid, |mgr| {
+        ee_sim::scenario::store::with_manager(super::records::user_interface().owner, mid, |mgr| {
             super::persist_parts::hdr_media(header, |to| {
                 for (dst, src) in to.iter_mut().zip(mgr.media_strings.as_array().iter()) {
                     dst.assign_bytes(src.bytes());
@@ -207,8 +205,8 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
 }
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
-pub(super) fn set_scenario(st: P, manager: P) {
-    super::app_direct_ops::st_delete_scenario(tail(st).mScenarioManager as P);
+pub(super) fn set_scenario(owner: &crate::sim_world::WorldCell, st: P, manager: P) {
+    super::app_direct_ops::st_delete_scenario(owner, tail(st).mScenarioManager as P);
     tail(st).mScenarioManager = manager as *mut _;
 }
 
@@ -742,12 +740,13 @@ fn loader_load(state: P, file: P) -> Option<&'static crate::sim_world::WorldCell
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let source = ee_base::fs::CppFile(file as *mut c_void);
     let scenario = super::persist_text::is_scenario_file(source.file_name_bytes());
-    ee_sim::scenario::store::during_load(scenario, || {
+    let owner = crate::sim_world::cell();
+    ee_sim::scenario::store::during_load_for(owner, scenario, || {
         if !(Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) || memory.load(file) != PF_OK {
             return None;
         }
         Pf(file).close();
-        let result = load_game(state, memory.0, memory.0);
+        let result = load_game(owner, state, memory.0, memory.0);
         Pf(memory.0).close();
         result
     })
@@ -758,11 +757,15 @@ pub fn ee_gamecpp_loader_load(state: *mut c_void, file: *mut c_void) -> bool {
     loader_load(state as P, file as P).is_some()
 }
 
-fn load_game(st: P, header_file: P, file: P) -> Option<&'static crate::sim_world::WorldCell> {
+fn load_game(
+    owner: &'static crate::sim_world::WorldCell,
+    st: P,
+    header_file: P,
+    file: P,
+) -> Option<&'static crate::sim_world::WorldCell> {
     let header = super::persist_parts::Header::new();
     // The destination owns every restored chunk and, on a reload,
     // the subsequent teardown and installation of the new game.
-    let owner = crate::sim_world::cell();
     let mut result = None;
     super::ts_lock(tail(st).mLock as P).write_lock(&ee_base::ts::PlatHost);
     super::state::ee_gamecpp_state_init(st as *mut c_void);
@@ -875,9 +878,9 @@ fn restore_persistents(owner: &'static crate::sim_world::WorldCell, st: P, tags:
             PS_TAG_PLAYERS => {
                 restore_players(owner, st, c);
             }
-            PS_TAG_WORLD => super::persist_world::ee_gamecpp_pwh_restore(c as *mut c_void, st as *mut c_void),
+            PS_TAG_WORLD => super::persist_world::ee_gamecpp_pwh_restore(owner, c as *mut c_void, st as *mut c_void),
             PS_TAG_SCENARIO => {
-                set_scenario(st, super::persistent::chunk_object(c));
+                set_scenario(owner, st, super::persistent::chunk_object(c));
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_CALAMITIES => {

@@ -155,7 +155,7 @@ struct ObjectChunk {
     object: *mut c_void,
     owned: bool,
     // Borrowed map saves use the session that supplied the map.
-    map_source: Option<&'static crate::sim_world::WorldCell>,
+    world_owner: Option<&'static crate::sim_world::WorldCell>,
 }
 
 /// `EEPWorldHelper` (ee/EEPWorldHelper.h): the tag, the scenario manager, the plain members (EESaveLoad.cpp's
@@ -221,13 +221,16 @@ pub fn checksum_object(p: P) -> P {
 }
 
 /// The delete op of the object a template chunk of tag `tag` holds.
-fn delete_object_for_tag(tag: i64, object: P, map_source: Option<&crate::sim_world::WorldCell>) {
+fn delete_object_for_tag(tag: i64, object: P, world_owner: Option<&crate::sim_world::WorldCell>) {
     match tag {
         PS_TAG_MAP => {
-            super::app_direct_ops::st_delete_map(map_source.expect("owned map chunk retains its world owner"), object);
+            super::app_direct_ops::st_delete_map(world_owner.expect("owned map chunk retains its world owner"), object);
         }
         PS_TAG_SCENARIO => {
-            super::app_direct_ops::st_delete_scenario(object);
+            super::app_direct_ops::st_delete_scenario(
+                world_owner.expect("owned scenario chunk retains its world owner"),
+                object,
+            );
         }
         PS_TAG_EFFECTS => {
             super::app_direct_ops::st_delete_effects(object);
@@ -253,12 +256,16 @@ pub(super) fn borrowed_map(object: P, owner: &'static crate::sim_world::WorldCel
     object_chunk(PS_TAG_MAP, object, false, Some(owner))
 }
 
+pub(super) fn borrowed_scenario(object: P, owner: &'static crate::sim_world::WorldCell) -> P {
+    object_chunk(PS_TAG_SCENARIO, object, false, Some(owner))
+}
+
 fn owned_map(object: P, owner: &'static crate::sim_world::WorldCell) -> P {
     object_chunk(PS_TAG_MAP, object, true, Some(owner))
 }
 
-fn object_chunk(tag: i64, object: P, owned: bool, map_source: Option<&'static crate::sim_world::WorldCell>) -> P {
-    Box::into_raw(Box::new(ObjectChunk { tag: tag as i32, object: object as *mut c_void, owned, map_source })) as P
+fn object_chunk(tag: i64, object: P, owned: bool, world_owner: Option<&'static crate::sim_world::WorldCell>) -> P {
+    Box::into_raw(Box::new(ObjectChunk { tag: tag as i32, object: object as *mut c_void, owned, world_owner })) as P
 }
 
 /// The registry is global, but the objects it constructs belong to the
@@ -266,6 +273,7 @@ fn object_chunk(tag: i64, object: P, owned: bool, map_source: Option<&'static cr
 /// is available, without retaining it in the registry.
 enum LoadItem {
     Ready(P),
+    Scenario,
     Map,
     Effects,
     Environment,
@@ -275,6 +283,12 @@ impl LoadItem {
     fn create(&self, destination: LoadDestination<'_>) -> P {
         match self {
             Self::Ready(item) => *item,
+            Self::Scenario => object_chunk(
+                PS_TAG_SCENARIO,
+                super::new_scenario_manager(destination.owner),
+                true,
+                Some(destination.owner),
+            ),
             Self::Map => owned_map(super::map_more::map_new_empty(destination.owner) as P, destination.owner),
             Self::Effects => new_object_chunk(PS_TAG_EFFECTS, new_effect_manager(destination.session.clone()) as P),
             Self::Environment => new_object_chunk(
@@ -298,7 +312,7 @@ pub(super) fn register_type(tag: i64) {
         PS_TAG_CHECKSUM => || LoadItem::Ready(new_checksum(true)),
         PS_TAG_MULTIPLAYER => || LoadItem::Ready(new_multiplayer()),
         PS_TAG_MAP => || LoadItem::Map,
-        PS_TAG_SCENARIO => || LoadItem::Ready(new_object_chunk(PS_TAG_SCENARIO, super::new_scenario_manager())),
+        PS_TAG_SCENARIO => || LoadItem::Scenario,
         PS_TAG_EFFECTS => || LoadItem::Effects,
         PS_TAG_ENVIRONMENT => || LoadItem::Environment,
         _ => return,
@@ -411,11 +425,22 @@ fn persistent_io(
         PS_TAG_CAMERA => ee_ge_3d_point_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, file),
         PS_TAG_MAP if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
-            ee_gamecpp_mx_save(chunk.map_source.expect("map save source"), chunk.object, file, major, minor)
+            ee_gamecpp_mx_save(chunk.world_owner.expect("map save source"), chunk.object, file, major, minor)
         }
         PS_TAG_MAP => ee_gamecpp_mx_load(destination.expect("load destination").owner, object(p), file, major, minor),
-        PS_TAG_SCENARIO if save => ee_scenario_en_manager_save(object(p), file, major, minor),
-        PS_TAG_SCENARIO => ee_scenario_en_manager_load(object(p), file, major, minor),
+        PS_TAG_SCENARIO if save => {
+            let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
+            ee_scenario_en_manager_save(
+                chunk.world_owner.expect("scenario save source"),
+                chunk.object,
+                file,
+                major,
+                minor,
+            )
+        }
+        PS_TAG_SCENARIO => {
+            ee_scenario_en_manager_load(destination.expect("load destination").owner, object(p), file, major, minor)
+        }
         PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),
         PS_TAG_EFFECTS => ee_gamecpp_fw_load(effects_rust(object(p)), file, major, minor),
         PS_TAG_ENVIRONMENT if save => super::weather::save(chunk_object(p as P), Pf(file as P)),
@@ -465,7 +490,7 @@ pub(crate) fn delete_handle(p: P) {
             // `~EEPTPRestorable`: the object deleted when the chunk owns it
             let chunk = super::take_boxed::<ObjectChunk>(p);
             if chunk.owned && !chunk.object.is_null() {
-                delete_object_for_tag(tag, chunk.object as P, chunk.map_source);
+                delete_object_for_tag(tag, chunk.object as P, chunk.world_owner);
             }
         }
         PS_TAG_PLAYERS => super::persist_parts::delete_players(p),

@@ -57,27 +57,26 @@ pub trait Stream {
     }
 }
 
-enum StreamTarget<'a> {
+enum StreamTarget {
     TriggerStrings([crate::wide_text::WideText; 2]),
     Element(crate::ids::ScenarioElementId),
     ManagerStrings(crate::ids::ScenarioManagerId),
     ManagerMedia(crate::ids::ScenarioManagerId),
     ManagerMessage(crate::ids::ScenarioManagerId, usize),
-    Media(&'a mut crate::scenario::elements::EESMMediaStrings),
 }
 
 pub(super) struct EeScenarioStream<'a> {
-    owner: Option<&'a dyn GameWorld>,
+    owner: &'a dyn GameWorld,
     file: CppFile,
-    target: StreamTarget<'a>,
+    target: StreamTarget,
     major: u32,
     minor: u32,
 }
 
 fn with_target_stream<'a, R>(
-    owner: Option<&'a dyn GameWorld>,
+    owner: &'a dyn GameWorld,
     file: CppFile,
-    target: StreamTarget<'a>,
+    target: StreamTarget,
     (major, minor): (u32, u32),
     f: impl FnOnce(&mut EeScenarioStream<'a>) -> R,
 ) -> R {
@@ -86,7 +85,7 @@ fn with_target_stream<'a, R>(
 
 impl<'a> EeScenarioStream<'a> {
     pub(super) fn for_manager_with_owner(
-        owner: Option<&'a dyn GameWorld>,
+        owner: &'a dyn GameWorld,
         file: CppFile,
         mid: ScenarioManagerId,
         (major, minor): (u32, u32),
@@ -94,16 +93,10 @@ impl<'a> EeScenarioStream<'a> {
         Self { owner, file, target: StreamTarget::ManagerStrings(mid), major, minor }
     }
     fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.inspect(f),
-            None => super::world_views::read_world(f),
-        }
+        self.owner.inspect(f)
     }
     fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.update(f),
-            None => super::world_views::write_world(f),
-        }
+        self.owner.update(f)
     }
     fn manager_id(&self) -> ScenarioManagerId {
         let StreamTarget::ManagerStrings(id) = self.target else { panic!("expected manager stream") };
@@ -121,16 +114,12 @@ impl<'a> EeScenarioStream<'a> {
         use crate::wide_text::WideText;
         let mut file = self.file;
         let owner = self.owner;
-        let update = |f: &mut dyn FnMut(&mut crate::World) -> i32| match owner {
-            Some(owner) => owner.update(f),
-            None => super::world_views::write_world(f),
-        };
         let io_str = |s: &mut WideText, file: &mut CppFile| if save { s.save(file) } else { s.load(file) };
         match &mut self.target {
             StreamTarget::TriggerStrings(strings) => strings[slot as usize].save(&mut file),
             StreamTarget::Element(id) => {
                 let id = *id;
-                update(&mut |w| {
+                owner.update(|w| {
                     w.scenario_mut()
                         .element_mut(id)
                         .and_then(|elem| elem.string_mut(slot).map(|s| io_str(s, &mut file)))
@@ -139,7 +128,7 @@ impl<'a> EeScenarioStream<'a> {
             }
             StreamTarget::ManagerStrings(mid) => {
                 let mid = *mid;
-                update(&mut |w| {
+                owner.update(|w| {
                     w.scenario_mut().manager_mut(mid).map_or(0, |mgr| {
                         let s = if slot == 0 { &mut mgr.data.mExportFileName } else { &mut mgr.data.mLastChatText };
                         io_str(s, &mut file)
@@ -148,7 +137,7 @@ impl<'a> EeScenarioStream<'a> {
             }
             StreamTarget::ManagerMedia(mid) => {
                 let mid = *mid;
-                update(&mut |w| {
+                owner.update(|w| {
                     w.scenario_mut().manager_mut(mid).map_or(0, |mgr| {
                         // The save stream has seven fields. Trigger text sections use a different order.
                         io_str(mgr.media_strings.string(slot as usize), &mut file)
@@ -157,7 +146,7 @@ impl<'a> EeScenarioStream<'a> {
             }
             StreamTarget::ManagerMessage(mid, msg_idx) => {
                 let (mid, msg_idx) = (*mid, *msg_idx);
-                update(&mut |w| {
+                owner.update(|w| {
                     w.scenario_mut().manager_mut(mid).map_or(0, |mgr| {
                         let msg = &mut mgr.messages.as_mut_slice()[msg_idx];
                         let s = if slot == 0 { &mut msg.mText } else { &mut msg.mSound };
@@ -165,14 +154,13 @@ impl<'a> EeScenarioStream<'a> {
                     })
                 })
             }
-            StreamTarget::Media(media) => io_str(media.string(slot as usize), &mut file),
         }
     }
 }
 
 /// Save or load just one element, committing partial fields even if the file ended early.
 pub(super) fn record_io_for(
-    owner: Option<&dyn GameWorld>,
+    owner: &dyn GameWorld,
     kind: ScenarioElementKind,
     id: ScenarioElementId,
     file: CppFile,
@@ -276,13 +264,20 @@ pub(super) fn record_io_for(
     })
 }
 
-pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: CppFile, save: bool) -> i32 {
-    with_target_stream(None, file, StreamTarget::Media(media), (0, 0), |stream| save::strings(stream, 7, save))
+pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, mut file: CppFile, save: bool) -> i32 {
+    for slot in 0..7 {
+        let text = media.string(slot);
+        let status = if save { text.save(&mut file) } else { text.load(&mut file) };
+        if status != 0 {
+            return status;
+        }
+    }
+    0
 }
 
 /// `EESMDialogMessage::Load` / `Save` for a manager's message at `index`.
 fn manager_message_io(
-    owner: Option<&dyn GameWorld>,
+    owner: &dyn GameWorld,
     mid: crate::ids::ScenarioManagerId,
     index: usize,
     file: CppFile,
@@ -300,11 +295,7 @@ fn manager_message_io(
             cinematic: message.mFields.mIsCinematic,
         })
     };
-    let mut n = match owner {
-        Some(owner) => owner.inspect(read_msg),
-        None => super::world_views::read_world(read_msg),
-    }
-    .expect("live manager");
+    let mut n = owner.inspect(read_msg).expect("live manager");
     let r = with_target_stream(owner, file, StreamTarget::ManagerMessage(mid, index), (major, minor), |t| {
         save::message_io(t, &mut n, major, minor, save)
     });
@@ -319,10 +310,7 @@ fn manager_message_io(
                 message.mFields.mIsCinematic = n.cinematic;
             }
         };
-        match owner {
-            Some(owner) => owner.update(write_msg),
-            None => super::world_views::write_world(write_msg),
-        }
+        owner.update(write_msg)
     }
     r
 }
@@ -751,7 +739,7 @@ mod tests {
         let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
         let file = CppFile(std::ptr::from_mut(&mut memory).cast());
         let mid = owner.update(|w| w.scenario_mut().new_manager());
-        let mut stream = EeScenarioStream::for_manager_with_owner(Some(&owner), file, mid, (1, 0));
+        let mut stream = EeScenarioStream::for_manager_with_owner(&owner, file, mid, (1, 0));
         assert_eq!(stream.write_ulong(0x81234567), 0);
         assert_eq!(stream.write_long(-2), 0);
         assert_eq!(stream.write_float(1.25), 0);
@@ -783,7 +771,7 @@ mod tests {
         let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1024, true, 1));
         let file = CppFile(std::ptr::from_mut(&mut memory).cast());
         let mid = owner.update(|w| w.scenario_mut().new_manager());
-        test(&owner, &mut EeScenarioStream::for_manager_with_owner(Some(&owner), file, mid, (1, 300)), mid);
+        test(&owner, &mut EeScenarioStream::for_manager_with_owner(&owner, file, mid, (1, 300)), mid);
         owner.update(|w| w.scenario_mut().remove_manager(mid));
     }
 
@@ -848,7 +836,7 @@ mod tests {
                     }
                     id
                 });
-                assert_eq!(record_io_for(Some(owner), kind, id, s.file, (s.major, s.minor), true), 0);
+                assert_eq!(record_io_for(owner, kind, id, s.file, (s.major, s.minor), true), 0);
                 owner.update(|w| w.scenario_mut().remove_element(id));
                 assert_eq!(s.file.set_position(0, 0, false), 0);
                 assert_eq!(store::during_load_for(owner, scenario, || s.element_load(kind)), 0);

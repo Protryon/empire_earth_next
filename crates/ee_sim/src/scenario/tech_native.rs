@@ -9,7 +9,7 @@ pub(super) fn technology_available_in(
     technology: i32,
 ) -> bool {
     (0..17).contains(&player)
-        && scene.inspect_or_global(|w| {
+        && scene.owner().inspect(|w| {
             let handle = scene.player(player as usize).unwrap_or_else(|| Roster::Slot(player as usize).resolve(w));
             ScenarioPrerequisite(technology).read(w, handle)
         })

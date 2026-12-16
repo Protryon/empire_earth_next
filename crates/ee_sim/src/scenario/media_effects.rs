@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn nested_dialogue_queues_before_its_caller_and_preserves_speaker_defaults() {
-        let manager = store::new_manager();
+        let manager = store::new_manager(crate::scenario::world_views::fixture_scene(None).owner());
         let fields = EeScenarioEffectFields { mObject: 6, mDuration: 4, mIntValue1: -2, ..Default::default() };
         let owner = crate::scenario::world_views::fixture_scene(None).owner();
         queue_dialogue(
@@ -442,7 +442,7 @@ mod tests {
             || b"talk.wav".to_vec(),
             || Some(manager),
         );
-        store::with_manager(manager, |m| {
+        store::with_manager(crate::scenario::world_views::fixture_scene(None).owner(), manager, |m| {
             let [first, second] = &m.messages.items[..] else { panic!("two queued messages") };
             assert_eq!(first.mText.bytes_vec(), b"inner");
             assert_eq!(first.mFields.mDuration, u32::MAX.wrapping_mul(1000));
@@ -455,6 +455,6 @@ mod tests {
             assert_eq!((second.mFields.mUnitType, second.mFields.mUnitID, second.mFields.mScrollSpeed), (17, 123, -2));
         })
         .expect("live manager");
-        store::remove_manager(manager);
+        store::remove_manager(crate::scenario::world_views::fixture_scene(None).owner(), manager);
     }
 }
