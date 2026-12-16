@@ -143,6 +143,6 @@ impl UnitOrders for Orders<'_, '_> {
     }
 
     fn flush(&mut self) {
-        self.owner.update(|world| world.request_flush());
+        crate::app::active::flush_world(self.owner);
     }
 }

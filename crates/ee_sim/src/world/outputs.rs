@@ -1,12 +1,28 @@
 //! Outputs of one simulation update. The game consumes them in sequence
 //! after releasing the world and before the next simulation operation.
 
+use crate::ids::UnitId;
 use crate::units::ag::GroupMarker;
+
+/// Both generations are held by the swap queue until the two notifications
+/// have returned. A deferred consumer must still resolve them in this world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitSwap {
+    pub old: UnitId,
+    pub new: UnitId,
+}
+
+impl UnitSwap {
+    pub fn handles(self, world: &crate::World) -> Option<[u64; 2]> {
+        Some([world.units().handle_of(self.old)?, world.units().handle_of(self.new)?])
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Output {
     Replant { unit_id: u32 },
-    Flush,
+    SwapCameraAndContagion(UnitSwap),
+    SwapEffects(UnitSwap),
     RefreshGroup,
     WonderStarted { player: Vec<u8>, name_id: i32 },
     MayNotUnpack,
@@ -44,8 +60,22 @@ impl crate::World {
         });
     }
 
-    pub fn request_flush(&mut self) {
-        self.outputs.push(Output::Flush);
+    pub(crate) fn begin_unit_swap(&mut self, old: u64, new: u64) -> UnitSwap {
+        let pair = UnitSwap {
+            old: self.units().id_of_handle(old).expect("held original unit"),
+            new: self.units().id_of_handle(new).expect("held replacement unit"),
+        };
+        self.outputs.push(Output::SwapCameraAndContagion(pair));
+        pair
+    }
+
+    pub(crate) fn finish_unit_swap(&mut self, pair: UnitSwap, manager: Option<crate::ids::ScenarioManagerId>) {
+        if let Some(manager) = manager {
+            let old = self.units().get(pair.old).expect("held original unit").rts.mUnitID;
+            let new = self.units().get(pair.new).expect("held replacement unit").rts.mUnitID;
+            self.scenario_mut().replace_unit(manager, old, new);
+        }
+        self.outputs.push(Output::SwapEffects(pair));
     }
 
     pub fn show_group_marker(&mut self, marker: GroupMarker) {
@@ -100,14 +130,56 @@ mod tests {
     }
 
     #[test]
+    fn swaps_rewrite_only_the_selected_scenario_between_notifications() {
+        use crate::scenario::lists::ScenarioElementKind::Objects;
+        use crate::world::Unit;
+
+        let mut world = crate::World::new();
+        let mut insert = |id| {
+            let mut unit = Unit::new(true);
+            unit.rts.mUnitID = id;
+            world.units_mut().insert(Box::new(unit), false)
+        };
+        let (key, old) = insert(0xff00_0012);
+        let (_, new) = insert(5);
+        let store = world.scenario_mut();
+        let a = store.new_manager();
+        let b = store.new_manager();
+        let [first, second, other] = [a, a, b].map(|manager| {
+            let id = store.new_element(Objects);
+            store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
+            store.element_mut(id).unwrap().as_object_mut().unwrap().mUnits.items = vec![0xff00_0012, 3, 0xff00_0012];
+            id
+        });
+        let ids =
+            |world: &crate::World, id| world.scenario().element(id).unwrap().as_object().unwrap().mUnits.items.clone();
+        let pair = world.begin_unit_swap(old, new);
+        assert_eq!(world.take_outputs().unwrap(), [Output::SwapCameraAndContagion(pair)]);
+        assert_eq!(ids(&world, first), [0xff00_0012, 3, 0xff00_0012]);
+
+        // The preceding operation can change the replacement's saved ID.
+        world.units_mut().get_mut(pair.new).unwrap().rts.mUnitID = u32::MAX;
+        world.finish_unit_swap(pair, Some(a));
+        assert_eq!(world.take_outputs().unwrap(), [Output::SwapEffects(pair)]);
+        for id in [first, second] {
+            assert_eq!(ids(&world, id), [u32::MAX, 3, u32::MAX]);
+        }
+        assert_eq!(ids(&world, other), [0xff00_0012, 3, 0xff00_0012]);
+        assert_eq!(pair.handles(&world), Some([old, new]));
+        world.units_mut().remove(key);
+        world.units_mut().insert(Box::new(Unit::new(true)), false);
+        assert_eq!(pair.handles(&world), None);
+    }
+
+    #[test]
     fn outputs_are_ordered_and_isolated_and_do_not_cross_reset() {
         let mut first = crate::World::new();
         let mut second = crate::World::new();
         let marker = GroupMarker { group: 3, target: 4, player_id: 1, command: 5, queue: 0 };
         first.request_replant(17);
-        second.request_flush();
+        second.refresh_group();
         first.show_group_marker(marker);
-        first.request_flush();
+        first.refresh_group();
         first.request_replant(0x8000_0001);
         first.improvement_rejected(vec![123]);
         assert_eq!(
@@ -115,13 +187,13 @@ mod tests {
             [
                 Output::Replant { unit_id: 17 },
                 Output::GroupMarker(marker),
-                Output::Flush,
+                Output::RefreshGroup,
                 Output::Replant { unit_id: 0x8000_0001 },
                 Output::ImprovementRejected(vec![123]),
             ]
         );
         assert!(first.take_outputs().is_none());
-        assert_eq!(second.take_outputs().unwrap(), [Output::Flush]);
+        assert_eq!(second.take_outputs().unwrap(), [Output::RefreshGroup]);
         second.request_replant(12);
         second.clear();
         assert!(second.take_outputs().is_none());

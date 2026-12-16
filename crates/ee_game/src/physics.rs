@@ -339,18 +339,6 @@ pub(crate) fn show_dialog(owner: &crate::sim_world::WorldCell, view: WorldView<'
     #[cfg(test)]
     panic!("no world in the tests");
 }
-fn scenario_replace_unit(frame: PhysicsFrame<'_>, old: i32, new: i32) {
-    #[cfg(test)]
-    let _ = frame;
-    #[cfg(not(test))]
-    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(
-        frame.owner,
-        frame.world,
-        |host| ee_sim::scenario::cinematic::replace_unit(host, old, new),
-    );
-    #[cfg(test)]
-    panic!("no world in the tests ({old}, {new})");
-}
 /// `EEComplexUnit::Step`: the unit's AI step unless it is disabled, then its class's `Update(unit)`.
 fn unit_step(owner: &crate::sim_world::WorldCell, unit: P) {
     if !crate::gamecpp::records::cx(unit).mIsDisabled {
@@ -769,29 +757,6 @@ fn auto_save(_p: P) {
     }
 }
 
-/// `FlushWorld`: the queued placements, every player's pending units, the born units' deactivations, the queued unit
-/// swaps, then every player's killed units removed.
-fn flush_world(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets) {
-    let players = frame.world.num_players() as usize;
-    ee_sim::units::placement::flush_physics(frame.owner);
-    for i in 0..players {
-        let player = frame.player_at(i);
-        if player != 0 {
-            // `AddPendingUnits(false, true)`
-            ee_sim::units::player_units::add_pending_units(frame.owner, player as u64, false, true);
-        }
-    }
-    ee_sim::app::active::Lists::Session(frame.owner)
-        .queue_born(|unit| ee_sim::units::cu_fwd_view::release_unit_ref_in(frame.owner, unit));
-    process_unit_swaps(frame, camera);
-    for i in 0..players {
-        let player = frame.player_at(i);
-        if player != 0 {
-            crate::gamecpp::world::rts_remove_killed(player);
-        }
-    }
-}
-
 /// `EndGame`: every non-observer player but player 0 wins or loses, a won campaign scenario is recorded, the in-game
 /// options button blinks, the teams are cleared and a server pauses the game.
 fn end_game(p: P, victory: bool, frame: PhysicsFrame<'_>) {
@@ -1094,8 +1059,7 @@ fn idle(p: P) {
     let scope = WorldScope::write();
     let frame = PhysicsFrame::for_scope(&scope);
     drain_input(p, frame);
-    let camera = object(p).shared.camera.clone();
-    flush_world(frame, &camera);
+    ee_sim::app::active::flush_world(frame.owner);
 }
 
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
@@ -1309,8 +1273,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     } else if result == 0 {
         end_game(p, new_result == 1, frame);
     }
-    let camera = object(p).shared.camera.clone();
-    flush_world(frame, &camera);
+    ee_sim::app::active::flush_world(frame.owner);
     let start = get!(r, mTickStartTime) as u32;
     set!(r, mTickWorkSum, get!(r, mTickWorkSum).wrapping_add((time() as u32).wrapping_sub(start)));
     set!(r, mTickWorkCount, get!(r, mTickWorkCount).wrapping_add(1));
@@ -1550,44 +1513,24 @@ fn queue_message(p: P, message: P) {
     drop(save);
 }
 
-/// `SwapUnit`: the camera follows the new unit (or drops the old one); the contagions, the scenario and the effects
-/// switch to it.
-fn swap_unit(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets, old: P, new: P) {
-    crate::gamecpp::camera_io::swap_unit(frame.owner, camera, old, new);
+/// Run while the simulation still holds both units, before it replaces
+/// references in scenario objects.
+pub(crate) fn swap_camera_and_contagion(owner: &crate::sim_world::WorldCell, pair: ee_sim::world::outputs::UnitSwap) {
+    let [old, new] =
+        owner.inspect(std::panic::Location::caller(), |world| pair.handles(world)).expect("held swap units");
+    crate::gamecpp::camera_io::swap_unit(owner, &owner.shared().camera, old as P, new as P);
     crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
-        &mut crate::gamecpp::calamity_io::GameContagion(frame.owner),
-        old as u64,
-        new as u64,
+        &mut crate::gamecpp::calamity_io::GameContagion(owner),
+        old,
+        new,
     );
-    let (old_id, new_id) = frame
-        .owner
-        .inspect(std::panic::Location::caller(), |world| {
-            let before = world.units().get_by_handle(old as u64)?;
-            let after = world.units().get_by_handle(new as u64)?;
-            Some((before.rts.mUnitID as i32, after.rts.mUnitID as i32))
-        })
-        .expect("live swap units");
-    scenario_replace_unit(frame, old_id, new_id);
-    ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old as u64, new as u64);
 }
 
-/// `ProcessUnitSwaps`: every player but player 0 told, each pair swapped and both units released, the queue cleared.
-fn process_unit_swaps(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets) {
-    ee_sim::app::active::Lists::Session(frame.owner).flush_swaps(
-        |swaps| {
-            #[cfg(not(test))]
-            for i in 1..frame.world.num_players() as usize {
-                ee_sim::units::player_kind::units_swapped(frame.owner, frame.player_at(i) as u64, swaps);
-            }
-            #[cfg(test)]
-            let _ = (swaps, frame);
-        },
-        |old, new| {
-            swap_unit(frame, camera, old, new);
-            ee_sim::units::cu_fwd_view::release_unit_ref_in(frame.owner, old as u64);
-            ee_sim::units::cu_fwd_view::release_unit_ref_in(frame.owner, new as u64);
-        },
-    );
+/// Scenario references have changed, but the swap queue has yet to release its holders.
+pub(crate) fn swap_effects(owner: &crate::sim_world::WorldCell, pair: ee_sim::world::outputs::UnitSwap) {
+    let [old, new] =
+        owner.inspect(std::panic::Location::caller(), |world| pair.handles(world)).expect("held swap units");
+    ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old, new);
 }
 
 /// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.
@@ -1755,10 +1698,6 @@ pub fn ee_physics_init(p: *mut c_void) {
 
 pub fn ee_physics_clear_server_messages(p: *mut c_void) {
     clear_server_messages(this(p))
-}
-
-pub(crate) fn flush_with_camera(camera: &ee_sim::world::camera_targets::CameraTargets) {
-    WorldScope::with_current(|scope| flush_world(PhysicsFrame::for_scope(scope), camera))
 }
 
 /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left.

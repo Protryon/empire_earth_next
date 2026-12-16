@@ -17,7 +17,6 @@ struct Log {
     messages: Vec<bool>,
     pending: Vec<bool>,
     media: usize,
-    objects: usize,
     voiced: bool,
     scroll: Option<i32>,
 }
@@ -30,7 +29,6 @@ enum Action {
     Unselect(u32),
     CopySelection(u32),
     Execute(usize),
-    Replace(usize, i32, i32),
     Stop,
     Post(usize),
     Move(bool),
@@ -118,12 +116,6 @@ impl Cinematic for Log {
         if self.pending[index] {
             self.log.push(Execute(index))
         }
-    }
-    fn object_count(&mut self) -> usize {
-        self.objects
-    }
-    fn replace_object_unit(&mut self, index: usize, old: i32, new: i32) {
-        self.log.push(Replace(index, old, new))
     }
     fn message_voiced(&mut self, _index: usize) -> bool {
         self.voiced
@@ -257,7 +249,7 @@ fn a_human_plays_unless_observing() {
     assert!(!human_playing(&world, view));
 }
 #[test]
-fn the_pending_effects_replay_and_the_media_and_units_walk() {
+fn the_pending_effects_replay_and_the_media_unload() {
     let mut l = Log::default();
     l.f.mB234 = true;
     l.pending = vec![false, true];
@@ -270,7 +262,4 @@ fn the_pending_effects_replay_and_the_media_and_units_walk() {
     assert_eq!(l.log, [Unload(0), Unload(1)]);
     unload_media(&mut l, true);
     assert!(l.log.ends_with(&[Unload(0), Unload(1), ClearMedia]));
-    l.objects = 1;
-    replace_unit(&mut l, 7, -1);
-    assert_eq!(l.log.last(), Some(&Replace(0, 7, -1)));
 }

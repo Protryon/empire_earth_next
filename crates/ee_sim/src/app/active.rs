@@ -177,6 +177,64 @@ pub(crate) struct Roster<'a> {
     pub(crate) classes: &'a crate::world::UnitClassTable,
 }
 
+// The published roster can include staged players. A standalone simulation
+// uses its installed slots and can have gaps in that range.
+fn player_limit(world: &crate::World) -> usize {
+    crate::world::WorldView::from_world(world)
+        .map_or_else(|| world.players().last().map_or(0, |(id, _)| id.index() + 1), |view| view.num_players() as usize)
+}
+
+fn player_at(world: &crate::World, index: usize) -> Option<u64> {
+    if let Some(view) = crate::world::WorldView::from_world(world) {
+        return view.player(index).map(|p| p.handle());
+    }
+    world.player(crate::ids::PlayerId::from_index(index)?).map(crate::world::Player::as_handle)
+}
+
+/// Commit pending simulation work in physics order. Resolve each slot again
+/// after callbacks. Placements and removals share the initial player count,
+/// while swap notification uses the roster as it stands after births.
+#[cfg(not(test))]
+pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
+    use crate::units::{cu_fwd_view::release_unit_ref_in, placement, player_kind, player_roster, player_units};
+
+    let players = owner.inspect(player_limit);
+    let player = |index| owner.inspect(|world| player_at(world, index));
+    placement::flush_physics(owner);
+    for slot in 0..players {
+        if let Some(handle) = player(slot) {
+            player_units::add_pending_units(owner, handle, false, true);
+        }
+    }
+    let lists = Lists::Session(owner);
+    lists.queue_born(|unit| release_unit_ref_in(owner, unit));
+    lists.flush_swaps(
+        |swaps| {
+            for slot in 1..owner.inspect(player_limit) {
+                if let Some(handle) = player(slot) {
+                    player_kind::units_swapped(owner, handle, swaps);
+                }
+            }
+        },
+        |old, new| {
+            // The camera and contagion manager see the old scenario IDs.
+            // Rendering sees the updated IDs. Both holders survive each step.
+            let pair = owner.update(|world| world.begin_unit_swap(old as u64, new as u64));
+            owner.update(|world| {
+                let manager = crate::scenario::entry::current_manager_in(world);
+                world.finish_unit_swap(pair, manager);
+            });
+            release_unit_ref_in(owner, old as u64);
+            release_unit_ref_in(owner, new as u64);
+        },
+    );
+    for slot in 0..players {
+        if let Some(handle) = player(slot) {
+            player_roster::remove_killed_units(owner, handle);
+        }
+    }
+}
+
 /// Process born units first, then activate and deactivate in queue order.
 /// Every final release may re-enter simulation and change the next holder.
 #[cfg(not(test))]
@@ -503,6 +561,21 @@ mod swap_tests {
         assert_eq!(released, [units[0], units[2]]);
         assert_eq!(lists.take_unborn(), [units[0]]);
         assert_eq!(lists.list(StepList::Deactivate), [8]);
+    }
+
+    #[test]
+    fn standalone_physics_resolves_sparse_slots_again_after_replacement() {
+        use crate::ids::PlayerId;
+        let mut world = crate::World::new();
+        let slot = PlayerId::new(3).unwrap();
+        assert_eq!(player_limit(&world), 0);
+        world.set_player(slot, Box::default());
+        assert_eq!(player_limit(&world), 4);
+        assert_eq!(player_at(&world, 2), None);
+        let previous = player_at(&world, 3).unwrap();
+        let old = world.set_player(slot, Box::default()).unwrap();
+        assert_eq!(old.as_handle(), previous);
+        assert_ne!(player_at(&world, 3).unwrap(), previous);
     }
 
     #[test]
