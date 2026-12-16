@@ -220,12 +220,60 @@ pub(super) fn is_passable_by(
     !unit.complex.mIsLocked
 }
 
+/// Air reachability can assign a planet and perform path queries. All other
+/// domains can be decided while the tile, class and map are still borrowed.
+#[derive(Debug, PartialEq)]
+enum Continent {
+    Different(bool),
+    Flight((i64, i64)),
+}
+impl Continent {
+    fn read(world: &crate::World, unit: u64, tile: (i64, i64)) -> Self {
+        use crate::astar::cm_unit::PATH_NON_SPACE;
+        let domains = Query::Class(ClassField::Domains).get(world, unit);
+        if domains & MOVEMENT_AIR != 0 {
+            return Self::Flight(tile);
+        }
+        if domains & MOVEMENT_SPACE != 0
+            || Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_SPACE_TURRET
+            || !super::rec::MapSource::Published.select(world).is_some_and(|map| map.terrain.is_space_map())
+        {
+            return Self::Different(false);
+        }
+        let manager =
+            crate::astar::world_view::RegisteredManager::in_world(world).record().expect("live continent manager");
+        let current = manager.unit_region_id_in(world, unit, PATH_NON_SPACE);
+        let point = crate::astar::continent_grid::TilePoint { x: tile.0 as i32, y: tile.1 as i32 };
+        Self::Different(current != manager.region_id_in(world, point, PATH_NON_SPACE))
+    }
+    fn target(world: &crate::World, unit: u64, other: u64) -> Self {
+        let tile = (Query::TileX.get(world, other), Query::TileY.get(world, other));
+        match Self::read(world, unit, tile) {
+            Self::Different(true) => Self::Different(different_planet(world, unit, other)),
+            result => result,
+        }
+    }
+}
+
+fn different_planet(world: &crate::World, unit: u64, other: u64) -> bool {
+    let kind = Query::Class(ClassField::UnitType).get(world, other);
+    if !matches!(kind, UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION) {
+        return true;
+    }
+    let planet = Query::Planet.get(world, other);
+    let manager =
+        crate::astar::world_view::RegisteredManager::in_world(world).record().expect("live continent manager");
+    i64::from(manager.unit_region_id_in(world, unit, crate::astar::cm_unit::PATH_NON_SPACE)) != planet
+}
+
+#[cfg(test)]
 pub enum PlanetDestination {
     Tile([i64; 2]),
     Planet(i64),
 }
 
 /// `IsOnOtherContinent(x, y)`: out of reach: unreachable for air, else on another planet of a space map.
+#[cfg(test)]
 pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     let s = &mut S { h, unit };
     if s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
@@ -239,6 +287,20 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y
 
 /// `IsOnOtherContinentThan(other)`: whether another unit is on another continent (space docks and turrets by their
 /// planet).
+#[cfg(not(test))]
+pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
+    let actor = super::unit_queries::UnitQueries { unit, class: 0 };
+    match actor.inspect_target_for(h.world_owner(), |t| Continent::target(t.world, unit, other)) {
+        Continent::Different(result) => result,
+        Continent::Flight(tile) => {
+            // The reachability callback can change the destination's class.
+            !h.can_get_to(unit, tile)
+                && actor.inspect_target_for(h.world_owner(), |t| different_planet(t.world, unit, other))
+        }
+    }
+}
+
+#[cfg(test)]
 pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
     let x = h.read_peer(unit, other, Query::TileX);
     let y = h.read_peer(unit, other, Query::TileY);
@@ -269,6 +331,15 @@ fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
 }
 
 impl TileReach {
+    fn plan(self, continent: impl FnOnce() -> Continent) -> (Self, Continent) {
+        let check = match self {
+            Self::Melee => Continent::Different(false),
+            Self::Ranged { range, distance_squared } if distance_squared > range * range => Continent::Different(true),
+            _ => continent(),
+        };
+        (self, check)
+    }
+
     fn read(world: &crate::World, unit: u64, [x, y]: super::uu_tiles::Tile) -> Self {
         use super::cu_records::RecordQuery;
         if Query::Class(ClassField::IsMelee).get(world, unit) != 0 {
@@ -309,24 +380,27 @@ impl TileReach {
 /// Keep the source position live until the attachment callback has finished.
 pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     #[cfg(not(test))]
-    let reach = h.world_owner().inspect(|world| TileReach::read(world, unit, [x as i32, y as i32]));
+    let (reach, continent) = h.world_owner().inspect(|world| {
+        let reach = TileReach::read(world, unit, [x as i32, y as i32]);
+        reach.plan(|| Continent::read(world, unit, (x, y)))
+    });
     #[cfg(test)]
-    let reach = TileReach::recorded(h, unit, [x, y]);
+    let (reach, continent) =
+        TileReach::recorded(h, unit, [x, y]).plan(|| Continent::Different(is_on_other_continent(h, unit, x, y)));
+    let different = match continent {
+        Continent::Different(result) => result,
+        Continent::Flight(tile) => !h.can_get_to(unit, tile),
+    };
+    if different {
+        return false;
+    }
     match reach {
         TileReach::Melee => is_next_to_tile(h, unit, x, y),
+        TileReach::Ranged { .. } => true,
         TileReach::Ballistic(to) => {
-            if is_on_other_continent(h, unit, x, y) {
-                return false;
-            }
             h.approach_attach(unit);
             h.ballistic_pitch(unit, to)
                 && (h.read_record(unit, Query::FiresOverWalls) != 0 || !h.line_blocked(unit, x, y))
-        }
-        TileReach::Ranged { range, distance_squared } => {
-            if distance_squared > range * range {
-                return false;
-            }
-            !is_on_other_continent(h, unit, x, y)
         }
     }
 }

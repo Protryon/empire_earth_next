@@ -1338,10 +1338,8 @@ pub(super) fn add_contact_in(world: &mut crate::World, unit: u64, other: u64) {
     }
 }
 
+#[cfg(test)]
 pub fn add_contact<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    #[cfg(not(test))]
-    h.world_owner().update(|world| add_contact_in(world, unit, other));
-    #[cfg(test)]
     if h.read_record(unit, Query::ContactMissing(other)) != 0 {
         h.reference_other(unit, other);
         h.write_record(unit, Change::Field(Field::AddContact(other)));

@@ -931,6 +931,25 @@ fn attached_graphics_use_distinct_empty_handles() {
 }
 
 #[test]
+fn continent_checks_defer_flight_with_the_targets_current_tile() {
+    let mut w = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.unit.mUnitClass = Some(class);
+    let (_, actor) = w.units_mut().insert(u, true);
+    let mut target = Box::new(crate::world::Unit::new(true));
+    target.rts.mTileX = 5;
+    target.rts.mTileY = 7;
+    let (_, other) = w.units_mut().insert(target, true);
+    w.class_mut(class).unwrap().fields.mDomains = MOVEMENT_AIR as u8;
+    assert_eq!(Continent::target(&w, actor, other), Continent::Flight((5, 7)));
+    w.class_mut(class).unwrap().fields.mDomains = 0;
+    assert_eq!(Continent::target(&w, actor, other), Continent::Different(false));
+    assert!(different_planet(&w, actor, other));
+}
+
+#[test]
 fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     use crate::ids::ClassId;
     let mut world = crate::World::new();
