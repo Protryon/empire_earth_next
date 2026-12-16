@@ -61,14 +61,8 @@ impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
     fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R {
         self.owner.update(|world| {
             record_section(world, self.player, &mut self.queued, |world, saved, queue| {
-                let mut records = PlayerFile {
-                    owner: world,
-                    queued: queue,
-                    player: self.player,
-                    file: self.file,
-                    dummy: self.dummy,
-                    unit: 0,
-                };
+                let mut records =
+                    PlayerFile { owner: world, queued: queue, player: self.player, file: self.file, dummy: self.dummy };
                 let result = phase(&mut records, saved);
                 self.dummy = records.dummy;
                 result
@@ -366,14 +360,7 @@ impl UnitArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
         crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
         result
     }
-    fn unit_kind(&self) -> (u32, bool, bool) {
-        self.owner.inspect(|w| {
-            let u = w.units().get_by_handle(self.unit).expect("saved unit");
-            let ty = u.unit.mUnitClass.and_then(|id| w.class(id)).expect("saved unit class").fields.mUnitType;
-            (ty, ty == TYPE_PATH_POINT, u.unit.mComplexUnit.is_some())
-        })
-    }
-    fn write_unit(&mut self) -> i32 {
-        crate::units::unit_file::transfer_unit(self.owner, false, self.unit, self.file)
+    fn write_unit(&mut self, unit: u64) -> i32 {
+        crate::units::unit_file::transfer_unit(self.owner, false, unit, self.file)
     }
 }

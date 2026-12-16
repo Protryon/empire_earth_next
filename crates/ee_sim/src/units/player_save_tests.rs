@@ -614,7 +614,6 @@ struct UnitIo {
     words: VecDeque<i64>,
     out: Vec<i64>,
     fits: bool,
-    kind: (i64, bool, bool),
     log: Vec<(Trace, i64, u8)>,
 }
 
@@ -659,10 +658,7 @@ impl UnitArchive for UnitIo {
         self.log.push((if self.fits { Trace::UnitLoad } else { Trace::UnitStandin }, i64::from(ty), u8::from(complex)));
         7
     }
-    fn unit_kind(&self) -> (u32, bool, bool) {
-        (self.kind.0 as u32, self.kind.1, self.kind.2)
-    }
-    fn write_unit(&mut self) -> i32 {
+    fn write_unit(&mut self, _: u64) -> i32 {
         self.log.push((Trace::UnitSave, 0, 0));
         7
     }
@@ -696,16 +692,18 @@ fn a_unit_loads_into_its_class_or_a_stand_in_and_from_0_223_after_its_saved_flag
 
 #[test]
 fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
-    let mut h = UnitIo { kind: (5, false, true), ..Default::default() };
-    assert_eq!(save_unit(&mut h, 0, 0xe0), 7);
+    let unit = SavedUnit { handle: 1, unit_type: 5, complex: true };
+    let mut h = UnitIo::default();
+    assert_eq!(save_unit(&mut h, unit, 0, 0xe0), 7);
     assert_eq!(h.out, [5, 1, 1]);
-    let mut h = UnitIo { kind: (9, true, false), ..Default::default() };
-    assert_eq!(save_unit(&mut h, 0, 0xe0), 0);
-    assert_eq!(h.out, [9, 0]);
+    let path = SavedUnit { handle: 2, unit_type: TYPE_PATH_POINT, complex: false };
+    let mut h = UnitIo::default();
+    assert_eq!(save_unit(&mut h, path, 0, 0xe0), 0);
+    assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 0]);
     assert!(h.log.is_empty());
-    let mut h = UnitIo { kind: (9, true, false), ..Default::default() };
-    save_unit(&mut h, 0, 0x110);
-    assert_eq!(h.out, [9, 1, 0]);
+    let mut h = UnitIo::default();
+    save_unit(&mut h, path, 0, 0x110);
+    assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 1, 0]);
 }
 
 #[test]

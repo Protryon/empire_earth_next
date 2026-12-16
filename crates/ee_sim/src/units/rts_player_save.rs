@@ -1,6 +1,7 @@
 //! RTS player save order and error handling. The base player record includes
 //! visibility, IDs, color, name, unit buckets and observer mode. Unit loads
-//! may reenter the world, so each field is copied independently.
+//! may reenter the world. Transfer the entire header before releasing the
+//! player and resolve links afresh after each nested unit save.
 //!
 //! Kept quirks: the 0.207 and older saves' "sees all" flag cleared after its read; the hash bucket length read and
 //! dropped; a bucket's unit count carried into the next bucket when its read fails (the loop ends there); the pending
@@ -8,152 +9,107 @@
 
 #![allow(non_snake_case)]
 use super::player_objects::EeRtsUnitBucket;
+use super::player_save::SavedUnit;
 #[cfg(not(test))]
 use crate::units::player_save::SaveFile;
+use crate::world::{game_hooks::GameWorld, Player};
 
 pub use crate::world::player_fields::EeUnitsRtsPlayerFields;
 
 /// The base player record has two scalar types. Unit transfers run outside the
 /// player's borrow because the nested save can inspect any player.
-pub trait PlayerRecordIo {
+trait PlayerRecordIo {
     fn read_bool(&mut self, out: &mut bool) -> i32;
     fn read_ulong(&mut self, out: &mut u32) -> i32;
     fn write_bool(&mut self, value: bool) -> i32;
     fn write_ulong(&mut self, value: u32) -> i32;
-    fn load_color(&mut self) -> i32;
-    fn save_color(&mut self) -> i32;
-    fn shade(&mut self);
-    fn load_name(&mut self) -> i32;
-    fn save_name(&mut self) -> i32;
-    fn load_unit(&mut self) -> i32;
-    fn save_units(&mut self) -> i32;
-    fn add_pending(&mut self);
+    fn load_color(&mut self, player: &mut Player) -> i32;
+    fn save_color(&mut self, player: &Player) -> i32;
+    fn shade(&mut self, player: &mut Player);
+    fn load_name(&mut self, player: &mut Player) -> i32;
+    fn save_name(&mut self, player: &Player) -> i32;
+    fn load_unit(&mut self, owner: &dyn GameWorld, player: u64) -> i32;
+    fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: SavedUnit) -> i32;
+    fn add_pending(&mut self, owner: &dyn GameWorld, player: u64);
 }
 
 const OK: i32 = 0;
 /// The id buckets the save walks (`RTSPlayer::mUnitBuckets`).
 const BUCKETS: u32 = 0x80;
 
-/// Access to a player's `EeUnitsRtsPlayerFields`: either via `World` by player handle (releasing the `World` borrow
-/// around every host call) or directly via `&mut` (unit tests).
-pub enum Rec<'a> {
-    Player(&'a dyn crate::world::game_hooks::GameWorld, u64),
-    Direct(&'a mut EeUnitsRtsPlayerFields),
-}
-
-impl Rec<'_> {
-    fn get(&self) -> EeUnitsRtsPlayerFields {
-        match self {
-            Rec::Player(owner, p) => owner.inspect(|w| w.player_by_handle(*p).map(|pl| pl.rts).unwrap_or_default()),
-            Rec::Direct(r) => **r,
-        }
-    }
-    fn set(&mut self, f: impl FnOnce(&mut EeUnitsRtsPlayerFields)) {
-        match self {
-            Rec::Player(owner, p) => {
-                owner.update(|w| {
-                    if let Some(pl) = w.player_by_handle_mut(*p) {
-                        f(&mut pl.rts)
-                    }
-                });
-            }
-            Rec::Direct(r) => f(r),
-        }
-    }
-}
-
-fn read_bool<H: PlayerRecordIo + ?Sized>(
-    h: &mut H,
-    rec: &mut Rec<'_>,
-    field: fn(&mut EeUnitsRtsPlayerFields) -> &mut bool,
-) -> i32 {
-    let mut v = *field(&mut rec.get());
-    let r = h.read_bool(&mut v);
-    rec.set(|s| *field(s) = v);
-    r
-}
-
-fn read_ulong<H: PlayerRecordIo + ?Sized>(
-    h: &mut H,
-    rec: &mut Rec<'_>,
-    field: fn(&mut EeUnitsRtsPlayerFields) -> &mut u32,
-) -> i32 {
-    let mut v = *field(&mut rec.get());
-    let r = h.read_ulong(&mut v);
-    rec.set(|s| *field(s) = v);
-    r
-}
-
-/// `RTSPlayer::Load`: the flags, the ids, the colour (and the shade from it), the name, every bucket's units, the
-/// observer flag; the first read error.
-pub fn load<H: PlayerRecordIo + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, minor: u32) -> i32 {
-    let mut hash_bucket_length: u32 = 0;
-    let mut unit_count: u32 = 0;
-    let mut result = read_bool(h, &mut rec, |s| &mut s.mSaveVisMap);
+/// Scalar reads update the live field even on a short read. Stop before
+/// touching any later member, including shade when the colour read fails.
+fn load_header(h: &mut impl PlayerRecordIo, player: &mut Player, major: u32, minor: u32) -> i32 {
+    let s = &mut player.rts;
+    let mut result = h.read_bool(&mut s.mSaveVisMap);
     if result == OK {
-        result = read_bool(h, &mut rec, |s| &mut s.mSeesAll);
+        result = h.read_bool(&mut s.mSeesAll);
     }
     if result == OK {
         if major == 0 && minor <= 0xcf {
-            rec.set(|s| s.mSeesAll = false);
+            s.mSeesAll = false;
         }
-        result = read_ulong(h, &mut rec, |s| &mut s.mNextUniqueID);
+        result = h.read_ulong(&mut s.mNextUniqueID);
     }
     if result == OK {
-        result = read_ulong(h, &mut rec, |s| &mut s.mPlayerID);
+        result = h.read_ulong(&mut s.mPlayerID);
     }
     if result == OK {
-        result = h.load_color();
+        result = h.load_color(player);
     }
     if result == OK {
-        h.shade();
-        result = h.load_name();
+        h.shade(player);
+        result = h.load_name(player);
     }
     if result == OK {
+        let mut hash_bucket_length = 0;
         result = h.read_ulong(&mut hash_bucket_length);
-    }
-    if result != OK {
-        return result;
-    }
-    let mut i = 0;
-    while i < BUCKETS && result == OK {
-        result = h.read_ulong(&mut unit_count);
-        if result == OK {
-            let mut j: u32 = 0;
-            while j < unit_count && result == OK {
-                result = h.load_unit();
-                j += 1;
-            }
-        }
-        i += 1;
-    }
-    h.add_pending();
-    if result == OK {
-        result = read_bool(h, &mut rec, |s| &mut s.mObserverMode);
     }
     result
 }
 
-/// `RTSPlayer::Save`: the flags, the ids, the colour, the name, the unit count, the units, the observer flag; the
-/// first write error.
-pub fn save<H: PlayerRecordIo + ?Sized>(h: &mut H, s: &EeUnitsRtsPlayerFields) -> i32 {
-    let steps: [&mut dyn FnMut(&mut H) -> i32; 9] = [
-        &mut |h| h.write_bool(s.mSaveVisMap),
-        &mut |h| h.write_bool(s.mSeesAll),
-        &mut |h| h.write_ulong(s.mNextUniqueID),
-        &mut |h| h.write_ulong(s.mPlayerID),
-        &mut |h| h.save_color(),
-        &mut |h| h.save_name(),
-        &mut |h| h.write_ulong(s.mUnitCount),
-        &mut |h| h.save_units(),
-        &mut |h| h.write_bool(s.mObserverMode),
-    ];
+/// The bucket loop and pending-unit application may replace the player.
+fn load_buckets(h: &mut impl PlayerRecordIo, owner: &dyn GameWorld, player: u64) -> i32 {
+    let mut unit_count = 0;
     let mut result = OK;
-    for step in steps {
-        result = step(h);
-        if result != OK {
-            return result;
+    for _ in 0..BUCKETS {
+        result = h.read_ulong(&mut unit_count);
+        if result == OK {
+            for _ in 0..unit_count {
+                result = h.load_unit(owner, player);
+                if result != OK {
+                    break;
+                }
+            }
         }
+        if result != OK {
+            break;
+        }
+    }
+    h.add_pending(owner, player);
+    result
+}
+
+fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> i32 {
+    let s = &player.rts;
+    let mut result = h.write_bool(s.mSaveVisMap);
+    if result == OK {
+        result = h.write_bool(s.mSeesAll);
+    }
+    if result == OK {
+        result = h.write_ulong(s.mNextUniqueID);
+    }
+    if result == OK {
+        result = h.write_ulong(s.mPlayerID);
+    }
+    if result == OK {
+        result = h.save_color(player);
+    }
+    if result == OK {
+        result = h.save_name(player);
+    }
+    if result == OK {
+        result = h.write_ulong(s.mUnitCount);
     }
     result
 }
@@ -165,77 +121,87 @@ fn bucket_tail(world: &crate::World, player: u64, bucket: EeRtsUnitBucket) -> u6
         .fold(bucket.first as u64, |unit, _| super::player_units::next_unit_in(world, player, unit).unwrap_or(0))
 }
 
-/// Save the first unit first. The rest run backwards from the tail so
-/// inserting after the head on load reconstructs the original chain.
-fn save_bucket(
-    bucket: EeRtsUnitBucket,
-    mut save: impl FnMut(u64) -> i32,
-    tail: impl FnOnce(EeRtsUnitBucket) -> u64,
-    mut previous: impl FnMut(u64) -> u64,
-) -> i32 {
-    let first = bucket.first as u64;
-    let count = bucket.count;
-    if first == 0 {
-        return OK;
-    }
-    let mut result = save(first);
-    if count <= 1 {
-        return result;
-    }
-    let mut unit = tail(bucket);
-    for _ in 1..count {
-        if result != OK {
-            break;
+/// The head is saved first. The tail and each preceding link are read
+/// only when the previous unit save has returned.
+enum Link {
+    Tail(EeRtsUnitBucket),
+    Previous { unit: u64, remaining: u32 },
+}
+
+#[derive(Default)]
+struct RosterSave {
+    observer: Option<bool>,
+    next_bucket: usize,
+    link: Option<Link>,
+}
+
+impl RosterSave {
+    /// Write the header once, then as many bucket counts as possible before
+    /// the next nested transfer. The observer bit is the value from the header,
+    /// even if a unit transfer changes the player.
+    fn advance(
+        &mut self,
+        world: &crate::World,
+        player: u64,
+        h: &mut impl PlayerRecordIo,
+    ) -> Result<Option<SavedUnit>, i32> {
+        if self.observer.is_none() {
+            let pl = world.player_by_handle(player).expect("saving player");
+            let result = save_header(h, pl);
+            if result != OK {
+                return Err(result);
+            }
+            self.observer = Some(pl.rts.mObserverMode);
         }
-        result = save(unit);
-        unit = previous(unit);
+        if let Some(link) = self.link.take() {
+            let (unit, remaining) = match link {
+                Link::Tail(bucket) => (bucket_tail(world, player, bucket), bucket.count - 1),
+                Link::Previous { unit, remaining } => {
+                    let previous = super::player_units::UnitQuery::Previous(unit).resolve(world).unwrap_or(0);
+                    (previous, remaining)
+                }
+            };
+            if remaining > 1 {
+                self.link = Some(Link::Previous { unit, remaining: remaining - 1 });
+            }
+            return Ok(Some(SavedUnit::read(world, unit)));
+        }
+        let pl = world.player_by_handle(player);
+        while self.next_bucket < BUCKETS as usize {
+            let bucket = pl.map(|pl| pl.buckets[self.next_bucket]).unwrap_or_default();
+            self.next_bucket += 1;
+            let result = h.write_ulong(bucket.count);
+            if result != OK {
+                return Err(result);
+            }
+            if bucket.first != 0 {
+                if bucket.count > 1 {
+                    self.link = Some(Link::Tail(bucket));
+                }
+                return Ok(Some(SavedUnit::read(world, bucket.first as u64)));
+            }
+        }
+        let result = h.write_bool(self.observer.expect("saved header"));
+        if result == OK {
+            Ok(None)
+        } else {
+            Err(result)
+        }
     }
-    result
 }
 
 #[cfg(not(test))]
-pub(super) fn save_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    use crate::units::player_units;
-    let mut stream = PlayerRecord { owner, player, file };
-    for i in 0..BUCKETS {
-        let bucket = owner.inspect(|w| w.player_by_handle(player).map(|pl| pl.buckets[i as usize]).unwrap_or_default());
-        let rc = stream.write_ulong(bucket.count);
-        if rc != OK {
-            return rc;
-        }
-        let rc = save_bucket(
-            bucket,
-            |unit| crate::units::player_save::player_unit(owner, player, file, Some(unit)),
-            |bucket| owner.inspect(|world| bucket_tail(world, player, bucket)),
-            |unit| owner.inspect(|world| player_units::UnitQuery::Previous(unit).resolve(world).unwrap_or(0)),
-        );
-        if rc != OK {
-            return rc;
-        }
-    }
-    OK
-}
+struct PlayerRecord(SaveFile);
 
 #[cfg(not(test))]
-struct PlayerRecord<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    file: SaveFile,
-}
-
-#[cfg(not(test))]
-impl PlayerRecord<'_> {
+impl PlayerRecord {
     fn stream(&self) -> ee_base::fs::CppFile {
-        unsafe { ee_base::fs::CppFile::from_raw(crate::units::player_save::SaveCtx(self.file.file).as_ptr()) }
-    }
-
-    fn member<R>(&self, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> R {
-        self.owner.update(|w| f(w.player_by_handle_mut(self.player).expect("live player during RTS transfer")))
+        unsafe { ee_base::fs::CppFile::from_raw(crate::units::player_save::SaveCtx(self.0.file).as_ptr()) }
     }
 }
 
 #[cfg(not(test))]
-impl PlayerRecordIo for PlayerRecord<'_> {
+impl PlayerRecordIo for PlayerRecord {
     fn read_bool(&mut self, out: &mut bool) -> i32 {
         self.stream().read_bool(out)
     }
@@ -250,44 +216,37 @@ impl PlayerRecordIo for PlayerRecord<'_> {
         use ee_base::fs::FsWrite;
         self.stream().write_u32(value)
     }
-    fn load_color(&mut self) -> i32 {
-        self.member(|pl| {
-            let c = &mut pl.objects.mColor;
-            let mut rgb = [c.red, c.green, c.blue];
-            let result = ee_data::value_codecs::color_load(&mut rgb, self.stream());
-            [c.red, c.green, c.blue] = rgb;
-            result
-        })
+    fn load_color(&mut self, player: &mut Player) -> i32 {
+        let c = &mut player.objects.mColor;
+        let mut rgb = [c.red, c.green, c.blue];
+        let result = ee_data::value_codecs::color_load(&mut rgb, self.stream());
+        [c.red, c.green, c.blue] = rgb;
+        result
     }
-    fn save_color(&mut self) -> i32 {
-        let rgb = self.owner.inspect(|w| {
-            let c = w.player_by_handle(self.player).expect("saving player").objects.mColor;
-            [c.red, c.green, c.blue]
-        });
-        ee_data::value_codecs::color_save(&rgb, self.stream())
+    fn save_color(&mut self, player: &Player) -> i32 {
+        let c = player.objects.mColor;
+        ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], self.stream())
     }
-    fn shade(&mut self) {
-        self.member(|pl| {
-            let c = pl.objects.mColor;
-            pl.objects.mShadeColor.red = c.red * 0.6;
-            pl.objects.mShadeColor.green = c.green * 0.6;
-            pl.objects.mShadeColor.blue = c.blue * 0.6;
-        });
+    fn shade(&mut self, player: &mut Player) {
+        let c = player.objects.mColor;
+        player.objects.mShadeColor.red = c.red * 0.6;
+        player.objects.mShadeColor.green = c.green * 0.6;
+        player.objects.mShadeColor.blue = c.blue * 0.6;
     }
-    fn load_name(&mut self) -> i32 {
-        self.member(|pl| pl.names.mName.load(&mut self.stream()))
+    fn load_name(&mut self, player: &mut Player) -> i32 {
+        player.names.mName.load(&mut self.stream())
     }
-    fn save_name(&mut self) -> i32 {
-        self.member(|pl| pl.names.mName.save(&mut self.stream()))
+    fn save_name(&mut self, player: &Player) -> i32 {
+        player.names.mName.save(&mut self.stream())
     }
-    fn load_unit(&mut self) -> i32 {
-        crate::units::player_save::player_unit(self.owner, self.player, self.file, None)
+    fn load_unit(&mut self, owner: &dyn GameWorld, player: u64) -> i32 {
+        crate::units::player_save::load_player_unit(owner, player, self.0)
     }
-    fn save_units(&mut self) -> i32 {
-        save_units(self.owner, self.player, self.file)
+    fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: SavedUnit) -> i32 {
+        crate::units::player_save::save_player_unit(owner, player, self.0, unit)
     }
-    fn add_pending(&mut self) {
-        crate::units::player_units::add_pending_units(self.owner, self.player, true, false);
+    fn add_pending(&mut self, owner: &dyn GameWorld, player: u64) {
+        crate::units::player_units::add_pending_units(owner, player, true, false);
     }
 }
 
@@ -297,7 +256,29 @@ pub(super) fn ee_units_rts_player_load(
     player: u64,
     file: SaveFile,
 ) -> i32 {
-    load(&mut PlayerRecord { owner, player, file }, Rec::Player(owner, player), file.major, file.minor)
+    load_player(owner, player, &mut PlayerRecord(file), (file.major, file.minor))
+}
+
+fn load_player(
+    owner: &dyn GameWorld,
+    player: u64,
+    stream: &mut impl PlayerRecordIo,
+    (major, minor): (u32, u32),
+) -> i32 {
+    let result =
+        owner.update(|w| load_header(stream, w.player_by_handle_mut(player).expect("loading player"), major, minor));
+    if result != OK {
+        return result;
+    }
+    let result = load_buckets(stream, owner, player);
+    if result != OK {
+        return result;
+    }
+    owner.update(|w| {
+        let mut missing = false;
+        let observer = w.player_by_handle_mut(player).map_or(&mut missing, |pl| &mut pl.rts.mObserverMode);
+        stream.read_bool(observer)
+    })
 }
 
 #[cfg(not(test))]
@@ -306,8 +287,22 @@ pub(super) fn ee_units_rts_player_save(
     player: u64,
     file: SaveFile,
 ) -> i32 {
-    let s = owner.inspect(|w| w.player_by_handle(player).map(|pl| pl.rts).unwrap_or_default());
-    save(&mut PlayerRecord { owner, player, file }, &s)
+    save_player(owner, player, &mut PlayerRecord(file))
+}
+
+fn save_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecordIo) -> i32 {
+    let mut roster = RosterSave::default();
+    loop {
+        let unit = match owner.inspect(|world| roster.advance(world, player, stream)) {
+            Ok(Some(unit)) => unit,
+            Ok(None) => return OK,
+            Err(result) => return result,
+        };
+        let result = stream.save_unit(owner, player, unit);
+        if result != OK {
+            return result;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -325,7 +320,7 @@ mod tests {
         SaveName,
         Shade,
         LoadUnit,
-        SaveUnits,
+        SaveUnit,
         AddPending,
     }
     use std::collections::VecDeque;
@@ -345,47 +340,73 @@ mod tests {
         assert_eq!(bucket_tail(&world, 0, bucket(3)), 0);
     }
 
+    use crate::world::game_hooks::TestOwner;
+
+    fn roster(fields: EeUnitsRtsPlayerFields, count: usize) -> (TestOwner, u64, Vec<u64>) {
+        let mut world = crate::World::new();
+        let class = crate::ids::ClassId::new(5);
+        let mut cls = crate::world::unit_class::UnitClass::new();
+        cls.fields.mUnitType = 5;
+        world.unit_classes_mut().insert(class, cls);
+        let mut pl = Box::new(Player::new());
+        pl.rts = fields;
+        let mut units = Vec::new();
+        let mut last = None;
+        for _ in 0..count {
+            let mut unit = Box::new(crate::world::Unit::new(false));
+            unit.unit.mUnitClass = Some(class);
+            unit.rts.mPrevious = last;
+            let (id, handle) = world.units_mut().insert(unit, false);
+            if let Some(previous) = last {
+                world.units_mut().get_mut(previous).unwrap().rts.mNext = Some(id);
+            }
+            last = Some(id);
+            units.push(handle);
+        }
+        if let Some(&first) = units.first() {
+            pl.buckets[5] = EeRtsUnitBucket { first: first as usize, count: count as u32 };
+        }
+        let player = world.register_unplaced_player(pl);
+        (TestOwner(std::sync::Mutex::new(world)), player, units)
+    }
+
+    fn load(file: &mut File, fields: &mut EeUnitsRtsPlayerFields, major: u32, minor: u32) -> i32 {
+        let (owner, player, _) = roster(*fields, 0);
+        let result = load_player(&owner, player, file, (major, minor));
+        *fields = owner.0.lock().unwrap().player_by_handle(player).unwrap().rts;
+        result
+    }
+
+    fn save(file: &mut File, fields: &EeUnitsRtsPlayerFields) -> i32 {
+        let (owner, player, _) = roster(*fields, fields.mUnitCount as usize);
+        save_player(&owner, player, file)
+    }
+
     #[test]
     fn buckets_keep_head_then_reverse_chain_order_and_stop_at_first_error() {
-        let mut log = vec![];
-        for (count, first) in [(1, 17), (2, 16), (4, 30)] {
-            log.push(count as i32);
-            assert_eq!(
-                save_bucket(
-                    EeRtsUnitBucket { count, first },
-                    |unit| {
-                        log.push(unit as i32);
-                        OK
-                    },
-                    |b| b.first as u64 + u64::from(b.count - 1) * 2,
-                    |u| u - 2
-                ),
-                OK
-            );
+        for count in [0, 1, 2, 4] {
+            let (owner, player, mut units) = roster(sample(), count);
+            let mut file = File::default();
+            assert_eq!(save_player(&owner, player, &mut file), OK);
+            if count > 1 {
+                units[1..].reverse();
+            }
+            assert_eq!(file.saved, units);
         }
-        assert_eq!(log, [1, 17, 2, 16, 18, 4, 30, 36, 34, 32]);
-        let mut writes = 0;
-        assert_eq!(
-            save_bucket(
-                EeRtsUnitBucket { count: 4, first: 30 },
-                |u| {
-                    writes += 1;
-                    if u == 36 {
-                        7
-                    } else {
-                        OK
-                    }
-                },
-                |b| b.first as u64 + u64::from(b.count - 1) * 2,
-                |u| u - 2
-            ),
-            7
-        );
-        assert_eq!(writes, 2);
-        assert_eq!(
-            save_bucket(EeRtsUnitBucket::default(), |_| unreachable!(), |_| unreachable!(), |_| unreachable!()),
-            OK
-        );
+        let (owner, player, units) = roster(sample(), 4);
+        let mut file = File { fail_unit: Some(units[3]), ..Default::default() };
+        assert_eq!(save_player(&owner, player, &mut file), 7);
+        assert_eq!(file.saved, [units[0], units[3]]);
+        assert_eq!(file.log.last(), Some(&SaveUnit));
+    }
+
+    #[test]
+    fn each_save_can_change_links_but_not_the_original_observer_flag() {
+        let (owner, player, units) = roster(sample(), 4);
+        let mut file = File { relink: true, ..Default::default() };
+        assert_eq!(save_player(&owner, player, &mut file), OK);
+        assert_eq!(file.saved, [units[0], units[2], units[0], units[1]]);
+        assert_eq!(file.data.back(), Some(&(0, 1)));
     }
 
     /// A file of values with a log of the C++ parts; a failing call by count.
@@ -393,6 +414,9 @@ mod tests {
     struct File {
         data: VecDeque<(i64, u8)>,
         log: Vec<Step>,
+        saved: Vec<u64>,
+        fail_unit: Option<u64>,
+        relink: bool,
         fail_name: bool,
         loaded_units: u32,
         fail_read: Option<usize>,
@@ -429,22 +453,22 @@ mod tests {
             self.data.push_back((i64::from(value), 0));
             OK
         }
-        fn load_color(&mut self) -> i32 {
+        fn load_color(&mut self, _: &mut Player) -> i32 {
             self.log.push(LoadColor);
             OK
         }
-        fn save_color(&mut self) -> i32 {
+        fn save_color(&mut self, _: &Player) -> i32 {
             self.log.push(SaveColor);
             OK
         }
-        fn shade(&mut self) {
+        fn shade(&mut self, _: &mut Player) {
             self.log.push(Shade);
         }
-        fn load_name(&mut self) -> i32 {
+        fn load_name(&mut self, _: &mut Player) -> i32 {
             self.log.push(LoadName);
             OK
         }
-        fn save_name(&mut self) -> i32 {
+        fn save_name(&mut self, _: &Player) -> i32 {
             self.log.push(SaveName);
             if self.fail_name {
                 5
@@ -452,19 +476,41 @@ mod tests {
                 OK
             }
         }
-        fn load_unit(&mut self) -> i32 {
+        fn load_unit(&mut self, owner: &dyn GameWorld, player: u64) -> i32 {
+            owner.inspect(|w| assert!(w.player_by_handle(player).is_some()));
             self.log.push(LoadUnit);
             self.loaded_units += 1;
             OK
         }
-        fn save_units(&mut self) -> i32 {
-            self.log.push(SaveUnits);
-            for k in 0..BUCKETS {
-                self.data.push_back((if k == 5 { 2 } else { 0 }, 0));
+        fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: SavedUnit) -> i32 {
+            self.log.push(SaveUnit);
+            self.saved.push(unit.handle);
+            if self.relink {
+                owner.update(|w| {
+                    let first = w.player_by_handle(player).unwrap().buckets[5].first as u64;
+                    let first = w.units().id_of_handle(first).unwrap();
+                    let second = w.units().get(first).unwrap().rts.mNext.unwrap();
+                    let third = w.units().get(second).unwrap().rts.mNext.unwrap();
+                    match self.saved.len() {
+                        1 => {
+                            w.player_by_handle_mut(player).unwrap().rts.mObserverMode = false;
+                            w.units_mut().get_mut(third).unwrap().rts.mNext = Some(third);
+                        }
+                        2 => {
+                            w.units_mut().get_mut(third).unwrap().rts.mPrevious = Some(first);
+                            w.units_mut().get_mut(first).unwrap().rts.mPrevious = Some(second);
+                        }
+                        _ => {}
+                    }
+                });
             }
-            OK
+            if self.fail_unit == Some(unit.handle) {
+                7
+            } else {
+                OK
+            }
         }
-        fn add_pending(&mut self) {
+        fn add_pending(&mut self, _: &dyn GameWorld, _: u64) {
             self.log.push(AddPending);
         }
     }
@@ -486,14 +532,15 @@ mod tests {
         let mut f = File::default();
         let rec = sample();
         assert_eq!(save(&mut f, &rec), OK);
-        assert_eq!(
-            f.log,
-            vec![WriteBool, WriteBool, WriteId, WriteId, SaveColor, SaveName, WriteId, SaveUnits, WriteBool,]
-        );
+        assert_eq!(&f.log[..7], &[WriteBool, WriteBool, WriteId, WriteId, SaveColor, SaveName, WriteId]);
+        assert_eq!(&f.log[7..13], &[WriteId; 6]);
+        assert_eq!(&f.log[13..15], &[SaveUnit, SaveUnit]);
+        assert_eq!(&f.log[15..15 + 122], &[WriteId; 122]);
+        assert_eq!(&f.log[15 + 122..], &[WriteBool]);
         // the save writes the unit count where the load reads the hash bucket length
         let mut back = EeUnitsRtsPlayerFields { mSlot: 9, ..Default::default() };
         f.log.clear();
-        assert_eq!(load(&mut f, Rec::Direct(&mut back), 0, 0x118), OK);
+        assert_eq!(load(&mut f, &mut back, 0, 0x118), OK);
         assert_eq!(f.loaded_units, 2);
         assert_eq!(back, EeUnitsRtsPlayerFields { mSlot: 9, mUnitCount: 0, ..sample() });
         let shade = f.log.iter().position(|&o| o == Shade).unwrap();
@@ -509,7 +556,7 @@ mod tests {
         let rec = sample();
         save(&mut f, &rec);
         let mut back = EeUnitsRtsPlayerFields::default();
-        assert_eq!(load(&mut f, Rec::Direct(&mut back), 0, 0xcf), OK);
+        assert_eq!(load(&mut f, &mut back, 0, 0xcf), OK);
         assert!(!back.mSeesAll);
         assert!(back.mSaveVisMap && back.mObserverMode);
     }
@@ -522,7 +569,7 @@ mod tests {
         f.log.clear();
         f.fail_read = Some(3);
         let mut back = EeUnitsRtsPlayerFields::default();
-        assert_eq!(load(&mut f, Rec::Direct(&mut back), 0, 0x118), 3);
+        assert_eq!(load(&mut f, &mut back, 0, 0x118), 3);
         assert!(!f.log.contains(&LoadColor));
         assert!(!f.log.contains(&AddPending));
         // a failed bucket count: the pending units are added, the observer flag is not read
@@ -531,7 +578,7 @@ mod tests {
         f.log.clear();
         f.fail_read = Some(8);
         let mut back = EeUnitsRtsPlayerFields::default();
-        assert_eq!(load(&mut f, Rec::Direct(&mut back), 0, 0x118), 3);
+        assert_eq!(load(&mut f, &mut back, 0, 0x118), 3);
         assert!(f.log.contains(&AddPending));
         assert!(!back.mObserverMode);
         assert_eq!(f.loaded_units, 0);
