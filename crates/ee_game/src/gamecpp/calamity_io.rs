@@ -220,82 +220,39 @@ pub fn class_run(
 
 /// Simulation owns the helpers and runs the spread algorithm. Game operations
 /// run synchronously so capture events and unit reference changes stay ordered.
-pub(crate) struct GameContagion<'a>(pub(crate) &'a dyn ee_sim::world::game_hooks::GameWorld);
+pub(crate) struct GameContagion;
 
-impl ContagionArea for crate::sim_world::WorldCell {
-    fn near(&self, unit: u64, radius: f32, out: &mut Vec<u64>) {
-        let Some(at) = self.inspect(std::panic::Location::caller(), |world| {
-            let complex = world.units().get_by_handle(unit)?;
-            if complex.complex.mContainer.is_some() {
-                return None;
-            }
-            let t = complex.physical_model.location;
-            Some(ee_base::math::types::Ge3DPoint::new(t.x(), t.y(), t.z()))
-        }) else {
-            return;
-        };
-        let [bottom, left, right, top] = near_area(at, radius);
-        ee_sim::units::uu_ffi::collect_units_in(self, (left, top, right, bottom), out);
-    }
+pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> ContagionSession<'_, GameContagion> {
+    ContagionSession::new(owner, GameContagion)
 }
 
-impl ContagionWorld for GameContagion<'_> {
-    fn unit(&mut self, unit: u64) -> ContagionUnit {
-        if unit == 0 {
-            return ContagionUnit::default();
-        }
-        self.0.inspect(|world| unit_in(world, unit))
-    }
-    fn enemies(&mut self, player: u64, other_player: u64) -> bool {
-        player != 0 && other_player != 0 && self.0.inspect(|world| enemies_in(world, player, other_player))
-    }
-    fn held_distance_squared(&mut self, unit: u64, other: u64) -> f32 {
-        self.0.inspect(|world| held_distance_in(world, unit, other))
-    }
-
-    fn reference(&mut self, unit: u64, on: bool) {
-        if on {
-            super::unit_reference(self.0, unit as P)
-        } else {
-            super::unit_dereference(self.0, unit as P)
-        }
-    }
-
+impl ContagionIo for GameContagion {
     fn class_flags(&mut self, calamity: u64) -> u32 {
         let class = super::records::cal_links(calamity as P).mClass as P;
         super::records::kl_mut(class).mClassFlags
     }
 
-    fn mark(&mut self, unit: u64, flags: u32, on: bool) {
-        self.0.update(|world| mark(world.units_mut(), unit, flags, on));
+    fn infect(&mut self, owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: u64, unit: u64, calamity: u64) {
+        super::calamity_objects::functor_infect(owner, functor as P, unit as P, calamity as P);
     }
-
-    fn infect(&mut self, functor: u64, unit: u64, calamity: u64) {
-        super::calamity_objects::functor_infect(self.0, functor as P, unit as P, calamity as P);
+    fn cure(&mut self, owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: u64, unit: u64, calamity: u64) {
+        super::calamity_objects::functor_cure(owner, functor as P, unit as P, calamity as P);
     }
-    fn cure(&mut self, functor: u64, unit: u64, calamity: u64) {
-        super::calamity_objects::functor_cure(self.0, functor as P, unit as P, calamity as P);
-    }
-    fn apply(&mut self, functor: u64, unit: u64, calamity: u64, elapsed: f32) {
-        super::calamity_objects::functor_apply(self.0, functor as P, unit as P, elapsed, calamity as P);
+    fn apply(
+        &mut self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        functor: u64,
+        unit: u64,
+        calamity: u64,
+        elapsed: f32,
+    ) {
+        super::calamity_objects::functor_apply(owner, functor as P, unit as P, elapsed, calamity as P);
     }
     fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32) {
         super::calamity_objects::functor_update(functor as P, elapsed, calamity as P);
     }
-    fn can_infect(&mut self, functor: u64, unit: u64) -> bool {
-        super::calamity_objects::functor_can_infect(self.0, functor as P, unit as P)
-    }
-    fn immune(&mut self, unit: u64) -> bool {
-        let record = self.unit(unit);
-        let Some(effect) = ee_sim::units::cu_world::immunity_graphic(self.0, record.complex) else { return false };
-        self.capture(EE_CONTAGION_EVENT_NEW, record.id as i32, 2, 0.0, 0.0);
-        if effect != 0 {
-            super::gameops_direct::eff_unit(record.complex as P, &[effect as i64, 0, 0, 0, 0], &[]);
-        }
-        true
-    }
-    fn unit_by_id(&mut self, id: u32) -> u64 {
-        super::map::world_unit(i64::from(id)) as u64
+    fn can_infect(&mut self, owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: u64, unit: u64) -> bool {
+        super::calamity_objects::functor_can_infect(owner, functor as P, unit as P)
     }
     fn calamity_checksum(&mut self, calamity: u64) -> i32 {
         super::calamity_objects::ee_gamecpp_calamity_checksum(calamity as *mut c_void)
@@ -321,7 +278,13 @@ impl ContagionWorld for GameContagion<'_> {
             ContagionNumber::WriteFloat(v) => f.write_f32(v),
         }) as i32
     }
-    fn capture(&mut self, kind: i32, a: i32, b: i32, x: f32, y: f32) {
-        super::calamity_capture::ee_gamecpp_capture_contagion_event(kind, a, b, x, y);
+    fn capture(&mut self, event: ContagionEvent) {
+        super::calamity_capture::ee_gamecpp_capture_contagion_event(
+            event.tag,
+            event.unit,
+            event.result,
+            event.x,
+            event.y,
+        );
     }
 }

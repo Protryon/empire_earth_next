@@ -39,7 +39,7 @@ use ee_sim::tech::area_records::AreaRecords;
 fn helper_add_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, id: i32, unit: P) {
     ee_sim::tech::contagion_store::with_helper(owner, id, |helper| {
         helper.expect("active contagion").add_unit(
-            &mut crate::gamecpp::calamity_io::GameContagion(owner),
+            &mut crate::gamecpp::calamity_io::contagion(owner),
             unit as u64,
             true,
         );
@@ -1398,8 +1398,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::DestroyHelper => {
             let done = ee_sim::tech::contagion_store::destroy(
-                r.owner,
-                &mut crate::gamecpp::calamity_io::GameContagion(r.owner),
+                &mut crate::gamecpp::calamity_io::contagion(r.owner),
                 call.index as i32,
             );
             crate::gamecpp::gameops_direct::verify(0, &[done as i64, call.value as i64], &[]);

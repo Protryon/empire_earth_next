@@ -603,16 +603,16 @@ pub fn apply_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, unit:
 /// The first matching effect can grant immunity even if its graphic is zero.
 pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
     let links = h.affecting_effects(unit)?;
-    matching_graphic(h, &links, kind)
+    matching_graphic(&links, kind, |effect| h.affecting_template(&links.records, effect))
 }
 
 fn matching_graphic(
-    h: &mut (impl CuHost + ?Sized),
     links: &crate::tech::area_records::AreaLinks,
     kind: i64,
+    mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<crate::ids::AreaGraphicHandle>),
 ) -> Option<usize> {
     for &effect in &links.items {
-        let (effect_kind, graphic) = h.affecting_template(&links.records, effect);
+        let (effect_kind, graphic) = template(effect);
         if i64::from(effect_kind) == kind {
             return Some(crate::ids::AreaGraphicHandle::opt_raw(graphic));
         }
@@ -620,12 +620,15 @@ fn matching_graphic(
     None
 }
 
-#[cfg(not(test))]
 pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<usize> {
-    use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
-    let links = crate::units::player_units::UnitQuery::Unit(unit)
-        .read_for(owner, |world, handle| AreaLinks::capture(world, handle, UnitEffectList::Affecting))??;
-    matching_graphic(&mut crate::units::cu_body::game::Game::for_owner(owner), &links, 3)
+    use crate::tech::{
+        area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY},
+        area_records::AreaLinks,
+    };
+    let links = owner.inspect(|world| AreaLinks::capture(world, unit, UnitEffectList::Affecting))?;
+    matching_graphic(&links, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY), |effect| {
+        links.records.affecting_template(effect)
+    })
 }
 
 /// `PopBuildTarget()`: the citizen's build queue popped until a still-valid unit comes out (0 when it runs out).
