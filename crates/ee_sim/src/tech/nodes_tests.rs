@@ -769,10 +769,9 @@ fn assignment_copies_each_kinds_fields() {
 #[test]
 fn memory_file_round_trip_needs_only_the_selected_tree() {
     use crate::units::player_save::SaveCtx;
-    use crate::world::game_hooks::{GameWorld, TestOwner};
     use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
-    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
-    let id = owner.update(|world| {
+    let mut world = crate::World::new();
+    let id = {
         let id = world.tech_mut().new_tree();
         let tree = world.tech_mut().tree_fields_mut(id);
         tree.mCurrentEpoch = 2;
@@ -780,22 +779,25 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
         tree.mEndEpoch = 4;
         tree.mEpochsBeforeWonders = 3;
         id
-    });
+    };
     let mut file = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
-    assert_eq!(ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(owner, id, SaveCtx::of(h))), 0);
+    assert_eq!(
+        ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(&mut world, id, SaveCtx::of(h))),
+        0
+    );
     assert_eq!(file.state().position(), 24);
     file.state_mut().set_position(0, 0);
-    let loaded = owner.update(|world| world.tech_mut().new_tree());
+    let loaded = world.tech_mut().new_tree();
     assert_eq!(
         ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
-            owner,
+            &mut world,
             loaded,
             SaveCtx::of(h),
             crate::save_versions::CURRENT
         )),
         0
     );
-    let result = owner.update(|world| world.tech_mut().remove_tree(loaded)).unwrap();
+    let result = world.tech_mut().remove_tree(loaded).unwrap();
     assert!(result.mIsLoaded);
     assert_eq!((result.mCurrentEpoch, result.mStartEpoch, result.mEndEpoch, result.mEpochsBeforeWonders), (2, 1, 4, 3));
     assert_eq!(result.mSaved.unwrap().researched, vec![0, 1, 2]);
@@ -984,24 +986,25 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert_eq!(UpgradeBudget::snapshot_in(w, second_staged).unwrap().quote(1, true), (true, 25));
     });
 
-    // Save from `first` and load into `second`'s staged tree through explicit owners.
+    // Transfer directly through each session borrow. A nested acquisition
+    // here would reenter the owning test session.
     let mut file = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
     assert_eq!(
-        ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(
-            first_owner,
+        first_owner.update(|world| ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(
+            world,
             first_live_tree,
             SaveCtx::of(h)
-        )),
+        ))),
         0
     );
     file.state_mut().set_position(0, 0);
     assert_eq!(
-        ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
-            second_owner,
+        second_owner.update(|world| ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
+            world,
             second_staged_tree,
             SaveCtx::of(h),
             crate::save_versions::CURRENT
-        )),
+        ))),
         0
     );
     second_owner
