@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ee_base::math::types::Ge3DPoint;
 use ee_render::gfx::fill::OpacityHost;
-use ee_render::gfx::rfil::EeGfxRfilFrame;
 use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 
 use super::ro_raster::ee_gamecpp_ro_raster as raster;
@@ -18,13 +17,6 @@ use super::P;
 /// `gUnitPanelActive` (0x5297a0): the current player has a selection or a viewed unit (EEROUserInterface's
 /// FrameStarting sets it; the units' scene and the UI's z-buffer clears read it).
 pub static RU_UNIT_PANEL_ACTIVE: AtomicBool = AtomicBool::new(false);
-
-/// The render lists as ee_gfx reads them in place (ro_lists.rs' view, valid until the next fill).
-pub fn lists_view() -> EeGfxRfilFrame {
-    let mut frame = EeGfxRfilFrame::default();
-    super::ro_lists::view(&mut frame);
-    frame
-}
 
 // ---- the units' opacity (ee_gfx fill.rs OpacityHost; was EERenderObject.cpp's EEOpacity*)
 
@@ -88,7 +80,6 @@ fn ru_units_effects() {
 
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings.
 pub fn ee_gamecpp_ru_draw(camera: &ee_sim::world::camera_targets::CameraTargets, labels: bool) {
-    let frame = lists_view();
     // SAFETY: the address of gU4E9330 (a float)
     let grid_phase = super::globals::get!(gU4E9330);
     let scene = EeGfxUnitsScene {
@@ -120,7 +111,7 @@ pub fn ee_gamecpp_ru_draw(camera: &ee_sim::world::camera_targets::CameraTargets,
         draw_effects: &ru_units_effects,
         models: super::ro_models::scene_models,
     };
-    super::gfxops_direct::draw_unit_lists(raster(), &frame, scene, labels);
+    super::ro_lists::with_view(|frame| super::gfxops_direct::draw_unit_lists(raster(), &frame, scene, labels));
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3.
@@ -154,9 +145,10 @@ mod tests {
 
     #[test]
     fn the_lists_view_reads_the_rust_pools() {
-        // the pools are Rust's (ro_lists.rs): an unfilled frame has none used, the pools in place
-        let f = lists_view();
-        assert_eq!((f.units_used, f.shadows_used, f.ghosts.count, f.lines.count, f.picked_ids.count), (0, 0, 0, 0, 0));
-        assert!(!f.units.is_null() && !f.shadows.is_null());
+        // the pools are Rust's (ro_lists.rs): an unfilled frame has none used
+        super::super::ro_lists::with_view(|f| {
+            let lens = (f.units.len(), f.shadows.len(), f.ghosts.len(), f.lines.len(), f.picked_ids.len());
+            assert_eq!(lens, (0, 0, 0, 0, 0));
+        });
     }
 }

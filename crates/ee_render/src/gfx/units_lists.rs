@@ -1,11 +1,9 @@
 //! The units' render object's frame (EEROUnits.cpp's `UnitsFrame`: the graphics + LLE cluster's third round): the
-//! fill's render lists read in place (the view rfil.rs reads, `EeGfxRfilFrame`) as the records and indices
+//! fill's render lists borrowed from the pools (the view rfil.rs reads, `EeGfxRfilFrame`) as the records and indices
 //! ro_units.rs draws: each render unit with its graphic objects' models, textures and flags and its class's, each
 //! placed map object, the lists by pool index, the ghost records.
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
-
-use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_data::tables::EeDataGraphicObjectFields;
@@ -14,7 +12,7 @@ use crate::gfx::effect_reads::{layout, Gobj};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
 use crate::gfx::raster::{EeGfxModel, EeGfxObject, EeGfxRaster, EeGfxTexture};
-use crate::gfx::rfil::{slice, EeGfxListGhost, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair};
+use crate::gfx::rfil::{EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
 };
@@ -137,39 +135,26 @@ fn map_indices(map: &[EeGfxRfilPair], pool: usize, stride: usize) -> Vec<u32> {
     map.iter().map(|p| index(p.value, pool, stride)).collect()
 }
 
-fn pointer_indices(span: crate::gfx::rfil::EeGfxRfilSpan, pool: usize, stride: usize) -> Vec<u32> {
-    if span.data.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: the frame's vector of pointers
-    unsafe { std::slice::from_raw_parts(span.data as *const usize, span.count) }
-        .iter()
-        .map(|&p| index(p, pool, stride))
-        .collect()
+fn pointer_indices(entries: &[usize], pool: usize, stride: usize) -> Vec<u32> {
+    entries.iter().map(|&p| index(p, pool, stride)).collect()
 }
 
-fn pool_or_none(entry: *const c_void, pool: usize, stride: usize) -> i32 {
-    if entry.is_null() {
+fn pool_or_none(entry: usize, pool: usize, stride: usize) -> i32 {
+    if entry == 0 {
         -1
     } else {
-        index(entry as usize, pool, stride) as i32
+        index(entry, pool, stride) as i32
     }
 }
 
 /// The frame's records and lists, then `scene` (its settings: the viewport, flags, window) with them, drawn
 /// (`labels`: the labels' pass, else the scene's).
-///
-/// # Safety
-/// The frame's pointers are live (the fill's lists, under the world's read lock).
-pub unsafe fn draw_lists(raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxUnitsScene<'_>, labels: bool) {
-    let (units_pool, unit_stride) = (f.units as usize, std::mem::size_of::<EeGfxListUnit>());
-    let (shadows_pool, shadow_stride) = (f.shadows as usize, std::mem::size_of::<EeGfxFillObject>());
-    // SAFETY: the caller's contract
-    let units_src = unsafe { slice(f.units, f.units_used) };
-    // SAFETY: the caller's contract
-    let ghosts_src = unsafe { slice(f.ghosts.data as *const EeGfxListGhost, f.ghosts.count) };
-    let units: Vec<EeGfxRenderUnit<'_>> = units_src.iter().map(unit_record).collect();
-    let ghosts: Vec<EeGfxGhostRecord<'_>> = ghosts_src
+pub fn draw_lists(raster: &EeGfxRaster, f: &EeGfxRfilFrame<'_>, s: EeGfxUnitsScene<'_>, labels: bool) {
+    let (units_pool, unit_stride) = (f.units.as_ptr() as usize, std::mem::size_of::<EeGfxListUnit>());
+    let (shadows_pool, shadow_stride) = (f.shadows.as_ptr() as usize, std::mem::size_of::<EeGfxFillObject>());
+    let units: Vec<EeGfxRenderUnit<'_>> = f.units.iter().map(unit_record).collect();
+    let ghosts: Vec<EeGfxGhostRecord<'_>> = f
+        .ghosts
         .iter()
         .map(|record| {
             let u = record.unit.head;
@@ -185,8 +170,7 @@ pub unsafe fn draw_lists(raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxUnits
             }
         })
         .collect();
-    let objects: Vec<EeGfxRenderObject> =
-        (0..f.shadows_used).map(|i| object_record(&rd::<EeGfxFillObject>(shadows_pool, i * shadow_stride))).collect();
+    let objects: Vec<EeGfxRenderObject> = f.shadows.iter().map(object_record).collect();
     let lists = [
         map_indices(&f.maps[0], units_pool, unit_stride),
         map_indices(&f.maps[1], units_pool, unit_stride),
@@ -195,12 +179,6 @@ pub unsafe fn draw_lists(raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxUnits
         map_indices(&f.maps[4], shadows_pool, shadow_stride),
         pointer_indices(f.selected_objects, shadows_pool, shadow_stride),
     ];
-    let debug_text: &[u8] = if f.label_name.is_null() {
-        &[]
-    } else {
-        // SAFETY: `f.label_name` is a NUL-terminated string for the frame
-        unsafe { std::ffi::CStr::from_ptr(f.label_name).to_bytes() }
-    };
     let s = EeGfxUnitsScene {
         units: &units,
         objects: &objects,
@@ -214,7 +192,7 @@ pub unsafe fn draw_lists(raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxUnits
         selected_object: pool_or_none(f.selected_object, shadows_pool, shadow_stride),
         ghosts: &ghosts,
         debug_unit: pool_or_none(f.label_unit, units_pool, unit_stride),
-        debug_text,
+        debug_text: f.label_name,
         ..s
     };
     if labels {

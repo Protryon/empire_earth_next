@@ -15,9 +15,8 @@ use ee_base::math::um::floor;
 use ee_render::gfx::effect_obj::{ee_gfx_effect_storm_move, EeGfxEffectHead};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
-use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::rfil::{self, EeGfxListUnit};
+use ee_render::gfx::rfil;
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};
 use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
 use ee_render::renderer::terrain_state::TerrainRender;
@@ -30,7 +29,7 @@ use super::rast::{
 };
 use super::render_object::apply_lighting;
 use super::ro_raster::ee_gamecpp_ro_raster as raster;
-use super::ro_units::{lists_view, RU_UNIT_PANEL_ACTIVE};
+use super::ro_units::RU_UNIT_PANEL_ACTIVE;
 use super::P;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
@@ -163,54 +162,54 @@ fn gs_effects() {
     super::effect_queues_draw(2);
 }
 
-/// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on; not the
-/// submerged units nor those without a shadow scale), then the effects' ground pass, by ee_gfx shadows.rs over the
-/// frame's lists (`mShadows2`, `mUnits2` in their order).
+/// The frame's static shadows (`mShadows2`) and unit shadows (`mUnits2`, not the submerged units nor those without a
+/// shadow scale), in their order.
 // `!(x > 0.0)`: a NaN shadow scale casts no shadow, as the C++'s test
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
+fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut Vec<EeGfxUnitShadow>) {
+    for pair in frame.maps[5].iter() {
+        let Some(s) = frame.shadow_at(pair.value) else { continue };
+        shadows.push(EeGfxShadow {
+            // the shadow's graphic object's texture (the map's key)
+            texture: ee_render::gfx::raster::EeGfxTexture::loaded(
+                ee_render::renderer::terrain_state::texture_of_key(pair.key),
+            ),
+            location: ee_base::math::types::Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
+            scale: s.scale,
+            opacity: s.opacity,
+        });
+    }
+    for pair in frame.maps[2].iter() {
+        let Some(list_u) = frame.unit_at(pair.value) else { continue };
+        let u = &list_u.head;
+        if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
+            continue;
+        }
+        let source = u.source as P;
+        units.push(EeGfxUnitShadow {
+            transformation: u.transformation,
+            model: ee_render::gfx::raster::EeGfxModel::loaded(ee_render::gfx::effect_reads::Gobj(source).shadow_model()),
+            texture: ee_render::gfx::raster::EeGfxTexture::loaded(
+                ee_render::gfx::effect_reads::Gobj(source).shadow_texture(),
+            ),
+            category: u.category as i32,
+            shadow_scale: u.shadow_scale,
+            ground_z: u.ground_z,
+            scale: u.scale,
+            class_scale: list_u.class_scale,
+            opacity: u.opacity,
+        });
+    }
+}
+
+/// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on), then the
+/// effects' ground pass, by ee_gfx shadows.rs over the frame's lists.
 pub fn ee_gamecpp_gs_render_scene() {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
     let draw = super::global_objects::with_pref(|p| p.mDisplayShadows);
     if draw {
-        let frame = lists_view();
-        for pair in frame.maps[5].iter() {
-            // SAFETY: a render shadow of the pool (EERenderShadow is EeGfxFillObject)
-            let s = super::records::at_head_mut::<EeGfxFillObject>(pair.value as P, 0);
-            shadows.push(EeGfxShadow {
-                // the shadow's graphic object's texture (the map's key)
-                texture: ee_render::gfx::raster::EeGfxTexture::loaded(
-                    ee_render::renderer::terrain_state::texture_of_key(pair.key),
-                ),
-                location: ee_base::math::types::Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
-                scale: s.scale,
-                opacity: s.opacity,
-            });
-        }
-        for pair in frame.maps[2].iter() {
-            // SAFETY: a render unit of the pool
-            let list_u = super::records::at_head_mut::<EeGfxListUnit>(pair.value as P, 0);
-            let u = &list_u.head;
-            if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
-                continue;
-            }
-            let source = u.source as P;
-            units.push(EeGfxUnitShadow {
-                transformation: u.transformation,
-                model: ee_render::gfx::raster::EeGfxModel::loaded(
-                    ee_render::gfx::effect_reads::Gobj(source).shadow_model(),
-                ),
-                texture: ee_render::gfx::raster::EeGfxTexture::loaded(
-                    ee_render::gfx::effect_reads::Gobj(source).shadow_texture(),
-                ),
-                category: u.category as i32,
-                shadow_scale: u.shadow_scale,
-                ground_z: u.ground_z,
-                scale: u.scale,
-                class_scale: list_u.class_scale,
-                opacity: u.opacity,
-            });
-        }
+        super::ro_lists::with_view(|frame| gs_lists(&frame, &mut shadows, &mut units));
     }
     let scene = EeGfxShadowScene {
         shadows: &shadows,
@@ -684,7 +683,7 @@ fn sn_take_terrain() {
 }
 
 enum RvCmd<'a> {
-    RfilWrite(&'a rfil::ClassNames, &'a rfil::EeGfxRfilFrame),
+    RfilWrite(&'a rfil::ClassNames, &'a rfil::EeGfxRfilFrame<'a>),
     StormMove(*mut c_void, i32, i32, &'a mut [i32; 4]),
 }
 
@@ -717,21 +716,15 @@ pub(super) fn rc_fill(
     if !rfil::active() {
         return;
     }
-    let mut f = lists_view();
-    f.frame = info.frame;
-    f.ticks = if super::globals::have!(gPhysics) {
+    let ticks = if super::globals::have!(gPhysics) {
         (crate::gamecpp::records::g_physics_rts().mTicksRun as i64) as u32
     } else {
         0
     };
-    f.sway = sway;
-    f.yaw = info.yaw;
-    f.world_transformation = super::records::g_rts().mTransformation;
-    f.flags = (if camera.free() { 1 } else { 0 })
+    let world_transformation = super::records::g_rts().mTransformation;
+    let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
         | (if info.ambient { 4 } else { 0 });
-    f.fighting = info.fighting;
-    f.unit_count = unit_count;
 
     // Snapshot list identities before borrowing the simulation. Resolving
     // model names and writing the record may acquire unrelated locks.
@@ -743,17 +736,32 @@ pub(super) fn rc_fill(
             .collect::<Vec<_>>()
     });
     use ee_sim::units::group_obj::{GroupHost, GroupRecords};
-    let classes = ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|world, groups| {
+    let (picked, world_key, classes) = ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|world, groups| {
         let (player, group) = groups.current_selection().expect("RFIL player");
-        f.picked = if info.picked_unit == 0 {
+        let picked = if info.picked_unit == 0 {
             -1
         } else {
             world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
         };
-        f.world_key = super::render_object::world_key(owner, world, player, group);
-        rfil::ClassNames::capture(world, handles)
+        let world_key = super::render_object::world_key(owner, world, player, group);
+        (picked, world_key, rfil::ClassNames::capture(world, handles))
     });
-    exec_rv(RvCmd::RfilWrite(&classes, &f));
+    super::ro_lists::with_view(|lists| {
+        let f = rfil::EeGfxRfilFrame {
+            frame: info.frame,
+            ticks,
+            sway,
+            yaw: info.yaw,
+            world_transformation,
+            flags,
+            picked,
+            world_key,
+            fighting: info.fighting,
+            unit_count,
+            ..lists
+        };
+        exec_rv(RvCmd::RfilWrite(&classes, &f));
+    });
 }
 
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)
