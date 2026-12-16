@@ -430,10 +430,14 @@ mod tests {
         let owner = TestOwner::new();
         let (part, handle, first, second) = owner.update(|world| {
             let (part, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+            world.units_mut().get_mut(part).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
             let (id, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(id);
             world.units_mut().get_mut(id).unwrap().complex.mGarrisonCount = 3;
             let second = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            world.units_mut().get_mut(second.0).unwrap().rts.mObjectKind.mValue =
+                crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             (part, handle, first, second)
         });
         let step = |phase: ChangePhase| owner.scene().edit_unit(handle, phase);
