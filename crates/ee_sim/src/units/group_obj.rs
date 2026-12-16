@@ -2344,7 +2344,7 @@ impl CommandMember {
         let group = raw_of(group);
         let (unit, pending) = groups.update_world(|world| {
             let unit = match self {
-                Self::Live(id) => super::uh_body::Order::new(world, id).handle,
+                Self::Live(id) => super::unit_queries::UnitQueries::order(id).resolve(world).handle,
                 Self::Linked(id) => world.command_member(id).map_or(0, |u| u.complex_unit_handle_in(world)),
             };
             (unit, Admission::Check { remove_old: true }.apply(world, group, unit))

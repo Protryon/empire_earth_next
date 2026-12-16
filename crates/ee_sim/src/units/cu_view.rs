@@ -22,14 +22,6 @@ fn ulong(v: u32) -> i64 {
 
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
-impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
-    type Records<'a> = &'a crate::World;
-
-    fn read_orders<R>(&mut self, read: impl FnOnce(Self::Records<'_>) -> R) -> R {
-        self.0.inspect(read)
-    }
-}
-
 /// Keep the distinction between a missing viewer and an unowned unit.
 #[derive(Clone, Copy)]
 pub(super) struct Ownership {
