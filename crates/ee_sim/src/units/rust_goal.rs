@@ -736,7 +736,7 @@ impl PatrolHost for OpHost<'_> {
         goal: u64,
         info: super::patrol::RouteInfo,
     ) -> (super::patrol::Patrol, super::patrol::RouteDetails) {
-        self.owner.inspect(|world| info.read_in(world, goal))
+        goal_obj::read_goal(self.owner, goal, |record| info.read(record))
     }
     fn nearest_for(&mut self, group: u64, unit: u64) -> u64 {
         read_unit_for(self.owner, unit, |world, u| {
@@ -1749,7 +1749,7 @@ impl BuildHost for OpHost<'_> {
         super::step::UnitStep::for_owner(self.owner, worker, |step| schedule.commit(step));
     }
     fn identity(&mut self, goal: u64) -> super::build::BuildIdentity {
-        self.owner.inspect(|w| super::build::BuildIdentity::read(w, goal))
+        goal_obj::read_goal(self.owner, goal, |record| super::build::BuildIdentity::read(record))
     }
     fn builders_add(&mut self, unit: u64, delta: i32) {
         self.edit_unit(unit, UnitEdit::BuilderDelta(delta));

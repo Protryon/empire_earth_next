@@ -254,9 +254,11 @@ fn an_open_gate_excludes_the_head_but_keeps_the_side_targetable() {
     let (head, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let (tail, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let unit = world.units_mut().get_mut(head).unwrap();
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mComplexUnit = Some(head);
     unit.complex.mNextPart = Some(tail);
     let unit = world.units_mut().get_mut(tail).unwrap();
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mComplexUnit = Some(tail);
     unit.complex.mPreviousPart = Some(head);
     assert!(part_left_out_in(&world, class, first));

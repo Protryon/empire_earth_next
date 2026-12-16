@@ -16,6 +16,9 @@ struct Mock {
     takes: bool,
     player_list: Vec<u64>,
     log: Vec<String>,
+    overlaps: BTreeMap<CzTile, Vec<u64>>,
+    gathered: Vec<CzTile>,
+    paths: Vec<CzTile>,
 }
 
 fn tile_id(x: i32, y: i32) -> u64 {
@@ -47,6 +50,10 @@ impl Mock {
 }
 
 impl CitizenRecords for Mock {
+    fn can_gather(&mut self, _: u64, _: u64, tile: CzTile) -> bool {
+        self.gathered.push(tile);
+        true
+    }
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         self.units.get(&u).copied().unwrap_or_default()
     }
@@ -62,6 +69,9 @@ impl CitizenRecords for Mock {
     }
     fn tile_units(&mut self, tile: u64) -> Vec<u64> {
         let (x, y) = tile_xy(tile);
+        if let Some(overlap) = self.overlaps.get(&[x, y]) {
+            return overlap.clone();
+        }
         self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.on_map != 0).map(|u| u.obj).collect()
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
@@ -159,10 +169,8 @@ impl CzHost for Mock {
     fn block_takes(&mut self, _u: u64, _t: i32, x: i32, _y: i32, _s: i32) -> bool {
         x > 12
     }
-    fn can_gather(&mut self, _u: u64, _t: u64, _x: i32, _y: i32) -> bool {
-        true
-    }
-    fn can_get_to_unit(&mut self, _a: u64, _b: u64) -> bool {
+    fn can_reach(&mut self, _: u64, tile: CzTile) -> bool {
+        self.paths.push(tile);
         true
     }
 }
@@ -241,6 +249,17 @@ fn resource_of_kind_takes_the_nearest_in_the_shuffled_rings() {
     assert!(other != found && other != 0);
     // no range: none
     assert_eq!(find_resource_of_kind(&mut m, CATEGORY_LAND_CITIZEN, 1, 1, 0, 0, 3, &[], false), 0);
+}
+
+#[test]
+fn resource_search_checks_the_scanned_tile_but_paths_to_the_origin() {
+    let mut m = Mock::default();
+    m.put(1, 5, 5, |u| u.category = CATEGORY_LAND_CITIZEN);
+    m.put(10, 3, 5, |u| (u.resource_type, u.category, u.tile_size) = (3, 2, 2));
+    m.overlaps.insert([4, 5], vec![10]);
+    find_resource_of_kind(&mut m, CATEGORY_LAND_CITIZEN, 1, 1, 0, 1, 3, &[], false);
+    assert_eq!(m.gathered, [[4, 5]]);
+    assert_eq!(m.paths, [[3, 5]]);
 }
 
 #[test]
