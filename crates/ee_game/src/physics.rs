@@ -1172,14 +1172,20 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
                 crate::screens::ui_objects::ui().map(|ui| ui.seed()),
                 crate::cp_engine::ais(),
             );
-            if let Some(turn) = tick.prepare(scripts, frame.owner.llm.take_response(), || {
-                let start = std::time::Instant::now();
-                move || start.elapsed().as_micros() as i64
-            }) {
-                if let Some((player, path)) = turn.civilization_file() {
-                    crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
+            use ee_sim::ai::next_game::schedule::Request;
+            let mut run = tick.start(scripts, frame.owner.llm.take_response());
+            let mut profile = None;
+            while let Some(request) = run.advance() {
+                match request {
+                    Request::StartProfile => profile = Some(std::time::Instant::now()),
+                    Request::Civilization { player, path } => {
+                        crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
+                    }
+                    Request::EndProfile => {
+                        let start = profile.take().expect("started AI timer");
+                        run.report_profile(start.elapsed().as_micros() as i64);
+                    }
                 }
-                turn.finish();
             }
         });
         let shared = object(p).shared.clone();
