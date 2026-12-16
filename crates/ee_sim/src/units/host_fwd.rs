@@ -556,10 +556,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         UnitStep::for_owner(self.world_owner(), unit, |step| step.stop_sound(unless_looping));
     }
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
-        let node =
-            audio.catalog.referenced(self.world_owner(), sound as usize, [parameters[0], parameters[1], parameters[2]]);
-        crate::units::cu_small::set_sound(self, unit, crate::ids::SoundInstanceHandle::opt_u64(node));
+        audio::VoiceStart::Frame.play(
+            self.world_owner(),
+            unit,
+            sound as usize,
+            [parameters[0], parameters[1], parameters[2]],
+        );
     }
     fn detach_affecting_effects(&mut self, unit: u64) {
         let owner = self.world_owner();

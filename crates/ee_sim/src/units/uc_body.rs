@@ -1339,13 +1339,15 @@ pub trait UcHost {
         audio.sample().unwrap_or(u32::MAX)
     }
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
-        if let Some(id) = self.unit_audio(unit).current {
-            super::audio::voice(self.action_owner(), id, super::audio::VoiceAction::Parameters(params));
-        }
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.adjust_sound(params));
     }
     fn stop_unit_sound(&mut self, unit: u64, audio: &crate::units::audio::UnitAudio) {
         if let Some(id) = audio.current {
-            super::audio::voice(self.action_owner(), id, super::audio::VoiceAction::Stop { unless_looping: true });
+            crate::world::outputs::MediaRequest::audio(super::audio::Audio::Voice {
+                id,
+                action: super::audio::VoiceAction::Stop { unless_looping: true },
+            })
+            .submit(self.action_owner());
         }
         #[cfg(not(test))]
         crate::units::cu_small::release_sound(
@@ -1356,24 +1358,7 @@ pub trait UcHost {
         panic!("unexpected sound stop on {unit}");
     }
     fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3], catalog: &crate::units::audio::Sounds) {
-        #[cfg(not(test))]
-        {
-            // SetSound retains its own reference before we release the temporary one.
-            let id = catalog.referenced(self.action_owner(), sound as usize, params);
-            crate::units::cu_small::set_sound(
-                &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-                unit,
-                crate::ids::SoundInstanceHandle::opt_u64(id),
-            );
-            if let Some(id) = id {
-                super::audio::release(self.action_owner(), id);
-            }
-        }
-        #[cfg(test)]
-        {
-            let _ = catalog;
-            panic!("unexpected playback on {unit}: {sound} {params:?}");
-        }
+        super::audio::VoiceStart::Animation(catalog).play(self.action_owner(), unit, sound as usize, params);
     }
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
