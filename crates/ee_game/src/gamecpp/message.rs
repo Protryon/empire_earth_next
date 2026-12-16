@@ -1160,7 +1160,7 @@ pub fn msg_unit_act(command: UnitCommand, u: P) {
             }
         }
         UnitCommand::RallyTime { queue } => {
-            if !super::goal_queue(u, queue as usize).is_empty() {
+            if !super::with_goal_queue(crate::sim_world::cell(), u, queue as usize, |queue| queue.is_empty()) {
                 queue_add_time(u, queue, 60000);
             }
         }
@@ -1379,13 +1379,15 @@ pub(super) fn disable_player_jit(pl: P) {
 /// EESendGroupCommand: the local command markers of a group order (move 0xb8, attack 0xb9, target 0xba, unload
 /// 0xbb) shown on the goal the units just queued, else on the first unit whose last goal fits.
 pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
+    let arena = crate::sim_world::cell();
     let ee_sim::units::ag::GroupMarker { group, target, player_id, command, queue: goal_queue } = marker;
     let (group, target) = (group as P, target as P);
     let mut location;
     let mut ground;
     let mut index = goal_queue as u32;
     use ee_sim::units::group_obj::GroupHost;
-    let (mut formation, effects) = gh::GameGroups.inspect(|world, _| group_obj::marker_assets(world, group as u64));
+    let (mut formation, effects) =
+        gh::GameGroups::for_owner(arena).inspect(|world, _| group_obj::marker_assets(world, group as u64));
     let mut best_time: u32 = 0;
     let mut markers: i32 = 0;
     let mut done = false;
@@ -1412,9 +1414,9 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     };
     let last_goal = |u: P, q: u32| -> P {
         if (q as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(u, &[], &[])
-            && !super::goal_queue(u, q as usize).is_empty()
+            && !super::with_goal_queue(arena, u, q as usize, |queue| queue.is_empty())
         {
-            md::queue_back(u, q as i64)
+            md::queue_back(arena, u, q as i64)
         } else {
             0
         }
@@ -1437,11 +1439,11 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
         {
             let mut j: u32 = 0;
             while (j as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(unit, &[], &[]) {
-                if super::goal_queue(unit, j as usize).is_empty() {
+                if super::with_goal_queue(arena, unit, j as usize, |queue| queue.is_empty()) {
                     j += 1;
                     continue;
                 }
-                let queued = md::queue_back(unit, j as i64);
+                let queued = md::queue_back(arena, unit, j as i64);
                 if queued != 0 && best_time <= md::goal_creation_time(queued) {
                     best_time = md::goal_creation_time(queued);
                     index = j;
@@ -1458,7 +1460,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             continue;
         }
         if command == 0xb8 && md::goal_has_location(goal) {
-            location = super::goal_location(goal);
+            location = super::goal_location(arena, goal);
             if crate::gamecpp::gameops_direct::map_tile(0, &[location.x as i32 as i64, location.y as i32 as i64], &[])
                 as usize
                 != 0
@@ -1484,7 +1486,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
                 break;
             }
             if md::goal_is(goal, GK::kGoalAttackGround) {
-                ground = super::goal_location(goal);
+                ground = super::goal_location(arena, goal);
                 crate::gamecpp::gameops_direct::eff_at(
                     0,
                     &[cptr(&ground), pa(attack_effect), ptr(&mut handle), index as i64],
@@ -1495,7 +1497,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             }
         }
         if command == 0xbb {
-            ground = super::goal_location(goal);
+            ground = super::goal_location(arena, goal);
             if (ee_sim::units::goal_obj::goal_kind_at(goal) as i64) == MSG_GOAL_UNLOAD_TRANSPORT {
                 let unload = if md::goal_is(goal, GK::kGoalUnloadTransport) { goal } else { 0 };
                 if unload != 0 {
@@ -1533,7 +1535,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
                 &[],
             );
         } else {
-            ground = super::goal_location(goal);
+            ground = super::goal_location(arena, goal);
             crate::gamecpp::gameops_direct::eff_at(
                 0,
                 &[cptr(&ground), pa(target_effect), ptr(&mut handle), index as i64],
@@ -1554,8 +1556,11 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             i += 1;
             continue;
         }
-        let goal =
-            if !super::goal_queue(unit, index as usize).is_empty() { md::queue_back(unit, index as i64) } else { 0 };
+        let goal = if !super::with_goal_queue(arena, unit, index as usize, |queue| queue.is_empty()) {
+            md::queue_back(arena, unit, index as i64)
+        } else {
+            0
+        };
         if goal == 0
             || command == 0xb8
             || ((command != 0xb9 || !md::goal_has_location(goal)) && (command != 0xba || !md::goal_has_location(goal)))
@@ -1563,7 +1568,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             i += 1;
             continue;
         }
-        location = super::goal_location(goal);
+        location = super::goal_location(arena, goal);
         ground = super::map::world_ground_point(&location);
         crate::gamecpp::gameops_direct::uc_ground_location(unit_class(unit), &[ptr(&mut ground)], &[]);
         crate::gamecpp::gameops_direct::eff_at(

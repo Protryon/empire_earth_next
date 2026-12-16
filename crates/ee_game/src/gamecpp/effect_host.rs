@@ -515,11 +515,17 @@ pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty:
     if cx == 0 {
         return EeGfxConfirmGoal::NoUnit;
     }
-    let goals = super::goal_queue(cx, queue as usize).len() as i64;
+    let goals = super::with_goal_queue(effect_owner(), cx, queue as usize, |queue| queue.len()) as i64;
     let goal = if goals == 0 {
         0
     } else {
-        super::goal_cast(super::goal_queue(cx, queue as usize).goal((goals - 1) as usize).unwrap_or(0) as P, 1)
+        super::goal_cast(
+            effect_owner(),
+            super::with_goal_queue(effect_owner(), cx, queue as usize, |queue| {
+                queue.goal((goals - 1) as usize).unwrap_or(0)
+            }) as P,
+            1,
+        )
     };
     if goal != 0 {
         let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx as i64, ty as i64], &[]) as usize;
@@ -529,7 +535,7 @@ pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty:
         {
             return EeGfxConfirmGoal::Blocked;
         }
-        return if ee_sim::units::goal_calls::ee_units_location_goal_of(goal as u64).forced_move {
+        return if ee_sim::units::goal_calls::location_goal_of_for(effect_owner(), goal as u64).forced_move {
             EeGfxConfirmGoal::Forced
         } else {
             EeGfxConfirmGoal::Move
@@ -538,7 +544,7 @@ pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty:
     let active = with_unit_in(effect_owner(), cx, |unit| {
         unit.complex.mActiveGoal.map_or(0, ee_sim::ids::GoalId::to_raw) as usize
     });
-    if active != 0 && (ee_sim::units::goal_obj::goal_kind_at(active) as i64) == FX_GOAL_UNLOAD_TRANSPORT {
+    if active != 0 && (super::goal_kind(effect_owner(), active) as i64) == FX_GOAL_UNLOAD_TRANSPORT {
         EeGfxConfirmGoal::Unloading
     } else {
         EeGfxConfirmGoal::Other
@@ -699,35 +705,45 @@ pub fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGoalUnit {
 }
 
 pub fn ee_gamecpp_fx_goal_count(_: *mut c_void, unit: u32, queue: u32) -> u32 {
-    super::goal_queue(goal_unit(unit), queue as usize).len() as u32
+    super::with_goal_queue(effect_owner(), goal_unit(unit), queue as usize, |queue| queue.len()) as u32
 }
 
 /// A goal's kind, automatic waypoint, garrison container or attack target, and location.
 pub fn ee_gamecpp_fx_goal_step(_: *mut c_void, unit: u32, queue: u32, goal: u32) -> EeGfxGoalStep {
-    let g = super::goal_queue(goal_unit(unit), queue as usize).goal(goal as usize).unwrap_or(0) as P;
+    let g = super::with_goal_queue(effect_owner(), goal_unit(unit), queue as usize, |queue| {
+        queue.goal(goal as usize).unwrap_or(0)
+    }) as P;
     let mut step = EeGfxGoalStep::default();
-    let kind = ee_sim::units::goal_obj::goal_kind_at(g) as i64;
+    let kind = super::goal_kind(effect_owner(), g) as i64;
     step.kind = kind as u32;
     if kind == FX_GOAL_LOCATION {
-        step.auto_waypoint =
-            ee_sim::units::goal_calls::ee_units_location_goal_of(super::goal_cast(g, 1) as u64).auto_waypoint;
+        step.auto_waypoint = ee_sim::units::goal_calls::location_goal_of_for(
+            effect_owner(),
+            super::goal_cast(effect_owner(), g, 1) as u64,
+        )
+        .auto_waypoint;
         if step.auto_waypoint {
             return step;
         }
     }
-    let to = super::goal_location(g);
+    let to = super::goal_location(effect_owner(), g);
     step.to = to;
     let cast = if kind == FX_GOAL_LOAD_GARRISON {
-        super::goal_cast(g, 12)
+        super::goal_cast(effect_owner(), g, 12)
     } else if kind == FX_GOAL_ATTACK_UNIT {
-        super::goal_cast(g, 2)
+        super::goal_cast(effect_owner(), g, 2)
     } else {
         0
     };
     if cast != 0 {
         step.has_target = true;
         step.target = if kind == FX_GOAL_LOAD_GARRISON {
-            ee_sim::units::goal_obj::invoke(cast as u64, ee_sim::units::rust_goal::GoalAction::LoadFields, (0, 0)) as P
+            ee_sim::units::goal_obj::invoke_in(
+                effect_owner(),
+                cast as u64,
+                ee_sim::units::rust_goal::GoalAction::LoadFields,
+                (0, 0),
+            ) as P
         } else {
             ee_sim::combat::goal_attack::ee_combat_attack_of(cast as u64).target as P
         } as *mut c_void;
@@ -736,11 +752,13 @@ pub fn ee_gamecpp_fx_goal_step(_: *mut c_void, unit: u32, queue: u32, goal: u32)
 }
 
 pub fn ee_gamecpp_fx_goal_location(_: *mut c_void, unit: u32, queue: u32, goal: u32, out: *mut Ge3DPoint) -> bool {
-    let previous = super::goal_queue(goal_unit(unit), queue as usize).goal(goal as usize).unwrap_or(0) as P;
+    let previous = super::with_goal_queue(effect_owner(), goal_unit(unit), queue as usize, |queue| {
+        queue.goal(goal as usize).unwrap_or(0)
+    }) as P;
     if previous == 0 {
         return false;
     }
-    let from = super::goal_location(previous);
+    let from = super::goal_location(effect_owner(), previous);
     // SAFETY: the caller's point
     *super::records::at_head_mut(out as usize, 0) = from;
     true

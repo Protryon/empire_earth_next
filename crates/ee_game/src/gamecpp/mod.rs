@@ -1039,13 +1039,24 @@ pub(crate) fn group_unit(g: P, i: i32) -> P {
 }
 
 /// `cx->mGoalQueues[index].mGoals`.
-pub(crate) fn goal_queue<'a>(cx: P, index: usize) -> &'a ee_sim::units::goals::EeUnitsGoalQueue {
-    records::at_head_mut(ee_sim::units::goals::unit_queues(cx as u64)[index] as P, 0)
+pub(crate) fn with_goal_queue<R>(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    cx: P,
+    index: usize,
+    read: impl FnOnce(&ee_sim::units::goals::EeUnitsGoalQueue) -> R,
+) -> R {
+    owner
+        .inspect(|world| ee_sim::units::goals::with_queue_in(world, cx as u64, index, read))
+        .expect("live unit goal queue")
+}
+
+pub(crate) fn goal_kind(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> u8 {
+    owner.inspect(|world| ee_sim::units::goal_obj::goal_kind_at_in(world, goal))
 }
 
 /// `EERustGoalCast(goal, kind)`: returns `goal` when it is of `kind`, else 0.
-pub(crate) fn goal_cast(goal: P, kind: u8) -> P {
-    if goal != 0 && ee_sim::units::goal_obj::goal_kind_at(goal) == kind {
+pub(crate) fn goal_cast(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P, kind: u8) -> P {
+    if goal != 0 && goal_kind(owner, goal) == kind {
         goal
     } else {
         0
@@ -1053,9 +1064,10 @@ pub(crate) fn goal_cast(goal: P, kind: u8) -> P {
 }
 
 /// Reads a location goal's 3D point (`ee_sim::units::rust_goal::GoalAction::Location`).
-pub(crate) fn goal_location(goal: P) -> ee_base::records::Ge3DPoint {
+pub(crate) fn goal_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> ee_base::records::Ge3DPoint {
     let mut pt = [0.0f32; 3];
-    ee_sim::units::goal_calls::ee_units_goal_point(
+    ee_sim::units::goal_calls::goal_point_in(
+        owner,
         ee_sim::units::rust_goal::GoalAction::Location,
         goal as u64,
         0,

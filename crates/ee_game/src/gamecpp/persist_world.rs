@@ -638,7 +638,7 @@ impl WorldHost for PwCtx<'_> {
         res
     }
     fn ghosts(&self) -> (Vec<u64>, usize) {
-        let (dead, simple) = gather_ghosts();
+        let (dead, simple) = gather_ghosts(self.owner());
         let complex = dead.len();
         (dead.into_iter().chain(simple).map(|u| u as u64).collect(), complex)
     }
@@ -696,7 +696,7 @@ fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>) {
 
 /// 0.262: the dead attackers the units hold, then (0.272, 0.275) the goals' resources, drop sites and attack targets
 /// out of the world: the complex ones first, then the simple ones.
-fn gather_ghosts() -> (Vec<P>, Vec<P>) {
+fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> (Vec<P>, Vec<P>) {
     let mut dead: Vec<P> = Vec::new();
     let mut simple: Vec<P> = Vec::new();
     let players = num_players();
@@ -719,10 +719,11 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
             let cx = crate::gamecpp::records::complex_of(u);
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) } else { 0 };
             for q in 0..queues {
-                let goals = super::goal_queue(cx, q as usize).len() as i64;
+                let goals = super::with_goal_queue(owner, cx, q as usize, |queue| queue.len()) as i64;
                 for g in 0..goals {
-                    let goal = super::goal_queue(cx, q as usize).goal(g as usize).unwrap_or(0) as P;
-                    let attack = super::goal_cast(goal, 2);
+                    let goal =
+                        super::with_goal_queue(owner, cx, q as usize, |queue| queue.goal(g as usize).unwrap_or(0)) as P;
+                    let attack = super::goal_cast(owner, goal, 2);
                     if attack != 0 {
                         add_held_ghost(
                             ee_sim::combat::goal_attack::ee_combat_attack_of(attack as u64).target as P,

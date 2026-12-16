@@ -299,8 +299,6 @@ pub(crate) fn sound_play(sound: P) {
 }
 
 /// `unit->mGoalQueues[queue].mGoals.back()` (the graphics host's queue reads: its size, then its last goal).
-pub(crate) fn queue_back(unit: P, queue: i64) -> P {
-    let q = super::goal_queue(unit, queue as usize);
-    let size = q.len();
-    q.goal(size - 1).unwrap_or(0) as P
+pub(crate) fn queue_back(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: P, queue: i64) -> P {
+    super::with_goal_queue(owner, unit, queue as usize, |q| q.goals.last().copied().unwrap_or(0) as P)
 }
