@@ -642,16 +642,9 @@ pub fn ee_gamecpp_world_remove_player(
     id: u32,
 ) {
     let w = w as P;
-    // TEST ONLY: the headless simulation keeps the idle local human in (platform/PlatSim.h; --no-human-defeat)
-    if !won && id as i32 == current(w) && owner.inspect(|arena| arena.shared.defeat_guard.prevent_local_defeat()) {
+    let Some(pl) = depart_player(owner, w, id, Some(won)) else {
         return;
-    }
-    let pl = player(w, id);
-    world_mark_out(w, id);
-    let reveal = !options(w).mIsScenarioGame || won;
-    let now =
-        if super::globals::get!(gPhysics).is_null() { 0 } else { super::records::g_physics_saved().mGameTime as u32 };
-    ee_sim::units::player_diplomacy::Departure::Finished { reveal, time: now }.record(owner, pl as u64, id);
+    };
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
@@ -1098,8 +1091,10 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         } else {
             super::app_direct_ops::pl_add_pending_units(owner, pl, false, true);
         }
-        let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
-        for dock in pb::apply_map_restrictions(&mut groups, pl as u64) {
+        let mut restrictions = pb::MapRestrictions::new(pl as u64);
+        while let std::ops::ControlFlow::Break(dock) =
+            owner.update(std::panic::Location::caller(), |world| restrictions.advance(world))
+        {
             #[cfg(not(test))]
             crate::screens::hud_shortcuts::live::dock(dock);
             #[cfg(test)]
@@ -1257,11 +1252,35 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
 
 /// EEWorld::RemoveDisconnectedPlayer: flagged disconnected (unless observing), off its teams, out, its slot freed.
 pub fn ee_gamecpp_world_remove_disconnected(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: *mut c_void, id: u32) {
-    let w = w as P;
-    let pl = player(w, id);
-    ee_sim::units::player_diplomacy::Departure::Disconnected.record(owner, pl as u64, id);
-    world_mark_out(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize, id);
-    prts(pl).mSlot = SLOT_NONE;
+    depart_player(owner, w as P, id, None);
+}
+
+/// Finish and disconnect use opposite orders for team and observer changes.
+/// Keep the guard, observer flag and slot changes on the same player records.
+fn depart_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P, id: u32, won: Option<bool>) -> Option<P> {
+    use ee_sim::units::player_diplomacy::Departure;
+    owner.update(|arena| {
+        // The headless simulation can keep the idle local human in the game.
+        if won == Some(false) && id as i32 == current(w) && arena.shared.defeat_guard.prevent_local_defeat() {
+            return None;
+        }
+        let pl = player(w, id);
+        if let Some(won) = won {
+            world_mark_out(arena, w, id);
+            let reveal = !options(w).mIsScenarioGame || won;
+            let time = if super::globals::get!(gPhysics).is_null() {
+                0
+            } else {
+                super::records::g_physics_saved().mGameTime as u32
+            };
+            Departure::Finished { reveal, time }.record(arena, pl as u64, id);
+        } else {
+            Departure::Disconnected.record(arena, pl as u64, id);
+            world_mark_out(arena, crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize, id);
+            arena.player_by_handle_mut(pl as u64).expect("disconnected player").rts.mSlot = SLOT_NONE;
+        }
+        Some(pl)
+    })
 }
 
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
@@ -1305,9 +1324,9 @@ pub fn ee_gamecpp_world_set_count(
 }
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).
-fn world_mark_out(w: P, id: u32) {
+fn world_mark_out(arena: &mut ee_sim::World, w: P, id: u32) {
     let entry = super::options_player_new();
-    prts(player(w, id)).mObserverMode = true;
+    arena.player_by_handle_mut(player(w, id) as u64).expect("departing player").rts.mObserverMode = true;
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     if id > 0 {
         let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);

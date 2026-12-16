@@ -136,16 +136,6 @@ pub(crate) fn own_unit_completed(owner: &dyn crate::world::game_hooks::GameWorld
 }
 
 #[cfg(not(test))]
-pub(crate) fn own_damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, attacker: i32, amount: i32) {
-    crate::units::player_body::damage_taken(
-        &mut crate::units::group_host::GameGroups::for_owner(owner),
-        p,
-        attacker as i64,
-        amount as i64,
-    );
-}
-
-#[cfg(not(test))]
 pub(crate) fn own_clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
     crate::units::player_body::clear(&mut crate::units::group_host::GameGroups::for_owner(owner), p);
 }
@@ -296,13 +286,14 @@ pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, u
 
 /// `DamageTaken(attacker, amount, unit)`.
 #[cfg(not(test))]
-pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, (attacker, amount): (i32, i32)) {
+pub(super) fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, hit: (u32, i32)) -> Option<u64> {
     use crate::units::cu_records::RecordQuery;
     let (p, kind) = UnitRecipient { pinned: None }.live_in(owner, unit);
     if kind == EeUnitsPlayerKindTag::Computer {
-        cp::damage_taken_in(owner, p, (attacker, amount), unit);
+        cp::damage_taken_in(owner, p, (hit.0 as i32, hit.1), unit);
+        None
     } else {
-        own_damage_taken(owner, p, attacker, amount);
+        Some(p)
     }
 }
 

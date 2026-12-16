@@ -119,34 +119,22 @@ pub enum Departure {
     Finished { reveal: bool, time: u32 },
 }
 
-struct LeaveTeam {
-    player: u64,
-    slot: u32,
-    reason: Departure,
-}
-impl PlayerMutation for LeaveTeam {
-    type Output = ();
-    fn apply_in(self, world: &mut crate::World) {
-        if matches!(self.reason, Departure::Disconnected) {
-            let player = world.player_by_handle_mut(self.player).expect("live disconnected player");
+impl Departure {
+    pub fn record(self, world: &mut crate::World, handle: u64, slot: u32) {
+        if matches!(self, Departure::Disconnected) {
+            let player = world.player_by_handle_mut(handle).expect("live disconnected player");
             if !player.rts.mObserverMode {
                 player.saved.mDisconnected = true;
             }
         }
-        crate::app::teams_ffi::remove_player_in(world, self.slot);
-        if let Departure::Finished { reveal, time } = self.reason {
-            let player = world.player_by_handle_mut(self.player).expect("live departing player");
+        crate::app::teams_ffi::remove_player_in(world, slot);
+        if let Departure::Finished { reveal, time } = self {
+            let player = world.player_by_handle_mut(handle).expect("live departing player");
             if reveal {
                 player.rts.mSeesAll = true;
             }
             player.statistics.mEndTime = time;
         }
-    }
-}
-
-impl Departure {
-    pub fn record(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, slot: u32) {
-        owner.update(|w| LeaveTeam { player, slot, reason: self }.apply_in(w))
     }
 }
 

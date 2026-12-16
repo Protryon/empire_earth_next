@@ -78,8 +78,7 @@ trait Combatant {
     fn remember_attacker(&mut self, target: Threat) -> bool;
     fn calculate(&mut self, points: i32, damage: i32) -> crate::combat::EeCombatHitPointsOut;
     fn badly_hurt(&mut self);
-    fn damage_taken(&mut self, player: u32, damage: i32);
-    fn attack_event(&mut self, attacker: u64, credit: Option<(u32, i32)>);
+    fn attack_event(&mut self, hit: Hit, damage: i32);
     fn damage_effect(&mut self, points: i32);
     fn impact(&mut self, sparks: bool);
     fn store_points(&mut self, points: i32, reset_timers: bool);
@@ -113,8 +112,7 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
         h.badly_hurt()
     }
     let points = result.hit_points;
-    h.damage_taken(hit.player, damage);
-    h.attack_event(hit.attacker, (hit.player > 0).then_some((hit.player, damage)));
+    h.attack_event(hit, damage);
     if points > 0 {
         h.damage_effect(points);
         h.impact(!tracers);
@@ -288,13 +286,8 @@ pub mod game {
                 unload.run(&mut crate::units::uc_body::game::Game::for_owner(self.owner));
             }
         }
-        fn damage_taken(&mut self, player: u32, damage: i32) {
-            crate::units::player_kind::damage_taken(self.owner, self.unit, (player as i32, damage));
-        }
-        fn attack_event(&mut self, attacker: u64, credit: Option<(u32, i32)>) {
-            let credit =
-                credit.and_then(|(slot, damage)| Some((crate::ids::PlayerId::new(u8::try_from(slot).ok()?)?, damage)));
-            crate::units::player_events::UnitAlert::Attack(attacker).post_with_credit(self.owner, self.unit, credit);
+        fn attack_event(&mut self, hit: Hit, damage: i32) {
+            crate::units::player_events::post_attack(self.owner, self.unit, hit.attacker, (hit.player, damage));
         }
         fn damage_effect(&mut self, points: i32) {
             let Some((effect, gate, input, trace)) = rec::with_unit_and_class_in(self.owner, self.unit, |w, u, c| {
