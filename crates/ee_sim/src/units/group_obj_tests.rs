@@ -1028,22 +1028,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_events(&mut self, _player: u64, owned: bool) {
         self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
     }
-    fn unit_class_count(&mut self) -> usize {
-        self.log.push("body class_count 0x0 0 0".to_owned());
-        self.answer("class_count") as usize
-    }
-    fn destroy_upgrade(&mut self, _player: u64, index: usize) {
-        self.log.push(format!("body upgrade_delete 0x0 {} 0", index));
-    }
-    fn upgrades_clear(&mut self, _player: u64) {
-        self.log.push("body upgrades_clear 0x0 0 0".to_owned());
-    }
-    fn tech_delete(&mut self, _player: u64) {
-        self.log.push("body tech_delete 0x0 0 0".to_owned());
-    }
-    fn tech_null(&mut self, _player: u64) {
-        self.log.push("body tech_null 0x0 0 0".to_owned());
-    }
     fn reset_controls_and_events(&mut self, player: u64) {
         for index in 0..crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
             self.log.push("body atc_new 0x0 0 0".to_owned());
@@ -1057,13 +1041,14 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.clear_events(player, true);
         self.log.push("record trade and buildings".to_string());
     }
-    fn atc_delete(&mut self, _player: u64, index: usize) {
-        self.log.push(format!("body atc_delete 0x0 {} 0", index));
-        self.log.push(format!("body atc_set 0x0 {} 0", index));
-    }
-    fn atc_repair(&mut self, _player: u64, index: usize) -> i32 {
-        self.log.push(format!("body atc_repair 0x0 {} 0", index));
-        self.answer("atc_repair") as i32
+    fn repair_traffic(&mut self, player: u64) -> crate::units::player_body::TrafficRepair {
+        let mut status = 0;
+        for index in 0..4 {
+            self.log.push(format!("body atc_repair 0x0 {} 0", index));
+            status = self.answer("atc_repair") as i32;
+        }
+        self.list_clear(player, PlayerList::LoadedIds, false);
+        crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player) >= 1 }
     }
     fn graphic_effect(&mut self, _: &Self::MediaOwner, id: i64) -> u64 {
         self.log.push(format!("body effect 0x0 {} 0", id));
@@ -1100,11 +1085,19 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push("body civ_points 0x0 0 0".to_owned());
         self.answer("civ_points") != 0
     }
-    fn recount_population(&mut self, _player: u64) {
+    fn restore_placements(&mut self, player: u64) {
+        for (source, destination) in
+            [(PlayerList::SiteIds, PlayerList::Sites), (PlayerList::WonderIds, PlayerList::Wonders)]
+        {
+            for id in self.body_lists.get(&source).cloned().unwrap_or_default() {
+                let unit = self.member_by_id(id as u32);
+                if unit != 0 && self.snapshot(unit).has_tile_node {
+                    self.list_op(player, destination, ListOp::Add(self.snapshot(unit).complex));
+                }
+            }
+            self.list_clear(player, source, false);
+        }
         self.log.push("body recount_population 0x0 0 0".to_owned());
-    }
-    fn recount_heroes(&mut self, _player: u64) {
-        self.log.push("body recount_heroes 0x0 0 0".to_owned());
     }
     fn herd_repair(&mut self, herd: u64, version: (u32, u32)) {
         self.log.push(format!("body herd_repair {:#x} {} {}", herd, version.0 as i32, version.1 as i32));
@@ -1183,22 +1176,15 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         Some(town)
     }
-    fn line_of_sight(&mut self, unit: u64) -> f32 {
+    fn pulse_unit(&mut self, unit: u64, sight: f32) {
         self.log.push(format!("body line_of_sight {:#x} 0 0", unit));
-        f32::from_bits(self.answer("line_of_sight") as u32)
-    }
-    fn complex_sight_off(&mut self, unit: u64) {
-        self.log.push(format!("body complex_sight_off {:#x} 0 0", unit));
-    }
-    fn set_sight(&mut self, unit: u64, value: Option<f32>) {
-        if let Some(value) = value {
-            self.log.push(format!("body set_sight {:#x} {} 0", unit, value.to_bits()));
-        } else {
-            self.log.push(format!("body sight_zero {:#x} 0 0", unit));
-        }
-    }
-    fn sight_on(&mut self, unit: u64) {
-        self.log.push(format!("body sight_on {:#x} 0 0", unit));
+        let delta = sight - f32::from_bits(self.answer("line_of_sight") as u32);
+        self.log.push(format!("body complex_sight_off {unit:#x} 0 0"));
+        self.log.push(format!("body set_sight {unit:#x} {} 0", delta.to_bits()));
+        self.log.push(format!("body sight_on {unit:#x} 0 0"));
+        self.log.push(format!("body complex_sight_off {unit:#x} 0 0"));
+        self.log.push(format!("body sight_zero {unit:#x} 0 0"));
+        self.log.push(format!("body sight_on {unit:#x} 0 0"));
     }
     fn is_local(&mut self, _player: u64) -> bool {
         self.log.push("body is_local 0x0 0 0".to_owned());
@@ -1291,9 +1277,11 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push("body stats_clear 0x0 0 0".to_owned());
         self.log.push("body stats_name 0x0 0 0".to_owned());
         self.log.push("body store_table 0x0 0 0".to_owned());
-        let size = self.unit_class_count();
+        self.log.push("body class_count 0x0 0 0".to_owned());
+        let size = self.answer("class_count") as usize;
         self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
-        for index in 0..self.unit_class_count() {
+        self.log.push("body class_count 0x0 0 0".to_owned());
+        for index in 0..self.answer("class_count") as usize {
             self.log.push(format!("body upgrade_new 0x0 {} 0", index));
         }
         self.log.push("body tech_new 0x0 0 0".to_owned());
@@ -1311,7 +1299,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_off_map(&mut self, _: u64) {
         self.log.push("clear off map".to_string());
     }
-    fn repair_off_map(&mut self, player: u64, legacy: bool) {
+    fn finish_unit_repair(&mut self, player: u64, legacy: bool) {
         if legacy {
             let mut unit = self.next_player_unit(player, 0);
             while unit != 0 {
@@ -1323,6 +1311,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
         } else {
             self.log.push("repair off map".to_string());
         }
+        self.log.push("body recount_heroes 0x0 0 0".to_owned());
     }
     fn patrol_repair(&mut self, group: u64) {
         self.log.push(format!("patrol repair {group:#x}"));
