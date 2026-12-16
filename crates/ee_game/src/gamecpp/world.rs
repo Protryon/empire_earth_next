@@ -766,7 +766,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     }
     super::stats_history::with(|s| s.reset());
     // SAFETY: the state's lock, made by its constructor
-    super::ts_lock(sf(st).mLock as P).read_lock(&ee_base::ts::PlatHost);
+    super::ts_lock(sf(st).mLock as P).read_lock();
     crate::screens::ui_objects::ui_set_load_progress(0.5);
     super::options::ee_gamecpp_options_assign(
         owner,
@@ -944,7 +944,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         super::calamity_objects::calamity_restore(owner, environment, major, minor, list);
     }
     progress(26);
-    super::ts_lock(sf(st).mLock as P).read_unlock(&ee_base::ts::PlatHost);
+    super::ts_lock(sf(st).mLock as P).read_unlock();
     super::music_io::request_intensity(1);
     #[cfg(not(test))]
     super::music_io::request_start();

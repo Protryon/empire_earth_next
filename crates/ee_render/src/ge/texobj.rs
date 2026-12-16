@@ -106,13 +106,17 @@ pub(crate) unsafe fn direct_op(owner: *mut c_void, op: EeGeManOp, obj: usize, a:
         return None;
     }
     use crate::ge::cppobj;
-    use ee_base::ts::{ee_ts_section_enter, ee_ts_section_free, ee_ts_section_leave, ee_ts_section_new, EeTsSection};
+    use ee_base::ts::ReentrantMutex;
     match op {
-        EeGeManOp::LockCreate => *(a as *mut usize) = ee_ts_section_new() as usize,
+        EeGeManOp::LockCreate => *(a as *mut usize) = Box::into_raw(Box::new(ReentrantMutex::new())) as usize,
         EeGeManOp::LockVerify => {}
-        EeGeManOp::LockDestroy => ee_ts_section_free(obj as *mut EeTsSection),
-        EeGeManOp::LockEnter => ee_ts_section_enter(obj as *const EeTsSection),
-        EeGeManOp::LockLeave => ee_ts_section_leave(obj as *const EeTsSection),
+        EeGeManOp::LockDestroy => {
+            if obj != 0 {
+                drop(Box::from_raw(obj as *mut ReentrantMutex));
+            }
+        }
+        EeGeManOp::LockEnter => (*(obj as *const ReentrantMutex)).enter(),
+        EeGeManOp::LockLeave => (*(obj as *const ReentrantMutex)).leave(),
         EeGeManOp::PathReference => cppobj::reference(obj),
         EeGeManOp::PathDereference | EeGeManOp::BaseDereference => cppobj::release(obj),
         EeGeManOp::DumpText => {

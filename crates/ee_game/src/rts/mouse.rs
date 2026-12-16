@@ -488,7 +488,7 @@ pub(crate) fn update_direct(mouse: usize) {
 }
 
 #[cfg(not(test))]
-fn section_ref(s: *mut c_void) -> &'static ee_base::ts::EeTsSection {
+fn section_ref(s: *mut c_void) -> &'static ee_base::ts::ReentrantMutex {
     crate::gamecpp::records::at_head_mut(s as usize, 0)
 }
 
@@ -496,7 +496,7 @@ fn section_ref(s: *mut c_void) -> &'static ee_base::ts::EeTsSection {
 pub(crate) fn begin_frame_direct(mouse: usize) {
     let mut host = ee_base::shim::ShimFfi;
     let lock = mf(&mut host, mouse).mRenderLock;
-    section_ref(lock.cast()).enter(&ee_base::ts::PlatHost);
+    section_ref(lock.cast()).enter();
     let f = mf(&mut host, mouse);
     let shift = f.signals.shift_mode();
     let mut surfaces = &super::ge_direct::MOUSE_SURFACES;
@@ -508,7 +508,7 @@ pub(crate) fn end_frame_direct(mouse: usize) {
     let f = mf(&mut ee_base::shim::ShimFfi, mouse);
     let mut surfaces = &super::ge_direct::MOUSE_SURFACES;
     f.mFrame.end(&mut surfaces);
-    section_ref(f.mRenderLock.cast()).leave(&ee_base::ts::PlatHost);
+    section_ref(f.mRenderLock.cast()).leave();
 }
 
 #[cfg(not(test))]

@@ -501,7 +501,7 @@ pub(crate) fn delete_game_options(ptr: usize) {
     let mut opts = super::take_boxed::<GameOptionsM>(ptr);
     let lock = opts.mLock as usize;
     if lock != 0 {
-        super::take_boxed::<ee_base::ts::EeTsLock>(lock).destroy(&ee_base::ts::PlatHost);
+        drop(super::take_boxed::<ee_base::ts::ReadWriteLock>(lock));
     }
     super::wstr::free_wide(&mut opts.mCampaignName);
     super::wstr::free_wide(&mut opts.mScenarioName);

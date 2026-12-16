@@ -103,7 +103,7 @@ pub fn post(message: u32, first: usize) {
     #[cfg(not(test))]
     {
         let graphics = crate::gamecpp::globals::get!(gGraphics) as usize;
-        super::graphics::post_direct(graphics, message, (first, 0));
+        let _ = super::graphics::post_direct(graphics, message, (first, 0));
     }
     #[cfg(test)]
     let _ = (message, first);

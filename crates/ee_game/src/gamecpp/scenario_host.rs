@@ -60,7 +60,7 @@ pub(crate) fn camera_move_to(
 pub(crate) fn graphics_post(msg: u32, value: usize) {
     let gfx = g::get!(gGraphics) as usize;
     if gfx != 0 {
-        crate::rts::graphics::post_direct(gfx, msg, (value, 0));
+        let _ = crate::rts::graphics::post_direct(gfx, msg, (value, 0));
     }
 }
 

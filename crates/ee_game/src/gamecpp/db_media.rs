@@ -162,11 +162,11 @@ pub(super) fn read_records(
 }
 
 fn lock_enter(lock: *mut c_void) {
-    super::records::at_head_mut::<ee_base::ts::EeTsSection>(lock as P, 0).enter(&ee_base::ts::PlatHost);
+    super::records::at_head_mut::<ee_base::ts::ReentrantMutex>(lock as P, 0).enter();
 }
 
 fn lock_leave(lock: *mut c_void) {
-    super::records::at_head_mut::<ee_base::ts::EeTsSection>(lock as P, 0).leave(&ee_base::ts::PlatHost);
+    super::records::at_head_mut::<ee_base::ts::ReentrantMutex>(lock as P, 0).leave();
 }
 
 fn lock_sleep() {
@@ -175,8 +175,8 @@ fn lock_sleep() {
 
 /// The terrains' and buttons' lock (was EEDataTextFile.cpp's `sDatabaseLock`), made on first use and kept.
 fn tables_lock() -> *mut c_void {
-    static LOCK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *LOCK.get_or_init(|| ee_base::ts::ee_ts_section_new() as usize) as *mut c_void
+    static LOCK: ee_base::ts::ReentrantMutex = ee_base::ts::ReentrantMutex::new();
+    std::ptr::from_ref(&LOCK).cast_mut().cast()
 }
 
 /// The tables' lock as the use count's lock.

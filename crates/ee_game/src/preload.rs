@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 
-use ee_base::ts::{EeTsThread, PlatHost, ScopedEvent, SCHEDULER};
+use ee_base::ts::{Event, MessageThread, SCHEDULER};
 use ee_base::util::fp;
 
 use crate::gamecpp::globals;
@@ -23,12 +23,9 @@ struct Dispatch<'a> {
 
 pub(crate) fn shutdown(preload: &PreloadQueue) {
     if let Some(loader) = preload.shutdown() {
-        loader.done.wait(&PlatHost, WAIT_INFINITE);
+        loader.done.wait();
     }
 }
-
-/// `kTSWaitInfinite` (`PLAT_WAIT_INFINITE`)
-const WAIT_INFINITE: u32 = 0xffff_ffff;
 
 /// The load's texts (ee/EEStringIDs.h): IDS_LOADING_GLOBAL_MEDIA, IDS_POPULATING_WORLD, IDS_LOADING_COMPLETE,
 /// IDS_WAITING_FOR_PLAYERS.
@@ -171,7 +168,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
         }
         MESSAGE_QUEUE_DONE => {
             if let Some(loader) = dispatch.queue.current() {
-                loader.queue_done.set(&PlatHost);
+                loader.queue_done.set();
             }
         }
         _ => {}
@@ -182,15 +179,15 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
 /// the host; on failure the game exits and shows the error.
 fn load_game(
     owner: &'static crate::sim_world::WorldCell,
-    thread: &EeTsThread,
+    thread: &MessageThread,
     skip_game_media: bool,
     clear_world: bool,
 ) {
     let error = crate::gamecpp::wstr::WStr::new();
     let options = crate::gamecpp::global_objects::copy_lobby_options(owner);
     let options = crate::gamecpp::OwnedPtr::new(options, crate::gamecpp::global_objects::delete_game_options);
-    let priority = thread.priority(&PlatHost);
-    thread.set_priority(&PlatHost, PRIORITY_ABOVE_NORMAL);
+    let priority = thread.priority();
+    thread.set_priority(PRIORITY_ABOVE_NORMAL);
     // TEST ONLY: the fixture's start hold (the loading screen as it opens: no progress, no status yet)
     #[cfg(feature = "test_profile")]
     crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Start);
@@ -276,7 +273,7 @@ fn load_game(
             true,
         );
     }
-    thread.set_priority(&PlatHost, priority);
+    thread.set_priority(priority);
     drop(error);
     drop(options);
 }
@@ -303,11 +300,10 @@ fn queue_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parame
 }
 
 /// One `Receive` of the thread: its result, the message and the two parameters.
-fn receive(thread: &EeTsThread) -> (i64, u32, usize, usize) {
-    let (result, taken) = thread.receive(&PlatHost, &SCHEDULER);
-    match taken {
-        Some(m) => (result as i64, m.message, m.parameter1 as usize, m.parameter2 as usize),
-        None => (result as i64, 0, 0, 0),
+fn receive(thread: &MessageThread) -> (i64, u32, usize, usize) {
+    match thread.receive(&SCHEDULER) {
+        Ok(m) => (0, m.message, m.first, m.second),
+        Err(_) => (3, 0, 0, 0),
     }
 }
 
@@ -315,7 +311,7 @@ fn receive(thread: &EeTsThread) -> (i64, u32, usize, usize) {
 fn ee_preload_main(dispatch: Dispatch<'_>) {
     let Some(loader) = dispatch.queue.current() else { return };
     receive(&loader.thread);
-    loader.created.set(&PlatHost);
+    loader.created.set();
     fp::ee_util_fp_set_precision(FP_PRECISION_53);
     while !state().quit {
         loop {
@@ -339,7 +335,7 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
             }
         }
     }
-    loader.done.set(&PlatHost);
+    loader.done.set();
 }
 
 pub fn ee_preload_start_queueing() {
@@ -354,29 +350,15 @@ pub fn ee_preload_construct(
     priority: i32,
 ) -> *mut c_void {
     let verify = |ok: bool, line: i64| crate::gamecpp::gameops_direct::verify(0, &[i64::from(ok), line], &[]);
-    let event = |line| {
-        let event = ScopedEvent::create(true);
-        verify(event.is_ok(), line);
-        event
-    };
-    let Ok(created) = event(55) else { return null_mut() };
-    let Ok(done) = event(56) else { return null_mut() };
-    let Ok(queue_done) = event(57) else { return null_mut() };
+    let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));
     ee_preload_reset();
     let loader = shared.preload.start(|| {
         let session = shared.clone();
-        let (raw, made) = SCHEDULER.create_closure_thread(
-            &PlatHost,
-            Box::new(move || {
+        let thread = SCHEDULER
+            .spawn(0, move || {
                 ee_preload_main(Dispatch { owner, queue: &session.preload });
-            }),
-            0,
-            false,
-        );
-        if made != 0 {
-            return Err(());
-        }
-        let thread = SCHEDULER.lookup(raw).expect("registered preloader");
+            })
+            .map_err(|_| ())?;
         Ok(Worker { thread, created, done, queue_done })
     });
     let loader = match loader {
@@ -386,13 +368,13 @@ pub fn ee_preload_construct(
             return null_mut();
         }
     };
-    verify(loader.thread.set_priority(&PlatHost, priority) == 0, 66);
-    loader.created.wait(&PlatHost, WAIT_INFINITE);
+    loader.thread.set_priority(priority);
+    loader.created.wait();
     let name: &ee_base::ustring::EeUStringObj = crate::gamecpp::records::at_head_mut(
         core::ptr::addr_of!(crate::gamecpp::global_objects::gDataPreLoadingThreadName) as usize,
         0,
     );
-    loader.thread.set_name(name.bytes());
+    loader.thread.set_name(&String::from_utf8_lossy(name.bytes()));
     Arc::as_ptr(&loader).cast_mut().cast()
 }
 
@@ -401,7 +383,7 @@ pub fn ee_preload_destruct(preload: &PreloadQueue, p: *mut c_void) {
     let old = preload.remove(p as usize);
     if let Some(loader) = old {
         ee_preload_reset();
-        SCHEDULER.destroy_thread(&PlatHost, Arc::as_ptr(&loader.thread).cast_mut());
+        let _ = SCHEDULER.unregister(Arc::as_ptr(&loader.thread));
     }
 }
 
@@ -421,7 +403,7 @@ pub fn ee_preload_wait_for_queue(p: *mut c_void) -> i64 {
     let session = crate::sim_world::shared();
     let Some(loader) = session.preload.current().filter(|loader| Arc::as_ptr(loader).cast_mut().cast::<c_void>() == p)
     else {
-        return ee_base::ts::EE_TS_NOT_FOUND as i64;
+        return i64::from(ee_sim::world::preload::POST_NOT_FOUND);
     };
     let (reads, writes) = crate::sim_world::held_depths();
     let suspend_write = writes > 0 && reads == 0;
@@ -432,8 +414,8 @@ pub fn ee_preload_wait_for_queue(p: *mut c_void) -> i64 {
     let result = i64::from(session.preload.barrier(&loader));
     if result == 0 {
         let ev = &loader.queue_done;
-        ev.wait(&PlatHost, WAIT_INFINITE);
-        ev.clear(&PlatHost);
+        ev.wait();
+        ev.reset();
     }
     if suspend_write {
         crate::sim_world::write_lock();
@@ -447,7 +429,7 @@ mod tests {
 
     #[test]
     fn queue_wait_rejects_a_missing_worker_before_releasing_any_locks() {
-        assert_eq!(ee_preload_wait_for_queue(null_mut()), ee_base::ts::EE_TS_NOT_FOUND as i64);
+        assert_eq!(ee_preload_wait_for_queue(null_mut()), i64::from(ee_sim::world::preload::POST_NOT_FOUND));
     }
 
     #[test]

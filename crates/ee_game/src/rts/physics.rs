@@ -20,8 +20,8 @@ use ee_base::shim::ShimOut;
 
 use crate::rts::{EeCxxRtsGraphics, EeCxxTimeTimer};
 use crate::sim_world::WorldScope;
-use ee_base::ts::safe::OwnedSection;
-use ee_base::ts::{EeTsEvent, EeTsThread};
+use ee_base::ts::ReentrantMutex;
+use ee_base::ts::{Event, MessageThread};
 use std::sync::Arc;
 
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class.
@@ -52,14 +52,14 @@ pub struct EeRtsPhysicsFields {
     /// the ctor's graphics (the loop sets its `mRenderNow`)
     pub mGraphics: *mut EeCxxRtsGraphics,
     /// `CreateThread(this->mThread, RTSPhysics::Main, this)` (the game posts 0x502/0x503 through it)
-    pub mThread: Option<Arc<EeTsThread>>,
-    pub mThreadCreated: Option<Box<EeTsEvent>>,
-    pub mStartThreadMainLoop: Option<Box<EeTsEvent>>,
-    pub mThreadDone: Option<Box<EeTsEvent>>,
-    pub mTimerTick: Option<Box<EeTsEvent>>,
+    pub mThread: Option<Arc<MessageThread>>,
+    pub mThreadCreated: Option<Arc<Event>>,
+    pub mStartThreadMainLoop: Option<Arc<Event>>,
+    pub mThreadDone: Option<Arc<Event>>,
+    pub mTimerTick: Option<Arc<Event>>,
     /// the ctor's timer
     pub mTimer: *mut EeCxxTimeTimer,
-    pub mServerMessageQueueLock: Option<Arc<OwnedSection>>,
+    pub mServerMessageQueueLock: Option<Arc<ReentrantMutex>>,
 }
 
 impl EeRtsPhysicsFields {
@@ -233,18 +233,18 @@ pub(crate) mod rust {
 /// The platform's calls (the Rust Thread System, Time Manager and simulation flags), a trait so that the tests can
 /// stand in for them.
 pub trait PhysicsPlat {
-    fn event_new(&mut self, slot: &mut Option<Box<EeTsEvent>>, manual: bool) -> i32;
-    fn event_free(&mut self, event: Option<Box<EeTsEvent>>);
-    fn event_set(&mut self, event: Option<&EeTsEvent>);
-    fn event_clear(&mut self, event: Option<&EeTsEvent>);
-    fn event_wait(&mut self, event: Option<&EeTsEvent>, timeout: u32) -> i32;
-    fn thread_new(&mut self, slot: &mut Option<Arc<EeTsThread>>, parameter: usize) -> i32;
-    fn thread_free(&mut self, thread: Option<Arc<EeTsThread>>);
-    fn thread_set_priority(&mut self, thread: Option<&EeTsThread>, priority: i32) -> i32;
-    fn thread_set_name(&mut self, thread: Option<&EeTsThread>, name: &[u8]);
+    fn event_new(&mut self, slot: &mut Option<Arc<Event>>, manual: bool) -> i32;
+    fn event_free(&mut self, event: Option<Arc<Event>>);
+    fn event_set(&mut self, event: Option<&Event>);
+    fn event_clear(&mut self, event: Option<&Event>);
+    fn event_wait(&mut self, event: Option<&Event>, timeout: u32) -> i32;
+    fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, parameter: usize) -> i32;
+    fn thread_free(&mut self, thread: Option<Arc<MessageThread>>);
+    fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: i32) -> i32;
+    fn thread_set_name(&mut self, thread: Option<&MessageThread>, name: &[u8]);
     fn thread_receive(
         &mut self,
-        thread: Option<&EeTsThread>,
+        thread: Option<&MessageThread>,
         message: &mut u32,
         first: &mut usize,
         second: &mut usize,
@@ -253,7 +253,7 @@ pub trait PhysicsPlat {
     fn timer_start(&mut self, timer: *mut c_void) -> i32;
     fn timer_set_interval(&mut self, timer: *mut c_void, interval: u32);
     fn timer_set_type(&mut self, timer: *mut c_void, kind: u32);
-    fn timer_set_event(&mut self, timer: *mut c_void, event: Option<&EeTsEvent>);
+    fn timer_set_event(&mut self, timer: *mut c_void, event: Option<&Arc<Event>>);
     fn fp_precision53(&mut self);
     fn fp_check53(&mut self);
     fn time(&mut self) -> u32;
@@ -268,6 +268,12 @@ pub trait PhysicsPlat {
 const OK: i32 = 0;
 /// `TSEvent::Wait`'s timeout.
 const WAIT_TIMEOUT: i32 = 0x11;
+/// A thread that could not be started.
+#[cfg(not(test))]
+const THREAD_NOT_CREATED: i32 = 1;
+/// `TSThread::Receive` with nothing counted.
+#[cfg(not(test))]
+const RECEIVE_NOTHING: i32 = 3;
 /// `kThreadMessageQuit`.
 const MESSAGE_QUIT: u32 = 0x401;
 /// `kFPPrecision53`'s `_PC_53`.
@@ -356,7 +362,7 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     let t = c.timer(physics);
     p.timer_stop(t);
     p.timer_set_type(t, 1);
-    p.timer_set_event(t, pf(c, physics).mTimerTick.as_deref());
+    p.timer_set_event(t, pf(c, physics).mTimerTick.as_ref());
     let interval = pf(c, physics).mTimerInterval;
     p.timer_set_interval(t, interval);
     pf(c, physics).mSlowPlayback = true;
@@ -368,7 +374,7 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     p.event_wait(pf(c, physics).mThreadCreated.as_deref(), u32::MAX);
     p.thread_set_name(thread.as_deref(), b"Physics");
     let lock = &mut pf(c, physics).mServerMessageQueueLock;
-    *lock = Some(Arc::new(OwnedSection::default()));
+    *lock = Some(Arc::new(ReentrantMutex::new()));
     p.verify(lock.is_some(), 91, b"TSScheduler::CreateCriticalSection(this->mServerMessageQueueLock) == keseOK");
 }
 
@@ -667,64 +673,69 @@ pub struct Plat;
 
 #[cfg(not(test))]
 impl PhysicsPlat for Plat {
-    fn event_new(&mut self, slot: &mut Option<Box<EeTsEvent>>, manual: bool) -> i32 {
-        match ee_base::ts::EeTsEvent::create(&ee_base::ts::PlatHost, manual) {
-            Ok(ev) => {
-                *slot = Some(ev);
-                OK
-            }
-            Err(code) => code,
+    fn event_new(&mut self, slot: &mut Option<Arc<Event>>, manual: bool) -> i32 {
+        *slot = Some(Arc::new(Event::new(manual)));
+        OK
+    }
+    fn event_free(&mut self, event: Option<Arc<Event>>) {
+        drop(event);
+    }
+    fn event_set(&mut self, event: Option<&Event>) {
+        event.expect("constructed physics event").set();
+    }
+    fn event_clear(&mut self, event: Option<&Event>) {
+        event.expect("constructed physics event").reset();
+    }
+    fn event_wait(&mut self, event: Option<&Event>, timeout: u32) -> i32 {
+        if event.expect("constructed physics event").wait_timeout(timeout) {
+            OK
+        } else {
+            WAIT_TIMEOUT
         }
     }
-    fn event_free(&mut self, event: Option<Box<EeTsEvent>>) {
-        if let Some(event) = event {
-            event.destroy(&ee_base::ts::PlatHost);
-        }
-    }
-    fn event_set(&mut self, event: Option<&EeTsEvent>) {
-        event.expect("constructed physics event").set(&ee_base::ts::PlatHost);
-    }
-    fn event_clear(&mut self, event: Option<&EeTsEvent>) {
-        event.expect("constructed physics event").clear(&ee_base::ts::PlatHost);
-    }
-    fn event_wait(&mut self, event: Option<&EeTsEvent>, timeout: u32) -> i32 {
-        event.expect("constructed physics event").wait(&ee_base::ts::PlatHost, timeout)
-    }
-    fn thread_new(&mut self, slot: &mut Option<Arc<EeTsThread>>, parameter: usize) -> i32 {
-        ee_base::ts::SCHEDULER.create_owned_rust_thread_into(
-            &ee_base::ts::PlatHost,
-            slot,
-            ee_rts_physics_main,
-            parameter as *mut c_void,
+    fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, parameter: usize) -> i32 {
+        let spawned = ee_base::ts::SCHEDULER.spawn_with(
             0,
-            false,
-        )
-    }
-    fn thread_free(&mut self, thread: Option<Arc<EeTsThread>>) {
-        if let Some(thread) = thread {
-            ee_base::ts::SCHEDULER.destroy_thread(&ee_base::ts::PlatHost, Arc::as_ptr(&thread).cast_mut());
+            |thread| *slot = Some(Arc::clone(thread)),
+            move || {
+                ee_rts_physics_main(parameter as *mut c_void);
+            },
+        );
+        if spawned.is_ok() {
+            OK
+        } else {
+            *slot = None;
+            THREAD_NOT_CREATED
         }
     }
-    fn thread_set_priority(&mut self, thread: Option<&EeTsThread>, priority: i32) -> i32 {
-        thread.expect("live physics thread").set_priority(&ee_base::ts::PlatHost, priority)
+    fn thread_free(&mut self, thread: Option<Arc<MessageThread>>) {
+        if let Some(thread) = thread {
+            let _ = ee_base::ts::SCHEDULER.unregister(Arc::as_ptr(&thread));
+        }
     }
-    fn thread_set_name(&mut self, thread: Option<&EeTsThread>, name: &[u8]) {
-        thread.expect("live physics thread").set_name(name);
+    fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: i32) -> i32 {
+        thread.expect("live physics thread").set_priority(priority);
+        OK
+    }
+    fn thread_set_name(&mut self, thread: Option<&MessageThread>, name: &[u8]) {
+        thread.expect("live physics thread").set_name(&String::from_utf8_lossy(name));
     }
     fn thread_receive(
         &mut self,
-        thread: Option<&EeTsThread>,
+        thread: Option<&MessageThread>,
         message: &mut u32,
         first: &mut usize,
         second: &mut usize,
     ) -> i32 {
-        let (r, taken) = thread.expect("live physics thread").receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
-        if let Some(m) = taken {
-            *message = m.message;
-            *first = m.parameter1 as usize;
-            *second = m.parameter2 as usize;
+        match thread.expect("live physics thread").receive(&ee_base::ts::SCHEDULER) {
+            Ok(m) => {
+                *message = m.message;
+                *first = m.first;
+                *second = m.second;
+                OK
+            }
+            Err(_) => RECEIVE_NOTHING,
         }
-        r
     }
     fn timer_stop(&mut self, timer: *mut c_void) {
         ee_base::time::timer_stop(ee_base::time::TimerId(timer as usize));
@@ -738,9 +749,8 @@ impl PhysicsPlat for Plat {
     fn timer_set_type(&mut self, timer: *mut c_void, kind: u32) {
         ee_base::time::timer_set_type(ee_base::time::TimerId(timer as usize), kind);
     }
-    fn timer_set_event(&mut self, timer: *mut c_void, event: Option<&EeTsEvent>) {
-        let handle = event.map_or(core::ptr::null_mut(), EeTsEvent::handle);
-        ee_base::time::timer_set_event(ee_base::time::TimerId(timer as usize), handle.cast());
+    fn timer_set_event(&mut self, timer: *mut c_void, event: Option<&Arc<Event>>) {
+        ee_base::time::timer_set_event(ee_base::time::TimerId(timer as usize), event.cloned());
     }
     fn fp_precision53(&mut self) {
         ee_base::util::ee_util_fp_set_precision(FP_PRECISION_53);
@@ -852,21 +862,21 @@ mod tests {
         }
     }
     impl PhysicsPlat for FakePlat<'_> {
-        fn event_new(&mut self, slot: &mut Option<Box<EeTsEvent>>, manual: bool) -> i32 {
+        fn event_new(&mut self, slot: &mut Option<Arc<Event>>, manual: bool) -> i32 {
             self.note(format!("event_new({manual})"));
             *slot = None;
             0
         }
-        fn event_free(&mut self, _e: Option<Box<EeTsEvent>>) {
+        fn event_free(&mut self, _e: Option<Arc<Event>>) {
             self.note("event_free".into());
         }
-        fn event_set(&mut self, _e: Option<&EeTsEvent>) {
+        fn event_set(&mut self, _e: Option<&Event>) {
             self.note("event_set".into());
         }
-        fn event_clear(&mut self, _e: Option<&EeTsEvent>) {
+        fn event_clear(&mut self, _e: Option<&Event>) {
             self.note("event_clear".into());
         }
-        fn event_wait(&mut self, _e: Option<&EeTsEvent>, t: u32) -> i32 {
+        fn event_wait(&mut self, _e: Option<&Event>, t: u32) -> i32 {
             self.note(format!("event_wait({t})"));
             if self.waits.is_empty() {
                 0
@@ -874,23 +884,23 @@ mod tests {
                 self.waits.remove(0)
             }
         }
-        fn thread_new(&mut self, slot: &mut Option<Arc<EeTsThread>>, _p: usize) -> i32 {
+        fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, _p: usize) -> i32 {
             self.note("thread_new".into());
             *slot = None;
             0
         }
-        fn thread_free(&mut self, _t: Option<Arc<EeTsThread>>) {
+        fn thread_free(&mut self, _t: Option<Arc<MessageThread>>) {
             self.note("thread_free".into());
         }
-        fn thread_set_priority(&mut self, _t: Option<&EeTsThread>, p: i32) -> i32 {
+        fn thread_set_priority(&mut self, _t: Option<&MessageThread>, p: i32) -> i32 {
             self.note(format!("priority({p})"));
             0
         }
-        fn thread_set_name(&mut self, _t: Option<&EeTsThread>, name: &[u8]) {
+        fn thread_set_name(&mut self, _t: Option<&MessageThread>, name: &[u8]) {
             assert_eq!(name, b"Physics");
             self.note("name".into());
         }
-        fn thread_receive(&mut self, _t: Option<&EeTsThread>, m: &mut u32, _a: &mut usize, _b: &mut usize) -> i32 {
+        fn thread_receive(&mut self, _t: Option<&MessageThread>, m: &mut u32, _a: &mut usize, _b: &mut usize) -> i32 {
             let (r, msg) = if self.receives.is_empty() { (1, 0) } else { self.receives.remove(0) };
             *m = msg;
             r
@@ -908,7 +918,7 @@ mod tests {
         fn timer_set_type(&mut self, _t: *mut c_void, k: u32) {
             self.note(format!("timer_type({k})"));
         }
-        fn timer_set_event(&mut self, _t: *mut c_void, _e: Option<&EeTsEvent>) {
+        fn timer_set_event(&mut self, _t: *mut c_void, _e: Option<&Arc<Event>>) {
             self.note("timer_event".into());
         }
         fn fp_precision53(&mut self) {}
@@ -1052,7 +1062,7 @@ mod tests {
     #[test]
     fn completing_a_tick_after_a_ui_reset_leaves_zero_debt() {
         use core::mem::offset_of;
-        assert_eq!(core::mem::size_of::<Option<Box<EeTsEvent>>>(), core::mem::size_of::<usize>());
+        assert_eq!(core::mem::size_of::<Option<Arc<Event>>>(), core::mem::size_of::<usize>());
         assert_eq!(offset_of!(EeRtsPhysicsFields, mTicksOwed), 24);
         assert_eq!(offset_of!(EeRtsPhysicsFields, mStopThread), 32);
         assert_eq!(offset_of!(EeRtsPhysicsFields, mSlowPlayback), 33);

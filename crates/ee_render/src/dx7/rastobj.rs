@@ -219,7 +219,7 @@ impl EeDx7Rasterizer {
         if !cfg!(test) {
             use crate::ge::cppobj;
             use crate::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_stage, EeGeTexVal};
-            use ee_base::ts::{ee_ts_section_enter, ee_ts_section_leave, EeTsSection};
+            use ee_base::ts::ReentrantMutex;
             let texture = || cppobj::counted::<crate::ge::texobj_tex::EeGeTexture>(obj as usize);
             match op {
                 EeDx7RastOp::TextureReference | EeDx7RastOp::SurfaceReference => {
@@ -239,11 +239,11 @@ impl EeDx7Rasterizer {
                     return 0;
                 }
                 EeDx7RastOp::LockEnter => {
-                    ee_ts_section_enter(obj.cast::<EeTsSection>());
+                    (*obj.cast::<ReentrantMutex>()).enter();
                     return 0;
                 }
                 EeDx7RastOp::LockLeave => {
-                    ee_ts_section_leave(obj.cast::<EeTsSection>());
+                    (*obj.cast::<ReentrantMutex>()).leave();
                     return 0;
                 }
                 EeDx7RastOp::ScreenNew => {
