@@ -263,9 +263,9 @@ fn convert_target<H: ConversionHost + ?Sized>(
     hide_conversion(s.h, class, unit);
     let converted = convert(s.h, target);
     let stats = s.h.stats(converted);
-    if s.h.area_conversion(unit) {
+    if let Some(radius) = s.h.area_conversion_radius(unit) {
         let location = s.h.physical_position(converted);
-        let near = s.h.nearby(location);
+        let near = s.h.nearby(location, radius);
         for &other in near.iter().rev() {
             let complex = s.h.complex_handle(other);
             if complex != 0 && s.h.seen(unit, other) && can_convert(s.h, unit, complex).0 {
@@ -396,8 +396,8 @@ trait ConversionHost: UcHost {
     fn available(&self, target: u64) -> bool;
     fn owner(&self, unit: u64) -> u64;
     fn stats(&self, unit: u64) -> u64;
-    fn area_conversion(&self, unit: u64) -> bool;
-    fn nearby(&self, at: [f32; 3]) -> Vec<u64>;
+    fn area_conversion_radius(&self, unit: u64) -> Option<f32>;
+    fn nearby(&self, at: [f32; 3], radius: f32) -> Vec<u64>;
     fn seen(&self, unit: u64, other: u64) -> bool;
     fn started(&self, unit: u64) -> bool;
     fn conversion_sound(&self, unit: u64, source: ConversionSource) -> Option<crate::units::audio::Cue>;
@@ -802,13 +802,18 @@ pub mod game {
                 })
                 .unwrap_or_default()
         }
-        fn area_conversion(&self, unit: u64) -> bool {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| Some(t.view()?.player()?.player().fields.mAreaConversion))
-                .unwrap_or(false)
+        fn area_conversion_radius(&self, unit: u64) -> Option<f32> {
+            use ee_data::world_constants::EEWorldConstant;
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.records.owner, |t| {
+                t.view()?
+                    .player()?
+                    .player()
+                    .fields
+                    .mAreaConversion
+                    .then(|| t.world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue)
+            })
         }
-        fn nearby(&self, at: [f32; 3]) -> Vec<u64> {
-            let radius = ee_data::tables::ee_data_world_entry(35).mFloatValue;
+        fn nearby(&self, at: [f32; 3], radius: f32) -> Vec<u64> {
             crate::units::uu_ffi::units_near_in(self.records.owner, at, radius)
         }
         fn seen(&self, unit: u64, other: u64) -> bool {

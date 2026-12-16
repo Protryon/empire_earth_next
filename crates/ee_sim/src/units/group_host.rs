@@ -37,7 +37,6 @@ mod live {
     use crate::units::group_obj::{self as go, EeUnitsPlayerGroups, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
     use crate::units::group_obj::{EeUnitsGroup, PathWaits, SavedPaths};
-    use crate::units::player::PlayerMutation;
     #[cfg(not(test))]
     use crate::units::save_prim::{Primitive, SaveIo};
     use crate::world::{UnitView, WorldView};
@@ -208,13 +207,12 @@ mod live {
                 self.world_owner().update(f)
             }
             fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> go::AddedMember {
-                let speeds = update_speeds.then(|| GroupSpeeds::new(group));
-                    self.world_owner().update(|world| {
-                        let mut step = crate::units::step::UnitStep::for_tick(world, unit);
-                        let member = go::GroupRecords::snapshot(step.world, unit);
+                self.world_owner().update(|world| {
+                    let mut step = crate::units::step::UnitStep::for_tick(world, unit);
+                    let member = go::GroupRecords::snapshot(step.world, unit);
                     let added = step.append_member(group, &member, sort);
-                    if let Some(speeds) = speeds {
-                        speeds.apply_in(step.world);
+                    if update_speeds {
+                        update_group_speeds(step.world, group);
                     }
                     added
                 })
@@ -234,16 +232,11 @@ mod live {
                 });
             }
             fn change_membership(&mut self, unit: u64, change: go::Membership) -> Option<u64> {
-                let speeds = match change {
-                    go::Membership::Remove(group) => Some(GroupSpeeds::new(group)),
-                    _ => None,
-                };
                 self.world_owner().update(|world| {
                     let mut step = crate::units::step::UnitStep::for_tick(world, unit);
                     let id = step.change_membership(change);
-                    let speeds = speeds?;
-                    let group = speeds.group;
-                    speeds.apply_in(step.world);
+                    let go::Membership::Remove(group) = change else { return None };
+                    update_group_speeds(step.world, group);
                     go::remove_path_member(step.world, group as G, id)
                 })
             }
@@ -389,7 +382,7 @@ mod live {
                 with_lists_in(self.world_owner(), player, |l| l.get_mut(list).push(group))
             }
             fn compute_values(&mut self, group: u64) {
-                self.world_owner().update(|world| GroupSpeeds::new(group).apply_in(world));
+                self.world_owner().update(|world| update_group_speeds(world, group));
             }
             fn goal_location(&mut self, goal: u64) -> [f32; 3] {
                 let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
@@ -482,11 +475,10 @@ mod live {
                 crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(self.world_owner(),player);
             }
             fn acknowledgement_delay(&mut self) -> u32 {
-                // `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
-                ee_data::tables::ee_data_world_entry(
-                    ee_data::world_constants::EEWorldConstant::kWorldAcknowledgementDelay as u32,
-                )
-                .mLongValue as u32
+                use ee_data::world_constants::EEWorldConstant;
+                self.world_owner().inspect(|world| {
+                    world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
+                })
             }
             fn viewed_unit(&mut self, player: u64) -> u64 {
                 self.inspect(|world, _| world.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64))
@@ -588,38 +580,21 @@ mod live {
         })
     }
 
-    struct GroupSpeeds {
-        group: u64,
-        cap: f32,
-    }
-
-    impl GroupSpeeds {
-        fn new(group: u64) -> Self {
-            let cap = ee_data::tables::ee_data_world_entry(
-                ee_data::world_constants::EEWorldConstant::kWorldGroupSpeedCapFactor as u32,
-            )
-            .mFloatValue;
-            Self { group, cap }
-        }
-    }
-
-    impl PlayerMutation for GroupSpeeds {
-        type Output = ();
-        fn apply_in(self, world: &mut crate::World) {
-            let Self { group, cap } = self;
-            let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
-            let values = crate::units::ag::compute_values(
-                cap,
-                members.iter().map(|&handle| {
-                    let Some(unit) = UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
-                    let Some(stats) = unit.stats() else { return [0.0; 4] };
-                    let f = &stats.upgrade().fields;
-                    [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
-                }),
-            );
-            if let Some(gr) = world.groups_mut().get_raw_mut(group) {
-                gr.fields.set_values(&values);
-            }
+    fn update_group_speeds(world: &mut crate::World, group: u64) {
+        use ee_data::world_constants::EEWorldConstant;
+        let cap = world.data.entry(EEWorldConstant::kWorldGroupSpeedCapFactor as u32).mFloatValue;
+        let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+        let values = crate::units::ag::compute_values(
+            cap,
+            members.iter().map(|&handle| {
+                let Some(unit) = UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
+                let Some(stats) = unit.stats() else { return [0.0; 4] };
+                let f = &stats.upgrade().fields;
+                [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
+            }),
+        );
+        if let Some(gr) = world.groups_mut().get_raw_mut(group) {
+            gr.fields.set_values(&values);
         }
     }
 
