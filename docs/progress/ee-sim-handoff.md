@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 64, 2026-12-16. Code checkpoint `d3b23415dc`. Fetch `origin/rust`
+Round 65, 2026-12-16. Code checkpoint `c8cb19bb1b`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -43,24 +43,27 @@ python3 -I tools/port/sim_globals.py --list
 rg 'UnitLookup::(Live|Held)\.resolve\(' crates/{ee_sim,ee_game}/src | grep -v assert
 ```
 
-Use the round 61 or newer scanner for both revisions in a comparison.
-The earlier scanner reported 13 direct and wrapped sites at round 60.
-It missed 363 references to the registry adapter and 210 calls to free
-functions that bridge to it. The expanded count tracks these separately.
+Use the round 65 or newer scanner for both revisions. The earlier scanner
+reported 13 direct and wrapped sites at round 60. It missed 361 production
+references to the registry adapter and 205 calls to free functions that
+bridge to it. Round 65 also excludes standalone `#[test]` functions. This
+corrects the round 64 baseline from 239 to 234. Five test references were
+removed from the count before measuring round 65.
 
 | ee_sim revision | Direct | Wrapped | RegisteredWorld | Bridge calls | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Before round 57 (`9ed54c9cc`) | 35 | 3 | 0 | 268 | 306 |
-| 57 (`3af16b73a`) | 32 | 3 | 0 | 188 | 223 |
-| 58 (`77477c92c`) | 27 | 2 | 6 | 190 | 225 |
-| 59 (`2a5696491`) | 19 | 2 | 218 | 190 | 429 |
-| 60 (`0e1f1a126`) | 11 | 2 | 363 | 210 | 586 |
-| 61 (`761f71f6c`) | 11 | 2 | 210 | 208 | 431 |
-| 62 (`f56686418d`) | 11 | 2 | 137 | 203 | 353 |
-| 63 (`4736aafccf`) | 11 | 2 | 87 | 203 | 303 |
-| 64 (`d3b23415dc`) | 11 | 2 | 66 | 160 | 239 |
+| Before round 57 (`9ed54c9cc`) | 35 | 3 | 0 | 262 | 300 |
+| 57 (`3af16b73a`) | 32 | 3 | 0 | 182 | 217 |
+| 58 (`77477c92c`) | 27 | 2 | 6 | 185 | 220 |
+| 59 (`2a5696491`) | 19 | 2 | 218 | 185 | 424 |
+| 60 (`0e1f1a126`) | 11 | 2 | 361 | 205 | 579 |
+| 61 (`761f71f6c`) | 11 | 2 | 210 | 203 | 426 |
+| 62 (`f56686418d`) | 11 | 2 | 137 | 198 | 348 |
+| 63 (`4736aafccf`) | 11 | 2 | 87 | 198 | 298 |
+| 64 (`975fa3030f`) | 11 | 2 | 66 | 155 | 234 |
+| 65 (`c8cb19bb1b`) | 11 | 2 | 47 | 17 | 77 |
 
-World token counts were zero throughout this comparison. At round 64
+World token counts were zero throughout this comparison. At round 65
 `ee_game` has two World registration sites and a separate shared-session
 count of 18 direct and 40 wrapped. These source counts exclude tests.
 They do not measure runtime calls or every indirect path to a global.
@@ -86,23 +89,25 @@ game side in [sim_world.rs](../../crates/ee_game/src/sim_world.rs). The
 test-only thread-local World can mask missing dependencies. Run the standalone
 test separately without enabling `test-world`.
 
-## Next work after round 64
+## Next work after round 65
 
-1. Trace `units/uu_ffi.rs` back through goal orders and mutations. Make
-   the owner mandatory at the operation boundary, then remove the
-   no-owner entry points. Check the remaining optional attack and
-   path reachability calls in `combat/world.rs` and `units/rust_goal.rs`.
-   Also follow `units/pm_host.rs::trample` into `combat/cg_query.rs`.
-   The caller has `self.owner`, but `cgq_compute_damage` constructs
-   `game::Game::default()`. Such callers evade the registry count.
-   Pass the owner through and test equal unit IDs in different worlds.
-2. Follow `astar/world_view.rs` into continent queries, load and save,
-   and search callbacks. Bind views to the active session for the duration
-   of each operation. Keep path request order and deferred fixup order.
-3. Thread the scenario owner through `scenario/store.rs`, `entry.rs`,
-   stream operations and effects. Exercise scenario loads at tick zero.
-4. Trace direct hooks and their callers after each pass. Delete the
-   registration in both crates when no production paths depend on it.
+Round 65 removed 157 production sites. Scenario operations, technology
+queries, combat captures and pathfinding now take their session from the
+caller in the migrated paths. A search borrows its session on each run.
+The callbacks stored between runs do not retain it. Goals pass the owner
+of their initial read or mutation to their utility calls. Some initial
+reads and mutations still fall back to the registry.
+
+1. Migrate the remaining continent and combat queries. Require a borrowed
+   owner from each operation through all its helper methods.
+2. Thread sessions through the player, map and unit record helpers. Follow
+   calls beyond the scanner's wrapper depth, including `RecordRead` and
+   optional owners in goals and placement.
+3. Audit game callers that still use `sim_world::cell()` directly. The two
+   game hook sites count registration. They do not measure every game-side
+   session lookup. Keep the session at the game boundary and pass it down.
+4. Delete both the adapter and the game hook registration once all production
+   callers have migrated. Audit ambient inputs from shared data separately.
 
 Prefer a borrowed World or the fields needed by a leaf. Where a callback can
 re-enter, use the supplied owner for a short read, release the borrow, make
