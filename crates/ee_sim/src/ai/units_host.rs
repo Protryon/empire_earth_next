@@ -40,21 +40,15 @@ pub(super) fn can_place(
     crate::units::uu_ffi::can_build_at(owner, me.0, ty, [x, y], true)
 }
 
-pub(super) fn behavior_valid(owner: &dyn crate::world::game_hooks::GameWorld, index: usize) -> bool {
-    owner.inspect(|w| index < w.data.behavior_count() && w.data.behavior_handle(index) != 0)
-}
-
 /// Map dimensions come from the continent manager. Its previous dimensions
 /// can persist while there is no active map.
-pub(super) fn map_size(owner: &dyn crate::world::game_hooks::GameWorld, has_map: bool) -> (i32, i32) {
+pub(super) fn map_size(world: &crate::World, has_map: bool) -> (i32, i32) {
     if !has_map {
         return (0, 0);
     }
-    owner.inspect(|world| {
-        crate::astar::world_view::RegisteredManager::in_world(world)
-            .record()
-            .map_or((0, 0), |r| (r.width as i32, r.height as i32))
-    })
+    crate::astar::world_view::RegisteredManager::in_world(world)
+        .record()
+        .map_or((0, 0), |r| (r.width as i32, r.height as i32))
 }
 
 pub(super) fn wall_line(
@@ -121,6 +115,10 @@ pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &
     }
     let (unbuilt, target_id, home_base_id, moving_class) = state.read(|w, st| {
         let units = w.units();
+        let behavior = crate::world::unit_fields::behavior_handle(w, u.behavior_id());
+        if let Some(index) = w.data.behavior_index(behavior as usize) {
+            f.stance = index as i32;
+        }
         f.held = own_id.is_some_and(|id| st.held.contains(&id));
         f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
         let target_u = (target != 0).then(|| crate::ai::unit_id_in(w, target).and_then(|id| units.get(id))).flatten();
@@ -153,48 +151,41 @@ pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &
         f.crosses_cliff = crosses[k::TILE_CLIFF];
     }
     f.garrisoned = u.complex_fields().mGarrisonCount as i32;
-    state.owner.inspect(|w| {
-        let behavior = crate::world::unit_fields::behavior_handle(w, u.behavior_id());
-        if let Some(index) = w.data.behavior_index(behavior as usize) {
-            f.stance = index as i32;
-        }
-    });
 }
 
 /// ai.tuning's values beyond the computer player's record.
-pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
-    let options = g.world.game_options().get();
+pub(super) fn tuning(w: &crate::World, view: WorldView<'_>, me: PlayerView<'_>, t: &mut EeAiUnitsTuning) {
+    let options = view.game_options().get();
     t.deathmatch = crate::cp::player_game::is_deathmatch(options);
     t.all_managers = options.mResources == 5;
     t.epoch_start = options.mEpochStart;
     t.epoch_end = options.mEpochEnd;
-    t.space = g.world.map().is_some_and(|m| m.as_map().terrain.is_space_map());
-    g.world_owner().inspect(|w| {
-        if let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() {
-            t.water_tiles = r.num_water_tiles;
-            t.land_tiles = r.num_land_tiles;
-            t.space_tiles = r.num_space_tiles;
-            t.largest_sea = r.largest_continent_in(w, k::CATEGORY_WATER);
-        }
-        let row = |i| w.data.cp_behavior(i);
-        t.epoch_advance_time_scale = row(94).mFloatValue;
-        let (f, d) = (row(124), row(125));
-        t.carrier_fighters =
-            [f.mIntValue1, f.mIntValue2, f.mFloatValue as i32, d.mIntValue1, d.mIntValue2, d.mFloatValue as i32];
-        t.population_cap_own_weight = row(93).mFloatValue;
-        t.population_cap_other_weight = row(92).mFloatValue;
-    });
-    let entry = crate::ai::next_game::capabilities_in(g.world_owner(), g.me_ptr);
+    t.space = view.map().is_some_and(|m| m.as_map().terrain.is_space_map());
+
+    if let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() {
+        t.water_tiles = r.num_water_tiles;
+        t.land_tiles = r.num_land_tiles;
+        t.space_tiles = r.num_space_tiles;
+        t.largest_sea = r.largest_continent_in(w, k::CATEGORY_WATER);
+    }
+    let row = |i| w.data.cp_behavior(i);
+    t.epoch_advance_time_scale = row(94).mFloatValue;
+    let (f, d) = (row(124), row(125));
+    t.carrier_fighters =
+        [f.mIntValue1, f.mIntValue2, f.mFloatValue as i32, d.mIntValue1, d.mIntValue2, d.mFloatValue as i32];
+    t.population_cap_own_weight = row(93).mFloatValue;
+    t.population_cap_other_weight = row(92).mFloatValue;
+    let entry = crate::ai::next_game::capabilities_of(me.player());
     t.fills_garrison = entry.is_some_and(|e| e.fills_garrison);
     t.sees_all = entry.is_some_and(|e| e.sees_all);
-    let fields = &g.me.player().fields;
+    let fields = &me.player().fields;
     t.population_limit = fields
         .mPopulationLimitBonus
         .wrapping_add(fields.mShareBonus)
-        .wrapping_add(g.world.player_population_limit() as i32);
-    let id = g.me.id() as u64;
-    let settings = g.me.player().ai_session().switches();
-    let cheats = settings.cheats(id, g.world.lobby_options().get().mDifficulty);
+        .wrapping_add(view.player_population_limit() as i32);
+    let id = me.id() as u64;
+    let settings = me.player().ai_session().switches();
+    let cheats = settings.cheats(id, view.lobby_options().get().mDifficulty);
     for k in 0..7 {
         t.cheats[k] = cheats & (1 << k) != 0;
     }

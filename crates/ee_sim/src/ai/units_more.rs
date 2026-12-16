@@ -599,11 +599,11 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// ending in _k)
 pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    StateRef::charged(l, me_ptr, COST_CALL + 40 * COST_RECORD / 10);
+    let state = StateRef::charged(l, me_ptr, COST_CALL + 40 * COST_RECORD / 10);
     let Some(g) = input.game() else { return 0 };
     let Some(cp) = g.me.player().computer().map(|c| &c.fields) else { return 0 };
     let mut tu = EeAiUnitsTuning::default();
-    host_ops::tuning(&g, &mut tu);
+    state.read(|w, _| host_ops::tuning(w, g.world, g.me, &mut tu));
     l.create_table(0, 16);
     set_int(l, c"difficulty", cp.mDifficulty as i32);
     set_bool(l, c"deathmatch", tu.deathmatch);
@@ -1652,10 +1652,12 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         l.pop(1);
     }
-    if land == 0 {
-        land = s.read(|world, _| Areas::in_world(world).map_or(0, |a| i32::from(a.area_near(x, y, sea))));
-    }
-    let (w, h) = host_ops::map_size(input.owner, true);
+    let (w, h) = s.read(|world, _| {
+        if land == 0 {
+            land = Areas::in_world(world).map_or(0, |a| i32::from(a.area_near(x, y, sea)));
+        }
+        host_ops::map_size(world, true)
+    });
     charge(l, s, COST_CALL + ((w / grid + 1) * (h / grid + 1) * 3) as i64);
     let Some(g) = input.game() else { return 0 };
     let Some(map) = g.world.map() else { return 0 };

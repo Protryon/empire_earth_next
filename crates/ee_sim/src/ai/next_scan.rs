@@ -51,6 +51,36 @@ pub(super) fn living<'w>(
     })
 }
 
+/// Citizens can hunt by attacking an animal directly or gathering it.
+/// Only follow the live target in this World's current goal record.
+pub(super) fn citizen_target<'w>(world: &'w crate::World, citizen: &UnitView<'_>) -> Option<UnitView<'w>> {
+    use crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
+    use crate::units::gather::GOAL_GATHER;
+    let goal = world.goals().get(citizen.complex_fields().mActiveGoal?)?;
+    let target = match (goal.kind, &goal.state) {
+        (GOAL_GATHER, _) => crate::units::gather::resource_of_in(world, citizen.active_goal_handle()),
+        (GOAL_ATTACK_UNIT, crate::world::GoalKind::AttackUnit(a)) => a.target,
+        _ => return None,
+    };
+    UnitView::from_world_handle(world, target)
+}
+
+#[test]
+fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
+    use crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
+    use crate::world::{GoalKind, Unit};
+    let mut world = crate::World::new();
+    let (id, citizen) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (_, prey) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = Some(goal);
+    world.goals_mut().get_mut(goal).unwrap().state =
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target: prey, ..Default::default() });
+    let citizen = UnitView::from_world_handle(&world, citizen).unwrap();
+    assert_eq!(citizen_target(&world, &citizen).unwrap().handle(), prey);
+    assert!(citizen_target(&crate::World::new(), &citizen).is_none());
+}
+
 impl<'t> Scan<'t> {
     pub(super) fn new(token: &'t RecordRead<'t>, player: &PlayerView<'_>) -> Self {
         Self::Head(token, player.player().objects.mFirstUnit.raw() as u64)

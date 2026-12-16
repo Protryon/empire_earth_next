@@ -597,19 +597,17 @@ fn take(s: StateRef, c: &UnitView<'_>) {
 /// Scan only up to the next call into Lua. Inactive and not-yet-due
 /// players need no separate World access. Keep no player or state reference
 /// across calls, since a script can affect subsequent seats.
+#[derive(Default)]
 pub(super) struct MicroScan {
     slots: Option<std::ops::Range<u8>>,
     size: (i32, i32),
 }
 
 impl MicroScan {
-    pub(super) fn new(owner: &dyn crate::world::game_hooks::GameWorld) -> Self {
-        // The continent grid dimensions do not change within a physics tick.
-        Self { slots: None, size: host_ops::map_size(owner, true) }
-    }
-
     pub(super) fn next(&mut self, world: &mut crate::World, now: i32) -> Option<MicroDeadline> {
         let slots = self.slots.get_or_insert_with(|| {
+            // Sample both dimensions and the roster on the first seat.
+            self.size = host_ops::map_size(world, true);
             let count = WorldView::from_world(world).map_or(0, |view| view.num_players());
             1..count.min(64) as u8
         });
@@ -921,9 +919,9 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.map()`
 fn lua_map(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    StateRef::charged(l, input.player, COST_CALL);
+    let s = StateRef::charged(l, input.player, COST_CALL);
     l.new_table();
-    let (w, h) = host_ops::map_size(input.owner, input.map().is_some());
+    let (w, h) = s.read(|world, _| host_ops::map_size(world, input.map().is_some()));
     set_int(l, c"width", w);
     set_int(l, c"height", h);
     1
@@ -1551,11 +1549,13 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i3
     if !ok(x1, y1) || !ok(x2, y2) {
         return None;
     }
-    if s.with(|st| st.danger_w <= 0) {
-        let size = host_ops::map_size(g.world_owner(), g.world.map().is_some());
-        let now = g.world.game_time() as i32;
-        s.scan(|world, st| danger_build(world, &g.world, &g.me, st, size, now));
-    }
+    let now = g.world.game_time() as i32;
+    s.scan(|world, st| {
+        if st.danger_w <= 0 {
+            let size = host_ops::map_size(world, true);
+            danger_build(world, &g.world, &g.me, st, size, now);
+        }
+    });
     Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
 }
 
@@ -2211,10 +2211,11 @@ fn lua_research(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.stance(ids, n)`: the behaviour table's index
 fn lua_stance(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     command!(l, input, g, s, false, Test::Any, "stance");
-    if !is_int(l, 2)
-        || l.to_integer(2) < 0
-        || !host_ops::behavior_valid(g.world_owner(), l.to_integer(2) as u32 as usize)
-    {
+    if !is_int(l, 2) || l.to_integer(2) < 0 {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let index = l.to_integer(2) as u32 as usize;
+    if !s.read(|w, _| index < w.data.behavior_count() && w.data.behavior_handle(index) != 0) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let n = int_at(l, 2);
