@@ -259,7 +259,8 @@ impl NumericValue {
                     Self::Integer(_) => [0.; 3],
                     Self::Floats(values) => values,
                 };
-                for (chunk, x) in record[start..start + field.size as usize].chunks_exact_mut(4).zip(xyz) {
+                for (chunk, x) in record[start..start + field.size as usize].as_chunks_mut::<4>().0.iter_mut().zip(xyz)
+                {
                     chunk.copy_from_slice(&x.to_le_bytes());
                 }
             }

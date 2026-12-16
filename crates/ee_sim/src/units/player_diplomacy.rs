@@ -423,6 +423,7 @@ pub struct WorldStance {
 
 impl WorldStance {
     /// AI orders update simulation state immediately. The game redraws after the AI turn.
+    #[cfg(not(test))]
     pub(crate) fn apply(self, owner: &dyn GameWorld) {
         self.apply_with_redraw(owner, || owner.inspect(|world| world.shared.minimap.request_redraw()));
     }
