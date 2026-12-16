@@ -470,12 +470,6 @@ pub(super) struct ClassUnit<'w> {
     pub unit: Option<&'w Unit>,
 }
 
-/// Runs `f` on the data of the tech node a host call names by its handle, returning `None` without node or data.
-#[inline]
-pub(crate) fn with_node_data<R>(n: u64, f: impl FnOnce(&crate::tech::store::TechNodeData) -> R) -> Option<R> {
-    crate::tech::tree_objects::with_node_data(crate::tech::tree_objects::from_handle(n as i64)?, f)
-}
-
 #[cfg(test)]
 mod terrain_tests {
     use super::{MapSource, MapWrite, TileSource};

@@ -1071,7 +1071,6 @@ shims! {
     fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
     fn sbt_chat_add_string() = tk_direct::sbt_chat_add_string;
     fn sbt_shift() -> bool = obj_direct::sbt_shift;
-    fn sbt_node_kind(node: usize) -> i64 = uit_direct::sbt_node_kind;
     fn sbt_calamity_class(calamity: i64) -> usize = ui15a_direct::sbt_calamity_class;
     fn sbt_calamity_cost(calamity: usize) -> i64 = ui14a_direct::sbt_calamity_cost;
     fn sbt_class(rec: &FormCallHead, index: i64) -> usize = ui14a_direct::sbt_class;
