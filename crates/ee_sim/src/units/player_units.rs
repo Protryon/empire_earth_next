@@ -793,12 +793,17 @@ struct RemovalFacts {
 }
 
 impl Removal {
+    #[cfg(test)]
     fn advance(self, world: &mut crate::World, player: u64, unit: u64) -> Option<RemovalCall> {
+        let u = super::player_views::unit_info(world, unit);
+        self.prepare(world, player, unit, u)
+    }
+
+    fn prepare(self, world: &mut crate::World, player: u64, unit: u64, u: EeUnitsPlayerUnit) -> Option<RemovalCall> {
         use super::player::PlayerQuery;
         if matches!(self, Self::Population { swapped: false }) {
             world.shared.log.unit_lost(world, player, unit);
         }
-        let u = super::player_views::unit_info(world, unit);
         let state = crate::world::WorldView::from_world(world);
         let info = RemovalFacts {
             unit: u,
@@ -1119,9 +1124,8 @@ impl CapitolChange {
         });
     }
 
-    fn needs_permissions(self, world: &mut crate::World, player: u64, unit: u64) -> bool {
+    fn needs_permissions(self, world: &mut crate::World, player: u64, u: EeUnitsPlayerUnit) -> bool {
         use super::player::{CitizenContains, PlayerQuery};
-        let u = super::player_views::unit_info(world, unit);
         if self == Self::Placed && !u.land_building && u.vital && (u.complex == 0 || u.first_part) {
             let saved = &mut world.player_by_handle_mut(player).expect("placed unit owner").saved;
             saved.mEndOfGameCount = saved.mEndOfGameCount.wrapping_add(1);
@@ -1132,31 +1136,69 @@ impl CapitolChange {
         let saved = &mut world.player_by_handle_mut(player).expect("capitol owner").saved;
         self.count(saved) && (self == Self::Taken || !world.shared.shutting_down())
     }
+}
 
-    /// The only external step is the first/last capitol's button refresh.
-    /// Re-resolve the current tree afterwards without counting the unit again.
-    fn account(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-        let mut refreshed = false;
-        while let Some(ui) = owner.update(|world| {
-            if refreshed || self.needs_permissions(world, player, unit) {
-                if !refreshed {
-                    if let Some(ui) = world.shared.ui.current() {
-                        return Some(ui);
-                    }
+/// The last membership edit also accounts for the capitol when no site
+/// needs removing. Keep its unit facts live through the area-effect check.
+#[derive(Clone, Copy)]
+enum RosterEdit {
+    Remove(Removal),
+    Account(CapitolChange),
+    Permissions(CapitolChange),
+}
+
+enum RosterResult {
+    Next(Option<RemovalCall>),
+    Refresh(CapitolChange, std::sync::Arc<crate::world::ui_posts::UiPosts>),
+}
+impl RosterEdit {
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) -> Option<RemovalCall> {
+        loop {
+            match super::step::UnitStep::for_owner(owner, unit, |step| self.apply(step, player)) {
+                RosterResult::Next(next) => return next,
+                RosterResult::Refresh(change, ui) => {
+                    ui.refresh_group();
+                    // A refresh may replace the tree or the unit. Resolve
+                    // both again without changing the capitol count twice.
+                    self = Self::Permissions(change);
                 }
-                self.apply_permissions(world, player);
             }
-            if self == Self::Placed && counts_death(world, unit) {
-                let series = super::player_rest::death_series(world, unit);
-                if series != 0 {
-                    super::player_stats::series(player, series).raise_in(world, 1);
-                }
-            }
-            None
-        }) {
-            ui.refresh_group();
-            refreshed = true;
         }
+    }
+
+    fn apply(self, step: super::step::UnitStep<'_>, player: u64) -> RosterResult {
+        let world = step.world;
+        let unit = step.handle;
+        let info = step
+            .key
+            .and_then(|key| crate::world::UnitView::from_world_id(world, key))
+            .map(|view| super::player_views::unit_info_from(world, view))
+            .unwrap_or_default();
+        let change = match self {
+            Self::Remove(removal) => match removal.prepare(world, player, unit, info) {
+                Some(RemovalCall::Account { site: None }) => CapitolChange::Taken,
+                next => return RosterResult::Next(next),
+            },
+            Self::Account(change) | Self::Permissions(change) => change,
+        };
+        if matches!(self, Self::Permissions(_)) {
+            change.apply_permissions(world, player);
+        } else if change.needs_permissions(world, player, info) {
+            if let Some(ui) = world.shared.ui.current() {
+                return RosterResult::Refresh(change, ui);
+            }
+            change.apply_permissions(world, player);
+        }
+        if change == CapitolChange::Taken {
+            return RosterResult::Next(Removal::AreaEffects.prepare(world, player, unit, info));
+        }
+        if counts_death(world, unit) {
+            let series = super::player_rest::death_series(world, unit);
+            if series != 0 {
+                super::player_stats::series(player, series).raise_in(world, 1);
+            }
+        }
+        RosterResult::Next(None)
     }
 }
 
@@ -1224,7 +1266,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn account_unit(&mut self, unit: u64, change: CapitolChange) {
         use super::player::PlayerBacking;
         match &self.backing {
-            PlayerBacking::World(player) => change.account(self.h.live().owner, *player, unit),
+            PlayerBacking::World(player) => {
+                // The live removal pass handles its own accounting after site release.
+                debug_assert!(change == CapitolChange::Placed);
+                let _ = RosterEdit::Account(change).run(self.h.live().owner, *player, unit);
+            }
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
                 let u = self.unit(unit);
@@ -1317,12 +1363,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// allows a capitol again), the houses' area effects, the walls and the forest.
     pub fn unit_taken(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64, swapped: bool) {
         use super::player::PlayerBacking;
-        let mut step = Removal::Population { swapped };
+        let mut edit = RosterEdit::Remove(Removal::Population { swapped });
         loop {
             let call = match &self.backing {
-                PlayerBacking::World(player) => owner.update(|world| step.advance(world, *player, x)),
+                PlayerBacking::World(player) => edit.run(owner, *player, x),
                 #[cfg(test)]
                 PlayerBacking::Test { saved, fields, .. } => {
+                    let RosterEdit::Remove(step) = edit else { unreachable!() };
                     if matches!(step, Removal::Population { swapped: false }) {
                         self.h.changes().lost(x);
                     }
@@ -1343,7 +1390,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 PlayerBacking::_Marker(_) => unreachable!(),
             };
             let Some(call) = call else { break };
-            step = match call {
+            edit = RosterEdit::Remove(match call {
                 RemovalCall::Wonder(complex) => {
                     self.remove_wonder(owner, complex);
                     Removal::Vital
@@ -1364,6 +1411,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     if let Some(site) = site {
                         self.h.changes().remove_site(owner, site);
                     }
+                    if matches!(self.backing, PlayerBacking::World(_)) {
+                        edit = RosterEdit::Account(CapitolChange::Taken);
+                        continue;
+                    }
                     self.account_unit(x, CapitolChange::Taken);
                     Removal::AreaEffects
                 }
@@ -1381,7 +1432,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     self.h.changes().remove_tree(owner, x);
                     break;
                 }
-            };
+            });
         }
     }
 
