@@ -216,14 +216,21 @@ pub struct GameManagerHost;
 #[cfg(not(test))]
 mod game_host {
     use super::*;
-    use crate::ge::cppobj;
+    use crate::ge::cppobj::{self, TextureShell};
     use crate::ge::texobj_tex::EeGeTexture;
     use ee_base::png::PngTexture;
     use ee_base::ts::ReentrantMutex;
 
-    // SAFETY (every method): the handles are live objects of the kinds the methods name (the trait's contract).
+    // The handles are live objects of the kinds the methods name (the trait's contract): these make their typed
+    // handles.
+
+    fn shell(texture: usize) -> TextureShell {
+        // SAFETY: a live texture (the trait's contract)
+        unsafe { TextureShell::from_handle(texture) }.expect("a texture")
+    }
+
     fn tex<'a>(texture: usize) -> &'a mut EeGeTexture {
-        unsafe { &mut *cppobj::counted::<EeGeTexture>(texture) }
+        shell(texture).get()
     }
 
     impl ManagerHost for GameManagerHost {
@@ -269,16 +276,16 @@ mod game_host {
             unsafe { cppobj::made::texture_make_on_surface(surface as *mut c_void, manager as *mut c_void) as usize }
         }
         fn texture_reference_count(&self, texture: usize) -> u32 {
-            unsafe { cppobj::reference_count(texture) }
+            shell(texture).shared().count()
         }
         fn texture_reference(&self, texture: usize) {
-            unsafe { cppobj::reference(texture) }
+            shell(texture).shared().reference();
         }
         fn texture_release(&self, texture: usize) {
-            unsafe { cppobj::release(texture) }
+            shell(texture).shared().release();
         }
         fn texture_dereference(&self, texture: usize) {
-            unsafe { EeGeTexture::dereference(cppobj::counted(texture)) }
+            shell(texture).dereference();
         }
         fn texture_load(&self, texture: usize, load: TextureLoad<'_>, screen: usize) -> i32 {
             match tex(texture).load(
@@ -734,14 +741,6 @@ impl Drop for EeGeTextureManager {
         }
         self.host.lock_destroy(self.lock);
     }
-}
-
-/// `SetScreen(screen)` of the manager the DX7 plug-in reaches through its `GETextureManager*`.
-///
-/// # Safety
-/// `p` is a live manager, not borrowed.
-pub unsafe fn ee_ge_texman_set_screen(p: *mut EeGeTextureManager, screen: *mut c_void) {
-    (*p).set_screen(screen as usize)
 }
 
 #[cfg(test)]

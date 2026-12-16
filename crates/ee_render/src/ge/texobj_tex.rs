@@ -193,7 +193,7 @@ pub struct EeGeTexture {
 
 /// The game's objects: surfaces and screens are the DX7 plug-in's (`dx7::surfobj`, `dx7::scrobj`; a `GESurface` is a
 /// reference-counted shell over its `EeDx7Surface` with its logical members in place, `cppobj::CppSurface`; a
-/// `GEScreen` is `cppobj::CppScreen`), textures are `cppobj` shells, a manager is its Rust object alone, files are
+/// `GEScreen` is a `cppobj::ScreenShell`), textures are `cppobj` shells, a manager is its Rust object alone, files are
 /// ee_openformats'.
 #[cfg(not(test))]
 pub struct GameTextureHost;
@@ -203,22 +203,35 @@ mod game_host {
     use super::*;
     use crate::dx7::api::SurfaceDescription;
     use crate::dx7::gx::{RawGx, RawHost};
-    use crate::dx7::surfobj::EeDx7Surface;
-    use crate::ge::cppobj::{self, CppScreen, CppSurface};
+    use crate::ge::cppobj::{self, ScreenShell, SurfaceShell, TextureShell};
     use crate::ge::texobj::EeGeTextureManager;
     use ee_base::png::PngTexture;
 
-    // SAFETY (every method): the handles are the live objects a texture holds referenced or was handed by its
-    // manager (the trait's contract), each of the kind the method names.
-    fn surface<'a>(s: usize) -> &'a mut EeDx7Surface {
-        unsafe { &mut *cppobj::counted::<EeDx7Surface>(s) }
+    // The handles are the live objects a texture holds referenced or was handed by its manager (the trait's
+    // contract), each of the kind the method names: these make their typed handles.
+
+    fn surface(s: usize) -> SurfaceShell {
+        // SAFETY: a live surface (the trait's contract)
+        unsafe { SurfaceShell::from_handle(s) }.expect("a surface")
     }
 
-    fn shell<'a>(s: usize) -> &'a mut CppSurface {
-        unsafe { &mut *(s as *mut CppSurface) }
+    fn texture_shell(t: usize) -> TextureShell {
+        // SAFETY: a live texture (the trait's contract)
+        unsafe { TextureShell::from_handle(t) }.expect("a texture")
+    }
+
+    fn screen(s: usize) -> ScreenShell {
+        // SAFETY: a live screen (the trait's contract)
+        unsafe { ScreenShell::from_handle(s) }.expect("a screen")
+    }
+
+    fn file<'a>(f: usize) -> &'a PngTexture {
+        // SAFETY: a decoded file the manager found and frees after the load (the trait's contract)
+        unsafe { &*(f as *const PngTexture) }
     }
 
     fn manager<'a>(m: usize) -> &'a mut EeGeTextureManager {
+        // SAFETY: the texture's live manager (the trait's contract)
         unsafe { &mut *cppobj::plain::<EeGeTextureManager>(m) }
     }
 
@@ -237,69 +250,53 @@ mod game_host {
 
     impl TextureHost for GameTextureHost {
         fn surface_reference(&self, s: usize) {
-            unsafe { cppobj::reference(s) }
+            surface(s).shared().reference();
         }
         fn surface_release(&self, s: usize) {
-            unsafe { cppobj::release(s) }
+            surface(s).shared().release();
         }
         fn surface_screen(&self, s: usize) -> usize {
-            surface(s).parent as usize
+            surface(s).surface().parent as usize
         }
         fn surface_allocated_size(&self, s: usize) -> u32 {
-            unsafe { EeDx7Surface::allocated_size(cppobj::counted(s)) }
+            surface(s).allocated_size()
         }
         fn surface_logical_shift(&self, s: usize) -> u32 {
-            shell(s).logical_shift.get()
+            surface(s).logical_shift()
         }
         fn set_surface_logical_shift(&self, s: usize, shift: u32) {
-            shell(s).logical_shift.set(shift);
+            surface(s).set_logical_shift(shift);
         }
         fn surface_lock(&self, s: usize) -> i32 {
-            surface(s).lock(&mut RawGx, &mut RawHost)
+            surface(s).surface().lock(&mut RawGx, &mut RawHost)
         }
         fn surface_unlock(&self, s: usize) -> i32 {
-            surface(s).unlock(&mut RawGx, &mut RawHost)
+            surface(s).surface().unlock(&mut RawGx, &mut RawHost)
         }
         fn surface_memory(&self, s: usize) -> (*mut u8, u32) {
-            let s = surface(s);
+            let shell = surface(s);
+            let s = shell.surface();
             (s.memory.cast(), s.bytes_per_row)
         }
         fn surface_description(&self, s: usize) -> EeGeSurfaceDescription {
-            surface(s).desc.into()
+            surface(s).surface().desc.into()
         }
         fn surface_attached(&self, s: usize) -> Option<usize> {
-            surface(s).attached.first().map(|&a| a as usize)
+            surface(s).surface().attached.first().map(|&a| a as usize)
         }
         fn surface_size(&self, s: usize) -> (u32, u32) {
-            unsafe { (cppobj::surface_logical_size(s, false), cppobj::surface_logical_size(s, true)) }
+            let s = surface(s);
+            (s.logical_size(false), s.logical_size(true))
         }
         fn copy_with_filter(&self, from: usize, to: usize, copy: &EeGeTexCopy) {
-            unsafe {
-                EeDx7Surface::copy_with_filter(
-                    cppobj::counted(from),
-                    &mut RawGx,
-                    &mut RawHost,
-                    to as *mut c_void,
-                    copy.source,
-                    copy.destination,
-                );
-            }
+            surface(from).copy_with_filter(surface(to), copy.source, copy.destination);
         }
         fn copy_to(&self, from: usize, to: usize, copy: &EeGeTexCopy) -> i32 {
-            unsafe {
-                EeDx7Surface::copy_to(
-                    cppobj::counted(from),
-                    &mut RawGx,
-                    &mut RawHost,
-                    to as *mut c_void,
-                    copy.source,
-                    copy.destination,
-                    false,
-                )
-            }
+            surface(from).copy_to(surface(to), copy.source, copy.destination)
         }
-        fn create_surface(&self, screen: usize, description: &mut EeGeSurfaceDescription) -> Result<usize, i32> {
-            let screen = unsafe { &*(screen as *const CppScreen) }.dx7.as_deref().expect("screen initialized");
+        fn create_surface(&self, screen_handle: usize, description: &mut EeGeSurfaceDescription) -> Result<usize, i32> {
+            let shell = screen(screen_handle);
+            let screen = shell.get().dx7.as_deref().expect("screen initialized");
             let mut desc = SurfaceDescription::from(*description);
             let mut out = std::ptr::null_mut();
             let result = screen.create_surface(&mut RawGx, &mut RawHost, &mut desc, &mut out);
@@ -310,23 +307,23 @@ mod game_host {
                 Err(result)
             }
         }
-        fn file_info(&self, file: usize) -> EeOfTextureInfo {
-            EeOfTextureInfo::of(unsafe { &*(file as *const PngTexture) })
+        fn file_info(&self, f: usize) -> EeOfTextureInfo {
+            EeOfTextureInfo::of(file(f))
         }
-        fn file_frame(&self, file: usize, frame: u32) -> EeOfTextureFrame {
-            EeOfTextureFrame::of(unsafe { &*(file as *const PngTexture) }, frame)
+        fn file_frame(&self, f: usize, frame: u32) -> EeOfTextureFrame {
+            EeOfTextureFrame::of(file(f), frame)
         }
         fn texture_new(&self, manager: usize) -> usize {
             cppobj::made::texture_make(manager as *mut c_void) as usize
         }
         fn texture(&self, texture: usize) -> *mut EeGeTexture {
-            unsafe { cppobj::counted::<EeGeTexture>(texture) }
+            texture_shell(texture).object()
         }
         fn texture_reference_count(&self, texture: usize) -> u32 {
-            unsafe { cppobj::reference_count(texture) }
+            texture_shell(texture).shared().count()
         }
         fn texture_release(&self, texture: usize) {
-            unsafe { cppobj::release(texture) }
+            texture_shell(texture).shared().release();
         }
         fn manager_remove(&self, m: usize, texture: usize) -> i32 {
             match manager(m).remove(texture) {
@@ -1060,114 +1057,6 @@ impl EeGeTexture {
     pub fn frame_texture_at(&self, frame: u32) -> usize {
         self.frame_at(if self.frame_format == 0 { frame } else { 0 })
     }
-}
-
-// ---- the DX7 plug-in's and the game's 2D glue's readers (lane r4-dx7 retires them with the plug-in)
-
-/// A field the DX7 plug-in reads or writes (`ee_ge_tex_get` / [`EeGeTexture::set`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeTexVal {
-    /// The current frame's texture's surface.
-    FrameSurface,
-    /// `mHasChanged` (set: true, or false for `ValidateChanges`).
-    HasChanged,
-}
-
-/// A stage field (`ee_ge_tex_set_stage`): each `SetStage...` setter but the bias.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeTexStageField {
-    AlphaMode,
-    ColorMode,
-    MagFilterMode,
-    MinFilterMode,
-    MipFilterMode,
-    TextureAddressingMode,
-}
-
-impl EeGeTexStageField {
-    /// The setting of this field to `mode`.
-    pub fn with(self, mode: u32) -> StageSetting {
-        match self {
-            Self::AlphaMode => StageSetting::AlphaMode(mode),
-            Self::ColorMode => StageSetting::ColorMode(mode),
-            Self::MagFilterMode => StageSetting::MagFilterMode(mode),
-            Self::MinFilterMode => StageSetting::MinFilterMode(mode),
-            Self::MipFilterMode => StageSetting::MipFilterMode(mode),
-            Self::TextureAddressingMode => StageSetting::TextureAddressingMode(mode),
-        }
-    }
-}
-
-impl EeGeTexture {
-    /// A field written (the DX7 plug-in's `ValidateChanges`).
-    ///
-    /// # Safety
-    /// `p` is live and not borrowed.
-    pub unsafe fn set(p: *mut Self, field: EeGeTexVal, value: isize) {
-        if field == EeGeTexVal::HasChanged {
-            (*p).set_has_changed(value != 0);
-        }
-    }
-}
-
-/// A field read.
-///
-/// # Safety
-/// `p` is live and not borrowed mutably.
-pub unsafe fn ee_ge_tex_get(p: *mut EeGeTexture, field: EeGeTexVal) -> isize {
-    let t = &*p;
-    match field {
-        EeGeTexVal::FrameSurface => t.frame_surface() as isize,
-        EeGeTexVal::HasChanged => t.has_changed() as isize,
-    }
-}
-
-/// `GetStage()`: the stage inside the object.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tex_stage(p: *mut EeGeTexture) -> *const TextureStage {
-    &(*p).stage
-}
-
-/// `GetFrameTopLeftCorner()`: the corner inside the object.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tex_corner(p: *mut EeGeTexture) -> *const EeGeTexCoord {
-    &(*p).corner
-}
-
-/// `GetFrameUVSize()`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tex_frame_uv_size(p: *mut EeGeTexture) -> f32 {
-    (*p).frame_uv_size
-}
-
-/// `Dereference`.
-///
-/// # Safety
-/// `p` is live and not borrowed; it may be freed.
-pub unsafe fn ee_ge_tex_dereference(p: *mut EeGeTexture) {
-    EeGeTexture::dereference(p)
-}
-
-/// `SetStageAlphaMode` .. `SetStageTextureAddressingMode`.
-///
-/// # Safety
-/// `p` is live and not borrowed.
-pub unsafe fn ee_ge_tex_set_stage(p: *mut EeGeTexture, which: EeGeTexStageField, mode: u32) {
-    (*p).set_stage(which.with(mode))
-}
-
-/// `SetStageMipMapBias(bias)`.
-///
-/// # Safety
-/// `p` is live and not borrowed.
-pub unsafe fn ee_ge_tex_set_stage_bias(p: *mut EeGeTexture, bias: f32) {
-    (*p).set_stage(StageSetting::MipMapBias(bias))
 }
 
 #[cfg(test)]

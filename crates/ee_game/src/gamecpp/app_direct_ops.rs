@@ -230,10 +230,12 @@ mod imp {
                 AppCmd::MouseSetWindowBounds => {
                     let window = &*game_window_rust();
                     let (w, h) = (window.width() as f32, window.height() as f32);
-                    ee_render::gfx::input_views::set_mouse_bounds(
-                        ee_base::math::types::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h },
-                        false,
-                    );
+                    crate::rts::mouse::with(|m| {
+                        m.set_bounds(
+                            ee_base::math::types::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h },
+                            false,
+                        )
+                    });
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {
@@ -305,15 +307,13 @@ mod imp {
                     0
                 }
                 AppCmd::PrefSetRasterizerName => {
-                    let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = (**rast).name() as *const UString;
+                    let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const UString;
                     let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut UString;
                     (*dst).assign_bytes((*rname).bytes());
                     0
                 }
                 AppCmd::RasterizerIsPreferred => {
-                    let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = (**rast).name() as *const UString;
+                    let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const UString;
                     let pref =
                         (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const UString;
                     let a_ptr = (*rname).as_ptr();
@@ -326,8 +326,7 @@ mod imp {
                     i64::from(eq)
                 }
                 AppCmd::RastActivateScreen(full, format) => {
-                    let rast = g::get!(gRasterizer) as *const [*mut c_void; 2];
-                    let dx7 = (*rast)[1] as *mut ee_render::dx7::rastobj::EeDx7Rasterizer;
+                    let dx7 = crate::gamecpp::rast::rasterizer_objects().1;
                     let win = g::get!(gGameWindow);
                     let win_rust = game_window_rust();
                     let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));

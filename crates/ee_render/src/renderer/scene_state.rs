@@ -155,12 +155,18 @@ impl SceneState {
             fog,
             blend,
             depth: Depth::from_ge(self.z_buffer, self.z_compare, self.depth_range),
-            alpha_test: (self.alpha_testing != 0)
-                .then(|| (Compare::from_ge(self.alpha_compare), (self.alpha_ref * 255.0) as i32 as f32)),
+            alpha_test: self.alpha_test(),
             culling: self.culling,
             color_key: self.color_keying != 0,
             specular: self.specular != 0,
         }
+    }
+
+    /// The alpha test (`SetAlphaTesting`, its compare and reference): the test and the reference in 0..255
+    /// (`(ref * 255)` truncated, as the device took it); None when off.
+    pub fn alpha_test(&self) -> Option<(Compare, f32)> {
+        (self.alpha_testing != 0)
+            .then(|| (Compare::from_ge(self.alpha_compare), (self.alpha_ref * 255.0) as i32 as f32))
     }
 
     /// `Light(mesh)`: the terrain's lights (the computed ambient and `lights`), none with no visible tile row.

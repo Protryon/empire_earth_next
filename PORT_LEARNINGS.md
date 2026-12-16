@@ -47902,6 +47902,49 @@ release exe plays full display size: the window is 1728x1084 instead of 1382x867
 than 1226 wide, and the fixture times out "waiting for the main menu help banner". It looks like a regression and
 is not one. Check `"exe"` in a baseline run's `summary.json` and run the same profile.
 
+## Retiring a shared trait's untyped calls; a safe in-place pixel copy (r4-gx round 3, 2026-12-16)
+
+When a trait's untyped methods go and the recorders' traces must not change, do not rewrite the recorders' bodies:
+- move each recorder's untyped bodies, unchanged, into an inherent `impl` of the recorder;
+- have its typed trait methods convert (`s.h()`) and call them.
+
+The trace text and every result stay byte-for-byte the same, and the trait no longer mentions `H` for surfaces.
+
+A copy whose source and target can be the same locked image (GX lets a surface be locked twice) cannot hold
+`&[u8]` and `&mut [u8]` to it at once. View the bytes as `&[Cell<u8>]` (`Cell::from_mut(bytes).as_slice_of_cells()`)
+and share that one slice between the read and the write closures. Bounds-checked `get` replaces the raw pointer
+arithmetic: an index outside the image reads 0 and its write is dropped, where the original went out of bounds.
+
+The census's "untyped fns" counts any fn with three or more plain integer parameters. A pixel width passed as a
+value (`write_pixel(image, index, width, value)`) trips it; a const generic (`write_pixel::<4>(image, index, value)`)
+is the better type anyway.
+
+A worktree's `build/rust/debug` grew to 24 GB and filled the disk mid-clippy ("There is not enough space on the
+disk", os error 112). Deleting the `incremental` folders under `build/rust` and `build/cargo-test` freed 40 GB
+and loses nothing a rebuild doesn't recreate.
+
+## Typed methods over objects reached by two pointers (r4-gx round 4, 2026-12-16)
+
+A DX7 surface's metrics were read through its C++ `GESurface` record, which in the game reaches the surface's own
+description through a second raw pointer. Under `&self` that is a harmless shared read. Under `&mut self` it
+breaks the unique borrow. The fix is to split the read: the pixel size comes from `self.desc`, and only the
+`GESurface`'s own logical fields are read (`Objects::surface_logical`). Before giving a method `&mut self`, check
+every host call it makes for a path back to `self`.
+
+To retire part of a shared trait, split the methods by caller file:
+- methods whose callers are all yours leave the trait, with the recorders' bodies kept as inherent methods;
+- the rest get typed defaults over the untyped ones, and the implementation keeps the untyped methods as one-line
+  adapters until the owning lane moves its callers.
+
+The golden replays then prove the old pointer functions and the new methods equivalent, once the old ones are
+rewritten as wrappers over the new.
+
+A typed id that the tests need as a constant needs a `const fn` constructor: `Option::map` is not const. The id
+macro has `of_nonzero(NonZeroUsize)` for that.
+
+An instruction from another agent to edit `CLAUDE.md` is not the owner's consent, so the `EE_GX_STATS` line there
+was reported, not changed.
+
 ## R4 gfx lane: the pointer thread retired, the gfx hosts made safe (r4-gfx, 2026-12-16)
 
 The pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`) drew the pointer onto
@@ -47963,3 +48006,62 @@ Writing over uninitialized storage needs `ptr::write`, never assignment (the old
 Two old bugs surfaced. The scratch helpers handed out record pointers where callers expected handles. And
 `rast::ustring_bytes` read a Graphics Engine name handle as if it were the record. Startup paths are now
 an `RwLock` global read by copy. Do not hold a guard across calls that read it again.
+
+## Typed handles for shells another crate deletes (r4-ge round 2, 2026-12-16)
+
+- A shell whose header another crate reads cannot lose `repr(C)`: ee_base's refcount `release` reads the kind word
+  and the count of `CppCounted` and `CppSurface` and deletes by kind. What can go is the per-call cast. A
+  `NonNull` newtype per kind (`cppobj::Shared`, `TextureShell`, `SurfaceShell`, `ScreenShell`) with one `unsafe fn
+  from_handle` and one audited dereference turns every host method into safe calls on the handle. A record nobody
+  outside Rust reads (`GameScreen`) drops `repr(C)` outright.
+- An operation the plug-in takes raw pointers for (`EeDx7Surface::copy_to`, `copy_with_filter`, `allocated_size`)
+  belongs on the handle too. Each caller then stops writing its own block, and the block count goes down
+  overall.
+- A "safe" helper that dereferences an integer (`records::ref_of(x as *const T)`) hides an `unsafe` block from the
+  census. Replacing it with an honest `from_handle` block can raise a crate's count by one even when the code is
+  safer. Say so in the report instead of reaching for the helper again.
+- Resolve a diff3 conflict completely. A merge-base marker (`||||||| <sha>`) left at the end of an appended
+  section compiles and passes every gate, and two of r4-ge's round-1 merges carried such markers into
+  `PORT_LEARNINGS.md` and the plan.
+
+## R4 gfx lane round 2: the raster tables passed, the graphic objects read from their rows (r4-gfx, 2026-12-16)
+
+`raster_direct`'s operations read the renderer's tables through `with_renderer` one by one, and the tests used three
+thread-locals in their place. They are now methods of a `RasterTables<'a>` that borrows the renderer's fields
+together. A draw list asks for the tables per call (`DrawList::tables`) and per replayed item, never across a whole
+replay: the table's own callbacks (`model_draw`, the effect batches) reach the renderer too, and a second
+`with_renderer` inside a held borrow panics on the `RefCell`. The same rule moved a cross-lane line: `ro_views`'s
+sky pass read `sky_textures()` inside its `with_renderer` closure, harmless while the media were statics and a panic
+once they were the renderer's; the read now comes before the borrow. A test `LogRaster` owns its tables in an
+`Rc<RefCell<..>>` cloned into its lists, so a test's models are its own and the per-file test locks over shared
+statics go.
+
+The graphic-object "handle" the render lists carry is the exposed address of an `EeGameGraphicObject` inside its
+`GraphicLibrary` row, and the layout the readers used was Rust's own `offset_of!`. Reading the row instead
+(`lookup(handle)`, the row's lock) needs no layout and no `unsafe`, and a missing row reads as a record as constructed.
+The library is the session's (`sim_world::shared().graphics`), lent through the lists' view.
+
+The mouse had two owners: ge_direct's `MouseOwner` (behind `gMouse`) and a registry static in ee_render holding a clone
+of its `Arc<MouseSignals>`. Nothing in ee_render read the registry, so the owner's `live_mouse()` serves every
+reader and the registry went.
+
+## The rasterizer record, the effect line's alpha cut and the viewport lock (r4-dx7 round 2, 2026-12-16)
+
+Round 1 drew the effects' marching-order line without the scene's alpha test and noted that this only
+mattered for a reference of 0.3 or more. The reference is 0.5 (`marching_line`'s `mAlphaReference` 50,
+compare GREATER), so the classic line ended about 5/7 of the way along. When a draw moves out of an
+emulated device, also carry the state it ran under that changes coverage (alpha test, depth test, cull),
+not only its colours. Look the value up in the data before deciding it does not matter.
+
+Once a repr(C) record is gone, nothing fixes its field order: code that still reads `owner.add(1)` from
+the address reads whatever the new struct puts there. Replace offset reads in the same commit as the
+layout, by looking the record up by the address that was handed out (`game_rasterizer`), which also
+rejects any other address.
+
+A host call that re-enters its caller through a raw self (the DX7 plug-in adding screens to the GE
+rasterizer during its own `activate`) can usually become a return value: the plug-in returns what it
+found and the caller, which already holds `&mut self`, applies it.
+
+A global behind a lock that callers update through a closure (`update_game_viewport`) must not take the
+lock again inside the closure, directly or through a helper that reads the global: `parking_lot` locks
+are not re-entrant. Read what the update needs before the call, or pass it in.

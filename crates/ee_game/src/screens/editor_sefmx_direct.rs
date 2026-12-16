@@ -98,7 +98,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         | EE_SCREENS_SEFMX_VIEW_TOP
         | EE_SCREENS_SEFMX_VIEW_RIGHT
         | EE_SCREENS_SEFMX_VIEW_BOTTOM => {
-            let r = crate::gamecpp::rast::game_viewport_ref().view_rectangle;
+            let r = crate::gamecpp::rast::game_viewport().view_rectangle;
             f[0] = match op {
                 EE_SCREENS_SEFMX_VIEW_LEFT => r.left,
                 EE_SCREENS_SEFMX_VIEW_TOP => r.top,
@@ -302,7 +302,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         }
         EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW => {
             let (w, h) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);
-            ee_render::gfx::input_views::set_mouse_bounds(ge_rect(&[0.0, 0.0, w, h]), true);
+            crate::rts::mouse::with(|m| m.set_bounds(ge_rect(&[0.0, 0.0, w, h]), true));
         }
         // ---- the camera turns
         EE_SCREENS_SEFMX_TURN_RESET => {

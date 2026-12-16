@@ -93,14 +93,13 @@ pub enum Call {
     Start,
     CreateTexture(SurfaceId, u32, u32, u32, bool),
     Release(SurfaceId),
-    WriteRing(RingKind, u64, usize),
+    WriteUniforms(u64, usize),
     UploadLevel(SurfaceId, u32, u32, u32),
     ReadTexture(SurfaceId, u32, u32),
     BeginPass(SurfaceId, Option<SurfaceId>),
     EndPass,
     Submit,
     DrawBlit(BlitDraw),
-    Draw(DrawCall),
 }
 
 #[derive(Default)]
@@ -110,7 +109,8 @@ pub struct FakeBackend {
     pub info: AdapterInfo,
     pub uploads: HashMap<(SurfaceId, u32), Vec<u8>>,
     pub readback: HashMap<SurfaceId, ReadBack>,
-    pub rings: HashMap<(u64, u64), Vec<u8>>,
+    /// the uniform ring's bytes by offset
+    pub uniforms: HashMap<u64, Vec<u8>>,
     pub refuse_texture: bool,
 }
 
@@ -135,9 +135,9 @@ impl Backend for FakeBackend {
     fn release_surface(&mut self, id: SurfaceId) {
         self.calls.push(Call::Release(id));
     }
-    fn write_ring(&mut self, ring: RingKind, offset: u64, data: &[u8]) {
-        self.calls.push(Call::WriteRing(ring, offset, data.len()));
-        self.rings.insert((ring_key(ring), offset), data.to_vec());
+    fn write_uniforms(&mut self, offset: u64, data: &[u8]) {
+        self.calls.push(Call::WriteUniforms(offset, data.len()));
+        self.uniforms.insert(offset, data.to_vec());
     }
     fn upload_level(&mut self, top: SurfaceId, mip: u32, w: u32, h: u32, bgra: &[u8]) {
         self.calls.push(Call::UploadLevel(top, mip, w, h));
@@ -158,16 +158,5 @@ impl Backend for FakeBackend {
     }
     fn draw_blit(&mut self, draw: &BlitDraw) {
         self.calls.push(Call::DrawBlit(*draw));
-    }
-    fn draw(&mut self, draw: &DrawCall) {
-        self.calls.push(Call::Draw(*draw));
-    }
-}
-
-pub fn ring_key(ring: RingKind) -> u64 {
-    match ring {
-        RingKind::Vertex => 0,
-        RingKind::Index => 1,
-        RingKind::Uniform => 2,
     }
 }

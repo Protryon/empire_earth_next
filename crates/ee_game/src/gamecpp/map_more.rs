@@ -10,7 +10,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::terrain::raise::{raise_terrain, terrain_location_on_line, terrain_tile_on_line, MapTiles};
 use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, MapChange, MapIo, MapRecords};
 
-use super::rast::{terrain_of, terrain_of_mut};
+use crate::rts::map::{terrain as terrain_of, terrain_mut as terrain_of_mut};
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use super::map::{

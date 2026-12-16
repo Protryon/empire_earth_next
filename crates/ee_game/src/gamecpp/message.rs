@@ -614,7 +614,7 @@ fn saved_group_select(owner: &crate::sim_world::WorldCell, m: P, shared: &ee_sim
         true,
     );
     if slot == local_slot && owner.inspect(std::panic::Location::caller(), |world| world.executing_local_selection) {
-        ee_render::gfx::input_views::set_mouse_pointer(0);
+        crate::rts::mouse::with(|m| m.set_pointer(0));
         md::game_ui_show_commands(main_group);
         md::main_group_reset(main_group);
         md::main_form_set_ui_state(0);
@@ -1162,7 +1162,7 @@ pub fn msg_player_act(
         PlayerCommand::ShiftMode { enabled } => {
             pfields(pl).mShiftMode = enabled;
             if pl == current() {
-                ee_render::gfx::input_views::set_mouse_shift_mode(enabled);
+                crate::rts::mouse::with(|m| m.set_shift_mode(enabled));
             }
         }
         PlayerCommand::SeesAll => {

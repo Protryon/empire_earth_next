@@ -213,13 +213,13 @@ impl AmbientHost for AmbientIoHost {
         ee_base::time::current_time()
     }
     fn visible_tiles(&mut self) -> u32 {
-        super::rast::world_terrain().num_visible_tiles()
+        crate::gamecpp::map::world_terrain().num_visible_tiles()
     }
     fn visible_water(&mut self) -> f32 {
-        super::rast::world_terrain().visible_water_percentage()
+        crate::gamecpp::map::world_terrain().visible_water_percentage()
     }
     fn visible_space(&mut self) -> f32 {
-        super::rast::world_terrain().visible_space_percentage()
+        crate::gamecpp::map::world_terrain().visible_space_percentage()
     }
 }
 

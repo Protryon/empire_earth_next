@@ -234,8 +234,8 @@ pub trait ScreenHost: SurfaceHost {
 }
 
 /// The constructor's device queries: the surface filter caps (the ctor's report), the display modes, the current mode.
-pub fn initialize<G: Gx, S: ScreenHost>(gx: &mut G, host: &mut S, dd: H) {
-    let (_, caps) = gx.dd_get_caps(dd);
+pub fn initialize<G: Gx, S: ScreenHost>(gx: &mut G, host: &mut S, dd: GxDisplay) {
+    let caps = gx.display_caps(dd).unwrap_or_default(); // the C++ read the caps whatever the status
     if caps.dwFXCaps & GXFXCAPS_BLTARITHSTRETCHY != 0 {
         let shrink = caps.dwFXCaps & GXFXCAPS_BLTSHRINKX != 0 && caps.dwFXCaps & GXFXCAPS_BLTSHRINKY != 0;
         let stretch = caps.dwFXCaps & GXFXCAPS_BLTSTRETCHX != 0 && caps.dwFXCaps & GXFXCAPS_BLTSTRETCHY != 0;
@@ -244,13 +244,13 @@ pub fn initialize<G: Gx, S: ScreenHost>(gx: &mut G, host: &mut S, dd: H) {
         host.set_filter_caps(false, false);
     }
     let mut modes: Vec<VideoMode> = Vec::new();
-    gx.dd_enum_display_modes(dd, &mut |desc| {
+    let _ = gx.display_modes(dd, &mut |desc| {
         modes.push(video_mode_of(desc));
     });
     for mode in &modes {
         host.push_mode(*mode);
     }
-    let (_, display) = gx.dd_get_display_mode(dd);
+    let display = gx.display_mode(dd).unwrap_or_default();
     for (i, m) in modes.iter().enumerate() {
         if m.mWidth as u32 == display.dwWidth
             && m.mHeight as u32 == display.dwHeight
@@ -270,119 +270,84 @@ pub struct CaptureState {
 }
 
 /// `DX7Screen::Capture`.
+#[allow(clippy::too_many_arguments)]
 pub fn capture<G: Gx>(
     gx: &mut G,
     host: &mut impl Host,
-    dd: H,
+    dd: GxDisplay,
     window: H,
     to_clipboard: bool,
     attached: bool,
     state: &mut CaptureState,
     full_screen: &mut bool,
 ) -> i32 {
-    let mut result = K_OK;
-    let mut error = GX_OK;
-    if to_clipboard {
-        if state.captured == 0 {
-            if attached {
-                error = gx.dd_set_cooperative_level(dd, window, GXSCL_SETFOCUSWINDOW);
-                if error == GX_OK {
-                    error = gx.dd_set_cooperative_level(
-                        dd,
-                        window,
-                        GXSCL_MULTITHREADED
-                            | GXSCL_SETDEVICEWINDOW
-                            | GXSCL_EXCLUSIVE
-                            | GXSCL_ALLOWREBOOT
-                            | GXSCL_FULLSCREEN,
-                    );
-                }
-                if error == GX_OK {
-                    *full_screen = true;
-                    state.first_attached = true;
-                }
-            } else {
-                error = gx.dd_set_cooperative_level(
-                    dd,
-                    window,
-                    GXSCL_MULTITHREADED | GXSCL_EXCLUSIVE | GXSCL_ALLOWREBOOT | GXSCL_FULLSCREEN,
-                );
-                if error == GX_OK {
-                    *full_screen = true;
-                    state.first_attached = false;
-                }
-            }
+    const EXCLUSIVE: u32 = GXSCL_MULTITHREADED | GXSCL_EXCLUSIVE | GXSCL_FULLSCREEN;
+    const WINDOWED: u32 = GXSCL_MULTITHREADED | GXSCL_NORMAL;
+    let outcome = if to_clipboard {
+        let outcome = if state.captured == 0 && attached {
+            gx.set_cooperative_level(dd, window, GXSCL_SETFOCUSWINDOW)
+                .and_then(|()| {
+                    gx.set_cooperative_level(dd, window, EXCLUSIVE | GXSCL_SETDEVICEWINDOW | GXSCL_ALLOWREBOOT)
+                })
+                .inspect(|()| state.first_attached = true)
+        } else if state.captured == 0 {
+            gx.set_cooperative_level(dd, window, EXCLUSIVE | GXSCL_ALLOWREBOOT)
+                .inspect(|()| state.first_attached = false)
         } else if state.first_attached && attached {
-            error = gx.dd_set_cooperative_level(
-                dd,
-                window,
-                GXSCL_MULTITHREADED
-                    | GXSCL_CREATEDEVICEWINDOW
-                    | GXSCL_SETFOCUSWINDOW
-                    | GXSCL_EXCLUSIVE
-                    | GXSCL_FULLSCREEN,
-            );
-            if error == GX_OK {
-                *full_screen = true;
-            }
+            gx.set_cooperative_level(dd, window, EXCLUSIVE | GXSCL_CREATEDEVICEWINDOW | GXSCL_SETFOCUSWINDOW)
         } else {
-            result = K_NOT_SUPPORTED;
-        }
-        if result == K_OK && error != GX_OK {
-            host.record_native_error(error);
-            result = K_NATIVE;
-            *full_screen = false;
-        }
+            return K_NOT_SUPPORTED;
+        };
+        *full_screen = outcome.is_ok();
+        outcome
+    } else if state.captured == 0 {
+        *full_screen = false;
+        gx.set_cooperative_level(dd, window, WINDOWED).inspect(|()| state.first_attached = attached)
+    } else if state.first_attached && attached {
+        *full_screen = false;
+        gx.set_cooperative_level(dd, window, WINDOWED)
     } else {
-        if state.captured == 0 {
-            *full_screen = false;
-            error = gx.dd_set_cooperative_level(dd, window, GXSCL_MULTITHREADED | GXSCL_NORMAL);
-            if error == GX_OK {
-                state.first_attached = attached;
-            }
-        } else if state.first_attached && attached {
-            *full_screen = false;
-            error = gx.dd_set_cooperative_level(dd, window, GXSCL_MULTITHREADED | GXSCL_NORMAL);
-        } else {
-            result = K_NOT_SUPPORTED;
+        return K_NOT_SUPPORTED;
+    };
+    match outcome {
+        Ok(()) => {
+            state.captured = state.captured.wrapping_add(1);
+            K_OK
         }
-        if result == K_OK && error != GX_OK {
-            host.record_native_error(error);
-            result = K_NATIVE;
+        Err(error) => {
+            host.record_native_error(error.0);
+            K_NATIVE
         }
     }
-    if result == K_OK {
-        state.captured = state.captured.wrapping_add(1);
-    }
-    result
 }
 
 /// `DX7Screen::Release`.
 pub fn release<G: Gx>(
     gx: &mut G,
     host: &mut impl Host,
-    dd: H,
+    dd: GxDisplay,
     window: H,
     state: &mut CaptureState,
     full_screen: &mut bool,
 ) -> i32 {
-    let error = gx.dd_set_cooperative_level(dd, window, GXSCL_NORMAL);
-    if error == GX_OK {
-        *full_screen = false;
-        state.captured = state.captured.wrapping_sub(1);
-        K_OK
-    } else {
-        host.record_native_error(error);
-        K_NATIVE
+    match gx.set_cooperative_level(dd, window, GXSCL_NORMAL) {
+        Ok(()) => {
+            *full_screen = false;
+            state.captured = state.captured.wrapping_sub(1);
+            K_OK
+        }
+        Err(error) => {
+            host.record_native_error(error.0);
+            K_NATIVE
+        }
     }
 }
 
 /// `DX7Screen::RestoreAllSurfaces`.
-pub fn restore_all<G: Gx>(gx: &mut G, host: &mut impl Host, dd: H) -> i32 {
-    if gx.dd_test_cooperative_level(dd) == GX_OK {
-        let error = gx.dd_restore_all_surfaces(dd);
-        if error != GX_OK {
-            host.record_native_error(error);
+pub fn restore_all<G: Gx>(gx: &mut G, host: &mut impl Host, dd: GxDisplay) -> i32 {
+    if gx.test_cooperative_level(dd).is_ok() {
+        if let Err(error) = gx.restore_all_surfaces(dd) {
+            host.record_native_error(error.0);
             return K_NATIVE;
         }
         K_OK
@@ -393,17 +358,29 @@ pub fn restore_all<G: Gx>(gx: &mut G, host: &mut impl Host, dd: H) -> i32 {
 }
 
 /// `DX7Screen::SetMode`: the bit count from the mode's pixel format; records the mode index when full screen.
-pub fn set_mode<G: Gx>(gx: &mut G, host: &mut impl Host, dd: H, full_screen: bool, mode: &VideoMode) -> (i32, bool) {
+pub fn set_mode<G: Gx>(
+    gx: &mut G,
+    host: &mut impl Host,
+    dd: GxDisplay,
+    full_screen: bool,
+    mode: &VideoMode,
+) -> (i32, bool) {
     if !full_screen {
         return (K_OK, false);
     }
     let bits = PIXEL_FORMATS.get(mode.mPixelFormat as usize).map_or(0, |p| p.dwRGBBitCount);
-    let error = gx.dd_set_display_mode(dd, mode.mWidth as u32, mode.mHeight as u32, bits, mode.mRefreshRate as u32, 0);
-    if error == GX_OK {
-        (K_OK, true)
-    } else {
-        host.record_native_error(error);
-        (K_NATIVE, true)
+    let request = DisplayModeRequest {
+        width: mode.mWidth as u32,
+        height: mode.mHeight as u32,
+        bits,
+        refresh_rate: mode.mRefreshRate as u32,
+    };
+    match gx.set_display_mode(dd, &request) {
+        Ok(()) => (K_OK, true),
+        Err(error) => {
+            host.record_native_error(error.0);
+            (K_NATIVE, true)
+        }
     }
 }
 
@@ -413,7 +390,7 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
     gx: &mut G,
     host: &mut O,
     screen: &mut S,
-    dd: H,
+    dd: GxDisplay,
     description: &mut SurfaceDescription,
     out: &mut H,
 ) -> i32 {
@@ -487,7 +464,7 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
 }
 
 /// `DX7Screen::Test32BitSupport`: 32-bit rendering and texture support on a hidden probe window.
-pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut O, screen: &mut S, dd: H) {
+pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut O, screen: &mut S, dd: GxDisplay) {
     let mut device32 = false;
     let mut texture32 = false;
     let (window_result, window) = screen.create_probe_window();
@@ -519,12 +496,14 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
             let mut surface = NULL;
             if create_surface(gx, host, screen, dd, &mut description, &mut surface) == K_OK && !surface.is_null() {
                 let target = screen.surface_gx(surface);
-                let (query, direct3d) = gx.dd_query_interface(dd, IID_DIRECT3D7);
-                if query == GX_OK {
-                    let (create, device) = gx.dd_create_device(direct3d, IID_HAL_DEVICE, surface_h(target));
-                    if create == GX_OK {
-                        device32 = (gx.device_get_caps(device).dwDeviceRenderBitDepth & GXBD_32) > 0;
-                        gx.device_enum_texture_formats(device, &mut |f| {
+                if let Ok(direct3d) = gx.direct3d(dd) {
+                    let created = match target {
+                        Some(target) => gx.create_device(direct3d, IID_HAL_DEVICE, target),
+                        None => Err(GxError(crate::gx::consts::GXERR_INVALIDPARAMS)),
+                    };
+                    if let Ok(device) = created {
+                        device32 = (gx.device_caps(device).dwDeviceRenderBitDepth & GXBD_32) > 0;
+                        let _ = gx.texture_formats(device, &mut |f| {
                             if is_argb8888(f) {
                                 texture32 = true;
                                 true
@@ -555,9 +534,9 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
                                 texture32 = false;
                             }
                         }
-                        gx.device_release(device);
+                        gx.release_device(device);
                     }
-                    gx.dd_release(direct3d);
+                    gx.release_display(direct3d);
                 }
                 screen.surface_dereference(surface);
             }
@@ -626,7 +605,7 @@ mod tests {
     use core::cell::RefCell;
     use std::rc::Rc;
 
-    const DD: H = 100 as H;
+    const DD: GxDisplay = GxDisplay::of_nonzero(core::num::NonZeroUsize::new(100).unwrap());
 
     /// The class's C++ services, recording like the generator's fake of the window system. Surfaces are handled through
     /// their GX handle (`new_surface` answers it).

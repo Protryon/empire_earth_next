@@ -99,7 +99,7 @@ impl GhostHost for Preview<'_> {
         ee_sim::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
     }
     fn in_view(&self) -> bool {
-        let r = super::rast::game_viewport_ref().view_rectangle;
+        let r = super::rast::game_viewport().view_rectangle;
         let pt = self.screen;
         pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom
     }

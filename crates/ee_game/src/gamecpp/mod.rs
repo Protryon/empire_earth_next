@@ -282,7 +282,6 @@ enum HostCmd<'a> {
     #[cfg(not(test))]
     UiEditorClearSelection,
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
-    CppObjCounted(usize),
     CppObjPlain(usize),
 }
 
@@ -291,7 +290,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     unsafe {
         match cmd {
             HostCmd::ReleaseCounted(p) => {
-                ee_render::ge::cppobj::release(p);
+                ee_render::ge::cppobj::Shared::from_handle(p).expect("a reference-counted object").release();
                 0
             }
             HostCmd::ReferenceCounted(p) => {
@@ -304,15 +303,8 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             #[cfg(not(test))]
             HostCmd::RastClear(surf, rect) => {
                 use ee_render::dx7::gx::{RawGx, RawHost};
-                use ee_render::dx7::surfobj::EeDx7Surface;
-                EeDx7Surface::clear(
-                    ee_render::ge::cppobj::counted::<EeDx7Surface>(surf),
-                    &mut RawGx,
-                    &mut RawHost,
-                    Some(rect),
-                    [0.0; 3],
-                    1.0,
-                );
+                let surface = ee_render::ge::cppobj::SurfaceShell::from_handle(surf).expect("a surface").surface();
+                surface.fill(&mut RawGx, &mut RawHost, Some(rect), [0.0; 3], 1.0);
                 0
             }
             HostCmd::EffectQueuesDraw(kind) => {
@@ -338,7 +330,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_base::plat_core::message::show_message(title, text, flags);
                 0
             }
-            HostCmd::CppObjCounted(p) => ee_render::ge::cppobj::counted::<std::ffi::c_void>(p) as isize,
             HostCmd::CppObjPlain(p) => ee_render::ge::cppobj::plain::<std::ffi::c_void>(p) as isize,
         }
     }
@@ -661,7 +652,7 @@ pub(crate) fn player_class_media(
 
 /// Sets `gMouse`'s position and clamps to its bounds.
 pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
-    ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
+    crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
 }
 
 /// Quits the data preloading thread.
@@ -788,10 +779,11 @@ pub(crate) fn viewport_set_view_rect(
     camera: &ee_sim::world::camera_targets::CameraTargets,
     rect: &ee_base::math::types::GeRectangle,
 ) {
-    let vp =
-        records::at_head_mut::<ee_render::geval::viewport::GeViewport>(global_objects::gViewport.as_mut_ptr() as P, 0);
-    vp.set_view_rectangle(rect);
-    rast::publish_projection(camera, vp);
+    let vp = rast::update_game_viewport(|vp| {
+        vp.set_view_rectangle(rect);
+        *vp
+    });
+    rast::publish_projection(camera, &vp);
 }
 
 pub(crate) enum ColorTarget {
@@ -871,11 +863,6 @@ pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::ReadWriteLock {
 pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
     // SAFETY: `p` was created by `Box::into_raw::<T>` and is uniquely owned here
     unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(p)) }
-}
-
-/// Returns the inner Rust object of a `UReferenceCounter`-backed `cppobj` handle.
-pub(crate) fn cppobj_counted<T>(p: usize) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(exec_host(HostCmd::CppObjCounted(p)) as usize)
 }
 
 /// Returns the inner Rust object of a plain `cppobj` handle.

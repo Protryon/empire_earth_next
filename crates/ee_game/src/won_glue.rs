@@ -45,7 +45,7 @@ static START_TYPE: AtomicUsize = AtomicUsize::new(0);
 /// `gMouse->mPointer = (long)a`.
 #[cfg(not(test))]
 fn mouse_set_pointer(a: isize) {
-    ee_render::gfx::input_views::set_mouse_pointer(a as i32);
+    crate::rts::mouse::with(|m| m.set_pointer(a as i32));
 }
 #[cfg(test)]
 fn mouse_set_pointer(_: isize) {}
@@ -237,11 +237,11 @@ pub fn ee_app_won_glue_init() {
                 })
             },
             position: || {
-                let point = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
+                let point = crate::rts::mouse::position();
                 [point.x, point.y]
             },
             set_position: |[x, y]| {
-                ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
+                crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
             },
             client_size: |_| {
                 ee_base::plat_winit::GameWindow::current()

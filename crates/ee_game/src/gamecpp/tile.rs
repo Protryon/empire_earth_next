@@ -115,7 +115,7 @@ pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, file: P, play
 /// deep, else shallow water unless three of its corners are dry.
 pub fn tile_set_terrain_type(t: P, kind: i32, x: i32, y: i32, m: P) {
     let mut kind = kind;
-    let terrain = super::rast::terrain_of_mut(m);
+    let terrain = crate::rts::map::terrain_mut(m);
     terrain.set_is_space(x as u32, y as u32, kind == TL_SPACE);
     let height = super::map::tile_height(t) as f64;
     if height < 0.0 {

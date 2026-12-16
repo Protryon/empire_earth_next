@@ -67,7 +67,7 @@ fn shim_bytes(t: EeScreensShimText<'_>) -> &[u8] {
 
 /// `gViewport` (`gU4E8F08`): the main 3D viewport's center.
 fn viewport_center() -> Ge2DPoint {
-    let vp = crate::gamecpp::rast::game_viewport_ref();
+    let vp = crate::gamecpp::rast::game_viewport();
     Ge2DPoint { x: vp.x_center, y: vp.y_center }
 }
 
@@ -938,7 +938,7 @@ pub(crate) fn portrait_improvement_name(u: usize) {
 }
 
 pub(super) fn select_visible_type(lasso: &mut super::game_actions::EeScreensGaFields, unit: usize, mode: i64) {
-    let rect = crate::gamecpp::rast::game_viewport_ref().view_rectangle;
+    let rect = crate::gamecpp::rast::game_viewport().view_rectangle;
     let Some((unit_type, unit_id)) = r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit), |world, unit| {
         let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
         Some((super::game_actions::lasso_type(ty, world.class_count()), unit.rts.mUnitID as i32))
@@ -1147,17 +1147,12 @@ pub(crate) fn mf_gate_update(call: &FormCallHead) {
 }
 
 pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
-    super::uit_pick::ground_tile(ee_render::gfx::input_views::mouse_position().unwrap_or_default(), x, y, true);
+    super::uit_pick::ground_tile(crate::rts::mouse::position(), x, y, true);
 }
 
 pub(crate) fn gate_preview_at_mouse(rec: &FormCallHead, direction: EeScreensShimLongOut) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_gate_at(
-        owner,
-        session,
-        ee_render::gfx::input_views::mouse_position().unwrap_or_default(),
-        direction.0,
-    );
+    sys::preview_gate_at(owner, session, crate::rts::mouse::position(), direction.0);
 }
 
 fn dialog_portrait(call: &FormCallHead) -> Option<ee_sim::world::unit_class_fields::ButtonHandle> {
@@ -1249,7 +1244,7 @@ pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
 
 pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_at(owner, session, ee_render::gfx::input_views::mouse_position().unwrap_or_default());
+    sys::preview_at(owner, session, crate::rts::mouse::position());
 }
 
 pub(crate) fn mf_population_limit(rec: &FormCallHead) -> i64 {

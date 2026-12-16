@@ -418,7 +418,7 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_FD_FIRST_ID => GA_FARMERS.with(|v| rec::rts(v.borrow()[0] as usize).mUnitID as i64),
         EE_SCREENS_GAH_M_CLOSEST => {
             let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-            let (x, y) = crate::gamecpp::rast::terrain_of(rec::g_rts().mMap as P).closest_tile_to_point(pt);
+            let (x, y) = crate::rts::map::terrain(rec::g_rts().mMap as P).closest_tile_to_point(pt);
             i[1] = i64::from(x);
             i[2] = i64::from(y);
             0

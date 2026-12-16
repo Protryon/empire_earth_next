@@ -48,6 +48,11 @@ pub(crate) fn world_map() -> P {
     super::records::PublishedWorld::capture().map
 }
 
+/// The world's map's terrain (`gWorld.mMap->mTerrainMesh`).
+pub(crate) fn world_terrain() -> &'static TerrainField {
+    crate::rts::map::terrain(world_map())
+}
+
 /// `gWorld.mNumPlayers`.
 pub(crate) fn num_players() -> i64 {
     i64::from(super::records::PublishedWorld::capture().count)
@@ -199,7 +204,7 @@ fn ceil_unsigned(value: f32) -> u32 {
 
 /// The map's ground point under `at`.
 pub(crate) fn ground_point(m: P, at: &Ge3DPoint) -> Ge3DPoint {
-    ee_sim::terrain::ground::ground_point(super::rast::terrain_of(m), at)
+    ee_sim::terrain::ground::ground_point(crate::rts::map::terrain(m), at)
 }
 
 /// The world's map's ground point under `at` (`gWorld.mMap->GetGroundPoint`).
@@ -216,7 +221,7 @@ fn free_effect_regions(m: P) {
 
 /// `mTerrainMesh->GetTextureSetID(x, y)`.
 fn texture_set_id(m: P, x: u32, y: u32) -> u32 {
-    u32::from(super::rast::terrain_of(m).tile(x, y).texture_set_id)
+    u32::from(crate::rts::map::terrain(m).tile(x, y).texture_set_id)
 }
 
 /// `EETerrainTable::Get(id)->Load(*mTerrainMesh)` (`Unload` when not `load`).
@@ -264,7 +269,7 @@ pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: P) {
     let n = (rts(m).mSize.wrapping_add(1)) as u32;
     for x in 0..n {
         for y in 0..n {
-            if super::rast::terrain_of(m).is_valid_tile(x, y)
+            if crate::rts::map::terrain(m).is_valid_tile(x, y)
                 && db_media::terrain_get(texture_set_id(m, x, y) as i32) != 0
             {
                 terrain_mesh(&mut render, texture_set_id(m, x, y) as i64, false);
@@ -293,17 +298,17 @@ pub fn map_create_map(owner: &crate::sim_world::WorldCell, m: P, width: i32, hei
 
 /// The 3D line through a screen point from the near to the far clipping plane (EEMap::GetScreenLine).
 fn screen_line(at: Ge2DPoint) -> Ge3DLine {
-    let scale = 1.0 / super::rast::game_viewport_ref().half_width;
-    let xc = super::rast::game_viewport_ref().x_center;
-    let yc = super::rast::game_viewport_ref().y_center;
+    let scale = 1.0 / super::rast::game_viewport().half_width;
+    let xc = super::rast::game_viewport().x_center;
+    let yc = super::rast::game_viewport().y_center;
     let point = Ge3DPoint::new((at.x - xc) * scale, -((at.y - yc) * scale), 0.0);
     let far_point = Ge3DPoint::new(point.x, point.y, 1.0);
     let ortho = super::global_objects::with_settings(|p| p.mB5D6);
     // SAFETY: live game viewport
-    let vp = super::rast::game_viewport_ref();
+    let vp = super::rast::game_viewport();
     let (near, far) = if !ortho {
-        let front = super::rast::game_viewport_ref().front_clipping_distance;
-        let rear = super::rast::game_viewport_ref().rear_clipping_distance;
+        let front = super::rast::game_viewport().front_clipping_distance;
+        let rear = super::rast::game_viewport().rear_clipping_distance;
         (vp.denormalize_perspective_point(point, front), vp.denormalize_perspective_point(far_point, rear))
     } else {
         (vp.denormalize_orthographic_point(point), vp.denormalize_orthographic_point(far_point))
@@ -325,9 +330,9 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i3
     let line = screen_line(*super::records::ref_of(at));
     let (tx, ty) = if super::global_objects::with_settings(|p| p.mB5D6) {
         let point = line.solve_for_z_point(0.0).map_or(line.start, |(_, pt)| pt);
-        super::rast::terrain_of(m).closest_tile_to_point(point)
+        crate::rts::map::terrain(m).closest_tile_to_point(point)
     } else {
-        super::rast::terrain_of(m).closest_tile_to_line(&line)
+        crate::rts::map::terrain(m).closest_tile_to_line(&line)
     };
     *super::records::ref_mut(x) = tx;
     *super::records::ref_mut(y) = ty;
@@ -383,7 +388,7 @@ fn map_set_tile_terrain(owner: &crate::sim_world::WorldCell, m: P, x: i32, y: i3
     }
     terrain_mesh(&mut render, set as i64, true);
     let id = db_media::terrain_texture_set_id(db_media::terrain_get(set)) as u32;
-    super::rast::terrain_of_mut(m).set_texture_set(x as u32, y as u32, id as u8);
+    crate::rts::map::terrain_mut(m).set_texture_set(x as u32, y as u32, id as u8);
 }
 
 /// EEMap::LoadTile: the next tile from the saved game (saves up to 0.46 also carry its terrain).
@@ -572,7 +577,7 @@ struct MapIoHost<'a> {
 impl MapIoHost<'_> {
     /// The map's terrain.
     fn field<'a>(&self) -> &'a mut TerrainField {
-        super::rast::terrain_of_mut(self.map)
+        crate::rts::map::terrain_mut(self.map)
     }
 }
 

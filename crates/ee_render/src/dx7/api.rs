@@ -75,6 +75,58 @@ impl GxSurface {
     }
 }
 
+/// Typed ids over the plug-in's untyped handle `H`: the same number, so the recorders' traces read the same.
+macro_rules! gx_id {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct $name(core::num::NonZeroUsize);
+
+        impl $name {
+            /// The id of the plug-in's untyped handle (None: null).
+            pub fn of(h: H) -> Option<$name> {
+                core::num::NonZeroUsize::new(h.addr()).map($name)
+            }
+
+            pub fn new(number: usize) -> Option<$name> {
+                core::num::NonZeroUsize::new(number).map($name)
+            }
+
+            /// The id of a number known not to be zero (constants).
+            pub const fn of_nonzero(number: core::num::NonZeroUsize) -> $name {
+                $name(number)
+            }
+
+            pub fn get(self) -> usize {
+                self.0.get()
+            }
+
+            /// The untyped handle (the C++ members and the old [`Gx`] calls).
+            pub fn h(self) -> H {
+                core::ptr::without_provenance_mut(self.get())
+            }
+        }
+    };
+}
+
+gx_id!(
+    /// A GX display the plug-in holds (`GXDirectDraw*`, or the `GXDirect3D*` interface of one): GX's id for it.
+    GxDisplay
+);
+gx_id!(
+    /// A GX device the plug-in holds (`GXDevice*`): GX's id for it.
+    GxDevice
+);
+
+/// A display mode to set (`SetDisplayMode`'s width, height, bits and refresh rate; no flags).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DisplayModeRequest {
+    pub width: u32,
+    pub height: u32,
+    pub bits: u32,
+    pub refresh_rate: u32,
+}
+
 /// The untyped handle of a surface or none.
 pub fn surface_h(surface: Option<GxSurface>) -> H {
     surface.map_or(NULL, GxSurface::h)
@@ -210,79 +262,44 @@ const _: () = {
 /// `GXDevice*`.
 #[allow(clippy::too_many_arguments)]
 pub trait Gx {
-    // ---- surface
-    fn surface_release(&mut self, s: H);
-    fn surface_add_attached(&mut self, s: H, o: H) -> i32;
-    fn surface_delete_attached(&mut self, s: H, o: H) -> i32;
-    fn surface_get_attached(&mut self, s: H, caps: u32) -> H;
-    fn surface_blt(
-        &mut self,
-        s: H,
-        dst: Option<IRect>,
-        src: H,
-        src_rect: Option<IRect>,
-        flags: u32,
-        fill: Option<u32>,
-    ) -> i32;
-    fn surface_flip(&mut self, s: H, flags: u32) -> i32;
-    fn surface_lock(&mut self, s: H) -> Locked;
-    fn surface_unlock(&mut self, s: H) -> i32;
-    fn surface_set_color_key(&mut self, s: H, color: u32) -> i32;
-    fn surface_restore(&mut self, s: H) -> i32;
-    // ---- vertex buffer
-    fn vb_release(&mut self, b: H);
-    fn vb_lock(&mut self, b: H, flags: u32) -> (i32, *mut c_void);
-    fn vb_unlock(&mut self, b: H) -> i32;
-    // ---- DirectDraw / Direct3D
-    fn dd_create(&mut self) -> (i32, H);
-    fn dd_release(&mut self, dd: H);
-    fn dd_query_interface(&mut self, dd: H, iid: u32) -> (i32, H);
-    fn dd_get_caps(&mut self, dd: H) -> (i32, Caps);
-    fn dd_enum_display_modes(&mut self, dd: H, f: &mut dyn FnMut(&SurfaceDesc)) -> i32;
-    fn dd_get_display_mode(&mut self, dd: H) -> (i32, SurfaceDesc);
-    fn dd_set_display_mode(&mut self, dd: H, w: u32, h: u32, bits: u32, rate: u32, flags: u32) -> i32;
-    fn dd_set_cooperative_level(&mut self, dd: H, window: H, flags: u32) -> i32;
-    fn dd_create_surface(&mut self, dd: H, desc: &SurfaceDesc) -> (i32, H);
-    fn dd_get_available_vid_mem(&mut self, dd: H, caps: u32) -> (i32, u32, u32);
-    fn dd_get_device_identifier(&mut self, dd: H) -> (i32, Identifier);
-    fn dd_test_cooperative_level(&mut self, dd: H) -> i32;
-    fn dd_restore_all_surfaces(&mut self, dd: H) -> i32;
-    fn dd_enum_devices(&mut self, dd: H, f: &mut dyn FnMut(DevCaps) -> bool) -> i32;
-    fn dd_create_device(&mut self, dd: H, iid: u32, target: H) -> (i32, H);
-    fn dd_create_vertex_buffer(&mut self, dd: H, caps: u32, fvf: u32, count: u32) -> (i32, H);
-    // ---- device
-    fn device_release(&mut self, d: H);
-    fn device_get_caps(&mut self, d: H) -> DevCaps;
-    fn device_enum_texture_formats(&mut self, d: H, f: &mut dyn FnMut(&PixelFormat) -> bool) -> i32;
-    fn device_begin_scene(&mut self, d: H) -> i32;
-    fn device_end_scene(&mut self, d: H) -> i32;
-    fn device_set_render_target(&mut self, d: H, s: H) -> i32;
-    fn device_set_viewport(&mut self, d: H, v: &Viewport) -> i32;
-    fn device_clear(&mut self, d: H, rect: IRect, flags: u32, color: u32, z: f32) -> i32;
-    fn device_set_transform(&mut self, d: H, state: u32, m: &[f32; 16]) -> i32;
-    fn device_set_render_state(&mut self, d: H, state: u32, value: u32) -> i32;
-    fn device_set_stage_state(&mut self, d: H, stage: u32, state: u32, value: u32) -> i32;
-    fn device_validate(&mut self, d: H) -> (i32, u32);
+    // ---- the displays and devices, by typed id
+    fn create_display(&mut self) -> Result<GxDisplay, GxError>;
+    fn release_display(&mut self, dd: GxDisplay);
+    /// The display's Direct3D interface (`QueryInterface(IID_IDirect3D7)`), released with [`Gx::release_display`].
+    fn direct3d(&mut self, dd: GxDisplay) -> Result<GxDisplay, GxError>;
+    fn display_caps(&mut self, dd: GxDisplay) -> Result<Caps, GxError>;
+    /// The total and free video memory of `caps` (`GXSCAPS_*`).
+    fn available_video_memory(&mut self, dd: GxDisplay, caps: u32) -> Result<(u32, u32), GxError>;
+    fn device_identifier(&mut self, dd: GxDisplay) -> Result<Identifier, GxError>;
+    /// Offers each device's caps of a Direct3D interface to `f` until it returns true.
+    fn devices(&mut self, direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError>;
+    /// A device of kind `iid` (`IID_*_DEVICE`) rendering into `target`.
+    fn create_device(&mut self, direct3d: GxDisplay, iid: u32, target: GxSurface) -> Result<GxDevice, GxError>;
+    fn release_device(&mut self, d: GxDevice);
+    fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError>;
+    fn end_scene(&mut self, d: GxDevice) -> Result<(), GxError>;
+    fn set_render_target(&mut self, d: GxDevice, target: GxSurface) -> Result<(), GxError>;
+    fn set_viewport(&mut self, d: GxDevice, v: &Viewport) -> Result<(), GxError>;
+    /// Clears `rect` (`GXCLEAR_*` `flags`) to `color` and depth `z`.
+    fn clear_device(&mut self, d: GxDevice, rect: IRect, flags: u32, color: u32, z: f32) -> Result<(), GxError>;
+    fn display_modes(&mut self, dd: GxDisplay, f: &mut dyn FnMut(&SurfaceDesc)) -> Result<(), GxError>;
+    fn display_mode(&mut self, dd: GxDisplay) -> Result<SurfaceDesc, GxError>;
+    fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError>;
+    /// `window` is the platform window (`HWND`, ...).
+    fn set_cooperative_level(&mut self, dd: GxDisplay, window: H, flags: u32) -> Result<(), GxError>;
+    fn test_cooperative_level(&mut self, dd: GxDisplay) -> Result<(), GxError>;
+    fn restore_all_surfaces(&mut self, dd: GxDisplay) -> Result<(), GxError>;
+    fn device_caps(&mut self, d: GxDevice) -> DevCaps;
+    fn texture_formats(&mut self, d: GxDevice, f: &mut dyn FnMut(&PixelFormat) -> bool) -> Result<(), GxError>;
 
-    // ---- the surface calls, typed. The defaults go through the untyped calls above (the recorders'); the game's
-    // [`crate::dx7::gx::RawGx`] calls GX by id.
-    fn release_surface(&mut self, s: GxSurface) {
-        self.surface_release(s.h());
-    }
-    fn attach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
-        GxError::check(self.surface_add_attached(s.h(), o.h()))
-    }
-    fn detach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
-        GxError::check(self.surface_delete_attached(s.h(), o.h()))
-    }
+    // ---- the surfaces, by typed id
+    fn release_surface(&mut self, s: GxSurface);
+    fn attach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError>;
+    fn detach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError>;
     /// The attached surface with `caps` (the next back buffer or mip level).
-    fn attached_surface(&mut self, s: GxSurface, caps: u32) -> Option<GxSurface> {
-        GxSurface::of(self.surface_get_attached(s.h(), caps))
-    }
+    fn attached_surface(&mut self, s: GxSurface, caps: u32) -> Option<GxSurface>;
     /// A colour fill of `rect` (None: the whole surface).
-    fn fill_surface(&mut self, s: GxSurface, rect: Option<IRect>, color: u32) -> Result<(), GxError> {
-        GxError::check(self.surface_blt(s.h(), rect, NULL, None, GXBLT_COLORFILL, Some(color)))
-    }
+    fn fill_surface(&mut self, s: GxSurface, rect: Option<IRect>, color: u32) -> Result<(), GxError>;
     /// A copy of `source`'s `source_rect` onto `destination` of `target` (`GXBLT_*` flags: keyed, no wait).
     fn copy_surface(
         &mut self,
@@ -291,31 +308,15 @@ pub trait Gx {
         source: GxSurface,
         source_rect: IRect,
         flags: u32,
-    ) -> Result<(), GxError> {
-        GxError::check(self.surface_blt(target.h(), Some(destination), source.h(), Some(source_rect), flags, None))
-    }
-    fn flip_surface(&mut self, s: GxSurface, flags: u32) -> Result<(), GxError> {
-        GxError::check(self.surface_flip(s.h(), flags))
-    }
-    fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
-        let locked = self.surface_lock(s.h());
-        GxError::check(locked.result).map(|()| SurfaceLock { memory: locked.memory, pitch: locked.pitch })
-    }
-    fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
-        GxError::check(self.surface_unlock(s.h()))
-    }
+    ) -> Result<(), GxError>;
+    fn flip_surface(&mut self, s: GxSurface, flags: u32) -> Result<(), GxError>;
+    fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError>;
+    fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError>;
     /// The source colour key (`GXCKEY_SRCBLT`, low = high).
-    fn set_surface_key(&mut self, s: GxSurface, color: u32) {
-        self.surface_set_color_key(s.h(), color);
-    }
-    fn restore_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
-        GxError::check(self.surface_restore(s.h()))
-    }
+    fn set_surface_key(&mut self, s: GxSurface, color: u32);
+    fn restore_surface(&mut self, s: GxSurface) -> Result<(), GxError>;
     /// A new surface of display `dd` (a null surface reported as OK is none).
-    fn create_surface(&mut self, dd: H, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
-        let (error, surface) = self.dd_create_surface(dd, desc);
-        GxError::check(error).map(|()| GxSurface::of(surface))
-    }
+    fn create_surface(&mut self, dd: GxDisplay, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError>;
 
     // ---- the display's state
     /// `DX7Screen`'s capture statics, kept by the display (the game: under the graphics system's lock).
@@ -417,6 +418,49 @@ pub(crate) mod test_recorder {
         pub fn queue(&mut self, method: &'static str, values: &[i32]) {
             self.results.entry(method).or_default().extend(values.iter().copied());
         }
+
+        fn dd_enum_display_modes(&mut self, dd: H, f: &mut dyn FnMut(&SurfaceDesc)) -> i32 {
+            self.line(format!("dd_enum_display_modes {}", hx(dd)));
+            let modes = self.modes.clone();
+            for m in &modes {
+                f(m);
+            }
+            self.result("enum_modes")
+        }
+        fn dd_get_display_mode(&mut self, dd: H) -> (i32, SurfaceDesc) {
+            self.line(format!("dd_get_display_mode {}", hx(dd)));
+            (GX_OK, self.display_mode)
+        }
+        fn dd_set_display_mode(&mut self, dd: H, w: u32, h: u32, bits: u32, rate: u32, flags: u32) -> i32 {
+            self.line(format!("dd_set_display_mode {} {w} {h} {bits} {rate} {flags}", hx(dd)));
+            self.result("set_mode")
+        }
+        fn dd_set_cooperative_level(&mut self, dd: H, window: H, flags: u32) -> i32 {
+            self.line(format!("dd_set_cooperative_level {} {} {flags:x}", hx(dd), hx(window)));
+            self.result("coop")
+        }
+        fn dd_test_cooperative_level(&mut self, dd: H) -> i32 {
+            self.line(format!("dd_test_cooperative_level {}", hx(dd)));
+            self.result("test_coop")
+        }
+        fn dd_restore_all_surfaces(&mut self, dd: H) -> i32 {
+            self.line(format!("dd_restore_all_surfaces {}", hx(dd)));
+            self.result("restore_all")
+        }
+        fn device_get_caps(&mut self, d: H) -> DevCaps {
+            self.line(format!("device_get_caps {}", hx(d)));
+            DevCaps { dwDevCaps: 0, dwDeviceRenderBitDepth: self.result("device_caps") as u32 }
+        }
+        fn device_enum_texture_formats(&mut self, d: H, f: &mut dyn FnMut(&PixelFormat) -> bool) -> i32 {
+            self.line(format!("device_enum_texture_formats {}", hx(d)));
+            let formats = self.texture_formats.clone();
+            for p in &formats {
+                if f(p) {
+                    break;
+                }
+            }
+            self.result("enum_tex")
+        }
     }
 
     /// A golden file section: `# name`, the trace lines, `= result`, and the extra lines up to the next `#`.
@@ -473,6 +517,163 @@ pub(crate) mod test_recorder {
     }
 
     impl Gx for Recorder {
+        fn create_display(&mut self) -> Result<GxDisplay, GxError> {
+            self.line("dd_create".into());
+            GxError::check(self.result("dd_create")).map(|()| GxDisplay::new(100).expect("a display"))
+        }
+        fn release_display(&mut self, dd: GxDisplay) {
+            self.line(format!("dd_release {}", dd.get()));
+        }
+        fn direct3d(&mut self, dd: GxDisplay) -> Result<GxDisplay, GxError> {
+            self.line(format!("dd_query_interface {} {IID_DIRECT3D7}", dd.get()));
+            GxError::check(self.result("query")).map(|()| dd)
+        }
+        fn display_caps(&mut self, dd: GxDisplay) -> Result<Caps, GxError> {
+            self.line(format!("dd_get_caps {}", dd.get()));
+            let r = self.result("get_caps");
+            let caps = Caps { dwCaps: self.dd_caps_3d as u32, dwFXCaps: self.result("fx_caps") as u32 };
+            GxError::check(r).map(|()| caps)
+        }
+        fn available_video_memory(&mut self, dd: GxDisplay, caps: u32) -> Result<(u32, u32), GxError> {
+            self.line(format!("dd_get_available_vid_mem {} {caps:x}", dd.get()));
+            GxError::check(self.result("vidmem")).map(|()| (self.total_mem, self.free_mem))
+        }
+        fn device_identifier(&mut self, dd: GxDisplay) -> Result<Identifier, GxError> {
+            self.line(format!("dd_get_device_identifier {}", dd.get()));
+            Ok(self.identifier.clone())
+        }
+        fn devices(&mut self, direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
+            self.line(format!("dd_enum_devices {}", direct3d.get()));
+            let caps = self.device_caps.clone();
+            for c in caps {
+                if f(c) {
+                    break;
+                }
+            }
+            GxError::check(self.result("enum_devices"))
+        }
+        fn create_device(&mut self, direct3d: GxDisplay, iid: u32, target: GxSurface) -> Result<GxDevice, GxError> {
+            self.line(format!("dd_create_device {} {iid} {}", direct3d.get(), target.get()));
+            GxError::check(self.result("create_device")).map(|()| GxDevice::new(9).expect("a device"))
+        }
+        fn release_device(&mut self, d: GxDevice) {
+            self.line(format!("device_release {}", d.get()));
+        }
+        fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
+            self.line(format!("device_begin_scene {}", d.get()));
+            GxError::check(self.result("begin_scene"))
+        }
+        fn end_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
+            self.line(format!("device_end_scene {}", d.get()));
+            GxError::check(self.result("end_scene"))
+        }
+        fn set_render_target(&mut self, d: GxDevice, s: GxSurface) -> Result<(), GxError> {
+            self.line(format!("device_set_render_target {} {}", d.get(), s.get()));
+            GxError::check(self.result("set_rt"))
+        }
+        fn set_viewport(&mut self, d: GxDevice, v: &Viewport) -> Result<(), GxError> {
+            let (x, y, w, h) = (v.dwX, v.dwY, v.dwWidth, v.dwHeight);
+            self.line(format!(
+                "device_set_viewport {} {x} {y} {w} {h} {:08x} {:08x}",
+                d.get(),
+                v.dvMinZ.to_bits(),
+                v.dvMaxZ.to_bits()
+            ));
+            GxError::check(self.result("set_viewport"))
+        }
+        fn clear_device(&mut self, d: GxDevice, r: IRect, flags: u32, color: u32, z: f32) -> Result<(), GxError> {
+            self.line(format!(
+                "device_clear {} {},{},{},{} {flags:x} {color:x} {:08x}",
+                d.get(),
+                r.left,
+                r.top,
+                r.right,
+                r.bottom,
+                z.to_bits()
+            ));
+            GxError::check(self.result("clear"))
+        }
+
+        fn release_surface(&mut self, s: GxSurface) {
+            self.surface_release(s.h());
+        }
+        fn attach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
+            GxError::check(self.surface_add_attached(s.h(), o.h()))
+        }
+        fn detach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
+            GxError::check(self.surface_delete_attached(s.h(), o.h()))
+        }
+        /// The attached surface with `caps` (the next back buffer or mip level).
+        fn attached_surface(&mut self, s: GxSurface, caps: u32) -> Option<GxSurface> {
+            GxSurface::of(self.surface_get_attached(s.h(), caps))
+        }
+        /// A colour fill of `rect` (None: the whole surface).
+        fn fill_surface(&mut self, s: GxSurface, rect: Option<IRect>, color: u32) -> Result<(), GxError> {
+            GxError::check(self.surface_blt(s.h(), rect, NULL, None, GXBLT_COLORFILL, Some(color)))
+        }
+        /// A copy of `source`'s `source_rect` onto `destination` of `target` (`GXBLT_*` flags: keyed, no wait).
+        fn copy_surface(
+            &mut self,
+            target: GxSurface,
+            destination: IRect,
+            source: GxSurface,
+            source_rect: IRect,
+            flags: u32,
+        ) -> Result<(), GxError> {
+            GxError::check(self.surface_blt(target.h(), Some(destination), source.h(), Some(source_rect), flags, None))
+        }
+        fn flip_surface(&mut self, s: GxSurface, flags: u32) -> Result<(), GxError> {
+            GxError::check(self.surface_flip(s.h(), flags))
+        }
+        fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
+            let locked = self.surface_lock(s.h());
+            GxError::check(locked.result).map(|()| SurfaceLock { memory: locked.memory, pitch: locked.pitch })
+        }
+        fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
+            GxError::check(self.surface_unlock(s.h()))
+        }
+        /// The source colour key (`GXCKEY_SRCBLT`, low = high).
+        fn set_surface_key(&mut self, s: GxSurface, color: u32) {
+            self.surface_set_color_key(s.h(), color);
+        }
+        fn restore_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
+            GxError::check(self.surface_restore(s.h()))
+        }
+        /// A new surface of display `dd` (a null surface reported as OK is none).
+        fn create_surface(&mut self, dd: GxDisplay, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
+            let (error, surface) = self.dd_create_surface(dd.h(), desc);
+            GxError::check(error).map(|()| GxSurface::of(surface))
+        }
+
+        fn display_modes(&mut self, dd: GxDisplay, f: &mut dyn FnMut(&SurfaceDesc)) -> Result<(), GxError> {
+            GxError::check(self.dd_enum_display_modes(dd.h(), f))
+        }
+        fn display_mode(&mut self, dd: GxDisplay) -> Result<SurfaceDesc, GxError> {
+            let (error, mode) = self.dd_get_display_mode(dd.h());
+            GxError::check(error).map(|()| mode)
+        }
+        fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError> {
+            GxError::check(self.dd_set_display_mode(dd.h(), mode.width, mode.height, mode.bits, mode.refresh_rate, 0))
+        }
+        fn set_cooperative_level(&mut self, dd: GxDisplay, window: H, flags: u32) -> Result<(), GxError> {
+            GxError::check(self.dd_set_cooperative_level(dd.h(), window, flags))
+        }
+        fn test_cooperative_level(&mut self, dd: GxDisplay) -> Result<(), GxError> {
+            GxError::check(self.dd_test_cooperative_level(dd.h()))
+        }
+        fn restore_all_surfaces(&mut self, dd: GxDisplay) -> Result<(), GxError> {
+            GxError::check(self.dd_restore_all_surfaces(dd.h()))
+        }
+        fn device_caps(&mut self, d: GxDevice) -> DevCaps {
+            self.device_get_caps(d.h())
+        }
+        fn texture_formats(&mut self, d: GxDevice, f: &mut dyn FnMut(&PixelFormat) -> bool) -> Result<(), GxError> {
+            GxError::check(self.device_enum_texture_formats(d.h(), f))
+        }
+    }
+
+    /// The untyped surface calls the typed ones record through.
+    impl Recorder {
         fn surface_release(&mut self, s: H) {
             self.line(format!("surface_release {}", hx(s)));
         }
@@ -534,56 +735,6 @@ pub(crate) mod test_recorder {
             self.line(format!("surface_restore {}", hx(s)));
             self.result("restore")
         }
-        fn vb_release(&mut self, b: H) {
-            self.line(format!("vb_release {}", hx(b)));
-        }
-        fn vb_lock(&mut self, b: H, flags: u32) -> (i32, *mut c_void) {
-            self.line(format!("vb_lock {} {flags:x}", hx(b)));
-            let r = self.result("vb_lock");
-            (r, if r == GX_OK { 0x2000 as H } else { NULL })
-        }
-        fn vb_unlock(&mut self, b: H) -> i32 {
-            self.line(format!("vb_unlock {}", hx(b)));
-            self.result("vb_unlock")
-        }
-        fn dd_create(&mut self) -> (i32, H) {
-            self.line("dd_create".into());
-            let r = self.result("dd_create");
-            (r, if r == GX_OK { 100 as H } else { NULL })
-        }
-        fn dd_release(&mut self, dd: H) {
-            self.line(format!("dd_release {}", hx(dd)));
-        }
-        fn dd_query_interface(&mut self, dd: H, iid: u32) -> (i32, H) {
-            self.line(format!("dd_query_interface {} {iid}", hx(dd)));
-            let r = self.result("query");
-            (r, if r == GX_OK { dd } else { NULL })
-        }
-        fn dd_get_caps(&mut self, dd: H) -> (i32, Caps) {
-            self.line(format!("dd_get_caps {}", hx(dd)));
-            let r = self.result("get_caps");
-            (r, Caps { dwCaps: self.dd_caps_3d as u32, dwFXCaps: self.result("fx_caps") as u32 })
-        }
-        fn dd_enum_display_modes(&mut self, dd: H, f: &mut dyn FnMut(&SurfaceDesc)) -> i32 {
-            self.line(format!("dd_enum_display_modes {}", hx(dd)));
-            let modes = self.modes.clone();
-            for m in &modes {
-                f(m);
-            }
-            self.result("enum_modes")
-        }
-        fn dd_get_display_mode(&mut self, dd: H) -> (i32, SurfaceDesc) {
-            self.line(format!("dd_get_display_mode {}", hx(dd)));
-            (GX_OK, self.display_mode)
-        }
-        fn dd_set_display_mode(&mut self, dd: H, w: u32, h: u32, bits: u32, rate: u32, flags: u32) -> i32 {
-            self.line(format!("dd_set_display_mode {} {w} {h} {bits} {rate} {flags}", hx(dd)));
-            self.result("set_mode")
-        }
-        fn dd_set_cooperative_level(&mut self, dd: H, window: H, flags: u32) -> i32 {
-            self.line(format!("dd_set_cooperative_level {} {} {flags:x}", hx(dd), hx(window)));
-            self.result("coop")
-        }
         fn dd_create_surface(&mut self, dd: H, desc: &SurfaceDesc) -> (i32, H) {
             let f = desc.format;
             self.line(format!(
@@ -594,111 +745,6 @@ pub(crate) mod test_recorder {
             ));
             let r = self.result("create_surface");
             (r, if r == GX_OK { 8 as H } else { NULL })
-        }
-        fn dd_get_available_vid_mem(&mut self, dd: H, caps: u32) -> (i32, u32, u32) {
-            self.line(format!("dd_get_available_vid_mem {} {caps:x}", hx(dd)));
-            let r = self.result("vidmem");
-            (r, self.total_mem, self.free_mem)
-        }
-        fn dd_get_device_identifier(&mut self, dd: H) -> (i32, Identifier) {
-            self.line(format!("dd_get_device_identifier {}", hx(dd)));
-            (GX_OK, self.identifier.clone())
-        }
-        fn dd_test_cooperative_level(&mut self, dd: H) -> i32 {
-            self.line(format!("dd_test_cooperative_level {}", hx(dd)));
-            self.result("test_coop")
-        }
-        fn dd_restore_all_surfaces(&mut self, dd: H) -> i32 {
-            self.line(format!("dd_restore_all_surfaces {}", hx(dd)));
-            self.result("restore_all")
-        }
-        fn dd_enum_devices(&mut self, dd: H, f: &mut dyn FnMut(DevCaps) -> bool) -> i32 {
-            self.line(format!("dd_enum_devices {}", hx(dd)));
-            let caps = self.device_caps.clone();
-            for c in caps {
-                if f(c) {
-                    break;
-                }
-            }
-            self.result("enum_devices")
-        }
-        fn dd_create_device(&mut self, dd: H, iid: u32, target: H) -> (i32, H) {
-            self.line(format!("dd_create_device {} {iid} {}", hx(dd), hx(target)));
-            let r = self.result("create_device");
-            (r, if r == GX_OK { 9 as H } else { NULL })
-        }
-        fn dd_create_vertex_buffer(&mut self, dd: H, caps: u32, fvf: u32, count: u32) -> (i32, H) {
-            self.line(format!("dd_create_vertex_buffer {} {caps:x} {fvf:x} {count}", hx(dd)));
-            let r = self.result("create_vb");
-            (r, if r == GX_OK { 11 as H } else { NULL })
-        }
-        fn device_release(&mut self, d: H) {
-            self.line(format!("device_release {}", hx(d)));
-        }
-        fn device_get_caps(&mut self, d: H) -> DevCaps {
-            self.line(format!("device_get_caps {}", hx(d)));
-            DevCaps { dwDevCaps: 0, dwDeviceRenderBitDepth: self.result("device_caps") as u32 }
-        }
-        fn device_enum_texture_formats(&mut self, d: H, f: &mut dyn FnMut(&PixelFormat) -> bool) -> i32 {
-            self.line(format!("device_enum_texture_formats {}", hx(d)));
-            let formats = self.texture_formats.clone();
-            for p in &formats {
-                if f(p) {
-                    break;
-                }
-            }
-            self.result("enum_tex")
-        }
-        fn device_begin_scene(&mut self, d: H) -> i32 {
-            self.line(format!("device_begin_scene {}", hx(d)));
-            self.result("begin_scene")
-        }
-        fn device_end_scene(&mut self, d: H) -> i32 {
-            self.line(format!("device_end_scene {}", hx(d)));
-            self.result("end_scene")
-        }
-        fn device_set_render_target(&mut self, d: H, s: H) -> i32 {
-            self.line(format!("device_set_render_target {} {}", hx(d), hx(s)));
-            self.result("set_rt")
-        }
-        fn device_set_viewport(&mut self, d: H, v: &Viewport) -> i32 {
-            let (x, y, w, h) = (v.dwX, v.dwY, v.dwWidth, v.dwHeight);
-            self.line(format!(
-                "device_set_viewport {} {x} {y} {w} {h} {:08x} {:08x}",
-                hx(d),
-                v.dvMinZ.to_bits(),
-                v.dvMaxZ.to_bits()
-            ));
-            self.result("set_viewport")
-        }
-        fn device_clear(&mut self, d: H, r: IRect, flags: u32, color: u32, z: f32) -> i32 {
-            self.line(format!(
-                "device_clear {} {},{},{},{} {flags:x} {color:x} {:08x}",
-                hx(d),
-                r.left,
-                r.top,
-                r.right,
-                r.bottom,
-                z.to_bits()
-            ));
-            self.result("clear")
-        }
-        fn device_set_transform(&mut self, d: H, state: u32, m: &[f32; 16]) -> i32 {
-            let values: Vec<String> = m.iter().map(|v| format!("{:08x}", v.to_bits())).collect();
-            self.line(format!("device_set_transform {} {state} {}", hx(d), values.join(",")));
-            self.result("set_transform")
-        }
-        fn device_set_render_state(&mut self, d: H, state: u32, value: u32) -> i32 {
-            self.line(format!("device_set_render_state {} {state} {value:x}", hx(d)));
-            self.result("set_render_state")
-        }
-        fn device_set_stage_state(&mut self, d: H, stage: u32, state: u32, value: u32) -> i32 {
-            self.line(format!("device_set_stage_state {} {stage} {state} {value:x}", hx(d)));
-            self.result("set_stage_state")
-        }
-        fn device_validate(&mut self, d: H) -> (i32, u32) {
-            self.line(format!("device_validate {}", hx(d)));
-            (self.result("validate"), 1)
         }
     }
 }

@@ -26,16 +26,15 @@ use ee_data::tables::{
     ee_data_terrain_record_size, terrain_default, terrain_texture_file, EeDataAnimalMedia, EeDataButtonFields,
     EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
-use ee_render::ge::cppobj::surface_logical_size;
+use ee_render::ge::cppobj::{SurfaceShell, TextureShell};
 use ee_render::ge::texobj::EeGeTextureDescription;
-use ee_render::ge::texobj_tex::EeGeTexture;
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_render::renderer::textures::AnimatedTextureId;
 
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
-use super::rast::{set_texture_stages, tex_reference, StageSetting, TexStage};
+use super::rast::{set_texture_stages, tex_reference, StageSetting};
 use super::P;
 
 /// `kErrorOK`.
@@ -202,12 +201,12 @@ fn use_count(usage: &EeDataMediaUse) -> u32 {
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
 pub(crate) fn tex_dereference(texture: P) {
     // SAFETY: a live GE texture held by the database media tables
-    unsafe { EeGeTexture::dereference(super::cppobj_counted::<EeGeTexture>(texture)) }
+    unsafe { TextureShell::from_handle(texture) }.expect("a texture").dereference();
 }
 
 fn surface_size(surface: P, height: bool) -> u32 {
     // SAFETY: a live GE surface
-    unsafe { surface_logical_size(surface, height) }
+    unsafe { SurfaceShell::from_handle(surface) }.expect("a surface").logical_size(height)
 }
 
 /// `gTexturePixelDepth`.
@@ -801,9 +800,9 @@ fn button_load_texture(b: &EeGameButton) -> i32 {
     set_texture_stages(
         texture,
         &[
-            TexStage::MinFilterMode.with(0),
-            TexStage::MagFilterMode.with(0),
-            TexStage::MipFilterMode.with(DB_MIP_NONE),
+            StageSetting::MinFilterMode(0),
+            StageSetting::MagFilterMode(0),
+            StageSetting::MipFilterMode(DB_MIP_NONE),
             StageSetting::MipMapBias(0.0),
         ],
     );

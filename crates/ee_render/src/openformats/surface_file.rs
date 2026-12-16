@@ -6,7 +6,7 @@
 //! (`fopen`, `fseek`, `fread`, `fwrite`, `_getw`/`_putw`) served only the JPEG readers and the JPG2 format, which
 //! nothing reads or writes any more (2026-12-16). A JPEG is written by the `jpeg-encoder` crate at quality 80.
 
-use crate::ge::surface_px::{ee_ge_surf_png_store, ee_ge_surf_row_out, EeGeSurfRow};
+use crate::ge::surface_px::{row_out, store_png, RowOrder};
 
 use ee_base::png::png_to_picture;
 
@@ -155,7 +155,7 @@ fn writing(file: &mut dyn SurfFile, write: impl FnOnce(&mut dyn SurfFile) -> Fil
 
 /// The surface's rows, top first, each as three bytes a pixel in `order` (`row_size` bytes with the padding); the
 /// lock's status when it fails.
-fn rows_out(surface: &mut dyn SurfTarget, order: EeGeSurfRow) -> Result<Vec<Vec<u8>>, i32> {
+fn rows_out(surface: &mut dyn SurfTarget, order: RowOrder) -> Result<Vec<Vec<u8>>, i32> {
     let format = surface.format();
     let width = surface.pixel_width();
     let height = surface.pixel_height();
@@ -166,7 +166,7 @@ fn rows_out(surface: &mut dyn SurfTarget, order: EeGeSurfRow) -> Result<Vec<Vec<
         let pitch = (bytes_per_row / (depth / 8) * (depth / 8)) as usize;
         for y in 0..height as usize {
             let mut buffer = vec![0u8; row_size(width) as usize];
-            ee_ge_surf_row_out(format, depth, &memory[y * pitch..][..row_bytes], width, order, &mut buffer);
+            row_out(format, depth, &memory[y * pitch..][..row_bytes], width, order, &mut buffer);
             rows.push(buffer);
         }
     })?;
@@ -196,7 +196,7 @@ fn save_bmp(surface: &mut dyn SurfTarget, file: &mut dyn SurfFile) -> FileResult
         }
         file.write(&info)?;
         // bottom row first, each as blue, green, red (a row's write status is not asked, as the original's)
-        for row in rows_out(surface, EeGeSurfRow::Bgr)?.iter().rev() {
+        for row in rows_out(surface, RowOrder::Bgr)?.iter().rev() {
             let _ = file.write(row);
         }
         file.write(&[0, 0])
@@ -209,7 +209,7 @@ fn save_jpg(surface: &mut dyn SurfTarget, file: &mut dyn SurfFile) -> FileResult
     let width = surface.pixel_width();
     let height = surface.pixel_height();
     let w3 = width as usize * 3;
-    let data: Vec<u8> = match rows_out(surface, EeGeSurfRow::Rgb) {
+    let data: Vec<u8> = match rows_out(surface, RowOrder::Rgb) {
         Ok(rows) => rows.iter().flat_map(|row| &row[..w3]).copied().collect(),
         Err(_) => vec![0u8; w3 * height as usize],
     };
@@ -270,16 +270,7 @@ pub(crate) fn load_png(surface: &mut dyn SurfTarget, file: &mut dyn SurfFile) ->
     surface.with_pixels(&mut |memory, bytes_per_row| {
         let total = height as usize * bytes_per_row as usize;
         if total > 0 {
-            ee_ge_surf_png_store(
-                format,
-                depth,
-                no_alpha,
-                &picture.bgra,
-                width,
-                height,
-                &mut memory[..total],
-                bytes_per_row,
-            );
+            store_png(format, depth, no_alpha, &picture.bgra, width, height, &mut memory[..total], bytes_per_row);
         }
     })
 }
