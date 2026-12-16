@@ -269,7 +269,7 @@ mod live {
             });
         }
         fn change_membership(&mut self, unit: u64, change: go::Membership) -> Option<u64> {
-            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| step.change_membership(change))
+            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| step.change_membership(change))
         }
         fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
             // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
@@ -671,6 +671,41 @@ mod tests {
                 Err(std::sync::TryLockError::WouldBlock) => panic!("no nested group_host world borrow"),
             }
         }
+    }
+
+    #[test]
+    fn split_admission_creates_before_validation_and_releases_the_previous_group() {
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (parent, unit, id) = owner.update(|world| {
+            let class = ClassId::new(1);
+            let mut cls = UnitClass::new();
+            cls.fields.mUnitType = 10;
+            world.unit_classes_mut().insert(class, cls);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mIsValid = true;
+            unit.unit.mHitPoints = 0;
+            unit.unit.mUnitClass = Some(class);
+            let (id, unit) = world.units_mut().insert(unit, true);
+            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            let parent = group_obj::new_in(world, GroupKind::Active, 0, 0);
+            (parent, unit, id)
+        });
+        let split = group_obj::join_split(owner, (parent as u64, 0), unit);
+        owner.update(|world| {
+            assert!(world.groups().get_raw(split).unwrap().units.is_empty());
+            world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 10;
+        });
+        group_obj::unit_set_active_group(&mut GameGroups::for_owner(owner), unit, parent);
+        assert_eq!(group_obj::join_split(owner, (parent as u64, split), unit), split);
+        owner.inspect(|world| {
+            assert_eq!(group_obj::references(world, parent), 1);
+            let group = world.groups().get_raw(split).unwrap();
+            assert_eq!(group.references, 2);
+            assert_eq!(group.units, [unit]);
+            assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, GroupId::from_raw(split));
+        });
     }
 
     #[test]
