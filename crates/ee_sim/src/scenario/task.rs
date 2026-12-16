@@ -10,6 +10,7 @@ use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
+use crate::scenario::transport_orders::LoadPreparation;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 
 const TASK_NORMAL: u32 = 0;
@@ -220,15 +221,12 @@ fn object_order<H: EffectHost>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty)
     }
     if ta == TASK_GARRISON && target_complex && unit(h, target).garrison > 0 {
         h.group_spread(tx as i32, ty as i32);
-        h.clear_load();
-        for_group(h, |h, id| {
-            h.push_load(id as u32);
-        });
-        if h.load_count() == 0 {
+        let prepared = h.prepare_load_goal(LoadKind::Garrison, target as u32);
+        if prepared == LoadPreparation::Empty {
             return Next::Done;
         }
         let mut delete = false;
-        if h.prepare_load_goal(LoadKind::Garrison, target as u32) {
+        if prepared == LoadPreparation::Created {
             if h.load_goal_valid() {
                 h.assign_load_goal(target as u32);
             } else {
@@ -254,7 +252,7 @@ fn object_order<H: EffectHost>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty)
         let mut done = false;
         let destination = if h.load_count() > 0 {
             done = true;
-            if h.prepare_load_goal(LoadKind::Transport, target as u32) {
+            if h.prepare_load_goal(LoadKind::Transport, target as u32) == LoadPreparation::Created {
                 h.assign_load_goal(target as u32);
             }
             let [x, y] = h.goal_load_tile();

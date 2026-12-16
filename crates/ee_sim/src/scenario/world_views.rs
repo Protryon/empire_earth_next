@@ -715,6 +715,14 @@ impl<'a> ScenarioRecords<'a> {
         self.complex(ScenarioUnit::PlayerBucket(id)).map_or(0, |(handle, _)| handle)
     }
 
+    /// Garrison orders keep the group's order and its missing slots. Resolve
+    /// each member through the saved player bucket before preparing the goal.
+    pub(super) fn garrison_members(&self, group: crate::units::group_obj::G, load: &mut Vec<u64>) {
+        load.clear();
+        let members = crate::units::group_obj::members(self.world, group);
+        load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit))));
+    }
+
     /// Decide whether to reuse a load goal against the same generation of
     /// the container that will receive a replacement.
     pub(super) fn load_target(&self, source: ScenarioUnit) -> (u64, Option<(u8, crate::ids::GoalId)>) {
@@ -1211,11 +1219,6 @@ impl<'w> ScenarioContext<'w> {
 
     pub(super) fn edit_unit<E: UnitMutation>(self, source: impl Into<ScenarioUnit>, edit: E) -> E::Output {
         self.edit(|phase| phase.unit(source.into(), edit))
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn complex_unit(self, id: u32) -> u64 {
-        self.records(|records| records.complex_handle(id))
     }
 
     pub(super) fn for_object(self) -> Self {
