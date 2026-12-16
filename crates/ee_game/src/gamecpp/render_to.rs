@@ -195,15 +195,6 @@ fn height_of(r: &GeRectangle) -> f32 {
     r.bottom - r.top
 }
 
-/// Register the process-lifetime main viewport during graphics startup and
-/// unregister it before releasing the scene.
-#[cfg(not(test))]
-pub(crate) fn register_viewport(active: bool) {
-    let viewport = if active { super::global_objects::gViewport.as_mut_ptr().cast() } else { std::ptr::null_mut() };
-    // SAFETY: gViewport lives through graphics shutdown and is unregistered before scene release.
-    unsafe { ee_render::gfx::input_views::ee_gfx_main_viewport_set(viewport) }
-}
-
 /// Post the queue barrier, waiting only when the graphics worker accepted it.
 pub fn post_queue_barrier_and_wait(g: *mut c_void) -> i32 {
     #[cfg(not(test))]

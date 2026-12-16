@@ -6,7 +6,7 @@
 //!
 //! Only a game with a window runs the draws (the tour, gates.sh); RFIL's fill runs under its capture only.
 
-use std::ffi::{c_void, CStr};
+use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -15,14 +15,10 @@ use ee_base::math::um::floor;
 use ee_render::gfx::effect_obj::{ee_gfx_effect_storm_move, EeGfxEffectHead};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
-use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::rfil::{self, EeGfxListUnit};
-use ee_render::gfx::ro_terrain::{
-    ee_gfx_ro_terrain_create, ee_gfx_ro_terrain_frame, ee_gfx_ro_terrain_release, ee_gfx_ro_terrain_render,
-    EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene,
-};
-use ee_render::gfx::shadows::{ee_gfx_ground_shadows_render, EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
+use ee_render::gfx::rfil;
+use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};
+use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
 use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
@@ -33,7 +29,7 @@ use super::rast::{
 };
 use super::render_object::apply_lighting;
 use super::ro_raster::raster_table as raster;
-use super::ro_units::{lists_view, RU_UNIT_PANEL_ACTIVE};
+use super::ro_units::RU_UNIT_PANEL_ACTIVE;
 use super::P;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
@@ -152,7 +148,7 @@ fn wa_water_frame(mesh: &TerrainRender) {
 // ---- EEROGroundShadows
 
 /// The snapshot mesh's water information at a tile (-1 off the map).
-fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
+fn gs_tile_water(x: u32, y: u32) -> i32 {
     let terrain = snapshot().terrain();
     if !terrain.is_valid_tile(x, y) {
         return -1;
@@ -160,72 +156,76 @@ fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
     terrain.tile(x, y).water_info as i32
 }
 
-fn gs_effects(_: *mut c_void) {
+fn gs_effects() {
     // flush recorded ground shadows before the effects' ground queue (queue 2)
     super::ro_models::scene_shadows(false);
     super::effect_queues_draw(2);
 }
 
-/// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on; not the
-/// submerged units nor those without a shadow scale), then the effects' ground pass, by ee_gfx shadows.rs over the
-/// frame's lists (`mShadows2`, `mUnits2` in their order).
+/// The frame's static shadows (`mShadows2`) and unit shadows (`mUnits2`, not the submerged units nor those without a
+/// shadow scale), in their order.
 // `!(x > 0.0)`: a NaN shadow scale casts no shadow, as the C++'s test
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
+fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut Vec<EeGfxUnitShadow>) {
+    for pair in frame.maps[5].iter() {
+        let Some(s) = frame.shadow_at(pair.value) else { continue };
+        shadows.push(EeGfxShadow {
+            // the shadow's graphic object's texture (the map's key)
+            texture: ee_render::gfx::raster::EeGfxTexture::loaded(ee_render::renderer::terrain_state::texture_of_key(
+                pair.key,
+            )),
+            location: ee_base::math::types::Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
+            scale: s.scale,
+            opacity: s.opacity,
+        });
+    }
+    for pair in frame.maps[2].iter() {
+        let Some(list_u) = frame.unit_at(pair.value) else { continue };
+        let u = &list_u.head;
+        if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
+            continue;
+        }
+        let source = u.source as P;
+        units.push(EeGfxUnitShadow {
+            transformation: u.transformation,
+            model: ee_render::gfx::raster::EeGfxModel::loaded(
+                ee_render::gfx::effect_reads::Gobj(source).shadow_model(),
+            ),
+            texture: ee_render::gfx::raster::EeGfxTexture::loaded(
+                ee_render::gfx::effect_reads::Gobj(source).shadow_texture(),
+            ),
+            category: u.category as i32,
+            shadow_scale: u.shadow_scale,
+            ground_z: u.ground_z,
+            scale: u.scale,
+            class_scale: list_u.class_scale,
+            opacity: u.opacity,
+        });
+    }
+}
+
+/// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on), then the
+/// effects' ground pass, by ee_gfx shadows.rs over the frame's lists.
 pub fn ground_shadows_render_scene() {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
     let draw = super::global_objects::with_pref(|p| p.mDisplayShadows);
     if draw {
-        let frame = lists_view();
-        for pair in frame.maps[5].iter() {
-            // SAFETY: a render shadow of the pool (EERenderShadow is EeGfxFillObject)
-            let s = super::records::at_head_mut::<EeGfxFillObject>(pair.value as P, 0);
-            shadows.push(EeGfxShadow {
-                // the shadow's graphic object's texture (the map's key)
-                texture: ee_render::gfx::raster::EeGfxTexture::loaded(
-                    ee_render::renderer::terrain_state::texture_of_key(pair.key),
-                ),
-                location: ee_base::math::types::Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
-                scale: s.scale,
-                opacity: s.opacity,
-            });
-        }
-        for pair in frame.maps[2].iter() {
-            // SAFETY: a render unit of the pool
-            let list_u = super::records::at_head_mut::<EeGfxListUnit>(pair.value as P, 0);
-            let u = &list_u.head;
-            if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
-                continue;
-            }
-            let source = u.source as P;
-            units.push(EeGfxUnitShadow {
-                transformation: u.transformation,
-                model: ee_render::gfx::raster::EeGfxModel::loaded(
-                    ee_render::gfx::effect_reads::Gobj(source).shadow_model(),
-                ),
-                texture: ee_render::gfx::raster::EeGfxTexture::loaded(
-                    ee_render::gfx::effect_reads::Gobj(source).shadow_texture(),
-                ),
-                category: u.category as i32,
-                shadow_scale: u.shadow_scale,
-                ground_z: u.ground_z,
-                scale: u.scale,
-                class_scale: list_u.class_scale,
-                opacity: u.opacity,
-            });
-        }
+        super::ro_lists::with_view(|frame| gs_lists(&frame, &mut shadows, &mut units));
     }
     let scene = EeGfxShadowScene {
-        context: std::ptr::null_mut(),
         shadows: &shadows,
         units: &units,
         draw_shadows: draw,
         space_map: snapshot().space_map,
-        tile_water: gs_tile_water,
-        draw_effects: gs_effects,
+        tile_water: &gs_tile_water,
+        draw_effects: &gs_effects,
     };
     super::ro_models::scene_shadows(true);
-    ee_gfx_ground_shadows_render(raster(), &scene);
+    let quad = ee_render::gfx::shadows::shadow_model();
+    ee_render::gfx::shadows::render_scene(quad, scene.shadows, scene.units, &scene, |draws, f| {
+        raster().drawn(draws, f)
+    });
     super::ro_models::scene_shadows(false);
 }
 
@@ -256,7 +256,7 @@ pub fn terrain_frame_starting(owner: &crate::sim_world::WorldCell, session: &ee_
     };
     #[cfg(not(test))]
     te_sky_meshes(&frame);
-    let out = ee_gfx_ro_terrain_frame(raster(), &frame);
+    let out = raster().drawn(false, |l| ro_terrain::frame(l, &frame));
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let runs = {
         super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
@@ -550,14 +550,13 @@ pub fn te_place_sky() {
 /// ro_terrain.rs).
 pub fn create_sky_model() {
     let media = te_media();
-    // SAFETY: the raster table and the media live through the call
-    let textures = ee_gfx_ro_terrain_create(raster(), &media);
+    let textures = raster().drawn(false, |l| ro_terrain::create_sky_model(l, &media));
     *area_textures() = Some(textures);
 }
 
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
 pub fn release_sky_models() {
-    ee_gfx_ro_terrain_release();
+    ro_terrain::release_sky_models();
     *area_textures() = None;
 }
 
@@ -578,12 +577,12 @@ pub(crate) fn area_effect_texture() -> ee_render::gfx::raster::EeGfxTexture {
 #[cfg(not(test))]
 const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 
-fn te_draw(_: *mut c_void) {
+fn te_draw() {
     #[cfg(not(test))]
     crate::rts::frame::run_pass(ee_render::renderer::Pass::Terrain);
 }
 
-fn te_effects(_: *mut c_void) {
+fn te_effects() {
     // SAFETY: the graphics thread's frame
     super::effect_queues_draw(4);
 }
@@ -591,9 +590,8 @@ fn te_effects(_: *mut c_void) {
 /// EEROTerrain::RenderScene: the terrain pass (with its highlights, grid, grid runs and 3D polylines) and the ground
 /// effects (ee_gfx ro_terrain.rs), from the frame's snapshot; the sky is the wgpu sky pass's.
 pub fn terrain_render_scene() {
-    let scene = EeGfxTerrainScene { context: std::ptr::null_mut(), draw_terrain: te_draw, draw_effects: te_effects };
-    // SAFETY: the raster table and the scene live through the call
-    ee_gfx_ro_terrain_render(raster(), &scene);
+    let scene = EeGfxTerrainScene { draw_terrain: &te_draw, draw_effects: &te_effects };
+    ro_terrain::render_scene(&scene, |draws, f| raster().drawn(draws, f));
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)
@@ -683,40 +681,6 @@ fn sn_take_terrain() {
     }
 }
 
-// ---- EEMouse
-
-/// The extra mouse pointers, loaded in this order into the frame's slots 10..23 (0x4be124).
-const MO_POINTER_FILES: [&CStr; 14] = [
-    c"Textures\\Convert Pointer.png",
-    c"Textures\\Board Transport Pointer.png",
-    c"Textures\\Leave Transport Pointer.png",
-    c"Textures\\Calamity Pointer.png",
-    c"Textures\\Invalid Calamity Pointer.png",
-    c"Textures\\Rally Point Pointer.png",
-    c"Textures\\Protected Conversion Pointer.png",
-    c"Textures\\Protected Calamity Pointer.png",
-    c"Textures\\Heal.png",
-    c"Textures\\Invalid Heal.png",
-    c"Textures\\Patrol Pointer.png",
-    c"Textures\\Garrison Pointer.png",
-    c"Textures\\Flare Pointer.png",
-    c"Textures\\Attack Ground Pointer.png",
-];
-
-/// EEMouse::Load: the 14 extra pointer images into the frame's slots 10..23 (RTSMouse::LoadPointer), then the
-/// engine's pointers (RTSMouse::Load); the first load error.
-#[cfg(not(test))]
-pub fn load_mouse_pointers(mouse: *mut c_void, screen: *mut c_void) -> i32 {
-    crate::rts::mouse::ffi::load_direct(mouse as usize, screen as usize, &MO_POINTER_FILES)
-}
-
-/// Release the game's extra pictures before the engine's pictures and saved surfaces.
-#[cfg(not(test))]
-pub fn release_mouse_pointers(mouse: *mut c_void) -> i32 {
-    crate::rts::ge_direct::release_pointer_surfaces(mouse as usize);
-    0
-}
-
 // ---- RFIL (TEST ONLY: ee/EERenderCapture.h)
 
 /// RFIL's fill record of the frame (EERenderObject::FillRenderLists, under the world's read lock): the render lists'
@@ -731,21 +695,15 @@ pub(super) fn rc_fill(
     if !rfil::active() {
         return;
     }
-    let mut f = lists_view();
-    f.frame = info.frame;
-    f.ticks = if super::globals::have!(gPhysics) {
+    let ticks = if super::globals::have!(gPhysics) {
         (crate::gamecpp::records::g_physics_rts().mTicksRun as i64) as u32
     } else {
         0
     };
-    f.sway = sway;
-    f.yaw = info.yaw;
-    f.world_transformation = super::records::g_rts().mTransformation;
-    f.flags = (if camera.free() { 1 } else { 0 })
+    let world_transformation = super::records::g_rts().mTransformation;
+    let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
         | (if info.ambient { 4 } else { 0 });
-    f.fighting = info.fighting;
-    f.unit_count = unit_count;
 
     // Snapshot list identities before borrowing the simulation. Resolving
     // model names and writing the record may acquire unrelated locks.
@@ -757,18 +715,33 @@ pub(super) fn rc_fill(
             .collect::<Vec<_>>()
     });
     use ee_sim::units::group_obj::{GroupHost, GroupRecords};
-    let classes = ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|world, groups| {
-        let (player, group) = groups.current_selection().expect("RFIL player");
-        f.picked = if info.picked_unit == 0 {
-            -1
-        } else {
-            world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
+    let (picked, world_key, classes) =
+        ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|world, groups| {
+            let (player, group) = groups.current_selection().expect("RFIL player");
+            let picked = if info.picked_unit == 0 {
+                -1
+            } else {
+                world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
+            };
+            let world_key = super::render_object::world_key(owner, world, player, group);
+            (picked, world_key, rfil::ClassNames::capture(world, handles))
+        });
+    super::ro_lists::with_view(|lists| {
+        let f = rfil::EeGfxRfilFrame {
+            frame: info.frame,
+            ticks,
+            sway,
+            yaw: info.yaw,
+            world_transformation,
+            flags,
+            picked,
+            world_key,
+            fighting: info.fighting,
+            unit_count,
+            ..lists
         };
-        f.world_key = super::render_object::world_key(owner, world, player, group);
-        rfil::ClassNames::capture(world, handles)
+        rfil::write(&classes, &f);
     });
-    // SAFETY: `f` holds the pools' lists, live for this frame's fill
-    unsafe { rfil::write(&classes, &f) };
 }
 
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)
@@ -808,11 +781,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_pointer_files_and_the_panel_corners() {
-        assert_eq!(MO_POINTER_FILES.len(), 14);
-        assert_eq!(MO_POINTER_FILES[0].to_bytes(), b"Textures\\Convert Pointer.png");
-        assert_eq!(MO_POINTER_FILES[13].to_bytes(), b"Textures\\Attack Ground Pointer.png");
-        assert!(MO_POINTER_FILES.iter().all(|n| n.to_bytes().starts_with(b"Textures\\")));
+    fn the_panel_corners() {
         assert_eq!(GU_PANEL_TOP, 0.716_666_64_f32);
         assert_eq!((1024.0f32 * GU_RIGHT_PANEL_LEFT), 847.36);
     }

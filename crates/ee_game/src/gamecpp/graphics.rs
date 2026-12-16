@@ -13,8 +13,6 @@ use std::ffi::c_void;
 use crate::rts::graphics::signals;
 use std::sync::atomic::Ordering;
 
-#[cfg(not(test))]
-use super::rast::rast;
 use super::P;
 
 /// `kErrorAlreadyExists`.
@@ -135,50 +133,18 @@ pub fn ee_gamecpp_gfx_handle_message(
     }
 }
 
-/// `RTSMouse::BeginFrame` (`begin`) or `EndFrame` on gMouse (an EEMouse, its RTSMouse base first).
-fn mouse_frame(begin: bool) {
-    #[cfg(not(test))]
-    {
-        let mouse = super::globals::get!(gMouse) as usize;
-        if begin {
-            crate::rts::mouse::begin_frame_direct(mouse)
-        } else {
-            crate::rts::mouse::end_frame_direct(mouse)
-        }
-    }
-    #[cfg(test)]
-    let _ = begin;
-}
-
-/// EEGraphics::RestoreSurfaces: the lost surfaces restored, then the mouse pointer hidden, the UI redrawn (two more
-/// redraws posted), the cursor reloaded and the pointer shown again if it was; the restore's result.
+/// EEGraphics::RestoreSurfaces: the lost surfaces restored, then the UI redrawn (two more redraws posted); the
+/// restore's result. (The renderer draws the pointer each frame: nothing of it to reload.)
 pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
     let g = g as P;
-    let was_drawing = crate::rts::mouse_pointer::shown();
     #[cfg(not(test))]
     let result = crate::rts::graphics::restore_surfaces_direct(g);
     #[cfg(test)]
     let result: i32 = 0;
     if result == 0 {
-        crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
-        while crate::rts::mouse_pointer::shown() {
-            ee_base::plat_core::time::PlatSleep(1);
-        }
-        while crate::rts::mouse_pointer::shown() {
-            ee_base::plat_core::time::PlatSleep(1);
-        }
-        super::world_write_lock(true);
         crate::frame::request_redraw();
         post(g, 0x50b);
         post(g, 0x50b);
-        mouse_frame(true);
-        #[cfg(not(test))]
-        super::ro_views::load_mouse_pointers(super::globals::get!(gMouse) as *mut c_void, rast().screen_object());
-        mouse_frame(false);
-        super::world_write_lock(false);
-        if was_drawing {
-            crate::rts::mouse_pointer::post(0x404, core::ptr::null_mut());
-        }
     }
     result
 }

@@ -26,10 +26,12 @@ use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::EeGfxDamagedTick;
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfxFarmTerrain, EeGfxVolcanoTerrain};
+use ee_render::gfx::ffi_mesh::EeGfxFarmTerrain;
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
+use ee_render::gfx::mesh::Mesh;
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
+use ee_render::gfx::volcano::VolcanoTerrain;
 use ee_sim::units::uu_ffi::{can_stand_on_in, tile_direction, tile_in_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
@@ -179,29 +181,33 @@ pub fn ee_gamecpp_fx_storm_step_toward(owner: &dyn GameWorld, from: [i32; 2], to
     tile_in_direction(owner, from[0], from[1], direction, 1)
 }
 
-fn volcano_z(_: *mut c_void, x: u32, y: u32) -> f32 {
-    crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
-}
+/// The world's terrain under a volcano (`gWorld.mMap`).
+struct MapVolcanoTerrain;
 
-fn volcano_color(_: *mut c_void, x: u32, y: u32) -> EeGfxColor {
-    let tc =
-        super::db_media::terrain_color(super::rast::world_terrain().tile(x as u32, y as u32).texture_set_id as i32);
-    EeGfxColor { red: tc.red, green: tc.green, blue: tc.blue }
-}
+impl VolcanoTerrain for MapVolcanoTerrain {
+    fn z(&mut self, x: u32, y: u32) -> f32 {
+        crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
+    }
 
-fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
-    crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
-}
+    fn color(&mut self, x: u32, y: u32) -> EeGfxColor {
+        let tc = super::db_media::terrain_color(super::rast::world_terrain().tile(x, y).texture_set_id as i32);
+        EeGfxColor { red: tc.red, green: tc.green, blue: tc.blue }
+    }
 
-/// `gWorld.mMap->GetVertexColor(x, y, corner)`: the terrain palette colour at the tile's corner (0 bottom-left, 1
-/// bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
-fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
-    let vx = (x + i32::from(corner == 1 || corner == 3)) as u32;
-    let vy = (y + i32::from(corner == 0 || corner == 1)) as u32;
-    let idx = u32::from(super::rast::world_terrain().point(vx, vy).color_table_index);
-    let [red, green, blue] =
-        if super::db_media::terrain_color_exists(idx) { super::db_media::terrain_color_at(idx) } else { [1.0; 3] };
-    EeGfxColor { red, green, blue }
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
+        crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
+    }
+
+    /// `gWorld.mMap->GetVertexColor(x, y, corner)`: the terrain palette colour at the tile's corner (0 bottom-left,
+    /// 1 bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
+    fn light(&mut self, x: i32, y: i32, corner: i32) -> EeGfxColor {
+        let vx = (x + i32::from(corner == 1 || corner == 3)) as u32;
+        let vy = (y + i32::from(corner == 0 || corner == 1)) as u32;
+        let idx = u32::from(super::rast::world_terrain().point(vx, vy).color_table_index);
+        let [red, green, blue] =
+            if super::db_media::terrain_color_exists(idx) { super::db_media::terrain_color_at(idx) } else { [1.0; 3] };
+        EeGfxColor { red, green, blue }
+    }
 }
 
 fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
@@ -318,7 +324,7 @@ pub fn ee_gamecpp_fx_volcano_build(
     let pixels = super::surface_pixels(surface).unwrap_or_default();
     super::gfxops_direct::surface_lock(surface, false);
     let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
-    ee_gfx_volcano_image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
+    ee_render::gfx::volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
     super::release_counted(surface);
     let table = super::ro_raster::raster_table();
     let mut x = table.list(false);
@@ -334,17 +340,16 @@ pub fn ee_gamecpp_fx_volcano_build(
     }
     x.model_reference(model);
     x.material_ranges(model, polygons, vertices);
-    let terrain = EeGfxVolcanoTerrain {
-        context: std::ptr::null_mut(),
-        z: volcano_z,
-        color: volcano_color,
-        valid_tile: volcano_valid_tile,
-        light: volcano_light,
-    };
     let mut vertices = vec![EeGfxMeshVertex::default(); sizes.vertices as u32 as usize];
     let mut triangles = vec![EeGfxMeshTriangle::default(); sizes.polygons as u32 as usize];
-    let built =
-        ee_gfx_volcano_build(&area, &colors, terrain, points_slice, heights_slice, &mut vertices, &mut triangles);
+    let built = ee_render::gfx::volcano::build(
+        &area,
+        &colors,
+        &mut MapVolcanoTerrain,
+        points_slice,
+        heights_slice,
+        &mut Mesh::new(&mut vertices, &mut triangles),
+    );
     x.store_mesh(model, &vertices, &triangles);
     // SAFETY: the effect's record (no C++ call between)
     super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0)

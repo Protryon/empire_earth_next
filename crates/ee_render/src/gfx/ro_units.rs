@@ -7,7 +7,6 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use std::ffi::c_void;
 use std::sync::Mutex;
 
 use crate::ge::viewport::GeViewport;
@@ -16,6 +15,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{
@@ -23,9 +23,9 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
-    BuiltSlot, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA,
-    BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE,
-    ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
+    BuiltSlot, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA, BLEND_ONE,
+    BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE,
+    ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
@@ -78,7 +78,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub tint_color: EeGfxColor,
     /// `mSource` (`EEGraphicObject*`), its model and texture of `mAnimation`, that model's centre, its bar tag,
     /// `mIsDrawn`, `mAlphaReference` and `mOpacity`
-    pub object: EeGfxObject,
+    pub object: Option<Gobj>,
     pub model: EeGfxModel,
     pub texture: EeGfxTexture,
     pub center: Ge3DPoint,
@@ -86,8 +86,8 @@ pub struct EeGfxRenderUnit<'a> {
     pub drawn: bool,
     pub alpha_ref: f32,
     pub object_opacity: f32,
-    /// `mSource2` (null: none), its `mModel`, `mTexture`, `mIsDrawn`
-    pub object2: EeGfxObject,
+    /// `mSource2` (None: none), its `mModel`, `mTexture`, `mIsDrawn`
+    pub object2: Option<Gobj>,
     pub model2: EeGfxModel,
     pub texture2: EeGfxTexture,
     pub drawn2: bool,
@@ -164,7 +164,6 @@ pub struct EeGfxRenderObject {
 
 /// The frame's lists (indices into `units` and `objects`) and settings.
 pub struct EeGfxUnitsScene<'a> {
-    pub context: *mut c_void,
     /// the main viewport (`gU4E8F08`): read at each use, the passes change its depth range
     pub viewport: &'a ee_sim::world::camera_targets::FrameViewport,
     /// `gOrthographicView`, `gRenderSnapshot.mInCinematic`, `gShowCollisionSpheres`, `gInterpolateFrames`,
@@ -201,7 +200,7 @@ pub struct EeGfxUnitsScene<'a> {
     pub debug_unit: i32,
     pub debug_text: &'a [u8],
     /// the effects of render queue 3, batched per texture (`DrawPass5`)
-    pub draw_effects: fn(context: *mut c_void),
+    pub draw_effects: &'a dyn Fn(),
     /// the models' block begins (true) or ends (false): the wgpu renderer records the models drawn in between and
     /// draws them at its end
     pub models: fn(on: bool),
@@ -576,7 +575,7 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit) {
         _ => 1.0,
     };
     x.model_draw(model, opacity);
-    if u.object2.is_null() || !u.drawn2 || u.model2.is_null() {
+    if u.object2.is_none() || !u.drawn2 || u.model2.is_null() {
         return;
     }
     let model2 = u.model2;
@@ -831,7 +830,7 @@ pub fn render_scene(s: &EeGfxUnitsScene<'_>, mut drawn: impl FnMut(bool, &mut dy
         }
         d.set_culling(CULL_NONE);
     });
-    (s.draw_effects)(s.context);
+    (s.draw_effects)();
     drawn(false, &mut |d| d.set_alpha_ref(alpha_ref));
 }
 
@@ -858,16 +857,6 @@ pub fn draw_labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
         };
         x.label(label, point.x, point.y, color, clip.font, &clip.view, &clip.strip, clip.bottom);
     }
-}
-
-/// `EEROUnits::LoadMedia`'s textures and models.
-pub fn ee_gfx_ro_units_load(raster: &crate::gfx::raster::EeGfxRaster, detail: i32) {
-    raster.drawn(false, |l| load_media(l, detail))
-}
-
-/// `EEROUnits::ReleaseMedia`'s textures and models.
-pub fn ee_gfx_ro_units_release(raster: &crate::gfx::raster::EeGfxRaster) {
-    raster.drawn(false, release_media)
 }
 
 #[cfg(test)]
