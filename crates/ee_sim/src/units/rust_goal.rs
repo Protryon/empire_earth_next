@@ -1749,7 +1749,7 @@ impl BuildHost for OpHost<'_> {
         super::step::UnitStep::for_owner(self.owner, worker, |step| schedule.commit(step));
     }
     fn identity(&mut self, goal: u64) -> super::build::BuildIdentity {
-        goal_obj::read_goal(self.owner, goal, |record| super::build::BuildIdentity::read(record))
+        goal_obj::read_goal(self.owner, goal, super::build::BuildIdentity::read)
     }
     fn builders_add(&mut self, unit: u64, delta: i32) {
         self.edit_unit(unit, UnitEdit::BuilderDelta(delta));
