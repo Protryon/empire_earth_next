@@ -22,6 +22,7 @@ pub trait PlacementQueries {
         written: &mut u8,
         last: &mut [i32; 2],
     ) -> bool;
+    #[cfg(test)]
     fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32;
     /// `flag` 2 until the tile's blockers were asked
     #[allow(clippy::too_many_arguments)]
@@ -47,7 +48,12 @@ pub fn find_free_farm<U: PlacementQueries + ?Sized>(u: &mut U, unit: u64, free_o
     farm
 }
 
+pub(super) fn tile_center((x, y): (i32, i32)) -> [f32; 3] {
+    [x as f32 + 0.5, y as f32 + 0.5, 0.0]
+}
+
 /// `EEGetFootprintDistance(unit, x, y, outX, outY)`: from the tile's centre.
+#[cfg(test)]
 pub fn footprint_distance<U: PlacementQueries + ?Sized>(
     u: &mut U,
     unit: u64,
@@ -56,7 +62,7 @@ pub fn footprint_distance<U: PlacementQueries + ?Sized>(
     out: (&mut i32, &mut i32),
 ) -> f32 {
     let mut tile = [0i32; 2];
-    let d = u.nearest_footprint_tile(unit, [x as f32 + 0.5, y as f32 + 0.5, 0.0], &mut tile);
+    let d = u.nearest_footprint_tile(unit, tile_center((x, y)), &mut tile);
     *out.0 = tile[0] as i32;
     *out.1 = tile[1] as i32;
     d
@@ -178,11 +184,6 @@ mod game {
             *last = last_tile;
             blocked
         }
-        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
-            let (d, at) = f::nearest_footprint_tile_in(self.0, unit, point);
-            *out = at;
-            d
-        }
         fn can_place_unit_on_tile(
             &mut self,
             player: u64,
@@ -227,13 +228,6 @@ pub(super) fn find_free_farm_in(
     ring: &mut i32,
 ) -> u64 {
     find_free_farm(&mut game::Placement(owner), unit, free_only, ring)
-}
-
-/// `EEGetFootprintDistance`
-#[cfg(not(test))]
-pub(crate) fn footprint_distance_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, x: i32, y: i32) -> f32 {
-    let (mut tx, mut ty) = (0, 0);
-    footprint_distance(&mut game::Placement(owner), unit, x, y, (&mut tx, &mut ty))
 }
 
 /// Test a line for a unit without requesting its wall or final tile.

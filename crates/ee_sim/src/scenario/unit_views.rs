@@ -88,6 +88,9 @@ impl SavedUnit<'_> {
     pub(super) fn selected_by(&self, player: u64) -> bool {
         super::object_reads::selected_by(self.world, player, self.handle)
     }
+    pub(super) fn footprint_distance(&self, tile: (i32, i32)) -> f32 {
+        crate::units::uu_ffi::footprint_distance_in(self.world, self.handle, tile)
+    }
     pub(super) fn nearest_tile(&self, other: u32) -> (i32, i32) {
         let other = Self::resolve(self.world, other);
         let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.world, (self.handle, other.handle));
