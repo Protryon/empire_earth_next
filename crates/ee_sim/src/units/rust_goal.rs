@@ -2314,17 +2314,6 @@ impl GatherHost for OpHost<'_> {
     fn set_active(&mut self, goal: u64, active: bool) {
         GoalUpdate::Active(active).apply_for(self.owner, goal);
     }
-    fn restore_target(&mut self, id: u32, complex: bool) -> u64 {
-        #[cfg(not(test))]
-        {
-            super::world_save::restore_goal_target(self.owner, id, complex)
-        }
-        #[cfg(test)]
-        {
-            let _ = (id, complex);
-            0
-        }
-    }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
         let (on_tile, farm) = read_unit_for(self.owner, unit, |world, u| {

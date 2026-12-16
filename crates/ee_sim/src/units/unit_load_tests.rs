@@ -1,6 +1,8 @@
 use super::*;
 
 use crate::units::unit_save::*;
+use crate::world::unit_fields::EeUnitsIgnoredTarget;
+use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 /// A file of primitive values: the saves push, the loads pop (a read past the end fails, leaving the old value);
 /// every operation recorded; the sections and parts read and write nothing (their C++ is not here).
@@ -142,12 +144,6 @@ impl Writer for File {
     fn scale(&mut self) -> f32 {
         0.
     }
-    fn contact(&mut self, axis: usize) -> f32 {
-        [1.25, -2.5, 3.75][axis]
-    }
-    fn collision_tile(&mut self) -> (i64, i64) {
-        (0, 0)
-    }
     fn save_build_queue(&mut self) -> i32 {
         self.data.push_back((0, 0, 0));
         0
@@ -178,7 +174,7 @@ impl Writer for File {
         self.data.push_back((0, 0, 0));
         0
     }
-    fn save_ignored_targets(&mut self) -> i32 {
+    fn save_ignored_targets(&mut self, _: &[EeUnitsIgnoredTarget]) -> i32 {
         0
     }
     fn save_bounded_path_tiles(&mut self) -> i32 {
@@ -187,31 +183,31 @@ impl Writer for File {
     fn save_contacts(&mut self) -> i32 {
         0
     }
-    fn save_projectile_start(&mut self) -> i32 {
+    fn save_projectile_start(&mut self, _: Ge3DPoint) -> i32 {
         0
     }
     fn save_location(&mut self) -> i32 {
         0
     }
-    fn save_angular_velocity(&mut self) -> i32 {
+    fn save_angular_velocity(&mut self, _: GeOrientation) -> i32 {
         0
     }
-    fn save_orientation(&mut self) -> i32 {
+    fn save_orientation(&mut self, _: GeOrientation) -> i32 {
         0
     }
-    fn save_pair(&mut self) -> i32 {
+    fn save_pair(&mut self, _: U2DPointFloat) -> i32 {
         0
     }
-    fn save_color(&mut self) -> i32 {
+    fn save_color(&mut self, _: GeColor) -> i32 {
         0
     }
-    fn save_fire_effect(&mut self) -> i32 {
+    fn save_fire_effect(&mut self, _: u32) -> i32 {
         0
     }
     fn save_path(&mut self) -> i32 {
         0
     }
-    fn save_last_map_position(&mut self) -> i32 {
+    fn save_last_map_position(&mut self, _: Ge3DPoint) -> i32 {
         0
     }
 }
@@ -530,8 +526,6 @@ fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
 
 #[test]
 fn truncated_contact_keeps_unread_coordinates_in_the_target_arena() {
-    use ee_base::math::types::Ge3DPoint;
-
     let mut file = saved(&NOW);
     let floats: Vec<_> = file.data.iter().map(|&(_, bits, _)| bits).collect();
     let contact = [1.25_f32, -2.5, 3.75].map(f32::to_bits);

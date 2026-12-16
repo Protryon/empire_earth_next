@@ -33,7 +33,7 @@ trait PlayerRecordIo {
     fn unit_header(&mut self) -> Result<Option<(u32, bool)>, i32>;
     fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32);
     fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64);
-    fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: SavedUnit) -> i32;
+    fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: &SavedUnit) -> i32;
     fn add_pending(&mut self, owner: &dyn GameWorld, player: u64);
 }
 
@@ -373,14 +373,14 @@ impl PlayerRecordIo for PlayerRecord {
             UnitPlan::StandIn { complex: true } => super::u12a_small::game::create_unit(owner),
             UnitPlan::StandIn { complex: false } => super::eu_more::game::new_unit(owner),
         };
-        (unit, super::unit_file::transfer_unit(owner, true, unit, self.0))
+        (unit, super::unit_file::transfer_unit(owner, unit, self.0, None))
     }
     fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64) {
         super::unit_calls::game::repair_pointers(owner, unit, self.0.major, self.0.minor);
         super::unit_calls::game::clear(owner, unit);
         super::cu_fwd_view::release_unit_ref_in(owner, unit);
     }
-    fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: SavedUnit) -> i32 {
+    fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: &SavedUnit) -> i32 {
         crate::units::player_save::save_player_unit(owner, player, self.0, unit)
     }
     fn add_pending(&mut self, owner: &dyn GameWorld, player: u64) {
@@ -440,7 +440,7 @@ fn save_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecor
             Ok(None) => return OK,
             Err(result) => return result,
         };
-        let result = roster.stream.save_unit(owner, player, unit);
+        let result = roster.stream.save_unit(owner, player, &unit);
         if result != OK {
             return result;
         }
@@ -644,7 +644,7 @@ mod tests {
             owner.inspect(|world| assert_eq!(world.units().get_by_handle(unit).unwrap().rts.mUnitID, 45));
             self.log.push(Repair);
         }
-        fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: SavedUnit) -> i32 {
+        fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: &SavedUnit) -> i32 {
             self.log.push(SaveUnit);
             self.saved.push(unit.handle);
             if self.relink {

@@ -316,7 +316,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
 }
 
 impl UnitArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
-    fn write_unit(&mut self, unit: u64) -> i32 {
-        crate::units::unit_file::transfer_unit(self.owner, false, unit, self.file)
+    fn write_unit(&mut self, unit: &SavedUnit) -> i32 {
+        crate::units::unit_file::transfer_unit(self.owner, unit.handle, self.file, Some(&unit.snapshot))
     }
 }
