@@ -272,7 +272,6 @@ pub(crate) fn mouse_new() {
     let desktop = PlatWindowGetDisplaySize(core::ptr::null_mut()).unwrap_or_default();
     let owner =
         Box::new(MouseOwner { fields: super::mouse::initial_fields(desktop), input: EeTsSection::new(&PlatHost) });
-    ee_render::gfx::input_views::register_mouse(owner.fields.signals.clone());
     let address = Box::into_raw(owner);
     crate::gamecpp::globals::set!(gMouse, address.cast());
 }
@@ -282,7 +281,6 @@ pub(crate) fn mouse_delete() {
     if address.is_null() {
         return;
     }
-    ee_render::gfx::input_views::unregister_mouse();
     // SAFETY: mouse_new installed this unique allocation and all registered
     // field accesses have completed before we reclaim it and destroy the locks.
     let owner = unsafe { Box::from_raw(address) };
