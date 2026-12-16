@@ -662,7 +662,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_A_TRANSFORM => {
-            let pt = ee_base::records::Ge3DPoint { x: f[3], y: f[4], z: f[5] };
+            let pt = ee_base::math::types::Ge3DPoint { x: f[3], y: f[4], z: f[5] };
             let out = screen.live?.rts().get().mTransformation.apply_point(pt);
             f[0] = out.x;
             f[1] = out.y;
@@ -679,7 +679,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_N_SLEEP => {
-            ee_base::plat_core::time::PlatSleep(i[1] as u32);
+            ee_base::plat_core::time::sleep(i[1] as u32);
             0
         }
         EE_SCREENS_GAH_N_RUN_OWED => {
@@ -708,9 +708,9 @@ fn direct_case(
         EE_SCREENS_GAH_E_LOAD => {
             (sys::ee_gamecpp_ps_load_saved_game_file(p as *mut c_void, true, true, true) != 0) as i64
         }
-        EE_SCREENS_GAH_E_OPEN => (ee_base::fs::CppFile(p as *mut c_void).open(2) == 0) as i64,
+        EE_SCREENS_GAH_E_OPEN => (unsafe { ee_base::fs::CppFile::from_raw(p as *mut c_void) }.open(2) == 0) as i64,
         EE_SCREENS_GAH_E_CLOSE => {
-            ee_base::fs::CppFile(p as *mut c_void).close();
+            unsafe { ee_base::fs::CppFile::from_raw(p as *mut c_void) }.close();
             0
         }
         _ => match (op, field) {

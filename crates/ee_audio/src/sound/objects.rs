@@ -45,7 +45,7 @@ fn pool() -> std::sync::MutexGuard<'static, Vec<usize>> {
 
 /// `CreateSoundPoolLock`: a new section (a previous one is left as it was, as the original left it).
 pub(crate) fn create_pool_lock() {
-    POOL_LOCK.store(sys::ee_ts_section_new(), Ordering::SeqCst);
+    POOL_LOCK.store(sys::ts_section_new(), Ordering::SeqCst);
 }
 
 /// `GetNewSoundInstance`: a cleared node with one reference, taken under the pool's lock.
@@ -126,7 +126,7 @@ pub fn ee_sound_pool_cleanup() {
             }
         }
     });
-    sys::ee_ts_section_free(lock);
+    sys::ts_section_free(lock);
     POOL_LOCK.store(0, Ordering::SeqCst);
 }
 
@@ -321,7 +321,7 @@ pub fn ee_sound_sample_set_pitch(s: usize, v: f32) -> i32 {
     mixerobj::spim(sample_mixer(s)).set_sample_pitch.expect("SPIMSetSamplePitch")(s, v)
 }
 /// `LoadWaveData(spec)` (`SPIMLoadWaveData`).
-pub fn ee_sound_sample_load_wave_data(s: usize, spec: usize) -> i32 {
+pub fn ee_sound_sample_load_wave_data(s: usize, spec: &crate::sound::manager::FileSpec) -> i32 {
     mixerobj::spim(sample_mixer(s)).load_wave_data.expect("SPIMLoadWaveData")(spec, s)
 }
 

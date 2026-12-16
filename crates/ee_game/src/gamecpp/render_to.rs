@@ -6,7 +6,7 @@
 //!
 //! Only a game with a window runs this (a screenshot, the post-game map); no gate reaches the post-game map.
 
-use ee_base::ts::{PlatHost, ScopedEvent};
+use ee_base::ts::Event;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -93,7 +93,7 @@ pub(crate) struct ScreenCapture {
     pub(crate) width: i32,
     surface: CaptureSurface,
     pub(crate) post_game: bool,
-    done: Option<Arc<ScopedEvent>>,
+    done: Option<Arc<Event>>,
 }
 
 static CAPTURES: Mutex<BTreeMap<usize, ScreenCapture>> = Mutex::new(BTreeMap::new());
@@ -115,11 +115,7 @@ impl ScreenCapture {
     }
 
     pub(crate) fn prepare(id: usize) -> bool {
-        let Ok(done) = ScopedEvent::create(true) else {
-            // A capture without a waiter cannot safely transfer a new surface.
-            Self::remove(id);
-            return false;
-        };
+        let done = Event::new(true);
         let mut requests = captures();
         let Some(request) = requests.get_mut(&id) else { return false };
         request.done = Some(Arc::new(done));
@@ -128,7 +124,7 @@ impl ScreenCapture {
 
     pub(crate) fn wait(id: usize) {
         if let Some(event) = Self::get(id).and_then(|request| request.done) {
-            event.wait(&PlatHost, u32::MAX);
+            event.wait();
         }
     }
 
@@ -142,7 +138,7 @@ impl ScreenCapture {
         }
         drop(surface);
         if let Some(done) = self.done {
-            done.set(&PlatHost);
+            done.set();
         }
     }
 
@@ -205,22 +201,17 @@ pub(crate) fn register_viewport(active: bool) {
 }
 
 /// Post the queue barrier, waiting only when the graphics worker accepted it.
-pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> i32 {
+pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) {
     #[cfg(not(test))]
     {
-        let Some(state) = crate::rts::graphics::signals(g as usize) else { return ee_base::ts::EE_TS_NOT_FOUND };
-        let Some(done) = &state.queue_done else { return ee_base::ts::EE_TS_NOT_FOUND };
-        let result = crate::rts::graphics::post_direct(g as usize, 0x50a, (0, 0));
-        if result == 0 {
-            done.wait(&PlatHost, u32::MAX);
+        let Some(state) = crate::rts::graphics::signals(g as usize) else { return };
+        let Some(done) = &state.queue_done else { return };
+        if crate::rts::graphics::post_direct(g as usize, 0x50a, (0, 0)).is_ok() {
+            done.wait();
         }
-        result
     }
     #[cfg(test)]
-    {
-        let _ = g;
-        0
-    }
+    let _ = g;
 }
 
 /// `Render(false, false)`: one frame without the mouse pointer or the flip.

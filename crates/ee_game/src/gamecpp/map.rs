@@ -368,7 +368,7 @@ pub fn prepare_save() {
 pub(super) fn map_initialize(map: &mut ee_sim::world::Map, render: &mut TerrainRender) {
     map.fields.mU195650 = 0;
     // The original seeded the map's unused random generator with TMGetTime().
-    let _ = ee_base::time::ee_time_get();
+    let _ = ee_base::time::current_time();
     map.clear_unit_regions();
     map.set_effect_regions_handle(0);
     map.clear_tiles();
@@ -398,7 +398,7 @@ pub fn map_load_tile(owner: &crate::sim_world::WorldCell, m: P, major: u32, mino
     if major == 0 && minor <= 0x2e {
         let mut terrain: u32 = 0;
         let mut model: u32 = 0;
-        let mut f = ee_base::fs::CppFile(file as *mut c_void);
+        let mut f = unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) };
         ee_base::fs::FsFile::read_u32(&mut f, &mut terrain);
         ee_base::fs::FsFile::read_u32(&mut f, &mut model);
         let terrain = terrain as i32;

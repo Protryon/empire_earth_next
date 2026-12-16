@@ -1,6 +1,6 @@
 //! Unit AI script loading and presentation of simulation goal outputs.
 use ee_base::fs::path_obj::FoundFile;
-use ee_base::ustring::EeUWideStringObj;
+use ee_base::ustring::UWideString;
 
 use ee_sim::units::rust_goal::EeUnitsGoalHost;
 use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
@@ -55,8 +55,8 @@ impl ScriptSource for UnitScript {
 /// `WonderStartedChat`: notice of another player's wonder in the chat log.
 pub(crate) fn wonder_started_chat(player: &[u8], name_id: i32) {
     use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
-    let mut fmt = EeUWideStringObj::new();
-    let mut name = EeUWideStringObj::new();
+    let mut fmt = UWideString::new();
+    let mut name = UWideString::new();
     wstr::resource(&mut fmt as *mut _ as P, IDS_HAS_STARTED_CONSTRUCTING_WONDER);
     wstr::resource(&mut name as *mut _ as P, i64::from(name_id));
     let out = c_format(fmt.bytes(), &[Arg::Text(player), Arg::Text(name.bytes())]);

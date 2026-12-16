@@ -47,9 +47,9 @@ pub(crate) fn game_window_os(w: usize) -> usize {
     if w == 0 || w != game_window() {
         return 0;
     }
-    // The renderer receives this same opaque token at window creation. It is
-    // invalidated by platform teardown, without borrowing the GE allocation.
-    ee_base::plat_winit::exports::token() as usize
+    // The renderer receives this same raw handle at window creation. A later
+    // window gets a new one, without borrowing the GE allocation.
+    ee_base::plat_winit::GameWindow::current().map_or(0, ee_base::plat_winit::GameWindow::to_raw)
 }
 
 // ---- the main game form's (`R(rec)->mForm`)
@@ -282,7 +282,7 @@ mod round13 {
         pressed(UiKeyPress::Shift)
     }
     pub(crate) fn sleep(milliseconds: u32) {
-        ee_base::plat_core::time::PlatSleep(milliseconds)
+        ee_base::plat_core::time::sleep(milliseconds)
     }
     /// `ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight)`.
     pub(crate) fn menu_width() -> u32 {

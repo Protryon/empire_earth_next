@@ -9,21 +9,22 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use super::ffi::*;
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 #[cfg(not(test))]
-use crate::plat_winit::exports::PlatMouseSetRelative;
+fn set_mouse_relative(relative: bool) {
+    // Raw motion still arrives when the pointer cannot be confined.
+    let _ = crate::plat_winit::set_mouse_relative(relative);
+}
 
 /// The test build's window layer: records the calls.
 #[cfg(test)]
-pub(crate) static RELATIVE_CALLS: std::sync::Mutex<Vec<c_int>> = std::sync::Mutex::new(Vec::new());
+pub(crate) static RELATIVE_CALLS: std::sync::Mutex<Vec<bool>> = std::sync::Mutex::new(Vec::new());
 #[cfg(test)]
-#[allow(non_snake_case)]
-fn PlatMouseSetRelative(relative: c_int) -> c_int {
+fn set_mouse_relative(relative: bool) {
     RELATIVE_CALLS.lock().unwrap().push(relative);
-    0
 }
 
 /// Relative mode applies only to the platform's current game window.
@@ -42,14 +43,14 @@ pub fn system_mouse() -> *const EeInputMouse {
     MOUSE_GLOBAL.load(Ordering::Acquire).cast_const()
 }
 
-fn set_relative(relative: c_int) {
+fn set_relative(relative: bool) {
     if HAS_WINDOW.load(Ordering::Acquire) {
-        PlatMouseSetRelative(relative);
+        set_mouse_relative(relative);
     }
 }
 
 fn now() -> u32 {
-    crate::time::ee_time_get()
+    crate::time::current_time()
 }
 
 /// The keys' names from the resource strings `first_id`, `first_id + 1`, ... (`ISInitialize`'s loop over
@@ -62,7 +63,7 @@ pub fn key_names(first_id: u32) -> Vec<Vec<u8>> {
             match crate::util::strings::resource_string_for_get((i + first_id) as u16) {
                 Some(text) => name = text,
                 None => {
-                    crate::error::ee_error_record_native(1814);
+                    crate::error::record_native_error(1814);
                 }
             }
             name.clone()
@@ -76,13 +77,13 @@ pub fn initialize_globals(has_window: bool, has_names: bool, first_id: u32, dela
         key_names(first_id).into_iter().map(|bytes| CString::from_vec_with_nul(bytes).unwrap_or_default()).collect()
     });
     ee_input_set_double_press_delay(delay);
-    crate::util::system::register_shutdown_fn(ee_input_shutdown);
+    crate::util::system::register_shutdown(ee_input_shutdown);
     ee_input_system_init();
     KEYBOARD_GLOBAL.store(keyboard_create(owned.as_deref(), now()).cast_mut(), Ordering::Release);
     HAS_WINDOW.store(has_window, Ordering::Release);
-    set_relative(1);
+    set_relative(true);
     MOUSE_GLOBAL.store(ee_input_mouse_create().cast_mut(), Ordering::Release);
-    set_relative(0);
+    set_relative(false);
     0
 }
 
@@ -120,14 +121,14 @@ pub fn ee_input_mouse_refresh_now(m: *const EeInputMouse) {
 
 /// `ISMouse::Resume`: the window's pointer into relative mode, then the device acquired.
 pub fn ee_input_mouse_resume_window(m: *const EeInputMouse) {
-    set_relative(1);
+    set_relative(true);
     ee_input_mouse_resume(m);
 }
 
 /// `ISMouse::Suspend`: the device released, then the window's pointer out of relative mode.
 pub fn ee_input_mouse_suspend_window(m: *const EeInputMouse) {
     ee_input_mouse_suspend(m);
-    set_relative(0);
+    set_relative(false);
 }
 
 #[cfg(test)]

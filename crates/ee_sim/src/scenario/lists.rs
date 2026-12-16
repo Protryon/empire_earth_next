@@ -915,7 +915,7 @@ impl Lists for LiveLists<'_> {
         match ee_base::util::strings::resource_string_for_get(id) {
             Some(text) => text.strip_suffix(b"\0").unwrap_or(&text).to_vec(),
             None => {
-                ee_base::error::ee_error_record_native(1814);
+                ee_base::error::record_native_error(1814);
                 Vec::new()
             }
         }

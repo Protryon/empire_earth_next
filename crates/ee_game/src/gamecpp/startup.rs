@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
+use ee_base::util::system::register_shutdown;
 
 use super::P;
 
@@ -131,11 +132,11 @@ static HEIGHTS: std::sync::LazyLock<std::sync::Mutex<LayoutHeights>> = std::sync
 
 fn platform_cell_height(resource: u16, bold: bool, height: i32) -> i32 {
     let Some(text) = ee_base::util::strings::resource_string(resource) else {
-        ee_base::error::ee_error_record_native(1814);
+        ee_base::error::record_native_error(1814);
         return 0;
     };
     let face = text.as_bytes();
-    ee_base::plat_ui::font::create_font(face, height, bold, false, false, true).map_or(0, |font| font.metrics().height)
+    ee_base::plat_ui::font::Font::new(face, height, bold, false, false, true).map_or(0, |font| font.metrics().height)
 }
 
 #[cfg(not(test))]
@@ -200,11 +201,6 @@ pub fn startup_strtoul(text: &[u8]) -> u32 {
 /// `GERectangle(origin, end)`: the top left and the bottom right corners.
 fn window_rect(origin: &[f32; 2], end: &[f32; 2]) -> GeRectangle {
     GeRectangle { bottom: end[1], left: origin[0], right: end[0], top: origin[1] }
-}
-
-/// `URegisterShutdown`: a routine run at the game's shutdown, last registered first.
-fn register_shutdown(routine: impl FnOnce(bool) + Send + 'static) -> i64 {
-    i64::from(ee_base::util::system::register_shutdown_fn(routine))
 }
 
 // the shutdown routines whose argument is not read (EEGraphicsShutdown)
@@ -274,7 +270,7 @@ fn pause_graphics() {
     super::globals::graphics_post_pause();
     let mut started = crate::rts::graphics::is_paused();
     while !started {
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
         started = crate::rts::graphics::is_paused();
     }
 }
@@ -283,17 +279,17 @@ fn pause_graphics() {
 fn stop_physics_timer() {
     super::msg_direct::physics_post(0x402);
     while crate::gamecpp::records::g_physics_rts().timer_running() {
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
 }
 
 /// EESetThreadFloatingPoint: the calling thread's FPU at 53-bit precision and round to nearest.
 pub fn ee_gamecpp_startup_thread_fp() {
-    if fp::ee_util_fp_precision() != PRECISION_53 {
-        fp::ee_util_fp_set_precision(PRECISION_53);
+    if fp::precision() != PRECISION_53 {
+        fp::set_precision(PRECISION_53);
     }
-    if fp::ee_util_fp_rounding() != 0 {
-        fp::ee_util_fp_set_rounding(0);
+    if fp::rounding() != 0 {
+        fp::set_rounding(0);
     }
 }
 
@@ -370,12 +366,10 @@ pub fn ee_gamecpp_startup_part1(
     cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
 ) -> bool {
-    let r = register_shutdown(super::entry::release_instance_mutex);
-    verify(r == KESE_OK, 796);
-    let r = i64::from(ee_base::ts::ee_ts_system_initialize());
-    verify(r == KESE_OK, 805);
+    register_shutdown(super::entry::release_instance_mutex);
+    ee_base::ts::initialize();
     ee_gamecpp_startup_thread_fp();
-    let r = i64::from(ee_base::time::ee_time_system_initialize());
+    let r = i64::from(ee_base::time::system_initialize());
     verify(r == KESE_OK, 810);
     ee_gamecpp_startup_thread_fp();
     let initialized = ee_gamecpp_startup_display();
@@ -435,8 +429,7 @@ pub fn ee_gamecpp_startup_graphics(camera: &ee_sim::world::camera_targets::Camer
     crate::rts::render_objects::new_terrain();
     let heights = LayoutHeights::measure(platform_cell_height);
     *HEIGHTS.lock().unwrap() = heights;
-    let r = register_shutdown(graphics_shutdown);
-    verify(r == KESE_OK, 1526);
+    register_shutdown(graphics_shutdown);
 }
 
 /// EERegisterPersistents: the saved game's persistent sections (checksum, map, scenario, players, world, effects,
@@ -461,8 +454,7 @@ pub fn ee_gamecpp_startup_persistents() {
     ] {
         super::persistent::register_type(tag);
     }
-    let r = ee_base::util::system::register_shutdown_fn(shutdown_persistents) as i64;
-    verify(r == KESE_OK, 1863);
+    register_shutdown(shutdown_persistents);
 }
 
 fn shutdown_persistents(_: bool) {
@@ -499,57 +491,52 @@ pub fn ee_gamecpp_startup_unload_media() {
     ee_render::gfx::shadows::ee_gfx_ground_shadows_release(super::ro_raster::ee_gamecpp_ro_raster());
 }
 
-// Searches can touch an archive's file cursor. Serialize these lookups with
-// archive additions and replacement of the game's reference to the path.
-pub(super) static DATA_PATH_ACCESS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The game's data search path (`gDataPath`). The managers it is handed to keep their own references; searches and
+/// archive additions lock the path itself.
+static DATA_PATH: std::sync::Mutex<Option<ee_base::fs::path_obj::SharedPath>> = std::sync::Mutex::new(None);
 
-/// No reference to the active search path may escape the lookup.
-pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::EeFsPath) -> R) -> Option<R> {
-    let _guard = DATA_PATH_ACCESS.lock().unwrap();
-    let handle = super::globals::get!(gDataPath);
-    if handle.is_null() {
-        return None;
-    }
-    // SAFETY: only path_object_from publishes a non-null gDataPath. The
-    // game's reference cannot be replaced or released under this lock.
-    let path = super::cppobj_counted::<ee_base::fs::path_obj::EeFsPath>(handle as usize);
-    Some(read(unsafe { &*path }))
+/// The game's data search path, shared (None before startup made it or after shutdown released it).
+pub(crate) fn data_path() -> Option<ee_base::fs::path_obj::SharedPath> {
+    DATA_PATH.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
-fn replace_data_path(path: *mut core::ffi::c_void) {
-    // The legacy reference count is non-atomic. Serialize the decrement
-    // with the sound resolver's last release as well as publication.
-    let _guard = DATA_PATH_ACCESS.lock().unwrap();
-    let old = super::globals::swap!(gDataPath, path);
-    if !old.is_null() {
-        super::release_counted(old as usize);
-    }
+/// A read of the data search path, locked for the read; None without one.
+pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::FsPath) -> R) -> Option<R> {
+    let path = data_path()?;
+    let guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    Some(read(&guard))
 }
 
-/// Retain the current archives until SetPath and any outstanding lookup finish.
+/// An update of the data search path (an archive added), seen by every manager sharing it; None without one.
+#[cfg_attr(test, allow(dead_code))] // the game's archive additions (app_direct_ops) are not built in tests
+pub(crate) fn with_data_path_mut<R>(update: impl FnOnce(&mut ee_base::fs::path_obj::FsPath) -> R) -> Option<R> {
+    let path = data_path()?;
+    let mut guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    Some(update(&mut guard))
+}
+
+fn replace_data_path(path: Option<ee_base::fs::path_obj::SharedPath>) {
+    let old = std::mem::replace(&mut *DATA_PATH.lock().unwrap_or_else(std::sync::PoisonError::into_inner), path);
+    drop(old);
+}
+
+/// The sound manager's resolver: it keeps its own reference to the current path until SetPath replaces it.
 fn sound_path() -> ee_audio::sound::managerobj::SoundPath {
-    let guard = DATA_PATH_ACCESS.lock().unwrap();
-    let path = super::globals::get!(gDataPath) as usize;
-    if path == 0 {
-        return None;
-    }
-    super::reference_counted(path);
-    drop(guard);
-    let owner = super::OwnedPtr::new(path, |path| {
-        let _guard = DATA_PATH_ACCESS.lock().unwrap();
-        super::release_counted(path);
-    });
-    sound_resolver(owner)
+    Some(sound_resolver(data_path()?))
 }
 
-fn sound_resolver(owner: super::OwnedPtr) -> ee_audio::sound::managerobj::SoundPath {
-    Some(std::sync::Arc::new(move |name| {
-        // Borrow the entire owner so the closure retains its destructor.
-        // Capturing only the Copy address releases the path at construction.
-        let path = &owner;
-        let _guard = DATA_PATH_ACCESS.lock().unwrap();
-        ee_base::fs::path_obj::path_find_file_handle(path.0, name)
-    }))
+/// A sound name looked up on the data path.
+type SoundResolver = std::sync::Arc<dyn Fn(&str) -> Option<ee_audio::sound::manager::FileSpec> + Send + Sync>;
+
+fn sound_resolver(path: ee_base::fs::path_obj::SharedPath) -> SoundResolver {
+    std::sync::Arc::new(move |name: &str| {
+        let guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // a name with a NUL is never found (the C string stopped there before)
+        if name.contains('\0') {
+            return None;
+        }
+        guard.find_owned(name.as_bytes()).ok()
+    })
 }
 
 /// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
@@ -564,7 +551,7 @@ pub fn ee_gamecpp_startup_data_paths() {
     use crate::screens::file_archive;
     use ee_base::fs::spec::TempSpec;
 
-    let mut data = ee_base::fs::path_obj::EeFsPath::startup_directory_path(STARTUP_FOLDERS[0].to_bytes());
+    let mut data = ee_base::fs::path_obj::FsPath::startup_directory_path(STARTUP_FOLDERS[0].to_bytes());
     if super::app_direct_ops::data_archive_present() {
         let mut archive_file = TempSpec::clone_from(data.directory(0).expect("startup path has one directory"));
         let mut name = b"data".to_vec();
@@ -574,12 +561,12 @@ pub fn ee_gamecpp_startup_data_paths() {
         let archive = super::OwnedPtr::new(file_archive::create(Some(&archive_file.0)), file_archive::delete);
         file_archive::with(archive.0, |a| data.add_archive(a, true));
     }
-    replace_data_path(ee_base::fs::path_obj::path_object_from(data));
+    replace_data_path(Some(data.into_shared()));
 }
 
 /// Give up the game’s path reference once, even after a partial startup.
 pub(crate) fn release_data_path() {
-    replace_data_path(core::ptr::null_mut());
+    replace_data_path(None);
 }
 
 fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle {
@@ -632,8 +619,7 @@ pub fn ee_gamecpp_startup_threads(
     crate::gamecpp::globals::set!(gPhysics, physics.cast());
     shared.clock.publish();
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
-    let r = register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(&shared.preload));
-    verify(r == KESE_OK, 2030);
+    register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(&shared.preload));
     crate::sim_world::set_enforce_guard(true);
 }
 
@@ -795,7 +781,7 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
     super::comm_delete(false);
     crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
     while crate::rts::mouse_pointer::shown() {
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
     pause_graphics();
     let physics = crate::gamecpp::globals::get!(gPhysics);
@@ -804,14 +790,8 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
         || {
             let thread = rts.mThread.as_deref().expect("live physics thread");
             let done = rts.mThreadDone.as_deref().expect("physics completion event");
-            thread.post(
-                &ee_base::ts::PlatHost,
-                THREAD_MESSAGE_QUIT,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                true,
-            );
-            done.wait(&ee_base::ts::PlatHost, ee_base::plat_sys::constants::PLAT_WAIT_INFINITE);
+            thread.post(THREAD_MESSAGE_QUIT, 0, 0, true);
+            done.wait();
         },
         || crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut()),
         || {
@@ -851,7 +831,7 @@ pub fn ee_gamecpp_startup_change_screen(
         [o[0] + super::gfxops_direct::window_size(false) as f32, o[1] + super::gfxops_direct::window_size(true) as f32]
     };
     let old_end = window_end(&origin);
-    let precision = fp::ee_util_fp_precision();
+    let precision = fp::precision();
     let mut had_pointer = false;
     if crate::gamecpp::globals::have!(gMousePointer) {
         had_pointer = true;
@@ -909,9 +889,9 @@ pub fn ee_gamecpp_startup_change_screen(
     if crate::gamecpp::globals::have!(gMousePointer) {
         super::app_direct_ops::mouse_pointer_post_surface();
     }
-    fp::ee_util_fp_set_precision(precision);
-    if fp::ee_util_fp_rounding() != 0 {
-        fp::ee_util_fp_set_rounding(0);
+    fp::set_precision(precision);
+    if fp::rounding() != 0 {
+        fp::set_rounding(0);
     }
 }
 
@@ -1073,19 +1053,8 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     );
     ee_audio::sound::conductorobj::ee_sound_conductor_set_intensity(c, 0, false);
     // the music is the game's own Data\Music (the original read the original Empire Earth's)
-    let mut path = super::records::at_head_mut::<ee_base::fs::spec::EeFsString>(
-        ee_base::ustring::ee_ustring_startup_path(false) as P,
-        0,
-    )
-    .bytes()
-    .to_vec();
-    path.extend_from_slice(
-        super::records::at_head_mut::<ee_base::fs::spec::EeFsString>(
-            ee_base::ustring::ee_ustring_startup_path(true) as P,
-            0,
-        )
-        .bytes(),
-    );
+    let mut path = ee_base::ustring::startup_path(false).bytes().to_vec();
+    path.extend_from_slice(ee_base::ustring::startup_path(true).bytes());
     path.extend_from_slice(b"Data\\Music\\");
     let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, &path) as i64;
     verify(r == KESE_OK, 0x7a4);
@@ -1104,8 +1073,7 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(sm, 0x31, 1.0);
     ee_audio::sound::managerobj::ee_sound_manager_set_latency(sm, 200);
     let voices = cell.voices.clone();
-    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_sound_manager(&voices));
-    verify(r == KESE_OK, 0x7c4);
+    register_shutdown(move |_| ee_gamecpp_startup_delete_sound_manager(&voices));
     true
 }
 
@@ -1382,8 +1350,8 @@ fn ee_gamecpp_startup_database(
     verify(r == KESE_OK, 0x3e5);
     verify(effects != 0, 0x3e6);
     let (table, status) = ee_sim::scenario::event::EvTable::read_files(
-        ee_base::fs::CppFile(events as *mut c_void),
-        ee_base::fs::CppFile(effects as *mut c_void),
+        unsafe { ee_base::fs::CppFile::from_raw(events as *mut c_void) },
+        unsafe { ee_base::fs::CppFile::from_raw(effects as *mut c_void) },
     );
     cell.update(std::panic::Location::caller(), |world| table.install_in(world.tech_mut()));
     verify(i64::from(status) == KESE_OK, 0x3e8);
@@ -1458,8 +1426,7 @@ fn ee_gamecpp_startup_database(
     ee_gamecpp_startup_game_pools();
     super::db_text::ee_gamecpp_db_dump_rules();
     let environment = shared.environment.clone();
-    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_database(cell, &environment));
-    verify(r == KESE_OK, 0x4cb);
+    register_shutdown(move |_| ee_gamecpp_startup_delete_database(cell, &environment));
 }
 
 /// `IDS_CIVILIZATIONS`, `kSoundHotKeyAlarm` (Empire Earth.cpp static_asserts them).
@@ -1506,8 +1473,7 @@ pub fn ee_gamecpp_startup_game_objects(
     GAME_TIMER.store(timer, Ordering::Relaxed);
     verify(timer != 0, 1876);
     let areas = session.shared.areas.clone();
-    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(cell, &areas));
-    verify(r == KESE_OK, 0x51f);
+    register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(cell, &areas));
     generators
 }
 
@@ -1663,18 +1629,15 @@ mod tests {
 
     #[test]
     fn pending_sound_lookup_keeps_the_path_until_the_last_copy_drops() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static RELEASES: AtomicUsize = AtomicUsize::new(0);
-        let owner = super::super::OwnedPtr::new(0, |_| {
-            RELEASES.fetch_add(1, Ordering::SeqCst);
-        });
-        let current = sound_resolver(owner);
-        let pending = current.clone().unwrap();
-        drop(current);
-        assert_eq!(RELEASES.load(Ordering::SeqCst), 0);
+        let path = ee_base::fs::path_obj::FsPath::default().into_shared();
+        let resolver = sound_resolver(path.clone());
+        let pending = resolver.clone();
+        drop(resolver);
+        assert_eq!(std::sync::Arc::strong_count(&path), 2);
         assert!(pending("missing.wav").is_none());
+        assert!(pending("a\0b").is_none());
         drop(pending);
-        assert_eq!(RELEASES.load(Ordering::SeqCst), 1);
+        assert_eq!(std::sync::Arc::strong_count(&path), 1);
     }
 
     #[test]

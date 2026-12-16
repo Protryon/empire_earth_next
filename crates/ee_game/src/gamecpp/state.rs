@@ -206,9 +206,7 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
     let t = tail(st);
     if t.mLock.is_null() {
         // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
-        if let Ok(lock) = ee_base::ts::EeTsLock::create(&ee_base::ts::PlatHost) {
-            t.mLock = Box::into_raw(lock).cast();
-        }
+        t.mLock = Box::into_raw(Box::new(ee_base::ts::ReadWriteLock::new())).cast();
     }
     t.mGameSpeed = 1.0;
     t.mMap = core::ptr::null_mut();
@@ -236,8 +234,8 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
     t.mHerdIDCounter = 0;
     super::teams::state_clear();
     lists(|l| l.loaded.clear());
-    let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::EeErrorChecksum>(st, gobj::STATE_CHECKSUM);
-    let c = super::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(c as P, 0);
+    let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(st, gobj::STATE_CHECKSUM);
+    let c = super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(c as P, 0);
     c.clear();
     c.verbose = false;
 }

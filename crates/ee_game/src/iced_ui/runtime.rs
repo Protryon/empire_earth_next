@@ -1301,7 +1301,7 @@ pub fn draw_frame() {
         let rested = rt.rest.frame(
             stack.last().copied(),
             rt.layers.last().and_then(Screen::help_key),
-            ee_base::plat_core::time::PlatTimeMilliseconds64(),
+            ee_base::plat_core::time::milliseconds64(),
         );
         for screen in rt.layers.iter_mut() {
             if let Screen::EditorSubscreens(editor) = screen {
@@ -1430,7 +1430,7 @@ pub fn draw_frame() {
                         Point::new(pointer.x, pointer.y),
                         i == top,
                         logical_size,
-                        ee_base::plat_core::time::PlatTimeMilliseconds64(),
+                        ee_base::plat_core::time::milliseconds64(),
                     );
                 }
             }
@@ -1450,7 +1450,7 @@ pub fn draw_frame() {
         if let Screen::EditorSubscreens(editor) = screen {
             if cancel_tech_repeat {
                 editor.cancel_tech_repeat();
-            } else if let Some(step) = editor.repeat_tech_move(ee_base::plat_core::time::PlatTimeMilliseconds64()) {
+            } else if let Some(step) = editor.repeat_tech_move(ee_base::plat_core::time::milliseconds64()) {
                 sent.extend(screen.update(ScreenMessage::EditorSubscreens(step)));
             }
         }

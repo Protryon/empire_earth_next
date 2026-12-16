@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use ee_audio::sound::managerobj;
 use ee_base::fs::{CppFile, FsFile};
-use ee_base::ustring::{ustring_load, EeUStringObj, OwnedUString};
+use ee_base::ustring::UString;
 use ee_data::db_tables::media;
 use ee_data::media::{EeDataMediaLock, EeDataMediaUse};
 use ee_sim::ids::SoundInstanceHandle;
@@ -259,10 +259,10 @@ const GOBJ_HOST: gobj_media::EeGfxGobjHost = gobj_media::EeGfxGobjHost {
 fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
     #[cfg(not(test))]
     {
-        let data_path = crate::gamecpp::globals::get!(gDataPath);
+        let data_path = crate::gamecpp::startup::data_path();
         let load = crate::gamecpp::global_objects::with_settings(|p| gobj_media::EeGfxGobjLoad {
             collision,
-            data_path,
+            data_path: data_path.as_deref(),
             pixel_depth: p.mTextureBitDepth as u32,
             mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
             trilinear: p.mTrilinearFilter,
@@ -322,7 +322,7 @@ pub(crate) fn print(file: P, line: &[u8]) {
     if file == 0 {
         return;
     }
-    let file = CppFile(file as *mut c_void);
+    let file = unsafe { CppFile::from_raw(file as *mut c_void) };
     let stream = file.as_file().as_spec().stream;
     let text = line.split(|&byte| byte == 0).next().unwrap_or_default();
     crate::gamecpp::fwrite_bytes(stream as P, text);
@@ -840,7 +840,7 @@ fn read_table<T>(
     each: impl FnMut(u32, &[u8], T),
 ) -> i32 {
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
-    let result = read_prefixed(&mut CppFile(file as *mut c_void), size, begin, lead, each);
+    let result = read_prefixed(&mut unsafe { CppFile::from_raw(file as *mut c_void) }, size, begin, lead, each);
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result
 }
@@ -869,8 +869,8 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
             true
         },
         |file, _| {
-            let mut name = OwnedUString(EeUStringObj::new());
-            ustring_load(name.as_record_mut().expect("allocated sample name"), file);
+            let mut name = UString::new();
+            name.load(file);
             Box::<[u8]>::from(name.bytes())
         },
         |_, record, name| {
@@ -887,10 +887,10 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
 
 /// File, texture, fourteen pairs of part names, shadow model and texture.
 fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
-    let mut name = OwnedUString(EeUStringObj::new());
-    ustring_load(name.as_record_mut().expect("allocated scratch name"), file); // skipped name
+    let mut name = UString::new();
+    name.load(file); // skipped name
     Box::new(std::array::from_fn(|_| {
-        ustring_load(name.as_record_mut().expect("allocated scratch name"), file);
+        name.load(file);
         Box::<[u8]>::from(name.bytes())
     }))
 }
@@ -963,7 +963,7 @@ pub fn load_music(file: P) -> i32 {
     let size = ee_data::tables::ee_data_music_record_size();
     let mut record = vec![0u8; size];
     let mut next = MusicCatalog::default();
-    music_random().seed = ee_base::time::ee_time_get();
+    music_random().seed = ee_base::time::current_time();
     let mut result = read_new_music(&mut record);
     if result != 0 {
         let mut songs = Vec::new();
@@ -995,7 +995,7 @@ pub fn load_music(file: P) -> i32 {
 // ---- the media uses (ee/EEMediaUse.h's acquire and release over the sounds' and songs' Rust lock)
 
 fn lock_sleep() {
-    ee_base::plat_core::time::PlatSleep(1);
+    ee_base::plat_core::time::sleep(1);
 }
 
 /// The first user loads the sample. Return 9 if it has no name or fails to load.

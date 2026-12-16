@@ -226,7 +226,7 @@ struct PlayerRecord<'a> {
 #[cfg(not(test))]
 impl PlayerRecord<'_> {
     fn stream(&self) -> ee_base::fs::CppFile {
-        ee_base::fs::CppFile(crate::units::player_save::SaveCtx(self.file.file).as_ptr())
+        unsafe { ee_base::fs::CppFile::from_raw(crate::units::player_save::SaveCtx(self.file.file).as_ptr()) }
     }
 
     fn member<R>(&self, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> R {

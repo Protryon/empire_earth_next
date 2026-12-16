@@ -126,7 +126,7 @@ pub fn activate_mixer() -> i32 {
     }
     let name = OUTPUT_DEVICE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     // the headless simulation mixes on the game's clock, so its sounds end at the same game time in every run
-    let output = if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+    let output = if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
         crate::mixer::device::Output::GameClock
     } else {
         crate::mixer::device::Output::Device
@@ -259,8 +259,8 @@ pub fn duplicate_sample(sample: usize, out: &mut usize) -> i32 {
     plugin::SPIM_OK
 }
 
-pub fn load_wave_data(spec: usize, sample: usize) -> i32 {
-    let Some((name, bytes)) = ee_base::fs::spec::read_spec_bytes(spec) else {
+pub fn load_wave_data(file: &ee_base::fs::path_obj::FoundFile, sample: usize) -> i32 {
+    let Some((name, bytes)) = ee_base::fs::spec::read_spec_bytes(file.file().as_spec()) else {
         return plugin::SPIM_NATIVE_ERROR;
     };
     let Some(d) = crate::mixer::device::decode(&bytes) else {

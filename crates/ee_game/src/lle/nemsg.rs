@@ -239,14 +239,14 @@ pub(crate) fn message_io(recording: std::sync::Arc<ee_sim::app::capture::Recordi
         set_transfer_data: copy_xfer_block,
         create_transfer_file: crate::gamecpp::server::create_transfer_file,
         file_name: |file| {
-            let spec = CppFile(file as *mut c_void);
+            let spec = unsafe { CppFile::from_raw(file as *mut c_void) };
             let name = spec.file_name_bytes();
             let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
             name[..end].to_vec()
         },
-        file_write: |file, data| CppFile(file as *mut c_void).write_bytes(data),
-        file_read: |file, buf| CppFile(file as *mut c_void).read_bytes(buf),
-        file_read_u32: |file, value| CppFile(file as *mut c_void).read_u32(value),
+        file_write: |file, data| unsafe { CppFile::from_raw(file as *mut c_void) }.write_bytes(data),
+        file_read: |file, buf| unsafe { CppFile::from_raw(file as *mut c_void) }.read_bytes(buf),
+        file_read_u32: |file, value| unsafe { CppFile::from_raw(file as *mut c_void) }.read_u32(value),
     }
 }
 
@@ -278,11 +278,11 @@ pub(crate) fn client_host(op: EeNetClOp, a: usize, b: usize) -> isize {
         O::MsgGet => value(a, b as u32) as isize,
         O::MsgAddInput => add_input(a, b) as isize,
         O::FsClose => {
-            CppFile(a as *mut c_void).close();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.close();
             0
         }
         O::FsDelete => {
-            CppFile(a as *mut c_void).delete();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.delete();
             0
         }
         // (ProcessLocalUserInput: the Rust client's own, ee_net client.rs local_user_input; FsFree and the game's
@@ -295,7 +295,7 @@ pub(crate) fn client_host(op: EeNetClOp, a: usize, b: usize) -> isize {
 pub(crate) fn server_host(op: EeNetSvOp, a: usize, b: usize) -> isize {
     use EeNetSvOp as O;
     match op {
-        O::SimMode => ee_base::plat_core::sim::gPlatSimMode.get() as isize,
+        O::SimMode => ee_base::plat_core::sim::SIM_MODE.get() as isize,
         O::MsgType => message_type(a) as isize,
         O::MsgSetOriginatingSlot => {
             set_originating_slot(a, b as u8);
@@ -355,15 +355,15 @@ pub(crate) fn manager_host(server: usize, op: EeNetMmOp, a: usize, b: usize) -> 
             set_originating_slot(response, NESlot::kSlotServer as u8);
             response as isize
         }
-        O::FileIsOpen => CppFile(a as *mut c_void).is_open() as isize,
-        O::FileOpen => (CppFile(a as *mut c_void).open(1) == 0) as isize,
+        O::FileIsOpen => unsafe { CppFile::from_raw(a as *mut c_void) }.is_open() as isize,
+        O::FileOpen => (unsafe { CppFile::from_raw(a as *mut c_void) }.open(1) == 0) as isize,
         O::FileClose => {
-            CppFile(a as *mut c_void).close();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.close();
             0
         }
         O::FileLength => {
             let mut length: u32 = 0;
-            CppFile(a as *mut c_void).length(&mut length);
+            unsafe { CppFile::from_raw(a as *mut c_void) }.length(&mut length);
             length as u32 as isize
         }
         _ => 0,
@@ -413,19 +413,19 @@ impl QueueServices for GameQueue {
         export_size(m)
     }
     fn file_create(&self, f: FileH) -> Result<(), FileError> {
-        FileError::check(CppFile(f as *mut c_void).create())
+        FileError::check(unsafe { CppFile::from_raw(f as *mut c_void) }.create())
     }
     fn file_delete(&self, f: FileH) -> Result<(), FileError> {
-        FileError::check(CppFile(f as *mut c_void).delete())
+        FileError::check(unsafe { CppFile::from_raw(f as *mut c_void) }.delete())
     }
     fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
-        FileError::check(CppFile(f as *mut c_void).open(access.bits()))
+        FileError::check(unsafe { CppFile::from_raw(f as *mut c_void) }.open(access.bits()))
     }
     fn file_close(&self, f: FileH) {
-        CppFile(f as *mut c_void).close();
+        unsafe { CppFile::from_raw(f as *mut c_void) }.close();
     }
     fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
-        FileError::check(CppFile(f as *mut c_void).write_u32(value))
+        FileError::check(unsafe { CppFile::from_raw(f as *mut c_void) }.write_u32(value))
     }
 }
 

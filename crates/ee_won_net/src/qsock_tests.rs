@@ -152,7 +152,7 @@ static HOOKS: FakeQueueHost = FakeQueueHost;
 
 fn queue() -> EeWonQueueSocket {
     // SAFETY: a plain platform call (leaked with the test)
-    let lock = unsafe { plat::PlatMutexCreate() };
+    let lock = crate::platlock::mutex_new();
     EeWonQueueSocket::new(new_obj("q"), &HOOKS, lock)
 }
 

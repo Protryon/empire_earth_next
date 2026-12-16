@@ -414,7 +414,7 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
         Ffi.civf_strings_clear();
         Ffi.civf_text_clear();
         Ffi.civf_refuse_format();
-        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
+        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
         let refusal =
             ee_sim::units::player_objects::CivRefusal::snapshot(self.owner, self.player as u64, current() as u64);
         let names = [refusal.requester, self.name.to_vec(), refusal.local];
@@ -468,13 +468,13 @@ fn load_main_screen(
             if !crate::rts::graphics::is_paused() {
                 break;
             }
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
         }
     } else {
         super::globals::graphics_post_pause();
         let mut started = crate::rts::graphics::is_paused();
         while !started {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
             started = crate::rts::graphics::is_paused();
         }
         if crate::gamecpp::records::world(world()).mGameScreenActive {
@@ -719,9 +719,9 @@ fn apply_start_seed(
 /// record (tools/harness/game_session.py SEED_SYMBOL).
 #[inline(never)]
 pub fn msg_start_loading(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
-    if ee_base::plat_core::sim::gPlatSimSeedSet.get() != 0 {
+    if ee_base::plat_core::sim::SIM_SEED_SET.get() != 0 {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
-        let seed = ee_base::plat_core::sim::gPlatSimSeed.get() as i32;
+        let seed = ee_base::plat_core::sim::SIM_SEED.get() as i32;
         super::mrecord::set_field(m, 2, &seed.to_le_bytes());
     }
     md::lobby_read_lock();
@@ -917,7 +917,7 @@ pub fn msg_world_act(
         }
         WorldCommand::StartGame => {
             // every human has shown the main screen: the start at the offset time
-            let time = ee_base::time::ee_time_get() as i64;
+            let time = ee_base::time::current_time() as i64;
             // new NEMRecord(kNetMessageStartGame, {(unsigned long)time})
             let message =
                 crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);

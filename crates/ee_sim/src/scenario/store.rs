@@ -165,7 +165,7 @@ impl ScenarioElement {
         }
     }
 
-    /// Frees the element's owned `EeUWideStringObj` handles and vectors.
+    /// Frees the element's owned `UWideString` handles and vectors.
     pub fn destroy(&mut self) {
         match self {
             Self::Trigger(t) => t.destroy(),

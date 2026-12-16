@@ -456,7 +456,7 @@ pub mod game {
             // A nested load advances the same file but has separate scratch values.
             if let Some(saved) = &self.saved {
                 let CppFileIo(file) = &saved.file;
-                crate::units::dop_file::game::load_in(self.owner, image, *file, (major, minor));
+                crate::units::dop_file::game::load_in(self.owner, image, unsafe { file.duplicate() }, (major, minor));
             }
         }
         fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
@@ -537,7 +537,7 @@ pub mod game {
                 self.saved = None;
                 return i64::from(status::FAILED);
             }
-            self.saved = Some(DmFile::new(CppFileIo(CppFile(file as *mut c_void))));
+            self.saved = Some(DmFile::new(CppFileIo(unsafe { CppFile::from_raw(file as *mut c_void) })));
             0
         }
         fn read_value(&mut self) -> u32 {

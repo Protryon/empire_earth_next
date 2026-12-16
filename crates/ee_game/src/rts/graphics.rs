@@ -15,7 +15,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
-use ee_base::ts::{PlatHost, ScopedEvent};
+use ee_base::ts::Event;
 use std::sync::{Arc, Mutex};
 
 use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse};
@@ -66,10 +66,10 @@ impl PauseState {
 #[derive(Default)]
 pub(crate) struct GraphicsSignals {
     pause: PauseState,
-    render_now: Option<ScopedEvent>,
-    created: Option<ScopedEvent>,
-    done: Option<ScopedEvent>,
-    pub(crate) queue_done: Option<ScopedEvent>,
+    render_now: Option<Event>,
+    created: Option<Event>,
+    done: Option<Event>,
+    pub(crate) queue_done: Option<Event>,
     pub(crate) lock_mode: AtomicI32,
 }
 
@@ -86,7 +86,7 @@ pub(crate) fn signals(graphics: usize) -> Option<Arc<GraphicsSignals>> {
 pub(crate) fn signal_render_now(graphics: usize) {
     if let Some(state) = signals(graphics) {
         if let Some(event) = &state.render_now {
-            event.set(&PlatHost);
+            event.set();
         }
     }
 }
@@ -94,7 +94,7 @@ pub(crate) fn signal_render_now(graphics: usize) {
 pub(crate) fn wait_render_now(graphics: usize) {
     if let Some(state) = signals(graphics) {
         if let Some(event) = &state.render_now {
-            event.wait(&PlatHost, u32::MAX);
+            event.wait();
         }
     }
 }
@@ -103,7 +103,7 @@ pub(crate) fn wait_render_now(graphics: usize) {
 /// before freeing the platform handles also excludes late posts.
 struct GraphicsSender {
     address: usize,
-    thread: Arc<ee_base::ts::EeTsThread>,
+    thread: Arc<ee_base::ts::MessageThread>,
     state: Arc<GraphicsSignals>,
     stopping: bool,
 }
@@ -115,27 +115,28 @@ pub(crate) fn is_paused() -> bool {
 }
 
 impl GraphicsSender {
-    fn post(&self, message: u32, (first, second): (usize, usize)) -> i32 {
+    fn post(&self, message: u32, (first, second): (usize, usize)) -> Result<(), ee_base::ts::Error> {
         if self.stopping {
-            return ee_base::ts::EE_TS_NOT_FOUND;
+            return Err(ee_base::ts::Error::NotFound);
         }
-        self.thread.post(&ee_base::ts::PlatHost, message, first as *mut c_void, second as *mut c_void, true)
+        self.thread.post(message, first, second, true);
+        Ok(())
     }
 }
 
-pub(crate) fn request_pause(pause: bool) -> i32 {
+pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
     loop {
         {
             let slot = SENDER.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(sender) = slot.as_ref() else { return ee_base::ts::EE_TS_NOT_FOUND };
+            let Some(sender) = slot.as_ref() else { return Err(ee_base::ts::Error::NotFound) };
             if sender.stopping {
-                return ee_base::ts::EE_TS_NOT_FOUND;
+                return Err(ee_base::ts::Error::NotFound);
             }
             if sender.state.pause.request(pause) {
                 return sender.post(if pause { 0x402 } else { 0x403 }, (0, 0));
             }
         }
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
 }
 
@@ -155,7 +156,7 @@ pub struct EeRtsGraphicsFields {
     signals: Arc<GraphicsSignals>,
     session: Option<(&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>)>,
     /// (named by the ctor's asserts)
-    mThread: *mut ee_base::ts::EeTsThread,
+    mThread: *mut ee_base::ts::MessageThread,
     pub mRasterizer: *mut EeCxxGeRasterizer,
     pub mMouse: *mut EeCxxRtsMouse,
     /// the screen's secondary surface
@@ -166,7 +167,7 @@ pub struct EeRtsGraphicsFields {
     pub mRenderObjectCount: usize,
 }
 
-ee_base::cpp_shims! {
+ee_base::seam! {
     trait GraphicsCpp;
     fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = rust::fields;
     fn rasterizer(graphics: usize) -> usize = rust::rasterizer;
@@ -214,7 +215,7 @@ ee_base::cpp_shims! {
 
 /// The Rust objects' calls (the Thread System, the time, the floating-point control), a trait for the tests.
 pub trait GraphicsPlat {
-    fn thread_new(&mut self, slot: &mut *mut ee_base::ts::EeTsThread, parameter: usize) -> i32;
+    fn thread_new(&mut self, slot: &mut *mut ee_base::ts::MessageThread, parameter: usize) -> i32;
     fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32;
     fn thread_set_name(&mut self, thread: *mut c_void, name: *const c_char);
     fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32;
@@ -321,16 +322,10 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     mouse: usize,
     priority: i32,
 ) {
-    let render_now = ScopedEvent::create(false).ok();
-    p.verify(render_now.is_some(), 72, b"TSScheduler::CreateEvent(this->mRenderNow, false) == keseOK");
-    let created = ScopedEvent::create(true).ok();
-    p.verify(created.is_some(), 73, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
-    let done = ScopedEvent::create(true).ok();
-    p.verify(done.is_some(), 74, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
-    let queue_done = ScopedEvent::create(true).ok();
-    if queue_done.is_none() {
-        crate::gamecpp::gameops_direct::verify(0, &[0, 78], &[]);
-    }
+    let render_now = Some(Event::new(false));
+    let created = Some(Event::new(true));
+    let done = Some(Event::new(true));
+    let queue_done = Some(Event::new(true));
     let state = Arc::new(GraphicsSignals { render_now, created, done, queue_done, ..Default::default() });
     c.set_rasterizer(graphics, rasterizer);
     let surface = c.raster_secondary(rasterizer, screen);
@@ -350,7 +345,7 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     let r = p.thread_set_priority(thread, priority);
     p.verify(r == OK, 112, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
     if let Some(created) = &state.created {
-        created.wait(&PlatHost, u32::MAX);
+        created.wait();
     }
     p.thread_set_name(thread, c.thread_name());
     #[cfg(not(test))]
@@ -373,7 +368,7 @@ fn destruct<C: GraphicsCpp>(c: &mut C, graphics: usize, stop: impl FnOnce(*mut c
 pub fn main_start<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) {
     let state = Arc::clone(&gf(c, graphics).signals);
     if let Some(created) = &state.created {
-        created.set(&PlatHost);
+        created.set();
     }
     p.fp_precision24();
 }
@@ -440,7 +435,7 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics
         crate::iced_ui::release_graphics_runtime();
         let state = Arc::clone(&f.signals);
         if let Some(done) = &state.done {
-            done.set(&PlatHost);
+            done.set();
         }
         return false;
     }
@@ -614,7 +609,7 @@ fn shutdown(graphics: usize) {
         let mut slot = SENDER.lock().unwrap_or_else(|e| e.into_inner());
         let Some(sender) = slot.as_mut().filter(|s| s.address == graphics) else { return };
         if !sender.stopping {
-            if sender.post(MESSAGE_QUIT, (0, 0)) != OK {
+            if sender.post(MESSAGE_QUIT, (0, 0)).is_err() {
                 return;
             }
             sender.stopping = true;
@@ -622,7 +617,7 @@ fn shutdown(graphics: usize) {
         Arc::clone(&sender.state)
     };
     if let Some(done) = &state.done {
-        done.wait(&PlatHost, u32::MAX);
+        done.wait();
     }
 }
 
@@ -638,47 +633,55 @@ pub struct Plat;
 
 #[cfg(not(test))]
 impl Plat {
-    fn thread(thread: *mut c_void) -> Arc<ee_base::ts::EeTsThread> {
+    fn thread(thread: *mut c_void) -> Arc<ee_base::ts::MessageThread> {
         ee_base::ts::SCHEDULER.lookup(thread.cast()).expect("registered graphics thread")
     }
 }
 
 #[cfg(not(test))]
 impl GraphicsPlat for Plat {
-    fn thread_new(&mut self, slot: &mut *mut ee_base::ts::EeTsThread, parameter: usize) -> i32 {
-        ee_base::ts::SCHEDULER.create_rust_thread_into(
-            &ee_base::ts::PlatHost,
-            slot,
-            ee_rtsgcpp_main,
-            parameter as *mut c_void,
+    fn thread_new(&mut self, slot: &mut *mut ee_base::ts::MessageThread, parameter: usize) -> i32 {
+        let started = ee_base::ts::SCHEDULER.spawn_with(
             0,
-            false,
-        )
+            |thread| *slot = Arc::as_ptr(thread).cast_mut(),
+            // SAFETY: the graphics object outlives its thread (its destructor stops the thread first)
+            move || unsafe {
+                ee_rtsgcpp_main(parameter as *mut c_void);
+            },
+        );
+        if started.is_ok() {
+            OK
+        } else {
+            1
+        }
     }
     fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32 {
-        Self::thread(thread).set_priority(&ee_base::ts::PlatHost, priority)
+        Self::thread(thread).set_priority(priority);
+        OK
     }
     fn thread_set_name(&mut self, thread: *mut c_void, _name: *const c_char) {
-        Self::thread(thread).set_name(crate::rts::ge_direct::graphics_thread_name_str().as_bytes());
+        Self::thread(thread).set_name(crate::rts::ge_direct::graphics_thread_name_str());
     }
     fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32 {
-        let (r, taken) = Self::thread(thread).receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
-        if let Some(m) = taken {
-            *message = m.message;
-            *first = m.parameter1 as usize;
-            *second = m.parameter2 as usize;
+        match Self::thread(thread).receive(&ee_base::ts::SCHEDULER) {
+            Ok(m) => {
+                *message = m.message;
+                *first = m.first;
+                *second = m.second;
+                OK
+            }
+            Err(_) => 3,
         }
-        r
     }
     fn fp_precision24(&mut self) {
-        ee_base::util::ee_util_fp_set_precision(FP_PRECISION_24);
+        ee_base::util::fp::set_precision(FP_PRECISION_24);
     }
     fn fp_check24(&mut self) {
-        if ee_base::util::ee_util_fp_precision() != FP_PRECISION_24 {
-            ee_base::util::ee_util_fp_set_precision(FP_PRECISION_24);
+        if ee_base::util::fp::precision() != FP_PRECISION_24 {
+            ee_base::util::fp::set_precision(FP_PRECISION_24);
         }
-        if ee_base::util::ee_util_fp_rounding() != 0 {
-            ee_base::util::ee_util_fp_set_rounding(0);
+        if ee_base::util::fp::rounding() != 0 {
+            ee_base::util::fp::set_rounding(0);
         }
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
@@ -714,13 +717,13 @@ pub unsafe fn ee_rtsgcpp_main(graphics: *mut c_void) -> u32 {
         #[cfg(windows)]
         Sleep(1);
         #[cfg(not(windows))]
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
     0
 }
 
 #[cfg(not(test))]
-use ee_base::shim::ShimFfi as Ffi;
+use ee_base::seam::Live as Ffi;
 
 /// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
 #[cfg(not(test))]
@@ -744,7 +747,7 @@ pub fn destruct_direct(graphics: usize) {
     crate::gamecpp::render_to::register_viewport(false);
     crate::gamecpp::render_object::ee_gamecpp_ro_release_scene();
     destruct(&mut Ffi, graphics, |thread| {
-        ee_base::ts::SCHEDULER.destroy_thread(&ee_base::ts::PlatHost, thread.cast());
+        let _ = ee_base::ts::SCHEDULER.unregister(thread.cast());
     })
 }
 
@@ -757,11 +760,11 @@ pub fn restore_surfaces_direct(graphics: usize) -> i32 {
 }
 
 /// A message posted to the graphics thread (`mThread->Post(message, first, second, true)`); the post's result.
-pub(crate) fn post_direct(graphics: usize, message: u32, params: (usize, usize)) -> i32 {
+pub(crate) fn post_direct(graphics: usize, message: u32, params: (usize, usize)) -> Result<(), ee_base::ts::Error> {
     let slot = SENDER.lock().unwrap_or_else(|e| e.into_inner());
     slot.as_ref()
         .filter(|sender| sender.address == graphics)
-        .map_or(ee_base::ts::EE_TS_NOT_FOUND, |sender| sender.post(message, params))
+        .map_or(Err(ee_base::ts::Error::NotFound), |sender| sender.post(message, params))
 }
 
 /// `RTSGraphics::HandleMessage` (the game's, gamecpp graphics.rs, passes it the engine's messages).
@@ -798,7 +801,7 @@ pub fn set_surface_direct(graphics: usize, surface: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::shim::ShimFake;
+    use ee_base::seam::Fake;
 
     fn record() -> Box<EeRtsGraphicsFields> {
         Box::new(EeRtsGraphicsFields {
@@ -817,8 +820,8 @@ mod tests {
         })
     }
 
-    fn fake(f: &mut EeRtsGraphicsFields) -> ShimFake {
-        let mut c = ShimFake::default();
+    fn fake(f: &mut EeRtsGraphicsFields) -> Fake {
+        let mut c = Fake::default();
         c.answer("fields", &[f as *mut _ as i64; 64]);
         c.answer("rasterizer", &[0x70; 64]);
         c.answer("surface", &[0x80; 64]);
@@ -830,30 +833,30 @@ mod tests {
     fn a_physics_signal_survives_worker_release_and_resets_after_one_wait() {
         let mut f = record();
         f.signals = Arc::new(GraphicsSignals {
-            render_now: Some(ScopedEvent::create(false).unwrap()),
-            queue_done: Some(ScopedEvent::create(true).unwrap()),
+            render_now: Some(Event::new(false)),
+            queue_done: Some(Event::new(true)),
             ..Default::default()
         });
         let waiter = Arc::clone(&f.signals);
         let sender = Arc::clone(&f.signals);
         drop(f);
         let worker = std::thread::spawn(move || {
-            sender.render_now.as_ref().unwrap().set(&PlatHost);
-            sender.queue_done.as_ref().unwrap().set(&PlatHost);
+            sender.render_now.as_ref().unwrap().set();
+            sender.queue_done.as_ref().unwrap().set();
         });
         worker.join().unwrap();
         let render = waiter.render_now.as_ref().unwrap();
-        assert_eq!(render.wait(&PlatHost, 0), ee_base::ts::EE_TS_OK);
-        assert_eq!(render.wait(&PlatHost, 0), ee_base::ts::EE_TS_TIMEOUT);
+        assert!(render.wait_timeout(0));
+        assert!(!render.wait_timeout(0));
         let queue = waiter.queue_done.as_ref().unwrap();
-        assert_eq!(queue.wait(&PlatHost, 0), ee_base::ts::EE_TS_OK);
-        assert_eq!(queue.wait(&PlatHost, 0), ee_base::ts::EE_TS_OK);
+        assert!(queue.wait_timeout(0));
+        assert!(queue.wait_timeout(0));
     }
 
     #[test]
     fn unregistered_graphics_rejects_posts_without_touching_a_thread() {
-        assert_eq!(post_direct(0, 0x407, (0, 0)), ee_base::ts::EE_TS_NOT_FOUND);
-        assert_eq!(request_pause(true), ee_base::ts::EE_TS_NOT_FOUND);
+        assert_eq!(post_direct(0, 0x407, (0, 0)), Err(ee_base::ts::Error::NotFound));
+        assert_eq!(request_pause(true), Err(ee_base::ts::Error::NotFound));
         assert!(!is_paused());
     }
 

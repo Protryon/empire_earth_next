@@ -1,7 +1,7 @@
 //! The LAN and WON lobby screens' live hosts: what the iced screens (`lan_lobby`, `won_internet`, `won_dialogs`,
 //! `won_staging`) read from the lobby (`ee_won_lobby`) and the actions they send back to it.
 
-use ee_base::plat_ui::event::{PlatInputEvent, PlatKeyData, PlatMouseData, PlatTextData};
+use ee_base::plat_ui::event::{InputEvent, KeyData, MouseData, TextData};
 use ee_iced::events::{self, KeyInput, TextInput};
 use ee_won_lobby::lobbyrun;
 
@@ -13,10 +13,10 @@ use super::{lobby_covered, LobbyState};
 
 /// A platform event the game's pump read while the lobby is driven: its header and its union's members.
 pub struct PumpedEvent<'a> {
-    pub input: &'a PlatInputEvent,
-    pub key: &'a PlatKeyData,
-    pub mouse: &'a PlatMouseData,
-    pub text: &'a PlatTextData,
+    pub input: &'a InputEvent,
+    pub key: &'a KeyData,
+    pub mouse: &'a MouseData,
+    pub text: &'a TextData,
 }
 
 /// Return true for a game-window event the main UI still needs to handle.

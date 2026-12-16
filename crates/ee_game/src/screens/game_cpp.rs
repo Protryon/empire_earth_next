@@ -208,7 +208,7 @@ impl ShimArg for &mut bool {
 }
 
 #[cfg(test)]
-impl ShimRet for ee_base::time::EeTimeOfDay {
+impl ShimRet for ee_base::time::TimeOfDay {
     fn from_fake(_: i64) -> Self {
         Self::default()
     }
@@ -729,7 +729,7 @@ shims! {
     fn protocol_clear() = es_direct::protocol_clear;
     fn protocol_load() = ui15a_direct::protocol_load;
     fn world_move_player_to_editor() = ui15a_direct::world_move_player_to_editor;
-    fn time_of_day() -> ee_base::time::EeTimeOfDay = crate::gamecpp::time_of_day;
+    fn time_of_day() -> ee_base::time::TimeOfDay = crate::gamecpp::time_of_day;
     fn saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
     fn settings_set_last_quick_save(name: EeScreensShimText) = es_direct::settings_set_last_quick_save;
     fn preferences_save() -> bool = cpp_direct::preferences_save;

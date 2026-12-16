@@ -106,9 +106,9 @@ impl LockedSocket {
         // SAFETY: the C++ AsyncSocket's mutex and core, alive while the op holds the socket (the op's SmartPtr);
         // the mutex is recursive, so a caller already holding it is fine
         unsafe {
-            ee_base::plat_sys::thread::imp::PlatMutexLock(lock);
+            crate::platlock::mutex_lock(lock);
             let r = f(&mut *self.core);
-            ee_base::plat_sys::thread::imp::PlatMutexUnlock(lock);
+            crate::platlock::mutex_unlock(lock);
             r
         }
     }
@@ -174,8 +174,8 @@ pub fn recv_line(socket: &LockedSocket, last: &mut i32, timing: OpTiming, mut ap
 mod tests {
     use super::*;
     use crate::ipaddr::Addr;
+    use crate::platlock::{mutex_free, mutex_new};
     use crate::socket::{Socket, KIND_STREAM};
-    use ee_base::plat_sys::thread::imp::{PlatMutexCreate, PlatMutexDestroy};
 
     #[test]
     fn time_left() {
@@ -220,7 +220,7 @@ mod tests {
     }
 
     struct Pair {
-        lock: *mut ee_base::plat_sys::thread::imp::PlatMutex,
+        lock: *mut crate::platlock::ReentrantMutex,
         client: Box<Socket>,
         server: Box<Socket>,
     }
@@ -242,7 +242,7 @@ mod tests {
         server.adopt(h);
         listener.close_handle();
         // SAFETY: plain call
-        Pair { lock: unsafe { PlatMutexCreate() }, client, server }
+        Pair { lock: mutex_new(), client, server }
     }
 
     #[test]
@@ -312,6 +312,6 @@ mod tests {
         assert_eq!(send_all(&client, b"x", &mut pos, blocking(100)), WS_ASYNC_SOCKET_INVALID_SOCKET);
         p.server.close_handle();
         // SAFETY: created above
-        unsafe { PlatMutexDestroy(p.lock) };
+        unsafe { mutex_free(p.lock) };
     }
 }

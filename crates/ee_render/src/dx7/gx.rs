@@ -10,7 +10,7 @@ use crate::dx7::state::Device;
 use crate::gx::abi::{GxColorKey, GxMatrix, GxPixelFormat, GxRect, GxSCaps, GxSurfaceDesc, GxViewport, Rect};
 use crate::gx::ffi as gxffi;
 
-use ee_base::plat_core::time::PlatSleep;
+use ee_base::plat_core::time::sleep;
 
 /// `GXDevice*`.
 #[derive(Clone, Copy)]
@@ -29,7 +29,7 @@ pub fn surface_render_scale(s: H) -> f32 {
 
 /// `PlatSleep(0)`.
 pub fn yield_now() {
-    PlatSleep(0);
+    sleep(0);
 }
 
 impl Device for RawDevice {
@@ -50,10 +50,10 @@ pub struct RawHost;
 
 impl Host for RawHost {
     fn sleep(&mut self, milliseconds: u32) {
-        PlatSleep(milliseconds)
+        sleep(milliseconds)
     }
     fn record_native_error(&mut self, error: i32) {
-        ee_base::error::ee_error_record_native(error as i32 as u32);
+        ee_base::error::record_native_error(error as i32 as u32);
     }
 }
 

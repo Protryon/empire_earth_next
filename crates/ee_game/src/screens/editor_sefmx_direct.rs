@@ -322,7 +322,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(file(p)),
         EE_SCREENS_SEFMX_FILE_OPEN_WRITE => {
             let write = ee_base::lle_enums::FSFileAccess::kFileAccessWrite as u32;
-            return Some(ee_base::fs::CppFile(file(p) as *mut c_void).open(write));
+            return Some(unsafe { ee_base::fs::CppFile::from_raw(file(p) as *mut c_void) }.open(write));
         }
         EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(file(p))),
         EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(file(p)),
@@ -419,7 +419,7 @@ pub(crate) fn sempx(op: u32, i: &[i32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEMPX_BLANK_MAP => Ffi.action_dereference(sea_new(EE_SCREENS_SEW_BLANK_MAP, [i[0], i[1], i[2], 0])),
         EE_SCREENS_SEMPX_RANDOM_MAP => Ffi.action_dereference(sea_new(EE_SCREENS_SEW_RANDOM_MAP, [i[0], i[1], 0, 0])),
-        EE_SCREENS_SEMPX_RANDOM_DRAW => return Some(map_seed(ee_base::time::ee_time_get())),
+        EE_SCREENS_SEMPX_RANDOM_DRAW => return Some(map_seed(ee_base::time::current_time())),
         _ => return None,
     }
     Some(0)
@@ -457,7 +457,7 @@ fn get_string(id: i64, text: &Mutex<Vec<u8>>) {
     match ee_base::util::strings::resource_string_for_get(id as u16) {
         Some(t) => *text.lock().unwrap_or_else(|e| e.into_inner()) = t,
         None => {
-            ee_base::error::ee_error_record_native(1814);
+            ee_base::error::record_native_error(1814);
         }
     }
 }

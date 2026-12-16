@@ -26,7 +26,7 @@ use ee_sim::units::physics_tick::{CivNotice, PhysicsTick};
 use ee_base::math::transform::RotationOrder;
 #[cfg(test)]
 use ee_base::math::types::{GeTransformation, GeVector};
-use ee_base::time::{ee_time_get, EeTimeOfDay};
+use ee_base::time::{current_time, TimeOfDay};
 use ee_sim::units::group_host::GameGroups;
 use ee_sim::units::group_obj::{GroupHost, PlayerGroups};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
@@ -42,8 +42,8 @@ use ee_sim::world::view::WorldView;
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EePhysicsMembers {
-    /// the save and load requests' lock (an ee_base `EeTsSection`)
-    mSaveGameLock: Option<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
+    /// the save and load requests' lock (an ee_base `ReentrantMutex`)
+    mSaveGameLock: Option<std::sync::Arc<ee_base::ts::ReentrantMutex>>,
     /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
     pub mInputMessagesProcessed: i32,
     /// GetOutOfSynchChecksum's last result (written, never read)
@@ -200,12 +200,12 @@ mod answers {
         match op {
             // TSScheduler::CreateCriticalSection(mSaveGameLock) == keseOK
             O::CreateSaveLock => {
-                object(p).members.mSaveGameLock = Some(std::sync::Arc::new(ts::safe::OwnedSection::default()));
+                object(p).members.mSaveGameLock = Some(std::sync::Arc::new(ts::ReentrantMutex::default()));
                 1
             }
             // mStartThreadMainLoop->Set()
             O::StartMainLoop => {
-                object(p).rts.mStartThreadMainLoop.as_deref().expect("physics start event").set(&ts::PlatHost);
+                object(p).rts.mStartThreadMainLoop.as_deref().expect("physics start event").set();
                 0
             }
             O::InputMessages => object(p).members.mInputMessagesProcessed as i64,
@@ -218,9 +218,12 @@ mod answers {
                 0
             }
             // mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0
-            O::ThreadPost => object(p).rts.mThread.as_ref().map_or(0, |thread| {
-                i64::from(thread.post(&ts::PlatHost, a[0] as u32, std::ptr::null_mut(), std::ptr::null_mut(), true))
-            }),
+            O::ThreadPost => {
+                if let Some(thread) = &object(p).rts.mThread {
+                    thread.post(a[0] as u32, 0, 0, true);
+                }
+                0
+            }
             O::LoadSaveCount => lists(p).load_save.len() as i64,
             O::LoadSaveAt => lists(p).load_save[a[0] as usize] as i64,
             O::LoadSaveSetNull => {
@@ -421,7 +424,7 @@ fn send_auto_save(name: &[u8]) {
         V::integer(0),
         V::integer(1),
         V::integer(cts),
-        V::integer(ee_time_get() as i64),
+        V::integer(current_time() as i64),
         V::integer(1),
         V::integer(0),
         V::string(name),
@@ -472,11 +475,11 @@ macro_rules! set {
 }
 
 fn time() -> u32 {
-    ee_time_get()
+    current_time()
 }
 
-fn time_of_day() -> EeTimeOfDay {
-    EeTimeOfDay::from_local(&ee_base::plat_core::time::local_time())
+fn time_of_day() -> TimeOfDay {
+    TimeOfDay::from_local(&ee_base::plat_core::time::local_time())
 }
 
 const MESSAGE_PHYSICS_TICK: i64 = 0x28;
@@ -1037,7 +1040,7 @@ fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
 /// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
 /// and, on a server, the autosave clock.
 fn tick(p: P, frame: PhysicsFrame<'_>) {
-    object(p).shared.clock.set_presentation_ms(ee_base::time::ee_time_get());
+    object(p).shared.clock.set_presentation_ms(ee_base::time::current_time());
     if object(p).shared.recording.active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
         let ticks = get!(p, mNumTicksDone) as u32;

@@ -178,10 +178,10 @@ pub enum EeWonLobbyConfList {
     AuthServers,
 }
 
-/// `LobbyTestPortOffset()` (TEST ONLY): the harness slot's port offset (`gPlatSimPortOffset` when 1..4095, else 0),
+/// `LobbyTestPortOffset()` (TEST ONLY): the harness slot's port offset (`SIM_PORT_OFFSET` when 1..4095, else 0),
 /// added to the lobby port.
 pub(crate) fn test_port_offset() -> u16 {
-    let o = ee_base::plat_core::sim::gPlatSimPortOffset.get();
+    let o = ee_base::plat_core::sim::SIM_PORT_OFFSET.get();
     if o > 0 && o < 4096 {
         o as u16
     } else {

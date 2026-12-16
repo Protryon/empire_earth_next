@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 
 use crate::screens::game_cpp::EeScreensShimText;
-use crate::screens::hud_direct::{BoxCallHead, CppWide, EeScreensCursorRead as CursorRead, FormCallHead};
+use crate::screens::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::screens::scratch::WideSlot as S;
 
 // ---- gMouse, gUnitPicker, the sound manager
@@ -63,8 +63,8 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32) {
 fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
     use crate::gamecpp::OwnedPtr;
     use ee_base::{
-        fs::{path_obj::EeFsPath, spec::TempSpec, status},
-        ustring::OwnedUString,
+        fs::{path_obj::FsPath, spec::TempSpec, status},
+        ustring::UString,
     };
 
     let mut resource = 0;
@@ -78,10 +78,10 @@ fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
         return Some(resource);
     }
 
-    let path = EeFsPath::startup_directory_path(b"");
+    let path = FsPath::startup_directory_path(b"");
     let mut directory = TempSpec::startup();
     let mut file = core::ptr::null_mut();
-    let result = path.find_file(&OwnedUString::from_bytes(name), &mut file, &mut directory.0);
+    let result = path.find_file(&UString::from_bytes(name), &mut file, &mut directory.0);
     let file = OwnedPtr::new(file as usize, crate::screens::fs_direct::spec_delete);
     (result == status::OK).then_some(file)
 }
@@ -89,13 +89,15 @@ fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
 /// Decode the map once for the iced model, preferring the saved game resource.
 pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackdrop> {
     let file = map_file(name)?;
-    let (_, bytes) = ee_base::fs::spec::read_spec_bytes(file.0)?;
+    // SAFETY: the file handle `file` owns, alive until it drops
+    let spec = unsafe { &*std::ptr::with_exposed_provenance::<ee_base::fs::spec::EeFsSpec>(file.0) };
+    let (_, bytes) = ee_base::fs::spec::read_spec_bytes(spec)?;
     crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes)
 }
 
 // ---- the platform: the C runtime's locale, the FPU, the game window, the mixer's mute, the mouse's lock
 
-use ee_base::plat_winit::exports::PlatWindowMinimize;
+use ee_base::plat_winit::GameWindow;
 
 pub(crate) fn set_locale_all(name: EeScreensShimText) {
     crate::native_runtime::set_startup_locale(name.bytes());
@@ -104,16 +106,16 @@ pub(crate) fn set_locale_all(name: EeScreensShimText) {
 /// `kFPPrecision53`.
 const FP_PRECISION_53: u32 = 0x10000;
 pub(crate) fn fpu_set_precision_53() {
-    ee_base::util::fp::ee_util_fp_set_precision(FP_PRECISION_53);
+    ee_base::util::fp::set_precision(FP_PRECISION_53);
 }
 pub(crate) fn fpu_precision_is_53() -> bool {
-    ee_base::util::fp::ee_util_fp_precision() == FP_PRECISION_53
+    ee_base::util::fp::precision() == FP_PRECISION_53
 }
 pub(crate) fn fpu_rounding_mode() -> u32 {
-    ee_base::util::fp::ee_util_fp_rounding() as u32
+    ee_base::util::fp::rounding() as u32
 }
 pub(crate) fn fpu_set_rounding_mode(mode: u32) {
-    ee_base::util::fp::ee_util_fp_set_rounding(mode);
+    ee_base::util::fp::set_rounding(mode);
 }
 
 /// Refresh the stored client origin before a pointer update.
@@ -122,8 +124,8 @@ pub(crate) fn game_window_client_origin() {
 }
 pub(crate) fn ui_minimize() {
     let window = super::obj_direct::game_window_os(super::obj_direct::game_window());
-    if window != 0 {
-        PlatWindowMinimize(core::ptr::with_exposed_provenance_mut(window));
+    if let Some(window) = GameWindow::from_raw(window) {
+        window.minimize();
     }
 }
 pub(crate) fn ui_mute(muted: bool) {
@@ -241,7 +243,7 @@ pub(crate) fn chat_line(t: &[u8]) {
     crate::screens::es_direct::add_chat_log(EeScreensShimText::of(t), 0);
 }
 pub(crate) fn sbt_chat_add_string() {
-    let value = CppWide { rec: crate::screens::str_direct::scratch(S::kScratchSBTString) };
+    let value = crate::gamecpp::records::ref_of(crate::screens::str_direct::scratch(S::kScratchSBTString));
     let bytes = value.bytes().to_vec();
     chat_line(&bytes);
 }
@@ -256,7 +258,7 @@ pub(crate) fn sbt_text_length(rec: &FormCallHead) -> i64 {
 /// `SBC(call).mText += EEScratch<UWideString>(kScratchSBSuffix)`.
 pub(crate) fn sb_text_append_suffix(call: &mut BoxCallHead) {
     let mut text = call.text.bytes().to_vec();
-    let suffix = CppWide { rec: crate::screens::str_direct::scratch(S::kScratchSBSuffix) };
+    let suffix = crate::gamecpp::records::ref_of(crate::screens::str_direct::scratch(S::kScratchSBSuffix));
     text.extend_from_slice(suffix.bytes());
     call.text.assign_bytes(&text);
 }

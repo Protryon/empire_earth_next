@@ -1,7 +1,7 @@
 //! Technology sweep orchestration. The
 //! simulation owns the TSWP node walk and recursive technology pricing.
 
-use ee_base::error::checksum::EeErrorChecksum;
+use ee_base::error::checksum::ErrorChecksum;
 use ee_sim::tech::sweep::Sweep;
 
 // Preserve holes in the class table. Only the prerequisite codes need to
@@ -32,7 +32,7 @@ pub fn capture_sweep(owner: &dyn ee_sim::world::game_hooks::GameWorld, token: &e
         };
         let classes = classes.as_deref().expect("prepared classes");
         // Verification may invoke the game error handler.
-        let mut checksum = EeErrorChecksum::new(true);
+        let mut checksum = ErrorChecksum::new(true);
         checksum.add(b"EETechTree", tech_sum.verified());
         sweep.write_header(checksum.total());
         for &id in sweep.ids() {
@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn the_checksum_of_one_entry_is_its_value() {
-        let mut c = EeErrorChecksum::new(true);
+        let mut c = ErrorChecksum::new(true);
         c.add(b"EETechTree", 0xdead_beef);
         assert_eq!(c.total(), 0xdead_beef);
     }

@@ -33,28 +33,23 @@ fn physics() -> (u64, bool) {
 }
 
 /// The log's file name in local time: "/game-%Y%m%d-%H%M%S.log".
-pub fn file_name(t: &ee_base::plat_core::time::PlatDateTime) -> String {
+pub fn file_name(t: &ee_base::plat_core::time::DateTime) -> String {
     format!("/game-{:04}{:02}{:02}-{:02}{:02}{:02}.log", t.year, t.month, t.day, t.hour, t.minute, t.second)
 }
 
 /// The log wanted (the settings' game log on, not EE-SIM) -> the data root.
 fn wanted() -> Option<String> {
     let on = gobj::with_settings(|s| s.mGameLog != 0);
-    if !on || ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+    if !on || ee_base::plat_core::sim::SIM_MODE.get() != 0 {
         return None;
     }
-    let mut root = [0u8; 1024];
-    if ee_base::plat_core::path::data_root_into(&mut root) == 0 {
-        return None;
-    }
-    let text = std::ffi::CStr::from_bytes_until_nul(&root).ok()?;
-    Some(text.to_string_lossy().into_owned())
+    let root = ee_base::plat_core::path::data_root().ok()?;
+    Some(String::from_utf8_lossy(&root).into_owned())
 }
 
 /// A path in the game's form (the data root's drive form on POSIX too) as the system's.
 fn native(path: &str) -> Option<std::path::PathBuf> {
-    let resolved = ee_base::plat_core::path::resolve_path(path.as_bytes())?;
-    Some(String::from_utf8_lossy(&resolved).into_owned().into())
+    ee_base::plat_core::path::native_path(path.as_bytes()).ok()
 }
 
 const EE_GAME_LOG_SAMPLE_MS: u64 = 30000;
@@ -381,7 +376,7 @@ mod tests {
 
     #[test]
     fn the_file_name_uses_local_time() {
-        let t = ee_base::plat_core::time::PlatDateTime {
+        let t = ee_base::plat_core::time::DateTime {
             year: 2026,
             month: 3,
             day: 9,

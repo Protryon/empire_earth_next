@@ -618,7 +618,7 @@ struct FileRecords<'a> {
 
 impl FileRecords<'_> {
     fn body(&mut self, op: GoalAction, goal: u64) -> i32 {
-        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file.0, ..Default::default() };
+        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file.as_ptr(), ..Default::default() };
         let (major, minor) = self.version;
         goal_obj::call_for_owner(self.owner, op, goal, (major as u64, minor as u64), context) as i32
     }

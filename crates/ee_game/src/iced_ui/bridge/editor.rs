@@ -58,7 +58,7 @@ fn read_help_popup() -> Option<editor_subscreens::help::HelpPopup> {
     use ee_base::plat_ui::label_fit::{fit_block, help_popup_location, location_rects};
     use ee_base::plat_ui::rect::{UiPoint, UiRect};
 
-    let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    let now = ee_base::plat_core::time::milliseconds64();
     let form = editor_key();
     let mut active = None;
     editor_form_ffi::update_model(form, |state| {
