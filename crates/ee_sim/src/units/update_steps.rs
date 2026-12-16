@@ -11,7 +11,7 @@ use crate::units::uck_kinds::game::update_effects;
 
 use super::unit_queries::UnitQueries;
 use super::update::{Harvest, MiningTick, TickData, UpdateSteps};
-use super::update_views::UnitStore;
+use super::update_views::{UnitStore, UpdateTrace};
 
 use crate::units::ucp_people::game as people;
 
@@ -203,25 +203,45 @@ impl TickData for LiveTick<'_> {
         people::combat_timers(self.world, self.queries.unit);
     }
     fn clear_conversion_start(&mut self) {
-        UnitStore::ConversionStart(0).commit_update(self.world, self.queries.unit, (44, 0));
+        UnitStore::ConversionStart(0).commit_update(self.world, self.queries.unit, UpdateTrace { code: 44, value: 0 });
     }
     fn set_work_timer(&mut self, time: i32) {
-        UnitStore::WorkTimer(time).commit_update(self.world, self.queries.unit, (59, i64::from(time)));
+        UnitStore::WorkTimer(time).commit_update(
+            self.world,
+            self.queries.unit,
+            UpdateTrace { code: 59, value: i64::from(time) },
+        );
     }
     fn set_graze_time(&mut self, time: u32) {
-        UnitStore::GrazeTime(time).commit_update(self.world, self.queries.unit, (57, i64::from(time)));
+        UnitStore::GrazeTime(time).commit_update(
+            self.world,
+            self.queries.unit,
+            UpdateTrace { code: 57, value: i64::from(time) },
+        );
     }
     fn set_flight_time(&mut self, time: i32) {
-        UnitStore::FlightTime(time).commit_update(self.world, self.queries.unit, (48, i64::from(time)));
+        UnitStore::FlightTime(time).commit_update(
+            self.world,
+            self.queries.unit,
+            UpdateTrace { code: 48, value: i64::from(time) },
+        );
     }
     fn set_physics_order(&mut self, order: u32) {
-        UnitStore::PhysicsOrder(order).commit_update(self.world, self.queries.unit, (50, i64::from(order)));
+        UnitStore::PhysicsOrder(order).commit_update(
+            self.world,
+            self.queries.unit,
+            UpdateTrace { code: 50, value: i64::from(order) },
+        );
     }
     fn set_parts_rotting(&mut self, time: i32) {
-        UnitStore::PartsRotting(time).commit_update(self.world, self.queries.unit, (61, i64::from(time)));
+        UnitStore::PartsRotting(time).commit_update(
+            self.world,
+            self.queries.unit,
+            UpdateTrace { code: 61, value: i64::from(time) },
+        );
     }
     fn last_hit_points(&mut self) {
-        UnitStore::LastHitPoints.commit_update(self.world, self.queries.unit, (20, 0));
+        UnitStore::LastHitPoints.commit_update(self.world, self.queries.unit, UpdateTrace { code: 20, value: 0 });
     }
     fn rotting(&mut self) -> i32 {
         self.timer_note(34);
@@ -236,7 +256,11 @@ impl TickData for LiveTick<'_> {
         people::resources_rotting(self.world, self.queries.unit);
     }
     fn set_open_fraction(&mut self, fraction: f32) {
-        UnitStore::Gate(fraction).commit_update(self.world, self.queries.unit, (58, i64::from(fraction.to_bits())));
+        UnitStore::Gate(fraction).commit_update(
+            self.world,
+            self.queries.unit,
+            UpdateTrace { code: 58, value: i64::from(fraction.to_bits()) },
+        );
     }
 }
 
@@ -320,17 +344,9 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn turrets(&mut self) {
         self.note(22, 0, 0);
-        let (model, class) = self.owner.inspect(|world| {
-            let unit = self.queries.resolve(world).unit();
-            let model = crate::units::host_fwd::UnitModel::linked(world, unit);
-            let class =
-                unit.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, crate::world::UnitClass::as_handle);
-            (model, class)
-        });
-        if model.assets.graphics.turret_count(model.handle) != 0 {
-            turn_turrets(&mut crate::units::uc_body::game::Game::for_owner(self.owner), class, self.queries.unit);
-        }
+        crate::units::uc_body::game::Game::for_owner(self.owner).update_turrets(self.queries.unit);
     }
+
     fn physics_step(&mut self) {
         self.note(21, 0, 0);
         crate::units::pm::step_of_class_in(self.owner, self.queries.class, self.queries.unit);

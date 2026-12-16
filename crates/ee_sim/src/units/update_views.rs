@@ -62,9 +62,15 @@ pub(super) enum UnitStore {
     Commandable(bool),
 }
 
+/// USST event emitted immediately before the corresponding unit store.
+pub(super) struct UpdateTrace {
+    pub code: i32,
+    pub value: i64,
+}
+
 impl UnitStore {
-    pub(super) fn commit_update(self, world: &mut crate::World, unit: u64, trace: (i32, i64)) {
-        let note = world.shared.recording.active().then_some((trace.0, trace.1, 0));
+    pub(super) fn commit_update(self, world: &mut crate::World, unit: u64, trace: UpdateTrace) {
+        let note = world.shared.recording.active().then_some((trace.code, trace.value, 0));
         PendingStore::Ready(self).commit_in(world, unit, 0, note);
     }
 
@@ -348,14 +354,22 @@ mod tests {
         unit.unit.mHitPoints = 17;
         let (id, handle) = world.units_mut().insert(unit, true);
         let owner = Owner(std::sync::Mutex::new(world));
-        UnitStore::LastHitPoints.commit_update(&mut owner.0.try_lock().unwrap(), handle, (20, 0));
+        UnitStore::LastHitPoints.commit_update(
+            &mut owner.0.try_lock().unwrap(),
+            handle,
+            UpdateTrace { code: 20, value: 0 },
+        );
         {
             let mut w = owner.0.try_lock().unwrap();
             let unit = w.units_mut().get_mut(id).unwrap();
             assert_eq!(unit.complex.mLastHitPoints, 17);
             unit.unit.mHitPoints = 29;
         }
-        UnitStore::LastHitPoints.commit_update(&mut owner.0.try_lock().unwrap(), handle, (20, 0));
+        UnitStore::LastHitPoints.commit_update(
+            &mut owner.0.try_lock().unwrap(),
+            handle,
+            UpdateTrace { code: 20, value: 0 },
+        );
         PendingStore::Ready(UnitStore::PhysicsOrder(17)).commit(
             &owner,
             handle,
@@ -435,7 +449,9 @@ mod tests {
         owner_a.inspect(|w_a| {
             assert_eq!(w_a.units().get(id_a).unwrap().unit.mHitPoints, 40);
             PendingStore::Ammunition.commit(owner_b, handle_b, class_b, (ActionNote::SetAmmunition as i32, 0, 0));
-            owner_b.update(|world| UnitStore::LastHitPoints.commit_update(world, handle_b, (20, 0)));
+            owner_b.update(|world| {
+                UnitStore::LastHitPoints.commit_update(world, handle_b, UpdateTrace { code: 20, value: 0 })
+            });
         });
 
         // Re-entering the same owner while borrowed is rejected and releases cleanly afterwards.
