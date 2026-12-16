@@ -194,21 +194,16 @@ impl World {
 
     /// Connect the renderer's existing model table before sharing the session with AI players.
     pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
-        Self::with_renderer(models, Default::default(), std::thread::yield_now)
+        Self::with_renderer(models, Default::default())
     }
 
-    /// The host chooses how to wait between checks of a pending media load.
-    /// Only the upgrade's loading flags determine when the wait ends.
-    pub fn with_renderer(
-        models: crate::geom::model_library::ModelReader,
-        effects: super::effects::Provider,
-        media_retry: fn(),
-    ) -> Self {
+    /// Connect the model table and effect provider for this session.
+    pub fn with_renderer(models: crate::geom::model_library::ModelReader, effects: super::effects::Provider) -> Self {
         let shared = std::sync::Arc::new(super::game_hooks::SharedWorld { models, effects, ..Default::default() });
         let ai_session = std::sync::Arc::new(crate::ai::Session::with_shared(shared.clone()));
         Self {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
-            upgrade_locks: std::sync::Arc::new(crate::units::upgrade_media::UpgradeLocks::new(media_retry)),
+            upgrade_locks: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
             sound_turns: Default::default(),
@@ -378,7 +373,12 @@ impl World {
         if handle == 0 {
             return None;
         }
-        self.upgrades.remove(&handle)
+        let mut upgrade = self.upgrades.remove(&handle)?;
+        // A callback may retain the removed upgrade. Release waiters now,
+        // since the loader can no longer find it to publish completion.
+        upgrade.pending_media = None;
+        upgrade.pending_buttons = None;
+        Some(upgrade)
     }
 
     // ---- WP-B: Players and computer players ----
