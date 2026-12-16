@@ -44,7 +44,6 @@ struct World {
     upgrade_values: crate::units::selection::UpgradeValues,
     // the player's bodies (player_body.rs)
     body_answers: BTreeMap<&'static str, VecDeque<i64>>,
-    selected_viewed: u64,
     complex_order: Vec<u64>,
     body_lists: BTreeMap<PlayerList, Vec<u64>>,
 }
@@ -963,6 +962,15 @@ impl World {
     }
 }
 impl World {
+    fn reset_groups(&mut self, player: u64) {
+        use crate::units::player::PlayerMutation;
+        let groups = self.update_world(|world| ResetGroups(player).apply_in(world));
+        self.set_active(player, groups.active);
+        self.set_selected(player, groups.selected);
+        for (slot, group) in groups.hot_keys.into_iter().enumerate() {
+            self.set_hot_key(player, group, slot);
+        }
+    }
     fn set_active(&mut self, _player: u64, group: u64) {
         self.log.push(format!("body set_active {:#x} 0 0", group));
         self.selections[0] = group;
@@ -987,10 +995,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn delete_herd(&mut self, herd: u64) {
         self.log.push(format!("delete herd {herd:#x}"));
     }
-    fn retain_view(&mut self, unit: u64) {
-        self.log.push(format!("body unit_reference {:#x} 0 0", unit));
-        self.reference_unit(unit);
-    }
     fn release_held_unit(&mut self, unit: u64) {
         self.log.push(format!("body unit_dereference {:#x} 0 0", unit));
         self.dereference_unit(unit);
@@ -998,38 +1002,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn set_viewed(&mut self, _player: u64, unit: u64) {
         self.log.push(format!("body set_viewed {:#x} 0 0", unit));
         self.viewed = unit;
-    }
-    fn reset_groups(&mut self, player: u64) {
-        use crate::units::player::PlayerMutation;
-        let groups = self.update_world(|world| ResetGroups(player).apply_in(world));
-        self.set_active(player, groups.active);
-        self.set_selected(player, groups.selected);
-        for (slot, group) in groups.hot_keys.into_iter().enumerate() {
-            self.set_hot_key(player, group, slot);
-        }
-    }
-    fn begin_selection_message(&mut self, player: u64) -> (u64, u64) {
-        let (unit, group) = (self.viewed, self.selections[0]);
-        if unit != 0 {
-            self.retain_view(unit);
-        }
-        self.set_active(player, self.selections[1]);
-        self.log.push("body executing_local 0x0 1 0".to_owned());
-        (unit, group)
-    }
-    fn end_selection_message(&mut self, player: u64, group: u64) -> u64 {
-        self.log.push("body executing_local 0x0 0 0".to_owned());
-        self.set_selected(player, self.selections[0]);
-        self.set_active(player, group);
-        self.viewed
-    }
-    fn selected_viewed(&mut self, _player: u64) -> u64 {
-        self.log.push("body selected_viewed 0x0 0 0".to_owned());
-        self.selected_viewed
-    }
-    fn set_selected_viewed(&mut self, _player: u64, unit: u64) {
-        self.log.push(format!("body set_selected_viewed {:#x} 0 0", unit));
-        self.selected_viewed = unit;
     }
     fn next_complex(&mut self, _player: u64, previous: u64) -> u64 {
         self.log.push(format!("body next_complex {:#x} 0 0", previous));
@@ -1040,9 +1012,12 @@ impl crate::units::player_body::PlayerBodyHost for World {
         };
         self.complex_order.get(i).copied().unwrap_or_default()
     }
-    fn unbuilt_wall(&mut self, unit: u64) -> bool {
-        self.log.push(format!("body unbuilt_wall {:#x} 0 0", unit));
-        self.answer("unbuilt_wall") != 0
+    fn swap_player_lists(&mut self, player: u64, old: u64, new: u64) {
+        self.log.push(format!("body unbuilt_wall {new:#x} 0 0"));
+        if self.answer("unbuilt_wall") != 0 && self.list_op(player, PlayerList::Sites, ListOp::Has(new)) == 0 {
+            self.list_op(player, PlayerList::Sites, ListOp::Add(new));
+        }
+        self.list_op(player, PlayerList::Wonders, ListOp::Replace(old, new));
     }
     fn unregister_doppelgangers(&mut self, _player: u64) {
         self.log.push("body doppelgangers 0x0 0 0".to_owned());
@@ -1242,11 +1217,11 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         true
     }
-    fn has_camouflage(&mut self, _player: u64) -> bool {
-        self.log.push("body has_camouflage 0x0 0 0".to_owned());
-        self.answer("has_camouflage") != 0
-    }
     fn apply_camouflage(&mut self, player: u64, on: bool) {
+        self.log.push("body has_camouflage 0x0 0 0".to_owned());
+        if self.answer("has_camouflage") == 0 {
+            return;
+        }
         self.log.push("body camouflage_set 0x0 0 0".to_owned());
         if self.answer("camouflage_set") == 0 {
             return;
@@ -1257,7 +1232,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
             if previous == 0 {
                 break;
             }
-            let unit = self.complex_of(previous);
+            let unit = self.answer("complex_of") as u64;
             if unit == 0 || self.answer("set_has") == 0 || (on && self.answer("command_type") != 5000) {
                 continue;
             }
@@ -1273,28 +1248,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
                 self.log.push(format!("body clear_u32c {:#x} 0 0", unit));
             }
         }
-    }
-    fn unit_tile(&mut self, unit: u64) -> (i32, i32) {
-        self.log.push(format!("body tile_x {:#x} 0 0", unit));
-        (self.answer("tile_x") as i32, self.answer("tile_y") as i32)
-    }
-    fn citizen_terrain_mask(&mut self, _player: u64) -> u32 {
-        self.log.push(format!("body class_stats 0x0 {} 0", crate::units::player_body::TYPE_CITIZEN));
-        let stats = self.answer("class_stats") as u64;
-        if stats == 0 {
-            return 0;
-        }
-        self.log.push(format!("body terrain_mask {:#x} 0 0", stats));
-        self.answer("terrain_mask") as u32
-    }
-    fn team_of(&mut self, _player: u64, id: u32) -> usize {
-        self.log.push(format!("body team_count 0x0 {} 0", id));
-        for i in 0..self.answer("team_count") {
-            if self.answer("team_has") != 0 {
-                return i as usize;
-            }
-        }
-        0
     }
     fn loaded_button_media(&mut self, _player: u64, class: i64) -> Option<Self::MediaOwner> {
         self.log.push(format!("body class_stats 0x0 {} 0", class));
@@ -1328,14 +1281,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn bind_tree_and_reset_economy(&mut self, _player: u64) {
         self.log.push("body tech_set_player 0x0 0 0".to_owned());
         self.log.push("body bb44_clear 0x0 0 0".to_owned());
-    }
-    fn last_unit(&mut self, _player: u64) -> u64 {
-        self.log.push("body last_unit 0x0 0 0".to_owned());
-        self.answer("last_unit") as u64
-    }
-    fn complex_of(&mut self, unit: u64) -> u64 {
-        self.log.push(format!("body complex_of {:#x} 0 0", unit));
-        self.answer("complex_of") as u64
     }
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps complex {unit:#x} {swaps:x?}"));
@@ -1375,7 +1320,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
         if legacy {
             let mut unit = self.next_player_unit(player, 0);
             while unit != 0 {
-                if self.unit_tile(unit).0 == -10000 {
+                if self.answer("tile_x") == -10000 {
                     self.log.push(format!("body add_off_map {:#x} 0 0", unit));
                 }
                 unit = self.next_player_unit(player, unit);
@@ -1392,47 +1337,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
 fn bodies(log: &[String]) -> Vec<String> {
     const KEPT: [&str; 6] = ["body ", "swaps ", "record", "fields", "list ", "post"];
     log.iter().filter(|l| KEPT.iter().any(|k| l.starts_with(k))).cloned().collect()
-}
-
-#[test]
-fn a_selection_message_runs_on_the_network_selection() {
-    use crate::units::player_body::*;
-    let mut w = World::default();
-    let active = new(&mut w, GroupKind::Selected, PLAYER, 0);
-    let selected = new(&mut w, GroupKind::Selected, PLAYER, 0);
-    w.selections = [active as u64, selected as u64];
-    let viewed = w.unit(0x10, 1, 7, 0);
-    w.viewed = viewed;
-    w.log.clear();
-    execute_selection_message(&mut w, PLAYER, |w| {
-        assert_eq!(w.selections, [selected as u64; 2]);
-        w.log.push("body execute".into());
-    });
-    assert_eq!(w.selections, [active as u64, selected as u64]);
-    let (a, s) = (active as u64, selected as u64);
-    assert_eq!(
-        bodies(&w.log),
-        vec![
-            "body unit_reference 0x10 0 0".to_owned(),
-            format!("body set_active {s:#x} 0 0"),
-            "body executing_local 0x0 1 0".to_owned(),
-            "body execute".into(),
-            "body executing_local 0x0 0 0".to_owned(),
-            format!("body set_selected {s:#x} 0 0"),
-            format!("body set_active {a:#x} 0 0"),
-            "body selected_viewed 0x0 0 0".to_owned(),
-            "body set_selected_viewed 0x10 0 0".to_owned(),
-            "body unit_reference 0x10 0 0".to_owned(),
-            "body unit_dereference 0x10 0 0".to_owned(),
-        ]
-    );
-    // the viewed unit kept; the selection's viewed unit holds the one reference left
-    assert_eq!(w.viewed, 0x10);
-    assert_eq!(w.selected_viewed, 0x10);
-    assert_eq!(w.refs[&0x10], 1);
-    set_selected_viewed_unit(&mut w, PLAYER, 0);
-    assert_eq!(w.refs[&0x10], 0);
-    assert_eq!(w.selected_viewed, 0);
 }
 
 #[test]
@@ -1523,7 +1427,8 @@ fn reset_makes_the_groups_and_runs_the_record_in_order() {
     w.body_answers.insert("effect", [0xe1, 0, 0xe3].into());
     w.viewed = w.unit(0x10, 1, 7, 0);
     w.refs.insert(0x10, 1);
-    reset(&mut w, PLAYER);
+    w.reset_groups(PLAYER);
+    reset_after_groups(&mut w, PLAYER);
     assert_eq!(w.hot_keys.len(), 20);
     assert_ne!(w.selections[0], w.selections[1]);
     assert_eq!(w.viewed, 0);
@@ -1757,52 +1662,6 @@ fn the_camouflage_power_times_the_idle_units_of_its_set() {
     w.log.clear();
     camouflage(&mut w, PLAYER, true);
     assert_eq!(bodies(&w.log).len(), 1);
-}
-
-#[test]
-fn the_nearest_site_the_passability_and_the_team() {
-    use crate::units::player_body::*;
-    let mut w = World::default();
-    // the unit at (10, 10); sites at (19, 10) (81), (13, 14) (25), (15, 13) (34)
-    w.body_answers.insert("tile_x", [10, 19, 13, 15].into());
-    w.body_answers.insert("tile_y", [10, 10, 14, 13].into());
-    w.body_lists.insert(PlayerList::Sites, vec![0xa, 0xb, 0xc]);
-    assert_eq!(nearest_construction_site(&mut w, PLAYER, 0x10), 0xb);
-    // a site 10 tiles off (100) is not near
-    w.body_answers.insert("tile_x", [0, 10].into());
-    w.body_answers.insert("tile_y", [0, 0].into());
-    w.body_lists.insert(PlayerList::Sites, vec![0xa]);
-    assert_eq!(nearest_construction_site(&mut w, PLAYER, 0x10), 0);
-    // land and deep water and space: 4 | 2 | 8
-    w.body_answers.insert("class_stats", [0x99].into());
-    w.body_answers.insert("terrain_mask", [1 | 2 | 0x1000].into());
-    assert_eq!(citizen_passability(&mut w, PLAYER), 14);
-    assert_eq!(citizen_passability(&mut w, PLAYER), 0);
-    w.body_answers.insert("team_count", [3].into());
-    w.body_answers.insert("team_has", [0, 1].into());
-    assert_eq!(team_index(&mut w, PLAYER), 1);
-}
-
-#[test]
-fn the_complex_unit_walk_skips_the_plain_units() {
-    use crate::units::player_body::*;
-    let mut w = World::default();
-    w.body_answers.insert("last_unit", [1].into());
-    // the first unit 0x10 is plain; its next 0x20 has the complex unit 0x20
-    w.body_answers.insert("next_unit", [0x10, 0x20].into());
-    w.body_answers.insert("complex_of", [0, 0x20].into());
-    assert_eq!(next_complex_unit(&mut w, PLAYER, 0), 0x20);
-    // no last unit: none
-    assert_eq!(next_complex_unit(&mut w, PLAYER, 0), 0);
-    // the damage of an enemy: combat
-    w.log.clear();
-    w.body_answers.insert("enemy_of", [1].into());
-    damage_taken(&mut w, PLAYER, 2, 30);
-    assert_eq!(bodies(&w.log).last().unwrap(), &"body set_combat 0x0 2 0".to_owned());
-    // gaia's damage counts only
-    w.log.clear();
-    damage_taken(&mut w, PLAYER, 0, 30);
-    assert_eq!(bodies(&w.log), vec!["body damage_add 0x0 0 30".to_owned()]);
 }
 
 #[test]
