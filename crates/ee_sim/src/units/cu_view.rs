@@ -118,37 +118,14 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn find_nearby_target(&mut self, unit: u64) -> u64 {
         crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(self.owner), unit)
     }
-    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
-        self.owner.inspect(|w| {
-            let id = rec::unit_in(w, unit)?.complex.mGoalState?;
-            let goal = w.goals().get_raw(id.to_raw())?;
-            Some((goal.kind, goal.b1c))
-        })
+    fn target_decision(&mut self, unit: u64, target: u64) -> crate::units::uai_cond::TargetDecision {
+        crate::units::uai_cond::NearbyTarget(target).live_in(self.owner, unit)
     }
     fn obstacle_state(&mut self, unit: u64) -> crate::units::uai_cond::ObstacleState {
         use crate::units::uai_cond::ObstacleState;
         let Some((goal, stream)) = ObstacleWait.live_in(self.owner, unit) else { return ObstacleState::Blocked };
         let random = stream.generate() * (1.25 - 0.75) + 0.75;
         ObstacleState::Waiting { goal, random }
-    }
-    fn is_land_building(&mut self, target: u64) -> bool {
-        crate::units::cls_dispatch::class_is_land_building(crate::units::cu_fwd_view::class_for(self.owner, target))
-    }
-    fn attack_of(&mut self, target: u64) -> f32 {
-        crate::units::cu_records::FloatField::Attack.live_in(self.owner, target)
-    }
-    fn category(&mut self, unit: u64) -> u32 {
-        rec::with_unit_and_class_in(self.owner, unit, |_, _, cls| cls.map_or(0, |c| c.fields.mCategory)).unwrap_or(0)
-    }
-    fn as_complex(&mut self, target: u64) -> u64 {
-        if target != 0
-            && rec::with_unit_in(self.owner, target, |u| u.rts.mObjectKind.mValue).unwrap_or(0)
-                == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-        {
-            target
-        } else {
-            0
-        }
     }
     fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::goal_calls::attack_in(self.owner, false, unit, target, false)
@@ -167,11 +144,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::find_drop_location_for(self.owner, unit, 0, point)
     }
-    fn owner_state(&mut self, unit: u64) -> crate::units::uai_cond::OwnerState {
-        crate::units::uai_cond::ReadOwner.live_in(self.owner, unit)
-    }
-    fn default_response_range(&mut self) -> f32 {
-        self.owner.inspect(|world| world.data.cp_behavior(48).mFloatValue)
+    fn owner_state(&mut self, unit: u64, response: bool) -> crate::units::uai_cond::OwnerState {
+        crate::units::uai_cond::ReadOwner { response }.live_in(self.owner, unit)
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         rec::MapSource::terrain(0).read(self.owner, |_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)

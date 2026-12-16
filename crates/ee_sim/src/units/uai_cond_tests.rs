@@ -132,6 +132,36 @@ impl Mock {
         self.answers.get(&(Step::GoalB1C, goal)).copied().unwrap_or(0) != 0
     }
 }
+impl TargetInput for Mock {
+    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
+        assert_eq!(unit, 7);
+        self.log.push((Step::GoalState, 0, 0, 0));
+        let goal = self.answers.get(&(Step::GoalState, 0)).copied().unwrap_or(0) as u64;
+        if goal == 0 {
+            return None;
+        }
+        let kind = self.goal_kind(goal);
+        Some((kind, kind == GOAL_ATTACK_UNIT && self.goal_b1c(goal)))
+    }
+    fn is_land_building(&mut self, target: u64) -> bool {
+        self.log.push((Step::IsLandBuilding, target, 0, 0));
+        self.answers.get(&(Step::IsLandBuilding, target)).copied().unwrap_or(0) != 0
+    }
+    fn attack_of(&mut self, target: u64) -> f32 {
+        self.log.push((Step::AttackOf, target, 0, 0));
+        self.floats.get(&(Step::AttackOf, target)).copied().unwrap_or_default()
+    }
+    fn category(&mut self, unit: u64) -> u32 {
+        assert_eq!(unit, 7);
+        self.log.push((Step::Category, 0, 0, 0));
+        self.answers.get(&(Step::Category, 0)).copied().unwrap_or(0) as u32
+    }
+    fn as_complex(&mut self, target: u64) -> u64 {
+        self.log.push((Step::AsComplex, target, 0, 0));
+        self.answers.get(&(Step::AsComplex, target)).copied().unwrap_or(0) as u64
+    }
+}
+
 impl UaiHost for Mock {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
         assert_eq!(unit, 7);
@@ -159,15 +189,8 @@ impl UaiHost for Mock {
         self.log.push((Step::FindNearbyTarget, 0, 0, 0));
         self.answers.get(&(Step::FindNearbyTarget, 0)).copied().unwrap_or(0) as u64
     }
-    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
-        assert_eq!(unit, 7);
-        self.log.push((Step::GoalState, 0, 0, 0));
-        let goal = self.answers.get(&(Step::GoalState, 0)).copied().unwrap_or(0) as u64;
-        if goal == 0 {
-            return None;
-        }
-        let kind = self.goal_kind(goal);
-        Some((kind, kind == GOAL_ATTACK_UNIT && self.goal_b1c(goal)))
+    fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision {
+        self.decide(unit, target)
     }
     fn obstacle_state(&mut self, unit: u64) -> ObstacleState {
         assert_eq!(unit, 7);
@@ -180,23 +203,6 @@ impl UaiHost for Mock {
         self.log.push((Step::Random, 0, 0, 0));
         let random = self.floats.get(&(Step::Random, 0)).copied().unwrap_or_default();
         ObstacleState::Waiting { goal, random }
-    }
-    fn is_land_building(&mut self, target: u64) -> bool {
-        self.log.push((Step::IsLandBuilding, target, 0, 0));
-        self.answers.get(&(Step::IsLandBuilding, target)).copied().unwrap_or(0) != 0
-    }
-    fn attack_of(&mut self, target: u64) -> f32 {
-        self.log.push((Step::AttackOf, target, 0, 0));
-        self.floats.get(&(Step::AttackOf, target)).copied().unwrap_or_default()
-    }
-    fn category(&mut self, unit: u64) -> u32 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::Category, 0, 0, 0));
-        self.answers.get(&(Step::Category, 0)).copied().unwrap_or(0) as u32
-    }
-    fn as_complex(&mut self, target: u64) -> u64 {
-        self.log.push((Step::AsComplex, target, 0, 0));
-        self.answers.get(&(Step::AsComplex, target)).copied().unwrap_or(0) as u64
     }
     fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
         assert_eq!(unit, 7);
@@ -222,7 +228,7 @@ impl UaiHost for Mock {
         *point = self.point;
         self.answers.get(&(Step::FindDrop, 0)).copied().unwrap_or(0) as u64
     }
-    fn owner_state(&mut self, unit: u64) -> OwnerState {
+    fn owner_state(&mut self, unit: u64, response: bool) -> OwnerState {
         assert_eq!(unit, 7);
         self.log.push((Step::HasComputer, 0, 0, 0));
         self.log.push((Step::HasHuman, 0, 0, 0));
@@ -230,11 +236,13 @@ impl UaiHost for Mock {
             computer: self.answers.get(&(Step::HasComputer, 0)).copied().unwrap_or(0) != 0,
             human: self.answers.get(&(Step::HasHuman, 0)).copied().unwrap_or(0) != 0,
         };
-        OwnerState { flags, range: self.floats.get(&(Step::CpResponseRange, 0)).copied().unwrap_or_default() }
-    }
-    fn default_response_range(&mut self) -> f32 {
-        self.log.push((Step::DefaultResponseRange, 0, 0, 0));
-        self.floats.get(&(Step::DefaultResponseRange, 0)).copied().unwrap_or_default()
+        let range = if response && !flags.computer {
+            self.log.push((Step::DefaultResponseRange, 0, 0, 0));
+            Step::DefaultResponseRange
+        } else {
+            Step::CpResponseRange
+        };
+        OwnerState { flags, range: self.floats.get(&(range, 0)).copied().unwrap_or_default() }
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         self.log.push((Step::ValidTile, 0, i64::from(x), i64::from(y)));

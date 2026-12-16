@@ -66,12 +66,18 @@ impl OwnerState {
 
 #[cfg(not(test))]
 #[derive(Clone, Copy)]
-pub(super) struct ReadOwner;
+pub(super) struct ReadOwner {
+    pub response: bool,
+}
 #[cfg(not(test))]
 impl crate::units::cu_records::RecordQuery for ReadOwner {
     type Value = OwnerState;
     fn resolve(self, world: &crate::World, unit: u64) -> OwnerState {
-        OwnerState::read(world, unit)
+        let mut owner = OwnerState::read(world, unit);
+        if self.response && !owner.flags.computer {
+            owner.range = world.data.cp_behavior(48).mFloatValue;
+        }
+        owner
     }
 }
 
@@ -142,6 +148,77 @@ impl NearbySearch {
     }
 }
 
+/// Re-read both actors after the search, before conversion can call back.
+pub enum TargetDecision {
+    Ignore,
+    Attack,
+    Convert(u64),
+}
+
+trait TargetInput {
+    /// Current goal kind and forced flag after the target search.
+    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)>;
+    fn is_land_building(&mut self, target: u64) -> bool;
+    fn attack_of(&mut self, target: u64) -> f32;
+    fn category(&mut self, unit: u64) -> u32;
+    fn as_complex(&mut self, target: u64) -> u64;
+
+    fn decide(&mut self, unit: u64, target: u64) -> TargetDecision {
+        if self.current_goal(unit) == Some((GOAL_ATTACK_UNIT, false))
+            && self.is_land_building(target)
+            && self.attack_of(target) == 0.0
+        {
+            return TargetDecision::Ignore;
+        }
+        if self.category(unit) == CATEGORY_BUILDING_PRIEST {
+            let other = self.as_complex(target);
+            if other != 0 {
+                return TargetDecision::Convert(other);
+            }
+        }
+        TargetDecision::Attack
+    }
+}
+
+#[cfg(not(test))]
+impl TargetInput for &crate::World {
+    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
+        let id = crate::units::rec::unit_in(self, unit)?.complex.mGoalState?;
+        let goal = self.goals().get_raw(id.to_raw())?;
+        Some((goal.kind, goal.b1c))
+    }
+    fn is_land_building(&mut self, target: u64) -> bool {
+        crate::units::rec::unit_and_class_in(self, target)
+            .and_then(|(_, c)| c)
+            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
+    }
+    fn attack_of(&mut self, target: u64) -> f32 {
+        use crate::units::cu_records::RecordQuery;
+        crate::units::cu_records::FloatField::Attack.resolve(self, target)
+    }
+    fn category(&mut self, unit: u64) -> u32 {
+        crate::units::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map_or(0, |c| c.fields.mCategory)
+    }
+    fn as_complex(&mut self, target: u64) -> u64 {
+        if crate::units::cu_fwd_view::is_complex_in(self, target) {
+            target
+        } else {
+            0
+        }
+    }
+}
+
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+pub(super) struct NearbyTarget(pub u64);
+#[cfg(not(test))]
+impl crate::units::cu_records::RecordQuery for NearbyTarget {
+    type Value = TargetDecision;
+    fn resolve(self, mut world: &crate::World, unit: u64) -> TargetDecision {
+        world.decide(unit, self.0)
+    }
+}
+
 /// Simulation queries and commands used by unit AI conditions, in decision order.
 pub trait UaiHost {
     /// Read the current behavior once per decision. No attached behavior means no permissions.
@@ -151,20 +228,14 @@ pub trait UaiHost {
     fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<NearbySearch>;
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64;
     fn find_nearby_target(&mut self, unit: u64) -> u64;
-    /// Current goal kind and forced flag after the target search.
-    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)>;
+    fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision;
     fn obstacle_state(&mut self, unit: u64) -> ObstacleState;
-    fn is_land_building(&mut self, target: u64) -> bool;
-    fn attack_of(&mut self, target: u64) -> f32;
-    fn category(&mut self, unit: u64) -> u32;
-    fn as_complex(&mut self, target: u64) -> u64;
     fn new_attack(&mut self, unit: u64, target: u64) -> u64;
     fn set_goal(&mut self, unit: u64, goal: u64, keep: bool);
     fn notice_foreign(&mut self, unit: u64, target: u64);
     fn restart_search(&mut self, unit: u64);
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64;
-    fn owner_state(&mut self, unit: u64) -> OwnerState;
-    fn default_response_range(&mut self) -> f32;
+    fn owner_state(&mut self, unit: u64, response: bool) -> OwnerState;
     fn valid_tile(&mut self, x: u32, y: u32) -> bool;
     fn in_space(&mut self, unit: u64) -> bool;
     fn stray(&mut self, unit: u64) -> bool;
@@ -202,19 +273,15 @@ pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bo
         } else {
             h.find_nearby_target(unit)
         };
-        if target != 0
-            && (h.current_goal(unit) != Some((GOAL_ATTACK_UNIT, false))
-                || !h.is_land_building(target)
-                || h.attack_of(target) != 0.0)
-        {
-            let mut attack = true;
-            if h.category(unit) == CATEGORY_BUILDING_PRIEST {
-                let other = h.as_complex(target);
-                if other != 0 {
+        if target != 0 {
+            let attack = match h.target_decision(unit, target) {
+                TargetDecision::Ignore => false,
+                TargetDecision::Attack => true,
+                TargetDecision::Convert(other) => {
                     let (allowed, shielded) = h.conversion(unit, other);
-                    attack = allowed && shielded != Some(true);
+                    allowed && shielded != Some(true)
                 }
-            }
+            };
             if attack {
                 let new_goal = h.new_attack(unit, target);
                 let keep = goal != 0 && matches!(kind, GOAL_LOCATION | GOAL_PATROL | GOAL_EXPLORE);
@@ -279,16 +346,11 @@ pub(super) fn drop_location<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> (u64, 
 }
 
 pub(super) fn response_range<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> f32 {
-    let player = h.owner_state(unit);
-    if player.flags.computer {
-        player.range
-    } else {
-        h.default_response_range()
-    }
+    h.owner_state(unit, true).range
 }
 
 pub(super) fn owner<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> Owner {
-    h.owner_state(unit).flags
+    h.owner_state(unit, false).flags
 }
 
 pub(super) fn map_test<H: UaiHost + ?Sized>(h: &mut H, unit: u64, test: MapCheck) -> bool {

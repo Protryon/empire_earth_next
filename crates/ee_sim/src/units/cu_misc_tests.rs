@@ -87,6 +87,38 @@ fn taking_off_the_map_walks_the_parts_and_the_viewers() {
 }
 
 #[test]
+fn refresh_rechecks_selection_before_advancing_the_player_scan() {
+    let mut h = Mock::default()
+        .sequence(Trace::Read(Query::NumPlayers), 0, &[3, 1])
+        .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
+        .answer(Trace::PlayerViews, 1, 1)
+        .answer(Trace::PlayerSelectedViews, 1, 1);
+    take_off_map(&mut h, 1);
+    let changes: Vec<_> = h
+        .log
+        .into_iter()
+        .filter(|(op, _, _)| {
+            matches!(
+                op,
+                Trace::PlayerViews
+                    | Trace::PlayerUpdateSelection
+                    | Trace::PlayerSelectedViews
+                    | Trace::PlayerClearSelectedViewed
+            )
+        })
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            (Trace::PlayerViews, 1, 70),
+            (Trace::PlayerUpdateSelection, 1, 70),
+            (Trace::PlayerSelectedViews, 1, 70),
+            (Trace::PlayerClearSelectedViewed, 1, 70)
+        ]
+    );
+}
+
+#[test]
 fn the_water_state_by_level_or_kind() {
     let state = |h: &Mock| h.log.iter().filter(|e| e.0 == Trace::SetWaterState).map(|e| e.2).collect::<Vec<_>>();
     let base = || {

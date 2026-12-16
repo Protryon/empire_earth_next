@@ -272,13 +272,25 @@ pub(crate) mod game {
     }
 
     pub(crate) fn capture_read_for(world_owner: &dyn crate::world::game_hooks::GameWorld, cap: ReadCapture) {
-        let e = cap.extra;
-        let sample = |w: &crate::World| {
-            w.shared.recording.active().then(|| (w.shared.recording.clone(), id_in(w, cap.unit), id_in(w, cap.target)))
-        };
-        let Some((owner, unit_id, target_id)) = world_owner.inspect(sample) else {
+        capture_read_with(world_owner, |_| cap)
+    }
+
+    /// Capture derived fields and both IDs together, only when recording.
+    pub(crate) fn capture_read_with(
+        world_owner: &dyn crate::world::game_hooks::GameWorld,
+        prepare: impl FnOnce(&crate::World) -> ReadCapture,
+    ) {
+        let Some((owner, cap, unit_id, target_id)) = world_owner.inspect(|w| {
+            if !w.shared.recording.active() {
+                return None;
+            }
+            let cap = prepare(w);
+            let ids = (id_in(w, cap.unit), id_in(w, cap.target));
+            Some((w.shared.recording.clone(), cap, ids.0, ids.1))
+        }) else {
             return;
         };
+        let e = cap.extra;
         let head = [cap.func, unit_id, target_id, cap.result as u32];
         if cap.which == 0 {
             owner.fold_combat(

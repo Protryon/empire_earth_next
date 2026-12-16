@@ -955,8 +955,8 @@ pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
 }
 
-/// Each graphic uses its own sentinel. Emit the destruction request
-/// outside the arena before clearing the field.
+/// Each graphic uses its own sentinel. Queue destruction while reading
+/// the handle and deliver the event before clearing its field.
 #[derive(Clone, Copy)]
 pub(super) enum AttachedEffect {
     Heal,
@@ -975,11 +975,18 @@ impl AttachedEffect {
         (value != empty).then_some(crate::world::effects::EffectHandle(value))
     }
 
+    fn enqueue_release(self, world: &mut crate::World, unit: u64) -> bool {
+        let Some(handle) = crate::units::rec::unit_in(world, unit).and_then(|u| self.handle(u)) else { return false };
+        world.destroy_effect(handle);
+        true
+    }
+
     pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
         #[cfg(not(test))]
         {
-            let Some(handle) = h.read_record(unit, self) else { return };
-            h.world_owner().destroy_effect(handle);
+            if !super::step::UnitStep::for_owner(h.world_owner(), unit, |step| self.enqueue_release(step.world, unit)) {
+                return;
+            }
         }
         #[cfg(test)]
         {
@@ -1005,14 +1012,6 @@ impl AttachedEffect {
             Self::Fire => Field::ClearFire,
         };
         h.write_record(unit, Change::Field(field));
-    }
-}
-
-#[cfg(not(test))]
-impl super::cu_records::RecordQuery for AttachedEffect {
-    type Value = Option<crate::world::effects::EffectHandle>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        self.handle(crate::units::rec::unit_in(world, unit)?)
     }
 }
 

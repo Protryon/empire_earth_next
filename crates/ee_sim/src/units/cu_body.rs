@@ -183,8 +183,6 @@ pub trait UnitServices {
     fn set_land_planet(&mut self, unit: u64);
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32);
     fn part_unit_completed(&mut self, part: u64, player: u64);
-    fn player_views(&mut self, part: u64, player: i64) -> bool;
-    fn player_selected_views(&mut self, part: u64, player: i64) -> bool;
     fn player_update_selection(&mut self, part: u64, player: i64);
     fn player_clear_selected_viewed(&mut self, part: u64, player: i64);
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;

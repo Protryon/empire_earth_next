@@ -143,6 +143,10 @@ impl EffectRequest<'_> {
 }
 
 impl crate::World {
+    pub(crate) fn destroy_effect(&mut self, handle: EffectHandle) {
+        self.outputs.push(Output::DestroyEffect(handle));
+    }
+
     /// Queue a presentation event while resolving the effect in this world.
     /// Delivery waits until the current arena borrow ends.
     pub(crate) fn emit_effect(&mut self, request: EffectRequest<'static>) {
@@ -174,7 +178,7 @@ impl dyn GameWorld + '_ {
     }
 
     pub fn destroy_effect(&self, handle: EffectHandle) {
-        self.update(|world| world.outputs.push(Output::DestroyEffect(handle)));
+        self.update(|world| world.destroy_effect(handle));
     }
 }
 
