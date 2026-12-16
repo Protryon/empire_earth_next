@@ -11,11 +11,6 @@ pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// `mUnitClass`
-pub(crate) fn class_of(unit: u64) -> u64 {
-    crate::units::rec::unit_class_handle(unit)
-}
-
 /// `class->ActionChanged(unit)` (its inline body's one call)
 pub(crate) fn action_changed(class: u64, unit: u64) {
     crate::units::uck_kinds::game::action_changed(class, unit);
@@ -24,11 +19,6 @@ pub(crate) fn action_changed(class: u64, unit: u64) {
 /// `unit->StartAction(action)`
 pub(crate) fn start_action(unit: u64, action: i64) {
     crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, action as i32 as i64);
-}
-
-/// `unit->FindPassenger(id)`
-pub(crate) fn find_passenger(unit: u64, id: u32) -> u64 {
-    crate::units::cu_world::find_passenger(&mut crate::units::cu_body::game::Game::default(), unit, i64::from(id))
 }
 
 /// `unit->DistanceSquared3D(point)`

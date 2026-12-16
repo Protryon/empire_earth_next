@@ -11,7 +11,6 @@ use crate::units::player_units::UnitQuery;
 use crate::units::{cu_fwd_view, kinds, rec};
 
 use crate::units::rust_goal::EeUnitsGoalIo;
-use crate::units::uai_fwd_view::class_of;
 
 /// Keep pricing and the owner's optional computer modifier from the same
 /// world. Emit the cost trace outside the borrow, before applying the modifier.
@@ -51,6 +50,7 @@ pub(crate) fn goal_fwd(
     io: &mut EeUnitsGoalIo,
 ) -> Option<i64> {
     let world_owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+    let class_of = |unit| crate::units::cu_fwd_view::class_for(world_owner, unit);
     {
         Some(match op {
             // units round 20 (fork C): the unit's Dereference (its count, cu_fwd_view.rs) and the owner's patrol group
@@ -149,6 +149,7 @@ pub(crate) fn goal_fwd(
                 let mut out_first = [io.i[4] as i32, io.i[5] as i32];
                 let mut out_tile = [io.i[6] as i32, io.i[7] as i32];
                 crate::units::ucn_noted::ee_units_ucn_unload_tiles(
+                    world_owner,
                     class_of(a),
                     a,
                     dest,
@@ -193,7 +194,7 @@ pub(crate) fn goal_fwd(
             GoalOp::IsTransport => i64::from(crate::units::uc_is::is_transport(class_of(a))),
             GoalOp::TransportCanUnloadAt => {
                 let (x, y) = (io.i[0] as i32 as i32, io.i[1] as i32 as i32);
-                i64::from(crate::units::ucn_noted::ee_units_ucn_can_unload_at(class_of(a), a, x, y))
+                i64::from(crate::units::ucn_noted::ee_units_ucn_can_unload_at(world_owner, class_of(a), a, x, y))
             }
             GoalOp::TileFree => i64::from(crate::units::uc_rest::tile_free(
                 &mut crate::units::uc_body::game::Game::default(),
@@ -209,7 +210,8 @@ pub(crate) fn goal_fwd(
                     (world.units().handle_of_opt(u.complex.mCargo[0]), class.map_or(0, |c| c.as_handle()))
                 })
                 .unwrap_or_default();
-                let ok = crate::units::ucn_noted::ee_units_ucn_can_unload_near(class, a, cargo, t0, t1, t2);
+                let ok =
+                    crate::units::ucn_noted::ee_units_ucn_can_unload_near(world_owner, class, a, cargo, t0, t1, t2);
                 i64::from(ok)
             }
             GoalOp::UnloadAt => {
@@ -217,7 +219,9 @@ pub(crate) fn goal_fwd(
                 crate::units::uck_dispatch::game::unload_at(class_of(a), a, x, y);
                 0
             }
-            GoalOp::TransportCanLoad => i64::from(crate::units::ucn_noted::ee_units_ucn_can_load(class_of(a), a, b)),
+            GoalOp::TransportCanLoad => {
+                i64::from(crate::units::ucn_noted::ee_units_ucn_can_load(world_owner, class_of(a), a, b))
+            }
             GoalOp::GroupNumUnits => crate::units::group_host::ee_units_group_len(a as usize as *mut _) as i64,
             GoalOp::GroupClear => {
                 crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups, a as usize as *mut _);
@@ -384,6 +388,7 @@ pub(crate) fn goal_fwd(
                 .unwrap_or_default();
                 let class = if kinds::class_kinds_of(cat) & kinds::EE_CLASS_KIND_TRANSPORT != 0 { class } else { 0 };
                 crate::units::ucn_noted::ee_units_ucn_rendezvous_tiles(
+                    world_owner,
                     class,
                     &io.list,
                     a,

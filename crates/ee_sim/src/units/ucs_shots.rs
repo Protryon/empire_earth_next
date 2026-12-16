@@ -323,7 +323,7 @@ mod game {
                 .unwrap_or_default()
         }
         fn update(&mut self, class: u64, unit: u64) {
-            crate::combat::shots::game::projectile_update(self.capture, class, unit);
+            crate::combat::shots::game::projectile_update_for_owner(self.records.owner, self.capture, class, unit);
         }
         fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]) {
             let mut at = [0.; 3];

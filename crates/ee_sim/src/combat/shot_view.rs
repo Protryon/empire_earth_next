@@ -2,7 +2,7 @@
 //! change the current order, class, physics model or visibility.
 
 use super::shots::{AttackTarget, Flight, IgnitionRoll, Impact};
-use crate::combat::world_views::{read_world, stats_in, write_world};
+use crate::combat::world_views::stats_in;
 use crate::units::uc_body::UnitEdit;
 #[cfg(not(test))]
 use crate::units::{
@@ -20,7 +20,7 @@ use crate::world::{
 };
 
 pub(super) struct Shot<'a> {
-    pub owner: Option<&'a dyn GameWorld>,
+    pub owner: &'a dyn GameWorld,
     #[cfg_attr(test, allow(dead_code))]
     pub capture: crate::combat::cg_query::CaptureScope,
     pub unit: u64,
@@ -36,16 +36,10 @@ fn attack_target(world: &crate::World, goal: u64) -> u64 {
 
 impl Shot<'_> {
     fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.inspect(f),
-            None => read_world(f),
-        }
+        self.owner.inspect(f)
     }
     fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.update(f),
-            None => write_world(f),
-        }
+        self.owner.update(f)
     }
     fn edit_unit(&self, f: impl FnOnce(&mut crate::world::Unit)) {
         self.update(|w| {
@@ -233,9 +227,6 @@ impl Shot<'_> {
 
 #[cfg(not(test))]
 impl Shot<'_> {
-    fn world_owner(&self) -> &dyn GameWorld {
-        self.owner.unwrap_or(&crate::astar::world_view::RegisteredWorld)
-    }
     pub(super) fn splash(&self, effects: Provider, effect: u64, [x, y, z]: [f32; 3]) {
         let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } };
         effects.create(&EffectRequest { graphic_effect: effect, place });
@@ -260,7 +251,7 @@ impl Shot<'_> {
         cue.play(Playback::Spatial(at));
     }
     pub(super) fn set_animation(&self, index: i32) {
-        cu_body::set_animation(&mut cu_body::game::Game::default(), self.unit, i64::from(index), -1, false);
+        cu_body::set_animation(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(index), -1, false);
     }
     pub(super) fn drop_path(&self) {
         self.edit_unit(|u| {
@@ -272,7 +263,7 @@ impl Shot<'_> {
     }
     pub(super) fn unload(&self, x: i32, y: i32) {
         crate::units::cu_cargo::unload_cargo_at_tile(
-            &mut cu_body::game::Game::default(),
+            &mut cu_body::game::Game::for_owner(self.owner),
             self.unit,
             i64::from(x),
             i64::from(y),
@@ -280,42 +271,48 @@ impl Shot<'_> {
         );
     }
     pub(super) fn kill_cargo(&self) {
-        crate::units::cu_cargo::kill_cargo(&mut cu_body::game::Game::default(), self.unit);
+        crate::units::cu_cargo::kill_cargo(&mut cu_body::game::Game::for_owner(self.owner), self.unit);
     }
     pub(super) fn fire(&self) {
-        crate::units::ucn_noted::ee_units_ucn_fire_shot(self.class, self.unit);
+        crate::units::ucn_noted::ee_units_ucn_fire_shot(Some(self.owner), self.class, self.unit);
     }
     pub(super) fn sight_here(&self, add: bool) {
         crate::units::unit_calls::game::sight_here(self.unit, add);
     }
     pub(super) fn clear_health(&self) {
-        crate::units::eu_body::game::set_hit_points(self.unit, 0);
+        crate::units::eu_body::game::set_hit_points_in(self.owner, self.unit, 0);
     }
     pub(super) fn start_action(&self, action: i32) {
-        cu_body::start_action(&mut cu_body::game::Game::default(), self.unit, i64::from(action));
+        cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(action));
     }
     pub(super) fn action_changed(&self) {
-        crate::units::uck_kinds::game::action_in_scope_in(self.world_owner(), self.capture, self.class, self.unit);
+        crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit);
     }
     pub(super) fn create_remains(&self) {
         crate::units::uc_create::create_remains_unit(&mut uc_body::game::Game::default(), self.class, self.unit);
     }
     pub(super) fn retarget(&self, goal: u64, target: u64) {
-        crate::units::goal_obj::invoke_in(self.world_owner(), goal, GoalAction::SetTarget, (target, 0));
+        crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));
     }
     pub(super) fn goal_location(&self) -> ([f32; 3], bool) {
         let goal = self.inspect(|w| UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.goal_handle()));
         let mut at = [0.; 3];
-        crate::units::goal_calls::goal_point_in(self.world_owner(), GoalAction::Location, goal, 0, &mut at, true);
+        crate::units::goal_calls::goal_point_in(self.owner, GoalAction::Location, goal, 0, &mut at, true);
         (at, self.inspect(|w| crate::units::goal_obj::goal_b1c_in(w, goal)))
     }
     pub(super) fn attack_ground(&self, point: [f32; 3], flag: bool) {
-        let goal = crate::units::goal_calls::attack_ground_in(self.world_owner(), flag, point);
-        crate::units::goals::set_goal(self.unit, goal, false, 0, &mut crate::units::goals::ScopedGoals(self.owner));
+        let goal = crate::units::goal_calls::attack_ground_in(self.owner, flag, point);
+        crate::units::goals::set_goal(
+            self.unit,
+            goal,
+            false,
+            0,
+            &mut crate::units::goals::ScopedGoals(Some(self.owner)),
+        );
     }
     pub(super) fn base_action(&self) {
         crate::units::upd_entry::UpdateTarget::action_changed(
-            self.world_owner(),
+            self.owner,
             self.unit,
             self.class,
             crate::units::actions::ActionSequence::Base,
@@ -326,13 +323,13 @@ impl Shot<'_> {
         move_unit(self.unit, Movement::Hide);
     }
     pub(super) fn step_physics(&self) {
-        crate::units::pm::step_of_class_in(self.world_owner(), self.class, self.unit);
+        crate::units::pm::step_of_class_in(self.owner, self.class, self.unit);
     }
     pub(super) fn orbitals(&self) {
         crate::units::uc_rest::update_orbitals(&mut uc_body::game::Game::default(), self.unit);
     }
     pub(super) fn effects(&self) {
-        crate::units::uck_kinds::game::update_effects(self.world_owner(), self.class, self.unit);
+        crate::units::uck_kinds::game::update_effects(self.owner, self.class, self.unit);
     }
     pub(super) fn refresh_sound(&self) {
         uc_body::refresh_sound(&mut uc_body::game::Game::default(), self.class, self.unit);
@@ -498,9 +495,9 @@ mod tests {
         let owner_b: &dyn GameWorld = &world_b;
 
         let shot_a =
-            Shot { owner: Some(owner_a), capture: CaptureScope::default(), unit: a.shot_handle, class: a.class_handle };
+            Shot { owner: owner_a, capture: CaptureScope::default(), unit: a.shot_handle, class: a.class_handle };
         let shot_b =
-            Shot { owner: Some(owner_b), capture: CaptureScope::default(), unit: b.shot_handle, class: b.class_handle };
+            Shot { owner: owner_b, capture: CaptureScope::default(), unit: b.shot_handle, class: b.class_handle };
 
         assert_eq!(shot_a.flight().flight_time, 15);
         assert_eq!(shot_b.flight().flight_time, 35);
@@ -572,8 +569,8 @@ mod tests {
         let (nested_scope, nested_outer) = outer_scope.shot(true);
         assert!(!nested_outer);
         assert!(nested_scope != CaptureScope::default());
-        let nested_a = Shot { owner: Some(owner_a), capture: nested_scope, unit: a.shot_handle, class: a.class_handle };
-        let nested_b = Shot { owner: Some(owner_b), capture: nested_scope, unit: b.shot_handle, class: b.class_handle };
+        let nested_a = Shot { owner: owner_a, capture: nested_scope, unit: a.shot_handle, class: a.class_handle };
+        let nested_b = Shot { owner: owner_b, capture: nested_scope, unit: b.shot_handle, class: b.class_handle };
         nested_a.set_flight(77);
         assert_eq!(nested_a.flight().flight_time, 77);
         assert_eq!(nested_b.flight().flight_time, 35);

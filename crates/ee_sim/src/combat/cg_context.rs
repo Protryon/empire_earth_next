@@ -104,7 +104,7 @@ pub(super) fn notify_damage(owner: Option<&dyn GameWorld>, victim: u64) {
         crate::units::cls_status::DamageRoll::prepare(world, world.units().get_by_handle(victim)?)
     });
     if let Some(roll) = roll {
-        roll.apply();
+        roll.apply_for(owner);
     }
 }
 

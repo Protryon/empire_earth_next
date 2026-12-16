@@ -145,7 +145,7 @@ fn unit_damaged(u: u64) {
     })
     .expect("live effect unit");
     if let Some(roll) = roll {
-        roll.apply();
+        roll.apply_for(Some(effect_owner()));
     }
 }
 fn loading_saved_game() -> bool {

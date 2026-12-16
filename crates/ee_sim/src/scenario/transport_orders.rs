@@ -270,7 +270,13 @@ mod live {
             let lists = state.lists();
             let mut load = std::mem::take(&mut lists.load);
             let mut rejected = std::mem::take(&mut lists.rejected);
-            crate::units::ucn_noted::filter_loadable_list(class, &mut load, transport, &mut rejected);
+            crate::units::ucn_noted::filter_loadable_list(
+                self.scene.owner(),
+                class,
+                &mut load,
+                transport,
+                &mut rejected,
+            );
             let lists = self.ctx.run_state_mut().expect("effect run").lists();
             lists.load = load;
             lists.rejected = rejected;

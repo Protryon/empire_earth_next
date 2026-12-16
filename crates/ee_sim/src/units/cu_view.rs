@@ -37,10 +37,6 @@ impl U {
     fn player(self) -> u64 {
         LocalOwnership.live(self.0).owner
     }
-    /// `mObjectKind`
-    fn object_kind(self) -> u8 {
-        with_unit(self.0, |u| u.rts.mObjectKind.mValue).unwrap_or(0)
-    }
     /// `mPhysicalModel.frame`
     fn frame(self) -> u32 {
         with_unit(self.0, |u| u.physical_model.frame).unwrap_or(0)
@@ -179,23 +175,30 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::cls_condition::CondHost::location(self, unit)
     }
     fn goal_kind(&mut self, goal: u64) -> u8 {
-        crate::units::goal_obj::goal_kind_at(goal as usize)
+        self.owner.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize))
     }
     fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<crate::units::uai_cond::NearbySearch> {
-        crate::units::player_units::UnitQuery::Unit(unit)
-            .read(|world, unit| crate::units::uai_cond::NearbySearch::read(world, unit, goal))?
+        self.owner.inspect(|world| crate::units::uai_cond::NearbySearch::read(world, unit, goal))
     }
     fn goal_b1c(&mut self, goal: u64) -> bool {
-        crate::units::goal_obj::goal_b1c(goal)
+        self.owner.inspect(|w| crate::units::goal_obj::goal_b1c_in(w, goal))
     }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
-        crate::units::uu_body::find_target_near(&mut crate::units::uu_body::game::host(), unit, [x, y], radius)
+        crate::units::uu_body::find_target_near(
+            &mut crate::units::uu_body::game::Game::for_owner(self.owner, ()),
+            unit,
+            [x, y],
+            radius,
+        )
     }
     fn find_nearby_target(&mut self, unit: u64) -> u64 {
-        crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), unit)
+        crate::units::uu_body::find_nearby_target(
+            &mut crate::units::uu_body::game::Game::for_owner(self.owner, ()),
+            unit,
+        )
     }
     fn goal_state(&mut self, unit: u64) -> u64 {
-        with_unit(unit, |u| u.complex.mGoalState.map_or(0, GoalId::to_raw)).unwrap_or(0)
+        rec::with_unit_in(self.owner, unit, |u| u.complex.mGoalState.map_or(0, GoalId::to_raw)).unwrap_or(0)
     }
     fn obstacle_state(&mut self, unit: u64) -> crate::units::uai_cond::ObstacleState {
         use crate::units::uai_cond::ObstacleState;
@@ -204,32 +207,35 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         ObstacleState::Waiting { goal, random }
     }
     fn is_land_building(&mut self, target: u64) -> bool {
-        crate::units::cls_dispatch::class_is_land_building(crate::units::uai_fwd_view::class_of(target))
+        crate::units::cls_dispatch::class_is_land_building(crate::units::cu_fwd_view::class_for(self.owner, target))
     }
     fn attack_of(&mut self, target: u64) -> f32 {
-        crate::units::cu_records::FloatField::Attack.live(target)
+        crate::units::cu_records::FloatField::Attack.live_in(self.owner, target)
     }
     fn category(&mut self, unit: u64) -> u32 {
-        rec::with_unit_class(unit, |_, cls| cls.fields.mCategory).unwrap_or(0)
+        rec::with_unit_and_class_in(self.owner, unit, |_, _, cls| cls.map_or(0, |c| c.fields.mCategory)).unwrap_or(0)
     }
     fn as_complex(&mut self, target: u64) -> u64 {
-        if target != 0 && U(target).object_kind() == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if target != 0
+            && rec::with_unit_in(self.owner, target, |u| u.rts.mObjectKind.mValue).unwrap_or(0)
+                == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+        {
             target
         } else {
             0
         }
     }
     fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
-        crate::units::uai_fwd_view::new_attack(unit, target, false) as u64
+        crate::units::goal_calls::attack_in(self.owner, false, unit, target, false)
     }
     fn set_goal(&mut self, unit: u64, goal: u64, keep: bool) {
-        crate::units::goals::ee_units_unit_set_goal(unit, goal, keep, 0);
+        crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
     }
     fn notice_foreign(&mut self, unit: u64, target: u64) {
-        crate::units::uai_fwd_view::notice_foreign(crate::units::cu_fwd_view::owner(unit), target);
+        crate::units::uai_fwd_view::notice_foreign(LocalOwnership.live_in(self.owner, unit).owner, target);
     }
     fn restart_search(&mut self, unit: u64) {
-        crate::units::step::UnitStep::live(unit, |mut step| {
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |mut step| {
             step.change(crate::units::cu_records::Change::RestartSearch)
         });
     }
@@ -237,7 +243,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, point)
     }
     fn owner_state(&mut self, unit: u64) -> crate::units::uai_cond::OwnerState {
-        crate::units::uai_cond::ReadOwner.live(unit)
+        crate::units::uai_cond::ReadOwner.live_in(self.owner, unit)
     }
     fn default_response_range(&mut self) -> f32 {
         ee_data::tables::cp_behavior(48).mFloatValue
@@ -246,12 +252,12 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         rec::MapSource::terrain(0).read(|_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
     }
     fn in_space(&mut self, unit: u64) -> bool {
-        Query::InSpace.live(unit) != 0
+        Query::InSpace.live_in(self.owner, unit) != 0
     }
     fn stray(&mut self, unit: u64) -> bool {
-        let Some((m, tx, ty, height)) =
-            with_unit(unit, |u| (u.physical_model.location.m, u.rts.mTileX, u.rts.mTileY, u.complex.mHeight))
-        else {
+        let Some((m, tx, ty, height)) = rec::with_unit_in(self.owner, unit, |u| {
+            (u.physical_model.location.m, u.rts.mTileX, u.rts.mTileY, u.complex.mHeight)
+        }) else {
             return false;
         };
         let pt = ee_base::math::types::Ge3DPoint { x: tx as f32 + 0.5, y: ty as f32 + 0.5, z: height };
@@ -262,7 +268,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         dist > max
     }
     fn motion(&mut self, unit: u64) -> crate::units::uai_cond::Motion {
-        rec::with_unit_and_class(unit, |_, u, cls| crate::units::uai_cond::Motion {
+        rec::with_unit_and_class_in(self.owner, unit, |_, u, cls| crate::units::uai_cond::Motion {
             melee: cls.is_some_and(|c| c.fields.mIsMelee),
             category: cls.map_or(0, |c| c.fields.mCategory),
             velocity: u.complex.mVelocity,
@@ -271,23 +277,26 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         .unwrap_or_default()
     }
     fn clear_collision_count(&mut self, unit: u64) {
-        use crate::units::eu_more::UnitRecords;
-        crate::units::eu_more::Game.records(|w| UnitEdit::ClearCollisionCount.apply_in(w, unit));
+        self.owner.update(|w| UnitEdit::ClearCollisionCount.apply_in(w, unit));
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         crate::terrain::ground::project(0, point)[2]
     }
     fn has_queued_build(&mut self, unit: u64) -> bool {
-        with_unit(unit, |u| !u.complex.mCitizenBuildQueue.is_empty()).unwrap_or(false)
+        rec::with_unit_in(self.owner, unit, |u| !u.complex.mCitizenBuildQueue.is_empty()).unwrap_or(false)
     }
     fn pop_build_target(&mut self, unit: u64) -> u64 {
-        crate::units::cu_world::pop_build_target(&mut crate::units::cu_body::game::Game::default(), unit)
+        crate::units::cu_world::pop_build_target(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit)
     }
     fn new_build_repair(&mut self, unit: u64, site: u64) -> u64 {
-        crate::units::goal_calls::build(true, crate::units::cu_fwd_view::owner(unit), site)
+        crate::units::goal_calls::build_in(self.owner, true, LocalOwnership.live_in(self.owner, unit).owner, site)
     }
     fn start_action(&mut self, unit: u64, action: i32) {
-        crate::units::uai_fwd_view::start_action(unit, i64::from(action));
+        crate::units::cu_body::start_action(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            unit,
+            i64::from(action),
+        );
     }
     fn select_to_release(&mut self, unit: u64, class: u64) -> bool {
         crate::units::ucn_noted::ee_units_ucn_select_to_release(class, unit)
@@ -296,16 +305,16 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::uc_rest::game::erupt_volcano(class, unit)
     }
     fn has_sunk(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::uck_dispatch::game::has_sunk(class, unit)
+        crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit)
     }
     fn enemies_near(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_gate_near(class, unit, false)
+        crate::units::ucn_noted::ee_units_ucn_gate_near(self.owner, class, unit, false)
     }
     fn passer_near(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_gate_near(class, unit, true)
+        crate::units::ucn_noted::ee_units_ucn_gate_near(self.owner, class, unit, true)
     }
     fn traffic_queue_length(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit_and_class(unit, |world, airport, class| {
+        crate::units::rec::with_unit_and_class_in(self.owner, unit, |world, airport, class| {
             let id = atc::controller(world, airport, i64::from(class?.fields.mAirTrafficType))?;
             Some(world.atcs().get(id).expect("live AtcId").queue_length(unit))
         })
@@ -313,24 +322,27 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         .unwrap_or_default()
     }
     fn exiting_id(&mut self, unit: u64) -> Option<u32> {
-        let id = with_unit(unit, |u| u.complex.mExitingUnitID).unwrap_or(0);
+        let id = rec::with_unit_in(self.owner, unit, |u| u.complex.mExitingUnitID).unwrap_or(0);
         (id != -1).then_some(id as u32)
     }
     fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
-        crate::units::uai_fwd_view::find_passenger(unit, id)
+        crate::units::cu_world::find_passenger(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            unit,
+            i64::from(id),
+        )
     }
     fn clearance(&mut self, cargo: u64) -> bool {
-        with_unit(cargo, |u| u.complex.mIsClearanceGranted).unwrap_or(false)
+        rec::with_unit_in(self.owner, cargo, |u| u.complex.mIsClearanceGranted).unwrap_or(false)
     }
     fn clear_exiting(&mut self, unit: u64) {
-        use crate::units::eu_more::UnitRecords;
-        crate::units::eu_more::Game.records(|w| UnitEdit::ExitingUnit(-1).apply_in(w, unit));
+        self.owner.update(|w| UnitEdit::ExitingUnit(-1).apply_in(w, unit));
     }
     fn world_unit(&mut self, id: u32) -> u64 {
-        crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default()
+        self.owner.inspect(|w| crate::units::player_units::UnitQuery::WorldId(id).resolve(w)).unwrap_or_default()
     }
     fn complex_of(&mut self, target: u64) -> u64 {
-        U(target).complex().0
+        self.owner.inspect(|w| rec::complex_handle_in(w, target))
     }
     fn remove_plane(&mut self, unit: u64, plane: u64) {
         if let Some(c) = traffic_for(unit, None) {
@@ -357,7 +369,9 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         }
         let (links, kept) = Strongest.live_in(self.world_owner(), unit);
         links.replace_affecting(&kept);
-        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| step.change(Change::Field(Field::ReplaceAffecting(kept))));
+        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
+            step.change(Change::Field(Field::ReplaceAffecting(kept)))
+        });
     }
     fn release_container(&mut self, unit: u64) {
         let target = crate::units::cu_records::Query::Container.live_in(self.world_owner(), unit) as u64;

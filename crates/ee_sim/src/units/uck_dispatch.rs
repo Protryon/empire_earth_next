@@ -292,11 +292,15 @@ pub mod game {
         crate::units::unit_geom::with_unit(first, |u| u.command_type() != ACTION_CLOSED).unwrap_or(true)
     }
 
-    pub(crate) fn has_sunk(class: u64, unit: u64) -> bool {
+    pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
         use crate::units::kinds::{EE_CLASS_KIND_NAVAL_BUILDING, EE_CLASS_KIND_SPACE_BUILDING};
-        let kinds = kinds(class);
+        let kinds = owner.inspect(|world| {
+            crate::units::rec::ClassRef::Handle(class)
+                .resolve(world)
+                .map_or(0, |c| crate::units::kinds::class_kinds_of(c.fields.mCategory))
+        });
         if kinds & EE_CLASS_KIND_NAVAL_BUILDING != 0 {
-            crate::units::cls_host::has_sunk(unit)
+            crate::units::cls_host::has_sunk(owner, unit)
         } else {
             kinds & EE_CLASS_KIND_SPACE_BUILDING != 0
         }

@@ -81,13 +81,13 @@ impl<'a> ClsGame<'a> {
 }
 
 /// The naval building's `HasSunk` (the dock): the trigger's sunk test ([`cond::sunk`]) over the same statements.
-pub(crate) fn has_sunk(unit: u64) -> bool {
-    cond::sunk(&mut ClsGame::new(&crate::astar::world_view::RegisteredWorld), unit)
+pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+    cond::sunk(&mut ClsGame::new(owner), unit)
 }
 
 impl TrHost for ClsGame<'_> {
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
-        crate::units::uu_cases::read_records(|v| {
+        crate::units::uu_cases::read_records_in(self.owner, |v| {
             let tile = crate::units::rec::unit_in(v.0, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
             (tile, crate::units::uu_line::CombatCapture::new(&v.0.shared.recording))
         })
@@ -161,7 +161,7 @@ impl TrHost for ClsGame<'_> {
     }
     fn blocked(&mut self, player: u64, unit_type: u32, tile: u64) -> bool {
         // EEGetBlockingUnits' answer (ee_units_uu_tile_units_standing's, its note included)
-        crate::units::uu_ffi::tile_units_standing(player, unit_type as i32, tile, false, 2).0
+        crate::units::uu_ffi::tile_units_standing_in(self.owner, (player, tile), (unit_type as i32, 2), false).0
     }
     fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
         self.queries.line_blocked(x1, y1, x2, y2)
@@ -223,13 +223,15 @@ impl TrHost for ClsGame<'_> {
             .unwrap_or_default()
     }
     fn waypoints(&mut self, unit: u64) -> i32 {
-        waypoints::with_list(unit, |l| l.len()).unwrap_or(0) as i32
+        rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref().map_or(0, |l| l.len())).unwrap_or(0) as i32
     }
     fn next_waypoint(&mut self, unit: u64) -> Ge3DPoint {
         self.next_flight_point(unit).unwrap_or_default()
     }
     fn queue_goals(&mut self, unit: u64, index: i32) -> i32 {
-        crate::units::goals::queue_len(unit, index as u32 as usize).unwrap_or(0) as i32
+        self.owner
+            .inspect(|world| crate::units::goals::with_queue_in(world, unit, index as u32 as usize, |q| q.len()))
+            .unwrap_or(0) as i32
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
         self.queries.goal_kind(unit)
@@ -314,7 +316,7 @@ impl FlightHost for ClsGame<'_> {
             .unwrap_or_default()
     }
     fn waypoints(&mut self, unit: u64) -> i32 {
-        waypoints::with_list(unit, |l| l.len()).unwrap_or(0) as i32
+        rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref().map_or(0, |l| l.len())).unwrap_or(0) as i32
     }
     fn next_waypoint(&mut self, unit: u64) -> Ge3DPoint {
         self.next_flight_point(unit).unwrap_or_default()
@@ -410,7 +412,7 @@ impl BuildingHost for ClsGame<'_> {
     }
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64> {
         // EEGetUnitsNear (ee_units_uu_units_near's units)
-        crate::units::uu_ffi::units_near(point, radius)
+        crate::units::uu_ffi::units_near_in(self.owner, point, radius)
     }
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         self.queries.enemy(player, other_id)
@@ -422,7 +424,7 @@ impl BuildingHost for ClsGame<'_> {
 
 impl ConditionHost for ClsGame<'_> {
     fn next_flight_point(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        waypoints::with_list(unit, |l| l.front().map(|w| point(w.location))).flatten()
+        rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref()?.front().map(|w| point(w.location))).flatten()
     }
     fn position(&mut self, unit: u64) -> Ge3DPoint {
         let p = self.queries.position(unit);
@@ -475,8 +477,8 @@ impl ConditionHost for ClsGame<'_> {
 }
 
 /// The game host and a class object's record.
-fn game(class: u64) -> (ClsGame<'static>, Cls) {
-    let mut h = ClsGame::new(&crate::astar::world_view::RegisteredWorld);
+fn game(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> (ClsGame<'_>, Cls) {
+    let mut h = ClsGame::new(owner);
     let fields = TrHost::class(&mut h, class);
     (h, Cls(fields))
 }
@@ -484,19 +486,31 @@ fn game(class: u64) -> (ClsGame<'static>, Cls) {
 /// A `U2DPoint<long>`.
 ///
 /// `EEUnitClass::CanUnloadAt`.
-pub fn ee_units_tr_can_unload_at(class: u64, transport: u64, x: i32, y: i32) -> bool {
-    let (mut h, cls) = game(class);
+pub fn ee_units_tr_can_unload_at(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    transport: u64,
+    x: i32,
+    y: i32,
+) -> bool {
+    let (mut h, cls) = game(owner, class);
     tr::can_unload_at(&mut h, cls, transport, x, y)
 }
 
 /// `EEUnitClass::CanLoad`.
-pub fn ee_units_tr_can_load(class: u64, transport: u64, unit: u64) -> bool {
-    let (mut h, cls) = game(class);
+pub fn ee_units_tr_can_load(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    transport: u64,
+    unit: u64,
+) -> bool {
+    let (mut h, cls) = game(owner, class);
     tr::can_load(&mut h, cls, transport, unit)
 }
 
 /// `EEUnitClass::CanUnloadNear` (`tiles`: the unload, first cargo and destination tiles).
 pub fn ee_units_tr_can_unload_near(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     transport: u64,
     cargo: u64,
@@ -504,24 +518,26 @@ pub fn ee_units_tr_can_unload_near(
     first: [i32; 2],
     destination: [i32; 2],
 ) -> bool {
-    let (mut h, cls) = game(class);
+    let (mut h, cls) = game(owner, class);
     tr::can_unload_near(&mut h, cls, transport, cargo, unload, first, destination)
 }
 
 /// `EEUnitClass::FindRendezvousTiles`.
 pub fn ee_units_tr_rendezvous_tiles(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     units: &[u64],
     transport: u64,
     out_transport: &mut [i32; 2],
     out_unit: &mut [i32; 2],
 ) {
-    let (mut h, cls) = game(class);
+    let (mut h, cls) = game(owner, class);
     tr::rendezvous_tiles(&mut h, cls, units, transport, out_transport, out_unit);
 }
 
 /// `EEUnitClass::FindUnloadTiles`.
 pub fn ee_units_tr_unload_tiles(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     transport: u64,
     destination: [i32; 2],
@@ -529,7 +545,7 @@ pub fn ee_units_tr_unload_tiles(
     out_first: &mut [i32; 2],
     out_tile: &mut [i32; 2],
 ) {
-    let (mut h, cls) = game(class);
+    let (mut h, cls) = game(owner, class);
     let mut out = [*out_unload, *out_first, *out_tile];
     if tr::unload_tiles(&mut h, cls, transport, destination, &mut out) {
         *out_unload = out[0];
@@ -539,14 +555,20 @@ pub fn ee_units_tr_unload_tiles(
 }
 
 /// `FilterLoadable` over Rust lists.
-pub fn tr_filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, rejected: &mut Vec<u64>) {
-    let (mut h, cls) = game(class);
+pub fn tr_filter_loadable_list(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    units: &mut Vec<u64>,
+    transport: u64,
+    rejected: &mut Vec<u64>,
+) {
+    let (mut h, cls) = game(owner, class);
     tr::filter_loadable(&mut h, cls, units, transport, rejected);
 }
 
 /// `EEUnitClass::HasArrived` of the naval transport.
-pub fn ee_units_tr_naval_has_arrived(unit: u64, value: f32) -> bool {
-    let mut h = ClsGame::new(&crate::astar::world_view::RegisteredWorld);
+pub fn ee_units_tr_naval_has_arrived(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, value: f32) -> bool {
+    let mut h = ClsGame::new(owner);
     tr::naval_has_arrived(&mut h, unit, value)
 }
 
@@ -620,8 +642,8 @@ pub fn tiles_level(tiles: &[Tile]) -> bool {
 }
 
 /// The gate's `AreEnemiesNear` (`passers` false) or `IsPasserNear`.
-pub fn ee_units_cls_gate_near(unit: u64, passers: bool) -> bool {
-    let mut h = ClsGame::new(&crate::astar::world_view::RegisteredWorld);
+pub fn ee_units_cls_gate_near(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, passers: bool) -> bool {
+    let mut h = ClsGame::new(owner);
     if passers {
         bld::passer_near(&mut h, unit)
     } else {
@@ -683,7 +705,8 @@ impl CondHost for ClsGame<'_> {
         crate::units::waypoints::waypoint_step(unit, check)
     }
     fn waypoints(&mut self, unit: u64) -> usize {
-        crate::units::waypoints::with_list(unit, |l| l.len()).unwrap_or(0)
+        crate::units::rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref().map_or(0, |l| l.len()))
+            .unwrap_or(0)
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::units::u12a_small::is_in_reach(
