@@ -245,8 +245,12 @@ fn a_jpeg_saves_a_16_bit_surface() {
     assert_eq!((file.opens, file.closes), (1, 1));
     let picture = jpeg::decode(&mut jpeg::SliceInput { data: &file.written, pos: 0 }).unwrap();
     assert_eq!((picture.width, picture.height, picture.comps), (8, 8, 3));
+    // every pixel within the encoding's error of the surface's colour as its rows unpack it
+    let mut want = [0u8; 3];
+    ee_ge_surf_row_out(surface.format, 16, &surface.pixels[..2], 1, EeGeSurfRow::Rgb, &mut want);
+    assert!(want.iter().any(|&c| c > 200), "{want:?}");
     for rgb in picture.rows.chunks_exact(3) {
-        assert!(close_to(rgb[0], 0xf8, 8) && close_to(rgb[1], 0, 8) && close_to(rgb[2], 0, 8), "{rgb:?}");
+        assert!(rgb.iter().zip(want).all(|(&got, want)| close_to(got, want, 8)), "{rgb:?} for {want:?}");
     }
 }
 
