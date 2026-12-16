@@ -2,7 +2,8 @@
 //! and the deferred stop/start pair without holding the mixer lock between calls.
 //! The toolkit replay uses the same decisions with a recording host.
 
-use super::{managerobj as sound, objects};
+use super::managerobj::{Node, SoundManagerId};
+use super::objects;
 
 /// A sound node handle. Zero means no playing instance.
 pub type Instance = usize;
@@ -180,7 +181,7 @@ impl Default for State {
 }
 
 struct Playback<'a> {
-    manager: usize,
+    manager: SoundManagerId,
     state: &'a mut State,
 }
 
@@ -230,37 +231,41 @@ impl MusicHost for Playback<'_> {
         self.state.instance = i
     }
     fn reference(&mut self, i: Instance) {
-        objects::ee_sound_node_reference(i)
+        objects::node_reference(i)
     }
     fn dereference(&mut self, i: Instance) {
-        objects::ee_sound_node_dereference(i)
+        objects::node_dereference(i)
     }
     fn stop(&mut self, i: Instance) {
-        sound::ee_sound_manager_stop_node(self.manager, i, false);
+        if let Some(n) = Node::from_raw(i) {
+            self.manager.stop_node(n, false);
+        }
     }
     fn unload(&mut self, id: i32) {
-        sound::ee_sound_manager_unload(self.manager, id as u32);
+        let _ = self.manager.unload(id as u32);
     }
     fn load(&mut self, name: &[u8]) -> i32 {
-        sound::ee_sound_manager_load(self.manager, name, 0, 1) as i32
+        self.manager.load(name, 0, 1).map_or(-1, |id| id as i32)
     }
     fn play(&mut self, id: i32, volume: f32) -> Instance {
-        sound::ee_sound_manager_play_node(self.manager, id as u32, volume, 0.0, 1.0, true)
+        self.manager.play_node(id as u32, volume, 0.0, 1.0, true).map_or(0, |n| n.0)
     }
     fn set_parameters(&mut self, i: Instance, volume: f32) {
-        sound::ee_sound_manager_node_set_parameters(self.manager, i, volume, 0.0, 1.0);
+        if let Some(n) = Node::from_raw(i) {
+            let _ = self.manager.node_set_parameters(n, volume, 0.0, 1.0);
+        }
     }
     // The manager already holds the music mutex for the entire operation.
     fn lock(&mut self) {}
     fn unlock(&mut self) {}
 }
 
-fn with_playback(manager: usize, f: impl FnOnce(&mut Playback<'_>)) {
-    sound::with_menu_music(manager, |state| f(&mut Playback { manager, state }));
+fn with_playback(manager: SoundManagerId, f: impl FnOnce(&mut Playback<'_>)) {
+    manager.with_menu_music(|state| f(&mut Playback { manager, state }));
 }
 
 /// Empty names leave playback alone. The database value `none` requests silence.
-pub fn select(manager: usize, name: &[u8]) {
+pub fn select(manager: SoundManagerId, name: &[u8]) {
     match name {
         b"" => {}
         b"none" => with_playback(manager, |h| stop_music(h)),
@@ -269,17 +274,17 @@ pub fn select(manager: usize, name: &[u8]) {
     }
 }
 
-pub fn set_volume(manager: usize, volume: f32) {
+pub fn set_volume(manager: SoundManagerId, volume: f32) {
     with_playback(manager, |h| set_music_volume(h, volume));
 }
 
 /// Apply the queued changes after screen events complete.
-pub fn update(manager: usize) {
+pub fn update(manager: SoundManagerId) {
     with_playback(manager, |h| update_music(h));
 }
 
 /// End a UI session before the sound manager tears down its samples.
-pub fn release(manager: usize) {
+pub fn release(manager: SoundManagerId) {
     with_playback(manager, |h| {
         remove_and_stop_sound_instance(h);
         *h.state = State::default();

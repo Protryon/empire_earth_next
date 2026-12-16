@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use super::place_host::{
     corner_tiles_all, distance_squared, distance_to, shuffle, square_block_ring_all, within, EeCpUnitInfo, PlaceHost,
-    Rect, RectFilter, Tile, CP_NO_TILE,
+    Rect, RectFilter, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
 
@@ -141,8 +141,8 @@ impl PlaceHost for Fake {
     fn range(&mut self, class: i32) -> f32 {
         self.ranges.iter().find(|r| r.0 == class).map_or(4.0, |r| r.1)
     }
-    fn tech_kind(&mut self, _id: i32) -> Option<i32> {
-        None
+    fn wonders(&mut self) -> Vec<u64> {
+        Vec::new()
     }
     fn has_pathfinding(&mut self) -> bool {
         false
@@ -167,7 +167,7 @@ impl PlaceHost for Fake {
     fn nature_units(&mut self) -> Option<Vec<u64>> {
         Some((1..=self.units.len() as u64).filter(|u| !self.own.contains(u)).collect())
     }
-    fn towns(&mut self) -> Vec<Option<(u16, Tile)>> {
+    fn town_continents(&mut self, _from: Tile) -> Vec<(u64, Tile)> {
         Vec::new()
     }
     fn centers(&mut self) -> Vec<u64> {
@@ -212,8 +212,17 @@ impl PlaceHost for Fake {
     fn resolve(&mut self, id: u32) -> u64 {
         self.units.iter().position(|u| u.id == id).map_or(0, |i| i as u64 + 1)
     }
-    fn world_unit(&mut self, id: u32) -> u64 {
+    fn restored_member(&mut self, id: u32) -> u64 {
         self.resolve(id)
+    }
+    fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)> {
+        ids.iter()
+            .filter_map(|&id| {
+                let handle = self.resolve(id as u32);
+                let u = self.unit(handle);
+                (u.valid != 0 && u.has_tile != 0).then_some((u.tile, u.tile_size))
+            })
+            .collect()
     }
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
         if unit == 0 {
@@ -243,8 +252,8 @@ impl PlaceHost for Fake {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         border_passes(tiles, site, |t| self.can_stand(builder, t))
     }
-    fn class_technology(&mut self, _class: i32) -> i32 {
-        0
+    fn site_class(&mut self, class: i32) -> Option<(i32, Option<i32>)> {
+        self.class_exists(class).then(|| (self.class_tile_size(class), None))
     }
     fn map_flags(&mut self) -> Option<u32> {
         Some(0)
@@ -258,26 +267,15 @@ impl PlaceHost for Fake {
     fn is_edge(&mut self, _t: Tile) -> bool {
         false
     }
-    fn largest_continent(&mut self, _kind: i32) -> i32 {
-        2
-    }
-    fn continent_from_id(&mut self, id: u16) -> u64 {
-        id as u64
-    }
-    fn continent_by_id(&mut self, id: u16) -> u64 {
-        id as u64
-    }
     fn continent_at(&mut self, t: Tile) -> u64 {
         self.tile_continent(t) as u64
     }
-    fn continent_id(&mut self, continent: u64) -> u16 {
-        continent as u16
-    }
-    fn continent_flag(&mut self, _a: u16, _b: u16) -> bool {
-        true
-    }
-    fn shore_next_to(&mut self, _continent: u64, _id: u16, tiles: &mut Vec<Tile>) {
-        tiles.extend(self.shore_tiles(2));
+    fn site_shore(&mut self, center: Tile, _kind: i32) -> SiteShore {
+        if self.continent_at(center) == 0 {
+            SiteShore::MissingTown
+        } else {
+            SiteShore::Adjacent(self.shore_tiles(2))
+        }
     }
     fn shore_tiles(&mut self, _continent: u64) -> Vec<Tile> {
         // the water tiles with a land neighbour, top row first
@@ -297,9 +295,6 @@ impl PlaceHost for Fake {
         }
         out
     }
-    fn hull_center(&mut self, _area: u64, _choke: bool) -> Tile {
-        [0, 0]
-    }
     fn are_connected(&mut self, a: u64, b: u64, _flags: i32) -> bool {
         a == b
     }
@@ -314,9 +309,6 @@ impl PlaceHost for Fake {
         let t = self.unit(unit).tile;
         self.tile_continent(t)
     }
-    fn continent_id_at(&mut self, t: Tile) -> u16 {
-        self.tile_continent(t)
-    }
     fn choke_at(&mut self, _t: Tile) -> bool {
         false
     }
@@ -329,14 +321,11 @@ impl PlaceHost for Fake {
     fn unit_path_area(&mut self, unit: u64) -> u64 {
         self.unit_continent(unit) as u64
     }
-    fn choke_points(&mut self, _id: u16) -> Vec<u64> {
+    fn tower_chokes(&mut self, _town: Tile) -> Vec<u64> {
         Vec::new()
     }
-    fn hull_bounds(&mut self, _area: u64) -> Rect {
-        Rect::default()
-    }
-    fn choke_point_tiles(&mut self, _choke: u64, tiles: &mut Vec<Tile>) {
-        tiles.clear();
+    fn open_choke_tiles(&mut self, _choke: u64, _class: i32, _units: &mut Vec<u64>) -> Vec<Tile> {
+        unreachable!()
     }
     fn block_takes(&mut self, _unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
         for tx in x..x + w {

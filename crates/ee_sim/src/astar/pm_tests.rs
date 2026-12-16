@@ -49,6 +49,7 @@ pub(in crate::astar) struct Fake {
     time: i64,
     waypoints: Vec<EePathPoint>,
     short_done: bool,
+    load_graph_ok: bool,
     cancel_on: Option<(Event, u64)>,
 }
 
@@ -286,11 +287,26 @@ fn dump_lines() {
     let mut m = PathManager::default();
     m.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), false, -1, false, 0, false);
     m.pending.push(Pending { unit: 9, x: 3, y: 4 });
-    let s = m.dump(&mut host);
+    let mut world = crate::World::new();
+    let mut live = Box::new(crate::world::Unit::new(true));
+    live.rts.mUnitID = 7;
+    let (_, handle) = world.units_mut().insert(live, false);
+    world.unit_ids.register(7, handle as usize);
+    let mut search = crate::astar::path_search::PathSearch::new(false, 1, 0);
+    search.m.steps = 2;
+    search.m.found = true;
+    let n = m.paths[0];
+    m.node_mut(n).path_machine = world.tile_searches.insert(search);
+    install(&mut world, unexpected_tile);
+    let cell = TestOwner(Mutex::new(world));
+    with_manager(&cell, |manager, _| *manager = m).unwrap();
+    let detail = dump_text(&cell, PathDump::OutOfSynch);
+    assert!(detail.contains("Path for Unit: 7 to (5,6) has been queued 1 time."));
+    let s = dump_text(&cell, PathDump::Sim);
     assert_eq!(
         s,
         "PATHS 1: u7@5,6/p1/s2/f1\nAUTOPATHS 0:\nPENDING 1: u9@3,4\nPATHMANAGER history=1 regions=0 prunehistory=0 \
-         pruneregions=0 nextrequest=0 nextregion=0 updating=0\n"
+         pruneregions=0 nextrequest=0 nextregion=0 updating=0\nBOUNDED 0 bytes=0 hash=811c9dc5\n"
     );
 }
 
@@ -367,6 +383,49 @@ fn loaded_searches_go_first() {
     assert_eq!(m.paths.len(), 2);
     assert_eq!(m.node(m.paths[0]).unit, 2);
     assert_eq!(m.node(m.paths[0]).tile, (7, 7));
+}
+
+#[test]
+fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_order() {
+    let mut host = Fake::new(3, 1);
+    host.load_graph_ok = true;
+    let owner = host.owner.clone();
+    let mut manager = PathManager::default();
+    let got: Arc<Mutex<Vec<(i64, u64)>>> = Arc::default();
+    for id in [7, 3, 1] {
+        let got = got.clone();
+        request::await_request(
+            owner.as_ref(),
+            id,
+            Box::new(move |owner, h| {
+                if h != 0 {
+                    assert_eq!(request::references(owner, h), Some(2));
+                }
+                got.lock().unwrap().push((id, h));
+            }),
+        );
+    }
+    for (id, count) in [(3, 9), (7, 10)] {
+        let request = request::new(owner.as_ref(), id, 0, [1, 2], [3, 4], &[false; 17]);
+        let mut search = SavedGraph {
+            unit: -1,
+            request_object: request,
+            request: Some(request::record(owner.as_ref(), request)),
+            ..Default::default()
+        };
+        search.g.goal[14..].fill(-1);
+        search.g.machine[7] = count;
+        manager.loaded_graphs.push(search);
+    }
+    let stale = manager.loaded_graphs[0].request_object;
+    let live = manager.loaded_graphs[1].request_object;
+    manager.resolve_graphs(owner.as_ref(), &mut host);
+    assert_eq!(*got.lock().unwrap(), vec![(7, live), (1, 0), (3, 0)]);
+    assert_eq!(request::references(owner.as_ref(), stale), None);
+    assert_eq!(manager.auto_paths.len(), 1);
+    manager.reset(&mut host);
+    assert_eq!(request::references(owner.as_ref(), live), Some(1));
+    request::dereference(owner.as_ref(), live);
 }
 
 #[test]
@@ -555,7 +614,7 @@ fn bounded_searches_use_the_manager_session_recording() {
     let owner: &dyn GameWorld = cell.as_ref();
     let recording = owner.inspect(|world| world.shared.recording.clone());
     let unrelated = crate::World::new();
-    with_path_host(owner, |services| {
+    with_path_host(owner, |services, _| {
         assert!(std::sync::Arc::ptr_eq(&recording, &services.recording));
         assert!(!std::sync::Arc::ptr_eq(&unrelated.shared.recording, &services.recording));
     })
@@ -729,9 +788,12 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         1
     }
-    fn path_type(&mut self, _: u64) -> i64 {
+    fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest> {
         self.calls += 1;
-        1
+        if graph != GraphAttempt::Skipped && unit != 0 && !self.waypoints.is_empty() {
+            return None;
+        }
+        Some(TileRequest { to, kind: 1, record_history: true })
     }
     fn path_budget(&mut self, _: u64, _: Tile, _: Tile) -> i32 {
         self.calls += 1;
@@ -740,10 +802,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
     fn waypoints(&mut self, _: u64) -> Vec<EePathPoint> {
         self.calls += 1;
         self.waypoints.clone()
-    }
-    fn goal_tile(&mut self, _: u64) -> Option<Tile> {
-        self.calls += 1;
-        None
     }
     fn drop_path(&mut self, _: u64) {
         self.calls += 1;
@@ -767,10 +825,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         self.pending.push(unit);
         ((0, 0), false)
-    }
-    fn count_request(&mut self, _: u64) -> bool {
-        self.calls += 1;
-        true
     }
     fn path_done(&mut self, _: u64) {
         self.calls += 1;
@@ -910,6 +964,6 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         _: &[u8],
     ) -> bool {
         self.calls += 1;
-        false
+        self.load_graph_ok
     }
 }

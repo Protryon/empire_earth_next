@@ -9,7 +9,7 @@
 //! The hooks note the capture's events as `EEAIAStarHooks` did, and `run` writes the ASRN record.
 
 use crate::astar::continent_grid::EePoint;
-use crate::astar::ffi::{view, CView, EeAStarNodeView, EeAStarViewCallbacks};
+use crate::astar::ffi::{view, EeAStarNodeView};
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::modifier_obj;
 use crate::astar::path_goals::{self, EeAStarPathGoal};
@@ -19,6 +19,7 @@ use crate::astar::pm::SearchSession;
 use crate::astar::pm::*;
 use crate::astar::search_note::*;
 use crate::astar::storage::{AStarRect, GridKind, List, Storage, StorageKind, NIL};
+use crate::astar::world_view::{EeAStarWorldView, SearchView};
 use crate::world::game_hooks::GameWorld;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -91,8 +92,8 @@ impl EeAStarPathGoalRec {
 pub trait TileWorld: SearchSession {
     fn map(&self) -> u64;
     fn map_size(&self, map: u64) -> i32;
-    fn new_view(&mut self, map: u64) -> EeAStarViewCallbacks;
-    fn release_view(&mut self, _view: EeAStarViewCallbacks) {}
+    fn new_view(&mut self, map: u64) -> EeAStarWorldView;
+    fn release_view(&mut self, _view: EeAStarWorldView) {}
     fn reference(&mut self, unit: u64, add: bool);
     fn goal_unit(&self, unit: u64) -> (u16, bool);
     fn unit_tiles(&self, unit: u64) -> Vec<EePoint>;
@@ -128,8 +129,8 @@ pub struct PathSearch {
     /// `mBlockedTiles`, `mUnitTiles`
     blocked: Vec<EePoint>,
     unit_tiles: Vec<EePoint>,
-    /// the goal's view (`mView`, on the goal's map): the view callbacks
-    view_cb: Option<EeAStarViewCallbacks>,
+    /// the goal's view (`mView`, on the goal's map): retained across search steps
+    search_view: Option<EeAStarWorldView>,
 }
 
 /// The goal and the machine's members as the machine sees them (`EEAIAStarHooks`), with the C++'s notes.
@@ -138,7 +139,7 @@ struct PathHost<'a> {
     m: &'a mut MachineState,
     goal: &'a modifier_obj::GoalRef,
     bounded_modifier: Option<&'a modifier_obj::Modifier>,
-    view: CView<'a>,
+    view: SearchView<'a>,
 }
 
 impl PathHost<'_> {
@@ -170,12 +171,12 @@ impl Host for PathHost<'_> {
     fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool {
         let s = self.goal_state();
         let result = path_goals::accept_tile(&s, &mut self.view, x, y, flag);
-        self.view.notes().flag(EV_ACCEPT, [x, y, i32::from(flag), 0, 0], result)
+        self.view.notes.flag(EV_ACCEPT, [x, y, i32::from(flag), 0, 0], result)
     }
     fn get_cost(&mut self, from_x: i32, from_y: i32, x: i32, y: i32, parent: Option<(i32, i32)>) -> i32 {
         let s = self.goal_state();
         let cost = path_goals::get_cost(&s, &mut self.view, from_x, from_y, x, y, parent);
-        self.view.notes().answer(EV_COST, [from_x, from_y, x, y, 0], cost)
+        self.view.notes.answer(EV_COST, [from_x, from_y, x, y, 0], cost)
     }
     fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
         // EEAIAStarPathfindingGoalBase::Estimate: the Manhattan distance times 10
@@ -184,7 +185,7 @@ impl Host for PathHost<'_> {
             .wrapping_abs()
             .wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs())
             .wrapping_mul(10);
-        self.view.notes().answer(EV_ESTIMATE, [from_x, from_y, to_x, to_y, 0], e)
+        self.view.notes.answer(EV_ESTIMATE, [from_x, from_y, to_x, to_y, 0], e)
     }
     fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
         let s = self.goal_state();
@@ -197,7 +198,7 @@ impl Host for PathHost<'_> {
             }
         }
         let (x, y) = node.unwrap_or((0, 0));
-        self.view.notes().flag(EV_GOAL_NODE, [i32::from(node.is_some()), x, y, 0, 0], result)
+        self.view.notes.flag(EV_GOAL_NODE, [i32::from(node.is_some()), x, y, 0, 0], result)
     }
     fn search_done(&mut self, current: Option<(i32, i32)>, has_open: bool) {
         let mut s = self.goal_state();
@@ -207,7 +208,7 @@ impl Host for PathHost<'_> {
             g.flags[FAILED] = s.search_failed;
             g.flags[TOOK_NEAREST] = s.took_nearest;
         }
-        self.view.notes().answer(EV_SEARCH_DONE, [i32::from(s.search_failed), i32::from(s.took_nearest), 0, 0, 0], 0);
+        self.view.notes.answer(EV_SEARCH_DONE, [i32::from(s.search_failed), i32::from(s.took_nearest), 0, 0, 0], 0);
     }
     fn search_failed(&mut self) -> bool {
         self.g().flags[FAILED]
@@ -261,7 +262,7 @@ impl PathSearch {
             bounded_modifier: None,
             blocked: Vec::new(),
             unit_tiles: Vec::new(),
-            view_cb: None,
+            search_view: None,
         }
     }
 
@@ -278,7 +279,7 @@ impl PathSearch {
     pub fn destroy(mut self, world: &mut dyn TileWorld) {
         self.set_unit(world, 0);
         self.release_base_modifier();
-        if let Some(view) = self.view_cb.take() {
+        if let Some(view) = self.search_view.take() {
             world.release_view(view);
         }
     }
@@ -392,11 +393,11 @@ impl PathSearch {
 
     /// `Attach`: the goal on the map (its view).
     fn attach(&mut self, world: &mut dyn TileWorld, map: u64) {
-        if self.view_cb.is_none() || self.goal_map != map {
-            if let Some(view) = self.view_cb.take() {
+        if self.search_view.is_none() || self.goal_map != map {
+            if let Some(view) = self.search_view.take() {
                 world.release_view(view);
             }
-            self.view_cb = Some(world.new_view(map));
+            self.search_view = Some(world.new_view(map));
         }
         self.goal_map = map;
     }
@@ -410,7 +411,7 @@ impl PathSearch {
             self.blocked.clear();
             self.blocked.extend(world.blocked_tiles(g.unit, g.goal, g.is_bounded));
         }
-        let notes = &self.view_cb.as_ref().expect("the goal's view").view.notes;
+        let notes = &self.search_view.as_ref().expect("the goal's view").notes;
         for p in self.blocked.iter().rev() {
             notes.answer(EV_MARK_TILE, [p.x, p.y, 0, 0, 0], 0);
             self.st.mark_tile(p.x as u32, p.y as u32, false);
@@ -439,7 +440,7 @@ impl PathSearch {
             self.st.alloc_tables();
             self.attach(world, self.map);
         }
-        let mut cap = CaptureRun::begin(&self.view_cb.as_ref().expect("the goal's view").view.notes);
+        let mut cap = CaptureRun::begin(&self.search_view.as_ref().expect("the goal's view").notes);
         let g = self.goal();
         if cap.on() {
             cap.i32(self.machine_type);
@@ -457,20 +458,21 @@ impl PathSearch {
         if fresh {
             self.prepare(world);
         }
-        let cb = self.view_cb.as_ref().expect("the goal's view");
-        {
+        let view = self.search_view.as_ref().expect("the goal's view");
+        // Keep preparation and ASRN delivery outside the expansion borrow.
+        world.session().inspect(|sim| {
             let mut host = PathHost {
                 bounded: self.bounded,
                 m: &mut self.m,
                 goal: &self.goal,
                 bounded_modifier: self.bounded_modifier.as_ref(),
-                view: CView { callbacks: cb, owner: world.session() },
+                view: view.bind(sim),
             };
             if fresh {
                 machine::start(&mut self.st, &mut host);
             }
             machine::expand(&mut self.st, &mut host);
-        }
+        });
         if cap.on() {
             let g = self.goal();
             cap.bool(self.m.found);
@@ -488,7 +490,7 @@ impl PathSearch {
             cap.i32(g.goal.y);
             capture_storage(&mut cap, &self.st);
         }
-        cap.commit(TAG_TILE_RUN, &cb.view.notes);
+        cap.commit(TAG_TILE_RUN, &view.notes);
         self.m.found
     }
 
@@ -635,12 +637,12 @@ pub(crate) fn capture_storage(cap: &mut CaptureRun, st: &Storage) {
 #[derive(Debug, Default)]
 pub(crate) struct Searches {
     next: u64,
-    bounded: u64,
+    pub(super) bounded: u64,
     machines: BTreeMap<u64, PathSearch>,
 }
 
 impl Searches {
-    fn insert(&mut self, machine: PathSearch) -> u64 {
+    pub(super) fn insert(&mut self, machine: PathSearch) -> u64 {
         self.next = self.next.wrapping_add(1).max(1);
         if machine.bounded {
             self.bounded = self.next;
@@ -991,16 +993,13 @@ impl PathSearch {
 }
 
 /// A search's members (`search` a path machine's handle or the bounded machine); with `storage` its storage digest.
-pub fn path_search_info(owner: &dyn GameWorld, search: u64, storage: bool) -> EeAStarPathSearchInfo {
-    owner.inspect(|world| world.tile_searches.machines.get(&search).map(|s| s.info(storage)).unwrap_or_default())
+pub(super) fn tile_info_in(world: &crate::World, search: u64, storage: bool) -> EeAStarPathSearchInfo {
+    world.tile_searches.machines.get(&search).map(|s| s.info(storage)).unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::astar::flood::test_view;
-
-    use std::ffi::c_void;
 
     /// The fake host: the unit's facts, the references and modifier calls it saw.
     #[derive(Default)]
@@ -1011,19 +1010,6 @@ mod tests {
         walls: Vec<(usize, usize)>,
         map_size: i64,
         views: i64,
-    }
-
-    fn can_move_on(_: &CView<'_>, _: *mut c_void, terrain: i32) -> bool {
-        terrain == 0
-    }
-    fn are_passable(_: &CView<'_>, _: *mut c_void, _: i32, _: i32, _: crate::astar::modifiers::Skip) -> bool {
-        true
-    }
-    fn crowd_cost(_: &CView<'_>, _: *mut c_void, _: i32, _: i32) -> i32 {
-        0
-    }
-    fn is_wide(_: &CView<'_>, _: *mut c_void) -> bool {
-        false
     }
 
     impl SearchSession for Fake {
@@ -1038,21 +1024,15 @@ mod tests {
         fn map_size(&self, _: u64) -> i32 {
             self.map_size as i32
         }
-        fn new_view(&mut self, _: u64) -> EeAStarViewCallbacks {
+        fn new_view(&mut self, _: u64) -> EeAStarWorldView {
             let mut rows = vec![vec![0; self.map_size as usize]; self.map_size as usize];
             for &(x, y) in &self.walls {
                 rows[y][x] = 1;
             }
-            let mut cb = test_view::callbacks(rows);
-            cb.can_move_on = can_move_on;
-            cb.are_passable = are_passable;
-            cb.crowd_cost = crowd_cost;
-            cb.is_wide = is_wide;
-
             self.views += 1;
-            cb
+            EeAStarWorldView::grid(rows)
         }
-        fn release_view(&mut self, _: EeAStarViewCallbacks) {
+        fn release_view(&mut self, _: EeAStarWorldView) {
             self.views -= 1;
         }
         fn reference(&mut self, unit: u64, add: bool) {
@@ -1117,7 +1097,7 @@ mod tests {
         s.goal_mut().start = EePoint { x: 0, y: 2 };
         s.goal_mut().goal = EePoint { x: 4, y: 2 };
         s.run(&mut fake);
-        let notes = s.view_cb.as_ref().unwrap().view.notes.take();
+        let notes = s.search_view.as_ref().unwrap().notes.take();
         assert_eq!(notes[0], (EV_MARK_TILE, [2, 2, 0, 0, 0], 0));
         assert!(!s.path().contains(&EePoint { x: 2, y: 2 }));
         // the goal's offsets on the points

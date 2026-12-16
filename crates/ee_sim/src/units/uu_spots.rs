@@ -46,11 +46,15 @@ fn distance_squared(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// first piece when it is not left out, then any later piece not left out that is nearer (the first later one always
 /// takes it).
 pub fn attack_part<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> u64 {
-    let me = UuView(h.unit(unit));
-    let at = UuView(h.unit(me.0.complex)).0.location;
+    h.read_placement(|reader| attack_piece(reader, unit, target))
+}
+
+fn attack_piece(reader: &mut dyn crate::units::uu::PlacementReader, unit: u64, target: u64) -> u64 {
+    let me = reader.record(unit);
+    let at = reader.record(me.0.complex).0.location;
     let mut piece = target;
     loop {
-        let prev = h.part(piece, false);
+        let prev = reader.linked_part(piece, false);
         if prev == 0 {
             break;
         }
@@ -59,20 +63,20 @@ pub fn attack_part<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> u64
     let mut result = 0;
     let mut best = 0.0f32;
     let mut found = false;
-    if !h.part_left_out(piece) {
-        best = distance_squared(at, UuView(h.unit(piece)).0.location);
+    if !reader.excluded_part(piece) {
+        best = distance_squared(at, reader.record(piece).0.location);
         result = piece;
     }
     loop {
-        let next = h.part(piece, true);
+        let next = reader.linked_part(piece, true);
         if next == 0 {
             break;
         }
         piece = next;
-        if h.part_left_out(piece) {
+        if reader.excluded_part(piece) {
             continue;
         }
-        let d = distance_squared(at, UuView(h.unit(piece)).0.location);
+        let d = distance_squared(at, reader.record(piece).0.location);
         if found && !(best > d) {
             continue;
         }
@@ -165,8 +169,10 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
     let me = UuView(h.unit(unit));
     let size = other.class().tile_size();
     let mut tiles = tiles_around(h, unit, target, other.tile_x(), other.tile_y(), size, 1, 0, true);
-    let area = h.path_area_id(me.tile_x(), me.tile_y());
-    let mut keyed: Vec<(bool, Tile)> = tiles.iter().map(|&t| (h.path_area_id(t[0], t[1]) != area, t)).collect();
+    let mut keyed: Vec<(bool, Tile)> = h.read_placement(|reader| {
+        let area = reader.path_area([me.tile_x(), me.tile_y()]);
+        tiles.iter().map(|&t| (reader.path_area(t) != area, t)).collect()
+    });
     // std::stable_sort by "in the area, the other not": the area's tiles first, each part in order
     keyed.sort_by_key(|k| k.0);
     tiles = keyed.into_iter().map(|k| k.1).collect();
@@ -202,13 +208,15 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
 /// `EEFindNextFreeTile` (0x24899b): a free tile around the target (the nearest piece of a linked target, its own ring
 /// through the vtable for the first piece).
 pub fn find_next_free_tile<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, out: &mut [f32; 3]) -> bool {
-    let mut piece = target;
-    let mut outer = true;
-    if h.part(piece, true) != 0 {
-        piece = attack_part(h, unit, piece);
-        outer = h.part(piece, false) == 0;
-    }
-    let p = UuView(h.unit(piece));
+    let (piece, outer, p) = h.read_placement(|reader| {
+        let (piece, outer) = if reader.linked_part(target, true) != 0 {
+            let piece = attack_piece(reader, unit, target);
+            (piece, reader.linked_part(piece, false) == 0)
+        } else {
+            (target, true)
+        };
+        (piece, outer, reader.record(piece))
+    });
     let tiles = tiles_around(h, unit, piece, p.tile_x(), p.tile_y(), p.class().tile_size(), 1, 0, outer);
     pick_tile_near(h, &tiles, unit, piece, false, out)
 }

@@ -13,7 +13,11 @@ use std::sync::Arc;
 
 use crate::dmusic::loader::Resolve;
 use crate::mixer::mixer::SourceFn;
+use crate::sound::conductor::result_code;
+use crate::sound::conductor::{ConductorFields, Score, OK};
 use crate::sound::conductorobj::*;
+use crate::sound::manager::result_code as sound_code;
+use crate::sound::manager::{Sample, NONE};
 use crate::sound::managerobj::*;
 use crate::sound::mixerobj::{self, MixerId, MixerStart, MusicSource, Spim, WindowMessage};
 use crate::sound::mixers;
@@ -345,8 +349,8 @@ fn delete_wave_data(s: usize) {
     w(|w| w.samples.remove(&s));
 }
 fn duplicate_sample(s: usize, out: &mut usize) -> i32 {
-    let copy = ee_sound_sample_duplicate(s);
-    ee_sound_sample_set_data(copy, ee_sound_sample_data(s));
+    let copy = Sample(s).duplicate().map_or(0, |c| c.0);
+    Sample(copy).store_data(Sample(s).data().unwrap_or(0));
     let from = label(s);
     let n = new_label(copy);
     t(format!("dup:S{from}>S{n}"));
@@ -408,12 +412,14 @@ fn load_wave_data(spec: &crate::sound::manager::FileSpec, s: usize) -> i32 {
         return 9;
     }
     let len = name.len() as u32;
-    ee_sound_sample_set_filename(s, &name);
-    ee_sound_sample_set_data(s, (0x1000 + n) as usize);
-    ee_sound_sample_set_length_in_bytes(s, len * 1000);
-    ee_sound_sample_set_bits(s, 8);
-    ee_sound_sample_set_length_in_samples(s, len * 500 + if name[1] == b'2' { 0 } else { 17 });
-    ee_sound_sample_set_rate(s, if name[1] == b'3' { 0 } else { 22050 + len });
+    Sample(s).store_wave(WaveMeta {
+        filename: &name,
+        data: (0x1000 + n) as usize,
+        length_in_bytes: len * 1000,
+        bits: 8,
+        length_in_samples: len * 500 + if name[1] == b'2' { 0 } else { 17 },
+        rate: if name[1] == b'3' { 0 } else { 22050 + len },
+    });
     0
 }
 fn mix_ahead() -> i32 {
@@ -432,7 +438,7 @@ fn set_channel_sample(channel: u32, s: usize) -> i32 {
     t(format!("setch{channel}:S{}", label(s)));
     let r = fail();
     if r == 0 {
-        ee_sound_sample_set_mixer_channel(s, channel);
+        Sample(s).store_mixer_channel(channel);
     }
     r
 }
@@ -442,7 +448,7 @@ fn set_latency(ms: u32) -> i32 {
 }
 fn set_sample_looping(s: usize, looping: bool) {
     t(format!("loop:S{}={}", label(s), looping as i32));
-    ee_sound_sample_set_the_is_looping(s, looping);
+    Sample(s).store_looping(looping);
 }
 fn set_sample_offset(s: usize, offset: u32) -> i32 {
     t(format!("setoff:S{}={offset}", label(s)));
@@ -451,19 +457,19 @@ fn set_sample_offset(s: usize, offset: u32) -> i32 {
 fn set_sample_pan(s: usize, v: f32) -> i32 {
     t(format!("pan:S{}={}", label(s), bits(v)));
     let r = fail();
-    ee_sound_sample_set_the_pan(s, v);
+    Sample(s).store_pan(v);
     r
 }
 fn set_sample_pitch(s: usize, v: f32) -> i32 {
     t(format!("pitch:S{}={}", label(s), bits(v)));
     let r = fail();
-    ee_sound_sample_set_the_pitch(s, v);
+    Sample(s).store_pitch(v);
     r
 }
 fn set_sample_volume(s: usize, v: f32) -> i32 {
     t(format!("vol:S{}={}", label(s), bits(v)));
     let r = fail();
-    ee_sound_sample_set_the_volume(s, v);
+    Sample(s).store_volume(v);
     r
 }
 fn set_volume(v: f32) -> i32 {
@@ -669,7 +675,7 @@ pub(crate) fn dm_performance_render_pcm(_p: usize, buffer: &mut [f32], options: 
 // ---- the replay
 struct Replay {
     music: String,
-    manager: usize,
+    manager: Option<SoundManagerId>,
     nodes: [usize; 8],
     seed: u64,
 }
@@ -678,8 +684,18 @@ fn mixer_at(i: i32) -> Option<MixerId> {
     u32::try_from(i).ok().and_then(mixerobj::get)
 }
 
-fn conductor_at(i: i32) -> usize {
-    mixer_at(i).and_then(MixerId::conductor).unwrap_or(0)
+fn conductor_at(i: i32) -> Option<ConductorId> {
+    mixer_at(i).and_then(MixerId::conductor)
+}
+
+/// The conductor's fields (the constructor's without a conductor).
+fn fields(c: Option<ConductorId>) -> ConductorFields {
+    c.and_then(ConductorId::fields).unwrap_or_default()
+}
+
+/// A conductor call's code, [`ConductorError::Invalid`]'s without a conductor.
+fn code(c: Option<ConductorId>, f: impl FnOnce(ConductorId) -> Result<(), ConductorError>) -> i32 {
+    result_code(c.ok_or(ConductorError::Invalid).and_then(f))
 }
 
 fn h(s: &str) -> f32 {
@@ -696,21 +712,22 @@ fn dump_samples() {
     let mut order: Vec<(i32, usize)> = w(|w| w.samples.iter().map(|(&p, &l)| (l, p)).collect());
     order.sort();
     for (l, s) in order {
-        let raw = ee_sound_sample_filename(s);
-        let file = std::str::from_utf8(raw.strip_suffix(b"\0").unwrap_or(&raw)).unwrap();
+        let s = Sample(s);
+        let raw = s.filename().unwrap_or_default();
+        let file = std::str::from_utf8(&raw).unwrap();
         t(format!(
             "S{l}[{},{:x},{},{},{},{},{},{},{},{},{}]",
             if file.is_empty() { "-" } else { file },
-            ee_sound_sample_data(s),
-            bits(ee_sound_sample_volume(s)),
-            bits(ee_sound_sample_pan(s)),
-            bits(ee_sound_sample_pitch(s)),
-            ee_sound_sample_mixer_channel(s) as i32,
-            ee_sound_sample_length_in_bytes(s),
-            ee_sound_sample_length_in_samples(s),
-            ee_sound_sample_bits(s),
-            ee_sound_sample_rate(s),
-            ee_sound_sample_is_looping(s) as i32
+            s.data().unwrap_or(0),
+            bits(s.volume().unwrap_or(0.0)),
+            bits(s.pan().unwrap_or(0.0)),
+            bits(s.pitch().unwrap_or(0.0)),
+            s.mixer_channel().unwrap_or(NONE) as i32,
+            s.length_in_bytes().unwrap_or(0),
+            s.length_in_samples().unwrap_or(0),
+            s.bits().unwrap_or(0),
+            s.rate().unwrap_or(0),
+            s.is_looping().unwrap_or(false) as i32
         ));
     }
 }
@@ -727,10 +744,20 @@ fn b(v: bool) -> i32 {
     v as i32
 }
 
+/// An id as the C++ printed it (the none id: -1).
+fn id_or_none(id: Option<u32>) -> i32 {
+    id.unwrap_or(NONE) as i32
+}
+
+/// A status call's code; a missing manager answers `kErrorFailed`, as the facade did.
+fn status(m: Option<SoundManagerId>, f: impl FnOnce(SoundManagerId) -> Result<(), SoundError>) -> i32 {
+    sound_code(m.ok_or(SoundError::Invalid).and_then(f))
+}
+
 impl Replay {
     fn set_node(&mut self, k: usize, n: usize) {
         if self.nodes[k] != 0 {
-            ee_sound_node_dereference(self.nodes[k]);
+            node_dereference(self.nodes[k]);
         }
         self.nodes[k] = n;
     }
@@ -772,7 +799,7 @@ impl Replay {
             }
             "use0" => format!("{}", mixers::result_code(mixerobj::use_mixer(mixer_at(0)))),
             "cfolder0" => {
-                format!("{}", ee_sound_conductor_set_music_folder(conductor_at(0), self.music.as_bytes()))
+                format!("{}", code(conductor_at(0), |c| c.set_music_folder(self.music.as_bytes())))
             }
             "use" => {
                 let mx = mixer_at(i(1) as i32);
@@ -795,14 +822,17 @@ impl Replay {
             }
             "newmgr" => {
                 let mx = mixerobj::active();
-                self.manager = ee_sound_manager_new(path(i(3) as i32), mx, u(1), u(2));
+                let mgr = SoundManagerId::create(path(i(3) as i32), mx, u(1), u(2));
+                self.manager = Some(mgr);
                 let (p1, p0) = w(|w| (w.path_refs[1], w.path_refs[0]));
-                let av = ee_sound_manager_available_channels(self.manager);
+                let av = mgr.available_channels().unwrap_or(0);
                 format!("{av} {p0} {p1}")
             }
             "delmgr" => {
-                ee_sound_manager_free(m);
-                self.manager = 0;
+                if let Some(m) = m {
+                    m.destroy();
+                }
+                self.manager = None;
                 "-".into()
             }
             "pool" => "-".into(),
@@ -817,25 +847,28 @@ impl Replay {
                 format!("{} {}", mixerobj::count(), b(mixerobj::active().is_some()))
             }
             "cleanup" => {
-                ee_sound_pool_cleanup();
-                ee_sound_pool_cleanup();
+                pool_cleanup();
+                pool_cleanup();
                 "-".into()
             }
             "samples" => {
                 dump_samples();
                 format!("{}", w(|w| w.samples.len()))
             }
-            "load" => format!("{}", ee_sound_manager_load(m, a[1].as_bytes(), u(2), u(3)) as i32),
-            "play" => format!("{}", ee_sound_manager_play(m, u(1), h(a[2]), h(a[3]), h(a[4]), a[5] == "1") as i32),
+            "load" => format!("{}", id_or_none(m.and_then(|m| m.load(a[1].as_bytes(), u(2), u(3))))),
+            "play" => format!("{}", id_or_none(m.and_then(|m| m.play(u(1), h(a[2]), h(a[3]), h(a[4]), a[5] == "1")))),
             "playn" => {
                 let k = i(1) as usize;
-                let n = ee_sound_manager_play_node(m, u(2), h(a[3]), 0.0, 1.0, a[4] == "1");
-                if n != 0 {
-                    self.set_node(k, n);
-                    ee_sound_manager_node_instance_id(m, n);
-                }
-                let id = if n == 0 { -9 } else { ee_sound_manager_node_instance_id(m, n) as i32 };
-                format!("{} {id}", b(n != 0))
+                let n = m.and_then(|m| m.play_node(u(2), h(a[3]), 0.0, 1.0, a[4] == "1"));
+                let id = match (m, n) {
+                    (Some(m), Some(n)) => {
+                        self.set_node(k, n.0);
+                        m.node_instance_id(n);
+                        id_or_none(m.node_instance_id(n))
+                    }
+                    _ => -9,
+                };
+                format!("{} {id}", b(n.is_some()))
             }
             "deref" => {
                 self.set_node(i(1) as usize, 0);
@@ -844,31 +877,41 @@ impl Replay {
             "refcopy" => {
                 let (k, j) = (i(1) as usize, i(2) as usize);
                 if self.nodes[k] != 0 && k != j {
-                    ee_sound_node_reference(self.nodes[k]);
+                    node_reference(self.nodes[k]);
                     let n = self.nodes[k];
                     self.set_node(j, n);
                 }
                 "-".into()
             }
             "getref" => {
-                let n = ee_sound_manager_get_and_reference(m, u(1));
-                if n != 0 {
-                    self.set_node(i(2) as usize, n);
+                let n = m.and_then(|m| m.get_and_reference(u(1)));
+                if let Some(n) = n {
+                    self.set_node(i(2) as usize, n.0);
                 }
-                format!("{}", b(n != 0))
+                format!("{}", b(n.is_some()))
             }
-            "stop" => format!("{}", ee_sound_manager_stop(m, u(1), a[2] == "1")),
-            "stopn" => format!("{}", ee_sound_manager_stop_node(m, self.nodes[i(1) as usize], a[2] == "1")),
+            "stop" => {
+                if let Some(m) = m {
+                    m.stop(u(1), a[2] == "1");
+                }
+                format!("{OK}")
+            }
+            "stopn" => {
+                if let (Some(m), Some(n)) = (m, Node::from_raw(self.nodes[i(1) as usize])) {
+                    m.stop_node(n, a[2] == "1");
+                }
+                format!("{OK}")
+            }
             "get" => {
                 let id = u(1);
-                let left = ee_sound_manager_time_left(m, id);
-                let rate = ee_sound_manager_sample_rate(m, id);
-                let sid = ee_sound_manager_sample_id(m, id);
-                let vol = ee_sound_manager_volume(m, id);
-                let pitch = ee_sound_manager_pitch(m, id);
-                let pan = ee_sound_manager_pan(m, id);
-                let playing = ee_sound_manager_is_playing(m, id);
-                let looping = ee_sound_manager_is_looping(m, id);
+                let left = m.and_then(|m| m.time_left(id)).unwrap_or(-1);
+                let rate = m.and_then(|m| m.sample_rate(id)).unwrap_or(0);
+                let sid = m.and_then(|m| m.sample_id(id));
+                let vol = m.and_then(|m| m.volume(id)).unwrap_or(0.0);
+                let pitch = m.and_then(|m| m.pitch(id)).unwrap_or(0.0);
+                let pan = m.and_then(|m| m.pan(id)).unwrap_or(0.0);
+                let playing = m.and_then(|m| m.is_playing(id)).unwrap_or(false);
+                let looping = m.and_then(|m| m.is_looping(id)).unwrap_or(false);
                 format!(
                     "{} {} {} {} {} {} {rate} {left}",
                     b(looping),
@@ -876,74 +919,107 @@ impl Replay {
                     bits(pan),
                     bits(pitch),
                     bits(vol),
-                    sid as i32
+                    id_or_none(sid)
                 )
             }
             "getn" => {
-                let n = self.nodes[i(1) as usize];
-                let sid = ee_sound_manager_node_sample_id(m, n);
-                let pitch = ee_sound_manager_node_pitch(m, n);
-                let pan = ee_sound_manager_node_pan(m, n);
-                let playing = ee_sound_manager_node_is_playing(m, n);
-                let looping = ee_sound_manager_node_is_looping(m, n);
-                let id = ee_sound_manager_node_instance_id(m, n);
-                format!("{} {} {} {} {} {}", id as i32, b(looping), b(playing), bits(pan), bits(pitch), sid as i32)
+                let mn = m.zip(Node::from_raw(self.nodes[i(1) as usize]));
+                let sid = mn.and_then(|(m, n)| m.node_sample_id(n));
+                let pitch = mn.and_then(|(m, n)| m.node_pitch(n)).unwrap_or(0.0);
+                let pan = mn.and_then(|(m, n)| m.node_pan(n)).unwrap_or(0.0);
+                let playing = mn.and_then(|(m, n)| m.node_is_playing(n)).unwrap_or(false);
+                let looping = mn.and_then(|(m, n)| m.node_is_looping(n)).unwrap_or(false);
+                let id = mn.and_then(|(m, n)| m.node_instance_id(n));
+                format!(
+                    "{} {} {} {} {} {}",
+                    id_or_none(id),
+                    b(looping),
+                    b(playing),
+                    bits(pan),
+                    bits(pitch),
+                    id_or_none(sid)
+                )
             }
-            "total" => format!("{}", ee_sound_manager_total_play_time(m, u(1))),
+            "total" => format!("{}", m.and_then(|m| m.total_play_time(u(1))).unwrap_or(-1)),
             op if op.starts_with("setn") => {
                 let which: u32 = op[4..].parse().unwrap();
-                let n = self.nodes[i(1) as usize];
-                let r = if which == 3 {
-                    ee_sound_manager_node_set_parameters(m, n, h(a[2]), h(a[3]), h(a[4]))
-                } else {
-                    ee_sound_manager_node_set(m, n, [0, 1, 2][which as usize], h(a[2]))
+                // (the C++ node setters answered OK without a manager or a node)
+                let r = match (m, Node::from_raw(self.nodes[i(1) as usize])) {
+                    (Some(m), Some(n)) => sound_code(match which {
+                        0 => m.node_set_volume(n, h(a[2])),
+                        1 => m.node_set_pan(n, h(a[2])),
+                        2 => m.node_set_pitch(n, h(a[2])),
+                        _ => m.node_set_parameters(n, h(a[2]), h(a[3]), h(a[4])),
+                    }),
+                    (Some(m), None) if which != 3 => {
+                        // the C++ `SetVolume(node)`, `SetPan(node)`, `SetPitch(node)` took the lock before testing
+                        // the node (the Rust calls take a node, so the driver takes it)
+                        crate::sound::sys::locked(m.critical_section().expect("a live manager"), || ());
+                        OK
+                    }
+                    _ => OK,
                 };
                 format!("{r}")
             }
             op if op.starts_with("set") && op.len() == 4 => {
                 let id = u(1);
                 let v = h(a[2]);
-                let r = match &op[3..] {
-                    "0" => ee_sound_manager_set_volume(m, id, v),
-                    "1" => ee_sound_manager_set_pan(m, id, v),
-                    "2" => ee_sound_manager_set_pitch(m, id, v),
-                    _ => ee_sound_manager_set_parameters(m, id, v, h(a[3]), h(a[4])),
-                };
+                let r = status(m, |m| match &op[3..] {
+                    "0" => m.set_volume(id, v),
+                    "1" => m.set_pan(id, v),
+                    "2" => m.set_pitch(id, v),
+                    _ => m.set_parameters(id, v, h(a[3]), h(a[4])),
+                });
                 format!("{r}")
             }
-            "oneshot" => format!("{}", ee_sound_manager_register_one_shot(m, u(1), u(2))),
-            "stopos" => format!("{}", ee_sound_manager_stop_all_one_shots(m)),
-            "unload" => format!("{}", ee_sound_manager_unload(m, u(1))),
+            "oneshot" => {
+                let r = status(m, |m| {
+                    m.register_one_shot(u(1), u(2));
+                    Ok(())
+                });
+                format!("{r}")
+            }
+            "stopos" => {
+                if let Some(m) = m {
+                    m.stop_all_one_shots();
+                }
+                format!("{OK}")
+            }
+            "unload" => format!("{}", status(m, |m| m.unload(u(1)))),
             "maxch" => {
-                let av = ee_sound_manager_available_channels(m);
-                let r = ee_sound_manager_set_max_channels(m, u(1));
+                let av = m.and_then(SoundManagerId::available_channels).unwrap_or(0);
+                let r = status(m, |m| m.set_max_channels(u(1)));
                 format!("{r} {av}")
             }
-            "pct" => format!("{}", ee_sound_manager_set_category_percentage(m, u(1), h(a[2]))),
-            "prio" => format!("{}", ee_sound_manager_set_category_priority(m, u(1), u(2))),
+            "pct" => format!("{}", m.and_then(|m| m.set_category_percentage(u(1), h(a[2]))).unwrap_or(0)),
+            "prio" => format!("{}", status(m, |m| m.set_category_priority(u(1), u(2)))),
             "setpath" => {
                 let k = i(1) as i32;
-                ee_sound_manager_set_path(m, path(k));
-                let same = ee_sound_manager_path(m) == path(k);
+                if let Some(m) = m {
+                    m.set_path(path(k));
+                }
+                let same = m.and_then(SoundManagerId::path).unwrap_or(0) == path(k);
                 let (p0, p1) = w(|w| (w.path_refs[0], w.path_refs[1]));
                 format!("{p0} {p1} {}", b(same))
             }
             "master" => {
-                let r = ee_sound_manager_set_master_volume(m, h(a[1]));
-                format!("{r} {}", bits(ee_sound_manager_master_volume(m)))
+                let r = status(m, |m| m.set_master_volume(h(a[1])));
+                format!("{r} {}", bits(m.and_then(SoundManagerId::master_volume).unwrap_or(0.0)))
             }
             "misc" => {
-                let lock = ee_sound_manager_lock(m) != 0;
-                let av = ee_sound_manager_available_channels(m);
-                let delay = ee_sound_manager_mixer_value(m, 0);
-                let max = ee_sound_manager_mixer_value(m, 1);
-                let ahead = ee_sound_manager_mix_ahead(m);
-                let r = ee_sound_manager_set_latency(m, drawn(expected, " latency"));
+                let lock = m.and_then(SoundManagerId::critical_section).is_some_and(|l| l != 0);
+                let av = m.and_then(SoundManagerId::available_channels).unwrap_or(0);
+                let delay = m.and_then(SoundManagerId::highest_timer_delay).unwrap_or(0);
+                let max = m.and_then(SoundManagerId::max_channels).unwrap_or(0);
+                let ahead = status(m, SoundManagerId::mix_ahead);
+                let r = status(m, |m| m.set_latency(drawn(expected, " latency")));
                 format!("{r} {ahead} {max} {delay} {av} {}", b(lock))
             }
-            "rate" => format!("{}", ee_sound_manager_sample_rate(m, u(1))),
+            "rate" => format!("{}", m.and_then(|m| m.sample_rate(u(1))).unwrap_or(0)),
             "scav" => {
-                ee_sound_manager_set_muted(m, a[1] == "1");
+                if let Some(m) = m {
+                    m.set_muted(a[1] == "1");
+                }
                 let script: Vec<i32> = a[2]
                     .bytes()
                     .map(|c| match c {
@@ -955,7 +1031,7 @@ impl Replay {
                 w(|w| w.wait_script = script);
                 let f = w(|w| w.last_thread.clone().unwrap());
                 f();
-                format!("0 {}", b(ee_sound_manager_muted(m)))
+                format!("0 {}", b(m.and_then(SoundManagerId::muted).unwrap_or(false)))
             }
             "busy" => {
                 w(|w| {
@@ -975,44 +1051,43 @@ impl Replay {
             }
             "dump" => {
                 dump_samples();
-                let av = ee_sound_manager_available_channels(m);
+                let av = m.and_then(SoundManagerId::available_channels).unwrap_or(0);
                 format!("{av} {}", w(|w| w.finds))
             }
             "loadfail" => {
                 w(|w| w.load_fail = a[1] == "1");
                 "-".into()
             }
-            "vol" => bits(ee_sound_manager_volume(m, u(1))),
+            "vol" => bits(m.and_then(|m| m.volume(u(1))).unwrap_or(0.0)),
             "idn" => {
-                let n = self.nodes[i(1) as usize];
-                let sid = ee_sound_manager_node_sample_id(m, n);
-                let id = ee_sound_manager_node_instance_id(m, n);
-                format!("{} {}", id as i32, sid as i32)
+                let mn = m.zip(Node::from_raw(self.nodes[i(1) as usize]));
+                let sid = mn.and_then(|(m, n)| m.node_sample_id(n));
+                let id = mn.and_then(|(m, n)| m.node_instance_id(n));
+                format!("{} {}", id_or_none(id), id_or_none(sid))
             }
             "maxmix" => {
                 w(|w| w.max_channels = u(1));
                 "-".into()
             }
-            "left" => format!("{}", ee_sound_manager_time_left(m, u(1))),
+            "left" => format!("{}", m.and_then(|m| m.time_left(u(1))).unwrap_or(-1)),
             op => panic!("unknown op {op}"),
         }
     }
 
-    fn conductor(&mut self, c: usize, a: &[&str], i: impl Fn(usize) -> i64, expected: &str) -> String {
+    fn conductor(&mut self, c: Option<ConductorId>, a: &[&str], i: impl Fn(usize) -> i64, expected: &str) -> String {
         match a[0] {
-            "cload" => {
-                let mut id = -7;
-                let r = ee_sound_conductor_load_score(c, a[1].as_bytes(), &mut id);
-                format!("{r} {id}")
-            }
-            "cplay" => format!("{}", ee_sound_conductor_play(c, i(1) as i32)),
-            "cqueue" => format!("{}", ee_sound_conductor_queue(c, i(1) as i32)),
-            "cstop" => format!("{}", ee_sound_conductor_stop(c)),
-            "ctrans" => format!("{}", ee_sound_conductor_transition_to(c, i(1) as i32, i(2) as u32)),
-            "cunload" => format!("{}", ee_sound_conductor_unload_score(c, i(1) as i32)),
-            "cstate" => format!("{}", ee_sound_conductor_set_state(c, i(1) as u32)),
-            "cint" => format!("{}", ee_sound_conductor_set_intensity(c, i(1) as u32, a[2] == "1")),
-            "cvol" => format!("{}", ee_sound_conductor_set_volume(c, h(a[1]))),
+            "cload" => match c.ok_or(ConductorError::Invalid).and_then(|c| c.load_score(a[1].as_bytes())) {
+                Ok(id) => format!("{OK} {id}"),
+                Err(e) => format!("{} -7", e.code()),
+            },
+            "cplay" => format!("{}", code(c, |c| c.play(i(1) as i32))),
+            "cqueue" => format!("{}", code(c, |c| c.queue(i(1) as i32))),
+            "cstop" => format!("{}", code(c, ConductorId::stop)),
+            "ctrans" => format!("{}", code(c, |c| c.transition_to(i(1) as i32, i(2) as u32))),
+            "cunload" => format!("{}", code(c, |c| c.unload_score(i(1) as i32))),
+            "cstate" => format!("{}", code(c, |c| c.set_state(i(1) as u32))),
+            "cint" => format!("{}", code(c, |c| c.set_intensity(i(1) as u32, a[2] == "1"))),
+            "cvol" => format!("{}", code(c, |c| c.set_volume(h(a[1])))),
             "cfolder" => {
                 let k = i(1);
                 let folder = match k {
@@ -1020,9 +1095,9 @@ impl Replay {
                     1 => "x\\".into(),
                     _ => self.music.clone(),
                 };
-                let r = ee_sound_conductor_set_music_folder(c, folder.as_bytes());
-                let raw = ee_sound_conductor_music_folder(c);
-                let now = std::str::from_utf8(raw.strip_suffix(b"\0").unwrap_or(&raw)).unwrap().to_string();
+                let r = code(c, |c| c.set_music_folder(folder.as_bytes()));
+                let raw = c.and_then(ConductorId::music_folder).unwrap_or_default();
+                let now = String::from_utf8(raw).unwrap();
                 let shown = if k == 2 {
                     "@".to_string()
                 } else if now.is_empty() {
@@ -1033,36 +1108,36 @@ impl Replay {
                 format!("{r} {shown}")
             }
             "creverb" => {
-                let state = ee_sound_conductor_fields(c).reverb_state;
-                let r = ee_sound_conductor_set_reverb(c, i(1) as u32);
+                let state = fields(c).reverb_state;
+                let r = code(c, |c| c.set_reverb(i(1) as u32));
                 format!("{r} {state}")
             }
             "cstyle" => "0".into(),
             "cgroups" => {
-                let r = ee_sound_conductor_set_channel_group_count(c, i(1) as u32);
-                format!("{r} {}", ee_sound_conductor_fields(c).channel_group_count)
+                let r = code(c, |c| c.set_channel_group_count(i(1) as u32));
+                format!("{r} {}", fields(c).channel_group_count)
             }
             "cscore" => {
-                let s = ee_sound_conductor_score(c, i(1) as i32);
-                if s == 0 {
+                let Some((c, score)) = c.and_then(|c| Some((c, c.score(i(1) as i32)?))) else {
                     return "null".into();
-                }
-                let id = ee_sound_conductor_score_id(c, s);
-                let rep = ee_sound_score_repeat_count(s);
+                };
+                let id = c.score_id(score).unwrap_or(-1);
+                let rep = score.repeat_count().unwrap_or(0);
                 let n = {
                     let k = expected.find("setrep").unwrap();
                     let e = expected[k..].find('=').unwrap() + k + 1;
                     expected[e..].split(' ').next().unwrap().parse::<u32>().unwrap()
                 };
-                ee_sound_score_set_repeat_count(s, n);
-                let now = ee_sound_score_repeat_count(s);
-                let secondary = ee_sound_score_is_secondary(s);
+                score.set_repeat_count(n);
+                let now = score.repeat_count().unwrap_or(0);
+                let secondary = score.is_secondary().unwrap_or(false);
                 format!("{id} {} {rep} {now} 0", b(secondary))
             }
-            "cscoreid0" => format!("{}", ee_sound_conductor_score_id(c, 0)),
-            "cplaying" => format!("{}", ee_sound_conductor_playing(c)),
+            // `GetScoreID(NULL)`: score handles start at 1, so `Score(0)` is never the table's
+            "cscoreid0" => format!("{}", c.and_then(|c| c.score_id(Score(0))).unwrap_or(-1)),
+            "cplaying" => format!("{}", c.and_then(ConductorId::playing).unwrap_or(-1)),
             "cget" => {
-                let f = ee_sound_conductor_fields(c);
+                let f = fields(c);
                 format!("{} {} {} {} {}", f.state, f.intensity, bits(f.volume), f.reverb_state, f.channel_group_count)
             }
             "crender" => match w(|w| w.music_source) {
@@ -1092,7 +1167,7 @@ impl Replay {
 
 /// Replays the golden text; panics at the first line that differs. Returns the number of lines.
 fn replay(text: &str, music: &str) -> usize {
-    let mut r = Replay { music: music.to_string(), manager: 0, nodes: [0; 8], seed: 0 };
+    let mut r = Replay { music: music.to_string(), manager: None, nodes: [0; 8], seed: 0 };
     let mut n = 0;
     for line in text.lines() {
         n += 1;
@@ -1146,12 +1221,74 @@ fn golden_objects_replay() {
     // The fake mixer registry is process-wide. Exercise playback after the last
     // trace so these additional loads cannot affect the recorded handle sequence.
     menu_music_playback();
+    manager_handles();
     let _ = std::fs::remove_dir_all(music.trim_end_matches(['\\', '/']));
+}
+
+/// Invalid and destroyed sound manager handles, and the manager's distinct error codes.
+fn manager_handles() {
+    // a handle no manager ever had: reads None, status calls Invalid (`kErrorFailed`), the rest nothing
+    assert_eq!(SoundManagerId::from_raw(0), None);
+    let never = SoundManagerId::from_raw(usize::MAX).expect("non-zero");
+    assert_eq!(never.available_channels(), None);
+    assert_eq!(never.load(b"a.wav", 0, 1), None);
+    assert_eq!(never.play(0, 1.0, 0.0, 1.0, false), None);
+    assert_eq!(never.is_looping(NONE), None);
+    assert_eq!(never.master_volume(), None);
+    assert_eq!(never.unload(0), Err(SoundError::Invalid));
+    assert_eq!(never.set_latency(200), Err(SoundError::Invalid));
+    assert_eq!(sound_code(never.set_master_volume(1.0)), 9);
+    never.stop(1, false);
+    never.stop_all_one_shots();
+    never.register_one_shot(0, 1);
+    never.set_muted(true);
+    assert_eq!(never.muted(), None);
+
+    let mut r = Replay { music: String::new(), manager: None, nodes: [0; 8], seed: 0 };
+    w(|w| {
+        w.fail_next = 0;
+        w.busy.fill(0);
+        w.max_channels = 8;
+    });
+    r.run("init 8 1 1000", "");
+    r.run("use0", "");
+    r.run("newmgr 2 8 2", "");
+    let m = r.manager.expect("a manager");
+    assert_eq!(m.available_channels(), Some(8));
+    assert_eq!(m.is_looping(NONE), Some(false));
+    // each code a caller can see stays its own variant
+    assert_eq!(m.set_category_priority(1, 0), Ok(()));
+    assert_eq!(m.set_category_priority(7, 0), Err(SoundError::NoCategory));
+    assert_eq!(sound_code(m.set_category_priority(7, 0)), -1);
+    assert_eq!(m.set_max_channels(0), Err(SoundError::Failed));
+    assert_eq!(sound_code(m.set_max_channels(0)), 9);
+    assert_eq!(m.set_max_channels(8), Ok(()));
+    assert_eq!(m.unload(42), Err(SoundError::Failed));
+    assert_eq!(m.mix_ahead(), Err(SoundError::Mixer(4)));
+    assert_eq!(sound_code(m.mix_ahead()), 4);
+    assert_eq!(m.set_latency(200), Ok(()));
+    // no sound path: nothing loads, nothing plays
+    assert_eq!(m.load(b"a.wav", 0, 1), None);
+    assert_eq!(m.play(77, 1.0, 0.0, 1.0, false), None);
+    assert_eq!(m.get_and_reference(NONE), None);
+    assert_eq!(m.sample_id(77), None);
+    r.run("delmgr", "");
+    // the destroyed manager's handle names nothing, and a new manager never takes it
+    assert_eq!(m.available_channels(), None);
+    assert_eq!(m.set_max_channels(8), Err(SoundError::Invalid));
+    r.run("newmgr 2 8 2", "");
+    let again = r.manager.expect("a manager");
+    assert_ne!(again, m);
+    assert_eq!(m.available_channels(), None);
+    assert_eq!(again.available_channels(), Some(8));
+    r.run("delmgr", "");
+    r.run("shutdown", "");
+    r.run("cleanup", "");
 }
 
 fn menu_music_playback() {
     use crate::sound::menu_music;
-    let mut r = Replay { music: String::new(), manager: 0, nodes: [0; 8], seed: 0 };
+    let mut r = Replay { music: String::new(), manager: None, nodes: [0; 8], seed: 0 };
     w(|w| {
         w.fail_next = 0;
         w.busy.fill(0);
@@ -1160,7 +1297,7 @@ fn menu_music_playback() {
     r.run("init 8 1 1000", "");
     r.run("use0", "");
     r.run("newmgr 2 8 0", "");
-    let m = r.manager;
+    let m = r.manager.expect("a manager");
     w(|w| w.line.clear());
     menu_music::select(m, b"Song.wav");
     menu_music::update(m);

@@ -33,10 +33,10 @@ impl Game<'_> {
 
 impl TownHost for Game<'_> {
     fn unit(&self, unit: u64) -> EeTownUnit {
-        town_world::unit_in(self.owner, unit).unwrap_or_default()
+        self.inspect(|w| town_world::unit_in(w, unit)).unwrap_or_default()
     }
     fn is_town_unit(&self, unit: u64) -> bool {
-        town_world::is_town_unit_in(self.owner, unit)
+        self.inspect(|w| town_world::is_town_unit(w, unit))
     }
     fn has_tiles(&self) -> bool {
         self.inspect(|w| objects::area_ref_in(w.areas(), w.towns(), self.town).is_some_and(|a| a.tiles.set.size() != 0))

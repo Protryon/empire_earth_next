@@ -8,7 +8,6 @@ use crate::scenario::host::ScenarioRead;
 
 use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
 use crate::scenario::effect::*;
-use crate::scenario::fields::EeScenarioObjectFields;
 
 use crate::scenario::unit_change::*;
 use crate::unit_ids::EEUnitActionID::kActionGatherResource;
@@ -367,14 +366,8 @@ pub(super) fn placement_source(
     }
 }
 
-/// The answer to the host's read `op` (`ScenarioRead`; the conditions', objects' and placements' reads that
-/// the C++ host answered from the world: EEScenarioHost.cpp's and EESMObject.cpp's cases), or None for the C++
-/// host's. The object resolver returns the scenario object `GetScenarioObject(i)`'s record.
-pub(super) fn read_from(
-    scene: ScenarioContext<'_>,
-    op: ScenarioRead,
-    object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
-) -> Option<i64> {
+/// Published fields can be read without acquiring the unit and scenario arenas.
+pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
     let Some(w) = scene.view else {
         // These queries historically returned zero when no game world was registered.
         return match op {
@@ -388,84 +381,99 @@ pub(super) fn read_from(
 
     let fl = |v: bool| Some(v as i64);
     match op {
-        ScenarioRead::World => return Some(w.handle() as i64),
-        ScenarioRead::WorldPopulationLimit => return Some(w.player_population_limit()),
-        ScenarioRead::NumPlayers => return Some(w.num_players() as i64),
-        ScenarioRead::PlayerExists(a) => return fl(slot(a).is_some()),
-        ScenarioRead::PlayerHuman(a) => return fl(slot(a).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())),
-        ScenarioRead::Enemy(a, b) => return Some(slot(a)?.enemy(at(b, 17)?) as i64),
-        ScenarioRead::Resource(a, b) => return Some(slot(a)?.player().saved.mResourceCaps[at(b, 7)?] as i64),
+        ScenarioRead::World => Some(w.handle() as i64),
+        ScenarioRead::WorldPopulationLimit => Some(w.player_population_limit()),
+        ScenarioRead::NumPlayers => Some(w.num_players() as i64),
+        ScenarioRead::PlayerExists(a) => fl(slot(a).is_some()),
+        ScenarioRead::PlayerHuman(a) => fl(slot(a).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())),
+        ScenarioRead::Enemy(a, b) => Some(slot(a)?.enemy(at(b, 17)?) as i64),
+        ScenarioRead::Resource(a, b) => Some(slot(a)?.player().saved.mResourceCaps[at(b, 7)?] as i64),
         ScenarioRead::Statistic(a, b) => {
-            return Some(slot(a).map_or(0, |p| p.player().stats_store.last(b as u32 as usize) as i64))
+            Some(slot(a).map_or(0, |p| p.player().stats_store.last(b as u32 as usize) as i64))
         }
-        ScenarioRead::UnitCount(a) => return Some(slot(a)?.player().rts.mUnitCount as i64),
-        ScenarioRead::Variable(a, b) => return Some(slot(a)?.player().saved.mScenarioVariables[at(b, 10)?] as i64),
-        ScenarioRead::Tribute(a, b) => return Some(slot(a)?.player().saved.mTributes[at(b, 10)?] as i64),
-        ScenarioRead::MiningLimit(a) => return Some(slot(a)?.player().fields.mMiningLimit as i64),
-        ScenarioRead::ShareBonus(a) => return Some(slot(a)?.player().fields.mShareBonus as i64),
-        ScenarioRead::PlayerId(a) => return Some(slot(a)?.player().rts.mPlayerID as i64),
-        ScenarioRead::PlayerComputer(a) => return fl(slot(a).is_some_and(|p| p.has_computer_player())),
+        ScenarioRead::UnitCount(a) => Some(slot(a)?.player().rts.mUnitCount as i64),
+        ScenarioRead::Variable(a, b) => Some(slot(a)?.player().saved.mScenarioVariables[at(b, 10)?] as i64),
+        ScenarioRead::Tribute(a, b) => Some(slot(a)?.player().saved.mTributes[at(b, 10)?] as i64),
+        ScenarioRead::MiningLimit(a) => Some(slot(a)?.player().fields.mMiningLimit as i64),
+        ScenarioRead::ShareBonus(a) => Some(slot(a)?.player().fields.mShareBonus as i64),
+        ScenarioRead::PlayerId(a) => Some(slot(a)?.player().rts.mPlayerID as i64),
+        ScenarioRead::PlayerComputer(a) => fl(slot(a).is_some_and(|p| p.has_computer_player())),
         ScenarioRead::ComputerDifficulty(a) => {
-            return Some(
-                slot(a).and_then(|p| p.player().computer.as_deref()).map_or(-1, |cp| cp.fields.mDifficulty as i64),
-            );
+            Some(slot(a).and_then(|p| p.player().computer.as_deref()).map_or(-1, |cp| cp.fields.mDifficulty as i64))
         }
-        ScenarioRead::EpochCount => return Some(scene.owner().inspect(|world| i64::from(world.tech().epoch_count()))),
-        ScenarioRead::Epoch(a) => {
-            let tree = slot(a).and_then(|p| p.player().objects.mTechnologies);
-            return Some(
-                tree.map_or(0, |id| {
-                    scene.owner().inspect(|world| i64::from(world.tech().tree_fields(id).mCurrentEpoch))
-                }),
-            );
-        }
-        ScenarioRead::ObjectExists(a) => return fl(object(a).is_some()),
-        ScenarioRead::ObjectSelectOnMap(a) => return fl(object(a).is_some_and(|o| o.mIsSelectOnMap)),
-        ScenarioRead::ObjectSelectedByCheck(a) => return Some(object(a).map_or(0, |o| o.mSelectedByCheck as i64)),
         ScenarioRead::MapTileExists(a, b) => {
-            return fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
+            fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
         }
-        _ => {}
+        ScenarioRead::EpochCount
+        | ScenarioRead::Epoch(_)
+        | ScenarioRead::ObjectExists(_)
+        | ScenarioRead::ObjectSelectOnMap(_)
+        | ScenarioRead::ObjectSelectedByCheck(_)
+        | ScenarioRead::ObjectFirstUnitType(_)
+        | ScenarioRead::UnitClassType(_)
+        | ScenarioRead::UnitPlayer(_)
+        | ScenarioRead::UnitCommand(_) => Some(scene.owner().inspect(|world| read_records(world, w, op))),
+        _ => None,
     }
-    // A parent object's unit ID and its player bucket must belong to the same
-    // world. The parent pick distinguishes a missing unit (-1) from a unit
-    // whose class is absent (0).
-    let index = match op {
-        ScenarioRead::UnitClassType(a)
-        | ScenarioRead::UnitPlayer(a)
-        | ScenarioRead::UnitCommand(a)
-        | ScenarioRead::ObjectFirstUnitType(a) => a as u32,
-        _ => return None,
-    };
-    Some(scene.owner().inspect(|world| {
-        let parent = matches!(op, ScenarioRead::ObjectFirstUnitType(_));
-        let id = if parent {
-            let manager = scene.manager().and_then(|id| world.scenario().manager(id));
-            let object = manager
-                .and_then(|m| m.lists.list(super::lists::ScenarioElementKind::Objects).get(index as usize))
-                .and_then(|&id| world.scenario().element(id)?.as_object());
-            let Some(id) = super::read_compose::first_unit_id(object) else { return -1 };
-            id
-        } else {
-            index
-        };
-        let handle = crate::units::uu_cases::world_unit_in_view(world, w, id);
-        if parent && handle == 0 {
-            return -1;
+}
+
+/// Resolve object metadata and the first unit's player bucket from the same
+/// generation. A missing parent unit returns -1, a missing class returns 0.
+fn read_records(world: &crate::World, w: WorldView<'_>, op: ScenarioRead) -> i64 {
+    let id = match op {
+        ScenarioRead::EpochCount => return i64::from(world.tech().epoch_count()),
+        ScenarioRead::Epoch(slot) => {
+            return w
+                .player(slot as usize)
+                .and_then(|p| p.player().objects.mTechnologies)
+                .map_or(0, |id| i64::from(world.tech().tree_fields(id).mCurrentEpoch))
         }
-        let Some(u) = UnitView::from_world_handle(world, handle) else { return 0 };
-        match op {
-            ScenarioRead::UnitPlayer(_) => u.player_in(world).map_or(0, |p| p.id() as i64),
-            ScenarioRead::UnitCommand(_) => u.complex_unit_in(world).map_or(0, |c| c.command_type() as i64),
-            _ => u.class_in(world).map_or(0, |class| {
-                if parent {
-                    class.unit_type() as i32 as i64
-                } else {
-                    class.unit_type() as i64
+        ScenarioRead::ObjectExists(a)
+        | ScenarioRead::ObjectSelectOnMap(a)
+        | ScenarioRead::ObjectSelectedByCheck(a)
+        | ScenarioRead::ObjectFirstUnitType(a) => {
+            let manager = crate::ids::ScenarioManagerId::from_raw(w.fields().get().mScenarioManager as usize as u64);
+            let lists = super::store::ScenarioLists::new(world.scenario(), manager);
+            let object = lists.object(a as u32 as usize);
+            match op {
+                ScenarioRead::ObjectExists(_) => return i64::from(object.is_some()),
+                ScenarioRead::ObjectSelectOnMap(_) => {
+                    return i64::from(object.is_some_and(|o| o.mFields.mIsSelectOnMap))
                 }
-            }),
+                ScenarioRead::ObjectSelectedByCheck(_) => {
+                    return object.map_or(0, |o| i64::from(o.mFields.mSelectedByCheck))
+                }
+                _ => match super::read_compose::first_unit_id(object) {
+                    Some(id) => id,
+                    None => return -1,
+                },
+            }
         }
-    }))
+        ScenarioRead::UnitClassType(a) | ScenarioRead::UnitPlayer(a) | ScenarioRead::UnitCommand(a) => a as u32,
+        _ => unreachable!("not an arena read"),
+    };
+    let parent = matches!(op, ScenarioRead::ObjectFirstUnitType(_));
+    let handle = crate::units::uu_cases::world_unit_in_view(world, w, id);
+    if parent && handle == 0 {
+        return -1;
+    }
+    let Some(u) = UnitView::from_world_handle(world, handle) else { return 0 };
+    match op {
+        ScenarioRead::UnitPlayer(_) => u.player_in(world).map_or(0, |p| p.id() as i64),
+        ScenarioRead::UnitCommand(_) => u.complex_unit_in(world).map_or(0, |c| c.command_type() as i64),
+        _ => {
+            u.class_in(world).map_or(
+                0,
+                |class| {
+                    if parent {
+                        class.unit_type() as i32 as i64
+                    } else {
+                        class.unit_type() as i64
+                    }
+                },
+            )
+        }
+    }
 }
 
 /// A caller-scoped view of the scenario's published game records. Callbacks
@@ -528,9 +536,7 @@ impl<'w> ScenarioContext<'w> {
 
     #[cfg(not(test))]
     pub(super) fn current_lists<R>(self, read: impl FnOnce(super::store::ScenarioLists<'_>) -> R) -> R {
-        self.owner().inspect(|world| {
-            read(super::store::ScenarioLists::new(world.scenario(), super::entry::current_manager_in(world)))
-        })
+        super::store::current_lists(self.owner(), read)
     }
 
     #[cfg(not(test))]
@@ -852,24 +858,15 @@ impl ScenarioCamera {
         owner: &dyn crate::world::game_hooks::GameWorld,
         mid: crate::ids::ScenarioManagerId,
     ) {
-        let mut key = owner.inspect(|w| w.scenario().manager(mid).map(|m| m.camera_key)).expect("live manager");
+        // Keep the path metadata that the camera getters do not write.
+        let mut key = super::store::with_manager(owner, mid, |m| m.camera_key).expect("live manager");
         save_key(&mut key, |cmd| self.apply(cmd));
-        owner.update(|w| {
-            if let Some(m) = w.scenario_mut().manager_mut(mid) {
-                m.camera_key = key;
-            }
-        });
         let mode = (self.mode)(&self.session.camera);
-        owner.update(|w| {
-            if let Some(m) = w.scenario_mut().manager_mut(mid) {
-                m.fields.mSavedCameraMode = mode;
-            }
-        });
         let zoom = self.session.camera.zoom();
-        owner.update(|w| {
-            if let Some(m) = w.scenario_mut().manager_mut(mid) {
-                m.fields.mSavedZoom = zoom;
-            }
+        super::store::with_manager_mut(owner, mid, |manager| {
+            manager.camera_key = key;
+            manager.fields.mSavedCameraMode = mode;
+            manager.fields.mSavedZoom = zoom;
         });
         self.reset_camera();
     }
@@ -885,12 +882,13 @@ impl ScenarioCamera {
     ) {
         self.reset_camera();
         self.apply(ScenarioCameraCommand::TurnReset);
-        let mode =
-            owner.inspect(|w| w.scenario().manager(mid).map(|m| m.fields.mSavedCameraMode)).expect("live manager");
+        // Mode and zoom commands can run camera follow logic. Resolve the next
+        // field after each command, without holding the manager across it.
+        let mode = super::store::with_manager(owner, mid, |m| m.fields.mSavedCameraMode).expect("live manager");
         self.apply(ScenarioCameraCommand::SetMode(mode));
-        let zoom = owner.inspect(|w| w.scenario().manager(mid).map(|m| m.fields.mSavedZoom)).expect("live manager");
+        let zoom = super::store::with_manager(owner, mid, |m| m.fields.mSavedZoom).expect("live manager");
         self.apply(ScenarioCameraCommand::SetZoom(zoom));
-        let key = owner.inspect(|w| w.scenario().manager(mid).map(|m| m.camera_key)).expect("live manager");
+        let key = super::store::with_manager(owner, mid, |m| m.camera_key).expect("live manager");
         restore_key(&key, |cmd| self.apply(cmd));
         self.apply(ScenarioCameraCommand::SetChanged);
         self.apply(ScenarioCameraCommand::Update);

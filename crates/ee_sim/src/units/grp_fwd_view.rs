@@ -7,20 +7,9 @@
 
 use crate::units::ffi::UnitLookup;
 use crate::units::uck_kinds::game::action_changed_in;
-use crate::units::uh_body::UnitProperties;
-
-/// Resolve a command's unit and its related records before issuing an action.
-/// A missing actor still has a default tile for the town patrol search.
-pub(super) struct Order<'a> {
-    pub(super) world: &'a crate::World,
-    handle: u64,
-}
+use crate::units::uh_body::{Order, UnitProperties};
 
 impl Order<'_> {
-    pub(super) fn unit(&self) -> Option<&crate::world::Unit> {
-        self.world.units().get_by_handle(self.handle)
-    }
-
     fn complex(&self) -> u64 {
         self.world.units().handle_of_opt(self.unit().and_then(|unit| unit.unit.mComplexUnit))
     }
@@ -40,10 +29,7 @@ impl Order<'_> {
 
 impl crate::units::uh_body::game::UhGame<'_> {
     pub(super) fn inspect_order<R>(&self, id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
-        self.0.inspect(|world| {
-            let handle = world.unit_ids.resolve(id, UnitLookup::Live) as u64;
-            read(Order { world, handle })
-        })
+        self.0.inspect(|world| read(Order::new(world, id)))
     }
 
     pub(super) fn can_deliver(&self, unit: u32, site: u32, check_load: bool) -> bool {
@@ -131,14 +117,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         crate::units::uck_dispatch::game::create_from_slot(self.0, crate::ids::ClassId::new(slot), tile, player)
             .unwrap_or(0) as u64
     }
-    fn is_transport(&mut self, id: u32) -> bool {
-        self.inspect_order(id, |order| {
-            order
-                .unit()
-                .and_then(|u| order.world.class(u.unit.mUnitClass?))
-                .is_some_and(|class| class.fields.is_transport())
-        })
-    }
     fn add_build_target(&mut self, id: u32, target: u32) {
         if let Some((actor, target)) =
             self.inspect_order(id, |order| (order.handle != 0).then(|| (order.complex(), order.target(target))))
@@ -172,9 +150,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
             );
         }
     }
-    fn is_epoch(&mut self, tech: i64) -> bool {
-        tech >= 0 && tech < i64::from(crate::tech::tech_ids::epoch_count_in(self.0))
-    }
     fn load_valid(&mut self, goal: u64) -> bool {
         crate::units::load::is_valid(self.0, goal)
     }
@@ -195,32 +170,16 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
             crate::units::player_lists::ListOp::Add(group),
         );
     }
-    fn load_goal(&mut self, id: u32) -> u64 {
-        self.inspect_order(id, |order| {
-            order.unit().and_then(|u| u.complex.mActiveGoal).map_or(0, crate::ids::GoalId::to_raw)
-        })
-    }
     fn delete_goal(&mut self, goal: u64) {
         crate::units::goal_obj::delete_goal_in(self.0, goal);
     }
     fn goal_clone(&mut self, goal: u64) -> u64 {
         crate::units::goal_obj::clone_goal_in(self.0, goal)
     }
-    fn load_tile(&mut self, goal: u64) -> [i32; 2] {
-        crate::units::load::load_unit_tile(self.0, goal)
-    }
     fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
         crate::units::uu_adapt::find_free_farm_in(self.0, unit, true, ring)
     }
     fn goal_patrol_group(&mut self, goal: u64) -> u64 {
         crate::units::goal_obj::invoke_in(self.0, goal, crate::units::rust_goal::GoalAction::PatrolGroup, (0, 0)) as u64
-    }
-    fn unit_blocks(&mut self, first: u32, other: u64) -> bool {
-        let actor = self.inspect_order(first, |order| {
-            let other = order.world.units().get_by_handle(other)?;
-            let class = order.world.class(other.unit.mUnitClass?)?;
-            (class.fields.mTileSize > 1 && order.handle != 0).then(|| order.complex())
-        });
-        actor.is_some_and(|actor| !crate::units::unit_calls::game::is_passable_by(self.0, other, actor))
     }
 }

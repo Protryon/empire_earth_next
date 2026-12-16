@@ -972,8 +972,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     use crate::ids::{ClassId, PlayerId};
     use crate::tech::civ::{EeTechCivCategory, EeTechCivEntry, EeTechCivLevel, UpgradePlan};
     use crate::tech::tech_ids::DatabaseEntry;
-    use crate::units::rust_goal::GoalOp;
-    use crate::units::tech_cases::{goal_in, research_unit_in, GoalCall};
+    use crate::units::tech_cases::{research_building, research_unit_in, technology_available};
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, PlayerView, Unit, UnitClass};
@@ -1170,16 +1169,38 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
 
     // Satisfy scenario prerequisite 9999 for 2080 in `first` only; `second` keeps 2080 unavailable.
     bound_first.walk_in(first_owner).require(2080, 9999);
-    assert_eq!(goal_in(first_owner, GoalCall { op: GoalOp::PlayerTechAvailable, a: p1, b: 0, arg: 2080 }), Some(1));
-    assert_eq!(goal_in(second_owner, GoalCall { op: GoalOp::PlayerTechAvailable, a: p2, b: 0, arg: 2080 }), Some(0));
-    assert_eq!(goal_in(second_owner, GoalCall { op: GoalOp::PlayerTechAvailable, a: p2, b: 0, arg: 1074 }), Some(1));
+    assert!(first_owner.inspect(|w| technology_available(w, p1, 2080)));
+    assert!(!second_owner.inspect(|w| technology_available(w, p2, 2080)));
+    assert!(second_owner.inspect(|w| technology_available(w, p2, 1074)));
+
+    // The selected upgrade belongs to this world's event table. Class 1
+    // requires 2080, which only the first world has unlocked.
+    for (owner, unit, id, available) in [(first_owner, u1, n1_1074, true), (second_owner, u2, n2_1074, false)] {
+        use crate::scenario::event::{EeScenarioEvEffect, EeScenarioEvent, EvTable};
+        use crate::units::tech_cases::{garrison_upgrade, node_info};
+        owner.update(|w| {
+            let store = w.tech_mut();
+            let fields = &mut store.node_data_mut(id).unwrap().fields;
+            fields.mResearchedEvent = 1;
+            fields.mBuildTime = 37;
+            store.events = EvTable::from_records(
+                vec![EeScenarioEvent::default(), EeScenarioEvent { mID: 1, mNumEffects: 1, effects: vec![0] }],
+                vec![EeScenarioEvEffect { mNewUnitClass: 1, ..Default::default() }],
+            );
+            assert_eq!(node_info(w, id), (1074, 2, 37));
+            assert_eq!(garrison_upgrade(w, unit, 1074), Some((1, available)));
+            assert_eq!(garrison_upgrade(w, unit, 9999), None);
+            w.tech_mut().node_data_mut(id).unwrap().fields.mResearchedEvent = 0;
+            w.tech_mut().events = Default::default();
+        });
+    }
 
     // Obsoleting 1074 and 2080 in `second` refuses research there while `first` researches 2080.
     bound_second.walk_in(second_owner).make_obsolete(1074);
     bound_second.walk_in(second_owner).make_obsolete(2080);
     research_unit_in(second_owner, u2, 2080);
     assert!(!second_owner.inspect(|w| w.tech().fields(n2_2080).mIsResearched));
-    assert_eq!(goal_in(first_owner, GoalCall { op: GoalOp::ResearchClass, a: p1, b: u1, arg: 0 }), Some(0));
+    assert_eq!(research_building(first_owner, u1, u1), p1);
 
     first_owner.inspect(|w| {
         assert_eq!(w.tech().fields(n1_1074).mObsoleteEpoch, 4);

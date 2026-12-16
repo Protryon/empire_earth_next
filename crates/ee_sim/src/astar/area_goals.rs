@@ -1,9 +1,5 @@
-//! The path area and path sector flood goals' tile tests (R5b.1 step 4): `EEAIAStarPathAreaGoal::AcceptTile` with
-//! its `ClassifyTile` (0x417bcb, 0x4176c7) and `EEAIAStarPathSectorGoal::AcceptTile` with its `ClassifyTile`
-//! (0x41acbf, 0x41ae1d), line by line. They ask the world only through `AreaView` (in C, `ffi::EeAStarViewCallbacks`
-//! over the goal's `EEAIAStarView`), in the C++'s order, and update the fill state the C++ keeps in its members (the
-//! caller copies it in and out). What they did to others comes back as out fields: the machine's `mCheckCorners`
-//! (written through `dynamic_cast<EEAIAStarMachineBase*>(mStorage)`), and the sector fill's stale tile.
+//! Path area and sector flood goals read tiles through `AreaView` and update
+//! the fill state. The machine consumes the corner flag and stale sector tile.
 
 // the C++'s shape (its nested tests and late results) is kept line by line
 #![allow(clippy::collapsible_if, clippy::collapsible_match, clippy::needless_late_init)]

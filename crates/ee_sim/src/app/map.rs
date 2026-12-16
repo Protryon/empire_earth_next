@@ -73,21 +73,14 @@ pub trait MapHost {
 
 /// The simulation's sight changes, separated from terrain painting and asset loading.
 pub(crate) trait SightMap {
-    fn valid_water_tile(&mut self, x: u32, y: u32) -> bool;
-    /// the mesh's `ReferenceTile` (`on`) or `DereferenceTile`
-    fn reference_tile(&mut self, x: u32, y: u32, on: bool);
-
-    // the sight
-    /// `gSightUpdatesEnabled`
-    fn sight_enabled(&mut self) -> bool;
-    /// whether the local player sees through the player's sight (its own, or shared: an ally sharing it)
-    fn local_sees(&mut self, shared: bool) -> bool;
-    /// `EEGetTilesNearPoint((x, y, 0), radius)`
+    /// Pin the terrain and sample local visibility once. None disables sight.
+    fn local_visibility(&mut self, shared: bool) -> Option<bool>;
     fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<[i32; 2]>);
-    /// the player's `Add/RemoveSharedSightAt` (`shared`) or `Add/RemoveOwnSightAt`
-    fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool);
-    /// `gMiniMap->CountCellOn` (`on`) or `CountCellOff`
-    fn count_cell(&mut self, x: i32, y: i32, on: bool);
+    /// A water tile may lack an RTS tile, which is still captured with handle zero.
+    fn water_tile(&mut self, at: [i32; 2]) -> Option<u64>;
+    fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool);
+    /// Notify the minimap before changing the terrain reference count.
+    fn show(&mut self, at: [i32; 2], on: bool);
 }
 
 #[allow(clippy::unnecessary_cast)]
@@ -165,20 +158,14 @@ pub fn fill_base_terrain(h: &mut impl MapHost, d: &EeAppMapDims) {
 /// `AddSight` (`add`) / `RemoveSight`: the player's own or shared sight of the mesh-flagged tiles near a point; the
 /// mini map's counts and the mesh's references too when the local player sees through it.
 pub(crate) fn sight(h: &mut impl SightMap, x: f32, y: f32, radius: f32, shared: bool, add: bool) {
-    if !h.sight_enabled() {
-        return;
-    }
-    let visible = h.local_sees(shared);
+    let Some(visible) = h.local_visibility(shared) else { return };
     let mut tiles = Vec::new();
     h.tiles_near(x, y, radius, &mut tiles);
-    for [tx, ty] in tiles {
-        if !h.valid_water_tile(u(tx), u(ty)) {
-            continue;
-        }
-        h.sight_at(tx, ty, add, shared);
+    for at in tiles {
+        let Some(tile) = h.water_tile(at) else { continue };
+        h.sight_at(tile, at, add, shared);
         if visible {
-            h.count_cell(tx, ty, add);
-            h.reference_tile(u(tx), u(ty), add);
+            h.show(at, add);
         }
     }
 }

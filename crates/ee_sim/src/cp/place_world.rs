@@ -5,6 +5,122 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
+use super::place_host::{distance_squared, Rect, SiteShore, Tile};
+use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+use crate::astar::continent_grid::EePoint;
+use crate::astar::{cm_queries, objects};
+
+pub(super) fn shore_tiles_in(world: &crate::World, continent: u64) -> Vec<Tile> {
+    objects::inspect_continent_in(world, continent, |c| {
+        c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| [p.x, p.y]).collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Read the largest water or space body, its adjacency flags and the
+/// neighbouring shore in one pass. The caller appends to its existing sites.
+pub(super) fn site_shore_in(world: &crate::World, cm: &EeAStarCmRecord, [x, y]: Tile, kind: i32) -> SiteShore {
+    let kind_id = cm.largest_continent_in(world, kind) as u16;
+    let coast = cm.table_at(EeAStarCmTable::Continents, usize::from(kind_id));
+    let land = cm.continent_at_in(world, EePoint { x, y });
+    if land == 0 {
+        return SiteShore::MissingTown;
+    }
+    let id = objects::inspect_continent_in(world, land, |c| c.id).unwrap_or(0);
+    if !cm.adjacent(usize::from(kind_id), usize::from(id)) {
+        return SiteShore::Disconnected;
+    }
+    let mut tiles = Vec::new();
+    append_shore(&mut tiles, shore_tiles_in(world, coast), id, |[x, y], neighbor| {
+        cm_queries::is_next_to_area(world, cm, x, y, neighbor)
+    });
+    SiteShore::Adjacent(tiles)
+}
+
+fn hull_center(world: &crate::World, area: u64) -> Tile {
+    let center = objects::inspect_area_in(world, area, |a, _| a.hull_center).unwrap_or_default();
+    [center.x, center.y]
+}
+
+/// Rank by the continent's hull, retaining each town's own centre for the
+/// later shore search. Towns can share a continent.
+pub(super) fn town_continents_in(
+    world: &crate::World,
+    cm: Option<&EeAStarCmRecord>,
+    player: &crate::world::Player,
+    from: Tile,
+) -> Vec<(u64, Tile)> {
+    let towns: Vec<_> = towns_in(world, player)
+        .into_iter()
+        .flatten()
+        .filter(|(id, _)| *id != 0)
+        .map(|(id, center)| (cm.map_or(0, |r| r.continent_of_id(id)), center))
+        .collect();
+    let keys: Vec<_> = towns.iter().map(|&(c, _)| distance_squared(from, hull_center(world, c))).collect();
+    sort_order(&keys).into_iter().map(|i| towns[i as usize]).collect()
+}
+
+/// Sort all choke points before filtering by proximity. Removing distant
+/// candidates first would alter the original sort's tie order.
+pub(super) fn tower_chokes_in(
+    world: &crate::World,
+    cm: &EeAStarCmRecord,
+    player: &crate::world::Player,
+    town: Tile,
+) -> Vec<u64> {
+    let at = cm.continent_at_in(world, EePoint { x: town[0], y: town[1] });
+    let id = objects::inspect_continent_in(world, at, |c| c.id).unwrap_or(0);
+    let mut handles = Vec::new();
+    cm_queries::choke_points(world, cm, id, true, &mut handles);
+    if handles.is_empty() {
+        return handles;
+    }
+    let centers: Vec<_> = handles.iter().map(|&h| hull_center(world, h)).collect();
+    let keys: Vec<_> = centers.iter().map(|&center| distance_squared(town, center)).collect();
+    let towns = towns_in(world, player);
+    sort_order(&keys)
+        .into_iter()
+        .map(|i| i as usize)
+        .filter(|&i| towns.iter().any(|t| distance_squared(t.map_or([0, 0], |(_, center)| center), centers[i]) < 50))
+        .map(|i| handles[i])
+        .collect()
+}
+
+fn footprint(world: &crate::World, handle: u64) -> ([i32; 2], u32, i32) {
+    let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
+    let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
+    ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
+}
+
+/// A placement check for an earlier choke can re-enter gameplay. Resolve
+/// the next bounds, attack range, occupants and tiles together afterwards.
+/// The original rectangle walk appends to the list across choke points.
+pub(super) fn open_choke_tiles_in(
+    world: &crate::World,
+    player: &crate::world::Player,
+    choke: u64,
+    class: i32,
+    units: &mut Vec<u64>,
+) -> Vec<Tile> {
+    let b = objects::inspect_area_in(world, choke, |a, _| a.hull_bounds).unwrap_or_default();
+    let mut area = Rect { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    let range =
+        player.objects.upgrades.get(class as usize).and_then(|&id| world.upgrade(id)).map_or(0.0, |u| u.fields.mRange);
+    area.grow(ee_base::random::float_to_long(range * 2.0), true);
+    if let Some(regions) = crate::units::rec::MapSource::Published.select(world).and_then(|map| map.unit_regions_ref())
+    {
+        let bounds = (area.left, area.top, area.right, area.bottom);
+        crate::units::uu_reads::units_in_rectangle(regions, bounds, |handle| footprint(world, handle), |_| true, units);
+    }
+    if units.iter().any(|&handle| {
+        crate::world::UnitView::from_world_handle(world, handle)
+            .is_some_and(|u| u.hit_points() > 0 && u.class_in(world).map_or(0, |c| c.unit_type() as i32) == class)
+    }) {
+        return Vec::new();
+    }
+    crate::astar::cm_io::area_tile_points_in(world, choke).into_iter().map(|p| [p.x, p.y]).collect()
+}
+
 /// `kAreaEffectMoraleFromBuildings` (ee/EEAreaEffectKindIDs.h)
 #[cfg(not(test))]
 const AREA_EFFECT_MORALE_FROM_BUILDINGS: i64 = 5;
@@ -132,11 +248,6 @@ pub(super) fn houses_in_rect(
     units: &mut Vec<u64>,
 ) {
     let Some(regions) = world.map().and_then(|m| m.unit_regions_ref()) else { return };
-    let footprint = |handle| {
-        let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
-        let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
-        ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
-    };
     let keep = |handle| {
         crate::world::UnitView::from_world_handle(world, handle).is_some_and(|u| {
             u.player_in(world).map_or(0, |p| p.handle()) == player
@@ -145,7 +256,7 @@ pub(super) fn houses_in_rect(
                 && u.hit_points() > 0
         })
     };
-    crate::units::uu_reads::units_in_rectangle(regions, rect, footprint, keep, units);
+    crate::units::uu_reads::units_in_rectangle(regions, rect, |h| footprint(world, h), keep, units);
 }
 
 /// The class table exists even during setup, before the map has been installed.
@@ -181,6 +292,33 @@ pub(crate) struct Terrain<'w> {
 impl<'w> Terrain<'w> {
     pub fn from_world(world: &'w crate::World) -> Self {
         Self { world, classes: world.unit_classes(), map: world.map() }
+    }
+
+    /// Published slots may differ from the installed arena during a load.
+    /// Use the same roster and map for the entire adjacency request.
+    pub(super) fn adjacent_footprints(self, ids: &[i64]) -> Vec<(Tile, i32)> {
+        let Some(roster) = crate::world::WorldView::from_world(self.world) else { return Vec::new() };
+        ids.iter()
+            .filter_map(|&id| {
+                let handle = crate::units::uu_cases::world_unit_in_view(self.world, roster, id as u32);
+                let u = crate::world::UnitView::from_world_handle(self.world, handle)?;
+                if !u.valid() || u.tile_in(self.world).is_none() {
+                    return None;
+                }
+                let (x, y) = u.tile_xy();
+                let size = u.class_in(self.world).map_or(0, |c| c.unit_class().fields.mTileSize);
+                Some(([x as i32, y as i32], size))
+            })
+            .collect()
+    }
+
+    /// Preserve the ring order of PathAreaAt captures even for repeated tiles.
+    pub(super) fn path_region(self, tiles: &[Tile]) -> u16 {
+        let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(self.world).record() else { return 0 };
+        super::events::dominant_region(tiles.iter().map(|&[x, y]| {
+            let area = cm.area_at_in(self.world, cm_queries::CmArea::PathArea, EePoint { x, y });
+            objects::inspect_path_area_in(self.world, area, |a| a.id).unwrap_or(0)
+        }))
     }
 
     /// Herd targets retain the original reverse region order and duplicate
@@ -242,25 +380,18 @@ mod game {
     /// Read the ordered list while the unit is live. Recounting can call
     /// back into the simulation, so return just the matching typed handle.
     pub(crate) fn morale_effect(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: crate::world::UnitView<'_>,
         records: &crate::tech::area_records::AreaRecords,
     ) -> Option<crate::ids::AreaEffectHandle> {
-        owner
-            .inspect(|world| {
-                crate::cp::read_unit_in(world, unit, |_, u| {
-                    if !u.is_complex() {
-                        return None;
-                    }
-                    u.complex_fields()
-                        .mAreaEffects
-                        .items()
-                        .iter()
-                        .copied()
-                        .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
-                })
-            })
-            .flatten()
+        if !unit.is_complex() {
+            return None;
+        }
+        unit.complex_fields()
+            .mAreaEffects
+            .items()
+            .iter()
+            .copied()
+            .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
     }
 }
 
@@ -268,6 +399,75 @@ mod game {
 mod tests {
     use super::*;
 
+    #[test]
+    fn incomplete_placement_world_has_no_roster_or_path_regions() {
+        let world = crate::World::new();
+        let grid = Terrain::from_world(&world);
+        assert_eq!(grid.path_region(&[[0, 1], [3, 2]]), 0);
+        assert!(grid.adjacent_footprints(&[2, 3, 2]).is_empty());
+    }
+
+    #[test]
+    fn shore_distinguishes_missing_towns_disconnected_and_adjacent_coasts() {
+        let mut w = crate::World::new();
+        let mut cm = EeAStarCmRecord::new();
+        cm.width = 2;
+        cm.height = 2;
+        cm.continent_ids = Some(Box::new([1, 1, 2, 2]));
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, 11, 22];
+        let mut land = Box::<objects::EeAStarContinentObj>::default();
+        land.rec.id = 1;
+        land.rec.category = 1;
+        w.areas_mut().insert_continent_for_test(11, land);
+        let mut sea = Box::<objects::EeAStarContinentObj>::default();
+        sea.rec.id = 2;
+        sea.rec.category = 2;
+        for y in 0..2 {
+            sea.rec.lists_mut().add_shore_tile(crate::astar::hull::EeHullPoint { x: 1, y });
+        }
+        w.areas_mut().insert_continent_for_test(22, sea);
+        assert_eq!(site_shore_in(&w, &cm, [-1, 0], 2), SiteShore::MissingTown);
+        assert_eq!(site_shore_in(&w, &cm, [0, 0], 2), SiteShore::Disconnected);
+        cm.flags_width = 3;
+        let mut flags = Box::new([false; 9]);
+        flags[7] = true;
+        cm.tile_flags = Some(flags);
+        assert_eq!(site_shore_in(&w, &cm, [0, 0], 2), SiteShore::Adjacent(vec![[1, 1], [1, 0]]));
+    }
+
+    #[test]
+    fn chokes_are_ranked_by_center_but_tiles_are_read_after_build_callbacks() {
+        use crate::units::player_lists::PlayerList;
+        let mut w = crate::World::new();
+        let mut cm = EeAStarCmRecord::new();
+        cm.tables_mut().tables[EeAStarCmTable::ChokePoints as usize] = vec![0, 11, 22, 33];
+        let mut player = Box::new(crate::world::Player::new_computer());
+        let town = w.towns_mut().alloc_town(player.as_handle()).1;
+        let row = w.towns_mut().get_mut(town).unwrap();
+        row.town.mContinent = 1;
+        row.area.area.hull_center.x = 2;
+        player.lists = Some(Box::default());
+        player.lists.as_mut().unwrap()[PlayerList::Towns].push(town);
+        assert_eq!(town_continents_in(&w, Some(&cm), &player, [0, 0]), [(0, [2, 0])]);
+        for (handle, x) in [(11, 1), (22, 20), (33, 3)] {
+            w.areas_mut().insert_herd_for_test(handle, 9);
+            objects::with_area_in(&mut w, handle, |area, _| area.hull_center.x = x).unwrap();
+        }
+        assert_eq!(tower_chokes_in(&w, &cm, &player, [0, 0]), [11, 33]);
+        objects::with_area_in(&mut w, 33, |_, tiles| tiles.set.create(&[EePoint { x: 4, y: 6 }])).unwrap();
+        let mut units = Vec::new();
+        assert_eq!(open_choke_tiles_in(&w, &player, 33, 4, &mut units), [[4, 6]]);
+        let class = crate::ids::ClassId::new(4);
+        let mut tower = crate::world::UnitClass::new();
+        tower.fields.mUnitType = 4;
+        w.unit_classes_mut().insert(class, tower);
+        let mut building = Box::new(crate::world::Unit::new(true));
+        building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        building.unit.mHitPoints = 2;
+        building.unit.mUnitClass = Some(class);
+        units.push(w.units_mut().insert(building, false).1);
+        assert!(open_choke_tiles_in(&w, &player, 33, 4, &mut units).is_empty());
+    }
     #[test]
     fn human_roster_excludes_nature_computers_and_unloaded_slots() {
         use crate::ids::PlayerId;

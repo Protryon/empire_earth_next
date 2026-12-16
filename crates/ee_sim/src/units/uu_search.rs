@@ -110,6 +110,13 @@ pub(super) fn search_stats(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TargetMode {
+    Region,
+    List,
+    Retarget,
+}
+
 pub trait SrHost {
     #[cfg(not(test))]
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
@@ -121,10 +128,7 @@ pub trait SrHost {
     fn id(&mut self, unit: u64) -> i32;
     fn class(&mut self, unit: u64) -> u64;
     fn attacked_by(&mut self, unit: u64, t: u64) -> bool;
-    fn foundation(&mut self, t: u64) -> bool;
-    fn seen(&mut self, unit: u64, t: u64) -> bool;
-    fn other_continent(&mut self, unit: u64, t: u64) -> bool;
-    fn part_left_out(&mut self, t: u64, complex: u64) -> bool;
+    fn visible_target(&mut self, unit: u64, t: u64, mode: TargetMode) -> bool;
     fn priest(&mut self, class: u64) -> bool;
     fn can_convert(&mut self, unit: u64, t: u64) -> bool;
     fn can_attack_class(&mut self, unit: u64, class: u64) -> bool;
@@ -135,8 +139,6 @@ pub trait SrHost {
     fn retarget(&mut self, unit: u64, goal: u64, t: u64);
     fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32) -> f32;
     fn attack_factor(&mut self, unit: u64, t: u64) -> f32;
-    /// `ee_units_uu_targetable(unit, class, 1)`
-    fn can_target(&mut self, unit: u64, target: u64) -> bool;
     /// `EESimCaptureRecord::Active()`
     fn begin_record(&self, tag: u32) -> Option<Record>;
     /// a record's `Commit()`
@@ -144,7 +146,7 @@ pub trait SrHost {
     fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine) -> bool;
     fn reachable(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]) -> bool;
     fn footprint_tile(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]);
-    fn screen_unit(&mut self, unit: u64, screen: u64, candidate: u64) -> bool;
+    fn screen_unit(&mut self, unit: u64, screen: u64, candidate: u64, hp: i32) -> bool;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -197,23 +199,9 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
     fn attacked_by(&mut self, t: u64) -> bool {
         self.h.attacked_by(self.unit, t)
     }
-    fn can_target_class(&mut self, t: u64) -> bool {
-        self.h.can_target(self.unit, t)
-    }
-    fn foundation(&mut self, t: u64) -> bool {
-        let target = self.complex(t);
-        target != 0 && self.h.foundation(target)
-    }
-    fn seen(&mut self, t: u64) -> bool {
-        let target = self.complex(t);
-        self.h.seen(self.unit, target)
-    }
-    fn other_continent(&mut self, t: u64) -> bool {
-        self.kind == Kind::Regions && self.h.other_continent(self.unit, t)
-    }
-    fn part_left_out(&mut self, t: u64) -> bool {
-        let target = self.complex(t);
-        self.h.part_left_out(t, target)
+    fn visible_target(&mut self, t: u64, list: bool) -> bool {
+        debug_assert_eq!(list, self.kind == Kind::AlongList);
+        self.h.visible_target(self.unit, t, if list { TargetMode::List } else { TargetMode::Region })
     }
     fn priest(&mut self, t: u64) -> bool {
         // Region scoring tests the candidate. List scoring tests the searching unit.
@@ -433,8 +421,8 @@ impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
         self.h.world_owner()
     }
-    fn screen(&mut self, unit: u64) -> bool {
-        self.h.screen_unit(self.unit, self.screen, unit)
+    fn screen(&mut self, unit: u64, hp: i32) -> bool {
+        self.h.screen_unit(self.unit, self.screen, unit, hp)
     }
     fn check_target(&mut self, t: u64, skip_kind: bool) -> TargetCheck {
         let technology = if skip_kind { TechnologyOwner::Skip } else { TechnologyOwner::Observer };
@@ -444,17 +432,8 @@ impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
     fn attacked_by(&mut self, t: u64) -> bool {
         self.h.attacked_by(self.unit, t)
     }
-    fn can_target_class(&mut self, t: u64) -> bool {
-        self.h.can_target(self.unit, t)
-    }
-    fn foundation(&mut self, t: u64) -> bool {
-        self.h.foundation(t)
-    }
-    fn seen(&mut self, t: u64) -> bool {
-        self.h.seen(self.unit, t)
-    }
-    fn part_left_out(&mut self, t: u64) -> bool {
-        self.h.part_left_out(t, t)
+    fn visible_target(&mut self, t: u64) -> bool {
+        self.h.visible_target(self.unit, t, TargetMode::Retarget)
     }
     fn can_attack_class(&mut self, t: u64) -> bool {
         let class = self.h.class(t);
@@ -604,21 +583,32 @@ pub mod game {
                 crate::combat::leaves::is_attacked_by(h, unit, t)
             })
         }
-        fn foundation(&mut self, t: u64) -> bool {
-            self.owner.inspect(|w| cu_fwd_view::is_foundation_in(w, t))
-        }
-        fn seen(&mut self, unit: u64, t: u64) -> bool {
-            let player = self
-                .owner
-                .inspect(|world| rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer)));
-            crate::combat::cg_query::is_seen_by_for(self.owner, t, player, true)
-        }
-        fn other_continent(&mut self, unit: u64, t: u64) -> bool {
-            cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t)
-        }
-        fn part_left_out(&mut self, t: u64, complex: u64) -> bool {
-            let class = self.owner.inspect(|w| rec::unit_class_handle_in(w, t));
-            uck_dispatch::game::part_left_out(self.owner, class, complex)
+        fn visible_target(&mut self, unit: u64, t: u64, mode: TargetMode) -> bool {
+            // Along the sorted list the class and health belong to the part, while
+            // foundation and visibility tests use its complex unit.
+            let Some((player, complex, class)) = self.owner.inspect(|w| {
+                let (target, class) = rec::unit_and_class_in(w, t)?;
+                let class = class?;
+                let input =
+                    crate::units::uh_body::targetable_input(w, unit, crate::world::ClassView::from_class(class));
+                if !crate::combat::leaves::can_target_class(&input) {
+                    return None;
+                }
+                let complex = if mode == TargetMode::List { rec::complex_handle_in(w, t) } else { t };
+                if (complex != 0 && cu_fwd_view::is_foundation_in(w, complex))
+                    || (mode == TargetMode::List && target.unit.mHitPoints <= 0)
+                {
+                    return None;
+                }
+                let player = rec::player_handle_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.mPlayer));
+                Some((player, complex, class.as_handle()))
+            }) else {
+                return false;
+            };
+            crate::combat::cg_query::is_seen_by_for(self.owner, complex, player, true)
+                && (mode != TargetMode::Region
+                    || !cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t))
+                && !uck_dispatch::game::part_left_out(self.owner, class, complex)
         }
         fn priest(&mut self, class: u64) -> bool {
             uc_is::is_priest(class)
@@ -669,7 +659,7 @@ pub mod game {
             tile[0] = x as i32;
             tile[1] = y as i32;
         }
-        fn screen_unit(&mut self, _unit: u64, _screen: u64, candidate: u64) -> bool {
+        fn screen_unit(&mut self, _unit: u64, _screen: u64, candidate: u64, hp: i32) -> bool {
             match self.screen {
                 Some(TargetScreen::NearOld { target, range }) => {
                     crate::combat::cg_query::cgq_near_old_screen(self.owner, candidate, target, range)
@@ -677,19 +667,10 @@ pub mod game {
                 Some(TargetScreen::Melee { unit, range }) => {
                     // The walk only runs when this session supplied a map.
                     let Some(owner) = &self.recording else { return false };
-                    let hp = self.owner.inspect(|w| rec::unit_in(w, candidate).map_or(0, |u| u.unit.mHitPoints));
                     crate::combat::screen::ee_units_melee_screen(self.owner, owner, unit, candidate, hp, range)
                 }
                 None => false,
             }
-        }
-        fn can_target(&mut self, unit: u64, target: u64) -> bool {
-            let input = self.owner.inspect(|w| {
-                let (_, class) = rec::unit_and_class_in(w, target)?;
-                Some(crate::units::uh_body::targetable_input(w, unit, crate::world::ClassView::from_class(class?)))
-            });
-            // Anti-air exceptions can reacquire the world for damage factors.
-            input.is_some_and(|i| crate::combat::leaves::can_target_class(&i))
         }
         fn begin_record(&self, tag: u32) -> Option<Record> {
             let owner = self.recording.as_ref()?;

@@ -134,3 +134,58 @@ fn functor_periods_carry_the_remainder_into_the_next_update() {
     fire.update(1300., &mut calamity);
     assert_eq!((fire.fields.mUpdates, calamity.mTimeElapsedSinceLastUpdate), (1, 0.));
 }
+
+#[test]
+fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
+    use crate::world::outputs::Output;
+    use crate::world::unit_class_fields::GraphicEffectHandle;
+    let mut world = World::new();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.links.mPlagueEffect = GraphicEffectHandle::from_raw(71);
+    class.links.mBattleCryEffect = GraphicEffectHandle::from_raw(72);
+    world.unit_classes_mut().insert(class_id, class);
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.unit.mUnitClass = Some(class_id);
+    u.complex.mIsDeletable = true;
+    let (id, unit) = world.units_mut().insert(u, false);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let victim = Victim::read(&world, unit).unwrap();
+    let mut functor = ContagionFunctor::default();
+    functor.fields.mKind = EE_CALAMITY_FUNCTOR_PLAGUE;
+    assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterInfection::Plague);
+    assert!(world.units().get(id).unwrap().complex.mIsDeletable);
+    functor.fields.mKind = EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE;
+    let cast = Cast { caster: unit, ..Default::default() };
+    assert_eq!(functor.infect_in(&mut world, victim, unit, cast), AfterInfection::Done);
+    assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterInfection::Morale);
+    let effect = |graphic| Output::Effect { request: unit_effect(unit, graphic), reserved: None };
+    assert_eq!(world.take_outputs().unwrap(), [effect(71), effect(72)]);
+}
+
+#[test]
+fn fire_reads_live_health_and_skips_a_second_ignition() {
+    let mut world = World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mMaxHitPoints = 80;
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    u.complex.mIsDeletable = true;
+    let (id, unit) = world.units_mut().insert(u, false);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let victim = Victim::read(&world, unit).unwrap();
+    let fields = EeContagionFunctorFields { mKind: EE_CALAMITY_FUNCTOR_FIRE, mBurn: 25, ..Default::default() };
+    let fire = ContagionFunctor { fields, ..Default::default() };
+    assert_eq!(
+        fire.infect_in(&mut world, victim, unit, Cast::default()),
+        AfterInfection::Fire { damage: 20, ignite: Some(unit) }
+    );
+    let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert!(!cx.mIsDeletable);
+    cx.mFireEffect.mValue = 65;
+    assert_eq!(
+        fire.infect_in(&mut world, victim, unit, Cast::default()),
+        AfterInfection::Fire { damage: 20, ignite: None }
+    );
+    assert!(world.take_outputs().is_none());
+}

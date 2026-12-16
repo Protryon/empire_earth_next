@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 81, 2026-12-16. Code checkpoint `f1e3650464`. Fetch `origin/rust`
+Round 85, 2026-12-16. Code checkpoint `671c5c3629`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -83,6 +83,10 @@ removed from the count before measuring round 65.
 | 79 (`a3ca46f292`) | 0 | 0 | 0 | 0 | 0 |
 | 80 (`a453541d29`) | 0 | 0 | 0 | 0 | 0 |
 | 81 (`f1e3650464`) | 0 | 0 | 0 | 0 | 0 |
+| 82 (`a27d054abb`) | 0 | 0 | 0 | 0 | 0 |
+| 83 (`f1b1439059`) | 0 | 0 | 0 | 0 | 0 |
+| 84 (`4bf8017762`) | 0 | 0 | 0 | 0 | 0 |
+| 85 (`671c5c3629`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -466,6 +470,10 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 79 | 1,179 | 488 | 1,667 | 1,669 |
 | 80 | 1,113 | 473 | 1,586 | 1,662 |
 | 81 | 1,112 | 473 | 1,585 | 1,660 |
+| 82 | 1,074 | 450 | 1,524 | 1,639 |
+| 83 | 1,005 | 438 | 1,443 | 1,632 |
+| 84 | 954 | 423 | 1,377 | 1,612 |
+| 85 | 876 | 417 | 1,293 | 1,610 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -519,6 +527,58 @@ separates scheduling from the operations that can reenter gameplay.
 and replay drivers still supply the owner for active lists, paths, unit
 updates and the final flush. Keep the two sequences aligned as active-list
 transfers move into a borrowed phase.
+
+## Round 82 borrowed updates and searches
+
+The compiler counted 61 fewer direct acquisitions on `ce21803a9d`.
+Activation, removal and teardown yield only for final releases. Air
+traffic and player healing resume after gameplay and selection changes.
+Scenario scheduling returns due actions from a borrowed manager. AI
+feature picks and graph searches read one World for the whole search.
+Player checksums now use the session supplied by the game driver.
+See [resuming after a callback](ee-sim-ownership-pivot.md#resuming-after-a-callback).
+
+## Round 83 searches, visibility and player records
+
+The compiler counted 81 fewer direct sites. Across rounds 82 and 83,
+units fell from 905 to 848, scenarios from 223 to 207, A* from 115 to
+82, combat from 85 to 79, computer players from 81 to 68 and AI from
+72 to 54.
+
+The A* tile and flood searches share a borrowed view across modifiers
+and no longer dispatch through a 40-entry callback table. Visibility
+updates yield for doppelganger changes. Player archives process file
+sections under one borrow and release it before transferring groups or
+units. Preserve partial load progress when a primitive read fails.
+
+Garrison upgrades now resolve both technologies on the same player.
+Building completion selects the worker's tree before research and reads
+wall eligibility after construction. Scenario attribute records and
+their capture samples share one borrow. Combat prediction and computer
+player placement read the relevant records together.
+
+## Rounds 84 and 85
+
+Across these rounds the compiler found 150 fewer direct sites. The
+largest reductions were in units (848 to 783), scenarios (207 to 174)
+and computer players (68 to 44). The probes used the same source
+instrumentation with a local Cargo dependency cache. The round 85
+probe ran on `093f8d8f18`. Only a test fixture and documentation
+changed before `671c5c3629`.
+
+* Path requests sample each record from one generation. Restoring
+  references can call back into gameplay. Take the pending batch
+  before the first transfer and preserve the remaining work on retry.
+* Scenarios assemble capture records from borrowed lists. Resets,
+  object names and parent traversal use the same store. Camera restore
+  reads the live state again after callbacks.
+* Selection outlines, patrols, order destinations, levelling and
+  linked building parts use borrowed records. In player traversal
+  tests set the runtime object kind as well as the allocation size.
+* Herd range, growth and admission decisions use the current roster.
+  Computer players read town footprints, placement and adjacency
+  against one map. Research binds the prerequisite and target together.
+  Contagion still delivers its capture before editing the victim.
 
 ## Remaining inputs to audit
 
@@ -580,6 +640,42 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 85 evidence.** The release build, 3,885 simulation and isolation
+tests (one ignored), Linux simulation Clippy, Windows x64 cross-target
+workspace Clippy, unsafe ratchet, globals scan and WON coverage passed.
+The editor matched all 9,358 lines. Units, scenario, effects and oracle
+on seed 2 matched 220 golden digests. All 106 additional digests matched
+round 80. The test-only record parsing change in `ae1af80a46` passed the
+focused tests and both Clippy checks. After integrating the concurrent
+sound manager migration, the 30 sound tests and Windows Clippy passed.
+
+**Round 83 evidence.** Linux release and test builds, the Rust gate
+(8,756 passed, seven ignored), 25 standalone, replay and contagion
+tests, the live tour, two-AI and LAN games, all 28 scenarios and the
+686-tick late reload passed. Units seeds 2 through 7 matched 505 golden
+digests and all 147 additional round 80 digests. Windows x64 cross-target
+Clippy passed. Native Windows execution remains unverified. The release
+build started on `eb811936b9`. The last edit `f1b1439059` uses SaveCtx's
+existing pointer conversion and marks an argument unused in test builds.
+The unsafe ratchet, globals scan, WON coverage and compiler survey passed
+on that final revision. Across all 12 profiles, 2,462 golden digests
+matched and 1,204 additional digests matched round 80. Both transport
+seeds finished after the earlier round 82 timeout. All 16 save/load
+comparisons matched through the end of their runs.
+
+**Round 82 evidence.** The Linux build at `ce21803a9d` passed the 25
+standalone, replay and contagion tests, the live tour, two-AI and LAN
+games, and all 686 ticks of the 2,100-second reload. The compiler probe
+ran on that build. The unsafe ratchet, globals scan and type census
+ran after the checksum and selection fixes on `a27d054abb`. That tree
+also fixes the cinematic test initializer flagged by Clippy.
+
+The editor comparison exposed a panic from the earlier file migration.
+A load progress message carries no file. The editor tried to convert its
+empty argument to a file handle before matching the operation. The fix
+in `ecfd7a077d` borrows the file only for stream operations. The round 83
+comparison passed all 9,358 lines.
 
 **Round 81 evidence.** On the physics change `f91570a9b7`, the 25
 standalone, replay and contagion tests passed. All 28 scenarios and

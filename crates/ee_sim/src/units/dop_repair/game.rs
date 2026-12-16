@@ -38,11 +38,7 @@ impl GoalRepair for Repair<'_> {
         }
     }
     fn repatrol(&mut self) {
-        crate::units::player_rest::add_to_repatrol(
-            &mut crate::units::player_rest::game::Lists(self.owner),
-            self.player(),
-            self.unit,
-        );
+        self.owner.update(|world| crate::units::player_rest::add_to_repatrol(world, self.unit));
     }
     fn auto(&self, goal: u64) -> bool {
         goal_calls::location_goal_of_for(self.owner, goal).auto_waypoint

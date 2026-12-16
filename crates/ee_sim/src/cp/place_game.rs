@@ -105,7 +105,7 @@ impl EeCpPlaceCtx {
     }
 }
 
-use super::{place_world as pw, Owner};
+use super::{place_world as pw, player_world as players, Owner};
 use crate::astar::{cm_queries::CmArea, continent_grid::EePoint, world_view::RegisteredManager};
 
 struct Game<'a> {
@@ -188,10 +188,10 @@ impl PlaceHost for Game<'_> {
         ) as i32
     }
     fn range(&mut self, class: i32) -> f32 {
-        Owner::Player(self.ctx.player).upgrade(self.owner, class, |u| u.fields.mRange)
+        self.select(players::Upgrade(Owner::Player(self.ctx.player), class), |_, u| u.fields.mRange).unwrap_or_default()
     }
-    fn tech_kind(&mut self, id: i32) -> Option<i32> {
-        super::player_world::tech_kind(self.owner, self.ctx.player, id)
+    fn wonders(&mut self) -> Vec<u64> {
+        self.select(Owner::Player(self.ctx.player), players::wonders).unwrap_or_default()
     }
     fn has_pathfinding(&mut self) -> bool {
         crate::units::player_civ::has_power(
@@ -210,19 +210,18 @@ impl PlaceHost for Game<'_> {
         self.select(Owner::Player(self.ctx.player), pw::owned_placements_in).unwrap_or_default()
     }
     fn own_units(&mut self) -> Vec<u64> {
-        Owner::Player(self.ctx.player).units(self.owner).unwrap_or_default()
+        self.select(Owner::Player(self.ctx.player), players::units).unwrap_or_default()
     }
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>) {
         crate::units::uu_ffi::player_units_of_type_in(self.owner, unit_type, player_id as i32, units);
     }
     fn nature_units(&mut self) -> Option<Vec<u64>> {
-        Owner::Slot(0).units(self.owner)
+        self.select(Owner::Slot(0), players::units)
     }
     fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
         self.select((pw::SiteClass(class), Owner::Slot(0)), |world, (dock, gaia)| {
-            let nature =
-                crate::world::PlayerView::from_player(gaia).units_in(world).map(|unit| unit.handle()).collect();
+            let nature = players::units(world, gaia);
             let docks = Owner::Player(self.ctx.player)
                 .select_in(world)
                 .map(|owner| existing_docks(class, pw::owned_placements_in(world, owner)))
@@ -243,8 +242,11 @@ impl PlaceHost for Game<'_> {
         })
         .unwrap_or_default()
     }
-    fn towns(&mut self) -> Vec<Option<(u16, Tile)>> {
-        self.select(Owner::Player(self.ctx.player), pw::towns_in).unwrap_or_default()
+    fn town_continents(&mut self, from: Tile) -> Vec<(u64, Tile)> {
+        self.select(Owner::Player(self.ctx.player), |w, p| {
+            pw::town_continents_in(w, RegisteredManager::in_world(w).record(), p, from)
+        })
+        .unwrap_or_default()
     }
     fn centers(&mut self) -> Vec<u64> {
         self.ctx().center_handles_in(self.owner)
@@ -279,8 +281,13 @@ impl PlaceHost for Game<'_> {
     }
     fn center_restore_main(&mut self, center: u64, id: u32) -> i32 {
         if id as i32 != -1 {
-            let u = self.world_complex_unit(id);
-            let handle = if u != 0 { self.unit_handle(u) } else { lists::EE_CP_LISTS_NONE };
+            let handle = self
+                .select(pw::Grid, |world, _| {
+                    let unit = crate::units::player_units::UnitQuery::WorldComplex(id).resolve(world)?;
+                    Some(world.units().get_by_handle(unit)?.rts.mUnitID)
+                })
+                .flatten()
+                .unwrap_or(lists::EE_CP_LISTS_NONE);
             self.with_center(center, |c| c.main = handle);
             let main = self.resolve(handle);
             if main != 0 {
@@ -312,11 +319,6 @@ impl PlaceHost for Game<'_> {
     }
     fn unit_handle(&mut self, unit: u64) -> u32 {
         self.unit(unit).id
-    }
-    fn world_complex_unit(&mut self, id: u32) -> u64 {
-        self.owner
-            .inspect(|world| crate::units::player_units::UnitQuery::WorldComplex(id).resolve(world))
-            .unwrap_or_default()
     }
     fn scope_open(&mut self, method: u32) -> u64 {
         let Some(s) =
@@ -354,10 +356,11 @@ impl PlaceHost for Game<'_> {
         }
         self.select(pw::Grid, |world, _| crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64).unwrap_or(0)
     }
-    fn world_unit(&mut self, id: u32) -> u64 {
-        self.owner
-            .inspect(|world| crate::units::player_units::UnitQuery::WorldId(id).resolve(world))
-            .unwrap_or_default()
+    fn restored_member(&mut self, id: u32) -> u64 {
+        self.select(Owner::Slot(0), |world, _| crate::units::uu_cases::world_unit_in(world, id)).unwrap_or(0)
+    }
+    fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)> {
+        self.select(pw::Grid, |_, grid| grid.adjacent_footprints(ids)).unwrap_or_default()
     }
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
         if unit == 0 {
@@ -391,8 +394,13 @@ impl PlaceHost for Game<'_> {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         self.select(pw::Grid, |_, grid| pl::border_passes(tiles, site, grid.walkable(builder))).unwrap_or_default()
     }
-    fn class_technology(&mut self, class: i32) -> i32 {
-        self.select(pw::SiteClass(class), |_, c| c.fields.mTechnology).unwrap_or_default()
+    fn site_class(&mut self, class: i32) -> Option<(i32, Option<i32>)> {
+        self.select(pw::SiteClass(class), |world, class| {
+            let kind = world
+                .player_by_handle(self.ctx.player)
+                .and_then(|p| players::tech_kind(world, p, class.fields.mTechnology));
+            (class.fields.mTileSize, kind)
+        })
     }
     fn map_flags(&mut self) -> Option<u32> {
         self.select(pw::Grid, |_, grid| grid.map.map(|m| m.fields.mMapCharacteristics)).flatten()
@@ -406,52 +414,14 @@ impl PlaceHost for Game<'_> {
     fn is_edge(&mut self, t: Tile) -> bool {
         crate::units::uu::UuHost::is_edge_tile(&mut crate::units::uu_host::Session(self.owner), t[0], t[1])
     }
-    fn largest_continent(&mut self, kind: i32) -> i32 {
-        self.manager(|w, r| r.largest_continent_in(w, kind))
-    }
-    fn continent_from_id(&mut self, id: u16) -> u64 {
-        self.owner.inspect(|w| {
-            RegisteredManager::in_world(w)
-                .record()
-                .map_or(0, |r| r.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize))
-        })
-    }
-    fn continent_by_id(&mut self, id: u16) -> u64 {
-        self.continent_from_id(id)
+    fn site_shore(&mut self, center: Tile, kind: i32) -> super::place_host::SiteShore {
+        self.manager(|w, r| pw::site_shore_in(w, r, center, kind))
     }
     fn continent_at(&mut self, t: Tile) -> u64 {
         self.manager(|w, r| r.continent_at_in(w, EePoint { x: t[0], y: t[1] }))
     }
-    fn continent_id(&mut self, continent: u64) -> u16 {
-        self.owner.inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.id)).unwrap_or(0)
-    }
-    fn continent_flag(&mut self, a: u16, b: u16) -> bool {
-        self.manager(|_, r| r.adjacent(a as usize, b as usize))
-    }
-    fn shore_next_to(&mut self, continent: u64, id: u16, tiles: &mut Vec<Tile>) {
-        let shore = self.shore_tiles(continent);
-        self.owner.inspect(|w| {
-            let manager = RegisteredManager::in_world(w).record();
-            pw::append_shore(tiles, shore, id, |[x, y], neighbor| {
-                manager.is_some_and(|r| crate::astar::cm_queries::is_next_to_area(w, r, x, y, neighbor))
-            });
-        });
-    }
     fn shore_tiles(&mut self, continent: u64) -> Vec<Tile> {
-        self.owner
-            .inspect(|w| {
-                crate::astar::objects::inspect_continent_in(w, continent, |c| {
-                    c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| [p.x, p.y]).collect()
-                })
-            })
-            .unwrap_or_default()
-    }
-    fn hull_center(&mut self, area: u64, _choke: bool) -> Tile {
-        let c = self
-            .owner
-            .inspect(|w| crate::astar::objects::inspect_area_in(w, area, |a, _| a.hull_center))
-            .unwrap_or_default();
-        [c.x, c.y]
+        self.owner.inspect(|w| pw::shore_tiles_in(w, continent))
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
         self.owner.inspect(|w| crate::astar::cm_queries::are_connected(w, a, b, flags))
@@ -465,9 +435,6 @@ impl PlaceHost for Game<'_> {
             r.region_id_in(w, EePoint { x, y }, 2)
         })
     }
-    fn continent_id_at(&mut self, t: Tile) -> u16 {
-        self.manager(|w, r| r.continent_id_at_in(w, EePoint { x: t[0], y: t[1] }))
-    }
     fn choke_at(&mut self, t: Tile) -> bool {
         self.area_at_tile(CmArea::ChokePoint, t) != 0
     }
@@ -480,29 +447,17 @@ impl PlaceHost for Game<'_> {
     fn unit_path_area(&mut self, unit: u64) -> u64 {
         self.manager(|w, r| r.unit_area_at_in(w, CmArea::PathArea, unit))
     }
-    fn choke_points(&mut self, id: u16) -> Vec<u64> {
-        let mut result = Vec::new();
-        self.owner.inspect(|w| {
-            if let Some(r) = RegisteredManager::in_world(w).record() {
-                crate::astar::cm_queries::choke_points(w, r, id, true, &mut result);
-            }
-        });
-        result
+    fn tower_chokes(&mut self, town: Tile) -> Vec<u64> {
+        self.manager(|world, cm| {
+            let Some(player) = world.player_by_handle(self.ctx.player) else { return Vec::new() };
+            pw::tower_chokes_in(world, cm, player, town)
+        })
     }
-    fn hull_bounds(&mut self, area: u64) -> Rect {
-        let b = self
-            .owner
-            .update(|w| crate::astar::objects::with_area_in(w, area, |a, _| a.hull_bounds))
-            .unwrap_or_default();
-        Rect { left: b.left, top: b.top, right: b.right, bottom: b.bottom }
-    }
-    fn choke_point_tiles(&mut self, choke: u64, tiles: &mut Vec<Tile>) {
-        *tiles = self
-            .owner
-            .inspect(|world| crate::astar::cm_io::area_tile_points_in(world, choke))
-            .into_iter()
-            .map(|p| [p.x, p.y])
-            .collect();
+    fn open_choke_tiles(&mut self, choke: u64, class: i32, units: &mut Vec<u64>) -> Vec<Tile> {
+        self.select(Owner::Player(self.ctx.player), |world, player| {
+            pw::open_choke_tiles_in(world, player, choke, class, units)
+        })
+        .unwrap_or_default()
     }
     fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
         crate::units::uu_ffi::block_takes_in(self.owner, self.ctx().player, unit_type, [x, y], [w, h])
@@ -525,13 +480,7 @@ impl PlaceHost for Game<'_> {
     }
     fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>) {
         let bounds = (rect.left, rect.top, rect.right, rect.bottom);
-        if filter == RectFilter::Any {
-            crate::units::uu_ffi::collect_units_in(self.owner, bounds, units);
-        } else {
-            self.select(pw::Grid, |_, grid| {
-                grid.houses(bounds, self.ctx.player, filter == RectFilter::LiveHouse, units)
-            });
-        }
+        self.select(pw::Grid, |_, grid| grid.houses(bounds, self.ctx.player, filter == RectFilter::LiveHouse, units));
     }
     fn random(&mut self, max: i32) -> i32 {
         self.ctx.session.shared.random.generate_int(0, max)
@@ -563,12 +512,15 @@ impl PlaceHost for Game<'_> {
     }
     fn morale_radius(&mut self, unit: u64) -> Option<f32> {
         let records = &self.ctx.session.shared.areas;
-        let effect = pw::morale_effect(self.owner, unit, records)?;
-        Some(records.radius_for(self.owner, effect.raw()))
+        self.read_unit(unit, |world, unit| {
+            let effect = pw::morale_effect(unit, records)?;
+            Some(records.radius_in(world, effect))
+        })
+        .flatten()
     }
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)> {
         let records = &self.ctx.session.shared.areas;
-        let effect = pw::morale_effect(self.owner, unit, records)?;
+        let effect = self.read_unit(unit, |_, u| pw::morale_effect(u, records)).flatten()?;
         records.mark_dirty(effect.raw());
         records.recount_in(self.owner, effect);
         Some((
@@ -578,7 +530,10 @@ impl PlaceHost for Game<'_> {
         ))
     }
     fn effect_templates(&mut self, class: i32) -> [u32; 4] {
-        Owner::Player(self.ctx.player).upgrade(self.owner, class, |u| u.fields.mAreaEffectTemplates.map(|id| id as u32))
+        self.select(players::Upgrade(Owner::Player(self.ctx.player), class), |_, u| {
+            u.fields.mAreaEffectTemplates.map(|id| id as u32)
+        })
+        .unwrap_or_default()
     }
     fn template_radius(&mut self, template: u32) -> f32 {
         self.ctx.session.shared.areas.template_radius(template)
@@ -670,14 +625,8 @@ impl PlayerHost for Game<'_> {
     fn player_population(&mut self, player: u64) -> i32 {
         super::player_world::total_population(self.owner, player, true, true) as i32
     }
-    fn path_area_id(&mut self, t: Tile) -> u16 {
-        self.owner
-            .inspect(|w| {
-                let r = RegisteredManager::in_world(w).record()?;
-                let area = r.area_at_in(w, CmArea::PathArea, EePoint { x: t[0], y: t[1] });
-                crate::astar::objects::inspect_path_area_in(w, area, |a| a.id)
-            })
-            .unwrap_or(0)
+    fn path_region(&mut self, tiles: &[Tile]) -> u16 {
+        self.select(pw::Grid, |_, grid| grid.path_region(tiles)).unwrap_or(0)
     }
     fn unit_continent_at(&mut self, unit: u64) -> u64 {
         self.manager(|w, r| {
@@ -751,38 +700,22 @@ impl PlayerHost for Game<'_> {
     fn history_push(&mut self, unit_type: u32, epoch: i32) {
         self.ctx().edit_fields_in(self.owner, |r| r.lists_mut().history.push((unit_type as u32, epoch as i32)));
     }
-    fn is_epoch(&mut self, id: i32) -> bool {
-        self.owner.inspect(|world| world.tech().is_epoch_id(id))
-    }
-    fn unit_is_building(&mut self, unit: u64) -> bool {
-        super::player_world::building(
-            self.read_unit(unit, |w, u| u.class_in(w).map_or(0, |c| c.category() as u32)).unwrap_or(0),
-        )
-    }
-    fn unit_research(&mut self, unit: u64) -> Vec<i32> {
-        self.read_unit(unit, |_, u| {
-            let mut out = vec![u.current_research() as i32];
-            out.extend((0..u.build_queue_len()).map(|q| u.build_queue_technology(q).unwrap_or(0) as i32));
-            out
+    fn obsolete_candidate(&mut self, unit: u64) -> Option<(u64, i32)> {
+        self.read_unit(unit, |world, u| {
+            let complex = u.complex_unit_in(world)?;
+            let tree = complex.player_in(world)?.player().objects.mTechnologies?;
+            let class = complex.class_in(world)?;
+            let node = world.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
+            (world.tech().is_obsolete(node) && complex.hit_points() > 0)
+                .then(|| (complex.handle(), class.unit_type() as i32))
         })
-        .unwrap_or_default()
-    }
-    fn unit_obsolete(&mut self, unit: u64) -> bool {
-        super::player_world::obsolete(self.owner, unit)
+        .flatten()
     }
     fn seen_by(&mut self, unit: u64, player: u64) -> bool {
         crate::combat::cg_query::is_seen_by_for(self.owner, unit, player, true)
     }
     fn kill(&mut self, unit: u64) {
         crate::units::unit_calls::game::kill_for(self.owner, unit, true, false, false);
-    }
-    fn is_transport(&mut self, unit: u64) -> bool {
-        self.read_unit(unit, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_transport()))
-            .unwrap_or(false)
-    }
-    fn cargo(&mut self, unit: u64) -> Vec<u64> {
-        self.read_unit(unit, |w, u| u.complex_fields().mCargo.iter().map(|&id| w.units().handle_of_opt(id)).collect())
-            .unwrap_or_default()
     }
 }
 
@@ -981,16 +914,4 @@ pub(super) fn choose_civilization_in(
 
 pub(super) fn retire_obsolete_units_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) {
     ev::retire_obsolete_units(&mut game_in(owner, ctx))
-}
-
-pub(super) fn pending_epoch_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) -> i32 {
-    ev::pending_epoch(&mut game_in(owner, ctx))
-}
-
-pub(super) fn avoids_enemies_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    ctx: &EeCpPlaceCtx,
-    unit: u64,
-) -> bool {
-    ev::avoids_enemies(&mut game_in(owner, ctx), unit)
 }

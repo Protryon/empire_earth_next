@@ -134,34 +134,6 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn player(&mut self, index: usize) -> u64 {
         self.scene.player(index).unwrap_or(0)
     }
-    fn group_counts(&mut self, player: u64) -> [u32; 2] {
-        crate::units::group_host::with_lists_in(self.owner(), player, |gl| {
-            [gl.pending.len() as u32, gl.running.len() as u32]
-        })
-    }
-    fn list_len(&mut self, m: u64, list: ScenarioElementKind) -> usize {
-        crate::ids::ScenarioManagerId::from_raw(m)
-            .and_then(|id| {
-                self.scene.owner().inspect(|w| w.scenario().manager(id).map(|mgr| mgr.lists.list(list).len()))
-            })
-            .unwrap_or_default()
-    }
-    fn element(&mut self, m: u64, list: ScenarioElementKind, index: usize) -> u64 {
-        crate::ids::ScenarioManagerId::from_raw(m)
-            .and_then(|id| {
-                self.scene.owner().inspect(|w| {
-                    w.scenario().manager(id).map(|mgr| mgr.lists.list(list).get(index).map_or(0, |e| e.to_raw()))
-                })
-            })
-            .unwrap_or_default()
-    }
-    fn object_units(&mut self, object: u64) -> Vec<u32> {
-        crate::ids::ScenarioElementId::from_raw(object)
-            .and_then(|id| {
-                self.scene.owner().inspect(|w| w.scenario().element(id)?.as_object().map(|o| o.mUnits.items.clone()))
-            })
-            .unwrap_or_default()
-    }
     fn last_checksum(&mut self) -> u32 {
         T::physics(Physics::LastChecksum) as u32
     }
@@ -181,30 +153,8 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn find_unit(&mut self, id: u32) -> u64 {
         self.scene.saved_unit(id as i32, |_, unit| unit)
     }
-    fn behavior_index(&mut self, behavior: u64) -> i32 {
-        self.scene.owner().inspect(|w| w.data.behavior_index(behavior as usize).map_or(-1, |index| index as i32))
-    }
     fn clock(&mut self) -> sm_capture::CaptureClock {
         super::world_views::capture_clock(self.scene.view, T::camera_progress)
-    }
-    fn text_bytes(&mut self, query: sm_capture::CaptureText) -> Option<Vec<u8>> {
-        use crate::ids::{ScenarioElementId, ScenarioManagerId};
-        use crate::scenario::sm_capture::CaptureText;
-        match query {
-            CaptureText::ConditionChat(p) => ScenarioElementId::from_raw(p).and_then(|id| {
-                self.scene
-                    .owner()
-                    .inspect(|w| w.scenario().element(id)?.as_condition().map(|c| c.mChatText.bytes_vec()))
-            }),
-            CaptureText::LastChat(p) => ScenarioManagerId::from_raw(p).and_then(|mid| {
-                self.scene.owner().inspect(|w| w.scenario().manager(mid).map(|m| m.data.mLastChatText.bytes_vec()))
-            }),
-            CaptureText::MediaSection(p, a) => ScenarioManagerId::from_raw(p).and_then(|mid| {
-                self.scene.owner().update(|w| {
-                    w.scenario_mut().manager_mut(mid).map(|m| m.media_strings.section(a as usize).bytes_vec())
-                })
-            }),
-        }
     }
     fn upgrade_fields(
         &mut self,

@@ -45,6 +45,10 @@ impl UpdateOrder {
         self.ids.extend_from_slice(ids);
     }
 
+    pub(crate) fn take_ids(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.ids)
+    }
+
     pub fn ids(&self) -> &[u32] {
         &self.ids
     }

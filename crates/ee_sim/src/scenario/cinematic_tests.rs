@@ -2,22 +2,30 @@
 
 use super::*;
 use crate::scenario::fields::EeScenarioTriggerFields;
-use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
-
+use crate::scenario::{
+    lists::ScenarioElementKind,
+    store::{ScenarioManager, ScenarioStore},
+};
+struct Fixture {
+    store: ScenarioStore,
+    id: crate::ids::ScenarioManagerId,
+}
+impl Default for Fixture {
+    fn default() -> Self {
+        let mut store = ScenarioStore::new();
+        let id = store.new_manager();
+        Self { store, id }
+    }
+}
 #[derive(Default)]
 struct Log {
-    f: EeScenarioManagerFields,
-    q: EeScenarioTimedQueue,
-
-    triggers: Vec<crate::ids::ScenarioElementId>,
+    fixture: Fixture,
     log: Vec<Action>,
     cinematic: bool,
     mode: i32,
     players: u32,
-    messages: Vec<bool>,
-    pending: Vec<bool>,
-    media: usize,
-    voiced: bool,
+    replace_pending: Option<crate::ids::ScenarioElementId>,
+    replace_media: Option<i32>,
     scroll: Option<i32>,
 }
 #[derive(Debug, PartialEq)]
@@ -25,25 +33,20 @@ enum Action {
     Check,
     Latency(u32),
     Restore(i32, f32),
-    Erase(usize),
     Unselect(u32),
     CopySelection(u32),
-    Execute(usize),
+    Execute(crate::ids::ScenarioElementId),
     Stop,
-    Post(usize),
+    Post(u32),
     Move(bool),
-    Unload(usize),
-    ClearMedia,
+    Unload(i32),
 }
 use Action::*;
-impl Drop for Log {
-    fn drop(&mut self) {
-        for id in self.triggers.drain(..) {
-            crate::scenario::store::remove_element(crate::scenario::world_views::fixture_scene(None).owner(), id);
-        }
+impl Log {
+    fn manager(&mut self) -> &mut ScenarioManager {
+        self.fixture.store.manager_mut(self.fixture.id).unwrap()
     }
 }
-
 impl Cinematic for Log {
     fn in_cinematic(&mut self) -> bool {
         self.log.push(Check);
@@ -55,38 +58,18 @@ impl Cinematic for Log {
     fn latency(&mut self, ms: u32) {
         self.log.push(Latency(ms))
     }
-    fn trigger_count(&mut self) -> usize {
-        self.triggers.len()
-    }
-    fn trigger(&mut self, index: usize) -> Option<crate::ids::ScenarioElementId> {
-        self.triggers.get(index).copied()
-    }
-    fn edit_trigger(
-        &mut self,
-        id: crate::ids::ScenarioElementId,
-        edit: impl FnOnce(&mut crate::scenario::fields::EeScenarioTriggerFields),
-    ) {
-        crate::scenario::store::with_trigger_mut(crate::scenario::world_views::fixture_scene(None).owner(), id, |tr| {
-            edit(&mut tr.mFields)
-        });
+    fn delay_timers(&mut self, shift: i32) {
+        delay_timers(&mut self.fixture.store, self.fixture.id, shift);
     }
     fn post_hide(&mut self) {}
-    fn message_count(&mut self) -> usize {
-        self.messages.len()
-    }
-    fn message_cinematic(&mut self, index: usize) -> bool {
-        self.messages[index]
-    }
-    fn message_erase(&mut self, index: usize) {
-        self.log.push(Erase(index))
-    }
     fn num_players(&mut self) -> u32 {
         self.players
     }
     fn delay_wonders(&mut self, _index: u32, _elapsed: i32) {}
     fn letterbox_out(&mut self) {}
     fn restore_camera(&mut self) {
-        self.log.push(Restore(self.f.mSavedCameraMode, self.f.mSavedZoom))
+        let f = self.manager().fields;
+        self.log.push(Restore(f.mSavedCameraMode, f.mSavedZoom))
     }
     fn restore_game_speed(&mut self) {}
     fn form_ui_state(&mut self, _state: u32) {}
@@ -100,7 +83,8 @@ impl Cinematic for Log {
     fn save_game_speed(&mut self) {}
     fn close_main_form(&mut self) {}
     fn save_camera(&mut self) {
-        self.f.mSavedCameraMode = self.mode
+        let mode = self.mode;
+        self.manager().fields.mSavedCameraMode = mode
     }
     fn unselect(&mut self, index: u32) {
         self.log.push(Unselect(index))
@@ -109,19 +93,16 @@ impl Cinematic for Log {
         self.log.push(CopySelection(index))
     }
     fn letterbox_in(&mut self) {}
-    fn pending_count(&mut self) -> usize {
-        self.pending.len()
-    }
-    fn execute_pending(&mut self, index: usize) {
-        if self.pending[index] {
-            self.log.push(Execute(index))
+    fn execute_pending(&mut self, effect: crate::ids::ScenarioElementId) {
+        self.log.push(Execute(effect));
+        if let Some(new) = self.replace_pending.take() {
+            let list = self.manager().lists.list_mut(ScenarioElementKind::Pending);
+            list[1] = new;
+            list.push(effect);
         }
     }
-    fn message_voiced(&mut self, _index: usize) -> bool {
-        self.voiced
-    }
-    fn post_dialog(&mut self, index: usize) {
-        self.log.push(Post(index))
+    fn post_dialog(&mut self, message: &crate::scenario::elements::EESMDialogMessage) {
+        self.log.push(Post(message.mFields.mUnitID))
     }
     fn message_scroll(&mut self, _index: usize) -> Option<i32> {
         self.scroll
@@ -131,22 +112,16 @@ impl Cinematic for Log {
     }
 }
 impl Media for Log {
-    fn media_count(&mut self) -> usize {
-        self.media
-    }
-    fn media_unload(&mut self, index: usize) {
-        self.log.push(Unload(index))
-    }
-    fn media_clear(&mut self) {
-        self.log.push(ClearMedia)
+    fn media_unload(&mut self, entry: crate::scenario::manager::EeScenarioUnitClassMedia) {
+        self.log.push(Unload(entry.mUnitClass));
+        if let Some(next) = self.replace_media.take() {
+            self.manager().data.mUnitClassMedia.items[1].mUnitClass = next;
+        }
     }
 }
 impl ManagerState for Log {
-    fn fields<R>(&mut self, f: impl FnOnce(&mut EeScenarioManagerFields) -> R) -> R {
-        f(&mut self.f)
-    }
-    fn queue<R>(&mut self, f: impl FnOnce(&mut EeScenarioTimedQueue) -> R) -> R {
-        f(&mut self.q)
+    fn edit_manager<R>(&mut self, edit: impl FnOnce(&mut ScenarioManager) -> R) -> R {
+        edit(self.manager())
     }
 }
 
@@ -159,19 +134,19 @@ fn an_end_outside_a_cinematic_changes_nothing() {
 
 #[test]
 fn the_end_delays_the_other_triggers_and_restores_the_camera() {
-    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut l = Log::default();
-    l.f.mTime = 10_500.0;
-    l.f.mCinematicStartTime = 2_000.0;
-    l.f.mSavedCameraMode = 2;
-    l.f.mSavedZoom = 0.5;
+    l.manager().fields.mTime = 10_500.0;
+    l.manager().fields.mCinematicStartTime = 2_000.0;
+    l.manager().fields.mSavedCameraMode = 2;
+    l.manager().fields.mSavedZoom = 0.5;
     l.cinematic = true;
-    let mk = |f: EeScenarioTriggerFields| {
-        let id = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Triggers);
-        crate::scenario::store::with_trigger_mut(owner, id, |t| t.mFields = f);
+    let mut mk = |f: EeScenarioTriggerFields| {
+        let store = &mut l.fixture.store;
+        let id = store.new_element(ScenarioElementKind::Triggers);
+        store.element_mut(id).unwrap().as_trigger_mut().unwrap().mFields = f;
         id
     };
-    l.triggers = vec![
+    let triggers = vec![
         mk(EeScenarioTriggerFields { mConditionDuration: 5, mConditionStartTime: 100, ..Default::default() }),
         mk(EeScenarioTriggerFields {
             mConditionDuration: 5,
@@ -181,52 +156,62 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
         }),
         mk(EeScenarioTriggerFields { mConditionDuration: 0, mConditionStartTime: 100, ..Default::default() }),
     ];
-    l.q.add(0, 9_000, false);
-    l.q.add(1, 9_000, true);
+    l.manager().lists.list_mut(ScenarioElementKind::Triggers).extend_from_slice(&triggers);
+    l.manager().timed.add(0, 9_000, false);
+    l.manager().timed.add(1, 9_000, true);
     end_cinematic(&mut l);
     assert_eq!(
-        l.triggers
+        triggers
             .iter()
-            .map(|&id| crate::scenario::store::with_trigger(owner, id, |t| t.mFields.mConditionStartTime).unwrap())
+            .map(|&id| l.fixture.store.element(id).unwrap().as_trigger().unwrap().mFields.mConditionStartTime)
             .collect::<Vec<_>>(),
         vec![100 + 8_500 + 3_000, 100, 100]
     );
-    assert!(l.f.mIsEndingCinematic);
-    assert_eq!(l.f.mCinematicStartTime, 0.0);
+    assert!(l.manager().fields.mIsEndingCinematic);
+    assert_eq!(l.manager().fields.mCinematicStartTime, 0.0);
     assert_eq!(l.log, [Check, Latency(100), Restore(2, 0.5)]);
 }
 #[test]
 fn dropped_messages_go_from_the_last() {
     let mut l = Log::default();
-    l.messages = vec![true, false, true, false];
+    l.manager().messages.resize(4);
+    for (i, msg) in l.manager().messages.items.iter_mut().enumerate() {
+        msg.mFields.mIsCinematic = i % 2 == 0;
+        msg.mFields.mUnitID = i as u32;
+    }
     start_cinematic(&mut l);
-    assert!(l.log.ends_with(&[Erase(3), Erase(1)]));
-    assert_eq!(l.f.mCinematicStartTime, l.f.mTime);
+    assert_eq!(l.manager().messages.items.iter().map(|msg| msg.mFields.mUnitID).collect::<Vec<_>>(), [0, 2]);
+    let fields = l.manager().fields;
+    assert_eq!(fields.mCinematicStartTime, fields.mTime);
 }
 
 #[test]
 fn a_start_unselects_every_player_but_nature() {
-    let mut l = Log::default();
-    l.players = 3;
-    l.mode = 4;
+    let mut l = Log { players: 3, mode: 4, ..Default::default() };
     start_cinematic(&mut l);
     assert!(l.log.ends_with(&[Unselect(1), CopySelection(1), Unselect(2), CopySelection(2)]));
-    assert_eq!(l.f.mSavedCameraMode, 4);
+    assert_eq!(l.manager().fields.mSavedCameraMode, 4);
 }
 
 #[test]
 fn a_shown_message_moves_the_camera_only_with_a_unit_and_a_scroll_speed() {
     let mut l = Log::default();
 
-    l.voiced = true;
+    l.manager().messages.resize(2);
+    l.manager().messages.items[1].mFields.mUnitID = 1;
     l.scroll = Some(0);
-    show_message(&mut l, 1);
-    assert_eq!(l.log, [Stop, Post(1), Move(true), Erase(1)]);
+    show_message(&mut l, 1, true);
+    assert_eq!(l.log, [Stop, Post(1), Move(true)]);
+    assert_eq!(l.manager().messages.items.len(), 1);
+    assert!(l.manager().fields.mIsShowingDialog);
     for scroll in [None, Some(-1)] {
         l.log.clear();
+        l.manager().messages.resize(2);
+        l.manager().messages.items[1].mFields.mUnitID = 1;
         l.scroll = scroll;
-        show_message(&mut l, 1);
-        assert_eq!(l.log, [Stop, Post(1), Erase(1)]);
+        show_message(&mut l, 1, true);
+        assert_eq!(l.log, [Stop, Post(1)]);
+        assert_eq!(l.manager().messages.items.len(), 1);
     }
 }
 #[test]
@@ -251,15 +236,20 @@ fn a_human_plays_unless_observing() {
 #[test]
 fn the_pending_effects_replay_and_the_media_unload() {
     let mut l = Log::default();
-    l.f.mB234 = true;
-    l.pending = vec![false, true];
+    l.manager().fields.mB234 = true;
+    let [first, second, next] = std::array::from_fn(|_| l.fixture.store.new_element(ScenarioElementKind::Pending));
+    l.manager().lists.list_mut(ScenarioElementKind::Pending).extend([first, second]);
+    l.replace_pending = Some(next);
     apply_pending(&mut l);
-    assert_eq!(l.log, [Execute(1)]);
-    assert_eq!((l.f.mTriggerTimer, l.f.mB234), (TRIGGER_INTERVAL, false));
+    assert_eq!(l.log, [Execute(first), Execute(next)]);
+    let fields = l.manager().fields;
+    assert_eq!((fields.mTriggerTimer, fields.mB234), (TRIGGER_INTERVAL, false));
     l.log.clear();
-    l.media = 2;
+    l.manager().data.mUnitClassMedia.items.resize(2, Default::default());
+    l.replace_media = Some(1);
     unload_media(&mut l, false);
     assert_eq!(l.log, [Unload(0), Unload(1)]);
     unload_media(&mut l, true);
-    assert!(l.log.ends_with(&[Unload(0), Unload(1), ClearMedia]));
+    assert!(l.log.ends_with(&[Unload(0), Unload(1)]));
+    assert!(l.manager().data.mUnitClassMedia.items.is_empty());
 }

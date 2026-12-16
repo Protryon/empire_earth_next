@@ -16,10 +16,8 @@ use crate::app::ambient::{
     self, AmbientHost, EeAppAmbientCounts, EeAppAmbientFields, EeAppAmbientRecord, EeAppAmbientSoundFields,
 };
 
-use ee_audio::sound::managerobj::{
-    ee_sound_manager_node_set_parameters, ee_sound_manager_play, ee_sound_manager_play_node, ee_sound_manager_stop_node,
-};
-use ee_audio::sound::objects::ee_sound_node_dereference;
+use ee_audio::sound::managerobj::{Node, SoundManagerId};
+use ee_audio::sound::objects::node_dereference;
 use ee_base::fs::{CppFile, FsFile};
 use ee_base::random::EeURandom;
 
@@ -90,8 +88,13 @@ fn snd<'a>(s: P) -> &'a mut SoundM {
     super::records::at_head_mut(s, 0)
 }
 
-fn sound_manager() -> usize {
-    super::globals::get!(gSoundManager) as usize
+fn sound_manager() -> Option<SoundManagerId> {
+    super::globals::sound_manager()
+}
+
+/// The manager and a playing instance's node (`None` without either).
+fn instance(node: usize) -> Option<(SoundManagerId, Node)> {
+    sound_manager().zip(Node::from_raw(node))
 }
 
 /// A sound object's `GetSampleID()` (`mSampleID` at the world layout's offset).
@@ -154,7 +157,9 @@ impl AmbientHost for AmbientIoHost {
     }
     fn play(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
         let s = sound_at(self.0, slot as u32);
-        ee_sound_manager_play(sound_manager(), sample_id(snd(s).mSound), volume, pan, pitch, false);
+        if let Some(m) = sound_manager() {
+            m.play(sample_id(snd(s).mSound), volume, pan, pitch, false);
+        }
     }
     fn has_instance(&mut self, slot: usize) -> bool {
         snd(sound_at(self.0, slot as u32)).mInstance != 0
@@ -162,17 +167,22 @@ impl AmbientHost for AmbientIoHost {
     fn start(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32, looping: bool) {
         let s = sound_at(self.0, slot as u32);
         let id = sample_id(snd(s).mSound);
-        snd(s).mInstance = ee_sound_manager_play_node(sound_manager(), id, volume, pan, pitch, looping);
+        snd(s).mInstance =
+            sound_manager().and_then(|m| m.play_node(id, volume, pan, pitch, looping)).map_or(0, |n| n.0);
     }
     fn set_parameters(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
         let s = sound_at(self.0, slot as u32);
-        ee_sound_manager_node_set_parameters(sound_manager(), snd(s).mInstance, volume, pan, pitch);
+        if let Some((m, n)) = instance(snd(s).mInstance) {
+            let _ = m.node_set_parameters(n, volume, pan, pitch);
+        }
     }
     fn stop_instance(&mut self, slot: usize) {
         let s = sound_at(self.0, slot as u32);
-        ee_sound_manager_stop_node(sound_manager(), snd(s).mInstance, true);
+        if let Some((m, n)) = instance(snd(s).mInstance) {
+            m.stop_node(n, true);
+        }
         if snd(s).mInstance != 0 {
-            ee_sound_node_dereference(snd(s).mInstance);
+            node_dereference(snd(s).mInstance);
         }
         snd(s).mInstance = 0;
     }

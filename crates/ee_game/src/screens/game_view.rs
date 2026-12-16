@@ -17,6 +17,9 @@
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the ops' `u32` stay
 #![allow(clippy::unnecessary_cast)]
 
+use ee_audio::sound::conductorobj::ConductorId;
+use ee_audio::sound::managerobj::SoundManagerId;
+
 use crate::screens::camera::*;
 use crate::screens::campaign_editor::EE_SCREENS_TEXT_CE_TRANSLATED;
 use crate::screens::chat::{
@@ -198,10 +201,10 @@ pub(crate) trait ViewHost {
     fn texts(&mut self, group: u32, arg: u32) -> Vec<u8>;
     /// `SEConductor`'s, on the conductor `c`: `SetVolume`'s result, `GetVolume`, `SetReverb`, `SetConductorState`,
     /// `GetConductorState`.
-    fn conductor(&mut self, c: usize, op: Sound, value: u32) -> u32;
+    fn conductor(&mut self, c: ConductorId, op: Sound, value: u32) -> u32;
     /// `SESoundManager`'s, on the manager `m`: `SetMasterVolume`'s result, `GetMasterVolume`, `GetMaxChannels`,
     /// `SetMaxChannels`, `Stop(id, false)`, `SetLatency`.
-    fn sound(&mut self, m: usize, op: Sound, value: u32) -> u32;
+    fn sound(&mut self, m: SoundManagerId, op: Sound, value: u32) -> u32;
     /// The chat log's entry count, an entry's sender (`which` 0) or text (1).
     fn chat_log_count(&mut self) -> u32;
     fn chat_log_text(&mut self, index: u32, which: u32) -> Vec<u8>;
@@ -347,9 +350,9 @@ pub(crate) fn op<H: ViewHost + ?Sized>(h: &mut H, op: u32, a: u32, b: u32) -> Op
             return 0;
         }
         if conductor {
-            h.conductor(target, s, value)
+            ConductorId::from_raw(target).map_or(0, |c| h.conductor(c, s, value))
         } else {
-            h.sound(target, s, value)
+            SoundManagerId::from_raw(target).map_or(0, |m| h.sound(m, s, value))
         }
     };
     let r = match op {

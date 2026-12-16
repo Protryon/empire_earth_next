@@ -485,7 +485,7 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
         );
         // the resource units the player's resource centres hold, by resource
         let mut sites = [0 as u32; RESOURCE_IRON + 1];
-        let centers = g.centers();
+        let (ready_drops, centers) = resources(&g);
         let centres = centers.len();
         for center in centers {
             for u in center.units.into_iter().filter_map(|h| g.unit(h)) {
@@ -550,11 +550,12 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
             let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
             let f = k.as_ref().map_or(u64::MAX, |k| k.family());
             if f != FAMILY_ANIMAL && f != FAMILY_FISH && t != TYPE_FISH && t != TYPE_FARM && t != TYPE_ROBOTIC_FARM {
+                let (x, y) = xy(r);
                 let ready = if rtype == RESOURCE_WOOD as usize {
-                    let (x, y) = xy(r);
-                    drop_in(&ready_drops(&g, false), x, y, WOOD_SLACK)
+                    drop_in(&ready_drops.regular, x, y, WOOD_SLACK)
                 } else {
-                    unit_drop_ready(&g, r)
+                    let sites = if rtype == RESOURCE_FOOD as usize { &ready_drops.food } else { &ready_drops.regular };
+                    r.tile().is_some() && drop_in(sites, x, y, DROP_SLACK)
                 };
                 if !ready {
                     no_drop[rtype] += 1;

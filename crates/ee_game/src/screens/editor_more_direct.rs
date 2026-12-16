@@ -160,7 +160,9 @@ pub(crate) fn seltx(
     transfer: crate::screens::editor_selt::Transfer<'_>,
 ) -> Option<i64> {
     use crate::screens::editor_selt::*;
-    let mut file = unsafe { ee_base::fs::CppFile::from_raw(p[1] as *mut c_void) };
+    // Only stream operations supply a live file in the second slot.
+    // Text notifications and error messages may pass zero.
+    let file = || unsafe { ee_base::fs::CppFile::from_raw(p[1] as *mut c_void) };
     if op == EE_SCREENS_SELTX_POST_TEXT {
         let Transfer::Text(text) = transfer else { return None };
         // Each queued notification owns its text until the UI consumes it.
@@ -175,11 +177,11 @@ pub(crate) fn seltx(
     Some(match op {
         EE_SCREENS_SELTX_FGETS => {
             let Transfer::Line(line) = transfer else { return None };
-            i64::from(file.as_file_mut().as_spec_mut().read_stream_line(line))
+            i64::from(file().as_file_mut().as_spec_mut().read_stream_line(line))
         }
         EE_SCREENS_SELTX_WRITE_HEADER => {
             let header = format!("{{Version_{}}}\n\n", a[0] as i32);
-            let written = file.as_file_mut().as_spec_mut().write_stream(header.as_bytes());
+            let written = file().as_file_mut().as_spec_mut().write_stream(header.as_bytes());
             i64::from(written == header.len())
         }
         EE_SCREENS_SELTX_MESSAGE | EE_SCREENS_SELTX_FORM_MESSAGE => {
@@ -189,10 +191,10 @@ pub(crate) fn seltx(
         }
         EE_SCREENS_SELTX_FOPEN_W | EE_SCREENS_SELTX_FOPEN_R => {
             let mode = if op == EE_SCREENS_SELTX_FOPEN_W { c"w" } else { c"r" };
-            file.as_file_mut().fopen(mode) as i64
+            file().as_file_mut().fopen(mode) as i64
         }
         EE_SCREENS_SELTX_CLOSE => {
-            file.close();
+            file().close();
             0
         }
         EE_SCREENS_SELTX_SPEC_FILE => {

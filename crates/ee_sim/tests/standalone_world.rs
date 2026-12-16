@@ -331,8 +331,8 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         }),
         222
     );
-    groups_a.clear_area_outlines_if_shown();
-    groups_b.clear_area_outlines_if_shown();
+    group_obj::show_selection_areas(&mut groups_a, group_a as _);
+    group_obj::show_selection_areas(&mut groups_b, group_b as _);
     ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, unit_a);
     ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, unit_b);
     assert_eq!(

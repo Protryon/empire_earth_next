@@ -11,11 +11,9 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
-use crate::scenario::fields::{
-    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
-};
-use crate::scenario::manager::EeScenarioManagerFields;
+use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
 
@@ -34,31 +32,14 @@ pub struct CaptureClock {
     pub path: u32,
 }
 
-pub(super) fn capture_area(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    area: u64,
-) -> Option<super::area_fields::EeScenarioAreaFields> {
-    let id = crate::ids::ScenarioElementId::from_raw(area)?;
-    owner.inspect(|w| w.scenario().element(id)?.as_area().map(|a| a.mFields))
-}
-
-fn message_count(owner: &dyn crate::world::game_hooks::GameWorld, manager: u64) -> usize {
-    crate::ids::ScenarioManagerId::from_raw(manager)
-        .and_then(|id| owner.inspect(|w| w.scenario().manager(id).map(|m| m.messages.items.len())))
-        .unwrap_or(0)
+pub(super) fn capture_area(lists: &ScenarioLists<'_>, area: u64) -> Option<super::area_fields::EeScenarioAreaFields> {
+    let id = ScenarioElementId::from_raw(area)?;
+    Some(lists.by_id(id)?.as_area()?.mFields)
 }
 
 /// The save version the records' Saves use (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`), packed as the
 /// `_SAVE_*` reads take it: the C++ forwards pass it in.
 pub type EeScenarioCapVersion = i64;
-
-/// Typed text query for [`CaptureWorld::text_bytes`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CaptureText {
-    ConditionChat(u64),
-    LastChat(u64),
-    MediaSection(u64, i64),
-}
 
 /// File serializers accepted by the scenario capture host.
 #[repr(u32)]
@@ -111,10 +92,6 @@ pub trait CaptureWorld {
     fn seed(&mut self) -> u32;
     fn scene(&mut self) -> CaptureScene;
     fn player(&mut self, index: usize) -> u64;
-    fn group_counts(&mut self, player: u64) -> [u32; 2];
-    fn list_len(&mut self, m: u64, list: ScenarioElementKind) -> usize;
-    fn element(&mut self, m: u64, list: ScenarioElementKind, index: usize) -> u64;
-    fn object_units(&mut self, object: u64) -> Vec<u32>;
     fn last_checksum(&mut self) -> u32;
     fn checksum(&mut self, flags: u32) -> u32;
     fn restore_checksum(&mut self, sum: u32);
@@ -123,10 +100,7 @@ pub trait CaptureWorld {
     fn placed_after(&mut self, previous: Option<u64>) -> std::ops::ControlFlow<u32, u64>;
     fn unit_checksum(&mut self, unit: u64) -> u32;
     fn find_unit(&mut self, id: u32) -> u64;
-    fn behavior_index(&mut self, behavior: u64) -> i32;
     fn clock(&mut self) -> CaptureClock;
-    /// A UTF-8 / ANSI text read.
-    fn text_bytes(&mut self, query: CaptureText) -> Option<Vec<u8>>;
     /// A unit class upgrade's plain fields.
     fn upgrade_fields(&mut self, upgrade: crate::ids::StatsHandle) -> EeUnitsUnitClassUpgradeFields;
 }
@@ -197,12 +171,6 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     fn new(w: &'w mut W, name: &[u8; 4]) -> Self {
         R { w, r: Record::payload(tag(name)) }
     }
-    fn text(&mut self, query: CaptureText) -> u64 {
-        match self.w.text_bytes(query) {
-            Some(bytes) => fnv(FNV_BASIS, &bytes),
-            None => fnv(FNV_BASIS, &[]),
-        }
-    }
     fn seed(&mut self) -> u32 {
         self.w.seed()
     }
@@ -225,38 +193,6 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     fn manager(&mut self) -> u64 {
         self.w.scene().manager
     }
-    /// The manager `m`'s record (`m` its packed id), in the scenario store.
-    fn manager_fields(&mut self, m: u64) -> EeScenarioManagerFields {
-        crate::ids::ScenarioManagerId::from_raw(m)
-            .and_then(|id| self.w.owner().inspect(|w| w.scenario().manager(id).map(|mgr| mgr.fields)))
-            .unwrap_or_default()
-    }
-    /// `TimedEffects`: the count, then each entry's index, time and flags.
-    fn timed(&mut self, m: u64) {
-        let entries = crate::ids::ScenarioManagerId::from_raw(m)
-            .and_then(|id| self.w.owner().inspect(|w| w.scenario().manager(id).map(|mgr| mgr.timed.entries.clone())))
-            .unwrap_or_default();
-        self.u32(entries.len() as u32);
-        for e in entries {
-            self.u32(e.mEffectIndex as u32);
-            self.u32(e.mTime as u32);
-            self.u32(b(e.mIsInCinematic) | (b(e.mHasRun) << 1));
-        }
-    }
-    /// The index of `element` in the manager's list, -1 if none or no manager.
-    fn index_of(&mut self, list: ScenarioElementKind, element: u64) -> i32 {
-        let m = self.manager();
-        if m == 0 {
-            return -1;
-        }
-        let n = self.w.list_len(m, list);
-        for i in 0..n {
-            if self.w.element(m, list, i) == element {
-                return i as i32;
-            }
-        }
-        -1
-    }
     /// The FNV-1a of a memory file's bytes after `save(file)` (its result returned too).
     fn saved(&mut self, save: impl FnOnce(&mut Self, &mut MemoryFile) -> i64) -> (i64, u64) {
         let mut file = self.w.new_file();
@@ -267,13 +203,22 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     }
     /// `SavedList`: a list's count, the first error and the hash of its elements' Saves.
     fn saved_list(&mut self, m: u64, list: ScenarioElementKind, save_op: CaptureSave, version: EeScenarioCapVersion) {
-        let n = self.w.list_len(m, list);
+        // Freeze only the bound. The serializer can replace a later slot.
+        let manager = ScenarioManagerId::from_raw(m);
+        let n = manager
+            .and_then(|id| store::with_manager(self.w.owner(), id, |mgr| mgr.lists.list(list).len()))
+            .unwrap_or(0);
         let (result, hash) = self.saved(|s, file| {
             let mut result = 0i64;
             for i in 0..n {
-                let e = s.w.element(m, list, i);
-                if e != 0 && result == 0 {
-                    result = s.w.save_file(save_op, e, file, version);
+                if result != 0 {
+                    break;
+                }
+                let slot = manager
+                    .and_then(|id| store::with_manager(s.w.owner(), id, |mgr| mgr.lists.list(list).get(i).copied()))
+                    .flatten();
+                if let Some(id) = slot {
+                    result = s.w.save_file(save_op, id.to_raw(), file, version);
                 }
             }
             result
@@ -287,39 +232,62 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     }
 }
 
+/// Build a complete record from one generation of the scenario. The sink
+/// runs only after releasing the lists. Saves and checksums can re-enter
+/// the simulation, so their records have separate phases below.
+fn emit(w: &mut impl CaptureWorld, name: &[u8; 4], manager: u64, write: impl FnOnce(&mut Record, &ScenarioLists<'_>)) {
+    let mut record = Record::payload(tag(name));
+    w.owner().inspect(|world| {
+        let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(manager));
+        write(&mut record, &lists);
+    });
+    w.commit(record);
+}
+
+fn index_of(lists: &ScenarioLists<'_>, kind: ScenarioElementKind, raw: u64) -> i32 {
+    ScenarioElementId::from_raw(raw).and_then(|id| lists.index_of(kind, id)).map_or(-1, |i| i as i32)
+}
+
+fn timed(r: &mut Record, m: Option<&ScenarioManager>) {
+    let entries = m.map_or(&[][..], |m| m.timed.entries.as_slice());
+    r.u32(entries.len() as u32);
+    for e in entries {
+        r.u32(e.mEffectIndex as u32);
+        r.u32(e.mTime as u32);
+        r.u32(b(e.mIsInCinematic) | (b(e.mHasRun) << 1));
+    }
+}
+
 /// SMCE: a condition's Evaluate.
 pub fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32) {
-    let mut r = R::new(w, b"SMCE");
-    let c: EeScenarioConditionFields = crate::ids::ScenarioElementId::from_raw(condition)
-        .and_then(|id| r.w.owner().inspect(|w| w.scenario().element(id)?.as_condition().map(|c| c.mFields)))
-        .unwrap_or_default();
-    for v in [c.mID, c.mType, c.mOperator, c.mDifficulty, c.mDiplomacy, c.mAttribute, c.mOtherAttribute] {
-        r.u32(v as u32);
-    }
-    r.i32(c.mTechnology as i32);
-    for v in [c.mAmount, c.mObjectIndex, c.mPlayer, c.mOtherPlayer, c.mMinTime, c.mMaxTime, c.mHour, c.mTrigger] {
-        r.u32(v as u32);
-    }
-    r.u32(
-        b(c.mIsTriggerOn)
-            | (b(c.mHasTriggerFired) << 1)
-            | (b(c.mUsesDifficulty) << 2)
-            | (b(c.mUsesElapsedTime) << 3)
-            | (b(c.mUsesHour) << 4)
-            | (b(c.mUsesPlayerAttribute) << 5),
-    );
-    let chat = r.text(CaptureText::ConditionChat(condition));
-    r.u64(chat);
-    let m = r.manager();
-    let last = if m != 0 { r.text(CaptureText::LastChat(m)) } else { 0 };
-    r.u64(last);
-    let time = if m != 0 { r.manager_fields(m).mTime } else { 0.0 };
-    r.f32(time);
-    r.u32(seed);
-    let now = r.seed();
-    r.u32(now);
-    r.u32(b(result));
-    r.commit();
+    let m = w.scene().manager;
+    let now = w.seed();
+    emit(w, b"SMCE", m, |r, lists| {
+        let condition = ScenarioElementId::from_raw(condition).and_then(|id| lists.by_id(id)?.as_condition());
+        let c = condition.map(|c| c.mFields).unwrap_or_default();
+        for v in [c.mID, c.mType, c.mOperator, c.mDifficulty, c.mDiplomacy, c.mAttribute, c.mOtherAttribute] {
+            r.u32(v as u32);
+        }
+        r.i32(c.mTechnology as i32);
+        for v in [c.mAmount, c.mObjectIndex, c.mPlayer, c.mOtherPlayer, c.mMinTime, c.mMaxTime, c.mHour, c.mTrigger] {
+            r.u32(v as u32);
+        }
+        r.u32(
+            b(c.mIsTriggerOn)
+                | (b(c.mHasTriggerFired) << 1)
+                | (b(c.mUsesDifficulty) << 2)
+                | (b(c.mUsesElapsedTime) << 3)
+                | (b(c.mUsesHour) << 4)
+                | (b(c.mUsesPlayerAttribute) << 5),
+        );
+        r.u64(condition.map_or(FNV_BASIS, |c| fnv(FNV_BASIS, c.mChatText.bytes())));
+        let manager = lists.manager();
+        r.u64(if m == 0 { 0 } else { manager.map_or(FNV_BASIS, |m| fnv(FNV_BASIS, m.data.mLastChatText.bytes())) });
+        r.f32(manager.map_or(0., |m| m.fields.mTime));
+        r.u32(seed);
+        r.u32(now);
+        r.u32(b(result));
+    });
 }
 
 /// The trigger's state before its Evaluate.
@@ -327,64 +295,51 @@ pub(crate) fn trigger_before_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     trigger: u64,
 ) -> EeScenarioCapTriggerBefore {
-    let t = trigger_fields(owner, trigger);
+    let t = ScenarioElementId::from_raw(trigger)
+        .and_then(|id| store::with_trigger(owner, id, |t| t.mFields))
+        .unwrap_or_default();
     EeScenarioCapTriggerBefore { mIsOn: t.mIsOn, mHasFired: t.mHasFired, mStart: t.mConditionStartTime }
-}
-
-/// The trigger `trigger`'s record (`trigger` its packed id), in the scenario store.
-fn trigger_fields(owner: &dyn crate::world::game_hooks::GameWorld, trigger: u64) -> EeScenarioTriggerFields {
-    crate::ids::ScenarioElementId::from_raw(trigger)
-        .and_then(|id| owner.inspect(|w| w.scenario().element(id)?.as_trigger().map(|t| t.mFields)))
-        .unwrap_or_default()
 }
 
 /// SMTE: a trigger's Evaluate.
 pub fn trigger<W: CaptureWorld>(w: &mut W, trigger: u64, before: &EeScenarioCapTriggerBefore, time: f32, seed: u32) {
-    let t = trigger_fields(w.owner(), trigger);
-    let mut r = R::new(w, b"SMTE");
-    r.u32(t.mID as u32);
-    r.u32(b(before.mIsOn) | (b(before.mHasFired) << 1));
-    r.u32(before.mStart as u32);
-    r.f32(time);
-    r.u32(t.mConditionDuration as u32);
-    let cinematic = r.w.scene().cinematic;
-    r.u32(b(t.mIsLooping) | (b(t.mIsInCinematic) << 1) | (b(cinematic) << 2));
+    let scene = w.scene();
+    let now = w.seed();
+    emit(w, b"SMTE", scene.manager, |r, lists| {
+        let trigger = ScenarioElementId::from_raw(trigger).and_then(|id| lists.by_id(id)?.as_trigger());
+        let t = trigger.map(|t| t.mFields).unwrap_or_default();
+        r.u32(t.mID as u32);
+        r.u32(b(before.mIsOn) | (b(before.mHasFired) << 1));
+        r.u32(before.mStart as u32);
+        r.f32(time);
+        r.u32(t.mConditionDuration as u32);
+        let cinematic = scene.cinematic;
+        r.u32(b(t.mIsLooping) | (b(t.mIsInCinematic) << 1) | (b(cinematic) << 2));
 
-    let (conditions, effects) = crate::ids::ScenarioElementId::from_raw(trigger)
-        .and_then(|id| {
-            r.w.owner().inspect(|w| {
-                w.scenario().element(id)?.as_trigger().map(|t| (t.mConditions.items.len(), t.mEffects.items.len()))
-            })
-        })
-        .unwrap_or_default();
-    r.u32(conditions as u32);
-    r.u32(effects as u32);
-    r.u32(b(t.mIsOn) | (b(t.mHasFired) << 1));
-    r.u32(t.mConditionStartTime as u32);
-    r.u32(seed);
-    let now = r.seed();
-    r.u32(now);
-    let m = r.manager();
-    if m != 0 {
-        r.timed(m);
-    }
-    r.commit();
+        let (conditions, effects) =
+            trigger.map(|t| (t.mConditions.items.len(), t.mEffects.items.len())).unwrap_or_default();
+        r.u32(conditions as u32);
+        r.u32(effects as u32);
+        r.u32(b(t.mIsOn) | (b(t.mHasFired) << 1));
+        r.u32(t.mConditionStartTime as u32);
+        r.u32(seed);
+        r.u32(now);
+        if scene.manager != 0 {
+            timed(r, lists.manager());
+        }
+    });
 }
 
-/// An object's units: their count and FNV-1a.
-fn object_units<W: CaptureWorld>(w: &mut W, object: u64) -> (u32, u64) {
-    let ids = w.object_units(object);
-    let n = ids.len();
-    let mut hash = FNV_BASIS;
-    for id in ids {
-        hash = fnv(hash, &id.to_le_bytes());
-    }
-    (n as u32, hash)
+/// Hash IDs in place before releasing the object.
+fn object_units(ids: &[u32]) -> (u32, u64) {
+    (ids.len() as u32, ids.iter().fold(FNV_BASIS, |hash, id| fnv(hash, &id.to_le_bytes())))
 }
 
 /// SMOB's state before an object's Evaluate (and the depth that keeps SMCP and SMAR out).
 pub fn object_begin<W: CaptureWorld>(w: &mut W, object: u64) -> EeScenarioCapObjectBefore {
-    let (count, hash) = object_units(w, object);
+    let (count, hash) = ScenarioElementId::from_raw(object)
+        .and_then(|id| store::with_object(w.owner(), id, |o| object_units(&o.mUnits.items)))
+        .unwrap_or((0, FNV_BASIS));
     let seed = w.seed();
     w.session(CaptureSession::begin_object);
     EeScenarioCapObjectBefore { mCount: count, mHash: hash, mSeed: seed }
@@ -399,50 +354,49 @@ pub fn object_end<W: CaptureWorld>(
     before: &EeScenarioCapObjectBefore,
 ) {
     w.session(CaptureSession::end_object);
-    let mut r = R::new(w, b"SMOB");
-    let index = r.index_of(ScenarioElementKind::Objects, object);
-    r.i32(index);
-    let o: EeScenarioObjectFields = crate::ids::ScenarioElementId::from_raw(object)
-        .and_then(|id| r.w.owner().inspect(|w| w.scenario().element(id)?.as_object().map(|o| o.mFields)))
-        .unwrap_or_default();
-    for v in [
-        o.mL64,
-        o.mOwner,
-        o.mFamily,
-        o.mClass,
-        o.mMinCount,
-        o.mMaxCount,
-        o.mArea,
-        o.mNearMode,
-        o.mNearObject,
-        o.mParent,
-        o.mAttribute,
-        o.mAttributeMin,
-        o.mAttributeMax,
-        o.mVisibleByPlayer,
-        o.mState,
-        o.mSelectedByPlayer,
-        o.mInAreaCheck,
-        o.mNearCheck,
-        o.mHasAttributeCheck,
-        o.mVisibleByCheck,
-        o.mHasStateCheck,
-        o.mSelectedByCheck,
-    ] {
-        r.u32(v as u32);
-    }
-    r.u32(b(o.mIsAttributePercent) | (b(include_dead) << 1));
-    r.u32(before.mCount);
-    r.u64(before.mHash);
-    r.u32(before.mSeed);
-    r.u32(b(result));
-    let (count, hash) = object_units(r.w, object);
-    r.u32(count);
-    r.u64(hash);
-    r.u32(b(o.mIsSelectOnMap) | (b(o.mIsDynamic) << 1));
-    let now = r.seed();
-    r.u32(now);
-    r.commit();
+    let manager = w.scene().manager;
+    let now = w.seed();
+    emit(w, b"SMOB", manager, |r, lists| {
+        r.i32(index_of(lists, ScenarioElementKind::Objects, object));
+        let object = ScenarioElementId::from_raw(object).and_then(|id| lists.object_by_id(id));
+        let o = object.map(|o| o.mFields).unwrap_or_default();
+        for v in [
+            o.mL64,
+            o.mOwner,
+            o.mFamily,
+            o.mClass,
+            o.mMinCount,
+            o.mMaxCount,
+            o.mArea,
+            o.mNearMode,
+            o.mNearObject,
+            o.mParent,
+            o.mAttribute,
+            o.mAttributeMin,
+            o.mAttributeMax,
+            o.mVisibleByPlayer,
+            o.mState,
+            o.mSelectedByPlayer,
+            o.mInAreaCheck,
+            o.mNearCheck,
+            o.mHasAttributeCheck,
+            o.mVisibleByCheck,
+            o.mHasStateCheck,
+            o.mSelectedByCheck,
+        ] {
+            r.u32(v as u32);
+        }
+        r.u32(b(o.mIsAttributePercent) | (b(include_dead) << 1));
+        r.u32(before.mCount);
+        r.u64(before.mHash);
+        r.u32(before.mSeed);
+        r.u32(b(result));
+        let (count, hash) = object.map_or((0, FNV_BASIS), |o| object_units(&o.mUnits.items));
+        r.u32(count);
+        r.u64(hash);
+        r.u32(b(o.mIsSelectOnMap) | (b(o.mIsDynamic) << 1));
+        r.u32(now);
+    });
 }
 
 /// SMCP distinguishes no player list from an explicitly empty list.
@@ -476,63 +430,56 @@ pub fn area<W: CaptureWorld>(w: &mut W, area: u64, kind: i32, a: i32, b_: i32, x
     if w.session(CaptureSession::in_object) {
         return;
     }
-    let mut r = R::new(w, b"SMAR");
-    r.i32(kind);
-    let index = r.index_of(ScenarioElementKind::Areas, area);
-    r.i32(index);
-
-    let f = capture_area(r.w.owner(), area).unwrap_or_default();
-    r.u32(f.mID as u32);
-    r.u32(f.mSelectMode as u32);
-    r.i32(f.mAnchor.mX as i32);
-    r.i32(f.mAnchor.mY as i32);
-    for v in [f.mRect.mLeft, f.mRect.mTop, f.mRect.mRight, f.mRect.mBottom] {
-        r.f32(v);
-    }
-    for v in [a, b_, x, y] {
-        r.i32(v);
-    }
-    r.u64(hash);
-    r.commit();
-}
-
-/// The effect `effect`'s record (`effect` its packed id), in the scenario store.
-fn effect_fields(owner: &dyn crate::world::game_hooks::GameWorld, effect: u64) -> EeScenarioEffectFields {
-    crate::ids::ScenarioElementId::from_raw(effect)
-        .and_then(|id| owner.inspect(|w| w.scenario().element(id)?.as_effect().map(|e| e.mFields)))
-        .unwrap_or_default()
+    let manager = w.scene().manager;
+    emit(w, b"SMAR", manager, |r, lists| {
+        r.i32(kind);
+        r.i32(index_of(lists, ScenarioElementKind::Areas, area));
+        let f = capture_area(lists, area).unwrap_or_default();
+        r.u32(f.mID as u32);
+        r.u32(f.mSelectMode as u32);
+        r.i32(f.mAnchor.mX as i32);
+        r.i32(f.mAnchor.mY as i32);
+        for v in [f.mRect.mLeft, f.mRect.mTop, f.mRect.mRight, f.mRect.mBottom] {
+            r.f32(v);
+        }
+        for v in [a, b_, x, y] {
+            r.i32(v);
+        }
+        r.u64(hash);
+    });
 }
 
 /// SMEX: an effect's run, then SMEW (its world after).
 pub fn effect<W: CaptureWorld>(w: &mut W, effect: u64, cinematic: bool, seed: u32, version: EeScenarioCapVersion) {
-    let e = effect_fields(w.owner(), effect);
-    let mut r = R::new(w, b"SMEX");
-    for v in [
-        e.mID,
-        e.mType,
-        e.mAIAction,
-        e.mMediaAction,
-        e.mPlayerAction,
-        e.mObjectAction,
-        e.mGameAction,
-        e.mObject,
-        e.mPlayer,
-    ] {
-        r.u32(v as u32);
-    }
-    r.u32(b(cinematic));
-    r.u32(seed);
-    let now = r.seed();
-    r.u32(now);
-    let scene = r.w.scene();
-    let m = scene.manager;
-    let result = if m != 0 { r.manager_fields(m).mGameResult as i32 } else { 0 };
-    r.i32(result);
-    r.u32(b(scene.cinematic));
-    if m != 0 {
-        r.timed(m);
-    }
-    r.commit();
+    let scene = w.scene();
+    let now = w.seed();
+    emit(w, b"SMEX", scene.manager, |r, lists| {
+        let e = ScenarioElementId::from_raw(effect)
+            .and_then(|id| lists.by_id(id)?.as_effect())
+            .map(|e| e.mFields)
+            .unwrap_or_default();
+        for v in [
+            e.mID,
+            e.mType,
+            e.mAIAction,
+            e.mMediaAction,
+            e.mPlayerAction,
+            e.mObjectAction,
+            e.mGameAction,
+            e.mObject,
+            e.mPlayer,
+        ] {
+            r.u32(v as u32);
+        }
+        r.u32(b(cinematic));
+        r.u32(seed);
+        r.u32(now);
+        r.i32(lists.manager().map_or(0, |m| m.fields.mGameResult as i32));
+        r.u32(b(scene.cinematic));
+        if scene.manager != 0 {
+            timed(r, lists.manager());
+        }
+    });
     effect_world(w, effect, version);
 }
 
@@ -547,7 +494,15 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     let sum = r.w.unit_checksum(u);
     r.i32(sum as i32);
 
-    let state = r.w.owner().inspect(|world| capture_unit(world, u));
+    let (state, index) = r.w.owner().inspect(|world| {
+        let state = capture_unit(world, u);
+        let index = state
+            .complex
+            .as_ref()
+            .and_then(|c| world.data.behavior_index(c.behavior as usize))
+            .map_or(-1, |index| index as i32);
+        (state, index)
+    });
     r.i32(state.player);
     r.i32(state.hp);
     r.i32(state.x);
@@ -566,7 +521,6 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
         }
     }
     r.u32(c.flags);
-    let index = r.w.behavior_index(c.behavior);
     r.i32(index);
     r.i32(c.container);
     r.i32(c.flight as i32);
@@ -578,13 +532,16 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
 }
 
 fn effect_object<W: CaptureWorld>(r: &mut R<'_, W>, m: u64, index: u32) {
-    let o = r.w.element(m, ScenarioElementKind::Objects, index as usize);
-    if o == 0 {
-        r.u32(0xffff_ffff);
+    // Each checksum can mutate the next object. Snapshot only this object's IDs.
+    let ids = r.w.owner().inspect(|world| {
+        let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(m));
+        let id = *lists.list(ScenarioElementKind::Objects).get(index as usize)?;
+        Some(lists.object_by_id(id).map(|o| o.mUnits.items.clone()).unwrap_or_default())
+    });
+    let Some(ids) = ids else {
+        r.u32(u32::MAX);
         return;
-    }
-
-    let ids = r.w.object_units(o);
+    };
     r.u32(ids.len() as u32);
     for id in ids {
         effect_unit(r, id);
@@ -597,7 +554,9 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     if m == 0 {
         return;
     }
-    let e = effect_fields(w.owner(), effect);
+    let e = ScenarioElementId::from_raw(effect)
+        .and_then(|id| store::with_effect(w.owner(), id, |e| e.mFields))
+        .unwrap_or_default();
     let mut r = R::new(w, b"SMEW");
     r.u32(e.mID as u32);
     let (result, hash) = r.saved(|s, file| s.w.save_file(CaptureSave::Effect, effect, file, version));
@@ -627,25 +586,42 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     for index in [e.mObject, e.mTaskObject, e.mPlaceObject, e.mTargetObject, e.mLocationObject] {
         effect_object(&mut r, m, index);
     }
-    // the players
-    let n = r.w.scene().players;
-    r.u32(n as u32);
-    for p in 0..n {
-        let player = r.w.player(p);
+    // Collect only the published handles before borrowing the live records.
+    let players: Vec<_> = (0..r.w.scene().players).map(|p| r.w.player(p)).collect();
+    // the manager, the world and the camera
+    r.w.owner().inspect(|world| {
+        let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(m));
+        effect_players(&mut r.r, world, &players);
+        effect_manager(&mut r.r, &lists);
+    });
+    let clock = r.w.clock();
+    r.f32(clock.time);
+    r.f32(clock.speed);
+    r.u32(b(clock.running) | (b(clock.cinematic) << 1) | (b(clock.weather) << 2));
+    r.u32(clock.keys);
+    r.u32(clock.path);
+    r.commit();
+}
+
+/// The roster and groups belong to the same generation as the manager tail.
+fn effect_players(r: &mut Record, world: &crate::World, players: &[u64]) {
+    r.u32(players.len() as u32);
+    for &player in players {
         r.u32((player != 0) as u32);
         if player == 0 {
             continue;
         }
 
-        let state = r.w.owner().inspect(|world| capture_player(world, player, n));
+        let state = capture_player(world, player, players.len());
         r.u32(state.result);
         r.u32(b(state.sees_all) | (b(state.observer) << 1));
         for enemy in state.enemies {
             r.i32(enemy);
         }
-        for count in r.w.group_counts(player) {
-            r.u32(count);
-        }
+        let groups =
+            world.player_by_handle(player).and_then(|p| p.group_lists.as_ref()).expect("live player for group lists");
+        r.u32(groups.pending.len() as u32);
+        r.u32(groups.running.len() as u32);
         r.u32(state.patrols);
         r.u32(state.available);
         r.u32(state.maximum);
@@ -656,38 +632,31 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
             }
         }
     }
-    // the manager, the world and the camera
-    for slot in [0, 3, 2] {
-        let h = r.text(CaptureText::MediaSection(m, slot));
-        r.u64(h);
-    }
-    let messages = message_count(r.w.owner(), m);
-    r.u32(messages as u32);
-    let pending = r.w.list_len(m, ScenarioElementKind::Pending);
-    r.u32(pending as u32);
-    triggers_state(&mut r, m, true);
-
-    let clock = r.w.clock();
-    r.f32(clock.time);
-    r.f32(clock.speed);
-    r.u32(b(clock.running) | (b(clock.cinematic) << 1) | (b(clock.weather) << 2));
-    r.u32(clock.keys);
-    r.u32(clock.path);
-    r.commit();
 }
 
-/// The triggers' count and each one's state (on, fired; with its start time shifted in when `start`), all ones for
-/// a null trigger.
-fn triggers_state<W: CaptureWorld>(r: &mut R<'_, W>, m: u64, start: bool) {
-    let n = r.w.list_len(m, ScenarioElementKind::Triggers);
-    r.u32(n as u32);
-    for i in 0..n {
-        let t = r.w.element(m, ScenarioElementKind::Triggers, i);
-        if t == 0 {
-            r.u32(0xffff_ffff);
-            continue;
+/// The three media sections are written in hints, instructions, history order.
+fn effect_manager(r: &mut Record, lists: &ScenarioLists<'_>) {
+    if let Some(manager) = lists.manager() {
+        let media = &manager.media_strings;
+        for text in [&media.mHints, &media.mInstructions, &media.mHistory] {
+            r.u64(fnv(FNV_BASIS, text.bytes()));
         }
-        let f = trigger_fields(r.w.owner(), t);
+        r.u32(manager.messages.items.len() as u32);
+    } else {
+        for _ in 0..3 {
+            r.u64(FNV_BASIS);
+        }
+        r.u32(0);
+    }
+    r.u32(lists.list(ScenarioElementKind::Pending).len() as u32);
+    triggers_state(r, lists, true);
+}
+
+fn triggers_state(r: &mut Record, lists: &ScenarioLists<'_>, start: bool) {
+    let triggers = lists.list(ScenarioElementKind::Triggers);
+    r.u32(triggers.len() as u32);
+    for &id in triggers {
+        let f = lists.by_id(id).and_then(|e| e.as_trigger()).map(|t| t.mFields).unwrap_or_default();
         let mut v = b(f.mIsOn) | (b(f.mHasFired) << 1);
         if start {
             v |= (f.mConditionStartTime as u32) << 2;
@@ -719,27 +688,26 @@ pub fn update<W: CaptureWorld>(w: &mut W, m: u64, human: bool, version: EeScenar
     if rounds.is_multiple_of(120) {
         saved(w, m, 1, 0, version);
     }
-    let mut r = R::new(w, b"SMUP");
-    let f = r.manager_fields(m);
-    r.f32(f.mTime);
-    r.f32(f.mTriggerTimer);
-    let cinematic = r.w.scene().cinematic;
-    r.u32(
-        b(human)
-            | (b(cinematic) << 1)
-            | (b(f.mIsMovingCamera) << 2)
-            | (b(f.mIsShowingDialog) << 3)
-            | (b(f.mIsEndingCinematic) << 4),
-    );
-    triggers_state(&mut r, m, false);
-    r.timed(m);
-    let messages = message_count(r.w.owner(), m);
-    r.u32(messages as u32);
-    let f = r.manager_fields(m);
-    r.i32(f.mGameResult as i32);
-    let now = r.seed();
-    r.u32(now);
-    r.commit();
+    let cinematic = w.scene().cinematic;
+    let now = w.seed();
+    emit(w, b"SMUP", m, |r, lists| {
+        let manager = lists.manager();
+        let f = manager.map(|m| m.fields).unwrap_or_default();
+        r.f32(f.mTime);
+        r.f32(f.mTriggerTimer);
+        r.u32(
+            b(human)
+                | (b(cinematic) << 1)
+                | (b(f.mIsMovingCamera) << 2)
+                | (b(f.mIsShowingDialog) << 3)
+                | (b(f.mIsEndingCinematic) << 4),
+        );
+        triggers_state(r, lists, false);
+        timed(r, manager);
+        r.u32(manager.map_or(0, |m| m.messages.items.len() as u32));
+        r.i32(f.mGameResult as i32);
+        r.u32(now);
+    });
 }
 
 /// SMPA: a Set Player Attribute (`player` an index into `mPlayers`).
@@ -811,17 +779,17 @@ pub fn placement<W: CaptureWorld>(
     y: f32,
     seed: u32,
 ) {
-    let mut r = R::new(w, b"SMFP");
-    let index = r.index_of(ScenarioElementKind::Objects, object);
-    r.i32(index);
-    r.u32(unit_type as u32);
-    r.u32(b(random) | (b(result) << 1));
-    r.f32(x);
-    r.f32(y);
-    r.u32(seed);
-    let now = r.seed();
-    r.u32(now);
-    r.commit();
+    let manager = w.scene().manager;
+    let now = w.seed();
+    emit(w, b"SMFP", manager, |r, lists| {
+        r.i32(index_of(lists, ScenarioElementKind::Objects, object));
+        r.u32(unit_type as u32);
+        r.u32(b(random) | (b(result) << 1));
+        r.f32(x);
+        r.f32(y);
+        r.u32(seed);
+        r.u32(now);
+    });
 }
 
 /// SMCU stores either the surviving unit or the affected player's class.

@@ -20,7 +20,7 @@ fn a_modifier_lives_until_its_last_reference() {
     assert_eq!(Arc::strong_count(&m), 1);
     // null is no modifier
     assert!(lookup(owner, 0).is_none());
-    assert!(TileModifier::resolve(owner, &crate::World::new(), ptr::null()).is_none());
+    assert!(TileModifier::resolve(&crate::World::new(), ptr::null()).is_none());
     assert_eq!(handle_of(None), 0);
     assert_eq!(handle_of(Some(&m)), handle(&m));
 }
@@ -78,7 +78,8 @@ fn the_machine_types_modifiers_and_their_goals() {
 #[test]
 fn the_flat_costs() {
     let owner: &dyn GameWorld = &session();
-    let query = |kind| TileModifier { owner, modifier: new(owner, kind), map: 0 };
+    let world = crate::World::new();
+    let query = |kind| TileModifier { world: &world, modifier: new(owner, kind), map: 0 };
     let a = query(Kind::Attackable { unit: 0, range_squared: 0.0 });
     let w = query(Kind::WallsDoNotBlock);
     let p = query(Kind::WallPather);
@@ -92,7 +93,12 @@ fn the_flat_costs() {
     assert_eq!(r.cost(0, 0, 1, 1, 0, 0), 1);
     assert!(r.can_enter(7, 0, 0, false));
     assert!(!r.can_enter(0, 0, 0, false));
-    assert!(r.modifier.kind.graph_can_enter(owner, &crate::astar::graph_search::EeAStarGraphGoalRec::new(), 5, 0));
+    assert!(r.modifier.kind.graph_can_enter(
+        &crate::World::new(),
+        &crate::astar::graph_search::EeAStarGraphGoalRec::new(),
+        5,
+        0
+    ));
 }
 
 #[test]
@@ -177,12 +183,13 @@ fn tile_query_keeps_the_modifier_alive_only_in_its_own_world() {
     let m = new(owner, Kind::WallsDoNotBlock);
     let handle = ptr_of(&m);
     let other = crate::World::new();
-    assert!(TileModifier::resolve(owner, &other, handle).is_none());
-    let query = owner.inspect(|w| TileModifier::resolve(owner, w, handle)).unwrap();
-    drop(m);
-    assert_eq!(query.cost(0, 0, 1, 1, 0, 0), 14);
-    assert!(lookup(owner, handle as u64).is_some());
-    drop(query);
+    assert!(TileModifier::resolve(&other, handle).is_none());
+    owner.inspect(|w| {
+        let query = TileModifier::resolve(w, handle).unwrap();
+        drop(m);
+        assert_eq!(query.cost(0, 0, 1, 1, 0, 0), 14);
+        assert!(lookup_in(w, handle as u64).is_some());
+    });
     assert!(lookup(owner, handle as u64).is_none());
 }
 
@@ -244,15 +251,16 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
 fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
     let owner: &dyn GameWorld = &session();
     let shaper = new_storm_shaper(owner, AStarRect::default(), AStarRect::default(), 3, true, false);
-    let (weather, query) = owner.inspect(|w| {
+    owner.inspect(|w| {
         assert!(Arc::ptr_eq(&w.shared.environment.random, &w.shared.random));
-        (w.shared.environment.clone(), TileModifier::resolve(owner, w, ptr_of(&shaper)).unwrap())
+        let weather = &w.shared.environment;
+        let query = TileModifier::resolve(w, ptr_of(&shaper)).unwrap();
+        let mut expected = ee_base::random::EeURandom { seed: weather.random.seed(), ..Default::default() };
+        assert_eq!(weather.random.generate().to_bits(), expected.generate().to_bits());
+        let other = crate::World::new();
+        let accepted = query.with_view(|view| modifiers::ModView::random_at_most(view, 0.5));
+        assert_eq!(accepted, expected.generate() <= 0.5);
+        assert_eq!(weather.random.seed(), expected.seed);
+        assert_eq!(other.shared.random.seed(), 1);
     });
-    let mut expected = ee_base::random::EeURandom { seed: weather.random.seed(), ..Default::default() };
-    assert_eq!(weather.random.generate().to_bits(), expected.generate().to_bits());
-    let other = crate::World::new();
-    let accepted = query.with_view(|view| modifiers::ModView::random_at_most(view, 0.5));
-    assert_eq!(accepted, expected.generate() <= 0.5);
-    assert_eq!(weather.random.seed(), expected.seed);
-    assert_eq!(other.shared.random.seed(), 1);
 }

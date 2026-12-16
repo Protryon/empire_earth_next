@@ -104,8 +104,8 @@ pub trait PlayerHost: PlaceHost {
     /// The ignore flag, rival wonders and seats are read together. An empty roster still participates.
     fn human_players(&mut self, roster: HumanRoster) -> PopulationPolicy;
     fn player_population(&mut self, player: u64) -> i32;
-    /// the id of `GetPathAreaAt(tile)` (0: none); `GetContinentAt(unit)`
-    fn path_area_id(&mut self, t: Tile) -> u16;
+    /// The most frequent nonzero path area among all tiles.
+    fn path_region(&mut self, tiles: &[Tile]) -> u16;
     fn unit_continent_at(&mut self, unit: u64) -> u64;
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
     fn center_create(&mut self, unit: u64) -> u64;
@@ -125,18 +125,10 @@ pub trait PlayerHost: PlaceHost {
     fn favorite_candidates(&mut self, kind: i32, epoch: i32) -> Vec<(i32, i32)>;
     /// `mFavoriteTypeHistory.push_back(make_pair(type, epoch))`
     fn history_push(&mut self, unit_type: u32, epoch: i32);
-    /// `EEIsEpochID(id)`
-    fn is_epoch(&mut self, id: i32) -> bool;
-    /// complex unit's `mUnitClass->IsBuilding()`; its `mCurrentResearch` then its build queue's technologies
-    fn unit_is_building(&mut self, unit: u64) -> bool;
-    fn unit_research(&mut self, unit: u64) -> Vec<i32>;
-    /// `GetTechTreeNode() != NULL && GetIsObsolete()`; `EEIsSeenBy(unit, player, true)`; `Kill(true, false, false)`
-    fn unit_obsolete(&mut self, unit: u64) -> bool;
+    /// Resolve the current complex unit and its technology before visibility callbacks.
+    fn obsolete_candidate(&mut self, unit: u64) -> Option<(u64, i32)>;
     fn seen_by(&mut self, unit: u64, player: u64) -> bool;
     fn kill(&mut self, unit: u64);
-    /// `mUnitClass->IsTransport()`; the cargo
-    fn is_transport(&mut self, unit: u64) -> bool;
-    fn cargo(&mut self, unit: u64) -> Vec<u64>;
 }
 
 fn rec<H: PlayerHost + ?Sized, R>(h: &mut H, f: impl FnOnce(&EeCpFields) -> R) -> R {
@@ -183,9 +175,12 @@ pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
 pub fn object_region<H: PlayerHost + ?Sized>(h: &mut H, unit: u64) -> u16 {
     let t = h.unit(unit).tile;
     let tiles = h.square_ring_tiles(t, 1);
+    h.path_region(&tiles)
+}
+
+pub(super) fn dominant_region(ids: impl IntoIterator<Item = u16>) -> u16 {
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
-    for t in tiles {
-        let id = h.path_area_id(t);
+    for id in ids {
         if id != 0 {
             *counts.entry(id).or_insert(0) += 1;
         }
@@ -227,7 +222,7 @@ fn resources_near_town<H: PlayerHost + ?Sized>(h: &mut H, town: Tile, any: bool)
                 out.push(u);
                 continue;
             }
-            let id = h.path_area_id(town);
+            let id = h.path_region(&[town]);
             let near = id == object_region(h, u) || {
                 let from = h.continent_at(town);
                 let to = h.unit_continent_at(u);
@@ -555,15 +550,8 @@ pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
     }
     let mut doomed = Vec::new();
     for u in h.own_units() {
-        let c = h.unit(u).complex;
-        if c == 0 || !h.unit_obsolete(c) {
-            continue;
-        }
-        let ci = h.unit(c);
-        if !CP_RETIRED_TYPES.contains(&ci.unit_type) {
-            continue;
-        }
-        if ci.hit_points > 0 && !humans.iter().any(|&player| h.seen_by(c, player)) {
+        let Some((c, ty)) = h.obsolete_candidate(u) else { continue };
+        if CP_RETIRED_TYPES.contains(&ty) && !humans.iter().any(|&player| h.seen_by(c, player)) {
             doomed.push(c);
         }
     }
@@ -572,46 +560,44 @@ pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
     }
 }
 
-/// `EECPPendingEpoch`: an epoch researched or queued at one of the player's living buildings (`kTechNone`: none).
-pub fn pending_epoch<H: PlayerHost + ?Sized>(h: &mut H) -> i32 {
-    for u in h.own_units() {
-        let i = h.unit(u);
-        if i.complex == 0 || !h.unit_is_building(i.complex) || i.hit_points <= 0 {
+/// Walk the owner's roster in order. The outer unit supplies health, while
+/// its complex link owns the research slot and production queue.
+pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> i32 {
+    for unit in crate::world::PlayerView::from_player(player).units_in(world) {
+        if unit.hit_points() <= 0 {
             continue;
         }
-        let research = h.unit_research(i.complex);
-        if let Some((&current, queue)) = research.split_first() {
-            if current != CP_TECH_NONE && h.is_epoch(current) {
-                return current;
-            }
-            for &t in queue {
-                if h.is_epoch(t) {
-                    return t;
-                }
-            }
+        let Some(complex) = unit.complex_unit_in(world) else { continue };
+        let category = complex.class_in(world).map_or(0, |c| c.category() as usize);
+        if !crate::units::cls_dispatch::is_building(category) {
+            continue;
+        }
+        let fields = complex.complex_fields();
+        let current = fields.mCurrentResearch;
+        if current != CP_TECH_NONE && world.tech().is_epoch_id(current) {
+            return current;
+        }
+        if let Some(entry) = fields.mBuildQueue.iter().find(|entry| world.tech().is_epoch_id(entry.mTechnology)) {
+            return entry.mTechnology;
         }
     }
     CP_TECH_NONE
 }
 
-/// `AvoidsEnemies`: a citizen, or a loaded transport that carries only citizens.
-pub fn avoids_enemies<H: PlayerHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    let category = h.unit(unit).category;
-    if category == CP_CATEGORY_LAND_CITIZEN || category == CP_CATEGORY_NAVAL_CITIZEN {
+/// A citizen, or a loaded transport carrying only citizens. A stale or
+/// empty cargo slot fails the same test as a missing class.
+pub fn avoids_enemies(world: &crate::World, unit: u64) -> bool {
+    let citizen = |category: i32| matches!(category, CP_CATEGORY_LAND_CITIZEN | CP_CATEGORY_NAVAL_CITIZEN);
+    let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
+    let Some(class) = view.class_in(world) else { return false };
+    if citizen(class.category() as i32) {
         return true;
     }
-    if !h.is_transport(unit) {
-        return false;
-    }
-    let cargo = h.cargo(unit);
-    if cargo.is_empty() {
-        return false;
-    }
-    for c in cargo {
-        let k = h.unit(c).category;
-        if k != CP_CATEGORY_LAND_CITIZEN && k != CP_CATEGORY_NAVAL_CITIZEN {
-            return false;
-        }
-    }
-    true
+    class.unit_class().fields.is_transport()
+        && view.cargo_len() > 0
+        && (0..view.cargo_len()).all(|index| {
+            view.cargo_in(world, index)
+                .and_then(|cargo| cargo.class_in(world))
+                .is_some_and(|c| citizen(c.category() as i32))
+        })
 }

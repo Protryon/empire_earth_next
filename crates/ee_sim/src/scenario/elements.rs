@@ -28,12 +28,6 @@ pub(crate) fn assign_wide(dst: &mut WideText, src: &WideText) {
     dst.assign(src);
 }
 
-/// `Clear()` of a text.
-#[cfg(not(test))]
-pub(crate) fn clear_wide(dst: &mut WideText) {
-    dst.clear();
-}
-
 /// The destructor's `delete` of a text: unallocated after (idempotent).
 pub(crate) fn free_wide(dst: &mut WideText) {
     *dst = WideText::null();

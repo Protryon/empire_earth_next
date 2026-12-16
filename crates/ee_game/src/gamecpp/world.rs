@@ -420,8 +420,8 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     super::app_direct_ops::w_delete_influence(w);
     wf(w).mInfluenceTable = core::ptr::null_mut();
     wf(w).mLagStatus = 0;
-    if crate::gamecpp::globals::have!(gSoundManager) {
-        ee_audio::sound::managerobj::ee_sound_manager_set_muted(super::globals::get!(gSoundManager) as usize, false);
+    if let Some(sm) = super::globals::sound_manager() {
+        sm.set_muted(false);
     }
     crate::screens::civ_whole::free_editable();
     owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, false));
@@ -685,11 +685,9 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
             used[c] = true;
             break;
         }
-        ee_sim::units::player_rest::set_all_resources(
-            &mut ee_sim::units::player_rest::game::Game(owner),
-            pl as u64,
-            999999,
-        );
+        owner.update(std::panic::Location::caller(), |world| {
+            ee_sim::units::player_rest::set_all_resources(world, pl as u64, 999999)
+        });
         set_player(owner, w, i as i32, pl, pb::TreeBinding::Keep);
         if media_loaded(w) || i == 0 {
             i += 1;
@@ -1195,12 +1193,16 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
     }
     let net = crate::gamecpp::net::global();
     if !pause {
-        ee_net::net::ffi_server::sv_pause_game(net.server, false);
+        if let Some(s) = net.server {
+            s.pause_game(false);
+        }
         ui_post_pause_information(false);
         return 0;
     }
     if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) == 0 {
-        ee_net::net::ffi_server::sv_pause_game(net.server, true);
+        if let Some(s) = net.server {
+            s.pause_game(true);
+        }
         ui_post_pause_information(true);
         0
     } else {
@@ -1210,15 +1212,7 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
 
 /// Pending queues, waiting deactivations, and stepped references drain in that order.
 fn active_clear(owner: &crate::sim_world::WorldCell) {
-    let lists = Lists::Session(owner);
-    lists.clear(
-        &mut |id, delta| lists.adjust_holders(id, delta, |unit| super::unit_dereference(owner, unit)),
-        &mut || {
-            for cx in lists.take_unborn() {
-                super::unit_dereference(owner, cx as P);
-            }
-        },
-    );
+    ee_sim::app::active::clear_active_units(owner);
 }
 
 /// EEWorld::RebuildActiveUnits: the active list from the placed units (first parts; units of inactive classes only

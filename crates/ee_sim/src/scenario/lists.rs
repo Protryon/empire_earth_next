@@ -5,6 +5,8 @@
 //!
 //! List edits release their record borrows before invoking operations that can re-enter the manager.
 
+use super::store::ScenarioStore;
+use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::scenario::host::ScenarioRead;
 use std::ffi::c_void;
 
@@ -101,17 +103,6 @@ pub trait Lists {
     fn create(&mut self, list: ScenarioElementKind) -> Element;
     fn copy(&mut self, list: ScenarioElementKind, from: usize, to: Element);
     fn destroy(&mut self, list: ScenarioElementKind, element: Element);
-    /// DeleteVectorContents deletes elements in list order.
-    fn delete_all(&mut self, list: ScenarioElementKind) {
-        let n = self.count(list);
-        for i in 0..n {
-            let e = self.at(list, i);
-            self.destroy(list, e);
-        }
-        for i in (0..n).rev() {
-            self.erase(list, i);
-        }
-    }
     fn name(&mut self, list: ScenarioElementKind, element: Element) -> Vec<u8>;
     fn set_name(&mut self, list: ScenarioElementKind, element: Element, name: &[u8]);
     fn id(&mut self, list: ScenarioElementKind, element: Element) -> u32;
@@ -126,8 +117,6 @@ pub trait Lists {
     fn effect_index(&mut self, trigger: Element, index: usize) -> usize;
     /// The language's string `which` (`EE_SCENARIO_STRING_*`).
     fn resource(&mut self, which: usize) -> Vec<u8>;
-    /// An area's `SetAnchor` (x, y).
-    fn set_anchor(&mut self, area: Element, x: i32, y: i32);
     /// `Prepare`'s media of unit class `class` for player `player` loaded and kept.
     fn load_media(&mut self, player: Option<PlayerView<'_>>, media: EeScenarioUnitClassMedia);
     fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields));
@@ -649,42 +638,63 @@ pub fn find<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, id: i32) ->
     std::ptr::null_mut()
 }
 
-/// `EESMObject::SetName`'s second half (the object's name already set): every object condition (from 1) of the
-/// object's index renamed "name Exists". An object not in the list has index -1, which matches a condition of index
-/// `0xffffffff` (the original's `unsigned long == long`).
-pub fn rename_object_conditions<L: Lists + ?Sized>(l: &mut L, object: Element) {
-    let index = index_of(l, ScenarioElementKind::Objects, object) as u32;
-    let name = cat(&[&l.name(ScenarioElementKind::Objects, object), b" Exists"]);
-    for i in 1..l.count(ScenarioElementKind::Conditions) {
-        let c = l.at(ScenarioElementKind::Conditions, i);
-        let mut matched = false;
-        l.with_condition(c, &mut |f| matched = f.mType == CONDITION_OBJECT && f.mObjectIndex == index);
-        if matched {
-            l.set_name(ScenarioElementKind::Conditions, c, &name);
+/// Write the object and its generated condition names in the same store.
+/// An unlinked object has index -1 and matches a condition of index 0xffffffff.
+pub(super) fn set_object_name(
+    store: &mut ScenarioStore,
+    manager: Option<ScenarioManagerId>,
+    object: ScenarioElementId,
+    name: &[u8],
+) {
+    let o = store.element_mut(object).and_then(|e| e.as_object_mut()).expect("live object");
+    o.mName.assign_bytes(name);
+    let label = cat(&[o.mName.bytes(), b" Exists"]);
+    let Some(manager) = manager.and_then(|id| store.manager(id)) else { return };
+    let index = manager
+        .lists
+        .list(ScenarioElementKind::Objects)
+        .iter()
+        .position(|&id| id == object)
+        .map_or(u32::MAX, |i| i as u32);
+    let conditions = manager.lists.list(ScenarioElementKind::Conditions).clone();
+    for id in conditions.into_iter().skip(1) {
+        let Some(c) = store.element_mut(id).and_then(|e| e.as_condition_mut()) else { continue };
+        if c.mFields.mType == CONDITION_OBJECT && c.mFields.mObjectIndex == index {
+            c.mName.assign_bytes(&label);
         }
     }
 }
 
-/// `EESMObject::SetParent`: the parent set, unless following parents from it (to None, object 0, or past the list)
-/// comes back to an object already met, the object itself included: then the parent is 0.
-pub fn set_parent<L: Lists + ?Sized>(l: &mut L, object: Element, parent: i32) {
-    l.with_object(object, &mut |o| o.mParent = parent as u32);
-    let root = l.at(ScenarioElementKind::Objects, 0);
-    let mut visited = vec![object];
-    let mut next = parent as u32;
-    loop {
-        let o = l.at(ScenarioElementKind::Objects, next as usize);
-        if o.is_null() || o == root {
-            break;
+/// Follow parents up to the root or a missing slot. A repeated object,
+/// including the edited object itself, breaks the link back to the root.
+pub(super) fn set_parent(
+    store: &mut ScenarioStore,
+    manager: Option<ScenarioManagerId>,
+    object: ScenarioElementId,
+    parent: i32,
+) {
+    let mut value = parent as u32;
+    if let Some(manager) = manager.and_then(|id| store.manager(id)) {
+        let list = manager.lists.list(ScenarioElementKind::Objects);
+        let mut visited = vec![object];
+        let mut next = value;
+        while let Some(&id) = list.get(next as usize) {
+            if Some(&id) == list.first() {
+                break;
+            }
+            if visited.contains(&id) {
+                value = 0;
+                break;
+            }
+            visited.push(id);
+            let Some(o) = store.element(id).and_then(|e| e.as_object()) else {
+                value = 0;
+                break;
+            };
+            next = o.mFields.mParent;
         }
-        if visited.contains(&o) {
-            l.with_object(object, &mut |obj| obj.mParent = 0);
-            return;
-        }
-        visited.push(o);
-        l.with_object(o, &mut |obj| next = obj.mParent);
     }
-    l.with_object(object, &mut |o| o.mParent = parent as u32);
+    store.element_mut(object).and_then(|e| e.as_object_mut()).expect("live object").mFields.mParent = value;
 }
 
 /// `GetObjectIndex`: the element's place in the list, -1 when it is not there.
@@ -791,10 +801,6 @@ impl<'a> LiveLists<'a> {
 
 #[cfg(not(test))]
 impl Lists for LiveLists<'_> {
-    fn delete_all(&mut self, list: ScenarioElementKind) {
-        let manager = self.manager;
-        self.update(|world| world.scenario_mut().delete_list(manager, list));
-    }
     fn count(&mut self, list: ScenarioElementKind) -> usize {
         self.inspect(|w| w.scenario().manager(self.manager).map_or(0, |m| m.lists.list(list).len()))
     }
@@ -820,10 +826,11 @@ impl Lists for LiveLists<'_> {
         Self::elem_ptr(self.update(|w| w.scenario_mut().new_element(list)))
     }
     fn copy(&mut self, list: ScenarioElementKind, from: usize, to: Element) {
-        let src = self
-            .inspect(|w| w.scenario().manager(self.manager).map(|m| m.lists.list(list)[from]))
-            .expect("live manager");
-        super::entry::game::record_copy_for(self.owner, list, (Self::elem_id(to), src));
+        self.update(|world| {
+            let store = world.scenario_mut();
+            let src = store.manager(self.manager).expect("live manager").lists.list(list)[from];
+            super::entry::game::record_copy_in(store, list, (Self::elem_id(to), src));
+        });
     }
     fn destroy(&mut self, _list: ScenarioElementKind, element: Element) {
         if let Some(id) = crate::ids::ScenarioElementId::from_raw(element as usize as u64) {
@@ -911,24 +918,7 @@ impl Lists for LiveLists<'_> {
         })
     }
     fn resource(&mut self, which: usize) -> Vec<u8> {
-        let id = EE_SCENARIO_STRING_IDS[which] as u16;
-        match ee_base::util::strings::resource_string_for_get(id) {
-            Some(text) => text.strip_suffix(b"\0").unwrap_or(&text).to_vec(),
-            None => {
-                ee_base::error::record_native_error(1814);
-                Vec::new()
-            }
-        }
-    }
-    fn set_anchor(&mut self, area: Element, x: i32, y: i32) {
-        use crate::world::unit_arrays::VecMember;
-        let id = Self::elem_id(area);
-        self.update(|w| {
-            if let Some(area) = w.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()) {
-                area.mFields.set_anchor(x, y);
-                area.mTiles.clear();
-            }
-        });
+        resource_name(EE_SCENARIO_STRING_IDS[which] as u16)
     }
     fn load_media(&mut self, player: Option<PlayerView<'_>>, media: EeScenarioUnitClassMedia) {
         use crate::world::unit_arrays::VecMember;
@@ -968,36 +958,57 @@ impl Lists for LiveLists<'_> {
 const CONDITION_ALWAYS_TRUE: u32 = 0;
 const EFFECT_NONE: u32 = 0;
 
-/// A new element of `list` named by string `name` (an object through `SetName`), pushed.
-fn builtin<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, name: usize) -> Element {
-    let e = l.create(list);
-    let text = l.resource(name);
-    l.set_name(list, e, &text);
-    e
+fn resource_name(id: u16) -> Vec<u8> {
+    match ee_base::util::strings::resource_string_for_get(id) {
+        Some(text) => text.strip_suffix(b"\0").unwrap_or(&text).to_vec(),
+        None => {
+            ee_base::error::record_native_error(1814);
+            Vec::new()
+        }
+    }
 }
 
-/// `EEScenarioManager::Reset`'s lists: the triggers emptied; the conditions only Always True, the effects only Do
-/// Nothing, the objects only None, the areas only Off Map (anchor -10000) and Previous Location (anchor -1), each
-/// list emptied (its elements deleted) just before its built-ins are made.
-pub fn reset<L: Lists + ?Sized>(l: &mut L) {
-    l.delete_all(ScenarioElementKind::Triggers);
-    l.delete_all(ScenarioElementKind::Conditions);
-    let c = builtin(l, ScenarioElementKind::Conditions, EE_SCENARIO_STRING_ALWAYS_TRUE);
-    l.with_condition(c, &mut |f| f.mType = CONDITION_ALWAYS_TRUE);
-    l.push(ScenarioElementKind::Conditions, c);
-    l.delete_all(ScenarioElementKind::Effects);
-    let e = builtin(l, ScenarioElementKind::Effects, EE_SCENARIO_STRING_DO_NOTHING);
-    l.with_effect(e, &mut |f| f.mType = EFFECT_NONE);
-    l.push(ScenarioElementKind::Effects, e);
-    l.delete_all(ScenarioElementKind::Objects);
-    let o = builtin(l, ScenarioElementKind::Objects, EE_SCENARIO_STRING_NONE);
-    l.push(ScenarioElementKind::Objects, o);
-    l.delete_all(ScenarioElementKind::Areas);
-    for (name, anchor) in [(EE_SCENARIO_STRING_OFF_MAP, -10000), (EE_SCENARIO_STRING_PREVIOUS_LOCATION, -1)] {
-        let a = builtin(l, ScenarioElementKind::Areas, name);
-        l.set_anchor(a, anchor, anchor);
-        l.push(ScenarioElementKind::Areas, a);
+/// Rebuild each list immediately after dropping its old elements. Element
+/// handles depend on this allocation order. Pending IDs are detached last.
+pub(super) fn reset(store: &mut ScenarioStore, manager: ScenarioManagerId, current: Option<ScenarioManagerId>) {
+    use ScenarioElementKind::*;
+    let Some(m) = store.manager_mut(manager) else {
+        return;
+    };
+    super::manager::reset(&mut m.fields, &mut m.timed);
+    store.delete_list(manager, Triggers);
+    for (kind, name) in [
+        (Conditions, EE_SCENARIO_STRING_ALWAYS_TRUE),
+        (Effects, EE_SCENARIO_STRING_DO_NOTHING),
+        (Objects, EE_SCENARIO_STRING_NONE),
+        (Areas, EE_SCENARIO_STRING_OFF_MAP),
+        (Areas, EE_SCENARIO_STRING_PREVIOUS_LOCATION),
+    ] {
+        if name != EE_SCENARIO_STRING_PREVIOUS_LOCATION {
+            store.delete_list(manager, kind);
+        }
+        let id = store.new_element(kind);
+        let text = resource_name(EE_SCENARIO_STRING_IDS[name] as u16);
+        if kind == Objects {
+            set_object_name(store, current, id, &text);
+        } else {
+            let e = store.element_mut(id).unwrap();
+            e.name_mut().assign_bytes(&text);
+            match kind {
+                Conditions => e.as_condition_mut().unwrap().mFields.mType = CONDITION_ALWAYS_TRUE,
+                Effects => e.as_effect_mut().unwrap().mFields.mType = EFFECT_NONE,
+                Areas => {
+                    let anchor = if name == EE_SCENARIO_STRING_OFF_MAP { -10000 } else { -1 };
+                    let area = e.as_area_mut().unwrap();
+                    area.mFields.set_anchor(anchor, anchor);
+                    area.mTiles.items.clear();
+                }
+                _ => unreachable!("manager built-in"),
+            }
+        }
+        store.manager_mut(manager).unwrap().lists.list_mut(kind).push(id);
     }
+    store.manager_mut(manager).unwrap().lists.list_mut(Pending).clear();
 }
 
 /// `kSMEffectObject`, `kSMObjectActionCreate`.
@@ -1059,7 +1070,6 @@ mod tests {
         effect_objects: Vec<Vec<u32>>,
         entries: Vec<[Vec<u32>; 2]>,
         destroyed: Vec<usize>,
-        anchors: Vec<(usize, i32, i32)>,
         media: Vec<(i32, u32)>,
         manager: EeScenarioManagerFields,
         timed: EeScenarioTimedQueue,
@@ -1183,9 +1193,6 @@ mod tests {
         fn effect_index(&mut self, trigger: Element, index: usize) -> usize {
             self.entries[un(trigger)][1][index] as usize
         }
-        fn set_anchor(&mut self, area: Element, x: i32, y: i32) {
-            self.anchors.push((un(area), x, y));
-        }
         fn load_media(&mut self, _: Option<PlayerView<'_>>, media: EeScenarioUnitClassMedia) {
             self.media.push((media.mPlayer, media.mUnitClass as u32));
         }
@@ -1278,17 +1285,40 @@ mod tests {
         let mut m = base();
         m.add(T, "t");
         m.add(C, "c");
-        let before = m.names.len();
-        reset(&mut m);
-        // the seven elements deleted, list by list
-        assert_eq!(m.destroyed, [5, 2, 6, 3, 4, 0, 1]);
-        assert!(m.list_names(T).is_empty());
-        assert_eq!(m.list_names(C), ["Always True"]);
-        assert_eq!(m.list_names(E), ["Do Nothing"]);
-        assert_eq!(m.list_names(O), ["None"]);
-        assert_eq!(m.list_names(A), ["Off Map", "Previous Location"]);
-        assert_eq!(m.anchors, [(before + 3, -10000, -10000), (before + 4, -1, -1)]);
-        assert_eq!(m.conditions[before].mType, CONDITION_ALWAYS_TRUE);
+        let mut store = ScenarioStore::new();
+        let mid = m.populate(&mut store);
+        let manager = store.manager_mut(mid).unwrap();
+        manager.timed.add(1, 50, false);
+        manager.fields.mTime = 36.;
+        let old = manager.lists.list(T)[0];
+        let pending = store.new_element(ScenarioElementKind::Pending);
+        store.manager_mut(mid).unwrap().lists.list_mut(ScenarioElementKind::Pending).push(pending);
+        reset(&mut store, mid, Some(mid));
+        assert!(store.element(old).is_none());
+        assert!(store.element(pending).is_some());
+        let manager = store.manager(mid).unwrap();
+        assert!(manager.timed.entries.is_empty());
+        assert_eq!(manager.fields.mTime, 0.);
+        let lists = &manager.lists;
+        assert!(lists.list(T).is_empty());
+        assert!(lists.list(ScenarioElementKind::Pending).is_empty());
+        let names =
+            |kind| lists.list(kind).iter().map(|&id| store.element(id).unwrap().name().bytes_vec()).collect::<Vec<_>>();
+        assert_eq!(names(C), [b"Always True".to_vec()]);
+        assert_eq!(names(E), [b"Do Nothing".to_vec()]);
+        assert_eq!(names(O), [b"<NONE>".to_vec()]);
+        assert_eq!(names(A), [b"Off Map".to_vec(), b"Previous Location".to_vec()]);
+        let anchors = lists
+            .list(A)
+            .iter()
+            .map(|&id| store.element(id).unwrap().as_area().unwrap().mFields.mAnchor)
+            .map(|a| (a.mX, a.mY))
+            .collect::<Vec<_>>();
+        assert_eq!(anchors, [(-10000, -10000), (-1, -1)]);
+        assert_eq!(
+            store.element(lists.list(C)[0]).unwrap().as_condition().unwrap().mFields.mType,
+            CONDITION_ALWAYS_TRUE
+        );
     }
 
     #[test]
@@ -1483,24 +1513,18 @@ mod tests {
         new(&mut m, O);
         new(&mut m, O);
         new(&mut m, O);
-        let (a, b, c) = (m.at(O, 1), m.at(O, 2), m.at(O, 3));
-        set_parent(&mut m, a, 2);
-        set_parent(&mut m, b, 3);
-        assert_eq!(m.objects[un(b)].mParent, 3);
-        set_parent(&mut m, c, 1);
-        assert_eq!(m.objects[un(c)].mParent, 0);
-        set_parent(&mut m, c, 0);
-        assert_eq!(m.objects[un(c)].mParent, 0);
-        set_parent(&mut m, a, 3);
-        assert_eq!(m.objects[un(a)].mParent, 3);
-        set_parent(&mut m, a, 1);
-        assert_eq!(m.objects[un(a)].mParent, 0);
-        set_parent(&mut m, a, 77);
-        assert_eq!(m.objects[un(a)].mParent, 77);
-        m.names[un(b)] = b"bee".to_vec();
-        rename_object_conditions(&mut m, b);
-        assert_eq!(m.list_names(C)[2], "bee Exists");
-        assert_eq!(m.list_names(C)[1], "<1:None Exists>");
+        let mut store = ScenarioStore::new();
+        let mid = m.populate(&mut store);
+        let objects = store.manager(mid).unwrap().lists.list(O);
+        let (a, b, c) = (objects[1], objects[2], objects[3]);
+        for (id, parent, expected) in [(a, 2, 2), (b, 3, 3), (c, 1, 0), (c, 0, 0), (a, 3, 3), (a, 1, 0), (a, 77, 77)] {
+            set_parent(&mut store, Some(mid), id, parent);
+            assert_eq!(store.element(id).unwrap().as_object().unwrap().mFields.mParent, expected);
+        }
+        set_object_name(&mut store, Some(mid), b, b"bee");
+        let list = store.manager(mid).unwrap().lists.list(C);
+        assert_eq!(store.element(list[2]).unwrap().name().bytes(), b"bee Exists");
+        assert_eq!(store.element(list[1]).unwrap().name().bytes(), b"<1:None Exists>");
     }
 
     #[test]

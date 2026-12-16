@@ -396,34 +396,39 @@ fn verify(ok: bool, line: u32, expression: &std::ffi::CStr) {
     }
 }
 
+use ee_audio::sound::conductorobj::ConductorId;
+
 /// `gSoundManager->GetMasterVolume()`, or (`music`) `gConductor->GetConductor().GetVolume()`.
 pub(crate) fn volume(music: bool) -> f32 {
     if music {
-        ee_audio::sound::conductorobj::ee_sound_conductor_fields(conductor()).volume
+        conductor().and_then(ConductorId::fields).unwrap_or_default().volume
     } else {
-        ee_audio::sound::managerobj::ee_sound_manager_master_volume(sound_manager())
+        sound_manager().and_then(|m| m.master_volume()).unwrap_or(0.0)
     }
 }
 
 /// `gSoundManager->SetMasterVolume(v)`, or (`music`) `gConductor->GetConductor().SetVolume(v)`.
 pub(crate) fn set_volume(music: bool, v: f32) -> i64 {
     if music {
-        ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(conductor(), v);
-    } else {
-        ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(sound_manager(), v);
+        if let Some(c) = conductor() {
+            // (the result is not looked at)
+            let _ = c.set_volume(v);
+        }
+    } else if let Some(m) = sound_manager() {
+        let _ = m.set_master_volume(v);
     }
     0
 }
 
-fn sound_manager() -> usize {
-    super::globals::get!(gSoundManager) as usize
+fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
+    super::globals::sound_manager()
 }
 
 /// `&gConductor->GetConductor()`.
-fn conductor() -> usize {
+fn conductor() -> Option<ConductorId> {
     use ee_audio::sound::mixerobj::MixerId;
     let mixer = super::globals::get!(gConductor) as usize;
-    MixerId::from_raw(mixer).and_then(MixerId::conductor).unwrap_or(0)
+    MixerId::from_raw(mixer).and_then(MixerId::conductor)
 }
 
 /// MuteForSaveLoad: the sound and music muted (their volumes kept) and 642 ms waited before a save or a load; before a

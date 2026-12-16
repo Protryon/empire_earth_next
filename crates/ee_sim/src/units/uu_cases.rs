@@ -500,20 +500,6 @@ mod game {
         fn ensure_paid(&mut self, unit: u64) {
             self.0.update(|w| UnitStep::for_tick(w, unit).ensure_paid());
         }
-        fn path_area(&mut self, x: i32, y: i32) -> u64 {
-            self.0.inspect(|w| {
-                crate::astar::world_view::RegisteredManager::in_world(w).record().map_or(0, |r| {
-                    r.area_at_in(
-                        w,
-                        crate::astar::cm_queries::CmArea::PathArea,
-                        crate::astar::continent_grid::EePoint { x, y },
-                    )
-                })
-            })
-        }
-        fn path_area_id(&mut self, area: u64) -> u16 {
-            self.0.inspect(|w| w.areas().path_area(area).map_or(0, |pa| pa.rec.id))
-        }
         fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
             let model = host_fwd::unit_model_state(self.0, unit);
             let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);

@@ -12,9 +12,7 @@ use std::collections::BTreeSet;
 
 use ee_base::random::float_to_long;
 
-use super::place_host::{
-    distance_squared, shuffle, sort_by_key, within, PlaceHost, Rect, RectFilter, Tile, CP_NO_TILE,
-};
+use super::place_host::{distance_squared, shuffle, sort_by_key, within, PlaceHost, Rect, SiteShore, Tile, CP_NO_TILE};
 use super::resource_center as rc;
 
 // the unit types, categories and constants the searches name (ee/EEUnitTypes.h and friends; kept out of the C
@@ -280,16 +278,13 @@ pub fn collect_site_tiles<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacemen
     if !h.has_map() || center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
         return;
     }
-    let kind_id = h.largest_continent(kind) as u16;
-    let kind_continent = h.continent_from_id(kind_id);
-    let continent = h.continent_at(center);
-    if continent == 0 {
+    let shore = h.site_shore(center, kind);
+    if shore == SiteShore::MissingTown {
         return;
     }
-    let id = h.continent_id(continent);
-    if h.continent_flag(kind_id, id) {
+    if let SiteShore::Adjacent(extra) = shore {
         let mut tiles = std::mem::take(if kind == 2 { &mut s.water_sites } else { &mut s.space_sites });
-        h.shore_next_to(kind_continent, id, &mut tiles);
+        tiles.extend(extra);
         let region = tiles.clone();
         for t in &region {
             let ring = h.square_ring_tiles(*t, 1);
@@ -387,8 +382,7 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     };
     if result && !is_site_class(class) && !is_anti_air(class) {
         if h.has_pathfinding() && (from[0] != -1 || from[1] != -1) {
-            let id = h.continent_id_at(from);
-            let start = if id != 0 { h.continent_by_id(id) } else { 0 };
+            let start = h.continent_at(from);
             if start != 0 {
                 let to = h.continent_at(t);
                 let flags = h.passability();
@@ -694,13 +688,7 @@ pub fn find_anti_air_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> b
     if result {
         return true;
     }
-    let mut wonders = Vec::new();
-    for u in h.own_units() {
-        let tech = h.unit(u).technology;
-        if h.tech_kind(tech) == Some(CP_NODE_WONDER) {
-            wonders.push(u);
-        }
-    }
+    let wonders = h.wonders();
     for &u in &wonders {
         if result {
             break;
@@ -976,25 +964,6 @@ pub fn find_shore_site<H: PlaceHost + ?Sized>(
     result
 }
 
-/// The (continent, town hull centre) pairs of the player's towns on a continent, by the continent's hull centre's
-/// distance from `from` (`EETileDistanceLess`'s pair comparator).
-fn town_continents<H: PlaceHost + ?Sized>(h: &mut H, from: Tile) -> Vec<(u64, Tile)> {
-    let mut list = Vec::new();
-    for town in h.towns().into_iter().flatten() {
-        if town.0 != 0 {
-            let c = h.continent_from_id(town.0);
-            list.push((c, town.1));
-        }
-    }
-    let mut keyed: Vec<(u64, Tile, i64)> = Vec::with_capacity(list.len());
-    for (c, t) in list {
-        let hull = h.hull_center(c, false);
-        keyed.push((c, t, distance_squared(from, hull)));
-    }
-    sort_by_key(h, &mut keyed, |e| e.2);
-    keyed.into_iter().map(|(c, t, _)| (c, t)).collect()
-}
-
 /// `FindSpaceSite`: a space dock, turret or station site among space tiles away from units of its class, with a
 /// builder (the turret: the town continents' shore tiles on planet maps, else the town continent's shore near own
 /// units; the dock keeps 75 from its kind and asks `EEIsSpaceDockSiteOpen`, its tile moved by -1, -1).
@@ -1013,7 +982,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
     let mut sites: Vec<Tile> = Vec::new();
     if class == CP_TYPE_SPACE_TURRET {
         if h.map_flags().is_some_and(|f| f & CP_MAP_PLANETS == CP_MAP_PLANETS) {
-            for (c, center) in town_continents(h, town) {
+            for (c, center) in h.town_continents(town) {
                 let mut tiles = h.shore_tiles(c);
                 sort_by_key(h, &mut tiles, |t| distance_squared(center, *t));
                 sites.extend(tiles);
@@ -1099,7 +1068,7 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
     let r2 = h.range(class);
     let range = (r * 1.5) * (r2 * 1.5);
     if flags.is_some_and(|f| f & CP_MAP_ISLANDS == CP_MAP_ISLANDS) {
-        for (c, hull) in town_continents(h, town) {
+        for (c, hull) in h.town_continents(town) {
             if result {
                 break;
             }
@@ -1208,56 +1177,14 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
         }
     }
     if !result {
-        let at = h.continent_at(town);
-        let id = h.continent_id(at);
-        let chokes = h.choke_points(id);
-        if !chokes.is_empty() {
-            let mut keyed: Vec<(u64, Tile)> = Vec::with_capacity(chokes.len());
-            for c in chokes {
-                let hull = h.hull_center(c, true);
-                keyed.push((c, hull));
-            }
-            sort_by_key(h, &mut keyed, |e| distance_squared(town, e.1));
-            let towns = h.towns();
-            let mut units: Vec<u64> = Vec::new();
-            let mut ring: Vec<Tile> = Vec::new();
-            let mut i = 0;
-            while i < keyed.len() && !result {
-                let (choke, hull) = keyed[i];
-                i += 1;
-                let mut near_town = false;
-                let mut j = 0;
-                while j < towns.len() && !near_town {
-                    let center = towns[j].map(|t| t.1).unwrap_or([0, 0]);
-                    near_town = distance_squared(center, hull) < 50;
-                    j += 1;
-                }
-                if !near_town {
-                    continue;
-                }
-                let mut area = h.hull_bounds(choke);
-                let grow = float_to_long(h.range(class) * 2.0);
-                area.grow(grow, true);
-                h.units_in_rect(area, RectFilter::Any, &mut units);
-                let mut taken = false;
-                let mut k = 0;
-                while k < units.len() && !taken {
-                    let u = h.unit(units[k]);
-                    taken = u.hit_points > 0 && u.unit_type == class;
-                    k += 1;
-                }
-                if taken {
-                    continue;
-                }
-                h.choke_point_tiles(choke, &mut ring);
-                sort_by_key(h, &mut ring, |t| distance_squared(town, *t));
-                let mut m = 0;
-                while m < ring.len() && !result {
-                    result = h.block_takes(class, ring[m][0], ring[m][1], size, size);
-                    m += 1;
-                }
-                if result {
-                    *out = ring[m - 1];
+        let mut units = Vec::new();
+        for choke in h.tower_chokes(town) {
+            let mut ring = h.open_choke_tiles(choke, class, &mut units);
+            sort_by_key(h, &mut ring, |t| distance_squared(town, *t));
+            for tile in ring {
+                if h.block_takes(class, tile[0], tile[1], size, size) {
+                    *out = tile;
+                    return true;
                 }
             }
         }
@@ -1296,13 +1223,8 @@ pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: u32,
 /// `FindSite`: a building site by the class's kind (wonder, granary, dock, centre, airport, tower, production,
 /// anti-air, space) or, for farms, an unbuilt farm foundation.
 pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32, tile: &mut Tile) -> bool {
-    let exists = h.class_exists(class);
-    let tech = if exists { h.class_technology(class) } else { 100000 };
-    let kind = h.tech_kind(tech);
+    let Some((class_size, kind)) = h.site_class(class) else { return false };
     let mut result = false;
-    if !exists {
-        return false;
-    }
     if kind == Some(CP_NODE_WONDER) {
         let mut size: u32 = 10;
         while size != 0 && !result {
@@ -1311,7 +1233,6 @@ pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32
         }
         return result;
     }
-    let class_size = h.class_tile_size(class);
     match class {
         CP_TYPE_GRANARY => find_granary_site(h, tile),
         CP_TYPE_DOCK | CP_TYPE_NAVY_YARD => find_shore_site(h, s, class, class_size, tile),
@@ -1635,17 +1556,7 @@ pub fn next_place_search<H: PlaceHost + ?Sized>(
         PlacementMode::Ring => next_ring_site(h, class, at, first, last, &mut tile),
         PlacementMode::Tower => next_tower_ring_site(h, class, at, first, last, &mut tile),
         PlacementMode::Adjacent => {
-            let mut list: Vec<(Tile, i32)> = Vec::new();
-            for &id in units {
-                let u = h.world_unit(id as u32);
-                if u == 0 {
-                    continue;
-                }
-                let i = h.unit(u);
-                if i.valid != 0 && i.has_tile != 0 {
-                    list.push((i.tile, i.tile_size));
-                }
-            }
+            let list = h.adjacent_footprints(units);
             next_adjacent_site(h, class, at, last, &list, &mut tile, &mut r.gap)
         }
         PlacementMode::Centre => {

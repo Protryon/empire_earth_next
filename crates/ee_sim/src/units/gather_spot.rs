@@ -163,7 +163,7 @@ pub fn accessible(
 // ------------------------------------------------------------------------------------------------ the game's world
 
 #[cfg(not(test))]
-pub(super) use game::unit_terrain_flags_in;
+pub(crate) use game::unit_terrain_flags_in;
 #[cfg(not(test))]
 pub use game::{class_terrain_flags, game_accessible, game_find_spot};
 

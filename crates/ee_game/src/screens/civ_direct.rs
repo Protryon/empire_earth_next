@@ -5,12 +5,11 @@
 
 use core::ffi::c_void;
 
-use crate::screens::uit_globals::sound_manager;
+use crate::gamecpp::globals::sound_manager;
 use ee_sim::tech::area_records::AreaRecords;
 
 use super::hud_views::dispatch;
 use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_class_in, try_with_unit_in, UnitKey};
-use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
@@ -389,7 +388,7 @@ pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
 /// `gCommunications->GetIsMultiplayerSession()` (false without communications).
 pub(crate) fn cbh_multiplayer() -> bool {
     let n = crate::gamecpp::net::global();
-    n.comms != 0 && n.get(EeNetCommsField::IsMultiplayerSession) != 0
+    n.comms.is_some() && n.get(EeNetCommsField::IsMultiplayerSession) != 0
 }
 
 /// `gCommunications->GetIsMultiplayerSession()` (the civilization files' host).
@@ -399,27 +398,23 @@ pub(crate) fn civf_multiplayer() -> bool {
 
 /// `gSoundManager->Load(name, 0, 1)`.
 pub(crate) fn cbh_sound_load(name: EeScreensShimText) -> u32 {
-    let m = sound_manager();
-    if m == 0 {
-        return 0;
-    }
+    let Some(m) = sound_manager() else { return 0 };
     let name = ee_base::plat_ui::font::c_terminated(text(name));
-    ee_sound_manager_load(m, name.strip_suffix(b"\0").unwrap_or(&name), 0, 1)
+    // (not loaded: u32::MAX, as the C++ answered)
+    m.load(name.strip_suffix(b"\0").unwrap_or(&name), 0, 1).unwrap_or(u32::MAX)
 }
 
 /// `gSoundManager->Unload(sound)`.
 pub(crate) fn cbh_sound_unload(sound: u32) {
-    let m = sound_manager();
-    if m != 0 {
-        ee_sound_manager_unload(m, sound);
+    if let Some(m) = sound_manager() {
+        let _ = m.unload(sound);
     }
 }
 
 /// `gSoundManager->Play(sound, 1.0f, 0.0f, 1.0f, false, NULL)`.
 pub(crate) fn cbh_sound_play(sound: u32) {
-    let m = sound_manager();
-    if m != 0 {
-        ee_sound_manager_play(m, sound, 1.0, 0.0, 1.0, false);
+    if let Some(m) = sound_manager() {
+        m.play(sound, 1.0, 0.0, 1.0, false);
     }
 }
 

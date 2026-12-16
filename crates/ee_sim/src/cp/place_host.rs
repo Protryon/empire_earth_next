@@ -85,11 +85,18 @@ pub struct EeCpUnitInfo {
     pub player: u64,
 }
 
+/// Without a town continent, retry on the next placement search.
+/// A disconnected shore completes the search without changing stored sites.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SiteShore {
+    MissingTown,
+    Disconnected,
+    Adjacent(Vec<Tile>),
+}
+
 /// A unit-rectangle filter of `EEGetUnitsInRectangle` (with the computer player and the rectangle).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RectFilter {
-    /// `EEAnyUnit`
-    Any = 0,
     /// `EECPRCLiveBuildingInRectangle`: the player's living houses
     LiveHouse = 1,
     /// `EECPRCBuildingInRectangle`: the player's living, unfinished houses
@@ -244,8 +251,8 @@ pub trait PlaceHost {
     fn passability(&mut self) -> i32;
     /// `mUnitClassUpgrades[class]->mRange`
     fn range(&mut self, class: i32) -> f32;
-    /// `GetTechTree()->Get(id)`'s `mData->mKind` (None: no node)
-    fn tech_kind(&mut self, id: i32) -> Option<i32>;
+    /// Own wonders, in player-list order.
+    fn wonders(&mut self) -> Vec<u64>;
     /// `gCivPowersManager.HasPower(player, kCivPowerPathfinding)`
     fn has_pathfinding(&mut self) -> bool;
     /// `EECPClaimRangeOn(player)`, `EECPClaimRange(player)`
@@ -287,8 +294,8 @@ pub trait PlaceHost {
     fn runway_end(&mut self, airport: u64) -> (u32, Tile) {
         runway(airport, |handle| self.unit(handle))
     }
-    /// `mTowns`: per town (None for a null entry) its `mContinent` and `GetHullCenter()`
-    fn towns(&mut self) -> Vec<Option<(u16, Tile)>>;
+    /// Town continents ordered by distance from the starting tile.
+    fn town_continents(&mut self, from: Tile) -> Vec<(u64, Tile)>;
     /// `mResourceCenters` (0 for a null entry)
     fn centers(&mut self) -> Vec<u64>;
 
@@ -316,8 +323,10 @@ pub trait PlaceHost {
     fn resolve(&mut self, id: u32) -> u64;
     /// `gWorld.mPlayers[0] != NULL`
     fn has_player0(&mut self) -> bool;
-    /// `gWorld.GetUnit(id)`
-    fn world_unit(&mut self, id: u32) -> u64;
+    /// Restore a centre member from its published bucket only when Gaia is installed.
+    fn restored_member(&mut self, id: u32) -> u64;
+    /// Valid on-map footprints in request order, including repeated IDs.
+    fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)>;
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo;
     /// Compare the drop site against the centre's stored unit ids.
     fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool;
@@ -328,8 +337,8 @@ pub trait PlaceHost {
     fn can_stand(&mut self, class: i32, tile: Tile) -> bool;
     /// No placement callbacks can intervene during this footprint scan.
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
-    /// `gUnitClassTable[class]->GetTechnology()`
-    fn class_technology(&mut self, class: i32) -> i32;
+    /// Footprint size and the owning player's technology kind for the class.
+    fn site_class(&mut self, class: i32) -> Option<(i32, Option<i32>)>;
 
     // ---- the map
     /// `gWorld.mMap != NULL`, its `mMapCharacteristics`
@@ -344,36 +353,23 @@ pub trait PlaceHost {
     fn is_edge(&mut self, t: Tile) -> bool;
 
     // ---- the continent manager
-    fn largest_continent(&mut self, kind: i32) -> i32;
-    /// `GetContinentFromID(id)`, `GetContinentByID(id)`, `GetContinentAt(x, y)`, the continent's `GetID()`
-    fn continent_from_id(&mut self, id: u16) -> u64;
-    fn continent_by_id(&mut self, id: u16) -> u64;
+    fn site_shore(&mut self, center: Tile, kind: i32) -> SiteShore;
     fn continent_at(&mut self, t: Tile) -> u64;
-    fn continent_id(&mut self, continent: u64) -> u16;
-    /// `mTileFlags[a * mFlagsWidth + b]`
-    fn continent_flag(&mut self, a: u16, b: u16) -> bool;
-    /// continent `c`'s `GetShoreNextTo(id, tiles)` on `tiles` as it is
-    fn shore_next_to(&mut self, continent: u64, id: u16, tiles: &mut Vec<Tile>);
-    /// continent `c`'s `GetShoreTiles()`, `GetHullCenter()`
     fn shore_tiles(&mut self, continent: u64) -> Vec<Tile>;
-    /// a continent's (or, `choke`, a choke point's) `GetHullCenter()`
-    fn hull_center(&mut self, area: u64, choke: bool) -> Tile;
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool;
-    /// `GetContinent(tile, kAIPathLandMass)`, `GetContinent(unit, kAIPathLandMass)`, `GetContinentID(x, y)`
+    /// `GetContinent(tile, kAIPathLandMass)`, `GetContinent(unit, kAIPathLandMass)`
     fn tile_continent(&mut self, t: Tile) -> u16;
     fn unit_continent(&mut self, unit: u64) -> u16;
-    fn continent_id_at(&mut self, t: Tile) -> u16;
     /// `GetChokePointAt(tile) != NULL`, `GetHillAt(tile) != NULL`
     fn choke_at(&mut self, t: Tile) -> bool;
     fn hill_at(&mut self, t: Tile) -> bool;
     /// `GetPathAreaAt(tile)`, `GetPathAreaAt(unit)`
     fn path_area_at(&mut self, t: Tile) -> u64;
     fn unit_path_area(&mut self, unit: u64) -> u64;
-    /// `GetChokePoints(list, id, true)`; a choke point's `GetHullBounds()`, `GetTileSet().BuildPointList(tiles, 1)` on
-    /// `tiles` as it is
-    fn choke_points(&mut self, id: u16) -> Vec<u64>;
-    fn hull_bounds(&mut self, area: u64) -> Rect;
-    fn choke_point_tiles(&mut self, choke: u64, tiles: &mut Vec<Tile>);
+    /// Nearby choke handles in search order. Building checks can re-enter
+    /// gameplay, so resolve the matching tiles again on each iteration.
+    fn tower_chokes(&mut self, town: Tile) -> Vec<u64>;
+    fn open_choke_tiles(&mut self, choke: u64, class: i32, units: &mut Vec<u64>) -> Vec<Tile>;
 
     // ---- the rest of the world
     /// `EEPlayerBlockTakes(player, type, x, y, w, h, 0)`
@@ -415,10 +411,6 @@ pub trait PlaceHost {
     /// `EEUnitHandleID(unit)` (the unit's id: what a handle to it holds)
     fn unit_handle(&mut self, unit: u64) -> u32 {
         self.unit(unit).id
-    }
-    /// `dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(id))` as its `EEUnit*` (0 none)
-    fn world_complex_unit(&mut self, id: u32) -> u64 {
-        self.world_unit(id)
     }
     /// an `EECPPlaceScope(method, player)` opened (0: none)
     fn scope_open(&mut self, _method: u32) -> u64 {

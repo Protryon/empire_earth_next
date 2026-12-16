@@ -58,7 +58,7 @@ The counts include tests and generated Rust. The last column summarizes the samp
 | `ee_base` | 49,073 | 136 | Mostly idiomatic with platform-specific low-level code. |
 | `ee_won_lobby` | 48,559 | 404 | Legacy object and callback interfaces remain widespread. |
 | `ee_data` | 19,499 | 0 | Layout-driven records alongside Rust conversion code. |
-| `ee_audio` | 13,248 | 0 | Mixer APIs still expose status codes and output parameters. |
+| `ee_audio` | 13,248 | 0 | Mixer, conductor, sound objects and sound manager are typed handles with `Option`/`Result` calls. |
 | `ee_net` | 12,665 | 0 | Typed hosts coexist with integer operation dispatch. |
 | `ee_iced` | 9,664 | 0 | Strong use of Rust UI types. |
 | `ee_lobby_api` | 3,194 | 0 | Typed protocol events and errors. |
@@ -165,15 +165,56 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   `Result<(), MixerError>` (`NotFound`, `Failed`, `Invalid`, `ModuleWalk`). Per-mixer calls are
   `MixerId` methods that return `None` for a removed mixer, and `process_message` takes a
   `WindowMessage`. One `Mixers` owner holds the entries, the registry and the active mixer, and
-  tests cover invalid and removed mixers. Still to do: the sound manager's and the conductor's
-  `ee_sound_*` handle and status-code calls.
-- Done: the [network queue](../crates/ee_net/src/net/ffi.rs) host is the `QueueServices`
-  trait: one typed method per operation, record-file statuses as `Result<(), FileError>`
-  carrying the engine's code, `FileAccess` for the open mode; the queues' own `QHost` file
-  calls and `RecPlay::record_mode_file` return the same `Result`. Clock, events and threads
-  are always the engine's own. Tests cover call order and error-code propagation. The message
-  manager (`EeNetMmOp`), client (`EeNetClOp`) and server (`EeNetSvOp`) hosts still use the
-  op-plus-`usize` convention, as do [texture operations](../crates/ee_render/src/ge/texobj.rs).
+  tests cover invalid and removed mixers.
+- Done: the [music conductor](../crates/ee_audio/src/sound/conductorobj.rs) is a non-reused
+  `ConductorId` (`MixerId::conductor` returns `Option<ConductorId>`) held by one `Conductors`
+  owner. Its calls are `ConductorId` methods: value reads return `Option` (`fields`, `playing`,
+  `score`, `score_id`, `music_folder`), `load_score` returns the id as `Result<i32, _>`, and
+  every status call returns `Result<(), ConductorError>`. The decision layer
+  ([`conductor.rs`](../crates/ee_audio/src/sound/conductor.rs)) returns the same type. The
+  engine's distinct codes stay distinct variants: `Music` (1), `NotFound` (3), `Busy` (5,
+  retried by the song unload), `Secondary` (9, queueing a secondary score) and `Invalid` (9, a
+  destroyed handle). `result_code` gives the code back where a caller passes it on (the game
+  view's `u32` dispatch, the media table's load result) and for the C++-derived goldens. The
+  startup's old "OK or 2" test is plain success: the conductor never answers 2.
+- Done: the [sound objects](../crates/ee_audio/src/sound/objects.rs) are `Node`, `Sample`
+  and `Score` handle methods with no `ee_sound_` prefix. Reads return `Option` for a missing
+  object, the field stores (`store_*`, `store_wave`) are separate from the calls that go
+  through the sample's mixer (`set_volume`, `set_pan`, ...; these still return the
+  plug-in's code), and a sample's file name has no trailing NUL. Nodes that game records
+  hold as raw values go through `node_reference` and `node_dereference`. Slots are still
+  reused.
+- Done: the [sound manager](../crates/ee_audio/src/sound/managerobj.rs) is a non-reused
+  `SoundManagerId` (the game's `gSoundManager`; `globals::sound_manager()` reads it as an
+  `Option`), and every call is a method on it. Ids come back as `Option<u32>` (`load`,
+  `play`, `sample_id`, `node_instance_id`; `None` for the engine's none), nodes as
+  `Option<Node>` (`play_node`, `get_and_reference`), value reads as `Option<T>` (`None`: no
+  such manager), and status calls as `Result<(), SoundError>`. The decision layer
+  ([`manager.rs`](../crates/ee_audio/src/sound/manager.rs)) returns the same type. The codes a
+  caller can see stay distinct variants: `Failed` (9: unloading a sample that is not loaded,
+  `set_max_channels(0)`), `NoCategory` (-1 from `set_category_priority`), `Mixer(code)` (the
+  plug-in's own code from a sample's volume, pan or pitch, the channels, the master volume,
+  the latency, the mix-ahead) and `Invalid` (9: a destroyed handle, as the facade answered).
+  `result_code` gives the code back for the game view's `u32` dispatch and the goldens. The
+  calls that always answered OK (`stop`, `stop_node`, `stop_all_one_shots`,
+  `register_one_shot`, `set_muted`, `set_path`) return nothing, and `mixer_value(which)` and
+  `node_set(which)` are separate methods. The menu music takes the handle. Tests cover a
+  never-made and a destroyed handle and each error code.
+- Done: the [network](../crates/ee_net/src/net/ffi.rs) hosts are typed, one method per
+  operation. The queues' host is `QueueServices`: record-file statuses as
+  `Result<(), FileError>` carrying the engine's code, `FileAccess` for the open mode; the
+  queues' own `QHost` file calls and `RecPlay::record_mode_file` return the same `Result`. The
+  client's host is [`ClientServices`](../crates/ee_net/src/net/ffi_client.rs), the server's
+  and its message manager's [`ServerServices`](../crates/ee_net/src/net/ffi_server.rs). The
+  server answers the manager's calls on its own fields itself (`Back` implements
+  `msgmgr::Host`) and hands the rest to its host's `ManagerHost`. Clock, events, threads and
+  the protocol are always the engine's own; the unreachable non-TCP routing went with the op
+  codes. The server golden replays unchanged, and tests cover call order, arguments, answers
+  and error codes. Communications state, servers and clients are `CommsId`, `ServerId` and
+  `ClientId` handles: never null and never reused, so a stale handle finds nothing and its
+  calls answer the defaults. The game's `Net` holds them as `Option`s and calls their methods
+  instead of checking `!= 0`. [Texture operations](../crates/ee_render/src/ge/texobj.rs) still
+  use the op-plus-`usize` convention.
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,
   repeated teardown and independent instances. Keep thread-local state where thread affinity
   is an actual requirement.
@@ -183,8 +224,8 @@ behavior and test cancellation, disconnect, reconnect and late completions.
 Remove obsolete C++ descriptions, prefixes and redundant wrappers as interfaces change.
 For example, the opening comment in `group_obj.rs` still describes addresses, while the
 group type documents packed generational keys. Keep useful provenance and layout constraints.
-`ee_net`'s Rust-only `ee_net_cl_*`, `ee_net_sv_*`, `ee_net_pr_*` and `ee_net_comms_*`
-functions dropped the `ee_net_` prefix; their modules already name them.
+`ee_net`'s Rust-only `ee_net_pr_*` functions dropped the `ee_net_` prefix; their module
+already names them. The client, server and communications calls are methods of their handles.
 
 ## Reproducing the review
 

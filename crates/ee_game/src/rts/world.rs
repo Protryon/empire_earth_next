@@ -12,12 +12,13 @@ use core::ffi::c_void;
 use ee_sim::records::EeRtsWorldFields;
 use ee_sim::units::player_body::TreeBinding;
 
-/// Operations that need the caller's world to run computer player callbacks.
+/// Player operations that need the caller's simulation session.
 #[cfg(not(test))]
 pub trait PlayerLifecycle {
     fn owner(&self) -> &dyn ee_sim::world::game_hooks::GameWorld;
     fn player_delete(&mut self, player: usize);
     fn player_clear(&mut self, player: usize);
+    fn player_checksum(&mut self, player: usize, checksum: usize);
 }
 
 #[cfg(test)]
@@ -25,6 +26,7 @@ ee_base::seam! {
     trait PlayerLifecycle;
     fn player_delete(player: usize) = rust::player_delete;
     fn player_clear(player: usize) = rust::player_clear;
+    fn player_checksum(player: usize, checksum: usize) = rust::player_checksum;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -38,7 +40,6 @@ ee_base::seam! {
     fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
     fn active_players(roster: PopulationRoster) -> u32 = rust::active_players;
     fn player_recount(roster: PopulationRoster) = rust::player_recount;
-    fn player_checksum(player: usize, checksum: usize) = rust::player_checksum;
     fn player_unit(player: usize, id: u32) -> usize = rust::player_unit;
     fn map_delete(map: usize) = rust::map_delete;
     fn checksum_add_world(checksum: usize, players: u32) = rust::checksum_add_world;
@@ -61,7 +62,7 @@ mod rust {
     }
     struct Checksum(usize);
 
-    impl ee_sim::units::player_rest::ChecksumTarget for Checksum {
+    impl Checksum {
         fn target(&mut self) -> &mut ee_base::error::checksum::ErrorChecksum {
             // SAFETY: RTSWorld supplies a live ESChecksum whose first member
             // points to the output. Each borrow ends before any game callback.
@@ -69,7 +70,6 @@ mod rust {
         }
     }
     pub fn checksum_add_world(checksum: usize, players: u32) {
-        use ee_sim::units::player_rest::ChecksumTarget;
         Checksum(checksum).target().add(b"RTSWorld", players);
     }
     /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
@@ -85,13 +85,14 @@ mod rust {
         ee_sim::units::player_units::recount_roster(crate::sim_world::cell(), &roster.0);
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)
-    pub fn player_checksum(player: usize, checksum: usize) {
-        // SAFETY: the live player and checksum
-        ee_sim::units::player_rest::checksum(
-            &mut ee_sim::units::player_rest::game::Game(crate::sim_world::cell()),
-            player as u64,
-            &mut Checksum(checksum),
-        );
+    pub fn player_checksum(owner: &crate::sim_world::WorldCell, player: usize, checksum: usize) {
+        let mut output = Checksum(checksum);
+        let pending = owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::units::player_rest::checksum(world, player as u64, output.target())
+        });
+        for (label, value) in pending.verified() {
+            output.target().add(label, value);
+        }
     }
     /// `EEPlayer::GetUnit` (`RTSPlayer::GetUnit`)
     pub fn player_unit(player: usize, id: u32) -> usize {
@@ -215,7 +216,7 @@ pub fn reset<C: WorldCpp + PlayerLifecycle>(c: &mut C, world: usize) {
 }
 
 /// `RTSWorld::GetChecksum`: every player's, then ("RTSWorld", the player count) (the map's was empty).
-pub fn checksum<C: WorldCpp>(c: &mut C, world: usize, checksum: usize) {
+pub fn checksum<C: WorldCpp + PlayerLifecycle>(c: &mut C, world: usize, checksum: usize) {
     for i in 0..count(c, world) as usize {
         let p = player(c, world, i);
         if p != 0 {
@@ -317,6 +318,9 @@ pub(crate) mod ffi {
         fn owner(&self) -> &dyn ee_sim::world::game_hooks::GameWorld {
             self.0
         }
+        fn player_checksum(&mut self, player: usize, checksum: usize) {
+            rust::player_checksum(self.0, player, checksum);
+        }
         fn player_delete(&mut self, player: usize) {
             crate::gamecpp::player_alloc::delete(self.0, player);
         }
@@ -335,9 +339,7 @@ pub(crate) mod ffi {
         fn player_recount(&mut self, roster: PopulationRoster) {
             ee_sim::units::player_units::recount_roster(self.0, &roster.0);
         }
-        fn player_checksum(&mut self, player: usize, checksum: usize) {
-            Ffi.player_checksum(player, checksum);
-        }
+
         fn player_unit(&mut self, player: usize, id: u32) -> usize {
             ee_sim::units::player_units::player_unit(self.0, player as u64, id) as usize
         }
@@ -366,7 +368,7 @@ pub(crate) mod ffi {
 
     /// `RTSWorld::GetChecksum`.
     pub fn checksum_direct(world: usize, checksum: usize) {
-        super::checksum(&mut Ffi, world, checksum)
+        super::checksum(&mut WorldHost(crate::sim_world::cell()), world, checksum)
     }
 
     /// `RTSWorld::SetPlayer`.

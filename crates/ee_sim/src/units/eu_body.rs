@@ -153,6 +153,44 @@ fn update_move(
     }
 }
 
+pub(super) fn selected_owner_in(
+    world: &crate::World,
+    unit: u64,
+    require_tile: bool,
+) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    use crate::units::rec;
+    let record = rec::unit_in(world, unit)?;
+    if require_tile && record.rts.mTileNode.is_none() {
+        return None;
+    }
+    let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+    if rec::player_handle_in(world, record.rts.mPlayer) != local {
+        return None;
+    }
+    (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(|| world.shared.clone())
+}
+
+/// Activation is a local list edit. Only a selected unit needs a UI post
+/// after the caller releases the World, even when the value did not change.
+pub(super) fn set_points_in(
+    world: &mut crate::World,
+    unit: u64,
+    points: i64,
+) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    use crate::units::rec;
+    if i64::from(rec::unit_in(world, unit)?.unit.mHitPoints) != points {
+        crate::units::eu_more::record::UnitEdit::HitPoints(points as i32).apply_in(world, unit);
+    }
+    let (u, class) = rec::unit_and_class_in(world, unit)?;
+    if class.is_some_and(|c| c.fields.mIsInactive) && u.unit.mHitPoints <= 0 {
+        let handle = world.units().handle_of_opt(u.unit.mComplexUnit);
+        if handle != 0 {
+            crate::app::active_ffi::queue_unit_in(world, handle, true);
+        }
+    }
+    selected_owner_in(world, unit, true)
+}
+
 pub(super) trait UnitLife {
     /// Refresh activation and selection even if the value did not change.
     fn set_points(&mut self, points: i64);
@@ -282,7 +320,7 @@ fn find_area_tile(
 
 /// The complex-unit overload uses the carrier's tile and footprint for
 /// the initial check, but searches around the passenger's original tile.
-pub(super) fn area_tile_in(
+pub(crate) fn area_tile_in(
     world: &crate::World,
     cm: &crate::astar::cm::EeAStarCmRecord,
     unit: u64,
@@ -318,7 +356,7 @@ pub(super) fn area_tile(
 }
 
 /// GetNearestFootprintTile compares only edge tiles, keeping the first on ties.
-fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32) -> (f32, i64, i64) {
+pub(super) fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32) -> (f32, i64, i64) {
     let squared = |x, y| {
         let dx = mx.wrapping_sub(x);
         let dy = my.wrapping_sub(y);

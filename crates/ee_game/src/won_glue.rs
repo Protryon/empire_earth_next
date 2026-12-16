@@ -546,17 +546,18 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
             index as i32 as isize
         }
         // the communications (their Rust objects)
-        Op::CommIsServer => (net().server != 0) as isize,
+        Op::CommIsServer => net().is_server() as isize,
         Op::ServerStartThreads => {
-            ee_net::net::ffi_server::sv_start_threads(net().server);
+            if let Some(s) = net().server {
+                s.start_threads();
+            }
             0
         }
-        Op::ServerPublished => {
-            (ee_net::net::ffi_server::sv_get(net().server, ee_net::net::ffi_server::EeNetSvGet::GameWasPublished) != 0)
-                as isize
-        }
+        Op::ServerPublished => (net().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameWasPublished) != 0) as isize,
         Op::ServerAllowNewPlayersOff => {
-            ee_net::net::ffi_server::sv_allow_new_players(net().server, false);
+            if let Some(s) = net().server {
+                s.allow_new_players(false);
+            }
             0
         }
         Op::ServerSetLoadingState => {
@@ -570,8 +571,8 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::ServerResetXfer => {
             let server = net().server;
             ee_net::net::ffi_protocol::pr_reset(
-                ee_net::net::ffi_server::sv_protocol(server),
-                ee_net::net::ffi_server::sv_server(server),
+                server.map_or(0, |s| s.protocol()),
+                server.map_or(0, |s| s.server()),
                 true,
                 0,
             );
@@ -587,7 +588,9 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::ClientStartThreads | Op::ClientStartThreadsDynamic => {
-            ee_net::net::ffi_client::cl_start_threads(net().client);
+            if let Some(c) = net().client {
+                c.start_threads();
+            }
             0
         }
         // the user interface thread: the quit post, the action queue
@@ -830,7 +833,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             *join_load() = JoinLoad::Connecting;
             let j = JOIN.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let client = crate::gamecpp::net::global().client;
-            let r = ee_net::net::ffi_client::cl_connect_text(client, &j.address, &j.service, &j.game_name);
+            let r = client.map_or(0, |c| c.connect_text(&j.address, &j.service, &j.game_name));
             (r == 0) as isize
         }
         Op::JoinRequestNew => {
@@ -843,7 +846,9 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::JoinSendStart => {
             let request = JOIN_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some(request) = request {
-                ee_net::net::ffi_client::cl_send_start_connect_message(crate::gamecpp::net::global().client, request.0);
+                if let Some(c) = crate::gamecpp::net::global().client {
+                    c.send_start_connect_message(request.0);
+                }
             }
             0
         }
@@ -1110,7 +1115,9 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
 
 #[cfg(not(test))]
 fn music_volume(v: f32) -> isize {
-    ee_audio::sound::menu_music::set_volume(crate::gamecpp::globals::get!(gSoundManager) as usize, v);
+    if let Some(m) = crate::gamecpp::globals::sound_manager() {
+        ee_audio::sound::menu_music::set_volume(m, v);
+    }
     0
 }
 
@@ -1118,24 +1125,28 @@ fn music_volume(v: f32) -> isize {
 /// the sound manager's menu music and samples.
 #[cfg(not(test))]
 fn sound_host(_: isize, op: ee_won_lobby::eesound::EeWonEeSoundOp, a: isize, name: &[u8]) -> isize {
-    use crate::gamecpp::globals::{get, have};
-    use ee_audio::sound::managerobj as sm;
+    use crate::gamecpp::globals::have;
     use ee_won_lobby::eesound::EeWonEeSoundOp as S;
-    let m = || get!(gSoundManager) as usize;
+    let m = crate::gamecpp::globals::sound_manager;
     match op {
         S::MusicVolumeOn => music_volume(crate::gamecpp::global_objects::with_settings(|p| p.mMusicVolume)),
         S::MusicVolumeOff => music_volume(0.0),
         S::HasSoundManager => have!(gSoundManager) as isize,
         S::Unload => {
-            sm::ee_sound_manager_unload(m(), a as u32);
+            if let Some(m) = m() {
+                let _ = m.unload(a as u32);
+            }
             0
         }
-        S::Play => sm::ee_sound_manager_play(m(), a as u32, 1.0, 0.0, 1.0, false) as isize,
+        // (the ids as the C++ answered them: none is u32::MAX)
+        S::Play => m().and_then(|m| m.play(a as u32, 1.0, 0.0, 1.0, false)).unwrap_or(u32::MAX) as isize,
         S::Stop => {
-            sm::ee_sound_manager_stop(m(), a as u32, false);
+            if let Some(m) = m() {
+                m.stop(a as u32, false);
+            }
             0
         }
-        S::Load => sm::ee_sound_manager_load(m(), name, 0, 1) as isize,
+        S::Load => m().and_then(|m| m.load(name, 0, 1)).unwrap_or(u32::MAX) as isize,
     }
 }
 

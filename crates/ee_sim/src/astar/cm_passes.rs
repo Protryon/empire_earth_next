@@ -23,7 +23,6 @@ use crate::astar::cm_io;
 use crate::astar::cm_queries;
 use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::{self, EePoint};
-use crate::astar::ffi::EeAStarViewCallbacks;
 use crate::astar::flood::{self, ChainGraph, EeAStarFlood, EeAStarFloodKind, EeAStarFloodState};
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager::{self, EeScenarioArea, PruneHost};
@@ -31,7 +30,7 @@ use crate::astar::objects::{self, AreaPayload};
 use crate::astar::path_area_kind::{EeMapEdges, EePathAreaIDs};
 use crate::astar::storage::AStarRect;
 use crate::astar::tile_kind::EeTileUnit;
-use crate::astar::world_view::{world_view_callbacks, EeAStarWorldView};
+use crate::astar::world_view::EeAStarWorldView;
 use crate::world::{TileView, UnitView};
 
 // the kinds (ee/EEAIKindIDs.h)
@@ -134,19 +133,19 @@ impl Pass<'_> {
 struct Fill<'a> {
     session: RegionOwner<'a>,
     f: Box<EeAStarFlood>,
-    cb: EeAStarViewCallbacks,
+    view: EeAStarWorldView,
 }
 
 impl<'a> Fill<'a> {
     fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass<'a>) -> Self {
         let f = Box::new(EeAStarFlood::new(kind, machine, p.size));
-        let cb = world_view_callbacks(EeAStarWorldView {
+        let view = EeAStarWorldView {
             map: p.handle,
             quiet: false,
             notes: crate::astar::search_note::Notes::new(p.recording.clone()),
             ..Default::default()
-        });
-        Fill { f, cb, session: p.session }
+        };
+        Fill { f, view, session: p.session }
     }
     fn state_ref(&self) -> &EeAStarFloodState {
         self.f.state()
@@ -164,7 +163,7 @@ impl<'a> Fill<'a> {
         self.f.set_check_corners(on)
     }
     fn run(&mut self, x: i32, y: i32, gx: i32, gy: i32) {
-        self.f.run((x, y), (gx, gy), &self.cb, self.session.0)
+        self.f.run((x, y), (gx, gy), &self.view, self.session.0)
     }
     fn collect(&mut self, id: u32) -> Vec<EePoint> {
         self.f.collect(id);
@@ -1111,13 +1110,13 @@ impl Cm {
     fn choke_create(&mut self, p: &Pass<'_>, grids: crate::astar::choke::Grids) {
         let size = p.size;
         let mut fill = Fill::new(EeAStarFloodKind::Choke, 9, p);
-        fill.cb.view.choke = Some(Box::new(grids));
+        fill.view.choke = Some(Box::new(grids));
         let mut chokes = BTreeMap::new();
         fill.init(size, size);
         fill.corners(false);
         for x in (0..size).rev() {
             for y in (0..size).rev() {
-                if fill.cb.view.choke.as_ref().and_then(|grids| grids.choke_tile(x * size + y)).is_none()
+                if fill.view.choke.as_ref().and_then(|grids| grids.choke_tile(x * size + y)).is_none()
                     || fill.id(x, y) != 0
                 {
                     continue;

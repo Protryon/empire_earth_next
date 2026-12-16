@@ -88,9 +88,11 @@ pub(super) fn check_site<H: UuHost + ?Sized>(
             let id = h.continent_id(u.tile_x(), u.tile_y());
             let from = if id != 0 { h.continent_by_id(id) } else { 0 };
             result = h.are_connected_for_unit(unit, from, to);
-        } else if !skip_player_checks && player != 0 && h.group_units(player) != 0 {
-            let id = h.group_continent(player);
-            if let Some(category) = h.continent_category_by_id(id) {
+        } else if !skip_player_checks && player != 0 {
+            if let Some((id, category)) = h
+                .selection_continent(player)
+                .and_then(|id| h.continent_category_by_id(id).map(|category| (id, category)))
+            {
                 if (category != CONTINENT_WATER && !cls.terrain(TERRAIN_DEEP_WATER))
                     || (category != CONTINENT_SPACE && !cls.terrain(TERRAIN_SPACE))
                 {
@@ -100,12 +102,10 @@ pub(super) fn check_site<H: UuHost + ?Sized>(
             }
         }
     }
-    if result && !skip_player_checks && player != 0 && h.saves_visibility(player) {
-        result = h.tile_visible_to(tile, player);
-    }
     if result {
         if h.read_placement(|reader| {
-            reader.tile_handle(map, [x + 1, y]) == 0
+            (!skip_player_checks && player != 0 && !reader.placement_visible(tile, player))
+                || reader.tile_handle(map, [x + 1, y]) == 0
                 || reader.tile_handle(map, [x - 1, y]) == 0
                 || reader.tile_handle(map, [x, y - 1]) == 0
                 || reader.tile_handle(map, [x, y + 1]) == 0

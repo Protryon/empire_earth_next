@@ -65,17 +65,16 @@ impl MsgHost for Network<'_> {
         let comms = super::net::global();
         let object = super::globals::get!(gCommunications) as P;
         (comms.is_client() && super::session_objs::with_client_tail(object, |t| t.mIsExecutingSelection))
-            || (comms.server != 0 && super::session_objs::with_server_tail(object, |t| t.mIsExecutingSelection))
+            || (comms.is_server() && super::session_objs::with_server_tail(object, |t| t.mIsExecutingSelection))
     }
     fn is_server(&mut self) -> bool {
-        super::net::global().server != 0
+        super::net::global().is_server()
     }
     fn is_playback(&mut self) -> bool {
-        use ee_net::net::{ffi_client as cl, ffi_server as sv};
         let comms = super::net::global();
         let playing = 3;
-        (comms.is_client() && cl::cl_record_playback_mode(comms.client) == playing)
-            || (comms.server != 0 && sv::sv_record_playback_mode(comms.server) == playing)
+        comms.client.is_some_and(|c| c.record_playback_mode() == playing)
+            || comms.server.is_some_and(|s| s.record_playback_mode() == playing)
     }
     fn collision_mode(&mut self) -> i32 {
         super::globals::get!(gCollisionSphereMode)

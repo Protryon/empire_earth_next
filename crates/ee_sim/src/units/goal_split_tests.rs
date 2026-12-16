@@ -29,6 +29,16 @@ impl Mock {
 }
 
 impl GoalSplitHost for Mock {
+    fn research_building(&mut self, worker: u64, building: u64) -> u64 {
+        assert!(self.log.is_empty());
+        assert_eq!((worker, building), (2, 9));
+        60
+    }
+    fn needs_energy_wall(&mut self, player: u64, building: u64) -> bool {
+        assert_eq!(self.ops(), [GoalOp::CheckButtons, GoalOp::SetBuilt]);
+        assert_eq!((player, building), (60, 9));
+        true
+    }
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
         self.log.push((op, a, b, [io.i[0], io.i[1], io.i[2], io.i[3]]));
         match op {
@@ -252,29 +262,6 @@ fn sounds_play_with_the_units_parameters() {
 }
 
 #[test]
-fn the_garrison_upgrade() {
-    let mut h = Mock::default().answer(GoalOp::TechTreeGet, 2, 40).answer(GoalOp::NodeNewClass, 40, 15).answer(
-        GoalOp::ClassTable,
-        0,
-        150,
-    );
-    let mut io = io_ints(&[9]);
-    split(&mut h, GoalOp::GarrisonUpgrade, 2, 0, &mut io);
-    assert_eq!(&io.i[..3], &[1, 15, 0]);
-    assert_eq!(
-        h.ops(),
-        [
-            GoalOp::TechTreeGet,
-            GoalOp::NodeNewClass,
-            GoalOp::ClassTable,
-            GoalOp::ClassTechnology,
-            GoalOp::TechTreeGet,
-            GoalOp::NodeAvailable
-        ]
-    );
-}
-
-#[test]
 fn a_deposit_needs_a_load_the_container_takes() {
     let mut world = crate::World::new();
     let mut carrier = Box::new(crate::world::Unit::new(true));
@@ -297,24 +284,13 @@ fn a_deposit_needs_a_load_the_container_takes() {
 
 #[test]
 fn completing_a_building() {
-    let mut h = Mock::default()
-        .answer(GoalOp::UnitPlayer, 2, 60)
-        .answer(GoalOp::PlayerHasTech, 60, 1)
-        .answer(GoalOp::ClassUnitType, 9, 0x2fe)
-        .answer(GoalOp::PlayerTechAvailable, 60, 1)
-        .answer(GoalOp::CurrentPlayer, 0, 60)
-        .answer(GoalOp::CreationSound, 9, 5);
+    let mut h = Mock::default().answer(GoalOp::CurrentPlayer, 0, 60).answer(GoalOp::CreationSound, 9, 5);
     split(&mut h, GoalOp::CompleteBuilding, 2, 9, &mut io_ints(&[1]));
     assert_eq!(
         h.ops(),
         [
-            GoalOp::UnitPlayer,
-            GoalOp::PlayerHasTech,
-            GoalOp::ResearchClass,
             GoalOp::CheckButtons,
             GoalOp::SetBuilt,
-            GoalOp::ClassUnitType,
-            GoalOp::PlayerTechAvailable,
             GoalOp::SpaceWall,
             GoalOp::CurrentPlayer,
             GoalOp::CreationSound,
@@ -322,7 +298,8 @@ fn completing_a_building() {
             GoalOp::RefreshGroup
         ]
     );
-    assert_eq!(h.log[6].3[0], 15013);
+    assert_eq!(h.log[0].1, 60);
+    assert_eq!(h.log[0].3[0], 1);
 }
 
 #[test]
