@@ -263,12 +263,11 @@ pub(crate) mod game {
         recording: &crate::app::capture::Recording,
         shot: ShotCapture,
     ) {
-        let facts = |w: &crate::World| {
-            let view = UnitView::from_world_handle(w, shot.unit)?;
-            Some(facts_in(w, &view))
-        };
-        let u = world_owner.inspect(facts);
-        if let Some(u) = u {
+        let facts = crate::units::rec::with_world_unit_in(world_owner, shot.unit, |world, id, _| {
+            let view = UnitView::from_world_id(world, id).expect("resolved shot");
+            facts_in(world, &view)
+        });
+        if let Some(u) = facts {
             recording.fold_combat(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(shot.func, &u, shot.before)));
         }
     }

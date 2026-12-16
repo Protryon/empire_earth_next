@@ -362,11 +362,10 @@ fn linked_reach(
 
 // Resolve both positions and links against the same manager after direct pathfinding finishes.
 #[cfg(not(test))]
-fn linked_reach_in(world: &crate::World, unit: u64, target: u64) -> bool {
+fn linked_reach_in(world: &crate::World, unit: &crate::world::Unit, target: u64) -> bool {
     use crate::astar::{cm::EeAStarCmTable, continent_grid::TilePoint, world_view::RegisteredManager};
     let Some(r) = RegisteredManager::in_world(world).record() else { return false };
-    let continent = |handle| {
-        let unit = world.units().get_by_handle(handle)?;
+    let continent = |unit: &crate::world::Unit| {
         let (x, y) = (unit.rts.mTileX, unit.rts.mTileY);
         if x as u32 >= r.width || y as u32 >= r.height {
             return None;
@@ -379,7 +378,7 @@ fn linked_reach_in(world: &crate::World, unit: u64, target: u64) -> bool {
     let id = |handle| world.areas().continent(handle).map_or(0, |c| c.rec.id) as usize;
     linked_reach(
         continent(unit).unwrap_or(0),
-        continent(target).unwrap_or(0),
+        world.units().get_by_handle(target).and_then(continent).unwrap_or(0),
         |from, to| r.adjacent(id(from), id(to)),
         |from, to| crate::astar::cm_unit::connected_for_unit_in(world, target, from, to),
     )
@@ -561,19 +560,22 @@ impl ShotEnd {
         }
     }
 
-    fn commit(self, world: &mut crate::World, unit: u64) {
-        let (capital, special, ammunition, tag) = super::query_views::class_value(world, unit, true, |u, c| {
-            let fields = u.complex_fields();
-            (
-                capital(c.unit_class().fields.mUnitType),
-                fields.mIsSpecialAttack,
-                fields.mAmmunition,
-                fields.mWeaponTagPoint,
-            )
-        })
-        .unwrap_or_default();
+    fn commit(self, world: &mut crate::World, unit: crate::ids::UnitId) {
+        let Some(row) = world.units().get(unit) else { return };
+        let class = row.unit.mUnitClass.and_then(|id| world.class(id));
+        let (capital, special, ammunition, tag) = class
+            .filter(|_| row.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+            .map(|c| {
+                (
+                    capital(c.fields.mUnitType),
+                    row.complex.mIsSpecialAttack,
+                    row.complex.mAmmunition,
+                    row.complex.mWeaponTagPoint,
+                )
+            })
+            .unwrap_or_default();
         let change = self.changes(capital, special, ammunition, tag);
-        let Some(row) = world.units_mut().get_by_handle_mut(unit) else { return };
+        let Some(row) = world.units_mut().get_mut(unit) else { return };
         if let Some(left) = change.ammunition {
             row.complex.mAmmunition = left;
             if left == 0 {
@@ -674,7 +676,11 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
     }
 
     fn finish_shot(&mut self, unit: u64, end: ShotEnd) {
-        self.action_session().update(|w| end.commit(w, unit));
+        crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| {
+            if let Some(key) = step.key {
+                end.commit(step.world, key);
+            }
+        });
     }
 }
 
@@ -820,7 +826,10 @@ impl WorldHost for EeCombatWorldHost<'_> {
     }
     #[cfg(not(test))]
     fn linked_reach(&mut self, unit: u64, target: u64) -> bool {
-        self.action_session().inspect(|w| linked_reach_in(w, unit, target))
+        crate::units::rec::with_world_unit_in(self.action_session(), unit, |w, _, source| {
+            linked_reach_in(w, source, target)
+        })
+        .unwrap_or(false)
     }
     #[cfg(not(test))]
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
@@ -830,7 +839,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
     #[cfg(not(test))]
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
         let owner = self.query.owner;
-        let map = owner.inspect(|w| w.map().map_or(0, |m| m.as_handle()));
+        let map = crate::units::rec::MapSource::Active(0).read(owner, |_, m| m.as_handle()).unwrap_or_default();
         crate::astar::modifier_obj::with_attackable(owner, unit, target, |modifier| {
             crate::astar::pm_entry::find_path_visited(
                 owner,
