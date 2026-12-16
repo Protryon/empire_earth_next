@@ -24,7 +24,6 @@ use crate::units::msvc_sort;
 use crate::units::player::PlayerMutation;
 use crate::units::save_prim::SaveIo;
 use crate::world::game_hooks::SharedWorld;
-use crate::world::group::Groups;
 use crate::world::group::{Group, GroupKind};
 use crate::world::state::World;
 use std::collections::BTreeMap;
@@ -316,21 +315,6 @@ pub trait GroupRecords {
     fn saved_group_at(&self, player: u64, index: i64) -> u64;
     fn current_selection(&self) -> Option<(u64, u64)>;
     fn area_effect_radius(&self, template: i64) -> f32;
-    fn next_validation(&self, groups: &Groups, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
-        for (offset, &handle) in pending.iter().enumerate() {
-            let group = groups.get_raw(handle).expect("live group handle");
-            let first = if offset == 0 { start } else { 0 };
-            for (index, &unit) in group.units.iter().enumerate().skip(first) {
-                if !keep_member(group.kind, group.player, &self.snapshot(unit)) {
-                    return Some((offset, Validation::removal(group.kind, group.index, (index, unit))));
-                }
-            }
-            if let Some(action) = Validation::after_members(group) {
-                return Some((offset, action));
-            }
-        }
-        None
-    }
 }
 
 /// The previous reference is released first, outside the membership edit,
@@ -1884,7 +1868,7 @@ fn keep_member(kind: GroupKind, player: u64, u: &GroupUnit) -> bool {
 /// Next action after inspecting the current membership. Never carry a
 /// borrowed group or unit across one of these callbacks.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Validation {
+pub(super) enum Validation {
     Remove { index: usize, unit: u64, refresh: Option<i32> },
     Move { selection: bool },
     ShowSelection,
@@ -1896,7 +1880,7 @@ impl Validation {
         Self::Remove { index, unit, refresh: (kind == GroupKind::Saved && index == 0).then_some(slot) }
     }
 
-    fn after_members(group: &Group) -> Option<Self> {
+    pub(super) fn after_members(group: &Group) -> Option<Self> {
         match group.kind {
             GroupKind::Saved => None,
             _ if !group.requests.is_empty() => Some(Self::Move { selection: group.kind == GroupKind::Selected }),
@@ -1907,17 +1891,11 @@ impl Validation {
     }
 }
 
-/// Search the world's groups and units together until a host action is needed.
-pub(super) fn next_validation_in(world: &World, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
-    pending.iter().enumerate().find_map(|(offset, &handle)| {
-        let group = world.groups().get_raw(handle).expect("live group handle");
-        let first = if offset == 0 { start } else { 0 };
-        let action = match first_invalid_in(world, group, first) {
-            Some(member) => Validation::removal(group.kind, group.index, member),
-            None => Validation::after_members(group)?,
-        };
-        Some((offset, action))
-    })
+fn validation_in(world: &World, group: &Group, start: usize) -> Option<Validation> {
+    match first_invalid_in(world, group, start) {
+        Some(member) => Some(Validation::removal(group.kind, group.index, member)),
+        None => Validation::after_members(group),
+    }
 }
 
 /// Only read the facts needed to validate the member. Neither a unit reference nor
@@ -1943,58 +1921,93 @@ fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize
     })
 }
 
-/// `Validate()` (virtual): a hot-key group drops dead, invalid and given-away units (refreshing its button when the
-/// first went); a selection drops units that are neither valid nor on a tile (but for aircraft and spaceships in a
-/// carrier), follows its found paths and refreshes its outlines; an active group drops invalid and dead units, then
-/// follows its found paths or finishes when left empty.
-pub fn validate<H: GroupHost>(h: &mut H, g: G) {
-    validate_groups(h, &[raw_of(g)]);
+const FIXED_GROUPS: usize = 2 + crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS;
+
+/// Freeze the selection, hot-key and running group order before validation.
+/// Removals and path movement can change the members still to be inspected.
+pub(super) struct GroupValidation {
+    fixed: Option<std::array::IntoIter<u64, FIXED_GROUPS>>,
+    running: std::vec::IntoIter<u64>,
+    retry: Option<(u64, usize)>,
+    button: Option<(std::sync::Arc<SharedWorld>, i32)>,
+    moved: Option<u64>,
 }
 
-fn validate_groups<H: GroupHost>(h: &mut H, mut pending: &[u64]) {
-    while !pending.is_empty() {
-        let Some(((offset, mut action), owner)) = h.inspect(|world, records| {
-            records.next_validation(world.groups(), pending, 0).map(|action| (action, world.shared.clone()))
-        }) else {
-            break;
-        };
-        let group = pending[offset];
-        let g = group as G;
-        pending = &pending[offset + 1..];
-        let mut button = None;
-        loop {
-            match action {
-                Validation::Remove { index, unit, refresh } => {
-                    remove_unit(h, g, unit);
-                    button = button.or(refresh);
-                    // Removal can re-enter and shift a new unit into this slot.
-                    // Complete the saved-group refresh before touching another group.
-                    let Some((_, next)) =
-                        h.inspect(|world, records| records.next_validation(world.groups(), &[group], index))
-                    else {
-                        break;
-                    };
-                    action = next;
+pub(super) enum GroupAction {
+    Remove { group: u64, unit: u64 },
+    Move(u64),
+    Finish { group: u64, goal: u64 },
+    Button(std::sync::Arc<SharedWorld>, i32),
+}
+
+impl GroupAction {
+    pub(super) fn deliver(self, host: &mut impl GroupHost) {
+        match self {
+            Self::Remove { group, unit } => remove_unit(host, group as G, unit),
+            Self::Move(group) => move_along_found_paths(host, group as G),
+            Self::Finish { group, goal } => {
+                if goal != 0 {
+                    host.delete_goal(goal);
                 }
-                Validation::Move { selection } => {
-                    move_along_found_paths(h, g);
-                    if selection && h.inspect(|world, _| len(world, g)) > 0 {
-                        show_selection_areas(h, g);
-                    }
-                    break;
-                }
-                Validation::ShowSelection => {
-                    show_selection_areas(h, g);
-                    break;
-                }
-                Validation::Finish => {
-                    finish(h, g);
-                    break;
-                }
+                host.publish_finished(group as G);
+            }
+            Self::Button(owner, index) => host.post_saved_group(&owner, index),
+        }
+    }
+}
+
+impl GroupValidation {
+    pub(super) fn begin(records: &impl GroupRecords, player: u64) -> Self {
+        let slots = records.player_group_slots(player);
+        let mut fixed = [0; FIXED_GROUPS];
+        fixed[..2].copy_from_slice(&[slots.active, slots.selected]);
+        fixed[2..].copy_from_slice(&slots.hot_keys);
+        Self {
+            fixed: Some(fixed.into_iter()),
+            running: records.player_groups(player, GroupList::Running).to_vec().into_iter(),
+            retry: None,
+            button: None,
+            moved: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn single(group: G) -> Self {
+        Self { fixed: None, running: vec![raw_of(group)].into_iter(), retry: None, button: None, moved: None }
+    }
+
+    pub(super) fn advance(&mut self, world: &mut World) -> Option<GroupAction> {
+        if let Some(group) = self.moved.take() {
+            if !members(world, group as G).is_empty() {
+                super::group_host::refresh_outlines_in(world, group as G, None);
             }
         }
-        if let Some(index) = button {
-            h.post_saved_group(&owner, index);
+        loop {
+            let (group, start) = if let Some(retry) = self.retry.take() {
+                retry
+            } else {
+                if let Some((owner, index)) = self.button.take() {
+                    return Some(GroupAction::Button(owner, index));
+                }
+                (self.fixed.as_mut().and_then(Iterator::next).or_else(|| self.running.next())?, 0)
+            };
+            let gr = group_in(world, group as G);
+            let Some(action) = validation_in(world, gr, start) else { continue };
+            match action {
+                Validation::Remove { index, unit, refresh } => {
+                    self.retry = Some((group, index));
+                    if let Some(button) = refresh {
+                        self.button.get_or_insert_with(|| (world.shared.clone(), button));
+                    }
+                    return Some(GroupAction::Remove { group, unit });
+                }
+                Validation::Move { selection } => {
+                    self.moved = selection.then_some(group);
+                    return Some(GroupAction::Move(group));
+                }
+                Validation::ShowSelection => super::group_host::refresh_outlines_in(world, group as G, None),
+                Validation::Finish => return Some(GroupAction::Finish { group, goal: gr.goal }),
+            }
         }
     }
 }
@@ -3248,19 +3261,6 @@ impl GroupRemovals {
             GroupCallback::Destroy(clear) => destroy(host, clear),
         }
     }
-}
-
-/// The player tick's validation of its groups: the active selection, the selection, the 20 hot-key groups, the
-/// running groups (those there when it starts).
-pub fn validate_player<H: GroupHost>(h: &mut H, player: u64) {
-    let (slots, running) = h.inspect(|_, records| {
-        (records.player_group_slots(player), records.player_groups(player, GroupList::Running).to_vec())
-    });
-    let mut fixed = [0; 2 + crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS];
-    fixed[..2].copy_from_slice(&[slots.active, slots.selected]);
-    fixed[2..].copy_from_slice(&slots.hot_keys);
-    validate_groups(h, &fixed);
-    validate_groups(h, &running);
 }
 
 // ---- the player's group lists (the groups lane, round 2: were EEPlayer's mRunningGroups, mPendingGroups and
