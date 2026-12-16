@@ -3,8 +3,9 @@
 //!
 //! Passwords are argon2id ([`password`]); a session is an access token ([`crate::auth`]) and a rotating refresh
 //! token ([`refresh`]). Every account has an email, unique without regard to case. Neither a password nor a token is
-//! ever logged.
+//! ever logged. [`admin`] is the server's command line.
 
+pub mod admin;
 pub mod email;
 pub mod password;
 pub mod refresh;

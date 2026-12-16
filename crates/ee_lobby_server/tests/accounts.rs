@@ -1,5 +1,5 @@
-//! Accounts, sessions and server info: every operation and every refusal and account deletion.
-//! (The mailed tokens are `tests/email.rs`.)
+//! Accounts, sessions and server info: every operation and every refusal, account deletion and the admin
+//! commands. (The mailed tokens are `tests/email.rs`.)
 
 mod common;
 
@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use common::TestServer;
 use ee_lobby_api::{Account, NewsItem, Problem, ProblemCode, ServerInfo, Session};
+use ee_lobby_server::accounts::admin::{self, AdminError, Command};
 use ee_lobby_server::config::Terms;
 use ee_lobby_server::{ids, ServerConfig};
 use reqwest::{Method, Response};
@@ -425,4 +426,50 @@ async fn delete_account() {
     // The name and the email are free again.
     let body = json!({"name": "max", "password": PASSWORD, "email": session.account.email, "acceptTermsVersion": 1});
     assert_eq!(post(&server, "/v1/accounts", body).await.status(), 201);
+}
+
+#[tokio::test]
+async fn admin_reset_password() {
+    let Some(server) = TestServer::start().await else { return };
+    let session = account(&server, "Maxwellian").await;
+    let new = "battery staple";
+    let state = &server.state;
+
+    assert!(matches!(admin::reset_password(state, "Nobody", new.into()).await, Err(AdminError::NoSuchAccount(_))));
+    assert!(matches!(admin::reset_password(state, "Maxwellian", "short".into()).await, Err(AdminError::Refused(_))));
+    assert!(matches!(
+        admin::reset_password(state, "Maxwellian", "MAXWELLIAN".into()).await,
+        Err(AdminError::Refused(_))
+    ));
+    assert_eq!(me(&server, &session.access_token).await.status(), 200);
+
+    // The name without regard to case; the password from stdin's first line.
+    let command = Command::parse(&["reset-password".into(), "maxwellian".into()]).unwrap();
+    let report = admin::run(state, command, format!("{new}\n").as_bytes()).await.unwrap();
+    assert!(report.contains("maxwellian") && !report.contains(new), "{report}");
+    refused(me(&server, &session.access_token).await, ProblemCode::Unauthorized).await;
+    refused(refresh(&server, &session.refresh_token).await, ProblemCode::BadCredentials).await;
+    refused(sign_in(&server, "Maxwellian", PASSWORD).await, ProblemCode::BadCredentials).await;
+    assert_eq!(sign_in(&server, "Maxwellian", new).await.status(), 200);
+}
+
+#[tokio::test]
+async fn admin_delete_account_and_verify_email() {
+    let Some(server) = TestServer::start().await else { return };
+    let max = account(&server, "Max").await;
+    let moritz = account(&server, "Moritz").await;
+    let state = &server.state;
+
+    let verified = admin::verify_email(state, "max").await.unwrap();
+    assert!(verified.email_verified);
+    let account: Account = me(&server, &max.access_token).await.json().await.unwrap();
+    assert!(account.email_verified);
+    assert!(matches!(admin::verify_email(state, "Nobody").await, Err(AdminError::NoSuchAccount(_))));
+
+    let command = Command::parse(&["delete-account".into(), "Moritz".into()]).unwrap();
+    admin::run(state, command, &b""[..]).await.unwrap();
+    refused(me(&server, &moritz.access_token).await, ProblemCode::Unauthorized).await;
+    assert_eq!(traces(&server, moritz.account.id.as_str()).await, 0);
+    assert!(matches!(admin::delete_account(state, "Moritz").await, Err(AdminError::NoSuchAccount(_))));
+    assert_eq!(me(&server, &max.access_token).await.status(), 200);
 }
