@@ -12,7 +12,6 @@ use ee_base::math::types::GeRectangle;
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer};
-pub(crate) use ee_render::ge::texobj_tex::EeGeTexStageField as TexStage;
 use ee_render::ge::texobj_tex::EeGeTexture;
 pub(crate) use ee_render::ge::texobj_tex::StageSetting;
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
