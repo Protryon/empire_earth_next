@@ -290,15 +290,20 @@ impl SeriesChange {
     }
 }
 
-#[cfg(not(test))]
 pub struct PlayerSeries {
     player: super::player_units::Roster,
     index: usize,
 }
 
-#[cfg(not(test))]
 pub fn series(player: impl Into<super::player_units::Roster>, index: i32) -> PlayerSeries {
     PlayerSeries { player: player.into(), index: index as usize }
+}
+
+impl PlayerSeries {
+    pub(super) fn lower_in(self, world: &mut crate::World, amount: i32) {
+        use super::player::PlayerMutation;
+        Record { series: self, change: SeriesChange::Lower(amount as u32) }.apply_in(world);
+    }
 }
 
 #[cfg(not(test))]
@@ -333,14 +338,12 @@ impl PlayerSeries {
     }
 }
 
-#[cfg(not(test))]
 struct Record {
     series: PlayerSeries,
     change: SeriesChange,
 }
 
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for Record {
+impl super::player::PlayerMutation for Record {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let player = self.series.player.resolve(world);

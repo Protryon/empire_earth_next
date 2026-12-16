@@ -278,7 +278,8 @@ pub struct LoadUnits<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 #[cfg(not(test))]
 impl UnitLoader for LoadUnits<'_> {
     fn next_unit(&mut self, player: u64, previous: u64) -> u64 {
-        self.0.inspect(|world| crate::units::player_units::next_unit_in(world, player, previous).unwrap_or(0))
+        use crate::units::player::PlayerHost;
+        crate::units::player::refs_of(self.0, player).map_or(0, |mut p| p.next_unit(previous))
     }
     fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
         crate::units::unit_calls::game::finish_load(self.0, unit, major, minor);
@@ -1025,7 +1026,7 @@ pub mod game {
 
     impl UnitRemoval for RemoveUnit<'_> {
         fn remove_from_tile(&mut self, unit: u64) {
-            let class = self.0.inspect(|world| rec::unit_class_handle_in(world, unit));
+            let class = crate::units::cu_fwd_view::class_for(self.0, unit);
             crate::units::uck_dispatch::game::tile_membership(self.0, class, unit, false);
         }
         fn remove_from_region_if_placed(&mut self, unit: u64) -> bool {
@@ -1087,7 +1088,7 @@ pub mod game {
         fn action_changed(&mut self, unit: u64) {
             crate::units::uck_kinds::game::action_changed_in(
                 self.0,
-                self.0.inspect(|w| rec::unit_class_handle_in(w, unit)),
+                crate::units::cu_fwd_view::class_for(self.0, unit),
                 unit,
             );
         }
