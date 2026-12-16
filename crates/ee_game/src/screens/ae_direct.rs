@@ -27,8 +27,8 @@ use ee_sim::tech::area_records::AreaRecords;
 // ---- the objects
 
 /// An effect's `Dereference()`: at the last one, its destructor's body, then the object freed.
-pub(crate) fn effect_dereference(records: &AreaRecords, effect: usize) {
-    records.release(AreaEffectHandle::from_raw(effect).expect("live effect"));
+fn effect_dereference(owner: Option<&WorldCell>, records: &AreaRecords, effect: AreaEffectHandle) {
+    records.release(owner.expect("area effect release requires world owner"), effect);
 }
 
 /// `new EEAreaEffectTemplate`: the object (one reference), then its constructor's body.
@@ -95,14 +95,14 @@ pub(crate) fn ael_add(owner: Option<&WorldCell>, records: &AreaRecords, list: Ef
 
 pub(crate) fn ael_remove(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList, effect: usize) {
     let Some(at) = read_list(owner, list, |list| list.items.iter().position(|e| e.raw() == effect)) else { return };
-    effect_dereference(records, effect);
+    effect_dereference(owner, records, AreaEffectHandle::from_raw(effect).expect("live effect"));
     edit_list(owner, list, |list| list.items.remove(at));
 }
 
 pub(crate) fn clear(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList) {
     let items = read_list(owner, list, |list| list.items.clone());
     for e in items {
-        effect_dereference(records, e.raw());
+        effect_dereference(owner, records, e);
     }
     edit_list(owner, list, EeAreaEffectList::clear);
 }
@@ -161,9 +161,9 @@ pub(crate) fn aem_effects_at(records: &AreaRecords, m: usize, index: usize) -> u
     with_manager(records, m, |manager| manager.mEffects.items[index].raw())
 }
 
-pub(crate) fn aem_effects_release(records: &AreaRecords, m: usize) {
+pub(crate) fn aem_effects_release(owner: Option<&WorldCell>, records: &AreaRecords, m: usize) {
     for effect in with_manager(records, m, |manager| manager.mEffects.items.clone()) {
-        effect_dereference(records, effect.raw());
+        effect_dereference(owner, records, effect);
     }
     aem_effects_erase(records, m);
 }

@@ -641,10 +641,10 @@ impl AreaRecords {
     }
 
     #[cfg(not(test))]
-    pub fn release(&self, effect: AreaEffectHandle) {
+    pub fn release(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) {
         self.destroy(
             effect,
-            |u| crate::units::cu_fwd_view::unit_dereference(u.raw() as u64),
+            |u| crate::units::cu_fwd_view::release_unit_ref_in(owner, u.raw() as u64),
             |asset| asset.apply(self),
         );
     }
@@ -828,16 +828,20 @@ impl AreaLinks {
     /// Keep every winner alive before the first release. Callers install
     /// the replacement only once the final destructor returns.
     #[cfg(not(test))]
-    pub(crate) fn replace_affecting(self, kept: &ae::EeAreaEffectList) {
+    pub(crate) fn replace_affecting(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        kept: &ae::EeAreaEffectList,
+    ) {
         for effect in &kept.items {
             self.records.effects.retain(effect.raw());
         }
-        self.release();
+        self.release(owner);
     }
     #[cfg(not(test))]
-    pub(crate) fn release(self) {
+    pub(crate) fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         for effect in self.items {
-            self.records.release(effect);
+            self.records.release(owner, effect);
         }
     }
 }

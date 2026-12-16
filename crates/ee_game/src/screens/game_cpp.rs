@@ -2113,7 +2113,7 @@ shims! {
     fn aem_apply_area_effects(unit: usize) = [owner] ae_direct::aem_apply_area_effects;
     fn aem_remove_affecting(unit: usize) = [owner] ae_direct::aem_remove_affecting;
     fn aem_update_area_effects(unit: usize, elapsed: f32) = [owner, records] ae_direct::aem_update_area_effects;
-    fn aem_effects_release(manager: usize) = [records] ae_direct::aem_effects_release;
+    fn aem_effects_release(manager: usize) = [owner, records] ae_direct::aem_effects_release;
     fn aem_effects_erase(manager: usize) = [records] ae_direct::aem_effects_erase;
     fn aem_effects_add(manager: usize, effect: usize) = [records] ae_direct::aem_effects_add;
     fn aem_templates_count(manager: usize) -> usize = [records] ae_direct::aem_templates_count;
