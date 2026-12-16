@@ -175,11 +175,6 @@ pub trait WorldHost: QueryHost {
         panic!("unexpected attack_path")
     }
 
-    /// Ordered snapshot for area damage. Hosts without a map have no occupants.
-    fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<EeCombatHandle> {
-        Vec::new()
-    }
-
     /// TEST ONLY: a formula's capture record (`tag`, input bytes, output bytes).
     fn capture_bytes(&mut self, _tag: u32, _first: &[u8], _second: &[u8]) {}
     /// TEST ONLY: a damage formula's capture record (`CBDM`).
@@ -220,12 +215,6 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     }
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
         self.host.attack_path(unit, target, path)
-    }
-
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
-        // Snapshot only the current tile. A hit can change later tiles in the walk.
-        self.read_records(|w| w.map()?.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot))
-            .unwrap_or_else(|| self.host.tile_units(x, y))
     }
 
     fn capture_bytes(&mut self, tag: u32, first: &[u8], second: &[u8]) {
