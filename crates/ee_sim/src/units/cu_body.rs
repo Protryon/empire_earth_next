@@ -115,7 +115,7 @@ pub trait UnitProperties {
     fn goal_queue_count(&mut self, unit: u64) -> usize;
     #[cfg(test)]
     fn hold_peer(&mut self, unit: u64, other: u64);
-    fn create_death_unit(&mut self, unit: u64);
+    fn try_spawn_on_death(&mut self, unit: u64);
     fn start_action(&mut self, unit: u64, action: i64);
     fn play_effect(&mut self, unit: u64, technology: i64);
     fn clear_goals(&mut self, unit: u64);
@@ -854,7 +854,7 @@ fn floor(value: f32) -> i32 {
 
 /// A spawn can run scripts, so resolve the two choices independently.
 #[derive(Clone, Copy)]
-enum DeathObject {
+pub(super) enum DeathObject {
     Spawn,
     Remains,
 }
@@ -974,9 +974,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.kill_part(next, killed);
     }
     if !suppress {
-        if h.read_record(unit, DeathObject::Spawn) {
-            h.create_death_unit(unit);
-        }
+        h.try_spawn_on_death(unit);
         if h.read_record(unit, DeathObject::Remains) {
             h.create_remains_unit(unit);
         }

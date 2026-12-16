@@ -36,6 +36,21 @@ pub fn kind_of(world: &crate::World, p: u64) -> EeUnitsPlayerKindTag {
     crate::units::player::with_player_in(world, p, |pl| pl.kind.mKind).unwrap_or(EeUnitsPlayerKindTag::Plain)
 }
 
+/// The recipient and dispatch kind must refer to the same owner. Do not
+/// hold either record across notifications to the player or computer.
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+struct UnitRecipient;
+#[cfg(not(test))]
+impl crate::units::cu_records::RecordQuery for UnitRecipient {
+    type Value = (u64, EeUnitsPlayerKindTag);
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let player = super::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
+        let handle = super::rec::player_handle_in(world, player);
+        (handle, kind_of(world, handle))
+    }
+}
+
 /// Whether player `p` is a computer player.
 pub fn is_computer(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> bool {
     owner.inspect(|w| kind_of(w, p)) == EeUnitsPlayerKindTag::Computer
@@ -230,8 +245,10 @@ pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit
 
 /// `UnitTaken(unit, swapped)`.
 #[cfg(not(test))]
-pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64, swapped: bool) {
-    if is_computer(owner, p) {
+pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, swapped: bool) {
+    use crate::units::cu_records::RecordQuery;
+    let (p, kind) = UnitRecipient.live_in(owner, unit);
+    if kind == EeUnitsPlayerKindTag::Computer {
         cp::unit_taken_in(owner, p, unit, swapped);
     } else {
         own_unit_taken(owner, p, unit, swapped);
@@ -250,8 +267,10 @@ pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, u
 
 /// `DamageTaken(attacker, amount, unit)`.
 #[cfg(not(test))]
-pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, attacker: i32, amount: i32, unit: u64) {
-    if is_computer(owner, p) {
+pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, (attacker, amount): (i32, i32)) {
+    use crate::units::cu_records::RecordQuery;
+    let (p, kind) = UnitRecipient.live_in(owner, unit);
+    if kind == EeUnitsPlayerKindTag::Computer {
         cp::damage_taken_in(owner, p, (attacker, amount), unit);
     } else {
         own_damage_taken(owner, p, attacker, amount);
