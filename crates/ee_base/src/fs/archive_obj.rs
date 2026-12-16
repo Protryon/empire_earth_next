@@ -647,7 +647,7 @@ mod tests {
         assert_eq!(path.archive(0).unwrap().get_tag(b"Name"), Some(&b"value"[..]));
         let mut source = startup.spec();
         let name = crate::ustring::UString::from_bytes(b"A.TXT");
-        let found = path.find_file(&name, &mut source.0).ok().expect("found in the archive");
+        let found = path.find_file(&name, &mut source.0).expect("found in the archive");
         assert_eq!(source.0.file.bytes(), b"t.ssa");
         let mut owned = path.find_owned(b"A.TXT").unwrap();
         assert!(matches!(path.find_owned(b"absent"), Err(status::NOT_FOUND)));
