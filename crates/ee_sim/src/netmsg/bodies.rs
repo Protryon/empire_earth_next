@@ -480,23 +480,11 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
 }
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
-    fn sender(&mut self) -> u64 {
-        self.h.sender(self.message)
-    }
     fn player(&mut self, index: i64) -> u64 {
         self.h.player(index)
     }
     fn current(&mut self) -> u64 {
         self.h.current()
-    }
-    fn group(&mut self, player: u64) -> u64 {
-        self.h.group(player)
-    }
-    fn count(&mut self, group: u64) -> u32 {
-        self.h.inspect(|v| v.group_count(group))
-    }
-    fn first(&mut self, group: u64) -> u64 {
-        self.h.inspect(|v| v.group_unit(group, 0))
     }
     fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
         self.h.decision(kind, values);
@@ -523,36 +511,6 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
         let passes = decide::ee_netmsg_selection_passes(executing);
         self.decision(DecisionKind::SelectionPasses, &[executing as i64, passes as i64]);
         passes
-    }
-
-    /// Project each member and the facts needed for its order in one read.
-    /// A command can modify the group. Resolve the next index after it returns.
-    fn each_selected<R>(
-        &mut self,
-        group: u64,
-        recount: bool,
-        mut select: impl FnMut(&mut dyn Simulation, u64) -> R,
-        mut apply: impl FnMut(&mut Self, u64, R),
-    ) {
-        let n = self.count(group);
-        let mut i = 0;
-        while recount || i < n {
-            let Some((u, facts)) = self.h.inspect(|v| {
-                if recount && i >= v.group_count(group) {
-                    return None;
-                }
-                let u = v.group_unit(group, i);
-                Some((u, select(v, u)))
-            }) else {
-                break;
-            };
-            apply(self, u, facts);
-            i += 1;
-        }
-    }
-
-    fn each_unit(&mut self, group: u64, recount: bool, mut f: impl FnMut(&mut Self, u64)) {
-        self.each_selected(group, recount, |_, _| (), |b, u, ()| f(b, u));
     }
 
     /// `ExecuteMessage`'s and the playback bodies' test: a recorded game playing back, the sender the local player.
@@ -943,72 +901,6 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             );
             b.h.player_command(p, PlayerCommand::Jit);
         }
-        // EEMKillUnit (0x4c051c): the first unit (or every unit) that may be deleted, unfinished buildings refunded
-        t::KILL_UNIT => {
-            let p = b.sender();
-            let g = b.group(p);
-            if g != 0 {
-                if b.m.u8(1) == 0 {
-                    let f = b.first(g);
-                    let u = if f != 0 { b.h.as_complex(f) } else { 0 };
-                    delete_unit(b, u);
-                } else {
-                    b.each_unit(g, false, |b, u| delete_unit(b, u));
-                }
-            }
-        }
-        // EEMLockUnlock (0x4c1fb6): every selected gate (with its second and fourth parts) locked or unlocked
-        t::LOCK_UNLOCK => {
-            let p = b.sender();
-            let g = b.group(p);
-            let lock = b.m.bool(1) as i64;
-            if b.first(g) != 0 {
-                b.each_unit(g, false, |b, u| b.h.unit_command(u, UnitCommand::LockGate { locked: lock != 0 }));
-            }
-        }
-        // EEMPackUnpack (0x4c2683): the living units replaced by their packed or unpacked class; a unit with no
-        // room to unpack stays packed, and the local player is told
-        t::PACK_UNPACK => {
-            let p = b.sender();
-            let g = b.group(p);
-            let pack = b.m.bool(1);
-            let mut no_room = false;
-            if b.first(g) != 0 {
-                let id = i64::from(b.h.inspect(|v| v.player_id(p)));
-                b.each_selected(
-                    g,
-                    false,
-                    |v, u| {
-                        if v.hp(u) <= 0 || v.packed(u) == pack {
-                            return None;
-                        }
-                        let class = v.packed_class(u);
-                        if class == 0 {
-                            return None;
-                        }
-                        let at = (!pack).then(|| (i64::from(v.tile_x(u)), i64::from(v.tile_y(u))));
-                        Some((class, at))
-                    },
-                    |b, u, plan| {
-                        let Some((class, at)) = plan else {
-                            return;
-                        };
-                        if let Some((x, y)) = at {
-                            if can_unpack(b, class, p, x, y) {
-                                b.h.unit_command(u, UnitCommand::Unpack { class, player_id: id, owner: p });
-                            } else {
-                                no_room = true;
-                            }
-                        } else {
-                            b.h.unit_command(u, UnitCommand::Pack { class, player_id: id });
-                        }
-                    },
-                );
-            }
-            if no_room && p == b.current() {
-                b.chat_text(ChatText::MayNotUnpack, true);
-            }
-        }
         // EEMRemoveImprovement (0x4c45b8): the improvement out of the queue of every living selected building of
         // the clicked unit's type
         t::REMOVE_IMPROVEMENT => {
@@ -1033,74 +925,6 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                         }
                     },
                 );
-            }
-        }
-        // EEMRemoveTechnology (0x4c4766): the research cancelled (five times if asked) or JIT toggled at each
-        // living selected building of the clicked building's type; the JIT button refreshed for the local player
-        t::REMOVE_TECHNOLOGY => {
-            let p = b.sender();
-            let g = b.group(p);
-            let id = b.m.i32(1) as u32;
-            let (technology, jit, five) = (b.m.i32(2) as i64, b.m.bool(3), b.m.bool(4));
-            if let Some(kind) = b.h.inspect(|v| v.living_type(id)) {
-                b.each_selected(
-                    g,
-                    false,
-                    |v, o| {
-                        let c = v.complex(o);
-                        (v.hp(o) > 0 && v.unit_type(o) == kind && c != 0).then_some(c)
-                    },
-                    |b, _, building| {
-                        if let Some(c) = building {
-                            if five {
-                                for _ in 0..5 {
-                                    b.h.unit_command(c, UnitCommand::RemoveResearch { technology });
-                                }
-                            } else if jit {
-                                b.h.unit_command(c, UnitCommand::JitToggle);
-                            } else {
-                                b.h.unit_command(c, UnitCommand::RemoveResearch { technology });
-                            }
-                            b.h.player_command(p, PlayerCommand::UpdateJit);
-                        }
-                    },
-                );
-            }
-        }
-        // EEMReplantFarms (0x4c41da): the granary replanted (-1: every selected granary, when the first is one)
-        t::REPLANT_FARMS => {
-            let id = b.m.i32(1);
-            if id == -1 {
-                let p = b.sender();
-                let g = b.group(p);
-                if b.h.inspect(|v| {
-                    let f = v.group_unit(g, 0);
-                    f != 0 && is_granary(v.unit_type(f))
-                }) {
-                    b.each_selected(
-                        g,
-                        false,
-                        |v, u| is_granary(v.unit_type(u)),
-                        |b, u, granary| {
-                            if granary {
-                                b.h.unit_command(u, UnitCommand::Replant { player: p });
-                            }
-                        },
-                    );
-                    b.h.world_command(b.message, WorldCommand::Flush);
-                }
-            } else {
-                if let Some((farm, owner)) = b.h.inspect(|v| {
-                    let u = v.unit_by_id(id as u32);
-                    if u == 0 || !v.has_tile(u) {
-                        return None;
-                    }
-                    let farm = v.complex(u);
-                    is_granary(v.unit_type(farm)).then(|| (farm, v.owner(farm)))
-                }) {
-                    b.h.unit_command(farm, UnitCommand::Replant { player: owner });
-                    b.h.world_command(b.message, WorldCommand::Flush);
-                }
             }
         }
         // EEMReturnToBase (0x4c4e02): the target the home base of the selected aircraft in flight (their flight
@@ -1173,22 +997,6 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 b.h.player_command(p, PlayerCommand::Acknowledge { unit: f });
             }
         }
-        // EEMSetUnitBehavior (0x4c8df1): the stance of the units that can change it
-        t::SET_UNIT_BEHAVIOR => {
-            let p = b.sender();
-            let g = b.group(p);
-            let behavior = b.m.i32(1) as i64;
-            b.each_selected(
-                g,
-                true,
-                |v, u| v.can_change_behavior(u),
-                |b, u, can_change| {
-                    if can_change {
-                        b.h.unit_command(u, UnitCommand::Behavior { index: behavior });
-                    }
-                },
-            );
-        }
         // EEMChangeSelectedUnitCollisionSphere (0x4bcb62), debug: the first unit's class's inner or outer sphere
         // (collision sphere mode 9/10) grown or shrunk by 0.05, its radius refreshed; for a sea unit the other units
         // of its type take the radius too
@@ -1233,6 +1041,286 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 b.h.unit_command(o, UnitCommand::Radius { source: u });
             }
         }
+        _ => return unit_orders(b, message_type),
+    }
+    true
+}
+
+/// Unit orders shared by network records and direct simulation commands.
+/// Reads finish before an action can change the group or replace a unit.
+pub(super) trait UnitOrders: Sized {
+    fn record(&self) -> &Record<'_>;
+    fn sender(&mut self) -> u64;
+    fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R;
+    fn group(&mut self, player: u64) -> u64;
+    fn as_complex(&mut self, unit: u64) -> u64;
+    fn can_delete(&mut self, unit: u64) -> bool;
+    fn delete_refund(&mut self, unit: u64);
+    fn kill(&mut self, unit: u64);
+    fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool;
+    fn replace(&mut self, unit: u64, class: u64, player_id: i64, unpack_for: Option<u64>);
+    fn lock_gate(&mut self, unit: u64, locked: bool);
+    fn toggle_jit(&mut self, unit: u64);
+    fn remove_research(&mut self, unit: u64, technology: i64);
+    fn behavior(&mut self, unit: u64, index: i64);
+    fn replant(&mut self, unit: u64, player: u64);
+    fn flush(&mut self);
+    // Only the local interface consumes these notifications.
+    fn no_room(&mut self, _player: u64) {}
+    fn update_jit(&mut self, _player: u64) {}
+
+    fn count(&mut self, group: u64) -> u32 {
+        self.inspect(|v| v.group_count(group))
+    }
+    fn first(&mut self, group: u64) -> u64 {
+        self.inspect(|v| v.group_unit(group, 0))
+    }
+    /// Project each member and the facts needed for its order in one read.
+    /// A command can modify the group. Resolve the next index after it returns.
+    fn each_selected<R>(
+        &mut self,
+        group: u64,
+        recount: bool,
+        mut select: impl FnMut(&mut dyn Simulation, u64) -> R,
+        mut apply: impl FnMut(&mut Self, u64, R),
+    ) {
+        let n = self.count(group);
+        let mut i = 0;
+        while recount || i < n {
+            let Some((u, facts)) = self.inspect(|v| {
+                if recount && i >= v.group_count(group) {
+                    return None;
+                }
+                let u = v.group_unit(group, i);
+                Some((u, select(v, u)))
+            }) else {
+                break;
+            };
+            apply(self, u, facts);
+            i += 1;
+        }
+    }
+
+    fn each_unit(&mut self, group: u64, recount: bool, mut f: impl FnMut(&mut Self, u64)) {
+        self.each_selected(group, recount, |_, _| (), |b, u, ()| f(b, u));
+    }
+}
+
+impl<H: MsgHost + ?Sized> UnitOrders for Body<'_, '_, H> {
+    fn record(&self) -> &Record<'_> {
+        &self.m
+    }
+    fn sender(&mut self) -> u64 {
+        self.h.sender(self.message)
+    }
+    fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
+        self.h.inspect(read)
+    }
+    fn group(&mut self, player: u64) -> u64 {
+        self.h.group(player)
+    }
+    fn as_complex(&mut self, unit: u64) -> u64 {
+        self.h.as_complex(unit)
+    }
+    fn can_delete(&mut self, unit: u64) -> bool {
+        self.h.can_delete(unit)
+    }
+    fn delete_refund(&mut self, unit: u64) {
+        self.h.delete_refund(unit);
+    }
+    fn kill(&mut self, unit: u64) {
+        self.h.kill(unit);
+    }
+    fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool {
+        self.h.can_place(player, kind, at, tile)
+    }
+    fn replace(&mut self, unit: u64, class: u64, player_id: i64, unpack_for: Option<u64>) {
+        let command = match unpack_for {
+            Some(owner) => UnitCommand::Unpack { class, player_id, owner },
+            None => UnitCommand::Pack { class, player_id },
+        };
+        self.h.unit_command(unit, command);
+    }
+    fn lock_gate(&mut self, unit: u64, locked: bool) {
+        self.h.unit_command(unit, UnitCommand::LockGate { locked });
+    }
+    fn toggle_jit(&mut self, unit: u64) {
+        self.h.unit_command(unit, UnitCommand::JitToggle);
+    }
+    fn remove_research(&mut self, unit: u64, technology: i64) {
+        self.h.unit_command(unit, UnitCommand::RemoveResearch { technology });
+    }
+    fn behavior(&mut self, unit: u64, index: i64) {
+        self.h.unit_command(unit, UnitCommand::Behavior { index });
+    }
+    fn replant(&mut self, unit: u64, player: u64) {
+        self.h.unit_command(unit, UnitCommand::Replant { player });
+    }
+    fn flush(&mut self) {
+        self.h.world_command(self.message, WorldCommand::Flush);
+    }
+    fn no_room(&mut self, player: u64) {
+        if player == self.current() {
+            self.chat_text(ChatText::MayNotUnpack, true);
+        }
+    }
+    fn update_jit(&mut self, player: u64) {
+        self.h.player_command(player, PlayerCommand::UpdateJit);
+    }
+}
+
+pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
+    match message_type {
+        // EEMKillUnit (0x4c051c): the first unit (or every unit) that may be deleted, unfinished buildings refunded
+        t::KILL_UNIT => {
+            let p = b.sender();
+            let g = b.group(p);
+            if g != 0 {
+                if b.record().u8(1) == 0 {
+                    let f = b.first(g);
+                    let u = if f != 0 { b.as_complex(f) } else { 0 };
+                    delete_unit(b, u);
+                } else {
+                    b.each_unit(g, false, |b, u| delete_unit(b, u));
+                }
+            }
+        }
+        // EEMLockUnlock (0x4c1fb6): every selected gate (with its second and fourth parts) locked or unlocked
+        t::LOCK_UNLOCK => {
+            let p = b.sender();
+            let g = b.group(p);
+            let lock = b.record().bool(1);
+            if b.first(g) != 0 {
+                b.each_unit(g, false, |b, u| b.lock_gate(u, lock));
+            }
+        }
+        // EEMPackUnpack (0x4c2683): the living units replaced by their packed or unpacked class; a unit with no
+        // room to unpack stays packed, and the local player is told
+        t::PACK_UNPACK => {
+            let p = b.sender();
+            let g = b.group(p);
+            let pack = b.record().bool(1);
+            let mut no_room = false;
+            if b.first(g) != 0 {
+                let id = i64::from(b.inspect(|v| v.player_id(p)));
+                b.each_selected(
+                    g,
+                    false,
+                    |v, u| {
+                        if v.hp(u) <= 0 || v.packed(u) == pack {
+                            return None;
+                        }
+                        let class = v.packed_class(u);
+                        if class == 0 {
+                            return None;
+                        }
+                        let at = (!pack).then(|| (i64::from(v.tile_x(u)), i64::from(v.tile_y(u))));
+                        Some((class, at))
+                    },
+                    |b, u, plan| {
+                        let Some((class, at)) = plan else {
+                            return;
+                        };
+                        if let Some((x, y)) = at {
+                            if can_unpack(b, class, p, x, y) {
+                                b.replace(u, class, id, Some(p));
+                            } else {
+                                no_room = true;
+                            }
+                        } else {
+                            b.replace(u, class, id, None);
+                        }
+                    },
+                );
+            }
+            if no_room {
+                b.no_room(p);
+            }
+        }
+        // EEMRemoveTechnology (0x4c4766): the research cancelled (five times if asked) or JIT toggled at each
+        // living selected building of the clicked building's type; the JIT button refreshed for the local player
+        t::REMOVE_TECHNOLOGY => {
+            let p = b.sender();
+            let g = b.group(p);
+            let id = b.record().i32(1) as u32;
+            let (technology, jit, five) = (b.record().i32(2) as i64, b.record().bool(3), b.record().bool(4));
+            if let Some(kind) = b.inspect(|v| v.living_type(id)) {
+                b.each_selected(
+                    g,
+                    false,
+                    |v, o| {
+                        let c = v.complex(o);
+                        (v.hp(o) > 0 && v.unit_type(o) == kind && c != 0).then_some(c)
+                    },
+                    |b, _, building| {
+                        if let Some(c) = building {
+                            if five {
+                                for _ in 0..5 {
+                                    b.remove_research(c, technology);
+                                }
+                            } else if jit {
+                                b.toggle_jit(c);
+                            } else {
+                                b.remove_research(c, technology);
+                            }
+                            b.update_jit(p);
+                        }
+                    },
+                );
+            }
+        }
+        // EEMReplantFarms (0x4c41da): the granary replanted (-1: every selected granary, when the first is one)
+        t::REPLANT_FARMS => {
+            let id = b.record().i32(1);
+            if id == -1 {
+                let p = b.sender();
+                let g = b.group(p);
+                if b.inspect(|v| {
+                    let f = v.group_unit(g, 0);
+                    f != 0 && is_granary(v.unit_type(f))
+                }) {
+                    b.each_selected(
+                        g,
+                        false,
+                        |v, u| is_granary(v.unit_type(u)),
+                        |b, u, granary| {
+                            if granary {
+                                b.replant(u, p);
+                            }
+                        },
+                    );
+                    b.flush();
+                }
+            } else {
+                if let Some((farm, owner)) = b.inspect(|v| {
+                    let u = v.unit_by_id(id as u32);
+                    if u == 0 || !v.has_tile(u) {
+                        return None;
+                    }
+                    let farm = v.complex(u);
+                    is_granary(v.unit_type(farm)).then(|| (farm, v.owner(farm)))
+                }) {
+                    b.replant(farm, owner);
+                    b.flush();
+                }
+            }
+        }
+        // EEMSetUnitBehavior (0x4c8df1): the stance of the units that can change it
+        t::SET_UNIT_BEHAVIOR => {
+            let p = b.sender();
+            let g = b.group(p);
+            let behavior = b.record().i32(1) as i64;
+            b.each_selected(
+                g,
+                true,
+                |v, u| v.can_change_behavior(u),
+                |b, u, can_change| {
+                    if can_change {
+                        b.behavior(u, behavior);
+                    }
+                },
+            );
+        }
         _ => return false,
     }
     true
@@ -1240,11 +1328,11 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
 
 /// `EEMKillUnit`'s test for one unit: alive (or a path point) and deletable; an unfinished, paid-for land building
 /// that is not a granary refunded first (`IsRefundable` 0x4c04d0).
-fn delete_unit<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, u: u64) {
-    if u == 0 || !b.h.inspect(|v| v.unit_type(u) == UNIT_TYPE_PATH_POINT || v.hp(u) > 0) || !b.h.can_delete(u) {
+fn delete_unit(b: &mut impl UnitOrders, u: u64) {
+    if u == 0 || !b.inspect(|v| v.unit_type(u) == UNIT_TYPE_PATH_POINT || v.hp(u) > 0) || !b.can_delete(u) {
         return;
     }
-    let refundable = b.h.inspect(|v| {
+    let refundable = b.inspect(|v| {
         let c = v.complex(u);
         if c == 0 || !v.land_building(c) || !v.paid(c) {
             return false;
@@ -1253,14 +1341,14 @@ fn delete_unit<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, u: u64) {
         !v.built(cc) && !is_granary(v.unit_type(c))
     });
     if refundable {
-        b.h.delete_refund(u);
+        b.delete_refund(u);
     }
-    b.h.kill(u);
+    b.kill(u);
 }
 
 /// `CanUnpack` (0x4c259d): the class fits for the player on every tile of its footprint around (x, y).
-fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, class: u64, player: u64, x: i64, y: i64) -> bool {
-    let (kind, mut size) = b.h.inspect(|v| (i64::from(v.class_type(class)), i64::from(v.tile_size(class))));
+fn can_unpack(b: &mut impl UnitOrders, class: u64, player: u64, x: i64, y: i64) -> bool {
+    let (kind, mut size) = b.inspect(|v| (i64::from(v.class_type(class)), i64::from(v.tile_size(class))));
     let (start_x, start_y);
     if size <= 1 {
         (start_x, start_y) = (x, y);
@@ -1273,7 +1361,7 @@ fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, class: u64, player: 
     let mut fits = true;
     for tx in start_x..=end_x {
         for ty in start_y..=end_y {
-            let ok = b.h.can_place(player, kind, [x, y], [tx, ty]);
+            let ok = b.can_place(player, kind, [x, y], [tx, ty]);
             if tx < end_x && ty < end_y && !ok {
                 fits = false;
             }
@@ -1708,7 +1796,7 @@ pub trait Simulation {
     fn price(&mut self, player: usize, resource: i32, buy: bool) -> i32;
 }
 
-struct View<'a>(&'a crate::World);
+pub(super) struct View<'a>(pub(super) &'a crate::World);
 impl Simulation for View<'_> {
     fn unit_by_id(&mut self, id: u32) -> u64 {
         let slot = (id >> 24) as usize;
@@ -1982,6 +2070,8 @@ mod tests {
     struct Script {
         inspections: usize,
         commands: Vec<(u64, UnitCommand)>,
+        killed: Vec<u64>,
+        deletable: Vec<u64>,
         replies: LoadingReplies,
         answers: Vec<(Question, i64)>,
         reads: Vec<Question>,
@@ -2177,12 +2267,14 @@ mod tests {
         }
         fn group_add(&mut self, _handle: u64, _unit: u64) {}
         fn group_clear(&mut self, _handle: u64) {}
-        fn kill(&mut self, _unit: u64) {}
-        fn can_delete(&mut self, _unit: u64) -> bool {
-            false
+        fn kill(&mut self, unit: u64) {
+            self.killed.push(unit);
         }
-        fn as_complex(&mut self, _unit: u64) -> u64 {
-            0
+        fn can_delete(&mut self, unit: u64) -> bool {
+            self.deletable.contains(&unit)
+        }
+        fn as_complex(&mut self, unit: u64) -> u64 {
+            unit
         }
         fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
             self.decisions.push((kind, values.to_vec()));
@@ -2393,6 +2485,83 @@ mod tests {
         let mut h = Script::default().on(Question::Player(PlayerField::Resource), 100);
         run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
         assert!(h.resources.is_empty());
+    }
+
+    fn selected_pair() -> Script {
+        Script::default()
+            .on(Question::Sender, 0x50)
+            .on(Question::Group, 0x60)
+            .on(Question::Count, 2)
+            .on(Question::At(0), 0x11)
+            .on(Question::At(1), 0x22)
+            .on(Question::Unit(UnitField::HitPoints), 1)
+    }
+
+    #[test]
+    fn kill_first_does_not_search_past_a_protected_unit() {
+        let mut h = selected_pair();
+        h.deletable.push(0x22);
+        run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[0])]), &[]);
+        assert!(h.killed.is_empty());
+        run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[1])]), &[]);
+        assert_eq!(h.killed, [0x22]);
+    }
+
+    #[test]
+    fn gates_and_behavior_orders_visit_the_selected_units_in_order() {
+        let mut h = selected_pair().on(Question::Unit(UnitField::CanChangeBehavior), 1);
+        run(&mut h, t::LOCK_UNLOCK, &mut record(t::LOCK_UNLOCK, &[(1, &[1])]), &[]);
+        let mut stance = record(t::SET_UNIT_BEHAVIOR, &[(1, &3i32.to_le_bytes())]);
+        run(&mut h, t::SET_UNIT_BEHAVIOR, &mut stance, &[]);
+        assert_eq!(
+            h.commands,
+            [
+                (0x11, UnitCommand::LockGate { locked: true }),
+                (0x22, UnitCommand::LockGate { locked: true }),
+                (0x11, UnitCommand::Behavior { index: 3 }),
+                (0x22, UnitCommand::Behavior { index: 3 }),
+            ]
+        );
+    }
+
+    #[test]
+    fn pack_uses_the_senders_player_id_and_unpack_checks_room() {
+        let mut h = selected_pair()
+            .on(Question::Count, 1)
+            .on(Question::Player(PlayerField::Id), 7)
+            .on(Question::Unit(UnitField::PackedClass), 0x33);
+        run(&mut h, t::PACK_UNPACK, &mut record(t::PACK_UNPACK, &[(1, &[1])]), &[]);
+        let mut h = h.on(Question::Unit(UnitField::IsPacked), 1);
+        let mut unpack = record(t::PACK_UNPACK, &[(1, &[0])]);
+        run(&mut h, t::PACK_UNPACK, &mut unpack, &[]);
+        assert_eq!(h.commands, [(0x11, UnitCommand::Pack { class: 0x33, player_id: 7 })]);
+        let mut h = h.on(Question::CanPlace, 1);
+        run(&mut h, t::PACK_UNPACK, &mut unpack, &[]);
+        assert_eq!(h.commands[1], (0x11, UnitCommand::Unpack { class: 0x33, player_id: 7, owner: 0x50 }));
+    }
+
+    #[test]
+    fn removing_five_technologies_takes_precedence_over_jit() {
+        let mut h = selected_pair()
+            .on(Question::FindUnit, 0x11)
+            .on(Question::Count, 1)
+            .on(Question::Unit(UnitField::Complex), 0x22);
+        let mut r =
+            record(t::REMOVE_TECHNOLOGY, &[(1, &7i32.to_le_bytes()), (2, &42i32.to_le_bytes()), (3, &[1]), (4, &[1])]);
+        run(&mut h, t::REMOVE_TECHNOLOGY, &mut r, &[]);
+        assert_eq!(h.commands, [(0x22, UnitCommand::RemoveResearch { technology: 42 }); 5]);
+    }
+
+    #[test]
+    fn selected_granaries_flush_once_after_the_group() {
+        let mut h = selected_pair().on(Question::Unit(UnitField::Type), i64::from(UNIT_TYPE_GRANARY));
+        let mut r = record(t::REPLANT_FARMS, &[(1, &(-1i32).to_le_bytes())]);
+        run(&mut h, t::REPLANT_FARMS, &mut r, &[]);
+        assert_eq!(
+            h.commands,
+            [(0x11, UnitCommand::Replant { player: 0x50 }), (0x22, UnitCommand::Replant { player: 0x50 })]
+        );
+        assert_eq!(h.world, [WorldCommand::Flush]);
     }
 
     #[test]
