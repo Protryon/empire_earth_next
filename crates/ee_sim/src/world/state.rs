@@ -86,6 +86,8 @@ pub struct World {
     atcs: Arena<AtcId, EeUnitsAtc>,
     /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
     ai_units_states: Arena<UnitsStateId, UnitsState>,
+    /// Immutable inputs for this session. Replace only through [`World::install_data`].
+    pub data: std::sync::Arc<ee_data::tables::SimulationData>,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The AI database follows the world. Chat and pending responses reset per game.
@@ -174,6 +176,14 @@ impl Default for World {
 }
 
 impl World {
+    /// Install between database phases, before any tick consumes these rows.
+    /// The same snapshot is published to out-of-arena callbacks and retained
+    /// across match resets. Existing readers can finish on their old snapshot.
+    pub fn install_data(&mut self, data: std::sync::Arc<ee_data::tables::SimulationData>) {
+        *self.shared.data.write().unwrap_or_else(|e| e.into_inner()) = data.clone();
+        self.data = data;
+    }
+
     /// Connect the renderer's existing model table before sharing the session with AI players.
     pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
         Self::with_renderer(models, Default::default(), std::thread::yield_now)
@@ -209,6 +219,7 @@ impl World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
+            data: shared.data(),
             shared,
             published_rts: None,
             ai_session,

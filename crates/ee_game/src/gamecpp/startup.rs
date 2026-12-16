@@ -1346,6 +1346,10 @@ fn ee_gamecpp_startup_database(
     cell: &'static crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
 ) {
+    let publish_data = || {
+        let data = std::sync::Arc::new(ee_data::tables::SimulationData::capture());
+        cell.update(std::panic::Location::caller(), |world| world.install_data(data));
+    };
     super::db_text::ee_gamecpp_db_load_rules();
     let mut k = 0usize;
     for (load, line) in TABLES_1_PRE {
@@ -1362,6 +1366,9 @@ fn ee_gamecpp_startup_database(
     }
     load_table(k, |file| load_family(cell, &shared.recording, file), 970);
     load_table(k + 1, super::db_media::ee_gamecpp_db_button_load, 978);
+    // Tree links resolve buttons during loading. Civilizations also need
+    // the loaded rules before the remaining tables have been decoded.
+    publish_data();
     load_table(k + 2, |file| crate::tech_tree::host::load_database(cell, file as P), 986);
     k += 3;
     let (mut events, mut effects): (P, P) = (0, 0);
@@ -1401,6 +1408,8 @@ fn ee_gamecpp_startup_database(
         load_table(k, load, line);
         k += 1;
     }
+    // Complete all gameplay inputs before premade civilizations and units.
+    publish_data();
     load_table(k, |f| load_civ_table(cell, f, CivFile::Premade), 1138);
     let directory = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations

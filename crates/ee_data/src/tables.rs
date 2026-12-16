@@ -3545,3 +3545,7 @@ mod tests_round3 {
         }
     }
 }
+
+#[path = "simulation_data.rs"]
+mod simulation_data;
+pub use simulation_data::{ButtonRef, SimulationData};

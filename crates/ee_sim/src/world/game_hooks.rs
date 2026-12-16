@@ -13,6 +13,8 @@ use std::sync::Arc;
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
+    /// AI and presentation callbacks can read loaded inputs outside an arena borrow.
+    pub(super) data: std::sync::RwLock<Arc<ee_data::tables::SimulationData>>,
     pub(crate) shutdown: std::sync::atomic::AtomicBool,
     /// The physics stream also supplies pathing, unit and scenario draws.
     pub random: Arc<ee_base::random::RandomStream>,
@@ -45,6 +47,10 @@ pub struct SharedWorld {
 }
 
 impl SharedWorld {
+    pub fn data(&self) -> Arc<ee_data::tables::SimulationData> {
+        self.data.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// Signal the end of this session before running teardown callbacks.
     /// Clearing the current map for another game leaves this flag alone.
     pub fn begin_shutdown(&self) {
@@ -63,6 +69,7 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
+            data: Default::default(),
             shutdown: Default::default(),
             random: environment.random.clone(),
             recording: environment.calamities.recording.clone(),
