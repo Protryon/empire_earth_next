@@ -1295,15 +1295,13 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body button_loads {:#x} 0 0", stats));
         self.answer("button_loads") as i32
     }
-    fn is_human(&mut self, _player: u64) -> bool {
+    fn human_media(&mut self, _player: u64) -> Option<Self::MediaOwner> {
         self.log.push("body is_human 0x0 0 0".to_owned());
-        self.answer("is_human") != 0
+        (self.answer("is_human") != 0).then_some(())
     }
-    fn button_release(&mut self, button: u64) {
-        self.log.push(format!("body button_release {:#x} 0 0", button));
-    }
-    fn button_acquire(&mut self, button: u64) {
-        self.log.push(format!("body button_acquire {:#x} 0 0", button));
+    fn button_media(&mut self, _: &Self::MediaOwner, button: u64, load: bool) {
+        let action = if load { "acquire" } else { "release" };
+        self.log.push(format!("body button_{action} {button:#x} 0 0"));
     }
     fn refresh_visibility(&mut self, _player: u64) {
         self.log.push("body map_size 0x0 0 0".to_owned());

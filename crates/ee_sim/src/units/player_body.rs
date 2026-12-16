@@ -101,9 +101,8 @@ pub trait PlayerBodyHost: SelectionHost {
     fn terrain_mask(&mut self, stats: u64) -> u32;
     fn team_of(&mut self, player: u64, id: u32) -> usize;
     fn button_loads(&mut self, stats: u64) -> i32;
-    fn is_human(&mut self, player: u64) -> bool;
-    fn button_release(&mut self, button: u64);
-    fn button_acquire(&mut self, button: u64);
+    fn human_media(&mut self, player: u64) -> Option<Self::MediaOwner>;
+    fn button_media(&mut self, assets: &Self::MediaOwner, button: u64, load: bool);
     fn refresh_visibility(&mut self, player: u64);
     fn record_damage(&mut self, player: u64, damage: (usize, i32));
     fn is_enemy_attacker(&mut self, player: u64, from: usize) -> bool;
@@ -711,14 +710,15 @@ pub fn team_index<H: PlayerBodyHost>(h: &mut H, p: u64) -> usize {
 /// first button and acquires the second.
 pub fn swap_class_button_media<H: PlayerBodyHost>(h: &mut H, p: u64, class: i64, first: u64, second: u64) {
     let stats = h.class_stats(p, class);
-    if stats == 0 || h.button_loads(stats) <= 0 || !h.is_human(p) {
+    if stats == 0 || h.button_loads(stats) <= 0 {
         return;
     }
+    let Some(assets) = h.human_media(p) else { return };
     if first != 0 {
-        h.button_release(first);
+        h.button_media(&assets, first, false);
     }
     if second != 0 {
-        h.button_acquire(second);
+        h.button_media(&assets, second, true);
     }
 }
 
@@ -1553,16 +1553,13 @@ pub mod game {
                         .inspect(|w| w.upgrade(stats).map(|s| s.fields.mButtonLoadCount))
                         .unwrap_or_default()
                 }
-                fn is_human(&mut self, player: u64) -> bool {
+                fn human_media(&mut self, player: u64) -> Option<Self::MediaOwner> {
                     self.world_owner().inspect(|w| {
-                        with_player_in(w, player, |p| !p.objects.mHumanPlayer.is_null()).unwrap_or(false)
+                        with_player_in(w, player, |p| !p.objects.mHumanPlayer.is_null())?.then(|| w.shared.clone())
                     })
                 }
-                fn button_release(&mut self, button: u64) {
-                    crate::world::unit_class_fields::ButtonHandle::from_raw(button as usize).load_media(false);
-                }
-                fn button_acquire(&mut self, button: u64) {
-                    crate::world::unit_class_fields::ButtonHandle::from_raw(button as usize).load_media(true);
+                fn button_media(&mut self, assets: &Self::MediaOwner, button: u64, load: bool) {
+                    crate::world::unit_class_fields::ButtonHandle::from_raw(button as usize).load_media(&assets.data(), load);
                 }
                 fn refresh_visibility(&mut self, player: u64) {
                     self.world_owner().update(|w| {

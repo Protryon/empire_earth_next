@@ -40,19 +40,19 @@ pub(crate) fn load_object(
 
 impl ButtonHandle {
     /// Missing button numbers in object records and commands are negative.
-    pub fn from_index(index: i32) -> Self {
-        usize::try_from(index).map_or(Self::NONE, |i| Self::from_raw(ee_data::db_tables::buttons().at(i)))
+    pub fn from_index(data: &ee_data::tables::SimulationData, index: i32) -> Self {
+        usize::try_from(index).map_or(Self::NONE, |i| Self::from_raw(data.button_handle(i)))
     }
 
-    /// Retain the row across texture I/O without holding the table lock.
-    pub fn load_media(self, load: bool) -> i32 {
-        ee_data::db_tables::buttons().lookup(self.raw()).map_or(0, |button| button.load_media(load))
+    /// Keep the button alive across texture I/O.
+    pub fn load_media(self, data: &ee_data::tables::SimulationData, load: bool) -> i32 {
+        data.button(self.raw()).map_or(0, |button| button.load_media(load))
     }
 }
 
 impl GraphicObjectHandle {
-    pub fn from_media_index(index: u32) -> Self {
-        Self::from_ptr(ee_data::db_tables::media().at(index as usize).cast())
+    pub fn from_media_index(data: &ee_data::tables::SimulationData, index: u32) -> Self {
+        Self::from_raw(data.media_handle(index as usize))
     }
 }
 
@@ -580,7 +580,7 @@ pub mod game {
             match self {
                 Self::Model => assets.object_media(object as usize, load),
                 Self::Sound => assets.sounds.load_media(object as usize, load),
-                Self::Button => ButtonHandle::from_raw(object as usize).load_media(load),
+                Self::Button => ButtonHandle::from_raw(object as usize).load_media(&assets.data(), load),
             }
         }
     }
@@ -851,9 +851,53 @@ mod tests {
     }
 
     #[test]
+    fn media_handles_and_loads_follow_the_owning_snapshot() {
+        use ee_data::db_tables::Button;
+        use ee_data::tables::SimulationData;
+        use std::sync::Arc;
+
+        struct TestButton;
+        impl Button for TestButton {
+            fn fields(&self) -> ee_data::tables::EeDataButtonFields {
+                Default::default()
+            }
+            fn name(&self) -> &std::ffi::CStr {
+                c"button"
+            }
+            fn count(&self) -> u32 {
+                0
+            }
+            fn load_media(&self, load: bool) -> i32 {
+                if load {
+                    42
+                } else {
+                    -42
+                }
+            }
+        }
+        let button: Arc<dyn Button> = Arc::new(TestButton);
+        let first = SimulationData {
+            media: vec![17],
+            buttons: vec![Some((34, Arc::downgrade(&button)))],
+            ..Default::default()
+        };
+        let second = SimulationData { media: vec![19], ..Default::default() };
+        assert_eq!(GraphicObjectHandle::from_media_index(&first, 0).raw(), 17);
+        assert_eq!(GraphicObjectHandle::from_media_index(&second, 0).raw(), 19);
+        let handle = ButtonHandle::from_index(&first, 0);
+        assert_eq!(handle.raw(), 34);
+        assert_eq!(handle.load_media(&first, true), 42);
+        assert_eq!(handle.load_media(&second, true), 0);
+        assert_eq!(handle.load_media(&first, false), -42);
+        drop(button);
+        assert_eq!(handle.load_media(&first, true), 0);
+    }
+
+    #[test]
     fn absent_database_records_are_null_handles() {
-        assert_eq!(ButtonHandle::from_index(-1), ButtonHandle::NONE);
-        assert_eq!(GraphicObjectHandle::from_media_index(u32::MAX), GraphicObjectHandle::NONE);
+        let world = crate::World::new();
+        assert_eq!(ButtonHandle::from_index(&world.data, -1), ButtonHandle::NONE);
+        assert_eq!(GraphicObjectHandle::from_media_index(&world.data, u32::MAX), GraphicObjectHandle::NONE);
     }
 
     #[derive(Default)]

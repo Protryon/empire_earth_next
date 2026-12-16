@@ -109,7 +109,7 @@ pub(crate) mod game {
             index,
             || dm_dop::repair_pointers(&mut host, dop, saved) == 0,
             |index| {
-                let model = GraphicObjectHandle::from_media_index(index);
+                let model = GraphicObjectHandle::from_media_index(&assets.data(), index);
                 (!model.is_null() && assets.object_media(model.raw(), true) == 0).then_some(model)
             },
             |model| assets.models.frame(assets.graphics.main(model.raw() as u64), 0).count,
