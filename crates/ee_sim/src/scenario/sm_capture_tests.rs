@@ -519,8 +519,8 @@ fn borrowed_effect_tail_uses_section_order_and_only_the_selected_managers_trigge
     }
     let mut record = Record::payload(tag(b"SMEW"));
     effect_manager(&mut record, &ScenarioLists::new(store, Some(id)));
-    for (bytes, text) in record.data[..24].chunks_exact(8).zip(["hints", "instructions", "history"]) {
-        assert_eq!(u64::from_le_bytes(bytes.try_into().unwrap()), fnv_text(text));
+    for (bytes, text) in record.data[..24].as_chunks::<8>().0.iter().zip(["hints", "instructions", "history"]) {
+        assert_eq!(u64::from_le_bytes(*bytes), fnv_text(text));
     }
     assert_eq!(&words(&record)[6..], &[0, 0, 1, 29]);
     store.remove_manager(id);
