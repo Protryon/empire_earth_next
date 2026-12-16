@@ -167,7 +167,6 @@ pub trait UcRestRust {
     fn sight_range(&mut self, unit: u64) -> f32;
     fn healing_candidate(&mut self, unit: u64, other: u64) -> bool;
     fn target_reachable(&mut self, unit: u64, other: u64) -> bool;
-    fn facing_point(&mut self, objects: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool;
 
     fn volcano_site(&mut self, unit: u64) -> VolcanoSite;
     fn missing_volcano(&mut self);
@@ -307,7 +306,7 @@ pub fn base_sound<H: UcHost + UcRestRust + ?Sized>(
     [*outs.volume, *outs.pan, *outs.pitch] = h.spatial_sound(volume, point);
 }
 
-pub fn land_priest_sound<H: UcHost + UcRestRust + ?Sized>(
+pub fn land_priest_sound<H: UnitActionHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
@@ -332,7 +331,7 @@ pub fn moving_sound<H: UcHost + UcRestRust + ?Sized>(
     h.doppler_pitch(unit, *outs.volume, outs.pitch);
 }
 
-pub fn helicopter_priest_sound<H: UcHost + UcRestRust + ?Sized>(
+pub fn helicopter_priest_sound<H: UnitActionHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
@@ -511,8 +510,19 @@ pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32) -> bool {
         && !h.on_map_edge(xy)
 }
 
+pub trait FacingHost: UcHost {
+    fn facing_point(&mut self, objects: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool;
+}
+
+#[cfg(not(test))]
+impl FacingHost for crate::units::uc_body::game::SessionGame<'_> {
+    fn facing_point(&mut self, (class, unit): (u64, u64), [x, y]: [f32; 2], tolerance: bool) -> bool {
+        crate::units::ucn_noted::faces_point(self.records.owner, self.capture, class, unit, x, y, tolerance)
+    }
+}
+
 /// FacesPoint toward the target, using the tile centre for a simple unit.
-pub fn faces_target<H: UcHost + UcRestRust + ?Sized>(
+pub fn faces_target<H: FacingHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
@@ -845,18 +855,6 @@ pub mod game {
                 false,
             )
         }
-        fn facing_point(&mut self, (class, unit): (u64, u64), [x, y]: [f32; 2], tolerance: bool) -> bool {
-            crate::units::ucn_noted::faces_point(
-                self.session_owner().expect("facing queries require a session"),
-                self.capture,
-                class,
-                unit,
-                x,
-                y,
-                tolerance,
-            )
-        }
-
         fn missing_volcano(&mut self) {
             ee_base::error::verify(
                 "EEUnitClass.cpp",

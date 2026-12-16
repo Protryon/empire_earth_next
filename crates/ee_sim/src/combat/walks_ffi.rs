@@ -2,6 +2,7 @@
 //! world through host tables of C callbacks (`EeCombat*Host`, filled per call by the C++: `ctx` is its state,
 //! every handle a C++ pointer). Nothing is kept after a call returns.
 
+#[cfg(not(test))]
 use crate::combat::store;
 use crate::combat::walks::*;
 
@@ -9,9 +10,8 @@ use crate::combat::walks::*;
 
 /// `EEFindNewTarget`'s calls that are not reads of the views (see `TargetHost`): the screen and the tests.
 pub trait TargetCallbacks {
-    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
-        None
-    }
+    #[cfg(not(test))]
+    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn screen(&mut self, unit: EeCombatHandle) -> bool;
     fn check_target(&mut self, unit: EeCombatHandle, skip_kind: bool) -> TargetCheck;
     fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
@@ -30,17 +30,19 @@ pub struct TargetWorld<'r, 'c, C: TargetCallbacks + ?Sized> {
     pub calls: &'c mut C,
 }
 
+#[cfg(not(test))]
 impl<C: TargetCallbacks + ?Sized> TargetWorld<'_, '_, C> {
     fn table(&self) -> &crate::combat::regions::EeCombatUnitRegions {
         self.unit_regions
     }
     fn with_unit<R>(&self, unit: EeCombatHandle, f: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R) -> R {
-        crate::combat::world_views::inspect_or_global(self.calls.world_owner(), |w| {
-            f(w, crate::world::UnitView::from_world_handle(w, unit).expect("a candidate unit"))
-        })
+        self.calls
+            .world_owner()
+            .inspect(|w| f(w, crate::world::UnitView::from_world_handle(w, unit).expect("a candidate unit")))
     }
 }
 
+#[cfg(not(test))]
 impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, '_, C> {
     fn regions(&mut self, left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32) {
         self.table().rect(left, top, right, bottom)
@@ -53,8 +55,7 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, '_, C> {
     }
     fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32) {
         // the unit store's record (ee_combat store.rs: every handle here a live complex unit)
-        crate::combat::world_views::inspect_or_global(self.calls.world_owner(), |w| store::unit_of_in(w, unit))
-            .map_or((0, 0), |r| (r.tile_x, r.tile_y))
+        self.calls.world_owner().inspect(|w| store::unit_of_in(w, unit)).map_or((0, 0), |r| (r.tile_x, r.tile_y))
     }
     fn screen(&mut self, unit: EeCombatHandle) -> bool {
         self.calls.screen(unit)
@@ -64,8 +65,7 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, '_, C> {
         self.with_unit(unit, |w, u| u.class_in(w).expect("a candidate's class").unit_class().fields.mTileSize > 1)
     }
     fn unit_id(&mut self, unit: EeCombatHandle) -> u32 {
-        crate::combat::world_views::inspect_or_global(self.calls.world_owner(), |w| store::unit_of_in(w, unit))
-            .map_or(0, |r| r.id)
+        self.calls.world_owner().inspect(|w| store::unit_of_in(w, unit)).map_or(0, |r| r.id)
     }
     fn check_target(&mut self, t: u64, skip_kind: bool) -> TargetCheck {
         self.calls.check_target(t, skip_kind)

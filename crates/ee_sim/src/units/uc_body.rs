@@ -626,38 +626,6 @@ pub trait UcHost {
     }
     #[cfg(not(test))]
     fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool;
-    fn update_horse_breath(&mut self, unit: u64, state: u32) {
-        #[cfg(not(test))]
-        {
-            let model = crate::units::host_fwd::unit_model_state(unit);
-            if model
-                .assets
-                .graphics
-                .part(
-                    model.handle,
-                    state as u8 as usize,
-                    crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
-                )
-                .tag_count
-                .is_none()
-                || !self.cold_enough_for_breath(unit, &model.assets.environment)
-                || !self.seen_by_current(unit)
-            {
-                return;
-            }
-            let graphic_effect = model
-                .assets
-                .graphic_effects
-                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
-                as u64;
-            self.create_effect_at(
-                model.assets.effects,
-                EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from: unit, to: unit } },
-            );
-        }
-        #[cfg(test)]
-        panic!("unexpected horse breath {unit} {state}")
-    }
     fn animation_state(&mut self, unit: u64) -> u32 {
         self.session_owner()
             .and_then(|owner| crate::units::rec::with_unit_in(owner, unit, |u| u.complex.mAnimation))
@@ -1286,14 +1254,6 @@ pub trait UcHost {
     fn has_tile_node(&self, unit: u64) -> bool {
         crate::units::rec::with_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
     }
-    fn seen_by_current(&mut self, unit: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_query::seen_by_current(self.session_owner().expect("visibility requires a session"), unit)
-        }
-        #[cfg(test)]
-        panic!("unexpected visibility query on unit {unit}");
-    }
     fn living(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit(unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
@@ -1338,21 +1298,6 @@ pub trait UcHost {
         );
         #[cfg(test)]
         panic!("unexpected animation {animation} for unit {unit}");
-    }
-    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
-        #[cfg(not(test))]
-        {
-            let mut params = [0.; 3];
-            let [volume, pan, pitch] = &mut params;
-            crate::units::uck_dispatch::game::sound_params(
-                self.session_owner().expect("unit sound requires a session"),
-                [class, unit, sound],
-                &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
-            );
-            params
-        }
-        #[cfg(test)]
-        panic!("unexpected sound parameters for {class} {unit} {sound}");
     }
 
     fn model_sounds(&self, unit: u64, state: Option<usize>) -> [u64; 2] {
@@ -1448,18 +1393,6 @@ pub trait UcHost {
     }
     fn heal_target(&self, goal: u64) -> u64 {
         crate::combat::goal_heal::ee_combat_heal_target(goal)
-    }
-    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_query::heal_in_range_for(
-                self.session_owner().expect("healing requires a session"),
-                unit,
-                target,
-            )
-        }
-        #[cfg(test)]
-        panic!("unexpected range query on {unit} for {target}");
     }
     fn healing_graphic(&self, unit: u64) -> Option<(Provider, u64, u32)> {
         let (graphic, effects, provider) = crate::units::rec::with_unit_and_class(unit, |world, _, class| {
@@ -1589,9 +1522,85 @@ pub trait UcHost {
     }
 }
 
+/// Visibility and sound queries run against the same session as the unit action.
+pub trait UnitActionHost: UcHost {
+    #[cfg(not(test))]
+    fn action_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
+    fn update_horse_breath(&mut self, unit: u64, state: u32) {
+        #[cfg(not(test))]
+        {
+            let model = crate::units::host_fwd::unit_model_state(self.action_owner(), unit);
+            if model
+                .assets
+                .graphics
+                .part(
+                    model.handle,
+                    state as u8 as usize,
+                    crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
+                )
+                .tag_count
+                .is_none()
+                || !self.cold_enough_for_breath(unit, &model.assets.environment)
+                || !self.seen_by_current(unit)
+            {
+                return;
+            }
+            let graphic_effect = model
+                .assets
+                .graphic_effects
+                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
+                as u64;
+            self.create_effect_at(
+                model.assets.effects,
+                EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from: unit, to: unit } },
+            );
+        }
+        #[cfg(test)]
+        panic!("unexpected horse breath {unit} {state}")
+    }
+    fn seen_by_current(&mut self, unit: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::combat::cg_query::seen_by_current(self.action_owner(), unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected visibility query on unit {unit}");
+    }
+    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
+        #[cfg(not(test))]
+        {
+            let mut params = [0.; 3];
+            let [volume, pan, pitch] = &mut params;
+            crate::units::uck_dispatch::game::sound_params(
+                self.action_owner(),
+                [class, unit, sound],
+                &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
+            );
+            params
+        }
+        #[cfg(test)]
+        panic!("unexpected sound parameters for {class} {unit} {sound}");
+    }
+    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::combat::cg_query::heal_in_range_for(self.action_owner(), unit, target)
+        }
+        #[cfg(test)]
+        panic!("unexpected range query on {unit} for {target}");
+    }
+}
+
+#[cfg(not(test))]
+impl UnitActionHost for game::SessionGame<'_> {
+    fn action_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.records.owner
+    }
+}
+
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
-pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     let goal = h.current_goal(unit);
     let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
     h.drop_unit_path(unit);
@@ -1626,7 +1635,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 pub trait TileSpawn: UcHost {
     fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64;
 }
-pub trait PlacementHost: TileSpawn {
+pub trait PlacementHost: TileSpawn + UnitActionHost {
     fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64;
     fn place_death_class(&mut self, class: u64, unit: u64);
     #[cfg(not(test))]
@@ -1640,7 +1649,7 @@ pub trait PlacementHost: TileSpawn {
     fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4]);
 }
 /// Class updates borrow the same session for physics, effects and camouflage.
-pub trait TickHost: UcHost {
+pub trait TickHost: UnitActionHost {
     #[cfg(not(test))]
     fn fire_shot(&mut self, class: u64, unit: u64);
     #[cfg(test)]
@@ -1739,7 +1748,7 @@ pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `RefreshSound(unit)`: the volume, pan and pitch of the unit's animation sound every third tick (off-screen every
 /// 21st), when the sound playing is its animation's.
-pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let Some((tick, id, audio)) = h.sound_schedule(unit) else {
         return;
     };

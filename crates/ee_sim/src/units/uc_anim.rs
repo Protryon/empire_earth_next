@@ -270,7 +270,7 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
 
 /// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
 /// horse's breath, the frame sounds; the number of frames stepped.
-pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
+pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
     let (input, stream) = h.animation_input(class, unit);
     let i = input.unwrap_or_else(|| animation_fields(h, class, unit));
     let o = animate_clock(&i);
@@ -451,7 +451,7 @@ impl RippleStep {
 }
 
 /// The interval between ripples shrinks as a unit approaches its maximum speed.
-pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn update_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let Some(RippleStep { timer, rate, interval: [min, max], tick }) = h.ripple_step(class, unit) else { return };
     if (timer as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
         if tick != 0 {
@@ -467,7 +467,7 @@ pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 }
 
 /// Only visible units leave ripples, at model tags below the water surface.
-pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn create_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let count = h.ripple_points(unit);
     if count == 0 || !h.seen_by_current(unit) {
         return;

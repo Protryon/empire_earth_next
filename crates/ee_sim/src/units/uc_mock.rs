@@ -403,6 +403,16 @@ impl crate::units::uc_body::TileSpawn for Mock {
         self.new_unit
     }
 }
+impl crate::units::uc_body::UnitActionHost for Mock {
+    fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
+        self.sound_params
+    }
+    fn seen_by_current(&mut self, u: u64) -> bool {
+        self.seen_reads.push((self.log.len(), u));
+        self.visible_to_current
+    }
+}
+
 impl UcHost for Mock {
     fn unit_is_wall(&mut self, _: u64) -> bool {
         self.wall
@@ -444,9 +454,6 @@ impl UcHost for Mock {
         77
     }
 
-    fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
-        self.sound_params
-    }
     fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
         Default::default()
     }
@@ -459,10 +466,6 @@ impl UcHost for Mock {
     }
     fn cinematic(&self) -> bool {
         self.in_cinematic
-    }
-    fn seen_by_current(&mut self, u: u64) -> bool {
-        self.seen_reads.push((self.log.len(), u));
-        self.visible_to_current
     }
     fn has_tile_node(&self, _: u64) -> bool {
         self.on_map

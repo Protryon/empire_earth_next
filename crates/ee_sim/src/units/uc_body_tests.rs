@@ -120,6 +120,18 @@ impl crate::units::uc_body::TileSpawn for Mock {
         8
     }
 }
+impl crate::units::uc_body::UnitActionHost for Mock {
+    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
+        self.queries.push((class, unit, sound));
+        [0.5, 0., 0.]
+    }
+    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+        assert!(self.path_dropped);
+        assert_eq!((unit, target), (1, 9));
+        self.in_range
+    }
+}
+
 impl UcHost for Mock {
     fn animation_input(
         &mut self,
@@ -190,10 +202,6 @@ impl UcHost for Mock {
             7
         }
     }
-    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
-        self.queries.push((class, unit, sound));
-        [0.5, 0., 0.]
-    }
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
         self.adjusted.push((unit, params));
     }
@@ -237,11 +245,6 @@ impl UcHost for Mock {
         } else {
             10
         }
-    }
-    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
-        assert!(self.path_dropped);
-        assert_eq!((unit, target), (1, 9));
-        self.in_range
     }
     fn healing_graphic(&self, _: u64) -> Option<(Provider, u64, u32)> {
         self.graphic.map(|(handle, kind)| (Provider::default(), handle, kind))
