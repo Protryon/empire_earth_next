@@ -126,9 +126,28 @@ when moving the phases into the simulation.
 | Player sweep | Sample player timing after shift processing. The game keeps deferred delivery around the sweep. |
 | Completion | Sample diagnostic end time, flush pending unit changes, then publish completion. |
 
-The drivers temporarily duplicate this sequencing. Do not expand that
-duplication as the next phases migrate. Consolidate each sequence in
-`ee_sim` once its operations can share a borrow. Start with active-list
-transfers. A final holder release can reenter gameplay. End the borrow
-there and resume against the current generation. Use the replay's
-activation, pause and reverse traversal assertions as regression checks.
+The drivers temporarily duplicate this sequencing. Consolidate each
+sequence in `ee_sim` once its operations can share a borrow.
+
+## Resuming after a callback
+
+[Active unit transfers](../../crates/ee_sim/src/app/active.rs) illustrate
+the pattern. A queue cursor owns the remaining IDs. While it holds the
+World, it transfers births, updates membership and adjusts ordinary
+holder counts. If the next release would destroy a unit, the cursor
+returns its handle and generation. The driver releases the borrow,
+checks the generation and runs destruction. The next iteration resolves
+the remaining IDs against the current World.
+
+Queue timing is observable. A tick detaches each queue on first visit.
+A destructor can enqueue a stop while starts are being processed. That
+stop belongs to the current tick. A new start belongs to the next tick.
+Clearing instead takes both pending queues up front. Retain these rules
+when moving destruction itself inside the simulation.
+
+The same distinction applies to [scenario rounds](../../crates/ee_sim/src/scenario/round.rs)
+and [air traffic](../../crates/ee_sim/src/units/atc.rs). Keep cursors and
+owned actions across reentry. Keep references to records inside one
+borrow. For read-only searches such as [A*](../../crates/ee_sim/src/astar/world_view.rs),
+pass a shared World down the entire search and commit any effects at
+the boundary. Avoid a new owner lookup at each visited tile.
