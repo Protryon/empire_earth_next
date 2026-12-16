@@ -293,18 +293,13 @@ pub(crate) fn seax(
                 let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech), iv(1) as i32)
                     .expect("the tree's tech node");
                 let cls_index = crate::tech_tree::objects::nd(node).mUnitClass as usize;
-                let cls = match owner {
-                    Some(owner) => rec::uc_at_in(owner, cls_index),
-                    None => rec::uc_at(cls_index),
-                };
+                let owner = owner.expect("planning editor wall");
+                let cls = rec::uc_at_in(owner, cls_index);
                 let mut walls = SEAX.with(|s| core::mem::take(&mut s.borrow_mut().walls));
-                ee_sim::units::uu_ffi::plan_wall(
-                    fv(0),
-                    fv(1),
-                    fv(2),
-                    fv(3),
-                    cls as u64,
-                    pl as u64,
+                ee_sim::units::uu_ffi::plan_wall_in(
+                    owner,
+                    ([fv(0), fv(1)], [fv(2), fv(3)]),
+                    (cls as u64, pl as u64),
                     ee_sim::units::uu_world::WallPlacement::Complete(&mut |unit| {
                         ee_sim::units::cu_body::game::set_built_with_input(
                             unit,

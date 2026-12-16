@@ -65,6 +65,13 @@ fn held_distance_in(world: &crate::World, unit: u64, other: u64) -> f32 {
     at(held).distance_squared_to(&at(units.get_by_handle(other)))
 }
 
+/// The spatial query for one update, separate from persistence and functor callbacks.
+pub trait ContagionArea {
+    /// `EEContagionHelper::GetUnitsInArea`: the complex units around the complex unit within the radius (none while
+    /// it is carried), into `out` (cleared first by the caller).
+    fn near(&self, unit: u64, radius: f32, out: &mut Vec<u64>);
+}
+
 /// The world a helper works on (module docs). Units, functors, calamities and files are the C++ objects' addresses.
 pub trait ContagionWorld {
     /// The unit's plain members.
@@ -103,9 +110,6 @@ pub trait ContagionWorld {
     fn apply(&mut self, functor: u64, unit: u64, calamity: u64, elapsed: f32);
     /// The functor's `Update`.
     fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32);
-    /// `EEContagionHelper::GetUnitsInArea`: the complex units around the complex unit within the radius (none while
-    /// it is carried), into `out` (cleared first by the caller).
-    fn near(&mut self, unit: u64, radius: f32, out: &mut Vec<u64>);
     /// The functor's `CanInfectType` of the unit's class.
     fn can_infect(&mut self, functor: u64, unit: u64) -> bool;
     /// The unit's immunity effect (area effect 3) shown, if it has one: whether it is immune.
@@ -264,6 +268,7 @@ impl EeContagionHelper {
     /// `Update`: the functor's numbers, the timers and the spread ([`contagion::update`]) over this helper.
     pub fn update<W: ContagionWorld>(
         &mut self,
+        area: &dyn ContagionArea,
         w: &mut W,
         params: &EeContagionParams,
         elapsed: f32,
@@ -274,7 +279,7 @@ impl EeContagionHelper {
             since_update: self.fields.mTimeSinceLastUpdate,
         };
         contagion::update(
-            &mut UpdateHost { helper: self, world: w, random, near: Vec::new(), new: Vec::new() },
+            &mut UpdateHost { area, helper: self, world: w, random, near: Vec::new(), new: Vec::new() },
             &mut state,
             params,
             elapsed,
@@ -300,6 +305,7 @@ impl EeContagionHelper {
 
 /// The helper's update host: `contagion::update`'s ops on the helper, its near and new units.
 struct UpdateHost<'a, W: ContagionWorld> {
+    area: &'a dyn ContagionArea,
     random: &'a ee_base::random::RandomStream,
     helper: &'a mut EeContagionHelper,
     world: &'a mut W,
@@ -339,7 +345,7 @@ impl<W: ContagionWorld> ContagionHost for UpdateHost<'_, W> {
             EeContagionOp::NearUnits => {
                 self.near.clear();
                 let complex = w.unit(h.units[at(c.index)]).complex;
-                w.near(complex, c.x, &mut self.near);
+                self.area.near(complex, c.x, &mut self.near);
                 reply.value = self.near.len() as i32;
             }
             EeContagionOp::NearView => {

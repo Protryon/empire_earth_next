@@ -182,7 +182,7 @@ impl TrHost for ClsGame<'_> {
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32 {
         // EEGetPathLengthTo(unit, tile, 0x10, walls) (its note included)
         let mut at = [tile[0], tile[1]];
-        let length = crate::units::uu_ffi::path_length_to(unit, &mut at, 0x10, walls);
+        let length = crate::units::uu_ffi::path_length_to_in(self.owner, unit, &mut at, 0x10, walls);
         *tile = [at[0], at[1]];
         length
     }
@@ -410,7 +410,7 @@ impl BuildingHost for ClsGame<'_> {
     }
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64> {
         // EEGetUnitsNear (ee_units_uu_units_near's units)
-        crate::units::uu_ffi::units_near(point, radius)
+        crate::units::uu_ffi::units_near_in(self.owner, point, radius)
     }
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         self.queries.enemy(player, other_id)

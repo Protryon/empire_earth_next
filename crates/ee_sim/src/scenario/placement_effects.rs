@@ -378,13 +378,10 @@ mod live {
         let point = &mut run.state.mCreateLocation;
         point.x += 0.5;
         point.y += 0.5;
-        units::uu_ffi::plan_wall(
-            point.x,
-            point.y,
-            point.x,
-            point.y,
-            class,
-            scene.player(player as usize).unwrap_or_default(),
+        units::uu_ffi::plan_wall_in(
+            scene.owner(),
+            ([point.x, point.y], [point.x, point.y]),
+            (class, scene.player(player as usize).unwrap_or_default()),
             units::uu_world::WallPlacement::Complete(&mut finish_building::<G>),
             true,
             &mut run.wall_pieces,

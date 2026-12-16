@@ -1249,8 +1249,8 @@ pub mod game {
         Some(text)
     }
 
-    pub(crate) fn priest_destination(unit: u64, out: &mut [f32; 3]) {
-        helicopter_priest_destination(&mut Game::new(()), unit, out);
+    pub(crate) fn priest_destination(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, out: &mut [f32; 3]) {
+        helicopter_priest_destination(&mut Game::for_owner(owner, ()), unit, out);
     }
 
     pub fn update_tile(unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {

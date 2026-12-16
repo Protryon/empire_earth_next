@@ -888,28 +888,17 @@ impl UcRust for Mock {
         m[2][3] = -1.0;
         self.placement
     }
-    fn dock_ship_placement(
-        &mut self,
-        _point: [f32; 3],
-        _class: u64,
-        _unit: u64,
-        _face: bool,
-        _facing_only: bool,
-        _m: &mut [[f32; 4]; 4],
-    ) -> bool {
-        unreachable!("no body here docks")
-    }
-    fn can_stand_on(&mut self, _tile: [i32; 2], _unit: u64) -> bool {
-        unreachable!("no body here tests standing")
+}
+
+impl crate::units::uc_create::EscapeHost for Mock {
+    fn escape_point(&mut self, _unit: u64) -> Option<[f32; 2]> {
+        self.escape
     }
 }
 
 impl UcCreateRust for Mock {
     fn block_takes(&mut self, _player: u64, _unit_type: i32, _x: i32, _y: i32, _w: i32, _h: i32) -> bool {
         self.takes
-    }
-    fn escape_point(&mut self, _unit: u64) -> Option<[f32; 2]> {
-        self.escape
     }
     fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
         self.tag_reads.push(unit);

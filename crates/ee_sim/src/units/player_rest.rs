@@ -129,12 +129,13 @@ pub trait RestHost {
     fn pg_dereference(&mut self, g: u64);
     /// The building tile and extent, unless its class needs no footprint clearance.
     fn footprint(&mut self, building: u64) -> Option<Footprint>;
-    fn complex_of(&mut self, u: u64) -> u64;
+    /// Resolve the complex unit and check its movement class together. Exclude the building itself.
+    fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64>;
     fn location_z(&mut self, u: u64) -> f32;
     fn mesh_height(&mut self, x: f32, y: f32) -> f32;
     fn move_unit_to(&mut self, unit: u64, point: [f32; 3]);
     /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
-    /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`, `EEIsUnitMovable`
+    /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`
     fn units_in_rectangle(
         &mut self,
         recording: &crate::app::capture::Recording,
@@ -142,7 +143,6 @@ pub trait RestHost {
         units: &mut Vec<u64>,
     );
     fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
-    fn movable(&mut self, unit: u64) -> bool;
     /// the player's `mPlayerID`; the C string at `text`
     fn player_id(&mut self, p: u64) -> u32;
     /// unit `u`'s `mPlayer`
@@ -513,10 +513,7 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, building: u64) {
     let mut tiles = Vec::new();
     h.units_in_rectangle(&footprint.recording, [left, top, right_f, bottom], &mut units);
     for u in units {
-        let unit = h.complex_of(u);
-        if unit == 0 || unit == building || !h.movable(unit) {
-            continue;
-        }
+        let Some(unit) = h.movable_complex(u, building) else { continue };
         let mut moved = false;
         if h.has_waypoints(unit) {
             while h.advance_waypoint(unit) {
@@ -1230,8 +1227,20 @@ pub mod game {
                 })
             })?
         }
-        fn complex_of(&mut self, u: u64) -> u64 {
-            crate::units::rec::complex_handle(u)
+        fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
+            rec::with_unit_and_class(rec::UnitKey::ComplexOf(u), |_, unit, class| {
+                let handle = unit.as_handle();
+                if handle == building {
+                    return None;
+                }
+                let fields = &class.expect("a unit has a class").fields;
+                crate::units::uu_reads::is_unit_movable(
+                    unit.unit.mHitPoints.into(),
+                    fields.mCategory.into(),
+                    fields.mMaxVelocity,
+                )
+                .then_some(handle)
+            })?
         }
         fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
             // Keep the original orientation. Release the read before tile updates.
@@ -1258,9 +1267,6 @@ pub mod game {
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
             let Footprint { x, y, size, .. } = *footprint;
             crate::units::uu_ffi::block_ring(Some(&footprint.recording), 0, x, y, size, size, tiles, false, true);
-        }
-        fn movable(&mut self, u: u64) -> bool {
-            crate::units::uu_ffi::ee_units_uu_is_unit_movable(u) != 0
         }
         fn unit_player(&mut self, u: u64) -> u64 {
             crate::units::player_units::UnitQuery::Unit(u)

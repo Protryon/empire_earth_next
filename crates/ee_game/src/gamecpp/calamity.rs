@@ -1210,6 +1210,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, (helper != 0) as i64, 0.0, 0.0);
             if helper != 0 {
                 crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
+                    r.owner,
                     r.recording,
                     r.random,
                     helper as *mut c_void,

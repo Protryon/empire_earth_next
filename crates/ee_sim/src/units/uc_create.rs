@@ -275,8 +275,6 @@ pub trait UcCreateRust: UcRust {
     /// `ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0)`
     #[allow(clippy::too_many_arguments)]
     fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
-    /// `ee_units_uu_escape_point(unit, &point)`: the point when one is found
-    fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]>;
     fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain>;
 }
 
@@ -905,8 +903,12 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.drop_unit_path(unit);
 }
 
+pub trait EscapeHost: UcHost {
+    fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]>;
+}
+
 /// `FindSafeLocation(unit)`: a computer player's unit sent to an escape point, when one is found.
-pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, unit: u64) {
+pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64) {
     if !h.computer_controlled(unit) {
         return;
     }
@@ -1001,12 +1003,15 @@ pub mod game {
         fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
             crate::units::uu_ffi::ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0) != 0
         }
-        fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]> {
-            let mut point = [0.0f32; 2];
-            crate::units::uu_ffi::escape_point(unit, &mut point).then_some(point)
-        }
         fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain> {
             self.tag_chain_at(unit, index)
+        }
+    }
+
+    impl EscapeHost for crate::units::uc_body::game::SessionGame<'_> {
+        fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]> {
+            let mut point = [0.0f32; 2];
+            crate::units::uu_ffi::escape_point_in(self.records.owner, unit, &mut point).then_some(point)
         }
     }
 

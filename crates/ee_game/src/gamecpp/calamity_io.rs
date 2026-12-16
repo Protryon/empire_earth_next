@@ -222,6 +222,23 @@ pub fn class_run(
 /// run synchronously so capture events and unit reference changes stay ordered.
 pub(crate) struct GameContagion;
 
+impl ContagionArea for crate::sim_world::WorldCell {
+    fn near(&self, unit: u64, radius: f32, out: &mut Vec<u64>) {
+        let Some(at) = self.inspect(std::panic::Location::caller(), |world| {
+            let complex = world.units().get_by_handle(unit)?;
+            if complex.complex.mContainer.is_some() {
+                return None;
+            }
+            let t = complex.physical_model.location;
+            Some(ee_base::math::types::Ge3DPoint::new(t.x(), t.y(), t.z()))
+        }) else {
+            return;
+        };
+        let [bottom, left, right, top] = near_area(at, radius);
+        ee_sim::units::uu_ffi::collect_units_in(self, (left, top, right, bottom), out);
+    }
+}
+
 impl ContagionWorld for GameContagion {
     fn reference(&mut self, unit: u64, on: bool) {
         if on {
@@ -256,14 +273,6 @@ impl ContagionWorld for GameContagion {
     }
     fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32) {
         super::calamity_objects::functor_update(functor as P, elapsed, calamity as P);
-    }
-    fn near(&mut self, unit: u64, radius: f32, out: &mut Vec<u64>) {
-        let at = super::gameops_direct::unit_position(unit as P);
-        if super::records::cx(unit as P).mContainer.is_some() {
-            return;
-        }
-        let [bottom, left, right, top] = near_area(at, radius);
-        ee_sim::units::uu_ffi::collect_units((left, top, right, bottom), out);
     }
     fn can_infect(&mut self, functor: u64, unit: u64) -> bool {
         super::calamity_objects::functor_can_infect(functor as P, unit as P)

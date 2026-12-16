@@ -67,6 +67,22 @@ impl Mock {
 }
 
 impl Production for Mock {
+    fn can_stand_on(&mut self, [x, y]: [i32; 2], _unit: u64) -> bool {
+        self.standable.contains(&(x, y))
+    }
+    fn dock_ship_placement(
+        &mut self,
+        _point: [f32; 3],
+        _class: u64,
+        _unit: u64,
+        _face: bool,
+        facing_only: bool,
+        _m: &mut [[f32; 4]; 4],
+    ) -> bool {
+        self.docks.push(facing_only);
+        self.placed
+    }
+
     fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
         if self.aircraft {
             assert_eq!([m[0][3], m[1][3]], [-10000., -10000.])
@@ -238,21 +254,6 @@ impl UcRust for Mock {
         self.finds.push(*p);
         m[0][3] = 7.0;
         self.placed
-    }
-    fn dock_ship_placement(
-        &mut self,
-        _point: [f32; 3],
-        _class: u64,
-        _unit: u64,
-        _face: bool,
-        facing_only: bool,
-        _m: &mut [[f32; 4]; 4],
-    ) -> bool {
-        self.docks.push(facing_only);
-        self.placed
-    }
-    fn can_stand_on(&mut self, [x, y]: [i32; 2], _unit: u64) -> bool {
-        self.standable.contains(&(x, y))
     }
 }
 
