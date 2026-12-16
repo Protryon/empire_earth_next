@@ -547,6 +547,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(class)));
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.mUnitID = saved;
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         unit.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
         unit.unit.mHitPoints = 0;
         let (id, handle) = world.units_mut().insert(unit, false);
