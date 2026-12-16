@@ -11,13 +11,13 @@
 
 /// cbindgen:ignore
 pub mod bbox;
-pub mod ffi;
 /// cbindgen:ignore
 pub mod hull;
 /// cbindgen:ignore
 pub mod line;
 /// cbindgen:ignore
 pub mod point;
+pub mod quantized;
 /// cbindgen:ignore
 pub mod transform;
 pub mod types;

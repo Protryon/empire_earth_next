@@ -4,9 +4,9 @@
 use super::TerrainField;
 use crate::app::capture_record::Record;
 use crate::world::map_fields::EeUnitsRtsMapFields;
-use ee_base::math::ffi::ee_ge_um_arccos;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
+use ee_base::math::um::um_arccos;
 
 impl crate::world::Map {
     /// Count corners at least 0.4 above the lowest one, ignoring holes in the tile grid.
@@ -148,7 +148,7 @@ pub fn slope(terrain: &TerrainField, t: &GeTransformation, axis: SlopeAxis) -> f
     let d = apply_vector(t, back);
     behind = Ge3DPoint::new(behind.x + d.x, behind.y + d.y, behind.z + d.z);
     let back_ground = ground_point(terrain, &behind);
-    ee_ge_um_arccos((front_ground.z - back_ground.z) * MP_SLOPE_SCALE) - MP_QUARTER_TURN
+    um_arccos((front_ground.z - back_ground.z) * MP_SLOPE_SCALE) - MP_QUARTER_TURN
 }
 fn write_slope(r: &mut Record, axis: SlopeAxis, location: &GeTransformation, result: f32) {
     r.u32(axis as u32);

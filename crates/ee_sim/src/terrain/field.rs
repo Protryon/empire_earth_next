@@ -42,7 +42,7 @@ const COLOUR_PERIOD: u32 = 64;
 
 /// The quantized normal of `v` (`GEVector::GetQuantizedVersion`), the C++'s verify (and NULL) when none.
 fn quantized(v: GeVector) -> Option<&'static GeVector> {
-    let q = ee_base::math::ffi::quantized_vector(v);
+    let q = ee_base::math::quantized::quantized_vector(v);
     if q.is_none() {
         ee_base::error::verify("GE3DPoint.h", 383, "theVector != NULL");
     }

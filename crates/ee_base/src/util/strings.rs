@@ -1,7 +1,7 @@
 //! The game's language strings (data lane round 1): the table `UResourceFile::GetString` reads, generated from
 //! Language.rc by `tools/lang_strings.py` into `language_strings.rs` (it replaced the generated
-//! `LanguageStrings.cpp`). Each string is UTF-8 (decision D6) and ends in a NUL, so the C++ caller takes the pointer
-//! as a C string; an empty rc string is missing, as LoadStringA's 0 was.
+//! `LanguageStrings.cpp`). Each string is UTF-8 (decision D6) and is stored with a closing NUL; an empty rc string is
+//! missing, as LoadStringA's 0 was.
 
 use crate::util::language_strings::{LANGUAGE, STRINGS};
 
@@ -11,19 +11,11 @@ pub fn resource_string(id: u16) -> Option<&'static str> {
 }
 
 /// The strings' Windows LANGID, or 0 when the table is empty (the caller then asks the system).
-pub fn ee_util_resource_strings_language() -> u16 {
+pub fn resource_strings_language() -> u16 {
     if STRINGS.is_empty() {
         0
     } else {
         LANGUAGE
-    }
-}
-
-/// String `id` as a NUL-terminated UTF-8 C string that lives for the whole run, or null when it is missing.
-pub fn ee_util_resource_string(id: u16) -> *const u8 {
-    match STRINGS.binary_search_by_key(&id, |&(key, _)| key) {
-        Ok(i) => STRINGS[i].1.as_ptr(),
-        Err(_) => core::ptr::null(),
     }
 }
 
@@ -82,9 +74,7 @@ mod tests {
         assert_eq!(resource_string(8556), Some("The player\u{2019}s current game status"));
         assert_eq!(resource_string(7), None);
         assert_eq!(resource_string(u16::MAX), None);
-        assert!(ee_util_resource_string(7).is_null());
-        assert!(!ee_util_resource_string(1).is_null());
         assert_eq!(resource_string(1), Some("Arial"));
-        assert_eq!(ee_util_resource_strings_language(), 0x409);
+        assert_eq!(resource_strings_language(), 0x409);
     }
 }

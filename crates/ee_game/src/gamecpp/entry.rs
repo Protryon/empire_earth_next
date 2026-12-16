@@ -507,7 +507,7 @@ struct ResourceFileObj {
 
 /// Allocates and installs the global `gResource` (`ResourceFileObj`) for `instance`.
 fn new_resource(instance: *mut std::ffi::c_void) -> i64 {
-    let lang = ee_base::util::strings::ee_util_resource_strings_language();
+    let lang = ee_base::util::strings::resource_strings_language();
     let lang = if lang != 0 { lang } else { ee_base::util::system::os_language() };
     let ptr = Box::into_raw(Box::new(ResourceFileObj { module: instance, language: lang, owns_module: false })).cast();
     super::globals::set!(gResource, ptr);
