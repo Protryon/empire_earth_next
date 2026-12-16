@@ -6,20 +6,30 @@ use crate::ids::{BehaviorId, HerdHandle, PatrolGroupId};
 use crate::save_versions::LoadSource;
 use crate::units::obj_fields::{doppelganger_id, EeUnitsComplexDopFields};
 use crate::units::rec;
-use crate::units::waypoints::EeUnitsWaypoint;
+use crate::units::waypoints::EeUnitsWaypoints;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Unit;
 use crate::World;
 use ee_base::math::types::GeTransformation;
 
+/// Completed entries from the first four variable-length sections.
+/// The counts start independent reads, so a short section can be followed
+/// by a successful one. Install the prefixes together before any callback.
+#[derive(Default)]
+pub(super) struct SavedOrders {
+    pub behavior: Option<BehaviorId>,
+    pub build: Vec<EeUnitsProductionEntry>,
+    pub citizens: Vec<u32>,
+    pub cargo: Vec<u32>,
+    pub waypoints: EeUnitsWaypoints,
+}
+
 pub(super) enum UnitEdit {
     SavedLink(crate::units::unit_load::Link, u32),
     Location(GeTransformation),
     Scale(f32),
-    ClearWaypoints,
-    PushWaypoint(EeUnitsWaypoint),
-    BuildQueue(Vec<EeUnitsProductionEntry>),
+    Orders(SavedOrders),
     ClearCitizens,
     ClearCargo,
     RestoreCargo(Vec<Option<crate::ids::UnitId>>),
@@ -38,12 +48,9 @@ pub(super) enum UnitEdit {
     AreaEffects(u32),
     RottingTime(i32),
     Resource(i32),
-    PushCitizen(u32),
-    PushBuild(EeUnitsProductionEntry),
     ResizeHeld(usize),
     Held(usize, u32),
     Variable(usize, i32),
-    PushCargo(u32),
     ClearLastAttacker,
     ClearOwner,
 }
@@ -55,17 +62,21 @@ impl UnitEdit {
             Self::SavedLink(link, id) => link.save_id(u, id),
             Self::Location(t) => u.physical_model.location = t,
             Self::Scale(v) => u.physical_model.scale = v,
-            Self::ClearWaypoints => {
-                if let Some(ws) = u.waypoints.as_deref_mut() {
-                    ws.clear();
+            Self::Orders(orders) => {
+                x.mBehavior = orders.behavior;
+                x.mBuildQueue = orders.build;
+                x.mCitizenBuildQueue.clear();
+                x.mCitizenBuildQueue.resize(orders.citizens.len(), None);
+                x.mCargo.clear();
+                if u.pending_load_refs.is_some() || !orders.citizens.is_empty() || !orders.cargo.is_empty() {
+                    let pending = u.pending_load_refs_mut();
+                    pending.citizen_build_queue = orders.citizens;
+                    pending.cargo = orders.cargo;
+                }
+                if let Some(waypoints) = u.waypoints.as_deref_mut() {
+                    *waypoints = orders.waypoints;
                 }
             }
-            Self::PushWaypoint(point) => {
-                if let Some(ws) = u.waypoints.as_deref_mut() {
-                    ws.push_back(point);
-                }
-            }
-            Self::BuildQueue(queue) => x.mBuildQueue = queue,
             Self::ClearCitizens => {
                 x.mCitizenBuildQueue.clear();
                 if let Some(p) = u.pending_load_refs.as_deref_mut() {
@@ -101,18 +112,12 @@ impl UnitEdit {
             Self::AreaEffects(v) => x.mNumAreaEffects = v,
             Self::RottingTime(v) => x.mRottingAwayTime = v,
             Self::Resource(v) => u.unit.mResourceAmount = v,
-            Self::PushCitizen(id) => {
-                x.mCitizenBuildQueue.push(None);
-                u.pending_load_refs_mut().citizen_build_queue.push(id);
-            }
-            Self::PushBuild(entry) => x.mBuildQueue.push(entry),
             Self::ResizeHeld(n) => {
                 x.mHeldUnits.resize(n, None);
                 u.pending_load_refs_mut().held_units.resize(n, 0);
             }
             Self::Held(i, id) => u.pending_load_refs_mut().held_units[i] = id,
             Self::Variable(i, value) => x.mUnitVariables[i] = value,
-            Self::PushCargo(id) => u.pending_load_refs_mut().cargo.push(id),
             Self::ClearLastAttacker => x.mLastAttacker = None,
             Self::ClearOwner => x.mOwner = None,
         }
@@ -501,7 +506,9 @@ mod tests {
         let mut unit = Unit::new(true);
         unit.complex.mUnitVariables = vec![0; 2];
         let entry = EeUnitsProductionEntry { mTechnology: 42, mFlag: -1 };
-        for edit in [PushCitizen(91), PushCargo(45), ResizeHeld(2), Held(1, 23), Variable(1, -42), PushBuild(entry)] {
+        Orders(SavedOrders { build: vec![entry], citizens: vec![91], cargo: vec![45], ..Default::default() })
+            .apply(&mut unit);
+        for edit in [ResizeHeld(2), Held(1, 23), Variable(1, -42)] {
             edit.apply(&mut unit);
         }
         let pending = unit.pending_load_refs().unwrap();
@@ -512,16 +519,17 @@ mod tests {
         assert_eq!(unit.complex.mCitizenBuildQueue, [None]);
         assert_eq!(unit.complex.mUnitVariables, [0, -42]);
         assert_eq!(unit.complex.mBuildQueue, [entry]);
-        for edit in [ClearCitizens, ClearCargo, BuildQueue(Vec::new()), EraseHeld(0)] {
+        for edit in [ClearCitizens, ClearCargo, EraseHeld(0)] {
             edit.apply(&mut unit);
         }
         assert!(unit.complex.mCitizenBuildQueue.is_empty());
         let pending = unit.pending_load_refs().unwrap();
         assert!(pending.citizen_build_queue.is_empty() && pending.cargo.is_empty());
         assert_eq!(unit.complex.mHeldUnits, [None]);
-        RestoreCargo(vec![None]).apply(&mut unit);
+        Orders(SavedOrders::default()).apply(&mut unit);
         assert!(unit.complex.mBuildQueue.is_empty());
-        BuildQueue(vec![entry]).apply(&mut unit);
+        Orders(SavedOrders { build: vec![entry], ..Default::default() }).apply(&mut unit);
+        RestoreCargo(vec![None]).apply(&mut unit);
         assert_eq!(unit.complex.mBuildQueue, [entry]);
         assert_eq!(unit.complex.mCargo, [None]);
     }
@@ -676,13 +684,19 @@ mod tests {
         t.m[1][3] = -4.0;
         Location(t).apply(&mut u);
         Scale(1.25).apply(&mut u);
-        let point = EeUnitsWaypoint { distance: 5.0, ..Default::default() };
-        PushWaypoint(point).apply(&mut u);
+        let route = || {
+            let mut orders = SavedOrders::default();
+            orders
+                .waypoints
+                .push_back(crate::units::waypoints::EeUnitsWaypoint { distance: 5.0, ..Default::default() });
+            Orders(orders)
+        };
+        route().apply(&mut u);
         assert!(u.waypoints.is_none());
         u.waypoints = Some(Box::default());
-        PushWaypoint(point).apply(&mut u);
+        route().apply(&mut u);
         assert_eq!(u.waypoints.as_ref().unwrap().front().unwrap().distance, 5.0);
-        ClearWaypoints.apply(&mut u);
+        Orders(SavedOrders::default()).apply(&mut u);
         assert!(u.waypoints.as_ref().unwrap().is_empty());
         assert_eq!(u.physical_model.location.m[1][3], -4.0);
         assert_eq!(u.physical_model.scale, 1.25);

@@ -82,7 +82,7 @@ impl Loader for File {
     fn release_owner(&mut self) {
         self.update(|u| u.complex.mOwner = None)
     }
-    fn waypoints(&mut self) -> i32 {
+    fn waypoints(&mut self, _: &mut crate::units::waypoints::EeUnitsWaypoints) -> i32 {
         self.sections.push("waypoints");
         0
     }

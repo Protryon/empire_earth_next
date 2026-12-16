@@ -21,8 +21,8 @@ fn read_float(h: &mut (impl SaveIo + ?Sized), mut v: f32) -> (i32, f32) {
 }
 /// The build queue: a `long` count, then (`long` technology, `unsigned long` flag from 0xf8 on, else 0); each
 /// entry pushed when its reads succeed. The result.
-pub(super) fn build_queue<H: Restore + ?Sized>(h: &mut H, minor: u32) -> i32 {
-    h.edit(UnitEdit::BuildQueue(Vec::new()));
+pub(super) fn build_queue<H: SaveIo + ?Sized>(h: &mut H, minor: u32) -> (i32, Vec<EeUnitsProductionEntry>) {
+    let mut entries = Vec::new();
     let mut count = 0;
     let mut r = h.read_long(&mut count);
     let (mut tech, mut flag) = (0, 0);
@@ -35,26 +35,26 @@ pub(super) fn build_queue<H: Restore + ?Sized>(h: &mut H, minor: u32) -> i32 {
             r = h.read_ulong(&mut flag);
         }
         if r == 0 {
-            h.edit(UnitEdit::PushBuild(EeUnitsProductionEntry { mTechnology: tech, mFlag: flag as i32 }));
+            entries.push(EeUnitsProductionEntry { mTechnology: tech, mFlag: flag as i32 });
         }
     }
-    r
+    (r, entries)
 }
 
 /// The citizen queue or the cargo (`clear`, `push`): a `long` count, then the `unsigned long` ids read into the
 /// original's `theValue` (`value`, carried in and out). The result.
-pub(super) fn ids<H: Restore + ?Sized>(h: &mut H, clear: UnitEdit, push: fn(u32) -> UnitEdit, value: &mut i64) -> i32 {
-    h.edit(clear);
+pub(super) fn ids<H: SaveIo + ?Sized>(h: &mut H, value: &mut i64) -> (i32, Vec<u32>) {
+    let mut ids = Vec::new();
     let (mut r, count) = signed(h, 0);
     let mut j = 0i64;
     while j < count && r == 0 {
         (r, *value) = unsigned(h, *value);
         if r == 0 {
-            h.edit(push(*value as u32));
+            ids.push(*value as u32);
         }
         j += 1;
     }
-    r
+    (r, ids)
 }
 
 /// The held units: a `long` count (the vector resized to it), then the ids into `theValue`; a failed read with

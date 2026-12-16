@@ -215,7 +215,7 @@ pub(super) trait Loader: Restore {
     fn restore_pose(&mut self, pose: SavedPose);
     fn release_attacker(&mut self);
     fn release_owner(&mut self);
-    fn waypoints(&mut self) -> i32;
+    fn waypoints(&mut self, points: &mut super::waypoints::EeUnitsWaypoints) -> i32;
     fn goal_queues(&mut self) -> i32;
     fn projectile_start(&mut self, value: &mut Ge3DPoint) -> i32;
     fn location(&mut self) -> i32;
@@ -596,14 +596,20 @@ fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     initial_behavior: Option<crate::ids::BehaviorId>,
 ) -> i32 {
     put!(cx, mInitialContactHeading, EE_UNITS_UNSET_HEADING);
-    rd.host.edit(UnitEdit::Behavior(initial_behavior));
-    // each section's count read starts a new result: the build queue's, the citizen queue's and the cargo's errors
-    // are not tested
+    // Each count starts a fresh result, including after a short section.
     use crate::units::dop_load as dl;
-    dl::build_queue(rd.host, rd.minor);
-    dl::ids(rd.host, UnitEdit::ClearCitizens, UnitEdit::PushCitizen, &mut rd.value);
-    dl::ids(rd.host, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut rd.value);
-    let mut r = rd.host.waypoints();
+    let (_, build) = dl::build_queue(rd.host, rd.minor);
+    let (_, citizens) = dl::ids(rd.host, &mut rd.value);
+    let (_, cargo) = dl::ids(rd.host, &mut rd.value);
+    let mut waypoints = super::waypoints::EeUnitsWaypoints::default();
+    let mut r = rd.host.waypoints(&mut waypoints);
+    rd.host.edit(UnitEdit::Orders(super::dop_records::SavedOrders {
+        behavior: initial_behavior,
+        build,
+        citizens,
+        cargo,
+        waypoints,
+    }));
     if r != 0 {
         return r;
     }

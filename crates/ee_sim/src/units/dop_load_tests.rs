@@ -25,7 +25,9 @@ impl SaveIo for File {
             Primitive::ReadU32(v) => {
                 self.reads.push('u');
                 if let Some(inner) = self.nested.as_deref_mut() {
-                    assert_eq!(build_queue(inner, 0xf8), 0);
+                    let (status, queue) = build_queue(inner, 0xf8);
+                    assert_eq!(status, 0);
+                    inner.unit().complex.mBuildQueue = queue;
                 }
                 self.data.pop_front().map(|x| *v = x as u32)
             }
@@ -48,31 +50,31 @@ fn build_flags_are_local_to_each_load_and_absent_before_0xf8() {
         nested: Some(Box::new(File { data: [1, 33, 7].into(), ..Default::default() })),
         ..Default::default()
     };
-    assert_eq!(build_queue(&mut f, 0xf8), 0);
     let entry = |tech, flag| EeUnitsProductionEntry { mTechnology: tech, mFlag: flag };
-    assert_eq!(f.unit().complex.mBuildQueue, [entry(44, -1)]);
+    assert_eq!(build_queue(&mut f, 0xf8), (0, vec![entry(44, -1)]));
     assert_eq!(f.nested.as_mut().unwrap().unit().complex.mBuildQueue, [entry(33, 7)]);
     assert_eq!(f.reads, ['i', 'i', 'u']);
     f.data = [2, 10, 11].into();
-    assert_eq!(build_queue(&mut f, 0xf7), 0);
-    assert_eq!(f.unit().complex.mBuildQueue, [entry(10, 0), entry(11, 0)]);
+    assert_eq!(build_queue(&mut f, 0xf7), (0, vec![entry(10, 0), entry(11, 0)]));
     f.nested = None;
     f.data = [3, 10].into();
-    assert_eq!(build_queue(&mut f, 0xf8), 1);
-    assert!(f.unit().complex.mBuildQueue.is_empty());
+    assert_eq!(build_queue(&mut f, 0xf8), (1, vec![]));
+    f.data = [2, 42, 3, 5].into();
+    assert_eq!(build_queue(&mut f, 0xf8), (1, vec![entry(42, 3)]));
 }
 
 #[test]
 fn the_id_lists_carry_the_value_through() {
     let mut f = File { data: [2, 7, 8].into(), ..Default::default() };
     let mut value = 99;
-    assert_eq!(ids(&mut f, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut value), 0);
+    assert_eq!(ids(&mut f, &mut value), (0, vec![7, 8]));
     assert_eq!(value, 8);
-    assert_eq!(f.unit().pending_load_refs().unwrap().cargo, [7, 8]);
     f.data = [2].into();
-    assert_eq!(ids(&mut f, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut value), 1);
+    assert_eq!(ids(&mut f, &mut value), (1, vec![]));
     assert_eq!(value, 8);
-    assert!(f.unit().pending_load_refs().unwrap().cargo.is_empty());
+    f.data = [2, 12].into();
+    assert_eq!(ids(&mut f, &mut value), (1, vec![12]));
+    assert_eq!(value, 12);
 }
 
 #[test]

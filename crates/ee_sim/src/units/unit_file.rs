@@ -307,8 +307,7 @@ impl Loader for Context<'_> {
         }
         r
     }
-    fn waypoints(&mut self) -> i32 {
-        self.edit(UnitEdit::ClearWaypoints);
+    fn waypoints(&mut self, points: &mut super::waypoints::EeUnitsWaypoints) -> i32 {
         let mut n = 0;
         let mut r = self.read_long(&mut n);
         for _ in 0..n {
@@ -329,7 +328,7 @@ impl Loader for Context<'_> {
                 r = self.read_float(&mut waypoint.start_distance);
             }
             if r == 0 {
-                self.edit(UnitEdit::PushWaypoint(waypoint));
+                points.push_back(waypoint);
             }
         }
         r
