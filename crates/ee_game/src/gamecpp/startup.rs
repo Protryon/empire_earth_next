@@ -203,7 +203,6 @@ fn window_rect(origin: &[f32; 2], end: &[f32; 2]) -> GeRectangle {
     GeRectangle { bottom: end[1], left: origin[0], right: end[0], top: origin[1] }
 }
 
-
 // the shutdown routines whose argument is not read (EEGraphicsShutdown)
 fn graphics_shutdown(_shutdown: bool) {
     ee_gamecpp_startup_graphics_shutdown();
