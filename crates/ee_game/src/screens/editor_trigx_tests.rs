@@ -305,7 +305,9 @@ fn the_object_fields_by_kind() {
     assert_eq!(fake.seen[1].i[..2], [EE_SCREENS_SEOB_F_PARENT, -1]);
     assert_eq!(fake.seen[1].p0, handle(EE_SCREENS_SEETX_OBJECT));
     // the flags and numbers: in the object's record in the scenario store, by its id
-    let oid = ee_sim::scenario::store::new_element(owner, ee_sim::scenario::lists::ScenarioElementKind::Objects);
+    let oid = owner.update(std::panic::Location::caller(), |world| {
+        world.scenario_mut().new_element(ee_sim::scenario::lists::ScenarioElementKind::Objects)
+    });
     let mut fake = Fake::new(&[]);
     fake.object = Some(oid.to_raw() as usize);
     {
@@ -336,7 +338,7 @@ fn the_object_fields_by_kind() {
     // the fields go through the store alone: no statement but the object's lookup
     assert!(fake.ops().iter().all(|&op| op == EE_SCREENS_SEETX_OBJECT));
     // an object gone from the store reads 0 and takes no write (never a dereference of its id)
-    ee_sim::scenario::store::remove_element(owner, oid);
+    owner.update(std::panic::Location::caller(), |world| world.scenario_mut().remove_element(oid));
     {
         let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
         let set = seob(

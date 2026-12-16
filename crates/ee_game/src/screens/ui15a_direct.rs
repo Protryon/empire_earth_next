@@ -1150,27 +1150,25 @@ pub(crate) fn gate_preview_at_mouse(rec: &FormCallHead, direction: EeScreensShim
     );
 }
 
-pub(crate) fn mf_info_has_button(call: &FormCallHead) -> bool {
-    call.owner
-        .or(call.scope.owner)
-        .and_then(|owner| ee_sim::scenario::store::dialog_portrait(owner, call.o.mMessage))
-        .is_some()
+fn dialog_portrait(call: &FormCallHead) -> Option<ee_sim::world::unit_class_fields::ButtonHandle> {
+    let owner = call.owner.or(call.scope.owner)?;
+    let kind = call.o.mMessage.as_ref().map_or(0, |m| m.mFields.mUnitType);
+    owner.inspect(std::panic::Location::caller(), |w| ee_sim::scenario::store::dialog_portrait_in(w, kind))
 }
 
-/// Recheck the message after any intervening UI action.
+pub(crate) fn mf_info_has_button(call: &FormCallHead) -> bool {
+    dialog_portrait(call).is_some()
+}
+
+/// Recheck the player's upgrade after any intervening UI action.
 pub(crate) fn mf_info_portrait_id(call: &FormCallHead) -> i64 {
-    call.owner
-        .or(call.scope.owner)
-        .and_then(|owner| ee_sim::scenario::store::dialog_portrait(owner, call.o.mMessage))
-        .map_or(-1, |button| crate::screens::uit_direct::mg_object_id(button.raw()))
+    dialog_portrait(call).map_or(-1, |button| crate::screens::uit_direct::mg_object_id(button.raw()))
 }
 
 pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {
     let mut joined = Vec::from(&b"Sounds\\"[..]);
-    if let Some(sound) = call.o.mMessage.and_then(|id| {
-        ee_sim::scenario::store::with_message(call.owner.or(call.scope.owner)?, id, |m| m.mSound.bytes_vec())
-    }) {
-        joined.extend_from_slice(&sound);
+    if let Some(dialog) = &call.o.mMessage {
+        joined.extend_from_slice(dialog.mSound.bytes());
     }
     (*sample.0, *length.0) = startup::load_sound(&joined, true);
 }
@@ -1764,7 +1762,7 @@ pub(crate) fn uim_verify(line: u32) {
 pub(crate) fn uim_show_information(main: usize, info: usize) {
     super::ui14a_direct::with_form_args(
         ptr::<c_void>(main as usize),
-        |fc| fc.mMessage = ee_sim::ids::ScenarioMessageId::from_raw(info as u64),
+        |fc| fc.mMessage = super::ui_objects::ui().and_then(|ui| ui.dialog(info)),
         crate::screens::main_form_ffi::ee_screens_main_form_show_information,
     );
 }

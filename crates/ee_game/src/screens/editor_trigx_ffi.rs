@@ -257,12 +257,16 @@ fn scenario(
         EE_SCREENS_SETRX_SET_CONDITION_OPERATOR | EE_SCREENS_SETRX_SET_EFFECT_OPERATOR => {
             let k =
                 if op == EE_SCREENS_SETRX_SET_EFFECT_OPERATOR { TriggerList::Effects } else { TriggerList::Conditions };
-            store::edit_trigger(owner, eid(), |mut entries| entries.set_operator(k, i[0] as u32 as usize, i[1]));
+            owner.update(std::panic::Location::caller(), |world| {
+                world.scenario_mut().trigger_entries(eid()).set_operator(k, i[0] as u32 as usize, i[1])
+            });
             0
         }
         EE_SCREENS_SETRX_DELETE_CONDITION | EE_SCREENS_SETRX_DELETE_EFFECT => {
             let k = if op == EE_SCREENS_SETRX_DELETE_EFFECT { TriggerList::Effects } else { TriggerList::Conditions };
-            store::edit_trigger(owner, eid(), |mut entries| entries.delete(k, i[0] as u32 as usize));
+            owner.update(std::panic::Location::caller(), |world| {
+                world.scenario_mut().trigger_entries(eid()).delete(k, i[0] as u32 as usize)
+            });
             0
         }
         EE_SCREENS_SETRX_CONDITION_IS_OBJECT => store::current_lists(owner, |lists| {
@@ -293,13 +297,15 @@ fn scenario(
             0
         }
         EE_SCREENS_SETRX_SET_CONDITION => {
-            store::edit_trigger(owner, eid(), |mut entries| {
+            owner.update(std::panic::Location::caller(), |world| {
+                let mut entries = world.scenario_mut().trigger_entries(eid());
                 entries.set_condition(i[0] as u32 as usize, i[1] != 0, i[2] as u32)
             });
             0
         }
         EE_SCREENS_SETRX_SET_EFFECT => {
-            store::edit_trigger(owner, eid(), |mut entries| {
+            owner.update(std::panic::Location::caller(), |world| {
+                let mut entries = world.scenario_mut().trigger_entries(eid());
                 entries.set_effect(i[0] as u32 as usize, i[1] as u32, i[2] as u32)
             });
             0
@@ -485,10 +491,12 @@ mod record_tests {
     #[test]
     fn record_statements_read_the_trigger_entries() {
         let owner = crate::sim_world::cell();
-        let trigger = store::new_element(owner, ScenarioElementKind::Triggers);
-        store::edit_trigger(owner, trigger, |mut entries| {
+        let trigger = owner.update(std::panic::Location::caller(), |world| {
+            let trigger = world.scenario_mut().new_element(ScenarioElementKind::Triggers);
+            let mut entries = world.scenario_mut().trigger_entries(trigger);
             entries.set_condition(0, true, 0);
             entries.set_effect(0, 0xffff_fffe, 0);
+            trigger
         });
         let (w, e) = store::with_trigger(owner, trigger, |t| (t.mConditions.items[0], t.mEffects.items[0])).unwrap();
         assert_eq!(record(owner, EE_SCREENS_SETRX_CONDITION_NOT, [w.to_raw() as usize, 0, 0]), Some(1));
@@ -497,7 +505,7 @@ mod record_tests {
             Some(-2),
             "(int32_t) of the delay"
         );
-        store::remove_element(owner, trigger);
+        owner.update(std::panic::Location::caller(), |world| world.scenario_mut().remove_element(trigger));
         assert_eq!(record(owner, u32::MAX, [0; 3]), None);
     }
 }

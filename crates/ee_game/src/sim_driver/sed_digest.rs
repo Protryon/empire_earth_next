@@ -506,17 +506,18 @@ pub fn scenario_list_step(owner: &crate::sim_world::WorldCell, w: &[String], out
         let objects = sm_list(owner, ScenarioElementKind::Objects);
         let (nt, nc, ne) = (triggers.len() as u32, conditions.len() as u32, effects.len() as u32);
         let (no, na) = (objects.len() as u32, sm_list(owner, ScenarioElementKind::Areas).len() as u32);
-        for (j, &t) in triggers.iter().enumerate() {
-            let j = j as u32;
-            ee_sim::scenario::store::edit_trigger(owner, trigger_id(t), |mut entries| {
+        owner.update(std::panic::Location::caller(), |world| {
+            for (j, &t) in triggers.iter().enumerate() {
+                let j = j as u32;
+                let mut entries = world.scenario_mut().trigger_entries(trigger_id(t));
                 entries.set_condition(0, false, ((j + 1) % nc) as u32);
                 entries.set_operator(TriggerList::Conditions, 0, 1);
                 entries.set_condition(1, true, ((j + 2) % nc) as u32);
                 entries.set_effect(0, 0, ((j + 1) % ne) as u32);
                 entries.set_operator(TriggerList::Effects, 0, 1);
                 entries.set_effect(1, 5, ((j + 2) % ne) as u32);
-            });
-        }
+            }
+        });
         for (j, &c) in conditions.iter().enumerate() {
             let j = j as u32;
             with_condition_fields(owner, c, |f| {
@@ -1730,7 +1731,8 @@ pub fn trigger_report(owner: &crate::sim_world::WorldCell, setup: bool, out: &mu
         h(owner, O::TriggerSetConditionDuration, t, &[7]);
         x::hs(owner, O::TriggerSetName, t, "Report One");
         x::hs(owner, O::TriggerSetText, t, "A described trigger");
-        ee_sim::scenario::store::edit_trigger(owner, trigger_id(t), |mut entries| {
+        owner.update(std::panic::Location::caller(), |world| {
+            let mut entries = world.scenario_mut().trigger_entries(trigger_id(t));
             entries.set_condition(0, true, 1);
             entries.set_operator(TriggerList::Conditions, 0, 2);
             entries.set_condition(1, false, conditions.len() as u32 + 3);
@@ -1745,7 +1747,9 @@ pub fn trigger_report(owner: &crate::sim_world::WorldCell, setup: bool, out: &mu
         with_effect_fields(owner, effects[2], |f| f.mType = 0); // kSMEffectNone
         let u = triggers[1];
         h(owner, O::TriggerSetIsLooping, u, &[1]);
-        ee_sim::scenario::store::edit_trigger(owner, trigger_id(u), |mut entries| entries.set_effect(0, 0, 2));
+        owner.update(std::panic::Location::caller(), |world| {
+            world.scenario_mut().trigger_entries(trigger_id(u)).set_effect(0, 0, 2)
+        });
         let objects = sm_list(owner, ScenarioElementKind::Objects);
         if objects.len() >= 4 && sm_list(owner, ScenarioElementKind::Areas).len() >= 4 {
             h(owner, O::EffectPushObject, effects[1], &[1]);

@@ -451,7 +451,8 @@ mod tests {
 
     impl Drop for Log {
         fn drop(&mut self) {
-            ee_sim::scenario::store::remove_element(crate::sim_world::cell(), self.effect);
+            crate::sim_world::cell()
+                .update(std::panic::Location::caller(), |world| world.scenario_mut().remove_element(self.effect));
         }
     }
 
@@ -476,12 +477,12 @@ mod tests {
     }
 
     fn log(ty: u32) -> Log {
-        let effect = ee_sim::scenario::store::new_element(
-            crate::sim_world::cell(),
-            ee_sim::scenario::lists::ScenarioElementKind::Effects,
-        );
-        ee_sim::scenario::store::with_effect_mut(crate::sim_world::cell(), effect, |e| {
-            e.mFields = EeScenarioEffectFields { mType: ty as u32, ..Default::default() };
+        let effect = crate::sim_world::cell().update(std::panic::Location::caller(), |world| {
+            let store = world.scenario_mut();
+            let effect = store.new_element(ee_sim::scenario::lists::ScenarioElementKind::Effects);
+            let e = store.element_mut(effect).unwrap().as_effect_mut().unwrap();
+            e.mFields = EeScenarioEffectFields { mType: ty, ..Default::default() };
+            effect
         });
         Log { ops: Vec::new(), effect }
     }

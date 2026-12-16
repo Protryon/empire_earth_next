@@ -328,18 +328,6 @@ impl Default for EESMDialogMessage {
     }
 }
 
-/// Clones `m` into [`crate::scenario::store`] (the UI's posted copy, freed by [`ee_scenario_message_free`]).
-pub fn ee_scenario_message_clone(owner: &dyn crate::world::game_hooks::GameWorld, m: &EESMDialogMessage) -> u64 {
-    crate::scenario::store::clone_message(owner, m).to_raw()
-}
-
-/// Frees a message [`ee_scenario_message_clone`] stored in [`crate::scenario::store`] (0: nothing).
-pub fn ee_scenario_message_free(owner: &dyn crate::world::game_hooks::GameWorld, m: usize) {
-    if let Some(id) = crate::ids::ScenarioMessageId::from_raw(m as u64) {
-        crate::scenario::store::remove_message(owner, id);
-    }
-}
-
 /// The manager's dialog messages (`std::vector<EESMDialogMessage>` until scenario/RTS round 4), by value: a
 /// Rust-owned array (zeroed by the manager's constructor, freed by [`ee_scenario_messages_free`]).
 #[derive(Debug)]

@@ -7,6 +7,7 @@
 use super::dialog::request::Answer;
 use core::ffi::c_void;
 use ee_base::ts::{Event, MessageThread};
+use ee_sim::scenario::elements::EESMDialogMessage;
 use ee_sim::world::ui_posts::UiPosts;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -64,6 +65,7 @@ pub struct EeScreensUserInterfaceFields {
     pub(crate) posts: Arc<UiPosts>,
     // The queue carries a scalar key. Abandoned replies drop with the UI.
     answers: Mutex<std::collections::BTreeMap<usize, Answer>>,
+    dialogs: Mutex<std::collections::BTreeMap<usize, Arc<EESMDialogMessage>>>,
     events: Mutex<std::collections::BTreeMap<usize, Arc<super::game_event::Record>>>,
     /// Script names are immutable for the lifetime of this UI and shared
     /// by its game setup, editor, and multiplayer screens.
@@ -83,7 +85,29 @@ impl Default for EeScreensUserInterfaceFields {
     }
 }
 
+/// A queued message must never alias an entry on a replacement UI.
+fn dialog_key() -> usize {
+    use std::sync::atomic::AtomicUsize;
+    static NEXT: AtomicUsize = AtomicUsize::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 impl EeScreensUserInterfaceFields {
+    fn queue_dialog(&self, dialog: EESMDialogMessage) -> usize {
+        let key = dialog_key();
+        let old = self.dialogs.lock().unwrap().insert(key, Arc::new(dialog));
+        assert!(old.is_none());
+        key
+    }
+
+    pub(super) fn dialog(&self, key: usize) -> Option<Arc<EESMDialogMessage>> {
+        self.dialogs.lock().unwrap().get(&key).cloned()
+    }
+
+    pub(super) fn release_dialog(&self, key: usize) {
+        self.dialogs.lock().unwrap().remove(&key);
+    }
+
     /// Each post owns an independent reference until dispatch or UI shutdown.
     pub(crate) fn queue_event(&self, handle: usize) -> Option<usize> {
         use std::sync::atomic::AtomicUsize;
@@ -100,10 +124,7 @@ impl EeScreensUserInterfaceFields {
     }
 
     pub(crate) fn queue_answer(&self, answer: Answer) -> usize {
-        use std::sync::atomic::AtomicUsize;
-        // Keys cannot alias replies queued on a replacement UI.
-        static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let key = NEXT.fetch_add(1, Ordering::Relaxed);
+        let key = dialog_key();
         let old = self.answers.lock().unwrap().insert(key, answer);
         assert!(old.is_none());
         key
@@ -251,6 +272,16 @@ pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> 
     0
 }
 
+/// The HUD and chat log consume the same immutable copy. Any abandoned
+/// messages drop with the queue when this UI shuts down.
+#[cfg(not(test))]
+pub(crate) fn post_dialog(dialog: EESMDialogMessage) {
+    let Some(ui) = ui() else { return };
+    let Some(thread) = &ui.mThread else { return };
+    let key = ui.queue_dialog(dialog);
+    thread.post(0x422, key, 0, true);
+}
+
 pub(crate) fn ui_post_event(event: usize) -> i32 {
     #[cfg(not(test))]
     {
@@ -374,6 +405,7 @@ pub(crate) fn construct(
         mLocalPlayer: 0.into(),
         mIsQuitting: false.into(),
         answers: Default::default(),
+        dialogs: Default::default(),
         events: Default::default(),
         generators,
         session,
@@ -537,6 +569,34 @@ mod tests {
         assert!(registry.matching(first).is_none());
         assert!(registry.matching(next).is_some());
         assert_eq!(m.mU138, 7);
+    }
+
+    #[test]
+    fn posted_scenario_dialog_survives_queue_release_without_crossing_sessions() {
+        let first = EeScreensUserInterfaceFields::default();
+        let next = EeScreensUserInterfaceFields::default();
+        let mut original = EESMDialogMessage::new();
+        original.mText.assign_bytes(b"first");
+        original.mSound.assign_bytes(b"voice.wav");
+        original.mFields.mUnitType = 8;
+        original.mFields.mDuration = 4200;
+        let key = first.queue_dialog(original.clone_of());
+        original.mText.assign_bytes(b"changed");
+        let replacement = next.queue_dialog(original);
+        assert_ne!(key, replacement);
+        assert!(next.dialog(key).is_none());
+        let hud = first.dialog(key).unwrap();
+        let log = first.dialog(key).unwrap();
+        assert!(Arc::ptr_eq(&hud, &log));
+        first.release_dialog(key);
+        assert!(first.dialog(key).is_none());
+        assert_eq!(hud.mText.bytes(), b"first");
+        assert_eq!(hud.mSound.bytes(), b"voice.wav");
+        assert_eq!((hud.mFields.mUnitType, hud.mFields.mDuration), (8, 4200));
+        assert_eq!(next.dialog(replacement).unwrap().mText.bytes(), b"changed");
+        let pending = Arc::downgrade(&next.dialog(replacement).unwrap());
+        drop(next);
+        assert!(pending.upgrade().is_none());
     }
 
     #[test]
