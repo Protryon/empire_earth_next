@@ -2,29 +2,33 @@
 //! classes and upgrades, including staged players during a reload.
 
 /// The number of slots (the vector's `size()`).
-pub fn slots(player: u64) -> usize {
-    crate::units::player::with_player(player, |p| p.objects.upgrades.len()).unwrap_or(0)
+pub fn slots(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> usize {
+    owner.inspect(|w| crate::units::player::with_player_in(w, player, |p| p.objects.upgrades.len())).unwrap_or(0)
 }
 
 /// `mUnitClassUpgrades[i]`, or zero for a missing slot.
-pub fn at(player: u64, i: usize) -> u64 {
-    crate::units::player::with_player(player, |p| p.objects.upgrades.get(i).copied().unwrap_or(0)).unwrap_or(0)
+pub fn at(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, i: usize) -> u64 {
+    owner
+        .inspect(|w| {
+            crate::units::player::with_player_in(w, player, |p| p.objects.upgrades.get(i).copied().unwrap_or(0))
+        })
+        .unwrap_or(0)
 }
 
 /// `mUnitClassUpgrades.resize(n)`: the first entries kept, the new ones null (`Reset`).
-pub fn resize(player: u64, n: usize) {
-    crate::units::player::with_player_mut(player, |p| p.objects.upgrades.resize(n, 0));
+pub fn resize(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, n: usize) {
+    owner.update(|w| crate::units::player::with_player_mut_in(w, player, |p| p.objects.upgrades.resize(n, 0)));
 }
 
 /// `mUnitClassUpgrades.clear()` (the upgrades themselves deleted before).
-pub fn clear(player: u64) {
-    crate::units::player::with_player_mut(player, |p| p.objects.upgrades.clear());
+pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    owner.update(|w| crate::units::player::with_player_mut_in(w, player, |p| p.objects.upgrades.clear()));
 }
 
 /// The player's upgrade of unit class `class` (`GetUpgrade`; 0 past the vector or for none): EETechTree.cpp's
 /// `TkUpgrade`.
-pub fn upgrade(player: u64, class: i64) -> u64 {
-    usize::try_from(class).map_or(0, |c| at(player, c))
+pub fn upgrade(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: i64) -> u64 {
+    usize::try_from(class).map_or(0, |c| at(owner, player, c))
 }
 
 /// A save can refer to a hole in the class table. Bounds alone gate the

@@ -332,29 +332,36 @@ impl UnitQuery {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn read_in<R>(self, world: &crate::World, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
         self.resolve(world).map(|handle| project(world, handle))
     }
 
-    pub(crate) fn read<R>(self, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
-        crate::world::game_hooks::try_with_world(|world| self.read_in(world, project))?
+    pub(crate) fn read_for<R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        project: impl FnOnce(&crate::World, u64) -> R,
+    ) -> Option<R> {
+        owner.inspect(|world| self.read_in(world, project))
     }
 
     /// Resolve the owner, current viewer and live group under the same read.
     /// Queue panel notifications only after the group borrow is gone.
     #[cfg(not(test))]
-    pub(crate) fn selected_panel_owner(self) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.selected_panel_for(0)
+    pub(crate) fn selected_panel_owner(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+        self.selected_panel_for(owner, 0)
     }
 
     /// Loading cargo also affects a selected passenger in the same active group.
     #[cfg(not(test))]
     pub(super) fn selected_panel_for(
         self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         passenger: u64,
     ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.read(|world, unit| {
+        self.read_for(owner, |world, unit| {
             let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
             let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
             if world.player_handle(owner) != local {
@@ -367,8 +374,11 @@ impl UnitQuery {
         .flatten()
     }
 
-    pub(super) fn bookkeeping(self) -> Option<(u64, EeUnitsPlayerUnit)> {
-        self.read(unit_record).flatten()
+    pub(super) fn bookkeeping(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+    ) -> Option<(u64, EeUnitsPlayerUnit)> {
+        self.read_for(owner, unit_record).flatten()
     }
 }
 
@@ -389,12 +399,12 @@ pub fn player_unit_in(world: &crate::World, player: u64, id: u32) -> Option<&cra
 }
 
 /// Resolve the exact player-local bucket, not a global ID mapping that could refer to another reload.
-pub fn player_unit(player: u64, id: u32) -> u64 {
-    UnitQuery::ById { player, id }.read(|_, h| h).unwrap_or(0)
+pub fn player_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, id: u32) -> u64 {
+    UnitQuery::ById { player, id }.read_for(owner, |_, h| h).unwrap_or(0)
 }
 
-pub fn next(player: u64, previous: u64) -> u64 {
-    UnitQuery::Next { player, previous }.read(|_, h| h).unwrap_or(0)
+pub fn next(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, previous: u64) -> u64 {
+    UnitQuery::Next { player, previous }.read_for(owner, |_, h| h).unwrap_or(0)
 }
 
 fn pending_at(player: &crate::world::Player, index: usize) -> Option<u64> {
@@ -900,10 +910,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn saved_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
         match &self.backing {
-            crate::units::player::PlayerBacking::World(handle) => {
-                crate::units::player::with_player(*handle, |pl| f(&pl.saved))
-                    .expect("player_units: player handle not in World")
-            }
+            crate::units::player::PlayerBacking::World(handle) => self
+                .h
+                .live()
+                .owner
+                .inspect(|w| crate::units::player::with_player_in(w, *handle, |pl| f(&pl.saved)))
+                .expect("player_units: player handle not in World"),
             #[cfg(test)]
             crate::units::player::PlayerBacking::Test { saved, .. } => f(&saved.borrow()),
             #[cfg(not(test))]
@@ -912,10 +924,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn saved_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerSaved) -> R) -> R {
         match &self.backing {
-            crate::units::player::PlayerBacking::World(handle) => {
-                crate::units::player::with_player_mut(*handle, |pl| f(&mut pl.saved))
-                    .expect("player_units: player handle not in World")
-            }
+            crate::units::player::PlayerBacking::World(handle) => self
+                .h
+                .live()
+                .owner
+                .update(|w| crate::units::player::with_player_mut_in(w, *handle, |pl| f(&mut pl.saved)))
+                .expect("player_units: player handle not in World"),
             #[cfg(test)]
             crate::units::player::PlayerBacking::Test { saved, .. } => f(&mut saved.borrow_mut()),
             #[cfg(not(test))]
@@ -924,10 +938,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn fields_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
         match &self.backing {
-            crate::units::player::PlayerBacking::World(handle) => {
-                crate::units::player::with_player_mut(*handle, |pl| f(&mut pl.fields))
-                    .expect("player_units: player handle not in World")
-            }
+            crate::units::player::PlayerBacking::World(handle) => self
+                .h
+                .live()
+                .owner
+                .update(|w| crate::units::player::with_player_mut_in(w, *handle, |pl| f(&mut pl.fields)))
+                .expect("player_units: player handle not in World"),
             #[cfg(test)]
             crate::units::player::PlayerBacking::Test { fields, .. } => f(&mut fields.borrow_mut()),
             #[cfg(not(test))]
@@ -1173,7 +1189,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn recount_population(&mut self) {
         use super::player::PlayerBacking;
         match &self.backing {
-            PlayerBacking::World(handle) => RecountRoster(std::slice::from_ref(handle)).apply(),
+            PlayerBacking::World(handle) => {
+                self.h.live().owner.update(|w| RecountRoster(std::slice::from_ref(handle)).apply_in(w))
+            }
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
                 let mut result = Population::default();
@@ -1198,7 +1216,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn recount_heroes_and_teleporters(&mut self) {
         use super::player::PlayerBacking;
         match &self.backing {
-            PlayerBacking::World(handle) => RecountHeroes(*handle).apply(),
+            PlayerBacking::World(handle) => self.h.live().owner.update(|w| RecountHeroes(*handle).apply_in(w)),
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
                 let mut counts = HeroCounts::default();
@@ -1243,7 +1261,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn total_population(&mut self, pending: bool, garrisoned: bool) -> i32 {
         use super::player::{PlayerBacking, PlayerQuery};
         match &self.backing {
-            PlayerBacking::World(handle) => super::player_views::TotalPopulation { pending, garrisoned }.query(*handle),
+            PlayerBacking::World(handle) => self
+                .h
+                .live()
+                .owner
+                .inspect(|w| super::player_views::TotalPopulation { pending, garrisoned }.query_in(w, *handle)),
             #[cfg(test)]
             PlayerBacking::Test { saved, .. } => {
                 let mut result = saved.borrow().mPopulationCount;
@@ -1541,8 +1563,8 @@ pub struct ShareView {
 
 /// Apply or withdraw the current wonder bonus in one player roster edit.
 #[cfg(not(test))]
-pub fn share_bonus(remove: bool) {
-    crate::units::player_native::PlayerEdit::ShareBonus { remove }.apply();
+pub fn share_bonus(owner: &dyn crate::world::game_hooks::GameWorld, remove: bool) {
+    owner.update(|w| crate::units::player_native::PlayerEdit::ShareBonus { remove }.apply_in(w));
 }
 
 /// `EEWorld::ApplyShareBonus`'s balance for player `i` of `players` (indexed by player id; `None`: no player): 1

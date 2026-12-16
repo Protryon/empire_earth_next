@@ -271,7 +271,9 @@ mod game {
         fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool {
             let (tx, ty) = (ee_base::random::float_to_long(x), ee_base::random::float_to_long(y));
             crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| ImpactSite::published(world, handle).is_some_and(|site| site.same_tile(tx, ty)))
+                .read_for(self.records.owner, |world, handle| {
+                    ImpactSite::published(world, handle).is_some_and(|site| site.same_tile(tx, ty))
+                })
                 .unwrap_or(false)
         }
         fn can_move(&mut self, class: u64, unit: u64) -> bool {
@@ -312,7 +314,7 @@ mod game {
         }
         fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace) {
             crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| {
+                .read_for(self.records.owner, |world, handle| {
                     let (position, present) = ImpactSite::published(world, handle).expect("a live unit").projectile();
                     (position, present, FormulaTrace::for_session(&world.shared))
                 })

@@ -322,7 +322,7 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_UNIT_BY_ID => crate::rts::world::g_world_unit(i(0) as u32 as u32) as isize,
         SEU_PLAYER_UNIT => {
             let player = crate::gamecpp::records::g_player(p as i32 as u32 as usize);
-            ee_sim::units::player_units::player_unit(player as u64, q as u32) as isize
+            ee_sim::units::player_units::player_unit(cell, player as u64, q as u32) as isize
         }
         // `gWorld.mMap->PrepareSave()`
         PREPARE_SAVE => {

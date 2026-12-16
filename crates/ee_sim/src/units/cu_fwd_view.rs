@@ -474,22 +474,24 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::ucn_noted::ee_units_ucn_has_room(self.world_owner(), check.class, unit, check.complex)
     }
     fn show_local_refund(&mut self, unit: u64) -> Option<u64> {
-        let (owner, target) = super::player_units::UnitQuery::Unit(unit).read(|world, unit| {
-            let owner = crate::units::rec::player_handle_in(
-                world,
-                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
-            );
-            let current =
-                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
-            (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
-        })??;
+        let (owner, target) =
+            super::player_units::UnitQuery::Unit(unit).read_for(self.world_owner(), |world, unit| {
+                let owner = crate::units::rec::player_handle_in(
+                    world,
+                    world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
+                );
+                let current = crate::world::WorldView::from_world(world)
+                    .and_then(|w| w.current_player())
+                    .map_or(0, |p| p.handle());
+                (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
+            })??;
         target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
         Some(owner)
     }
 
     fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
         use super::cu_records::{ClassField, Query};
-        let arrival = super::player_units::UnitQuery::Unit(unit).read(|world, carrier| {
+        let arrival = super::player_units::UnitQuery::Unit(unit).read_for(self.world_owner(), |world, carrier| {
             (Query::Class(ClassField::UnitType).get(world, carrier) == super::cu_cargo::UNIT_TYPE_TELEPORTER)
                 .then(|| super::uu_cases::Attachment::capture(world, cargo))
         });

@@ -282,9 +282,9 @@ fn set_target(c: P, u: P) {
     super::calamity_objects::calamity_set_unit(c, u, true);
 }
 
-fn off_map(cx: P, reason: i64) {
+fn off_map(owner: &crate::sim_world::WorldCell, cx: P, reason: i64) {
     crate::gamecpp::gameops_direct::cx_take_off_map(cx, &[], &[]);
-    ee_sim::units::player_lists::set_off_map_reason(cx as u64, reason as i32);
+    ee_sim::units::player_lists::set_off_map_reason(owner, cx as u64, reason as i32);
 }
 
 /// Transformation for the warp or teleport near the requested tile.
@@ -735,7 +735,7 @@ fn warp_return(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
 
 /// EECCTimeWarp::Depart 0xb41dd: the live target off the map (off-map reason 3), its height above ground, facing and
 /// position remembered; otherwise the calamity is marked finished.
-fn warp_depart(c: P) {
+fn warp_depart(owner: &crate::sim_world::WorldCell, c: P) {
     let target_unit = target(c);
     if target_unit == 0 {
         return;
@@ -755,7 +755,7 @@ fn warp_depart(c: P) {
     let o: GeOrientation = location(cx).orientation();
     cal(c).mFloatPlaceHolder2 = o.yaw;
     super::records::cal_links(c).mTargetLocation = p;
-    off_map(cx, 3);
+    off_map(owner, cx, 3);
 }
 
 /// The teleported caster placed at the tile (EECCTeleport::Teleport's two tries): its group told, the arrival
@@ -799,7 +799,7 @@ fn teleport(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
 }
 
 /// EECCTeleport::HoldCaster 0xb390b: the live caster off the map at its position, disabled, off-map reason 4.
-fn teleport_hold(c: P) {
+fn teleport_hold(owner: &crate::sim_world::WorldCell, c: P) {
     let caster_unit = caster(c);
     if caster_unit == 0 || !(uf(caster_unit).mHitPoints > 0) {
         return;
@@ -809,7 +809,7 @@ fn teleport_hold(c: P) {
     let t = location(cx);
     let p = [t.x(), t.y()];
     crate::gamecpp::gameops_direct::cx_set2_d_position(cx, &[cptr(&p)], &[]);
-    off_map(cx, 4);
+    off_map(owner, cx, 4);
 }
 
 /// The first part of a unit's model, LOD 0's bounding radius (None without a model or part).
@@ -1488,7 +1488,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::WarpDepart => {
             capture(cap::CAL_W_WARP_DEPART, 0, 0, 0.0, 0.0);
-            warp_depart(c);
+            warp_depart(r.owner, c);
         }
         C::WarpReturn => {
             capture(cap::CAL_W_WARP_RETURN, 0, 0, 0.0, 0.0);
@@ -1509,7 +1509,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::Hold => {
             capture(cap::CAL_W_HOLD, 0, 0, 0.0, 0.0);
-            teleport_hold(c);
+            teleport_hold(r.owner, c);
         }
         C::Teleport => {
             capture(cap::CAL_W_TELEPORT, 0, 0, 0.0, 0.0);

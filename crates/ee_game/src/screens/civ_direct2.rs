@@ -485,8 +485,9 @@ pub(crate) fn civh_hit_points(player: i32, kind: i64, factor: f32) {
     if p == 0 {
         return;
     }
-    let up = ee_sim::units::player_upgrades::at(p as u64, kind as i32 as usize) as usize;
-    crate::gamecpp::app_direct::upgrade_hit_points(world.owner.expect("published player world"), up, kind, factor, p);
+    let owner = world.owner.expect("published player world");
+    let up = ee_sim::units::player_upgrades::at(owner, p as u64, kind as i32 as usize) as usize;
+    crate::gamecpp::app_direct::upgrade_hit_points(owner, up, kind, factor, p);
 }
 
 pub(crate) fn civh_population_limit(player: i32) -> i64 {

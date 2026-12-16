@@ -285,7 +285,7 @@ pub fn sweep(
             s.run(g, goal, ACTION_DISBAND, false, false);
             s.record(g, &mobile, &[]);
             // patrol along the player's first town patrol with a last point (the host finds it)
-            if let Some(patrol) = crate::units::player_lists::first_town_patrol(player) {
+            if let Some(patrol) = crate::units::player_lists::first_town_patrol(arena, player) {
                 let g = s.group(&all, 5);
                 let goal = s.h.patrol(patrol.to_raw());
                 s.run(g, goal, ACTION_MOVE_TO_NEXT_PATROL_POINT, false, false);

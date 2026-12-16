@@ -68,7 +68,7 @@ pub use game::*;
 
 // the tests' stand-ins of the calls world.rs makes
 #[cfg(test)]
-pub fn share_bonus(_: bool) {}
+pub fn share_bonus(_: &dyn ee_sim::world::game_hooks::GameWorld, _: bool) {}
 
 #[cfg(not(test))]
 mod game {
@@ -147,8 +147,8 @@ mod game {
 
 /// Apply or remove shared bonuses in roster order.
 #[cfg(not(test))]
-pub fn share_bonus(remove: bool) {
-    ee_sim::units::player_units::share_bonus(remove);
+pub fn share_bonus(owner: &dyn ee_sim::world::game_hooks::GameWorld, remove: bool) {
+    ee_sim::units::player_units::share_bonus(owner, remove);
 }
 
 #[cfg(test)]

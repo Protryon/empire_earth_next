@@ -371,11 +371,11 @@ pub fn dump_state(path: &str) {
         s.push('\n');
         o.push(&s);
     }
-    dump_players(&mut o);
+    dump_players(&mut o, owner);
     // the "ai" parts per player and the computer players' timers (ee_sim next_trace.rs)
     // SAFETY: the simulation thread's dump, the world live
     o.push(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump(owner)));
-    o.push(&ee_sim::astar::pm::dump_text(crate::sim_world::cell(), ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
+    o.push(&ee_sim::astar::pm::dump_text(owner, ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {
         dump_unit(&mut o, owner, u);
@@ -385,7 +385,7 @@ pub fn dump_state(path: &str) {
     dump_regions(&mut o, owner);
 }
 
-fn dump_players(o: &mut Out) {
+fn dump_players(o: &mut Out, owner: &crate::sim_world::WorldCell) {
     let n = lu(h(O::NumPlayers, 0, &[]));
     for i in 0..n {
         let p = crate::tech_tree::objects::world_player(i64::from(i));
@@ -414,7 +414,7 @@ fn dump_players(o: &mut Out) {
         }
         s.push('\n');
         // the towns (hull, patrol group) and the patrol groups (their points as unit@tile)
-        let snapshot = ee_sim::units::player_lists::player_area_snapshot(p as u64);
+        let snapshot = ee_sim::units::player_lists::player_area_snapshot(owner, p as u64);
         for town in snapshot.towns {
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",

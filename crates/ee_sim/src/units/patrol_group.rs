@@ -892,7 +892,9 @@ impl PatrolGroupHost for Ffi<'_> {
         crate::units::selection::try_select_unit(&mut crate::units::group_host::GameGroups, player, unit, flag)
     }
     fn find_unit(&mut self, id: u32) -> u64 {
-        crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default()
+        crate::units::player_units::UnitQuery::WorldComplex(id)
+            .read_for(self.owner.expect("patrol pointer repair requires a session"), |_, h| h)
+            .unwrap_or_default()
     }
     fn live_state(&mut self, major: u32, minor: u32) -> bool {
         crate::save_versions::EESaveHasLiveState(major, minor)
@@ -1031,8 +1033,8 @@ pub fn game_save(record: PatrolSave, major: u32, minor: u32, file: u64) -> i32 {
 
 /// `RepairPointers()`: 3 at the first id with no unit
 #[cfg(not(test))]
-pub fn game_repair(group: u64) -> i32 {
-    repair_pointers(group, &mut Ffi::default())
+pub fn game_repair(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) -> i32 {
+    repair_pointers(group, &mut Ffi { owner: Some(owner), ..Default::default() })
 }
 
 #[cfg(test)]

@@ -345,10 +345,10 @@ impl CheatSweepHost for SweepHost<'_> {
 
     fn levels(&mut self, player: u64, index: u32) -> Option<Option<[i32; 16]>> {
         let pl = player as P;
-        if index as i64 >= ee_sim::units::player_upgrades::slots(pl as u64) as i64 {
+        if index as i64 >= ee_sim::units::player_upgrades::slots(self.1, pl as u64) as i64 {
             return None;
         }
-        let upgrade = ee_sim::units::player_upgrades::at(pl as u64, index as usize) as P;
+        let upgrade = ee_sim::units::player_upgrades::at(self.1, pl as u64, index as usize) as P;
         if upgrade == 0 {
             return Some(None);
         }

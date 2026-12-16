@@ -608,7 +608,7 @@ pub(crate) mod game {
         }
         fn aircraft_and_cargo(&self, carrier: u64, index: usize) -> (u64, i32) {
             crate::units::player_units::UnitQuery::Unit(carrier)
-                .read(|w, u| {
+                .read_for(self.records.owner, |w, u| {
                     let class = w.unit_classes().handle_at(index).unwrap_or(0);
                     let count = w.units().get_by_handle(u).map_or(0, |u| u.complex.mCargo.len() as i32);
                     (class, count)
