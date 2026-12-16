@@ -1,5 +1,30 @@
 //! Presentation effects execute synchronously against the active scenario run.
 
+/// Decode the scenario action once per consumer so the scheduler and the
+/// executing host agree about which text is an immediate input.
+pub(super) enum MediaAction {
+    PlaySound,
+    ChangeText,
+    Dialogue,
+    Chat,
+}
+
+impl MediaAction {
+    pub(super) fn read(fields: &super::fields::EeScenarioEffectFields) -> Option<Self> {
+        use super::ids::*;
+        if fields.mType != EE_SCENARIO_SM_EFFECT_MEDIA as u32 {
+            return None;
+        }
+        match fields.mMediaAction as i32 {
+            EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND => Some(Self::PlaySound),
+            EE_SCENARIO_SM_MEDIA_ACTION_CHANGE_TEXT => Some(Self::ChangeText),
+            EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE => Some(Self::Dialogue),
+            EE_SCENARIO_SM_MEDIA_ACTION_SEND_CHAT_MESSAGE => Some(Self::Chat),
+            _ => None,
+        }
+    }
+}
+
 pub trait MediaEffects {
     fn flare(&mut self, player: i32, tile: (i32, i32));
     fn play_sound(&mut self);
@@ -134,10 +159,6 @@ fn camera_key(offset: Ge3DPoint, focus: Ge3DPoint, offset_turn: GeTransformation
     }
 }
 
-fn file_name(world: &crate::World, effect: Option<ScenarioElementId>) -> Vec<u8> {
-    effect.and_then(|id| world.scenario().element(id)?.as_effect().map(|e| e.mFileName.bytes_vec())).unwrap_or_default()
-}
-
 fn speaker(
     world: &crate::World,
     object: ScenarioElementId,
@@ -180,7 +201,12 @@ impl Dialogue {
             self.message.mFields.mScrollSpeed = self.speed;
             self.message.mFields.mUnitID = unit_id;
         }
-        file_name(world, Some(self.effect))
+        world
+            .scenario()
+            .element(self.effect)
+            .and_then(|e| e.as_effect())
+            .map(|e| e.mFileName.bytes_vec())
+            .unwrap_or_default()
     }
 }
 
@@ -226,11 +252,9 @@ mod live {
 
         fn play_sound(&mut self) {
             let Some(run) = self.ctx.run_mut() else { return };
-            let effect = entry::opt_elem_id(run.ctx.effect);
-            let file = self.scene.owner().inspect(|world| file_name(world, effect));
             let mut path = b"Sounds\\".to_vec();
             path.extend_from_slice(&G::sound_path());
-            path.extend_from_slice(&file);
+            path.extend_from_slice(run.text.bytes());
             crate::scenario::effect_bindings::register_loaded_sound(G::load_sound(&path), G::register_sound);
         }
 
