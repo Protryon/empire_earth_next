@@ -455,22 +455,28 @@ fn c_text(text: &[u8]) -> CString {
     CString::new(text.iter().copied().filter(|&b| b != 0).collect::<Vec<u8>>()).expect("no NUL")
 }
 
-fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&[u8]>) -> i64 {
+fn call(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64], f: &[f32], s: Option<&[u8]>) -> i64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
     let mut fi = [0f32; 4];
     fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct(op, p, &ai, &fi, s) {
+    if let Some(r) = direct(owner, op, p, &ai, &fi, s) {
         return r;
     }
     let text = s.map(c_text);
-    scenario(op, p, &ai, &fi, text.as_deref()).unwrap_or(0)
+    scenario(owner, op, p, &ai, &fi, text.as_deref()).unwrap_or(0)
 }
 
 /// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
 /// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp). The pattern of sim_ops.rs' `direct`.
-fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
-    let owner = crate::sim_world::cell();
+fn direct(
+    owner: &crate::sim_world::WorldCell,
+    op: O,
+    p: usize,
+    a: &[i64; 6],
+    f: &[f32; 4],
+    s: Option<&[u8]>,
+) -> Option<i64> {
     use ee_sim::scenario::entry as en;
     let _ = f;
     let cpp = p as *mut c_void;
@@ -490,7 +496,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::SmExportText | O::SmImportText => crate::sim_world::WorldScope::with_current(|scope| {
             let export = matches!(op, O::SmExportText);
             en::transfer_text::<gc::scenario_text::Language>(
-                scope.owner.expect("live text session"),
+                owner,
                 scope.view(),
                 Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
                 ee_base::fs::CppFile(a[0] as *mut c_void),
@@ -527,8 +533,14 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
 
 /// The scenario manager's and its elements' members (were EETestFixture.cpp cases; the manager's lists, data and
 /// timed queue and the elements are Rust's): read and written on the records (`None`: not one of them).
-fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Option<i64> {
-    let owner = crate::sim_world::cell();
+fn scenario(
+    owner: &crate::sim_world::WorldCell,
+    op: O,
+    p: usize,
+    a: &[i64; 6],
+    f: &[f32; 4],
+    s: Option<&CStr>,
+) -> Option<i64> {
     use ee_sim::ids::ScenarioElementId;
     use ee_sim::scenario::entry as en;
     use ee_sim::scenario::lists::*;
@@ -658,8 +670,7 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
 }
 
 /// The scenario manager's and its elements' texts (were EETestFixture.cpp text cases), read on the records.
-fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
-    let owner = crate::sim_world::cell();
+fn scenario_text(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64) -> Option<Vec<u8>> {
     use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
     use ee_sim::scenario::store;
     match op {
@@ -693,43 +704,43 @@ fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
 }
 
 /// An operation with integer arguments.
-pub fn h(op: O, p: usize, a: &[i64]) -> i64 {
-    call(op, p, a, &[], None)
+pub fn h(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64]) -> i64 {
+    call(owner, op, p, a, &[], None)
 }
 
 /// An operation with integer and float arguments.
-pub fn hf(op: O, p: usize, a: &[i64], f: &[f32]) -> i64 {
-    call(op, p, a, f, None)
+pub fn hf(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64], f: &[f32]) -> i64 {
+    call(owner, op, p, a, f, None)
 }
 
 /// An operation with a text.
-pub fn hs(op: O, p: usize, s: &str) -> i64 {
-    call(op, p, &[], &[], Some(s.as_bytes()))
+pub fn hs(owner: &crate::sim_world::WorldCell, op: O, p: usize, s: &str) -> i64 {
+    call(owner, op, p, &[], &[], Some(s.as_bytes()))
 }
 
 /// An operation with integer arguments and a text.
-pub fn hsa(op: O, p: usize, a: &[i64], s: &str) -> i64 {
-    call(op, p, a, &[], Some(s.as_bytes()))
+pub fn hsa(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64], s: &str) -> i64 {
+    call(owner, op, p, a, &[], Some(s.as_bytes()))
 }
 
 /// A text the object holds (its bytes).
-pub fn htb_s(op: O, p: usize, a: i64, s: Option<&str>) -> Vec<u8> {
-    scenario_text(op, p, a).or_else(|| crate::test_fixture::sed_direct_text(op, p, a, s)).unwrap_or_default()
+pub fn htb_s(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64, s: Option<&str>) -> Vec<u8> {
+    scenario_text(owner, op, p, a).or_else(|| crate::test_fixture::sed_direct_text(op, p, a, s)).unwrap_or_default()
 }
 
 /// A text the object holds (its bytes).
-pub fn htb(op: O, p: usize, a: i64) -> Vec<u8> {
-    htb_s(op, p, a, None)
+pub fn htb(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64) -> Vec<u8> {
+    htb_s(owner, op, p, a, None)
 }
 
 /// A text the object holds.
-pub fn ht(op: O, p: usize, a: i64) -> String {
-    String::from_utf8_lossy(&htb(op, p, a)).into_owned()
+pub fn ht(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64) -> String {
+    String::from_utf8_lossy(&htb(owner, op, p, a)).into_owned()
 }
 
 /// A text the host makes of `s`.
-pub fn hts(op: O, p: usize, a: i64, s: &str) -> String {
-    String::from_utf8_lossy(&htb_s(op, p, a, Some(s))).into_owned()
+pub fn hts(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64, s: &str) -> String {
+    String::from_utf8_lossy(&htb_s(owner, op, p, a, Some(s))).into_owned()
 }
 
 /// The C++'s `Num`: an unsigned long printed as a long.
@@ -975,12 +986,12 @@ pub fn unit_call(what: u32) {
 // ------------------------------------------------------------------------------------------------ the actions
 
 /// `new EESEARust(kind, object, a...)` (an EEAction*).
-pub fn sea_new(kind: u32, object: usize, a: &[i32]) -> usize {
+pub fn sea_new(owner: &crate::sim_world::WorldCell, kind: u32, object: usize, a: &[i32]) -> usize {
     let mut v = [kind as i64, 0, 0, 0, 0];
     for (k, x) in a.iter().enumerate() {
         v[k + 1] = *x as i64;
     }
-    h(O::SeaNew, object, &v) as usize
+    h(owner, O::SeaNew, object, &v) as usize
 }
 
 /// An EESEARust action handle (passed to `ee_screens_sew_*` which reads its typed `mAction`).
@@ -989,8 +1000,8 @@ pub fn sea_action(action: usize) -> usize {
 }
 
 /// `gUserInterface->PostAction`.
-pub fn post_action(action: usize) {
-    h(O::PostAction, action, &[]);
+pub fn post_action(owner: &crate::sim_world::WorldCell, action: usize) {
+    h(owner, O::PostAction, action, &[]);
 }
 
 /// An action's `Dereference`.
@@ -1034,23 +1045,23 @@ pub fn sm_names(which: ee_sim::scenario::lists::NameList) -> Vec<String> {
 // ------------------------------------------------------------------------------------------------ the files
 
 /// A file spec in the startup directory's `dir` (its volume and directory set).
-pub fn spec_in(dir: &str) -> usize {
-    let spec = h(O::SpecNew, 0, &[]) as usize;
+pub fn spec_in(owner: &crate::sim_world::WorldCell, dir: &str) -> usize {
+    let spec = h(owner, O::SpecNew, 0, &[]) as usize;
     gc::h(gc::O::FileSpecSetVolumeStartup, spec, &[]);
-    hs(O::SpecSetDirectoryStartup, spec, dir);
+    hs(owner, O::SpecSetDirectoryStartup, spec, dir);
     spec
 }
 
 /// data\Scenarios\`name`.
-pub fn scenario_spec(name: &str) -> usize {
-    let spec = spec_in("data\\Scenarios\\");
-    hs(O::SpecSetFile, spec, name);
+pub fn scenario_spec(owner: &crate::sim_world::WorldCell, name: &str) -> usize {
+    let spec = spec_in(owner, "data\\Scenarios\\");
+    hs(owner, O::SpecSetFile, spec, name);
     spec
 }
 
 /// The trigger text file `index` (data\Scenarios\smtext<index>.lcl).
-pub fn text_spec(index: i64) -> usize {
-    scenario_spec(&format!("smtext{index}.lcl"))
+pub fn text_spec(owner: &crate::sim_world::WorldCell, index: i64) -> usize {
+    scenario_spec(owner, &format!("smtext{index}.lcl"))
 }
 
 /// Read the text-mode stream through the file object that owns it.

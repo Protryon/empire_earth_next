@@ -31,9 +31,9 @@ static MOVE: AtomicUsize = AtomicUsize::new(0);
 static PLACE: AtomicUsize = AtomicUsize::new(0);
 
 /// The action in `slot`, made of `kind` the first time.
-fn kept(slot: &AtomicUsize, kind: u32) -> usize {
+fn kept(owner: &crate::sim_world::WorldCell, slot: &AtomicUsize, kind: u32) -> usize {
     if slot.load(Ordering::Relaxed) == 0 {
-        slot.store(x::sea_new(kind, 0, &[]), Ordering::Relaxed);
+        slot.store(x::sea_new(owner, kind, 0, &[]), Ordering::Relaxed);
     }
     slot.load(Ordering::Relaxed)
 }
@@ -303,7 +303,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 }
 
 /// A unit by its id, or "@X,Y": the last unit (a player's, not the world's) on that tile.
-pub fn unit_ref(word: &str) -> u32 {
+pub fn unit_ref(owner: &crate::sim_world::WorldCell, word: &str) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
     if gc::records::g_rts().mMap.is_null() {
@@ -313,7 +313,7 @@ pub fn unit_ref(word: &str) -> u32 {
     let mut id: u32 = 0xffff_ffff;
     for u in gc::map::tile_units(tile) {
         if u != 0 {
-            let p = h(O::NodeUnitPlayer, u, &[]) as usize;
+            let p = h(owner, O::NodeUnitPlayer, u, &[]) as usize;
             if p != 0 && gc::player_id(p) != 0 {
                 id = gc::unit_id(u) as u32;
             }
@@ -361,8 +361,8 @@ fn put_ghosts(
         let px = gx as f32 + half;
         let py = gy as f32 + half;
         let mut pz = 0.0f32;
-        if h(O::MapGetTile, 0, &[gx as i64, gy as i64]) != 0 {
-            let map = h(O::WorldMap, 0, &[]) as usize;
+        if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64]) != 0 {
+            let map = h(owner, O::WorldMap, 0, &[]) as usize;
             // the tile under the point exists
             pz = crate::gamecpp::rast::terrain_of(map).mesh_z(px, py);
             if pz < 0.0 {
@@ -381,7 +381,7 @@ fn put_ghosts(
         else {
             continue;
         };
-        if h(O::MapGetTile, 0, &[gx as i64, gy as i64]) == 0 {
+        if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64]) == 0 {
             owner.update(std::panic::Location::caller(), |world| {
                 if let Some(ghost) = world.ghost_mut(id) {
                     ghost.fields.mCanPlace = false;
@@ -437,18 +437,18 @@ pub fn elevation_heights(width: i32, height: i32) -> Vec<i16> {
 }
 
 /// An elevation file pair: NAME.txt holds "W H", NAME.dat W x H shorts.
-fn write_elevation_file(name: &str, width: i32, height: i32) {
+fn write_elevation_file(owner: &crate::sim_world::WorldCell, name: &str, width: i32, height: i32) {
     const DIRECTORY: &str = "data\\Scenarios\\Elevation Maps\\";
-    let dir = x::spec_in(DIRECTORY);
+    let dir = x::spec_in(owner, DIRECTORY);
     crate::gamecpp::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(dir, 0).create_directory();
     gc::h(gc::O::FxFileSpecDelete, dir, &[]);
     let data: Vec<u8> = elevation_heights(width, height).iter().flat_map(|v| v.to_le_bytes()).collect();
     let info = format!("{width} {height}\n");
     for (extension, bytes) in [(".dat", data.as_slice()), (".txt", info.as_bytes())] {
-        let file = x::spec_in(DIRECTORY);
-        hs(O::SpecSetFile, file, &format!("{name}{extension}"));
+        let file = x::spec_in(owner, DIRECTORY);
+        hs(owner, O::SpecSetFile, file, &format!("{name}{extension}"));
         gc::spec_create(file);
-        if h(O::SpecOpenWrite, file, &[]) == 0 {
+        if h(owner, O::SpecOpenWrite, file, &[]) == 0 {
             ee_base::fs::CppFile(file as *mut _).as_file_mut().write_bytes(bytes);
             crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
         }
@@ -457,13 +457,13 @@ fn write_elevation_file(name: &str, width: i32, height: i32) {
 }
 
 /// A paint action over an area, posted when it paints anything.
-fn paint(kind: SePaintKind, area: [i32; 4]) {
+fn paint(owner: &crate::sim_world::WorldCell, kind: SePaintKind, area: [i32; 4]) {
     #[cfg(not(test))]
     {
         let action = crate::screens::ui14a_direct::editor_paint(kind);
         let [l, t, r, b] = area;
         if crate::screens::editor_actions_ffi::ee_screens_sea_paint_set_area(&action.paint, l, t, r, b) != 0 {
-            x::post_action(action.owner.handle());
+            x::post_action(owner, action.owner.handle());
         }
     }
     #[cfg(test)]
@@ -526,17 +526,17 @@ fn with_command(
         "blank" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
             crate::screens::editor_map_ffi::capture_blank_map_inputs();
-            x::deref(x::sea_new(SEA_BLANK_MAP, 0, &[l(1), l(2), l(3)]));
+            x::deref(x::sea_new(target().0, SEA_BLANK_MAP, 0, &[l(1), l(2), l(3)]));
         }),
-        "random" => Box::new(|_: &mut Vec<String>| x::deref(x::sea_new(SEA_RANDOM_MAP, 0, &[l(1), l(2)]))),
+        "random" => Box::new(|_: &mut Vec<String>| x::deref(x::sea_new(target().0, SEA_RANDOM_MAP, 0, &[l(1), l(2)]))),
         "terrain" => Box::new(|_: &mut Vec<String>| {
-            let color = h(O::TerrainColorType, 0, &[l(1) as i64]);
+            let color = h(target().0, O::TerrainColorType, 0, &[l(1) as i64]);
             let a = SePaintKind::Terrain { terrain: l(1), texture: color as i32 };
-            paint(a, [l(2), l(3), l(4), l(5)]);
+            paint(target().0, a, [l(2), l(3), l(4), l(5)]);
         }),
         "bulldoze" => Box::new(|_: &mut Vec<String>| {
             let a = SePaintKind::Bulldozer;
-            paint(a, [l(1), l(2), l(3), l(4)]);
+            paint(target().0, a, [l(1), l(2), l(3), l(4)]);
         }),
         "elevation" => Box::new(|_: &mut Vec<String>| {
             use crate::screens::editor_elevation::ElevationTool;
@@ -547,41 +547,41 @@ fn with_command(
             };
             x::select_elevation_tool(tool);
             let a = SePaintKind::Elevation { level: l(2) as i8 };
-            paint(a, [l(3), l(4), l(5), l(6)]);
+            paint(target().0, a, [l(3), l(4), l(5), l(6)]);
         }),
         "area" => Box::new(|_: &mut Vec<String>| {
-            let a = x::sea_new(SEA_PAINT_AREA, 0, &[l(1), l(2)]);
+            let a = x::sea_new(target().0, SEA_PAINT_AREA, 0, &[l(1), l(2)]);
             // SAFETY: the action's Rust record
             x::ee_screens_sew_area_corner(x::sea_action(a), l(3) as i32, l(4) as i32);
             x::deref(a);
         }),
         "place" => Box::new(|_: &mut Vec<String>| {
             // place PLAYER TYPE X Y YAW [ANIMATION]
-            let a = x::sea_new(SEA_PLACE_UNIT, 0, &[]);
+            let a = x::sea_new(target().0, SEA_PLACE_UNIT, 0, &[]);
             let t = placed(f(5), f(3), f(4), tile_height(f(3) as i32, f(4) as i32));
             let animation = if w.len() > 6 { l(6) } else { 7 };
             x::ee_screens_sew_place_push(x::sea_action(a), l(1) as i32, l(2) as i32, &t.m, animation as i32);
-            x::post_action(a);
+            x::post_action(target().0, a);
             x::deref(a);
         }),
         "select" | "toggle" | "add" | "clear" => Box::new(|_: &mut Vec<String>| {
-            let a = h(O::ClickNew, 0, &[]) as usize;
-            let id = if c == "clear" { 0 } else { unit_ref(w1) };
+            let a = h(target().0, O::ClickNew, 0, &[]) as usize;
+            let id = if c == "clear" { 0 } else { unit_ref(target().0, w1) };
             let m = match c {
                 "select" => x::record(MESSAGE_SELECT_UNIT, Some(id)),
                 "toggle" => x::record(MESSAGE_ADD_UNIT_TO_SELECTED_GROUP, Some(id)),
                 "add" => x::record(MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP, Some(id)),
                 _ => x::record(MESSAGE_UNSELECT_ALL_UNITS, None),
             };
-            h(O::ClickSetMessage, a, &[m as i64]);
-            x::post_action(a);
+            h(target().0, O::ClickSetMessage, a, &[m as i64]);
+            x::post_action(target().0, a);
             x::deref(a);
         }),
         "mouseclick" => Box::new(|_: &mut Vec<String>| {
             // mouseclick X Y [ROTATING]: EESEAMouseClick::Execute with the mouse at (X, Y)
-            hf(O::MouseSetPosition, 0, &[], &[f(1), f(2)]);
-            let a = h(O::ClickNew, 0, &[]) as usize;
-            hf(O::ClickExecute, a, &[(l(3) != 0) as i64], &[f(1), f(2)]);
+            hf(target().0, O::MouseSetPosition, 0, &[], &[f(1), f(2)]);
+            let a = h(target().0, O::ClickNew, 0, &[]) as usize;
+            hf(target().0, O::ClickExecute, a, &[(l(3) != 0) as i64], &[f(1), f(2)]);
             x::deref(a);
         }),
         "lasso" => Box::new(|_: &mut Vec<String>| {
@@ -591,15 +591,15 @@ fn with_command(
                 "add" => MESSAGE_ADD_UNITS_TO_SELECTED_GROUP,
                 _ => MESSAGE_ADD_AND_REMOVE_UNITS,
             };
-            let a = h(O::LassoNew, 0, &[]) as usize;
-            hf(O::LassoSetSelect, a, &[l(6) as i64, kind], &[f(2), f(3), f(4), f(5)]);
-            x::post_action(a);
+            let a = h(target().0, O::LassoNew, 0, &[]) as usize;
+            hf(target().0, O::LassoSetSelect, a, &[l(6) as i64, kind], &[f(2), f(3), f(4), f(5)]);
+            x::post_action(target().0, a);
             x::deref(a);
         }),
         "lassorect" => Box::new(|_: &mut Vec<String>| {
             // lassorect L T R B: EESEALasso::SelectInRectangle (deselects, posts)
-            let a = h(O::LassoNew, 0, &[]) as usize;
-            hf(O::LassoSelectInRectangle, a, &[], &[f(1), f(2), f(3), f(4)]);
+            let a = h(target().0, O::LassoNew, 0, &[]) as usize;
+            hf(target().0, O::LassoSelectInRectangle, a, &[], &[f(1), f(2), f(3), f(4)]);
             x::deref(a);
         }),
         "units" => Box::new(|out: &mut Vec<String>| {
@@ -625,23 +625,23 @@ fn with_command(
         }),
         "selection" => Box::new(|out: &mut Vec<String>| out.push(d::selection_line())),
         "rotate" => Box::new(|_: &mut Vec<String>| {
-            let a = kept(&ROTATE, SEA_ROTATE);
+            let a = kept(target().0, &ROTATE, SEA_ROTATE);
             // SAFETY: the action's Rust record
             x::ee_screens_sew_rotate(x::sea_action(a), f(1));
         }),
         "delete" => Box::new(|_: &mut Vec<String>| {
             // delete UNIT | delete PLAYER group|first (the player's selection)
             if w.len() > 2 {
-                x::deref(x::sea_new(SEA_DELETE_UNIT, 0, &[-1, l(1), (w[2] == "group") as i32]));
+                x::deref(x::sea_new(target().0, SEA_DELETE_UNIT, 0, &[-1, l(1), (w[2] == "group") as i32]));
             } else {
-                x::deref(x::sea_new(SEA_DELETE_UNIT, 0, &[unit_ref(w1) as i32 as i32]));
+                x::deref(x::sea_new(target().0, SEA_DELETE_UNIT, 0, &[unit_ref(target().0, w1) as i32 as i32]));
             }
         }),
         "pickup" => Box::new(|_: &mut Vec<String>| {
             // pickup UNIT: the move's first half (lifted off the map, a ghost at the mouse)
-            let a = kept(&MOVE, SEA_MOVE_UNIT);
+            let a = kept(target().0, &MOVE, SEA_MOVE_UNIT);
             // SAFETY: the action's Rust record
-            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32, placement());
+            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(target().0, w1) as u32, placement());
         }),
         "putdown" => Box::new(|_: &mut Vec<String>| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
@@ -669,14 +669,14 @@ fn with_command(
         }),
         "wall" => Box::new(|_: &mut Vec<String>| {
             // wall PLAYER TECHNOLOGY X0 Y0 X1 Y1
-            let a = x::sea_new(SEA_PLACE_WALL, 0, &[]);
+            let a = x::sea_new(target().0, SEA_PLACE_WALL, 0, &[]);
             // SAFETY: the action's Rust record
             x::ee_screens_sew_wall(x::sea_action(a), f(3), f(4), f(5), f(6), l(1) as i32, l(2) as i32);
             x::deref(a);
         }),
         "gate" => Box::new(|_: &mut Vec<String>| {
             // gate PLAYER TECHNOLOGY X Y DIRECTION
-            let a = x::sea_new(SEA_PLACE_GATE, 0, &[]);
+            let a = x::sea_new(target().0, SEA_PLACE_GATE, 0, &[]);
             // SAFETY: the action's Rust record
             x::ee_screens_sew_gate(
                 x::sea_action(a),
@@ -691,24 +691,24 @@ fn with_command(
         }),
         "quicksave" => Box::new(|_: &mut Vec<String>| {
             // quicksave NAME: the toolbar's quick save (written to data\Scenarios)
-            let save = hs(O::QuickSaveNew, 0, w1) as usize;
-            let a = x::sea_new(SEA_QUICK_SAVE, save, &[]);
-            x::post_action(a);
+            let save = hs(target().0, O::QuickSaveNew, 0, w1) as usize;
+            let a = x::sea_new(target().0, SEA_QUICK_SAVE, save, &[]);
+            x::post_action(target().0, a);
             x::deref(a);
             x::deref(save);
         }),
         "savefile" => Box::new(|out: &mut Vec<String>| {
             // savefile NAME: the body of the quick save NAME
-            let name = x::hts(O::SaveTextName, 0, 1, &format!("EEQuickSave{w1}"));
+            let name = x::hts(target().0, O::SaveTextName, 0, 1, &format!("EEQuickSave{w1}"));
             out.push(format!("savefile {w1}"));
-            d::file_digest(&name, out);
+            d::file_digest(target().0, &name, out);
         }),
         "elevfile" => Box::new(|out: &mut Vec<String>| {
             // elevfile NAME W H WCUT WDEPTH LHEIGHT LCUT | elevfile -
             if w1 == "-" {
                 return x::pick_map(0x75, 0);
             }
-            write_elevation_file(w1, l(2), l(3));
+            write_elevation_file(target().0, w1, l(2), l(3));
             let found = x::select_elevation_file(w1);
             // kSEMapWaterCutoff, kSEMapWaterDepth, kSEMapLandHeight, kSEMapLandCutoff
             for (i, id) in [0x7d, 0x7c, 0x79, 0x78].into_iter().enumerate() {
@@ -741,7 +741,7 @@ fn with_command(
             crate::physics::flush_with_camera(&owner().camera); // the units placed before are in the world, as a person finds them
             let screen = x::unit_tab();
             let word = if c == "drop" { 1 } else { 2 };
-            let under = if w.len() > word { unit_ref(&w[word]) as i32 } else { -1 };
+            let under = if w.len() > word { unit_ref(target().0, &w[word]) as i32 } else { -1 };
             x::ee_screens_seun_set_under_mouse(screen, under);
             let mut placed = true;
             if c == "drop" {
@@ -750,7 +750,7 @@ fn with_command(
                     x::ee_screens_sew_put_down(x::sea_action(a), placement());
                 }
             } else {
-                let a = kept(&PLACE, SEA_PLACE_UNIT);
+                let a = kept(target().0, &PLACE, SEA_PLACE_UNIT);
                 placed = x::ee_screens_sew_place_unit(x::sea_action(a), l(1) as i32, placement()) != 0;
             }
             x::ee_screens_seun_set_under_mouse(screen, -1);
@@ -841,7 +841,7 @@ fn with_command(
         "editorsave" => Box::new(|out: &mut Vec<String>| {
             // the editor's own quick save file (EEQuickSave + the scenario extension)
             out.push("editorsave".into());
-            d::file_digest(&ht(O::EditorSaveName, 0, 0), out);
+            d::file_digest(target().0, &ht(target().0, O::EditorSaveName, 0, 0), out);
         }),
         "trigger" => Box::new(|_: &mut Vec<String>| x::trigger_call(SETS_SHOW_TAB, (0x7d0 + l(1)) as u32)),
         "newentry" => Box::new(|_: &mut Vec<String>| x::trigger_call(SETS_NEW_ENTRY, 0)),
@@ -1023,18 +1023,18 @@ fn with_command(
             }
         }),
         "crefresh" => Box::new(|_: &mut Vec<String>| x::trigger_sub_slot(1, EE_SCREENS_SETS_SCREEN_REFRESH)),
-        "conditionstate" => Box::new(|out: &mut Vec<String>| d::condition_state(out)),
+        "conditionstate" => Box::new(|out: &mut Vec<String>| d::condition_state(target().0, out)),
         "areaset" | "areapoint" => Box::new(|_: &mut Vec<String>| {
             // areaset AREA L T R B | areapoint AREA X Y: a scenario area's rectangle or anchor set (EESMArea::
             // SetRectangle, SetAnchor), as the area screen's Store sets them
-            let a = h(O::SmGetArea, x::sm(), &[l(1) as u32 as i64]) as usize;
+            let a = h(target().0, O::SmGetArea, x::sm(), &[l(1) as u32 as i64]) as usize;
             if c == "areaset" {
-                hf(O::AreaSetRectangle, a, &[], &[f(2), f(3), f(4), f(5)]);
+                hf(target().0, O::AreaSetRectangle, a, &[], &[f(2), f(3), f(4), f(5)]);
             } else {
-                h(O::AreaSetAnchor, a, &[l(2) as i64, l(3) as i64]);
+                h(target().0, O::AreaSetAnchor, a, &[l(2) as i64, l(3) as i64]);
             }
         }),
-        "areastate" => Box::new(|out: &mut Vec<String>| d::area_digest(out)),
+        "areastate" => Box::new(|out: &mut Vec<String>| d::area_digest(target().0, out)),
         "align" => Box::new(|out: &mut Vec<String>| {
             // align c|e: the condition's or effect's labels' text alignments
             let mut s = "  align".to_string();
@@ -1063,17 +1063,17 @@ fn with_command(
             // the scenario's media texts (hints, aftermath, history, instructions) and export file
             let m = x::sm();
             for (k, name) in ["hints", "aftermath", "history", "instructions"].into_iter().enumerate() {
-                let text = x::htb(O::SmMediaSection, m, k as i64);
+                let text = x::htb(target().0, O::SmMediaSection, m, k as i64);
                 let head: Vec<u8> = head_of(&text, 60).iter().map(|&b| if b == b'\n' { b'|' } else { b }).collect();
                 out.push(format!("  {name} {} '{}'", text.len(), String::from_utf8_lossy(&head)));
             }
-            out.push(format!("  export '{}'", ht(O::SmExportFileName, m, 0)));
+            out.push(format!("  export '{}'", ht(target().0, O::SmExportFileName, m, 0)));
         }),
         "seed" => Box::new(|out: &mut Vec<String>| {
             out.push(format!("  seed {}", gc::records::user_interface().seed() as i64 as i32))
         }),
         "erefresh" => Box::new(|_: &mut Vec<String>| x::trigger_sub_slot(2, EE_SCREENS_SETS_SCREEN_REFRESH)),
-        "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),
+        "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(target().0, out)),
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
             if c == "combo" {
@@ -1562,7 +1562,7 @@ fn with_command(
             // form FIRST LAST [GROUP]: the editor form's controls by index
             d::form_digest(l(1) as u32, l(2) as u32, if w.len() > 3 { l(3) } else { -1 }, out);
         }),
-        "players" => Box::new(|out: &mut Vec<String>| d::players_digest(out)),
+        "players" => Box::new(|out: &mut Vec<String>| d::players_digest(target().0, out)),
         "edit" => Box::new(|_: &mut Vec<String>| {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
@@ -1827,11 +1827,11 @@ fn with_command(
         }),
         "tsclick" => Box::new(|_: &mut Vec<String>| {
             // tsclick select|add UNIT: the object screen's click (EESETSAMouseClick) posted
-            let a = h(O::TsClickNew, 0, &[]) as usize;
-            let id = unit_ref(w.get(2).map_or("", |s| s.as_str()));
+            let a = h(target().0, O::TsClickNew, 0, &[]) as usize;
+            let id = unit_ref(target().0, w.get(2).map_or("", |s| s.as_str()));
             let kind = if w1 == "select" { MESSAGE_SELECT_UNIT } else { MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP };
-            h(O::ClickSetMessage, a, &[x::record(kind, Some(id)) as i64]);
-            x::post_action(a);
+            h(target().0, O::ClickSetMessage, a, &[x::record(kind, Some(id)) as i64]);
+            x::post_action(target().0, a);
             x::deref(a);
         }),
         "fire" => Box::new(|_: &mut Vec<String>| {
@@ -1864,7 +1864,8 @@ fn with_command(
             let screen = state.trigger_screen.unwrap_or(0);
             let entries = state.trigger_entries;
             let n = entries.names.len();
-            let mut line = format!("  tscreen screen={screen} storing={} list {n}:", h(O::TriggerStoring, 0, &[]));
+            let mut line =
+                format!("  tscreen screen={screen} storing={} list {n}:", h(target().0, O::TriggerStoring, 0, &[]));
             for name in entries.names.iter().take(6) {
                 line += &format!(" '{name}'");
             }
@@ -1880,9 +1881,9 @@ fn with_command(
             }
             out.push(line);
         }),
-        "triggerstate" => Box::new(|out: &mut Vec<String>| d::trigger_digest(out)),
-        "object" => Box::new(|out: &mut Vec<String>| d::object_digest(out)),
-        "sm" => Box::new(|out: &mut Vec<String>| d::scenario_list_step(w, out)),
+        "triggerstate" => Box::new(|out: &mut Vec<String>| d::trigger_digest(target().0, out)),
+        "object" => Box::new(|out: &mut Vec<String>| d::object_digest(target().0, out)),
+        "sm" => Box::new(|out: &mut Vec<String>| d::scenario_list_step(target().0, w, out)),
         "formstate" => Box::new(|out: &mut Vec<String>| d::form_state(out)),
         "loadtext" => Box::new(|_: &mut Vec<String>| {
             // loadtext TEXT|-: the form's SetLoadText ('_' a space)
@@ -1901,7 +1902,7 @@ fn with_command(
                     x::form_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
                 }
                 _ => {
-                    let id = unit_ref(w.get(2).map_or("", |s| s.as_str())) as u32;
+                    let id = unit_ref(target().0, w.get(2).map_or("", |s| s.as_str())) as u32;
                     let u = target().0.inspect(std::panic::Location::caller(), |world| {
                         ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
                     });
@@ -1922,7 +1923,7 @@ fn with_command(
             // gameview L T R B HIDDEN: the form's SetGameView
             x::form_call(EE_SCREENS_SEFM_SET_GAME_VIEW, i32::from(l(5) != 0), 0, Some(&[f(1), f(2), f(3), f(4)]));
         }),
-        "trigreport" => Box::new(|out: &mut Vec<String>| d::trigger_report(w1 == "setup", out)),
+        "trigreport" => Box::new(|out: &mut Vec<String>| d::trigger_report(target().0, w1 == "setup", out)),
         "terrainstate" => Box::new(|out: &mut Vec<String>| d::terrain_digest(out)),
         "terrainpick" | "terraincolor" => Box::new(|_: &mut Vec<String>| {
             // Scripted list clicks clamp to the last available row.
@@ -1949,7 +1950,7 @@ fn with_command(
                 if centered { "1" } else { "0" }
             ));
             if let Some(a) = a {
-                paint(a, [l(1), l(2), l(3), l(4)]);
+                paint(target().0, a, [l(1), l(2), l(3), l(4)]);
             }
         }),
         "terrainmouse" => Box::new(|_: &mut Vec<String>| {
