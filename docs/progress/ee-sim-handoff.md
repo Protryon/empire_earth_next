@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 70, 2026-12-16. Code checkpoint `09e69662b7`. Fetch `origin/rust`
+Round 71, 2026-12-16. Code checkpoint `e66cfef0d4`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -67,6 +67,7 @@ removed from the count before measuring round 65.
 | 68 (`10b515125b`) | 0 | 0 | 0 | 0 | 0 |
 | 69 (`12ba07f1e7`) | 0 | 0 | 0 | 0 | 0 |
 | 70 (`09e69662b7`) | 0 | 0 | 0 | 0 | 0 |
+| 71 (`e66cfef0d4`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -160,10 +161,10 @@ slot wins for other orders. AI diplomacy marks the installed minimap dirty
 and the game redraws it at the end of the turn.
 
 [World outputs](../../crates/ee_sim/src/world/outputs.rs) carry replant
-requests, physics flushes, group markers and local UI feedback. A standalone
+requests, swap events, group markers and local UI feedback. A standalone
 owner should drain `World::take_outputs()` after each write and process the
 batch in order outside the borrow. Waiting until the end of the tick can
-lose the marker's group or let a subsequent command see unflushed placements.
+lose the marker's group or let an effect outlive its target.
 The game captures the farm transport generation before unlocking. A local
 replant request goes through normal network input ordering. Applying an
 accepted replant command is a separate simulation operation.
@@ -191,6 +192,43 @@ buffer. Group refresh and wonder announcements use the same output queue as
 commands. The announcement carries the player's name bytes and building
 string ID so the game can localize it after releasing the World, even if
 the original records have gone away.
+
+## Round 71 session ownership
+
+Use [WorldStore](../../crates/ee_sim/src/world/game_hooks.rs) for an independent
+simulation. The standalone tests now use this production owner. It serializes
+arena borrows across threads, rejects nested access on one thread and
+recovers after an unwind. The game wraps it in a frame gate and dispatches
+outputs. The `GameWorld` trait is still the read/write interface.
+
+The old effect adapter had 18 direct creation calls and three destruction
+calls. All now use [ordered outputs](../../crates/ee_sim/src/world/effects.rs).
+The game consumes each request on the issuing cell after unlocking and before
+returning from the write. Only requests that use the result allocate a reply.
+Heal, cloak, priest effects and energy walls retain different combinations of
+status and handle. An unanswered request returns status 10 and no handle.
+A nested request has its own reply. Never replay an old event against a
+different arena or after raw graphic or unit handles might have expired.
+
+Effects now retain the manager's original unit owner. The game removed all
+40 calls to `effect_owner()` and the renderer removed its global marker group.
+The renderer owns mesh draw resources. Releasing a model invalidates its
+collision and geometry IDs and queues the retired generations for the renderer
+to clean up. Model metadata and reference counts are still shared. Contended
+upgrade loads now wait for a completion or removal signal without polling a
+host sleep function or retaining a World borrow.
+
+[Physics flushing](../../crates/ee_sim/src/app/active.rs) runs inside the
+simulation for game ticks, AI, network and editor commands. It handles sparse
+standalone rosters. During a unit swap, the game updates camera and contagion
+references before the simulation updates scenario objects, then retargets
+the renderer before releasing the holders. Stale generations cannot resolve.
+
+A standalone owner with no effect replies can exercise logic in isolation.
+Full parity still depends on immediate game processing. Some effects consume
+physics randomness, retain units or update farm collision state. The game
+still owns the contagion manager. Track those dependencies alongside the
+remaining network and scenario service implementations.
 
 ## Remaining inputs to audit
 
@@ -252,6 +290,20 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 71 evidence.** The Rust gate passed with 8,627 tests and eight
+ignored. All 15 standalone tests passed. Both Linux builds, Linux and
+Windows x64 MSVC cross-target Clippy, the globals and unsafe checks, 19
+guard tests and WON coverage passed. The tour, AI and LAN games passed.
+The editor matched 9,358 lines and all 28 scenario checks passed.
+
+Units, scenario, effects and calamity covered seeds 2–7, transport 2–3,
+and groups, oracle, late, missile, app and placement seed 2. All 1,684
+reference digests matched across 13 runs. Another 1,094 had no reference.
+Reloading at 2,100 seconds matched all 686 remaining ticks. Eleven of 12
+matrix cases matched to the end. The oracle save at 1,900 seconds diverged
+in units after 74 ticks as expected. No references or expectations changed.
+Native Windows execution and resource packaging remain untested.
 
 **Round 70 evidence.** The Rust gate passed with 8,622 tests and eight
 ignored. All 12 standalone tests passed. Both Linux builds, Linux and
