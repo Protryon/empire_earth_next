@@ -26,31 +26,22 @@ pub const EE_CONTAGION_ALLIES_ONLY: u32 = 2;
 /// The calamity's class is blocked by immunity (`mIsBlockedByImmunity`).
 pub const EE_CONTAGION_BLOCKED_BY_IMMUNITY: u32 = 4;
 
-/// What [`infects`] asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InfectAsk {
-    /// A draw (`gPhysics->mRandom.Generate()`).
-    Draw,
-    /// The distance squared from the held unit to the near unit.
-    Distance,
-}
-
-/// Whether a near unit is infected (`Spread`'s test, its parts in the C++'s short-circuit order): the functor's
-/// type test, the allies-only test, then a draw (only when both passed) against the chance, then the distance (only
-/// when the draw passed) against the radius. The draw and the distance come from `ask`.
+/// The type and diplomacy tests must pass before advancing the simulation
+/// random stream. Only a passing draw needs a distance calculation.
 pub fn infects(
     type_ok: bool,
     allowed: bool,
     chance: f32,
     radius_squared: f32,
-    mut ask: impl FnMut(InfectAsk) -> f32,
+    draw: impl FnOnce() -> f32,
+    distance: impl FnOnce() -> f32,
 ) -> InfectTest {
     let ally_ok = type_ok && allowed;
     let mut test = InfectTest { type_ok, ally_ok, draw: -1.0, distance: -1.0, takes: false };
     if ally_ok {
-        test.draw = ask(InfectAsk::Draw);
+        test.draw = draw();
         if test.draw <= chance {
-            test.distance = ask(InfectAsk::Distance);
+            test.distance = distance();
             test.takes = test.distance <= radius_squared;
         }
     }
@@ -126,28 +117,19 @@ mod tests {
     use super::*;
     #[test]
     fn the_test_draws_only_after_the_type_and_the_allies_pass() {
-        let answers = |draw: f32, distance: f32| {
-            move |what| match what {
-                InfectAsk::Draw => draw,
-                InfectAsk::Distance => distance,
-            }
-        };
-        let never = |_| -> f32 { panic!("asked") };
-        let t = infects(false, true, 0.5, 4.0, never);
+        let never = || -> f32 { panic!("unexpected draw or distance") };
+        let t = infects(false, true, 0.5, 4.0, never, never);
         assert!(!t.type_ok && !t.takes);
-        let t = infects(true, false, 0.5, 4.0, never);
+        let t = infects(true, false, 0.5, 4.0, never, never);
         assert!(t.type_ok && !t.ally_ok);
-        let t = infects(true, true, 0.5, 4.0, |what| {
-            assert_eq!(what, InfectAsk::Draw);
-            0.6
-        });
+        let t = infects(true, true, 0.5, 4.0, || 0.6, never);
         assert_eq!((t.draw, t.distance, t.takes), (0.6, -1.0, false));
-        let t = infects(true, true, 0.5, 4.0, answers(0.5, 4.0));
+        let t = infects(true, true, 0.5, 4.0, || 0.5, || 4.0);
         assert!(t.takes);
-        let t = infects(true, true, 0.5, 4.0, answers(0.5, 4.5));
+        let t = infects(true, true, 0.5, 4.0, || 0.5, || 4.5);
         assert!(!t.takes);
         // NaN never passes the draw
-        let t = infects(true, true, f32::NAN, 4.0, answers(0.1, 0.0));
+        let t = infects(true, true, f32::NAN, 4.0, || 0.1, never);
         assert!(!t.takes && t.distance == -1.0);
     }
 

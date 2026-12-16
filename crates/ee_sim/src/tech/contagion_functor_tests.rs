@@ -153,20 +153,20 @@ fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
     let victim = Victim::read(&world, unit).unwrap();
     let mut functor = ContagionFunctor::default();
     functor.fields.mKind = EE_CALAMITY_FUNCTOR_PLAGUE;
-    assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterInfection::Plague);
+    assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterEffect::Plague);
     assert!(world.units().get(id).unwrap().complex.mIsDeletable);
     functor.fields.mKind = EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE;
     let cast = Cast { caster: unit, ..Default::default() };
-    assert_eq!(functor.infect_in(&mut world, victim, unit, cast), AfterInfection::Done);
-    assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterInfection::Morale);
+    assert_eq!(functor.infect_in(&mut world, victim, unit, cast), AfterEffect::Done);
+    assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterEffect::Morale);
     let effect = |graphic| Output::Effect { request: unit_effect(unit, graphic), reserved: None };
     assert_eq!(world.take_outputs().unwrap(), [effect(71), effect(72)]);
-    assert_eq!(victim.finish_in(&mut world, AfterInfection::Plague, None), None);
+    assert_eq!(victim.finish_in(&mut world, AfterEffect::Plague, None), None);
     assert!(!world.units().get(id).unwrap().complex.mIsDeletable);
     let before = world.units().get(id).unwrap().complex.mNegativeMorale;
-    assert_eq!(victim.finish_in(&mut world, AfterInfection::Morale, None), None);
+    assert_eq!(victim.finish_in(&mut world, AfterEffect::Morale, None), None);
     assert_eq!(world.units().get(id).unwrap().complex.mNegativeMorale, before.wrapping_add(1));
-    assert_eq!(victim.finish_in(&mut world, AfterInfection::MindControl, None), Some(FollowUp::Disable(unit)));
+    assert_eq!(victim.finish_in(&mut world, AfterEffect::MindControl, None), Some(FollowUp::Disable(unit)));
 }
 
 #[test]
@@ -184,19 +184,56 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
     let fire = ContagionFunctor { fields, ..Default::default() };
     assert_eq!(
         fire.infect_in(&mut world, victim, unit, Cast::default()),
-        AfterInfection::Fire { damage: 20, ignite: Some(unit) }
+        AfterEffect::Fire { damage: 20, ignite: Some(unit) }
     );
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     assert!(!cx.mIsDeletable);
-    let after = AfterInfection::Fire { damage: 20, ignite: Some(unit) };
+    let after = AfterEffect::Fire { damage: 20, ignite: Some(unit) };
     assert_eq!(
         victim.finish_in(&mut world, after, Some(crate::world::effects::EffectHandle(65))),
-        Some(FollowUp::Hit(20))
+        Some(FollowUp::Hit { unit, damage: 20 })
     );
     assert_eq!(world.units().get(id).unwrap().complex.mFireEffect.mValue, 65);
     assert_eq!(
         fire.infect_in(&mut world, victim, unit, Cast::default()),
-        AfterInfection::Fire { damage: 20, ignite: None }
+        AfterEffect::Fire { damage: 20, ignite: None }
     );
     assert!(world.take_outputs().is_none());
+}
+
+#[test]
+fn area_tick_uses_live_attack_and_drops_damage_if_the_victim_is_removed_during_delivery() {
+    let mut world = World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAttack = 1.5;
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let (id, unit) = world.units_mut().insert(u, false);
+    let fields =
+        EeContagionFunctorFields { mKind: EE_CALAMITY_FUNCTOR_AREA, mUpdates: 2, mDamage: 3, ..Default::default() };
+    let area = ContagionFunctor { fields, effects: [0, 0, 83] };
+    let Tick { victim, after } = area.apply_in(&mut world, unit).unwrap();
+    assert_eq!(after, AfterEffect::TickDamage(9));
+    assert_eq!(
+        world.take_outputs().unwrap(),
+        [crate::world::outputs::Output::Effect { request: unit_effect(unit, 83), reserved: None }]
+    );
+    world.units_mut().remove(id);
+    world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    assert_eq!(victim.finish_in(&mut world, after, None), None);
+}
+
+#[test]
+fn plague_rechecks_the_flag_after_damage_even_when_no_discrete_update_fired() {
+    let mut world = World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.unit.mComplexUnit = Some(id);
+    u.complex.mIsDeletable = true;
+    let mut plague = ContagionFunctor::default();
+    plague.fields.mKind = EE_CALAMITY_FUNCTOR_PLAGUE;
+    let Tick { victim, after } = plague.apply_in(&mut world, unit).unwrap();
+    assert_eq!(after, AfterEffect::Done);
+    assert_eq!(victim.finish_in(&mut world, AfterEffect::Plague, None), None);
+    assert!(!world.units().get(id).unwrap().complex.mIsDeletable);
 }
