@@ -153,7 +153,7 @@ impl HerdHost for World {
         let area = if self.graze_checks.is_some() { 77 } else { 0 };
         (u.holder == 0).then_some((area, EeHerdPoint::new(u.tile_x, u.tile_y), 1))
     }
-    fn continent(&mut self, _: u16) -> Option<(i64, EeHerdRect)> {
+    fn ship_targets(&mut self, _: ShipSearch, _: u16, _: u32) -> Option<Vec<u64>> {
         None
     }
     fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
@@ -176,9 +176,6 @@ impl HerdHost for World {
             return Vec::new();
         }
         self.prey.iter().map(|&id| self.lookup(id)).collect()
-    }
-    fn units_in_rect(&mut self, _: EeHerdRect, _: u16, _: bool, _: bool) -> Vec<u64> {
-        vec![]
     }
     fn stand(&mut self, _: u64, x: i32, _: i32, _: &[u32]) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
@@ -333,6 +330,21 @@ fn herd_of(w: &mut World, units: &[u64]) -> EeHerdFields {
         h.add_unit(u);
     }
     f
+}
+
+#[test]
+fn chase_keeps_only_a_live_moving_ship_while_hunt_releases_it() {
+    let mut ship = EeHerdUnit { tile_x: 0, waypoints: 2, hit_points: 10, ..Default::default() };
+    assert!(ShipSearch::Chase.keep_target(&ship));
+    assert!(!ShipSearch::Hunt.keep_target(&ship));
+    ship.waypoints = 1;
+    assert!(!ShipSearch::Chase.keep_target(&ship));
+    ship.waypoints = 2;
+    ship.tile_x = OFF_MAP;
+    assert!(!ShipSearch::Chase.keep_target(&ship));
+    ship.tile_x = 1;
+    ship.hit_points = 0;
+    assert!(!ShipSearch::Chase.keep_target(&ship));
 }
 
 #[test]

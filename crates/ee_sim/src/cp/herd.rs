@@ -347,8 +347,19 @@ pub struct MoveGoal {
 /// `kActionIdle`, `kActionCircle` (ee/EEUnitAction.h).
 const ACTION_IDLE: i32 = 5000;
 const ACTION_CIRCLE: i32 = 1008;
-/// `kContinentCategoryWater`.
-const CONTINENT_WATER: i64 = 2;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShipSearch {
+    Hunt,
+    Chase,
+}
+
+impl ShipSearch {
+    /// Chase keeps a moving target and its original search rectangle.
+    /// Hunt refreshes the rectangle after dropping the old target.
+    pub(super) fn keep_target(self, unit: &EeHerdUnit) -> bool {
+        self == Self::Chase && unit.tile_x != OFF_MAP && unit.waypoints > 1 && unit.hit_points > 0
+    }
+}
 /// `kHeightEpsilon`.
 const HEIGHT_EPSILON: f32 = 0.01;
 /// a unit off the map (`GetTileX()`).
@@ -402,10 +413,10 @@ pub trait HerdHost {
     fn game_time(&mut self) -> i32;
     /// A nonzero area includes its first candidate. Retries need fresh terrain.
     fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)>;
-    fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)>;
+    /// None keeps the target. Some releases it before scanning the region.
+    fn ship_targets(&mut self, search: ShipSearch, continent: u16, target: u32) -> Option<Vec<u64>>;
     fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect;
     fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
-    fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64>;
     fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool;
     fn media(&mut self, media: u64, load: bool);
     fn animal(&mut self, index: i32) -> u64;
@@ -672,7 +683,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             return false;
         }
         let u = self.h.unit(t);
-        u.tile_x != OFF_MAP && u.waypoints > 1 && u.hit_points > 0
+        ShipSearch::Chase.keep_target(&u)
     }
 
     /// `Chase`: on a water continent, a random moving ship when the target is lost; the herd circles it or heads for
@@ -682,19 +693,16 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let continent = self.f().mContinent;
-        if let Some((category, hull)) = self.h.continent(continent) {
-            if category == CONTINENT_WATER && !self.target_moving() {
-                self.release_target();
-                let targets = self.h.units_in_rect(hull, continent, false, true);
-                if !targets.is_empty() {
-                    let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1));
-                    let t = targets[i as usize];
-                    let handle = self.h.unit(t).handle;
-                    self.f().mTarget = handle;
-                    self.h.reference(t);
-                    let u = self.h.unit(t);
-                    self.f().mCenter = EeHerdPoint::new(u.tile_x, u.tile_y);
-                }
+        if let Some(targets) = self.h.ship_targets(ShipSearch::Chase, continent, self.f.mTarget) {
+            self.f.mTarget = NO_UNIT;
+            if !targets.is_empty() {
+                let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1));
+                let t = targets[i as usize];
+                let handle = self.h.unit(t).handle;
+                self.f().mTarget = handle;
+                self.h.reference(t);
+                let u = self.h.unit(t);
+                self.f().mCenter = EeHerdPoint::new(u.tile_x, u.tile_y);
             }
         }
         if self.target_moving() {
@@ -768,12 +776,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let continent = self.f().mContinent;
-        match self.h.continent(continent) {
-            Some((category, _)) if category == CONTINENT_WATER => {}
-            _ => return false,
-        }
-        self.release_target();
-        let units = self.prey(continent);
+        let Some(units) = self.h.ship_targets(ShipSearch::Hunt, continent, self.f.mTarget) else { return false };
+        self.f.mTarget = NO_UNIT;
         if units.is_empty() {
             return false;
         }
@@ -786,15 +790,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().mCenter = EeHerdPoint::new(info.tile_x, info.tile_y);
         let radius = self.h.random_long(2, 5);
         self.move_to(info.tile_x, info.tile_y, radius as u32)
-    }
-
-    /// `GetPrey`: the living fishing boats in the bounds of the herd's continent (on `continent` unless 0).
-    fn prey(&mut self, continent: u16) -> Vec<u64> {
-        let own = self.f().mContinent;
-        match self.h.continent(own) {
-            Some((_, hull)) => self.h.units_in_rect(hull, continent, true, false),
-            None => Vec::new(),
-        }
     }
 
     /// `PickLeader`: the unit with the most hit points leads, with the leader's look (the old one's back).

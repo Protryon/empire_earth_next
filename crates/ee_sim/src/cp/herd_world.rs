@@ -717,41 +717,56 @@ pub mod game {
             false
         }
 
+        fn continent(w: &crate::World, id: u16) -> Option<(i64, EeHerdRect)> {
+            let r = crate::astar::world_view::RegisteredManager::in_world(w).record()?;
+            let c = r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
+                .get(id as usize)
+                .copied()
+                .filter(|&h| h != 0)?;
+            let cat = w.areas().continent(c).map_or(0, |co| i64::from(co.rec.category));
+            Some((cat, bounds_in(w, c)))
+        }
+
         /// `EEGetUnitsInRectangle(rect, units, filter, false)` (not made unique) over the
         /// map's unit regions, each region's units from its last.
-        fn units_in_rect(&self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64> {
+        fn units_in_rect(
+            world: &crate::World,
+            grid: crate::cp::place_world::Terrain<'_>,
+            rect: EeHerdRect,
+            continent: u16,
+            search: ShipSearch,
+        ) -> Vec<u64> {
+            let huntable = search == ShipSearch::Hunt;
+            let moving = search == ShipSearch::Chase;
             let EeHerdRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top } = rect;
-            Grid.read_for(self.owner, |world, grid| {
-                let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
-                    return Vec::new();
+            let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
+                return Vec::new();
+            };
+            let mut units = Vec::new();
+            grid.visit_units((left, top, right, bottom), |w, v, x, y| {
+                let c = v.class_in(w);
+                let facts = FilterUnit {
+                    on_map: (x as u32) < cm.width && (y as u32) < cm.height,
+                    domains: c.map_or(0, |c| c.domains()),
+                    unit_type: c.map_or(0, |c| c.unit_type()) as u32,
+                    category: c.map_or(0, |c| c.category()) as u32,
+                    player_id: v.player_in(w).map_or(0, |p| p.id()),
+                    hit_points: v.hit_points() as i32,
                 };
-                let mut units = Vec::new();
-                grid.visit_units((left, top, right, bottom), |w, v, x, y| {
-                    let c = v.class_in(w);
-                    let facts = FilterUnit {
-                        on_map: (x as u32) < cm.width && (y as u32) < cm.height,
-                        domains: c.map_or(0, |c| c.domains()),
-                        unit_type: c.map_or(0, |c| c.unit_type()) as u32,
-                        category: c.map_or(0, |c| c.category()) as u32,
-                        player_id: v.player_in(w).map_or(0, |p| p.id()),
-                        hit_points: v.hit_points() as i32,
-                    };
-                    // The manager reads the grid first, falling back to sector
-                    // hulls. Keep its notes in the same region and unit order.
-                    if herd_filter(
-                        huntable,
-                        moving,
-                        continent,
-                        &facts,
-                        || cm.continent_id_at_in(w, TilePoint { x, y }),
-                        || v.waypoint_count() as i64,
-                    ) {
-                        units.push(v.handle());
-                    }
-                });
-                units
-            })
-            .unwrap_or_default()
+                // The manager reads the grid first, falling back to sector
+                // hulls. Keep its notes in the same region and unit order.
+                if herd_filter(
+                    huntable,
+                    moving,
+                    continent,
+                    &facts,
+                    || cm.continent_id_at_in(w, TilePoint { x, y }),
+                    || v.waypoint_count() as i64,
+                ) {
+                    units.push(v.handle());
+                }
+            });
+            units
         }
     }
 
@@ -822,17 +837,48 @@ pub mod game {
             let start = first.map_or(origin, |draw| self.finish_sample(draw.draw()).expect("supplied grazing area"));
             Some((area, start, continent))
         }
-        fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)> {
-            Grid.read_for(self.owner, |w, _| {
-                let r = crate::astar::world_view::RegisteredManager::in_world(w).record()?;
-                let c = r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
-                    .get(id as usize)
-                    .copied()
-                    .filter(|&h| h != 0)?;
-                let cat = w.areas().continent(c).map_or(0, |co| i64::from(co.rec.category));
-                Some((cat, bounds_in(w, c)))
-            })
-            .flatten()
+        fn ship_targets(&mut self, search: ShipSearch, continent: u16, target: u32) -> Option<Vec<u64>> {
+            use std::ops::ControlFlow::{Break, Continue};
+            let mut released = None;
+            loop {
+                let next = Grid
+                    .read_for(self.owner, |world, grid| {
+                        // Release may remove a ship, mutate terrain or replace the
+                        // continent. Only Chase retains its pre-release bounds.
+                        let rect = if let Some(previous) = released {
+                            match search {
+                                ShipSearch::Chase => previous,
+                                ShipSearch::Hunt => match Self::continent(world, continent) {
+                                    Some((_, hull)) => hull,
+                                    None => return Break(Some(Vec::new())),
+                                },
+                            }
+                        } else {
+                            const WATER: i64 = 2;
+                            let Some((WATER, hull)) = Self::continent(world, continent) else { return Break(None) };
+                            if let Some(old) = SavedMember(target).select_in(world) {
+                                if search == ShipSearch::Chase {
+                                    let mut ship = EeHerdUnit::default();
+                                    crate::cp::read_unit_in(world, old, |w, u| unit_record(w, u, &mut ship));
+                                    if search.keep_target(&ship) {
+                                        return Break(None);
+                                    }
+                                }
+                                return Continue((old, hull));
+                            }
+                            hull
+                        };
+                        Break(Some(Self::units_in_rect(world, grid, rect, continent, search)))
+                    })
+                    .expect("terrain");
+                match next {
+                    Break(ships) => return ships,
+                    Continue((old, hull)) => {
+                        self.dereference(old);
+                        released = Some(hull);
+                    }
+                }
+            }
         }
         fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
             self.notify(HerdHull { herd: self.ctx.herd, territory })
@@ -842,9 +888,6 @@ pub mod game {
                 NearestPrey { hunter, herds }.read_for(self.owner, |_, result| result).expect("prey roster");
             measurements.commit();
             members
-        }
-        fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64> {
-            Self::units_in_rect(self, rect, continent, huntable, moving)
         }
         fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool {
             Self::stand(self, u, EeHerdPoint { mX: x, mY: y }, members)
