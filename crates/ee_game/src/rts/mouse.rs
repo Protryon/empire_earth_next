@@ -20,6 +20,29 @@ pub struct EeRtsMouseFields {
     pub signals: Arc<MouseSignals>,
 }
 
+/// The live mouse's cursor state (its owner's, `ge_direct::live_mouse`): None before the mouse is made and after it
+/// is deleted.
+#[cfg(not(test))]
+pub fn signals() -> Option<&'static MouseSignals> {
+    super::ge_direct::live_mouse().map(|m| &*m.signals)
+}
+
+// the test builds make no mouse
+#[cfg(test)]
+pub fn signals() -> Option<&'static MouseSignals> {
+    None
+}
+
+/// `f` on the live mouse's cursor state (None: no mouse).
+pub fn with<T>(f: impl FnOnce(&MouseSignals) -> T) -> Option<T> {
+    signals().map(f)
+}
+
+/// `gMouse->mPosition` (the origin without a mouse).
+pub fn position() -> ee_base::math::types::Ge2DPoint {
+    with(MouseSignals::position).unwrap_or_default()
+}
+
 /// The engine's ten pointer pictures (`sPointerFiles`, slots 0..10).
 const POINTER_FILES: [&str; 10] = [
     "Textures\\Normal Pointer.png",

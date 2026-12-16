@@ -63,9 +63,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
 
     // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
     match key {
-        EE_SCREENS_GA_OP_MOUSE_FROZEN => {
-            return Some(ee_render::gfx::input_views::mouse_frozen().unwrap_or(false) as i64)
-        }
+        EE_SCREENS_GA_OP_MOUSE_FROZEN => return Some(crate::rts::mouse::with(|m| m.frozen()).unwrap_or(false) as i64),
         EE_SCREENS_GAH_N_OPT_MULTI => {
             crate::gamecpp::records::lobby_options().mIsMultiplayer = true;
             return Some(0);

@@ -656,7 +656,7 @@ pub(crate) fn create_unit(
 /// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).
 #[cfg(not(test))]
 fn pick_unit_at_mouse(owner: &crate::sim_world::WorldCell) -> P {
-    let position = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
+    let position = crate::rts::mouse::position();
     super::picker::pick_default_at(owner, [position.x, position.y], 0, true)
 }
 

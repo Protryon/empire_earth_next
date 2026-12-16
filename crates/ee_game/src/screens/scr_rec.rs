@@ -220,7 +220,7 @@ pub(crate) fn gv_camera_mode() -> i32 {
     camera_mode() as i32
 }
 pub(crate) fn sc_cam_freeze(frozen: bool) {
-    ee_render::gfx::input_views::set_mouse_frozen(frozen)
+    crate::rts::mouse::with(|m| m.set_frozen(frozen));
 }
 // the world's camera (were EEScreens.cpp's `gWorld.mCameraControl.X()` shims)
 pub(crate) fn sc_mg_set_camera_mode(mode: u32) {

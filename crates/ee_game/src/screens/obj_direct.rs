@@ -236,7 +236,7 @@ mod round13 {
     }
     /// The same for `gMouse->mPosition`.
     pub(crate) fn cur_in_view() -> bool {
-        let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
+        let p = crate::rts::mouse::position();
         rasterizer_view_contains(p.x, p.y)
     }
     /// `gGameWindowWidth` / `gGameWindowHeight` (the preferences' members).
