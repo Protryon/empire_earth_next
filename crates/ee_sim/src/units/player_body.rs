@@ -117,29 +117,70 @@ fn drop_viewed<H: PlayerBodyHost>(h: &mut H, p: u64) {
     }
 }
 
-/// Release may run the old unit's destructor. Only then resolve the player
-/// again and install the new view together with its holder.
-fn replace_network_view<H: GroupHost>(h: &mut H, player: u64, old: u64, unit: u64) -> u64 {
-    if old != 0 {
-        h.dereference_unit(old);
+/// Server messages transfer the network view and then restore the saved
+/// local view. A release can run a destructor, so re-read the player after
+/// each one. With no holder to release, finish in the same world edit.
+enum ViewChange {
+    Select { player: u64, unit: u64 },
+    EndMessage(Option<(u64, u64, u64)>),
+    Install { player: u64, unit: u64, local: Option<u64> },
+    RestoreLocal { player: u64, unit: u64 },
+}
+
+impl ViewChange {
+    fn advance(mut self, world: &mut crate::World) -> Option<(u64, Self)> {
+        use super::player_objects::RtsUnitHandle;
+        loop {
+            let (release, next) = match self {
+                Self::Select { player, unit } => {
+                    let old =
+                        world.player_by_handle(player).map_or(0, |pl| pl.objects.mSelectedViewedUnit.raw() as u64);
+                    (old, Self::Install { player, unit, local: None })
+                }
+                Self::EndMessage(None) => {
+                    world.executing_local_selection = false;
+                    return None;
+                }
+                Self::EndMessage(Some((player, local, group))) => {
+                    let (unit, old) = end_selection(world, player, group);
+                    (old, Self::Install { player, unit, local: Some(local) })
+                }
+                Self::Install { player, unit, local } => {
+                    let mut viewed = 0;
+                    if let Some(pl) = world.player_by_handle_mut(player) {
+                        pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(unit as usize);
+                        viewed = pl.objects.mViewedUnit.raw() as u64;
+                    }
+                    if let Some(id) = world.units().id_of_handle(unit) {
+                        world.units_mut().add_holder(id);
+                    }
+                    (viewed, Self::RestoreLocal { player, unit: local? })
+                }
+                Self::RestoreLocal { player, unit } => {
+                    // The holder from begin_selection belongs to the restored view.
+                    if let Some(pl) = world.player_by_handle_mut(player) {
+                        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(unit as usize);
+                    }
+                    return None;
+                }
+            };
+            if release != 0 {
+                return Some((release, next));
+            }
+            self = next;
+        }
     }
-    h.update_world(|world| {
-        let mut viewed = 0;
-        if let Some(pl) = world.player_by_handle_mut(player) {
-            pl.objects.mSelectedViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
-            viewed = pl.objects.mViewedUnit.raw() as u64;
+
+    fn run(mut self, h: &mut impl GroupHost) {
+        while let Some((unit, next)) = h.update_world(|world| self.advance(world)) {
+            h.dereference_unit(unit);
+            self = next;
         }
-        if let Some(id) = world.units().id_of_handle(unit) {
-            world.units_mut().add_holder(id);
-        }
-        viewed
-    })
+    }
 }
 
 pub fn set_selected_viewed_unit<H: GroupHost>(h: &mut H, player: u64, unit: u64) {
-    let old = h
-        .inspect(|world, _| world.player_by_handle(player).map_or(0, |pl| pl.objects.mSelectedViewedUnit.raw() as u64));
-    replace_network_view(h, player, old, unit);
+    ViewChange::Select { player, unit }.run(h);
 }
 
 /// The server temporarily makes the network selection active. Keep the
@@ -187,25 +228,7 @@ impl LocalSelection {
             }
         });
         execute();
-        let restored = h.update_world(|world| {
-            let Some((player, unit, group)) = saved else {
-                world.executing_local_selection = false;
-                return None;
-            };
-            let (viewed, old) = end_selection(world, player, group);
-            Some((player, unit, viewed, old))
-        });
-        let Some((p, unit, viewed, old)) = restored else { return };
-        let current = replace_network_view(h, p, old, viewed);
-        if current != 0 {
-            h.dereference_unit(current);
-        }
-        // The holder from begin_selection now belongs to the restored view.
-        h.update_world(|world| {
-            if let Some(pl) = world.player_by_handle_mut(p) {
-                pl.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
-            }
-        });
+        ViewChange::EndMessage(saved).run(h);
     }
 }
 
@@ -225,26 +248,28 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
         if old == 0 || new == 0 {
             continue;
         }
-        let (same_player, active) = h.inspect(|world, records| {
-            (records.snapshot(old).player == records.snapshot(new).player, go::contains(world, group, old))
-        });
-        if active {
-            go::remove_unit(h, group, old);
-            if same_player {
-                go::add(h, group, new);
+        // Resolve the next group only after the previous membership
+        // callbacks. Empty hotkeys need no additional arena lookup.
+        let mut same_player = None;
+        let mut hotkeys = 0..20;
+        while let Some((g, active, replace)) = h.inspect(|world, records| {
+            let check_active = same_player.is_none();
+            let replace =
+                *same_player.get_or_insert_with(|| records.snapshot(old).player == records.snapshot(new).player);
+            if check_active && go::contains(world, group, old) {
+                return Some((group, true, replace));
             }
-            go::copy_player_selection(h, p);
-        }
-        for i in 0..20 {
-            let Some(g) = h.inspect(|world, records| {
+            hotkeys.find_map(|i| {
                 let g = records.saved_group_at(p, i) as G;
-                go::contains(world, g, old).then_some(g)
-            }) else {
-                continue;
-            };
+                go::contains(world, g, old).then_some((g, false, replace))
+            })
+        }) {
             go::remove_unit(h, g, old);
-            if same_player {
+            if replace {
                 go::add(h, g, new);
+            }
+            if active {
+                go::copy_player_selection(h, p);
             }
         }
         if let Some(owner) = h.selection_owner(p) {
@@ -2493,6 +2518,30 @@ mod borrowed_player_tests {
             assert_eq!(objects.mViewedUnit.raw(), 0);
             assert_eq!(world.units().holders(id), Some(1));
         });
+    }
+
+    #[test]
+    fn network_restore_observes_a_view_changed_during_release() {
+        let mut world = crate::World::new();
+        let [(local_id, local), (_, old), (next_id, next), (_, changed)] =
+            [(); 4].map(|_| world.units_mut().insert(Box::new(Unit::new(false)), false));
+        let mut pl = Box::new(Player::new());
+        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(next as usize);
+        pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(old as usize);
+        let player = world.register_unplaced_player(pl);
+        let end = ViewChange::EndMessage(Some((player, local, 0)));
+        let (released, install) = end.advance(&mut world).unwrap();
+        assert_eq!(released, old);
+        assert_eq!(world.units().holders(next_id), Some(1));
+        world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = RtsUnitHandle::from_raw(changed as usize);
+        let (released, restore) = install.advance(&mut world).unwrap();
+        assert_eq!(released, changed);
+        assert_eq!(world.units().holders(next_id), Some(2));
+        assert!(restore.advance(&mut world).is_none());
+        let pl = world.player_by_handle(player).unwrap();
+        assert_eq!(pl.objects.mSelectedViewedUnit.raw(), next as usize);
+        assert_eq!(pl.objects.mViewedUnit.raw(), local as usize);
+        assert_eq!(world.units().holders(local_id), Some(1));
     }
 
     #[test]
