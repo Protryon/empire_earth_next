@@ -74,6 +74,16 @@ fn fail_io(err: &io::Error) -> bool {
     false
 }
 
+/// Copies `text` and a NUL into `out` -> false, and nothing written, when they do not fit.
+fn copy_terminated(text: &[u8], out: &mut [u8]) -> bool {
+    if text.len() >= out.len() {
+        return false;
+    }
+    out[..text.len()].copy_from_slice(text);
+    out[text.len()] = 0;
+    true
+}
+
 fn to_v4(addr: &SockAddr) -> SocketAddrV4 {
     let ip = Ipv4Addr::from(addr.address.to_ne_bytes());
     let port = u16::from_be(addr.port);
@@ -939,7 +949,7 @@ impl Host for TokioHost {
     }
 
     fn get_host_name(&self, name: &mut [u8]) -> bool {
-        let ok = net_info::get_host_name(name);
+        let ok = copy_terminated(&net_info::host_name(), name);
         if !ok {
             set_last_error(WSAEFAULT);
         }
@@ -947,23 +957,28 @@ impl Host for TokioHost {
     }
 
     fn resolve_ipv4(&self, name: &[u8], addresses: &mut [u32]) -> u32 {
-        let n = net_info::resolve_ipv4(name, addresses);
+        let found = net_info::resolve_ipv4(name);
+        let n = found.len().min(addresses.len());
+        addresses[..n].copy_from_slice(&found[..n]);
         if n == 0 {
             set_last_error(WSAHOST_NOT_FOUND);
         }
-        n
+        n as u32
     }
 
     fn reverse_lookup(&self, address: u32, name: &mut [u8]) -> bool {
-        let ok = net_info::reverse_lookup(address, name);
-        if !ok {
+        let found = if name.is_empty() { None } else { net_info::reverse_lookup(address) };
+        let Some(found) = found else {
             set_last_error(WSAHOST_NOT_FOUND);
-        }
-        ok
+            return false;
+        };
+        // a long name is cut to the buffer, as before
+        let n = found.len().min(name.len() - 1);
+        copy_terminated(&found[..n], name)
     }
 
     fn parse_ipv4(&self, text: &[u8]) -> u32 {
-        net_info::parse_ipv4(text)
+        net_info::parse_ipv4(text).unwrap_or(net_info::INADDR_NONE)
     }
 
     fn format_ipv4(&self, address: u32) -> Vec<u8> {
