@@ -274,7 +274,6 @@ static RASTERIZERS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// `GERasterizer::sActiveRasterizer`.
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
-
 /// `GEViewport::NormalizePerspectiveCameraPoint`'s x and w.
 fn perspective_x(v: &GeViewport, p: Ge3DPoint) -> (f32, f32) {
     (p.x * v.perspective_scale, p.y)

@@ -446,7 +446,11 @@ impl EeGeTexture {
         // (`bytes_per_row * height` bytes) are live for the store
         let (pixels, dst) = unsafe {
             (
-                if src_len == 0 || f.pixels.is_null() { &[][..] } else { std::slice::from_raw_parts(f.pixels, src_len) },
+                if src_len == 0 || f.pixels.is_null() {
+                    &[][..]
+                } else {
+                    std::slice::from_raw_parts(f.pixels, src_len)
+                },
                 if dst_len == 0 || memory.is_null() {
                     &mut [][..]
                 } else {
