@@ -57,26 +57,15 @@ pub enum EeWonCoreObject {
     UdpRecv = 5,
     /// a `UDPManagerSendRecvOp*`'s [`EeWonUdpSendRecvOp`]
     UdpSendRecv = 6,
-    /// a `ServerConnection*`'s [`EeWonServerConn`]
-    ServerConn = 7,
-    /// a `RoutingOp*`'s [`EeWonRouteOp`](crate::routeop::EeWonRouteOp)
-    RouteOp = 8,
-    /// a `RoutingConnection*`'s [`EeWonRouteConn`](crate::routeconn::EeWonRouteConn)
-    RouteConn = 9,
+    // 7..9 were the server and routing connections' and the routing op's
     /// an `AuthContext*`'s [`EeWonAuthCtx`](crate::authobj::EeWonAuthCtx)
     AuthCtx = 10,
     /// a `RustServerOp*`'s [`EeWonHostOp`](crate::hostop::EeWonHostOp)
     HostOp = 11,
-    /// an `HTTPConnection*`'s [`EeWonHttpConn`](crate::httpengine::EeWonHttpConn)
-    HttpConn = 12,
-    /// an `HTTPConnection*`'s or `HTTPSession*`'s lock (its `CriticalSection`'s platform mutex)
-    Lock = 13,
-    /// an `HTTPSession*`'s [`EeWonHttpSession`](crate::httpengine::EeWonHttpSession)
-    HttpSession = 14,
+    // 12..14 were the HTTP connection's, its lock's and the HTTP session's
     /// a `ServerContext*`'s [`ServerList`](crate::servctx::ServerList)
     Context = 15,
-    /// a `SmartRoutingConnection*`'s [`EeWonSmartRoute`](crate::smartroute::EeWonSmartRoute)
-    Smart = 16,
+    // 16 was the smart routing connection's
     /// a `LobbyLanSocket`'s [`EeWonLanSocket`](crate::qsock::EeWonLanSocket) (a Rust-made one's: netmade.rs)
     LanSocket = 17,
 }

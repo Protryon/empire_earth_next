@@ -267,7 +267,6 @@ fn kind_of(s: *mut c_void) -> Option<(EeWonRcKind, &'static NetRc)> {
         EeWonRcKind::NetQueueSocket,
         EeWonRcKind::NetBlockingSocket,
         EeWonRcKind::NetLanSocket,
-        EeWonRcKind::NetRouteConn,
     ]
     .into_iter()
     .find(|k| k.raw() == r.kind)?;
@@ -327,7 +326,7 @@ pub unsafe fn free_rc(p: *mut c_void) {
             return crate::udpmgr::ee_won_udpmanager_free(a.cast());
         }
         if k <= EeWonRcKind::NetHostOp as u32 {
-            // an op: its class's object, a routing op's connection, a server op's tracker, then the op base
+            // an op: its class's object, a server op's tracker, then the op base
             if is(EeWonRcKind::NetSocketOp) {
                 crate::sockop::ee_won_socketop_free(b.cast());
             } else if is(EeWonRcKind::NetUdpRecvOp) {
@@ -340,7 +339,7 @@ pub unsafe fn free_rc(p: *mut c_void) {
             }
             return crate::opobj::ee_won_asyncop_free(a.cast());
         }
-        // a socket: a connection's routing and server objects or a LAN socket's, the queue, then the socket base
+        // a socket: a LAN socket's object, the queue, then the socket base
         if is(EeWonRcKind::NetLanSocket) {
             crate::objreg::leave(c);
             crate::qsock::ee_won_lansocket_free(c.cast());
