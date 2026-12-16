@@ -348,6 +348,7 @@ pub fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
 }
 
 /// Post [`insurance_text`] to the chat log before playing the insurance cue.
+#[cfg(test)]
 pub fn insurance_chat<H: CuHost + ?Sized>(h: &mut H, unit: u64, player: u64, resource: i64, shown: i64) {
     let text = insurance_text(resource, shown);
     h.insurance_notice(unit, player, text.strip_suffix(&[0]).unwrap_or(&text));
