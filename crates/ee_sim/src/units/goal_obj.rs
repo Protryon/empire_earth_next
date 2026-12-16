@@ -930,11 +930,11 @@ fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
 
 /// Clone `goal` in `owner` with its original construction argument.
 pub fn clone_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    clone_order_for_owner(owner, goal, false)
+    clone_order_for_owner(owner, goal, false, None).0
 }
 
 pub fn clone_unit_order_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    clone_order_for_owner(owner, goal, true)
+    clone_order_for_owner(owner, goal, true, None).0
 }
 
 struct CloneOrder {
@@ -947,9 +947,8 @@ enum PreparedClone {
     Dispatch(Dispatch, bool),
 }
 
-impl GoalMutation for CloneOrder {
-    type Pending = Option<PreparedClone>;
-    fn prepare_in(self, world: &mut World) -> Self::Pending {
+impl CloneOrder {
+    fn prepare_in(self, world: &mut World) -> Option<PreparedClone> {
         #[cfg(test)]
         if !world.goals().executes_orders() {
             return None;
@@ -967,15 +966,35 @@ impl GoalMutation for CloneOrder {
     }
 }
 
-fn clone_order_for_owner(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, dispatch_missing: bool) -> u64 {
-    let prepared = CloneOrder { goal, dispatch_missing }.commit_for(owner);
-    match prepared {
+/// Sample the destination before cloning can call a constructor that
+/// changes the queue. Ordinary clones have no destination to inspect.
+impl GoalMutation for (CloneOrder, Option<(u64, usize)>) {
+    type Pending = (Option<PreparedClone>, bool);
+    fn prepare_in(self, world: &mut World) -> Self::Pending {
+        let (order, queue) = self;
+        let append = queue.is_some_and(|(unit, index)| {
+            super::goals::with_queue_in(world, unit, index, |q| q.goals.first().copied().unwrap_or(0) != 0)
+                .unwrap_or(false)
+        });
+        (order.prepare_in(world), append)
+    }
+}
+
+pub(super) fn clone_order_for_owner(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    dispatch_missing: bool,
+    queue: Option<(u64, usize)>,
+) -> (u64, bool) {
+    let (prepared, append) = (CloneOrder { goal, dispatch_missing }, queue).commit_for(owner);
+    let copy = match prepared {
         Some(PreparedClone::Copied(copy)) => copy,
         Some(PreparedClone::Dispatch(dispatch, arg)) => {
             GoalCall { goal, action: GoalAction::Clone, dispatch }.invoke_in(owner, (0, u64::from(arg))) as u64
         }
         None => 0,
-    }
+    };
+    (copy, append)
 }
 
 pub use crate::units::gather::{gather_units, gather_units_in};
@@ -1159,6 +1178,23 @@ mod tests {
         let pending = missing(true).prepare_in(&mut world);
         assert!(matches!(pending, Some(PreparedClone::Dispatch(_, false))));
         assert_eq!(world.goal_counter(), before);
+    }
+
+    #[test]
+    fn formation_clone_samples_the_selected_queue_before_copying() {
+        let mut world = World::new();
+        world.goals_mut().enable_fixture_orders();
+        let goal = (GoalSeed::Location(Default::default()), true).prepare_in(&mut world).unwrap();
+        let mut shipyard = Box::new(crate::world::Unit::new(true));
+        crate::units::goals::grow_unit_goal_queues(&mut shipyard, 3);
+        shipyard.owned_goal_queue_mut(2).unwrap().goals.push(goal);
+        let (_, unit) = world.units_mut().insert(shipyard, false);
+        for (index, expected) in [(0, false), (2, true)] {
+            let order = CloneOrder { goal, dispatch_missing: false };
+            let (clone, append) = (order, Some((unit, index))).prepare_in(&mut world);
+            assert_eq!(append, expected);
+            assert!(matches!(clone,Some(PreparedClone::Copied(copy)) if copy!=goal));
+        }
     }
 
     #[test]

@@ -213,10 +213,10 @@ impl AgHost for AgGame<'_> {
         group: u64,
         center: [f32; 3],
         facing: ag::FormationFacing,
-        scan: Option<u32>,
+        scan: &mut ag::FormationScan,
     ) -> Option<ag::FormationStep> {
         GameGroups::for_owner(self.owner).update_world(|world| {
-            if let Some(held) = ag::held_aircraft(world, group, scan) {
+            if let Some(held) = scan.held_aircraft(world, group, center, facing) {
                 return Some(held);
             }
             go::Arrange { group, center, facing }.apply_in(world).map(ag::FormationStep::Ready)
@@ -342,6 +342,9 @@ impl AgHost for AgGame<'_> {
         // `U2DRectangle<float>::GetClosestPoint` (ee_base math u2d.rs)
         ee_base::math::u2d::rect_closest_point([r.left, r.top, r.right, r.bottom], p)
     }
+    fn clone_for_yard(&mut self, unit: u64, goal: u64) -> (u64, bool) {
+        super::goal_obj::clone_order_for_owner(self.owner, goal, false, Some((unit, 2)))
+    }
     fn clone_goal(&mut self, goal: u64) -> u64 {
         crate::units::goal_obj::clone_goal_in(self.owner, goal)
     }
@@ -383,9 +386,12 @@ impl AgHost for AgGame<'_> {
             &mut EeUnitsGoalIo::default(),
         ) != 0
     }
-    fn prepare_formation_goal(&mut self, goal: u64, behind: bool) {
-        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind })
-            .apply_for(self.owner, goal);
+    fn prepare_formation_goal(&mut self, goal: u64, behind: bool, carrier: Option<(u64, u32)>) -> bool {
+        GameGroups::for_owner(self.owner).update_world(|world| {
+            crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind })
+                .apply_in(world.goals_mut(), goal);
+            carrier.is_some_and(|(unit, queue)| ag::AgRecords::queued_goal(world, unit, queue) == 0)
+        })
     }
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
         goal_call(
