@@ -334,9 +334,9 @@ pub fn send_to_server(message: usize) {
 pub(crate) fn guaranteed_local(message: usize) {
     let n = net::global();
     if n.server == 0 {
-        ee_net::net::ffi_client::ee_net_cl_process_user_input(n.client, message, SLOT_NONE, true);
+        ee_net::net::ffi_client::cl_process_user_input(n.client, message, SLOT_NONE, true);
     } else {
-        ee_net::net::ffi_server::ee_net_sv_process_local_user_input(n.server, message, SLOT_NONE);
+        ee_net::net::ffi_server::sv_process_local_user_input(n.server, message, SLOT_NONE);
     }
 }
 
@@ -376,12 +376,12 @@ pub fn server_paused(server: usize) -> bool {
 
 /// `server->PauseGame()`.
 pub fn server_pause(server: usize) {
-    ee_net::net::ffi_server::ee_net_sv_pause_game(net::net(server as *const c_void).server, true)
+    ee_net::net::ffi_server::sv_pause_game(net::net(server as *const c_void).server, true)
 }
 
 /// `static_cast<EEServer*>(gCommunications)->StartThreads()`.
 pub fn server_start_threads() {
-    ee_net::net::ffi_server::ee_net_sv_start_threads(server())
+    ee_net::net::ffi_server::sv_start_threads(server())
 }
 
 /// `->StopPing()`.
@@ -391,7 +391,7 @@ pub fn server_stop_ping() {
 
 /// `->AllowNewPlayers(allow)`.
 pub fn server_allow_new_players(allow: bool) {
-    ee_net::net::ffi_server::ee_net_sv_allow_new_players(server(), allow)
+    ee_net::net::ffi_server::sv_allow_new_players(server(), allow)
 }
 
 /// `->SetGameState(state)` (an unsigned char).
@@ -401,7 +401,7 @@ pub fn server_set_game_state(state: u32) {
 
 /// `->AbortXfer(id)`.
 pub fn server_abort_xfer(id: u32) {
-    ee_net::net::ffi_server::ee_net_sv_abort_xfer(server(), id)
+    ee_net::net::ffi_server::sv_abort_xfer(server(), id)
 }
 
 // ---- the scenario intro's manager (`EEUISCIFormManager::Get()`: its record's flags and Rust members)

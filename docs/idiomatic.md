@@ -167,10 +167,13 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   `WindowMessage`. One `Mixers` owner holds the entries, the registry and the active mixer, and
   tests cover invalid and removed mixers. Still to do: the sound manager's and the conductor's
   `ee_sound_*` handle and status-code calls.
-- [Network queue](../crates/ee_net/src/net/ffi.rs#L258) takes an operation and four `usize`
-  slots and returns `isize`. Give each operation typed arguments and results. Verify queue
-  ordering and error propagation. [Texture operations](../crates/ee_render/src/ge/texobj.rs)
-  use a similar convention.
+- Done: the [network queue](../crates/ee_net/src/net/ffi.rs) host is the `QueueServices`
+  trait: one typed method per operation, record-file statuses as `Result<(), FileError>`
+  carrying the engine's code, `FileAccess` for the open mode; the queues' own `QHost` file
+  calls and `RecPlay::record_mode_file` return the same `Result`. Clock, events and threads
+  are always the engine's own. Tests cover call order and error-code propagation. The message
+  manager (`EeNetMmOp`), client (`EeNetClOp`) and server (`EeNetSvOp`) hosts still use the
+  op-plus-`usize` convention, as do [texture operations](../crates/ee_render/src/ge/texobj.rs).
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,
   repeated teardown and independent instances. Keep thread-local state where thread affinity
   is an actual requirement.
@@ -180,6 +183,8 @@ behavior and test cancellation, disconnect, reconnect and late completions.
 Remove obsolete C++ descriptions, prefixes and redundant wrappers as interfaces change.
 For example, the opening comment in `group_obj.rs` still describes addresses, while the
 group type documents packed generational keys. Keep useful provenance and layout constraints.
+`ee_net`'s Rust-only `ee_net_cl_*`, `ee_net_sv_*`, `ee_net_pr_*` and `ee_net_comms_*`
+functions dropped the `ee_net_` prefix; their modules already name them.
 
 ## Reproducing the review
 

@@ -114,12 +114,9 @@ pub(crate) fn new_slot_info(player: u8, slot: u8, address: P) -> P {
 /// `server->GetClientAddress(slot, out)`.
 pub(crate) fn client_address(server: P, slot: u8, out: P) {
     let engine = super::session_objs::handles(server).server;
-    let protocol = ee_net::net::ffi_server::ee_net_sv_protocol(engine);
-    let (r, addr) = ee_net::net::ffi_protocol::ee_net_pr_client_address(
-        protocol,
-        ee_net::net::ffi_server::ee_net_sv_server(engine),
-        slot as u32,
-    );
+    let protocol = ee_net::net::ffi_server::sv_protocol(engine);
+    let (r, addr) =
+        ee_net::net::ffi_protocol::pr_client_address(protocol, ee_net::net::ffi_server::sv_server(engine), slot as u32);
     if r == 0 {
         wstr::assign(out, &addr);
     }

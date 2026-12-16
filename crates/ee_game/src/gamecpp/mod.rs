@@ -750,7 +750,7 @@ pub(crate) fn options_player_delete(p: P) {
 
 /// Starts the network client threads.
 pub(crate) fn entry_client_start_threads() {
-    ee_net::net::ffi_client::ee_net_cl_start_threads(net::global().client);
+    ee_net::net::ffi_client::cl_start_threads(net::global().client);
 }
 
 /// Replaces `world.mMap`, deleting any previous map.
