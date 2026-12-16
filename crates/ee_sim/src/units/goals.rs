@@ -186,7 +186,6 @@ pub fn queue_time_left(world: &crate::World, unit: &crate::world::Unit, index: u
 pub(super) enum QueueChange {
     Insert { index: usize, at: usize, goal: u64 },
     Empty(usize),
-    Timer { index: usize, update: TimerUpdate },
     Restore(usize, EeUnitsGoalQueue),
 }
 
@@ -194,11 +193,8 @@ impl RecordUpdate for QueueChange {
     type Output = Option<u64>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Option<u64> {
         let index = match &self {
-            Self::Insert { index, .. } | Self::Empty(index) | Self::Timer { index, .. } | Self::Restore(index, _) => {
-                *index
-            }
+            Self::Insert { index, .. } | Self::Empty(index) | Self::Restore(index, _) => *index,
         };
-        let now = if matches!(self, Self::Timer { .. }) { game_time(world) } else { 0 };
         let queue = crate::units::rec::unit_mut_in(world, unit)?.owned_goal_queue_mut(index)?;
         match self {
             Self::Insert { at, goal, .. } => queue.goals.insert(at.min(queue.goals.len()), goal),
@@ -206,16 +202,49 @@ impl RecordUpdate for QueueChange {
                 queue.goals.clear();
                 queue.timer = GoalTimer::default();
             }
-            Self::Timer { update, .. } => match update {
-                TimerUpdate::Restart { delay } => {
-                    queue.reset_timer();
-                    queue.add_time(delay, now);
-                }
-                TimerUpdate::Extend { delay } => queue.add_time(delay, now),
-            },
             Self::Restore(_, loaded) => *queue = loaded,
         }
         Some(queue.unit)
+    }
+}
+
+/// Commands name units by saved ID. Resolve the live unit during the
+/// mutation so the queue and its links always use the same generation.
+pub(super) enum QueueCommand {
+    Timer { index: usize, update: TimerUpdate },
+    Refresh,
+}
+
+impl RecordUpdate for QueueCommand {
+    type Output = bool;
+    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
+        let Self::Timer { index, update } = self else {
+            refresh_both_in(world, unit);
+            return true;
+        };
+        let now = game_time(world);
+        let Some(queue) = crate::units::rec::unit_mut_in(world, unit).and_then(|u| u.owned_goal_queue_mut(index))
+        else {
+            return false;
+        };
+        let delay = match update {
+            TimerUpdate::Restart { delay } => {
+                queue.reset_timer();
+                delay
+            }
+            TimerUpdate::Extend { delay } => delay,
+        };
+        queue.add_time(delay, now);
+        true
+    }
+}
+
+impl goal_obj::GoalMutation for (u32, QueueCommand) {
+    type Pending = bool;
+    fn prepare_in(self, world: &mut crate::World) -> bool {
+        let (id, command) = self;
+        let handle = super::uh_body::Order::new(world, id).handle;
+        command.apply(world, handle)
     }
 }
 
@@ -225,7 +254,7 @@ pub fn change_timer_in(
     index: usize,
     update: TimerUpdate,
 ) -> bool {
-    owner.update(|world| QueueChange::Timer { index, update }.apply(world, unit)).is_some()
+    QueueCommand::Timer { index, update }.commit_in(owner, unit)
 }
 
 #[cfg(test)]
@@ -903,7 +932,7 @@ pub(crate) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
 
 #[cfg(not(test))]
 pub(crate) fn refresh_both_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    owner.update(|world| refresh_both_in(world, unit));
+    QueueCommand::Refresh.commit_in(owner, unit);
 }
 
 /// `GetQueuedGoal(inIndex)` in `owner`.
@@ -1037,6 +1066,30 @@ mod tests {
     }
 
     #[test]
+    fn queue_commands_follow_the_live_id_after_reload() {
+        use super::goal_obj::GoalMutation;
+        let mut world = crate::World::new();
+        let mut make_unit = || {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            grow_unit_goal_queues(&mut unit, 1);
+            world.units_mut().insert(unit, false).1
+        };
+        let (old, new) = (make_unit(), make_unit());
+        let timer = || (7, QueueCommand::Timer { index: 0, update: TimerUpdate::Extend { delay: 9 } });
+        assert!(!timer().prepare_in(&mut world));
+        world.unit_ids.register(7, old as usize);
+        world.unit_ids.register(7, new as usize);
+        assert!(timer().prepare_in(&mut world));
+        let read = |u| with_queue_in(&world, u, 0, |q| q.timer.time).unwrap();
+        assert_eq!((read(old), read(new)), (0, 9));
+        let goal = world.goals_mut().alloc(4, false, 0);
+        world.units_mut().get_by_handle_mut(new).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(goal.to_raw());
+        (7, QueueCommand::Refresh).prepare_in(&mut world);
+        assert_eq!(world.units().get_by_handle(new).unwrap().complex.mGoalState, Some(goal));
+        assert_eq!(world.units().get_by_handle(old).unwrap().complex.mGoalState, None);
+    }
+
+    #[test]
     fn queue_changes_retain_owner_and_distinguish_timer_reset_from_extension() {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -1049,7 +1102,7 @@ mod tests {
             world.shared.clock.update(|p| p.mGameTime = now as i32);
             world.shared.clock.publish();
             let update = if reset { TimerUpdate::Restart { delay } } else { TimerUpdate::Extend { delay } };
-            QueueChange::Timer { index: 0, update }.apply(&mut world, unit);
+            assert!(QueueCommand::Timer { index: 0, update }.apply(&mut world, unit));
             let current = world.units().get(id).unwrap().owned_goal_queue(0).unwrap();
             assert_eq!(current.time_left(now), remaining);
             let owner = world.units().get(id).unwrap();

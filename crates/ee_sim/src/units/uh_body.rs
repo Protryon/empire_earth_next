@@ -143,7 +143,6 @@ pub trait UnitOrders {
 pub trait PlacementServices {
     /// Complete unit readiness and return any sound for the local player.
     fn finish_placement(&mut self, source: Creation, player: i64);
-    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32;
 }
 
 /// Services used by unit orders, placement, patrol and research.
@@ -464,11 +463,6 @@ pub fn farm_drop_sites<H: UhHost + ?Sized>(h: &mut H, farm: u32, out: &mut Vec<u
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
 pub fn calamity_of<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) -> (u64, i32, bool) {
     h.technology_calamity(player, technology).map_or((0, 0, false), |c| (c.handle, c.kind, c.cast_by_all))
-}
-
-/// `ee_units_host_calamity_can_cast_at`: `CanCastAt` with the check (the location its unused out-value).
-pub fn calamity_can_cast_at<H: UhHost + ?Sized>(h: &mut H, class: u64, unit: u32, x: i32, y: i32, target: u32) -> i32 {
-    h.can_cast_at(unit, class, [x, y], target)
 }
 
 /// Delivered goods use the live RTS registry, while the amount carried by

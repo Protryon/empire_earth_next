@@ -8,7 +8,6 @@ enum Trace {
     AddPatrolGroup,
     CActionChanged,
     CStartAction,
-    CanCastAt,
     ClearReload,
     Complex,
     CreateAt,
@@ -372,10 +371,6 @@ fn calamities_and_ghosts() {
     assert!(h.rust.is_empty());
     assert_eq!(calamity_of(&mut h, 9, 3), (51, 6, true));
     assert_eq!(h.rust, ["node_calamity"]);
-    let mut h = Mock::default();
-    calamity_can_cast_at(&mut h, 51, 1, -1, 2, NONE);
-    let cast = h.asked(Trace::CanCastAt)[0];
-    assert_eq!((cast.3 as u32 as i32, (cast.3 >> 32) as i32, cast.4), (-1, 2, i64::from(NONE)));
     assert_eq!(map_height(&mut Mock::default().float(Trace::MapHeight, 3.5), 1.0, 2.0), 3.5);
 }
 
@@ -529,15 +524,6 @@ impl PlacementServices for Mock {
         if sound != 0 {
             self.record(Trace::PlaySound, 0, sound, 0, 0);
         }
-    }
-    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
-        self.record(
-            Trace::CanCastAt,
-            unit.into(),
-            class,
-            i64::from(point[0] as u32) | (i64::from(point[1] as u32) << 32),
-            target.into(),
-        ) as i32
     }
 }
 
