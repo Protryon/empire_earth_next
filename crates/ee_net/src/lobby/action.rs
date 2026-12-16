@@ -62,6 +62,8 @@ pub enum LobbyAction {
     SignOut,
     /// Reloads the server info, rooms, friends and the game list.
     Refresh,
+    /// Loads the server info again (after it could not be reached; no session needed).
+    LoadServerInfo,
     /// Creates a room and enters it.
     CreateRoom(CreateRoom),
     /// Enters a room (leaving the current one).
@@ -161,6 +163,7 @@ impl LobbyAction {
             Self::Resume => ActionKind::Resume,
             Self::SignOut => ActionKind::SignOut,
             Self::Refresh => ActionKind::Refresh,
+            Self::LoadServerInfo => ActionKind::ServerInfo,
             Self::CreateRoom(_) => ActionKind::CreateRoom,
             Self::JoinRoom { .. } => ActionKind::JoinRoom,
             Self::LeaveRoom => ActionKind::LeaveRoom,

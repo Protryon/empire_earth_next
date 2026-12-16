@@ -7,16 +7,18 @@ use std::future::Future;
 
 use ee_lobby_api::game::GameListQuery;
 use ee_lobby_api::{
-    Account, GameChatText, GameSummary, Id, Launch, LobbySettings, ProblemCode, Room, ServerInfo, Staging, UserSummary,
+    Account, ChatLine, ChatScope, GameChatText, GameSummary, Id, Launch, LobbySettings, Presence, ProblemCode, Room,
+    ServerInfo, Staging, UserSummary,
 };
 use ee_lobby_client::client::{ClientError, EventItem, EventStream, LobbyClient};
+use time::OffsetDateTime;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use url::Url;
 
 use super::action::{ActionKind, LobbyAction, LobbyNotice, LobbyProblem};
 use super::remember::RememberStore;
-use super::state::{Connection, LobbyState};
+use super::state::{ChatEntry, ChatPlace, Connection, LobbyState};
 use crate::runtime::NetHandle;
 
 /// The most event-stream items applied in one poll (the rest wait for the next frame).
@@ -25,14 +27,25 @@ const EVENTS_PER_POLL: usize = 512;
 /// What a finished task hands back to the UI thread.
 enum Outcome {
     Info(ServerInfo),
-    Session { account: Account, events: EventStream },
+    Session {
+        account: Account,
+        events: EventStream,
+    },
     Lists(Box<Lists>),
-    Room { room: Room, members: Vec<UserSummary> },
+    Room {
+        room: Room,
+        members: Vec<UserSummary>,
+    },
     LeftRoom(Id),
     Friends(Vec<UserSummary>),
     Games(Vec<GameSummary>),
     Staging(Box<Staging>),
     LeftGame(Id),
+    /// A whisper was delivered: the sender's copy of the line.
+    Whispered {
+        to: Id,
+        text: String,
+    },
     Nothing,
 }
 
@@ -320,6 +333,9 @@ impl LobbyService {
                 self.state.set_connection(Connection::SignedOut);
             }
             LobbyAction::Refresh => live.load_lists(kind, true, room, game),
+            LobbyAction::LoadServerInfo => {
+                live.spawn(kind, None, |client| async move { client.server_info().await.map(Outcome::Info) })
+            }
             LobbyAction::CreateRoom(request) => live.run(kind, |client| async move {
                 let room = client.create_room(&request).await?;
                 let members = client.room_members(&room.id).await?;
@@ -347,9 +363,10 @@ impl LobbyService {
                 }),
                 None => refuse(&mut self.notices, kind, LobbyProblem::NotInRoom),
             },
-            LobbyAction::Whisper { to, text } => {
-                live.run(kind, |client| async move { client.whisper(&to, &text).await.map(|()| Outcome::Nothing) })
-            }
+            LobbyAction::Whisper { to, text } => live.run(kind, |client| async move {
+                client.whisper(&to, &text).await?;
+                Ok(Outcome::Whispered { to, text })
+            }),
             LobbyAction::AddFriend(user) => live.run(kind, |client| async move {
                 client.add_friend(&user).await?;
                 client.friends().await.map(Outcome::Friends)
@@ -508,6 +525,19 @@ impl LobbyService {
             }
             Outcome::Staging(staging) => self.state.set_staging(*staging),
             Outcome::LeftGame(game) => self.state.leave_game(&game),
+            Outcome::Whispered { to, text } => {
+                if let Some(account) = self.state.connection.account() {
+                    let from = UserSummary {
+                        id: account.id.clone(),
+                        name: account.name.clone(),
+                        presence: Presence::Online,
+                        room_id: self.state.room_id().cloned(),
+                        game_id: self.state.game_id().cloned(),
+                    };
+                    let line = ChatLine { from, text, at: OffsetDateTime::now_utc(), scope: ChatScope::Whisper };
+                    self.state.push_chat(ChatEntry::Line { place: ChatPlace::WhisperTo(to), line });
+                }
+            }
             Outcome::Nothing => {}
         }
     }
