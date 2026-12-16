@@ -63,15 +63,17 @@ impl GoalHandle {
 pub trait Host {
     /// A unit's record in the store (a copy: no store lock is held across a host call), None when the unit is in no
     /// player's list.
-    fn unit(&mut self, id: u32) -> Option<EeUnitRecord>;
+    fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
+        self.command_unit(id, None).record
+    }
+    /// Resolve the listed record, fallback type and optional diplomacy check before any callbacks.
+    fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit;
     /// A live group snapshot retains its simulation stream. Dry and recording hosts
     /// supply their own deterministic draws and need no shared state.
     type Draw;
     fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) -> Self::Draw;
     /// A new goal, or None when the host builds no goal of that constructor (or a unit it names is gone).
     fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle>;
-    /// The kind of a goal (`EEUnitGoal::mKind`).
-    fn goal_kind(&mut self, goal: &GoalHandle) -> u8;
     /// Deletes a goal no call consumed.
     fn goal_release(&mut self, goal: GoalHandle);
     /// `new EEActiveGroup(player)`
@@ -86,16 +88,15 @@ pub trait Host {
     fn group_keep_mobile(&mut self, group: HostRef);
     /// `EEActiveGroup::ClearGoal`
     fn group_clear_goal(&mut self, group: HostRef);
-    /// `EEActiveGroup::SetGoal(goal, queued)`: the group takes the goal
-    fn group_set_goal(&mut self, group: HostRef, goal: GoalHandle, queued: bool);
-    /// `group->mAction = action`
-    fn group_set_action(&mut self, group: HostRef, action: i32);
+    /// Set the action even when allocation failed. Only a successful
+    /// goal assignment changes the group's queue and movement flags.
+    fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32);
     /// `EEActiveGroup::Plan`
     fn group_plan(&mut self, group: HostRef);
     /// `gPhysics->GetRandom(low, high)` (the simulation's draw)
     fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32;
-    /// `player->PlayAcknowledgement(group->GetUnit(index))`
-    fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32);
+    /// Draw exactly once for a nonempty group, using the original member order.
+    fn acknowledge_group(&mut self, player: HostRef, group: HostRef);
     /// `gWorld.GetMap()->GetHeight(point)` for a point at (x, y)
     fn map_height(&mut self, x: f32, y: f32) -> f32;
     /// `EEActiveGroup::KeepGroundAttackers` (its test is `group::keeps_ground_attacker` over the store)
@@ -113,9 +114,9 @@ pub trait Host {
     /// `unit->mPatrolGroup` (a route, for a goal spec's `object`)
     fn unit_patrol_group(&mut self, unit: u32) -> HostRef;
     /// The listed type or the saved object's class when the unit has left its list.
-    fn command_unit_type(&mut self, unit: u32) -> i64;
-    /// Compare the dry group's object and store predicates in one read.
-    fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32;
+    fn command_unit_type(&mut self, unit: u32) -> i64 {
+        self.command_unit(unit, None).unit_type
+    }
     /// `group->mIsQueued = queued`
     fn group_set_queued(&mut self, group: HostRef, queued: bool);
     /// `EEActiveGroup::SpreadAroundResource(target)`
@@ -230,8 +231,6 @@ pub trait Host {
     fn group_remove_unit(&mut self, group: HostRef, unit: u32);
     /// `unit->ClearGoals(0)`
     fn unit_clear_goals(&mut self, unit: u32);
-    /// The target owner's stance towards the acting player, looked up in one table snapshot.
-    fn hostile_to(&mut self, owner: u64, player: u64) -> bool;
     /// `player->mActiveGroup` (null: none)
     fn player_selection(&mut self, player: HostRef) -> HostRef;
     /// `EEIsSeenBy(unit, player, true)`, read on the objects
@@ -390,21 +389,31 @@ pub mod game {
         group.0.cast()
     }
 
+    struct CommandSender;
+    impl crate::units::player::PlayerQuery for CommandSender {
+        type Output = (u32, HostRef);
+        fn read(self, world: &crate::World, player: u64) -> Self::Output {
+            let Some(p) = crate::world::PlayerView::from_world_handle(world, player) else { return (0, href(0)) };
+            (p.id(), HostRef(p.player().objects.mActiveGroup.cast()))
+        }
+    }
     impl GameHost<&dyn GameWorld> {
-        fn with_player<R>(&self, player: HostRef, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
-            self.owner.inspect(|world| crate::world::PlayerView::from_world_handle(world, player.0 as u64).map(f))
+        pub(in crate::units) fn sender(&self, player: HostRef) -> (u32, HostRef) {
+            crate::units::player::ee_units_player_refs(self.owner, player.0).read(CommandSender)
         }
-
-        fn player_id(&self, player: HostRef) -> u32 {
-            self.with_player(player, |p| p.id()).unwrap_or(0)
-        }
-
         fn live_pair(&self, actor: u32, target: u32) -> (u64, u64) {
             UhGame(self.owner).inspect_order(actor, |order| (order.handle, order.target(target)))
         }
 
         fn view_of<R>(&self, id: u32, f: impl FnOnce(&crate::World, &crate::world::UnitView) -> R) -> Option<R> {
-            self.owner.inspect(|world| order_unit(world, id).as_ref().map(|u| f(world, u)))
+            if id == EE_UNIT_ID_NONE {
+                return None;
+            }
+            let key = crate::units::rec::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
+            crate::units::rec::with_world_unit_in(self.owner, key, |world, id, _| {
+                crate::world::UnitView::from_world_id(world, id).as_ref().map(|u| f(world, u))
+            })
+            .flatten()
         }
     }
 
@@ -438,8 +447,8 @@ pub mod game {
     use crate::units::uh_body::{self as uh, game::UhGame};
 
     impl Host for GameHost<&dyn GameWorld> {
-        fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
-            self.owner.inspect(|world| world.unit_record(id))
+        fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
+            self.owner.inspect(|world| world.command_unit(id, viewer))
         }
         type Draw = std::sync::Arc<ee_base::random::RandomStream>;
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) -> Self::Draw {
@@ -461,10 +470,6 @@ pub mod game {
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             // SAFETY: the sweep runs on the simulation's thread holding the world (goal_spec.rs)
             goal_from_u64(crate::units::goal_spec::new_goal_in(self.owner, spec))
-        }
-        fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
-            // SAFETY: a goal the host created and nothing consumed: its `mKind`
-            self.owner.inspect(|world| crate::units::goal_obj::goal_kind_at_in(world, goal.as_ptr() as usize))
         }
         fn goal_release(&mut self, goal: GoalHandle) {
             crate::units::goal_obj::delete_goal_in(self.owner, goal.as_ptr() as usize as u64);
@@ -501,14 +506,15 @@ pub mod game {
         fn group_clear_goal(&mut self, group: HostRef) {
             go::clear_goal(&mut GameGroups::for_owner(self.owner), grp(group))
         }
-        fn group_set_goal(&mut self, group: HostRef, goal: GoalHandle, queued: bool) {
-            go::set_goal(&mut GameGroups::for_owner(self.owner), grp(group), goal.as_ptr() as usize as u64, queued)
-        }
-        fn group_set_action(&mut self, group: HostRef, action: i32) {
-            self.owner.update(|world| {
-                go::GroupOrder { group: group.0 as usize as u64, action: Some(action), ..Default::default() }
-                    .apply_in(world)
-            });
+        fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32) {
+            let mut groups = GameGroups::for_owner(self.owner);
+            if let Some(goal) = goal {
+                go::order_goal(&mut groups, grp(group), goal.as_ptr() as usize as u64, queued, Some(action));
+            } else {
+                groups.update_world(|world| {
+                    go::GroupOrder { group: group.0 as u64, action: Some(action), ..Default::default() }.apply_in(world)
+                });
+            }
         }
         fn group_plan(&mut self, group: HostRef) {
             crate::units::ag::plan(&mut AgGame { owner: self.owner, markers: self.markers }, group.0 as u64)
@@ -516,10 +522,17 @@ pub mod game {
         fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32 {
             draw.generate_int(low, high)
         }
-        fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32) {
-            // SAFETY: a live group the host handed out
-            let unit = self.owner.inspect(|w| go::unit_at(w, grp(group), index as usize));
-            crate::units::selection::play_acknowledgement(&mut GameGroups::for_owner(self.owner), player.0 as u64, unit)
+        fn acknowledge_group(&mut self, player: HostRef, group: HostRef) {
+            let mut groups = GameGroups::for_owner(self.owner);
+            // Freeze the handles directly. Converting to saved IDs and resolving
+            // them later would lose unlisted group members.
+            let (members, stream) =
+                groups.inspect(|world, _| (go::units(world, grp(group)), world.shared.random.clone()));
+            if !members.is_empty() {
+                let index = self.random(stream, 0, members.len() as i32 - 1);
+                let unit = members.get(index as usize).copied().unwrap_or(0);
+                crate::units::selection::play_acknowledgement(&mut groups, player.0 as u64, unit);
+            }
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
         // resolves through the registry (the units a body names are alive for its call)
@@ -577,12 +590,6 @@ pub mod game {
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
             href(self.view_of(unit, |_, u| u.patrol_group_handle()).unwrap_or(0))
         }
-        fn command_unit_type(&mut self, unit: u32) -> i64 {
-            self.owner.inspect(|world| world.command_unit_type(unit))
-        }
-        fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32 {
-            self.owner.inspect(|world| filter.check(world, ids))
-        }
         fn group_set_queued(&mut self, group: HostRef, queued: bool) {
             self.owner.update(|world| {
                 go::GroupOrder { group: group.0 as usize as u64, queued: Some(queued), ..Default::default() }
@@ -634,7 +641,7 @@ pub mod game {
             href(UhGame(self.owner).unit_goal_patrol_route(unit))
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
-            pg::game_add_point(self.owner, route.0 as usize as u64, x, y, self.player_id(player))
+            pg::game_add_point(self.owner, route.0 as usize as u64, x, y, self.sender(player).0)
         }
         fn goal_patrol_add_point(&mut self, goal: &GoalHandle, x: f32, y: f32, player: HostRef) {
             // a goal the host created and nothing consumed yet
@@ -855,14 +862,8 @@ pub mod game {
                 0,
             )
         }
-        fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
-            self.owner.inspect(|w| w.unit_players.hostile_to(owner, player))
-        }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
-            // `static_cast<EEGroup*>(mActiveGroup)` (the group base at offset 0: EEWorldLayout.cpp checks it)
-            let g =
-                self.with_player(player, |p| p.player().objects.mActiveGroup.cast()).unwrap_or(std::ptr::null_mut());
-            HostRef(g)
+            self.sender(player).1
         }
         fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
             // `EECombatIsSeenBy(UnitOf(unit), player, true)` (cg_query.rs)
@@ -1364,8 +1365,14 @@ pub(crate) mod tests {
 
     impl Host for MockHost {
         type Draw = ();
-        fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
-            self.units.get(&id).copied()
+        fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
+            let record = self.units.get(&id).copied();
+            let hostile = record
+                .zip(viewer)
+                .is_some_and(|(u, p)| u.player != p && crate::units::players::hostile_to(&self.players, u.player, p));
+            let unit_type =
+                record.map_or_else(|| self.object_types.get(&id).map_or(-1, |&kind| i64::from(kind)), |u| u.unit_type);
+            crate::units::group::CommandUnit { record, hostile, unit_type }
         }
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
             out.clear();
@@ -1396,9 +1403,6 @@ pub(crate) mod tests {
             let kind = trace.kind;
             self.live += 1;
             GoalHandle::from_ptr(std::ptr::without_provenance_mut(usize::from(kind) + 1))
-        }
-        fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
-            ((goal.as_ptr() as usize) - 1) as u8
         }
         fn goal_release(&mut self, _goal: GoalHandle) {
             self.live -= 1;
@@ -1432,12 +1436,12 @@ pub(crate) mod tests {
         fn group_clear_goal(&mut self, group: HostRef) {
             self.calls.push(Call::ClearGoal(group));
         }
-        fn group_set_goal(&mut self, group: HostRef, goal: GoalHandle, queued: bool) {
-            let kind = self.goal_kind(&goal);
-            self.goal_release(goal);
-            self.calls.push(Call::SetGoal(group, kind, queued));
-        }
-        fn group_set_action(&mut self, group: HostRef, action: i32) {
+        fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32) {
+            if let Some(goal) = goal {
+                let kind = self.goal_kind(&goal);
+                self.goal_release(goal);
+                self.calls.push(Call::SetGoal(group, kind, queued));
+            }
             self.calls.push(Call::SetAction(group, action));
         }
         fn group_plan(&mut self, group: HostRef) {
@@ -1451,8 +1455,12 @@ pub(crate) mod tests {
                 self.draws.remove(0)
             }
         }
-        fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32) {
-            self.calls.push(Call::Acknowledge(player, group, index));
+        fn acknowledge_group(&mut self, player: HostRef, group: HostRef) {
+            let count = self.groups.get(&(group.0 as usize)).map_or(0, Vec::len);
+            if count != 0 {
+                let index = self.random((), 0, count as i32 - 1);
+                self.calls.push(Call::Acknowledge(player, group, index));
+            }
         }
         fn map_height(&mut self, x: f32, y: f32) -> f32 {
             self.calls.push(Call::MapHeight(x.to_bits(), y.to_bits()));
@@ -1488,11 +1496,6 @@ pub(crate) mod tests {
             }
             self.calls.push(Call::ObjectType(unit));
             self.object_types.get(&unit).map_or(-1, |&kind| i64::from(kind))
-        }
-        fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32 {
-            // The dry fixture models commandable non-citizens able to attack ground.
-            let object = !matches!(filter, crate::units::group::MemberFilter::Citizens);
-            filter.retain(ids, |id| (self.units.get(&id).copied(), object))
         }
         fn group_set_queued(&mut self, group: HostRef, queued: bool) {
             self.calls.push(Call::Queued(group, queued));
@@ -1743,9 +1746,6 @@ pub(crate) mod tests {
         fn unit_clear_goals(&mut self, unit: u32) {
             self.calls.push(Call::ClearGoals(unit));
         }
-        fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
-            crate::units::players::hostile_to(&self.players, owner, player)
-        }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
             self.calls.push(Call::PlayerSelection(player));
             HostRef(self.selections.get(&(player.0 as usize)).copied().unwrap_or(0) as *mut c_void)
@@ -1938,6 +1938,9 @@ pub(crate) mod tests {
     }
 
     impl MockHost {
+        fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
+            ((goal.as_ptr() as usize) - 1) as u8
+        }
         /// a unit of `leave_on_order` leaves every group (once)
         fn leave(&mut self, unit: u32) {
             if let Some(at) = self.leave_on_order.iter().position(|&id| id == unit) {

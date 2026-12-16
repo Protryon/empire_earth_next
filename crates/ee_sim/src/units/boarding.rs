@@ -81,10 +81,8 @@ fn send_rejected(host: &mut impl Host, player: HostRef, rejected: &[u32], x: f32
             continue;
         }
         let spec = EeGoalSpec::Move { point: [x, y], b1c: true };
-        if let Some(goal) = host.goal_new(&spec) {
-            host.group_set_goal(group, goal, false);
-        }
-        host.group_set_action(group, ACTION_PREPARE_TO_MOVE);
+        let goal = host.goal_new(&spec);
+        host.group_order(group, goal, false, ACTION_PREPARE_TO_MOVE);
         host.pending_push(player, group);
         host.group_plan(group);
     }
