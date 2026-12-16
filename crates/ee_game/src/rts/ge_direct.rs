@@ -23,20 +23,20 @@ use super::mouse::{EeRtsVideoMode, TextureFile, TextureLookup};
 fn check_surface(surface: usize) {
     assert_ne!(surface, 0, "missing GE surface");
     let header = records::ref_of(surface as *const ee_render::ge::cppobj::CppCounted);
-    assert_eq!(header.kind, ee_base::util::refcount::EeRefKind::GeSurfaceRust as usize);
-    assert!(!header.rust.is_null(), "uninitialized GE surface");
+    assert_eq!(header.kind, ee_render::ge::cppobj::CountedKind::Surface);
+    assert!(!header.rust.get().is_null(), "uninitialized GE surface");
 }
 
 /// Shared reads never borrow a surface mutably or export its borrow to the caller.
 fn read_surface<R>(surface: usize, read: impl FnOnce(&CppSurface, &EeDx7Surface) -> R) -> R {
     check_surface(surface);
     let owner = records::ref_of(surface as *const CppSurface);
-    read(owner, records::ref_of(owner.counted.rust.cast()))
+    read(owner, records::ref_of(owner.counted.rust.get().cast()))
 }
 
 fn update_surface<R>(surface: usize, update: impl FnOnce(&mut EeDx7Surface) -> R) -> R {
     check_surface(surface);
-    let object = records::ref_of(surface as *const CppSurface).counted.rust;
+    let object = records::ref_of(surface as *const CppSurface).counted.rust.get();
     update(records::ref_mut(object.cast()))
 }
 
@@ -132,11 +132,11 @@ pub fn surf_text_unlock(surface: usize) {
 }
 /// `GetWidth()` (logical).
 pub fn surf_width(surface: usize) -> u32 {
-    read_surface(surface, |owner, object| object.logical_size(owner.logical_width, owner.logical_shift, false))
+    read_surface(surface, |owner, object| object.logical_size(owner.logical_width, owner.logical_shift.get(), false))
 }
 /// `GetHeight()` (logical).
 pub fn surf_height(surface: usize) -> u32 {
-    read_surface(surface, |owner, object| object.logical_size(owner.logical_height, owner.logical_shift, true))
+    read_surface(surface, |owner, object| object.logical_size(owner.logical_height, owner.logical_shift.get(), true))
 }
 /// `GetPixelWidth()`.
 pub fn surf_pixel_width(surface: usize) -> u32 {
@@ -153,7 +153,7 @@ pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
 pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
     check_surface(from);
     check_surface(to);
-    let source_object = records::ref_of(from as *const CppSurface).counted.rust.cast();
+    let source_object = records::ref_of(from as *const CppSurface).counted.rust.get().cast();
     // SAFETY: both surfaces remain live until the synchronous blit completes.
     unsafe {
         EeDx7Surface::copy_to(source_object, &mut RawGx, &mut RawHost, to as *mut c_void, source, destination, false)
@@ -183,12 +183,12 @@ pub fn mouse_surface(screen: usize, request: super::mouse::MouseSurface) -> supe
 }
 /// `GetLogicalShift()`.
 pub fn surf_logical_shift(surface: usize) -> u32 {
-    read_surface(surface, |owner, _| owner.logical_shift)
+    read_surface(surface, |owner, _| owner.logical_shift.get())
 }
 /// `SetLogicalShift(inShift)`.
 pub fn surf_set_logical_shift(surface: usize, shift: u32) {
     check_surface(surface);
-    records::ref_mut(surface as *mut CppSurface).logical_shift = shift;
+    records::ref_of(surface as *const CppSurface).logical_shift.set(shift);
 }
 /// The pointer textures' transparent colour, blue (0x5297a8).
 const TRANSPARENCY: [f32; 3] = [0.0, 0.0, 1.0];
@@ -255,16 +255,16 @@ pub fn mouse_end_frame(m: usize) {
 pub fn mouse_update() {
     super::mouse::update_direct(g_mouse())
 }
-fn input_lock<'a>() -> &'a ee_base::ts::EeTsSection {
+fn input_lock<'a>() -> &'a ee_base::ts::ReentrantMutex {
     crate::gamecpp::records::at_head_mut(mouse(g_mouse()).mInputLock as usize, 0)
 }
 /// `gMouse->mInputLock->Enter()`.
 pub fn mouse_input_enter() {
-    input_lock().enter(&ee_base::ts::PlatHost);
+    input_lock().enter();
 }
 /// `gMouse->mInputLock->Leave()`.
 pub fn mouse_input_leave() {
-    input_lock().leave(&ee_base::ts::PlatHost);
+    input_lock().leave();
 }
 
 // ---- the mouse's pointer files (FSFileSpec's members: its record, ee_base fs cppfile.rs)
@@ -328,12 +328,12 @@ pub(crate) fn save_capture(
     }
 }
 
-fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::EeUStringObj {
+fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::UString {
     crate::gamecpp::records::at_head_mut(raw as usize, 0)
 }
 /// `gGraphicsThreadName`.
 pub fn graphics_thread_name() -> *const c_char {
-    global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).string()
+    global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).as_ptr()
 }
 /// `gMousePointerThreadName` as a UTF-8 string slice.
 pub(crate) fn pointer_thread_name_str() -> &'static str {
@@ -347,9 +347,9 @@ pub(crate) fn graphics_thread_name_str() -> &'static str {
         global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).bytes();
     core::str::from_utf8(bytes).unwrap_or("")
 }
-/// `gPlatSimMode != 0`.
+/// `SIM_MODE != 0`.
 pub fn sim_mode() -> bool {
-    ee_base::plat_core::sim::gPlatSimMode.get() != 0
+    ee_base::plat_core::sim::SIM_MODE.get() != 0
 }
 
 // ---- the input system, the display and the window (their Rust objects)
@@ -361,7 +361,7 @@ pub fn mouse_refresh_xy() {
 /// The pointer thread draws in logical coordinates relative to winit's
 /// current client area. It does not need to update a shared GE window cache.
 pub fn client_origin() -> Ge2DPoint {
-    let (x, y) = ee_base::plat_winit::exports::PlatWindowGetPosition(core::ptr::null_mut());
+    let (x, y) = ee_base::plat_winit::GameWindow::current().map_or((0, 0), ee_base::plat_winit::GameWindow::position);
     Ge2DPoint { x: x as f32, y: y as f32 }
 }
 
@@ -372,18 +372,17 @@ pub fn client_origin() -> Ge2DPoint {
 #[repr(C)]
 struct MouseOwner {
     fields: super::mouse::EeRtsMouseFields,
-    render: ee_base::ts::EeTsSection,
-    input: ee_base::ts::EeTsSection,
+    render: ee_base::ts::ReentrantMutex,
+    input: ee_base::ts::ReentrantMutex,
 }
 
 pub(crate) fn mouse_new() {
-    use ee_base::plat_winit::exports::PlatWindowGetDisplaySize;
-    use ee_base::ts::{EeTsSection, PlatHost};
-    let desktop = PlatWindowGetDisplaySize(core::ptr::null_mut()).unwrap_or_default();
+    use ee_base::ts::ReentrantMutex;
+    let desktop = ee_base::plat_winit::primary_display_size().unwrap_or_default();
     let mut owner = Box::new(MouseOwner {
         fields: super::mouse::initial_fields(desktop),
-        render: EeTsSection::new(&PlatHost),
-        input: EeTsSection::new(&PlatHost),
+        render: ReentrantMutex::new(),
+        input: ReentrantMutex::new(),
     });
     owner.fields.mRenderLock = core::ptr::from_mut(&mut owner.render).cast();
     owner.fields.mInputLock = core::ptr::from_mut(&mut owner.input).cast();
@@ -400,7 +399,5 @@ pub(crate) fn mouse_delete() {
     ee_render::gfx::input_views::unregister_mouse();
     // SAFETY: mouse_new installed this unique allocation and all registered
     // field accesses have completed before we reclaim it and destroy the locks.
-    let owner = unsafe { Box::from_raw(address) };
-    owner.input.destroy(&ee_base::ts::PlatHost);
-    owner.render.destroy(&ee_base::ts::PlatHost);
+    drop(unsafe { Box::from_raw(address) });
 }

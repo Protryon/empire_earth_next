@@ -134,6 +134,7 @@ pub mod patrol;
 pub mod patrol_group;
 pub mod physics;
 pub mod physics_save;
+pub mod physics_tick;
 pub mod pick_sweep;
 pub mod placement;
 pub mod player;

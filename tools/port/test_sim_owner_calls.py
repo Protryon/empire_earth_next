@@ -1,0 +1,55 @@
+"""Run with python -I tools/port/test_sim_owner_calls.py and the repository rustc."""
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+
+scan = runpy.run_path(str(Path(__file__).with_name("sim_owner_calls.py")))
+
+
+class OwnerCalls(unittest.TestCase):
+    def test_resolution(self):
+        # The two inspect calls have different columns. The unrelated
+        # method, test-only call and mere type mentions must not count.
+        source = """trait GameWorld {}
+impl dyn GameWorld + '_ {
+    pub fn inspect<R>(&self, value: R) -> R { value }
+    pub fn update<R>(&self, value: R) -> R { value }
+}
+struct Other;
+impl Other { pub fn inspect(&self) {} }
+fn play(a: &dyn GameWorld) {
+    let alias = a;
+    alias.inspect(0); a.inspect(false); Other.inspect();
+    a
+        .update(1);
+}
+#[cfg(test)]
+fn fixture(a: &dyn GameWorld) { a.update(3); }
+"""
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            path = Path(folder) / "lib.rs"
+            path.write_text(source, encoding="utf-8")
+            scan["instrument"](path)
+            cmd = ["rustc", "--crate-type=lib", "--emit=metadata", "--error-format=json", "lib.rs"]
+            out = subprocess.run(cmd, cwd=folder, text=True, stderr=subprocess.PIPE, check=True)
+            messages = [json.dumps({"reason": "compiler-message", "message": json.loads(line)})
+                        for line in out.stderr.splitlines()]
+        sites = scan["collect"](messages + messages)
+        self.assertEqual(sites, [("lib.rs", 10, 11, "inspect"), ("lib.rs", 10, 25, "inspect"),
+                                 ("lib.rs", 12, 10, "update")])
+
+    def test_refuse_incomplete_instrumentation(self):
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            path = Path(folder) / "lib.rs"
+            source = "impl dyn GameWorld + '_ {\n    pub fn inspect<R>() {}\n}\n"
+            path.write_text(source, encoding="utf-8")
+            with self.assertRaises(ValueError):
+                scan["instrument"](path)
+            self.assertEqual(path.read_text(encoding="utf-8"), source)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -36,7 +36,7 @@ fn cancel_load() {
 /// the startup directory) whose last four bytes are its extension, without it, sorted case-folded.
 pub(crate) fn file_lines(source: &FileSource) -> Vec<Vec<u8>> {
     let mut names = Vec::new();
-    let folder = [startup_directory(), &source.directory].concat();
+    let folder = [&startup_directory()[..], &source.directory].concat();
     if let Some(entries) = crate::screens::startup_files::native(&folder).and_then(|d| std::fs::read_dir(d).ok()) {
         for entry in entries.flatten() {
             if entry.file_type().is_ok_and(|t| t.is_file()) {
@@ -48,8 +48,8 @@ pub(crate) fn file_lines(source: &FileSource) -> Vec<Vec<u8>> {
 }
 
 /// The startup directory (`gStartupDirectory`), in the game's form.
-fn startup_directory() -> &'static [u8] {
-    ee_base::ustring::startup_path(true).bytes()
+fn startup_directory() -> Vec<u8> {
+    ee_base::ustring::startup_path(true).bytes().to_vec()
 }
 
 /// A folder's file `names` as a file list's lines: those whose last four bytes are `extension`, without them, sorted
@@ -77,7 +77,7 @@ pub(crate) fn ask_delete(form: u32, control: u32, text: &[u8]) {
 
 pub(crate) fn delete_answered(target: crate::iced_ui::nav::DeleteFile) {
     crate::iced_ui::confirm_delete(target, |file| {
-        let path = [startup_directory(), file].concat();
+        let path = [&startup_directory()[..], file].concat();
         crate::screens::startup_files::native(&path).is_some_and(|p| std::fs::remove_file(p).is_ok())
     });
 }

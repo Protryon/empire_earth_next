@@ -64,7 +64,7 @@ pub fn sim_driver_main(args: &[String]) -> i32 {
     };
     d.start_process(&data, &config, ai_trace, &games_name);
     // the game's debug strings to the driver; on Windows the fault report (POSIX: EESim.cpp's signal handler)
-    ee_base::plat_core::sim::PlatDebugSetHandler(Some(ee_sim_driver_debug));
+    ee_base::plat_core::sim::set_debug_handler(Some(ee_sim_driver_debug));
     #[cfg(windows)]
     super::fault::install("EE-SIM");
     // Each headless benchmark process needs only one software rasterizer thread.
@@ -135,7 +135,7 @@ pub fn ee_sim_driver_tick_dump() {
     }
 }
 
-/// A debug string of the game (PlatDebugSetHandler).
+/// A debug string of the game (set_debug_handler).
 pub fn ee_sim_driver_debug(text: &CStr) {
     if let Some(d) = driver::driver() {
         d.debug(text.to_bytes());

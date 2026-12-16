@@ -44,9 +44,13 @@ impl dyn crate::world::game_hooks::GameWorld + '_ {
     }
 
     pub fn release_effect_unit(&self, unit: u64, generation: Option<crate::ids::UnitId>) {
-        if generation.is_some() {
-            release_checked(self, unit, generation, |_, _| ());
+        if let Some(key) = generation {
+            self.release_generation(unit, key);
         }
+    }
+
+    pub(crate) fn release_generation(&self, unit: u64, key: crate::ids::UnitId) {
+        release_checked(self, unit, Some(key), |_, _| ());
     }
 
     pub fn effect_unit_by_id(&self, id: u32) -> u64 {
@@ -110,16 +114,11 @@ pub(super) fn mark_dying_for(owner: &dyn crate::world::game_hooks::GameWorld, un
 }
 
 /// The virtual `SightOn(x, y)` / `SightOff(x, y)` (an `EEUnit`'s are empty).
-fn sight(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, x: i64, y: i64, on: bool) {
-    if owner.inspect(|w| is_complex_in(w, unit)) {
-        crate::units::sight_host::ee_units_sight(owner, unit, x as u32, y as u32, on);
-    }
-}
-
-fn sight_here_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, on: bool) {
+fn sight(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, at: Option<(u32, u32)>, on: bool) {
     let Some((x, y)) = owner.inspect(|w| {
         let u = rec::unit_in(w, unit)?;
-        (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).then_some((u.rts.mTileX as u32, u.rts.mTileY as u32))
+        (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
+            .then_some(at.unwrap_or((u.rts.mTileX as u32, u.rts.mTileY as u32)))
     }) else {
         return;
     };
@@ -294,11 +293,11 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;
-        sight(self.world_owner(), unit, x, y, true);
+        sight(self.world_owner(), unit, Some((x as u32, y as u32)), true);
     }
     fn sight_off(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;
-        sight(self.world_owner(), unit, x, y, false);
+        sight(self.world_owner(), unit, Some((x as u32, y as u32)), false);
     }
     fn kill_part(&mut self, part: u64, killed: bool) {
         if mark_dying_for(self.world_owner(), part) {
@@ -384,11 +383,12 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             pi,
         );
     }
-    fn has_swim_animation(&mut self, unit: u64) -> bool {
-        self.world_owner().inspect(|w| crate::units::pm_host::has_swim_animation_in(w, unit))
-    }
-    fn is_swimming(&mut self, unit: u64) -> bool {
-        self.world_owner().inspect(|w| crate::units::pm_host::is_swimming_in(w, unit))
+    fn swim_animation(&mut self, unit: u64) -> Option<(bool, i64)> {
+        use crate::units::{cu_records::Query, pm_host};
+        self.world_owner().inspect(|w| {
+            pm_host::has_swim_animation_in(w, unit)
+                .then(|| (pm_host::is_swimming_in(w, unit), Query::Animation.get(w, unit)))
+        })
     }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
@@ -420,9 +420,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
 
     fn unit_taken(&mut self, unit: u64, suppress: bool) {
-        let world = self.world_owner();
-        let player = world.inspect(|w| super::cu_view::LocalOwnership.resolve(w, unit).owner);
-        crate::units::player_kind::unit_taken(world, player, unit, suppress);
+        OwnedLiveUnit { owner: self.world_owner(), unit }.taken(suppress);
     }
     fn update_free_unit_power(&mut self, _unit: u64, player: u64) {
         // `UpdateFreeUnitPower()`: EEPlayerUnits(player, 12)
@@ -528,13 +526,13 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         add_unit_ref_in(self.world_owner(), unit);
     }
     fn sight_on_here(&mut self, unit: u64) {
-        sight_here_for(self.world_owner(), unit, true);
+        sight(self.world_owner(), unit, None, true);
     }
     fn part_sight_off(&mut self, _unit: u64, part: u64) {
-        sight_here_for(self.world_owner(), part, false);
+        sight(self.world_owner(), part, None, false);
     }
     fn part_sight_on(&mut self, _unit: u64, part: u64) {
-        sight_here_for(self.world_owner(), part, true);
+        sight(self.world_owner(), part, None, true);
     }
     fn other_is_foundation(&mut self, _unit: u64, other: u64) -> bool {
         self.world_owner().inspect(|w| is_foundation_in(w, other))
@@ -578,19 +576,27 @@ impl Relocation for OwnedLiveUnit<'_> {
         } else if tx == crate::units::eu_body::OFF_MAP {
             player_lists::player_off_map_in(self.owner, origin.owner, player_lists::OffMapOp::Remove { unit });
         }
-        if origin.complex && (tx == OFF_MAP || x == OFF_MAP) {
-            self.owner.update(|w| cu_view::UnitEdit::FinishCollisionPass.apply_in(w, unit));
-        }
-        if self.owner.inspect(|w| rec::unit_in(w, unit).is_some_and(|u| u.unit.mHitPoints != 0))
-            && !self.cloaked_enemy()
-            && (self.current() || !self.owner.inspect(|w| is_foundation_in(w, unit)))
-        {
+        // Updating the minimap only edits the display. Both decisions use the
+        // old tile, after the off-map list and collision updates.
+        let Some((draw, sight_origin)) = self.owner.update(|w| {
+            if origin.complex && (tx == OFF_MAP || x == OFF_MAP) {
+                cu_view::UnitEdit::FinishCollisionPass.apply_in(w, unit);
+            }
+            let u = rec::unit_in(w, unit)?;
+            let local = cu_view::LocalOwnership.resolve(w, unit);
+            let draw = u.unit.mHitPoints != 0
+                && !local.viewer.is_some_and(|viewer| crate::units::uu_reads::cloaked_enemy_in(w, u, viewer))
+                && (local.viewer == Some(local.owner) || !is_foundation_in(w, unit));
+            let sight_origin =
+                (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).then_some((u.rts.mTileX, u.rts.mTileY));
+            Some((draw, sight_origin))
+        }) else {
+            return;
+        };
+        if draw {
             move_unit(self.owner, unit, Movement::MoveTo([x as i32, y as i32]));
         }
-        if let Some((true, tx, ty)) = self.owner.inspect(|w| {
-            rec::unit_in(w, unit)
-                .map(|u| (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, u.rts.mTileX, u.rts.mTileY))
-        }) {
+        if let Some((tx, ty)) = sight_origin {
             crate::units::cu_world::sight_moved(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 unit,
@@ -604,27 +610,29 @@ impl Relocation for OwnedLiveUnit<'_> {
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool {
         use crate::units::uck_dispatch::game;
         let unit = self.unit;
-        let Some(same_region) = self.owner.inspect(|w| {
+        let Some((same_region, class)) = self.owner.inspect(|w| {
             let (u, c) = rec::unit_and_class_in(w, unit)?;
             let map = w.map()?;
             map.tile_at_pos(u.rts.mTile?)?;
+            let class = c.map_or(0, |c| c.as_handle());
             if c.is_some_and(|c| c.fields.mTileSize > 1) {
-                return Some(false);
+                return Some((false, class));
             }
             let size = map
                 .unit_regions_ref()
                 .filter(|_| map.unit_regions_handle() == origin.regions as usize)
                 .map_or(0, |r| r.size() as i32);
-            Some(
+            Some((
                 within_region(origin.coords, to, size)
                     && crate::world::WorldView::from_world(w).is_some_and(|v| !v.rts().get().mMap.is_null())
                     && map.tile(i64::from(to.0 as u32), i64::from(to.1 as u32)).is_some(),
-            )
+                class,
+            ))
         }) else {
             return false;
         };
         if !same_region {
-            game::region_membership(self.owner, class_for(self.owner, unit), unit, false);
+            game::region_membership(self.owner, class, unit, false);
             crate::units::host_fwd::update_influence_in(self.owner, unit, crate::cp::influence::InfluenceChange::Leave);
         }
         game::tile_membership(self.owner, class_for(self.owner, unit), unit, false);
@@ -650,17 +658,7 @@ impl OwnedLiveUnit<'_> {
         &self,
         require_tile: bool,
     ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.owner.inspect(|world| {
-            let record = rec::unit_in(world, self.unit)?;
-            if require_tile && record.rts.mTileNode.is_none() {
-                return None;
-            }
-            let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
-            if rec::player_handle_in(world, record.rts.mPlayer) != local {
-                return None;
-            }
-            (crate::units::cu_records::Query::Selected.get(world, self.unit) != 0).then(|| world.shared.clone())
-        })
+        self.owner.inspect(|world| selected_owner_in(world, self.unit, require_tile))
     }
     fn cloaked_enemy(&self) -> bool {
         crate::units::uu_reads::cloaked_enemy(self.owner, self.unit)
@@ -675,41 +673,27 @@ impl OwnedLiveUnit<'_> {
 }
 
 impl UnitLife for OwnedLiveUnit<'_> {
-    fn points(&self) -> i64 {
-        self.owner.inspect(|w| rec::unit_in(w, self.unit).map_or(0, |u| i64::from(u.unit.mHitPoints)))
-    }
-    fn write_points(&mut self, value: i32) {
-        self.owner.update(|w| crate::units::cu_view::UnitEdit::HitPoints(value).apply_in(w, self.unit));
-    }
-    fn refresh(&mut self) {
-        let unit = self.unit;
-        self.owner.update(|w| {
-            let Some((u, class)) = rec::unit_and_class_in(w, unit) else { return };
-            if class.is_some_and(|c| c.fields.mIsInactive) && u.unit.mHitPoints <= 0 {
-                let handle = w.units().handle_of_opt(u.unit.mComplexUnit);
-                if handle != 0 {
-                    crate::app::active_ffi::queue_unit_in(w, handle, true);
-                }
-            }
-        });
-        if let Some(owner) = self.selected_owner(true) {
+    fn set_points(&mut self, points: i64) {
+        if let Some(owner) = self.owner.update(|world| set_points_in(world, self.unit, points)) {
             crate::units::host_fwd::post_424(&owner);
         }
     }
-    fn begin_death(&mut self) {
+    fn begin_death(&mut self) -> bool {
         use crate::units::dm_body;
         let unit = self.unit;
-        let (tile, off_map, player) = self
-            .owner
-            .inspect(|w| {
-                let u = rec::unit_in(w, unit)?;
-                Some((
-                    u.rts.mTile.and_then(|t| w.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64),
-                    i64::from(u.rts.mTileX) == crate::units::eu_body::OFF_MAP,
-                    rec::player_handle_in(w, u.rts.mPlayer),
-                ))
-            })
-            .unwrap_or_default();
+        let Some((tile, off_map, player)) = self.owner.inspect(|w| {
+            let u = rec::unit_in(w, unit)?;
+            if u.unit.mHitPoints == 0 {
+                return None;
+            }
+            Some((
+                u.rts.mTile.and_then(|t| w.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64),
+                i64::from(u.rts.mTileX) == crate::units::eu_body::OFF_MAP,
+                rec::player_handle_in(w, u.rts.mPlayer),
+            ))
+        }) else {
+            return false;
+        };
         if off_map {
             crate::units::player_lists::player_off_map_in(
                 self.owner,
@@ -717,7 +701,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                 crate::units::player_lists::OffMapOp::Remove { unit },
             );
         }
-        sight_here_for(self.owner, unit, false);
+        sight(self.owner, unit, None, false);
         // Sight updates can change the image list. Keep the original tile,
         // but resolve the dying unit and its owner again after the update.
         use dm_body::DmHost;
@@ -735,26 +719,33 @@ impl UnitLife for OwnedLiveUnit<'_> {
         if let Some((x, y, owner)) = reveal {
             dm_body::tile_shown(&mut manager, tile, i64::from(x), i64::from(y), owner);
         }
+        true
     }
-    fn complex(&self) -> bool {
-        self.owner.inspect(|w| rec::complex_handle_in(w, self.unit)) != 0
+    fn mark_dead(&mut self, killed: bool) -> bool {
+        let unit = self.unit;
+        self.owner.update(|w| {
+            crate::units::cu_view::UnitEdit::HitPoints(0).apply_in(w, unit);
+            let complex = rec::complex_handle_in(w, unit) != 0;
+            if killed && !complex {
+                let effect = rec::unit_and_class_in(w, unit).and_then(|(_, c)| c).map(|c| c.links.mDeathEffect);
+                if let Some(effect) = effect.filter(|e| !e.is_null()) {
+                    w.emit_effect(crate::units::host_fwd::unit_request(unit, effect.raw() as u64, false));
+                }
+            }
+            complex
+        })
     }
-    fn death_effects(&mut self) {
+    fn death_sound(&mut self) {
         use crate::units::audio::{self, Playback};
         let unit = self.unit;
-        if let Some(effect) = self.owner.inspect(|w| {
-            let (_, c) = rec::unit_and_class_in(w, unit)?;
-            let effect = c?.links.mDeathEffect;
-            (!effect.is_null()).then_some(effect)
-        }) {
-            crate::units::host_fwd::emit_unit_effect(self.owner, unit, effect.raw() as u64, false);
-        }
-        let link = self.owner.inspect(|w| audio::UnitCue::Death.resolve(w, unit)).handle;
+        // Effect delivery can reenter gameplay. Resolve the sound afterwards.
+        let (link, class) =
+            self.owner.inspect(|w| (audio::UnitCue::Death.resolve(w, unit).handle, rec::unit_class_handle_in(w, unit)));
         if link != 0 {
             let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
             crate::units::uck_dispatch::game::ee_units_uck_sound(
                 self.owner,
-                p(class_for(self.owner, unit)),
+                p(class),
                 p(unit),
                 p(link),
                 &mut volume,
@@ -767,26 +758,21 @@ impl UnitLife for OwnedLiveUnit<'_> {
                 .play(self.owner, Playback::Spatial([volume, pan, pitch]));
         }
     }
-    fn class(&self) -> (i64, i64) {
-        self.owner
-            .inspect(|w| {
-                rec::unit_and_class_in(w, self.unit)
-                    .and_then(|(_, c)| c)
-                    .map(|c| (i64::from(c.fields.mCategory), i64::from(c.fields.mUnitType)))
-            })
-            .unwrap_or_default()
-    }
-    fn clear_resource(&mut self) {
-        self.owner.update(|w| crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, self.unit));
-    }
-    fn take(&mut self, amount: i32) -> i32 {
+    fn clear_death_resource(&mut self) {
         self.owner.update(|w| {
-            crate::units::cu_view::UnitEdit::TakeResource(amount).apply_in(w, self.unit);
-            rec::unit_in(w, self.unit).map_or(0, |u| u.unit.mResourceAmount)
-        })
+            if rec::unit_and_class_in(w, self.unit)
+                .and_then(|(_, c)| c)
+                .is_some_and(|c| loses_resource(i64::from(c.fields.mCategory), c.fields.mUnitType))
+            {
+                crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, self.unit);
+            }
+        });
+    }
+    fn take(&mut self, amount: i32) -> bool {
+        self.owner.update(|w| take_resource(w, self.unit, amount))
     }
     fn restore_sight(&mut self) {
-        sight_here_for(self.owner, self.unit, true);
+        sight(self.owner, self.unit, None, true);
     }
     fn leave_minimap(&mut self) {
         use crate::app::minimap::live::{move_unit, Movement};

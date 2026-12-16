@@ -906,3 +906,73 @@ fn ai_checksum_follows_the_published_roster_of_the_supplied_arena() {
     assert_eq!(crate::ai::checksum(&world), 15);
     assert_eq!(crate::ai::checksum(&crate::World::new()), 0);
 }
+
+#[test]
+fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
+    use crate::world::game_hooks::{Access, GameWorld, WorldStore};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Selector {
+        stores: [WorldStore; 2],
+        selections: AtomicUsize,
+    }
+    impl GameWorld for Selector {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            let index = self.selections.fetch_add(1, Ordering::Relaxed);
+            Access::Standalone(&self.stores[index])
+        }
+    }
+
+    let owner = Selector { stores: Default::default(), selections: AtomicUsize::new(0) };
+    let setup = |store: &WorldStore, saved| {
+        store.update(|world| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mUnitID = saved;
+            let (id, handle) = world.units_mut().insert(unit, true);
+            let group = world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() });
+            (id, handle, group.to_raw())
+        })
+    };
+    let (id, first, group) = setup(&owner.stores[0], 100);
+    let (other_id, second, other_group) = setup(&owner.stores[1], 200);
+    assert_eq!((id, group), (other_id, other_group));
+
+    let token = WorldRead::unpublished_for(&owner);
+    let members = GroupView::of(&token, group).unwrap();
+    assert_eq!(members.first_unit_handle(), first);
+    assert_eq!(UnitView::of(&token, id).unwrap().id(), 100);
+    assert_eq!(owner.selections.load(Ordering::Relaxed), 1);
+    super::view::RecordRead::scope_for(&owner, |records| {
+        assert_eq!(UnitView::of(records, other_id).unwrap().id(), 200);
+        assert_eq!(GroupView::of(records, group).unwrap().first_unit_handle(), second);
+        assert!(members.contains(first));
+    });
+    owner.stores[0].update(|world| {
+        world.groups_mut().remove_raw(group);
+        world.units_mut().remove(id);
+    });
+    assert!(members.is_empty());
+    assert!(UnitView::of(&token, id).is_none());
+    assert_eq!(owner.selections.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+#[should_panic(expected = "unit and group views require a world owner")]
+fn a_timing_publication_exposes_settings_but_cannot_follow_arena_links() {
+    let mut game = FakeWorld::default();
+    game.rts.mNumPlayers = 2;
+    let token = WorldRead::records_only(&WorldView::fixture(&game).fixture_records());
+    assert_eq!(token.view().unwrap().num_players(), 2);
+    let _ = UnitView::of(&token, 1_u64);
+}
+
+#[test]
+#[should_panic(expected = "nested World access on same thread")]
+fn a_concrete_read_token_still_checks_each_leaf_borrow() {
+    let store = crate::world::game_hooks::WorldStore::default();
+    let game = FakeWorld::default();
+    let token = WorldRead::from_store(&store, &WorldView::fixture(&game).fixture_records());
+    store.inspect(|_| {
+        let _ = UnitView::of(&token, 1_u64);
+    });
+}

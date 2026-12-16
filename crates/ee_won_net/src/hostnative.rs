@@ -123,12 +123,8 @@ pub fn file_directory() -> Vec<u8> {
     }
     let mut root = DATA_ROOT.lock().unwrap_or_else(|e| e.into_inner());
     if root.is_empty() {
-        let mut buf = [0u8; 1024];
-        // SAFETY: the buffer and its size
-        let n = unsafe { ee_base::plat_core::path::PlatPathGetDataRoot(buf.as_mut_ptr().cast(), buf.len() as u32) };
-        if n != 0 {
-            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-            *root = buf[..end].to_vec();
+        if let Ok(data_root) = ee_base::plat_core::path::data_root() {
+            *root = data_root;
         }
     }
     root.clone()

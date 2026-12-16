@@ -17,7 +17,7 @@ use std::ffi::{c_void, CString};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::math::types::GeColor;
-use ee_base::ustring::EeUStringObj;
+use ee_base::ustring::UString;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains, Animal};
 use ee_data::media::{self, EeDataMediaLock, EeDataMediaUse};
 use ee_data::tables::{
@@ -60,9 +60,9 @@ const DB_TEXTURE_NAME_ROOM: usize = 256;
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGameTerrainMembers {
-    pub mName: EeUStringObj,
+    pub mName: UString,
     /// The lead string: the texture file, numbered _1 .. _n.
-    pub mTextureName: EeUStringObj,
+    pub mTextureName: UString,
     pub mColor: GeColor,
     /// Reserved for the original terrain record layout. The editor owns its decoded thumbnails.
     pub mPreviewTexture: *mut c_void,
@@ -88,7 +88,7 @@ pub struct EeGameTerrain {
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGameCliffMembers {
-    pub mName: EeUStringObj,
+    pub mName: UString,
 }
 
 /// An `EECliffTerrainTable` (db\dbcliffterrain.dat's row).
@@ -114,18 +114,16 @@ pub struct EeGameTerrainColor {
 }
 
 /// A new string handle (`UString()`).
-fn new_string() -> EeUStringObj {
-    EeUStringObj::new()
+fn new_string() -> UString {
+    UString::new()
 }
 
 /// `EEDbCopyName(name, from)`: the record's name copied in (`Copy(text, 0, length, 0, true)`).
-fn copy_name(name: &mut EeUStringObj, from: &EeDataName) {
+fn copy_name(name: &mut UString, from: &EeDataName) {
     let b = from.as_bytes();
-    if !b.is_empty() {
-        if let Some(r) = name.as_record_mut() {
-            r.assign_bytes(b);
-            r.compact();
-        }
+    if !b.is_empty() && name.is_allocated() {
+        name.assign_bytes(b);
+        name.compact();
     }
 }
 
@@ -162,21 +160,21 @@ pub(super) fn read_records(
 }
 
 fn lock_enter(lock: *mut c_void) {
-    super::records::at_head_mut::<ee_base::ts::EeTsSection>(lock as P, 0).enter(&ee_base::ts::PlatHost);
+    super::records::at_head_mut::<ee_base::ts::ReentrantMutex>(lock as P, 0).enter();
 }
 
 fn lock_leave(lock: *mut c_void) {
-    super::records::at_head_mut::<ee_base::ts::EeTsSection>(lock as P, 0).leave(&ee_base::ts::PlatHost);
+    super::records::at_head_mut::<ee_base::ts::ReentrantMutex>(lock as P, 0).leave();
 }
 
 fn lock_sleep() {
-    ee_base::plat_core::time::PlatSleep(1);
+    ee_base::plat_core::time::sleep(1);
 }
 
 /// The terrains' and buttons' lock (was EEDataTextFile.cpp's `sDatabaseLock`), made on first use and kept.
 fn tables_lock() -> *mut c_void {
-    static LOCK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *LOCK.get_or_init(|| ee_base::ts::ee_ts_section_new() as usize) as *mut c_void
+    static LOCK: ee_base::ts::ReentrantMutex = ee_base::ts::ReentrantMutex::new();
+    std::ptr::from_ref(&LOCK).cast_mut().cast()
 }
 
 /// The tables' lock as the use count's lock.
@@ -248,7 +246,7 @@ fn surface_size(surface: P, height: bool) -> u32 {
 
 /// `gTexturePixelDepth`.
 fn pixel_depth() -> u32 {
-    super::records::settings().mTextureBitDepth as u32
+    super::records::with_settings(|s| s.mTextureBitDepth) as u32
 }
 
 /// The primary surface's width on the game's screen (`gRasterizer->GetPrimarySurface(gScreenIndex)->GetWidth()`).
@@ -463,8 +461,8 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             terrain.set(t);
             let m = &mut terrain_obj(t).members;
             m.mFirstTexture = base.get();
-            if let Some(name) = m.mTextureName.as_record_mut() {
-                ee_base::ustring::ustring_load(name, &mut ee_base::fs::CppFile(file as *mut c_void));
+            if m.mTextureName.is_allocated() {
+                m.mTextureName.load(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) });
             }
         },
         &mut |i, record| {
@@ -596,10 +594,10 @@ pub fn ee_gamecpp_db_terrain_attach(terrain: *mut c_void, texture_set: &mut Terr
 /// modes (modulated, clamped, MIP bias -1; the filters are the terrain pass's sampler's). One use of it, released
 /// with the terrain's textures.
 pub fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: &str) -> Option<AnimatedTextureId> {
-    let mip = if super::global_objects::with_pref(|p| p.mTrilinearFilter) { DB_MIP_LINEAR } else { DB_MIP_POINT };
+    let mip = if super::global_objects::with_settings(|p| p.mTrilinearFilter) { DB_MIP_LINEAR } else { DB_MIP_POINT };
     let load = EeGfxTextureLoad {
         pixel_depth: pixel_depth(),
-        mip_levels_to_drop: super::records::settings().mTerrainMIPLevelsToDrop as u32,
+        mip_levels_to_drop: super::records::with_settings(|s| s.mTerrainMIPLevelsToDrop) as u32,
         frame_format: 0,
         volatility: 1,
         use_pack: true,

@@ -9,7 +9,7 @@ use core::mem::offset_of;
 #[cfg(not(test))]
 use core::ptr::addr_of_mut;
 
-use ee_base::ustring::{EeUStringObj, EeUWideStringObj};
+use ee_base::ustring::{UString, UWideString};
 use ee_sim::astar::cm::EeAStarCmRecord;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -159,11 +159,11 @@ pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
 
 // ---- the members' paths: C-layout mirrors of the C++ classes, for the offsets only (never instantiated)
 
-/// `UString`: its Rust record's pointer.
-type UStringM = EeUStringObj;
+/// `UString` (one pointer wide).
+type UStringM = UString;
 
-/// `UWideString`: its Rust record's pointer.
-pub(crate) type UWideStringM = EeUWideStringObj;
+/// `UWideString` (one pointer wide).
+pub(crate) type UWideStringM = UWideString;
 
 /// `EEGameOptionsPlayer` (ee/EEGameOptions.h): its plain members' base, then the name.
 #[repr(C)]
@@ -193,9 +193,7 @@ impl GameOptionsM {
         if published {
             self.base.mLoadType = 1;
         }
-        if let Some(map_type) = self.mMapType.as_record_mut() {
-            map_type.assign_from(&ee_base::ustring::EeUWideString::from_bytes(name));
-        }
+        self.mMapType.assign(&ee_base::ustring::UWideString::from_bytes(name));
     }
 
     /// Session registers refer to a zero-based lobby slot.
@@ -278,7 +276,7 @@ struct GameStateM {
     fields: ee_sim::records::EeGameStateFields,
     mGameOptions: GameOptionsM,
     /// (an `ESChecksum`: its Rust set)
-    mChecksum: *mut ee_base::error::checksum::EeErrorChecksum,
+    mChecksum: *mut ee_base::error::checksum::ErrorChecksum,
 }
 
 /// `EEWorld` (ee/EEWorld.h): its two records, the reserved chain slot, the two options, the camera control and voting.
@@ -355,28 +353,110 @@ pub fn prefs() -> usize {
     gGamePreferences.as_mut_ptr() as usize
 }
 
-/// `gGamePreferences.mSettings`' plain members (its base, EeAppSettingsFields).
-pub fn settings() -> *mut EeAppSettingsFields {
-    (prefs() + PREFS_SETTINGS) as *mut EeAppSettingsFields
+/// `&gGamePreferences.mSettings`: the object's address, for its string and option slots (`+ SET_*`). Its plain
+/// members (the base, EeAppSettingsFields) are read through [`with_settings`] and written through
+/// [`with_settings_mut`], never through this address.
+pub fn settings_addr() -> usize {
+    prefs() + PREFS_SETTINGS
 }
 
-/// The settings' plain members in place: the C++ preference globals (gAntiAliasing, gScreenIndex, gModelDetail, ...)
-/// are references into them, so a Rust read or write here is the C++ global's.
-pub fn with_pref<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R {
-    // SAFETY: gGamePreferences' storage lives as long as the program; C++ and Rust use it on the same threads as before
-    f(super::records::at_head_mut(settings() as usize, 0))
+// ---- the settings' plain members: gGamePreferences owns them; shared reads, one scoped writer
+
+/// The borrow state of gGamePreferences.mSettings' plain members (the data stays in the storage, where the
+/// string and option slots around it live). The lock keeps threads apart (tests run in parallel); the
+/// thread's count below catches re-entry, which the lock alone would turn into a deadlock.
+static SETTINGS_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+thread_local! {
+    /// This thread's live access to the settings: 0 none, n > 0 shared reads, -1 the mutable one.
+    static SETTINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+}
+
+/// One live access (a RefCell borrow that also excludes other threads): made only by [`with_settings`] and
+/// [`with_settings_mut`], released on drop (also when the closure panics).
+enum SettingsAccess {
+    /// A shared read inside another shared read on this thread (that one holds the lock).
+    Nested,
+    Shared(#[allow(dead_code)] std::sync::RwLockReadGuard<'static, ()>),
+    Exclusive(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>),
+}
+
+impl SettingsAccess {
+    fn shared() -> Self {
+        SETTINGS_HELD.with(|held| match held.get() {
+            -1 => panic!("the settings were read while a mutable access (with_settings_mut) is live"),
+            0 => {
+                let guard = SETTINGS_LOCK.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+                held.set(1);
+                Self::Shared(guard)
+            }
+            n => {
+                held.set(n + 1);
+                Self::Nested
+            }
+        })
+    }
+
+    fn exclusive() -> Self {
+        SETTINGS_HELD.with(|held| {
+            assert_eq!(held.get(), 0, "with_settings_mut re-entered while another settings access is live");
+            let guard = SETTINGS_LOCK.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+            held.set(-1);
+            Self::Exclusive(guard)
+        })
+    }
+}
+
+impl Drop for SettingsAccess {
+    fn drop(&mut self) {
+        let exclusive = matches!(self, Self::Exclusive(_));
+        SETTINGS_HELD.with(|held| held.set(if exclusive { 0 } else { held.get() - 1 }));
+    }
+}
+
+/// The plain members' place in gGamePreferences' storage (the storage's own provenance; offset 0 of the
+/// object at PREFS_SETTINGS, so as aligned as the storage).
+fn settings_place() -> *mut EeAppSettingsFields {
+    gGamePreferences.as_mut_ptr().wrapping_add(PREFS_SETTINGS).cast()
+}
+
+/// Read the live settings (`gGamePreferences.GetSettings()`). Shared reads nest; a read inside
+/// [`with_settings_mut`]'s closure panics. [`settings_snapshot`] copies them all.
+pub fn with_settings<R>(f: impl FnOnce(&EeAppSettingsFields) -> R) -> R {
+    let _access = SettingsAccess::shared();
+    // SAFETY: validity: gGamePreferences is a static, so the place lives for the program; it is aligned (above),
+    // and zeroed storage or what init_game_settings and the writers leave there is a valid EeAppSettingsFields
+    // (plain integers, floats, bools, char arrays; zero is valid for each). Exclusivity: only with_settings and
+    // with_settings_mut make references to the place, each under a SettingsAccess. A writer holds SETTINGS_LOCK
+    // for writing (no other thread reads meanwhile) and marks its thread -1 (a nested read panics), so no &mut
+    // is live while this shared reference is. The higher-ranked closure cannot let the reference escape `_access`.
+    f(unsafe { &*settings_place() })
+}
+
+/// Change the live settings. The access is exclusive for the closure's run: any settings access inside it
+/// (a callback that reads or writes them) panics instead of aliasing, so keep the closure to the fields.
+pub fn with_settings_mut<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R {
+    let _access = SettingsAccess::exclusive();
+    // SAFETY: as in with_settings. The write lock excludes every other thread's access and this thread held
+    // none (asserted), and its mark (-1) panics any nested access, so this is the only reference while it lives.
+    f(unsafe { &mut *settings_place() })
+}
+
+/// A copy of the live settings' plain members.
+pub fn settings_snapshot() -> EeAppSettingsFields {
+    with_settings(|s| *s)
 }
 
 /// The settings allocation is fixed at startup. Limit this access to the
 /// options' scalar base, leaving strings and player slots untouched.
 fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    f(super::records::at_head_mut(settings() as usize, SET_OPTIONS))
+    f(super::records::at_head_mut(settings_addr(), SET_OPTIONS))
 }
 
 /// Snapshot the scalar parts before config or string callbacks. The last
 /// game's map type and the other string members are managed separately.
 pub(super) fn config_records() -> crate::app::settings::Records {
-    crate::app::settings::Records { settings: with_pref(|live| *live), options: with_last_options(|live| *live) }
+    crate::app::settings::Records { settings: settings_snapshot(), options: with_last_options(|live| *live) }
 }
 
 /// Publish just the pass that completed, preserving changes to the other record.
@@ -384,7 +464,7 @@ pub(super) fn commit_config(records: &crate::app::settings::Records, game_option
     if game_options {
         with_last_options(|live| *live = records.options);
     } else {
-        with_pref(|live| *live = records.settings);
+        with_settings_mut(|live| *live = records.settings);
     }
 }
 
@@ -402,7 +482,7 @@ impl LoadName {
             Self::SavedGame => SET_LAST_GAME_FILE,
             Self::Scenario => SET_LAST_SCENARIO_FILE,
         };
-        settings() as usize + offset
+        settings_addr() + offset
     }
 
     pub(crate) fn bytes(self) -> Vec<u8> {
@@ -410,7 +490,7 @@ impl LoadName {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn assign(self, value: &ee_base::ustring::EeUString) {
+    pub(crate) fn assign(self, value: &ee_base::ustring::UString) {
         super::wstr::narrow::assign_record(self.slot(), value);
     }
 }
@@ -501,7 +581,7 @@ pub(crate) fn delete_game_options(ptr: usize) {
     let mut opts = super::take_boxed::<GameOptionsM>(ptr);
     let lock = opts.mLock as usize;
     if lock != 0 {
-        super::take_boxed::<ee_base::ts::EeTsLock>(lock).destroy(&ee_base::ts::PlatHost);
+        drop(super::take_boxed::<ee_base::ts::ReadWriteLock>(lock));
     }
     super::wstr::free_wide(&mut opts.mCampaignName);
     super::wstr::free_wide(&mut opts.mScenarioName);
@@ -567,24 +647,24 @@ pub(crate) unsafe fn init_globals(
         assert!(size_of::<WorldM>() <= EE_GAME_SIZE_gWorld * EE_GAME_STORAGE_FACTOR);
         assert!(size_of::<GameStateM>() <= EE_GAME_SIZE_gGameState * EE_GAME_STORAGE_FACTOR);
         assert!(size_of::<ContinentManagerM>() <= EE_GAME_SIZE_gContinentManager * EE_GAME_STORAGE_FACTOR);
-        assert!(size_of::<EeUStringObj>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
-        assert!(size_of::<EeUWideStringObj>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
+        assert!(size_of::<UString>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
+        assert!(size_of::<UWideString>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
         assert!(align_of::<GamePreferencesM>() <= 16 && align_of::<WorldM>() <= 16);
         assert!(align_of::<GameStateM>() <= 16);
         assert!(align_of::<ContinentManagerM>() <= 16);
-        assert!(align_of::<EeUStringObj>() <= 16 && align_of::<EeUWideStringObj>() <= 16);
+        assert!(align_of::<UString>() <= 16 && align_of::<UWideString>() <= 16);
     }
-    gGameVersion.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::from_bytes(b"2002.8.17.v1.00"));
+    gGameVersion.as_mut_ptr().cast::<UWideString>().write(UWideString::from_bytes(b"2002.8.17.v1.00"));
     let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
     init_game_settings(epochs, &mut *DEFAULT_SETTINGS.as_mut_ptr().cast::<GameSettingsM>());
-    gU530BC8.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::new());
+    gU530BC8.as_mut_ptr().cast::<UWideString>().write(UWideString::new());
     for (slot, text) in [
         (&gSavedGameExtension, ".ees"),
         (&gScenarioExtension, ".scn"),
         (&gU530B88, ".ssa"),
         (&gCampaignExtension, ".ssa"),
     ] {
-        slot.as_mut_ptr().cast::<EeUStringObj>().write(EeUStringObj::from_bytes(text.as_bytes()));
+        slot.as_mut_ptr().cast::<UString>().write(UString::from_bytes(text.as_bytes()));
     }
     init_game_settings(epochs, &mut (*gGamePreferences.as_mut_ptr().cast::<GamePreferencesM>()).mSettings);
 
@@ -608,7 +688,7 @@ pub(crate) unsafe fn init_globals(
 
     let st = gGameState.as_mut_ptr().cast::<GameStateM>();
     init_game_options(epochs, &mut (*st).mGameOptions);
-    (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(true)));
+    (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::ErrorChecksum::new(true)));
     crate::gamecpp::state::ee_gamecpp_state_init(st.cast());
 
     crate::gamecpp::ambient_io::init_game();
@@ -621,14 +701,14 @@ pub(crate) unsafe fn init_globals(
         (&gCampaignEELearning, "EELearningCampaign"),
         (&gU52A280, "een1ve1s_"),
     ] {
-        slot.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::from_bytes(text.as_bytes()));
+        slot.as_mut_ptr().cast::<UWideString>().write(UWideString::from_bytes(text.as_bytes()));
     }
     for (slot, text) in [
         (&gGraphicsThreadName, "Graphics"),
         (&gDataPreLoadingThreadName, "DataPreLd"),
         (&gMousePointerThreadName, "MousePtr"),
     ] {
-        slot.as_mut_ptr().cast::<EeUStringObj>().write(EeUStringObj::from_bytes(text.as_bytes()));
+        slot.as_mut_ptr().cast::<UString>().write(UString::from_bytes(text.as_bytes()));
     }
 }
 
@@ -677,6 +757,45 @@ mod tests {
 
     use super::*;
 
+    fn panics(f: impl FnOnce()) -> bool {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err()
+    }
+
+    #[test]
+    fn settings_reads_nest_and_writes_cannot_alias() {
+        let zoom = with_settings(|outer| with_settings(|inner| (outer.mZoomEnabled, inner.mZoomEnabled)));
+        assert_eq!(zoom.0, zoom.1);
+        // a write inside a read, a read or a write inside a write: each would alias the &mut, so each panics
+        assert!(panics(|| with_settings(|_| with_settings_mut(|_| ()))));
+        assert!(panics(|| with_settings_mut(|_| with_settings(|_| ()))));
+        assert!(panics(|| with_settings_mut(|_| with_settings_mut(|_| ()))));
+        assert!(panics(|| with_settings_mut(|_| {
+            settings_snapshot();
+        })));
+        // the panics released their accesses (and the lock's poison is ignored): both kinds work again
+        SETTINGS_HELD.with(|held| assert_eq!(held.get(), 0));
+        // (the value is left as it is: other tests read the live settings in parallel)
+        let level = with_settings_mut(|s| s.mComputerPlayerDifficultyLevel);
+        assert_eq!(with_settings(|s| s.mComputerPlayerDifficultyLevel), level);
+    }
+
+    #[test]
+    fn settings_writers_exclude_other_threads() {
+        let (entered, release) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+        let writer = std::thread::spawn(move || {
+            with_settings_mut(|_| {
+                entered.0.send(()).unwrap();
+                release.1.recv().unwrap();
+            })
+        });
+        entered.1.recv().unwrap();
+        // the writer is inside its closure: a read here would alias it, so it cannot start
+        assert!(SETTINGS_LOCK.try_read().is_err());
+        release.0.send(()).unwrap();
+        writer.join().unwrap();
+        with_settings(|_| ());
+    }
+
     #[test]
     fn symbols_and_counts() {
         assert_eq!(OBJECTS.len(), 23);
@@ -696,7 +815,7 @@ mod tests {
         assert_eq!(LoadName::SavedGame.slot() - prefs(), pref!(mLastGameFile));
         assert_eq!(LoadName::Scenario.slot() - prefs(), pref!(mLastScenarioFile));
         assert_ne!(LoadName::SavedGame.slot(), LoadName::Scenario.slot());
-        assert_ne!(settings() as usize, default_settings());
+        assert_ne!(settings_addr(), default_settings());
         for (name, object, offset, _) in REFS {
             let (_, size) = OBJECTS.iter().find(|(key, _)| key == object).unwrap();
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");

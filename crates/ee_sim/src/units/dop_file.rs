@@ -188,12 +188,12 @@ pub(crate) mod game {
     }
 
     pub(crate) fn load_in(owner: &dyn GameWorld, dop: u64, mut file: CppFile, (major, minor): (i64, i64)) -> i64 {
-        let (result, linked) = dm_dop::load(&mut Game::for_owner(owner), dop, file.0 as usize as u64);
+        let (result, linked) = dm_dop::load(&mut Game::for_owner(owner), dop, file.as_ptr() as usize as u64);
         if result != 0 {
             return result;
         }
         let Some(mut fields) = linked.complex else { return 0 };
-        ee_data::value_codecs::transform_load(&mut fields.mTransformation, file);
+        ee_data::value_codecs::transform_load(&mut fields.mTransformation, unsafe { file.duplicate() });
         let status = read_tail(&mut file, &mut fields, major, minor);
         RecordEdit::Model(ModelView::Decoded(fields)).commit_in(owner, dop);
         i64::from(status)
@@ -211,12 +211,13 @@ pub(crate) mod game {
             image.saved_on(tile).then(|| Self(world.save_record(id.to_raw())))
         }
         pub fn write_in(self, owner: &dyn GameWorld, mut file: CppFile) -> i64 {
-            let (fields, graphics) = match dm_dop::save(self.0, &mut Game::for_owner(owner), file.0 as usize as u64) {
-                Err(status) => return status,
-                Ok(None) => return 0,
-                Ok(Some(fields)) => fields,
-            };
-            ee_data::value_codecs::transform_save(&fields.mTransformation, file);
+            let (fields, graphics) =
+                match dm_dop::save(self.0, &mut Game::for_owner(owner), file.as_ptr() as usize as u64) {
+                    Err(status) => return status,
+                    Ok(None) => return 0,
+                    Ok(Some(fields)) => fields,
+                };
+            ee_data::value_codecs::transform_save(&fields.mTransformation, unsafe { file.duplicate() });
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
             i64::from(write_tail(&mut file, &fields, media))
         }

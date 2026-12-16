@@ -70,7 +70,8 @@ pub trait WorldHost: QueryHost {
     fn shot_class(&mut self) -> ShotClass {
         #[cfg(not(test))]
         {
-            crate::combat::cg_view::shot_class(self.action_session(), self.combat_class())
+            let class = self.combat_class();
+            self.action_session().inspect(|w| crate::combat::cg_view::shot_class(w, class))
         }
         #[cfg(test)]
         {
@@ -150,27 +151,11 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected obstruction")
         }
     }
-    fn unit_sparks(&mut self, unit: u64) {
+    fn impact_sparks(&mut self, obstacle: Obstruction) {
         #[cfg(not(test))]
-        {
-            crate::combat::world_views::unit_sparks(self.action_session(), unit);
-        }
+        self.action_session().update(|w| crate::combat::world_views::impact_sparks(w, obstacle));
         #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected unit_sparks")
-        }
-    }
-    fn terrain_sparks(&mut self, tile: [i32; 2]) {
-        #[cfg(not(test))]
-        {
-            crate::combat::world_views::terrain_sparks(self.action_session(), tile);
-        }
-        #[cfg(test)]
-        {
-            let _ = (tile,);
-            panic!("unexpected terrain_sparks")
-        }
+        panic!("unexpected impact_sparks: {obstacle:?}")
     }
     fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool) {
         #[cfg(not(test))]
@@ -207,7 +192,8 @@ pub trait WorldHost: QueryHost {
     fn special_effect(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::special_effect(self.action_session(), self.combat_class(), unit, target);
+            let class = self.combat_class();
+            self.action_session().update(|w| crate::combat::world_views::special_effect(w, class, unit, target));
         }
         #[cfg(test)]
         {
@@ -218,7 +204,8 @@ pub trait WorldHost: QueryHost {
     fn flash(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::flash(self.action_session(), self.combat_class(), unit);
+            let class = self.combat_class();
+            self.action_session().update(|w| crate::combat::world_views::flash(w, class, unit));
         }
         #[cfg(test)]
         {
@@ -229,7 +216,8 @@ pub trait WorldHost: QueryHost {
     fn shot_effect(&mut self, unit: u64, target: u64, point: [f32; 3]) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::shot_effect(self.action_session(), self.combat_class(), unit, target, point);
+            let class = self.combat_class();
+            self.action_session().update(|w| crate::combat::world_views::shot_effect(w, class, unit, target, point));
         }
         #[cfg(test)]
         {
@@ -270,29 +258,6 @@ pub trait WorldHost: QueryHost {
         {
             let _ = (unit,);
             panic!("unexpected end_special_attack")
-        }
-    }
-    fn path_start(&mut self, unit: u64) -> Ge3DPoint {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_world::path_start(self.action_session(), unit)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected path_start")
-        }
-    }
-    fn has_tile(&mut self, at: [i32; 2]) -> bool {
-        #[cfg(not(test))]
-        {
-            self.action_session()
-                .inspect(|w| w.map().is_some_and(|map| map.tile(i64::from(at[0]), i64::from(at[1])).is_some()))
-        }
-        #[cfg(test)]
-        {
-            let _ = (at,);
-            panic!("unexpected has_tile")
         }
     }
     fn wall_spot(&mut self, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
@@ -371,7 +336,7 @@ pub trait WorldHost: QueryHost {
     fn sees_tile(&mut self, player: u64, at: [i32; 2], explored: bool) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::sees_tile(self.action_session(), player, at, explored)
+            self.action_session().inspect(|w| crate::units::tile_sight::sees_tile_in(w, player, at, explored))
         }
         #[cfg(test)]
         {
@@ -390,37 +355,27 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected goal_location")
         }
     }
-    fn model_offset(&mut self, target: u64) -> Option<[f32; 3]> {
+    fn drop_input(&mut self, target: u64, complex: u64) -> super::decide::EeCombatDropIn {
         #[cfg(not(test))]
         {
-            let model = self
-                .action_session()
-                .inspect(|w| crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(target)));
-            let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
-            part.main.map(|_| part.default_point)
+            self.action_session().inspect(|w| {
+                let offset = (complex != 0)
+                    .then(|| {
+                        let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(target));
+                        let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
+                        part.main.map(|_| part.default_point)
+                    })
+                    .flatten();
+                super::leaves::drop_input_in(w, target, complex, offset)
+            })
         }
         #[cfg(test)]
-        {
-            let _ = (target,);
-            panic!("unexpected model_offset")
-        }
-    }
-    fn tile_height(&mut self, unit: u64) -> Option<f32> {
-        #[cfg(not(test))]
-        {
-            self.action_session()
-                .inspect(|w| Some(crate::world::view::UnitView::from_world_handle(w, unit)?.tile_in(w)?.height()))
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected tile_height")
-        }
+        panic!("unexpected drop_input: {target} {complex}")
     }
     fn hit_position(&mut self, unit: u64) -> Ge3DPoint {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::hit_position(self.action_session(), unit)
+            self.action_session().inspect(|w| crate::combat::cg_world::hit_position(w, unit))
         }
         #[cfg(test)]
         {
@@ -432,7 +387,7 @@ pub trait WorldHost: QueryHost {
     fn last_attacker(&mut self, unit: u64) -> u64 {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::last_attacker(self.action_session(), unit)
+            self.action_session().inspect(|w| crate::combat::world_views::last_attacker(w, unit))
         }
         #[cfg(test)]
         {
@@ -454,8 +409,7 @@ pub trait WorldHost: QueryHost {
     fn nearby_allies(&mut self, unit: u64) -> Vec<u64> {
         #[cfg(not(test))]
         {
-            let m = self.location(unit);
-            crate::combat::cg_world::nearby_allies(self.action_session(), [m.x(), m.y(), m.z()], 5.)
+            self.action_session().inspect(|w| crate::combat::cg_world::nearby_allies(w, unit, 5.))
         }
         #[cfg(test)]
         {
@@ -565,7 +519,8 @@ pub trait WorldHost: QueryHost {
     fn hit_class(&mut self, unit: u64) -> HitClass {
         #[cfg(not(test))]
         {
-            crate::combat::damage::hit_class(self.action_session(), self.combat_class(), unit)
+            let class = self.combat_class();
+            self.action_session().inspect(|w| crate::combat::damage::hit_class(w, class, unit))
         }
         #[cfg(test)]
         {
@@ -676,22 +631,10 @@ pub trait WorldHost: QueryHost {
         panic!("unexpected direct_reach")
     }
     #[cfg(not(test))]
-    fn continent(&mut self, unit: u64) -> u64;
+    fn linked_reach(&mut self, unit: u64, target: u64) -> bool;
     #[cfg(test)]
-    fn continent(&mut self, _unit: u64) -> u64 {
-        panic!("unexpected continent")
-    }
-    #[cfg(not(test))]
-    fn adjacent_continents(&mut self, from: u64, to: u64) -> bool;
-    #[cfg(test)]
-    fn adjacent_continents(&mut self, _from: u64, _to: u64) -> bool {
-        panic!("unexpected adjacent_continents")
-    }
-    #[cfg(not(test))]
-    fn continents_connected(&mut self, target: u64, continents: (u64, u64)) -> bool;
-    #[cfg(test)]
-    fn continents_connected(&mut self, _target: u64, _continents: (u64, u64)) -> bool {
-        panic!("unexpected continents_connected")
+    fn linked_reach(&mut self, _unit: u64, _target: u64) -> bool {
+        panic!("unexpected linked_reach")
     }
     #[cfg(not(test))]
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool;
@@ -748,14 +691,8 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     fn direct_reach(&mut self, unit: u64, target: u64) -> bool {
         self.host.direct_reach(unit, target)
     }
-    fn continent(&mut self, unit: u64) -> u64 {
-        self.host.continent(unit)
-    }
-    fn adjacent_continents(&mut self, from: u64, to: u64) -> bool {
-        self.host.adjacent_continents(from, to)
-    }
-    fn continents_connected(&mut self, target: u64, continents: (u64, u64)) -> bool {
-        self.host.continents_connected(target, continents)
+    fn linked_reach(&mut self, unit: u64, target: u64) -> bool {
+        self.host.linked_reach(unit, target)
     }
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
         self.host.corner_blocked(edge)
@@ -882,15 +819,44 @@ pub fn ignore_target<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCo
 
 // ---- reach
 
+fn linked_reach(
+    from: u64,
+    to: u64,
+    adjacent: impl FnOnce(u64, u64) -> bool,
+    connected: impl FnOnce(u64, u64) -> bool,
+) -> bool {
+    from != 0 && to != 0 && (adjacent(from, to) || connected(from, to))
+}
+
+// Resolve both positions and links against the same manager after direct pathfinding finishes.
+#[cfg(not(test))]
+fn linked_reach_in(world: &crate::World, unit: u64, target: u64) -> bool {
+    use crate::astar::{cm::EeAStarCmTable, continent_grid::EePoint, world_view::RegisteredManager};
+    let Some(r) = RegisteredManager::in_world(world).record() else { return false };
+    let continent = |handle| {
+        let unit = world.units().get_by_handle(handle)?;
+        let (x, y) = (unit.rts.mTileX, unit.rts.mTileY);
+        if x as u32 >= r.width || y as u32 >= r.height {
+            return None;
+        }
+        match r.continent_id_at_in(world, EePoint { x, y }) {
+            0 => None,
+            id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied(),
+        }
+    };
+    let id = |handle| world.areas().continent(handle).map_or(0, |c| c.rec.id) as usize;
+    linked_reach(
+        continent(unit).unwrap_or(0),
+        continent(target).unwrap_or(0),
+        |from, to| r.adjacent(id(from), id(to)),
+        |from, to| crate::astar::cm_unit::connected_for_unit_in(world, target, from, to),
+    )
+}
+
 /// `EEComplexUnit::CanReachUnit(target)`: the continent manager's direct test, else the two continents' link flag,
 /// else their connection for the target's passable terrain.
 pub fn can_reach_unit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
-    if h.direct_reach(unit, target) {
-        return true;
-    }
-    let from = h.continent(unit);
-    let to = h.continent(target);
-    from != 0 && to != 0 && (h.adjacent_continents(from, to) || h.continents_connected(target, (from, to)))
+    h.direct_reach(unit, target) || h.linked_reach(unit, target)
 }
 
 /// `EEComplexUnit::IsOnTileBorderingTarget(target)`: a unit of range 1 stands on the target's tile, on a tile along
@@ -1104,14 +1070,12 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
                     !h.is_enemy(player, id)
                 };
                 if friendly {
-                    if h.sparks_effect(blocker) {
-                        h.unit_sparks(blocker);
-                    }
+                    h.impact_sparks(Obstruction::Unit(blocker));
                 } else {
                     apply_hit(h, unit, target);
                 }
             }
-            Some(Obstruction::Terrain(tile)) => h.terrain_sparks(tile),
+            Some(terrain @ Obstruction::Terrain(_)) => h.impact_sparks(terrain),
             None => apply_hit(h, unit, target),
         }
     } else {
@@ -1265,37 +1229,8 @@ impl WorldHost for EeCombatWorldHost<'_> {
         can_get_to_unit_safe(self.action_session(), unit, Destination::Unit(target))
     }
     #[cfg(not(test))]
-    fn continent(&mut self, unit: u64) -> u64 {
-        use crate::astar::{cm::EeAStarCmTable, continent_grid::EePoint, world_view::RegisteredManager};
-        self.action_session()
-            .inspect(|world| {
-                let r = RegisteredManager::in_world(world).record()?;
-                let unit = world.units().get_by_handle(unit)?;
-                let (x, y) = (unit.rts.mTileX, unit.rts.mTileY);
-                if x as u32 >= r.width || y as u32 >= r.height {
-                    return None;
-                }
-                match r.continent_id_at_in(world, EePoint { x, y }) {
-                    0 => None,
-                    id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied(),
-                }
-            })
-            .unwrap_or(0)
-    }
-    #[cfg(not(test))]
-    fn adjacent_continents(&mut self, from: u64, to: u64) -> bool {
-        self.action_session()
-            .inspect(|world| {
-                let r = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
-                let id = |handle| world.areas().continent(handle).map_or(0, |c| c.rec.id) as usize;
-                Some(r.adjacent(id(from), id(to)))
-            })
-            .unwrap_or(false)
-    }
-    #[cfg(not(test))]
-    fn continents_connected(&mut self, target: u64, continents: (u64, u64)) -> bool {
-        self.action_session()
-            .inspect(|world| crate::astar::cm_unit::connected_for_unit_in(world, target, continents.0, continents.1))
+    fn linked_reach(&mut self, unit: u64, target: u64) -> bool {
+        self.action_session().inspect(|w| linked_reach_in(w, unit, target))
     }
     #[cfg(not(test))]
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {

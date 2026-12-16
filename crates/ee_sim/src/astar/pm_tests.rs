@@ -716,37 +716,33 @@ impl crate::astar::pm_host::PathUnits for Fake {
         assert_eq!(tag, 0x5053_4d50);
         self.records.push(bytes.to_vec());
     }
-    fn unit_location(&mut self, _: u64) -> (f32, f32) {
+    fn path_position(&mut self, _: u64) -> crate::astar::pm_host::PathPosition {
         self.calls += 1;
-        self.location
-    }
-    fn unit_tile(&mut self, _: u64) -> Tile {
-        self.calls += 1;
-        (0, 0)
+        crate::astar::pm_host::PathPosition {
+            tile: (0, 0),
+            location: self.location,
+            count: self.waypoints.len(),
+            first: self.waypoints.first().map(|p| (p.x, p.y)),
+        }
     }
     fn unit_player(&mut self, _: u64) -> i64 {
         self.calls += 1;
         1
     }
-    fn path_type(&mut self, _: u64) -> i64 {
+    fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest> {
         self.calls += 1;
-        1
+        if graph != GraphAttempt::Skipped && unit != 0 && !self.waypoints.is_empty() {
+            return None;
+        }
+        Some(TileRequest { to, kind: 1, record_history: true })
     }
     fn path_budget(&mut self, _: u64, _: Tile, _: Tile) -> i32 {
         self.calls += 1;
         crate::astar::path_splice::path_revs(10, true, true)
     }
-    fn waypoint_count(&mut self, _: u64) -> usize {
-        self.calls += 1;
-        self.waypoints.len()
-    }
     fn waypoints(&mut self, _: u64) -> Vec<EePathPoint> {
         self.calls += 1;
         self.waypoints.clone()
-    }
-    fn goal_tile(&mut self, _: u64) -> Option<Tile> {
-        self.calls += 1;
-        None
     }
     fn drop_path(&mut self, _: u64) {
         self.calls += 1;
@@ -770,10 +766,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         self.pending.push(unit);
         ((0, 0), false)
-    }
-    fn count_request(&mut self, _: u64) -> bool {
-        self.calls += 1;
-        true
     }
     fn path_done(&mut self, _: u64) {
         self.calls += 1;

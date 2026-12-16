@@ -6,13 +6,6 @@ use crate::fs::memfile::EeFsMemFile;
 use crate::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 use crate::fs::status;
 
-// ---- FSMemoryFile ----
-
-/// Creates `FSMemoryFile(inBlockSize, inGrowByDoubling, inBlockCount)`.
-pub fn ee_fs_mem_new(block_size: usize, grow_by_doubling: bool, block_count: usize) -> *mut EeFsMemFile {
-    Box::into_raw(Box::new(EeFsMemFile::new(block_size, grow_by_doubling, block_count)))
-}
-
 // ---- FSMemoryFile's disk copies (File System.cpp before LLE round 9)
 
 /// cbindgen:ignore
@@ -79,7 +72,7 @@ pub(super) fn mem_fopen_disk(
         || !disk::create_temp_file(CStr::from_bytes_until_nul(&directory).unwrap_or(c""), c"EE_", &mut name)
     {
         file.set_open(false);
-        crate::error::ee_error_record_native(disk::last_error());
+        crate::error::record_native_error(disk::last_error());
         return 1;
     }
     let name = CStr::from_bytes_until_nul(&name).unwrap_or(c"");
@@ -100,7 +93,7 @@ pub(super) fn mem_fopen_disk(
     disk::delete_file(name);
     temporary.clear();
     file.set_open(false);
-    crate::error::ee_error_record_native(error);
+    crate::error::record_native_error(error);
     1 // kErrorNativeError
 }
 
@@ -112,7 +105,7 @@ mod tests {
     #[test]
     fn reopening_removes_the_previous_temporary_file() {
         let mut file = EeFsMemFile::new(8, true, 1);
-        let mut temporary = crate::ustring::OwnedUString::with_capacity(16);
+        let mut temporary = crate::ustring::UString::with_capacity(16);
         let mut spec = TempSpec::new();
         assert_eq!(file.write(b"first"), (status::OK, 5));
         assert_eq!(mem_fopen_disk(&mut file, c"rb", &mut spec.0, &mut temporary), status::OK);
@@ -139,13 +132,13 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("copy.bin")).unwrap(), b"hello");
         assert_eq!(mem_copy_disk(&mut file, &path, true), 2);
         assert_eq!(file.position(), 0);
-        let empty = EeFsString::null();
+        let empty = EeFsString::unallocated();
         assert_eq!(
             crate::fs::spec::read_text_file(&empty, &empty, path.as_bytes()).as_deref(),
             Some(b"hello".as_slice())
         );
         // a temporary copy reopened for reading, then closed and deleted
-        let mut temporary = crate::ustring::OwnedUString::with_capacity(16);
+        let mut temporary = crate::ustring::UString::with_capacity(16);
         let mut spec = TempSpec::new();
         assert_eq!(mem_fopen_disk(&mut file, c"rb", &mut spec.0, &mut temporary), status::OK);
         assert!(spec.0.is_open);

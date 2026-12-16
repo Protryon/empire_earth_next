@@ -1,20 +1,17 @@
-//! The continent manager's flood fills whole (`EEAIAStarMachine<S, G, EEMap>` over the continent, hill, path area,
-//! path sector and choke point goals and storages, and the continental chains' graph machine): one Rust object per
-//! fill with the machine's members, the node storage, the goal's fill state and the per-tile id grid the storage
-//! carried. The C++ pass drives it (`EEAIContinentManager::CreateContinents` and the others, `EEAIBuildChokePoints`):
-//! it asks a tile's id, runs a fill from a start tile, collects the reached tiles under an id, makes the area of them
-//! (the C++ objects and their geometry stay C++) and finishes the area. The goal's answers are the Rust leaves
-//! (`goals`, `area_goals`) over the C++ view (`EEAIAStarView`), noted for the capture as the C++ machine's hooks did.
+//! The continent manager runs a flood on a borrowed view, collects the
+//! reached tiles, then updates area records before starting the next fill.
+//! Each flood owns its node storage, fill state and per-tile identifiers.
 
 use crate::astar::area_goals::{self, EeAStarPathAreaFill, EeAStarPathSectorFill};
 use crate::astar::continent_grid::EePoint;
-use crate::astar::ffi::{graph_view, CView, EeAStarNodeView, EeAStarViewCallbacks};
+use crate::astar::ffi::{graph_view, EeAStarNodeView};
 use crate::astar::goals::{self, EeAStarChokeFill, EeAStarContinentFill, EeAStarHillFill};
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphList, GraphMachineState, GraphNodeView, GraphStorage, Obj};
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::path_search::capture_storage;
 use crate::astar::search_note::*;
 use crate::astar::storage::{AStarRect, GridKind, List, Storage, StorageKind};
+use crate::astar::world_view::{EeAStarWorldView, SearchView};
 
 /// Which goal a fill has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,7 +107,7 @@ struct FloodHost<'a> {
     state: &'a mut EeAStarFloodState,
     serials: &'a mut Vec<u32>,
     stale: &'a mut Vec<EePoint>,
-    view: CView<'a>,
+    view: SearchView<'a>,
 }
 
 impl FloodHost<'_> {
@@ -149,21 +146,21 @@ impl FloodHost<'_> {
 impl Host for FloodHost<'_> {
     fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool {
         let result = self.accept(x, y);
-        self.view.notes().flag(EV_ACCEPT, [x, y, i32::from(flag), 0, 0], result)
+        self.view.notes.flag(EV_ACCEPT, [x, y, i32::from(flag), 0, 0], result)
     }
     fn get_cost(&mut self, from_x: i32, from_y: i32, x: i32, y: i32, _parent: Option<(i32, i32)>) -> i32 {
-        self.view.notes().answer(EV_COST, [from_x, from_y, x, y, 0], 1)
+        self.view.notes.answer(EV_COST, [from_x, from_y, x, y, 0], 1)
     }
     fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
-        self.view.notes().answer(EV_ESTIMATE, [from_x, from_y, to_x, to_y, 0], 1)
+        self.view.notes.answer(EV_ESTIMATE, [from_x, from_y, to_x, to_y, 0], 1)
     }
     fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
         let (x, y) = node.unwrap_or((0, 0));
-        self.view.notes().flag(EV_GOAL_NODE, [i32::from(node.is_some()), x, y, 0, 0], node.is_none())
+        self.view.notes.flag(EV_GOAL_NODE, [i32::from(node.is_some()), x, y, 0, 0], node.is_none())
     }
     fn search_done(&mut self, _current: Option<(i32, i32)>, _has_open: bool) {
         // the flood goals' SearchDone is the base's empty one; their search never fails, never takes the nearest
-        self.view.notes().answer(EV_SEARCH_DONE, [0, 0, 0, 0, 0], 0);
+        self.view.notes.answer(EV_SEARCH_DONE, [0, 0, 0, 0, 0], 0);
     }
     fn search_failed(&mut self) -> bool {
         false
@@ -249,12 +246,12 @@ impl EeAStarFlood {
         &mut self,
         start: (i32, i32),
         goal: (i32, i32),
-        cb: &EeAStarViewCallbacks,
+        view: &EeAStarWorldView,
         owner: &dyn crate::world::game_hooks::GameWorld,
     ) {
         self.start = start;
         self.goal = goal;
-        let mut cap = CaptureRun::begin(&cb.view.notes);
+        let mut cap = CaptureRun::begin(&view.notes);
         if cap.on() {
             cap.i32(self.machine_type);
             cap.bool(self.m.found);
@@ -281,7 +278,8 @@ impl EeAStarFlood {
                 self.state.choke.height = self.map_size;
             }
         }
-        {
+        // Keep preparation and ASRN delivery outside the expansion borrow.
+        owner.inspect(|sim| {
             let mut host = FloodHost {
                 kind: self.kind,
                 m: &mut self.m,
@@ -290,13 +288,13 @@ impl EeAStarFlood {
                 state: &mut self.state,
                 serials: &mut self.serials,
                 stale: &mut self.stale,
-                view: CView { callbacks: cb, owner },
+                view: view.bind(sim),
             };
             if fresh {
                 machine::start(&mut self.st, &mut host);
             }
             machine::expand(&mut self.st, &mut host);
-        }
+        });
         if cap.on() {
             cap.bool(self.m.found);
             cap.bool(self.m.check_corners);
@@ -313,7 +311,7 @@ impl EeAStarFlood {
             cap.i32(goal.1);
             capture_storage(&mut cap, &self.st);
         }
-        cap.commit(TAG_TILE_RUN, &cb.view.notes);
+        cap.commit(TAG_TILE_RUN, &view.notes);
     }
 
     /// `CollectTiles()`: every closed, then open, node's tile gets `id` (and the continent's kind or the hill's
@@ -672,146 +670,13 @@ pub(crate) fn capture_graph_storage(cap: &mut CaptureRun, st: &GraphStorage) {
     }
 }
 
-/// The test view owns a square terrain grid. Unexpected queries panic.
-#[cfg(test)]
-pub(crate) mod test_view {
-    use crate::astar::area_goals::{EeAStarBlocker, EeAStarContinentInfo, EeAStarPathAreaInfo};
-    use crate::astar::ffi::EeAStarViewCallbacks;
-    use crate::astar::modifiers::{Skip, Unit};
-    use crate::astar::world_view::EeAStarWorldView;
-    use std::ffi::c_void;
-
-    pub(crate) fn no_i(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> i32 {
-        unreachable!()
-    }
-    pub(crate) fn no_b(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> bool {
-        unreachable!()
-    }
-    pub(crate) fn no_u16(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> u16 {
-        unreachable!()
-    }
-    pub(crate) fn no_choke(_: &crate::astar::ffi::CView<'_>, _: i32) -> Option<u32> {
-        unreachable!()
-    }
-    pub(crate) fn no_ui(_: &crate::astar::ffi::CView<'_>, _: Unit) -> i32 {
-        unreachable!()
-    }
-    pub(crate) fn no_ub(_: &crate::astar::ffi::CView<'_>, _: Unit) -> bool {
-        unreachable!()
-    }
-    pub(crate) fn no_ut(_: &crate::astar::ffi::CView<'_>, _: Unit, _: i32) -> bool {
-        unreachable!()
-    }
-    pub(crate) fn no_uxy(_: &crate::astar::ffi::CView<'_>, _: Unit, _: i32, _: i32) -> i32 {
-        unreachable!()
-    }
-    pub(crate) fn no_pass(_: &crate::astar::ffi::CView<'_>, _: Unit, _: i32, _: i32, _: Skip) -> bool {
-        unreachable!()
-    }
-    pub(crate) fn no_step(_: &crate::astar::ffi::CView<'_>, _: Unit, _: bool, _: i32, _: i32) -> bool {
-        unreachable!()
-    }
-    pub(crate) fn no_rand(_: &crate::astar::ffi::CView<'_>, _: f32) -> bool {
-        unreachable!()
-    }
-    pub(crate) fn no_probe(_: &crate::astar::ffi::CView<'_>, _: Unit, _: u16, _: i32, _: i32) -> bool {
-        unreachable!()
-    }
-    pub(crate) fn no_enter(_: &crate::astar::ffi::CView<'_>, _: *mut c_void, _: i32, _: i32, _: bool) -> bool {
-        unreachable!()
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn no_cost(
-        _: &crate::astar::ffi::CView<'_>,
-        _: *mut c_void,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-    ) -> i32 {
-        unreachable!()
-    }
-    pub(crate) fn no_cont(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> EeAStarContinentInfo {
-        unreachable!()
-    }
-    pub(crate) fn no_area_at(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> EeAStarPathAreaInfo {
-        unreachable!()
-    }
-    pub(crate) fn no_area(_: &crate::astar::ffi::CView<'_>, _: u16) -> EeAStarPathAreaInfo {
-        unreachable!()
-    }
-    pub(crate) fn no_stored(_: &crate::astar::ffi::CView<'_>, _: Option<&super::EeAStarFlood>, _: i32, _: i32) -> u16 {
-        unreachable!()
-    }
-    pub(crate) fn no_blocker(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> EeAStarBlocker {
-        unreachable!()
-    }
-    pub(crate) fn no_owner(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32, _: i32) -> i32 {
-        unreachable!()
-    }
-    pub(crate) fn no_wall(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32, _: i32) -> bool {
-        unreachable!()
-    }
-
-    /// A view whose every query panics; the tests set the ones their search asks.
-    pub(crate) fn callbacks(terrain_rows: Vec<Vec<u8>>) -> EeAStarViewCallbacks {
-        assert!(terrain_rows.iter().all(|row| row.len() == terrain_rows.len()));
-        EeAStarViewCallbacks {
-            view: EeAStarWorldView { terrain_rows, ..Default::default() },
-            has_tile: |v, x, y| (x as usize) < v.terrain_rows.len() && (y as usize) < v.terrain_rows.len(),
-            terrain: |v, x, y| i32::from(v.terrain_rows[y as usize][x as usize]),
-            is_edge: |_, _, _| false,
-            height_level: no_i,
-            continent_id: no_u16,
-            choke_tile: no_choke,
-            ai_value: no_i,
-            tile_flag: no_i,
-            can_move_on: no_ut,
-            are_passable: no_pass,
-            formation_rank: no_ui,
-            step_blocker: no_step,
-            unit_region_state: no_i,
-            epoch: no_ui,
-            is_alone: no_ub,
-            water_state: no_ui,
-            is_sea_going: no_ub,
-            has_hill: no_b,
-            random_at_most: no_rand,
-            crowd_cost: no_uxy,
-            is_wide: no_ub,
-            ignores_formation: no_ub,
-            rank_probe_blocked: no_probe,
-            can_enter: no_enter,
-            modifier_cost: no_cost,
-            has_units: no_b,
-            continent_at: no_cont,
-            tile_value: no_i,
-            path_area_at: no_area_at,
-            path_area: no_area,
-            stored_path_area_id: no_stored,
-            resource_kind: no_i,
-            has_blocker: no_b,
-            first_blocker_id: no_i,
-            first_blocker: no_blocker,
-            first_obstacle_id: no_i,
-            own_wall_first: no_wall,
-            area_gate_owner: no_owner,
-            sector_gate_owner: no_owner,
-            live_dock: no_b,
-            live_space_dock: no_b,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn continents(cb: &EeAStarViewCallbacks) -> (EeAStarFlood, Vec<(u32, u8, Vec<EePoint>)>) {
+    fn continents(view: &EeAStarWorldView) -> (EeAStarFlood, Vec<(u32, u8, Vec<EePoint>)>) {
         let owner = crate::world::game_hooks::TestOwner::default();
-        let n = cb.view.terrain_rows.len() as i32;
+        let n = view.terrain_rows.len() as i32;
         let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, 6, n);
         f.init(n, n);
         let mut made = Vec::new();
@@ -820,7 +685,7 @@ mod tests {
                 if f.id_at(x, y) != 0 {
                     continue;
                 }
-                f.run((x, y), (n, n), cb, &owner);
+                f.run((x, y), (n, n), view, &owner);
                 let id = f.state.next_id as u32;
                 f.collect(id);
                 let mut tiles = f.tiles.clone();
@@ -841,8 +706,8 @@ mod tests {
     #[test]
     fn a_continent_fill_takes_each_land_and_water_body_once() {
         let rows = vec![vec![0, 0, 1, 1], vec![0, 0, 1, 1], vec![1, 1, 0, 0], vec![1, 1, 0, 0]];
-        let cb = test_view::callbacks(rows);
-        let (f, made) = continents(&cb);
+        let view = EeAStarWorldView::grid(rows);
+        let (f, made) = continents(&view);
         // the last tile first: (3, 3) is land; diagonal steps join the two land squares and the two water ones
         assert_eq!(made.len(), 2);
         assert_eq!(made[0].1, goals::CATEGORY_LAND);
@@ -863,22 +728,22 @@ mod tests {
 
     #[test]
     fn interleaved_fills_keep_their_terrain_and_notes_separate() {
-        let land = test_view::callbacks(vec![vec![0]]);
-        let water = test_view::callbacks(vec![vec![1]]);
+        let land = EeAStarWorldView::grid(vec![vec![0]]);
+        let water = EeAStarWorldView::grid(vec![vec![1]]);
         let (_, first) = continents(&land);
         let (_, second) = continents(&water);
         assert_eq!(first[0].1, goals::CATEGORY_LAND);
         assert_eq!(second[0].1, goals::CATEGORY_WATER);
-        let notes = land.view.notes.take();
+        let notes = land.notes.take();
         assert_eq!(notes.iter().filter(|n| n.0 == EV_SEARCH_DONE).count(), 1);
-        assert_eq!(water.view.notes.take(), notes);
+        assert_eq!(water.notes.take(), notes);
     }
 
     #[test]
     fn the_notes_follow_the_cpp_hooks() {
-        let cb = test_view::callbacks(vec![vec![0]]);
-        let _ = continents(&cb);
-        let notes = cb.view.notes.take();
+        let view = EeAStarWorldView::grid(vec![vec![0]]);
+        let _ = continents(&view);
+        let notes = view.notes.take();
         let kinds: Vec<u8> = notes.iter().map(|n| n.0).collect();
         // Start: the start tile's accept, its estimate; Expand: the goal test of the start node (not the goal), the
         // eight neighbours (four sides, then the diagonals: corner checks off), the next pop (none: the goal)

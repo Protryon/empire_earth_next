@@ -16,24 +16,12 @@ enum Call {
     StatsLoadMedia,
     StatsType,
     ClassUnloadMedia,
-    Detached,
-    SetDetached,
-    Goals0Size,
-    BuildQueueSize,
-    ActiveGroup,
-    GroupRemove,
-    TownPatrol,
-    TownSetPatrol,
     GameTime,
     Cloaked,
     SetCloaked,
     RemoveFromTile,
     RemoveFromRegion,
     InfluenceRemove,
-    IsLocal,
-    IsHuman,
-    NoHumanDefeat,
-    NoDefeatHit,
     SetManagerContains,
     Waypoints,
     NextWaypoint,
@@ -59,30 +47,21 @@ use crate::units::player_lists::{apply_vec, PlayerList};
 struct World {
     towns: Vec<u64>,
     closest: Vec<(u64, (i32, i32))>,
-    hull: Vec<(i32, i32)>,
     registered: Vec<u64>,
     herds: Vec<u64>,
     allies: Vec<u64>,
     patrols: Vec<u64>,
     wonders: Vec<u64>,
-    results: Vec<(Vec<u8>, Vec<u8>)>,
     warnings: Vec<std::ffi::CString>,
-    saved: Option<Box<EeUnitsPlayerSaved>>,
 
     continent: u16,
     town_continents: Vec<(u64, u16)>,
     units: Vec<u64>,
     goal_queues: u32,
-    detached: bool,
-    goals: usize,
-    active_group: u64,
     stats: Vec<u64>,
     media: Vec<(u64, i32, u64)>,
-    town_patrols: Vec<(u64, u64)>,
     game_time: u32,
     wonder_start: u32,
-    local: bool,
-    prevent_defeat: bool,
     waypoint_unit: Option<u64>,
     valid_mesh_x: Option<i32>,
     tiles_empty: bool,
@@ -93,13 +72,16 @@ struct World {
     refs: Vec<(char, u64)>,
     complex: bool,
     on_tile: bool,
-    points: Vec<u64>,
     moves: Vec<(u64, [f32; 3])>,
     rect_units: Vec<u64>,
     ring: Vec<[i32; 2]>,
 }
 
 impl World {
+    fn tile(&self, _: u64) -> (i32, i32) {
+        (3, 4)
+    }
+
     fn observe(&mut self, op: Call, a: u64, b: i64, c: i64) {
         self.calls.push((op, a, b, c));
     }
@@ -120,12 +102,12 @@ impl UnitLoader for World {
 }
 
 impl ReloadHost for World {
-    fn save_tree(&mut self, _: u64, file: &mut EeFsMemFileObj) {
-        assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).write_i32(0x4321), 0);
+    fn save_tree(&mut self, _: u64, file: &mut MemoryFile) {
+        assert_eq!(unsafe { ee_base::fs::CppFile::from_raw(std::ptr::from_mut(file).cast()) }.write_i32(0x4321), 0);
     }
-    fn load_tree(&mut self, _: u64, file: &mut EeFsMemFileObj) -> i32 {
+    fn load_tree(&mut self, _: u64, file: &mut MemoryFile) -> i32 {
         let mut marker = 0;
-        assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).read_i32(&mut marker), 0);
+        assert_eq!(unsafe { ee_base::fs::CppFile::from_raw(std::ptr::from_mut(file).cast()) }.read_i32(&mut marker), 0);
         assert_eq!(marker, 0x4321);
         self.observe(TechLoad, 0, 0, 0);
         self.tech_load_result
@@ -236,21 +218,6 @@ impl ListHost for World {
     fn unload_media(&mut self, index: usize) {
         self.observe(ClassUnloadMedia, 0, index as i64, 0);
     }
-    fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
-        let group = candidate.group;
-        let owned = self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
-            self.observe(TownPatrol, town, 0, 0);
-            self.town_patrols.contains(&(town, group))
-        });
-        !owned
-            && self.points.clone().into_iter().any(|u| {
-                let tile = self.tile(u);
-                self.hull.contains(&tile)
-            })
-    }
-    fn set_town_patrol(&mut self, town: u64, group: u64) {
-        self.observe(TownSetPatrol, town, group as i64, 0);
-    }
     fn wonder_start(&mut self, wonder: u64) -> u32 {
         self.observe(Cloaked, wonder, 0, 0);
         self.wonder_start
@@ -266,9 +233,6 @@ impl ListHost for World {
         };
         apply_vec(l, list, op)
     }
-    fn pg_reference(&mut self, g: u64) {
-        self.refs.push(('+', g));
-    }
     fn pg_dereference(&mut self, g: u64) {
         self.refs.push(('-', g));
     }
@@ -277,15 +241,14 @@ impl ListHost for World {
     }
 }
 impl MediaCheck for World {
-    fn missing_media(&mut self, p: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
+    fn missing_media(&mut self, _p: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
         self.observe(ClassStats, 0, class as i64, 0);
         let stats = *self.stats.get(class as u32 as usize)?;
         if stats == 0 {
             return None;
         }
         self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0);
-        (buttons || !self.media.iter().any(|v| v.0 == stats && v.1 != 0))
-            .then(|| media_warning(b"Archer", buttons, self.player_id(p)))
+        (buttons || !self.media.iter().any(|v| v.0 == stats && v.1 != 0)).then(|| media_warning(b"Archer", buttons, 3))
     }
     fn media_warning(&mut self, _: u64, text: Vec<u8>) {
         self.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap());
@@ -324,12 +287,6 @@ impl RemovedUnitOrders for World {
 }
 
 impl RestHost for World {
-    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
-        out.add(b"RTSPlayer", 1);
-    }
-    fn tech_checksum(&mut self, _: u64) -> u32 {
-        2
-    }
     fn loaded_media(&mut self, _: u64, start: usize) -> Option<LoadedClass> {
         for i in start..self.stats.len() {
             self.observe(ClassCount, 0, 0, 0);
@@ -351,26 +308,6 @@ impl RestHost for World {
         let kind = self.media.iter().find(|v| v.0 == media.stats).map_or(0, |v| v.2);
         self.list_add(player, PlayerList::SoundClasses, kind);
     }
-    fn finish_goal(&mut self, _: u64, unit: u64) -> GoalFinish {
-        self.observe(Detached, unit, 0, 0);
-        if self.detached {
-            self.observe(SetDetached, unit, 0, 0);
-        }
-        self.observe(Goals0Size, unit, 0, 0);
-        if self.goals > 1 {
-            return GoalFinish::Done;
-        }
-        self.observe(BuildQueueSize, unit, 0, 0);
-        self.observe(ActiveGroup, unit, 0, 0);
-        if self.active_group == 0 {
-            GoalFinish::Done
-        } else {
-            GoalFinish::Leave(self.active_group)
-        }
-    }
-    fn group_remove(&mut self, group: u64, unit: u64) {
-        self.observe(GroupRemove, group, unit as i64, 0);
-    }
     fn change_wonders(&mut self, player: u64, change: WonderChange) {
         for wonder in self.list_all(player, PlayerList::Wonders) {
             let time = match change {
@@ -383,42 +320,8 @@ impl RestHost for World {
             self.observe(SetCloaked, wonder, time as i64, 0);
         }
     }
-    fn is_local(&mut self, _: u64) -> bool {
-        self.observe(IsLocal, 0, 0, 0);
-        self.local
-    }
-    fn is_human(&mut self, _: u64) -> bool {
-        self.observe(IsHuman, 0, 0, 0);
-        false
-    }
-    fn prevent_defeat(&mut self, local: bool) -> bool {
-        self.observe(NoHumanDefeat, 0, 0, 0);
-        if self.prevent_defeat && local {
-            self.observe(NoDefeatHit, 0, 0, 0);
-            return true;
-        }
-        false
-    }
     fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
         self.observe(KillKilled, unit, killed as i64, 0);
-    }
-    fn with_saved_mut(&mut self, _: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
-        let s = self.saved.get_or_insert_with(|| Box::new(EeUnitsPlayerSaved::default()));
-        f(s);
-    }
-    fn tile(&mut self, _: u64) -> (i32, i32) {
-        (3, 4)
-    }
-    fn player_id(&mut self, _: u64) -> u32 {
-        3
-    }
-    type Chat = u64;
-    fn chat_result(&mut self, player: u64, title: &[u8], line: &[u8]) {
-        assert_eq!(player, 1);
-        self.results.push((title.to_vec(), line.to_vec()));
-    }
-    fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>, Self::Chat) {
-        (b"Ann".to_vec(), b"Rome".to_vec(), p)
     }
 }
 
@@ -440,14 +343,27 @@ fn the_nearest_town_is_the_last_of_equals_from_the_end() {
 
 #[test]
 fn the_checksum_sums_the_resources_and_population_unsigned() {
-    let mut w = World::default();
-    let s = w.saved.get_or_insert_with(|| Box::new(EeUnitsPlayerSaved::default()));
-    s.mResourceCaps = [1, 2, 3, 4, 5, 6, -1];
-    s.mPopulationCount = 10;
-    let mut checksum = EeErrorChecksum::new(true);
-    super::checksum(&mut w, 1, &mut checksum);
-    let entries = checksum.entries.iter().map(|e| (e.description.as_slice(), e.checksum)).collect::<Vec<_>>();
-    assert_eq!(entries, [(b"RTSPlayer".as_slice(), 1), (b"EETechTree".as_slice(), 2), (b"EEPlayer".as_slice(), 30)]);
+    let mut world = crate::World::new();
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.saved.mResourceCaps = [1, 2, 3, 4, 5, 6, -1];
+    pl.saved.mPopulationCount = 10;
+    pl.rts.mPlayerID = 2;
+    pl.rts.mUnitCount = 3;
+    pl.rts.mNextUniqueID = 7;
+    let player = world.register_unplaced_player(pl);
+    let mut out = ErrorChecksum::new(true);
+    let staged = checksum(&world, player, &mut out);
+    assert!(out.entries.is_empty());
+    world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), player);
+    let installed = checksum(&world, player, &mut out);
+    assert_eq!(out.entries.len(), 3);
+    assert_eq!(out.entries[2].description, b"RTSPlayer");
+    assert_eq!(out.entries[2].checksum, 30);
+    // Neither the World nor output is borrowed while reporting verification errors.
+    drop(world);
+    let expected = [(b"EETechTree".as_slice(), 0), (b"EEPlayer".as_slice(), 30)];
+    assert_eq!(staged.verified(), expected);
+    assert_eq!(installed.verified(), expected);
 }
 
 #[test]
@@ -488,10 +404,28 @@ fn lists_and_groups() {
     let mut w = World { complex: true, goal_queues: 2, ..Default::default() };
     unit_removed(&mut w, 9);
     assert_eq!(w.calls.iter().filter(|c| c.0 == ClearGoalQueue).count(), 2);
-    let mut w = World { detached: true, goals: 1, active_group: 40, ..Default::default() };
-    unit_goal_done(&mut w, 1, 9);
-    assert!(w.calls.contains(&(SetDetached, 9, 0, 0)));
-    assert!(w.calls.contains(&(GroupRemove, 40, 9, 0)));
+}
+
+#[test]
+fn goal_completion_decides_on_the_live_group_before_callbacks() {
+    use crate::units::player_kind::EeUnitsPlayerKindTag;
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let group = world.groups_mut().alloc(Default::default());
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mActiveGroup = Some(group);
+    unit.complex.mIsDetachedFromAI = true;
+    unit.complex.mCitizenBuildQueue.push(None);
+    let (id, unit) = world.units_mut().insert(unit, false);
+    world.player_by_handle_mut(player).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
+    assert_eq!(unit_goal_done(&mut world, player, unit), GoalFinish::Computer);
+    assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
+    world.player_by_handle_mut(player).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
+    assert_eq!(unit_goal_done(&mut world, player, unit), GoalFinish::Done);
+    let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert!(!cx.mIsDetachedFromAI);
+    cx.mCitizenBuildQueue.clear();
+    assert_eq!(unit_goal_done(&mut world, player, unit), GoalFinish::Leave(group.to_raw()));
 }
 
 #[test]
@@ -534,15 +468,23 @@ fn delay_visits_repeated_wonders_and_wraps_time() {
 }
 
 #[test]
-fn wonder_timers_and_resources() {
+fn wonder_timers() {
     let mut w = World { wonders: vec![30], wonder_start: 100, game_time: 555, ..Default::default() };
     delay_wonder_timers(&mut w, 1, -10);
     assert!(w.calls.contains(&(SetCloaked, 30, 90, 0)));
     reset_wonder_timers(&mut w, 1, 2);
     assert_eq!(w.calls.iter().filter(|c| *c == &(SetCloaked, 30, 555, 0)).count(), 2);
     assert_eq!(wonder_time(&mut w, 1, 0), 100);
-    set_all_resources(&mut w, 1, 7);
-    assert_eq!(w.saved.as_deref().unwrap().mResourceCaps, [0, 0, 7, 7, 7, 7, 7]);
+}
+
+#[test]
+fn editor_resources_are_set_before_the_player_is_installed() {
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let pl = world.player_by_handle_mut(player).unwrap();
+    pl.saved.mResourceCaps = [1, 2, 3, 4, 5, 6, 7];
+    set_all_resources(&mut world, player, 7);
+    assert_eq!(world.player_by_handle(player).unwrap().saved.mResourceCaps, [1, 2, 7, 7, 7, 7, 7]);
 }
 
 #[test]
@@ -576,35 +518,47 @@ fn prevention_and_batch_resets_are_session_local() {
 
 #[test]
 fn a_game_result_is_announced_once_for_another_player() {
-    let mut w = World::default();
-    set_game_result(&mut w, 1, 1);
-    set_game_result(&mut w, 1, 1);
-    assert_eq!(w.results.len(), 1);
-    assert_eq!(w.saved.as_deref().unwrap().mGameResult, 1);
-    set_game_result(&mut w, 1, 0);
-    assert_eq!(w.saved.as_deref().map_or(0, |s| s.mGameResult), 0);
-    // the local player is never announced; the headless simulation keeps it undefeated
-    let mut w = World { local: true, prevent_defeat: true, ..Default::default() };
-    set_game_result(&mut w, 1, 2);
-    assert!(w.ops().contains(&NoDefeatHit));
-    assert_eq!(w.saved.as_deref().map_or(0, |s| s.mGameResult), 0);
-}
+    use crate::ids::PlayerId;
+    use crate::units::player_kind::EeUnitsPlayerKindTag;
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, WorldView};
+    let mut header = FakeWorld::default();
+    let mut world = crate::World::new();
+    let mut pl = Box::new(Player::new());
+    pl.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
+    pl.kind.mKind = EeUnitsPlayerKindTag::Human;
+    pl.saved.mGameResult = 0;
+    let player = pl.as_handle();
+    header.fields.mCurrentPlayer = 1;
+    header.rts.mPlayers[1] = player as *mut _;
+    header.rts.mNumPlayers = 2;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.set_player(PlayerId::new(1).unwrap(), pl);
+    world.shared.defeat_guard.configure(true);
+    assert!(GameResult::prepare(&world, player, 2).is_none());
+    assert_eq!(world.shared.defeat_guard.hits(), 1);
+    assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 0);
+    let local = GameResult::prepare(&world, player, 1).unwrap();
+    assert!(local.announcement.is_none());
+    local.store(&mut world);
 
-#[test]
-fn a_town_adopts_a_free_town_patrol_on_its_hull() {
-    let mut w = World {
-        towns: vec![20, 21],
-        town_patrols: vec![(21, 50)],
-        hull: vec![(0, 0), (3, 4)],
-        patrols: vec![50, 51],
-        points: vec![60],
-        ..Default::default()
-    };
-    assert!(adopt_town_patrol(&mut w, 1, 20));
-    assert!(w.calls.contains(&(TownSetPatrol, 20, 51, 0)), "50 is town 21's");
-    assert_eq!(w.refs, vec![('+', 51)]);
-    let mut w = World::default();
-    assert!(!adopt_town_patrol(&mut w, 1, 20));
+    let mut other = crate::World::new();
+    let mut pl = Box::new(Player::new());
+    pl.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
+    pl.kind.mKind = EeUnitsPlayerKindTag::Human;
+    pl.saved.mGameResult = 0;
+    let remote = pl.as_handle();
+    other.set_player(PlayerId::new(1).unwrap(), pl);
+    let change = GameResult::prepare(&other, remote, 2).unwrap();
+    let pl = other.player_by_handle_mut(remote).unwrap();
+    assert_eq!(pl.saved.mGameResult, 0, "chat precedes the saved result");
+    pl.names.mName.assign_str("new name");
+    assert_eq!(change.announcement.as_deref(), Some(b"Ann".as_slice()));
+    change.store(&mut other);
+    assert_eq!(other.player_by_handle(remote).unwrap().saved.mGameResult, 2);
+    assert!(GameResult::prepare(&other, remote, 2).unwrap().announcement.is_none());
+    GameResult::prepare(&other, remote, 0).unwrap().store(&mut other);
+    assert_eq!(other.player_by_handle(remote).unwrap().saved.mGameResult, 0);
+    assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 1);
 }
 
 #[test]
@@ -786,11 +740,16 @@ fn a_color_and_its_shade() {
 
 #[test]
 fn a_computer_players_result_names_its_civilization() {
-    let mut w = World::default();
-    announce_result(&mut w, 1, true);
-    assert_eq!(w.ops(), vec![IsHuman]);
-    assert_eq!(w.results.len(), 1);
-    let line = format_s(b"Player '%s' is victorious! 100%%", b"Rome - (Ann)");
+    let mut world = crate::World::new();
+    let mut pl = Box::new(crate::world::Player::new_computer());
+    pl.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
+    pl.civilization.mName = crate::wide_text::WideText::from_bytes(b"Rome");
+    pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    pl.saved.mGameResult = 0;
+    let player = pl.as_handle();
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
+    let result = GameResult::prepare(&world, player, 1).unwrap();
+    let line = format_s(b"Player '%s' is victorious! 100%%", result.announcement.as_deref().unwrap());
     assert_eq!(line, b"Player 'Rome - (Ann)' is victorious! 100%");
 }
 
@@ -855,7 +814,6 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
 
 #[test]
 fn patrol_adoption_rechecks_the_towns_live_link() {
-    use crate::units::player::PlayerQuery;
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
     let town = world.towns_mut().alloc_town(owner.as_handle()).1;
@@ -863,10 +821,8 @@ fn patrol_adoption_rechecks_the_towns_live_link() {
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
     let player = world.register_unplaced_player(owner);
     let route = world.patrol_groups_mut().alloc(Default::default());
-    assert_eq!(UnpatrolledTown(0).read(&world, player), None);
-    assert_eq!(UnpatrolledTown(1).read(&world, player), Some(town));
-    assert!(!OwnsPatrol(route.to_raw()).read(&world, player));
+    assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);
+    assert_eq!(town_needing_refresh(&mut world, player, 1, true), Some(town));
     world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
-    assert!(OwnsPatrol(route.to_raw()).read(&world, player));
-    assert_eq!(UnpatrolledTown(1).read(&world, player), None);
+    assert_eq!(town_needing_refresh(&mut world, player, 1, true), None);
 }

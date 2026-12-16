@@ -429,13 +429,10 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
         s.h.next_waypoint_point(s.unit, &mut point);
         s.h.set_height_at_point(unit, [point[0], point[1], point[2]]);
     }
-    if !s.h.has_swim_animation(s.unit) {
-        return;
-    }
-    if !s.h.is_swimming(s.unit) && s.h.read_record(s.unit, Query::Animation) == ANIMATION_WALK {
-        s.h.set_animation_state(s.unit, ANIMATION_SWIM);
-    } else if s.h.is_swimming(s.unit) && s.h.read_record(s.unit, Query::Animation) == ANIMATION_SWIM {
-        s.h.set_animation_state(s.unit, ANIMATION_WALK);
+    match s.h.swim_animation(s.unit) {
+        Some((false, ANIMATION_WALK)) => s.h.set_animation_state(s.unit, ANIMATION_SWIM),
+        Some((true, ANIMATION_SWIM)) => s.h.set_animation_state(s.unit, ANIMATION_WALK),
+        _ => {}
     }
 }
 

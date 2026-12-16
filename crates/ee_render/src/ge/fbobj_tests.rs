@@ -7,7 +7,8 @@
 //! with the golden's.
 
 use super::*;
-use ee_base::plat_core::string::{PlatCp1252ByteOf, PlatCp1252ToUtf8, PlatMbsNInc, PlatUtf8Decode};
+use crate::ge::font_ffi::cp1252_byte;
+use ee_base::plat_core::string::{decode_char, skip_chars};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -16,12 +17,11 @@ const RASTER: usize = 0x7000;
 const SCREEN: usize = 0x7100;
 const HANDLE: usize = 0x10;
 
-unsafe extern "C" fn measure(_font: *const c_void, _text: *const c_char, _length: u32) -> i32 {
+unsafe fn measure(_font: *const c_void, _text: &[u8]) -> i32 {
     0
 }
 
-static OPS: GeTextOps =
-    GeTextOps { decode: PlatUtf8Decode, next_chars: PlatMbsNInc, cp1252_byte_of: PlatCp1252ByteOf, measure };
+static OPS: GeTextOps = GeTextOps { decode: decode_char, next_chars: skip_chars, cp1252_byte_of: cp1252_byte, measure };
 
 fn fnv(bytes: &[u8], mut h: u64) -> u64 {
     for &b in bytes {
@@ -274,9 +274,8 @@ unsafe fn serve(owner: usize, op: EeGeFbOp, obj: usize, a: isize, b: isize) -> i
                 0
             }
             EeGeFbOp::TextSetByte => {
-                let mut cell = [0u8; 8];
-                PlatCp1252ToUtf8(&[a as u8], 1, Some(&mut cell));
-                let n = cell.iter().position(|&c| c == 0).unwrap_or(8);
+                let cell = ee_base::plat_core::utf8::from_cp1252(&[a as u8]);
+                let n = cell.iter().position(|&c| c == 0).unwrap_or(cell.len());
                 set_text(obj, &cell[..n]);
                 0
             }

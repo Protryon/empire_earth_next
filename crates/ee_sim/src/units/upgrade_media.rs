@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 #[cfg(not(test))]
 impl SharedWorld {
-    pub(crate) fn object_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) -> i32 {
+    pub(crate) fn object_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) {
         load_object(owner, &self.graphics, &self.graphic_effects, &self.sounds, handle, load)
     }
 }
@@ -26,18 +26,17 @@ pub(crate) fn load_object(
     sounds: &crate::units::audio::Sounds,
     handle: usize,
     load: bool,
-) -> i32 {
+) {
     if handle == 0 {
-        return 0;
+        return;
     }
     if let Some(graphic) = graphics.lookup(handle) {
-        return graphic.load_media(owner, load);
+        graphic.load_media(owner, load);
+    } else if sounds.record(handle).is_some() {
+        owner.update(|world| world.sound_media(handle, load, None));
+    } else {
+        effects.load(owner, graphics, handle, load, false);
     }
-    if let Some(result) = sounds.try_load(owner, handle, load) {
-        return result;
-    }
-    effects.load(owner, graphics, handle, load, false);
-    0
 }
 
 impl ButtonHandle {
@@ -69,6 +68,40 @@ pub enum MediaSlot {
     AcknowledgeSecond,
     SelectionFirst,
     SelectionSecond,
+}
+
+/// A failed first load drops only the sound that issued that request.
+/// A setter may replace it or retire the entire upgrade during I/O.
+#[derive(Debug, Clone)]
+pub struct UpgradeSound {
+    upgrade: crate::ids::StatsHandle,
+    slot: MediaSlot,
+    sound: u64,
+    pending: std::sync::Weak<Completion>,
+}
+
+impl PartialEq for UpgradeSound {
+    fn eq(&self, other: &Self) -> bool {
+        self.upgrade == other.upgrade
+            && self.slot == other.slot
+            && self.sound == other.sound
+            && self.pending.ptr_eq(&other.pending)
+    }
+}
+
+impl UpgradeSound {
+    fn request(world: &crate::World, upgrade: crate::ids::StatsHandle, slot: MediaSlot, sound: u64) -> Option<Self> {
+        let pending = Arc::downgrade(&LoadKind::Media.completion(world, upgrade)?);
+        Some(Self { upgrade, slot, sound, pending })
+    }
+
+    pub fn failed(self, world: &mut crate::World) {
+        let Some(upgrade) = world.upgrade_mut(self.upgrade.raw_u64()) else { return };
+        let Some(pending) = upgrade.pending_media.as_ref().and_then(|load| load.signal.get()) else { return };
+        if self.pending.ptr_eq(&Arc::downgrade(pending)) && upgrade.links.media_slot(self.slot) == self.sound {
+            upgrade.links.set_media_slot(self.slot, 0);
+        }
+    }
 }
 
 impl MediaSlot {
@@ -103,8 +136,8 @@ pub enum Lock {
 /// releasing the world borrow. Outstanding guards own their section.
 #[derive(Default)]
 pub(crate) struct UpgradeLocks {
-    database: OnceLock<Arc<ee_base::ts::safe::OwnedSection>>,
-    buttons: OnceLock<Arc<ee_base::ts::safe::OwnedSection>>,
+    database: OnceLock<Arc<ee_base::ts::ReentrantMutex>>,
+    buttons: OnceLock<Arc<ee_base::ts::ReentrantMutex>>,
 }
 impl std::fmt::Debug for UpgradeLocks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -115,13 +148,13 @@ impl std::fmt::Debug for UpgradeLocks {
     }
 }
 impl UpgradeLocks {
-    fn enter(&self, lock: Lock) -> ee_base::ts::safe::SectionGuard {
+    fn enter(&self, lock: Lock) -> ee_base::ts::ReentrantArcGuard {
         match lock {
             Lock::Database => &self.database,
             Lock::Upgrade => &self.buttons,
         }
         .get_or_init(Default::default)
-        .lock()
+        .lock_arc()
     }
 }
 
@@ -132,7 +165,8 @@ pub enum LoadKind {
 }
 
 /// One load of one upgrade. Allocate a signal only when another caller
-/// joins the load. Finishing or removing the upgrade drops this token.
+/// joins the load or the sound manager needs to identify this load.
+/// Finishing or removing the upgrade drops this token.
 #[derive(Debug, Default)]
 pub(crate) struct PendingLoad {
     signal: OnceLock<Arc<Completion>>,
@@ -247,8 +281,9 @@ pub trait MediaHost {
     /// Change one reference count and its pending load together. A true
     /// result means this caller must load the first or unload the last reference.
     fn change_ref(&mut self, kind: LoadKind, change: LoadChange) -> bool;
-    /// the object's load (the sound's result: nonzero failed) and unload
-    fn load(&mut self, kind: Media, object: u64) -> i32;
+    /// Only the first load of a member drops a failed sound. A setter
+    /// keeps its new value even when the sound manager is unavailable.
+    fn load(&mut self, slot: MediaSlot, object: u64, first: bool);
     fn unload(&mut self, kind: Media, object: u64);
     /// `gAEManager.LoadTemplateMedia(t)` / `UnloadTemplateMedia(t)` of the four templates
     fn templates(&mut self, load: bool);
@@ -325,7 +360,7 @@ pub fn set<H: MediaHost + ?Sized>(h: &mut H, slot: MediaSlot, value: u64) {
         h.unload(kind, old);
     }
     if h.set_slot(slot, value) && value != 0 {
-        h.load(kind, value);
+        h.load(slot, value, false);
     }
     h.leave(Lock::Database);
 }
@@ -339,10 +374,7 @@ pub fn load_media<H: MediaHost + ?Sized>(h: &mut H, flags: i32) {
         let mut members = Members { next: 0, flags, button: true };
         while members.pending() {
             let Some((slot, value)) = h.next_member(&mut members) else { break };
-            let kind = kind_of(slot);
-            if h.load(kind, value) != 0 && kind == Media::Sound {
-                h.set_slot(slot, 0);
-            }
+            h.load(slot, value, true);
         }
         h.templates(true);
         h.class_media(true, false);
@@ -609,11 +641,13 @@ pub mod game {
     use super::*;
 
     impl Media {
-        fn apply(self, owner: &dyn GameWorld, assets: &SharedWorld, object: u64, load: bool) -> i32 {
+        fn apply(self, owner: &dyn GameWorld, assets: &SharedWorld, object: u64, load: bool) {
             match self {
                 Self::Model => assets.object_media(owner, object as usize, load),
                 Self::Sound => assets.sounds.load_media(owner, object as usize, load),
-                Self::Button => ButtonHandle::from_raw(object as usize).load_media(&assets.data(), load),
+                Self::Button => {
+                    ButtonHandle::from_raw(object as usize).load_media(&assets.data(), load);
+                }
             }
         }
     }
@@ -651,7 +685,7 @@ pub mod game {
         upgrade: StatsHandle,
         player: u64,
         locks: std::sync::Arc<UpgradeLocks>,
-        guard: Option<(Lock, ee_base::ts::safe::SectionGuard)>,
+        guard: Option<(Lock, ee_base::ts::ReentrantArcGuard)>,
         opening: Option<MediaSnapshot>,
     }
 
@@ -711,12 +745,21 @@ pub mod game {
             self.opening = None;
             self.owner.update(|w| ChangeRef { upgrade: self.upgrade, kind, change }.apply_in(w))
         }
-        fn load(&mut self, kind: Media, object: u64) -> i32 {
-            let result = kind.apply(self.owner, &self.assets, object, true);
-            if kind == Media::Sound {
-                result
+        fn load(&mut self, slot: MediaSlot, object: u64, first: bool) {
+            let kind = kind_of(slot);
+            if first && kind == Media::Sound {
+                let handle = object as usize;
+                let available = self.assets.sounds.record(handle).is_some();
+                self.owner.update(|world| {
+                    let Some(source) = UpgradeSound::request(world, self.upgrade, slot, object) else { return };
+                    if available {
+                        world.sound_media(handle, true, Some(source));
+                    } else {
+                        source.failed(world);
+                    }
+                });
             } else {
-                0
+                kind.apply(self.owner, &self.assets, object, true);
             }
         }
         fn unload(&mut self, kind: Media, object: u64) {
@@ -823,6 +866,28 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_failure_is_scoped_to_the_original_upgrade_and_slot() {
+        let mut world = crate::World::new();
+        let handle = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+        let slot = MediaSlot::SelectionFirst;
+        let upgrade = crate::ids::StatsHandle::from_u64(handle).unwrap();
+        world.upgrade_mut(handle).unwrap().pending_media = Some(PendingLoad::default());
+        let failed = UpgradeSound::request(&world, upgrade, slot, 7).unwrap();
+        world.upgrade_mut(handle).unwrap().links.set_media_slot(slot, 8);
+        failed.clone().failed(&mut world);
+        assert_eq!(world.upgrade(handle).unwrap().links.media_slot(slot), 8);
+        world.upgrade_mut(handle).unwrap().links.set_media_slot(slot, 7);
+        world.upgrade_mut(handle).unwrap().pending_media = Some(PendingLoad::default());
+        failed.failed(&mut world);
+        assert_eq!(world.upgrade(handle).unwrap().links.media_slot(slot), 7);
+        let current = UpgradeSound::request(&world, upgrade, slot, 7).unwrap();
+        current.clone().failed(&mut world);
+        assert_eq!(world.upgrade(handle).unwrap().links.media_slot(slot), 0);
+        drop(world.remove_upgrade(handle));
+        current.failed(&mut world);
+    }
 
     #[test]
     fn releasing_a_loaded_slot_keeps_the_owner_through_callbacks_and_follows_the_original_handle() {
@@ -1019,9 +1084,12 @@ mod tests {
             assert_eq!(self.held, Some(lock));
             change.update(kind, count, |value| *loading = value)
         }
-        fn load(&mut self, kind: Media, object: u64) -> i32 {
+        fn load(&mut self, slot: MediaSlot, object: u64, first: bool) {
+            let kind = kind_of(slot);
             self.log.push(format!("load {kind:?} {object}"));
-            i32::from(object == self.failing)
+            if first && kind == Media::Sound && object == self.failing {
+                self.set_slot(slot, 0);
+            }
         }
         fn unload(&mut self, kind: Media, object: u64) {
             self.log.push(format!("unload {kind:?} {object}"));

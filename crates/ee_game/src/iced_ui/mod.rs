@@ -92,7 +92,7 @@ pub(crate) use runtime::release_graphics_runtime;
 use std::collections::BTreeSet;
 
 use crate::screens::{world_form::Slot, world_stack, world_stack::Handle as Cpp};
-use ee_base::plat_ui::event::{PlatKeyData, PlatMouseData, PlatTextData};
+use ee_base::plat_ui::event::{KeyData, MouseData, TextData};
 use iced_core::{Event, Point, Rectangle};
 use mailbox::mailbox;
 
@@ -1205,7 +1205,7 @@ pub fn await_pump(timeout: std::time::Duration) -> bool {
 fn pump_pass() {
     hud_model::dialog::pump();
     if let Some(copied) = mailbox(|m| m.clipboard_out.take()) {
-        ee_base::plat_winit::exports::set_clipboard_text(&copied);
+        ee_base::plat_winit::set_clipboard_text(&copied);
     }
     let (stack, ids, top_form, was, opened, modal_changed) = crate::gamecpp::with_world_read_lock(|| {
         let stack = iced_stack();
@@ -1401,7 +1401,7 @@ fn key_route(screen_up: bool, text_focused: bool, owns_keys: bool, event: &Event
 /// The UI thread: a window event for the top screen; true when the screen took it (the game does not see it).
 /// Mouse buttons and the wheel by [`takes_mouse`]; keys, text (and the IME's composition) and the window's focus by
 /// [`key_route`]. The pointer's moves stay the game's (the pointer is the game's).
-pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &PlatTextData) -> bool {
+pub fn offer(event_type: u32, key: &KeyData, mouse: &MouseData, text: &TextData) -> bool {
     use ee_iced::events::{self, KeyInput, TextInput};
     // A modifier key alone need not map to an iced key. Also refresh the HUD from each mouse
     // button's own modifier snapshot when the key was pressed before the HUD opened.
@@ -1493,8 +1493,7 @@ fn nav_hot_key(screen: ScreenId, key: u32, modifier: u32) -> Option<u32> {
 /// A keyboard, text or window event to the top screen; for a paste into its focused input (`focused`), the
 /// platform's clipboard is read here, on the window's thread.
 fn deliver_key(event: Event, focused: bool) {
-    let pasted =
-        (focused && ee_iced::events::is_paste(&event)).then(ee_base::plat_winit::exports::clipboard_text).flatten();
+    let pasted = (focused && ee_iced::events::is_paste(&event)).then(ee_base::plat_winit::clipboard_text).flatten();
     mailbox(|m| {
         if pasted.is_some() {
             m.clipboard_in = pasted;

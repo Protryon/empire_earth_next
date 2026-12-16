@@ -11,7 +11,7 @@
 
 use ee_base::random::float_to_long;
 
-use crate::sound::conductor::Score;
+use crate::sound::conductor::{ConductorError, Score};
 
 /// An `EEMusicObject` handle (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,9 +30,6 @@ pub(crate) const WAIT_FAILED: i32 = -2;
 pub(crate) const INTENSITY_DROP_DELAY: u32 = 5000;
 /// `SEScore::SetRepeatCount` of a song: it loops.
 pub(crate) const SONG_REPEATS: u32 = 100000;
-/// `EEMusicObject::UnloadScore`: busy, try again.
-pub(crate) const UNLOAD_AGAIN: i32 = 5;
-
 const FADE_STEPS: f32 = 3.0;
 const FADE_TIME: f32 = 0.1;
 /// `sFadeSleep`: `(long)(kFadeTime * 1000.0f)`.
@@ -76,8 +73,8 @@ pub trait Host {
     fn song_load(&mut self, s: Song);
     /// `song->mScoreID`.
     fn song_score_id(&self, s: Song) -> i32;
-    /// `song->UnloadScore()`.
-    fn song_unload(&mut self, s: Song) -> i32;
+    /// `song->UnloadScore()`: [`ConductorError::Busy`] while its score plays (try again).
+    fn song_unload(&mut self, s: Song) -> Result<(), ConductorError>;
     /// The song's reverb: gain, high-frequency RT ratio, mix, time.
     fn song_reverb(&self, s: Song) -> [f32; 4];
 
@@ -279,7 +276,7 @@ fn unload(h: &mut impl Host, s: Song) {
     loop {
         let r = h.song_unload(s);
         h.sleep(1);
-        if r != UNLOAD_AGAIN {
+        if r != Err(ConductorError::Busy) {
             break;
         }
     }

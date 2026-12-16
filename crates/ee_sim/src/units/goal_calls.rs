@@ -260,22 +260,10 @@ pub fn ee_units_goal_set_location_point_any(goal: u64, x: f32, y: f32, z: f32) {
     }
 }
 
-pub fn goal_set_location_point_any_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, point: [f32; 3]) {
-    if goal != 0 {
-        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::MovementPoint(point))
-            .apply_for(owner, goal);
-    }
-}
-
 pub fn goal_set_location_point_any_in(world: &mut crate::World, goal: u64, point: [f32; 3]) {
     if goal != 0 {
         crate::units::location::PathEdit::MovementPoint(point).apply_in(world.goals_mut(), goal);
     }
-}
-
-/// `EELocationGoalYaw(goal)` in `owner`: a location goal's yaw, else 0.
-pub fn goal_location_yaw_any_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> f32 {
-    owner.inspect(|w| goal_location_yaw_any_in(w, goal))
 }
 
 /// `EELocationGoalYaw(goal)` in `world`: a location goal's yaw, else 0 (the heal goal's was made 0 and never changed).

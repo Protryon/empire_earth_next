@@ -1,39 +1,25 @@
-//! WON's files over the C runtime's stdio, as the original read and wrote them: a `FILE*` from the platform layer's
-//! `PlatFOpen` (Windows-form paths and the CRT's text mode on every system), closed when its [`CFile`] drops. This is
-//! the one place ee_won_net calls stdio: FileReader / FileWriter (file.rs), the op base's file (hostnative.rs), the
-//! auth files (authctx.rs, authlogin.rs), the CD key file and the version file use [`CFile`]'s safe methods.
+//! WON's files as the original's stdio read and wrote them: a game path opened as `fopen` opens it (ee_base
+//! `game_file::Stream`: Windows-form paths and the CRT's text mode on every system), with stdio's end-of-file flag.
+//! FileReader / FileWriter (file.rs), the op base's file (hostnative.rs), the auth files (authctx.rs, authlogin.rs),
+//! the CD key file and the version file use [`CFile`].
 
 use std::ffi::{c_int, c_void, CStr, CString};
-use std::ptr::NonNull;
+use std::io::{Read, Seek, SeekFrom, Write};
 
-/// cbindgen:ignore
-mod sys {
-    use std::ffi::{c_int, c_void};
-    // the platform layer's fopen (ee_base plat_sys): Windows-form paths and the CRT's text mode on every system
-    pub use ee_base::plat_sys::file::imp::PlatFOpen;
-    extern "C" {
-        pub fn fclose(file: *mut c_void) -> c_int;
-        pub fn fread(data: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-        pub fn fwrite(data: *const c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-        pub fn fseek(file: *mut c_void, offset: i32, origin: c_int) -> c_int;
-        pub fn ftell(file: *mut c_void) -> i32;
-        pub fn fgetc(file: *mut c_void) -> c_int;
-        pub fn feof(file: *mut c_void) -> c_int;
-        pub fn rewind(file: *mut c_void);
-    }
-}
+use ee_base::plat_sys::game_file::Stream;
 
 /// `fseek`'s origins.
 pub const SEEK_SET: c_int = 0;
 pub const SEEK_CUR: c_int = 1;
 pub const SEEK_END: c_int = 2;
 
-/// An open `FILE*`, owned: every method is the stdio call on it; dropping it is `fclose`.
+/// An open file with stdio's calls: dropping it closes it.
 #[derive(Debug)]
-pub struct CFile(NonNull<c_void>);
-
-// SAFETY: a FILE* is not tied to the thread that opened it (the CRT locks each stream); the CFile owns it
-unsafe impl Send for CFile {}
+pub struct CFile {
+    stream: Stream,
+    /// stdio's end-of-file flag: set by a read that reached the end, cleared by a seek
+    eof: bool,
+}
 
 /// A C string of the bytes up to the first NUL (`std::string(data, len).c_str()`).
 pub(crate) fn c_path(data: &[u8]) -> CString {
@@ -43,10 +29,9 @@ pub(crate) fn c_path(data: &[u8]) -> CString {
 }
 
 impl CFile {
-    /// `PlatFOpen(path, mode)`; None when it does not open.
+    /// `fopen(path, mode)`; None when it does not open.
     pub fn open(path: &CStr, mode: &CStr) -> Option<CFile> {
-        // SAFETY: two C strings
-        NonNull::new(unsafe { sys::PlatFOpen(path.as_ptr(), mode.as_ptr()) }).map(CFile)
+        Stream::open(path.to_bytes(), mode.to_bytes()).ok().map(|stream| CFile { stream, eof: false })
     }
 
     /// [`CFile::open`] of the path's bytes up to its first NUL.
@@ -54,68 +39,91 @@ impl CFile {
         CFile::open(&c_path(path), mode)
     }
 
-    fn raw(&self) -> *mut c_void {
-        self.0.as_ptr()
-    }
-
     /// `fread(out, 1, out.len(), file)`: the count read.
     pub fn read(&mut self, out: &mut [u8]) -> usize {
-        if out.is_empty() {
-            return 0;
+        let mut done = 0;
+        while done < out.len() {
+            match self.stream.read(&mut out[done..]) {
+                Ok(0) => {
+                    self.eof = true;
+                    break;
+                }
+                Ok(n) => done += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
         }
-        // SAFETY: the open FILE*, the buffer's bytes
-        unsafe { sys::fread(out.as_mut_ptr().cast(), 1, out.len(), self.raw()) }
+        done
     }
 
     /// `fwrite(data, 1, data.len(), file)`: the count written.
     pub fn write(&mut self, data: &[u8]) -> usize {
-        if data.is_empty() {
-            return 0;
+        let mut done = 0;
+        while done < data.len() {
+            match self.stream.write(&data[done..]) {
+                Ok(0) => break,
+                Ok(n) => done += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
         }
-        // SAFETY: the open FILE*, the data's bytes
-        unsafe { sys::fwrite(data.as_ptr().cast(), 1, data.len(), self.raw()) }
+        done
     }
 
     /// `fgetc`: a byte, or -1 (EOF).
     pub fn getc(&mut self) -> c_int {
-        // SAFETY: the open FILE*
-        unsafe { sys::fgetc(self.raw()) }
+        let mut byte = [0u8; 1];
+        if self.read(&mut byte) == 1 {
+            c_int::from(byte[0])
+        } else {
+            -1
+        }
     }
 
     /// `feof`.
     pub fn eof(&self) -> bool {
-        // SAFETY: the open FILE*
-        unsafe { sys::feof(self.raw()) != 0 }
+        self.eof
     }
 
-    /// `ftell`.
+    /// `ftell` (-1 when it fails).
     pub fn tell(&self) -> i32 {
-        // SAFETY: the open FILE*
-        unsafe { sys::ftell(self.raw()) }
+        self.stream.position().map_or(-1, |p| p as i32)
     }
 
     /// `fseek(file, offset, origin)`: 0 on success.
     pub fn seek(&mut self, offset: i32, origin: c_int) -> c_int {
-        // SAFETY: the open FILE*
-        unsafe { sys::fseek(self.raw(), offset, origin) }
+        let to = match origin {
+            SEEK_SET if offset >= 0 => SeekFrom::Start(offset as u64),
+            SEEK_CUR => SeekFrom::Current(i64::from(offset)),
+            SEEK_END => SeekFrom::End(i64::from(offset)),
+            _ => return -1,
+        };
+        match self.stream.seek(to) {
+            Ok(_) => {
+                self.eof = false;
+                0
+            }
+            Err(_) => -1,
+        }
     }
 
     /// `rewind`.
     pub fn rewind(&mut self) {
-        // SAFETY: the open FILE*
-        unsafe { sys::rewind(self.raw()) }
+        self.seek(0, SEEK_SET);
     }
 
-    /// `fclose`'s result (the file closed once).
-    pub fn close(self) -> c_int {
-        let f = std::mem::ManuallyDrop::new(self);
-        // SAFETY: the open FILE*, closed here only (no Drop runs)
-        unsafe { sys::fclose(f.raw()) }
+    /// `fclose`'s result (0, or -1 when the last writes did not reach the file).
+    pub fn close(mut self) -> c_int {
+        if self.stream.flush().is_ok() {
+            0
+        } else {
+            -1
+        }
     }
 
-    /// The `FILE*`, now the caller's (a receive op's target file crosses its hook table as one).
+    /// The file, now the caller's (a receive op's target file crosses its hook table as one).
     pub(crate) fn into_raw(self) -> *mut c_void {
-        std::mem::ManuallyDrop::new(self).raw()
+        Box::into_raw(Box::new(self)).cast()
     }
 
     /// The file a [`CFile::into_raw`] gave (none for null).
@@ -123,13 +131,38 @@ impl CFile {
     /// # Safety
     /// `f` is null or came from [`CFile::into_raw`] and is not owned elsewhere any more.
     pub(crate) unsafe fn from_raw(f: *mut c_void) -> Option<CFile> {
-        NonNull::new(f).map(CFile)
+        // SAFETY: the caller's contract: a box `into_raw` leaked
+        (!f.is_null()).then(|| *unsafe { Box::from_raw(f.cast::<CFile>()) })
     }
 }
 
-impl Drop for CFile {
-    fn drop(&mut self) {
-        // SAFETY: the open FILE*, closed once
-        unsafe { sys::fclose(self.raw()) };
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stdio_calls_over_a_game_path() {
+        let dir = std::env::temp_dir().join(format!("ee_cfile-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = CString::new(dir.join("f.txt").to_str().unwrap()).unwrap();
+        let mut w = CFile::open(&path, c"wb").unwrap();
+        assert_eq!(w.write(b"ab\r\ncd"), 6);
+        assert_eq!(w.close(), 0);
+        let mut r = CFile::open(&path, c"r").unwrap();
+        let mut buf = [0u8; 16];
+        assert_eq!(r.read(&mut buf), 5, "text mode: CR LF read as LF");
+        assert_eq!(&buf[..5], b"ab\ncd");
+        assert!(r.eof());
+        assert_eq!(r.seek(1, SEEK_SET), 0);
+        assert!(!r.eof());
+        assert_eq!(r.getc(), c_int::from(b'b'));
+        assert_eq!(r.tell(), 2);
+        r.rewind();
+        let raw = r.into_raw();
+        // SAFETY: into_raw's file, taken back once
+        let mut r = unsafe { CFile::from_raw(raw) }.unwrap();
+        assert_eq!(r.getc(), c_int::from(b'a'));
+        assert!(CFile::open(c"no such directory/none", c"rb").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

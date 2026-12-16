@@ -398,7 +398,7 @@ impl GoalHost for TableHost<'_> {
     }
 
     fn file(&mut self) -> impl GoalFile + '_ {
-        ee_base::fs::CppFile(self.0.context.file)
+        unsafe { ee_base::fs::CppFile::from_raw(self.0.context.file) }
     }
     fn unit_host(&self) -> OpHost<'_> {
         OpHost::with_owner(self.0, self.1)
@@ -429,9 +429,24 @@ fn bits(p: [f32; 3]) -> [u32; 3] {
     [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]
 }
 
-/// The attack-ground goal's target point (float bits; 0 for a goal without a record).
-pub fn ground_target_bits(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> [u32; 3] {
-    ground_of_for(owner, goal).target
+impl GroundGoal {
+    pub(super) fn read(w: &crate::World, goal: u64) -> Self {
+        match goal_kind_in(w, goal) {
+            Some(GoalKind::AttackGround(x)) => *x,
+            _ => Self::default(),
+        }
+    }
+
+    pub(super) fn point(self) -> ee_base::math::types::Ge3DPoint {
+        let [x, y, z] = self.target.map(f32::from_bits);
+        ee_base::math::types::Ge3DPoint { x, y, z }
+    }
+
+    /// The out-of-sync checksum sums the raw bits of the coordinates.
+    pub(super) fn checksum(self) -> i32 {
+        let [x, y, z] = self.target;
+        z.wrapping_add(x.wrapping_add(y)) as i32
+    }
 }
 
 /// Reads the goal-kind state of `goal` from `w`.
@@ -452,10 +467,7 @@ pub(crate) fn set_goal_kind_for(owner: &dyn crate::world::game_hooks::GameWorld,
 }
 
 pub(super) fn ground_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> GroundGoal {
-    with_goal_kind_for(owner, goal, |k| match k {
-        Some(GoalKind::AttackGround(x)) => *x,
-        _ => GroundGoal::default(),
-    })
+    owner.inspect(|w| GroundGoal::read(w, goal))
 }
 
 // ---- the attack-ground goal's bodies
@@ -469,12 +481,6 @@ pub fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> [u32;
     let out = if h.can_reach(unit, [x as i32, y as i32]) { h.location(unit) } else { target };
     h.tell_group(unit, out);
     out
-}
-
-/// `EEUGAttackGround::GetOutOfSynchChecksum`'s own part: the target's coordinates' raw bits summed (`long`s).
-pub fn ground_checksum(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> i32 {
-    let t = ground_of_for(owner, goal).target;
-    (t[2] as i32).wrapping_add((t[0] as i32).wrapping_add(t[1] as i32))
 }
 
 /// `Save`'s own part after the base goal's: the target point (`GE3DPoint::Save`: x, y, z as floats, the first error).
@@ -492,20 +498,11 @@ pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     result
 }
 
-// ---- the C ABI (the accessors' reads; the bodies are goal_dispatch.rs's)
-
-/// The attack-ground goal's target into `out` (0, 0, 0 for a goal without a record).
-pub fn ee_combat_ground_target(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, out: &mut [f32; 3]) {
-    let t = ground_of_for(owner, goal).target;
-    *out = [f32::from_bits(t[0]), f32::from_bits(t[1]), f32::from_bits(t[2])];
-}
-
 pub fn ground_target_point_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
     goal: u64,
 ) -> ee_base::math::types::Ge3DPoint {
-    let t = ground_of_for(owner, goal).target;
-    ee_base::math::types::Ge3DPoint { x: f32::from_bits(t[0]), y: f32::from_bits(t[1]), z: f32::from_bits(t[2]) }
+    ground_of_for(owner, goal).point()
 }
 
 /// A new attack-ground goal's record (its target point).

@@ -1279,13 +1279,11 @@ pub trait UcHost {
             super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
                 let u = target.unit()?;
                 let shared = &target.world.shared;
-                let current = Some(u.complex.mSound?);
-                let audio = crate::units::audio::UnitAudio { catalog: shared.sounds.clone(), current };
+                u.complex.mSound?;
+                let audio = crate::units::audio::UnitAudio::read(target.world, unit);
                 Some((audio, shared.clock.clone(), u.rts.mUnitID))
             })?;
-        if audio.property(self.action_owner(), super::audio::VoiceProperty::Instance)? == u32::MAX {
-            return None;
-        }
+        audio.sample()?;
         Some((clock.snapshot().map_or(0, |p| p.mNumTicksDone), id, audio))
     }
 
@@ -1339,10 +1337,10 @@ pub trait UcHost {
         panic!("unexpected playback source for {unit}")
     }
     fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: u64) -> u32 {
-        catalog.record(sound as usize).map_or(0, |r| r.snapshot().1)
+        catalog.sample_id(sound as usize).unwrap_or(u32::MAX)
     }
     fn playing_sample(&mut self, audio: &crate::units::audio::UnitAudio) -> u32 {
-        audio.property(self.action_owner(), super::audio::VoiceProperty::Sample).unwrap_or(u32::MAX)
+        audio.sample().unwrap_or(u32::MAX)
     }
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
         if let Some(id) = self.unit_audio(unit).current {
@@ -1372,7 +1370,7 @@ pub trait UcHost {
                 crate::ids::SoundInstanceHandle::opt_u64(id),
             );
             if let Some(id) = id {
-                super::audio::voice(self.action_owner(), id, super::audio::VoiceAction::Release);
+                super::audio::release(self.action_owner(), id);
             }
         }
         #[cfg(test)]

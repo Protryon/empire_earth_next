@@ -21,7 +21,7 @@ struct Fake {
     hp: Vec<(u64, i32)>,
     sight: Vec<(u64, bool)>,
     buttons: Vec<(TechNodeId, u32)>,
-    media: Vec<(u64, u32, MediaSlot, usize)>,
+    media: Vec<(StatsHandle, MediaSlot, usize)>,
     groups: Vec<usize>,
     paths: Vec<u32>,
     path_members: Vec<u32>,
@@ -35,6 +35,7 @@ struct Fake {
     unit_reads: Vec<u64>,
     capture: bool,
     player_edits: usize,
+    player_number: u32,
     enabled: bool,
     names: Vec<(Option<StatsHandle>, f32)>,
 
@@ -62,7 +63,13 @@ impl Fake {
             ..Default::default()
         };
         let upgrade = EeUnitsUnitClassUpgradeFields { mAttack: 12.0, mMaxHitPoints: 100, ..Default::default() };
-        Fake { class: Box::new(class), upgrade: Box::new(upgrade), upgrade_slot: UPGRADE, ..Default::default() }
+        Fake {
+            player_number: 2,
+            class: Box::new(class),
+            upgrade: Box::new(upgrade),
+            upgrade_slot: UPGRADE,
+            ..Default::default()
+        }
     }
 }
 impl EventEffects for Fake {
@@ -72,18 +79,8 @@ impl EventEffects for Fake {
     fn player(&mut self, _index: i32) -> u64 {
         PLAYER
     }
-    fn player_id(&mut self, _player: u64) -> u32 {
-        2
-    }
     fn current_player(&mut self) -> u64 {
         PLAYER
-    }
-    fn class_info(&mut self, _index: u32) -> Option<EventClass> {
-        Some(EventClass { handle: CLASS, unit_type: self.class.mUnitType })
-    }
-    fn upgrade(&mut self, player: u64, index: usize) -> Option<StatsHandle> {
-        self.upgrades.push((player, index));
-        self.upgrade_slot
     }
     fn unit_state(&mut self, unit: u64) -> EventUnit {
         self.unit_reads.push(unit);
@@ -121,22 +118,21 @@ impl EventEffects for Fake {
     fn tree_node(&mut self, _player: u64, _technology: i32) -> Option<TechNodeId> {
         self.node
     }
-    fn node_class(&mut self, _node: TechNodeId) -> u32 {
-        0
+    fn button_class(&mut self, player: u64, _node: TechNodeId) -> Option<ClassMedia> {
+        assert_eq!(player, PLAYER);
+        Some(ClassMedia {
+            class: EventClass { handle: CLASS, unit_type: self.class.mUnitType },
+            active: self.upgrade_slot,
+        })
     }
     fn conversion_source(&mut self, _player: u64, _source: ConversionSource) -> Option<(u32, bool)> {
         None
     }
-    fn research(&mut self, _node: TechNodeId) -> i32 {
+    fn research(&mut self, _player: u64, _technology: i32) -> i32 {
         0
     }
     fn tree_media(&mut self, _player: u64, _media: i32) {}
-    fn media_target(
-        &mut self,
-        _player: u64,
-        _effect: &EeScenarioEvEffect,
-        _id: i32,
-    ) -> Option<(EventClass, StatsHandle)> {
+    fn media_target(&mut self, _player: u64, _effect: &EeScenarioEvEffect, _id: i32) -> Option<EventMedia> {
         None
     }
     fn make_area_effects(&mut self, _unit: u64) {}
@@ -153,8 +149,8 @@ impl EventEffects for Fake {
     fn button(&mut self, _index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.button)
     }
-    fn class_media(&mut self, target: ClassTarget, slot: MediaSlot, value: NonZeroUsize) {
-        self.media.push((target.player, target.unit_type, slot, value.get()))
+    fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize) {
+        self.media.push((upgrade, slot, value.get()))
     }
     fn group_starts_with(&mut self, _player: u64, _index: usize, class: u64) -> bool {
         self.group_first != 0 && self.group_class == class
@@ -166,9 +162,6 @@ impl EventEffects for Fake {
     fn model(&mut self, _index: u32) -> Option<NonZeroUsize> {
         None
     }
-    fn upgrade_model(&mut self, _upgrade: StatsHandle) -> u64 {
-        0
-    }
     fn swap_graphic(&mut self, _unit: u64, _old: u64, _model: NonZeroUsize) {}
     fn sound(&mut self, _index: i32) -> Option<NonZeroUsize> {
         None
@@ -176,9 +169,6 @@ impl EventEffects for Fake {
     fn play(&mut self, _sound: NonZeroUsize) {}
     fn obsolete(&mut self, _player: u64, _technology: i32) {}
     fn prerequisite(&mut self, _player: u64, _technology: i32, _id: i32) {}
-    fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32) {
-        change_max_hp(upgrade.map(|_| self.upgrade.as_mut()), base, 1., values)
-    }
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
         self.queued.push((player, class, technology))
     }
@@ -199,6 +189,7 @@ impl EvHost for Fake {
         self.records.push(record.clone());
         if let Some(row) = self.next_event.take() {
             self.events[0] = row;
+            self.player_number = 6;
         }
     }
     fn unit_step(&mut self, unit: EventUnit, applies: bool, value: i32) {
@@ -213,7 +204,10 @@ impl EvHost for Fake {
     fn units_of_type(&mut self, _unit_type: i32, _index: i32) -> Vec<u64> {
         self.of_type.clone()
     }
-    fn event_step(&mut self, event: i32, index: usize) -> (usize, Option<EventStep>) {
+    fn event_step(&mut self, event: i32, index: usize, actor: &mut EventActor) -> (usize, Option<EventStep>) {
+        if actor.player != 0 {
+            actor.player_index = self.player_number(actor.player) as i32;
+        }
         let Some(row) = self.events.get(event as usize) else { return (0, None) };
         (
             row.len(),
@@ -224,19 +218,37 @@ impl EvHost for Fake {
             }),
         )
     }
-    fn classes_in_set(&mut self, set: u32) -> Vec<u64> {
-        self.class_sets.get(&set).cloned().unwrap_or_default()
-    }
-    fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        self.visited_classes.push(class);
-        *self.class
-    }
     type Records = Self;
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
         edit(self)
     }
 }
+impl Fake {
+    fn upgrade(&mut self, player: u64, index: usize) -> Option<StatsHandle> {
+        self.upgrades.push((player, index));
+        self.upgrade_slot
+    }
+}
 impl EventEdits for Fake {
+    fn player_number(&self, _: u64) -> u32 {
+        self.player_number
+    }
+    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64> {
+        if e.mUnitClass != -1 {
+            vec![CLASS]
+        } else {
+            self.class_sets.get(&(e.mUnitSet as u32)).cloned().unwrap_or_default()
+        }
+    }
+    fn class_data(&mut self, player: u64, class: u64) -> (EeUnitsUnitClassFields, Option<StatsHandle>) {
+        self.visited_classes.push(class);
+        let fields = *self.class;
+        (fields, self.upgrade(player, fields.mUnitType as usize))
+    }
+    fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32) {
+        change_max_hp(upgrade.map(|_| self.upgrade.as_mut()), base, 1., values)
+    }
+
     fn player_fields(&mut self, _player: u64) -> Option<&mut EeUnitsPlayerFields> {
         self.player_edits += 1;
         Some(&mut self.player)
@@ -591,7 +603,9 @@ fn the_button_refreshes_the_local_players_groups_of_the_class() {
     h.group_class = CLASS;
     assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 0);
     assert_eq!(h.buttons, [(node, 4)]);
-    assert_eq!(h.media, [(PLAYER, 7, MediaSlot::Button, 0x60)]);
+    assert_eq!(h.media.len(), 1);
+    assert_eq!(Some(h.media[0].0), UPGRADE);
+    assert_eq!((h.media[0].1, h.media[0].2), (MediaSlot::Button, 0x60));
     assert_eq!(h.groups, (1..=20).collect::<Vec<_>>());
     h.button = 0;
     assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 9);
@@ -753,6 +767,9 @@ fn event_dispatch_resolves_the_next_slot_after_callbacks_but_keeps_the_original_
     assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 9);
     assert_eq!(h.records.len(), 2);
     assert_eq!(&h.records[1].data[..4], &u32::MAX.to_le_bytes());
+    // The same callback changed the bound player's ID. Each EVRN uses the ID for its own slot.
+    assert_eq!(&h.records[0].data[12..16], &2i32.to_le_bytes());
+    assert_eq!(&h.records[1].data[12..16], &6i32.to_le_bytes());
 }
 
 #[test]
@@ -815,9 +832,41 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     assert!(target().read(&world, handle).is_none());
     let tree = world.tech_mut().new_tree();
     world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
-    let (event_class, stats) = target().read(&world, handle).unwrap();
-    assert_eq!(event_class.handle, class_handle);
-    assert_eq!(Some(stats), StatsHandle::from_u64(upgrade));
+    let media = target().read(&world, handle).unwrap();
+    assert_eq!(media.target.class.handle, class_handle);
+    assert_eq!(Some(media.upgrade), StatsHandle::from_u64(upgrade));
+    assert!(media.target.active.is_none()); // Sparse class table, unit type 2 is outside its current range.
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(1), UnitClass::new());
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(2), UnitClass::new());
+    assert_eq!(target().read(&world, handle).unwrap().target.active, StatsHandle::from_u64(upgrade));
     world.player_mut(slot).unwrap().objects.upgrades[2] = 0;
     assert!(target().read(&world, handle).is_none());
+}
+
+#[test]
+fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(0);
+    let mut class = UnitClass::new();
+    class.fields.mUnitType = 0;
+    let handle = world.unit_classes_mut().insert(id, class);
+    let stats = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
+    world.upgrade_mut(stats).unwrap().fields.mAttack = 12.;
+    let before = upgrade_bytes(&world.upgrade(stats).unwrap().fields);
+    let mut player = Box::new(Player::new());
+    player.objects.upgrades = vec![stats];
+    let player = world.register_unplaced_player(player);
+    let effect = EeScenarioEvEffect { mUnitClass: 0, mOffset: 3., ..effect(2, 1) };
+    assert_eq!(world.attribute_classes(&effect), [handle]);
+    let mut record = Record::for_recording(tag(b"EVAT"), Default::default());
+    let mut result = 0;
+    let values = EeTechEffectValues { value: 0., offset: effect.mOffset, factor: 0. };
+    let input = ClassTargetInput { class: handle, player, effect: &effect, key: 42 };
+    let follow = apply_class(&mut world, input, &values, &mut result, Some(&mut record));
+    assert!(follow.is_none());
+    let after = &world.upgrade(stats).unwrap().fields;
+    assert_eq!(after.mAttack, 15.);
+    assert_eq!(&record.data[12..12 + before.len()], before.as_slice());
+    assert_eq!(&record.data[16 + before.len()..], upgrade_bytes(after).as_slice());
 }

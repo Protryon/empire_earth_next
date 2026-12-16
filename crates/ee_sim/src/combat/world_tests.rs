@@ -35,6 +35,7 @@ pub(crate) struct World {
     shot: ShotClass,
     drop_target: u64,
     obstruction: Option<Obstruction>,
+    sparks: Option<u64>,
     can_attack: Vec<u64>,
     separate: bool,
     footprint: (i32, i32),
@@ -201,11 +202,12 @@ impl WorldHost for World {
         self.log.push(Line);
         self.obstruction
     }
-    fn unit_sparks(&mut self, unit: u64) {
-        self.log.push(Sparks(unit));
-    }
-    fn terrain_sparks(&mut self, tile: [i32; 2]) {
-        self.log.push(Terrain(tile));
+    fn impact_sparks(&mut self, obstacle: Obstruction) {
+        match obstacle {
+            Obstruction::Unit(unit) if self.sparks == Some(unit) => self.log.push(Sparks(unit)),
+            Obstruction::Unit(_) => {}
+            Obstruction::Terrain(tile) => self.log.push(Terrain(tile)),
+        }
     }
     fn launch(&mut self, _: u64, _: u64, point: [f32; 3], turret: bool) {
         assert_eq!(point, [1., 2., 3.]);
@@ -237,16 +239,18 @@ impl WorldHost for World {
     fn direct_reach(&mut self, _: u64, _: u64) -> bool {
         self.direct_reach
     }
-    fn continent(&mut self, unit: u64) -> u64 {
-        self.continent_reads.push(unit);
-        self.continents.get(&unit).copied().unwrap_or(0)
-    }
-    fn adjacent_continents(&mut self, from: u64, to: u64) -> bool {
-        self.adjacent == Some((from, to))
-    }
-    fn continents_connected(&mut self, target: u64, pair: (u64, u64)) -> bool {
-        self.connection_reads.push((target, pair));
-        self.connected == Some((target, pair))
+    fn linked_reach(&mut self, unit: u64, target: u64) -> bool {
+        self.continent_reads.extend([unit, target]);
+        linked_reach(
+            self.continents.get(&unit).copied().unwrap_or(0),
+            self.continents.get(&target).copied().unwrap_or(0),
+            |from, to| self.adjacent == Some((from, to)),
+            |from, to| {
+                let pair = (target, (from, to));
+                self.connection_reads.push(pair);
+                self.connected == Some(pair)
+            },
+        )
     }
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
         let i = self.corners.len();
@@ -695,7 +699,7 @@ fn a_direct_shot_hits_the_target_or_its_blocker() {
     w.log.clear();
     fire_shot(&mut w, UNIT);
     assert!(w.log == [Drop, Line]);
-    w.set(Field::SparksEffect, BLOCKER, 1);
+    w.sparks = Some(BLOCKER);
     w.log.clear();
     fire_shot(&mut w, UNIT);
     assert_eq!(w.log.last(), Some(&Sparks(BLOCKER)));

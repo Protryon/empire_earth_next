@@ -151,14 +151,14 @@ fn set(op: Op, a: isize, out: Out) -> Option<isize> {
 #[repr(C)]
 struct LobbyPlayer {
     fields: EeAppOptionsPlayerFields,
-    name: *mut ee_base::ustring::EeUWideString,
+    name: ee_base::ustring::UWideString,
 }
 
 #[cfg(not(test))]
 fn static_lobby_player(cell: &std::sync::OnceLock<usize>) -> isize {
     *cell.get_or_init(|| {
         let fields = crate::app::game_options::player_default();
-        let name = ee_base::ustring::ee_uwstring_new();
+        let name = ee_base::ustring::UWideString::new();
         Box::into_raw(Box::new(LobbyPlayer { fields, name })) as usize
     }) as isize
 }
@@ -175,10 +175,10 @@ fn lobby_host_me() -> isize {
     static_lobby_player(&HOST_ME)
 }
 
-/// Rust-owned `UWideString` (`EeUWideString*` wrapper) for `sEELocalAddress` / `NEProtocol::GetLocalAddress`.
+/// Rust-owned `UWideString` (`UWideString*` wrapper) for `sEELocalAddress` / `NEProtocol::GetLocalAddress`.
 #[cfg(not(test))]
 fn static_wide_string(cell: &std::sync::OnceLock<usize>) -> usize {
-    *cell.get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::ee_uwstring_new())) as usize)
+    *cell.get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::UWideString::new())) as usize)
 }
 
 /// `WonHooks::Core()`: the game's WON network core table (was `ee/wonapi/WONRouting.h`).
@@ -243,8 +243,18 @@ pub fn ee_app_won_glue_init() {
             set_position: |[x, y]| {
                 ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
             },
-            client_size: |window| ee_base::plat_winit::exports::PlatWindowGetClientSize(window as *mut _).into(),
-            pointer: |window| ee_base::plat_winit::exports::PlatMouseGetState(window as *mut _).0,
+            client_size: |_| {
+                ee_base::plat_winit::GameWindow::current()
+                    .map_or((0, 0), ee_base::plat_winit::GameWindow::client_size)
+                    .into()
+            },
+            pointer: |window| {
+                if window == 0 {
+                    ee_base::plat_winit::mouse_desktop_state().0
+                } else {
+                    ee_base::plat_winit::mouse_state().0
+                }
+            },
         };
         ee_won_lobby::eeglue::ee_won_eeglue_set_game_host(Some(glue_host), saved_game, window, |index| {
             let mut color = [0.; 3];
@@ -329,18 +339,17 @@ pub mod entry {
     use super::*;
 
     /// `gEELobbyCriticalSection` (a recursive critical section, made at its first use).
-    fn section() -> &'static ee_base::ts::EeTsSection {
-        static SECTION: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-        let raw = *SECTION.get_or_init(|| ee_base::ts::ee_ts_section_new() as usize);
-        crate::gamecpp::records::at_head_mut(raw, 0)
+    fn section() -> &'static ee_base::ts::ReentrantMutex {
+        static SECTION: ee_base::ts::ReentrantMutex = ee_base::ts::ReentrantMutex::new();
+        &SECTION
     }
     /// `EELobbyLock()`: the lobby's lock (shared with the renderer).
     pub fn lobby_lock() {
-        section().enter(&ee_base::ts::PlatHost);
+        section().enter();
     }
     /// `EELobbyUnlock()`.
     pub fn lobby_unlock() {
-        section().leave(&ee_base::ts::PlatHost);
+        section().leave();
     }
     /// `EELobbyIsShown()`.
     pub fn lobby_shown() -> bool {
@@ -408,10 +417,10 @@ static MAP_INDEX: AtomicUsize = AtomicUsize::new(0);
 fn rw_lock(at: usize, how: u8) -> isize {
     let lock = crate::gamecpp::ts_lock(*crate::gamecpp::records::at_head_mut::<usize>(at, 0));
     match how {
-        0 => lock.read_lock(&ee_base::ts::PlatHost),
-        1 => lock.read_unlock(&ee_base::ts::PlatHost),
-        2 => lock.write_lock(&ee_base::ts::PlatHost),
-        _ => lock.write_unlock(&ee_base::ts::PlatHost),
+        0 => lock.read_lock(),
+        1 => lock.read_unlock(),
+        2 => lock.write_lock(),
+        _ => lock.write_unlock(),
     }
     0
 }
@@ -492,7 +501,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::ServerNew => {
             #[cfg(not(test))]
             {
-                let adapter = crate::gamecpp::global_objects::with_pref(|p| p.mNetworkAdapter as u32);
+                let adapter = crate::gamecpp::global_objects::with_settings(|p| p.mNetworkAdapter as u32);
                 crate::gamecpp::session_objs::server_new(b"TestGame", adapter, 0, 0, false, false);
             }
             0
@@ -500,7 +509,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::ProtocolLocalAddress => {
             static PROTO_ADDR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
             let addr = static_wide_string(&PROTO_ADDR);
-            let local = ee_net::net::ffi_protocol::ee_net_pr_local_address(a as usize, b as u32);
+            let local = ee_net::net::ffi_protocol::pr_local_address(a as usize, b as u32);
             crate::gamecpp::wstr::assign(addr, &local);
             addr as isize
         }
@@ -535,19 +544,18 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
             index as i32 as isize
         }
         // the communications (their Rust objects)
-        Op::CommIsServer => (net().server != 0) as isize,
+        Op::CommIsServer => net().is_server() as isize,
         Op::ServerStartThreads => {
-            ee_net::net::ffi_server::ee_net_sv_start_threads(net().server);
+            if let Some(s) = net().server {
+                s.start_threads();
+            }
             0
         }
-        Op::ServerPublished => {
-            (ee_net::net::ffi_server::ee_net_sv_get(
-                net().server,
-                ee_net::net::ffi_server::EeNetSvGet::GameWasPublished,
-            ) != 0) as isize
-        }
+        Op::ServerPublished => (net().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameWasPublished) != 0) as isize,
         Op::ServerAllowNewPlayersOff => {
-            ee_net::net::ffi_server::ee_net_sv_allow_new_players(net().server, false);
+            if let Some(s) = net().server {
+                s.allow_new_players(false);
+            }
             0
         }
         Op::ServerSetLoadingState => {
@@ -560,9 +568,9 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         Op::ServerResetXfer => {
             let server = net().server;
-            ee_net::net::ffi_protocol::ee_net_pr_reset(
-                ee_net::net::ffi_server::ee_net_sv_protocol(server),
-                ee_net::net::ffi_server::ee_net_sv_server(server),
+            ee_net::net::ffi_protocol::pr_reset(
+                server.map_or(0, |s| s.protocol()),
+                server.map_or(0, |s| s.server()),
                 true,
                 0,
             );
@@ -578,7 +586,9 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::ClientStartThreads | Op::ClientStartThreadsDynamic => {
-            ee_net::net::ffi_client::ee_net_cl_start_threads(net().client);
+            if let Some(c) = net().client {
+                c.start_threads();
+            }
             0
         }
         // the user interface thread: the quit post, the action queue
@@ -680,7 +690,7 @@ impl ee_won_lobby::eeglue::LobbySave for SavedGame {
 
     fn length(&mut self) -> u32 {
         let mut length = 0;
-        ee_base::fs::CppFile(self.spec.0 as *mut _).length(&mut length);
+        unsafe { ee_base::fs::CppFile::from_raw(self.spec.0 as *mut _) }.length(&mut length);
         length
     }
 
@@ -732,10 +742,10 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::SierraSetDirectory => {
-            let mut file = ee_base::fs::CppFile(a as *mut c_void);
+            let mut file = unsafe { ee_base::fs::CppFile::from_raw(a as *mut c_void) };
             let mut file = file.as_file_mut();
             let dir = &mut file.as_spec_mut().directory;
-            dir.assign(ee_base::ustring::startup_path(true));
+            dir.assign(&ee_base::ustring::startup_path(true));
             dir.append_str("Sierra Update\\");
             0
         }
@@ -752,7 +762,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         #[cfg(windows)]
         Op::SierraLaunch => {
-            let file = ee_base::fs::CppFile(a as *mut c_void);
+            let file = unsafe { ee_base::fs::CppFile::from_raw(a as *mut c_void) };
             let s = file.as_file().as_spec();
             let directory = [s.volume.bytes(), s.directory.bytes()].concat();
             shell_open(&[directory.as_slice(), s.file.bytes()].concat(), &directory) as isize
@@ -821,7 +831,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             *join_load() = JoinLoad::Connecting;
             let j = JOIN.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let client = crate::gamecpp::net::global().client;
-            let r = ee_net::net::ffi_client::ee_net_cl_connect_text(client, &j.address, &j.service, &j.game_name);
+            let r = client.map_or(0, |c| c.connect_text(&j.address, &j.service, &j.game_name));
             (r == 0) as isize
         }
         Op::JoinRequestNew => {
@@ -834,10 +844,9 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::JoinSendStart => {
             let request = JOIN_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some(request) = request {
-                ee_net::net::ffi_client::ee_net_cl_send_start_connect_message(
-                    crate::gamecpp::net::global().client,
-                    request.0,
-                );
+                if let Some(c) = crate::gamecpp::net::global().client {
+                    c.send_start_connect_message(request.0);
+                }
             }
             0
         }
@@ -878,16 +887,12 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     }
     use crate::gamecpp::globals::have;
     use ee_base::input::system as input;
-    use ee_base::plat_winit::exports::PlatCursorSet;
-    use ee_base::plat_winit::exports::PlatCursorShow;
-    use ee_base::plat_winit::exports::PlatMouseWarp;
-    use ee_base::plat_winit::exports::PlatTextInputStart;
+    use ee_base::plat_winit::{self as plat, GameWindow};
     use ee_won_lobby::gluesplit::game as lobby_game;
     let map_name = |i: isize| {
         let text = crate::screens::ui_objects::map_generators().text(i as u32, true);
         lobby_game::held_utf8(text.as_bytes())
     };
-    let w = |x: isize| x as *mut c_void;
     Some(match op {
         // Lobby resources and the glue's entry points
         Op::ResourceDestroy => {
@@ -1030,7 +1035,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             0
         }
         Op::SetNetworkAdapter => {
-            crate::gamecpp::global_objects::with_pref(|p| p.mNetworkAdapter = a as i32);
+            crate::gamecpp::global_objects::with_settings_mut(|p| p.mNetworkAdapter = a as i32);
             0
         }
         Op::IsMultiplayerGame => lobby().mIsMultiplayer as isize,
@@ -1054,7 +1059,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             crate::frame::leave();
             0
         }
-        Op::MusicVolumeRestore => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),
+        Op::MusicVolumeRestore => music_volume(crate::gamecpp::global_objects::with_settings(|p| p.mMusicVolume)),
         // the communications and the user interface (their pointers)
         Op::CommExists => have!(gCommunications) as isize,
         Op::CommClear => {
@@ -1085,19 +1090,21 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         Op::MouseExists => have!(gMouse) as isize,
         // the platform's window, pointer and text input (each the caller's window and outputs, as the C++ passed them)
         Op::TextInputStart => {
-            PlatTextInputStart(w(a).cast(), 0, 0, 0, 0);
+            plat::start_text_input();
             0
         }
         Op::CursorShow => {
-            PlatCursorShow(a as i32);
+            plat::show_cursor(a as i32 != 0);
             0
         }
         Op::CursorSetDefault => {
-            PlatCursorSet(core::ptr::null_mut());
+            plat::reset_cursor();
             0
         }
         Op::MouseWarp => {
-            PlatMouseWarp(w(a).cast(), b as i32, c as i32);
+            if let Some(window) = GameWindow::from_raw(a as usize) {
+                let _ = window.warp_mouse(b as i32, c as i32);
+            }
             0
         }
         _ => return None,
@@ -1119,7 +1126,7 @@ fn sound_host(_: isize, op: ee_won_lobby::eesound::EeWonEeSoundOp, a: isize, nam
     use ee_won_lobby::eesound::EeWonEeSoundOp as S;
     let m = || get!(gSoundManager) as usize;
     match op {
-        S::MusicVolumeOn => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),
+        S::MusicVolumeOn => music_volume(crate::gamecpp::global_objects::with_settings(|p| p.mMusicVolume)),
         S::MusicVolumeOff => music_volume(0.0),
         S::HasSoundManager => have!(gSoundManager) as isize,
         S::Unload => {

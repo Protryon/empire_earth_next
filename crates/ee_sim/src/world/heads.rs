@@ -1,9 +1,5 @@
-//! The heads of the simulation's classes whose record bases follow only a vtable pointer, records and such heads
-//! (ee_base::record_head; docs/progress/headers.md "Record bases"): a record's offset in its class is its field's
-//! `offset_of!` here, a constant. `EEWorldLayoutRegister` checks every head once at start-up
-//! ([`ee_world_record_bases_check`]), so a view may read a record at its head's offset instead of a layout entry.
-
-use ee_base::record_head::{self, NESynchronousCommunicationsHead, RecordBase, UReferenceCounterHead};
+//! The simulation's record-based object layouts. Each head is a `#[repr(C)]` struct of its leading prefix and its
+//! records in order, so a view can read a record at the constant `offset_of!` of its field.
 
 use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::records::{EeClientFields, EeEnvironmentFields, EeGameStateFields, EeServerFields};
@@ -17,128 +13,121 @@ use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 
-ee_base::record_head! {
-    /// `EEUnitClass : UReferenceCounter, EeUnitsUnitClassFields, EeUnitsUnitClassLinks`.
-    pub struct UnitClassHead for "EEUnitClass" {
-        head { counter: UReferenceCounterHead }
-        records { fields: EeUnitsUnitClassFields, links: EeUnitsUnitClassLinks }
-    }
+/// The leading words of a reference-counted object: its kind word and its reference count.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct UReferenceCounterHead {
+    pub kind: usize,
+    pub reference_count: u32,
 }
 
-ee_base::record_head! {
-    /// `EEUnitClassUpgrade : EeUnitsUnitClassUpgradeLinks, EeUnitsUnitClassUpgradeFields` (no vtable since
-    /// player/tech round 9).
-    pub struct UnitClassUpgradeHead for "EEUnitClassUpgrade" {
-        records { links: EeUnitsUnitClassUpgradeLinks, fields: EeUnitsUnitClassUpgradeFields }
-    }
+/// The communications prefix of the server and the client: the comms, server and client pointers.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NESynchronousCommunicationsHead {
+    pub comms: *mut core::ffi::c_void,
+    pub server: *mut core::ffi::c_void,
+    pub client: *mut core::ffi::c_void,
+}
+
+/// `EEUnitClass : UReferenceCounter, EeUnitsUnitClassFields, EeUnitsUnitClassLinks`.
+#[repr(C)]
+pub struct UnitClassHead {
+    pub counter: UReferenceCounterHead,
+    pub fields: EeUnitsUnitClassFields,
+    pub links: EeUnitsUnitClassLinks,
+}
+
+/// `EEUnitClassUpgrade : EeUnitsUnitClassUpgradeLinks, EeUnitsUnitClassUpgradeFields` (no vtable since
+/// player/tech round 9).
+#[repr(C)]
+pub struct UnitClassUpgradeHead {
+    pub links: EeUnitsUnitClassUpgradeLinks,
+    pub fields: EeUnitsUnitClassUpgradeFields,
 }
 
 /// Compatibility alias for [`crate::world::player::Player`] while WP-A/WP-E callers migrate off `PlayerHead`.
 pub use crate::world::player::Player as PlayerHead;
 
-ee_base::record_head! {
-    /// `EETechTreeNode : EeTechNodeFields` (no vtable).
-    pub struct TechNodeHead for "EETechTreeNode" {
-        records { fields: EeTechNodeFields }
-    }
+/// `EETechTreeNode : EeTechNodeFields` (no vtable).
+#[repr(C)]
+pub struct TechNodeHead {
+    pub fields: EeTechNodeFields,
 }
 
-ee_base::record_head! {
-    /// `EETechTree : EeTechTreeFields` (no vtable).
-    pub struct TechTreeHead for "EETechTree" {
-        records { fields: EeTechTreeFields }
-    }
+/// `EETechTree : EeTechTreeFields` (no vtable).
+#[repr(C)]
+pub struct TechTreeHead {
+    pub fields: EeTechTreeFields,
 }
 
-ee_base::record_head! {
-    /// `EECalamity : EeCalamityFields, EeCalamityLinks, EeCalamityTail` (no vtable since units round 19; the whole
-    /// object since game core round 25: the Rust allocates it as this head).
-    pub struct CalamityHead for "EECalamity" {
-        records { fields: EeCalamityFields, links: EeCalamityLinks, tail: EeCalamityTail }
-    }
+/// `EECalamity : EeCalamityFields, EeCalamityLinks, EeCalamityTail` (no vtable since units round 19; the whole
+/// object since game core round 25: the Rust allocates it as this head).
+#[repr(C)]
+pub struct CalamityHead {
+    pub fields: EeCalamityFields,
+    pub links: EeCalamityLinks,
+    pub tail: EeCalamityTail,
 }
 
-ee_base::record_head! {
-    /// `EEEnvironmentManager : EeEnvironmentFields` (no vtable since game core round 24).
-    pub struct EnvironmentManagerHead for "EEEnvironmentManager" {
-        records { fields: EeEnvironmentFields }
-    }
+/// `EEEnvironmentManager : EeEnvironmentFields` (no vtable since game core round 24).
+#[repr(C)]
+pub struct EnvironmentManagerHead {
+    pub fields: EeEnvironmentFields,
 }
 
-ee_base::record_head! {
-    /// `EEGameState : EeGameStateFields` (no TSLockable base and no vtable since LLE/UI round 13).
-    pub struct GameStateHead for "EEGameState" {
-        records { fields: EeGameStateFields }
-    }
+/// `EEGameState : EeGameStateFields` (no TSLockable base and no vtable since LLE/UI round 13).
+#[repr(C)]
+pub struct GameStateHead {
+    pub fields: EeGameStateFields,
 }
 
-ee_base::record_head! {
-    /// `EEGameOptions : EeAppOptionsFields` (no vtable).
-    pub struct GameOptionsHead for "EEGameOptions" {
-        records { fields: EeAppOptionsFields }
-    }
+/// `EEGameOptions : EeAppOptionsFields` (no vtable).
+#[repr(C)]
+pub struct GameOptionsHead {
+    pub fields: EeAppOptionsFields,
 }
 
-ee_base::record_head! {
-    /// `EEGameOptionsPlayer : EeAppOptionsPlayerFields` (no vtable).
-    pub struct GameOptionsPlayerHead for "EEGameOptionsPlayer" {
-        records { fields: EeAppOptionsPlayerFields }
-    }
+/// `EEGameOptionsPlayer : EeAppOptionsPlayerFields` (no vtable).
+#[repr(C)]
+pub struct GameOptionsPlayerHead {
+    pub fields: EeAppOptionsPlayerFields,
 }
 
-ee_base::record_head! {
-    /// `EETerrainTable : EeDataTerrainFields, EeDataMediaUse` (no vtable since game core round 25).
-    pub struct TerrainTableHead for "EETerrainTable" {
-        records { fields: EeDataTerrainFields }
-    }
+/// `EETerrainTable : EeDataTerrainFields, EeDataMediaUse` (no vtable since game core round 25).
+#[repr(C)]
+pub struct TerrainTableHead {
+    pub fields: EeDataTerrainFields,
 }
 
-ee_base::record_head! {
-    /// `EEServer : NESynchronousServer, EeServerFields` (the server adds no member to its communications base).
-    pub struct ServerHead for "EEServer" {
-        head { comms: NESynchronousCommunicationsHead }
-        records { fields: EeServerFields }
-    }
+/// `EEServer : NESynchronousServer, EeServerFields` (the server adds no member to its communications base).
+#[repr(C)]
+pub struct ServerHead {
+    pub comms: NESynchronousCommunicationsHead,
+    pub fields: EeServerFields,
 }
 
-ee_base::record_head! {
-    /// `EEClient : NESynchronousClient, EeClientFields` (as the server).
-    pub struct ClientHead for "EEClient" {
-        head { comms: NESynchronousCommunicationsHead }
-        records { fields: EeClientFields }
-    }
+/// `EEClient : NESynchronousClient, EeClientFields` (as the server).
+#[repr(C)]
+pub struct ClientHead {
+    pub comms: NESynchronousCommunicationsHead,
+    pub fields: EeClientFields,
 }
 
-ee_base::record_head! {
-    /// `EEAreaEffect : EeAreaEffectCount, EeAreaEffectFields` (player/tech round 8: a Rust-owned object, no vtable;
-    /// the world's area records own it as this head).
-    pub struct AreaEffectHead for "EEAreaEffect" {
-        records { count: EeAreaEffectCount, fields: EeAreaEffectFields }
-    }
+/// `EEAreaEffect : EeAreaEffectCount, EeAreaEffectFields` (player/tech round 8: a Rust-owned object, no vtable;
+/// the world's area records own it as this head).
+#[repr(C)]
+pub struct AreaEffectHead {
+    pub count: EeAreaEffectCount,
+    pub fields: EeAreaEffectFields,
 }
 
-ee_base::record_head! {
-    /// `EEAreaEffectTemplate : EeAreaEffectCount, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks` (likewise).
-    pub struct AreaEffectTemplateHead for "EEAreaEffectTemplate" {
-        records { count: EeAreaEffectCount, fields: EeAreaEffectTemplateFields, links: EeAreaEffectTemplateLinks }
-    }
-}
-
-/// Every remaining C++-instantiated head's record bases (checked at start-up by `EEWorldLayout.cpp`).
-pub const HEADS: &[&[RecordBase]] = &[ServerHead::BASES];
-
-/// Checks the caller's record bases once at start-up: false, with each difference on stderr, when one differs from
-/// its head's, a head lacks one or a head was not checked.
-pub fn ee_world_record_bases_check(bases: &[RecordBase]) -> bool {
-    let cpp: Vec<(String, String, u64)> =
-        bases.iter().map(|b| (b.class.to_owned(), b.record.to_owned(), b.offset as u64)).collect();
-    match record_head::check(&cpp, HEADS) {
-        Ok(()) => true,
-        Err(e) => {
-            eprintln!("EE-RECORD-BASES: {e}");
-            false
-        }
-    }
+/// `EEAreaEffectTemplate : EeAreaEffectCount, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks` (likewise).
+#[repr(C)]
+pub struct AreaEffectTemplateHead {
+    pub count: EeAreaEffectCount,
+    pub fields: EeAreaEffectTemplateFields,
+    pub links: EeAreaEffectTemplateLinks,
 }
 
 #[cfg(test)]
@@ -147,7 +136,7 @@ mod tests {
 
     #[test]
     fn a_class_without_a_vtable_has_its_first_record_at_zero() {
-        assert_eq!(TechNodeHead::BASES[0].offset, 0);
-        assert_eq!(TechTreeHead::BASES[0].offset, 0);
+        assert_eq!(core::mem::offset_of!(TechNodeHead, fields), 0);
+        assert_eq!(core::mem::offset_of!(TechTreeHead, fields), 0);
     }
 }

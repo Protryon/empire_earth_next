@@ -80,37 +80,28 @@ fn simple_images_do_not_consume_a_model_index() {
 }
 
 #[test]
-fn only_a_repaired_and_loaded_model_is_placed() {
+fn only_a_loaded_model_is_placed_and_clamped_to_its_last_frame() {
     let owner = LocalOwner(Mutex::new(WorldAccess::new(crate::World::new())));
     let dop = view(&owner);
-    for (repair, load) in [(false, true), (true, false), (true, true)] {
+    for frames in [None, Some(12), Some(0)] {
         configure(&owner, dop, |d| {
             d.base.mIsComplex = true;
             d.complex.mModel = GraphicObjectHandle::from_raw(33);
             d.complex.mTileY = 5;
             d.complex.mFrame = 24;
         });
-        let placed = restore_model_in(
-            &owner,
-            dop,
-            TakeImage.commit_in(&owner, dop).model.unwrap(),
-            || {
-                assert!(image(&owner, dop).complex.mModel.is_null());
-                repair
-            },
-            |id| {
-                assert!(repair);
-                assert_eq!(id, 33);
-                load.then(|| GraphicObjectHandle::from_raw(40))
-            },
-            |model| {
-                assert_eq!(model.raw(), 40);
-                12
-            },
-        );
-        assert_eq!(placed, (repair && load).then_some((false, 0, 5)));
+        assert_eq!(TakeImage.commit_in(&owner, dop).model, Some(33));
+        assert!(image(&owner, dop).complex.mModel.is_null());
+        let repair = ModelRepair { dop, model: GraphicObjectHandle::from_raw(40) };
+        assert_eq!(repair.handle(), 40);
+        assert_eq!(repair.place(&owner, frames), frames.map(|_| (false, 0, 5)));
         let r = image(&owner, dop).complex;
-        assert_eq!((r.mFrame, r.mModel.raw()), if repair && load { (11, 40) } else { (24, 0) });
+        let expected = match frames {
+            None => (24, 0),
+            Some(0) => (24, 40),
+            _ => (11, 40),
+        };
+        assert_eq!((r.mFrame, r.mModel.raw()), expected);
     }
 }
 #[test]
@@ -167,13 +158,12 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     assert_eq!(media_b, Some(FoundationMedia { player: 0, kind: 77 }));
     assert!((&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
 
-    // TakeImage + restore_model_in in world A leaves world B's identically numbered doppelganger untouched.
+    // TakeImage + ModelRepair in world A leaves world B's identically numbered doppelganger untouched.
     let taken_a = TakeImage.commit_in(&owner_a, dop_raw);
     assert_eq!(taken_a.model, Some(101));
     assert_eq!((&owner_b as &dyn GameWorld).inspect(|w| w.doppelganger(did_b).unwrap().complex.mModel.raw()), 202);
 
-    let placed_a =
-        restore_model_in(&owner_a, dop_raw, 101, || true, |_| Some(GraphicObjectHandle::from_raw(555)), |_| 10);
+    let placed_a = ModelRepair { dop: dop_raw, model: GraphicObjectHandle::from_raw(555) }.place(&owner_a, Some(10));
     assert_eq!(placed_a, Some((false, 4, 7)));
     assert_eq!(
         (&owner_a as &dyn GameWorld).inspect(|w| {

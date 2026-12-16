@@ -72,14 +72,16 @@ fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64) {
             let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
             // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
             let checksum = super::records::ref_of(super::persist_parts::hdr(header.0)).mChecksum as u32;
-            ee_net::net::ffi_server::ee_net_sv_xfer_file_to_client(n(f).server, file, checksum, send_to, &mut xfer_id);
+            if let Some(s) = n(f).server {
+                s.xfer_file_to_client(file, checksum, send_to, &mut xfer_id);
+            }
         }
     }
 }
 
 fn protocol_0(out: &mut P) {
     let mut p: usize = 0;
-    if ee_net::net::ffi_protocol::ee_net_pr_get(0, &mut p) == 0 {
+    if ee_net::net::ffi_protocol::pr_get(0, &mut p) == 0 {
         *out = p as P;
     }
 }
@@ -170,11 +172,12 @@ impl SessHost for session_objs::Frame {
         use session_objs::SessionLock;
         let kind = match lock {
             Lock::CommunicationsTick => {
-                let server = n(self).server;
-                if on {
-                    ee_net::net::ffi_server::ee_net_sv_lock_send_communications_tick(server);
-                } else {
-                    ee_net::net::ffi_server::ee_net_sv_unlock_send_communications_tick(server);
+                if let Some(server) = n(self).server {
+                    if on {
+                        server.lock_send_communications_tick();
+                    } else {
+                        server.unlock_send_communications_tick();
+                    }
                 }
                 return;
             }
@@ -244,10 +247,10 @@ impl SessHost for session_objs::Frame {
         n(self).get(EeNetCommsField::PlayerNumber)
     }
     fn current_pt(&self) -> u32 {
-        ee_net::net::ffi_client::ee_net_cl_current_physics_tick(n(self).client)
+        n(self).client.map_or(0, |c| c.current_physics_tick())
     }
     fn my_send_to_slot(&self) -> u8 {
-        ee_net::net::ffi_client::ee_net_cl_my_send_to_slot(n(self).client)
+        n(self).client.map_or(0, |c| c.my_send_to_slot())
     }
     fn num_players(&self) -> u8 {
         n(self).sv_get(EeNetSvGet::NumberOfPlayers) as u8
@@ -256,7 +259,7 @@ impl SessHost for session_objs::Frame {
         super::message::num_players()
     }
     fn time(&self) -> u32 {
-        ee_base::time::ee_time_get()
+        ee_base::time::current_time()
     }
     fn screen_active(&self) -> bool {
         crate::gamecpp::records::world(super::message::world()).mGameScreenActive
@@ -401,15 +404,21 @@ impl SessHost for session_objs::Frame {
         crate::rts::physics::server_queue_push(super::globals::get!(gPhysics) as usize, m as usize);
     }
     fn log_response(&mut self, m: u64) {
-        ee_net::net::ffi_server::ee_net_sv_log_response(n(self).server, m as usize);
+        if let Some(s) = n(self).server {
+            s.log_response(m as usize);
+        }
     }
     fn broadcast(&mut self, m: u64) {
         crate::lle::nemsg::set_originating_slot(m as usize, session_objs::SLOT_SERVER);
-        ee_net::net::ffi_server::ee_net_sv_broadcast_message(n(self).server, m as usize);
+        if let Some(s) = n(self).server {
+            s.broadcast_message(m as usize);
+        }
     }
     fn send_all(&mut self, m: u64) {
         crate::lle::nemsg::set_originating_slot(m as usize, session_objs::SLOT_SERVER);
-        ee_net::net::ffi_server::ee_net_sv_send_message_to_all(n(self).server, m as usize, false);
+        if let Some(s) = n(self).server {
+            s.send_message_to_all(m as usize, false);
+        }
         crate::lle::nemsg::release(m as P);
     }
     fn set_fast_id(&mut self, m: u64, id: u8) {
@@ -499,13 +508,19 @@ impl SessHost for session_objs::Frame {
         n(self).set(EeNetCommsField::NumHumanPlayers, u32::from(count));
     }
     fn set_pt(&mut self, tick: u32) {
-        ee_net::net::ffi_client::ee_net_cl_set_current_physics_tick(n(self).client, tick);
+        if let Some(c) = n(self).client {
+            c.set_current_physics_tick(tick);
+        }
     }
     fn register(&mut self, slot: u8) {
-        sv::ee_net_sv_register_slot(n(self).server, slot);
+        if let Some(s) = n(self).server {
+            s.register_slot(slot);
+        }
     }
     fn unregister(&mut self, slot: u8) {
-        sv::ee_net_sv_unregister_slot(n(self).server, slot);
+        if let Some(s) = n(self).server {
+            s.unregister_slot(slot);
+        }
     }
     fn clear_slots(&mut self) {
         send_to_clear();
@@ -517,46 +532,62 @@ impl SessHost for session_objs::Frame {
         send_to_erase(lobby);
     }
     fn abort_transfer(&mut self, id: u32) {
-        sv::ee_net_sv_abort_xfer(n(self).server, id);
+        if let Some(s) = n(self).server {
+            s.abort_xfer(id);
+        }
     }
     fn remove_in_progress(&mut self, slot: u8, booted: bool, exiting: bool) {
-        sv::ee_net_sv_remove_player_from_game_in_progress(n(self).server, slot, booted, false, exiting);
+        if let Some(s) = n(self).server {
+            s.remove_player_from_game_in_progress(slot, booted, false, exiting);
+        }
     }
     fn transfer_game_file(&mut self, load_type: u32, slot: i64) {
         xfer_game_file(self, load_type, slot);
     }
     fn start_game(&mut self) {
-        sv::ee_net_sv_set_event(n(self).server, sv::EeNetSvEvent::StartGame);
+        if let Some(s) = n(self).server {
+            s.set_event(sv::EeNetSvEvent::StartGame);
+        }
     }
     fn pause_game(&mut self) {
-        sv::ee_net_sv_pause_game(n(self).server, true);
+        if let Some(s) = n(self).server {
+            s.pause_game(true);
+        }
     }
     fn become_client(&mut self) {
         // the host removed: the server deleted, a client in its place
         let host = net::global();
         host.sv_set(EeNetSvSet::Ping, 0);
         // ResetXfer: protocol 0's reset of the published server's transfer
-        let (protocol, published) = (sv::ee_net_sv_protocol(host.server), sv::ee_net_sv_server(host.server));
-        ee_net::net::ffi_protocol::ee_net_pr_reset(protocol, published, true, 0);
-        sv::ee_net_sv_unregister_slot(n(self).server, SS_SLOT_SERVER as u8);
-        sv::ee_net_sv_register_slot(n(self).server, SS_SLOT_SERVER as u8);
+        let (protocol, published) = (host.server.map_or(0, |s| s.protocol()), host.server.map_or(0, |s| s.server()));
+        ee_net::net::ffi_protocol::pr_reset(protocol, published, true, 0);
+        if let Some(s) = n(self).server {
+            s.unregister_slot(SS_SLOT_SERVER as u8);
+            s.register_slot(SS_SLOT_SERVER as u8);
+        }
         if net::present() {
             super::comm_delete(false);
             super::entry_new_client();
-            ee_net::net::ffi_client::ee_net_cl_start_threads(net::global().client);
+            if let Some(c) = net::global().client {
+                c.start_threads();
+            }
         }
     }
     fn set_lowest_cts(&mut self, tick: u32) {
-        sv::ee_net_sv_set_message_manager_lowest_cts(net::global().server, tick);
+        if let Some(s) = net::global().server {
+            s.set_message_manager_lowest_cts(tick);
+        }
     }
     fn disconnect(&mut self) {
-        ee_net::net::ffi_client::ee_net_cl_disconnect(n(self).client);
+        if let Some(c) = n(self).client {
+            c.disconnect();
+        }
     }
     fn set_local_out(&mut self, out: bool) {
         super::globals::set!(gLocalPlayerOut, out);
     }
     fn sleep(&mut self, ms: u32) {
-        ee_base::plat_core::time::PlatSleep(ms);
+        ee_base::plat_core::time::sleep(ms);
     }
     fn load_protocol(&mut self) {
         protocol_0(&mut self.protocol);
@@ -569,18 +600,18 @@ impl SessHost for session_objs::Frame {
         crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mStartTime = start as i32;
         self.start_draw();
         protocol_0(&mut protocol);
-        ee_net::net::ffi_protocol::ee_net_pr_status(protocol);
+        ee_net::net::ffi_protocol::pr_status(protocol);
     }
     fn resume_graphics(&mut self) {
         super::globals::graphics_post_resume();
         while crate::rts::graphics::is_paused() {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
         }
     }
     fn start_physics(&mut self) {
         super::msg_direct::physics_post(0x404);
         while !crate::gamecpp::records::g_physics_rts().timer_running() {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
         }
         super::msg_direct::main_form_set_ui_state(0);
     }
@@ -646,7 +677,7 @@ impl SessHost for session_objs::Frame {
         // the connecting box with the retries ("%s Retry: %ld times")
         let format = WStr::new();
         wstr::resource(format.0, text);
-        let tries = ee_net::net::ffi_client::ee_net_cl_num_connection_trys(n(self).client);
+        let tries = n(self).client.map_or(0, |c| c.num_connection_trys());
         let mut line = wstr::bytes(format.0);
         line.extend_from_slice(format!(" Retry: {} times", tries as i32).as_bytes());
         sd::display_message(&line, false, false);
@@ -669,7 +700,9 @@ impl SessHost for session_objs::Frame {
             let shown = if versions { text.0 } else { format.0 };
             sd::display_message(&wstr::bytes(shown), false, true);
         }
-        ee_net::net::ffi_client::ee_net_cl_disconnect(n(self).client);
+        if let Some(c) = n(self).client {
+            c.disconnect();
+        }
     }
     fn play_server_sound(&mut self, out_of_sync: bool) {
         if sd::server_sound_load(out_of_sync) != u32::MAX {

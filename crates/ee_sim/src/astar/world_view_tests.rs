@@ -135,24 +135,46 @@ fn a_quiet_view_notes_nothing_a_loud_one_notes_its_answer() {
 }
 
 #[test]
-fn callbacks_use_the_current_search_session_even_when_unit_ids_match() {
-    use crate::world::game_hooks::TestOwner;
-    fn session(state: i32) -> (TestOwner, crate::ids::UnitId, Unit) {
+fn bound_views_use_their_own_world_even_when_unit_ids_match() {
+    fn session(state: i32) -> (crate::World, crate::ids::UnitId, Unit) {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mWaterState = state;
         let (id, handle) = world.units_mut().insert(unit, false);
-        (TestOwner(std::sync::Mutex::new(world)), id, handle as Unit)
+        (world, id, handle as Unit)
     }
     let (a, first_id, first) = session(2);
     let (b, second_id, second) = session(3);
     assert_eq!(first_id, second_id);
-    let callbacks = world_view_callbacks(EeAStarWorldView::default());
-    let left = CView { callbacks: &callbacks, owner: &a };
-    let right = CView { callbacks: &callbacks, owner: &b };
-    assert_eq!((callbacks.water_state)(&left, first), 2);
-    assert_eq!((callbacks.water_state)(&right, second), 3);
-    assert_eq!((callbacks.water_state)(&right, first), 0);
-    assert_eq!((callbacks.water_state)(&left, second), 0);
-    assert_eq!((callbacks.water_state)(&left, first), 2);
+    let view = EeAStarWorldView::default();
+    let mut left = view.bind(&a);
+    let mut right = view.bind(&b);
+    assert_eq!(left.water_state(first), 2);
+    assert_eq!(right.water_state(second), 3);
+    assert_eq!(right.water_state(first), 0);
+    assert_eq!(left.water_state(second), 0);
+    assert_eq!(left.water_state(first), 2);
+}
+
+#[test]
+fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let walls = modifier_obj::new_walls(owner);
+    let handle = modifier_obj::handle(&walls) as *mut c_void;
+    let search = EeAStarWorldView { quiet: false, ..Default::default() };
+    owner.inspect(|world| {
+        let mut view = search.bind(world);
+        // The modifier checks the edge, terrain and walker. No walker is present.
+        assert!(!view.can_enter(handle, 3, 4, true));
+        assert_eq!(view.modifier_cost(handle, 2, 3, 3, 4, 1, 2), 14);
+    });
+    assert_eq!(
+        search.notes.take(),
+        vec![
+            (EV_VIEW, [Q_CAN_ENTER, 3, 4, 1, 0], 0),
+            (EV_VIEW, [Q_MODIFIER_COST, 3, 4, 2, 3], 14),
+            (EV_VIEW, [Q_MODIFIER_COST, 3, 4, 1, 2], 14),
+        ]
+    );
 }

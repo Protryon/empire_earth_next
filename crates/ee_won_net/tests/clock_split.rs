@@ -13,17 +13,17 @@ use ee_won_net::thread::{EeWonThread, EeWonThreadBody};
 
 #[test]
 fn won_clocks_and_signal_waits_ignore_time_factor() {
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(100, 1), 1);
+    assert!(ee_base::plat_core::time::set_time_factor(100, 1));
 
-    // 1. WON tick stays on real time while PlatTimeMilliseconds64 runs at 100x.
-    let sim0 = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    // 1. WON tick stays on real time while milliseconds64 runs at 100x.
+    let sim0 = ee_base::plat_core::time::milliseconds64();
     let won0 = ops::tick();
     let ffi0 = ee_won_tick();
     std::thread::sleep(Duration::from_millis(50));
-    let sim_dt = ee_base::plat_core::time::PlatTimeMilliseconds64().wrapping_sub(sim0);
+    let sim_dt = ee_base::plat_core::time::milliseconds64().wrapping_sub(sim0);
     let won_dt = ops::tick().wrapping_sub(won0);
     let ffi_dt = ee_won_tick().wrapping_sub(ffi0);
-    assert!(sim_dt >= 2_000, "scaled PlatTimeMilliseconds64 should advance ~5000 ms, got {sim_dt}");
+    assert!(sim_dt >= 2_000, "scaled milliseconds64 should advance ~5000 ms, got {sim_dt}");
     assert!((30..1_000).contains(&won_dt), "ops::tick() should advance ~50 ms, got {won_dt}");
     assert!((30..1_000).contains(&ffi_dt), "ee_won_tick() should advance ~50 ms, got {ffi_dt}");
 
@@ -43,5 +43,5 @@ fn won_clocks_and_signal_waits_ignore_time_factor() {
     assert!(thread.wait_signal(10_000));
     assert!(t.elapsed() < Duration::from_millis(500));
 
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(1, 1), 1);
+    assert!(ee_base::plat_core::time::set_time_factor(1, 1));
 }

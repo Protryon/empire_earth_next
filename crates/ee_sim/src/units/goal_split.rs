@@ -200,7 +200,18 @@ pub trait GoalSplitHost {
         op0(self, GoalOp::SoundPlayPlain, cue.handle, 0);
     }
 
-    /// one `GoalOp` case
+    #[cfg(test)]
+    fn research_building(&mut self, _: u64, _: u64) -> u64 {
+        panic!("unexpected building research")
+    }
+    #[cfg(test)]
+    fn needs_energy_wall(&mut self, _: u64, _: u64) -> bool {
+        panic!("unexpected wall check")
+    }
+    #[cfg(not(test))]
+    fn research_building(&mut self, worker: u64, building: u64) -> u64;
+    #[cfg(not(test))]
+    fn needs_energy_wall(&mut self, player: u64, building: u64) -> bool;
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64;
     /// unit `unit`'s member
     fn read(&mut self, unit: u64, what: UnitRead) -> i64;
@@ -361,24 +372,6 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             }
             0
         }
-        GoalOp::GarrisonUpgrade => {
-            let node = op_ints(h, GoalOp::TechTreeGet, a, 0, &[io.i[0]]) as u64;
-            io.i[0] = i64::from(node != 0);
-            if node == 0 {
-                return Some(0);
-            }
-            let upgrade = op0(h, GoalOp::NodeNewClass, node, 0);
-            let class = op_ints(h, GoalOp::ClassTable, 0, 0, &[upgrade]) as u64;
-            let available = if class != 0 {
-                let technology = op0(h, GoalOp::ClassTechnology, class, 0);
-                op_ints(h, GoalOp::TechTreeGet, a, 0, &[technology]) as u64
-            } else {
-                0
-            };
-            io.i[1] = upgrade;
-            io.i[2] = i64::from(available != 0 && op0(h, GoalOp::NodeAvailable, available, 0) != 0);
-            0
-        }
         GoalOp::Deposit => {
             if h.deposit(a, b).is_some_and(|load| load.allowed()) {
                 h.deposit_load(a, b);
@@ -393,25 +386,11 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             0
         }
         // the build/repair goal's
-        GoalOp::NodeInfo => {
-            if a != 0 {
-                io.i[0] = op0(h, GoalOp::NodeId, a, 0);
-                io.i[1] = op0(h, GoalOp::NodeKind, a, 0);
-                io.i[2] = op0(h, GoalOp::NodeBuildTime, a, 0);
-            }
-            0
-        }
         GoalOp::CompleteBuilding => {
-            // FinishBuilding's completion of an unbuilt building by the worker's player
-            let player = op0(h, GoalOp::UnitPlayer, a, 0) as u64;
-            if player != 0 && op0(h, GoalOp::PlayerHasTech, player, 0) != 0 {
-                op0(h, GoalOp::ResearchClass, player, b);
-            }
+            let player = h.research_building(a, b);
             op_ints(h, GoalOp::CheckButtons, player, 0, &[io.i[0]]);
             op0(h, GoalOp::SetBuilt, b, 0);
-            if op0(h, GoalOp::ClassUnitType, b, 0) == UNIT_TYPE_WALL_SPACE
-                && op_ints(h, GoalOp::PlayerTechAvailable, player, 0, &[TECH_WALL_SPACE]) != 0
-            {
+            if h.needs_energy_wall(player, b) {
                 op0(h, GoalOp::SpaceWall, b, 0);
             }
             if player == op0(h, GoalOp::CurrentPlayer, 0, 0) as u64 {
@@ -520,6 +499,18 @@ pub(super) struct ScopedFfiSplit<'a> {
 }
 
 impl GoalSplitHost for ScopedFfiSplit<'_> {
+    fn research_building(&mut self, worker: u64, building: u64) -> u64 {
+        super::tech_cases::research_building(self.owner, worker, building)
+    }
+    fn needs_energy_wall(&mut self, player: u64, building: u64) -> bool {
+        self.owner.inspect(|world| {
+            crate::world::UnitView::from_world_handle(world, building)
+                .and_then(|u| u.class_in(world))
+                .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
+                && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE as i32)
+        })
+    }
+
     #[cfg(not(test))]
     fn clock(&mut self, cue: Cue) {
         cue.one_shot(self.owner, [1., 0., 1.]);
@@ -619,14 +610,9 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
         params
     }
 
-    fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        if let Some(v) =
-            crate::units::tech_cases::goal_in(self.owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
-        {
-            return v;
-        }
+    fn raw(&mut self, op: GoalOp, a: u64, b: u64, _io: &mut EeUnitsGoalIo) -> i64 {
         #[cfg(not(test))]
-        if let Some(v) = crate::units::goal_view::goal_view_in(self.owner, op, a, b, io) {
+        if let Some(v) = crate::units::goal_view::goal_view_in(self.owner, op, a, b, _io) {
             return v;
         }
         match op {

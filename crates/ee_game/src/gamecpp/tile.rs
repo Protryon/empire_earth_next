@@ -24,12 +24,12 @@ use crate::rts::tile as rts_tile;
 
 /// The RTSTile base's bodies (rts tile.rs) over the FFI (a test build has no C++: its fake)
 #[cfg(not(test))]
-fn base<R>(f: impl FnOnce(&mut ee_base::shim::ShimFfi) -> R) -> R {
-    f(&mut ee_base::shim::ShimFfi)
+fn base<R>(f: impl FnOnce(&mut ee_base::seam::Live) -> R) -> R {
+    f(&mut ee_base::seam::Live)
 }
 #[cfg(test)]
-fn base<R>(f: impl FnOnce(&mut ee_base::shim::ShimFake) -> R) -> R {
-    f(&mut ee_base::shim::ShimFake::default())
+fn base<R>(f: impl FnOnce(&mut ee_base::seam::Fake) -> R) -> R {
+    f(&mut ee_base::seam::Fake::default())
 }
 
 /// `kTerrainDeepWater`, `kTerrainShallowWater`, `kTerrainSpace` (static_assert'd in EEEffectHost.cpp and
@@ -73,7 +73,7 @@ pub fn tile_checksum(owner: &dyn GameWorld, t: P, players: u32) -> i32 {
 pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
     base(|c| rts_tile::load(c, t as usize, file, players));
     let mut count: u32 = 0;
-    let result = CppFile(file as *mut c_void).read_u32(&mut count) as i32;
+    let result = unsafe { CppFile::from_raw(file as *mut c_void) }.read_u32(&mut count) as i32;
     if result == 0 {
         for _ in 0..count {
             #[cfg(not(test))]
@@ -112,12 +112,13 @@ pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, file: P, play
                 ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(world, id, t as u64)).collect()
             })
         };
-        result = CppFile(file as *mut c_void).write_i32(kept.len() as u32 as i32) as i32;
+        result = unsafe { CppFile::from_raw(file as *mut c_void) }.write_i32(kept.len() as u32 as i32) as i32;
         for image in kept {
             if result != 0 {
                 break;
             }
-            result = image.write_in(owner, CppFile(core::ptr::with_exposed_provenance_mut(file))) as i32;
+            result = image.write_in(owner, unsafe { CppFile::from_raw(core::ptr::with_exposed_provenance_mut(file)) })
+                as i32;
         }
     }
     result

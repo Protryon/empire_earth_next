@@ -672,17 +672,22 @@ unsafe fn quiet_tex_host(
 /// reference count read in place; the operations the C++ keeps are not answered.
 #[test]
 fn a_cpp_managers_texture_operations_are_the_forwarders_calls() {
-    use crate::ge::cppobj::CppCounted;
+    use crate::ge::cppobj::{self, CppCounted};
     use crate::ge::texobj_tex::{self as tex, EeGeTexVal};
-    let mut cpp = CppCounted { kind: 0, count: 3, rust: std::ptr::null_mut() };
-    let obj = &mut cpp as *mut CppCounted as usize;
+    let obj = cppobj::testing::new_counted(std::ptr::null_mut());
+    // SAFETY: the test's object, three references
+    unsafe {
+        cppobj::reference(obj);
+        cppobj::reference(obj);
+    }
     let t = EeGeTexture::create(quiet_tex_host, obj, 0);
-    cpp.rust = t.cast();
+    // SAFETY: the test's live object
+    unsafe { (*std::ptr::with_exposed_provenance::<CppCounted>(obj)).rust.set(t.cast()) };
     unsafe {
         let d = |op, a: isize, b: isize| tex_direct(op, obj, a, b);
         assert_eq!(d(EeGeManOp::RefCount, 0, 0), Some(3));
         assert_eq!(d(EeGeManOp::TexReference, 0, 0), Some(0));
-        assert_eq!(cpp.count, 4, "Reference() is the count's increment");
+        assert_eq!(cppobj::reference_count(obj), 4, "Reference() is the count's increment");
         // the setters and their getters
         assert_eq!(d(EeGeManOp::TexSet, EeGeTexField::FromPack as isize, 5), Some(0));
         assert_eq!(tex::ee_ge_tex_get(t, EeGeTexVal::FromPack), 1, "SetIsFromTexturePack(b != 0)");

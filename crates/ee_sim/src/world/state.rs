@@ -44,6 +44,7 @@ pub struct World {
     /// A player may be constructed before receiving a slot. Keep identities
     /// unique across game resets for the lifetime of this session.
     pub(super) last_alert_channel: u64,
+    pub(crate) voices: crate::units::audio::Voices,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
@@ -207,6 +208,7 @@ impl World {
             executing_local_selection: false,
             outputs: Vec::new(),
             last_alert_channel: 0,
+            voices: Default::default(),
             sound_turns: Default::default(),
             upgrades: HashMap::new(),
             players: std::array::from_fn(|_| None),
@@ -284,6 +286,10 @@ impl World {
     /// Resets all world state between games.
     pub fn clear(&mut self) {
         self.outputs.clear();
+        for id in self.voices.drain() {
+            use crate::units::audio::{Audio, VoiceAction};
+            self.request_audio(Audio::Voice { id, action: VoiceAction::Release });
+        }
         for index in 0..self.players.len() {
             if let Some(mut player) = self.players[index].take() {
                 player.events.shutdown(self);
@@ -715,8 +721,7 @@ impl World {
             Option<crate::app::active::Roster<'_>>,
         ) -> R,
     ) -> R {
-        let roster =
-            crate::app::active::Roster { ids: &self.unit_ids, units: &mut self.units, classes: &self.unit_classes };
+        let roster = crate::app::active::Roster { units: &mut self.units, classes: &self.unit_classes };
         f(&mut self.active_lists, &mut self.update_order, Some(roster))
     }
 

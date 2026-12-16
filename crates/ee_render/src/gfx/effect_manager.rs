@@ -1,21 +1,10 @@
-//! The effect manager's algorithms (`EEEffectManager`, `src/Empire Earth/Graphics Thread/EEEffectManager.cpp`) over its
-//! containers (`effect_store.rs`): which effect an entry point creates for a graphic effect's kind (the detail
-//! test, the units a kind needs, the result codes, the multi-effect that is never saved), the registration after a
-//! creation (`SetUp`, then `AddEffect` under a new handle), `AddEffect`/`RemoveEffect`, `DestroyQueued`,
-//! `ClearEffects`, `RepairPointers`' walk, `Load` and `Save` (the handle counter, the effects by kind, the goal
-//! markers, the destruction queue) and `Update`'s step loop.
-//!
-//! The effects are still C++ objects (opaque pointers here): their constructors, `SetUp`, `Step`, `Load`, `Save`,
-//! `RepairPointers` and references are the host's, as are the goal markers. The host also reads and writes an
-//! effect's kind, handle and saved flag (the record's). No borrow of the store is held across a host call: each
-//! store operation is a short `with`, since a step, a set-up or a load creates and destroys effects in between.
-//!
-//! This is simulation state (RUST_PLAN 2.1): the list order is the order the tick steps the effects in, and the
-//! handles and the queue are saved. Every call is the original's, in its order: an effect removed by the update or
-//! the destruction queue is released twice (once for `AddEffect`'s reference, once in `RemoveEffect`).
+//! Effect registration, persistence and record operations. The simulation
+//! drives each update, including goal markers and queued destruction.
+//! Only borrow the store for one operation at a time. A release or step
+//! can enqueue work and create more effects in this same manager.
 
 use crate::gfx::effect_state::EffectFile;
-use ee_sim::world::effect_store::{EffectKey as EffectPtr, EffectStore};
+use ee_sim::world::effect_store::{EffectAction, EffectKey as EffectPtr, EffectStore, EffectTick, EffectUpdate};
 
 /// `kNoEffectHandle`.
 const NO_HANDLE: u32 = 0;
@@ -38,7 +27,7 @@ pub trait ManagerHost {
     /// `EEEffect::Release` (may delete the effect)
     fn release(&mut self, e: EffectPtr);
     fn set_up(&mut self, e: EffectPtr) -> i32;
-    fn step(&mut self, e: EffectPtr) -> i32;
+    fn step(&mut self, e: EffectPtr, tick: EffectTick) -> i32;
     fn repair(&mut self, e: EffectPtr) -> i32;
     /// the effect's graphic effect is above the detail setting
     fn above_detail(&mut self, e: EffectPtr) -> bool;
@@ -67,7 +56,13 @@ pub fn remove_effect<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: Ef
 
 /// The registration of an entry point's new effect (null: none, 0): unsaved when the plan says so, set up, added
 /// under a new handle even when the set-up fails; returns the set-up's result and the handle (`None`: no effect).
-pub fn create<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr, saved: bool) -> (i32, Option<u32>) {
+pub fn create<S: StoreAccess, H: ManagerHost>(
+    s: &mut S,
+    h: &mut H,
+    e: EffectPtr,
+    saved: bool,
+    reserved: Option<u32>,
+) -> (i32, Option<u32>) {
     if e == 0 {
         return (0, None);
     }
@@ -75,27 +70,11 @@ pub fn create<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr
         h.set_saved(e, false);
     }
     let result = h.set_up(e);
-    add_effect(s, h, e, true);
-    (result, Some(h.handle(e)))
-}
-
-/// `DestroyQueued`: every queued handle leaves the queue; an effect still indexed under it is released, removed
-/// and unindexed. Returns 3 or 9 for the last handle looked at (9: no handle), 0 for an empty queue.
-pub fn destroy_queued<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) -> i32 {
-    let mut result = 0;
-    while let Some(handle) = s.with(|s| s.take_destroyed()) {
-        result = 9;
-        if handle != NO_HANDLE {
-            result = 3;
-            let e = s.with(|s| s.find(handle));
-            if e != 0 {
-                h.release(e);
-                remove_effect(s, h, e);
-                s.with(|s| s.erase(handle));
-            }
-        }
+    if let Some(handle) = reserved {
+        h.set_handle(e, handle);
     }
-    result
+    add_effect(s, h, e, reserved.is_none());
+    (result, Some(h.handle(e)))
 }
 
 /// `ClearEffects`: every indexed effect, in handle order, released, removed and unindexed.
@@ -237,21 +216,19 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(s: &mut S, h: &mut H,
     result
 }
 
-/// `Update`: the goal markers, the destruction queue, then every effect in list order (the next one taken before
-/// the step); one whose step returns 7 is unindexed, removed and released.
-pub fn update<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) {
-    h.goals_update();
-    destroy_queued(s, h);
-    let mut e = s.with(|s| s.head());
-    while e != 0 {
-        let next = s.with(|s| s.next(e));
-        if h.step(e) == REMOVE {
-            let handle = h.handle(e);
-            s.with(|s| s.erase(handle));
-            remove_effect(s, h, e);
-            h.release(e);
+/// Drive the simulation's plan without holding store references across
+/// callbacks. The current record is live until both releases complete.
+pub fn update<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, tick: EffectTick) {
+    let mut update = EffectUpdate::new(tick);
+    while let Some(action) = s.with(|store| update.advance(store)) {
+        match action {
+            EffectAction::UpdateGoals => h.goals_update(),
+            EffectAction::Release(effect) => h.release(effect),
+            EffectAction::Step(effect, time) => {
+                let finished = (h.step(effect, time) == REMOVE).then(|| h.handle(effect));
+                update.finish_step(finished);
+            }
         }
-        e = next;
     }
 }
 
@@ -259,6 +236,14 @@ pub fn update<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    fn destroy_queued(s: &mut Plain, h: &mut Host) -> i32 {
+        let mut queue = ee_sim::world::effect_store::DestroyQueue::default();
+        while let Some(effect) = queue.next_release(&mut s.0) {
+            h.release(effect);
+        }
+        queue.result()
+    }
 
     struct Plain(EffectStore);
 
@@ -335,7 +320,7 @@ mod tests {
             self.log.push(format!("setup {e}"));
             self.fx[&e].kind
         }
-        fn step(&mut self, e: EffectPtr) -> i32 {
+        fn step(&mut self, e: EffectPtr, _: EffectTick) -> i32 {
             self.log.push(format!("step {e}"));
             let f = self.fx.get_mut(&e).unwrap();
             let spawn = f.spawns.take();
@@ -471,7 +456,7 @@ mod tests {
             false,
             false,
         );
-        create(s, h, e, p.saved);
+        create(s, h, e, p.saved, None);
         e
     }
 
@@ -479,15 +464,31 @@ mod tests {
     fn creation_sets_up_then_adds_under_a_new_handle() {
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(create(&mut s, &mut h, 0, true), (0, None));
+        assert_eq!(create(&mut s, &mut h, 0, true, None), (0, None));
         let a = h.new_fx(Fx { kind: 0x3b, saved: true, handle: 77, ..Fx::default() });
-        assert_eq!(create(&mut s, &mut h, a, false), (0x3b, Some(1)));
+        assert_eq!(create(&mut s, &mut h, a, false, None), (0x3b, Some(1)));
         assert_eq!(h.log, vec![format!("unsaved {a}"), format!("setup {a}")]);
         assert!(!h.fx[&a].saved);
         assert_eq!(h.fx[&a].refs, 2);
         let b = made(&mut s, &mut h, 6);
         assert_eq!(h.fx[&b].handle, 2);
         assert_eq!(list(&s), vec![b, a]);
+    }
+
+    #[test]
+    fn a_reserved_effect_keeps_its_handle_even_on_setup_failure() {
+        let mut s = Plain(EffectStore::new());
+        let mut h = Host::default();
+        s.0.set_last_handle(12);
+        let fx = h.new_fx(Fx { kind: 3, ..Fx::default() });
+        assert_eq!(create(&mut s, &mut h, fx, true, Some(12)), (3, Some(12)));
+        assert_eq!(s.0.find(12), fx);
+        let next = made(&mut s, &mut h, 5);
+        assert_eq!(h.fx[&next].handle, 13);
+        s.0.queue_destroy(12);
+        assert_eq!(destroy_queued(&mut s, &mut h), 3);
+        assert_eq!(s.0.find(12), 0);
+        assert_eq!(list(&s), vec![next]);
     }
 
     #[test]
@@ -504,10 +505,10 @@ mod tests {
         s.0.queue_destroy(40);
         s.0.queue_destroy(0);
         h.log.clear();
-        update(&mut s, &mut h);
+        update(&mut s, &mut h, EffectTick::default());
         // the effect c's step made, registered after the walk
         for e in std::mem::take(&mut h.spawned) {
-            create(&mut s, &mut h, e, true);
+            create(&mut s, &mut h, e, true, None);
         }
         assert_eq!(
             h.log,

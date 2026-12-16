@@ -325,7 +325,7 @@ pub(crate) fn native(
             crate::gamecpp::map::prepare_save();
             0
         }
-        SEA_TIME => ee_base::time::ee_time_get() as i32 as isize,
+        SEA_TIME => ee_base::time::current_time() as i32 as isize,
         DEFAULT_TERRAIN => crate::gamecpp::globals::get!(gDefaultTerrain) as isize,
         EE_SCREENS_SEAX_FOLLOW_529066 => {
             crate::gamecpp::globals::set!(gB529066, false);
@@ -428,7 +428,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_SLEEP => {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
             0
         }
         EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE => {
@@ -440,7 +440,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_GRAPHICS_RESUME => {
-            crate::rts::graphics::request_pause(false);
+            let _ = crate::rts::graphics::request_pause(false);
             0
         }
         EE_SCREENS_SEAX_SEP_UNIT | EE_SCREENS_SEAX_SEP_COMPLEX => owner.map_or(0, |owner| {

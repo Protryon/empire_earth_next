@@ -71,7 +71,7 @@ pub(crate) fn objects_of(rasterizer: *mut c_void) -> (*mut EeGeRasterizer, *mut 
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
 pub(crate) fn screen_index() -> u32 {
-    super::records::settings().mScreenID as u32
+    super::records::with_settings(|s| s.mScreenID) as u32
 }
 
 /// `gRasterizer` on `gScreenIndex`.
@@ -509,8 +509,8 @@ pub(crate) fn ustring_bytes(s: *const c_void) -> Vec<u8> {
     if s.is_null() {
         return Vec::new();
     }
-    // SAFETY: a live UString record
-    super::records::at_head_mut::<ee_base::ustring::EeUString>(s as usize, 0).as_bytes().to_vec()
+    // SAFETY: a live UString (a handle the Graphics Engine made)
+    super::records::at_head_mut::<ee_base::ustring::UString>(s as usize, 0).bytes().to_vec()
 }
 
 #[cfg(test)]

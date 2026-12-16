@@ -35,6 +35,7 @@ enum Tok {
 /// the old value, as the 4-byte adapters do).
 #[derive(Default)]
 struct Mock {
+    saved: EeUnitsPlayerSaved,
     out: Vec<Tok>,
     input: VecDeque<Tok>,
     reads_tried: usize,
@@ -130,25 +131,18 @@ impl PlayerSaveHost for Mock {
     }
 }
 impl PlayerArchive for Mock {
-    fn load_saved_groups(&mut self) -> i32 {
-        self.obj("saved groups", 0)
-    }
-    fn save_saved_groups(&mut self) -> i32 {
-        self.out.push(Tok::Obj("saved groups", 0));
-        OK
+    type Records<'w> = Self;
+    fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R {
+        let mut saved = self.saved;
+        let result = phase(self, &mut saved);
+        self.saved = saved;
+        result
     }
     fn load_rts(&mut self) -> i32 {
         self.obj("rts", 0)
     }
     fn save_rts(&mut self) -> i32 {
         self.out.push(Tok::Obj("rts", 0));
-        OK
-    }
-    fn load_air(&mut self, index: u32) -> i32 {
-        self.obj("air", i64::from(index))
-    }
-    fn save_air(&mut self, index: u32) -> i32 {
-        self.out.push(Tok::Obj("air", i64::from(index)));
         OK
     }
     fn load_active(&mut self) -> i32 {
@@ -158,32 +152,11 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("active", 0));
         OK
     }
-    fn load_civ(&mut self) -> i32 {
-        self.obj("civ", 0)
-    }
-    fn save_civ(&mut self) -> i32 {
-        self.out.push(Tok::Obj("civ", 0));
-        OK
-    }
     fn load_group(&mut self, index: u32) -> i32 {
         self.obj("group", i64::from(index))
     }
     fn save_group(&mut self, index: u32) -> i32 {
         self.out.push(Tok::Obj("group", i64::from(index)));
-        OK
-    }
-    fn load_civfile(&mut self) -> i32 {
-        self.obj("civ file", 0)
-    }
-    fn save_civfile(&mut self) -> i32 {
-        self.out.push(Tok::Obj("civ file", 0));
-        OK
-    }
-    fn load_events(&mut self) -> i32 {
-        self.obj("events", 0)
-    }
-    fn save_events(&mut self) -> i32 {
-        self.out.push(Tok::Obj("events", 0));
         OK
     }
     fn load_herd(&mut self, index: u32) -> i32 {
@@ -193,32 +166,11 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("herd", i64::from(index)));
         OK
     }
-    fn load_offmap(&mut self, index: u32) -> i32 {
-        self.obj("off map", i64::from(index))
-    }
-    fn save_offmap(&mut self, index: u32) -> i32 {
-        self.out.push(Tok::Obj("off map", i64::from(index)));
-        OK
-    }
-    fn begin_upgrades(&mut self, line: u32) {
-        self.log.push((Trace::UpgradeDummyNew, line, 0));
+    fn missing_upgrade(&mut self, _line: u32) {
+        panic!("unexpected stand-in failure")
     }
     fn end_upgrades(&mut self) {
         self.log.push((Trace::UpgradeDummyDelete, 0, 0));
-    }
-    fn load_upgrade(&mut self, index: u32) -> i32 {
-        self.log.push((Trace::UpgradeLoad, 0, i64::from(index)));
-        self.obj("upgrade", i64::from(index))
-    }
-    fn upgrade_slots(&mut self) -> usize {
-        self.upgrades.len()
-    }
-    fn has_upgrade(&mut self, index: u32) -> bool {
-        self.upgrades[index as usize]
-    }
-    fn save_upgrade(&mut self, index: u32) -> i32 {
-        self.out.push(Tok::Obj("upgrade", i64::from(index)));
-        OK
     }
     type Technology = ();
     fn tech_header(&mut self) -> (u32, Option<Self::Technology>) {
@@ -237,18 +189,81 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("tech", 0));
         OK
     }
-    fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]) {
-        let mut saved = rec.get();
-        saved.mEnemies = enemies;
-        saved.mSendChatMessage = send_chat;
-        rec.put(&saved);
-        self.log.push((Trace::StorePlayerTable, 0, 0));
-    }
     fn clear_patrols(&mut self) {
         self.log.push((Trace::PatrolClear, 0, 0));
     }
     fn load_patrol(&mut self) -> i32 {
         self.obj("patrol", -1)
+    }
+    fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
+        self.log.push((Trace::PatrolSave, patrol.fields.id, 0));
+        self.out.push(Tok::Obj("patrol", -1));
+        OK
+    }
+    fn clear_wonders(&mut self) {
+        self.log.push((Trace::WondersClear, 0, 0));
+    }
+}
+impl PlayerRecords for Mock {
+    fn begin_upgrades(&mut self, line: u32) -> bool {
+        self.log.push((Trace::UpgradeDummyNew, line, 0));
+        true
+    }
+    fn load_saved_groups(&mut self) -> i32 {
+        self.obj("saved groups", 0)
+    }
+    fn save_saved_groups(&mut self) -> i32 {
+        self.out.push(Tok::Obj("saved groups", 0));
+        OK
+    }
+    fn load_air(&mut self, index: u32) -> i32 {
+        self.obj("air", i64::from(index))
+    }
+    fn save_air(&mut self, index: u32) -> i32 {
+        self.out.push(Tok::Obj("air", i64::from(index)));
+        OK
+    }
+    fn load_civ(&mut self) -> i32 {
+        self.obj("civ", 0)
+    }
+    fn save_civ(&mut self) -> i32 {
+        self.out.push(Tok::Obj("civ", 0));
+        OK
+    }
+    fn load_civfile(&mut self) -> i32 {
+        self.obj("civ file", 0)
+    }
+    fn save_civfile(&mut self) -> i32 {
+        self.out.push(Tok::Obj("civ file", 0));
+        OK
+    }
+    fn load_events(&mut self) -> i32 {
+        self.obj("events", 0)
+    }
+    fn save_events(&mut self) -> i32 {
+        self.out.push(Tok::Obj("events", 0));
+        OK
+    }
+    fn load_offmap(&mut self, index: u32, _record: &mut EeUnitsOffMapInfo) -> i32 {
+        self.obj("off map", i64::from(index))
+    }
+    fn save_offmap(&mut self, _record: EeUnitsOffMapInfo, index: u32) -> i32 {
+        self.out.push(Tok::Obj("off map", i64::from(index)));
+        OK
+    }
+    fn load_upgrade(&mut self, index: u32) -> i32 {
+        self.log.push((Trace::UpgradeLoad, 0, i64::from(index)));
+        self.obj("upgrade", i64::from(index))
+    }
+    fn upgrade_indices(&mut self) -> Vec<u32> {
+        self.upgrades.iter().enumerate().filter_map(|(i, &present)| present.then_some(i as u32)).collect()
+    }
+    fn save_upgrade(&mut self, index: u32) -> i32 {
+        self.out.push(Tok::Obj("upgrade", i64::from(index)));
+        OK
+    }
+    fn store_player_table(&mut self, _: [u32; 17], _: [bool; 17]) {
+        self.log.push((Trace::StorePlayerTable, 0, 0));
     }
     fn patrols(&mut self) -> Vec<PatrolSave> {
         self.patrols
@@ -265,43 +280,26 @@ impl PlayerArchive for Mock {
             })
             .collect()
     }
-    fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
-        self.log.push((Trace::PatrolSave, patrol.fields.id, 0));
-        self.out.push(Tok::Obj("patrol", -1));
-        OK
+    fn sites_and_herds(&mut self) -> (Vec<u32>, u32) {
+        (self.constructions.iter().map(|&id| id as u32).collect(), self.herds as u32)
     }
-    fn construction_count(&mut self) -> u32 {
-        self.constructions.len() as u32
+    fn install_sites(&mut self, sites: Vec<i32>, herds: Option<u32>) {
+        for id in sites {
+            self.log.push((Trace::ConstructionPush, 0, i64::from(id)));
+        }
+        if let Some(count) = herds {
+            self.log.push((Trace::HerdsResize, 0, i64::from(count)));
+        }
     }
-    fn wonder_count(&mut self) -> u32 {
-        self.wonders.len() as u32
+    fn offmap_and_wonders(&mut self) -> (Vec<(EeUnitsOffMapInfo, u32)>, Vec<u32>) {
+        let offmap = (0..self.offmap as u32).map(|i| (EeUnitsOffMapInfo::default(), i)).collect();
+        (offmap, self.wonders.iter().map(|&id| id as u32).collect())
     }
-    fn herd_count(&mut self) -> u32 {
-        self.herds as u32
-    }
-    fn construction_id(&mut self, index: u32) -> u32 {
-        self.constructions[index as usize] as u32
-    }
-    fn push_construction(&mut self, value: i32) {
-        self.log.push((Trace::ConstructionPush, 0, value as i64));
-    }
-    fn wonder_id(&mut self, index: u32) -> u32 {
-        self.wonders[index as usize] as u32
-    }
-    fn push_wonder(&mut self, value: i32) {
-        self.log.push((Trace::WonderPush, 0, value as i64));
-    }
-    fn clear_wonders(&mut self) {
-        self.log.push((Trace::WondersClear, 0, 0));
-    }
-    fn resize_herds(&mut self, value: u32) {
-        self.log.push((Trace::HerdsResize, 0, value as i64));
-    }
-    fn resize_off_map(&mut self, value: u32) {
-        self.log.push((Trace::OffmapResize, 0, value as i64));
-    }
-    fn offmap_count(&mut self) -> u32 {
-        self.offmap as u32
+    fn install_offmap(&mut self, records: Vec<EeUnitsOffMapInfo>, wonders: Vec<i32>) {
+        self.log.push((Trace::OffmapResize, 0, records.len() as i64));
+        for id in wonders {
+            self.log.push((Trace::WonderPush, 0, i64::from(id)));
+        }
     }
     fn load_queue(&mut self, id: u32) -> i32 {
         let id = i64::from(id);
@@ -387,21 +385,18 @@ fn save_host() -> Mock {
 }
 
 fn saved(major: u32, minor: u32, record: &EeUnitsPlayerSaved) -> (Vec<Tok>, Mock) {
-    let mut rec = *record;
     let mut h = save_host();
-    // SAFETY: a local record
-    let r = save(&mut h, Rec::new(&mut rec), major, minor);
+    h.saved = *record;
+    let r = save(&mut h, major, minor);
     assert_eq!(r, 0);
-    assert_eq!(rec, *record, "a save leaves the record");
+    assert_eq!(h.saved, *record, "a save leaves the record");
     (h.out.clone(), h)
 }
 
 fn loaded(major: u32, minor: u32, file: &[Tok], start: EeUnitsPlayerSaved) -> (i32, EeUnitsPlayerSaved, Mock) {
-    let mut rec = start;
-    let mut h = Mock { input: file.iter().cloned().collect(), ..Default::default() };
-    // SAFETY: a local record
-    let r = load(&mut h, Rec::new(&mut rec), major, minor);
-    (r, rec, h)
+    let mut h = Mock { saved: start, input: file.iter().cloned().collect(), ..Default::default() };
+    let r = load(&mut h, major, minor);
+    (r, h.saved, h)
 }
 
 #[test]
@@ -528,6 +523,25 @@ fn a_short_file_keeps_the_old_values_and_the_ignored_results() {
     // end-of-game count, and era 4's free-unit counter: the reads the original makes whatever came before
     assert_eq!(h.reads_tried, 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
     assert!(h.log.iter().any(|e| e.0 == Trace::StorePlayerTable));
+}
+
+#[test]
+fn truncated_lists_keep_completed_ids_and_only_resize_after_a_count() {
+    let (file, _) = saved(0, 280, &sample());
+    let trace = |end, op| {
+        let (_, _, h) = loaded(0, 280, &file[..end], EeUnitsPlayerSaved::default());
+        h.log.into_iter().filter(|entry| entry.0 == op).map(|entry| entry.2).collect::<Vec<_>>()
+    };
+    let herd = file.iter().position(|t| *t == Tok::Obj("herd", 0)).unwrap();
+    assert_eq!(trace(herd - 2, Trace::ConstructionPush), [31]);
+    assert_eq!(trace(herd - 1, Trace::ConstructionPush), [31, 33]);
+    assert!(trace(herd - 1, Trace::HerdsResize).is_empty());
+    assert_eq!(trace(herd, Trace::HerdsResize), [2]);
+    let off = file.iter().position(|t| *t == Tok::Obj("off map", 0)).unwrap();
+    assert!(trace(off - 1, Trace::OffmapResize).is_empty());
+    assert_eq!(trace(off, Trace::OffmapResize), [1]);
+    assert!(trace(off, Trace::WonderPush).is_empty());
+    assert_eq!(trace(off + 3, Trace::WonderPush), [71]);
 }
 
 #[test]
@@ -744,24 +758,25 @@ fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
 }
 
 #[test]
-fn staged_player_record_uses_the_supplied_archive_owner() {
-    struct Owner(std::sync::Mutex<crate::World>);
-    impl crate::world::game_hooks::GameWorld for Owner {
-        fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            f(&self.0.try_lock().unwrap());
-        }
-        fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            f(&mut self.0.try_lock().unwrap());
-        }
-    }
+fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    let owner = Owner(std::sync::Mutex::new(world));
-    let mut rec = Rec::Player(&owner, player);
-    let mut row = rec.get();
-    row.mPopulationCount = 23;
-    rec.put(&row);
-    assert_eq!(owner.0.try_lock().unwrap().player_by_handle(player).unwrap().saved.mPopulationCount, 23);
-    owner.0.try_lock().unwrap().player_by_handle_mut(player).unwrap().saved.mPopulationCount = 51;
-    assert_eq!(rec.get().mPopulationCount, 51);
+    world.player_by_handle_mut(player).unwrap().fields.mQueued.entry(7).0 = 1.0;
+    let mut queued = None;
+    let status = record_section(&mut world, player, &mut queued, |_, saved, queue| {
+        saved.mPopulationCount = 23;
+        assert_eq!(queue.entry(7).0, 1.0);
+        queue.entry(7).0 = 2.0;
+        5
+    });
+    assert_eq!(status, 5);
+    let pl = world.player_by_handle_mut(player).unwrap();
+    assert_eq!(pl.saved.mPopulationCount, 23);
+    assert_eq!(pl.fields.mQueued.entry(7).0, 1.0);
+    pl.saved.mPopulationCount = 51;
+    pl.fields.mQueued.entry(7).0 = 3.0;
+    record_section(&mut world, player, &mut queued, |_, saved, queue| {
+        assert_eq!(saved.mPopulationCount, 51);
+        assert_eq!(queue.entry(7).0, 2.0);
+    });
 }

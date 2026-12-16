@@ -302,7 +302,7 @@ fn screen_line(at: Ge2DPoint) -> Ge3DLine {
     let yc = super::rast::game_viewport_ref().y_center;
     let point = Ge3DPoint::new((at.x - xc) * scale, -((at.y - yc) * scale), 0.0);
     let far_point = Ge3DPoint::new(point.x, point.y, 1.0);
-    let ortho = super::global_objects::with_pref(|p| p.mB5D6);
+    let ortho = super::global_objects::with_settings(|p| p.mB5D6);
     // SAFETY: live game viewport
     let vp = super::rast::game_viewport_ref();
     let (near, far) = if !ortho {
@@ -327,7 +327,7 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i3
     let m = map as P;
     // SAFETY: `at`, `x`, and `y` are valid caller pointers
     let line = screen_line(*super::records::ref_of(at));
-    let (tx, ty) = if super::global_objects::with_pref(|p| p.mB5D6) {
+    let (tx, ty) = if super::global_objects::with_settings(|p| p.mB5D6) {
         let point = line.solve_for_z_point(0.0).map_or(line.start, |(_, pt)| pt);
         super::rast::terrain_of(m).closest_tile_to_point(point)
     } else {
@@ -368,7 +368,7 @@ pub fn prepare_save() {
 pub(super) fn map_initialize(map: &mut ee_sim::world::Map, render: &mut TerrainRender) {
     map.fields.mU195650 = 0;
     // The original seeded the map's unused random generator with TMGetTime().
-    let _ = ee_base::time::ee_time_get();
+    let _ = ee_base::time::current_time();
     map.clear_unit_regions();
     map.set_effect_regions_handle(0);
     map.clear_tiles();
@@ -398,7 +398,7 @@ pub fn map_load_tile(owner: &crate::sim_world::WorldCell, m: P, major: u32, mino
     if major == 0 && minor <= 0x2e {
         let mut terrain: u32 = 0;
         let mut model: u32 = 0;
-        let mut f = ee_base::fs::CppFile(file as *mut c_void);
+        let mut f = unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) };
         ee_base::fs::FsFile::read_u32(&mut f, &mut terrain);
         ee_base::fs::FsFile::read_u32(&mut f, &mut model);
         let terrain = terrain as i32;

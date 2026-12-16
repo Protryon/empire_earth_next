@@ -1,22 +1,46 @@
-//! The platform layer's mutex for WON's objects (WONCommon's `CriticalSection` and `AutoCrit`): a recursive
-//! `PlatMutex` (a `CRITICAL_SECTION` on Windows), the one place ee_won_net creates, locks, unlocks and destroys one.
-//! An object owns its mutex as a [`PlatLock`]; a scope holds it as a [`Held`] (released when dropped, or early with
-//! [`Held::leave`] as `AutoCrit::Leave` did).
+//! The mutex of WON's objects (WONCommon's `CriticalSection` and `AutoCrit`): a recursive
+//! [`ReentrantMutex`], lent to the objects that lock it as a raw pointer. An object owns its mutex as a
+//! [`PlatLock`]; a scope holds it as a [`Held`] (released when dropped, or early with [`Held::leave`] as
+//! `AutoCrit::Leave` did).
 
-use ee_base::plat_sys::thread::imp::{self as plat, PlatMutex};
+pub use ee_base::ts::ReentrantMutex;
 
-/// An owned platform mutex: created with its object, destroyed when dropped.
-pub(crate) struct PlatLock(*mut PlatMutex);
+/// A new mutex on the heap, to be freed with [`mutex_free`].
+pub(crate) fn mutex_new() -> *mut ReentrantMutex {
+    Box::into_raw(Box::new(ReentrantMutex::new()))
+}
+
+/// # Safety
+/// `m` is from [`mutex_new`] and not used again.
+pub(crate) unsafe fn mutex_free(m: *mut ReentrantMutex) {
+    // SAFETY: the caller's contract
+    drop(unsafe { Box::from_raw(m) });
+}
+
+/// # Safety
+/// `m` is a live mutex.
+pub(crate) unsafe fn mutex_lock(m: *mut ReentrantMutex) {
+    // SAFETY: the caller's contract
+    unsafe { (*m).enter() };
+}
+
+/// # Safety
+/// `m` is a live mutex.
+pub(crate) unsafe fn mutex_unlock(m: *mut ReentrantMutex) {
+    // SAFETY: the caller's contract
+    unsafe { (*m).leave() };
+}
+
+/// An owned mutex: created with its object, freed when dropped.
+pub(crate) struct PlatLock(*mut ReentrantMutex);
 
 impl PlatLock {
-    /// `PlatMutexCreate`.
     pub(crate) fn new() -> PlatLock {
-        // SAFETY: a new mutex, destroyed in Drop
-        PlatLock(unsafe { plat::PlatMutexCreate() })
+        PlatLock(mutex_new())
     }
 
     /// The mutex (lent to the objects that lock it while this one lives).
-    pub(crate) fn raw(&self) -> *mut PlatMutex {
+    pub(crate) fn raw(&self) -> *mut ReentrantMutex {
         self.0
     }
 
@@ -28,23 +52,23 @@ impl PlatLock {
 
 impl Drop for PlatLock {
     fn drop(&mut self) {
-        // SAFETY: created in `new`, destroyed once
-        unsafe { plat::PlatMutexDestroy(self.0) };
+        // SAFETY: created in `new`, freed once
+        unsafe { mutex_free(self.0) };
     }
 }
 
-/// A platform mutex held for a scope (`AutoCrit`); a null mutex holds nothing.
-pub(crate) struct Held(*mut PlatMutex, bool);
+/// A mutex held for a scope (`AutoCrit`); a null mutex holds nothing.
+pub(crate) struct Held(*mut ReentrantMutex, bool);
 
 impl Held {
     /// Locks `m`: null, or the live mutex of an object the caller holds (a [`PlatLock`]'s, lent with
     /// [`PlatLock::raw`]).
-    pub(crate) fn new(m: *mut PlatMutex) -> Held {
+    pub(crate) fn new(m: *mut ReentrantMutex) -> Held {
         if m.is_null() {
             return Held(m, false);
         }
         // SAFETY: a live mutex (the lender outlives the scope)
-        unsafe { plat::PlatMutexLock(m) };
+        unsafe { mutex_lock(m) };
         Held(m, true)
     }
 
@@ -53,7 +77,7 @@ impl Held {
         if self.1 {
             self.1 = false;
             // SAFETY: locked in `new`
-            unsafe { plat::PlatMutexUnlock(self.0) };
+            unsafe { mutex_unlock(self.0) };
         }
     }
 }

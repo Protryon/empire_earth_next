@@ -206,9 +206,7 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
     let t = tail(st);
     if t.mLock.is_null() {
         // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
-        if let Ok(lock) = ee_base::ts::EeTsLock::create(&ee_base::ts::PlatHost) {
-            t.mLock = Box::into_raw(lock).cast();
-        }
+        t.mLock = Box::into_raw(Box::new(ee_base::ts::ReadWriteLock::new())).cast();
     }
     t.mGameSpeed = 1.0;
     t.mMap = core::ptr::null_mut();
@@ -236,8 +234,8 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
     t.mHerdIDCounter = 0;
     super::teams::state_clear();
     lists(|l| l.loaded.clear());
-    let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::EeErrorChecksum>(st, gobj::STATE_CHECKSUM);
-    let c = super::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(c as P, 0);
+    let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(st, gobj::STATE_CHECKSUM);
+    let c = super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(c as P, 0);
     c.clear();
     c.verbose = false;
 }
@@ -306,7 +304,14 @@ pub fn ee_gamecpp_state_repair_restorables(
                 super::persist_parts::pch_repair(owner, helper);
             }
             Restorable::Doppelganger(r) => {
-                ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw(), shared);
+                if let Some(repair) = ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw(), shared) {
+                    let handle = repair.handle();
+                    let frames = shared.graphics.lookup(handle).and_then(|row| {
+                        let status = crate::preload_media::graphic_request(&shared.graphics, row, true);
+                        (status == 0).then(|| shared.models.frame(shared.graphics.main(handle as u64), 0).count)
+                    });
+                    repair.finish(owner, frames);
+                }
             }
         }
         i += 1;

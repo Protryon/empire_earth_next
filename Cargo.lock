@@ -1186,6 +1186,7 @@ name = "ee_base"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "backtrace",
  "gethostname",
  "if-addrs",
  "libc",

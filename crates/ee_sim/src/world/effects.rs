@@ -7,7 +7,7 @@ use super::game_hooks::GameWorld;
 use super::outputs::Output;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::random::URandom;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard};
 
 /// The effect and volcano sequences start independently at one and span
 /// match resets in this session. Neither draws from the physics generator.
@@ -104,7 +104,7 @@ pub struct EffectRequest<'a> {
 }
 
 /// What a `Create*` method answers: its result (10 for a kind it does not make or one without the living units it
-/// needs, else the set-up's) and the new effect's handle ([`EffectHandle::NONE`] when it made none).
+/// needs, else the admission result) and the new effect's handle ([`EffectHandle::NONE`] when it made none).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EffectCreated {
     pub result: i32,
@@ -114,19 +114,63 @@ pub struct EffectCreated {
 /// The manager's result when the requested effect was not made.
 pub const EFFECT_NOT_MADE: i32 = 10;
 
+impl EffectRequest<'_> {
+    fn admission(&self, world: &crate::World) -> Option<super::effect_store::EffectPlan> {
+        use super::effect_store::{plan, EffectEntry};
+        use super::graphic_effects::GraphicKind;
+        let (entry, from, to) = match self.place {
+            EffectPlace::Unit { unit, .. } => (EffectEntry::Unit, unit, 0),
+            EffectPlace::BetweenUnits { from, to } => (EffectEntry::BetweenUnits, from, to),
+            EffectPlace::UnitToPoint { unit, .. } => (EffectEntry::UnitToPoint, unit, 0),
+            EffectPlace::Placed { .. } => (EffectEntry::Placed, 0, 0),
+            EffectPlace::Transformation(_) => (EffectEntry::Transformation, 0, 0),
+            EffectPlace::Line(_) => (EffectEntry::Line, 0, 0),
+            EffectPlace::Between { .. } => (EffectEntry::Between, 0, 0),
+            EffectPlace::Weather { .. } => (EffectEntry::Weather, 0, 0),
+            EffectPlace::ImpactDecal { .. } | EffectPlace::TrackDecal { .. } => return None,
+        };
+        let table = &world.shared.graphic_effects;
+        let fields = table.read(self.graphic_effect as usize, |row| row.fields).unwrap_or_default();
+        let living = |unit| super::UnitView::from_world_handle(world, unit).and_then(|u| u.complex_unit_id()).is_some();
+        Some(plan(
+            entry,
+            GraphicKind(fields.mKind),
+            fields.mDetailLevel as u32 <= table.detail(),
+            living(from),
+            living(to),
+        ))
+    }
+}
+
+impl crate::World {
+    /// Queue a presentation event while resolving the effect in this world.
+    /// Delivery waits until the current arena borrow ends.
+    pub(crate) fn emit_effect(&mut self, request: EffectRequest<'static>) {
+        self.outputs.push(Output::Effect { request, reserved: None });
+    }
+}
+
 impl dyn GameWorld + '_ {
-    /// Most requests need no answer. Keep these free of per-request reply allocations.
     pub fn emit_effect(&self, request: EffectRequest<'static>) {
-        self.update(|world| world.outputs.push(Output::Effect { request, reply: None }));
+        self.update(|world| world.emit_effect(request));
     }
 
-    /// Some unit records retain a presentation handle for later cancellation.
-    /// Only an answer delivered before this write returns can affect the record.
-    /// Do not wait for a renderer, including on a headless owner.
+    /// Reserve the unit's saved handle before delivering the presentation
+    /// event. A reentrant request cannot take the same ID. Device setup
+    /// occurs separately and never decides which handle the unit keeps.
     pub fn create_effect(&self, request: EffectRequest<'static>) -> EffectCreated {
-        let reply = Arc::new(OnceLock::new());
-        self.update(|world| world.outputs.push(Output::Effect { request, reply: Some(reply.clone()) }));
-        reply.get().copied().unwrap_or(EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE })
+        self.update(|world| {
+            let Some(plan) = request.admission(world) else {
+                world.outputs.push(Output::Effect { request, reserved: None });
+                return EffectCreated::default();
+            };
+            if !plan.create {
+                return EffectCreated { result: plan.result, handle: EffectHandle::NONE };
+            }
+            let handle = EffectHandle(world.shared.effect_handles.reserve());
+            world.outputs.push(Output::Effect { request, reserved: Some(handle) });
+            EffectCreated { result: plan.result, handle }
+        })
     }
 
     pub fn destroy_effect(&self, handle: EffectHandle) {
@@ -154,19 +198,39 @@ mod tests {
         assert_eq!(other.update(crate::World::take_outputs), None);
         assert_eq!(
             first.update(crate::World::take_outputs).unwrap(),
-            [Output::Effect { request: request(1), reply: None }, Output::DestroyEffect(EffectHandle(9))]
+            [Output::Effect { request: request(1), reserved: None }, Output::DestroyEffect(EffectHandle(9))]
         );
     }
 
+    fn placed(owner: &dyn GameWorld, detail: i32) -> EffectRequest<'static> {
+        let table = owner.inspect(|world| world.shared.graphic_effects.clone());
+        let fields =
+            ee_data::tables::EeDataGraphicEffectFields { mKind: 2, mDetailLevel: detail, ..Default::default() };
+        request(table.fixture(fields, 0) as u64)
+    }
+
     #[test]
-    fn unanswered_requests_never_wait_or_reuse_a_late_reply() {
+    fn admission_rejects_unknown_and_filtered_effects_without_spending_handles() {
         let owner: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
         let missing = EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE };
         assert_eq!(owner.create_effect(request(7)), missing);
-        let events = owner.update(crate::World::take_outputs).unwrap();
-        let Output::Effect { reply: Some(reply), .. } = &events[0] else { panic!() };
-        reply.set(EffectCreated { result: 0, handle: EffectHandle(7) }).unwrap();
-        assert_eq!(owner.create_effect(request(7)), missing);
+        let table = owner.inspect(|world| world.shared.graphic_effects.clone());
+        let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 9, ..Default::default() };
+        let attachment = EffectRequest {
+            graphic_effect: table.fixture(fields, 0) as u64,
+            place: EffectPlace::Unit { unit: 42, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        };
+        assert_eq!(owner.create_effect(attachment), missing);
+        assert_eq!(owner.create_effect(placed(owner, 1)), EffectCreated::default());
+        assert_eq!(owner.update(crate::World::take_outputs), None);
+        let request = placed(owner, 0);
+        let id = owner.create_effect(request).handle;
+        assert_eq!(id, EffectHandle(1));
+        owner.destroy_effect(id);
+        assert_eq!(
+            owner.update(crate::World::take_outputs).unwrap(),
+            [Output::Effect { request, reserved: Some(id) }, Output::DestroyEffect(id)]
+        );
     }
 
     struct Immediate(TestOwner);
@@ -182,21 +246,16 @@ mod tests {
             });
             let owner: &dyn GameWorld = self;
             for event in events.unwrap_or_default() {
-                if let Output::Effect { request: event_request, reply: Some(reply) } = event {
-                    if event_request.graphic_effect == 1 {
-                        assert_eq!(owner.create_effect(request(2)).handle, EffectHandle(2));
-                    }
-                    reply
-                        .set(EffectCreated { result: 0, handle: EffectHandle(event_request.graphic_effect as u32) })
-                        .unwrap();
+                if let Output::Effect { request, reserved: Some(EffectHandle(1)) } = event {
+                    assert_eq!(owner.create_effect(request).handle, EffectHandle(2));
                 }
             }
         }
     }
 
     #[test]
-    fn reentrant_requests_do_not_overwrite_the_parent_answer() {
+    fn reentrant_requests_reserve_distinct_handles() {
         let owner: &dyn GameWorld = &Immediate(TestOwner(Mutex::new(crate::World::new())));
-        assert_eq!(owner.create_effect(request(1)), EffectCreated { result: 0, handle: EffectHandle(1) });
+        assert_eq!(owner.create_effect(placed(owner, 0)), EffectCreated { result: 0, handle: EffectHandle(1) });
     }
 }

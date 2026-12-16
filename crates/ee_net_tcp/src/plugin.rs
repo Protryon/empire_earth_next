@@ -28,7 +28,7 @@ const BAD_XFER: i32 = 13;
 
 const GAME_PORT: u16 = 33334;
 const XFER_PORT: u16 = 33335;
-/// The port offset (`gPlatSimPortOffset`, TEST ONLY) that makes every port 0: the system picks a free one at the bind.
+/// The port offset (`SIM_PORT_OFFSET`, TEST ONLY) that makes every port 0: the system picks a free one at the bind.
 /// EE-SIM's default: a pair checked free at start could be taken by another process before the local server binds it,
 /// whose publish then failed (and the random-map screen crashed on the unpublished server).
 pub const ANY_PORT: i32 = -1;

@@ -303,7 +303,8 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     player.buckets[0x11].count = 1;
     record.rts.mNumPlayers = 1;
     record.rts.mPlayers[0] = arena.update(|world| world.register_unplaced_player(player)) as *mut _;
-    crate::world::game_hooks::GameSession::publish(&arena, crate::world::WorldView::fixture(&record).fixture_records());
+    let records = crate::world::WorldView::fixture(&record).fixture_records();
+    arena.update(|world| crate::world::game_hooks::GameSession::publish(world, records));
     loaded.restore(&mut w, &[0, 40]);
     assert_eq!(held(&arena, u[0]), (3, 0x20));
     assert_eq!(held(&arena, u[1]), (2, 0x20));
@@ -428,7 +429,7 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
                 graphic_effect: 77,
                 place: EffectPlace::Unit { unit: u[0], keeps_unit: false, tag_point: 0, goal_index: 0 }
             },
-            reply: None,
+            reserved: None,
         }]
     );
 }

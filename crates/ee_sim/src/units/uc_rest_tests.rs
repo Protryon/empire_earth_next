@@ -383,11 +383,7 @@ fn small_unit_bodies() {
 #[test]
 fn the_parts_follow_their_links() {
     let mut h = Mock::default();
-    h.next_parts.extend([(1, 2), (2, 3)]);
     h.previous_parts.extend([(3, 2), (2, 1)]);
-    assert_eq!(last_linked(&mut h, 1), 3);
-    assert_eq!(fourth_part(&mut h, 1), 1);
-    assert_eq!(second_part(&mut h, 1), 0);
     assert_eq!(first_part(&mut h, 3), 1);
 }
 
@@ -655,4 +651,23 @@ fn elevation_uses_launcher_height_and_target_class_from_the_supplied_world() {
         }
     );
     assert_eq!(ElevationSite::read(&world, 0u64.into(), 0, 0), ElevationSite::default());
+}
+
+#[test]
+fn gate_links_resolve_once_in_display_order_and_lock_only_the_doors() {
+    let mut world = crate::World::new();
+    let links = [(); 5].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+    let [gate, second, fourth, carrier, tail] = links.map(|(_, handle)| handle);
+    assert_eq!(gate_parts(&world, gate), [0, 0, gate, 0, gate]);
+    for pair in links.windows(2) {
+        world.units_mut().get_mut(pair[0].0).unwrap().complex.mNextPart = Some(pair[1].0);
+        world.units_mut().get_mut(pair[1].0).unwrap().complex.mPreviousPart = Some(pair[0].0);
+    }
+    assert_eq!(gate_parts(&world, gate), [carrier, second, gate, fourth, tail]);
+    set_gate_lock(&mut world, gate, true);
+    assert_eq!(links.map(|(id, _)| world.units().get(id).unwrap().complex.mIsLocked), [true, true, true, false, false]);
+    world.units_mut().remove(links[1].0).unwrap();
+    assert_eq!(gate_parts(&world, gate), [0, 0, gate, 0, gate]);
+    set_gate_lock(&mut world, gate, false);
+    assert!(!world.units().get(links[0].0).unwrap().complex.mIsLocked);
 }

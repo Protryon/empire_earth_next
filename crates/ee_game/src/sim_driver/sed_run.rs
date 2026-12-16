@@ -52,7 +52,7 @@ pub fn done_step(rounds: i64) -> Option<i64> {
 
 #[cfg(not(test))]
 fn pin(time: i64) {
-    ee_base::time::ee_time_pin(time);
+    ee_base::time::pin_time(time);
 }
 #[cfg(test)]
 fn pin(_: i64) {}

@@ -11,15 +11,11 @@ macro_rules! query_reads {
     (stored { $($key:ident $method:ident ($($arg:ident:$arg_ty:ident),*) -> $ret:ident |$world:ident| $select:expr;)* }
      direct { $($direct_key:ident $direct:ident ($($d:ident:$dt:ident),*) -> $out:ident;)* }) => {
         pub trait QueryReads {
-            fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32);
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret;)*
             $(fn $direct(&mut self,$($d:$dt),*)->$out;)*
         }
 
         impl<H:QueryHost> QueryReads for Stored<'_,H> {
-            fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32) {
-                self.host.lead_speeds(attacker, target)
-            }
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 self.read_records(|$world| $select).unwrap_or_else(||self.host.$method($($arg),*))
             })*
@@ -29,9 +25,6 @@ macro_rules! query_reads {
         }
 
         impl QueryReads for EeCombatWorldHost<'_> {
-            fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32) {
-                self.query.lead_speeds(attacker, target)
-            }
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 self.query.$method($($arg),*)
             })*
@@ -42,9 +35,6 @@ macro_rules! query_reads {
 
         #[cfg(not(test))]
         impl QueryReads for EeCombatQueryHost<'_> {
-            fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32) {
-                live::lead_speeds(self, attacker, target)
-            }
             // The live host has no record of its own for a missing store object.
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 let _=($($arg,)*);
@@ -55,16 +45,10 @@ macro_rules! query_reads {
 
         #[cfg(test)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        pub(crate) enum Field { MaxVelocity, $($key,)* $($direct_key,)* }
+        pub(crate) enum Field { $($key,)* $($direct_key,)* }
 
         #[cfg(test)]
         impl<T:FixtureReads> QueryReads for T {
-            fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32) {
-                (
-                    f32::from_bits(self.sample(Field::MaxVelocity, attacker, 0)),
-                    f32::from_bits(self.sample(Field::MaxVelocity, target, 0)),
-                )
-            }
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 fixture_value!($ret,self.sample(Field::$key, fixture_object!($($arg),*), fixture_arg!($($arg:$arg_ty),*)))
             })*
@@ -200,12 +184,10 @@ query_reads! {
         Ammunition ammunition(object:u64) -> u32;
         TurretParts turret_parts(object:u64) -> u32;
         HighTechTools high_tech_tools(object:u64) -> bool;
-        SparksEffect sparks_effect(object:u64) -> bool;
         ResourceType resource_type(object:u64) -> u32;
         InnerSphere inner_sphere(object:u64) -> f32;
         ShootsHigh shoots_high(object:u64) -> bool;
         Tower is_tower(object:u64) -> bool;
-        Waypoints waypoint_count(object:u64) -> u32;
     }
 }
 
@@ -490,14 +472,6 @@ mod live {
         inspect(h, |world| crate::units::host_fwd::high_tech_tools(world, object))
     }
 
-    pub(super) fn sparks_effect(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |w| {
-            UnitView::from_world_handle(w, object)
-                .and_then(|u| u.class_in(w))
-                .is_some_and(|k| !k.links().mImpactSparksEffect.is_null())
-        })
-    }
-
     pub(super) fn resource_type(h: &Host<'_>, object: u64) -> u32 {
         inspect(h, |w| super::class_value(w, object, false, |u, _| u.resource_type() as u32)).unwrap_or_default()
     }
@@ -514,24 +488,5 @@ mod live {
 
     pub(super) fn is_tower(h: &Host<'_>, object: u64) -> bool {
         inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mIsTower)).unwrap_or_default()
-    }
-
-    pub(super) fn waypoint_count(h: &Host<'_>, object: u64) -> u32 {
-        if h.ctx.is_none() {
-            return 0;
-        }
-        read_unit_for(h.owner, object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
-    }
-
-    pub(super) fn lead_speeds(h: &Host<'_>, attacker: u64, target: u64) -> (f32, f32) {
-        inspect(h, |world| {
-            let speed = |handle| {
-                world
-                    .units()
-                    .get_by_handle(handle)
-                    .map_or(0., |unit| crate::units::pm_flight::rates_in(world, unit).linear.max)
-            };
-            (speed(attacker), speed(target))
-        })
     }
 }

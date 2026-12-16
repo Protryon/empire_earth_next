@@ -2,11 +2,11 @@
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 75. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 83. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 ## Intended boundary
 
-Given the same initial state and ordered inputs, two independent `ee_sim` worlds should produce the same gameplay state and ordered events after each tick. A standalone runner should be able to drive either world without installing `ee_game`, a renderer or a process-wide service. This is the target. The current game still depends on registration.
+Given the same initial state and ordered inputs, two independent `ee_sim` worlds should produce the same gameplay state and ordered events after each tick. A standalone runner should be able to drive either world without installing `ee_game`, a renderer or a process-wide service. This is the target. The current game still supplies published records, an output sink and the outer simulation loop.
 
 | Concern | Game or standalone runner | Simulation |
 | --- | --- | --- |
@@ -21,40 +21,49 @@ Keep a decision in the simulation when it affects a future gameplay tick. Move d
 
 Keep renderer reads short while separating gameplay decisions from presentation. Measure lock wait times and identify the fields each render pass needs before choosing the snapshot layout. The proposed next step is to publish an immutable subset at a completed tick, keyed by stable IDs. Keep interpolation and frame pacing in the renderer. A skipped or delayed frame must leave the next simulation tick unchanged. Compare state and events with rendering disabled and with frames consumed at different rates. This snapshot path is planned work.
 
-## Immediate answers in round 75
+## Immediate answers in round 76
 
-Six production sites read a reply immediately after a World edit. These
-are source locations, independent of invocation counts. A plain WorldStore
-queues requests. Consuming its queue later cannot change a return value the
-simulation already used. A connected store delivers outputs after releasing
-the World borrow, so a synchronous answer can affect that same operation.
+All six immediate reply reads identified in round 75 have been removed.
+This count covers explicit reply slots in the output path. It does not
+count the effects of a game callback that reenters the simulation.
 
-| Request | Read site in ee_sim | No immediate answer |
-| --- | --- | --- |
-| AI submission | [llm.rs](../../crates/ee_sim/src/ai/llm.rs) | Clear the matching in-flight request and return zero |
-| Create a retained effect | [create_effect](../../crates/ee_sim/src/world/effects.rs) | Return EFFECT_NOT_MADE and no handle |
-| Graphic media | [GraphicRow::load_media](../../crates/ee_sim/src/geom/graphic_store.rs) | Return 9 for load or 0 for unload |
-| Sound media | [Sounds::try_load](../../crates/ee_sim/src/units/audio.rs) | Return None, with 9 or 0 in load_media |
-| Referenced sound | [Sounds::referenced](../../crates/ee_sim/src/units/audio.rs) | Return no voice |
-| Voice state | [property](../../crates/ee_sim/src/units/audio.rs) | Return no property value |
+| Former reply | Current contract |
+| --- | --- |
+| [AI submission](../../crates/ee_sim/src/ai/llm.rs) | Session availability gates submission. The host supplies an answer or cancellation on an AI turn. |
+| [Retained effect](../../crates/ee_sim/src/world/effects.rs) | Admission and handle reservation precede presentation. |
+| [Graphic media](../../crates/ee_sim/src/geom/graphic_store.rs) | Queue media changes. For a saved model, the host supplies the frame count or failure explicitly. |
+| [Sound media](../../crates/ee_sim/src/units/upgrade_media.rs) | Queue media changes. Apply a load failure to its originating upgrade slot only. |
+| [Referenced sound](../../crates/ee_sim/src/units/audio.rs) | The simulation assigns a logical voice ID and tracks holders. |
+| [Voice state](../../crates/ee_sim/src/units/audio.rs) | Read sample identity and looping intent from the session. The game tracks actual playback. |
 
-For a replay, distinguish an unanswered request from a returned failure.
-Record creation and cancellation order and remap session-local handles.
-Match AI submissions by request ID and keep credentials out of traces.
-The eventual AI reply is a separate input. This inventory excludes other
-ways the game can affect execution, including effect step scheduling, content
-loading, frame access and the backing records used by contagion sessions.
+The [Age of AI settings](../../data/ai/ageofai/settings.lua) disable the
+language model by default. Its Lua code supports dialogue and optional
+gameplay decisions. A live HTTP response and its arrival time are external
+inputs. Keep this option off for independent lockstep peers unless the
+same replies and delivery ticks are distributed to all participants.
+Match submissions by request ID and keep credentials out of traces.
+
+Record activation and cancellation order and remap session-local handles.
+Presentation still consumes effect IDs, and the game still schedules steps.
+The simulation computes particle and tracer motion, smoke generation,
+damage child scheduling, emitter bursts and energy wall scans. A headless
+driver still needs the same terrain, timing and random inputs. The renderer
+retains the backing records and applies events. The shared
+physics step takes daylight, wind yaw and the next enabled storm deadline.
+The game still advances the storm manager when the deadline is due.
+Trace both when comparing a standalone run. Asset loading, frame access and
+the backing records used by contagion sessions are further inputs to audit.
 
 ## Changes in round 53
 
 - The game loads Lua modules when setting up the session. The configured override directory takes priority over stock modules. The module root can be a link. Nested links and Windows junctions are skipped. Restart the session to pick up edits.
-- Live orders and capture sweeps carry the simulation owner. Their unit views preserve the legacy saved-ID fallback. Scenario effects also receive the owner for placement and active-unit updates. Other operations inside these paths still use global lookups.
+- Live orders and capture sweeps carry the simulation owner. Their unit views preserve the legacy saved-ID fallback. Scenario effects also receive the owner for placement and active-unit updates. Some operations still use the owner to resolve the session and its published records.
 - The game handles log files, stderr and media wait policy. Standalone media waits yield to the scheduler.
 
 ## Changes in round 52
 
 - `ee_game` resolves random-map scripts by name, including nested includes, and reads Age of AI options. A generation caches each first lookup, including missing files, across retries. The parser accepts supplied bytes. Replays must pin the contents of all requested names.
-- The caller supplies a writer to `Recording::attach`. Tests capture into memory. Unit store, step and group sweep mismatches return `Divergence`. EE-SIM flushes its recording and exits with code 3. An embedding application can choose its own policy.
+- The caller supplies a writer to `Recording::attach`. Tests capture into memory. Unit store, step and group sweep mismatches return `Divergence`. EE-SIM flushes its recording and exits with code 3. An embedding application can choose its own policy. Check the result of `Recording::flush` for an earlier failed write. EE-SIM reports exit status 2 on trace or capture write failure when gameplay otherwise succeeded.
 - Two fatal aborts remain for unprotected Lua errors and corrupted placement chains. These require separate recovery analysis. The exit-call counter only covers `process::exit`.
 - The next boundaries to separate include renderer answers that influence later updates, synchronous game dispatch, and live game data read via published addresses. Use the same input stream with two interleaved worlds and compare ordered output and future ticks after save/load. A clean source scan alone cannot prove determinism.
 
@@ -69,6 +78,13 @@ loading, frame access and the backing records used by contagion sessions.
 The game signals shutdown on its own session before running the teardown callbacks. A second World can keep running. Production code no longer polls the process shutdown flag or asks whether the game is installed. The census checks these calls and direct wall-clock reads separately from mutable storage. It cannot identify every indirect call through other crates.
 
 ## Replay boundaries
+
+Unit timers take elapsed time from the session clock even when the driver
+has no game records. Install prepared unit scripts in the same World and
+queue activation changes before the intended tick. Keep the active IDs in
+order across reload. The physics replay checks reverse traversal of the
+restored list using the USTM trace. Its checkpoint reconstructs a fixture
+and does not exercise the entire game archive.
 
 - Physics uses the session clock and shared random stream. Map generation and Lua have separate seeded generators. Lua fixes its hash seed and default sort order, and removes `math.random`. Pin script and map contents as well as seeds. Custom Lua comparators using string relations still need locale-independent keys.
 - The game receives AI replies and offers them to the simulation before the next AI turn. Record the request identity, response, and delivery tick. A reply received during a turn cannot change that turn. Keep live LLM transport disabled for deterministic runs unless the harness supplies identical responses at identical ticks. Network latency and reconnect timing are host inputs too. Replay the same ordered commands at the same ticks.

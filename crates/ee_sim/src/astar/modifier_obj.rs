@@ -16,14 +16,13 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::astar::ffi::CView;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
 use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm, Unit};
 use crate::astar::path_search::EeAStarPathGoalRec;
 use crate::astar::pm::EePathSavedGraph;
 use crate::astar::storage::AStarRect;
 use crate::astar::sub_sector_pass::GateCheck;
-use crate::astar::world_view::{self, EeAStarWorldView};
+use crate::astar::world_view::{EeAStarWorldView, SearchView};
 use crate::world::WorldView;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -110,7 +109,6 @@ pub struct EeAStarModifier {
     goal: GoalLink,
     bounded_goal: GoalLink,
     registry: Weak<Handles>,
-    storm_random: Option<Arc<ee_base::random::RandomStream>>,
     pub(crate) kind: Kind,
 }
 
@@ -142,11 +140,8 @@ const TILE_WALL: i32 = 0xd;
 const TILE_GATE: i32 = 0xe;
 
 pub(crate) fn new(owner: &dyn GameWorld, kind: Kind) -> Modifier {
-    let (registry, storm_random) = owner.inspect(|world| {
-        (world.path_modifiers.0.clone(), matches!(kind, Kind::Storm(_)).then(|| world.shared.random.clone()))
-    });
+    let registry = owner.inspect(|world| world.path_modifiers.0.clone());
     let m = Arc::new(EeAStarModifier {
-        storm_random,
         goal: Mutex::new(None),
         bounded_goal: Mutex::new(None),
         registry: Arc::downgrade(&registry),
@@ -208,32 +203,24 @@ pub(crate) fn new_for_machine(
     Some(m)
 }
 
-/// One tile query owns its modifier and snapshots the current map handle alongside the
-/// tile. Neither the registry nor the World remains borrowed across modifier callbacks.
+/// A modifier and its quiet terrain queries share the expansion's world.
+/// The registry lock is released before evaluating the modifier.
 pub(super) struct TileModifier<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    world: &'a crate::World,
     modifier: Modifier,
     map: u64,
 }
 
 impl<'a> TileModifier<'a> {
-    pub(super) fn resolve(
-        owner: &'a dyn crate::world::game_hooks::GameWorld,
-        world: &crate::World,
-        handle: *const c_void,
-    ) -> Option<Self> {
+    pub(super) fn resolve(world: &'a crate::World, handle: *const c_void) -> Option<Self> {
         let modifier = lookup_in(world, handle as u64)?;
         let map = world.map().map_or(0, |map| map.as_handle());
-        Some(Self { owner, modifier, map })
+        Some(Self { world, modifier, map })
     }
 
-    fn with_view<R>(&self, f: impl FnOnce(&mut CView<'_>) -> R) -> R {
-        let cb = world_view::world_view_callbacks(EeAStarWorldView {
-            map: self.map,
-            storm_random: self.modifier.storm_random.clone(),
-            ..Default::default()
-        });
-        f(&mut CView { callbacks: &cb, owner: self.owner })
+    fn with_view<R>(&self, f: impl FnOnce(&mut SearchView<'_>) -> R) -> R {
+        let view = EeAStarWorldView { map: self.map, ..Default::default() };
+        f(&mut view.bind(self.world))
     }
 }
 
@@ -364,8 +351,7 @@ impl EeAStarModifier {
 
 // ---- the route planners (the graph searches: graph_search.rs)
 
-/// Read both sub-sectors and their parents together. Storm hill queries
-/// still run after the area records have been released.
+/// Resolve both sub-sectors and their parents against the graph run's world.
 struct SectorStep {
     other: bool,
     straight: bool,
@@ -446,37 +432,35 @@ pub(super) fn has_passable_link(
 
 /// Resolve the destination, gate and link endpoints in one read. No path-manager callbacks run here.
 fn planner_can_enter(
-    owner: &dyn GameWorld,
+    world: &crate::World,
     goal: &EeAStarGraphGoalRec,
     sector: u64,
     from: u64,
     check: GateCheck,
     player: Option<crate::ids::PlayerId>,
 ) -> bool {
-    owner.inspect(|world| {
-        let areas = world.areas();
-        let Some(dest) = areas.sub_object(sector) else { return false };
-        let kind = dest.rec.kind;
-        let pass = goal.path_flags.get(kind as usize).copied().unwrap_or(false)
-            || (kind == TILE_GATE && check.allows(world, dest, player));
-        pass && (from == 0
-            || dest.rec.lists.links.is_empty()
-            || has_passable_link(areas, &goal.path_flags, &dest.rec, from))
-    })
+    let areas = world.areas();
+    let Some(dest) = areas.sub_object(sector) else { return false };
+    let kind = dest.rec.kind;
+    let pass = goal.path_flags.get(kind as usize).copied().unwrap_or(false)
+        || (kind == TILE_GATE && check.allows(world, dest, player));
+    pass && (from == 0
+        || dest.rec.lists.links.is_empty()
+        || has_passable_link(areas, &goal.path_flags, &dest.rec, from))
 }
 
 impl Kind {
     /// The route planner's `CanEnter(sector, from)` (slot +0x08).
     pub(crate) fn graph_can_enter(
         &self,
-        owner: &dyn GameWorld,
+        world: &crate::World,
         goal: &EeAStarGraphGoalRec,
         sector: u64,
         from: u64,
     ) -> bool {
         match *self {
             Kind::EnemyAvoidance(i) => planner_can_enter(
-                owner,
+                world,
                 goal,
                 sector,
                 from,
@@ -484,7 +468,7 @@ impl Kind {
                 crate::ids::PlayerId::from_index(i.player as usize),
             ),
             Kind::WallPlanner(i) => planner_can_enter(
-                owner,
+                world,
                 goal,
                 sector,
                 from,
@@ -497,35 +481,33 @@ impl Kind {
     }
 
     /// The route planner's `GetCost(parent, to)` (slot +0x04; `from` the parent node's sub sector).
-    pub(crate) fn graph_cost(&self, owner: &dyn GameWorld, from: u64, to: u64) -> i32 {
-        owner.inspect(|world| {
-            let step = || SectorStep::read(world.areas(), from, to);
-            match *self {
-                Kind::EnemyAvoidance(i) => {
-                    // The influence table and diplomacy records are plain layout
-                    // reads. Evaluate them against the step's own sector snapshot.
-                    let route = step();
-                    let Some(view) = WorldView::from_world(world) else { return route.cost() };
-                    let Some((table, size)) = view.influence_table() else { return route.cost() };
-                    route.avoidance_cost(&view, table, size, i.player)
-                }
-                Kind::WallPlanner(_) => step().cost(),
-                Kind::StormRain | Kind::StormSnow => {
-                    let snow = *self == Kind::StormSnow;
-                    let SectorStep { other, straight, kind, location: loc } = step();
-                    let hill = snow
-                        && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
-                        && view_hill_at(world, loc.x as i32, loc.y as i32) != 0;
-                    let cost = if snow {
-                        crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
-                    } else {
-                        crate::app::storm::rain_cost(other, straight, kind)
-                    };
-                    cost as i32
-                }
-                _ => 1,
+    pub(crate) fn graph_cost(&self, world: &crate::World, from: u64, to: u64) -> i32 {
+        let step = || SectorStep::read(world.areas(), from, to);
+        match *self {
+            Kind::EnemyAvoidance(i) => {
+                // The influence table and diplomacy records are plain layout
+                // reads. Evaluate them against the step's own sector snapshot.
+                let route = step();
+                let Some(view) = WorldView::from_world(world) else { return route.cost() };
+                let Some((table, size)) = view.influence_table() else { return route.cost() };
+                route.avoidance_cost(&view, table, size, i.player)
             }
-        })
+            Kind::WallPlanner(_) => step().cost(),
+            Kind::StormRain | Kind::StormSnow => {
+                let snow = *self == Kind::StormSnow;
+                let SectorStep { other, straight, kind, location: loc } = step();
+                let hill = snow
+                    && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
+                    && view_hill_at(world, loc.x as i32, loc.y as i32) != 0;
+                let cost = if snow {
+                    crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
+                } else {
+                    crate::app::storm::rain_cost(other, straight, kind)
+                };
+                cost as i32
+            }
+            _ => 1,
+        }
     }
 
     /// The route planner's kind in a saved game, with an influence planner's members into `out`; none for a kind

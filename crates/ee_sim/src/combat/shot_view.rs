@@ -337,8 +337,7 @@ impl Shot<'_> {
         crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, self.unit);
     }
     pub(super) fn water_plane(&self) {
-        let mut m =
-            self.inspect(|w| UnitView::from_world_handle(w, self.unit).map_or([[0.0; 4]; 4], |u| u.transform_in(w)));
+        let mut m = self.inspect(|w| crate::combat::cg_view::location_in(w, self.unit));
         m[2][3] = 0.;
         crate::combat::cg_view::cg_set_transformation(
             self.owner,

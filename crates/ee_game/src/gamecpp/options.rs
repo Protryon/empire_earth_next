@@ -22,9 +22,6 @@ use ee_sim::units::save_prim::{Primitive, SaveIo};
 
 /// `kLoadTypeCount` (ee/EEGameOptions.h).
 const LOAD_TYPES: u32 = 6;
-/// The constructors' assertion: the file and the expression (ESVERIFY_AT's).
-const OPTIONS_CPP: &std::ffi::CStr = c"C:\\EEX\\Empire Earth\\Empire Earth\\EEGameOptions.cpp";
-const LOCK_EXPRESSION: &std::ffi::CStr = c"TSScheduler::CreateReadWriteLock(this->mLock) == keseOK";
 
 /// The option strings by index (`EE_APP_OPTIONS_CAMPAIGN`, `_SCENARIO`, `_MAP_NAME`).
 const STRINGS: [usize; 3] = [gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_NAME];
@@ -116,17 +113,10 @@ fn slot_copy(o: P, src: P, i: u32) {
     wstr::assign_from(gobj::opt_slot_name(o, i), gobj::opt_slot_name(src, i));
 }
 
-/// The lock (`TSScheduler::CreateReadWriteLock`: ee_base's Thread System, asserted at the constructor's line) and
-/// the defaults' plain members.
-fn construct(epochs: i32, o: P, line: u32) {
-    match ee_base::ts::EeTsLock::create(&ee_base::ts::PlatHost) {
-        Ok(lock) => {
-            *super::records::at_head_mut::<*mut ee_base::ts::EeTsLock>(o, gobj::OPT_LOCK) = Box::into_raw(lock);
-        }
-        Err(_) => {
-            ee_base::error::verify_bytes(OPTIONS_CPP.to_bytes(), line, LOCK_EXPRESSION.to_bytes());
-        }
-    }
+/// The lock and the defaults' plain members.
+fn construct(epochs: i32, o: P) {
+    *super::records::at_head_mut::<*mut ee_base::ts::ReadWriteLock>(o, gobj::OPT_LOCK) =
+        Box::into_raw(Box::new(ee_base::ts::ReadWriteLock::new()));
     *fields(o) = constructed_fields(epochs);
 }
 
@@ -144,19 +134,19 @@ fn clear_strings_and_slots(o: P) {
 /// win) with sixteen empty slots.
 pub fn ee_gamecpp_options_init(epochs: i32, options: *mut c_void) {
     let o = options as P;
-    construct(epochs, o, 304);
+    construct(epochs, o);
     clear_strings_and_slots(o);
 }
 
 /// The options' twenty strings (the sixteen slots' names, then the four names), in member order.
-fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::EeUWideStringObj> {
+fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::UWideString> {
     (0..EE_APP_OPTIONS_SLOTS)
         .map(move |i| gobj::opt_slot_name(o, i))
         .chain(
             [gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_TYPE, gobj::OPT_MAP_NAME]
                 .map(|off| o + off),
         )
-        .map(|a| a as *mut ee_base::ustring::EeUWideStringObj)
+        .map(|a| a as *mut ee_base::ustring::UWideString)
 }
 
 /// `EEGameOptions()` over zeroed memory Rust allocated (player/tech round 13: the save header's options): the
@@ -165,7 +155,7 @@ fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::Ee
 pub(crate) fn construct_in_place(o: P) {
     for s in strings_of(o) {
         // SAFETY: the zeroed member of the caller's options
-        *super::records::at_head_mut(s as usize, 0) = ee_base::ustring::EeUWideStringObj::new();
+        *super::records::at_head_mut(s as usize, 0) = ee_base::ustring::UWideString::new();
     }
     ee_gamecpp_options_init(
         ee_sim::tech::tech_ids::epoch_count_in(super::records::user_interface().owner),
@@ -175,9 +165,9 @@ pub(crate) fn construct_in_place(o: P) {
 
 /// `~EEGameOptions()` of options [`construct_in_place`] made: the lock freed, then the strings in reverse order.
 pub(crate) fn destruct_in_place(o: P) {
-    let lock = *super::records::at_head_mut::<*mut ee_base::ts::EeTsLock>(o, gobj::OPT_LOCK);
+    let lock = *super::records::at_head_mut::<*mut ee_base::ts::ReadWriteLock>(o, gobj::OPT_LOCK);
     if !lock.is_null() {
-        super::take_boxed::<ee_base::ts::EeTsLock>(lock as P).destroy(&ee_base::ts::PlatHost);
+        drop(super::take_boxed::<ee_base::ts::ReadWriteLock>(lock as P));
     }
     for s in strings_of(o).rev() {
         super::wstr::free_wide(super::records::ref_mut(s));
@@ -192,7 +182,7 @@ pub fn ee_gamecpp_options_copy(
     other: *const c_void,
 ) {
     let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
-    construct(epochs, options as P, 349);
+    construct(epochs, options as P);
     assign(options, other, &crate::screens::ui_objects::map_generators(), &limits(epochs, false));
 }
 
@@ -261,10 +251,8 @@ pub(super) fn set_defaults(
     let lobby = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
     let l = limits(ee_sim::tech::tech_ids::epoch_count_in(owner), false);
     assign(options, lobby as *const c_void, catalog, &l);
-    let settings = gobj::prefs() + gobj::PREFS_SETTINGS;
-    // SAFETY: gGamePreferences.mSettings' plain members (gDifficultyLevel is its computer players' level)
-    let difficulty = super::records::at_head_mut::<crate::app::settings::EeAppSettingsFields>(settings as P, 0)
-        .mComputerPlayerDifficultyLevel;
+    // gDifficultyLevel: the settings' computer players' level
+    let difficulty = gobj::with_settings(|s| s.mComputerPlayerDifficultyLevel);
     game_options::set_defaults(fields(o), &l, difficulty as u32);
     first_generator(o, catalog);
     for op in STRINGS {
@@ -330,11 +318,11 @@ impl OptionsFile {
 impl SaveHost for OptionsFile {
     fn load_text(&mut self, text: Text) -> i32 {
         let Some(name) = self.text(text) else { return ee_base::fs::status::FAILED };
-        wstr::load(name, &mut ee_base::fs::CppFile(self.file as *mut c_void))
+        wstr::load(name, &mut unsafe { ee_base::fs::CppFile::from_raw(self.file as *mut c_void) })
     }
     fn save_text(&mut self, text: Text) -> i32 {
         let Some(name) = self.text(text) else { return ee_base::fs::status::FAILED };
-        wstr::save(name, &mut ee_base::fs::CppFile(self.file as *mut c_void))
+        wstr::save(name, &mut unsafe { ee_base::fs::CppFile::from_raw(self.file as *mut c_void) })
     }
     fn variant_known(&mut self, index: u32) -> bool {
         !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, index as usize).is_null()

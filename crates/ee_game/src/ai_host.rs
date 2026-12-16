@@ -17,6 +17,7 @@ pub(crate) fn inputs() -> ee_sim::ai::Inputs {
     let read = |name: &str| std::env::var(name).ok();
     let flag = |name: &str| read(name).is_some_and(|v| v.starts_with('1'));
     ee_sim::ai::Inputs {
+        llm_available: ee_net::llm::available(),
         scripts: read("EE_AI_NEXT_SCRIPT")
             .filter(|v| !v.is_empty())
             .map_or_else(Vec::new, |v| v.split([',', '/']).map(str::to_owned).collect()),
@@ -88,7 +89,7 @@ pub(crate) struct LlmInbox {
 
 impl LlmInbox {
     #[cfg(not(test))]
-    pub(crate) fn dispatch(&self, request: ee_sim::ai::llm::LlmRequest) -> bool {
+    pub(crate) fn dispatch(&self, request: ee_sim::ai::llm::LlmRequest) {
         let post = ee_net::llm::LlmPostRequest {
             url: request.url,
             api_key: request.api_key,
@@ -96,13 +97,12 @@ impl LlmInbox {
             timeout: std::time::Duration::from_secs(request.timeout_s),
         };
         let (send, receive) = mpsc::channel();
-        if !ee_net::llm::dispatch_on_active_runtime(post, move |answer| {
-            let _ = send.send(answer);
-        }) {
-            return false;
-        }
+        // Keep the receiver even on immediate failure. Dropping the sender
+        // delivers the same next-turn cancellation as an aborted network task.
         *self.pending.lock().unwrap() = Some((request.id, receive));
-        true
+        ee_net::llm::dispatch_on_active_runtime(post, move |answer| {
+            let _ = send.send(answer);
+        });
     }
 
     pub(crate) fn take_response(&self) -> Option<LlmResponse> {

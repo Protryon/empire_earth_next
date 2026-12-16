@@ -212,7 +212,7 @@ A class's plain fields become a `#[repr(C)]` Rust record, which cbindgen emits i
 (`include/rust/<crate>/records.h`). The C++ class inherits or embeds it.
 - C++ keeps direct field access; Rust gets typed fields. **No accessor functions.**
 - The recipe is in [progress/headers.md](progress/headers.md), "How to add a record".
-- Record offsets inside C++ classes are checked at start-up (`ee_base/record_head.rs`, `world/heads.rs`).
+- Record offsets inside a simulation object are the `offset_of!` of its `#[repr(C)]` head (`ee_sim/src/world/heads.rs`).
 - Find candidates with `python -I tools/port/records_census/census.py`. It writes `build/records_census/census.json`:
   host field cases and field-only bridges, by file, whose field already lives in a record.
 - After the fields go, the containers (vectors, deques, ULists) become Rust-owned, behind handles.

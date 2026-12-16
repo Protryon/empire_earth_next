@@ -1,14 +1,13 @@
 //! Short-lived record borrows for combat, with owned effect requests sent after reads finish.
-#[cfg(not(test))]
+use super::world::Obstruction;
 use crate::world::effects::{EffectPlace, EffectRequest};
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
-#[cfg(not(test))]
 use ee_base::math::types::Ge3DPoint;
 
 /// Resolves a unit handle to its typed [`crate::ids::UnitId`] against `w`.
 pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
-    crate::scenario::world_views::unit_id_in(w, handle)
+    w.units().id_of_handle(handle)
 }
 
 /// Resolve a unit's current upgrade in the same world, including after a class change.
@@ -22,7 +21,7 @@ pub(crate) fn read_unit_for<R>(
     handle: u64,
     f: impl FnOnce(&crate::world::Unit) -> R,
 ) -> Option<R> {
-    owner.inspect(|w| unit_id_in(w, handle).and_then(|id| w.units().get(id)).map(f))
+    owner.inspect(|w| w.units().get_by_handle(handle).map(f))
 }
 
 pub(crate) fn write_unit_for<R>(
@@ -30,16 +29,7 @@ pub(crate) fn write_unit_for<R>(
     handle: u64,
     f: impl FnOnce(&mut crate::world::Unit) -> R,
 ) -> Option<R> {
-    owner.update(|w| unit_id_in(w, handle).and_then(|id| w.units_mut().get_mut(id)).map(f))
-}
-
-#[cfg(not(test))]
-pub(crate) fn read_class_for<R>(
-    owner: &dyn GameWorld,
-    handle: u64,
-    f: impl FnOnce(&crate::world::UnitClass) -> R,
-) -> Option<R> {
-    owner.inspect(|w| w.unit_classes().by_handle(handle).map(f))
+    owner.update(|w| w.units_mut().get_by_handle_mut(handle).map(f))
 }
 
 pub(crate) fn read_player_for<R>(
@@ -57,13 +47,11 @@ pub(crate) fn read_player_for<R>(
 #[cfg(not(test))]
 const XA_APPLY_HIT: u32 = 3;
 #[cfg(not(test))]
-pub(super) fn last_attacker(owner: &dyn GameWorld, unit: u64) -> u64 {
-    owner.inspect(|w| {
-        UnitView::from_world_handle(w, unit)
-            .and_then(|u| u.last_attacker_id())
-            .and_then(|id| w.units().handle_of(id))
-            .unwrap_or(0)
-    })
+pub(super) fn last_attacker(w: &crate::World, unit: u64) -> u64 {
+    UnitView::from_world_handle(w, unit)
+        .and_then(|u| u.last_attacker_id())
+        .and_then(|id| w.units().handle_of(id))
+        .unwrap_or(0)
 }
 #[cfg(not(test))]
 pub(super) fn release_attacker(owner: &dyn GameWorld, unit: u64) {
@@ -152,61 +140,123 @@ impl AreaSnapshot {
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn unit_sparks(owner: &dyn GameWorld, unit: u64) {
-    const CLASS_EFFECT_IMPACT_SPARKS: usize = 9;
-    let Some(graphic_effect) = owner.inspect(|w| {
-        Some(UnitView::from_world_handle(w, unit)?.class_in(w)?.effect_handle(CLASS_EFFECT_IMPACT_SPARKS))
-    }) else {
-        return;
-    };
-    crate::units::host_fwd::emit_unit_effect(owner, unit, graphic_effect, false);
+fn at_unit(world: &mut crate::World, unit: u64, graphic_effect: u64) {
+    let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+    world.emit_effect(EffectRequest { graphic_effect, place });
 }
 
-#[cfg(not(test))]
-pub(super) fn terrain_sparks(owner: &dyn GameWorld, [x, y]: [i32; 2]) {
-    const GRAPHIC_EFFECT_IMPACT_SPARKS: u32 = 0xf;
-    let Some((height, graphic_effect)) = owner.inspect(|w| {
-        let height = w.map()?.tile(i64::from(x), i64::from(y))?.height();
-        Some((height, w.shared.graphic_effects.get(GRAPHIC_EFFECT_IMPACT_SPARKS) as u64))
-    }) else {
-        return;
-    };
-    let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: height };
-    owner.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
-}
-
-#[cfg(not(test))]
-pub(super) fn special_effect(owner: &dyn GameWorld, class: u64, from: u64, to: u64) {
-    const CLASS_EFFECT_SPECIAL_ATTACK: usize = 18;
-    let Some(graphic_effect) = read_class_for(owner, class, |c| c.effect_handle(CLASS_EFFECT_SPECIAL_ATTACK)) else {
-        return;
-    };
-    owner.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from, to } });
-}
-
-#[cfg(not(test))]
-pub(super) fn flash(owner: &dyn GameWorld, class: u64, unit: u64) {
-    const CLASS_EFFECT_MUZZLE_FLASH: usize = 6;
-    let Some(graphic_effect) = read_class_for(owner, class, |c| c.effect_handle(CLASS_EFFECT_MUZZLE_FLASH)) else {
-        return;
-    };
-    crate::units::host_fwd::emit_unit_effect(owner, unit, graphic_effect, false);
-}
-
-#[cfg(not(test))]
-pub(super) fn shot_effect(owner: &dyn GameWorld, class: u64, unit: u64, target: u64, [x, y, z]: [f32; 3]) {
-    const CLASS_EFFECT_SHOT: usize = 20;
-    let Some((graphic_effect, place)) = owner.inspect(|world| {
-        let class = world.unit_classes().by_handle(class);
-        if target == 0 {
-            let effect = class.map_or(0, |c| c.links.mShotEffect.raw() as u64);
-            Some((effect, EffectPlace::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: 0 }))
-        } else {
-            Some((class?.effect_handle(CLASS_EFFECT_SHOT), EffectPlace::BetweenUnits { from: unit, to: target }))
+pub(super) fn impact_sparks(world: &mut crate::World, obstacle: Obstruction) {
+    let [x, y] = match obstacle {
+        Obstruction::Unit(unit) => {
+            let Some(class) = UnitView::from_world_handle(world, unit).and_then(|u| u.class_in(world)) else { return };
+            let effect = class.links().mImpactSparksEffect;
+            if !effect.is_null() {
+                at_unit(world, unit, effect.raw() as u64);
+            }
+            return;
         }
-    }) else {
+        Obstruction::Terrain(tile) => tile,
+    };
+    const GRAPHIC_EFFECT_IMPACT_SPARKS: u32 = 0xf;
+    let Some(tile) = world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))) else { return };
+    let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: tile.height() };
+    let graphic_effect = world.shared.graphic_effects.get(GRAPHIC_EFFECT_IMPACT_SPARKS) as u64;
+    world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+}
+
+pub(super) fn special_effect(world: &mut crate::World, class: u64, from: u64, to: u64) {
+    let Some(class) = world.unit_classes().by_handle(class) else { return };
+    let graphic_effect = class.links.mSpecialAttackEffect.raw() as u64;
+    world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from, to } });
+}
+
+pub(super) fn flash(world: &mut crate::World, class: u64, unit: u64) {
+    let Some(class) = world.unit_classes().by_handle(class) else { return };
+    let effect = class.links.mMuzzleFlashEffect.raw() as u64;
+    at_unit(world, unit, effect);
+}
+
+pub(super) fn shot_effect(world: &mut crate::World, class: u64, unit: u64, target: u64, [x, y, z]: [f32; 3]) {
+    let class = world.unit_classes().by_handle(class);
+    let place = if target == 0 {
+        EffectPlace::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: 0 }
+    } else if class.is_some() {
+        EffectPlace::BetweenUnits { from: unit, to: target }
+    } else {
         return;
     };
-    owner.emit_effect(EffectRequest { graphic_effect, place });
+    let graphic_effect = class.map_or(0, |c| c.links.mShotEffect.raw() as u64);
+    world.emit_effect(EffectRequest { graphic_effect, place });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::outputs::Output;
+    use crate::world::unit_class_fields::GraphicEffectHandle;
+
+    fn effect(graphic_effect: u64, place: EffectPlace<'static>) -> Output {
+        Output::Effect { request: EffectRequest { graphic_effect, place }, reserved: None }
+    }
+
+    #[test]
+    fn combat_effects_retain_order_and_the_issuing_worlds_links() {
+        let mut w = crate::World::new();
+        let class_id = crate::ids::ClassId::new(0);
+        w.unit_classes_mut().assign_slots(1);
+        let class = w.unit_classes_mut().alloc_pending();
+        w.unit_classes_mut().set_slot(class_id, class);
+        let links = &mut w.unit_classes_mut().by_handle_mut(class).unwrap().links;
+        links.mImpactSparksEffect = GraphicEffectHandle::from_raw(31);
+        links.mMuzzleFlashEffect = GraphicEffectHandle::from_raw(32);
+        links.mShotEffect = GraphicEffectHandle::from_raw(33);
+        links.mSpecialAttackEffect = GraphicEffectHandle::from_raw(34);
+        let mut shooter = crate::world::Unit::new(true);
+        shooter.rts.mObjectKind.mValue = 2;
+        shooter.unit.mUnitClass = Some(class_id);
+        let (_, unit) = w.units_mut().insert(Box::new(shooter), true);
+        let target = 456;
+        impact_sparks(&mut w, Obstruction::Unit(unit));
+        w.unit_classes_mut().by_handle_mut(class).unwrap().links.mImpactSparksEffect = GraphicEffectHandle::from_raw(0);
+        impact_sparks(&mut w, Obstruction::Unit(unit));
+        flash(&mut w, class, unit);
+        shot_effect(&mut w, class, unit, target, [0.; 3]);
+        special_effect(&mut w, class, unit, target);
+        shot_effect(&mut w, class, unit, 0, [3., 4., 5.]);
+        let at_unit = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+        let between = EffectPlace::BetweenUnits { from: unit, to: target };
+        let at_point = EffectPlace::UnitToPoint { unit, at: Ge3DPoint::new(3., 4., 5.), goal_index: 0 };
+        assert_eq!(
+            w.take_outputs().unwrap(),
+            [effect(31, at_unit), effect(32, at_unit), effect(33, between), effect(34, between), effect(33, at_point)]
+        );
+    }
+
+    #[test]
+    fn terrain_sparks_use_the_center_and_height_of_the_issuing_tile() {
+        let mut w = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (index, _) = map.take_next_tile(7.5).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        w.install_map(map);
+        impact_sparks(&mut w, Obstruction::Terrain([0, 0]));
+        assert_eq!(w.take_outputs().unwrap(), [effect(0, EffectPlace::Placed { at: Ge3DPoint::new(0.5, 0.5, 7.5) })]);
+    }
+
+    #[test]
+    fn only_a_ground_shot_keeps_its_request_without_a_class() {
+        let mut w = crate::World::new();
+        impact_sparks(&mut w, Obstruction::Terrain([0, 0]));
+        impact_sparks(&mut w, Obstruction::Unit(1));
+        flash(&mut w, 0, 1);
+        special_effect(&mut w, 0, 1, 2);
+        shot_effect(&mut w, 0, 1, 2, [0.; 3]);
+        assert!(w.take_outputs().is_none());
+        shot_effect(&mut w, 0, 1, 0, [1., 2., 3.]);
+        let place = EffectPlace::UnitToPoint { unit: 1, at: Ge3DPoint::new(1., 2., 3.), goal_index: 0 };
+        assert_eq!(w.take_outputs().unwrap(), [effect(0, place)]);
+    }
 }

@@ -15,7 +15,6 @@ pub(super) use game::*;
 mod game {
     use super::combine_rings;
     use crate::combat::world::Obstruction;
-    use crate::combat::world_views::read_unit_for;
     use crate::world::game_hooks::GameWorld;
     use crate::world::view::UnitView;
     use ee_base::math::types::Ge3DPoint;
@@ -28,35 +27,28 @@ mod game {
         let blocker = blocker.unwrap_or(0);
         Some(if blocker == 0 { Obstruction::Terrain([x, y]) } else { Obstruction::Unit(blocker) })
     }
-    pub(crate) fn path_start(owner: &dyn GameWorld, unit: u64) -> Ge3DPoint {
-        let [x, y, z] = read_unit_for(owner, unit, |u| u.waypoints.as_deref()?.path_start().map(|(point, _)| point))
-            .flatten()
-            .unwrap_or_default();
-        Ge3DPoint { x, y, z }
-    }
     pub(crate) fn wall_spot(owner: &dyn GameWorld, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         let mut p = [point.x, point.y, point.z];
         let found = crate::units::uu_ffi::wall_spot_in(owner, unit, target, &mut p);
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }
-    pub(crate) fn nearby_allies(owner: &dyn GameWorld, center: [f32; 3], radius: f32) -> Vec<u64> {
+    pub(crate) fn nearby_allies(world: &crate::World, unit: u64, radius: f32) -> Vec<u64> {
         use crate::units::uu_reads;
         let mut out = Vec::new();
-        owner.inspect(|world| {
-            let Some(map) = crate::astar::world_view::published_map(world) else { return };
-            let Some(regions) = map.unit_regions_ref() else { return };
-            let footprint = |handle| {
-                let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
-                let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
-                ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
-            };
-            let keep = |handle| {
-                let pos = UnitView::from_world_handle(world, handle).map_or([0.; 3], |u| u.location_in(world));
-                uu_reads::in_circle(pos, center, radius)
-            };
-            uu_reads::units_in_rectangle(regions, uu_reads::near_rect(center, radius), footprint, keep, &mut out);
-        });
+        let center = UnitView::from_world_handle(world, unit).map_or([0.; 3], |u| u.location_in(world));
+        let Some(map) = crate::astar::world_view::published_map(world) else { return out };
+        let Some(regions) = map.unit_regions_ref() else { return out };
+        let footprint = |handle| {
+            let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
+            let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
+            ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
+        };
+        let keep = |handle| {
+            let pos = UnitView::from_world_handle(world, handle).map_or([0.; 3], |u| u.location_in(world));
+            uu_reads::in_circle(pos, center, radius)
+        };
+        uu_reads::units_in_rectangle(regions, uu_reads::near_rect(center, radius), footprint, keep, &mut out);
         out
     }
     pub(crate) fn firing_ring(
@@ -80,18 +72,14 @@ mod game {
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }
-    pub(crate) fn sees_tile(owner: &dyn GameWorld, player: u64, point: [i32; 2], explored: bool) -> bool {
-        owner.inspect(|world| crate::units::tile_sight::sees_tile_in(world, player, point, explored))
-    }
-    pub(crate) fn hit_position(owner: &dyn GameWorld, target: u64) -> Ge3DPoint {
-        let [x, y, z] = owner
-            .inspect(|w| {
-                let u = UnitView::from_world_handle(w, target)?;
+    pub(crate) fn hit_position(w: &crate::World, target: u64) -> Ge3DPoint {
+        let [x, y, z] = UnitView::from_world_handle(w, target)
+            .map(|u| {
                 if u.is_complex() {
-                    return Some(u.location_in(w));
+                    return u.location_in(w);
                 }
                 let (x, y) = u.tile_xy();
-                Some(crate::units::unit_geom::tile_position(x, y, u.tile_in(w).map_or(0., |t| t.height())))
+                crate::units::unit_geom::tile_position(x, y, u.tile_in(w).map_or(0., |t| t.height()))
             })
             .unwrap_or_default();
         Ge3DPoint { x, y, z }

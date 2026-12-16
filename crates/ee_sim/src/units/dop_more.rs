@@ -63,20 +63,23 @@ impl RecordUpdate for PlaceModel {
     }
 }
 
-fn restore_model_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+/// A complex image cannot be placed until its saved model has been
+/// reloaded. The caller supplies the actual frame count or a load failure.
+#[must_use]
+pub struct ModelRepair {
     dop: u64,
-    index: u32,
-    repair: impl FnOnce() -> bool,
-    load: impl FnOnce(u32) -> Option<GraphicObjectHandle>,
-    frames: impl FnOnce(GraphicObjectHandle) -> u32,
-) -> Option<(bool, i32, i32)> {
-    if !repair() {
-        return None;
+    model: GraphicObjectHandle,
+}
+
+impl ModelRepair {
+    pub fn handle(&self) -> usize {
+        self.model.raw()
     }
-    let model = load(index)?;
-    let last = frames(model).wrapping_sub(1);
-    PlaceModel { model, last }.commit_in(owner, dop)
+
+    fn place(&self, owner: &dyn crate::world::game_hooks::GameWorld, frames: Option<u32>) -> Option<(bool, i32, i32)> {
+        let last = frames?.wrapping_sub(1);
+        PlaceModel { model: self.model, last }.commit_in(owner, self.dop)
+    }
 }
 
 pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u32) -> bool {
@@ -96,28 +99,30 @@ pub(crate) mod game {
         owner: &dyn crate::world::game_hooks::GameWorld,
         dop: u64,
         assets: &crate::world::game_hooks::SharedWorld,
-    ) {
+    ) -> Option<ModelRepair> {
         let mut host = Game::for_owner(owner);
         let saved = TakeImage.commit_in(owner, dop);
-        let Some(index) = saved.model else {
-            dm_dop::repair_pointers(&mut host, dop, saved);
-            return;
-        };
-        let placed = restore_model_in(
-            owner,
-            dop,
-            index,
-            || dm_dop::repair_pointers(&mut host, dop, saved) == 0,
-            |index| {
-                let model = GraphicObjectHandle::from_media_index(&assets.data(), index);
-                (!model.is_null() && assets.object_media(owner, model.raw(), true) == 0).then_some(model)
-            },
-            |model| assets.models.frame(assets.graphics.main(model.raw() as u64), 0).count,
-        );
-        if let Some((airport, x, y)) = placed {
-            dm_body::tiles(&mut host, dop, i64::from(x), i64::from(y), airport, true);
-        } else {
-            dm_body::free(&mut host, dop);
+        let index = saved.model;
+        let repaired = dm_dop::repair_pointers(&mut host, dop, saved) == 0;
+        let index = index?;
+        if repaired {
+            let model = GraphicObjectHandle::from_media_index(&assets.data(), index);
+            if !model.is_null() {
+                return Some(ModelRepair { dop, model });
+            }
+        }
+        dm_body::free(&mut host, dop);
+        None
+    }
+
+    impl ModelRepair {
+        pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, frames: Option<u32>) {
+            let mut host = Game::for_owner(owner);
+            if let Some((airport, x, y)) = self.place(owner, frames) {
+                dm_body::tiles(&mut host, self.dop, i64::from(x), i64::from(y), airport, true);
+            } else {
+                dm_body::free(&mut host, self.dop);
+            }
         }
     }
 

@@ -389,7 +389,7 @@ pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
 /// `gCommunications->GetIsMultiplayerSession()` (false without communications).
 pub(crate) fn cbh_multiplayer() -> bool {
     let n = crate::gamecpp::net::global();
-    n.comms != 0 && n.get(EeNetCommsField::IsMultiplayerSession) != 0
+    n.comms.is_some() && n.get(EeNetCommsField::IsMultiplayerSession) != 0
 }
 
 /// `gCommunications->GetIsMultiplayerSession()` (the civilization files' host).

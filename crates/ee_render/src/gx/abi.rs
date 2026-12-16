@@ -209,7 +209,7 @@ pub type PresentHook = extern "C" fn(*mut c_void, *mut c_void);
 pub const PLAT_FONT_TARGET_PREMULTIPLIED: u32 = 1;
 
 pub use ee_base::plat_ui::window::{
-    PlatNativeWindow as NativeWindow, PLAT_NATIVE_APPKIT, PLAT_NATIVE_WAYLAND, PLAT_NATIVE_WIN32, PLAT_NATIVE_X11,
+    NativeWindow, PLAT_NATIVE_APPKIT, PLAT_NATIVE_WAYLAND, PLAT_NATIVE_WIN32, PLAT_NATIVE_X11,
 };
 
 #[cfg(test)]

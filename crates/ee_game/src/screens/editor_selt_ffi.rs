@@ -66,14 +66,14 @@ fn statement(
             }
             i64::from(present)
         }
-        EE_SCREENS_SELTX_R_FP_IS53 => (fp::ee_util_fp_precision() == FP_PRECISION53) as i64,
+        EE_SCREENS_SELTX_R_FP_IS53 => (fp::precision() == FP_PRECISION53) as i64,
         EE_SCREENS_SELTX_R_FP_SET53 => {
-            fp::ee_util_fp_set_precision(FP_PRECISION53);
+            fp::set_precision(FP_PRECISION53);
             0
         }
-        EE_SCREENS_SELTX_R_FP_ROUNDING => fp::ee_util_fp_rounding() as i64,
+        EE_SCREENS_SELTX_R_FP_ROUNDING => fp::rounding() as i64,
         EE_SCREENS_SELTX_R_FP_ROUND0 => {
-            fp::ee_util_fp_set_rounding(0);
+            fp::set_rounding(0);
             0
         }
         EE_SCREENS_SELTX_RELEASE_EVENT => {
@@ -90,7 +90,7 @@ fn statement(
             !crate::gamecpp::records::g_rts().mMap.is_null() as i64
         }
         EE_SCREENS_SELTX_R_SLEEP => {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
             0
         }
         EE_SCREENS_SELTX_R_EDIT_TEXT => {
@@ -136,7 +136,7 @@ fn statement(
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
             use crate::screens::editor_world::current_manager;
             let _world = WorldWriteIfUnlocked::acquire();
-            let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
+            let spec = unsafe { ee_base::fs::CppFile::from_raw(p[1] as *mut c_void) };
             let file = spec.file_name_bytes();
             let mid = current_manager().expect("live manager");
             ee_sim::scenario::store::with_manager_mut(
@@ -231,7 +231,7 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
         }
         EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
             let _world = WorldWriteIfUnlocked::acquire();
-            let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
+            let spec = unsafe { ee_base::fs::CppFile::from_raw(p[1] as *mut c_void) };
             let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
             return Some(crate::sim_world::WorldScope::with_current(|scope| {
                 ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(

@@ -47,24 +47,12 @@ pub fn is_computer(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> b
 // ---------------------------------------------------------------------------------------------------------------
 // The player's own bodies (EEPlayer's), which a computer player's bodies call too
 
-/// `EEPlayer::AddResource`: the resource raised, the game log's income.
-pub fn own_add_resource(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, index: i32, amount: i32) {
-    owner.update(|world| {
-        crate::units::player::with_player_mut_in(world, crate::units::player::PlayerLookup::SlotOf(p), |pl| {
-            let caps = &mut pl.saved.mResourceCaps;
-            caps[index as usize] = caps[index as usize].wrapping_add(amount);
-            pl.ai_session().shared.log.income(pl, index, amount);
-        })
-    });
-}
-
-/// `EEPlayer::TakeResource`.
-pub fn own_take_resource(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, index: i32, amount: i32) {
-    owner.update(|w| {
-        crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(p), |pl| {
-            let caps = &mut pl.saved.mResourceCaps;
-            caps[index as usize] = caps[index as usize].wrapping_sub(amount);
-        })
+/// The stock belongs to the installed player. A staged handle can have
+/// a kind and AI state before its slot owns any resources.
+pub(super) fn debit_stock(world: &mut crate::World, player: u64, index: i32, amount: i32) {
+    super::player::with_player_mut_in(world, super::player::PlayerLookup::SlotOf(player), |pl| {
+        let stock = &mut pl.saved.mResourceCaps[index as usize];
+        *stock = stock.wrapping_sub(amount);
     });
 }
 
@@ -75,7 +63,7 @@ pub fn own_can_produce(
     order: (i32, i32, i32),
     check: bool,
     wonder: i32,
-    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
+    reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
     #[cfg(not(test))]
     return crate::units::player::refs_of(owner, p)
@@ -148,23 +136,33 @@ pub fn own_units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, p: u64
 // ---------------------------------------------------------------------------------------------------------------
 // The overridden calls: a match on the kind
 
-/// Credit resources and notify the player AI in the same session.
-#[cfg(not(test))]
-pub fn add_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: i32, amount: i32) {
-    if computer_in(owner, player) {
-        cp::add_resource_in(owner, player, (index, amount));
-    } else {
-        own_add_resource(owner, player, index, amount);
+/// Credit installed stock and log income before updating computer-player counters.
+pub(crate) fn add_resource_in(world: &mut crate::World, player: u64, index: i32, amount: i32) {
+    super::player::with_player_mut_in(world, super::player::PlayerLookup::SlotOf(player), |pl| {
+        let stock = &mut pl.saved.mResourceCaps[index as usize];
+        *stock = stock.wrapping_add(amount);
+        pl.ai_session().shared.log.income(pl, index, amount);
+    });
+    #[cfg(not(test))]
+    if let Some(pl) = world.player_by_handle(player).filter(|p| p.is_computer()) {
+        cp::record_income(pl, index, amount);
     }
 }
 
-/// Deduct stock using the player's own resource policy.
-#[cfg(not(test))]
-pub fn take_resource(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, index: i32, amount: i32) {
-    match owner.inspect(|w| kind_of(w, p)) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_take_resource(owner, p, index, amount),
-        _ => own_take_resource(owner, p, index, amount),
+pub fn add_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: i32, amount: i32) {
+    owner.update(|world| add_resource_in(world, player, index, amount));
+}
+
+/// Computer players only pay positive amounts. Human and plain players
+/// also accept negative debits as refunds.
+pub(crate) fn take_resource_in(world: &mut crate::World, player: u64, index: i32, amount: i32) {
+    if amount > 0 || kind_of(world, player) != EeUnitsPlayerKindTag::Computer {
+        debit_stock(world, player, index, amount);
     }
+}
+
+pub fn take_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: i32, amount: i32) {
+    owner.update(|world| take_resource_in(world, player, index, amount));
 }
 
 /// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
@@ -214,9 +212,9 @@ pub fn can_produce(
     tech_cls_cnt: (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
-    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
+    reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
-    if computer_in(owner, p) {
+    if is_computer(owner, p) {
         cp::can_produce_in(owner, p, tech_cls_cnt, check_cost, wonder_mode, reason)
     } else {
         own_can_produce(owner, p, tech_cls_cnt, check_cost, wonder_mode, reason)
@@ -226,7 +224,7 @@ pub fn can_produce(
 /// `UnitPlaced(unit)`.
 #[cfg(not(test))]
 pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64) {
-    if computer_in(owner, p) {
+    if is_computer(owner, p) {
         cp::unit_placed_in(owner, p, unit);
     } else {
         own_unit_placed(owner, p, unit);
@@ -236,7 +234,7 @@ pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit
 /// `UnitTaken(unit, swapped)`.
 #[cfg(not(test))]
 pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64, swapped: bool) {
-    if computer_in(owner, p) {
+    if is_computer(owner, p) {
         cp::unit_taken_in(owner, p, unit, swapped);
     } else {
         own_unit_taken(owner, p, unit, swapped);
@@ -246,7 +244,7 @@ pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit:
 /// `UnitCompleted(unit)`.
 #[cfg(not(test))]
 pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64) {
-    if computer_in(owner, p) {
+    if is_computer(owner, p) {
         cp::unit_completed_in(owner, p, unit);
     } else {
         own_unit_completed(owner, p, unit);
@@ -256,7 +254,7 @@ pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, u
 /// `DamageTaken(attacker, amount, unit)`.
 #[cfg(not(test))]
 pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, attacker: i32, amount: i32, unit: u64) {
-    if computer_in(owner, p) {
+    if is_computer(owner, p) {
         cp::damage_taken_in(owner, p, (attacker, amount), unit);
     } else {
         own_damage_taken(owner, p, attacker, amount);
@@ -266,14 +264,14 @@ pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, att
 /// Tree walks with a session keep epoch notifications in the same world.
 #[cfg(not(test))]
 pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32, loaded: bool) {
-    if computer_in(owner, player) {
+    if is_computer(owner, player) {
         cp::epoch_media_in(owner, player, epoch, loaded);
     }
 }
 
 #[cfg(not(test))]
 pub fn epoch_reached(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32) {
-    if computer_in(owner, player) {
+    if is_computer(owner, player) {
         cp::epoch_reached_in(owner, player, epoch);
     }
 }
@@ -287,22 +285,17 @@ pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64
         .unwrap_or_default()
 }
 
-#[cfg(not(test))]
-pub(super) fn computer_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> bool {
-    owner.inspect(|world| super::player::with_player_in(world, player, |p| p.is_computer())).unwrap_or(false)
-}
-
 /// Resolve the current player again after the flare has been shown.
 #[cfg(not(test))]
 pub fn flare_received(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, from: u64, tile: (i32, i32)) {
-    if computer_in(owner, player) {
+    if is_computer(owner, player) {
         cp::flare_in(owner, player, from, tile);
     }
 }
 
 #[cfg(not(test))]
 pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    if computer_in(owner, player) {
+    if is_computer(owner, player) {
         cp::unit_stranded_in(owner, player, unit);
     }
 }
@@ -312,7 +305,7 @@ pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, pla
 #[cfg(not(test))]
 pub fn units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, swaps: &[[usize; 2]]) {
     let pairs: Vec<_> = swaps.iter().map(|&[old, new]| (old as u64, new as u64)).collect();
-    if computer_in(owner, player) {
+    if is_computer(owner, player) {
         cp::units_swapped_in(owner, player, &pairs);
     } else {
         own_units_swapped(owner, player, &pairs);
@@ -322,7 +315,7 @@ pub fn units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
 /// `PayImprovement(class, improvement)`.
 #[cfg(not(test))]
 pub fn pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, class: u64, improvement: i32) {
-    if computer_in(owner, p) {
+    if is_computer(owner, p) {
         cp::pay_improvement_in(owner, p, class, improvement);
     } else {
         own_pay_improvement(owner, p, class, improvement);
@@ -332,7 +325,7 @@ pub fn pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, 
 /// Pay for a technology through the owning player's economy.
 #[cfg(not(test))]
 pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u64, unit_type: i32, fraction: f32) {
-    if computer_in(owner, player) {
+    if is_computer(owner, player) {
         cp::pay_in(owner, player, (tech, unit_type, fraction));
     } else {
         own_pay(owner, player, tech, unit_type, fraction);
@@ -360,9 +353,47 @@ pub fn unit_goal_done(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, u
 
 #[cfg(not(test))]
 pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
-    if computer_in(owner, p) {
+    if is_computer(owner, p) {
         cp::clear_in(owner, p);
     } else {
         own_clear(owner, p);
     }
+}
+
+#[test]
+fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
+    use crate::ids::PlayerId;
+    use crate::units::player::{refs_of, PlayerHost};
+    use crate::units::player_objects::ComputerPlayerHandle;
+    use crate::world::game_hooks::WorldStore;
+
+    let mut world = crate::World::new();
+    let mut pl = Box::new(crate::world::Player::new_computer());
+    pl.rts.mPlayerID = 1;
+    pl.kind.mKind = EeUnitsPlayerKindTag::Computer;
+    pl.saved.mResourceCaps[2] = 40;
+    let player = world.register_unplaced_player(pl);
+    let store = WorldStore::new(world);
+    let stock = || store.inspect(|world| world.player_by_handle(player).unwrap().saved.mResourceCaps[2]);
+    take_resource(&store, player, 2, 5);
+    assert_eq!(stock(), 40, "staged players have no installed stock");
+    store.update(|world| world.install_player_from_handle(PlayerId::new(1).unwrap(), player));
+    take_resource(&store, player, 2, 5);
+    take_resource(&store, player, 2, -3);
+    assert_eq!(stock(), 35);
+    store.inspect(|world| world.shared.log.writer().open(Default::default()));
+    add_resource(&store, player, 2, 5);
+    assert_eq!(stock(), 40);
+    assert_eq!(store.inspect(|world| world.shared.log.writer().take(1).income[2]), 5);
+    store.update(|world| {
+        let pl = world.player_by_handle_mut(player).unwrap();
+        pl.kind.mKind = EeUnitsPlayerKindTag::Human;
+        pl.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
+    });
+    take_resource(&store, player, 2, -3);
+    assert_eq!(stock(), 43, "public dispatch uses the kind tag");
+    let mut refs = refs_of(&store, player).unwrap();
+    refs.take(2, -3);
+    refs.take(2, 4);
+    assert_eq!(stock(), 39, "production charges follow the linked computer player");
 }

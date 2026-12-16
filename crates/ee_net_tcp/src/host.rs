@@ -17,7 +17,7 @@ pub const EVENT_ACCEPT: u32 = 0x08;
 /// The platform's maximum backlog (`PLAT_SOCKET_MAX_BACKLOG`).
 pub const MAX_BACKLOG: i32 = 0x7fff_ffff;
 
-/// `PlatSockAddrIn`: `sockaddr_in`'s 16 bytes (port and address in network order).
+/// `SockAddrIn`: `sockaddr_in`'s 16 bytes (port and address in network order).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SockAddr {

@@ -79,47 +79,17 @@ pub(super) fn tech_kind(owner: &dyn crate::world::game_hooks::GameWorld, player:
         .flatten()
 }
 
-pub(super) fn repairable(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    owner
-        .inspect(|world| {
-            super::read_unit_in(world, unit, |w, u| {
-                let hp = u.unit_fields().mHitPoints;
-                hp > 0
-                    && u.is_built()
-                    && w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats))
-                        .is_some_and(|s| i64::from(hp) < s.fields.mMaxHitPoints as i64)
-            })
-        })
-        .unwrap_or(false)
+pub(super) fn repairable(w: &crate::World, u: &crate::world::UnitView<'_>) -> bool {
+    let hp = u.unit_fields().mHitPoints;
+    hp > 0
+        && u.is_built()
+        && w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats))
+            .is_some_and(|s| i64::from(hp) < s.fields.mMaxHitPoints as i64)
 }
 
-pub(super) fn can_move_on(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, terrain: i32) -> bool {
-    owner
-        .inspect(|world| {
-            super::read_unit_in(world, unit, |w, u| {
-                let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats));
-                u.class_in(w).is_some_and(|c| {
-                    crate::units::cls_answers::can_move_on_terrain(
-                        &c.unit_class().fields,
-                        stats.map(|s| &s.fields),
-                        terrain,
-                    )
-                })
-            })
-        })
-        .unwrap_or(false)
-}
-
-pub(super) fn obsolete(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    owner
-        .inspect(|world| {
-            super::read_unit_in(world, unit, |w, u| {
-                let tree = u.player_in(w)?.player().objects.mTechnologies?;
-                let class = u.class_in(w)?;
-                let node = w.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
-                Some(w.tech().is_obsolete(node))
-            })
-        })
-        .flatten()
-        .unwrap_or(false)
+pub(super) fn can_move_on(w: &crate::World, u: &crate::world::UnitView<'_>, terrain: i32) -> bool {
+    let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats));
+    u.class_in(w).is_some_and(|c| {
+        crate::units::cls_answers::can_move_on_terrain(&c.unit_class().fields, stats.map(|s| &s.fields), terrain)
+    })
 }

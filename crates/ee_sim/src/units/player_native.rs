@@ -33,7 +33,6 @@ pub(super) enum PlayerEdit {
     ResetRecord { player: u64 },
     ResetControls { player: u64 },
     Stance { player: u64, target: usize, stance: u32 },
-    LoadStances { player: u64, enemies: [u32; 17], send_chat: [bool; 17] },
     OffMapReason { unit: u64, reason: i32 },
     RepairOffMap { player: u64 },
     Capacity { unit: u64, old: i32, target: super::player_units::Capacity },
@@ -42,7 +41,6 @@ pub(super) enum PlayerEdit {
     TerrainVisibility { player: u64 },
     ShareBonus { remove: bool },
     Kill { player: super::player_units::Roster, unit: u64, force: bool },
-    Healed { player: u64, index: Option<usize> },
     Sight { unit: u64, value: Option<f32> },
 }
 
@@ -63,9 +61,6 @@ impl PlayerMutation for PlayerEdit {
                 pl.objects.mHealedUnitSet = super::player_objects::UnitSetHandle::NONE;
             }
             Self::Stance { player, target, stance } => super::players::set_stance(world, player, target, stance),
-            Self::LoadStances { player, enemies, send_chat } => {
-                super::players::load_stances(world, player, enemies, send_chat)
-            }
             Self::OffMapReason { unit, reason } => return super::player_lists::set_reason_in(world, unit, reason),
             Self::RepairOffMap { player } => return super::player_lists::repair_off_map(world, player),
             Self::Capacity { unit, old, target } => {
@@ -113,11 +108,6 @@ impl PlayerMutation for PlayerEdit {
             }
             Self::Kill { player, unit, force } => {
                 return crate::units::player_units::queue_kill_in(world, player, unit, force)
-            }
-            Self::Healed { player, index } => {
-                let set = index.map_or(0, |i| crate::app::unit_sets::set_handle_in(world, i));
-                world.player_by_handle_mut(player)?.objects.mHealedUnitSet =
-                    crate::units::player_objects::UnitSetHandle::from_raw(set as usize);
             }
             Self::Sight { unit, value } => {
                 let units = world.units_mut();

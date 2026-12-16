@@ -340,7 +340,7 @@ impl CjkLocale {
         None
     }
 
-    /// Maps a Win32 LANGID (from `ee_util_resource_strings_language` / `ee_util_os_language`) to [`CjkLocale`].
+    /// Maps a Win32 LANGID (from `ee_util_resource_strings_language` / `os_language`) to [`CjkLocale`].
     pub fn from_win32_lang_id(lang_id: u32) -> Option<Self> {
         let primary = lang_id & 0x03FF;
         let sub = (lang_id >> 10) & 0x3F;
@@ -477,7 +477,7 @@ pub fn load_runtime_fonts_for_locale(locale: Option<CjkLocale>) -> Result<Vec<ee
 pub fn load_runtime_fonts() -> Result<Vec<ee_iced::HostFallbackFont>, String> {
     let locale = {
         let strings = ee_base::util::strings::ee_util_resource_strings_language() as u32;
-        let os = ee_base::util::system::ee_util_os_language() as u32;
+        let os = ee_base::util::system::os_language() as u32;
         let lang = if strings != 0 { strings } else { os };
         CjkLocale::from_win32_lang_id(lang)
     };
@@ -536,7 +536,7 @@ pub fn texture_from_root(root: &Path, name: &str, texture_resolution: i32) -> Re
 /// `mTextureResolution` setting is 2 or 4 and the 4x file exists, falling back cleanly).
 pub fn texture(name: &str) -> Result<Rgba, String> {
     #[cfg(not(test))]
-    let resolution = crate::gamecpp::records::settings().mTextureResolution;
+    let resolution = crate::gamecpp::records::with_settings(|s| s.mTextureResolution);
     #[cfg(test)]
     let resolution = 0;
     texture_from_root(Path::new("."), name, resolution)
@@ -887,7 +887,7 @@ pub(crate) fn load_test_fonts() {
         builtin_faces().for_each(ee_iced::load_font);
         ee_iced::forget_system_fonts();
         // the toolkit's faces, for the screens' text laid out the toolkit's way (toolkit_text.rs)
-        ee_base::plat_ui::font::PlatFontRegisterBuiltIn();
+        ee_base::plat_ui::font::register_builtin_fonts();
     });
 }
 

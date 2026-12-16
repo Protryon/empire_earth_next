@@ -1,7 +1,7 @@
 //! Outputs of one simulation update. The game consumes them in sequence
-//! after releasing the world and before the next simulation operation.
+//! after releasing the World. A bounded phase may collect owned notifications.
 
-use super::effects::{EffectCreated, EffectHandle, EffectRequest};
+use super::effects::{EffectHandle, EffectRequest};
 use crate::ids::UnitId;
 use crate::units::ag::GroupMarker;
 
@@ -27,7 +27,6 @@ pub struct AlertChannel(u64);
 pub enum PlayerAlert {
     Open(AlertChannel),
     Close(AlertChannel),
-    Tile { x: i32, y: i32, show: bool },
     PlayIfIdle { channel: AlertChannel, sound: crate::units::player_events::AlertSound },
     Ping { x: i32, y: i32 },
     StopPing,
@@ -46,14 +45,11 @@ pub enum ContagionEvent {
 #[derive(Debug, PartialEq)]
 pub enum Output {
     Audio(crate::units::audio::Audio),
-    Llm {
-        request: crate::ai::llm::LlmRequest,
-        accepted: std::sync::Arc<std::sync::OnceLock<bool>>,
-    },
+    Llm(crate::ai::llm::LlmRequest),
     PlayerAlert(PlayerAlert),
     Effect {
         request: EffectRequest<'static>,
-        reply: Option<std::sync::Arc<std::sync::OnceLock<EffectCreated>>>,
+        reserved: Option<EffectHandle>,
     },
     DestroyEffect(EffectHandle),
     FinishFire(EffectHandle),
@@ -81,12 +77,32 @@ pub enum Output {
         load: bool,
     },
     ScenarioSound(std::num::NonZeroUsize),
-    GraphicMedia {
-        request: crate::geom::graphic_store::GraphicRequest,
-        reply: std::sync::Arc<std::sync::OnceLock<i32>>,
+    GraphicMedia(crate::geom::graphic_store::GraphicRequest),
+    SoundMedia {
+        handle: usize,
+        load: bool,
+        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
     },
     #[cfg(test)]
     Researched(i32),
+}
+
+impl Output {
+    /// Only independent values may cross a phase boundary. A new variant
+    /// stays synchronous until its resource and timing constraints are known.
+    pub(super) fn can_defer(&self) -> bool {
+        matches!(
+            self,
+            Self::Llm(_)
+                | Self::PlayerAlert(_)
+                | Self::RefreshGroup
+                | Self::WonderStarted { .. }
+                | Self::MayNotUnpack
+                | Self::UpdateJit
+                | Self::ImprovementRejected(_)
+                | Self::ShowEpochName
+        )
+    }
 }
 
 impl crate::World {
@@ -106,20 +122,21 @@ impl crate::World {
         self.outputs.push(Output::Audio(request));
     }
 
-    pub(crate) fn graphic_request(
-        &mut self,
-        request: crate::geom::graphic_store::GraphicRequest,
-        reply: std::sync::Arc<std::sync::OnceLock<i32>>,
-    ) {
-        self.outputs.push(Output::GraphicMedia { request, reply });
+    pub(crate) fn graphic_request(&mut self, request: crate::geom::graphic_store::GraphicRequest) {
+        self.outputs.push(Output::GraphicMedia(request));
     }
 
-    pub(crate) fn request_llm(
+    pub(crate) fn sound_media(
         &mut self,
-        request: crate::ai::llm::LlmRequest,
-        accepted: std::sync::Arc<std::sync::OnceLock<bool>>,
+        handle: usize,
+        load: bool,
+        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
     ) {
-        self.outputs.push(Output::Llm { request, accepted });
+        self.outputs.push(Output::SoundMedia { handle, load, upgrade });
+    }
+
+    pub(crate) fn request_llm(&mut self, request: crate::ai::llm::LlmRequest) {
+        self.outputs.push(Output::Llm(request));
     }
 
     pub(crate) fn open_alerts(&mut self) -> AlertChannel {

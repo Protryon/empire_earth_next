@@ -582,7 +582,7 @@ const MM_RESOURCE_STONE: i32 = 4;
 const MM_RESOURCE_GOLD: i32 = 5;
 const MM_RESOURCE_IRON: i32 = 6;
 
-pub fn pack_a4r4g4b4(c: ee_base::records::GeColor) -> u16 {
+pub fn pack_a4r4g4b4(c: ee_base::math::types::GeColor) -> u16 {
     ee_data::pixel::pack_float(2, c.red, c.green, c.blue, 1.0) as u16
 }
 

@@ -105,7 +105,7 @@ fn regions() -> *mut EeGfxEffectRegions {
 fn in_view(point: *const Ge3DPoint, radius: f32) -> bool {
     let vp = super::rast::game_viewport_ref();
     let pt = *super::records::at_head_mut::<Ge3DPoint>(point as P, 0);
-    ee_gfx_effect_in_view(vp, super::global_objects::with_pref(|p| p.mB5D6), pt, radius)
+    ee_gfx_effect_in_view(vp, super::global_objects::with_settings(|p| p.mB5D6), pt, radius)
 }
 
 /// `(uint32_t)(unsigned long)gPhysics->mGameTime` from its `(int64_t)` widening.
@@ -113,23 +113,24 @@ fn game_time_bits(game_time: i64) -> u32 {
     game_time as i32 as u32 as u32
 }
 
-fn tick() -> EeGfxEffectTick {
-    let game_time = crate::gamecpp::records::g_physics_saved().mGameTime as i64;
+pub(crate) fn tick() -> EeGfxEffectTick {
+    let clock = super::records::g_physics_saved();
+    let game_time = i64::from(clock.mGameTime);
     let (w, viewer) = {
         let fields = crate::gamecpp::records::g_fields();
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
-        tick_seconds: super::records::g_physics_saved().mTickSeconds,
-        tick_time: super::records::g_physics_saved().mTickTime,
+        tick_seconds: clock.mTickSeconds,
+        tick_time: clock.mTickTime,
         game_time_bits: game_time_bits(game_time),
         viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: super::records::g_rts().mGameSpeed,
         game_time,
-        game_clock: super::records::g_physics_saved().mGameClock,
-        game_over: (crate::gamecpp::records::g_physics_saved().mGameOver as i64) != 0,
+        game_clock: clock.mGameClock,
+        game_over: clock.mGameOver,
         wind,
     }
 }
@@ -182,7 +183,7 @@ fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
     .unwrap_or(false)
 }
 fn effect_visibility() -> ee_render::gfx::effect_obj::EffectVisibility {
-    super::global_objects::with_pref(|p| ee_render::gfx::effect_obj::EffectVisibility {
+    super::global_objects::with_settings(|p| ee_render::gfx::effect_obj::EffectVisibility {
         blood: p.mShowBlood,
         battlefield: p.mDisplayBattlefieldAmbients,
     })

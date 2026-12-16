@@ -83,7 +83,7 @@ fn fail<T>(error: u32, result: T) -> T {
 
 fn signal(events: impl IntoIterator<Item = usize>) {
     for event in events {
-        let _ = ee_base::ts::safe::event_set(event);
+        let _ = crate::net::native::handles::event_set(event);
     }
 }
 
@@ -874,11 +874,11 @@ impl Host for RelayHost {
     /// the host (the only peer it reaches).
     fn resolve_ipv4(&self, name: &[u8], addresses: &mut [u32]) -> u32 {
         let name = name.split(|&b| b == 0).next().unwrap_or_default();
-        let parsed = ee_base::net_info::parse_ipv4(name);
+        let parsed = ee_base::net_info::parse_ipv4(name).filter(|&parsed| peer_of(parsed).is_some());
         let address = if name == peer_name(self.peer).as_bytes() {
             Some(virtual_address(self.peer))
-        } else if peer_of(parsed).is_some() {
-            Some(parsed)
+        } else if parsed.is_some() {
+            parsed
         } else if !self.is_host() {
             Some(virtual_address(HOST_PEER))
         } else {
@@ -901,7 +901,7 @@ impl Host for RelayHost {
     }
 
     fn parse_ipv4(&self, text: &[u8]) -> u32 {
-        ee_base::net_info::parse_ipv4(text)
+        ee_base::net_info::parse_ipv4(text).unwrap_or(ee_base::net_info::INADDR_NONE)
     }
 
     fn format_ipv4(&self, address: u32) -> Vec<u8> {
@@ -930,11 +930,11 @@ impl Host for RelayHost {
     }
 
     fn record_native_error(&self, error: u32) {
-        ee_base::error::ee_error_record_native(error);
+        ee_base::error::record_native_error(error);
     }
 
     fn native_error(&self) -> u32 {
-        ee_base::error::ee_error_native() as u32
+        ee_base::error::native_error()
     }
 
     fn port_offset(&self) -> i32 {
@@ -953,7 +953,7 @@ mod tests {
         for peer in [0, 1, 2, 255, 256, u16::MAX] {
             assert_eq!(peer_of(virtual_address(peer)), Some(peer));
         }
-        assert_eq!(peer_of(ee_base::net_info::parse_ipv4(b"10.88.0.0")), None);
-        assert_eq!(peer_of(ee_base::net_info::parse_ipv4(b"127.0.0.1")), None);
+        assert_eq!(ee_base::net_info::parse_ipv4(b"10.88.0.0").and_then(peer_of), None);
+        assert_eq!(ee_base::net_info::parse_ipv4(b"127.0.0.1").and_then(peer_of), None);
     }
 }

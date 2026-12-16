@@ -250,7 +250,10 @@ Win32 time shim) patches the Win32 imports. Once it is gone:
 - `ee_base/src/plat_core/time.rs` → `std::time` (it must call the exact Win32 time functions only for the time
   shim). Keep the PlatSim clock (the time factor) for the sim.
 - Thread and event wrappers (`PlatThread*`, `PlatEvent*`, `PlatMutex`) → `std::thread`, `std::sync` and channels.
-  Nothing should still cast to the platform objects.
+  Nothing should still cast to the platform objects. **Done (2026-12-16):** `ee_base::ts` is on std (`MessageThread`,
+  `Event`, `ReentrantMutex`, `ReadWriteLock`, `Scheduler` with `Arc` handles and `ts::Error`); the platform thread
+  code is gone, thread priority is a best-effort `MessageThread::set_priority`, and event timers hold an
+  `Arc<Event>`. ee_net and ee_audio still use integer handles through `ts::HandleTable`.
 
 ### G. Cross-platform multiplayer determinism
 

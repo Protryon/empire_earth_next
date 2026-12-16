@@ -32,8 +32,6 @@ pub enum TileQuery {
     Side(i32, i32, i32),
     Corner(i32, i32, i32),
     Area(i32),
-    Continent(i32),
-    Town(i32, i32),
 }
 
 /// What [`find_placement`] answers: not found, found (the location written), or not found and to be tried again
@@ -435,7 +433,6 @@ mod tests {
                 TileQuery::NearPoint(a, b, _) => vec![(a, b), (a + 1, b)],
                 TileQuery::Side(a, b, _) => vec![(a - 1, b)],
                 TileQuery::Corner(a, b, _) => vec![(a - 1, b - 1)],
-                _ => panic!("tiles {op:?}"),
             }
         }
     }

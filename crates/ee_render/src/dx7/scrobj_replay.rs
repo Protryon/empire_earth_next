@@ -522,7 +522,7 @@ fn dereference(h: H) {
     }
 }
 
-/// `DX7Screen::CreateAWindow` (the platform window under `gPlatSimMode` 0, a 1920 x 1080 display).
+/// `DX7Screen::CreateAWindow` (the platform window under `SIM_MODE` 0, a 1920 x 1080 display).
 fn create_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u32) -> (i32, *mut Window) {
     let p = screen::window_params(false, style, width as i32, height as i32, 1920, 1080, x, y);
     let plat = if r() % 8 == 0 {

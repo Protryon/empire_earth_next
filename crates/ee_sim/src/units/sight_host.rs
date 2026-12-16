@@ -7,7 +7,7 @@ use crate::units::sight::{sight, EeUnitsSightUnit, SightHost};
 use crate::units::tile_sight_host as ts;
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::PlayerView;
-use ts::{OwnedGame, SightScope};
+use ts::OwnedGame;
 
 fn unit_sight(world: &crate::World, u: u64) -> EeUnitsSightUnit {
     let view = crate::world::UnitView::from_world_handle(world, u).expect("ee_units::sight: a unit");

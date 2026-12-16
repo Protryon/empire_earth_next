@@ -58,6 +58,12 @@ impl LlmClient {
     }
 }
 
+/// Sample the same cached initialization result that controls dispatch. This
+/// opens no connection and does not start the fallback network runtime.
+pub fn available() -> bool {
+    shared_http_client().is_ok()
+}
+
 /// Dispatches `req` on the active `ee_net` Tokio runtime (`NetHandle` installed via
 /// `ee_net::net::ffi_protocol::initialize_with_runtime`, falling back to a shared `NetRuntime` if no protocol
 /// has been initialized with one).
@@ -87,7 +93,7 @@ fn shared_http_client() -> Result<reqwest::Client, String> {
 
 fn active_net_handle() -> NetHandle {
     let mut proto = 0usize;
-    if crate::net::ffi_protocol::ee_net_pr_get(0, &mut proto) == crate::net::qhost::ERROR_OK {
+    if crate::net::ffi_protocol::pr_get(0, &mut proto) == crate::net::qhost::ERROR_OK {
         if let Some(handle) = crate::net::ffi_protocol::protocol_runtime(proto) {
             return handle;
         }

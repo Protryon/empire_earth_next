@@ -7,7 +7,7 @@
 pub(super) const OFF_MAP: i64 = -10000;
 /// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
 /// `kUnitCategoryResource`
-const UNIT_TYPE_FARM: i64 = 0x2a;
+const UNIT_TYPE_FARM: u32 = 0x2a;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const CATEGORY_NAVAL: i64 = 4;
@@ -153,18 +153,55 @@ fn update_move(
     }
 }
 
-/// Changed hit points are separate from activation and selection callbacks,
-/// which also run when the value did not change.
+pub(super) fn selected_owner_in(
+    world: &crate::World,
+    unit: u64,
+    require_tile: bool,
+) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    use crate::units::rec;
+    let record = rec::unit_in(world, unit)?;
+    if require_tile && record.rts.mTileNode.is_none() {
+        return None;
+    }
+    let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+    if rec::player_handle_in(world, record.rts.mPlayer) != local {
+        return None;
+    }
+    (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(|| world.shared.clone())
+}
+
+/// Activation is a local list edit. Only a selected unit needs a UI post
+/// after the caller releases the World, even when the value did not change.
+pub(super) fn set_points_in(
+    world: &mut crate::World,
+    unit: u64,
+    points: i64,
+) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    use crate::units::rec;
+    if i64::from(rec::unit_in(world, unit)?.unit.mHitPoints) != points {
+        crate::units::eu_more::record::UnitEdit::HitPoints(points as i32).apply_in(world, unit);
+    }
+    let (u, class) = rec::unit_and_class_in(world, unit)?;
+    if class.is_some_and(|c| c.fields.mIsInactive) && u.unit.mHitPoints <= 0 {
+        let handle = world.units().handle_of_opt(u.unit.mComplexUnit);
+        if handle != 0 {
+            crate::app::active_ffi::queue_unit_in(world, handle, true);
+        }
+    }
+    selected_owner_in(world, unit, true)
+}
+
 pub(super) trait UnitLife {
-    fn points(&self) -> i64;
-    fn write_points(&mut self, value: i32);
-    fn refresh(&mut self);
-    fn begin_death(&mut self);
-    fn complex(&self) -> bool;
-    fn death_effects(&mut self);
-    fn class(&self) -> (i64, i64);
-    fn clear_resource(&mut self);
-    fn take(&mut self, amount: i32) -> i32;
+    /// Refresh activation and selection even if the value did not change.
+    fn set_points(&mut self, points: i64);
+    /// Ignore repeat deaths before running any callbacks.
+    fn begin_death(&mut self) -> bool;
+    /// Set health to zero, queue a simple kill effect and report whether the unit is complex.
+    fn mark_dead(&mut self, killed: bool) -> bool;
+    fn death_sound(&mut self);
+    fn clear_death_resource(&mut self);
+    /// Report whether the exhausted unit itself must be removed.
+    fn take(&mut self, amount: i32) -> bool;
     fn restore_sight(&mut self);
     fn leave_minimap(&mut self);
     fn release_camera(&mut self);
@@ -172,20 +209,19 @@ pub(super) trait UnitLife {
     fn remove(&mut self);
 }
 
+pub(super) fn loses_resource(category: i64, unit_type: u32) -> bool {
+    unit_type == UNIT_TYPE_FARM || matches!(category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+}
+
 fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
-    if h.points() == 0 {
+    if !h.begin_death() {
         return;
     }
-    h.begin_death();
-    h.write_points(0);
-    let simple = !h.complex();
+    let simple = !h.mark_dead(killed);
     if simple && killed {
-        h.death_effects()
+        h.death_sound()
     }
-    let (category, kind) = h.class();
-    if kind == UNIT_TYPE_FARM || matches!(category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN) {
-        h.clear_resource()
-    }
+    h.clear_death_resource();
     h.restore_sight();
     h.leave_minimap();
     h.release_camera();
@@ -235,7 +271,7 @@ fn can_gather(
                 .is_some_and(|(mine, theirs)| mine.saved.mEnemies[theirs.raw_id() as usize] != 0)
     };
     match category {
-        CATEGORY_LAND_CITIZEN if class.is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_FARM) => {
+        CATEGORY_LAND_CITIZEN if class.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_FARM) => {
             same_player
                 && target.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|cx| cx.complex.mIsBuilt)
                 && stats(target).is_some_and(|s| target.unit.mHitPoints == s.fields.mMaxHitPoints)
@@ -350,19 +386,21 @@ fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32)
     (best, out.0, out.1)
 }
 
-fn set_hit_points(h: &mut impl UnitLife, points: i64) {
-    if h.points() != points {
-        h.write_points(points as i32)
+pub(super) fn take_resource(world: &mut crate::World, unit: u64, amount: i32) -> bool {
+    use crate::units::eu_more::record::UnitEdit;
+    use crate::units::rec;
+    UnitEdit::TakeResource(amount).apply_in(world, unit);
+    if rec::unit_in(world, unit).is_some_and(|u| u.unit.mResourceAmount > 0) {
+        return false;
     }
-    h.refresh();
+    UnitEdit::ResourceAmount(0).apply_in(world, unit);
+    rec::unit_and_class_in(world, unit)
+        .and_then(|(_, c)| c)
+        .is_some_and(|c| i64::from(c.fields.mCategory) == CATEGORY_RESOURCE)
 }
 
 fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
-    if h.take(amount as i32) > 0 {
-        return;
-    }
-    h.clear_resource();
-    if h.class().0 == CATEGORY_RESOURCE {
+    if h.take(amount as i32) {
         h.leave_minimap();
         h.taken(false);
         h.remove();
@@ -391,7 +429,7 @@ pub mod game {
         }
     }
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
-        super::set_hit_points(&mut OwnedLiveUnit { owner, unit }, points)
+        OwnedLiveUnit { owner, unit }.set_points(points)
     }
     pub(crate) fn kill_in(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
         super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other)

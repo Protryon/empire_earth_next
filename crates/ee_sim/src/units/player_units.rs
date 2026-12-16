@@ -101,6 +101,7 @@ pub trait UnitChanges {
     fn leave_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn leave_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn remove_site(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    #[cfg(test)]
     fn lost(&mut self, unit: u64);
     fn pulse(&mut self, unit: u64);
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool);
@@ -110,6 +111,7 @@ pub trait UnitChanges {
     fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn register_wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, add: bool);
+    #[cfg(test)]
     fn heal_set(&mut self, index: Option<u32>);
     fn rescale(&mut self, unit: u64, old: i32, target: Capacity);
     fn hit_points(&mut self, unit: u64, value: i32);
@@ -128,15 +130,6 @@ impl super::player::PlayerQuery for ExplorationPulse {
     }
 }
 
-#[cfg(not(test))]
-struct LostUnit(u64);
-#[cfg(not(test))]
-impl super::player::PlayerQuery for LostUnit {
-    type Output = ();
-    fn read(self, w: &crate::World, player: u64) {
-        w.shared.log.unit_lost(w, player, self.0);
-    }
-}
 #[cfg(not(test))]
 impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
     fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
@@ -171,9 +164,6 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
             super::player_lists::PlayerList::Sites,
             super::player_lists::ListOp::Remove(unit),
         );
-    }
-    fn lost(&mut self, unit: u64) {
-        self.read(LostUnit(unit));
     }
     fn pulse(&mut self, unit: u64) {
         let (amount, id) = self.read(ExplorationPulse(unit));
@@ -222,12 +212,6 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         } else {
             wonders.lower(owner, 1)
         }
-    }
-    fn heal_set(&mut self, index: Option<u32>) {
-        self.owner.update(|w| {
-            super::player_native::PlayerEdit::Healed { player: self.player as u64, index: index.map(|i| i as usize) }
-                .apply_in(w)
-        });
     }
     fn rescale(&mut self, unit: u64, old: i32, target: Capacity) {
         self.owner.update(|w| super::player_native::PlayerEdit::Capacity { unit, old, target }.apply_in(w));
@@ -625,7 +609,7 @@ pub fn release_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, pl
 }
 
 /// RTSPlayer::GetChecksum writes the name before the two fixed tags.
-pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::checksum::EeErrorChecksum) {
+pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::checksum::ErrorChecksum) {
     let fields = &pl.rts;
     let value = fields.mPlayerID.wrapping_mul(10).wrapping_add(fields.mUnitCount).wrapping_add(fields.mNextUniqueID);
     let name = &pl.names.mName;
@@ -747,6 +731,7 @@ impl Population {
 struct TakePopulation {
     player: u64,
     unit: u64,
+    swapped: bool,
 }
 
 impl TakePopulation {
@@ -765,6 +750,9 @@ impl TakePopulation {
 impl PlayerMutation for TakePopulation {
     type Output = Option<u64>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        if !self.swapped {
+            world.shared.log.unit_lost(world, self.player, self.unit);
+        }
         let info = super::player_views::unit_info(world, self.unit);
         let owner = world.player_by_handle_mut(self.player).expect("unit owner");
         Self::debit(&mut owner.saved, &info)
@@ -859,7 +847,6 @@ impl PlayerMutation for RecountRoster<'_> {
     }
 }
 
-#[cfg(not(test))]
 pub fn recount_roster(owner: &dyn crate::world::game_hooks::GameWorld, players: &[u64]) {
     if players.iter().any(|&p| p != 0) {
         owner.update(|w| RecountRoster(players).apply_in(w));
@@ -907,6 +894,14 @@ impl super::player::PlayerQuery for ImprovedUnits {
             .map(|u| (u.handle(), crate::units::player_views::unit_info(w, u.handle())))
             .filter(|(_, info)| info.unit_type == self.0)
             .collect()
+    }
+}
+
+impl EeUnitsPlayerWonders {
+    fn remove_power(&mut self, power: i32) {
+        if let Some(i) = self.powers.iter().position(|&p| p == power) {
+            self.powers.remove(i);
+        }
     }
 }
 
@@ -1036,11 +1031,15 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
         let u = self.unit(x);
         if u.complex != 0 {
-            if u.ai_kind == AI_KIND_HERO {
-                self.fields_mut(|f| f.mNumHeroes = f.mNumHeroes.wrapping_add(1));
-            }
-            if u.unit_type == TYPE_TELEPORTER {
-                self.fields_mut(|f| f.mNumTeleporters = f.mNumTeleporters.wrapping_add(1));
+            if u.ai_kind == AI_KIND_HERO || u.unit_type == TYPE_TELEPORTER {
+                self.fields_mut(|f| {
+                    if u.ai_kind == AI_KIND_HERO {
+                        f.mNumHeroes = f.mNumHeroes.wrapping_add(1);
+                    }
+                    if u.unit_type == TYPE_TELEPORTER {
+                        f.mNumTeleporters = f.mNumTeleporters.wrapping_add(1);
+                    }
+                });
             }
             if !self.h.foundation(x) {
                 self.h.changes().join_town(owner, u.complex);
@@ -1061,16 +1060,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// buildings, the town, the herd, the heroes and teleporters, the construction site, the capitols (the last one
     /// allows a capitol again), the houses' area effects, the walls and the forest.
     pub fn unit_taken(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64, swapped: bool) {
-        if !swapped {
-            self.h.changes().lost(x);
-        }
         use super::player::PlayerBacking;
         let removed = match &self.backing {
             PlayerBacking::World(player) => {
-                owner.update(|world| TakePopulation { player: *player, unit: x }.apply_in(world))
+                owner.update(|world| TakePopulation { player: *player, unit: x, swapped }.apply_in(world))
             }
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
+                if !swapped {
+                    self.h.changes().lost(x);
+                }
                 let u = self.unit(x);
                 self.saved_mut(|s| TakePopulation::debit(s, &u))
             }
@@ -1102,15 +1101,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.changes().leave_herd(owner, u.complex);
         }
         let u = self.unit(x);
-        if u.complex != 0 && self.unit(u.complex).ai_kind == AI_KIND_HERO {
+        let hero = u.complex != 0 && self.unit(u.complex).ai_kind == AI_KIND_HERO;
+        if hero || u.unit_type == TYPE_TELEPORTER {
             self.fields_mut(|f| {
-                if f.mNumHeroes > 0 {
+                if hero && f.mNumHeroes > 0 {
                     f.mNumHeroes -= 1;
                 }
+                if u.unit_type == TYPE_TELEPORTER {
+                    f.mNumTeleporters = f.mNumTeleporters.wrapping_sub(1);
+                }
             });
-        }
-        if u.unit_type == TYPE_TELEPORTER {
-            self.fields_mut(|f| f.mNumTeleporters = f.mNumTeleporters.wrapping_sub(1));
         }
         if u.wall && u.on_tile && u.complex != 0 && !u.built {
             self.h.changes().remove_site(owner, u.complex);
@@ -1196,9 +1196,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn recount_population(&mut self) {
         use super::player::PlayerBacking;
         match &self.backing {
-            PlayerBacking::World(handle) => {
-                self.h.live().owner.update(|w| RecountRoster(std::slice::from_ref(handle)).apply_in(w))
-            }
+            PlayerBacking::World(handle) => recount_roster(self.h.live().owner, std::slice::from_ref(handle)),
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
                 let mut result = Population::default();
@@ -1350,11 +1348,36 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     fn take_power(&mut self, power: i32) {
-        self.wonders(|w| {
-            if let Some(i) = w.powers.iter().position(|&p| p == power) {
-                w.powers.remove(i);
+        self.wonders(|w| w.remove_power(power));
+    }
+
+    /// Apply the healing flag, timer, power and unit set as one world edit.
+    fn healing_power(&mut self, index: Option<u32>) {
+        use super::player::PlayerBacking;
+        let update = |fields: &mut EeUnitsPlayerFields, saved: &mut EeUnitsPlayerSaved| {
+            fields.mHealsUnits = index.is_some();
+            if index.is_some() {
+                saved.mHealTimer = EE_UNITS_PLAYER_HEAL_INTERVAL;
+                fields.mWonderState.powers.push(6);
+            } else {
+                fields.mWonderState.remove_power(6);
             }
-        });
+        };
+        match &self.backing {
+            PlayerBacking::World(player) => self.h.live().owner.update(|world| {
+                let set = index.map_or(0, |i| crate::app::unit_sets::set_handle_in(world, i as usize));
+                let pl = world.player_by_handle_mut(*player).expect("healing wonder owner");
+                update(&mut pl.fields, &mut pl.saved);
+                pl.objects.mHealedUnitSet = super::player_objects::UnitSetHandle::from_raw(set as usize);
+            }),
+            #[cfg(test)]
+            PlayerBacking::Test { saved, fields, .. } => {
+                update(&mut fields.borrow_mut(), &mut saved.borrow_mut());
+                self.h.changes().heal_set(index);
+            }
+            #[cfg(not(test))]
+            PlayerBacking::_Marker(_) => unreachable!(),
+        }
     }
 
     /// the hit point bonus of a wonder over its unit set's upgrades: `(factor + 1) * amount`, negated to take it away
@@ -1393,10 +1416,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let u = self.unit(x);
         let push = |p: &mut Self, power: i32| p.wonders(|w| w.powers.push(power));
         match u.wonder_bonus {
-            1 => {
-                push(self, 1);
-                self.fields_mut(|f| f.mAreaConversion = true);
-            }
+            1 => self.fields_mut(|f| {
+                f.mWonderState.powers.push(1);
+                f.mAreaConversion = true;
+            }),
             2 => {
                 push(self, 2);
                 self.wonder_hit_points(u.wonder_unit_set, false);
@@ -1411,12 +1434,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 push(self, 5);
                 self.sight_sharers(owner, true);
             }
-            6 => {
-                self.fields_mut(|f| f.mHealsUnits = true);
-                self.saved_mut(|s| s.mHealTimer = EE_UNITS_PLAYER_HEAL_INTERVAL);
-                self.h.changes().heal_set(Some(u.wonder_unit_set as u32));
-                push(self, 6);
-            }
+            6 => self.healing_power(Some(u.wonder_unit_set as u32)),
             _ => {}
         }
     }
@@ -1425,10 +1443,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn remove_wonder_power(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
         let u = self.unit(x);
         match u.wonder_bonus {
-            1 => {
-                self.take_power(1);
-                self.fields_mut(|f| f.mAreaConversion = false);
-            }
+            1 => self.fields_mut(|f| {
+                f.mWonderState.remove_power(1);
+                f.mAreaConversion = false;
+            }),
             2 => {
                 self.take_power(2);
                 self.wonder_hit_points(u.wonder_unit_set, true);
@@ -1443,11 +1461,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 self.take_power(5);
                 self.sight_sharers(owner, false);
             }
-            6 => {
-                self.fields_mut(|f| f.mHealsUnits = false);
-                self.h.changes().heal_set(None);
-                self.take_power(6);
-            }
+            6 => self.healing_power(None),
             _ => {}
         }
     }

@@ -15,17 +15,8 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn player(&mut self, index: i32) -> u64 {
         self.scene.player(index as usize).unwrap_or_default()
     }
-    fn player_id(&mut self, player: u64) -> u32 {
-        self.scene.owner().inspect(|w| w.player_by_handle(player).map_or(0, |p| p.raw_id()))
-    }
     fn current_player(&mut self) -> u64 {
         self.scene.view.and_then(|v| v.current_player()).map_or(0, |p| p.handle())
-    }
-    fn class_info(&mut self, index: u32) -> Option<EventClass> {
-        self.scene.owner().inspect(|w| w.unit_classes().at(index as usize).map(EventClass::from))
-    }
-    fn upgrade(&mut self, player: u64, index: usize) -> Option<StatsHandle> {
-        self.scene.owner().inspect(|w| StatsHandle::from_u64(*w.player_by_handle(player)?.objects.upgrades.get(index)?))
     }
     fn unit_state(&mut self, unit: u64) -> EventUnit {
         self.scene.owner().inspect(|w| EventUnit::read(w, unit))
@@ -52,18 +43,23 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn tree_node(&mut self, player: u64, technology: i32) -> Option<TechNodeId> {
         self.scene.owner().inspect(|w| crate::tech::nodes::PlayerTechnology(technology).read(w, player))
     }
-    fn node_class(&mut self, node: TechNodeId) -> u32 {
-        self.scene
-            .owner()
-            .inspect(|world| world.tech().node_data(node).expect("live node data").fields.mUnitClass as u32)
+    fn button_class(&mut self, player: u64, node: TechNodeId) -> Option<ClassMedia> {
+        self.scene.owner().inspect(|world| {
+            let id = world.tech().node_data(node).expect("live node data").fields.mUnitClass as u32;
+            let class = EventClass::from(world.unit_classes().at(id as usize)?);
+            Some(ClassMedia::read(world, player, class))
+        })
     }
     fn conversion_source(&mut self, player: u64, source: ConversionSource) -> Option<(u32, bool)> {
         self.scene.owner().inspect(|w| source.read(w, player))
     }
-    fn research(&mut self, node: TechNodeId) -> i32 {
+    fn research(&mut self, player: u64, technology: i32) -> i32 {
         let owner = self.scene.owner();
-        let tree = owner.inspect(|world| crate::tech::nodes::BoundTree::of_node(world, node));
-        tree.map_or(0, |t| t.walk_in(owner).research_node_now(node))
+        let target = owner.inspect(|world| {
+            let node = crate::tech::nodes::PlayerTechnology(technology).read(world, player)?;
+            Some((crate::tech::nodes::BoundTree::of_node(world, node)?, node))
+        });
+        target.map_or(0, |(tree, node)| tree.walk_in(owner).research_node_now(node))
     }
     fn tree_media(&mut self, player: u64, media: i32) {
         self.scene.owner().update(|world| {
@@ -75,7 +71,7 @@ impl EventEffects for EeScenarioEvGame<'_> {
             world.tech_mut().tree_fields_mut(tree).mMediaID = media;
         });
     }
-    fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<(EventClass, StatsHandle)> {
+    fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia> {
         self.scene.owner().inspect(|w| MediaTarget { effect, id }.read(w, player))
     }
     fn make_area_effects(&mut self, complex: u64) {
@@ -103,14 +99,8 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn button(&mut self, index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.owner.data().button_handle(index as usize))
     }
-    fn class_media(&mut self, target: ClassTarget, slot: MediaSlot, value: NonZeroUsize) {
-        let active = self.scene.owner().inspect(|world| {
-            let handle = target.upgrade_in(world)?;
-            world.upgrade(handle.raw_u64()).map(|_| handle)
-        });
-        if let Some(handle) = active {
-            crate::units::upgrade_media::game::set_slot(self.scene.owner(), handle, slot, value.get() as u64);
-        }
+    fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize) {
+        crate::units::upgrade_media::game::set_slot(self.scene.owner(), upgrade, slot, value.get() as u64);
     }
     fn group_starts_with(&mut self, player: u64, index: usize, class: u64) -> bool {
         self.scene.owner().inspect(|w| {
@@ -139,9 +129,6 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn model(&mut self, index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.owner.data().media_handle(index as usize))
     }
-    fn upgrade_model(&mut self, upgrade: StatsHandle) -> u64 {
-        self.scene.owner().inspect(|world| world.upgrade(upgrade.raw_u64()).map_or(0, |upgrade| upgrade.model_handle()))
-    }
     fn swap_graphic(&mut self, unit: u64, old: u64, model: NonZeroUsize) {
         crate::units::cu_life::swap_graphic(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
@@ -167,23 +154,6 @@ impl EventEffects for EeScenarioEvGame<'_> {
         if let Some(tree) = owner.inspect(|w| ActiveTree.read(w, player)) {
             tree.walk_in(owner).require(technology, id);
         }
-    }
-    fn change_max_hp(
-        &mut self,
-        upgrade: Option<StatsHandle>,
-        base: i32,
-        values: &crate::tech::effects::EeTechEffectValues,
-    ) -> (u32, i32) {
-        let handle = StatsHandle::opt_u64(upgrade);
-        self.scene.owner().update(|world| {
-            let unit_type = world
-                .upgrade(handle)
-                .and_then(|u| u.class_id())
-                .and_then(|id| world.class(id))
-                .map_or(0, |c| c.fields.mUnitType);
-            let factor = crate::units::player_civ::variant_factor(world, unit_type);
-            change_max_hp(world.upgrade_mut(handle).map(|u| &mut u.fields), base, factor, values)
-        })
     }
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
         crate::units::uu_body::replace_queued_technology(

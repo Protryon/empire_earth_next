@@ -108,7 +108,7 @@ mod game {
     use super::{AlertChannels, AlertSounds};
     use crate::gamecpp::P;
     use ee_audio::sound::managerobj::{ee_sound_manager_node_is_playing, ee_sound_manager_play_node};
-    use ee_audio::sound::objects::{ee_sound_node_dereference, ee_sound_node_reference};
+    use ee_audio::sound::objects::{node_dereference, node_reference};
     use ee_sim::world::outputs::PlayerAlert;
 
     fn sound_manager() -> usize {
@@ -137,19 +137,10 @@ mod game {
                         sound,
                         |node| ee_sound_manager_node_is_playing(sound_manager(), node),
                         |sample| ee_sound_manager_play_node(sound_manager(), sample_id(sample), 1., 0., 1., false),
-                        ee_sound_node_reference,
-                        ee_sound_node_dereference,
+                        node_reference,
+                        node_dereference,
                     );
                 }),
-                PlayerAlert::Tile { x, y, show } => {
-                    let terrain = crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map());
-                    if show {
-                        terrain.reference_tile(x as _, y as _);
-                    } else {
-                        terrain.dereference_tile(x as _, y as _);
-                    }
-                    None
-                }
                 PlayerAlert::Ping { x, y } => {
                     crate::rts::minimap::with_map_mut(|map, _| {
                         map.mU1216C.x = x as f32;
@@ -175,7 +166,7 @@ mod game {
                     |sample| {
                         crate::preload_media::sound_unload_media(sample);
                     },
-                    ee_sound_node_dereference,
+                    node_dereference,
                 );
             }
         }

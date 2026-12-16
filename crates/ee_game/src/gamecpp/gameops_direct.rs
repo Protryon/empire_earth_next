@@ -1225,7 +1225,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn node_reference(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_audio::sound::objects::ee_sound_node_reference(p);
+        ee_audio::sound::objects::node_reference(p);
         0
     }
 
@@ -1233,7 +1233,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn node_dereference(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_audio::sound::objects::ee_sound_node_dereference(p);
+        ee_audio::sound::objects::node_dereference(p);
         0
     }
 
@@ -1281,7 +1281,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn file_open_read(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        CppFile(v(p)).open(FILE_ACCESS_READ);
+        unsafe { CppFile::from_raw(v(p)) }.open(FILE_ACCESS_READ);
         0
     }
 
@@ -1289,7 +1289,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn file_close(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        CppFile(v(p)).close();
+        unsafe { CppFile::from_raw(v(p)) }.close();
         0
     }
 
@@ -1298,7 +1298,7 @@ mod imp {
     pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live out value the caller passed
-        CppFile(v(p)).read_u32(super::super::records::at_head_mut::<u32>(a[0] as usize, 0)) as i64
+        unsafe { CppFile::from_raw(v(p)) }.read_u32(super::super::records::at_head_mut::<u32>(a[0] as usize, 0)) as i64
     }
 
     /// `CxMaxVelocity`.

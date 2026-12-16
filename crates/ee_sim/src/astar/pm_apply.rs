@@ -184,7 +184,7 @@ mod game {
                 }
             }
         } else if request != 0 {
-            let (locations, start) = owner.inspect(|world| {
+            owner.update(|world| {
                 let r = crate::astar::world_view::RegisteredManager::in_world(world)
                     .record()
                     .expect("the continent manager");
@@ -192,30 +192,10 @@ mod game {
                 let start = crate::astar::objects::inspect_sub_in(world, from, |s, _| {
                     (s.location.x as i32, s.location.y as i32)
                 });
-                (locations, start)
+                let (tiles, length) = request_path(&locations, start);
+                crate::astar::request::set_path_in(world, request, &tiles, length);
             });
-            let (tiles, length) = request_path(&locations, start);
-            crate::astar::request::set_path(owner, request, &tiles, length);
         }
-    }
-
-    /// Count every request, including detached units and parts omitted from the history.
-    pub fn count_request(owner: &dyn GameWorld, unit: u64) -> bool {
-        owner.update(|w| {
-            let Some(id) = unit_id_in(w, unit) else {
-                return false;
-            };
-            let Some(u) = w.units_mut().get_mut(id) else {
-                return false;
-            };
-            u.complex.mNumPathRequests = u.complex.mNumPathRequests.wrapping_add(1);
-            if u.complex.mIsDetachedFromAI || u.complex.mPreviousPart.is_some() {
-                return false;
-            }
-            let owner = u.rts.mPlayer;
-            let player = w.player_by_handle(crate::units::rec::player_handle_in(w, owner));
-            player.is_none_or(|p| !p.is_human() || p.raw_id() == 0)
-        })
     }
 
     pub fn path_done(owner: &dyn GameWorld, unit: u64) {

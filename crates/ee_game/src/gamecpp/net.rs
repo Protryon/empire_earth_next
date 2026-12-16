@@ -5,16 +5,16 @@
 
 use std::ffi::c_void;
 
-use ee_net::net::ffi_client::EeNetClient;
-use ee_net::net::ffi_comms::{EeNetComms, EeNetCommsField};
-use ee_net::net::ffi_server::{EeNetServer, EeNetSvGet, EeNetSvSet};
+use ee_net::net::ffi_client::ClientId;
+use ee_net::net::ffi_comms::{CommsId, EeNetCommsField};
+use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet, ServerId};
 
-/// The handles of a communications object: its fields, and its server or client (the other one 0).
+/// The handles of a communications object: its fields, and its server or client (never both).
 #[derive(Clone, Copy, Default)]
 pub struct Net {
-    pub comms: EeNetComms,
-    pub server: EeNetServer,
-    pub client: EeNetClient,
+    pub comms: Option<CommsId>,
+    pub server: Option<ServerId>,
+    pub client: Option<ClientId>,
 }
 
 /// Copy the engine handles without retaining a session guard across callbacks.
@@ -27,11 +27,11 @@ pub fn present() -> bool {
     !super::globals::get!(gCommunications).is_null()
 }
 
-/// The handles of `gCommunications` (zero handles when there is none).
+/// The handles of `gCommunications` (none when there is none).
 pub fn global() -> Net {
     let c = super::globals::get!(gCommunications) as *const c_void;
     if c.is_null() {
-        return Net { comms: 0, server: 0, client: 0 };
+        return Net::default();
     }
     net(c)
 }
@@ -39,54 +39,68 @@ pub fn global() -> Net {
 impl Net {
     /// `IsClient`.
     pub fn is_client(self) -> bool {
-        self.client != 0
+        self.client.is_some()
     }
     /// `IsServer`.
     pub fn is_server(self) -> bool {
-        self.server != 0
+        self.server.is_some()
     }
-    /// `NESynchronousCommunications`'s field getters (GetPlayerNumber, GetNumHumanPlayers, ...).
+    /// `NESynchronousCommunications`'s field getters (GetPlayerNumber, GetNumHumanPlayers, ...); 0 without one.
     pub fn get(self, f: EeNetCommsField) -> u32 {
-        ee_net::net::ffi_comms::ee_net_comms_get(self.comms, f)
+        self.comms.map_or(0, |c| c.get(f))
     }
     /// The field setters (SetNumHumanPlayers, SetIsMultiplayerSession, ...).
     pub fn set(self, f: EeNetCommsField, value: u32) {
-        ee_net::net::ffi_comms::ee_net_comms_set(self.comms, f, value)
+        if let Some(c) = self.comms {
+            c.set(f, value);
+        }
     }
     /// `IncrementNumberOfCTsProcessedInPhysics`.
     pub fn increment_cts(self) {
-        ee_net::net::ffi_comms::ee_net_comms_increment_cts(self.comms)
+        if let Some(c) = self.comms {
+            c.increment_cts();
+        }
     }
-    /// `NESynchronousServer`'s field getters (GetGameState, GetCurrentPhysicsTick, ...).
+    /// `NESynchronousServer`'s field getters (GetGameState, GetCurrentPhysicsTick, ...); 0 without a server.
     pub fn sv_get(self, f: EeNetSvGet) -> u32 {
-        ee_net::net::ffi_server::ee_net_sv_get(self.server, f)
+        self.server.map_or(0, |s| s.get(f))
     }
     /// The server's field setters (SetGameState, StartPing, StopPing, SetCurrentPhysicsTick, ...).
     pub fn sv_set(self, f: EeNetSvSet, value: u32) {
-        ee_net::net::ffi_server::ee_net_sv_set(self.server, f, value)
+        if let Some(s) = self.server {
+            s.set(f, value);
+        }
     }
     /// `GetCurrentCommunicationsTick`: the server's or the client's.
     pub fn current_ct(self) -> u32 {
-        if self.server == 0 {
-            ee_net::net::ffi_client::ee_net_cl_current_communications_tick(self.client)
-        } else {
-            self.sv_get(EeNetSvGet::CurrentCommunicationsTick)
+        match (self.server, self.client) {
+            (Some(s), _) => s.get(EeNetSvGet::CurrentCommunicationsTick),
+            (None, Some(c)) => c.current_communications_tick(),
+            (None, None) => 0,
         }
     }
     /// `SetCurrentCommunicationsTick`: the server's or the client's.
     pub fn set_current_ct(self, tick: u32) {
-        if self.server == 0 {
-            ee_net::net::ffi_client::ee_net_cl_set_current_communications_tick(self.client, tick)
-        } else {
-            self.sv_set(EeNetSvSet::CurrentCommunicationsTick, tick)
+        match (self.server, self.client) {
+            (Some(s), _) => s.set(EeNetSvSet::CurrentCommunicationsTick, tick),
+            (None, Some(c)) => c.set_current_communications_tick(tick),
+            (None, None) => {}
         }
     }
     /// `ProcessLocalUserInput(message, player)`: the server's or the client's (not guaranteed).
     pub fn local_input(self, message: usize, player: u8) -> i32 {
-        if self.server == 0 {
-            ee_net::net::ffi_client::ee_net_cl_process_user_input(self.client, message, player, false)
-        } else {
-            ee_net::net::ffi_server::ee_net_sv_process_local_user_input(self.server, message, player)
+        match (self.server, self.client) {
+            (Some(s), _) => s.process_local_user_input(message, player),
+            (None, Some(c)) => c.process_user_input(message, player, false),
+            (None, None) => 0,
+        }
+    }
+    /// `ProcessGuaranteedLocalUserInput(message, player)`: the server's (its local input) or the client's.
+    pub fn guaranteed_local_input(self, message: usize, player: u8) -> i32 {
+        match (self.server, self.client) {
+            (Some(s), _) => s.process_local_user_input(message, player),
+            (None, Some(c)) => c.process_user_input(message, player, true),
+            (None, None) => 0,
         }
     }
 }

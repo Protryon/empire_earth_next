@@ -13,9 +13,12 @@ use std::sync::Arc;
 
 use crate::dmusic::loader::Resolve;
 use crate::mixer::mixer::SourceFn;
+use crate::sound::conductor::{ConductorFields, Score, OK};
 use crate::sound::conductorobj::*;
+use crate::sound::manager::{Sample, NONE};
 use crate::sound::managerobj::*;
-use crate::sound::mixerobj::*;
+use crate::sound::mixerobj::{self, MixerId, MixerStart, MusicSource, Spim, WindowMessage};
+use crate::sound::mixers;
 use crate::sound::objects::*;
 
 // ---- the fakes' state (the driver's globals)
@@ -115,24 +118,21 @@ pub(crate) mod fakes {
         dm_performance_set_groove_level, dm_performance_set_reverb, dm_performance_set_volume, dm_performance_stop,
         dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete,
         ee_soundcpp_find_file, ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference,
-        ee_soundcpp_path_reference, ee_soundcpp_verify, ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new,
-        ee_ts_event_set, ee_ts_event_wait, ee_ts_event_wait_any, ee_ts_section_enter, ee_ts_section_free,
-        ee_ts_section_leave, ee_ts_section_new, ee_ts_thread_free, ee_ts_thread_set_name, ee_ts_thread_spawn,
-        ee_util_register_shutdown, first_module, general_midi_set, load_spim, module_is_valid, module_unload,
-        next_module, read_plat_file, PlatGetLastError, PlatSleep,
+        ee_soundcpp_path_reference, ee_soundcpp_verify, ee_util_register_shutdown, first_module, general_midi_set,
+        load_spim, module_is_valid, module_unload, next_module, read_plat_file, sleep, ts_event_clear, ts_event_free,
+        ts_event_new, ts_event_set, ts_event_wait, ts_event_wait_any, ts_section_enter, ts_section_free,
+        ts_section_leave, ts_section_new, ts_thread_free, ts_thread_set_name, ts_thread_spawn, PlatGetLastError,
     };
 }
 
-/// ee_util's shutdown list: `ee_sound_initialize` is not part of the golden.
-pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) -> i32 {
-    0
-}
-pub(crate) fn ee_ts_section_new() -> usize {
+/// ee_util's shutdown list: `mixerobj::initialize` is not part of the golden.
+pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) {}
+pub(crate) fn ts_section_new() -> usize {
     let id = next_ts();
     t(format!("cs+{id}"));
     w(|w| alloc(&mut w.sections, Section { id, depth: 0 }))
 }
-pub(crate) fn ee_ts_section_free(s: usize) {
+pub(crate) fn ts_section_free(s: usize) {
     if s == 0 {
         return;
     }
@@ -140,7 +140,7 @@ pub(crate) fn ee_ts_section_free(s: usize) {
         t(format!("cs-{}/{}", sec.id, sec.depth));
     }
 }
-pub(crate) fn ee_ts_section_enter(s: usize) {
+pub(crate) fn ts_section_enter(s: usize) {
     let id = w(|w| {
         let sec = w.sections[s - 1].as_mut().unwrap();
         sec.depth += 1;
@@ -148,7 +148,7 @@ pub(crate) fn ee_ts_section_enter(s: usize) {
     });
     t(format!("E{id}"));
 }
-pub(crate) fn ee_ts_section_leave(s: usize) {
+pub(crate) fn ts_section_leave(s: usize) {
     let id = w(|w| {
         let sec = w.sections[s - 1].as_mut().unwrap();
         sec.depth -= 1;
@@ -156,13 +156,13 @@ pub(crate) fn ee_ts_section_leave(s: usize) {
     });
     t(format!("L{id}"));
 }
-pub(crate) fn ee_ts_event_new(out: &mut usize, manual: bool) -> i32 {
+pub(crate) fn ts_event_new(out: &mut usize, manual: bool) -> i32 {
     let id = next_ts();
     t(format!("ev+{id}{}", if manual { "m" } else { "" }));
     *out = w(|w| alloc(&mut w.events, Event { id }));
     0
 }
-pub(crate) fn ee_ts_event_free(e: usize) {
+pub(crate) fn ts_event_free(e: usize) {
     if e == 0 {
         return;
     }
@@ -170,22 +170,22 @@ pub(crate) fn ee_ts_event_free(e: usize) {
         t(format!("ev-{}", ev.id));
     }
 }
-pub(crate) fn ee_ts_event_set(e: usize) -> i32 {
+pub(crate) fn ts_event_set(e: usize) -> i32 {
     let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
     t(format!("set{id}"));
     0
 }
-pub(crate) fn ee_ts_event_clear(e: usize) -> i32 {
+pub(crate) fn ts_event_clear(e: usize) -> i32 {
     let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
     t(format!("clr{id}"));
     0
 }
-pub(crate) fn ee_ts_event_wait(e: usize, timeout: u32) -> i32 {
+pub(crate) fn ts_event_wait(e: usize, timeout: u32) -> i32 {
     let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
     t(format!("wait{id}/{timeout}"));
     0
 }
-pub(crate) fn ee_ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
+pub(crate) fn ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
     let count = events.len();
     let (r, id) = w(|w| {
         let r = if w.wait_script.is_empty() { 0 } else { w.wait_script.remove(0) };
@@ -195,12 +195,7 @@ pub(crate) fn ee_ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
     t(format!("any{id}/{count}/{timeout}>{r}"));
     r
 }
-pub(crate) fn ee_ts_thread_spawn(
-    out: &mut usize,
-    f: Box<dyn Fn() + Send + 'static>,
-    stack: u32,
-    suspended: bool,
-) -> i32 {
+pub(crate) fn ts_thread_spawn(out: &mut usize, f: Box<dyn Fn() + Send + 'static>, stack: u32, suspended: bool) -> i32 {
     let id = next_ts();
     t(format!("th+{id}/{stack}/{}", suspended as i32));
     let f = std::sync::Mutex::new(f);
@@ -208,7 +203,7 @@ pub(crate) fn ee_ts_thread_spawn(
     *out = w(|w| alloc(&mut w.threads, Thread { id }));
     0
 }
-pub(crate) fn ee_ts_thread_free(th: usize) -> i32 {
+pub(crate) fn ts_thread_free(th: usize) -> i32 {
     if th == 0 {
         return 0;
     }
@@ -217,14 +212,13 @@ pub(crate) fn ee_ts_thread_free(th: usize) -> i32 {
     }
     0
 }
-pub(crate) fn ee_ts_thread_set_name(th: usize, name: &str) {
+pub(crate) fn ts_thread_set_name(th: usize, name: &str) {
     let id = w(|w| w.threads[th - 1].as_ref().unwrap().id);
     t(format!("name{id}={name}"));
 }
 
 // ---- the platform, the engine's leaves
-#[allow(non_snake_case)]
-pub(crate) fn PlatSleep(ms: u32) {
+pub(crate) fn sleep(ms: u32) {
     t(format!("sleep{ms}"));
 }
 #[allow(non_snake_case)]
@@ -291,7 +285,7 @@ pub(crate) fn module_is_valid(_module: usize) -> bool {
 pub(crate) fn module_unload(_module: usize) {
     t("unload".into());
 }
-fn get_module(start: &mut EeSoundMixerStart, first: bool) -> i32 {
+fn get_module(start: &mut MixerStart, first: bool) -> i32 {
     let (next, count) = w(|w| {
         if first {
             w.module_next = 0;
@@ -309,10 +303,10 @@ fn get_module(start: &mut EeSoundMixerStart, first: bool) -> i32 {
     start.module = 1;
     0
 }
-pub(crate) fn first_module(start: &mut EeSoundMixerStart) -> i32 {
+pub(crate) fn first_module(start: &mut MixerStart) -> i32 {
     get_module(start, true)
 }
-pub(crate) fn next_module(start: &mut EeSoundMixerStart) -> i32 {
+pub(crate) fn next_module(start: &mut MixerStart) -> i32 {
     get_module(start, false)
 }
 
@@ -353,8 +347,8 @@ fn delete_wave_data(s: usize) {
     w(|w| w.samples.remove(&s));
 }
 fn duplicate_sample(s: usize, out: &mut usize) -> i32 {
-    let copy = ee_sound_sample_duplicate(s);
-    ee_sound_sample_set_data(copy, ee_sound_sample_data(s));
+    let copy = Sample(s).duplicate().map_or(0, |c| c.0);
+    Sample(copy).store_data(Sample(s).data().unwrap_or(0));
     let from = label(s);
     let n = new_label(copy);
     t(format!("dup:S{from}>S{n}"));
@@ -408,20 +402,22 @@ fn is_channel_busy_playing(channel: u32) -> i32 {
         0
     }
 }
-fn load_wave_data(spec: usize, s: usize) -> i32 {
-    let name = w(|w| w.specs[spec - 1].as_ref().unwrap().clone());
+fn load_wave_data(spec: &crate::sound::manager::FileSpec, s: usize) -> i32 {
+    let name = w(|w| w.specs[spec.0 - 1].as_ref().unwrap().clone());
     let n = new_label(s);
     t(format!("loadwave:{}>S{n}", String::from_utf8_lossy(&name)));
     if w(|w| w.load_fail) && name[0] == b'b' {
         return 9;
     }
     let len = name.len() as u32;
-    ee_sound_sample_set_filename(s, &name);
-    ee_sound_sample_set_data(s, (0x1000 + n) as usize);
-    ee_sound_sample_set_length_in_bytes(s, len * 1000);
-    ee_sound_sample_set_bits(s, 8);
-    ee_sound_sample_set_length_in_samples(s, len * 500 + if name[1] == b'2' { 0 } else { 17 });
-    ee_sound_sample_set_rate(s, if name[1] == b'3' { 0 } else { 22050 + len });
+    Sample(s).store_wave(WaveMeta {
+        filename: &name,
+        data: (0x1000 + n) as usize,
+        length_in_bytes: len * 1000,
+        bits: 8,
+        length_in_samples: len * 500 + if name[1] == b'2' { 0 } else { 17 },
+        rate: if name[1] == b'3' { 0 } else { 22050 + len },
+    });
     0
 }
 fn mix_ahead() -> i32 {
@@ -440,7 +436,7 @@ fn set_channel_sample(channel: u32, s: usize) -> i32 {
     t(format!("setch{channel}:S{}", label(s)));
     let r = fail();
     if r == 0 {
-        ee_sound_sample_set_mixer_channel(s, channel);
+        Sample(s).store_mixer_channel(channel);
     }
     r
 }
@@ -450,7 +446,7 @@ fn set_latency(ms: u32) -> i32 {
 }
 fn set_sample_looping(s: usize, looping: bool) {
     t(format!("loop:S{}={}", label(s), looping as i32));
-    ee_sound_sample_set_the_is_looping(s, looping);
+    Sample(s).store_looping(looping);
 }
 fn set_sample_offset(s: usize, offset: u32) -> i32 {
     t(format!("setoff:S{}={offset}", label(s)));
@@ -459,19 +455,19 @@ fn set_sample_offset(s: usize, offset: u32) -> i32 {
 fn set_sample_pan(s: usize, v: f32) -> i32 {
     t(format!("pan:S{}={}", label(s), bits(v)));
     let r = fail();
-    ee_sound_sample_set_the_pan(s, v);
+    Sample(s).store_pan(v);
     r
 }
 fn set_sample_pitch(s: usize, v: f32) -> i32 {
     t(format!("pitch:S{}={}", label(s), bits(v)));
     let r = fail();
-    ee_sound_sample_set_the_pitch(s, v);
+    Sample(s).store_pitch(v);
     r
 }
 fn set_sample_volume(s: usize, v: f32) -> i32 {
     t(format!("vol:S{}={}", label(s), bits(v)));
     let r = fail();
-    ee_sound_sample_set_the_volume(s, v);
+    Sample(s).store_volume(v);
     r
 }
 fn set_volume(v: f32) -> i32 {
@@ -491,13 +487,13 @@ fn get_output_rate() -> u32 {
     t("rate".into());
     w(|w| w.output_rate)
 }
-fn set_music_source(source: EeSoundSource, context: usize) {
+fn set_music_source(source: MusicSource, context: usize) {
     t(format!("musicsrc{}", source.is_some() as i32));
     w(|w| w.music_source = source.map(|f| (f, context)));
 }
 
-pub(crate) fn load_spim(_module: usize) -> EeSoundSpim {
-    EeSoundSpim {
+pub(crate) fn load_spim(_module: usize) -> Spim {
+    Spim {
         activate_mixer: Some(activate_mixer),
         create_channels: Some(create_channels),
         deactivate_mixer: Some(deactivate_mixer),
@@ -682,13 +678,22 @@ struct Replay {
     seed: u64,
 }
 
-fn mixer_at(i: i32) -> usize {
-    if i < 0 {
-        return 0;
-    }
-    let mut m = 0usize;
-    ee_sound_mixer_get(i as u32, &mut m);
-    m
+fn mixer_at(i: i32) -> Option<MixerId> {
+    u32::try_from(i).ok().and_then(mixerobj::get)
+}
+
+fn conductor_at(i: i32) -> Option<ConductorId> {
+    mixer_at(i).and_then(MixerId::conductor)
+}
+
+/// The conductor's fields (the constructor's without a conductor).
+fn fields(c: Option<ConductorId>) -> ConductorFields {
+    c.and_then(ConductorId::fields).unwrap_or_default()
+}
+
+/// A conductor call's code, [`ConductorError::Invalid`]'s without a conductor.
+fn code(c: Option<ConductorId>, f: impl FnOnce(ConductorId) -> Result<(), ConductorError>) -> i32 {
+    result_code(c.ok_or(ConductorError::Invalid).and_then(f))
 }
 
 fn h(s: &str) -> f32 {
@@ -705,21 +710,22 @@ fn dump_samples() {
     let mut order: Vec<(i32, usize)> = w(|w| w.samples.iter().map(|(&p, &l)| (l, p)).collect());
     order.sort();
     for (l, s) in order {
-        let raw = ee_sound_sample_filename(s);
-        let file = std::str::from_utf8(raw.strip_suffix(b"\0").unwrap_or(&raw)).unwrap();
+        let s = Sample(s);
+        let raw = s.filename().unwrap_or_default();
+        let file = std::str::from_utf8(&raw).unwrap();
         t(format!(
             "S{l}[{},{:x},{},{},{},{},{},{},{},{},{}]",
             if file.is_empty() { "-" } else { file },
-            ee_sound_sample_data(s),
-            bits(ee_sound_sample_volume(s)),
-            bits(ee_sound_sample_pan(s)),
-            bits(ee_sound_sample_pitch(s)),
-            ee_sound_sample_mixer_channel(s) as i32,
-            ee_sound_sample_length_in_bytes(s),
-            ee_sound_sample_length_in_samples(s),
-            ee_sound_sample_bits(s),
-            ee_sound_sample_rate(s),
-            ee_sound_sample_is_looping(s) as i32
+            s.data().unwrap_or(0),
+            bits(s.volume().unwrap_or(0.0)),
+            bits(s.pan().unwrap_or(0.0)),
+            bits(s.pitch().unwrap_or(0.0)),
+            s.mixer_channel().unwrap_or(NONE) as i32,
+            s.length_in_bytes().unwrap_or(0),
+            s.length_in_samples().unwrap_or(0),
+            s.bits().unwrap_or(0),
+            s.rate().unwrap_or(0),
+            s.is_looping().unwrap_or(false) as i32
         ));
     }
 }
@@ -739,7 +745,7 @@ fn b(v: bool) -> i32 {
 impl Replay {
     fn set_node(&mut self, k: usize, n: usize) {
         if self.nodes[k] != 0 {
-            ee_sound_node_dereference(self.nodes[k]);
+            node_dereference(self.nodes[k]);
         }
         self.nodes[k] = n;
     }
@@ -752,7 +758,7 @@ impl Replay {
         let m = self.manager;
         // conductor ops: "m<idx> c..."
         if a[0].starts_with('m') && a[0][1..].parse::<i32>().is_ok() && a.len() > 1 && a[1].starts_with('c') {
-            let c = ee_sound_mixer_conductor(mixer_at(a[0][1..].parse().unwrap()));
+            let c = conductor_at(a[0][1..].parse().unwrap());
             let a = &a[1..];
             let i = |k: usize| -> i64 { a[k].parse().unwrap() };
             return self.conductor(c, a, i, expected);
@@ -771,44 +777,39 @@ impl Replay {
                 if seed.is_multiple_of(5) {
                     t("shutdown-registered".into());
                 }
-                let mut start = EeSoundMixerStart {
+                let mut start = MixerStart {
                     directory: 0,
                     window: if seed.is_multiple_of(5) || seed % 2 == 1 { 8 } else { 0 },
                     module: 0,
                 };
-                let r = ee_sound_mixers_initialize(&mut start);
-                format!("{r} {}", ee_sound_mixer_count())
+                let r = mixers::result_code(mixerobj::initialize_mixers(&mut start));
+                format!("{r} {}", mixerobj::count())
             }
-            "use0" => format!("{}", ee_sound_mixer_use(mixer_at(0))),
+            "use0" => format!("{}", mixers::result_code(mixerobj::use_mixer(mixer_at(0)))),
             "cfolder0" => {
-                format!(
-                    "{}",
-                    ee_sound_conductor_set_music_folder(ee_sound_mixer_conductor(mixer_at(0)), self.music.as_bytes())
-                )
+                format!("{}", code(conductor_at(0), |c| c.set_music_folder(self.music.as_bytes())))
             }
             "use" => {
                 let mx = mixer_at(i(1) as i32);
-                let r = ee_sound_mixer_use(mx);
-                format!("{r} {} {}", b(ee_sound_mixer_active() == mx), b(ee_sound_mixer_active() != 0))
+                let r = mixers::result_code(mixerobj::use_mixer(mx));
+                format!("{r} {} {}", b(mixerobj::active() == mx), b(mixerobj::active().is_some()))
             }
             "getmixer" => {
-                let mut out = usize::MAX;
-                let r = ee_sound_mixer_get(u(1), &mut out);
-                let v = if out == usize::MAX { 2 } else { b(out != 0) };
-                format!("{r} {v} {}", ee_sound_mixer_count())
+                let (r, v) = mixerobj::get(u(1)).map_or((mixers::BEYOND_END, 2), |_| (mixers::OK, 1));
+                format!("{r} {v} {}", mixerobj::count())
             }
             "mixer" => {
-                let mx = mixer_at(i(1) as i32);
-                let cpu = ee_sound_mixer_cpu_usage(mx);
-                let ds = ee_sound_mixer_direct_sound(mx);
+                let mx = mixer_at(i(1) as i32).expect("a mixer");
+                let cpu = mx.cpu_usage().expect("a live mixer");
+                let ds = mx.direct_sound().expect("a live mixer");
                 t("getname".into());
                 let v = is_valid();
-                let p = ee_sound_mixer_process_message(mx, 5, 0, 0);
-                let rate = ee_sound_mixer_output_rate(mx);
+                let p = mx.process_message(WindowMessage { id: 5, wparam: 0, lparam: 0 }).expect("a live mixer");
+                let rate = mx.output_rate().unwrap_or(0);
                 format!("{} {} FakeMixer {} {} {rate}", bits(cpu), b(ds != 0), b(v), b(p))
             }
             "newmgr" => {
-                let mx = ee_sound_mixer_active();
+                let mx = mixerobj::active();
                 self.manager = ee_sound_manager_new(path(i(3) as i32), mx, u(1), u(2));
                 let (p1, p0) = w(|w| (w.path_refs[1], w.path_refs[0]));
                 let av = ee_sound_manager_available_channels(self.manager);
@@ -827,12 +828,12 @@ impl Replay {
                 "-".into()
             }
             "shutdown" => {
-                ee_sound_mixers_delete_all();
-                format!("{} {}", ee_sound_mixer_count(), b(ee_sound_mixer_active() != 0))
+                mixerobj::delete_all();
+                format!("{} {}", mixerobj::count(), b(mixerobj::active().is_some()))
             }
             "cleanup" => {
-                ee_sound_pool_cleanup();
-                ee_sound_pool_cleanup();
+                pool_cleanup();
+                pool_cleanup();
                 "-".into()
             }
             "samples" => {
@@ -858,7 +859,7 @@ impl Replay {
             "refcopy" => {
                 let (k, j) = (i(1) as usize, i(2) as usize);
                 if self.nodes[k] != 0 && k != j {
-                    ee_sound_node_reference(self.nodes[k]);
+                    node_reference(self.nodes[k]);
                     let n = self.nodes[k];
                     self.set_node(j, n);
                 }
@@ -1012,21 +1013,20 @@ impl Replay {
         }
     }
 
-    fn conductor(&mut self, c: usize, a: &[&str], i: impl Fn(usize) -> i64, expected: &str) -> String {
+    fn conductor(&mut self, c: Option<ConductorId>, a: &[&str], i: impl Fn(usize) -> i64, expected: &str) -> String {
         match a[0] {
-            "cload" => {
-                let mut id = -7;
-                let r = ee_sound_conductor_load_score(c, a[1].as_bytes(), &mut id);
-                format!("{r} {id}")
-            }
-            "cplay" => format!("{}", ee_sound_conductor_play(c, i(1) as i32)),
-            "cqueue" => format!("{}", ee_sound_conductor_queue(c, i(1) as i32)),
-            "cstop" => format!("{}", ee_sound_conductor_stop(c)),
-            "ctrans" => format!("{}", ee_sound_conductor_transition_to(c, i(1) as i32, i(2) as u32)),
-            "cunload" => format!("{}", ee_sound_conductor_unload_score(c, i(1) as i32)),
-            "cstate" => format!("{}", ee_sound_conductor_set_state(c, i(1) as u32)),
-            "cint" => format!("{}", ee_sound_conductor_set_intensity(c, i(1) as u32, a[2] == "1")),
-            "cvol" => format!("{}", ee_sound_conductor_set_volume(c, h(a[1]))),
+            "cload" => match c.ok_or(ConductorError::Invalid).and_then(|c| c.load_score(a[1].as_bytes())) {
+                Ok(id) => format!("{OK} {id}"),
+                Err(e) => format!("{} -7", e.code()),
+            },
+            "cplay" => format!("{}", code(c, |c| c.play(i(1) as i32))),
+            "cqueue" => format!("{}", code(c, |c| c.queue(i(1) as i32))),
+            "cstop" => format!("{}", code(c, ConductorId::stop)),
+            "ctrans" => format!("{}", code(c, |c| c.transition_to(i(1) as i32, i(2) as u32))),
+            "cunload" => format!("{}", code(c, |c| c.unload_score(i(1) as i32))),
+            "cstate" => format!("{}", code(c, |c| c.set_state(i(1) as u32))),
+            "cint" => format!("{}", code(c, |c| c.set_intensity(i(1) as u32, a[2] == "1"))),
+            "cvol" => format!("{}", code(c, |c| c.set_volume(h(a[1])))),
             "cfolder" => {
                 let k = i(1);
                 let folder = match k {
@@ -1034,9 +1034,9 @@ impl Replay {
                     1 => "x\\".into(),
                     _ => self.music.clone(),
                 };
-                let r = ee_sound_conductor_set_music_folder(c, folder.as_bytes());
-                let raw = ee_sound_conductor_music_folder(c);
-                let now = std::str::from_utf8(raw.strip_suffix(b"\0").unwrap_or(&raw)).unwrap().to_string();
+                let r = code(c, |c| c.set_music_folder(folder.as_bytes()));
+                let raw = c.and_then(ConductorId::music_folder).unwrap_or_default();
+                let now = String::from_utf8(raw).unwrap();
                 let shown = if k == 2 {
                     "@".to_string()
                 } else if now.is_empty() {
@@ -1047,36 +1047,36 @@ impl Replay {
                 format!("{r} {shown}")
             }
             "creverb" => {
-                let state = ee_sound_conductor_fields(c).reverb_state;
-                let r = ee_sound_conductor_set_reverb(c, i(1) as u32);
+                let state = fields(c).reverb_state;
+                let r = code(c, |c| c.set_reverb(i(1) as u32));
                 format!("{r} {state}")
             }
             "cstyle" => "0".into(),
             "cgroups" => {
-                let r = ee_sound_conductor_set_channel_group_count(c, i(1) as u32);
-                format!("{r} {}", ee_sound_conductor_fields(c).channel_group_count)
+                let r = code(c, |c| c.set_channel_group_count(i(1) as u32));
+                format!("{r} {}", fields(c).channel_group_count)
             }
             "cscore" => {
-                let s = ee_sound_conductor_score(c, i(1) as i32);
-                if s == 0 {
+                let Some((c, score)) = c.and_then(|c| Some((c, c.score(i(1) as i32)?))) else {
                     return "null".into();
-                }
-                let id = ee_sound_conductor_score_id(c, s);
-                let rep = ee_sound_score_repeat_count(s);
+                };
+                let id = c.score_id(score).unwrap_or(-1);
+                let rep = score.repeat_count().unwrap_or(0);
                 let n = {
                     let k = expected.find("setrep").unwrap();
                     let e = expected[k..].find('=').unwrap() + k + 1;
                     expected[e..].split(' ').next().unwrap().parse::<u32>().unwrap()
                 };
-                ee_sound_score_set_repeat_count(s, n);
-                let now = ee_sound_score_repeat_count(s);
-                let secondary = ee_sound_score_is_secondary(s);
+                score.set_repeat_count(n);
+                let now = score.repeat_count().unwrap_or(0);
+                let secondary = score.is_secondary().unwrap_or(false);
                 format!("{id} {} {rep} {now} 0", b(secondary))
             }
-            "cscoreid0" => format!("{}", ee_sound_conductor_score_id(c, 0)),
-            "cplaying" => format!("{}", ee_sound_conductor_playing(c)),
+            // `GetScoreID(NULL)`: score handles start at 1, so `Score(0)` is never the table's
+            "cscoreid0" => format!("{}", c.and_then(|c| c.score_id(Score(0))).unwrap_or(-1)),
+            "cplaying" => format!("{}", c.and_then(ConductorId::playing).unwrap_or(-1)),
             "cget" => {
-                let f = ee_sound_conductor_fields(c);
+                let f = fields(c);
                 format!("{} {} {} {} {}", f.state, f.intensity, bits(f.volume), f.reverb_state, f.channel_group_count)
             }
             "crender" => match w(|w| w.music_source) {

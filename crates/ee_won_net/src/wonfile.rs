@@ -5,24 +5,14 @@
 //! original's, including its quirks: `Reset` leaves the name without extension and the stat values, and
 //! `NormalizePath` drops only the directory's cache.
 
-use std::ffi::{c_char, CString};
+use std::ffi::CString;
 
 use crate::ffi::bytes;
 use crate::path;
 
-/// cbindgen:ignore
-mod sys {
-    pub use ee_base::plat_sys::file::imp::{
-        PlatCreateDirectory, PlatDeleteFile, PlatFileClose, PlatFileGetSize, PlatFileGetWriteTime, PlatFileOpen,
-        PlatGetCurrentDirectory, PlatPathGetAttributes, PlatPathSetAttributes,
-    };
-}
+use ee_base::plat_sys::game_file::{self, ATTR_DIRECTORY, ATTR_READONLY};
 
-const ATTR_READONLY: u32 = 0x01;
-const ATTR_DIRECTORY: u32 = 0x10;
-const ATTR_NORMAL: u32 = 0x80;
-const ATTR_INVALID: u32 = 0xFFFF_FFFF;
-const FILE_READ: u32 = 0x1;
+/// Win32's `MAX_PATH` (a current directory that does not fit is none).
 const MAX_PATH: usize = 260;
 /// 1601-01-01 to 1970-01-01 in 100 ns units
 const FILETIME_1970: u64 = 116_444_736_000_000_000;
@@ -32,12 +22,9 @@ fn c_str(s: &[u8]) -> CString {
     CString::new(&s[..end]).unwrap_or_default()
 }
 
-/// The current directory (`PlatGetCurrentDirectory` into a `PLAT_MAX_PATH` buffer; None when it fails or fills it).
+/// The current directory in the game's form (None when it fails or does not fit a `MAX_PATH` buffer).
 fn current_directory() -> Option<Vec<u8>> {
-    let mut buf = [0u8; MAX_PATH];
-    // SAFETY: a writable buffer of its size
-    let n = unsafe { sys::PlatGetCurrentDirectory(buf.as_mut_ptr() as *mut c_char, MAX_PATH as u32) } as usize;
-    (n != 0 && n < MAX_PATH).then(|| buf[..n].to_vec())
+    game_file::current_directory().ok().filter(|d| !d.is_empty() && d.len() < MAX_PATH)
 }
 
 /// `WONFile`'s members (0x70 bytes in the original).
@@ -98,38 +85,26 @@ impl EeWonFile {
     pub fn calc_info(&mut self) {
         self.stat_valid = true;
         let p = c_str(&self.path);
-        // SAFETY: a C string
-        let attributes = unsafe { sys::PlatPathGetAttributes(p.as_ptr()) };
         self.size = 0;
         self.modify_time = 0;
-        if attributes == ATTR_INVALID {
+        let Ok(attributes) = game_file::attributes(p.as_bytes()) else {
             self.exists = false;
             self.read_only = false;
             return;
-        }
+        };
         self.exists = true;
         self.read_only = attributes & ATTR_READONLY != 0;
         self.is_dir = attributes & ATTR_DIRECTORY != 0;
         if self.is_dir {
             return;
         }
-        // SAFETY: a C string; the file closed below
-        let file = unsafe { sys::PlatFileOpen(p.as_ptr(), FILE_READ) };
-        if file.is_null() {
+        let Ok((size, time)) = game_file::size_and_write_time(p.as_bytes()) else {
             return;
-        }
-        // SAFETY: the open file
-        unsafe {
-            let size = sys::PlatFileGetSize(file);
-            let mut time = 0u64;
-            if size != 0xFFFF_FFFF {
-                self.size = size;
-            }
-            if sys::PlatFileGetWriteTime(file, &mut time) != 0 && time >= FILETIME_1970 {
-                // `static_cast<long>`
-                self.modify_time = ((time - FILETIME_1970) / 10_000_000) as i32 as i64;
-            }
-            sys::PlatFileClose(file);
+        };
+        self.size = size as u32;
+        if time >= FILETIME_1970 {
+            // `static_cast<long>`
+            self.modify_time = ((time - FILETIME_1970) / 10_000_000) as i32 as i64;
         }
     }
 
@@ -226,17 +201,9 @@ impl EeWonFile {
         self.is_dir
     }
 
-    /// `SetReadOnly`: only the read-only attribute changed (a plain file's attributes reset to normal).
+    /// `SetReadOnly`: only the read-only attribute changed.
     pub fn set_read_only(&self, on: bool) -> bool {
-        let p = c_str(&self.path);
-        // SAFETY: a C string
-        let a = unsafe { sys::PlatPathGetAttributes(p.as_ptr()) };
-        if a == ATTR_INVALID {
-            return false;
-        }
-        let a = if on { a | ATTR_READONLY } else { a & !ATTR_READONLY };
-        // SAFETY: a C string
-        unsafe { sys::PlatPathSetAttributes(p.as_ptr(), if a != 0 { a } else { ATTR_NORMAL }) != 0 }
+        game_file::set_read_only(c_str(&self.path).as_bytes(), on).is_ok()
     }
 
     /// `Delete(evenIfReadOnly)`.
@@ -247,9 +214,7 @@ impl EeWonFile {
                 self.set_read_only(false);
             }
         }
-        let p = c_str(&self.path);
-        // SAFETY: a C string
-        unsafe { sys::PlatDeleteFile(p.as_ptr()) != 0 }
+        game_file::delete_file(c_str(&self.path).as_bytes()).is_ok()
     }
 
     /// `CreateAsDirectory`: an existing path answers whether it is a directory.
@@ -257,9 +222,7 @@ impl EeWonFile {
         if self.exists() {
             return self.is_dir();
         }
-        let p = c_str(&self.path);
-        // SAFETY: a C string
-        unsafe { sys::PlatCreateDirectory(p.as_ptr()) == ee_base::plat_sys::constants::PlatFileResult::Ok }
+        game_file::create_directory(c_str(&self.path).as_bytes()).is_ok()
     }
 
     /// `NormalizePath`: false for an empty path; only the directory's cache dropped.

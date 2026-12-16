@@ -67,13 +67,7 @@ impl EeAiUnitsFacts {
     }
 }
 
-fn continent(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32, sea: bool) -> u16 {
-    owner.inspect(|w| {
-        crate::astar::world_view::RegisteredManager::in_world(w)
-            .record()
-            .map_or(0, |r| r.region_id_in(w, crate::astar::continent_grid::EePoint { x, y }, if sea { 1 } else { 2 }))
-    })
-}
+use crate::ai::units_area::Areas;
 
 fn class_by_name(l: LuaCtx<'_>, state: StateRef, name: &CStr) -> i32 {
     let key = crate::ai::names_db::class_key(&crate::ai::lua_host::session(l), name.to_bytes());
@@ -132,18 +126,6 @@ impl StateRef {
 
     fn with_mut<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
         self.change(EditState(self.key, f))
-    }
-
-    /// Runs `f` with temporary ownership of the `UnitsState` outside any `World` borrow.
-    /// Must NOT be called across a Lua call that may `longjmp`.
-    ///
-    /// The path solver queries the continent manager while it works. It cannot
-    /// run a script or re-enter this player's unit-state hooks.
-    fn with_taken<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
-        let mut st = self.with_mut(std::mem::take);
-        let out = f(&mut st);
-        self.with_mut(|slot| *slot = st);
-        out
     }
 }
 
@@ -607,33 +589,6 @@ impl StateRef {
 
 fn take(s: StateRef, c: &UnitView<'_>) {
     s.update_held(1, true, |_, _, _| c.unit_id());
-}
-
-/// `EECPUnitsAreaNear`: the land mass (or water body) at a tile, else the nearest within 3 tiles
-fn area_near(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32, sea: bool) -> u16 {
-    for r in 0..=3 as i32 {
-        for dy in -r..=r {
-            for dx in -r..=r {
-                if dx > -r && dx < r && dy > -r && dy < r {
-                    continue;
-                }
-                if x + dx < 0 || y + dy < 0 {
-                    continue;
-                }
-                let a = continent(owner, x + dx, y + dy, sea);
-                if a != 0 {
-                    return a;
-                }
-            }
-        }
-    }
-    0
-}
-
-/// `EECPUnitsCellOpen`: one of five tiles of the cell is on the area
-fn cell_open(owner: &dyn crate::world::game_hooks::GameWorld, cx: i32, cy: i32, sea: bool, area: u16) -> bool {
-    const AT: [[i32; 2]; 5] = [[2, 2], [0, 0], [3, 0], [0, 3], [3, 3]];
-    AT.iter().any(|a| continent(owner, cx * DANGER_CELL + a[0], cy * DANGER_CELL + a[1], sea) == area)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1355,8 +1310,8 @@ fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_bool(l, c"explored", explored);
     set_bool(l, c"visible", g.tile_seen(&tile));
     if explored {
-        set_int(l, c"continent", continent(g.world_owner(), x, y, false) as i32);
-        set_int(l, c"sea", continent(g.world_owner(), x, y, true) as i32);
+        set_int(l, c"continent", s.read(|w, _| Areas::in_world(w).map_or(0, |a| i32::from(a.region(x, y, false)))));
+        set_int(l, c"sea", s.read(|w, _| Areas::in_world(w).map_or(0, |a| i32::from(a.region(x, y, true)))));
         set_int(l, c"terrain", tile.terrain_type() as i32);
     }
     1
@@ -1428,8 +1383,8 @@ fn lua_reach(l: LuaCtx<'_>) -> i32 {
             return 1;
         }
     }
-    let ca = area_near(s.owner, int_at(l, 1), int_at(l, 2), false);
-    let ok = ca != 0 && ca == area_near(s.owner, int_at(l, 3), int_at(l, 4), false);
+    let args = [1, 2, 3, 4].map(|i| int_at(l, i));
+    let ok = s.read(|world, _| Areas::in_world(world).is_some_and(|a| a.connected(args, false).is_some()));
     l.push_boolean(ok);
     1
 }
@@ -1605,13 +1560,11 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i3
 }
 
 fn route(s: StateRef, a: &[i32; 7], avoid: i32, avoid_lost: i32) -> (bool, i32) {
-    let sea = a[6] != 0;
-    let area = area_near(s.owner, a[0], a[1], sea);
-    if area == 0 || area_near(s.owner, a[2], a[3], sea) != area {
-        return (false, 0);
-    }
-    s.with_taken(|st| {
-        st.cell_route(a[0], a[1], a[2], a[3], avoid, avoid_lost, |cx, cy| cell_open(s.owner, cx, cy, sea, area))
+    s.scan(|world, st| {
+        let Some(areas) = Areas::in_world(world) else { return (false, 0) };
+        let sea = a[6] != 0;
+        let Some(area) = areas.connected([a[0], a[1], a[2], a[3]], sea) else { return (false, 0) };
+        st.cell_route(a[0], a[1], a[2], a[3], avoid, avoid_lost, |cx, cy| areas.cell_open(cx, cy, sea, area))
     })
 }
 
@@ -2854,51 +2807,16 @@ fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 3, c"max", &mut max);
     let max = max.clamp(0, 40);
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * 6);
-    let (w, h) = host_ops::map_size(input.owner, true);
-    const SIDE: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    for r in 0..=max {
-        for dy in -r..=r {
-            for dx in -r..=r {
-                if dx > -r && dx < r && dy > -r && dy < r {
-                    continue;
-                }
-                let (tx, ty) = (x + dx, y + dy);
-                if tx < 0 || ty < 0 || tx >= w || ty >= h {
-                    continue;
-                }
-                if !map.tile(tx as i64, ty as i64).is_some_and(|t| g.tile_explored(&t)) {
-                    continue;
-                }
-                let mass = continent(g.world_owner(), tx, ty, false) as i32;
-                if mass == 0 || (land != 0 && mass != land) {
-                    continue;
-                }
-                let mut water: i32 = 0;
-                for side in &SIDE {
-                    if water != 0 {
-                        break;
-                    }
-                    let (nx, ny) = (tx + side[0], ty + side[1]);
-                    if nx < 0 || ny < 0 || nx >= w || ny >= h {
-                        continue;
-                    }
-                    let b = continent(g.world_owner(), nx, ny, true) as i32;
-                    if b != 0 && (sea == 0 || b == sea) {
-                        water = b;
-                    }
-                }
-                if water == 0 {
-                    continue;
-                }
-                l.push_integer(tx as i64);
-                l.push_integer(ty as i64);
-                l.push_integer(water as i64);
-                l.push_integer(mass as i64);
-                return 4;
-            }
-        }
+    let published = map.handle();
+    let visibility = (g.me.id() as usize, g.me.sees_all());
+    let Some(found) = s.read(|world, _| Areas::in_world(world)?.shore(published, visibility, [x, y], [sea, land], max))
+    else {
+        return 0;
+    };
+    for value in found {
+        l.push_integer(i64::from(value));
     }
-    0
+    4
 }
 
 // ---------------------------------------------------------------------------------------------------------------

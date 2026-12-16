@@ -47,9 +47,9 @@ pub(crate) fn game_window_os(w: usize) -> usize {
     if w == 0 || w != game_window() {
         return 0;
     }
-    // The renderer receives this same opaque token at window creation. It is
-    // invalidated by platform teardown, without borrowing the GE allocation.
-    ee_base::plat_winit::exports::token() as usize
+    // The renderer receives this same raw handle at window creation. A later
+    // window gets a new one, without borrowing the GE allocation.
+    ee_base::plat_winit::GameWindow::current().map_or(0, ee_base::plat_winit::GameWindow::to_raw)
 }
 
 // ---- the main game form's (`R(rec)->mForm`)
@@ -63,7 +63,7 @@ pub(crate) fn mf_mouse_y(rec: &crate::screens::hud_direct::FormCallHead) -> f32 
 
 /// `gScreenIndex`.
 pub(crate) fn screen_index() -> u32 {
-    crate::gamecpp::global_objects::with_pref(|p| p.mScreenID as u32)
+    crate::gamecpp::global_objects::with_settings(|p| p.mScreenID as u32)
 }
 
 /// The facing arrow's texture (the constructor's `LoadTexture("textures\\Unit Facing Arrow", sCUDescription)`:
@@ -71,7 +71,7 @@ pub(crate) fn screen_index() -> u32 {
 /// with point MIP filtering biased by -1, clamped): the renderer's texture's raw id (`AnimatedTextureId::to_raw`; 0
 /// when its file is not found).
 pub(crate) fn cu_load_texture() -> u64 {
-    let pixel_depth = crate::gamecpp::global_objects::with_pref(|p| p.mTextureBitDepth as u32);
+    let pixel_depth = crate::gamecpp::global_objects::with_settings(|p| p.mTextureBitDepth as u32);
     let load = ee_render::gfx::raster::EeGfxTextureLoad {
         pixel_depth,
         mip_levels_to_drop: 0,
@@ -241,10 +241,10 @@ mod round13 {
     }
     /// `gGameWindowWidth` / `gGameWindowHeight` (the preferences' members).
     pub(crate) fn game_size_width() -> u32 {
-        crate::gamecpp::records::settings().mGameWindowWidth
+        crate::gamecpp::records::with_settings(|s| s.mGameWindowWidth)
     }
     pub(crate) fn game_size_height() -> u32 {
-        crate::gamecpp::records::settings().mGameWindowHeight
+        crate::gamecpp::records::with_settings(|s| s.mGameWindowHeight)
     }
 
     pub(crate) fn md_point_reset() {
@@ -282,7 +282,7 @@ mod round13 {
         pressed(UiKeyPress::Shift)
     }
     pub(crate) fn sleep(milliseconds: u32) {
-        ee_base::plat_core::time::PlatSleep(milliseconds)
+        ee_base::plat_core::time::sleep(milliseconds)
     }
     /// `ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight)`.
     pub(crate) fn menu_width() -> u32 {
@@ -290,7 +290,7 @@ mod round13 {
     }
     /// `gGamePreferences.mSettings.GetFullScreen()`.
     pub(crate) fn ui_full_screen() -> bool {
-        crate::gamecpp::records::settings().mFullScreen
+        crate::gamecpp::records::with_settings(|s| s.mFullScreen)
     }
 
     // ---- the units' releases (`EEUnit::Dereference()`: ee_sim's unit view; LLE/UI round 13)

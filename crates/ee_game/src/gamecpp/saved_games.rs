@@ -5,13 +5,13 @@
 use std::ffi::CStr;
 
 use ee_base::fs::spec::{EeFsSpec, TempSpec};
-use ee_base::time::{ee_time_get, EeTimeOfDay};
+use ee_base::time::{current_time, TimeOfDay};
 use ee_base::ustring::startup_path;
 
 use super::P;
 
 /// The log's first line (the C++'s `%02ld/%02ld/%02ld, %02ld:%02ld.%02ld`, the month counted from 1).
-pub fn saved_games_log_start(t: &EeTimeOfDay) -> String {
+pub fn saved_games_log_start(t: &TimeOfDay) -> String {
     format!(
         "Saved game conversion started on {:02}/{:02}/{:02}, {:02}:{:02}.{:02}\n",
         t.mMonth + 1,
@@ -65,14 +65,14 @@ fn convert(
     super::camera_io::CameraIoHost::new(owner, &session.camera).set_changed();
     super::camera_host::update(owner, session, 1.);
     // SaveGame(new_file, TMGetTime(), false, directory)
-    super::persist_save::ee_gamecpp_ps_save_game(owner, new_file, ee_time_get() as u32, false, directory) as i64
+    super::persist_save::ee_gamecpp_ps_save_game(owner, new_file, current_time() as u32, false, directory) as i64
 }
 
 /// Finish enumeration before a conversion creates or deletes files in this folder.
 fn matching_names(search: &mut EeFsSpec, pattern: &CStr) -> Vec<Vec<u8>> {
     let mut file = TempSpec::startup();
     let mut names = Vec::new();
-    let mut status = search.first_file(pattern, &mut file.0, startup_path(false), startup_path(true));
+    let mut status = search.first_file(pattern, &mut file.0, &startup_path(false), &startup_path(true));
     while status == 0 {
         let name = file.0.file.bytes();
         if saved_games_wanted(name) {
@@ -121,7 +121,9 @@ pub fn ee_gamecpp_update_saved_games(
     super::startup::create_plane_models();
     super::comm_delete(false);
     super::entry_new_server();
-    ee_net::net::ffi_server::ee_net_sv_start_threads(super::net::global().server);
+    if let Some(s) = super::net::global().server {
+        s.start_threads();
+    }
     let time = super::time_of_day();
     let mut log = TempSpec::startup();
     log.0.file.assign_bytes(b"saved game conversion.log");
@@ -143,7 +145,7 @@ mod tests {
 
     #[test]
     fn the_log_line_counts_months_from_one_and_pads_to_two() {
-        let t = EeTimeOfDay { mMonth: 0, mDay: 5, mYear: 2026, mHour: 9, mMinute: 3, mSecond: 7 };
+        let t = TimeOfDay { mMonth: 0, mDay: 5, mYear: 2026, mHour: 9, mMinute: 3, mSecond: 7 };
         assert_eq!(saved_games_log_start(&t), "Saved game conversion started on 01/05/2026, 09:03.07\n");
     }
 

@@ -30,6 +30,9 @@ impl LuaModules {
 #[derive(Debug, Default)]
 pub struct Inputs {
     pub scripts: Vec<String>,
+    /// The driver can consume LLM outputs and supply their completions before AI turns.
+    /// Standalone drivers leave this off unless they supply live or recorded answers.
+    pub llm_available: bool,
     pub test_spawn: bool,
     pub save_check: bool,
     pub trace: bool,

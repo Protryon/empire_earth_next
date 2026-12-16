@@ -282,7 +282,7 @@ fn sweep_case(
     let result = mgr::create_with(token, m, &args, &mut handle);
     token.graphic(g as usize).set_kind(own_kind);
     for _ in 0..3 {
-        mgr::ee_gfx_manager_update(token.world, m);
+        mgr::ee_gfx_manager_update(token.world, m, (obj::world().tick)());
     }
     let made = mgr::ee_gfx_manager_find(m, handle);
     let (mut load, mut repair) = (-1, -1);
@@ -317,12 +317,12 @@ fn sweep_case(
         (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
-        mgr::ee_gfx_manager_update(token.world, m);
+        mgr::ee_gfx_manager_update(token.world, m, (obj::world().tick)());
     }
     if handle != 0 {
         mgr::ee_gfx_manager_destroy(m, handle);
     }
-    mgr::ee_gfx_manager_update(token.world, m);
+    mgr::ee_gfx_manager_update(token.world, m, (obj::world().tick)());
     let mut words = vec![
         kind as u32,
         row,

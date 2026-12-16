@@ -120,11 +120,9 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
     f.mDescription.assign_str("No game description provided.");
     f.mMajorVersion = major() as u32;
     f.mMinorVersion = minor() as u32;
-    let mut empty = us::EeUString::new();
-    if let Some(r) = f.mPlayerNames.as_record_mut() {
-        r.assign_from(&empty);
+    if f.mPlayerNames.is_allocated() {
+        f.mPlayerNames.assign(&us::UString::new());
     }
-    empty.free_buffer();
     for i in 1..players {
         f.mPlayerNames.append_bytes(&super::player_name(super::records::g_player(i as usize)));
         if i + 1 < players {
@@ -165,7 +163,7 @@ pub fn trim_auto_saves_now() {
     let extension = super::wstr::narrow::bytes(std::ptr::addr_of!(super::global_objects::gSavedGameExtension) as P);
     let mut pattern = b"AutoSave*".to_vec();
     pattern.extend_from_slice(&extension);
-    let max = super::records::settings().mNumberOfAutoSaves as u32;
+    let max = super::records::with_settings(|s| s.mNumberOfAutoSaves) as u32;
     ee_gamecpp_ps_trim_auto_saves(&pattern, b"data\\Saved Games\\", max);
 }
 
@@ -183,7 +181,7 @@ pub fn ee_gamecpp_ps_trim_auto_saves(pattern: &[u8], directory: &[u8], max: u32)
     let volume = startup_path(false);
     let start = startup_path(true);
     dir.0.directory.assign_bytes(directory);
-    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, volume, start) as i64;
+    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, &volume, &start) as i64;
     while r == PF_OK {
         files.push(TempSpec::clone_from(&file.0));
         if files.len() as u32 > max {
@@ -220,12 +218,12 @@ impl Chunk {
         if result != PF_OK {
             return result;
         }
-        self.0.save_to_file(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64
+        self.0.save_to_file(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64
     }
 
     /// `LoadChunkFromFile(file)`.
     pub(crate) fn load_from_file(&mut self, file: P) -> i64 {
-        self.0.load_from_file(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64
+        self.0.load_from_file(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64
     }
 }
 
@@ -382,7 +380,7 @@ fn open_save_file(file: &mut ee_base::fs::spec::EeFsSpec, loading: bool, name: &
 pub(crate) fn error_message() -> P {
     static LOAD_SAVE_ERROR_MSG: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *LOAD_SAVE_ERROR_MSG
-        .get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj::from_bytes(b""))) as usize)
+        .get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::UWideString::from_bytes(b""))) as usize)
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.
@@ -398,10 +396,12 @@ fn verify(ok: bool, line: u32, expression: &std::ffi::CStr) {
     }
 }
 
+use ee_audio::sound::conductorobj::ConductorId;
+
 /// `gSoundManager->GetMasterVolume()`, or (`music`) `gConductor->GetConductor().GetVolume()`.
 pub(crate) fn volume(music: bool) -> f32 {
     if music {
-        ee_audio::sound::conductorobj::ee_sound_conductor_fields(conductor()).volume
+        conductor().and_then(ConductorId::fields).unwrap_or_default().volume
     } else {
         ee_audio::sound::managerobj::ee_sound_manager_master_volume(sound_manager())
     }
@@ -410,7 +410,10 @@ pub(crate) fn volume(music: bool) -> f32 {
 /// `gSoundManager->SetMasterVolume(v)`, or (`music`) `gConductor->GetConductor().SetVolume(v)`.
 pub(crate) fn set_volume(music: bool, v: f32) -> i64 {
     if music {
-        ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(conductor(), v);
+        if let Some(c) = conductor() {
+            // (the result is not looked at)
+            let _ = c.set_volume(v);
+        }
     } else {
         ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(sound_manager(), v);
     }
@@ -422,9 +425,10 @@ fn sound_manager() -> usize {
 }
 
 /// `&gConductor->GetConductor()`.
-fn conductor() -> usize {
+fn conductor() -> Option<ConductorId> {
+    use ee_audio::sound::mixerobj::MixerId;
     let mixer = super::globals::get!(gConductor) as usize;
-    ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
+    MixerId::from_raw(mixer).and_then(MixerId::conductor)
 }
 
 /// MuteForSaveLoad: the sound and music muted (their volumes kept) and 642 ms waited before a save or a load; before a
@@ -435,7 +439,7 @@ fn mute(loading: bool, quiet: bool) -> i64 {
     MUSIC_VOLUME.store(volume(true).to_bits(), Ordering::Relaxed);
     set_volume(false, 0.0);
     set_volume(true, 0.0);
-    ee_base::plat_core::time::PlatSleep(0x282);
+    ee_base::plat_core::time::sleep(0x282);
     if quiet || !super::net::present() || !crate::gamecpp::net::global().is_server() || loading != true {
         return 0;
     }
@@ -691,11 +695,13 @@ fn check_header(header: P, message: P, file: P) -> bool {
                 let mut i = 0;
                 while i < tags.len() && err == PF_OK {
                     let mut chunk = Chunk::new();
-                    err = chunk.0.load_header(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64;
+                    err =
+                        chunk.0.load_header(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64;
                     if err == PF_OK {
                         if let Some(size) = chunk.0.size() {
                             if size as u64 <= 0x8000_0000 {
-                                err = chunk.0.skip(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64;
+                                err = chunk.0.skip(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) })
+                                    as i64;
                             } else {
                                 err = 0xe;
                             }
@@ -734,7 +740,7 @@ pub fn ee_gamecpp_ps_write_save(name: &[u8], time: u32, file: *mut c_void, other
 /// `EEGameStateLoader::Load`: a saved game or scenario file loaded into memory and the game state restored from it.
 fn loader_load(state: P, file: P) -> Option<&'static crate::sim_world::WorldCell> {
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let source = ee_base::fs::CppFile(file as *mut c_void);
+    let source = unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) };
     let scenario = super::persist_text::is_scenario_file(source.file_name_bytes());
     let owner = crate::sim_world::cell();
     ee_sim::scenario::store::during_load_for(owner, scenario, || {
@@ -762,7 +768,7 @@ fn load_game(
     // The destination owns every restored chunk and, on a reload,
     // the subsequent teardown and installation of the new game.
     let mut result = None;
-    super::ts_lock(tail(st).mLock as P).write_lock(&ee_base::ts::PlatHost);
+    super::ts_lock(tail(st).mLock as P).write_lock();
     super::state::ee_gamecpp_state_init(st as *mut c_void);
     if crate::screens::ui_objects::in_scenario_editor() {
         tail(st).mInScenarioEditor = true;
@@ -789,7 +795,7 @@ fn load_game(
         ee_base::error::debug_out(b"EE load failure: Load game file is corrupt.\n");
     }
     tail(st).mIsLoadedGame = result.is_some();
-    super::ts_lock(tail(st).mLock as P).write_unlock(&ee_base::ts::PlatHost);
+    super::ts_lock(tail(st).mLock as P).write_unlock();
     result
 }
 
@@ -833,13 +839,13 @@ fn restore_persistents(owner: &'static crate::sim_world::WorldCell, st: P, tags:
         match super::persistent::tag_of(item) as i64 {
             PS_TAG_CHECKSUM => {
                 // `st->mChecksum = *chunk` (ESChecksum's operator=)
-                let dst = *super::records::at_head_mut::<*mut ee_base::error::checksum::EeErrorChecksum>(
+                let dst = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(
                     st,
                     super::global_objects::STATE_CHECKSUM,
                 );
                 let src = super::persistent::checksum_rust(c);
                 if !std::ptr::eq(dst, src) {
-                    super::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(dst as P, 0)
+                    super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(dst as P, 0)
                         .clone_from(super::records::at_head_mut(src as P, 0));
                 }
             }
@@ -981,7 +987,7 @@ fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
 pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i32> {
     let header = super::persist_parts::Header::new();
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let name = ee_base::ustring::OwnedUString::from_bytes(if name.contains(&0) { &[] } else { name });
+    let name = ee_base::ustring::UString::from_bytes(if name.contains(&0) { &[] } else { name });
     let mut spec = std::ptr::null_mut();
     let mut directory = ee_base::fs::spec::TempSpec::startup();
     let mut r = i64::from(
@@ -1013,7 +1019,7 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
                     }
                     break;
                 }
-                chunk.0.skip(&mut ee_base::fs::CppFile(memory.0 as *mut c_void));
+                chunk.0.skip(&mut unsafe { ee_base::fs::CppFile::from_raw(memory.0 as *mut c_void) });
             }
         }
         super::file_spec_delete(found);
@@ -1046,8 +1052,8 @@ fn delete_text_twin(s: &ee_base::fs::spec::EeFsSpec) {
     #[cfg(not(test))]
     if let Some(path) = path {
         let name = std::ffi::CStr::from_bytes_until_nul(&path).expect("text_twin_path appends NUL");
-        if !ee_base::plat_sys::file::safe::delete_file(name) {
-            ee_base::error::ee_error_record_native(ee_base::plat_sys::thread::last_error());
+        if let Err(error) = ee_base::plat_sys::game_file::delete_file(name.to_bytes()) {
+            ee_base::error::record_native_error(error.raw_os_error().unwrap_or(0) as u32);
         }
     }
     #[cfg(test)]
