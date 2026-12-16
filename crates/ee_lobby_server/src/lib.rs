@@ -1,7 +1,7 @@
 //! The lobby service (docs/progress/lobby-protocol-plan.md, "The server"): accounts, the lobby, the game list,
 //! staging, files and the relay over one HTTPS origin, on axum and PostgreSQL, speaking the `ee_lobby_api` types.
 //!
-//! The core (this file, [`auth`], [`error`], [`events`], [`state`], [`config`], [`ids`]) is shared; each area owns
+//! The core (this file, [`auth`], [`error`], [`events`], [`state`], [`config`], [`ids`], [`mail`]) is shared; each area owns
 //! its module and its routes: [`accounts`] (accounts, sessions, server info), [`social`] (rooms, chat, presence,
 //! friends, the event stream), [`games`] (the game list, staging, files) and [`relay`] (the game traffic).
 
@@ -12,6 +12,7 @@ pub mod error;
 pub mod events;
 pub mod games;
 pub mod ids;
+pub mod mail;
 pub mod relay;
 pub mod social;
 pub mod state;

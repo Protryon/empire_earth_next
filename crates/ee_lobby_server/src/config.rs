@@ -38,6 +38,13 @@ pub struct ServerConfig {
     pub files_dir: PathBuf,
     /// `EE_LOBBY_MAX_FILE_BYTES`: the largest uploaded file.
     pub max_file_bytes: u64,
+    /// `EE_LOBBY_SMTP_URL` and `EE_LOBBY_MAIL_FROM`: mail, optional ([`crate::mail`]). Without it addresses stay
+    /// unverified and an admin resets passwords.
+    pub mail: Option<crate::mail::MailSettings>,
+    /// The shortest time between two mails to one address (verification, password reset).
+    pub mail_interval: Duration,
+    /// How long a mailed token (verification, password reset) lives.
+    pub mail_token_ttl: Duration,
 }
 
 /// The terms of use and their version (`ServerInfo.termsOfUse`, `termsVersion`).
@@ -64,6 +71,9 @@ impl Default for ServerConfig {
             public_url: Url::parse("http://127.0.0.1:8080/").expect("a valid default URL"),
             files_dir: PathBuf::from("lobby-files"),
             max_file_bytes: 16 * 1024 * 1024,
+            mail: None,
+            mail_interval: Duration::from_secs(60),
+            mail_token_ttl: Duration::from_secs(24 * 60 * 60),
         }
     }
 }
@@ -118,6 +128,11 @@ impl ServerConfig {
         if let Ok(bytes) = std::env::var("EE_LOBBY_MAX_FILE_BYTES") {
             config.max_file_bytes =
                 bytes.parse().map_err(|error| ConfigError(format!("EE_LOBBY_MAX_FILE_BYTES {bytes:?}: {error}")))?;
+        }
+        match (std::env::var("EE_LOBBY_SMTP_URL"), std::env::var("EE_LOBBY_MAIL_FROM")) {
+            (Ok(smtp_url), Ok(from)) => config.mail = Some(crate::mail::MailSettings { smtp_url, from }),
+            (Err(_), Err(_)) => {}
+            _ => return Err(ConfigError("EE_LOBBY_SMTP_URL and EE_LOBBY_MAIL_FROM go together".to_owned())),
         }
         Ok(config)
     }

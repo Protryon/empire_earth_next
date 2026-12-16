@@ -34,7 +34,12 @@ impl TestServer {
         Self::start_with(ServerConfig::default()).await
     }
 
-    pub async fn start_with(mut config: ServerConfig) -> Option<Self> {
+    pub async fn start_with(config: ServerConfig) -> Option<Self> {
+        Self::start_with_state(config, |state| state).await
+    }
+
+    /// A server whose state `setup` finishes (e.g. [`AppState::with_mailer`]).
+    pub async fn start_with_state(mut config: ServerConfig, setup: impl FnOnce(AppState) -> AppState) -> Option<Self> {
         let Ok(admin_url) = std::env::var("EE_LOBBY_TEST_DATABASE_URL") else {
             assert!(
                 std::env::var("EE_LOBBY_REQUIRE_DB").as_deref() != Ok("1"),
@@ -52,7 +57,7 @@ impl TestServer {
         MIGRATOR.run(&db).await.expect("migrations");
 
         config.database_url = name;
-        let state = AppState::new(config, db);
+        let state = setup(AppState::new(config, db));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let base = format!("http://{}", listener.local_addr().expect("address"));
         let router = app(state.clone());
@@ -68,9 +73,10 @@ impl TestServer {
     /// A new account named `name` with a current access token.
     pub async fn user(&self, name: &str) -> TestUser {
         let id = ids::new_id();
-        sqlx::query("INSERT INTO accounts (id, name, password_hash) VALUES ($1, $2, 'test')")
+        sqlx::query("INSERT INTO accounts (id, name, email, password_hash) VALUES ($1, $2, $3, 'test')")
             .bind(id.as_str())
             .bind(name)
+            .bind(format!("{}@example.org", id.as_str()))
             .execute(&self.state.db)
             .await
             .expect("insert account");

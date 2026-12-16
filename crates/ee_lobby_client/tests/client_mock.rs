@@ -37,7 +37,8 @@ fn problem(code: ProblemCode) -> Response {
 
 fn session(access: &str, refresh: &str) -> Value {
     json!({"accessToken": access, "expiresIn": 900, "refreshToken": refresh,
-           "account": {"id": "user_0001", "name": "Max", "created": "2026-12-09T10:00:00Z"}})
+           "account": {"id": "user_0001", "name": "Max", "email": "max@example.org", "emailVerified": false,
+                       "created": "2026-12-09T10:00:00Z"}})
 }
 
 fn bearer(headers: &HeaderMap) -> String {

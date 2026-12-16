@@ -1,4 +1,5 @@
-//! Accounts, sessions and server info: every operation and every refusal.
+//! Accounts, sessions and server info: every operation and every refusal, account deletion and the admin
+//! commands. (The mailed tokens are `tests/email.rs`.)
 
 mod common;
 
@@ -6,8 +7,9 @@ use std::time::Duration;
 
 use common::TestServer;
 use ee_lobby_api::{Account, NewsItem, Problem, ProblemCode, ServerInfo, Session};
+use ee_lobby_server::accounts::admin::{self, AdminError, Command};
 use ee_lobby_server::config::Terms;
-use ee_lobby_server::ServerConfig;
+use ee_lobby_server::{ids, ServerConfig};
 use reqwest::{Method, Response};
 use serde_json::{json, Value};
 use time::macros::datetime;
@@ -28,8 +30,14 @@ async fn post(server: &TestServer, path: &str, body: Value) -> Response {
     server.http.post(server.url(path)).json(&body).send().await.unwrap()
 }
 
+/// A new address (each account needs its own).
+fn email() -> String {
+    format!("{}@example.org", ids::new_id().as_str())
+}
+
 async fn create(server: &TestServer, name: &str, password: &str) -> Response {
-    post(server, "/v1/accounts", json!({"name": name, "password": password, "acceptTermsVersion": 1})).await
+    let body = json!({"name": name, "password": password, "email": email(), "acceptTermsVersion": 1});
+    post(server, "/v1/accounts", body).await
 }
 
 async fn sign_in(server: &TestServer, name: &str, password: &str) -> Response {
@@ -64,7 +72,11 @@ async fn account(server: &TestServer, name: &str) -> Session {
 async fn info_reports_the_configuration() {
     let Some(server) = TestServer::start().await else { return };
     let info: Value = server.http.get(server.url("/v1/info")).send().await.unwrap().json().await.unwrap();
-    assert_eq!(info, json!({"name": "Empire Earth lobby", "apiVersion": "1", "minClientVersion": "0.1.0"}));
+    assert_eq!(
+        info,
+        json!({"name": "Empire Earth lobby", "apiVersion": "1", "minClientVersion": "0.1.0",
+               "passwordResetByEmail": false})
+    );
 
     let news =
         NewsItem { title: "Up".into(), body: "The server is up.".into(), published: datetime!(2026-12-09 10:00 UTC) };
@@ -88,6 +100,7 @@ async fn info_reports_the_configuration() {
             news: vec![news],
             terms_of_use: Some("Be nice.".into()),
             terms_version: Some(3),
+            password_reset_by_email: false,
         }
     );
 }
@@ -99,7 +112,11 @@ async fn create_account_signs_in() {
     let response = post(&server, "/v1/accounts", body).await;
     assert_eq!(response.status(), 201);
     let session: Session = response.json().await.unwrap();
-    assert_eq!((session.account.name.as_str(), session.account.email.as_deref()), ("Max", Some("max@example.org")));
+    let created = &session.account;
+    assert_eq!(
+        (created.name.as_str(), created.email.as_str(), created.email_verified),
+        ("Max", "max@example.org", false)
+    );
     assert_eq!(session.expires_in, 15 * 60);
     assert!(!session.refresh_token.is_empty() && session.refresh_token != session.access_token);
 
@@ -130,8 +147,26 @@ async fn create_account_refusals() {
     let bad_email = json!({"name": "Mail", "password": PASSWORD, "email": "nobody", "acceptTermsVersion": 1});
     refused(post(&server, "/v1/accounts", bad_email).await, ProblemCode::Invalid).await;
     refused(post(&server, "/v1/accounts", json!({"name": "Shape"})).await, ProblemCode::Invalid).await;
+    let no_email = json!({"name": "Mail", "password": PASSWORD, "acceptTermsVersion": 1});
+    refused(post(&server, "/v1/accounts", no_email).await, ProblemCode::Invalid).await;
     // A password that is the name.
     refused(create(&server, "Longername", "longerNAME").await, ProblemCode::WeakPassword).await;
+}
+
+#[tokio::test]
+async fn emails_are_unique_without_regard_to_case() {
+    let Some(server) = TestServer::start().await else { return };
+    let body = json!({"name": "Max", "password": PASSWORD, "email": "max@example.org", "acceptTermsVersion": 1});
+    assert_eq!(post(&server, "/v1/accounts", body).await.status(), 201);
+    let body = json!({"name": "Moritz", "password": PASSWORD, "email": "MAX@Example.org", "acceptTermsVersion": 1});
+    refused(post(&server, "/v1/accounts", body).await, ProblemCode::EmailTaken).await;
+    // A taken name is still name_taken.
+    let body = json!({"name": "max", "password": PASSWORD, "email": "other@example.org", "acceptTermsVersion": 1});
+    refused(post(&server, "/v1/accounts", body).await, ProblemCode::NameTaken).await;
+    // Nor can an email change take it.
+    let other = account(&server, "Moritz").await;
+    let change = json!({"currentPassword": PASSWORD, "email": "Max@example.ORG"});
+    refused(patch_me(&server, &other.access_token, change).await, ProblemCode::EmailTaken).await;
 }
 
 #[tokio::test]
@@ -139,7 +174,7 @@ async fn terms_must_be_accepted_when_configured() {
     let config = ServerConfig { terms: Some(Terms { text: "Be nice.".into(), version: 2 }), ..ServerConfig::default() };
     let Some(server) = TestServer::start_with(config).await else { return };
     refused(create(&server, "Max", PASSWORD).await, ProblemCode::TermsNotAccepted).await;
-    let body = json!({"name": "Max", "password": PASSWORD, "acceptTermsVersion": 2});
+    let body = json!({"name": "Max", "password": PASSWORD, "email": email(), "acceptTermsVersion": 2});
     let response = post(&server, "/v1/accounts", body).await;
     assert_eq!(response.status(), 201);
     let session: Session = response.json().await.unwrap();
@@ -263,17 +298,25 @@ async fn update_email() {
     let Some(server) = TestServer::start().await else { return };
     let session = account(&server, "Max").await;
     let token = &session.access_token;
-    // No current password is needed for the email.
-    let account: Account = patch_me(&server, token, json!({"email": "max@example.org"})).await.json().await.unwrap();
-    assert_eq!(account.email.as_deref(), Some("max@example.org"));
-    // A missing field keeps it; null removes it.
-    let account: Account = patch_me(&server, token, json!({})).await.json().await.unwrap();
-    assert_eq!(account.email.as_deref(), Some("max@example.org"));
-    let response = patch_me(&server, token, json!({"email": null})).await;
-    assert_eq!(response.status(), 200);
-    let account: Account = response.json().await.unwrap();
-    assert_eq!(account.email, None);
-    refused(patch_me(&server, token, json!({"email": "nobody"})).await, ProblemCode::Invalid).await;
+    // The current password is needed for the email too.
+    let problem =
+        refused(patch_me(&server, token, json!({"email": "max@example.org"})).await, ProblemCode::Invalid).await;
+    assert!(problem.detail.unwrap().contains("currentPassword"));
+    let wrong = json!({"currentPassword": "wrong horse", "email": "max@example.org"});
+    refused(patch_me(&server, token, wrong).await, ProblemCode::WrongPassword).await;
+
+    let change = json!({"currentPassword": PASSWORD, "email": "max@example.org"});
+    let account: Account = patch_me(&server, token, change).await.json().await.unwrap();
+    assert_eq!((account.email.as_str(), account.email_verified), ("max@example.org", false));
+    // A missing field keeps it, and so does null: an email cannot be removed.
+    for keep in [json!({}), json!({"email": null})] {
+        let response = patch_me(&server, token, keep).await;
+        assert_eq!(response.status(), 200);
+        let account: Account = response.json().await.unwrap();
+        assert_eq!(account.email, "max@example.org");
+    }
+    let bad = json!({"currentPassword": PASSWORD, "email": "nobody"});
+    refused(patch_me(&server, token, bad).await, ProblemCode::Invalid).await;
     // Session tokens are untouched by an email change.
     assert_eq!(refresh(&server, &session.refresh_token).await.status(), 200);
 }
@@ -301,7 +344,7 @@ async fn update_password() {
     let response = patch_me(&server, token, change).await;
     assert_eq!(response.status(), 200);
     let account: Account = response.json().await.unwrap();
-    assert_eq!(account.email.as_deref(), Some("max@example.org"));
+    assert_eq!(account.email, "max@example.org");
 
     refused(sign_in(&server, "Maxwellian", PASSWORD).await, ProblemCode::BadCredentials).await;
     assert_eq!(sign_in(&server, "Maxwellian", new).await.status(), 200);
@@ -310,4 +353,123 @@ async fn update_password() {
     refused(me(&server, &other.access_token).await, ProblemCode::Unauthorized).await;
     refused(refresh(&server, &session.refresh_token).await, ProblemCode::BadCredentials).await;
     refused(refresh(&server, &other.refresh_token).await, ProblemCode::BadCredentials).await;
+}
+
+/// `DELETE /v1/accounts/me` with `password`.
+async fn delete_me(server: &TestServer, token: &str, password: &str) -> Response {
+    with_token(server, Method::DELETE, "/v1/accounts/me", token)
+        .json(&json!({"password": password}))
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn count(server: &TestServer, sql: &str, account: &str) -> i64 {
+    let (count,): (i64,) = sqlx::query_as(sql).bind(account).fetch_one(&server.state.db).await.unwrap();
+    count
+}
+
+/// Rows of `account` left anywhere: tokens, friends, ignore lists, reports.
+async fn traces(server: &TestServer, account: &str) -> i64 {
+    let mut total = 0;
+    for sql in [
+        "SELECT count(*) FROM accounts WHERE id = $1",
+        "SELECT count(*) FROM access_tokens WHERE account_id = $1",
+        "SELECT count(*) FROM refresh_tokens WHERE account_id = $1",
+        "SELECT count(*) FROM mail_tokens WHERE account_id = $1",
+        "SELECT count(*) FROM friends WHERE account_id = $1 OR friend_id = $1",
+        "SELECT count(*) FROM ignored WHERE account_id = $1 OR ignored_id = $1",
+        "SELECT count(*) FROM reports WHERE reporter_id = $1 OR reported_id = $1",
+    ] {
+        total += count(server, sql, account).await;
+    }
+    total
+}
+
+/// Friends, ignore lists and reports between `a` and `b` both ways.
+async fn befriend(server: &TestServer, a: &str, b: &str) {
+    for (x, y) in [(a, b), (b, a)] {
+        for sql in [
+            "INSERT INTO friends (account_id, friend_id) VALUES ($1, $2)",
+            "INSERT INTO ignored (account_id, ignored_id) VALUES ($1, $2)",
+            "INSERT INTO reports (reporter_id, reported_id, reason) VALUES ($1, $2, 'other')",
+        ] {
+            sqlx::query(sql).bind(x).bind(y).execute(&server.state.db).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn delete_account() {
+    let Some(server) = TestServer::start().await else { return };
+    let session = account(&server, "Max").await;
+    let other: Session = sign_in(&server, "Max", PASSWORD).await.json().await.unwrap();
+    let friend = server.user("Moritz").await;
+    let id = session.account.id.as_str();
+    befriend(&server, id, friend.id.as_str()).await;
+
+    refused(delete_me(&server, &session.access_token, "wrong horse").await, ProblemCode::WrongPassword).await;
+    let no_body = with_token(&server, Method::DELETE, "/v1/accounts/me", &session.access_token).send().await.unwrap();
+    refused(no_body, ProblemCode::Invalid).await;
+    refused(delete_me(&server, "nonsense", PASSWORD).await, ProblemCode::Unauthorized).await;
+    assert_eq!(me(&server, &session.access_token).await.status(), 200);
+
+    assert_eq!(delete_me(&server, &session.access_token, PASSWORD).await.status(), 204);
+    // Every session ends, and nothing of the account is left; the other account keeps its own rows.
+    for session in [&session, &other] {
+        refused(me(&server, &session.access_token).await, ProblemCode::Unauthorized).await;
+        refused(refresh(&server, &session.refresh_token).await, ProblemCode::BadCredentials).await;
+    }
+    refused(sign_in(&server, "Max", PASSWORD).await, ProblemCode::BadCredentials).await;
+    assert_eq!(traces(&server, id).await, 0);
+    assert_eq!(count(&server, "SELECT count(*) FROM accounts WHERE id = $1", friend.id.as_str()).await, 1);
+    // The name and the email are free again.
+    let body = json!({"name": "max", "password": PASSWORD, "email": session.account.email, "acceptTermsVersion": 1});
+    assert_eq!(post(&server, "/v1/accounts", body).await.status(), 201);
+}
+
+#[tokio::test]
+async fn admin_reset_password() {
+    let Some(server) = TestServer::start().await else { return };
+    let session = account(&server, "Maxwellian").await;
+    let new = "battery staple";
+    let state = &server.state;
+
+    assert!(matches!(admin::reset_password(state, "Nobody", new.into()).await, Err(AdminError::NoSuchAccount(_))));
+    assert!(matches!(admin::reset_password(state, "Maxwellian", "short".into()).await, Err(AdminError::Refused(_))));
+    assert!(matches!(
+        admin::reset_password(state, "Maxwellian", "MAXWELLIAN".into()).await,
+        Err(AdminError::Refused(_))
+    ));
+    assert_eq!(me(&server, &session.access_token).await.status(), 200);
+
+    // The name without regard to case; the password from stdin's first line.
+    let command = Command::parse(&["reset-password".into(), "maxwellian".into()]).unwrap();
+    let report = admin::run(state, command, format!("{new}\n").as_bytes()).await.unwrap();
+    assert!(report.contains("maxwellian") && !report.contains(new), "{report}");
+    refused(me(&server, &session.access_token).await, ProblemCode::Unauthorized).await;
+    refused(refresh(&server, &session.refresh_token).await, ProblemCode::BadCredentials).await;
+    refused(sign_in(&server, "Maxwellian", PASSWORD).await, ProblemCode::BadCredentials).await;
+    assert_eq!(sign_in(&server, "Maxwellian", new).await.status(), 200);
+}
+
+#[tokio::test]
+async fn admin_delete_account_and_verify_email() {
+    let Some(server) = TestServer::start().await else { return };
+    let max = account(&server, "Max").await;
+    let moritz = account(&server, "Moritz").await;
+    let state = &server.state;
+
+    let verified = admin::verify_email(state, "max").await.unwrap();
+    assert!(verified.email_verified);
+    let account: Account = me(&server, &max.access_token).await.json().await.unwrap();
+    assert!(account.email_verified);
+    assert!(matches!(admin::verify_email(state, "Nobody").await, Err(AdminError::NoSuchAccount(_))));
+
+    let command = Command::parse(&["delete-account".into(), "Moritz".into()]).unwrap();
+    admin::run(state, command, &b""[..]).await.unwrap();
+    refused(me(&server, &moritz.access_token).await, ProblemCode::Unauthorized).await;
+    assert_eq!(traces(&server, moritz.account.id.as_str()).await, 0);
+    assert!(matches!(admin::delete_account(state, "Moritz").await, Err(AdminError::NoSuchAccount(_))));
+    assert_eq!(me(&server, &max.access_token).await.status(), 200);
 }

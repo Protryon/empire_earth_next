@@ -50,7 +50,7 @@ async fn sign_up(client: &LobbyClient, name: &str) {
     let request = CreateAccount {
         name: name.to_owned(),
         password: format!("{name}-secret-pw"),
-        email: None,
+        email: format!("{name}@example.org"),
         accept_terms_version: terms,
     };
     client.create_account(&request).await.unwrap();
