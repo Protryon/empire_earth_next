@@ -56,9 +56,6 @@ impl QueryHost for World {
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Complex, object)).copied().unwrap_or(0)
     }
-    fn previous_part(&mut self, _object: u64) -> u64 {
-        0
-    }
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Owner, object)).copied().unwrap_or(0)
     }

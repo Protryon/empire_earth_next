@@ -106,7 +106,6 @@ pub trait Queries {
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     /// `ee_combat_still_reachable` over a host of `unit` and `goal`; then the unit's `mIgnoredTargets.size()`
     fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32);
-    fn gate_closed(&mut self, unit: u64, goal: u64) -> bool;
     fn heal_in_range(&mut self, healer: u64, target: u64) -> bool;
     fn enemy_in_range(&mut self, unit: u64) -> bool;
     /// the attack goal's `GetAttackTarget()`
@@ -118,26 +117,6 @@ pub trait Queries {
     /// `EECombatCaptureHostRead(func, unit, target, result, extra0, extra1)` (`which` 0) or `EECombatCaptureXRead`
     /// (1)
     fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]);
-    /// the unit's `mIgnoredTargets` (each entry's tile, from tile, unit id, time)
-    fn ignored_targets(&mut self, unit: u64, target: u64) -> Option<([u32; 2], Vec<crate::combat::world::Ignored>)>;
-    /// `ee_combat_capture_fold(which, bytes)`
-    fn fold(&mut self, which: crate::combat::capture_fold::Batch, bytes: &[u8]);
-}
-
-/// `EECombatCaptureIgnored(func, unit, target, result, checkLocation)`: the X-reads fold of the call (CBXR) with
-/// the ignored targets' count and FNV-1a 32 hash, when the capture runs.
-pub fn capture_ignored<Q: Queries + ?Sized>(q: &mut Q, func: u32, unit: u64, target: u64, result: i32, check: u32) {
-    let Some(([unit_id, target_id], entries)) = q.ignored_targets(unit, target) else { return };
-    let mut hash = 0x811c_9dc5u32;
-    for e in &entries {
-        let fields = [e.mTileX as u32, e.mTileY as u32, e.mFromX as u32, e.mFromY as u32, e.mUnitID, e.mTime];
-        for b in fields.iter().flat_map(|f| f.to_le_bytes()) {
-            hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
-        }
-    }
-    let record = [func, unit_id, target_id, result as u32, check, entries.len() as u32, hash];
-    let bytes: Vec<u8> = record.iter().flat_map(|w| w.to_le_bytes()).collect();
-    q.fold(crate::combat::capture_fold::EE_COMBAT_FOLD_X_READS, &bytes);
 }
 
 /// `kGoalAttackUnit`
@@ -323,16 +302,6 @@ pub(crate) fn still_reachable<Q: Queries + ?Sized>(scope: CaptureScope, q: &mut 
     reachable
 }
 
-/// `EECombatIsGateClosed`: its CBQR record (the target after) when the outermost host read.
-pub(crate) fn gate_closed<Q: Queries + ?Sized>(scope: CaptureScope, q: &mut Q, unit: u64, goal: u64) -> bool {
-    let closed = q.gate_closed(unit, goal);
-    if !scope.query {
-        let target = q.attack_target(goal);
-        q.capture_read(0, EE_COMBAT_HR_GATE_CLOSED, unit, target, closed, [0, 0]);
-    }
-    closed
-}
-
 /// `EEIsEnemyWithinRange(unit)` (EEFOFindNewTargetNearOldTarget.cpp): its CBQR record (the search timer after)
 /// when the outermost host read.
 pub(crate) fn is_enemy_within_range<Q: Queries + ?Sized>(scope: CaptureScope, q: &mut Q, unit: u64) -> bool {
@@ -434,12 +403,11 @@ mod game {
 
     pub struct Game<'a> {
         world: &'a dyn GameWorld,
-        owner: Option<std::sync::Arc<crate::app::capture::Recording>>,
     }
 
     impl<'a> Game<'a> {
         pub(super) fn for_owner(world: &'a dyn GameWorld) -> Self {
-            Self { world, owner: None }
+            Self { world }
         }
     }
 
@@ -479,12 +447,6 @@ mod game {
                 (r, crate::combat::query_views::QueryReads::ignored_count(&mut q, unit))
             })
         }
-        fn gate_closed(&mut self, unit: u64, goal: u64) -> bool {
-            with(self.world, (unit, goal), 0, |h| {
-                let mut q = h.query;
-                crate::combat::reads::host_gate_closed(&mut q)
-            })
-        }
         fn heal_in_range(&mut self, healer: u64, target: u64) -> bool {
             with(self.world, (healer, 0), 0, |h| {
                 let mut q = h.query;
@@ -505,27 +467,6 @@ mod game {
         }
         fn search_timer(&mut self, unit: u64) -> u32 {
             read_unit_for(self.world, unit, |u| u.complex.mTargetSearchTimer as u32).expect("a live unit")
-        }
-        fn ignored_targets(
-            &mut self,
-            unit: u64,
-            target: u64,
-        ) -> Option<([u32; 2], Vec<crate::combat::world::Ignored>)> {
-            self.world.inspect(|w| {
-                if !w.shared.recording.active() {
-                    return None;
-                }
-                self.owner = Some(w.shared.recording.clone());
-                let ids = [unit, target].map(|h| crate::units::rec::unit_in(w, h).map_or(0, |u| u.rts.mUnitID));
-                let ignored =
-                    crate::units::rec::unit_in(w, unit).map(|u| u.complex.mIgnoredTargets.clone()).unwrap_or_default();
-                Some((ids, ignored))
-            })
-        }
-        fn fold(&mut self, which: crate::combat::capture_fold::Batch, bytes: &[u8]) {
-            if let Some(owner) = &self.owner {
-                owner.fold_combat(which, bytes);
-            }
         }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
             use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
@@ -620,11 +561,6 @@ pub(crate) fn still_reachable_for(owner: &dyn crate::world::game_hooks::GameWorl
 }
 
 #[cfg(not(test))]
-pub(crate) fn gate_closed_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, goal: u64) -> bool {
-    gate_closed(CaptureScope::default(), &mut game::Game::for_owner(owner), unit, goal)
-}
-
-#[cfg(not(test))]
 pub(crate) fn enemy_within_range_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
     is_enemy_within_range(CaptureScope::default(), &mut game::Game::for_owner(owner), unit)
 }
@@ -679,19 +615,6 @@ pub(crate) fn in_contact_range_for(
     })
 }
 
-/// `EECombatCaptureIgnored(func, unit, target, result, checkLocation)` (CBXR's fold)
-#[cfg(not(test))]
-pub fn cgq_capture_ignored(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    func: u32,
-    unit: u64,
-    target: u64,
-    result: i32,
-    check: u32,
-) {
-    capture_ignored(&mut game::Game::for_owner(owner), func, unit, target, result, check)
-}
-
 #[cfg(not(test))]
 pub(crate) fn attack_reachable_from_zero_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -718,7 +641,6 @@ mod tests {
         answer: bool,
         ignored: u32,
         damage: Option<i32>,
-        folded: Vec<(crate::combat::capture_fold::Batch, Vec<u8>)>,
     }
 
     impl Queries for Mock {
@@ -753,10 +675,6 @@ mod tests {
             self.log.push(format!("still {unit} {goal}"));
             (self.answer, self.ignored)
         }
-        fn gate_closed(&mut self, unit: u64, goal: u64) -> bool {
-            self.log.push(format!("gate {unit} {goal}"));
-            self.answer
-        }
         fn heal_in_range(&mut self, _: u64, _: u64) -> bool {
             false
         }
@@ -775,28 +693,6 @@ mod tests {
         fn search_timer(&mut self, unit: u64) -> u32 {
             self.log.push(format!("timer {unit}"));
             250
-        }
-        fn ignored_targets(
-            &mut self,
-            unit: u64,
-            target: u64,
-        ) -> Option<([u32; 2], Vec<crate::combat::world::Ignored>)> {
-            self.log.push(format!("ignored {unit}"));
-            let ids = [unit, target].map(|h| if h == 0 { 0 } else { h as u32 + 1000 });
-            Some((
-                ids,
-                vec![crate::combat::world::Ignored {
-                    mTileX: 1,
-                    mTileY: 2,
-                    mFromX: 3,
-                    mFromY: 4,
-                    mUnitID: 5,
-                    mTime: 6,
-                }],
-            ))
-        }
-        fn fold(&mut self, which: crate::combat::capture_fold::Batch, bytes: &[u8]) {
-            self.folded.push((which, bytes.to_vec()));
         }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
             let w = if which == 0 { "capture" } else { "xcapture" };
@@ -835,13 +731,6 @@ mod tests {
         let nested = CaptureScope::default().in_query();
         assert!(!still_reachable(nested, &mut m, 5, 6));
         assert_eq!(m.log, ["target 6", "still 5 6"]);
-    }
-
-    #[test]
-    fn gate_closed_records_the_target_after() {
-        let mut m = Mock { answer: true, ..Default::default() };
-        assert!(gate_closed(CaptureScope::default(), &mut m, 5, 6));
-        assert_eq!(m.log, ["gate 5 6", "target 6", "capture 3 5 106 true [0, 0]"]);
     }
 
     #[test]
@@ -919,21 +808,6 @@ mod tests {
             words(&gather.bytes),
             [100.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(gather.accepted)]
         );
-    }
-
-    #[test]
-    fn the_ignored_capture_hashes_the_entries() {
-        let mut m = Mock::default();
-        capture_ignored(&mut m, 2, 7, 0, 1, 0);
-        let (which, b) = &m.folded[0];
-        assert_eq!(*which, crate::combat::capture_fold::EE_COMBAT_FOLD_X_READS);
-        let mut hash = 0x811c_9dc5u32;
-        for f in [1u32, 2, 3, 4, 5, 6] {
-            for byte in f.to_le_bytes() {
-                hash = (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
-            }
-        }
-        assert_eq!(words(b), [2, 1007, 0, 1, 0, 1, hash]);
     }
 
     #[test]
@@ -1019,9 +893,8 @@ mod tests {
     fn nested_queries_execute_without_emitting_or_suppressing_the_next_record() {
         let mut m = Mock { answer: true, ..Default::default() };
         let scope = CaptureScope::default();
-        assert!(gate_closed(scope.in_query(), &mut m, 5, 6));
         assert!(is_enemy_within_range(scope.in_query(), &mut m, 8));
-        assert!(gate_closed(scope, &mut m, 5, 6));
-        assert_eq!(m.log, ["gate 5 6", "enemy 8", "gate 5 6", "target 6", "capture 3 5 106 true [0, 0]"]);
+        assert!(is_enemy_within_range(scope, &mut m, 8));
+        assert_eq!(m.log, ["enemy 8", "enemy 8", "timer 8", "capture 4 8 0 true [250, 0]"]);
     }
 }

@@ -23,8 +23,6 @@ struct Unit {
     fire_over_walls: bool,
     passable: bool,
     in_set: bool,
-    command: u32,
-    side_part: bool,
     previous: u64,
     owner: u64,
     goal_target: u64,
@@ -98,8 +96,6 @@ impl FixtureReads for World {
                 u.in_set as u32
             }
             Field::Scale => self.scale.to_bits(),
-            Field::Command => u.command,
-            Field::SidePart => u.side_part as u32,
             Field::PathAttempts => self.path_attempts,
             Field::CanReachUnit => self.can_reach as u32,
             Field::AttackReachable => self.attack_reachable as u32,
@@ -133,9 +129,6 @@ impl FixtureReads for World {
 impl QueryHost for World {
     fn complex_unit(&mut self, object: u64) -> u64 {
         object
-    }
-    fn previous_part(&mut self, object: u64) -> u64 {
-        self.unit(object).previous
     }
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.unit(object).owner
@@ -428,19 +421,41 @@ fn still_reachable_or_ignored() {
 }
 
 #[test]
-fn a_gate_is_closed_by_its_first_part() {
-    let mut w = World { target: TARGET, ..Default::default() };
-    w.units.insert(TARGET, Unit { category: CATEGORY_GATE, previous: OTHER, ..Default::default() });
-    w.units.insert(OTHER, Unit { previous: WALL, ..Default::default() });
-    w.units.insert(WALL, Unit { command: ACTION_CLOSED, ..Default::default() });
-    assert!(!gate_closed(&mut w));
-    w.units.get_mut(&WALL).unwrap().command = 0;
-    assert!(gate_closed(&mut w), "not closed: true (the original's name)");
-    w.units.get_mut(&TARGET).unwrap().side_part = true;
-    assert!(!gate_closed(&mut w));
-    w.units.get_mut(&TARGET).unwrap().category = CATEGORY_BUILDING;
-    w.units.get_mut(&TARGET).unwrap().side_part = false;
-    assert!(!gate_closed(&mut w));
+fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
+    use crate::combat::goal_attack::EeCombatAttackGoal;
+    use crate::world::goal::GoalKind;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut gate = crate::world::UnitClass::new();
+    gate.fields.mCategory = CATEGORY_GATE;
+    world.unit_classes_mut().insert(class, gate);
+    let [(head, first), (middle, target), (next, _), (tail, _)] = [(); 4].map(|_| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(class);
+        world.units_mut().insert(u, false)
+    });
+    let goal = world.goals_mut().alloc(2, false, 0);
+    world
+        .goals_mut()
+        .set_kind_state(goal.to_raw(), GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
+    let gate = world.units_mut().get_mut(middle).unwrap();
+    gate.unit.mComplexUnit = Some(middle);
+    gate.complex.mPreviousPart = Some(head);
+    gate.complex.mNextPart = Some(next);
+    world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
+    assert!(gate_closed(&world, first, goal.to_raw()));
+    world.combat_records.put_unit(EeCombatStoredUnit { object: first, command: ACTION_CLOSED, ..Default::default() });
+    assert!(!gate_closed(&world, first, goal.to_raw()));
+    world.combat_records.put_unit(EeCombatStoredUnit { object: first, command: 0, ..Default::default() });
+    assert!(gate_closed(&world, first, goal.to_raw()));
+    world.units_mut().get_mut(next).unwrap().complex.mNextPart = None;
+    assert!(!gate_closed(&world, first, goal.to_raw()));
+    world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
+    world.class_mut(class).unwrap().fields.mCategory = CATEGORY_BUILDING;
+    assert!(!gate_closed(&world, first, goal.to_raw()));
+    world.goals_mut().remove(goal);
+    assert!(!gate_closed(&world, first, goal.to_raw()));
 }
 
 fn chain_world() -> World {
@@ -573,9 +588,6 @@ impl FixtureReads for Plain {
 }
 impl QueryHost for Plain {
     fn complex_unit(&mut self, _object: u64) -> u64 {
-        0x77
-    }
-    fn previous_part(&mut self, _object: u64) -> u64 {
         0x77
     }
     fn unit_owner(&mut self, _object: u64) -> u64 {

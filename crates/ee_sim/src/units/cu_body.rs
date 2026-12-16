@@ -274,7 +274,6 @@ pub trait UnitActions {
     fn create_remains_unit(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool;
-    fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool);
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     #[cfg(test)]
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
@@ -328,7 +327,6 @@ pub trait UnitActions {
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     #[cfg(test)]
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
-    fn capture_ignore(&mut self, unit: u64, target: u64);
     #[cfg(test)]
     fn other_planet(&mut self, unit: u64, destination: super::cu_world::PlanetDestination) -> bool;
     #[cfg(test)]

@@ -30,7 +30,6 @@ use Shot::*;
 pub(crate) struct World {
     reads: HashMap<(Field, u64), u32>,
     handles: HashMap<(Link, u64), u64>,
-    ignored: HashMap<u64, Vec<Ignored>>,
     shot: ShotClass,
     ammunition: u32,
     turret: bool,
@@ -69,9 +68,6 @@ impl World {
 
 impl FixtureReads for World {
     fn sample(&mut self, code: Field, object: EeCombatHandle, _arg: i32) -> u32 {
-        if code == Field::IgnoredCount {
-            return self.ignored.get(&object).map_or(0, |l| l.len() as u32);
-        }
         if code == Field::Id && !self.reads.contains_key(&(code, object)) {
             return object as u32;
         }
@@ -81,9 +77,6 @@ impl FixtureReads for World {
 impl QueryHost for World {
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Complex, object)).copied().unwrap_or(0)
-    }
-    fn previous_part(&mut self, _object: u64) -> u64 {
-        0
     }
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Owner, object)).copied().unwrap_or(0)
@@ -150,13 +143,6 @@ impl WorldHost for World {
         self.paths.push(path);
         self.first_tile
     }
-
-    fn ignored_list<R>(&mut self, unit: u64, read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
-        self.ignored.get(&unit).map(|items| read(items))
-    }
-    fn edit_ignored(&mut self, unit: u64, edit: impl FnOnce(&mut Vec<Ignored>)) {
-        edit(self.ignored.entry(unit).or_default())
-    }
 }
 
 const UNIT: u64 = 0x100;
@@ -166,68 +152,42 @@ fn entry(tile: (i32, i32), from: (i32, i32), unit_id: u32, time: u32) -> Ignored
     Ignored { mTileX: tile.0, mTileY: tile.1, mFromX: from.0, mFromY: from.1, mUnitID: unit_id, mTime: time }
 }
 
-// ---- the ignored targets
-
 #[test]
-fn an_unlisted_target_is_not_ignored_and_reads_no_tile() {
-    let mut w = World::default();
-    w.ignored.insert(UNIT, vec![entry((1, 1), (2, 2), 7, 900)]);
-    assert!(!is_target_ignored(&mut w, UNIT, TARGET, true));
-    assert_eq!(w.ignored[&UNIT].len(), 1);
-    assert!(w.log.is_empty());
+fn ignore_checks_the_first_match_and_drops_expired_entries_and_the_older_tail() {
+    let mut pair = IgnoreTarget { here: (3, 4), from: (5, 6), id: 7, now: 5 };
+    let first = entry((0, 0), (0, 0), 5, 9000);
+    let mut entries = vec![first, entry((3, 4), (5, 6), 7, 0x8000_0000), entry((0, 0), (0, 0), 7, 50)];
+    assert!(pair.check(&mut entries, true));
+    pair.now = 0x8000_0000;
+    assert!(!pair.check(&mut entries, false));
+    assert_eq!(entries, [first]);
+    assert!(!pair.check(&mut entries, true));
+    assert_eq!(entries, [first]);
 }
 
 #[test]
-fn an_expired_entry_goes_with_every_one_behind_it() {
-    let mut w = World::default();
-    let id = TARGET as u32;
-    w.ignored.insert(
-        UNIT,
-        vec![entry((0, 0), (0, 0), 5, 9000), entry((1, 1), (2, 2), id, 1000), entry((0, 0), (0, 0), 6, 50)],
-    );
-    w.set(Field::GameTime, 0, 1000);
-    assert!(!is_target_ignored(&mut w, UNIT, TARGET, false));
-    assert_eq!(w.ignored[&UNIT], vec![entry((0, 0), (0, 0), 5, 9000)]);
+fn ignored_locations_remove_only_the_moved_target() {
+    let mut pair = IgnoreTarget { here: (3, 4), from: (5, 6), id: 7, now: 1999 };
+    let older = entry((0, 0), (0, 0), 9, 2000);
+    let mut entries = vec![entry((3, 4), (5, 6), 7, 2000), older];
+    assert!(pair.check(&mut entries, true));
+    pair.from = (5, 7);
+    assert!(pair.check(&mut entries, false));
+    assert!(!pair.check(&mut entries, true));
+    assert_eq!(entries, [older]);
 }
 
 #[test]
-fn with_the_location_only_the_same_tiles_count_else_the_entry_goes() {
-    let id = TARGET as u32;
-    let mut w = World::default();
-    w.ignored.insert(UNIT, vec![entry((3, 4), (5, 6), id, 2000), entry((0, 0), (0, 0), 9, 2000)]);
-    w.set(Field::GameTime, 0, 1999).tile(UNIT, 3, 4).tile(TARGET, 5, 6);
-    assert!(is_target_ignored(&mut w, UNIT, TARGET, true));
-    assert_eq!(w.ignored[&UNIT].len(), 2);
-    // the target moved: this entry alone goes
-    w.tile(TARGET, 5, 7);
-    assert!(!is_target_ignored(&mut w, UNIT, TARGET, true));
-    assert_eq!(w.ignored[&UNIT], vec![entry((0, 0), (0, 0), 9, 2000)]);
-    // without the location the tiles do not matter
-    w.ignored.insert(UNIT, vec![entry((3, 4), (5, 6), id, 2000)]);
-    assert!(is_target_ignored(&mut w, UNIT, TARGET, false));
-}
-
-#[test]
-fn the_time_compares_unsigned() {
-    let id = TARGET as u32;
-    let mut w = World::default();
-    w.ignored.insert(UNIT, vec![entry((0, 0), (0, 0), id, 0x8000_0000)]);
-    w.set(Field::GameTime, 0, 5);
-    assert!(is_target_ignored(&mut w, UNIT, TARGET, false));
-}
-
-#[test]
-fn ignoring_pushes_a_new_entry_at_the_front_or_renews_the_old_one() {
-    let id = TARGET as u32;
-    let mut w = World::default();
-    w.ignored.insert(UNIT, vec![entry((0, 0), (0, 0), 9, 10)]);
-    w.set(Field::GameTime, 0, 4000).tile(UNIT, 3, 4).tile(TARGET, -1, 6);
-    ignore_target(&mut w, UNIT, TARGET);
-    assert_eq!(w.ignored[&UNIT], vec![entry((3, 4), (-1, 6), id, 34000), entry((0, 0), (0, 0), 9, 10)]);
-    w.set(Field::GameTime, 0, 5000).tile(UNIT, 8, 8);
-    ignore_target(&mut w, UNIT, TARGET);
-    assert_eq!(w.ignored[&UNIT][0], entry((3, 4), (-1, 6), id, 35000));
-    assert_eq!(w.ignored[&UNIT].len(), 2);
+fn renewing_an_ignored_target_keeps_the_first_tiles_and_order() {
+    let mut pair = IgnoreTarget { here: (3, 4), from: (-1, 6), id: 7, now: 4000 };
+    let older = entry((0, 0), (0, 0), 9, 10);
+    let mut entries = vec![older];
+    pair.remember(&mut entries);
+    assert_eq!(entries, [entry((3, 4), (-1, 6), 7, 34000), older]);
+    pair.now = 5000;
+    pair.here = (8, 8);
+    pair.remember(&mut entries);
+    assert_eq!(entries, [entry((3, 4), (-1, 6), 7, 35000), older]);
 }
 
 // ---- reach
@@ -673,7 +633,7 @@ fn the_ammunition_runs_down_and_the_last_round_ends_the_flight() {
 }
 
 #[test]
-fn stored_queries_distinguish_an_unset_tile_from_zero_and_remember_ignored_targets() {
+fn stored_queries_distinguish_an_unset_tile_from_zero() {
     // Exercise the complete callback table with a world owned by this invocation.
     use crate::combat::cg_query::QueryContext;
     use std::cell::RefCell;
@@ -698,16 +658,6 @@ fn stored_queries_distinguish_an_unset_tile_from_zero_and_remember_ignored_targe
     *fixture(Some(&ctx)) =
         World { reads: reachable_world().tile(TARGET, -10000, 0).reads.clone(), ..Default::default() };
     assert_eq!(attack_reachable(h, UNIT, TARGET), (false, None));
-    {
-        let mut w = fixture(Some(&ctx));
-        *w = World::default();
-        w.ignored.insert(UNIT, vec![entry((0, 0), (0, 0), TARGET as u32, 10)]);
-        w.set(Field::GameTime, 0, 5);
-    }
-    assert!(is_target_ignored(h, UNIT, TARGET, false));
-    assert!(is_target_ignored(h, UNIT, TARGET, true));
-    ignore_target(h, UNIT, 0x999);
-    assert_eq!(fixture(Some(&ctx)).ignored[&UNIT].len(), 2);
 }
 
 #[test]
