@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 116, 2026-12-16. Code checkpoint `f603e0770f`. Fetch `origin/rust`
+Round 117, 2026-12-16. Code checkpoint `79d37d77cb`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -118,6 +118,7 @@ removed from the count before measuring round 65.
 | 114 (`b19036be36`) | 0 | 0 | 0 | 0 | 0 |
 | 115 (`5516ed9176`) | 0 | 0 | 0 | 0 | 0 |
 | 116 (`f603e0770f`) | 0 | 0 | 0 | 0 | 0 |
+| 117 (`79d37d77cb`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -536,6 +537,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 114 | 18 | 19 | 37 | 1,104 |
 | 115 | 18 | 17 | 35 | 1,090 |
 | 116 | 17 | 15 | 32 | 1,067 |
+| 117 | 16 | 15 | 31 | 1,061 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -839,6 +841,10 @@ List changes now release references in their initiating phases. Map generation u
 
 Player delivery uses borrowed batches. Building completion keeps payment, sight, airport and computer player work inside the initiating phase. Path sampling uses the grazing and exit phases and one explicit game weather read. Active-list reset resumes after destructors and finishes within the last edit. UnitStep calls rose from 258 to 262. Computer player selection fell from 43 to 41 while notifications rose from 51 to 52.
 
+## Round 117
+
+Active lists now advance through placement, births, roster work and swaps until delivery needs the owner. Map region passes and jobs no longer retain an owner. Roster cleanup pauses for deletion, and complex placement uses the current borrowed class and terrain. Action planning fell from 21 reads to 14 and player unit queries from 11 to 7. Replacing the order interface increased target reads from 96 to 131. The expanded probe now also measures calls through shared traits.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -899,6 +905,8 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 117 evidence.** The focused suite passed 4,344 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
 **Round 116 evidence.** The focused suite passed 4,327 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
