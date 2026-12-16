@@ -1601,7 +1601,7 @@ pub(super) fn clusters_in(records: &impl GroupRecords, units: &[u64], distance: 
         } else if u.domains & MOVEMENT_AIR != 0 {
             flyers.entry(continent).or_default().push(unit);
         } else {
-            let flags = world.terrain_flags(unit);
+            let flags = records.terrain_flags(unit);
             let (tx, ty) = (u.tile_x, u.tile_y);
             let mut new_cluster = true;
             for c in out.iter_mut().rev() {
