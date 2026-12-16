@@ -562,7 +562,7 @@ pub(crate) fn disp_game_size(
 
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
 pub(crate) fn sc_hk_reset_saved() {
-    crate::sim_world::cell().update(std::panic::Location::caller(), ee_sim::units::player_stats::record_hotkey);
+    ui15_owner().update(std::panic::Location::caller(), ee_sim::units::player_stats::record_hotkey);
 }
 
 /// `MGF(form)->SetUIState(state)`.

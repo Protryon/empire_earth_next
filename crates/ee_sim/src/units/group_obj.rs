@@ -2146,23 +2146,6 @@ pub(super) fn selection_outlines(world: &World, records: &impl GroupRecords, g: 
     Outlines::Draw { areas, continents }
 }
 
-/// `GetContinent()`: the continent most units are on (the lowest id on a tie).
-pub(super) fn continent_in(world: &World, records: &impl GroupRecords, g: G) -> u16 {
-    let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
-    if let Some(group) = world.groups().get_raw(raw_of(g)) {
-        for &unit in &group.units {
-            *counts.entry(records.continent_of(unit)).or_insert(0) += 1;
-        }
-    }
-    let mut best: Option<(u16, u32)> = None;
-    for (&k, &n) in &counts {
-        if best.is_none_or(|(_, b)| n > b) {
-            best = Some((k, n));
-        }
-    }
-    best.map_or(0, |(k, _)| k)
-}
-
 // ---- the active group (EEActiveGroup)
 
 fn admissible(unit: &GroupUnit) -> bool {
