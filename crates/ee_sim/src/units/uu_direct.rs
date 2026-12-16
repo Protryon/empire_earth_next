@@ -81,9 +81,18 @@ pub fn tile_unit_standing(owner: &dyn GameWorld, unit: u64, player: u64, unit_ty
     game!(ffi::tile_unit_standing_in(owner, (unit, player), unit_type, ignore_owner))
 }
 
-/// `EEGetBlockingUnits` (`standing` 2) and `EEGetMovableTileUnits` (1) on tile `tile` (0 off the map).
-pub fn tile_units_standing(owner: &dyn GameWorld, player: u64, unit_type: i32, tile: u64, standing: i32) -> Vec<u64> {
-    game!(ffi::tile_units_standing_in(owner, (player, tile), (unit_type, standing), false).1)
+/// `EEGetBlockingUnits` (2) and `EEGetMovableTileUnits` (1) at published map coordinates.
+pub fn tile_units_standing(
+    owner: &dyn GameWorld,
+    player: u64,
+    unit_type: i32,
+    [x, y]: Tile,
+    standing: i32,
+) -> Vec<u64> {
+    game!({
+        let tile = super::rec::TileSource::Published(x.into(), y.into());
+        ffi::tile_units_standing_in(owner, (player, tile), (unit_type, standing), false).1
+    })
 }
 
 /// `EEGetTilesAroundUnit`.
@@ -206,16 +215,6 @@ pub fn place_on_tile(owner: &dyn GameWorld, unit: u64, class: u64, [x, y]: Tile)
 /// `EEGetUnitsInRadius`.
 pub fn units_in_radius(owner: &dyn GameWorld, x: f32, y: f32, radius: f32) -> Vec<u64> {
     game!(ffi::units_in_radius_in(owner, [x, y], radius))
-}
-
-/// The world map's tile (x, y) (`GetTile`, 0 off the map).
-pub fn map_tile(owner: &dyn GameWorld, x: i32, y: i32) -> u64 {
-    owner.inspect(|w| {
-        crate::units::rec::MapSource::Published
-            .select(w)
-            .and_then(|m| m.tile(x.into(), y.into()))
-            .map_or(0, |tile| tile.as_handle())
-    })
 }
 
 /// `EEStepAsideFromSite(unit, its class, its player, its tile, false)`: the units on a unit's site make way.

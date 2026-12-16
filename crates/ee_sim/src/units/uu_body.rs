@@ -982,29 +982,29 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, o
 
 trait TileHost {
     fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
-    fn utility_input(&self, unit: u64) -> UtilityInput;
-    fn tile_exists(&mut self, tile: [i32; 2]) -> bool;
+    fn tile_destination(&mut self, unit: u64, point: [f32; 3], requested: [i32; 2])
+        -> (UtilityInput, Option<[i32; 2]>);
     fn move_to(&mut self, unit: u64, tile: [i32; 2]);
     fn waypoint_height(&self, unit: u64) -> Option<f32>;
     fn set_height(&mut self, unit: u64, height: f32);
-    fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2];
     fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool);
 }
 
 /// Move to the requested transform or snap an off-map position to its closest tile.
 /// The returned coordinates include the correction.
 fn update_unit_tile<H: TileHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], unit: u64) -> [i32; 2] {
-    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::UpdateUnitTile);
+    let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
+    let requested = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
+    let (input, correction) = h.tile_destination(unit, point, requested);
+    let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile);
     if note.on() {
         note.m(matrix);
     }
     note.i(source_id);
-    let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
-    let mut tile = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
-    if h.tile_exists(tile) {
+    let tile = correction.unwrap_or(requested);
+    if correction.is_none() {
         h.set_transform(unit, matrix, true);
     } else {
-        tile = h.closest_tile(point);
         h.set_transform(unit, matrix, false);
         h.move_to(unit, tile);
         if let Some(height) = h.waypoint_height(unit) {
@@ -1280,15 +1280,23 @@ pub mod game {
         fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
             crate::units::rec::with_unit_in(self.owner, unit, |u| u.physical_model.location.m).unwrap_or_default()
         }
-        fn utility_input(&self, unit: u64) -> UtilityInput {
-            self.owner.inspect(|w| UtilityInput {
-                session: crate::units::uu_note::Session::from_world(w),
-                id: crate::units::uu_note::unit_id_in(w, unit),
-            })
-        }
-        fn tile_exists(&mut self, [x, y]: [i32; 2]) -> bool {
-            self.owner.inspect(|w| {
-                crate::units::rec::MapSource::Active(0).select(w).is_some_and(|m| m.tile(x.into(), y.into()).is_some())
+        fn tile_destination(
+            &mut self,
+            unit: u64,
+            point: [f32; 3],
+            [x, y]: [i32; 2],
+        ) -> (UtilityInput, Option<[i32; 2]>) {
+            use crate::units::rec::MapSource;
+            self.owner.inspect(|world| {
+                let session = crate::units::uu_note::Session::from_world(world);
+                let input = UtilityInput { id: session.unit_id(world, unit), session };
+                let on_map = MapSource::Active(0).select(world).is_some_and(|m| m.tile(x.into(), y.into()).is_some());
+                let correction = (!on_map).then(|| {
+                    let map = MapSource::terrain(0).select(world).expect("terrain map");
+                    let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
+                    [x, y]
+                });
+                (input, correction)
             })
         }
         fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
@@ -1308,13 +1316,6 @@ pub mod game {
         }
         fn set_height(&mut self, unit: u64, height: f32) {
             self.owner.update(|world| crate::units::eu_more::record::UnitEdit::Height(height).apply_in(world, unit));
-        }
-        fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
-            let (_, x, y) = self.owner.inspect(|world| {
-                let map = crate::units::rec::MapSource::terrain(0).select(world).expect("terrain map");
-                crate::terrain::ground::closest_tile_in(map, point)
-            });
-            [x, y]
         }
         fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
             if update_tiles {
