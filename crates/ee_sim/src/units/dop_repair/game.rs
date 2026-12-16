@@ -79,8 +79,8 @@ impl Repair<'_> {
         match (links::References { allow_ghosts }).commit_in(self.owner, self.unit) {
             std::ops::ControlFlow::Continue(missing_owner) => missing_owner,
             std::ops::ControlFlow::Break(init) => {
-                let unit = init.create(self.owner);
-                links::CreatedAttacker { unit, record: init.record }.commit_in(self.owner, self.unit)
+                let unit = crate::units::u12a_small::game::create_unit(self.owner);
+                links::CreatedAttacker { unit, init }.commit_in(self.owner, self.unit)
             }
         }
     }

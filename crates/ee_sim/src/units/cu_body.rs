@@ -254,12 +254,15 @@ pub trait UnitServices {
     fn reset_complex(&mut self, unit: u64);
     #[cfg(test)]
     fn free_node(&mut self, unit: u64);
+    #[cfg(test)]
     fn reset_rts(&mut self, unit: u64);
     #[cfg(test)]
     fn generated_count(&mut self, unit: u64) -> usize;
+    #[cfg(test)]
     fn reset_unit(&mut self, unit: u64);
     fn action_changed(&mut self, unit: u64);
     fn unit_action_changed(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn unit_copy_from(&mut self, unit: u64, other: u64);
 
     fn unit_taken(&mut self, unit: u64, suppress: bool);

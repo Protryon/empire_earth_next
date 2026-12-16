@@ -511,6 +511,14 @@ fn ghost_creation_requires_a_live_class_and_player() {
     assert!(GhostInit::new(record, 12, 0).is_none());
     let init = GhostInit::new(record, 12, 7).unwrap();
     assert_eq!((init.record, init.class, init.player), (record, 12, 7));
+    let mut world = crate::World::new();
+    let GhostRequest::Ready(simple) = init.begin(&mut world) else { panic!("simple ctor reentered") };
+    assert_eq!(simple.complex, 0);
+    assert_ne!(simple.unit, 0);
+    assert!(matches!(request_ghost(&mut world,42),GhostRequest::Ready(ghost) if ghost==simple));
+    let complex = GhostInit::new(EeUnitsWorldGhost { is_complex: true, ..record }, 12, 7).unwrap();
+    assert!(matches!(complex.begin(&mut world), GhostRequest::Create(_)));
+    assert_eq!(world.world_save_ghosts.made, [simple.unit as usize]);
 }
 
 #[test]
@@ -525,8 +533,8 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     g.placement[1][3] = 42.0;
     let restored = g.apply(&mut world, h);
     assert_eq!(restored, GhostHandle { unit: h, complex: h });
-    assert!(matches!(request_ghost(&world, 42), GhostRequest::Ready(ghost) if ghost == restored));
-    assert!(matches!(request_ghost(&world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
+    assert!(matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost == restored));
+    assert!(matches!(request_ghost(&mut world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
     let u = crate::units::ffi::resolve_unit_in(&world, 42).unwrap();
     assert_eq!(u.as_handle(), h);
     assert!(!u.rts.mIsValid);
@@ -534,7 +542,9 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     assert_eq!(u.physical_model.location.m[1][3], 42.0);
     assert_eq!(u.unit.mResourceAmount, 128);
     world.units_mut().get_by_handle_mut(h).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    assert!(matches!(request_ghost(&world, 42), GhostRequest::Ready(ghost) if ghost.unit == h && ghost.complex == 0));
+    assert!(
+        matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost.unit == h && ghost.complex == 0)
+    );
 }
 
 #[test]
@@ -554,7 +564,9 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
     for (live, need_complex, expected) in
         [(0, false, ghost), (simple, false, simple), (simple, true, ghost), (complex, true, complex)]
     {
-        assert!(matches!(saved_goal_target(&world,42,live,need_complex),GhostRequest::Ready(h) if h.unit==expected));
+        assert!(
+            matches!(saved_goal_target(&mut world,42,live,need_complex),GhostRequest::Ready(h) if h.unit==expected)
+        );
     }
     use crate::units::{gather, goal_obj::GoalMutation};
     let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0).to_raw();

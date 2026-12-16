@@ -60,13 +60,7 @@ pub mod game {
         source: u64,
         transfer: impl FnOnce(u64, cu_life::PassengerTransfer),
     ) {
-        if !is_complex(owner, unit)
-            || !cu_life::copy_from(&mut Complex::for_owner(owner), unit, source, |_, other, owners| {
-                transfer(other, owners)
-            })
-        {
-            eu_more::copy_from(&mut eu_more::Game::for_owner(owner), unit, source);
-        }
+        cu_life::copy_from(&mut Complex::for_owner(owner), unit, source, |_, other, owners| transfer(other, owners));
     }
 
     impl LifecycleUnit {
@@ -95,17 +89,32 @@ pub mod game {
         }
     }
     pub fn clear(owner: &dyn GameWorld, unit: u64) {
-        if is_complex(owner, unit) {
-            cu_small::clear(&mut Complex::for_owner(owner), unit)
-        } else {
-            eu_more::clear(&mut eu_more::Game::for_owner(owner), unit)
+        let complex = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            let record = rec::unit_mut_in(step.world, unit).expect("live unit");
+            if record.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT {
+                return true;
+            }
+            eu_more::clear(record);
+            false
+        });
+        if complex {
+            cu_small::clear(&mut Complex::for_owner(owner), unit);
         }
     }
     pub(crate) fn free_node(owner: &dyn GameWorld, unit: u64) {
-        if is_complex(owner, unit) {
-            cu_life::free_node(&mut Complex::for_owner(owner), unit)
-        } else {
-            crate::units::eu_more::rts_free_node(&mut eu_more::Game::for_owner(owner), unit)
+        let pending = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            if crate::units::cu_fwd_view::is_complex_in(step.world, unit) {
+                Ok(Some(cu_life::PendingModelRelease::free_parts(step)))
+            } else {
+                eu_more::release_node(step.world, unit, None).map(|()| None)
+            }
+        });
+        match pending {
+            Ok(Some(model)) => {
+                model.free(owner, unit, false);
+            }
+            Err(key) => eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, key),
+            Ok(None) => {}
         }
     }
     pub(crate) fn is_passable_by(owner: &dyn GameWorld, unit: u64, other: u64) -> bool {

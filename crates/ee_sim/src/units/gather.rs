@@ -337,8 +337,8 @@ pub trait GatherHost: BuildHost {
                 #[cfg(not(test))]
                 {
                     use super::dop_records::RecordUpdate;
-                    let unit = init.create(owner);
-                    (link, init.record).commit_in(owner, unit)
+                    let unit = super::u12a_small::game::create_unit(owner);
+                    (link, init).commit_in(owner, unit)
                 }
                 #[cfg(test)]
                 {

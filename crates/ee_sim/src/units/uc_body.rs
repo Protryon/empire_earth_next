@@ -1892,7 +1892,7 @@ pub(crate) mod game {
             use crate::units::uc_create::Placement;
             match placement {
                 Placement::Tile(tile) => {
-                    crate::units::eu_more::game::create_unit(self.placement_owner(), class, tile, player)
+                    self.records.records(|world| crate::units::eu_more::create_simple(world, class, tile, player))
                 }
                 Placement::Complex { matrix, queues } => crate::units::u12a_small::game::cu_create_init(
                     self.placement_owner(),

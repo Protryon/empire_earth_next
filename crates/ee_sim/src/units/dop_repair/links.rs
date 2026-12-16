@@ -4,7 +4,7 @@
 
 use super::{carries, UnitEdit, UnitId};
 use crate::units::player_lists::PlayerList;
-use crate::units::world_save::{self, EeUnitsWorldGhost, GhostInit, GhostRequest};
+use crate::units::world_save::{self, GhostInit, GhostRequest};
 use crate::units::{dop_records::RecordUpdate, kinds, uu_cases};
 use crate::World;
 use std::ops::ControlFlow;
@@ -219,13 +219,13 @@ impl RecordUpdate for References {
 
 pub(super) struct CreatedAttacker {
     pub unit: u64,
-    pub record: EeUnitsWorldGhost,
+    pub init: GhostInit,
 }
 
 impl RecordUpdate for CreatedAttacker {
     type Output = bool;
     fn apply(self, world: &mut World, target: u64) -> bool {
-        let ghost = self.record.apply(world, self.unit);
+        let ghost = self.init.apply(world, self.unit);
         let peer = world.units().id_of_handle(ghost.complex);
         bind_attacker(world, target, peer);
         owner_and_mine(world, target)
@@ -305,8 +305,9 @@ mod tests {
         let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let count = world.units().holders(attacker).unwrap();
         world.units_mut().get_mut(attacker).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
-        let record = EeUnitsWorldGhost { id: 42, ..Default::default() };
-        assert!(!CreatedAttacker { unit: handle, record }.apply(&mut world, target));
+        let record = world_save::EeUnitsWorldGhost { id: 42, is_complex: true, ..Default::default() };
+        let init = GhostInit::new(record, 12, 7).unwrap();
+        assert!(!CreatedAttacker { unit: handle, init }.apply(&mut world, target));
         assert_eq!(world.units().get(id).unwrap().complex.mLastAttacker, Some(attacker));
         assert!(matches!(References { allow_ghosts: true }.apply(&mut world, 0), ControlFlow::Continue(false)));
         assert_eq!(world.units().holders(attacker), Some(count + 1));
