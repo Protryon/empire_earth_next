@@ -167,13 +167,21 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   `WindowMessage`. One `Mixers` owner holds the entries, the registry and the active mixer, and
   tests cover invalid and removed mixers. Still to do: the sound manager's and the conductor's
   `ee_sound_*` handle and status-code calls.
-- Done: the [network queue](../crates/ee_net/src/net/ffi.rs) host is the `QueueServices`
-  trait: one typed method per operation, record-file statuses as `Result<(), FileError>`
-  carrying the engine's code, `FileAccess` for the open mode; the queues' own `QHost` file
-  calls and `RecPlay::record_mode_file` return the same `Result`. Clock, events and threads
-  are always the engine's own. Tests cover call order and error-code propagation. The message
-  manager (`EeNetMmOp`), client (`EeNetClOp`) and server (`EeNetSvOp`) hosts still use the
-  op-plus-`usize` convention, as do [texture operations](../crates/ee_render/src/ge/texobj.rs).
+- Done: the [network](../crates/ee_net/src/net/ffi.rs) hosts are typed, one method per
+  operation. The queues' host is `QueueServices`: record-file statuses as
+  `Result<(), FileError>` carrying the engine's code, `FileAccess` for the open mode; the
+  queues' own `QHost` file calls and `RecPlay::record_mode_file` return the same `Result`. The
+  client's host is [`ClientServices`](../crates/ee_net/src/net/ffi_client.rs), the server's
+  and its message manager's [`ServerServices`](../crates/ee_net/src/net/ffi_server.rs). The
+  server answers the manager's calls on its own fields itself (`Back` implements
+  `msgmgr::Host`) and hands the rest to its host's `ManagerHost`. Clock, events, threads and
+  the protocol are always the engine's own; the unreachable non-TCP routing went with the op
+  codes. The server golden replays unchanged, and tests cover call order, arguments, answers
+  and error codes. Communications state, servers and clients are `CommsId`, `ServerId` and
+  `ClientId` handles: never null and never reused, so a stale handle finds nothing and its
+  calls answer the defaults. The game's `Net` holds them as `Option`s and calls their methods
+  instead of checking `!= 0`. [Texture operations](../crates/ee_render/src/ge/texobj.rs) still
+  use the op-plus-`usize` convention.
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,
   repeated teardown and independent instances. Keep thread-local state where thread affinity
   is an actual requirement.
@@ -183,8 +191,8 @@ behavior and test cancellation, disconnect, reconnect and late completions.
 Remove obsolete C++ descriptions, prefixes and redundant wrappers as interfaces change.
 For example, the opening comment in `group_obj.rs` still describes addresses, while the
 group type documents packed generational keys. Keep useful provenance and layout constraints.
-`ee_net`'s Rust-only `ee_net_cl_*`, `ee_net_sv_*`, `ee_net_pr_*` and `ee_net_comms_*`
-functions dropped the `ee_net_` prefix; their modules already name them.
+`ee_net`'s Rust-only `ee_net_pr_*` functions dropped the `ee_net_` prefix; their module
+already names them. The client, server and communications calls are methods of their handles.
 
 ## Reproducing the review
 
