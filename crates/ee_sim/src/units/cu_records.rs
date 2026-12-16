@@ -188,6 +188,7 @@ pub enum Query {
     Sound,
     PatrolGroup,
     Foundation,
+    #[cfg(test)]
     HasCommand,
     Animation,
     QueueSize,
@@ -592,6 +593,7 @@ impl Query {
             Self::Sound => SoundInstanceHandle::opt_raw(cx.mSound) as i64,
             Self::PatrolGroup => cx.mPatrolGroup.map_or(0, PatrolGroupId::to_raw) as i64,
             Self::Foundation => i64::from(cx.mIsFoundation),
+            #[cfg(test)]
             Self::HasCommand => i64::from(cx.mCommand.is_some()),
             Self::Animation => i64::from(cx.mAnimation),
             Self::QueueSize => cx.mBuildQueue.len() as i64,
