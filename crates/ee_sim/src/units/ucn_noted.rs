@@ -453,10 +453,16 @@ pub fn navy_yard_facing(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
 }
 
 pub fn facing_quarter(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
-    building_query(owner, CaptureTag::FacingQuarter, |world, n| {
-        n.i(i64::from(x)).i(i64::from(y));
-        super::cls_building::facing_quarter(world, x, y)
-    })
+    owner.inspect(|world| facing_quarter_in(world, x, y))
+}
+
+pub(crate) fn facing_quarter_in(world: &crate::World, x: i32, y: i32) -> i32 {
+    let mut n = note(world, CaptureTag::FacingQuarter);
+    n.i(i64::from(x)).i(i64::from(y));
+    let result = super::cls_building::facing_quarter(world, x, y);
+    n.i(i64::from(result));
+    n.commit();
+    result
 }
 
 /// `FindNearestTargetBuilding` (note 35).

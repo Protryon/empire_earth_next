@@ -209,25 +209,32 @@ pub(crate) fn sorted_ring_tiles(
     tiles
 }
 
-/// These read-only utility searches cannot call out or alter the existing
-/// prefix. Capture the inputs and result together after releasing the roster.
-///
-/// `EEGetUnitsOn` (42). Record the appended count and return the source
-/// session's stream for callers that permute the result after capture.
-pub fn units_on_in(
-    owner: &dyn GameWorld,
-    tiles: &[Tile],
-    units: &mut Vec<u64>,
-) -> std::sync::Arc<ee_base::random::RandomStream> {
-    let before = units.len();
-    let (count, random, ids, session) = super::uu_cases::read_records_in(owner, |reader| {
+/// Capture the existing prefix and appended occupants under the same borrow.
+/// Utility notes are emitted outside the roster walk.
+struct UnitsOn {
+    before: usize,
+    count: i32,
+    ids: Vec<u32>,
+    session: Session<'static>,
+}
+
+impl UnitsOn {
+    fn collect(reader: &mut super::uu_cases::View<'_>, tiles: &[Tile], units: &mut Vec<u64>) -> Self {
+        let before = units.len();
         let count = uu::units_on_in(reader, tiles, units);
         let session = Session::from_world(reader.0);
-        (count, reader.0.shared.random.clone(), session.unit_ids(reader.0, units), session)
-    });
-    let n = Note::for_session(42, Some(session));
-    n.t(tiles).appended(ids, before, count);
-    random
+        Self { before, count, ids: session.unit_ids(reader.0, units), session }
+    }
+
+    fn record(self, tiles: &[Tile]) {
+        let n = Note::for_session(42, Some(self.session));
+        n.t(tiles).appended(self.ids, self.before, self.count);
+    }
+}
+
+/// `EEGetUnitsOn` (42).
+pub fn units_on_in(owner: &dyn GameWorld, tiles: &[Tile], units: &mut Vec<u64>) {
+    super::uu_cases::read_records_in(owner, |reader| UnitsOn::collect(reader, tiles, units)).record(tiles);
 }
 
 /// `EEGetUnitsOnTile` (41): the units on tile (x, y), and the count it answers.
@@ -374,51 +381,69 @@ pub(super) fn footprint_recorded(
     n.t(tiles);
 }
 
-pub fn resource_spots_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
-    owner.inspect(|world| ResourceSearch::read(world, unit)).append(owner, tiles);
+struct ResourceSpots {
+    source: i64,
+    session: Session<'static>,
+    before: usize,
 }
 
-/// Snapshot the released resource during the worker update. Tile traversal
-/// can call back into the game, so it runs after releasing the world borrow.
+impl ResourceSpots {
+    fn collect(reader: &mut super::uu_cases::View<'_>, resource: u64, tiles: &mut Vec<Tile>) -> Self {
+        let before = tiles.len();
+        let (record, session) = recorded_actor(reader.0, resource);
+        let map = reader.map_handle();
+        uu::resource_spots(reader, record, map, tiles);
+        Self { source: recorded_id(&record), session, before }
+    }
+
+    fn record(self, tiles: &[Tile]) {
+        let n = Note::for_session(44, Some(self.session));
+        n.i(self.source).t(&tiles[..self.before]).t(tiles);
+    }
+}
+
+pub fn resource_spots_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
+    super::uu_cases::read_records_in(owner, |reader| ResourceSpots::collect(reader, unit, tiles)).record(tiles);
+}
+
+/// Release the gatherer and inspect all the surrounding tiles in that edit.
+/// The two capture scopes must close in order before drawing the permutation.
 pub(super) struct ResourceSearch {
-    map: u64,
-    record: uu::UuView,
-    recording: Session<'static>,
+    resource: u64,
+    tiles: Vec<Tile>,
+    spots: ResourceSpots,
+    units: Vec<u64>,
+    occupants: UnitsOn,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
 impl ResourceSearch {
-    fn read(world: &crate::World, unit: u64) -> Self {
-        let mut reader = super::uu_cases::View(world);
-        Self { map: reader.map_handle(), record: reader.record(unit), recording: Session::from_world(world) }
-    }
-
     /// The outer option indicates that there was a resource to release.
     /// A cancelled search emits no capture and consumes no random draw.
     pub(super) fn release(mut step: super::step::UnitStep<'_>) -> Option<Option<Self>> {
         let resource = step.release_resource()?;
-        Some((resource != 0 && !step.world.shared.shutting_down()).then(|| Self::read(step.world, resource)))
-    }
-
-    fn append(self, owner: &dyn GameWorld, tiles: &mut Vec<Tile>) {
-        let n = Note::for_session(44, Some(self.recording));
-        n.i(recorded_id(&self.record)).t(tiles);
-        uu::resource_spots(&mut Scoped(owner), self.record, self.map, tiles);
-        n.t(tiles);
+        if resource == 0 || step.world.shared.shutting_down() {
+            return Some(None);
+        }
+        let mut reader = super::uu_cases::View(step.world);
+        let mut tiles = Vec::new();
+        let spots = ResourceSpots::collect(&mut reader, resource, &mut tiles);
+        let mut units = Vec::new();
+        let occupants = UnitsOn::collect(&mut reader, &tiles, &mut units);
+        Some(Some(Self { resource, tiles, spots, units, occupants, random: reader.0.shared.random.clone() }))
     }
 
     pub(super) fn waiting_worker(self, owner: &dyn GameWorld) -> u64 {
         use super::uu_body::waiting_gatherer;
-        let resource = self.record.obj();
-        let mut tiles = Vec::new();
-        self.append(owner, &mut tiles);
-        let mut units = Vec::new();
-        let stream = units_on_in(owner, &tiles, &mut units);
-        // Draw once even when the list is empty.
-        let random = stream.generate();
-        if units.is_empty() {
+        self.spots.record(&self.tiles);
+        self.occupants.record(&self.tiles);
+        // Draw once even when the list is empty. Only inspect commands
+        // and active goals after the draw, in the selected order.
+        let random = self.random.generate();
+        if self.units.is_empty() {
             return 0;
         }
-        super::uu_cases::read_records_in(owner, |reader| waiting_gatherer(reader, resource, units, random))
+        super::uu_cases::read_records_in(owner, |reader| waiting_gatherer(reader, self.resource, self.units, random))
     }
 }
 
