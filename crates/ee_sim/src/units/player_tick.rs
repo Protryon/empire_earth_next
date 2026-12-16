@@ -453,11 +453,13 @@ impl PlayerTickHost for LivePlayer<'_> {
         self.tick.tick_ms
     }
     fn heal_amount(&self, epoch: i32) -> i32 {
-        use ee_data::{tables::ee_data_world_entry as entry, world_constants::EEWorldConstant as W};
-        let amount = entry(W::kWorldWonderHealAmount as u32).mLongValue as i32;
-        let step = entry(W::kWorldWonderHealEpochStep as u32).mLongValue as i32;
-        let factor = entry(W::kWorldWonderHealEpochFactor as u32).mFloatValue;
-        heal_amount(amount, epoch, step, factor)
+        use ee_data::world_constants::EEWorldConstant as W;
+        self.owner.inspect(|world| {
+            let amount = world.data.entry(W::kWorldWonderHealAmount as u32).mLongValue as i32;
+            let step = world.data.entry(W::kWorldWonderHealEpochStep as u32).mLongValue as i32;
+            let factor = world.data.entry(W::kWorldWonderHealEpochFactor as u32).mFloatValue;
+            heal_amount(amount, epoch, step, factor)
+        })
     }
     fn next_healed(&self, previous: u64) -> Option<(u64, i32, i32)> {
         self.observe(NextHealed(previous))

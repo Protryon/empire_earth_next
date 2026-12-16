@@ -93,7 +93,8 @@ impl SightHost for OwnedGame<'_> {
     }
     fn wonder_sight(&mut self, on: bool, player: u64, x: f32, y: f32) {
         use ee_data::world_constants::EEWorldConstant;
-        let radius = ee_data::tables::ee_data_world_entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue;
+        let radius =
+            self.owner.inspect(|world| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
         ts::sight_near_in(self.owner, player, [x, y], radius, false, on);
     }
     fn num_players(&mut self) -> u32 {

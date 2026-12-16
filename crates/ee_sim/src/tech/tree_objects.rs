@@ -161,12 +161,11 @@ pub(crate) fn set_button(owner: &dyn crate::world::game_hooks::GameWorld, node: 
     let classes =
         store::with_in(owner, |s, _| s.node_data(node).map(|d| d.unit_classes().to_vec())).unwrap_or_default();
     for class in classes {
-        let (player, old) = store::with_in(owner, |s, world| {
+        let (player, old, new) = store::with_in(owner, |s, world| {
             let f = s.fields(node);
             let player = f.mTree.map_or(0, |t| tree_owner_in(world, t));
-            (player, f.mButton.raw())
+            (player, f.mButton.raw(), world.data.button_handle(button as usize))
         });
-        let new = ee_data::db_tables::buttons().at(button as usize);
         crate::units::player_body::swap_class_button_media(
             &mut crate::units::group_host::GameGroups::for_owner(owner),
             player,
@@ -175,9 +174,9 @@ pub(crate) fn set_button(owner: &dyn crate::world::game_hooks::GameWorld, node: 
             new as u64,
         );
     }
-    let new = ee_data::db_tables::buttons().at(button as usize);
-    store::with_mut_in(owner, |s| {
-        s.fields_mut(node).mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new);
+    owner.update(|world| {
+        let new = world.data.button_handle(button as usize);
+        world.tech_mut().fields_mut(node).mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new);
     });
 }
 

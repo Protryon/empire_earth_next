@@ -329,10 +329,11 @@ impl ConversionHost for Priest {
         assert_eq!(unit, 50);
         60
     }
-    fn area_conversion(&self, _: u64) -> bool {
-        self.area
+    fn area_conversion_radius(&self, _: u64) -> Option<f32> {
+        self.area.then_some(3.75)
     }
-    fn nearby(&self, _: [f32; 3]) -> Vec<u64> {
+    fn nearby(&self, _: [f32; 3], radius: f32) -> Vec<u64> {
+        assert_eq!(radius, 3.75);
         vec![11, 12]
     }
     fn seen(&self, _: u64, _: u64) -> bool {
