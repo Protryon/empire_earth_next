@@ -1352,7 +1352,9 @@ impl Driver {
         } else {
             // the idle human as the harness's civilization pre-empt leaves it, out of the fighting unless
             // --keep-human
-            self.game.prepare_human(options.human_out);
+            if let Some((owner, view)) = scope.owner.zip(scope.view()) {
+                self.game.prepare_human(owner, view, options.human_out);
+            }
             lock(&self.run).results = vec![0; count];
         }
         drop(scope);
