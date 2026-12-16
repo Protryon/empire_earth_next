@@ -10,50 +10,6 @@ use crate::net::ffi_protocol::*;
 use crate::net::native;
 use crate::net::qhost::{Ev, FileAccess, FileError, FileH, Msg, QHost, Thr};
 
-/// The client's calls out besides the queues' (`client::ClientHost`); a, b, c, d as each op says, the answer as
-/// isize.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeNetClOp {
-    WaitAny = 0,
-    ThreadPriority = 1,
-    ProtocolCount = 4,
-    ProtocolGet = 5,
-    Connect = 6,
-    ConnectForXfer = 7,
-    ConnClose = 8,
-    ConnReceive = 9,
-    ConnSend = 10,
-    DetectedGameCount = 11,
-    DetectedGame = 12,
-    SearchForGame = 13,
-    XferReceive = 14,
-    XferExportSize = 15,
-    MsgType = 16,
-    MsgCountsTowardsThrottle = 17,
-    MsgSetOriginatingSlot = 18,
-    MsgGet = 20,
-    MsgAddInput = 22,
-    FsClose = 26,
-    FsDelete = 27,
-    FsFree = 28,
-    IsPlaybackRecordingSession = 30,
-    ConnectTimeout = 31,
-    ClientSlot = 32,
-    IgnoreConnectionTimeout = 33,
-    SetConnectionState = 34,
-    HandleMessage = 35,
-    HandleUserInput = 36,
-    HandleConnectionLost = 37,
-    HandleStartGame = 38,
-    HandleStopGame = 39,
-    HandleConnectionTimeoutWarning = 40,
-    ProcessLocalUserInput = 41,
-    MsgCanSendWhilePaused = 43,
-    MsgIsAvailableToSend = 44,
-    MsgSetForSpecificSlot = 45,
-}
-
 /// A message's virtual flags
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,24 +19,66 @@ pub enum EeNetClMsgFlag {
     IsAvailableToSend = 2,
 }
 
-pub type EeNetClHostFn = fn(ctx: usize, op: EeNetClOp, a: usize, b: usize, c: usize, d: usize) -> isize;
+/// What the game serves the lock-step client: its messages' members and flags, the received transfer file, and the
+/// game's `EEClient` members. The transport (the protocol, its connections and the game search), the clock, the events
+/// and the threads are the engine's own.
+pub trait ClientServices: Send + Sync {
+    /// `NEMRecord::XferExportSize`: the transfer message's exported size
+    fn xfer_export_size(&self) -> u32;
+    /// `GetType()`
+    fn msg_type(&self, m: Msg) -> u8;
+    /// One of the message's virtual flags
+    fn msg_flag(&self, m: Msg, flag: MsgFlag) -> bool;
+    /// `SetOriginatingSlot(slot)` (`originating`) or `SetForSpecificSlot(slot)`
+    fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8);
+    /// An engine message's member `i` (`NEMRecord`'s numbering)
+    fn msg_get(&self, m: Msg, i: u32) -> usize;
+    /// `NEMCommunicationsTickResponse::AddPlayerInput(input)`
+    fn msg_add_input(&self, response: Msg, input: Msg) -> i32;
+    /// The received file's `Close()`
+    fn file_close(&self, f: FileH);
+    /// The received file's `Delete()`
+    fn file_delete(&self, f: FileH);
+    /// `delete` of the received file
+    fn file_free(&self, f: FileH);
+    /// `IsPlaybackRecordingSession()` (the game: a server migration in progress)
+    fn is_playback_recording_session(&self) -> bool;
+    /// `GetConnectTimeout()` (the game: its network adapter preference)
+    fn connect_timeout(&self) -> u32;
+    /// `GetClientSlot()`: 0xff until the server accepts the client
+    fn client_slot(&self) -> u8;
+    /// `IgnoreConnectionTimeout()`: set once booted
+    fn ignore_connection_timeout(&self) -> bool;
+    /// `SetConnectionState(state)`: 0 could not connect, 1 connecting, 4 connecting with retries
+    fn set_connection_state(&self, state: i32);
+    /// `HandleMessage(m)`
+    fn handle_message(&self, m: Msg);
+    /// `HandleUserInput(m)`
+    fn handle_user_input(&self, m: Msg);
+    /// `HandleConnectionLost()`
+    fn handle_connection_lost(&self);
+    /// `HandleStartGame(offset)`
+    fn handle_start_game(&self, offset: u32) -> u32;
+    /// `HandleStopGame()`
+    fn handle_stop_game(&self);
+    /// `HandleConnectionTimeoutWarning(remaining)`
+    fn handle_connection_timeout_warning(&self, remaining: u32);
+}
 
 /// The service the game searches for
 const SERVICE: &[u8] = b"EEService";
 
+/// The game's client: the game's [`ClientServices`], the engine's protocol (protocol 0, which `protocol_get` records),
+/// clock, events and threads.
 pub struct ClFfiHost {
-    ctx: usize,
-    f: EeNetClHostFn,
+    services: Box<dyn ClientServices>,
     q: QueueAdapter,
-    tcp: Option<AtomicUsize>,
+    protocol: AtomicUsize,
 }
 
 impl ClFfiHost {
-    fn p(&self) -> Option<usize> {
-        self.tcp.as_ref().map(|p| p.load(SeqCst))
-    }
-    fn call(&self, op: EeNetClOp, a: usize, b: usize, c: usize, d: usize) -> isize {
-        (self.f)(self.ctx, op, a, b, c, d)
+    fn p(&self) -> usize {
+        self.protocol.load(SeqCst)
     }
 }
 
@@ -167,122 +165,69 @@ impl QHost for ClFfiHost {
 
 impl ClientHost for ClFfiHost {
     fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
-        if self.tcp.is_some() {
-            return native::wait_any(events, timeout);
-        }
-        self.call(EeNetClOp::WaitAny, events.as_ptr() as usize, events.len(), timeout as usize, 0) as i32
+        native::wait_any(events, timeout)
     }
     fn real_time(&self) -> u32 {
-        if self.tcp.is_some() {
-            return native::real_time();
-        }
-        self.time()
+        native::real_time()
     }
     fn wait_any_real(&self, events: &[Ev], timeout: u32) -> i32 {
-        if self.tcp.is_some() {
-            return native::wait_any_real(events, timeout);
-        }
-        self.wait_any(events, timeout)
+        native::wait_any_real(events, timeout)
     }
     fn thread_priority(&self, t: Thr) {
-        if self.tcp.is_some() {
-            return native::thread_priority(t);
-        }
-        self.call(EeNetClOp::ThreadPriority, t, 0, 0, 0);
+        native::thread_priority(t)
     }
     fn protocol_count(&self) -> u32 {
-        if self.tcp.is_some() {
-            return pr_count();
-        }
-        self.call(EeNetClOp::ProtocolCount, 0, 0, 0, 0) as u32
+        pr_count()
     }
     fn protocol_get(&self, out: &mut usize) -> i32 {
-        if let Some(slot) = &self.tcp {
-            let r = pr_get(0, out);
-            slot.store(*out, SeqCst);
-            return r;
-        }
-        self.call(EeNetClOp::ProtocolGet, out as *mut usize as usize, 0, 0, 0) as i32
+        let r = pr_get(0, out);
+        self.protocol.store(*out, SeqCst);
+        r
     }
     fn connect(&self, name: &[u8], host: &[u8], address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_connect(p, name, host, address, 2, event, out, timeout);
-        }
-        self.call(EeNetClOp::Connect, 0, event, out as *mut usize as usize, timeout as usize) as i32
+        pr_connect(self.p(), name, host, address, 2, event, out, timeout)
     }
     fn connect_for_xfer(&self, connection: usize, event: Ev, out: &mut usize) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_connect_for_xfer(p, connection, 1, event, out);
-        }
-        self.call(EeNetClOp::ConnectForXfer, connection, event, out as *mut usize as usize, 0) as i32
+        pr_connect_for_xfer(self.p(), connection, 1, event, out)
     }
     fn conn_close(&self, connection: usize) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_close(p, connection, false);
-        }
-        self.call(EeNetClOp::ConnClose, connection, 0, 0, 0) as i32
+        pr_close(self.p(), connection, false)
     }
     fn conn_receive(&self, connection: usize, buf: &mut [u8], length: &mut u32) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_receive(p, connection, buf, length);
-        }
-        let (p, n) = (buf.as_mut_ptr() as usize, buf.len());
-        self.call(EeNetClOp::ConnReceive, connection, p, n, length as *mut u32 as usize) as i32
+        pr_receive(self.p(), connection, buf, length)
     }
     fn conn_send(&self, connection: usize, data: &mut [u8]) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_send(p, connection, data);
-        }
-        self.call(EeNetClOp::ConnSend, connection, data.as_mut_ptr() as usize, data.len(), 0) as i32
+        pr_send(self.p(), connection, data)
     }
     fn detected_game_count(&self) -> u32 {
-        if let Some(p) = self.p() {
-            return pr_detected_game_count(p);
-        }
-        self.call(EeNetClOp::DetectedGameCount, 0, 0, 0, 0) as u32
+        pr_detected_game_count(self.p())
     }
     fn detected_game(&self, index: u32) -> (i32, Option<DetectedGameInfo>) {
-        if let Some(p) = self.p() {
-            return pr_detected_game(p, index);
-        }
-        (self.call(EeNetClOp::DetectedGame, index as usize, 0, 0, 0) as i32, None)
+        pr_detected_game(self.p(), index)
     }
     fn search_for_game(&self, start: bool) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_search_for_game(p, SERVICE, start);
-        }
-        self.call(EeNetClOp::SearchForGame, start as usize, 0, 0, 0) as i32
+        pr_search_for_game(self.p(), SERVICE, start)
     }
     fn xfer_receive(&self, buf: &mut [u8], received: &mut u32) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_xfer_receive(p, buf, received);
-        }
-        let (p, n) = (buf.as_mut_ptr() as usize, buf.len());
-        self.call(EeNetClOp::XferReceive, p, n, received as *mut u32 as usize, 0) as i32
+        pr_xfer_receive(self.p(), buf, received)
     }
     fn xfer_export_size(&self) -> u32 {
-        self.call(EeNetClOp::XferExportSize, 0, 0, 0, 0) as u32
+        self.services.xfer_export_size()
     }
     fn msg_type(&self, m: Msg) -> u8 {
-        self.call(EeNetClOp::MsgType, m, 0, 0, 0) as u8
+        self.services.msg_type(m)
     }
     fn msg_flag(&self, m: Msg, f: MsgFlag) -> bool {
-        let op = match f {
-            EeNetClMsgFlag::CountsTowardsPlayerInputThrottle => EeNetClOp::MsgCountsTowardsThrottle,
-            EeNetClMsgFlag::CanSendWhilePaused => EeNetClOp::MsgCanSendWhilePaused,
-            EeNetClMsgFlag::IsAvailableToSend => EeNetClOp::MsgIsAvailableToSend,
-        };
-        self.call(op, m, 0, 0, 0) != 0
+        self.services.msg_flag(m, f)
     }
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
-        let op = if originating { EeNetClOp::MsgSetOriginatingSlot } else { EeNetClOp::MsgSetForSpecificSlot };
-        self.call(op, m, slot as usize, 0, 0);
+        self.services.msg_set_slot(m, originating, slot)
     }
     fn msg_s2aw_id(&self, m: Msg, out: &mut u32) -> bool {
         (self.q.io.wait_id)(m, out)
     }
     fn msg_get(&self, m: Msg, i: u32) -> usize {
-        self.call(EeNetClOp::MsgGet, m, i as usize, 0, 0) as usize
+        self.services.msg_get(m, i)
     }
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg {
         (self.q.io.make_fixed)(message_type, values)
@@ -291,7 +236,7 @@ impl ClientHost for ClFfiHost {
         (self.q.io.import_transfer)(data)
     }
     fn msg_add_input(&self, response: Msg, input: Msg) -> i32 {
-        self.call(EeNetClOp::MsgAddInput, response, input, 0, 0) as i32
+        self.services.msg_add_input(response, input)
     }
     fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
         (self.q.io.export)(m)
@@ -305,55 +250,56 @@ impl ClientHost for ClFfiHost {
         status
     }
     fn fsfile_close(&self, f: FileH) {
-        self.call(EeNetClOp::FsClose, f, 0, 0, 0);
+        self.services.file_close(f)
     }
     fn fsfile_delete(&self, f: FileH) {
-        self.call(EeNetClOp::FsDelete, f, 0, 0, 0);
+        self.services.file_delete(f)
     }
     fn fsfile_free(&self, f: FileH) {
-        self.call(EeNetClOp::FsFree, f, 0, 0, 0);
+        self.services.file_free(f)
     }
     fn create_xfer_file(&self, name: &[u8], size: u32) -> FileH {
         (self.q.io.create_transfer_file)(name, size)
     }
     fn is_playback_recording_session(&self) -> bool {
-        self.call(EeNetClOp::IsPlaybackRecordingSession, 0, 0, 0, 0) != 0
+        self.services.is_playback_recording_session()
     }
     fn connect_timeout(&self) -> u32 {
-        self.call(EeNetClOp::ConnectTimeout, 0, 0, 0, 0) as u32
+        self.services.connect_timeout()
     }
     fn client_slot(&self) -> u8 {
-        self.call(EeNetClOp::ClientSlot, 0, 0, 0, 0) as u8
+        self.services.client_slot()
     }
     fn ignore_connection_timeout(&self) -> bool {
-        self.call(EeNetClOp::IgnoreConnectionTimeout, 0, 0, 0, 0) != 0
+        self.services.ignore_connection_timeout()
     }
     fn set_connection_state(&self, state: i32) {
-        self.call(EeNetClOp::SetConnectionState, state as usize, 0, 0, 0);
+        self.services.set_connection_state(state)
     }
     fn handle_message(&self, m: Msg) {
-        self.call(EeNetClOp::HandleMessage, m, 0, 0, 0);
+        self.services.handle_message(m)
     }
     fn handle_user_input(&self, m: Msg) {
-        self.call(EeNetClOp::HandleUserInput, m, 0, 0, 0);
+        self.services.handle_user_input(m)
     }
     fn handle_connection_lost(&self) {
-        self.call(EeNetClOp::HandleConnectionLost, 0, 0, 0, 0);
+        self.services.handle_connection_lost()
     }
     fn handle_start_game(&self, offset: u32) -> u32 {
-        self.call(EeNetClOp::HandleStartGame, offset as usize, 0, 0, 0) as u32
+        self.services.handle_start_game(offset)
     }
     fn handle_stop_game(&self) {
-        self.call(EeNetClOp::HandleStopGame, 0, 0, 0, 0);
+        self.services.handle_stop_game()
     }
     fn handle_connection_timeout_warning(&self, remaining: u32) {
-        self.call(EeNetClOp::HandleConnectionTimeoutWarning, remaining as usize, 0, 0, 0);
+        self.services.handle_connection_timeout_warning(remaining)
     }
-    fn process_local_user_input(&self, m: Msg, player: u8) -> i32 {
-        self.call(EeNetClOp::ProcessLocalUserInput, m, player as usize, 0, 0) as i32
+    /// Never reached: the game's client makes its local inputs itself ([`ClientHost::native`]).
+    fn process_local_user_input(&self, _m: Msg, _player: u8) -> i32 {
+        0
     }
     fn native(&self) -> bool {
-        self.tcp.is_some()
+        true
     }
 }
 
@@ -388,16 +334,13 @@ fn cl(c: EeNetClient) -> Option<Arc<Client<ClFfiHost>>> {
 
 /// The constructor (protocol 0, the events, the lag simulator, the recorder).
 pub fn cl_new(
-    ctx: usize,
-    host: EeNetClHostFn,
+    services: Box<dyn ClientServices>,
     queue: Box<dyn QueueServices>,
     io: MessageIo,
     comms: EeNetComms,
-    tcp: bool,
 ) -> EeNetClient {
     let q = QueueAdapter { services: queue, io };
-    let tcp = tcp.then(|| AtomicUsize::new(0));
-    let h = ClFfiHost { ctx, f: host, q, tcp };
+    let h = ClFfiHost { services, q, protocol: AtomicUsize::new(0) };
     alloc_client(Client::new(h, comms_of(comms)))
 }
 
@@ -503,5 +446,202 @@ pub fn cl_set_slow_playback(c: EeNetClient) {
 pub fn cl_set_normal_playback(c: EeNetClient) {
     if let Some(client) = cl(c) {
         client.rec().set_normal_playback();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::ffi::tests::{io, Log as QueueLog};
+
+    /// One typed call the client made on the game.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum Call {
+        ExportSize,
+        Type(Msg),
+        Flag(Msg, MsgFlag),
+        SetSlot(Msg, bool, u8),
+        Get(Msg, u32),
+        AddInput(Msg, Msg),
+        Close(FileH),
+        Delete(FileH),
+        Free(FileH),
+        Migrating,
+        ConnectTimeout,
+        Slot,
+        IgnoreTimeout,
+        State(i32),
+        Message(Msg),
+        UserInput(Msg),
+        Lost,
+        Start(u32),
+        Stop,
+        Warning(u32),
+    }
+
+    /// Logs every call in order; each answer is derived from the call so a wrong forward shows.
+    #[derive(Default)]
+    struct Log(Mutex<Vec<Call>>);
+
+    impl Log {
+        fn push(&self, call: Call) {
+            self.0.lock().unwrap().push(call);
+        }
+    }
+
+    impl ClientServices for Arc<Log> {
+        fn xfer_export_size(&self) -> u32 {
+            self.push(Call::ExportSize);
+            0x40c
+        }
+        fn msg_type(&self, m: Msg) -> u8 {
+            self.push(Call::Type(m));
+            m as u8 + 1
+        }
+        fn msg_flag(&self, m: Msg, flag: MsgFlag) -> bool {
+            self.push(Call::Flag(m, flag));
+            flag == MsgFlag::CanSendWhilePaused
+        }
+        fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
+            self.push(Call::SetSlot(m, originating, slot));
+        }
+        fn msg_get(&self, m: Msg, i: u32) -> usize {
+            self.push(Call::Get(m, i));
+            m * 100 + i as usize
+        }
+        fn msg_add_input(&self, response: Msg, input: Msg) -> i32 {
+            self.push(Call::AddInput(response, input));
+            -(input as i32)
+        }
+        fn file_close(&self, f: FileH) {
+            self.push(Call::Close(f));
+        }
+        fn file_delete(&self, f: FileH) {
+            self.push(Call::Delete(f));
+        }
+        fn file_free(&self, f: FileH) {
+            self.push(Call::Free(f));
+        }
+        fn is_playback_recording_session(&self) -> bool {
+            self.push(Call::Migrating);
+            true
+        }
+        fn connect_timeout(&self) -> u32 {
+            self.push(Call::ConnectTimeout);
+            7
+        }
+        fn client_slot(&self) -> u8 {
+            self.push(Call::Slot);
+            0xff
+        }
+        fn ignore_connection_timeout(&self) -> bool {
+            self.push(Call::IgnoreTimeout);
+            false
+        }
+        fn set_connection_state(&self, state: i32) {
+            self.push(Call::State(state));
+        }
+        fn handle_message(&self, m: Msg) {
+            self.push(Call::Message(m));
+        }
+        fn handle_user_input(&self, m: Msg) {
+            self.push(Call::UserInput(m));
+        }
+        fn handle_connection_lost(&self) {
+            self.push(Call::Lost);
+        }
+        fn handle_start_game(&self, offset: u32) -> u32 {
+            self.push(Call::Start(offset));
+            offset ^ 1
+        }
+        fn handle_stop_game(&self) {
+            self.push(Call::Stop);
+        }
+        fn handle_connection_timeout_warning(&self, remaining: u32) {
+            self.push(Call::Warning(remaining));
+        }
+    }
+
+    fn host() -> (ClFfiHost, Arc<Log>, Arc<QueueLog>) {
+        let log = Arc::new(Log::default());
+        let queue = Arc::new(QueueLog::default());
+        let q = QueueAdapter { services: Box::new(queue.clone()), io: io() };
+        (ClFfiHost { services: Box::new(log.clone()), q, protocol: AtomicUsize::new(0) }, log, queue)
+    }
+
+    /// Every game call reaches the game once, in the client's order, with its arguments; every answer (status codes
+    /// included) comes back unchanged.
+    #[test]
+    fn game_calls_keep_their_order_arguments_and_answers() {
+        let (h, log, queue) = host();
+        assert_eq!(h.xfer_export_size(), 0x40c);
+        assert_eq!(h.msg_type(4), 5);
+        assert!(h.msg_flag(4, MsgFlag::CanSendWhilePaused));
+        assert!(!h.msg_flag(4, MsgFlag::IsAvailableToSend));
+        assert!(!h.msg_flag(4, MsgFlag::CountsTowardsPlayerInputThrottle));
+        h.msg_set_slot(4, true, 3);
+        h.msg_set_slot(4, false, 0xfe);
+        assert_eq!(h.msg_get(4, 2), 402);
+        assert_eq!(h.msg_add_input(4, 9), -9);
+        h.fsfile_close(11);
+        h.fsfile_delete(11);
+        h.fsfile_free(11);
+        assert!(h.is_playback_recording_session());
+        assert_eq!(h.connect_timeout(), 7);
+        assert_eq!(h.client_slot(), 0xff);
+        assert!(!h.ignore_connection_timeout());
+        h.set_connection_state(-1);
+        h.set_connection_state(4);
+        h.handle_message(6);
+        h.handle_user_input(8);
+        h.handle_connection_lost();
+        assert_eq!(h.handle_start_game(0x10), 0x11);
+        h.handle_stop_game();
+        h.handle_connection_timeout_warning(3000);
+        use Call::*;
+        assert_eq!(
+            *log.0.lock().unwrap(),
+            [
+                ExportSize,
+                Type(4),
+                Flag(4, MsgFlag::CanSendWhilePaused),
+                Flag(4, MsgFlag::IsAvailableToSend),
+                Flag(4, MsgFlag::CountsTowardsPlayerInputThrottle),
+                SetSlot(4, true, 3),
+                SetSlot(4, false, 0xfe),
+                Get(4, 2),
+                AddInput(4, 9),
+                Close(11),
+                Delete(11),
+                Free(11),
+                Migrating,
+                ConnectTimeout,
+                Slot,
+                IgnoreTimeout,
+                State(-1),
+                State(4),
+                Message(6),
+                UserInput(8),
+                Lost,
+                Start(0x10),
+                Stop,
+                Warning(3000),
+            ]
+        );
+        assert!(queue.calls.lock().unwrap().is_empty());
+    }
+
+    /// The client makes its local inputs itself and the message I/O answers the export and the received file's
+    /// writes: none of them reaches the game's client services.
+    #[test]
+    fn engine_calls_stay_with_the_engine() {
+        let (h, log, _) = host();
+        assert!(h.native());
+        assert_eq!(h.process_local_user_input(5, 1), 0);
+        assert_eq!(h.msg_export_bytes(5), [5, 5, 5]);
+        let mut written = 0;
+        assert_eq!(h.fsfile_write(2, b"abcd", &mut written), 0);
+        assert_eq!(written, 4);
+        assert!(log.0.lock().unwrap().is_empty());
     }
 }

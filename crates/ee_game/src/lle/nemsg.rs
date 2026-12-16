@@ -11,7 +11,6 @@ use core::ffi::{c_char, c_void};
 use ee_base::fs::{CppFile, FsFile, FsWrite};
 use ee_net::msgid::{NEMessageID, NESlot};
 use ee_net::net::ffi::{EeNetMmOp, MessageIo, QueueServices};
-use ee_net::net::ffi_client::EeNetClOp;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvOp;
 use ee_net::net::qhost::{FileAccess, FileError, FileH};
@@ -84,6 +83,15 @@ fn kind(m: usize) -> u8 {
 /// `SetOriginatingSlot(slot)`.
 pub fn set_originating_slot(m: usize, slot: u8) {
     with_header(m, |h| h.originating_slot = slot);
+}
+
+/// `SetOriginatingSlot(slot)` (`originating`) or `SetForSpecificSlot(slot)`.
+pub(crate) fn set_slot(m: usize, originating: bool, slot: u8) {
+    if originating {
+        set_originating_slot(m, slot);
+    } else {
+        with_header(m, |h| h.for_specific_slot = slot);
+    }
 }
 
 /// `EEGameMessageCast(m) != NULL`: a game type's message (an `EEMRecord`).
@@ -212,17 +220,17 @@ pub(super) fn convert_memory(data: &[u8], recording: Option<&ee_sim::app::captur
 }
 
 /// `NEMRecord::Value(i)` of an engine message.
-fn value(m: usize, i: u32) -> usize {
+pub(crate) fn value(m: usize, i: u32) -> usize {
     super::netrecord::value(m, i)
 }
 
 /// `AddPlayerInput(input)`.
-fn add_input(m: usize, input: usize) -> i32 {
+pub(crate) fn add_input(m: usize, input: usize) -> i32 {
     super::netrecord::add_player_input(m, input)
 }
 
 /// The transfer message's (fixed) size (`NEMRecord::XferExportSize`).
-fn xfer_export_size() -> u32 {
+pub(crate) fn xfer_export_size() -> u32 {
     ee_netmsg_fixed_size(ee_netmsg_ne_type(NEMessageID::kNetMessageXferMessage as u8).class_id)
 }
 
@@ -255,39 +263,6 @@ fn import_transfer(data: &[u8]) -> usize {
         super::netrecord::build(data, None)
     } else {
         0
-    }
-}
-
-/// The client's scalar message and transfer operations.
-pub(crate) fn client_host(op: EeNetClOp, a: usize, b: usize) -> isize {
-    use EeNetClOp as O;
-    match op {
-        O::XferExportSize => xfer_export_size() as isize,
-        O::MsgType => message_type(a) as isize,
-        O::MsgCountsTowardsThrottle => counts_towards_throttle(a) as isize,
-        O::MsgCanSendWhilePaused => can_send_while_paused(a) as isize,
-        O::MsgIsAvailableToSend => is_available_to_send(a) as isize,
-        O::MsgSetOriginatingSlot => {
-            set_originating_slot(a, b as u8);
-            0
-        }
-        O::MsgSetForSpecificSlot => {
-            with_header(a, |h| h.for_specific_slot = b as u8);
-            0
-        }
-        O::MsgGet => value(a, b as u32) as isize,
-        O::MsgAddInput => add_input(a, b) as isize,
-        O::FsClose => {
-            CppFile(a as *mut c_void).close();
-            0
-        }
-        O::FsDelete => {
-            CppFile(a as *mut c_void).delete();
-            0
-        }
-        // (ProcessLocalUserInput: the Rust client's own, ee_net client.rs local_user_input; FsFree and the game's
-        // calls: GameHost)
-        _ => 0,
     }
 }
 

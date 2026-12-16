@@ -23,6 +23,7 @@ use super::server_direct as sd;
 use super::wstr;
 use super::P;
 use crate::app::game_options::EeAppOptionsPlayerFields;
+use crate::lle::nemsg;
 
 /// `kConnectionRemovedByHost` (rust/net/msgid.h; EEServer.cpp asserts it).
 const CONNECTION_REMOVED_BY_HOST: i64 = 5;
@@ -392,12 +393,10 @@ pub fn client_new() {
     let owner = crate::sim_world::cell();
     let (id, recording) = create_session(owner, comms, Role::Client(client_record()));
     let client = ee_net::net::ffi_client::cl_new(
-        id,
-        client_game_host,
-        Box::new(crate::lle::nemsg::GameQueue),
-        crate::lle::nemsg::message_io(recording),
+        Box::new(GameClient(id)),
+        Box::new(nemsg::GameQueue),
+        nemsg::message_io(recording),
         comms,
-        true,
     );
     sessions().live.get_mut(&id).expect("new session").net.client = client;
     client_init(id);
@@ -686,57 +685,77 @@ fn server_mm_host(server: P, op: ee_net::net::ffi::EeNetMmOp, a: usize, b: usize
     }
 }
 
-/// The client's calls out to the game, falling back to engine messages.
-fn client_game_host(
-    client: P,
-    op: ee_net::net::ffi_client::EeNetClOp,
-    a: usize,
-    b: usize,
-    _c: usize,
-    _d: usize,
-) -> isize {
-    use ee_net::net::ffi_client::EeNetClOp as C;
-    match op {
-        // a server migration in progress
-        C::IsPlaybackRecordingSession => with_client_tail(client, |t| t.mIsMigrating) as isize,
-        // the network adapter preference (gNetworkAdapter)
-        C::ConnectTimeout => super::global_objects::with_settings(|p| p.mNetworkAdapter as u32 as isize),
-        // 0xff until the server accepts it
-        C::ClientSlot => with_client_tail(client, |t| t.mUISlotNumber) as isize,
-        // set once booted
-        C::IgnoreConnectionTimeout => with_client_tail(client, |t| t.mIgnoreConnectionTimeout) as isize,
-        // 0 could not connect (back to the game list), 1 connecting, 4 connecting with retries
-        C::SetConnectionState => {
-            logic::connection_state(&mut Frame::new(client, false).session(), a as u32 as i32 as i64);
-            0
+/// The client's calls out to the game (were `EEClient`'s members): the session's members and logic, the messages
+/// and the received transfer file.
+struct GameClient(P);
+
+impl ee_net::net::ffi_client::ClientServices for GameClient {
+    fn xfer_export_size(&self) -> u32 {
+        nemsg::xfer_export_size()
+    }
+    fn msg_type(&self, m: usize) -> u8 {
+        nemsg::message_type(m)
+    }
+    fn msg_flag(&self, m: usize, flag: ee_net::net::client::MsgFlag) -> bool {
+        use ee_net::net::client::MsgFlag as F;
+        match flag {
+            F::CountsTowardsPlayerInputThrottle => nemsg::counts_towards_throttle(m),
+            F::CanSendWhilePaused => nemsg::can_send_while_paused(m),
+            F::IsAvailableToSend => nemsg::is_available_to_send(m),
         }
-        C::HandleMessage => {
-            logic::client_message(&mut Frame::new(client, false).session(), a as u64);
-            0
-        }
-        C::HandleUserInput => {
-            logic::local_input(&mut Frame::new(client, false).session(), a as u64);
-            0
-        }
-        C::HandleConnectionLost => {
-            logic::connection_lost(&mut Frame::new(client, false).session());
-            0
-        }
-        C::HandleStartGame => {
-            logic::client_start_game(&mut Frame::new(client, false).session());
-            0
-        }
-        C::HandleStopGame => 0,
-        C::HandleConnectionTimeoutWarning => {
-            super::server::ee_gamecpp_client_timeout_warning(a as u32);
-            0
-        }
-        // the transfer's file spec (CreateXferFile's)
-        C::FsFree => {
-            sd::file_free(a as P);
-            0
-        }
-        _ => crate::lle::nemsg::client_host(op, a, b),
+    }
+    fn msg_set_slot(&self, m: usize, originating: bool, slot: u8) {
+        nemsg::set_slot(m, originating, slot);
+    }
+    fn msg_get(&self, m: usize, i: u32) -> usize {
+        nemsg::value(m, i)
+    }
+    fn msg_add_input(&self, response: usize, input: usize) -> i32 {
+        nemsg::add_input(response, input)
+    }
+    fn file_close(&self, f: usize) {
+        ee_base::fs::CppFile(f as *mut c_void).close();
+    }
+    fn file_delete(&self, f: usize) {
+        ee_base::fs::CppFile(f as *mut c_void).delete();
+    }
+    /// the transfer's file spec (CreateXferFile's)
+    fn file_free(&self, f: usize) {
+        sd::file_free(f as P);
+    }
+    /// a server migration in progress
+    fn is_playback_recording_session(&self) -> bool {
+        with_client_tail(self.0, |t| t.mIsMigrating)
+    }
+    /// the network adapter preference (gNetworkAdapter)
+    fn connect_timeout(&self) -> u32 {
+        super::global_objects::with_settings(|p| p.mNetworkAdapter as u32)
+    }
+    fn client_slot(&self) -> u8 {
+        with_client_tail(self.0, |t| t.mUISlotNumber)
+    }
+    fn ignore_connection_timeout(&self) -> bool {
+        with_client_tail(self.0, |t| t.mIgnoreConnectionTimeout)
+    }
+    fn set_connection_state(&self, state: i32) {
+        logic::connection_state(&mut Frame::new(self.0, false).session(), i64::from(state));
+    }
+    fn handle_message(&self, m: usize) {
+        logic::client_message(&mut Frame::new(self.0, false).session(), m as u64);
+    }
+    fn handle_user_input(&self, m: usize) {
+        logic::local_input(&mut Frame::new(self.0, false).session(), m as u64);
+    }
+    fn handle_connection_lost(&self) {
+        logic::connection_lost(&mut Frame::new(self.0, false).session());
+    }
+    fn handle_start_game(&self, _offset: u32) -> u32 {
+        logic::client_start_game(&mut Frame::new(self.0, false).session());
+        0
+    }
+    fn handle_stop_game(&self) {}
+    fn handle_connection_timeout_warning(&self, remaining: u32) {
+        super::server::ee_gamecpp_client_timeout_warning(remaining);
     }
 }
 

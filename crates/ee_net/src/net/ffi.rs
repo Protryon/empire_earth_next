@@ -309,7 +309,7 @@ impl QHost for QueueAdapter {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::net::qhost::{export_timestamped, ERROR_ALREADY_EXISTS, ERROR_OK};
     use std::collections::VecDeque;
@@ -317,7 +317,7 @@ mod tests {
 
     /// One typed call the queues made on the game.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    enum Call {
+    pub(crate) enum Call {
         Reference(QMsg),
         Dereference(QMsg),
         ExportSize(QMsg),
@@ -330,8 +330,8 @@ mod tests {
 
     /// Logs every call in order and answers the record-file calls from a script.
     #[derive(Default)]
-    struct Log {
-        calls: Mutex<Vec<Call>>,
+    pub(crate) struct Log {
+        pub(crate) calls: Mutex<Vec<Call>>,
         answers: Mutex<VecDeque<Result<(), FileError>>>,
     }
 
@@ -370,7 +370,7 @@ mod tests {
         }
     }
 
-    fn io() -> MessageIo {
+    pub(crate) fn io() -> MessageIo {
         MessageIo {
             export: |m| vec![m as u8; 3],
             import: Box::new(|bytes| bytes.len()),
