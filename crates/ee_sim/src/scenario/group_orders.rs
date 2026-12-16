@@ -659,7 +659,9 @@ mod tests {
         let replacement = owner.update(|world| {
             assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
             let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            world.units_mut().get_mut(replacement).unwrap().complex.mIsCommandable = false;
+            let root = world.units_mut().get_mut(replacement).unwrap();
+            root.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            root.complex.mIsCommandable = false;
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(replacement);
             let store = world.scenario_mut();
             store.element_mut(source).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0, saved];
@@ -747,10 +749,16 @@ mod tests {
         assert_eq!(attack.op, crate::units::rust_goal::GoalAction::NewAttack { convert: false });
         assert_ne!(goal, existing);
         assert_eq!(world.groups().get_raw(task).unwrap().goal, existing);
-        let (_, patrol) = GroupTask::PatrolPoint(saved).install(&mut world, &mut state).unwrap();
-        let patrol = patrol.unwrap();
-        assert_eq!((patrol.a, patrol.b), (0, unit));
-        assert_eq!(patrol.op, crate::units::rust_goal::GoalAction::NewPatrol);
+        // Patrol construction retains both references before the previous
+        // group goal is cleared. Unlike attack, this needs no deferred call.
+        let route = world.patrol_groups_mut().alloc(Default::default());
+        world.units_mut().get_mut(id).unwrap().complex.mPatrolGroup = Some(route);
+        let holders = world.units().holders(id).unwrap();
+        let (patrol, deferred) = GroupTask::PatrolPoint(saved).install(&mut world, &mut state).unwrap();
+        assert!(deferred.is_none());
+        assert_eq!(crate::units::patrol::group_in(&world, patrol), route.to_raw());
+        assert_eq!(world.units().holders(id), Some(holders + 1));
+        assert_eq!(world.groups().get_raw(task).unwrap().goal, existing);
         assert_eq!(state.mGroupGoal, existing);
         let stance = Members::Stance(saved);
         assert_eq!(stance.next_member(&mut world, &mut state, 0), Some(unit));
