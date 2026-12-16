@@ -56,8 +56,9 @@ Internet play through one central service, reached only over HTTPS:
 ## Where things are
 
 - The WON Internet stack (`ee_won_net`: routing, directory, auth, GameSpy, the HTTP client now on reqwest + rustls;
-  `ee_won_lobby`'s Internet screens and logic) talks to servers that no longer exist. The owner keeps that code as a
-  reference (memory: "WON Internet code: port, not delete"); this plan replaces its use, not the code.
+  `ee_won_lobby`'s Internet screens and logic) talks to servers that no longer exist. It is being deleted (the owner's
+  decision, 2026-12-16, reversing "port, not delete"): the WON Internet stack goes, the pieces LAN and direct-IP play
+  use stay (docs/progress/won-internet-removal.md).
 - Networking is on tokio (C2 done): one runtime in `ee_net`, `reqwest` with `rustls` (`ring`), transport timeouts on
   real time, pacing on the game clock, inputs reach the sim through an ordered channel at tick boundaries.
 - The lockstep transport (`ee_net` client/server, the `ee_net_tcp` plug-in) is peer-hosted: the host runs the
@@ -171,7 +172,7 @@ Each phase is its own merge, with tests; nothing changes LAN play.
    against the in-process server.
 4. **P3, the screens.** The iced Internet screens on the new client (login, create account, terms, rooms, chat, game
    list, host and join), keeping the original screens' look (the parity gate applies). The WON Internet path is no
-   longer reached from the menus; its code stays (owner's decision).
+   longer reached from the menus, and its code is deleted (the owner's decision, 2026-12-16).
 5. **P4, staging and files.** Server-held staging, the iced staging screen on it, content-addressed files.
 6. **P5, the relay and the launch.** The relay endpoint, the relay `Host` implementation, launch tickets; the first
    Internet game end to end.
@@ -202,7 +203,7 @@ Each phase is its own merge, with tests; nothing changes LAN play.
 - Don't change the lockstep protocol or the sim for this: the relay carries the existing streams.
 - Don't put networking in `ee_sim`.
 - Don't send anything that identifies the player except the account; don't log passwords or tokens.
-- Don't delete the WON Internet code (owner's decision); stop reaching it from the menus.
+- Don't break LAN or direct-IP play while the WON Internet code is deleted: they keep their own path.
 - Don't change the Internet screens' look: they keep the original's (iced parity rule).
 
 ## The owner's decisions (2026-12-16)
@@ -224,3 +225,5 @@ Each phase is its own merge, with tests; nothing changes LAN play.
    their keep-alives well under Cloudflare's 100-second idle timeout; file uploads stay under its body limit (100 MB
    on the free plan); the event stream is sent unbuffered (`Cache-Control: no-cache`).
 9. **One server process.** Rooms, staging and the relay stay in memory.
+10. **The WON Internet stack is deleted**, not kept as a reference (reversing the earlier "port, not delete"). LAN and
+    direct-IP play keep the WON pieces they use; the new screens are the only Internet path.
