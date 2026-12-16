@@ -12,7 +12,6 @@
 // the C long widths differ by target (LP64): the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
 use std::sync::OnceLock;
 
 use ee_base::math::transform::RotationOrder;
@@ -209,53 +208,52 @@ impl Gobj {
         // SAFETY: the object's store, live while the object is loaded
         unsafe { store.as_ref() }.and_then(|s| s.find(self.model(part)?, kind))
     }
-    fn with_parts<T>(self, read: impl FnOnce(&ee_sim::geom::graphic_store::GraphicParts) -> T) -> T {
-        let Some(row) = ee_sim::world::game_hooks::shared().graphics.lookup(self.0) else {
+    pub fn with_parts<T>(
+        self,
+        graphics: &ee_sim::geom::graphic_store::GraphicLibrary,
+        read: impl FnOnce(&ee_sim::geom::graphic_store::GraphicParts) -> T,
+    ) -> T {
+        let Some(row) = graphics.lookup(self.0) else {
             return read(&Default::default());
         };
         let storage = row.storage.lock().unwrap();
         read(&storage.parts)
     }
 
-    pub fn num_parts(self) -> usize {
-        self.with_parts(|p| p.turrets.len())
-    }
-    pub fn find_turret_part(self, model: Option<ModelHandle>) -> (i32, Option<usize>) {
-        let i = self.with_parts(|p| p.turrets.iter().position(|part| part.mModel == model));
-        (if i.is_some() { 0 } else { 3 }, i)
-    }
-    pub fn orbital_count(self) -> u32 {
-        self.with_parts(|p| p.orbitals.len() as u32)
-    }
-    pub fn orbital(self, i: usize) -> EeGfxOrbital {
-        self.with_parts(|p| {
-            let o = &p.orbitals[i];
-            EeGfxOrbital { model: EeGfxModel::loaded(o.mModel), speed: o.mSpeed, angle: o.mAngle }
+    /// No turret parts means the tag is used directly. A tag missing
+    /// from a multipart model still needs an identity part transform.
+    fn turret_part(
+        self,
+        graphics: &ee_sim::geom::graphic_store::GraphicLibrary,
+        model: impl FnOnce() -> ModelHandle,
+    ) -> Option<Option<usize>> {
+        self.with_parts(graphics, |parts| {
+            if parts.turrets.is_empty() {
+                return None;
+            }
+            let model = Some(model());
+            Some(parts.turrets.iter().position(|part| part.mModel == model))
         })
-    }
-    pub fn turret_model(self, i: usize) -> Option<ModelHandle> {
-        self.with_parts(|p| p.turrets[i].mModel)
     }
 }
 
 /// An `EEGraphicEffect*`'s record and object.
 #[derive(Clone, Copy, Debug)]
-pub struct GraphicEffect(pub usize);
+pub struct GraphicEffect<'a>(pub usize, pub &'a ee_sim::world::graphic_effects::GraphicEffects);
 
-impl GraphicEffect {
+impl GraphicEffect<'_> {
     pub fn fields(self) -> EeDataGraphicEffectFields {
-        super::geffect_table::read_effect(self.0, |record| record.fields).unwrap_or_default()
+        self.1.read(self.0, |record| record.fields).unwrap_or_default()
     }
     pub fn object(self) -> Option<Gobj> {
-        Gobj::of(super::geffect_table::read_effect(self.0, |record| record.object)?)
+        Gobj::of(self.1.read(self.0, |record| record.object)?)
     }
     /// The graphics sweep temporarily borrows an effect from another kind.
     pub fn set_kind(self, kind: i32) {
-        super::geffect_table::set_kind(self.0, kind);
+        self.1.set_kind(self.0, ee_sim::world::graphic_effects::GraphicKind(kind));
     }
     pub fn linked(self, i: usize) -> u64 {
-        super::geffect_table::read_effect(self.0, |record| record.linked.get(i).copied().unwrap_or(0)).unwrap_or(0)
-            as u64
+        self.1.read(self.0, |record| record.linked.get(i).copied().unwrap_or(0)).unwrap_or(0) as u64
     }
 }
 
@@ -345,12 +343,26 @@ pub struct EeGfxEffectRefs {
     /// `mModel`: the 2D kinds' plane model (set when the effect begins)
     pub plane_model: EeGfxModel,
     /// `((EEUnit*)unit)->GetModel()`
-    pub unit_graphic: fn(context: *mut c_void, unit: u64) -> u64,
+    pub unit_graphic: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: u64) -> u64,
+}
+
+/// The live session's effect resources. The library stays readable
+/// during teardown and reentrant callbacks, independently of arena reads.
+#[derive(Clone, Copy)]
+pub struct EffectScope<'a> {
+    pub world: &'a ee_sim::world::WorldRead<'a>,
+    pub session: &'a ee_sim::world::game_hooks::SharedWorld,
+}
+
+impl<'a> EffectScope<'a> {
+    pub fn graphic(self, handle: usize) -> GraphicEffect<'a> {
+        GraphicEffect(handle, &self.session.graphic_effects)
+    }
 }
 
 /// One answer's view of the effect: the host's context and refs, and its unit.
 pub struct Ask<'a> {
-    pub context: *mut c_void,
+    pub owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     pub refs: &'a EeGfxEffectRefs,
     pub unit: EffectUnit<'a>,
 }
@@ -359,7 +371,7 @@ pub struct Ask<'a> {
 /// while retaining the unit. Marching endpoints have only a raw handle.
 #[derive(Clone, Copy)]
 pub struct EffectUnit<'a> {
-    pub token: &'a ee_sim::world::WorldRead,
+    pub token: EffectScope<'a>,
     pub handle: u64,
     pub id: Option<ee_sim::ids::UnitId>,
 }
@@ -370,7 +382,7 @@ impl<'a> EffectUnit<'a> {
     }
 
     pub(crate) fn with_views<R>(self, f: impl FnOnce(EffectViews<'_>) -> R) -> R {
-        self.token.project_retained_unit(self.handle, self.id, |world, source| f(EffectViews { world, source }))
+        self.token.world.project_retained_unit(self.handle, self.id, |world, source| f(EffectViews { world, source }))
     }
 
     pub(crate) fn read<R>(self, f: impl FnOnce(&ee_sim::World, UnitView<'_>) -> R) -> R {
@@ -404,8 +416,8 @@ impl<'w> EffectViews<'w> {
 }
 
 impl Ask<'_> {
-    fn graphic_effect(&self) -> GraphicEffect {
-        GraphicEffect(self.refs.graphic_effect as usize)
+    fn graphic_effect(&self) -> GraphicEffect<'_> {
+        self.unit.token.graphic(self.refs.graphic_effect as usize)
     }
     /// `mGraphicObject` (as the call left it)
     fn object(&self) -> Gobj {
@@ -422,7 +434,7 @@ impl Ask<'_> {
     }
     /// `((EEUnit*)unit)->GetModel()`
     fn graphic_of(&self, unit: u64) -> Gobj {
-        Gobj((self.refs.unit_graphic)(self.context, unit) as usize)
+        Gobj((self.refs.unit_graphic)(self.owner, unit) as usize)
     }
     /// `f` over the view of `self.unit`'s complex unit in a single world read.
     fn view_complex<R>(&self, f: impl FnOnce(UnitView<'_>) -> R) -> R {
@@ -472,10 +484,6 @@ impl Ask<'_> {
             return [*from, *to];
         }
         self.unit.with_views(|v| [v.endpoint(a, *from), v.endpoint(b, *to)])
-    }
-    /// `gWorld.GetNumGhostUnits()` (the world's own read: not under another world access, which would nest)
-    pub fn ghost_units(&self) -> u32 {
-        ee_sim::app::ghosts::count() as u32
     }
     /// `mUnit->GetPosition()` (`EEUnit::GetPosition`, a virtual: a complex unit's location, else its tile's centre on
     /// its tile's height)
@@ -603,10 +611,13 @@ impl Ask<'_> {
         EeGfxAnimation { start: f.start, frame_time: f.time, frame_count: f.count }
     }
     pub fn orbital_count(&self) -> u32 {
-        self.object().orbital_count()
+        self.object().with_parts(&self.unit.token.session.graphics, |p| p.orbitals.len() as u32)
     }
     pub fn orbital(&self, i: u32) -> EeGfxOrbital {
-        self.object().orbital(i as usize)
+        self.object().with_parts(&self.unit.token.session.graphics, |p| {
+            let o = &p.orbitals[i as usize];
+            EeGfxOrbital { model: EeGfxModel::loaded(o.mModel), speed: o.mSpeed, angle: o.mAngle }
+        })
     }
     /// `mUnitModel->mModels[0]->GetBoundingRadius(0)`
     pub fn unit_model_radius(&self) -> f32 {
@@ -752,9 +763,9 @@ impl Ask<'_> {
         } else if int1 == 0 && count(tag_list) != 0 {
             let list = tag_list.expect("the weapon tag points");
             tags::scale(&mut from, scale);
-            if graphic.num_parts() > 0 {
+            if let Some(index) = graphic.turret_part(&self.unit.token.session.graphics, || list.point(weapon).model) {
                 let mut part = identity();
-                if let (0, Some(i)) = graphic.find_turret_part(Some(list.point(weapon).model)) {
+                if let Some(i) = index {
                     let yaw = unit_h.read(|_, c| turret_angle(&c, i));
                     part.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
                 }
@@ -843,10 +854,11 @@ impl Ask<'_> {
             match list {
                 Some(list) if ge.mTagPointKind != 0x15 => {
                     tags::scale(&mut t, p.scale);
-                    if graphic.num_parts() > 0 {
+                    if let Some(index) =
+                        graphic.turret_part(&self.unit.token.session.graphics, || list.point(tag).model)
+                    {
                         let mut part = identity();
-                        let (result, index) = graphic.find_turret_part(Some(list.point(tag).model));
-                        facts.follow_result = result;
+                        facts.follow_result = if index.is_some() { 0 } else { 3 };
                         if let Some(i) = index {
                             let yaw = c.read(|_, c| turret_angle(&c, i));
                             part.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
@@ -875,7 +887,7 @@ impl Ask<'_> {
         match graphic.tag_points(a, kind as i32).filter(|l| !l.is_empty()) {
             Some(list) => {
                 let n = list.len();
-                let mut i = ee_base::math::um::lrintf(crate::gfx::effect_state::random() * n as f32) as i64;
+                let mut i = ee_base::math::um::lrintf(self.unit.token.session.effect_random.random() * n as f32) as i64;
                 if i == n as i64 {
                     i = n as i64 - 1;
                 }

@@ -4,7 +4,7 @@
 use crate::units::store::EeUnitRecord;
 
 #[cfg(not(test))]
-type ActionHost<'a> = crate::units::unit_queries::UnitQueries;
+type ActionHost<'a> = crate::units::unit_queries::ActionQueries<'a>;
 #[cfg(test)]
 type ActionHost<'a> = &'a mut tests::Mock;
 
@@ -261,10 +261,27 @@ const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = 0x2f3;
 
 struct ActionReads<'a> {
     host: ActionHost<'a>,
+    #[cfg(not(test))]
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    #[cfg(not(test))]
+    random: &'a ee_base::random::RandomStream,
+    #[cfg(not(test))]
+    capture: Option<&'a crate::app::capture::Recording>,
     record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
 }
 
 impl ActionReads<'_> {
+    fn random(&mut self) -> f32 {
+        #[cfg(not(test))]
+        {
+            self.random.generate()
+        }
+        #[cfg(test)]
+        {
+            self.host.random()
+        }
+    }
+
     fn domains(&mut self) -> u8 {
         (self.record)().map_or_else(|| self.host.domains(), |r| r.domains)
     }
@@ -285,17 +302,50 @@ impl ActionReads<'_> {
     }
     fn queued_goals(&mut self) -> bool {
         (self.record)()
-            .and_then(|r| crate::units::goals::queue_len(r.object, 0))
+            .and_then(|r| {
+                #[cfg(not(test))]
+                {
+                    self.owner.inspect(|w| {
+                        crate::units::rec::unit_in(w, r.object)?
+                            .owned_goal_queue(0)
+                            .map(crate::units::goals::EeUnitsGoalQueue::len)
+                    })
+                }
+                #[cfg(test)]
+                {
+                    crate::units::goals::fixture_queue(r.object, 0, |q| q.len())
+                }
+            })
             .map_or_else(|| self.host.queued_goals(), |n| n > 1)
     }
     fn fire_over_walls(&mut self) -> bool {
         (self.record)()
-            .and_then(|r| crate::units::stats::stats_of(r.stats))
+            .and_then(|r| {
+                #[cfg(not(test))]
+                {
+                    self.owner
+                        .inspect(|w| w.upgrade(r.stats).map(|u| crate::units::stats::stats_from_fields(&u.fields)))
+                }
+                #[cfg(test)]
+                {
+                    crate::units::stats::stats_of(r.stats)
+                }
+            })
             .map_or_else(|| self.host.fire_over_walls(), |s| s.can_fire_over_walls != 0)
     }
     fn gather_time_2(&mut self) -> i32 {
         (self.record)()
-            .and_then(|r| crate::units::stats::stats_of(r.stats))
+            .and_then(|r| {
+                #[cfg(not(test))]
+                {
+                    self.owner
+                        .inspect(|w| w.upgrade(r.stats).map(|u| crate::units::stats::stats_from_fields(&u.fields)))
+                }
+                #[cfg(test)]
+                {
+                    crate::units::stats::stats_of(r.stats)
+                }
+            })
             .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32)
     }
     fn command(&mut self) -> u32 {
@@ -347,7 +397,7 @@ fn base(u: &mut ActionReads<'_>) {
         ACTION_WAIT_FOR_RELOAD => {
             if (u.domains() & MOVEMENT_AIR) == 0
                 && u.category() != CATEGORY_PLANET_SPACESHIP
-                && u.host.animation() != u.host.attack_frame_set()
+                && u.host.outside_attack_animation()
             {
                 u.set_physics_action(3);
                 if u.host.animation() != 0 {
@@ -515,8 +565,8 @@ fn idle(u: &mut ActionReads<'_>) {
     let hold = if u.host.swimming() {
         u.animation(2, false);
         None
-    } else if (!u.host.land_building() || u.host.class_armed()) && state != 7 && (u.fire_over_walls() || state != 8) {
-        let draw = u.host.random();
+    } else if u.host.can_idle_armed() && state != 7 && (u.fire_over_walls() || state != 8) {
+        let draw = u.random();
         if draw < 0.5 || u.fire_over_walls() {
             u.animation(7, false);
         } else {
@@ -615,8 +665,7 @@ fn basic_priest(u: &mut ActionReads<'_>) {
             u.set_physics_action(1);
             u.set_target_search_timer(0);
             u.animation(9, false);
-            if u.host.conversion_start() == 0 {
-                let now = u.host.game_time();
+            if let Some(now) = u.host.pending_conversion_time() {
                 if now != 0 {
                     u.set_conversion_start(now);
                 }
@@ -650,7 +699,7 @@ impl ActionReads<'_> {
     }
     /// a random side to circle (`gPhysics->GetRandom() < 0.5f`: order 0, else 1)
     fn random_side(&mut self) {
-        let draw = self.host.random();
+        let draw = self.random();
         self.set_physics_order(if draw < 0.5 { 0 } else { 1 });
     }
     /// a goal other than exploring dropped (`ClearGoals(0)`)
@@ -664,11 +713,6 @@ impl ActionReads<'_> {
         if self.host.death_sound() {
             self.play_death_sound();
         }
-    }
-    /// a carrier's plane (air traffic types 2 and 4)
-    fn carrier_traffic(&mut self) -> bool {
-        let kind = self.host.air_traffic_type();
-        kind == 2 || kind == 4
     }
 }
 
@@ -925,7 +969,7 @@ fn landable(u: &mut ActionReads<'_>) {
     let command = u.command();
     match command {
         ACTION_BRAKE => {
-            if u.carrier_traffic() {
+            if u.host.carrier_traffic(false) {
                 u.approach_carrier(false);
             }
             u.moving(0);
@@ -936,7 +980,7 @@ fn landable(u: &mut ActionReads<'_>) {
                 u.board_carrier();
             }
         }
-        ACTION_CONTINUE_TO_TAXI if u.carrier_traffic() && u.host.clearance_granted() => {
+        ACTION_CONTINUE_TO_TAXI if u.host.carrier_traffic(true) => {
             u.take_off_from_carrier();
             u.moving(0);
         }
@@ -1011,7 +1055,7 @@ fn landable(u: &mut ActionReads<'_>) {
             base(u);
         }
         ACTION_RUN_FROM_ATTACKER => {
-            if u.host.bomber() && !u.host.commandable() && u.host.flight_time() != 0 {
+            if u.host.fleeing_bomber_needs_control() {
                 u.make_commandable();
             }
             base(u);
@@ -1114,8 +1158,24 @@ fn planet_spaceship(u: &mut ActionReads<'_>) {
 }
 
 impl ActionSequence {
-    pub(super) fn run<'a>(self, host: ActionHost<'a>, record: &'a mut dyn FnMut() -> Option<EeUnitRecord>) {
-        let mut reads = ActionReads { host, record };
+    pub(super) fn run<'a>(
+        self,
+        host: ActionHost<'a>,
+        #[cfg(not(test))] owner: &'a dyn crate::world::game_hooks::GameWorld,
+        #[cfg(not(test))] random: &'a ee_base::random::RandomStream,
+        #[cfg(not(test))] capture: Option<&'a crate::app::capture::Recording>,
+        record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
+    ) {
+        let mut reads = ActionReads {
+            host,
+            #[cfg(not(test))]
+            owner,
+            #[cfg(not(test))]
+            random,
+            #[cfg(not(test))]
+            capture,
+            record,
+        };
         let u = &mut reads;
         match self {
             ActionSequence::Base => base(u),
@@ -1194,20 +1254,26 @@ mod tests {
         pub(super) log: Vec<(ActionNote, i64, i64)>,
     }
     impl Mock {
+        pub(super) fn outside_attack_animation(&mut self) -> bool {
+            self.animation != self.attack_frame_set
+        }
+        pub(super) fn can_idle_armed(&mut self) -> bool {
+            !self.land_building || self.class_armed
+        }
+        pub(super) fn carrier_traffic(&mut self, require_clearance: bool) -> bool {
+            matches!(self.air_traffic_type, 2 | 4) && (!require_clearance || self.clearance_granted)
+        }
+        pub(super) fn fleeing_bomber_needs_control(&mut self) -> bool {
+            self.bomber && !self.commandable && self.flight_time != 0
+        }
+        pub(super) fn pending_conversion_time(&mut self) -> Option<i32> {
+            (self.conversion_start == 0).then_some(self.game_time)
+        }
         pub(super) fn animation(&mut self) -> u32 {
             self.animation
         }
-        pub(super) fn attack_frame_set(&mut self) -> u32 {
-            self.attack_frame_set
-        }
         pub(super) fn swimming(&mut self) -> bool {
             self.swimming
-        }
-        pub(super) fn land_building(&mut self) -> bool {
-            self.land_building
-        }
-        pub(super) fn class_armed(&mut self) -> bool {
-            self.class_armed
         }
         pub(super) fn fire_over_walls(&mut self) -> bool {
             self.fire_over_walls
@@ -1271,23 +1337,14 @@ mod tests {
         pub(super) fn exiting_unit(&mut self) -> i32 {
             self.exiting_unit
         }
-        pub(super) fn air_traffic_type(&mut self) -> i32 {
-            self.air_traffic_type
-        }
         pub(super) fn waypoints(&mut self) -> usize {
             self.waypoints
         }
         pub(super) fn home_base(&mut self) -> bool {
             self.home_base
         }
-        pub(super) fn clearance_granted(&mut self) -> bool {
-            self.clearance_granted
-        }
         pub(super) fn bomber(&mut self) -> bool {
             self.bomber
-        }
-        pub(super) fn commandable(&mut self) -> bool {
-            self.commandable
         }
         pub(super) fn command(&mut self) -> u32 {
             self.command
@@ -1301,18 +1358,9 @@ mod tests {
         pub(super) fn herd(&mut self) -> bool {
             self.herd
         }
-        pub(super) fn game_time(&mut self) -> i32 {
-            self.game_time
-        }
         pub(super) fn gather_time_2(&mut self) -> i32 {
             self.gather_time_2_reads += 1;
             self.gather_time_2
-        }
-        pub(super) fn conversion_start(&mut self) -> u32 {
-            self.conversion_start
-        }
-        pub(super) fn flight_time(&mut self) -> i32 {
-            self.flight_time
         }
         pub(super) fn has_next_part(&mut self) -> bool {
             self.has_next_part
@@ -1640,7 +1688,7 @@ mod tests {
         // a citizen in a container with two queued goals keeps them when it idles (its queue 0)
         use crate::units::{goals, rec};
         let mut citizen = Box::new(crate::world::unit::Unit::new(true));
-        goals::resize_unit_goal_queues(&mut citizen, 1);
+        goals::grow_unit_goal_queues(&mut citizen, 1);
         citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2]);
         let (id, object) = rec::with_units_mut(|units| units.insert(citizen, false));
         let record = EeUnitRecord {
@@ -1656,13 +1704,13 @@ mod tests {
         assert!(!ops(&m.log).contains(&ActionNote::ClearGoals));
         assert_eq!(m.queued_goals_reads, 0);
         // one goal: cleared
-        assert_eq!(goals::with_queue(object, 0, |q| q.goals.pop()), Some(Some(2)));
+        assert_eq!(goals::fixture_queue(object, 0, |q| q.goals.pop()), Some(Some(2)));
         let mut m = unit(ACTION_IDLE);
         ActionSequence::Base.run(&mut m, &mut || Some(record));
         assert!(ops(&m.log).contains(&ActionNote::ClearGoals));
         assert_eq!(m.queued_goals_reads, 0);
         assert!(rec::with_units_mut(|units| units.remove(id)).is_some());
-        assert_eq!(goals::queue_len(object, 0), None);
+        assert_eq!(goals::fixture_queue(object, 0, |q| q.len()), None);
         // Without an arena queue the action must ask its host.
         let mut m = unit(ACTION_IDLE);
         m.queued_goals = true;

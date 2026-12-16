@@ -3,20 +3,25 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::{random_seed, set_random_seed, RANDOM_TESTS};
+use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_storm::EeGfxStormDrop;
 use crate::gfx::ffi_effect::{ee_gfx_effect_record_free, ee_gfx_effect_record_new, ee_gfx_storm_new};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
+use std::sync::Arc;
 
 /// A map of land tiles 0..20 square at height x + y (water where x is 7); steps go one tile in x towards the target.
 #[derive(Default)]
 struct Host {
+    rng: Arc<EffectRandom>,
     calls: Vec<String>,
     base: i32,
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> Arc<EffectRandom> {
+        Arc::clone(&self.rng)
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -118,11 +123,24 @@ fn free(r: *mut EeGfxEffectRecord) {
 }
 
 #[test]
+fn rain_creation_advances_only_its_hosts_random_stream() {
+    let mut first = Host::default();
+    let mut second = Host::default();
+    let seed = second.rng.random_seed();
+    free(storm(EE_GFX_EFFECT_KIND_RAIN, &mut first));
+    let after_one = first.rng.random_seed();
+    assert_ne!(after_one, seed);
+    assert_eq!(second.rng.random_seed(), seed);
+
+    free(storm(EE_GFX_EFFECT_KIND_RAIN, &mut second));
+    assert_eq!(second.rng.random_seed(), after_one);
+    assert_eq!(first.rng.random_seed(), after_one);
+}
+
+#[test]
 fn a_rain_stands_at_its_tiles_mean_and_waits_for_its_first_thunder() {
-    let _turn = RANDOM_TESTS.lock();
-    let seed = random_seed();
-    set_random_seed(5);
     let mut h = Host::default();
+    h.rng.set_random_seed(5);
     let r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
     // SAFETY: a live record
     let s = unsafe { &(*r).storm };
@@ -133,7 +151,6 @@ fn a_rain_stands_at_its_tiles_mean_and_waits_for_its_first_thunder() {
     assert!(s.rumble_delay >= 0.0 && s.rumble_delay < 2250.0, "{}", s.rumble_delay);
     assert_eq!(h.calls, vec!["move"]);
     free(r);
-    set_random_seed(seed);
 }
 
 #[test]
@@ -251,10 +268,8 @@ fn a_flake_fades_near_the_camera() {
 
 #[test]
 fn the_rain_starts_its_sound_then_steps_its_drops() {
-    let _turn = RANDOM_TESTS.lock();
-    let seed = random_seed();
-    set_random_seed(9);
     let mut h = Host::default();
+    h.rng.set_random_seed(9);
     let r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
     call(EeGfxEffect3DOp::SetUp, r, &facts(), &mut h, &mut LogRaster::default());
     h.calls.clear();
@@ -266,12 +281,10 @@ fn the_rain_starts_its_sound_then_steps_its_drops() {
     call(EeGfxEffect3DOp::Step, r, &facts(), &mut h, &mut LogRaster::default());
     assert!(h.calls[0].starts_with("sounds false"), "{:?}", h.calls);
     free(r);
-    set_random_seed(seed);
 }
 
 #[test]
 fn a_storm_saves_and_loads_after_its_base() {
-    let _turn = RANDOM_TESTS.lock();
     let mut h = Host::default();
     let r = storm(EE_GFX_EFFECT_KIND_SNOW, &mut h);
     let mut f = Mem::default();

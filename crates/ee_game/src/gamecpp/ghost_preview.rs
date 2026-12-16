@@ -9,9 +9,25 @@ use ee_sim::units::ghost_body::{
 #[cfg(not(test))]
 use ee_sim::units::ghost_body::{preview_gate, preview_placement};
 
-struct Cursor(Ge2DPoint);
+/// An editor action can run after its originating tab has gone away.
+/// Keep its placement section paired with the arena that owns those ghosts.
+#[derive(Clone)]
+pub(crate) struct PlacementOwner {
+    pub(crate) world: &'static crate::sim_world::WorldCell,
+    pub(crate) preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>,
+}
+impl PlacementOwner {
+    pub(crate) fn new(
+        world: &'static crate::sim_world::WorldCell,
+        session: &ee_sim::world::game_hooks::SharedWorld,
+    ) -> Self {
+        Self { world, preview: session.ghost_units.clone() }
+    }
+}
 
-impl PlacementQueries for Cursor {
+struct Cursor<'a>(Ge2DPoint, &'a crate::sim_world::WorldCell);
+
+impl PlacementQueries for Cursor<'_> {
     fn in_view(&self) -> bool {
         let r = super::rast::game_viewport_ref().view_rectangle;
         let pt = self.0;
@@ -31,52 +47,49 @@ impl PlacementQueries for Cursor {
     }
 
     fn pick_unit(&self) -> u64 {
-        super::picker::pick_default_at([self.0.x, self.0.y], 0, true) as u64
+        super::picker::pick_default_at(self.1, [self.0.x, self.0.y], 0, true) as u64
     }
 
     fn tile(&self, [x, y]: &mut [i32; 2]) {
         let mut tile = core::ptr::null_mut();
         super::utilities::ee_gamecpp_point_tile_xy(core::ptr::from_ref(&self.0).cast(), &mut tile, x, y, true);
     }
-
-    #[cfg(test)]
-    fn volcano_blocked(&self, _: u32, _: [i32; 2]) -> bool {
-        false
-    }
-
-    #[cfg(not(test))]
-    fn volcano_blocked(&self, player: u32, [x, y]: [i32; 2]) -> bool {
-        ee_sim::world::game_hooks::area_records()
-            .find(
-                ee_sim::tech::area_records::Search::Immunity(
-                    ee_sim::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY,
-                ),
-                ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-                player,
-                None,
-            )
-            .is_some()
-    }
 }
 
 #[cfg(not(test))]
-pub(crate) fn preview_at(screen: Ge2DPoint) {
-    preview_placement(&mut Preview::new(Cursor(screen)));
+pub(crate) fn preview_at(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    screen: Ge2DPoint,
+) {
+    preview_placement(&mut Preview::new(Cursor(screen, owner), owner, &session.ghost_units));
 }
 
 #[cfg(not(test))]
-pub(crate) fn preview_gate_at(screen: Ge2DPoint, direction: &mut i32) {
+pub(crate) fn preview_gate_at(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    screen: Ge2DPoint,
+    direction: &mut i32,
+) {
     let mut d = i64::from(*direction);
-    preview_gate(&mut Preview::new(Cursor(screen)), &mut d);
+    preview_gate(&mut Preview::new(Cursor(screen, owner), owner, &session.ghost_units), &mut d);
     *direction = d as i32;
 }
 
 /// Wall construction and the headless editor only require footprint queries.
 /// Building this host must not read the viewport or the mouse.
-pub(crate) fn footprint() -> impl ee_sim::units::ghost_body::GhostHost {
-    Preview::new(Cursor(Ge2DPoint::default()))
+pub(crate) fn footprint<'a>(
+    owner: &'a crate::sim_world::WorldCell,
+    preview: &'a ee_sim::app::ghosts::GhostPreview,
+) -> impl ee_sim::units::ghost_body::GhostHost + 'a {
+    Preview::new(Cursor(Ge2DPoint::default(), owner), owner, preview)
 }
 
-pub(crate) fn fill_ghost_square(ghost: u64) {
-    fill_square(&mut footprint(), ghost);
+pub(crate) fn fill_ghost_square(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    ghost: u64,
+) {
+    fill_square(&mut footprint(owner, &session.ghost_units), ghost);
 }

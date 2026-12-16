@@ -31,7 +31,7 @@ pub enum EeCampaignCpp<'a> {
     CivBuilderEdit,
     CivBuilderSave(&'a CStr),
     /// Apply a named civilization to the current player.
-    ApplyCivilization(&'a CStr),
+    ApplyCivilization(&'a crate::sim_world::WorldCell, &'a CStr),
     /// Find a file on the global data path, returning its owned file handle.
     DataPathFindFile(&'a CStr, &'a mut usize),
     DataPathExists(&'a CStr),
@@ -313,7 +313,14 @@ impl EeCampaignProgress {
 
     /// `RestoreCivilization`: before a scenario of a player's campaign, the progress loaded and the current player
     /// given the civilization saved after the previous scenario and the civ points then available.
-    pub fn restore_civilization(&mut self, user: &[u8], campaign: &[u8], scenario: &[u8], checksum: u32) -> i32 {
+    pub fn restore_civilization(
+        &mut self,
+        owner: &crate::sim_world::WorldCell,
+        user: &[u8],
+        campaign: &[u8],
+        scenario: &[u8],
+        checksum: u32,
+    ) -> i32 {
         let mut path = EeFsPath::default();
         if built_in_campaign(campaign) != 0 {
             return ERROR_OK;
@@ -357,7 +364,7 @@ impl EeCampaignProgress {
                                 result = ee_base::fs::ffi::mem_copy_disk(&mut memory, &destination, false);
                                 if result == ERROR_OK {
                                     extracted = true;
-                                    result = h(O::ApplyCivilization(&c_string(&key)), 0) as i32;
+                                    result = h(O::ApplyCivilization(owner, &c_string(&key)), 0) as i32;
                                     if result == ERROR_OK && available > 0 {
                                         h(O::AddPoints(available), 0);
                                     }

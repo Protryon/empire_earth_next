@@ -10,6 +10,11 @@ pub trait Cinematic: ManagerState {
     fn latency(&mut self, ms: u32);
     fn trigger_count(&mut self) -> usize;
     fn trigger(&mut self, index: usize) -> Option<crate::ids::ScenarioElementId>;
+    fn edit_trigger(
+        &mut self,
+        id: crate::ids::ScenarioElementId,
+        edit: impl FnOnce(&mut crate::scenario::fields::EeScenarioTriggerFields),
+    );
     fn post_hide(&mut self);
     fn message_count(&mut self) -> usize;
     fn message_cinematic(&mut self, index: usize) -> bool;
@@ -33,8 +38,6 @@ pub trait Cinematic: ManagerState {
     fn letterbox_in(&mut self);
     fn pending_count(&mut self) -> usize;
     fn execute_pending(&mut self, index: usize);
-    fn object_count(&mut self) -> usize;
-    fn replace_object_unit(&mut self, index: usize, old: i32, new: i32);
     fn message_voiced(&mut self, index: usize) -> bool;
     fn post_dialog(&mut self, index: usize);
     fn message_scroll(&mut self, index: usize) -> Option<i32>;
@@ -69,8 +72,7 @@ pub fn end_cinematic<H: Cinematic>(h: &mut H) {
     let triggers = h.trigger_count();
     for t in 0..triggers {
         if let Some(tid) = h.trigger(t) {
-            crate::scenario::store::with_trigger_mut(tid, |tr| {
-                let f = &mut tr.mFields;
+            h.edit_trigger(tid, |f| {
                 if !f.mIsInCinematic && f.mConditionDuration > 0 {
                     f.mConditionStartTime =
                         f.mConditionStartTime.wrapping_add(ftol(elapsed) as u32).wrapping_add(CINEMATIC_DELAY as u32);
@@ -147,14 +149,6 @@ pub fn unload_media<H: Media>(h: &mut H, prepare: bool) {
     }
     if prepare {
         h.media_clear();
-    }
-}
-
-/// `EEScenarioManager::ReplaceUnit`: a unit id replaced in every object.
-pub fn replace_unit<H: Cinematic>(h: &mut H, old: i32, new: i32) {
-    let count = h.object_count();
-    for i in 0..count {
-        h.replace_object_unit(i, old, new);
     }
 }
 

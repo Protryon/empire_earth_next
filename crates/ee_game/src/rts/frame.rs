@@ -7,6 +7,7 @@ use ee_render::renderer::Pass;
 
 /// The graphics thread's frame begins.
 pub fn begin() {
+    ee_render::model_cache::cache().release_retired();
     with_renderer(|r| {
         let size = r.last_size();
         r.begin_frame(size);
@@ -23,6 +24,7 @@ pub fn end() {
 /// Drops dynamic/procedural CPU/GPU meshes and model descriptions on active map teardown so content-hashed procedural
 /// meshes do not accumulate across games while persistent static (glTF/CEM) models stay cached.
 pub fn clear_dynamic_meshes() {
+    ee_render::model_cache::cache().release_retired();
     #[cfg(not(test))]
     with_renderer(|r| r.clear_dynamic_meshes());
 }
@@ -72,9 +74,10 @@ fn sync_minimap(rect_w_frac: f32, rect_h_frac: f32) {
     }
     let rect_w = if rect_w_frac > 0.0 { w as f32 * rect_w_frac } else { 128.0 };
     let rect_h = if rect_h_frac > 0.0 { h as f32 * rect_h_frac } else { 128.0 };
-    if let Some((width, height, pixels, camera_lines)) =
-        crate::screens::mm_direct::minimap_snapshot(w, h, rect_w, rect_h)
-    {
+    let Some(manager) = crate::screens::ui_objects::manager() else { return };
+    let snapshot =
+        manager.session.minimap.visit(|map| crate::screens::mm_direct::minimap_snapshot(map, w, h, rect_w, rect_h));
+    if let Some((width, height, pixels, camera_lines)) = snapshot {
         let mut desc = ee_render::renderer::minimap::MinimapDesc {
             width,
             height,

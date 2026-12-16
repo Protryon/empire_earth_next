@@ -14,7 +14,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::plat_core::utf8;
 use crate::ustring::record::{allocate, allocate_bytes, c_len, convert_loaded};
 
-
 /// A [`crate::ustring::UWideString`]'s storage.
 #[derive(Debug)]
 pub(crate) struct WideRecord {
@@ -152,7 +151,6 @@ impl WideRecord {
         CStr::from_bytes_until_nul(self.buf()).unwrap_or(c"")
     }
 
-
     /// The lengths of what the buffer holds now.
     fn measure(&mut self) {
         let b = self.as_bytes();
@@ -223,7 +221,6 @@ impl WideRecord {
         self.measure();
     }
 
-
     fn copy_characters(&mut self, src: &[u8], count: u32) {
         let buf = self.buf_mut();
         mbsncpy(buf, src, count as usize);
@@ -271,7 +268,6 @@ impl WideRecord {
         }
         self.measure();
     }
-
 
     /// `InsertString`: inserts `source` at character `position`, keeping the old tail unless `replace`.
     pub fn insert_bytes(&mut self, source: &[u8], position: u32, replace: bool) {
@@ -441,9 +437,9 @@ impl WideRecord {
     }
 
     /// `Load`'s end after the bytes were read: terminated at `size`, converted from Windows-1252 when needed, measured.
-    pub fn load_end(&mut self, size: u32) {
+    pub fn load_end(&mut self, size: u32, mode: crate::fs::TextDecoding) {
         self.buf_mut()[size as usize] = 0;
-        if let Some((fresh, new_cap)) = convert_loaded(self.as_bytes()) {
+        if let Some((fresh, new_cap)) = convert_loaded(self.as_bytes(), mode) {
             self.replace_buf(fresh, new_cap);
         }
         self.measure();

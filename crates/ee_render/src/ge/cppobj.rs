@@ -14,7 +14,6 @@
 
 use std::ffi::{c_char, c_void};
 
-
 /// A `UReferenceCounter`-derived C++ object whose only member is its Rust object.
 #[repr(C)]
 pub struct CppCounted {

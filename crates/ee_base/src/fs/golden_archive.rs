@@ -240,7 +240,7 @@ fn line_of(r: &mut Replay, w: &[&str]) -> String {
             let root = r.dir(DIRS[n(2) as usize]);
             let count = n(3) as usize;
             let names: Vec<Str> = (0..count).map(|j| Str::new(&unhex(w[4 + j]))).collect();
-            let raw: Vec<EeFsString> = names.iter().map(|s| EeFsString { rec: s.0.rec }).collect();
+            let raw: Vec<EeFsString> = names.iter().map(|s| s.0.clone()).collect();
             let result = r.archives[k].create_list(&root.0, &raw, 0x1000);
             format!("{} = {result}", w[..4 + count].join(" "))
         }

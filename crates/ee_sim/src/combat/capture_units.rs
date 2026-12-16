@@ -125,21 +125,14 @@ fn bytes(words: &[u32]) -> Vec<u8> {
 }
 
 #[cfg(not(test))]
-pub use game::{ee_combat_capture_shot, ee_combat_capture_x_action};
-
-#[cfg(not(test))]
 #[allow(clippy::unnecessary_cast)] // c_ulong and c_long are 64 bits off Windows
 pub(crate) mod game {
     use super::*;
     use crate::combat::capture_fold::{
-        fold, EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,
+        EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,
     };
-    use crate::combat::world_views::{read_world, unit_id_in};
+    use crate::combat::world_views::unit_id_in;
     use crate::world::UnitView;
-
-    fn active() -> bool {
-        crate::app::capture_record::active()
-    }
 
     /// A unit's id through the units arena (0 for no unit), resolved against `w`.
     fn id_in(w: &crate::World, unit: u64) -> u32 {
@@ -197,56 +190,103 @@ pub(crate) mod game {
         f
     }
 
-    pub(crate) fn capture_impact(unit: u64, found: u64) {
-        if active() {
-            let words = read_world(|w| impact_words(w, unit, found));
-            fold(EE_COMBAT_FOLD_HOST_READS, &bytes(&words));
+    pub(crate) fn capture_impact(world_owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, found: u64) {
+        if let Some((owner, words)) = world_owner.inspect(|w| {
+            w.shared.recording.active().then(|| (w.shared.recording.clone(), impact_words(w, unit, found)))
+        }) {
+            owner.fold_combat(EE_COMBAT_FOLD_HOST_READS, &bytes(&words));
         }
     }
 
-    /// `EECombatCaptureShot(func, unit, before)` (CBSO).
-    pub fn ee_combat_capture_shot(func: u32, unit: u64, before: u32) {
-        if !active() {
-            return;
-        }
-        let u = read_world(|w| {
-            let view = UnitView::from_world_handle(w, unit)?;
+    #[derive(Clone, Copy)]
+    pub(crate) struct ShotCapture {
+        pub func: u32,
+        pub unit: u64,
+        pub before: u32,
+    }
+
+    pub(crate) fn capture_shot_for(
+        world_owner: &dyn crate::world::game_hooks::GameWorld,
+        recording: &crate::app::capture::Recording,
+        shot: ShotCapture,
+    ) {
+        let facts = |w: &crate::World| {
+            let view = UnitView::from_world_handle(w, shot.unit)?;
             Some(facts_in(w, &view))
-        });
+        };
+        let u = world_owner.inspect(facts);
         if let Some(u) = u {
-            fold(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(func, &u, before)));
+            recording.fold_combat(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(shot.func, &u, shot.before)));
         }
     }
 
-    /// `EECombatCaptureXAction(func, unit, target, before)` (CBXA; `target` 0: none).
-    pub fn ee_combat_capture_x_action(func: u32, unit: u64, target: u64, before: u32) {
-        if !active() {
-            return;
+    #[derive(Clone, Copy)]
+    pub(crate) struct XActionCapture {
+        pub func: u32,
+        pub unit: u64,
+        pub target: u64,
+        pub before: u32,
+    }
+
+    /// Copy both records in one borrow. Commit after any related CBAD record.
+    pub(crate) struct ActionSample {
+        recording: std::sync::Arc<crate::app::capture::Recording>,
+        unit: UnitFacts,
+        target: Option<UnitFacts>,
+    }
+
+    impl ActionSample {
+        pub(crate) fn read(w: &crate::World, unit: u64, target: u64) -> Option<Self> {
+            if !w.shared.recording.active() {
+                return None;
+            }
+            Some(Self {
+                recording: w.shared.recording.clone(),
+                unit: facts_in(w, &UnitView::from_world_handle(w, unit)?),
+                target: UnitView::from_world_handle(w, target).map(|v| facts_in(w, &v)),
+            })
         }
-        let pair = read_world(|w| {
-            let uview = UnitView::from_world_handle(w, unit)?;
-            let u = facts_in(w, &uview);
-            let target = UnitView::from_world_handle(w, target).map(|v| facts_in(w, &v));
-            Some((u, target))
-        });
-        if let Some((u, target)) = pair {
-            fold(EE_COMBAT_FOLD_X_ACTIONS, &bytes(&action_words(func, &u, target.as_ref(), before)));
+
+        pub(crate) fn commit(self, func: u32, before: u32) {
+            self.recording.fold_combat(
+                EE_COMBAT_FOLD_X_ACTIONS,
+                &bytes(&action_words(func, &self.unit, self.target.as_ref(), before)),
+            );
         }
     }
 
-    /// `EECombatCaptureHostRead(func, unit, target, result, extras)` (CBQR; `which` 0) and `EECombatCaptureXRead`
-    /// (CBXR; 1, the first two extras).
-    pub fn ee_combat_capture_read(which: u32, func: u32, unit: u64, target: u64, result: i32, extra: &[u32; 3]) {
-        if !active() {
-            return;
+    pub(crate) fn capture_x_action_for(owner: &dyn crate::world::game_hooks::GameWorld, cap: XActionCapture) {
+        if let Some(sample) = owner.inspect(|w| ActionSample::read(w, cap.unit, cap.target)) {
+            sample.commit(cap.func, cap.before);
         }
-        let e = *extra;
-        let (unit_id, target_id) = read_world(|w| (id_in(w, unit), id_in(w, target)));
-        let head = [func, unit_id, target_id, result as u32];
-        if which == 0 {
-            fold(EE_COMBAT_FOLD_HOST_READS, &bytes(&[head[0], head[1], head[2], head[3], e[0], e[1], e[2]]));
+    }
+
+    #[derive(Clone, Copy)]
+    pub(crate) struct ReadCapture {
+        pub which: u32,
+        pub func: u32,
+        pub unit: u64,
+        pub target: u64,
+        pub result: i32,
+        pub extra: [u32; 3],
+    }
+
+    pub(crate) fn capture_read_for(world_owner: &dyn crate::world::game_hooks::GameWorld, cap: ReadCapture) {
+        let e = cap.extra;
+        let sample = |w: &crate::World| {
+            w.shared.recording.active().then(|| (w.shared.recording.clone(), id_in(w, cap.unit), id_in(w, cap.target)))
+        };
+        let Some((owner, unit_id, target_id)) = world_owner.inspect(sample) else {
+            return;
+        };
+        let head = [cap.func, unit_id, target_id, cap.result as u32];
+        if cap.which == 0 {
+            owner.fold_combat(
+                EE_COMBAT_FOLD_HOST_READS,
+                &bytes(&[head[0], head[1], head[2], head[3], e[0], e[1], e[2]]),
+            );
         } else {
-            fold(EE_COMBAT_FOLD_X_READS, &bytes(&[head[0], head[1], head[2], head[3], e[0], e[1]]));
+            owner.fold_combat(EE_COMBAT_FOLD_X_READS, &bytes(&[head[0], head[1], head[2], head[3], e[0], e[1]]));
         }
     }
 }

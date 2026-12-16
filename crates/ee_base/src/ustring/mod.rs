@@ -16,7 +16,7 @@
 
 #[cfg(test)]
 mod golden;
-/// Serialises the golden replays (they set the process-wide legacy flag and default capacities).
+/// Serialises the golden replays (they set the process-wide default capacities).
 #[cfg(test)]
 static GOLDEN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 mod fileio;
@@ -28,13 +28,13 @@ mod handle;
 mod record;
 mod wide;
 
+pub use handle::*;
 #[cfg(test)]
 use record::set_default_allocation;
+use record::Record;
+pub use record::{compare, compare_count, CopySpan};
 #[cfg(test)]
 use wide::set_wide_default_allocation;
-pub use handle::*;
-pub use record::{compare, compare_count, set_legacy_text_load, CopySpan};
-use record::Record;
 use wide::WideRecord;
 
 /// `strncmp(a, b, n) == 0` over strings whose bytes past their slices read as the terminator.

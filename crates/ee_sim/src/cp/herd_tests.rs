@@ -22,6 +22,7 @@ enum Goal {
 #[derive(Default)]
 struct World {
     tries: usize,
+    vulnerable: Option<u64>,
     units: BTreeMap<u64, EeHerdUnit>,
     refs: BTreeMap<u64, i64>,
     /// the draws `RANDOM_LONG` hands out in turn (then the minimum)
@@ -79,10 +80,7 @@ impl World {
     }
 }
 
-impl AreaHost for World {
-    fn has_map(&mut self) -> bool {
-        true
-    }
+impl AreaBounds for World {
     fn hull_bounds(&mut self) -> EeHerdRect {
         let xs = self.hull.iter().map(|t| t.0 as i32);
         let ys = self.hull.iter().map(|t| t.1 as i32);
@@ -108,6 +106,11 @@ impl AreaHost for World {
     fn hull_contains(&mut self, x: i32, y: i32) -> bool {
         self.hull.contains(&(i64::from(x), i64::from(y)))
     }
+}
+impl AreaHost for World {
+    fn has_map(&mut self) -> bool {
+        true
+    }
     fn base_point(&mut self) -> EeHerdPoint {
         EeHerdPoint { mX: 5, mY: 6 }
     }
@@ -118,17 +121,19 @@ impl World {
     }
 }
 impl HerdHost for World {
+    fn cancel_request(&mut self, request: u64) {
+        crate::astar::request::cancel_and_release(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            request,
+        );
+    }
     fn this(&self) -> u64 {
         HERD
     }
     fn unit(&mut self, u: u64) -> EeHerdUnit {
         self.units[&u]
     }
-    fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64> {
-        let ids = match members {
-            HerdMembers::Draft(ids) => ids,
-            HerdMembers::Prey(_) => &self.prey,
-        };
+    fn resolve_members(&mut self, ids: &[u32]) -> Vec<u64> {
         ids.iter().map(|&id| self.lookup(id)).collect()
     }
     fn resolve(&mut self, id: u32) -> u64 {
@@ -149,9 +154,6 @@ impl HerdHost for World {
     fn set_graze(&mut self, u: u64, t: u32) {
         self.units.get_mut(&u).unwrap().graze_time = t
     }
-    fn set_grow_time(&mut self, u: u64, t: u32) {
-        self.units.get_mut(&u).unwrap().grow_time = t
-    }
     fn set_growth(&mut self, u: u64, growth: f32) {
         self.units.get_mut(&u).unwrap().growth = growth
     }
@@ -170,9 +172,6 @@ impl HerdHost for World {
     fn continent(&mut self, _: u16) -> Option<(i64, EeHerdRect)> {
         None
     }
-    fn area_point(&mut self, _: u64) -> EeHerdPoint {
-        EeHerdPoint::default()
-    }
     fn area(&mut self, _: u32) -> u64 {
         0
     }
@@ -189,30 +188,17 @@ impl HerdHost for World {
     fn closest_hull(&mut self, _: i32, _: i32) -> (i32, i32) {
         (0, 0)
     }
-    fn hull_distance(&mut self, _: u64, _: u64) -> f32 {
-        0.
+    fn nearest_prey(&mut self, _: u64, herds: &[u64]) -> Vec<u64> {
+        if nearest_herd(herds, |_| 0.) == 0 {
+            return Vec::new();
+        }
+        self.prey.iter().map(|&id| self.lookup(id)).collect()
     }
     fn tiles(&mut self) -> Vec<EeHerdPoint> {
         self.hull.iter().map(|&(x, y)| EeHerdPoint { mX: x as i32, mY: y as i32 }).collect()
     }
     fn units_in_rect(&mut self, _: EeHerdRect, _: u16, _: bool, _: bool) -> Vec<u64> {
         vec![]
-    }
-    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
-        let units = if matches!(plan, Formation::MoveTo { place: false, .. }) {
-            Vec::new()
-        } else {
-            self.resolve_members(HerdMembers::Draft(ids))
-        };
-        let center = match plan {
-            Formation::MoveTo { center, .. } => center,
-            Formation::Chase { target_id } => self.position(self.lookup(target_id)),
-            Formation::Surround { target } => self.position(target),
-        };
-        self.formation_center = [center.x, center.y, center.z];
-        let slots =
-            self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect();
-        (units, slots)
     }
     fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u32]) -> bool {
         false
@@ -229,14 +215,11 @@ impl HerdHost for World {
     fn flee(&mut self, u: u64) {
         self.fled.push(u)
     }
-    fn damage_factor(&mut self, _: i32, _: i32) -> f32 {
-        1.
+    fn can_damage(&mut self, unit: u64, _: i32) -> bool {
+        self.vulnerable == Some(unit)
     }
     fn clear_attacker(&mut self, u: u64) {
         self.units.get_mut(&u).unwrap().last_attacker = 0
-    }
-    fn release_holder(&mut self, u: u64) {
-        self.units.get_mut(&u).unwrap().holder = 0
     }
     fn held(&mut self, _: u64, _: usize) -> u64 {
         0
@@ -261,7 +244,6 @@ impl HerdHost for World {
     fn map_size(&mut self) -> MapSize {
         MapSize::default()
     }
-    fn birth(&mut self, _: u64, _: u64) {}
     fn other_herds(&mut self, _: u64) -> Vec<Candidate> {
         if self.prey.is_empty() {
             return vec![];
@@ -307,6 +289,32 @@ impl HerdHost for World {
         }
         *self.animal
     }
+}
+
+impl HerdTickHost for World {
+    fn area_point(&mut self, _: u64) -> EeHerdPoint {
+        EeHerdPoint::default()
+    }
+    fn set_grow_time(&mut self, u: u64, t: u32) {
+        self.units.get_mut(&u).unwrap().grow_time = t
+    }
+    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
+        let units =
+            if matches!(plan, Formation::MoveTo { place: false, .. }) { Vec::new() } else { self.resolve_members(ids) };
+        let center = match plan {
+            Formation::MoveTo { center, .. } => center,
+            Formation::Chase { target_id } => self.position(self.lookup(target_id)),
+            Formation::Surround { target } => self.position(target),
+        };
+        self.formation_center = [center.x, center.y, center.z];
+        let slots =
+            self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect();
+        (units, slots)
+    }
+    fn release_holder(&mut self, u: u64) {
+        self.units.get_mut(&u).unwrap().holder = 0
+    }
+    fn birth(&mut self, _: u64, _: u64) {}
 }
 
 fn record() -> EeHerdFields {
@@ -497,7 +505,7 @@ fn a_hit_animal_flees_unless_a_predator_strikes_back() {
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
     w.unit(0x900, 50, 12, 10, 80);
-    w.units.get_mut(&0x900).unwrap().can_be_attacked = true;
+    w.vulnerable = Some(0x900);
     let mut f = herd_of(&mut w, &[0x100]);
     w.units.get_mut(&0x100).unwrap().last_attacker = 0x900;
     w.units.get_mut(&0x100).unwrap().attack = 5;
@@ -521,7 +529,7 @@ fn the_whole_herd_attacks_back_from_the_last() {
     w.unit(0x100, 11, 10, 10, 40);
     w.unit(0x200, 12, 10, 11, 40);
     w.unit(0x900, 50, 12, 10, 80);
-    w.units.get_mut(&0x900).unwrap().can_be_attacked = true;
+    w.vulnerable = Some(0x900);
     let mut f = herd_of(&mut w, &[0x100, 0x200]);
     w.units.get_mut(&0x100).unwrap().last_attacker = 0x900;
     w.units.get_mut(&0x100).unwrap().attack = 5;
@@ -594,4 +602,20 @@ fn a_herd_bodys_changes_merge_over_a_nested_write() {
     stored.mIsActive = !before.mIsActive;
     stored.merge_changed(&before, after);
     assert_eq!((stored.mState, stored.mIsActive, stored.mLists.units.as_slice()), (7, !before.mIsActive, &[42][..]));
+}
+
+#[test]
+fn nearest_herd_uses_reverse_tie_order_and_resets_after_zero_distance() {
+    let mut order = Vec::new();
+    let chosen = nearest_herd(&[1, 2, 3], |id| {
+        order.push(id);
+        if id == 3 {
+            0.0
+        } else {
+            7.0
+        }
+    });
+    assert_eq!(order, [3, 2, 1]);
+    assert_eq!(chosen, 1);
+    assert_eq!(nearest_herd(&[], |_| unreachable!()), 0);
 }

@@ -5,9 +5,11 @@
 //! Simulation code (RUST_PLAN 2.1): the original's world calls in its order, its reads where it read them; the
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
+use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
+use crate::units::uu_body::Replacement;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameMessage {
@@ -42,7 +44,6 @@ pub enum SingleSelection {
 pub enum ResourceChange {
     Add,
     Take,
-    Trade,
     Tribute { received: bool },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,14 +81,30 @@ pub enum PlayerCommand {
     LockCiv,
     Remove,
     RemoveImprovement { category: i64, item: i64 },
-    UpdateHelp,
     UpdateJit,
     PatrolGroup { unit_id: i64 },
 }
+/// A gate is built for the player named in the record, independently of
+/// the sender's network slot. Both AI and network commands use this layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GateOrder {
+    tile: [i32; 2],
+    player: i32,
+    technology: i32,
+    direction: i32,
+}
+
+impl GateOrder {
+    #[cfg(not(test))]
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        crate::units::ucb_gate::game::build(owner, self.tile, self.player, self.technology, self.direction);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
     AttackPlayers { unit_id: i64, target: i64 },
-    BuildGate { gate: i64, start: i64, end: i64, x: f32, y: f32 },
+    BuildGate(GateOrder),
     Edict { edict: i64 },
     EndCinematic,
     GameSpeed { speed: f32 },
@@ -133,19 +150,7 @@ pub enum MessageSound {
     CashRegister,
 }
 
-// the capture's decision kinds (ee/EEMessageCapture.h)
-const KIND_SELECTION_MARKS_LOCAL: i64 = 1;
-const KIND_SELECTION_COPIES: i64 = 2;
-const KIND_COMMAND_RUNS: i64 = 3;
-const KIND_SELECTION_PASSES: i64 = 4;
-const KIND_ADD_REMOVE: i64 = 5;
-const KIND_EXCHANGE_STEP: i64 = 7;
-const KIND_TRIBUTE_ORDER: i64 = 8;
-const KIND_TRIBUTE_VIEWER: i64 = 9;
-const KIND_DISBAND_REFUND: i64 = 10;
-
 const SLOT_NONE: u8 = 0xff;
-const RESOURCE_GOLD: i64 = 5;
 const UNIT_TYPE_GRANARY: u32 = 0x34;
 const UNIT_TYPE_AIRPORT: u32 = 0x42;
 const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
@@ -153,7 +158,7 @@ const UNIT_TYPE_GRANARY_IMPROVED: u32 = 0x2ba;
 const CATEGORY_AIRPLANE: u32 = 3;
 const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 const MOVEMENT_SEA: u8 = 4;
-const UNIT_SET_FANATICS: i64 = 0x2f;
+const UNIT_SET_FANATICS: usize = 0x2f;
 
 // the message types (ee/EEMessageID.h)
 mod t {
@@ -340,10 +345,10 @@ pub trait MsgHost {
     #[cfg(test)]
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R;
 
+    fn simulation_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     #[cfg(not(test))]
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
-        use crate::units::{group_host::GameGroups, group_obj::GroupHost};
-        GameGroups.inspect(|world, _| read(&mut View(world)))
+        self.simulation_owner().inspect(|world| read(&mut View(world)))
     }
     fn executing_selection(&mut self) -> bool;
     fn is_server(&mut self) -> bool;
@@ -358,17 +363,12 @@ pub trait MsgHost {
     fn current(&mut self) -> u64;
     fn group(&mut self, player: u64) -> u64;
     fn saved_group(&mut self, player: u64, index: i64) -> u64;
-    fn unit(&mut self, id: i64) -> u64;
     fn group_add(&mut self, handle: u64, unit: u64);
     fn group_clear(&mut self, handle: u64);
     fn kill(&mut self, unit: u64);
     fn can_delete(&mut self, unit: u64) -> bool;
-    fn land_building(&mut self, unit: u64) -> bool;
     fn as_complex(&mut self, unit: u64) -> u64;
-    fn in_set(&mut self, unit: u64, set: i64) -> bool;
-    fn decision(&mut self, kind: i64, values: &[i64]) {
-        crate::netmsg::decisions::ee_netmsg_capture_decision(kind as u32, values);
-    }
+    fn decision(&mut self, kind: DecisionKind, values: &[i64]);
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
     fn game_message(&mut self, message: u64, body: GameMessage);
@@ -442,6 +442,10 @@ impl<'a> Record<'a> {
         let b: [u8; 8] = self.get(index);
         (f32::from_le_bytes(b[..4].try_into().unwrap()), f32::from_le_bytes(b[4..].try_into().unwrap()))
     }
+    pub(crate) fn gate_order(&self) -> GateOrder {
+        let (x, y) = self.point(1);
+        GateOrder { tile: [x as i32, y as i32], technology: self.i32(2), direction: self.i32(3), player: self.i32(4) }
+    }
     fn set(&mut self, index: u32, value: &[u8]) {
         let at = self.at(index, value.len());
         self.bytes[at..at + value.len()].copy_from_slice(value);
@@ -494,40 +498,13 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
 }
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
-    fn sender(&mut self) -> u64 {
-        self.h.sender(self.message)
-    }
     fn player(&mut self, index: i64) -> u64 {
         self.h.player(index)
     }
     fn current(&mut self) -> u64 {
         self.h.current()
     }
-    fn group(&mut self, player: u64) -> u64 {
-        self.h.group(player)
-    }
-    fn count(&mut self, group: u64) -> u32 {
-        self.h.inspect(|v| v.group_count(group))
-    }
-    fn unit_at(&mut self, group: u64, index: u32) -> u64 {
-        self.h.inspect(|v| v.group_unit(group, index))
-    }
-    fn first(&mut self, group: u64) -> u64 {
-        self.h.inspect(|v| v.group_unit(group, 0))
-    }
-    fn unit(&mut self, id: i64) -> u64 {
-        self.h.unit(id)
-    }
-    fn hp(&mut self, unit: u64) -> i32 {
-        self.h.inspect(|v| v.hp(unit))
-    }
-    fn unit_type(&mut self, unit: u64) -> u32 {
-        self.h.inspect(|v| v.unit_type(unit))
-    }
-    fn complex(&mut self, unit: u64) -> u64 {
-        self.h.inspect(|v| v.complex(unit))
-    }
-    fn decision(&mut self, kind: i64, values: &[i64]) {
+    fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
         self.h.decision(kind, values);
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
@@ -550,38 +527,8 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn passes(&mut self) -> u32 {
         let executing = self.h.executing_selection() as u8;
         let passes = decide::ee_netmsg_selection_passes(executing);
-        self.decision(KIND_SELECTION_PASSES, &[executing as i64, passes as i64]);
+        self.decision(DecisionKind::SelectionPasses, &[executing as i64, passes as i64]);
         passes
-    }
-
-    /// Project each member and the facts needed for its order in one read.
-    /// A command can modify the group. Resolve the next index after it returns.
-    fn each_selected<R>(
-        &mut self,
-        group: u64,
-        recount: bool,
-        mut select: impl FnMut(&mut dyn Simulation, u64) -> R,
-        mut apply: impl FnMut(&mut Self, u64, R),
-    ) {
-        let n = self.count(group);
-        let mut i = 0;
-        while recount || i < n {
-            let Some((u, facts)) = self.h.inspect(|v| {
-                if recount && i >= v.group_count(group) {
-                    return None;
-                }
-                let u = v.group_unit(group, i);
-                Some((u, select(v, u)))
-            }) else {
-                break;
-            };
-            apply(self, u, facts);
-            i += 1;
-        }
-    }
-
-    fn each_unit(&mut self, group: u64, recount: bool, mut f: impl FnMut(&mut Self, u64)) {
-        self.each_selected(group, recount, |_, _| (), |b, u, ()| f(b, u));
     }
 
     /// `ExecuteMessage`'s and the playback bodies' test: a recorded game playing back, the sender the local player.
@@ -629,7 +576,7 @@ pub fn execute_framed<H: MsgHost + ?Sized>(
         let local = b.h.inspect(|v| v.player_id(p) == v.player_id(current)) as u8;
         b.h.lock_selection(true);
         let marks = decide::ee_netmsg_selection_marks_local(server, local);
-        b.decision(KIND_SELECTION_MARKS_LOCAL, &[server as i64, local as i64, marks as i64]);
+        b.decision(DecisionKind::SelectionMarksLocal, &[server as i64, local as i64, marks as i64]);
         if marks != 0 {
             b.h.mark_local_selection(true);
         }
@@ -640,7 +587,7 @@ pub fn execute_framed<H: MsgHost + ?Sized>(
         }
         let current_id = b.h.selection_id();
         let copies = decide::ee_netmsg_selection_copies(local, fast_id, current_id);
-        b.decision(KIND_SELECTION_COPIES, &[local as i64, fast_id as i64, current_id as i64, copies as i64]);
+        b.decision(DecisionKind::SelectionCopies, &[local as i64, fast_id as i64, current_id as i64, copies as i64]);
         if copies != 0 {
             b.h.copy_selection(p);
         }
@@ -651,7 +598,10 @@ pub fn execute_framed<H: MsgHost + ?Sized>(
         b.h.lock_selection(true);
         let last = b.h.last_selection_id(p);
         let runs = decide::ee_netmsg_command_runs(server, message_type, fast_id, last);
-        b.decision(KIND_COMMAND_RUNS, &[server as i64, message_type as i64, fast_id as i64, last as i64, runs as i64]);
+        b.decision(
+            DecisionKind::CommandRuns,
+            &[server as i64, message_type as i64, fast_id as i64, last as i64, runs as i64],
+        );
         if runs == 0 {
             b.h.reset_selection(p);
         } else {
@@ -702,7 +652,7 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
         t::ADD_UNIT_TO_SELECTED_GROUP => {
             let p = b.sender();
             let id = b.m.u32(1) as i64;
-            let u = b.unit(id);
+            let u = b.h.inspect(|v| v.unit_by_id(id as u32));
             if u != 0 {
                 for _ in 0..b.passes() {
                     let g = b.group(p);
@@ -718,7 +668,7 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
         t::ALWAYS_ADD_UNIT_TO_SELECTED_GROUP => {
             let p = b.sender();
             let id = b.m.u32(1) as i64;
-            if b.unit(id) != 0 {
+            if b.h.inspect(|v| v.unit_by_id(id as u32)) != 0 {
                 b.h.select(p, SingleSelection::Add, id);
             }
         }
@@ -740,9 +690,11 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
             let ids: Vec<i32> = b.list.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes(*c)).collect();
             for id in ids {
                 // a listed unit may have died between sending and executing (it used to be read through NULL)
-                let u = b.unit(id as i64);
-                if u != 0 {
-                    let c = b.complex(u);
+                let complex = b.h.inspect(|v| {
+                    let u = v.unit_by_id(id as u32);
+                    (u != 0).then(|| v.complex(u))
+                });
+                if let Some(c) = complex {
                     b.h.group_add(g, c);
                 }
             }
@@ -790,10 +742,10 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
     true
 }
 
-/// The unit orders (ee_units' bodies).
-fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
-    let m = &b.m;
-    let order = match message_type {
+/// Decode only the command payload. The caller chooses the player and selection,
+/// and decides whether any execution results belong in the original record.
+pub(crate) fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
+    Some(match message_type {
         t::ADD_PATROL_POINT => {
             let (x, y) = m.point(1);
             Order::AddPatrolPoint { x, y }
@@ -840,38 +792,45 @@ fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> boo
         t::SMART_FARMERS => Order::SmartFarmers { target: m.i32(1) as u32 },
         t::STOP_ACTIVE_GROUP => Order::StopActiveGroup,
         t::UNLOAD_TRANSPORT => Order::UnloadTransport { x: m.i32(2) as i64, y: m.i32(3) as i64 },
-        // the wall: the message's player's selection
-        t::BUILD_WALL => {
-            let o = Order::BuildWall { technology: m.i32(3), start: m.point(1), end: m.point(2) };
-            let p = b.player(b.m.i32(4) as i64);
-            let g = b.group(p);
-            b.h.order(p, g, o);
-            return true;
-        }
-        // the rally goal and the cheat's unit: the sender alone
+        t::BUILD_WALL => Order::BuildWall { technology: m.i32(3), start: m.point(1), end: m.point(2) },
         t::SET_RALLY_GOAL => {
             let (x, y) = m.point(1);
-            let o = Order::SetRallyGoal { building: m.i32(3) as u32, x, y, target: m.i32(2), queued: m.u8(4) };
-            let p = b.sender();
-            b.h.order(p, 0, o);
-            return true;
+            Order::SetRallyGoal { building: m.i32(3) as u32, x, y, target: m.i32(2), queued: m.u8(4) }
         }
         t::HACK_A_NEW_UNIT => {
-            // the message keeps the class made
             let (x, y) = m.point(2);
-            let o = Order::HackNewUnit { unit_type: m.i32(1), x, y, player_id: m.u8(3) as i64 };
-            let p = b.sender();
-            if let OrderResult::Created(class) = b.h.order(p, 0, o) {
+            Order::HackNewUnit { unit_type: m.i32(1), x, y, player_id: m.u8(3) as i64 }
+        }
+        _ => return None,
+    })
+}
+
+/// Dispatch a network order and write the resulting path or created class back to its record.
+fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
+    let Some(order) = decode_order(&b.m, message_type) else { return false };
+    match order {
+        Order::BuildWall { .. } => {
+            // A wall uses the selection of the player named in the message.
+            let player = b.player(b.m.i32(4) as i64);
+            let group = b.group(player);
+            b.h.order(player, group, order);
+        }
+        Order::SetRallyGoal { .. } => {
+            let sender = b.sender();
+            b.h.order(sender, 0, order);
+        }
+        Order::HackNewUnit { .. } => {
+            let sender = b.sender();
+            if let OrderResult::Created(class) = b.h.order(sender, 0, order) {
                 b.m.set_i32(1, class);
             }
-            return true;
         }
-        _ => return false,
-    };
-    if let OrderResult::Moved { x, y } = b.order(order) {
-        // the Rust may move the point: the record keeps it
-        b.m.set_f32(2, x);
-        b.m.set_f32(3, y);
+        _ => {
+            if let OrderResult::Moved { x, y } = b.order(order) {
+                b.m.set_f32(2, x);
+                b.m.set_f32(3, y);
+            }
+        }
     }
     true
 }
@@ -902,7 +861,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                             None => (0u8, 0.0f32),
                         };
                         b.decision(
-                            KIND_DISBAND_REFUND,
+                            DecisionKind::DisbandRefund,
                             &[hp, max, can as i64, refund as i64, fraction.to_bits() as i64],
                         );
                         if refund != 0 {
@@ -920,8 +879,11 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let p = b.sender();
             let g = b.group(p);
             for i in (0..b.count(g)).rev() {
-                let u = b.unit_at(g, i);
-                if b.h.in_set(u, UNIT_SET_FANATICS) && b.hp(u) > 0 {
+                let fanatic = b.h.inspect(|v| {
+                    let u = v.group_unit(g, i);
+                    (v.in_set(u, UNIT_SET_FANATICS) && v.hp(u) > 0).then_some(u)
+                });
+                if let Some(u) = fanatic {
                     b.h.unit_command(u, UnitCommand::GoFanatic);
                 }
             }
@@ -964,80 +926,13 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             );
             b.h.player_command(p, PlayerCommand::Jit);
         }
-        // EEMKillUnit (0x4c051c): the first unit (or every unit) that may be deleted, unfinished buildings refunded
-        t::KILL_UNIT => {
-            let p = b.sender();
-            let g = b.group(p);
-            if g != 0 {
-                if b.m.u8(1) == 0 {
-                    let f = b.first(g);
-                    let u = if f != 0 { b.h.as_complex(f) } else { 0 };
-                    delete_unit(b, u);
-                } else {
-                    b.each_unit(g, false, |b, u| delete_unit(b, u));
-                }
-            }
-        }
-        // EEMLockUnlock (0x4c1fb6): every selected gate (with its second and fourth parts) locked or unlocked
-        t::LOCK_UNLOCK => {
-            let p = b.sender();
-            let g = b.group(p);
-            let lock = b.m.bool(1) as i64;
-            if b.first(g) != 0 {
-                b.each_unit(g, false, |b, u| b.h.unit_command(u, UnitCommand::LockGate { locked: lock != 0 }));
-            }
-        }
-        // EEMPackUnpack (0x4c2683): the living units replaced by their packed or unpacked class; a unit with no
-        // room to unpack stays packed, and the local player is told
-        t::PACK_UNPACK => {
-            let p = b.sender();
-            let g = b.group(p);
-            let pack = b.m.bool(1);
-            let mut no_room = false;
-            if b.first(g) != 0 {
-                let id = i64::from(b.h.inspect(|v| v.player_id(p)));
-                b.each_selected(
-                    g,
-                    false,
-                    |v, u| {
-                        if v.hp(u) <= 0 || v.packed(u) == pack {
-                            return None;
-                        }
-                        let class = v.packed_class(u);
-                        if class == 0 {
-                            return None;
-                        }
-                        let at = (!pack).then(|| (i64::from(v.tile_x(u)), i64::from(v.tile_y(u))));
-                        Some((class, at))
-                    },
-                    |b, u, plan| {
-                        let Some((class, at)) = plan else {
-                            return;
-                        };
-                        if let Some((x, y)) = at {
-                            if can_unpack(b, class, p, x, y) {
-                                b.h.unit_command(u, UnitCommand::Unpack { class, player_id: id, owner: p });
-                            } else {
-                                no_room = true;
-                            }
-                        } else {
-                            b.h.unit_command(u, UnitCommand::Pack { class, player_id: id });
-                        }
-                    },
-                );
-            }
-            if no_room && p == b.current() {
-                b.chat_text(ChatText::MayNotUnpack, true);
-            }
-        }
         // EEMRemoveImprovement (0x4c45b8): the improvement out of the queue of every living selected building of
         // the clicked unit's type
         t::REMOVE_IMPROVEMENT => {
             let p = b.sender();
             let g = b.group(p);
-            let u = b.unit(b.m.i32(1) as i64);
-            if u != 0 && b.hp(u) > 0 {
-                let kind = b.unit_type(u);
+            let id = b.m.i32(1) as u32;
+            if let Some(kind) = b.h.inspect(|v| v.living_type(id)) {
                 let improvement = b.m.i32(2) as i64;
                 b.each_selected(
                     g,
@@ -1057,111 +952,55 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 );
             }
         }
-        // EEMRemoveTechnology (0x4c4766): the research cancelled (five times if asked) or JIT toggled at each
-        // living selected building of the clicked building's type; the JIT button refreshed for the local player
-        t::REMOVE_TECHNOLOGY => {
-            let p = b.sender();
-            let g = b.group(p);
-            let u = b.unit(b.m.i32(1) as i64);
-            let (technology, jit, five) = (b.m.i32(2) as i64, b.m.bool(3), b.m.bool(4));
-            if u != 0 && b.hp(u) > 0 {
-                let kind = b.unit_type(u);
-                b.each_selected(
-                    g,
-                    false,
-                    |v, o| {
-                        let c = v.complex(o);
-                        (v.hp(o) > 0 && v.unit_type(o) == kind && c != 0).then_some(c)
-                    },
-                    |b, _, building| {
-                        if let Some(c) = building {
-                            if five {
-                                for _ in 0..5 {
-                                    b.h.unit_command(c, UnitCommand::RemoveResearch { technology });
-                                }
-                            } else if jit {
-                                b.h.unit_command(c, UnitCommand::JitToggle);
-                            } else {
-                                b.h.unit_command(c, UnitCommand::RemoveResearch { technology });
-                            }
-                            b.h.player_command(p, PlayerCommand::UpdateJit);
-                        }
-                    },
-                );
-            }
-        }
-        // EEMReplantFarms (0x4c41da): the granary replanted (-1: every selected granary, when the first is one)
-        t::REPLANT_FARMS => {
-            let id = b.m.i32(1);
-            if id == -1 {
-                let p = b.sender();
-                let g = b.group(p);
-                let f = b.first(g);
-                if f != 0 && is_granary(b.unit_type(f)) {
-                    b.each_selected(
-                        g,
-                        false,
-                        |v, u| is_granary(v.unit_type(u)),
-                        |b, u, granary| {
-                            if granary {
-                                b.h.unit_command(u, UnitCommand::Replant { player: p });
-                            }
-                        },
-                    );
-                    b.h.world_command(b.message, WorldCommand::Flush);
-                }
-            } else {
-                let u = b.unit(id as i64);
-                if u != 0 && b.h.inspect(|v| v.has_tile(u)) {
-                    let farm = b.complex(u);
-                    if is_granary(b.unit_type(farm)) {
-                        let owner = b.h.inspect(|v| v.owner(farm));
-                        b.h.unit_command(farm, UnitCommand::Replant { player: owner });
-                        b.h.world_command(b.message, WorldCommand::Flush);
-                    }
-                }
-            }
-        }
         // EEMReturnToBase (0x4c4e02): the target the home base of the selected aircraft in flight (their flight
         // time reset unless kept); the last one acknowledges
         t::RETURN_TO_BASE => {
             let p = b.sender();
             let g = b.group(p);
-            let base = b.unit(b.m.i32(1) as i64);
+            let id = b.m.i32(1) as u32;
             let keep = b.m.bool(2);
+            let base = b.h.inspect(|v| {
+                let unit = v.unit_by_id(id);
+                if unit == 0 {
+                    0
+                } else {
+                    v.complex(unit)
+                }
+            });
             if base != 0 {
-                let base = b.complex(base);
-                if base != 0 {
-                    let mut last = 0;
-                    b.each_selected(
-                        g,
-                        true,
-                        |v, u| u != 0 && is_aircraft(v.category(u)) && v.flight_time(u) > 0,
-                        |b, u, flying| {
-                            if flying {
-                                b.h.unit_command(u, UnitCommand::HomeBase { base });
-                                if !keep {
-                                    b.h.unit_command(u, UnitCommand::Land);
-                                }
-                                last = u;
+                let mut last = 0;
+                b.each_selected(
+                    g,
+                    true,
+                    |v, u| u != 0 && is_aircraft(v.category(u)) && v.flight_time(u) > 0,
+                    |b, u, flying| {
+                        if flying {
+                            b.h.unit_command(u, UnitCommand::HomeBase { base });
+                            if !keep {
+                                b.h.unit_command(u, UnitCommand::Land);
                             }
-                        },
-                    );
-                    if last != 0 {
-                        b.h.player_command(p, PlayerCommand::Acknowledge { unit: last });
-                    }
+                            last = u;
+                        }
+                    },
+                );
+                if last != 0 {
+                    b.h.player_command(p, PlayerCommand::Acknowledge { unit: last });
                 }
             }
         }
         // EEMScrambleAircraft (0x4c5587): an airplane sent to the point
         t::SCRAMBLE_AIRCRAFT => {
-            let u = b.unit(b.m.i32(3) as i64);
-            if u != 0 {
-                let a = b.complex(u);
-                if a != 0 && is_aircraft(b.h.inspect(|v| v.category(a))) {
-                    let (x, y) = (b.m.i32(1) as i64, b.m.i32(2) as i64);
-                    b.h.unit_command(a, UnitCommand::Scramble { x, y });
+            let id = b.m.i32(3) as u32;
+            if let Some(a) = b.h.inspect(|v| {
+                let u = v.unit_by_id(id);
+                if u == 0 {
+                    return None;
                 }
+                let a = v.complex(u);
+                (a != 0 && is_aircraft(v.category(a))).then_some(a)
+            }) {
+                let (x, y) = (b.m.i32(1) as i64, b.m.i32(2) as i64);
+                b.h.unit_command(a, UnitCommand::Scramble { x, y });
             }
         }
         // EEMSelfDestruct (0x4c626c): the living units with a death-spawn class killed; the first acknowledges
@@ -1183,22 +1022,6 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 b.h.player_command(p, PlayerCommand::Acknowledge { unit: f });
             }
         }
-        // EEMSetUnitBehavior (0x4c8df1): the stance of the units that can change it
-        t::SET_UNIT_BEHAVIOR => {
-            let p = b.sender();
-            let g = b.group(p);
-            let behavior = b.m.i32(1) as i64;
-            b.each_selected(
-                g,
-                true,
-                |v, u| v.can_change_behavior(u),
-                |b, u, can_change| {
-                    if can_change {
-                        b.h.unit_command(u, UnitCommand::Behavior { index: behavior });
-                    }
-                },
-            );
-        }
         // EEMChangeSelectedUnitCollisionSphere (0x4bcb62), debug: the first unit's class's inner or outer sphere
         // (collision sphere mode 9/10) grown or shrunk by 0.05, its radius refreshed; for a sea unit the other units
         // of its type take the radius too
@@ -1208,14 +1031,16 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             if g == 0 {
                 return true;
             }
-            let u = b.first(g);
+            let (u, sea) = b.h.inspect(|v| {
+                let u = v.group_unit(g, 0);
+                (u, (u != 0 && v.domains(u) & MOVEMENT_SEA != 0).then(|| (v.unit_type(u), v.player_count())))
+            });
             if u == 0 {
                 return true;
             }
             let mut others = Vec::new();
-            if b.h.inspect(|v| v.domains(u)) & MOVEMENT_SEA != 0 {
-                let kind = b.unit_type(u);
-                for i in 1..b.h.inspect(|v| v.player_count()) {
+            if let Some((kind, count)) = sea {
+                for i in 1..count {
                     let pl = b.player(i as i64);
                     if pl == 0 {
                         continue;
@@ -1241,6 +1066,287 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 b.h.unit_command(o, UnitCommand::Radius { source: u });
             }
         }
+        _ => return unit_orders(b, message_type),
+    }
+    true
+}
+
+/// Unit orders shared by network records and direct simulation commands.
+/// Reads finish before an action can change the group or replace a unit.
+pub(super) trait UnitOrders: Sized {
+    fn record(&self) -> &Record<'_>;
+    fn sender(&mut self) -> u64;
+    fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R;
+    fn group(&mut self, player: u64) -> u64;
+    fn as_complex(&mut self, unit: u64) -> u64;
+    fn can_delete(&mut self, unit: u64) -> bool;
+    fn delete_refund(&mut self, unit: u64);
+    fn kill(&mut self, unit: u64);
+    fn can_place(&mut self, player: u64, unit_type: u32, at: [i64; 2], tile: [i64; 2]) -> bool;
+    fn replace(&mut self, request: Replacement, unpack_for: Option<u64>);
+    fn lock_gate(&mut self, unit: u64, locked: bool);
+    fn toggle_jit(&mut self, unit: u64);
+    fn remove_research(&mut self, unit: u64, technology: i64);
+    fn behavior(&mut self, unit: u64, index: i64);
+    fn replant(&mut self, unit: u64, player: u64);
+    fn flush(&mut self);
+    // Only the local interface consumes these notifications.
+    fn no_room(&mut self, player: u64);
+    fn update_jit(&mut self, player: u64);
+
+    fn count(&mut self, group: u64) -> u32 {
+        self.inspect(|v| v.group_count(group))
+    }
+    fn first(&mut self, group: u64) -> u64 {
+        self.inspect(|v| v.group_unit(group, 0))
+    }
+    /// Project each member and the facts needed for its order in one read.
+    /// A command can modify the group. Resolve the next index after it returns.
+    fn each_selected<R>(
+        &mut self,
+        group: u64,
+        recount: bool,
+        mut select: impl FnMut(&mut dyn Simulation, u64) -> R,
+        mut apply: impl FnMut(&mut Self, u64, R),
+    ) {
+        let n = self.count(group);
+        let mut i = 0;
+        while recount || i < n {
+            let Some((u, facts)) = self.inspect(|v| {
+                if recount && i >= v.group_count(group) {
+                    return None;
+                }
+                let u = v.group_unit(group, i);
+                Some((u, select(v, u)))
+            }) else {
+                break;
+            };
+            apply(self, u, facts);
+            i += 1;
+        }
+    }
+
+    fn each_unit(&mut self, group: u64, recount: bool, mut f: impl FnMut(&mut Self, u64)) {
+        self.each_selected(group, recount, |_, _| (), |b, u, ()| f(b, u));
+    }
+}
+
+impl<H: MsgHost + ?Sized> UnitOrders for Body<'_, '_, H> {
+    fn record(&self) -> &Record<'_> {
+        &self.m
+    }
+    fn sender(&mut self) -> u64 {
+        self.h.sender(self.message)
+    }
+    fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
+        self.h.inspect(read)
+    }
+    fn group(&mut self, player: u64) -> u64 {
+        self.h.group(player)
+    }
+    fn as_complex(&mut self, unit: u64) -> u64 {
+        self.h.as_complex(unit)
+    }
+    fn can_delete(&mut self, unit: u64) -> bool {
+        self.h.can_delete(unit)
+    }
+    fn delete_refund(&mut self, unit: u64) {
+        self.h.delete_refund(unit);
+    }
+    fn kill(&mut self, unit: u64) {
+        self.h.kill(unit);
+    }
+    fn can_place(&mut self, player: u64, unit_type: u32, at: [i64; 2], tile: [i64; 2]) -> bool {
+        self.h.can_place(player, i64::from(unit_type), at, tile)
+    }
+    fn replace(&mut self, request: Replacement, unpack_for: Option<u64>) {
+        let Replacement { unit, class, player: player_id } = request;
+        let command = match unpack_for {
+            Some(owner) => UnitCommand::Unpack { class, player_id, owner },
+            None => UnitCommand::Pack { class, player_id },
+        };
+        self.h.unit_command(unit, command);
+    }
+    fn lock_gate(&mut self, unit: u64, locked: bool) {
+        self.h.unit_command(unit, UnitCommand::LockGate { locked });
+    }
+    fn toggle_jit(&mut self, unit: u64) {
+        self.h.unit_command(unit, UnitCommand::JitToggle);
+    }
+    fn remove_research(&mut self, unit: u64, technology: i64) {
+        self.h.unit_command(unit, UnitCommand::RemoveResearch { technology });
+    }
+    fn behavior(&mut self, unit: u64, index: i64) {
+        self.h.unit_command(unit, UnitCommand::Behavior { index });
+    }
+    fn replant(&mut self, unit: u64, player: u64) {
+        self.h.unit_command(unit, UnitCommand::Replant { player });
+    }
+    fn flush(&mut self) {
+        self.h.world_command(self.message, WorldCommand::Flush);
+    }
+    fn no_room(&mut self, player: u64) {
+        if player == self.current() {
+            self.chat_text(ChatText::MayNotUnpack, true);
+        }
+    }
+    fn update_jit(&mut self, player: u64) {
+        self.h.player_command(player, PlayerCommand::UpdateJit);
+    }
+}
+
+pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
+    match message_type {
+        // EEMKillUnit (0x4c051c): the first unit (or every unit) that may be deleted, unfinished buildings refunded
+        t::KILL_UNIT => {
+            let p = b.sender();
+            let g = b.group(p);
+            if g != 0 {
+                if b.record().u8(1) == 0 {
+                    let f = b.first(g);
+                    let u = if f != 0 { b.as_complex(f) } else { 0 };
+                    delete_unit(b, u);
+                } else {
+                    b.each_unit(g, false, |b, u| delete_unit(b, u));
+                }
+            }
+        }
+        // EEMLockUnlock (0x4c1fb6): every selected gate (with its second and fourth parts) locked or unlocked
+        t::LOCK_UNLOCK => {
+            let p = b.sender();
+            let g = b.group(p);
+            let lock = b.record().bool(1);
+            if b.first(g) != 0 {
+                b.each_unit(g, false, |b, u| b.lock_gate(u, lock));
+            }
+        }
+        // EEMPackUnpack (0x4c2683): the living units replaced by their packed or unpacked class; a unit with no
+        // room to unpack stays packed, and the local player is told
+        t::PACK_UNPACK => {
+            let p = b.sender();
+            let g = b.group(p);
+            let pack = b.record().bool(1);
+            let mut no_room = false;
+            if b.first(g) != 0 {
+                let id = i64::from(b.inspect(|v| v.player_id(p)));
+                b.each_selected(
+                    g,
+                    false,
+                    |v, u| {
+                        if v.hp(u) <= 0 || v.packed(u) == pack {
+                            return None;
+                        }
+                        let class = v.packed_class(u);
+                        if class == 0 {
+                            return None;
+                        }
+                        let at = (!pack).then(|| (i64::from(v.tile_x(u)), i64::from(v.tile_y(u))));
+                        Some((class, at))
+                    },
+                    |b, u, plan| {
+                        let Some((class, at)) = plan else {
+                            return;
+                        };
+                        if let Some((x, y)) = at {
+                            if can_unpack(b, class, p, [x, y]) {
+                                b.replace(Replacement { unit: u, class, player: id }, Some(p));
+                            } else {
+                                no_room = true;
+                            }
+                        } else {
+                            b.replace(Replacement { unit: u, class, player: id }, None);
+                        }
+                    },
+                );
+            }
+            if no_room {
+                b.no_room(p);
+            }
+        }
+        // EEMRemoveTechnology (0x4c4766): the research cancelled (five times if asked) or JIT toggled at each
+        // living selected building of the clicked building's type; the JIT button refreshed for the local player
+        t::REMOVE_TECHNOLOGY => {
+            let p = b.sender();
+            let g = b.group(p);
+            let id = b.record().i32(1) as u32;
+            let (technology, jit, five) = (b.record().i32(2) as i64, b.record().bool(3), b.record().bool(4));
+            if let Some(kind) = b.inspect(|v| v.living_type(id)) {
+                b.each_selected(
+                    g,
+                    false,
+                    |v, o| {
+                        let c = v.complex(o);
+                        (v.hp(o) > 0 && v.unit_type(o) == kind && c != 0).then_some(c)
+                    },
+                    |b, _, building| {
+                        if let Some(c) = building {
+                            if five {
+                                for _ in 0..5 {
+                                    b.remove_research(c, technology);
+                                }
+                            } else if jit {
+                                b.toggle_jit(c);
+                            } else {
+                                b.remove_research(c, technology);
+                            }
+                            b.update_jit(p);
+                        }
+                    },
+                );
+            }
+        }
+        // EEMReplantFarms (0x4c41da): the granary replanted (-1: every selected granary, when the first is one)
+        t::REPLANT_FARMS => {
+            let id = b.record().i32(1);
+            if id == -1 {
+                let p = b.sender();
+                let g = b.group(p);
+                if b.inspect(|v| {
+                    let f = v.group_unit(g, 0);
+                    f != 0 && is_granary(v.unit_type(f))
+                }) {
+                    b.each_selected(
+                        g,
+                        false,
+                        |v, u| is_granary(v.unit_type(u)),
+                        |b, u, granary| {
+                            if granary {
+                                b.replant(u, p);
+                            }
+                        },
+                    );
+                    b.flush();
+                }
+            } else {
+                if let Some((farm, owner)) = b.inspect(|v| {
+                    let u = v.unit_by_id(id as u32);
+                    if u == 0 || !v.has_tile(u) {
+                        return None;
+                    }
+                    let farm = v.complex(u);
+                    is_granary(v.unit_type(farm)).then(|| (farm, v.owner(farm)))
+                }) {
+                    b.replant(farm, owner);
+                    b.flush();
+                }
+            }
+        }
+        // EEMSetUnitBehavior (0x4c8df1): the stance of the units that can change it
+        t::SET_UNIT_BEHAVIOR => {
+            let p = b.sender();
+            let g = b.group(p);
+            let behavior = b.record().i32(1) as i64;
+            b.each_selected(
+                g,
+                true,
+                |v, u| v.can_change_behavior(u),
+                |b, u, can_change| {
+                    if can_change {
+                        b.behavior(u, behavior);
+                    }
+                },
+            );
+        }
         _ => return false,
     }
     true
@@ -1248,29 +1354,27 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
 
 /// `EEMKillUnit`'s test for one unit: alive (or a path point) and deletable; an unfinished, paid-for land building
 /// that is not a granary refunded first (`IsRefundable` 0x4c04d0).
-fn delete_unit<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, u: u64) {
-    if u == 0 || !(b.unit_type(u) == UNIT_TYPE_PATH_POINT || b.hp(u) > 0) || !b.h.can_delete(u) {
+fn delete_unit(b: &mut impl UnitOrders, u: u64) {
+    if u == 0 || !b.inspect(|v| v.unit_type(u) == UNIT_TYPE_PATH_POINT || v.hp(u) > 0) || !b.can_delete(u) {
         return;
     }
-    let c = b.complex(u);
-    let refundable = c != 0
-        && b.h.land_building(c)
-        && b.h.inspect(|v| {
-            if !v.paid(c) {
-                return false;
-            }
-            let cc = v.complex(c);
-            !v.built(cc) && !is_granary(v.unit_type(c))
-        });
+    let refundable = b.inspect(|v| {
+        let c = v.complex(u);
+        if c == 0 || !v.land_building(c) || !v.paid(c) {
+            return false;
+        }
+        let cc = v.complex(c);
+        !v.built(cc) && !is_granary(v.unit_type(c))
+    });
     if refundable {
-        b.h.delete_refund(u);
+        b.delete_refund(u);
     }
-    b.h.kill(u);
+    b.kill(u);
 }
 
 /// `CanUnpack` (0x4c259d): the class fits for the player on every tile of its footprint around (x, y).
-fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, class: u64, player: u64, x: i64, y: i64) -> bool {
-    let (kind, mut size) = b.h.inspect(|v| (i64::from(v.class_type(class)), i64::from(v.tile_size(class))));
+fn can_unpack(b: &mut impl UnitOrders, class: u64, player: u64, [x, y]: [i64; 2]) -> bool {
+    let (kind, mut size) = b.inspect(|v| (v.class_type(class), i64::from(v.tile_size(class))));
     let (start_x, start_y);
     if size <= 1 {
         (start_x, start_y) = (x, y);
@@ -1283,7 +1387,7 @@ fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, class: u64, player: 
     let mut fits = true;
     for tx in start_x..=end_x {
         for ty in start_y..=end_y {
-            let ok = b.h.can_place(player, kind, [x, y], [tx, ty]);
+            let ok = b.can_place(player, kind, [x, y], [tx, ty]);
             if tx < end_x && ty < end_y && !ok {
                 fits = false;
             }
@@ -1302,7 +1406,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             // the take's test compares unsigned, as on Windows (the decision); an add reads nothing
             let have = if add != 0 { 0 } else { i64::from(b.h.inspect(|v| v.resource(p, resource as usize))) };
             let decision = decide::ee_netmsg_add_remove(add, amount, have);
-            b.decision(KIND_ADD_REMOVE, &[add as i64, amount as i64, have, decision as i64]);
+            b.decision(DecisionKind::AddRemove, &[add as i64, amount as i64, have, decision as i64]);
             if decision == 1 || decision == 2 {
                 b.h.resource(
                     p,
@@ -1312,35 +1416,9 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
                 );
             }
         }
-        // EEMExchangeResources (0x4be3b1): 100 of a resource sold for gold or bought with gold at the market
-        // price, once or five times (partly when short), the traded amount tallied; the help refreshed
         t::EXCHANGE_RESOURCES => {
-            let p = b.sender();
-            let (sell, resource) = (b.m.u8(1), b.m.i32(2) as i64);
-            let count = if b.m.u8(3) != 0 { 5 } else { 1 };
-            for _ in 0..count {
-                let (price, have) = b.h.inspect(|v| {
-                    (
-                        i64::from(v.price(p as usize, resource as i32, sell != 0)),
-                        i64::from(v.resource(p, (if sell != 0 { resource } else { RESOURCE_GOLD }) as usize)),
-                    )
-                });
-                let s = decide::ee_netmsg_exchange_step(sell, price, have);
-                b.decision(KIND_EXCHANGE_STEP, &[sell as i64, price, have, s.apply as i64, s.cost, s.amount]);
-                if s.apply != 0 {
-                    let (cost, amount) = (s.cost, s.amount);
-                    if sell != 0 {
-                        b.h.resource(p, ResourceChange::Take, resource, cost);
-                        b.h.resource(p, ResourceChange::Add, RESOURCE_GOLD, amount);
-                        b.h.resource(p, ResourceChange::Trade, resource, cost.wrapping_neg());
-                    } else {
-                        b.h.resource(p, ResourceChange::Add, resource, cost);
-                        b.h.resource(p, ResourceChange::Take, RESOURCE_GOLD, amount);
-                        b.h.resource(p, ResourceChange::Trade, resource, cost);
-                    }
-                }
-            }
-            b.h.player_command(p, PlayerCommand::UpdateHelp);
+            let sender = b.sender();
+            crate::ai::command_trade::exchange(b.h.simulation_owner(), sender, &b.m);
         }
         // EEMPayTribute (0x4c315b): the resources given and tallied for both; the giver and the receiver get a chat
         // line listing the amounts
@@ -1358,7 +1436,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             }
             let local = b.current();
             let viewer = decide::ee_netmsg_tribute_viewer((local == from) as u8, (local == to) as u8);
-            b.decision(KIND_TRIBUTE_VIEWER, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
+            b.decision(DecisionKind::TributeViewer, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
             if viewer == 1 || viewer == 2 {
                 let order = tribute_order(b, &amounts, true);
                 b.h.world_command(
@@ -1614,19 +1692,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             b.message,
             WorldCommand::AttackPlayers { unit_id: b.m.i32(1) as i64, target: b.m.u8(2) as i64 },
         ),
-        t::BUILD_GATE => {
-            let (x, y) = b.m.point(1);
-            b.h.world_command(
-                b.message,
-                WorldCommand::BuildGate {
-                    gate: b.m.i32(4) as i64,
-                    start: b.m.i32(2) as i64,
-                    end: b.m.i32(3) as i64,
-                    x,
-                    y,
-                },
-            );
-        }
+        t::BUILD_GATE => b.h.world_command(b.message, WorldCommand::BuildGate(b.m.gate_order())),
         t::EDICT_PROPOSAL => b.h.world_command(b.message, WorldCommand::Edict { edict: b.m.u16(1) as i64 }),
         t::END_CINEMATIC => b.h.world_command(b.message, WorldCommand::EndCinematic),
         t::GAME_SPEED => b.h.world_command(b.message, WorldCommand::GameSpeed { speed: b.m.f32(1) }),
@@ -1662,63 +1728,23 @@ fn tribute_order<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, amounts: &[u32; 7
     v.push(text as i64);
     v.push(n as i64);
     v.extend((0..5).map(|i| if i < n { order[i] as i64 } else { 0 }));
-    b.decision(KIND_TRIBUTE_ORDER, &v);
+    b.decision(DecisionKind::TributeOrder, &v);
     order
 }
 
-/// A game message's unit order dispatched directly to `crate::units::ffi`: the sender (or the message's player) and
-/// its selection (0 for the orders that take none); a path's point as the body moved it, or a hacked unit's class.
 #[cfg(not(test))]
-pub fn unit_order(
-    player: u64,
-    group: u64,
-    order: Order,
-    commands: impl FnMut(crate::units::uu_body::UnitAction),
-) -> OrderResult {
-    use crate::units::ffi::*;
-    use Order::*;
-    let p = core::ptr::with_exposed_provenance_mut(player as usize);
-    let g = core::ptr::with_exposed_provenance_mut(group as usize);
-    match order {
-        AddPatrolPoint { x, y } => ee_units_add_patrol_point(p, g, x, y),
-        AttackGround { x, y } => ee_units_attack_ground(p, g, x, y),
-        AttackUnit { target, queued, convert } => ee_units_attack_unit(p, g, target, queued, convert),
-        BuildUnit { technology, x, y, queued } => ee_units_build_unit(p, g, technology, x, y, queued, commands),
-        BuildWall { technology, start, end } => ee_units_build_wall(p, g, technology, start.0, start.1, end.0, end.1),
-        CastCalamity { caster, target, x, y, technology } => {
-            ee_units_cast_calamity(p, g, caster, target, x, y, technology)
-        }
-        ClearAirportCommands => ee_units_clear_airport_commands(g),
-        DropoffResource { target } => ee_units_dropoff_resource(p, g, target),
-        Explore => ee_units_explore(p, g),
-        Gather { target, queued } => ee_units_gather(p, g, target, queued),
-        HackNewUnit { unit_type, x, y, player_id } => {
-            return OrderResult::Created(ee_units_hack_new_unit(p, unit_type, x, y, player_id, commands))
-        }
-        HealUnit { target } => ee_units_heal_unit(p, g, target),
-        LoadGarrison { target } => ee_units_load_garrison(p, g, target),
-        LoadTransport { transport, passenger } => ee_units_load_transport(p, g, transport, passenger),
-        PathTo { mut x, mut y, facing, forced, rotating, queued, group_movement } => {
-            ee_units_path_to(p, g, &mut x, &mut y, facing, forced, rotating, queued, group_movement);
-            return OrderResult::Moved { x, y };
-        }
-        Patrol { target } => ee_units_patrol(p, g, target),
-        Repair { target, queued } => ee_units_repair(p, g, target, queued),
-        Research { building, technology, five } => ee_units_research_technology(p, g, building, technology, five),
-        SetAirportCommand { x, y, command, target, queued } => {
-            ee_units_set_airport_command(p, g, x, y, command, target, queued)
-        }
-        SetRallyGoal { building, x, y, target, queued } => ee_units_set_rally_goal(p, building, x, y, target, queued),
-        SmartFarmers { target } => ee_units_smart_farmers(p, g, target),
-        StopActiveGroup => ee_units_stop_active_group(g),
-        UnloadTransport { x, y } => ee_units_unload_transport(p, g, x, y),
-    }
-    OrderResult::Done
-}
+pub use crate::units::ffi::unit_order;
 
 /// A message may inspect several facts under one world borrow. Mutation and
 /// command execution are deliberately excluded from the view.
 pub trait Simulation {
+    fn unit_by_id(&mut self, id: u32) -> u64;
+    fn in_set(&mut self, unit: u64, set: usize) -> bool;
+    fn land_building(&mut self, unit: u64) -> bool;
+    fn living_type(&mut self, id: u32) -> Option<u32> {
+        let unit = self.unit_by_id(id);
+        (unit != 0 && self.hp(unit) > 0).then(|| self.unit_type(unit))
+    }
     fn group_count(&mut self, handle: u64) -> u32;
     fn group_unit(&mut self, handle: u64, index: u32) -> u64;
     fn group_contains(&mut self, handle: u64, unit: u64) -> bool;
@@ -1755,11 +1781,30 @@ pub trait Simulation {
 
     fn player_count(&mut self) -> u64;
     fn current_index(&mut self) -> i32;
-    fn price(&mut self, player: usize, resource: i32, buy: bool) -> i32;
 }
 
-struct View<'a>(&'a crate::World);
+pub(super) struct View<'a>(pub(super) &'a crate::World);
 impl Simulation for View<'_> {
+    fn unit_by_id(&mut self, id: u32) -> u64 {
+        let slot = (id >> 24) as usize;
+        let Some(view) = crate::world::WorldView::from_world(self.0) else { return 0 };
+        if slot as u64 >= view.num_players() {
+            return 0;
+        }
+        let Some(player) = view.player(slot) else { return 0 };
+        crate::units::player_units::UnitQuery::ById { player: player.handle(), id }.resolve(self.0).unwrap_or(0)
+    }
+    fn in_set(&mut self, unit: u64, set: usize) -> bool {
+        let kind = self.unit_type(unit);
+        crate::app::unit_sets::contains_in(self.0, set, kind)
+    }
+    fn land_building(&mut self, unit: u64) -> bool {
+        self.0
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| self.0.class(u.unit.mUnitClass?))
+            .is_some_and(|class| crate::units::cls_dispatch::is_land_building(class.fields.mCategory as usize))
+    }
     fn group_count(&mut self, handle: u64) -> u32 {
         self.0.groups().get_raw(handle).map_or(0, |g| g.units.len() as u32)
     }
@@ -1904,9 +1949,6 @@ impl Simulation for View<'_> {
     fn current_index(&mut self) -> i32 {
         crate::world::WorldView::from_world(self.0).map_or(0, |v| v.fields().get().mCurrentPlayer)
     }
-    fn price(&mut self, player: usize, resource: i32, buy: bool) -> i32 {
-        decide::player_trade_price_in(self.0, player, resource, buy)
-    }
 }
 
 /// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1) or `ExecuteMessage` (2): the type's
@@ -2010,6 +2052,11 @@ mod tests {
     }
     #[derive(Default)]
     struct Script {
+        owner: Box<crate::world::game_hooks::TestOwner>,
+        inspections: usize,
+        commands: Vec<(u64, UnitCommand)>,
+        killed: Vec<u64>,
+        deletable: Vec<u64>,
         replies: LoadingReplies,
         answers: Vec<(Question, i64)>,
         reads: Vec<Question>,
@@ -2022,7 +2069,7 @@ mod tests {
         disbands: Vec<(u64, u64, f32)>,
         resources: Vec<(u64, ResourceChange, i64, i64)>,
         sounds: Vec<MessageSound>,
-        decisions: Vec<(i64, Vec<i64>)>,
+        decisions: Vec<(DecisionKind, Vec<i64>)>,
         tiles: Vec<(i64, i64)>,
     }
     impl Script {
@@ -2036,6 +2083,15 @@ mod tests {
         }
     }
     impl Simulation for Script {
+        fn unit_by_id(&mut self, _id: u32) -> u64 {
+            self.answer(Question::FindUnit) as u64
+        }
+        fn in_set(&mut self, _unit: u64, _set: usize) -> bool {
+            false
+        }
+        fn land_building(&mut self, _unit: u64) -> bool {
+            false
+        }
         fn group_count(&mut self, _handle: u64) -> u32 {
             self.answer(Question::Count) as u32
         }
@@ -2142,11 +2198,11 @@ mod tests {
         fn current_index(&mut self) -> i32 {
             0
         }
-        fn price(&mut self, _player: usize, _resource: i32, _buy: bool) -> i32 {
-            0
-        }
     }
     impl MsgHost for Script {
+        fn simulation_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            self.owner.as_ref()
+        }
         type Server = ();
         fn loading_server(&mut self) {}
         fn with_replies<R>(&mut self, _: (), edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
@@ -2154,6 +2210,7 @@ mod tests {
         }
 
         fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
+            self.inspections += 1;
             read(self)
         }
         fn executing_selection(&mut self) -> bool {
@@ -2193,25 +2250,18 @@ mod tests {
         fn saved_group(&mut self, _player: u64, _index: i64) -> u64 {
             0
         }
-        fn unit(&mut self, _id: i64) -> u64 {
-            self.answer(Question::FindUnit) as u64
-        }
         fn group_add(&mut self, _handle: u64, _unit: u64) {}
         fn group_clear(&mut self, _handle: u64) {}
-        fn kill(&mut self, _unit: u64) {}
-        fn can_delete(&mut self, _unit: u64) -> bool {
-            false
+        fn kill(&mut self, unit: u64) {
+            self.killed.push(unit);
         }
-        fn land_building(&mut self, _unit: u64) -> bool {
-            false
+        fn can_delete(&mut self, unit: u64) -> bool {
+            self.deletable.contains(&unit)
         }
-        fn as_complex(&mut self, _unit: u64) -> u64 {
-            0
+        fn as_complex(&mut self, unit: u64) -> u64 {
+            unit
         }
-        fn in_set(&mut self, _unit: u64, _set: i64) -> bool {
-            false
-        }
-        fn decision(&mut self, kind: i64, values: &[i64]) {
+        fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
             self.decisions.push((kind, values.to_vec()));
         }
         fn chat_text(&mut self, _text: ChatText, _unless_empty: bool) {}
@@ -2232,7 +2282,9 @@ mod tests {
             self.disbands.push((player, unit, fraction));
         }
         fn delete_refund(&mut self, _unit: u64) {}
-        fn unit_command(&mut self, _unit: u64, _command: UnitCommand) {}
+        fn unit_command(&mut self, unit: u64, command: UnitCommand) {
+            self.commands.push((unit, command));
+        }
         fn player_command(&mut self, _player: u64, _command: PlayerCommand) {}
         fn world_command(&mut self, _message: u64, command: WorldCommand) {
             self.world.push(command);
@@ -2321,6 +2373,21 @@ mod tests {
     }
 
     #[test]
+    fn build_gate_uses_the_record_player_and_truncates_tile_coordinates() {
+        let mut h = Script::default().on(Question::Sender, 0x50);
+        let point = [7.9_f32.to_le_bytes(), (-2.75_f32).to_le_bytes()].concat();
+        let mut r = record(
+            t::BUILD_GATE,
+            &[(1, &point), (2, &91_i32.to_le_bytes()), (3, &4_i32.to_le_bytes()), (4, &2_i32.to_le_bytes())],
+        );
+        run(&mut h, t::BUILD_GATE, &mut r, &[]);
+        assert_eq!(
+            h.world,
+            [WorldCommand::BuildGate(GateOrder { tile: [7, -2], technology: 91, direction: 4, player: 2 })]
+        );
+    }
+
+    #[test]
     fn the_orders_go_to_the_units_lane_with_the_members() {
         let mut h = Script::default().on(Question::Sender, 0x50).on(Question::Group, 0x60);
         let x = 3.5f32.to_le_bytes();
@@ -2355,6 +2422,50 @@ mod tests {
         let mut r = record(t::BUILD_UNIT, &[(1, &p), (2, &5i32.to_le_bytes()), (3, &[2])]);
         run(&mut h, t::BUILD_UNIT, &mut r, &[]);
         assert_eq!(h.orders[0].2, Order::BuildUnit { technology: 5, x: 7, y: 0, queued: true });
+    }
+
+    #[test]
+    fn decoding_preserves_the_record_and_network_routing_is_separate() {
+        let point = |x: f32, y: f32| {
+            let mut bytes = [0; 8];
+            bytes[..4].copy_from_slice(&x.to_le_bytes());
+            bytes[4..].copy_from_slice(&y.to_le_bytes());
+            bytes
+        };
+        let mut wall = record(
+            t::BUILD_WALL,
+            &[(1, &point(2.5, -3.0)), (2, &point(4.0, 9.25)), (3, &7i32.to_le_bytes()), (4, &2i32.to_le_bytes())],
+        );
+        let build = Order::BuildWall { technology: 7, start: (2.5, -3.0), end: (4.0, 9.25) };
+        assert_eq!(decode_order(&Record::new(t::BUILD_WALL, &mut wall), t::BUILD_WALL), Some(build));
+        let mut host = Script::default().on(Question::ByIndex, 0x40).on(Question::Group, 0x60);
+        run(&mut host, t::BUILD_WALL, &mut wall, &[]);
+        assert_eq!(host.reads, [Question::ByIndex, Question::Group]);
+        assert_eq!(host.orders, [(0x40, 0x60, build)]);
+
+        let mut rally = record(
+            t::SET_RALLY_GOAL,
+            &[(1, &point(5.0, 7.0)), (2, &(-1i32).to_le_bytes()), (3, &11i32.to_le_bytes()), (4, &[2])],
+        );
+        let mut host = Script::default().on(Question::Sender, 0x50);
+        run(&mut host, t::SET_RALLY_GOAL, &mut rally, &[]);
+        assert_eq!(host.reads, [Question::Sender]);
+        assert_eq!(
+            host.orders,
+            [(0x50, 0, Order::SetRallyGoal { building: 11, x: 5.0, y: 7.0, target: -1, queued: 2 })]
+        );
+
+        let mut hack = record(t::HACK_A_NEW_UNIT, &[(1, &9i32.to_le_bytes()), (2, &point(1.0, 2.5)), (3, &[5])]);
+        let original = hack;
+        let command = Order::HackNewUnit { unit_type: 9, x: 1.0, y: 2.5, player_id: 5 };
+        assert_eq!(decode_order(&Record::new(t::HACK_A_NEW_UNIT, &mut hack), t::HACK_A_NEW_UNIT), Some(command));
+        assert_eq!(hack, original);
+        let mut host = Script::default().on(Question::Sender, 0x70);
+        run(&mut host, t::HACK_A_NEW_UNIT, &mut hack, &[]);
+        assert_eq!(host.reads, [Question::Sender]);
+        assert_eq!(host.orders, [(0x70, 0, command)]);
+        assert_eq!(Record::new(t::HACK_A_NEW_UNIT, &mut hack).i32(1), 77);
+        assert_eq!(decode_order(&Record::new(t::DISBAND, &mut []), t::DISBAND), None);
     }
 
     #[test]
@@ -2405,6 +2516,63 @@ mod tests {
         );
     }
 
+    fn market(food: i32, gold: i32) -> (Script, u64) {
+        let h = Script::default();
+        let sender = h.simulation_owner().update(|world| {
+            let mut data = ee_data::tables::SimulationData::default();
+            let rate = ee_data::world_constants::EEWorldConstant::kWorldTradeRateFoodWood as usize;
+            data.world_entries.resize(rate + 1, Default::default());
+            data.world_entries[rate].mFloatValue = 1.0;
+            world.install_data(std::sync::Arc::new(data));
+            let mut player = Box::new(crate::world::Player::new());
+            player.saved.mResourceCaps[2] = food;
+            player.saved.mResourceCaps[5] = gold;
+            let sender = player.as_handle();
+            assert!(world.set_player(crate::ids::PlayerId::new(2).unwrap(), player).is_none());
+            sender
+        });
+        (h.on(Question::Sender, sender as i64), sender)
+    }
+
+    #[test]
+    fn five_sales_reprice_each_lot_and_capture_empty_attempts() {
+        let (mut h, sender) = market(250, 0);
+        let recording = h.simulation_owner().inspect(|world| world.shared.recording.clone());
+        let mut r = record(t::EXCHANGE_RESOURCES, &[(1, &[1]), (2, &2i32.to_le_bytes()), (3, &[1])]);
+        let bytes = crate::app::capture::tests::recorded_on("market", recording, |_| {
+            run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[])
+        });
+        let expected = [
+            [1, 99, 250, 1, 100, 99],
+            [1, 98, 150, 1, 100, 98],
+            [1, 98, 50, 1, 50, 49],
+            [1, 97, 0, 0, 0, 0],
+            [1, 97, 0, 0, 0, 0],
+        ]
+        .into_iter()
+        .flat_map(|row| {
+            let payload = crate::netmsg::decisions::payload(DecisionKind::ExchangeStep, &row);
+            crate::app::capture::record_bytes(u32::from_le_bytes(*b"NMDC"), &payload)
+        })
+        .collect::<Vec<_>>();
+        assert_eq!(bytes, expected);
+        h.simulation_owner().inspect(|world| {
+            let s = &world.player_by_handle(sender).unwrap().saved;
+            assert_eq!((s.mResourceCaps[2], s.mResourceCaps[5], s.mResourceTrade[0]), (0, 246, -250));
+        });
+    }
+
+    #[test]
+    fn single_purchase_buys_one_lot_and_tallies_food() {
+        let (mut h, sender) = market(0, 250);
+        let mut r = record(t::EXCHANGE_RESOURCES, &[(2, &2i32.to_le_bytes())]);
+        run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[]);
+        h.simulation_owner().inspect(|world| {
+            let s = &world.player_by_handle(sender).unwrap().saved;
+            assert_eq!((s.mResourceCaps[2], s.mResourceCaps[5], s.mResourceTrade[0]), (100, 149, 100));
+        });
+    }
+
     #[test]
     fn a_take_is_tested_and_recorded() {
         let mut h = Script::default().on(Question::ByIndex, 0x70).on(Question::Player(PlayerField::Resource), 500);
@@ -2412,12 +2580,108 @@ mod tests {
             [(1, &200u32.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &4i32.to_le_bytes())];
         let mut r = record(t::ADD_REMOVE_RESOURCES, &members);
         run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
-        assert_eq!(h.decisions[0], (KIND_ADD_REMOVE, vec![0, 200, 500, 2]));
+        assert_eq!(h.decisions[0], (DecisionKind::AddRemove, vec![0, 200, 500, 2]));
         assert_eq!(h.resources[0], (0x70, ResourceChange::Take, 4, 200));
         // more than the stock: nothing
         let mut h = Script::default().on(Question::Player(PlayerField::Resource), 100);
         run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
         assert!(h.resources.is_empty());
+    }
+
+    fn selected_pair() -> Script {
+        Script::default()
+            .on(Question::Sender, 0x50)
+            .on(Question::Group, 0x60)
+            .on(Question::Count, 2)
+            .on(Question::At(0), 0x11)
+            .on(Question::At(1), 0x22)
+            .on(Question::Unit(UnitField::HitPoints), 1)
+    }
+
+    #[test]
+    fn kill_first_does_not_search_past_a_protected_unit() {
+        let mut h = selected_pair();
+        h.deletable.push(0x22);
+        run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[0])]), &[]);
+        assert!(h.killed.is_empty());
+        run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[1])]), &[]);
+        assert_eq!(h.killed, [0x22]);
+    }
+
+    #[test]
+    fn gates_and_behavior_orders_visit_the_selected_units_in_order() {
+        let mut h = selected_pair().on(Question::Unit(UnitField::CanChangeBehavior), 1);
+        run(&mut h, t::LOCK_UNLOCK, &mut record(t::LOCK_UNLOCK, &[(1, &[1])]), &[]);
+        let mut stance = record(t::SET_UNIT_BEHAVIOR, &[(1, &3i32.to_le_bytes())]);
+        run(&mut h, t::SET_UNIT_BEHAVIOR, &mut stance, &[]);
+        assert_eq!(
+            h.commands,
+            [
+                (0x11, UnitCommand::LockGate { locked: true }),
+                (0x22, UnitCommand::LockGate { locked: true }),
+                (0x11, UnitCommand::Behavior { index: 3 }),
+                (0x22, UnitCommand::Behavior { index: 3 }),
+            ]
+        );
+    }
+
+    #[test]
+    fn pack_uses_the_senders_player_id_and_unpack_checks_room() {
+        let mut h = selected_pair()
+            .on(Question::Count, 1)
+            .on(Question::Player(PlayerField::Id), 7)
+            .on(Question::Unit(UnitField::PackedClass), 0x33);
+        run(&mut h, t::PACK_UNPACK, &mut record(t::PACK_UNPACK, &[(1, &[1])]), &[]);
+        let mut h = h.on(Question::Unit(UnitField::IsPacked), 1);
+        let mut unpack = record(t::PACK_UNPACK, &[(1, &[0])]);
+        run(&mut h, t::PACK_UNPACK, &mut unpack, &[]);
+        assert_eq!(h.commands, [(0x11, UnitCommand::Pack { class: 0x33, player_id: 7 })]);
+        let mut h = h.on(Question::CanPlace, 1);
+        run(&mut h, t::PACK_UNPACK, &mut unpack, &[]);
+        assert_eq!(h.commands[1], (0x11, UnitCommand::Unpack { class: 0x33, player_id: 7, owner: 0x50 }));
+    }
+
+    #[test]
+    fn removing_five_technologies_takes_precedence_over_jit() {
+        let mut h = selected_pair()
+            .on(Question::FindUnit, 0x11)
+            .on(Question::Count, 1)
+            .on(Question::Unit(UnitField::Complex), 0x22);
+        let mut r =
+            record(t::REMOVE_TECHNOLOGY, &[(1, &7i32.to_le_bytes()), (2, &42i32.to_le_bytes()), (3, &[1]), (4, &[1])]);
+        run(&mut h, t::REMOVE_TECHNOLOGY, &mut r, &[]);
+        assert_eq!(h.commands, [(0x22, UnitCommand::RemoveResearch { technology: 42 }); 5]);
+    }
+
+    #[test]
+    fn selected_granaries_flush_once_after_the_group() {
+        let mut h = selected_pair().on(Question::Unit(UnitField::Type), i64::from(UNIT_TYPE_GRANARY));
+        let mut r = record(t::REPLANT_FARMS, &[(1, &(-1i32).to_le_bytes())]);
+        run(&mut h, t::REPLANT_FARMS, &mut r, &[]);
+        assert_eq!(
+            h.commands,
+            [(0x11, UnitCommand::Replant { player: 0x50 }), (0x22, UnitCommand::Replant { player: 0x50 })]
+        );
+        assert_eq!(h.world, [WorldCommand::Flush]);
+    }
+
+    #[test]
+    fn replant_resolves_the_linked_unit_and_owner_in_one_read() {
+        let mut r = record(t::REPLANT_FARMS, &[(1, &7u32.to_le_bytes())]);
+        let mut h = Script::default()
+            .on(Question::FindUnit, 0x11)
+            .on(Question::Unit(UnitField::TileNode), 1)
+            .on(Question::Unit(UnitField::Complex), 0x22)
+            .on(Question::Unit(UnitField::Type), i64::from(UNIT_TYPE_GRANARY))
+            .on(Question::Unit(UnitField::Owner), 0x33);
+        run(&mut h, t::REPLANT_FARMS, &mut r, &[]);
+        assert_eq!(h.inspections, 1);
+        assert_eq!(h.commands, [(0x22, UnitCommand::Replant { player: 0x33 })]);
+        assert_eq!(h.world, [WorldCommand::Flush]);
+        let mut missing = Script::default();
+        run(&mut missing, t::REPLANT_FARMS, &mut r, &[]);
+        assert_eq!(missing.reads, [Question::FindUnit]);
+        assert!(missing.commands.is_empty() && missing.world.is_empty());
     }
 
     #[test]
@@ -2434,7 +2698,7 @@ mod tests {
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         run(&mut h, t::DISBAND, &mut r, &[]);
         assert_eq!(h.disbands, [(0x50, 0x80, 0.375)]);
-        assert_eq!(h.decisions[0], (KIND_DISBAND_REFUND, vec![50, 100, 1, 1, 0.375f32.to_bits() as i64]));
+        assert_eq!(h.decisions[0], (DecisionKind::DisbandRefund, vec![50, 100, 1, 1, 0.375f32.to_bits() as i64]));
         assert_eq!(h.sounds[0], MessageSound::CashRegister);
     }
 
@@ -2506,7 +2770,7 @@ mod tests {
         let mut h = Script::default().on(Question::Class(ClassField::TileSize), 3).on(Question::CanPlace, 1);
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         let mut b = Body { h: &mut h, message: 0, slot: 0, m: Record::new(t::PACK_UNPACK, &mut r), list: &[] };
-        assert!(can_unpack(&mut b, 0x90, 0x50, 10, 10));
+        assert!(can_unpack(&mut b, 0x90, 0x50, [10, 10]));
         let tiles = &h.tiles;
         assert_eq!(tiles.len(), 16);
         assert_eq!((tiles[0], tiles[15]), ((9, 9), (12, 12)));
@@ -2655,7 +2919,7 @@ mod tests {
             [FastSelection::Lock { lock: true }, FastSelection::LastId, FastSelection::Lock { lock: false }]
         );
         assert_eq!(h.single.len(), 1);
-        assert_eq!(h.decisions[0], (KIND_COMMAND_RUNS, vec![0, 0x48, 4, 4, 1]));
+        assert_eq!(h.decisions[0], (DecisionKind::CommandRuns, vec![0, 0x48, 4, 4, 1]));
         let mut h = script(5);
         execute_framed(&mut h, 1, t::SELECT_UNIT, 0, 4, &mut r, &[], false);
         assert_eq!(

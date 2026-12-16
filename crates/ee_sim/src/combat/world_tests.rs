@@ -187,8 +187,11 @@ impl WorldHost for World {
     fn launch_stored(&mut self, _: u64) {
         self.log.push(StoredMissile);
     }
-    fn reload(&mut self, _: u64, time: i32) {
-        self.log.push(Reload(time));
+    fn reload(&mut self, unit: u64, source: ReloadSource) {
+        use crate::combat::query_views::QueryReads;
+        if let Some(time) = source.duration(self.reload_timer(unit), || self.reload_time(unit)) {
+            self.log.push(Reload(time));
+        }
     }
     fn drop_location(&mut self, _: u64) -> (u64, [f32; 3]) {
         self.log.push(Drop);
@@ -806,8 +809,15 @@ fn stored_queries_distinguish_an_unset_tile_from_zero_and_remember_ignored_targe
         [0, 0]
     }
     let ctx = RefCell::new(QueryContext { fixture: Some(Box::new(reachable_world())), ..Default::default() });
+    let owner = crate::world::game_hooks::TestOwner::default();
     let host = EeCombatWorldHost {
-        query: EeCombatQueryHost { ctx: Some(&ctx), location, intersects, footprint_tile: footprint },
+        query: EeCombatQueryHost {
+            owner: Some(&owner),
+            ctx: Some(&ctx),
+            location,
+            intersects,
+            footprint_tile: footprint,
+        },
         class: 0,
     };
     let mut host = host;
@@ -826,4 +836,38 @@ fn stored_queries_distinguish_an_unset_tile_from_zero_and_remember_ignored_targe
     assert!(is_target_ignored(h, UNIT, TARGET, true));
     ignore_target(h, UNIT, 0x999);
     assert_eq!(fixture(Some(&ctx)).ignored[&UNIT].len(), 2);
+}
+
+#[test]
+fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
+    use crate::combat::query_views::QueryReads;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mTileX = 3;
+    unit.rts.mTileY = 1;
+    let (_, handle) = world.units_mut().insert(unit, false);
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 4;
+    map.rts.mU19561C = 4;
+    map.reserve_tiles(16);
+    map.reset_grid(16);
+    let (index, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(3, 1, Some(index));
+    let tile = map.tile_mut(3, 1).unwrap();
+    tile.add_unit_raw(12);
+    tile.add_unit_raw(13);
+    map.init_unit_regions(2, 2);
+    let regions = map.unit_regions_mut().unwrap();
+    regions.add(1, 0, 12);
+    regions.add(1, 0, 13);
+    world.install_map(map);
+
+    let mut fallback = World::default();
+    let mut stored = Stored::with_world(&mut fallback, &world);
+    assert_eq!(stored.map_size(), 4);
+    assert_eq!(stored.region_units(handle), Some(vec![12, 13]));
+    assert_eq!(stored.tile_units(3, 1), [13, 12]);
+    assert!(stored.tile_units(-1, 1).is_empty());
+    // Disabled capture must not attempt to resolve fixture handles as live victims.
+    stored.capture_area(handle, 0, &[12, 13], [3, 1], 1., false);
 }

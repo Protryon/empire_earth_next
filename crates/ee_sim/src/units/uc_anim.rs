@@ -5,7 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_captured, ee_combat_timer_captured};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
@@ -58,6 +57,8 @@ pub trait UcRegions {
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     model: Option<u64>,
     fallback_model: u64,
     foundation: bool,
@@ -65,9 +66,9 @@ pub(super) struct AnimationSnapshot {
 }
 
 impl AnimationSnapshot {
-    pub(super) fn sample(class: u64, unit: u64) -> Self {
+    pub(super) fn sample(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> Self {
         crate::units::player_units::UnitQuery::Unit(unit)
-            .read(|world, handle| {
+            .read_for(owner, |world, handle| {
                 let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
                 Self::read(world, world.units().get_by_handle(handle), class, tick)
             })
@@ -76,7 +77,8 @@ impl AnimationSnapshot {
 
     fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
         let fields = w.unit_classes().by_handle(class).map(|c| &c.fields);
-        let stats = unit.and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        let graphic = unit.map(|u| UnitGraphic::read(w, u));
+        let stats = graphic.as_ref().and_then(|g| g.stats);
         // Foundations use player-specific graphics. Keep their clock
         // sampling after the graphics lookup.
         let model = match (unit, fields, stats, tick_ms) {
@@ -85,12 +87,14 @@ impl AnimationSnapshot {
             }
             _ => None,
         };
-        let fallback_model = model.unwrap_or_else(|| unit.map_or(0, |u| animation_graphic(w, u, stats)));
+        let fallback_model = model.unwrap_or_else(|| graphic.as_ref().map_or(0, UnitGraphic::model));
         let foundation = unit.is_some_and(|u| {
             use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
             u.complex.mIsFoundation && object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
         });
         Self {
+            graphics: w.shared.graphics.clone(),
+            random: w.shared.random.clone(),
             model,
             fallback_model,
             foundation,
@@ -110,20 +114,27 @@ impl AnimationSnapshot {
         }
     }
 
-    pub(super) fn for_tick(class: u64, unit: u64) -> Option<EeUnitsAnimateIn> {
-        let before = Self::sample(class, unit);
+    pub(super) fn for_tick(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+    ) -> (Option<EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
+        let before = Self::sample(owner, class, unit);
         if let Some(model) = before.model {
             // The normal case freezes the entire clock before looking up the graphic.
             // A missing graphic still enters the legacy retry after any reentrant edits.
-            return crate::units::rec::with_graphic_fields(model, |g| before.input(g));
+            let input = before.graphics.fields(model).map(|g| before.input(&g));
+            return (input, before.random);
         }
         let mut input =
             EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
-        crate::units::rec::with_graphic_fields(before.fallback_model, |g| apply_animation_model(&mut input, g));
+        if let Some(graphic) = before.graphics.fields(before.fallback_model) {
+            apply_animation_model(&mut input, &graphic);
+        }
         // Keep the state and pause decision, but read the clock after the lookup.
-        let after = Self::sample(class, unit);
+        let after = Self::sample(owner, class, unit);
         after.complete_late(&mut input);
-        Some(input)
+        (Some(input), before.random)
     }
 
     fn complete_late(self, input: &mut EeUnitsAnimateIn) {
@@ -144,7 +155,7 @@ impl AnimationSnapshot {
         }
     }
 
-    pub(super) fn input(self, graphic: &ee_data::tables::EeDataGraphicObjectFields) -> EeUnitsAnimateIn {
+    pub(super) fn input(&self, graphic: &ee_data::tables::EeDataGraphicObjectFields) -> EeUnitsAnimateIn {
         let mut input = self.input;
         apply_animation_model(&mut input, graphic);
         input.can_fire_over_walls &= input.paused && input.loops && input.state == 8;
@@ -172,28 +183,79 @@ fn apply_animation_model(input: &mut EeUnitsAnimateIn, graphic: &ee_data::tables
     input.sound2_frame = graphic.mSound2Frames[i];
 }
 
-/// Foundation graphics use the actual unit class even when a different
-/// class dispatched Animate. The clock still uses the dispatching class.
-fn animation_graphic(
-    world: &crate::World,
-    u: &crate::world::Unit,
-    stats: Option<&crate::world::UnitClassUpgrade>,
-) -> u64 {
-    if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation {
-        let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-        crate::units::uu_body::foundation_graphic(world, u.rts.mPlayer, class).raw() as u64
-    } else {
-        stats.map_or(0, |s| s.model_handle())
+/// Resolve the unit's own graphic and scale from the same borrowed upgrade.
+/// No renderer calls occur while these records are borrowed.
+pub struct UnitGraphic<'w> {
+    world: &'w crate::World,
+    unit: &'w crate::world::Unit,
+    stats: Option<&'w crate::world::UnitClassUpgrade>,
+}
+
+impl<'w> UnitGraphic<'w> {
+    pub fn read(world: &'w crate::World, unit: &'w crate::world::Unit) -> Self {
+        let stats = unit.unit.mStats.and_then(|id| world.upgrade(id.raw_u64()));
+        Self { world, unit, stats }
+    }
+
+    pub fn scale(&self) -> Option<f32> {
+        self.stats.map(|stats| stats.fields.mScale)
+    }
+
+    /// Foundation graphics use the actual unit class even when a different
+    /// class dispatched Animate. The clock still uses the dispatching class.
+    pub fn model(&self) -> u64 {
+        let u = self.unit;
+        if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation {
+            let class = u.unit.mUnitClass.and_then(|id| self.world.class(id));
+            crate::units::uu_body::foundation_graphic(self.world, u.rts.mPlayer, class).raw() as u64
+        } else {
+            self.stats.map_or(0, |s| s.model_handle())
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn attack_set(world: &'w crate::World, unit: Option<&'w crate::world::Unit>) -> u32 {
+        unit.filter(|u| u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+            .map_or(0, |u| Self::read(world, u).attack_state())
+    }
+
+    pub(super) fn attack_state(&self) -> u32 {
+        let Some(class) = self.unit.unit.mUnitClass.and_then(|id| self.world.class(id)) else { return 0 };
+        let Some(stats) = self.stats else { return 0 };
+        let cx = &self.unit.complex;
+        crate::units::cu_wheel::attack_frame_set(
+            cx.mIsSpecialAttack,
+            class.fields.mUnitType,
+            stats.fields.mCanFireOverWalls,
+            cx.mIsFiringHigh,
+        ) as u32
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
-    let model = crate::units::rec::with_unit_and_class(unit, |world, u, _| {
-        animation_graphic(world, u, world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-    })
-    .unwrap_or(0);
-    crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
+pub(super) enum FrameSet {
+    Current,
+    Attack,
+}
+
+pub(super) fn animation_model(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    frames: FrameSet,
+    input: &mut EeUnitsAnimateIn,
+) {
+    let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let Some((graphics, model)) = query.inspect_target_for(owner, |target| {
+        let graphic = UnitGraphic::read(target.world, target.unit()?);
+        if matches!(frames, FrameSet::Attack) {
+            input.state = graphic.attack_state();
+        }
+        Some((target.world.shared.graphics.clone(), graphic.model()))
+    }) else {
+        return;
+    };
+    if let Some(graphic) = graphics.fields(model) {
+        apply_animation_model(input, &graphic);
+    }
 }
 
 fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {
@@ -208,8 +270,9 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
 
 /// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
 /// horse's breath, the frame sounds; the number of frames stepped.
-pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
-    let i = h.animation_input(class, unit).unwrap_or_else(|| animation_fields(h, class, unit));
+pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
+    let (input, stream) = h.animation_input(class, unit);
+    let i = input.unwrap_or_else(|| animation_fields(h, class, unit));
     let o = animate_clock(&i);
     if o.set_paused {
         h.edit_unit(unit, UnitEdit::AnimationPaused(o.paused));
@@ -221,23 +284,20 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
         h.edit_unit(unit, UnitEdit::AnimationTime(o.time));
     }
     if o.stop_sound {
-        if let Some(id) = h.unit_sound(unit) {
-            h.stop_unit_sound(unit, id);
+        let audio = h.unit_audio(unit);
+        if audio.current.is_some() {
+            h.stop_unit_sound(unit, &audio);
         }
     }
     if o.idle_pick {
-        let random = h.idle_random();
+        let random = stream.generate();
         if random < 0.5 || random.is_nan() || h.fires_over_walls(unit) {
             h.play_animation(unit, 7);
         } else {
             h.play_animation(unit, 8);
         }
-        if h.class_profile(class).horse
-            && h.has_breath_tag(unit, i.state)
-            && h.cold_enough_for_breath(unit)
-            && h.seen_by_current(unit)
-        {
-            h.horse_breath(unit);
+        if h.class_profile(class).horse {
+            h.update_horse_breath(unit, i.state);
         }
     }
     let sound = match o.sound {
@@ -251,29 +311,29 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
     if sound == 0 {
         return steps;
     }
-    let instance = h.unit_sound(unit);
-    let same = h.sample_id(sound) == h.playing_sample(unit);
-    if !same {
-        if let Some(id) = instance {
-            h.stop_unit_sound(unit, id);
-        }
+    let audio = h.unit_audio(unit);
+    let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
+    if !same && audio.current.is_some() {
+        h.stop_unit_sound(unit, &audio);
     }
     let params = h.sound_parameters(UnitSound { class, unit, sound });
-    if same && instance.and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)).is_some_and(|n| n.looping())
-    {
-        h.adjust_sound(unit, params);
-    } else {
-        h.play_animation_sound(unit, sound, params);
+    if !same || !h.session_owner().is_some_and(|owner| audio.repeat_loop(owner, sound as usize, params)) {
+        h.play_animation_sound(unit, sound, params, &audio.catalog);
     }
     steps
 }
 
 /// `FireOnAttackFrame(unit, steps, frame)`: a shot fired when an attacking unit's animation steps across one of its
 /// attack set's sound frames.
-pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, steps: u32, frame: u32) {
-    let index = h.attack_frame_set(unit);
-    let mut frames = EeUnitsAnimateIn { state: index, ..Default::default() };
-    h.animation_model(unit, &mut frames);
+pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    steps: u32,
+    frame: u32,
+) {
+    let frames = h.attack_animation(unit);
+    let index = frames.state;
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);
     let Some(old) = h.advancing_attack_frame(unit, index, steps != 0) else { return };
     if (first > frame && (old >= first || old <= frame))
@@ -292,17 +352,9 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, unit: u64, aim: bool, x: f
     if !aim && !alive {
         return;
     }
-    let (scale, turn_rate) = h.turret_motion(unit);
-    let mut input = EeUnitsTurretsIn {
-        aim,
-        alive,
-        turn_rate,
-        tick_seconds: h.tick_seconds(),
-        scale,
-        target_x: x,
-        target_y: y,
-        ..Default::default()
-    };
+    let (scale, turn_rate, tick_seconds) = h.turret_motion(unit);
+    let mut input =
+        EeUnitsTurretsIn { aim, alive, turn_rate, tick_seconds, scale, target_x: x, target_y: y, ..Default::default() };
     h.read_transform(unit, &mut input.location);
     let mut parts = h.turret_parts(unit);
     turn(&input, &mut parts);
@@ -319,7 +371,7 @@ pub fn turn_turrets_back<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) 
 }
 
 /// `TurnTurrets(unit)`: each turret turned toward the unit's attack, heal or calamity target; else back.
-pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn turn_turrets<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let goal = h.current_goal(unit);
     let kind = if goal != 0 { h.goal_type(goal) } else { 0 };
     if goal == 0
@@ -350,37 +402,70 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `UpdateTrail(unit)`: the trail timer counted down; the class's trail effect each time it runs out.
 pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let time = h.trail_timer(unit);
-    if time > 0 {
-        let left = time.wrapping_sub(h.tick_ms()).max(0);
-        h.edit_unit(unit, UnitEdit::TrailTimer(left));
-    } else if let Some(duration) = h.emit_trail(class, unit) {
+    if h.advance_trail(unit) {
+        return;
+    }
+    if let Some(duration) = h.emit_trail(class, unit) {
         h.edit_unit(unit, UnitEdit::TrailTimer(duration));
     }
 }
 
-/// The interval between ripples shrinks as a unit approaches its maximum speed.
-pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if !matches!(h.unit_terrain(unit), Some(TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER)) {
-        return;
+pub struct RippleStep {
+    pub(super) timer: i32,
+    pub(super) rate: f32,
+    pub(super) interval: [u32; 2],
+    pub(super) tick: i32,
+}
+
+impl RippleStep {
+    pub(super) fn water(terrain: i32) -> bool {
+        matches!(terrain, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER)
     }
-    let time = h.wake_timer(unit);
-    let velocity = h.unit_velocity(unit);
-    let rate = h.inverse_max_velocity(unit) * velocity;
-    let [min, max] = h.ripple_times(class);
-    let next = if (time as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
-        time.wrapping_add(h.tick_ms())
+
+    #[cfg(not(test))]
+    pub(super) fn read(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> Option<Self> {
+        use crate::units::uc_view::ClassEffect;
+        let queries = crate::units::unit_queries::UnitQueries { class, unit };
+        let (timer, rate, tick, effect) = queries.inspect_target_for(owner, |target| {
+            let world = target.world;
+            let unit = target.unit()?;
+            let terrain = world.map()?.tile_at_pos(unit.rts.mTile?)?.terrain_type();
+            if !Self::water(terrain) {
+                return None;
+            }
+            let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.mVelocity;
+            let tick = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
+            let effect =
+                target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect.raw() as u64));
+            Some((unit.complex.mWakeTimer, rate, tick, effect))
+        })?;
+        // Lock the effect catalog only after releasing the world.
+        let interval = effect.map_or([0; 2], |r| {
+            let fx = r.fields();
+            [fx.mTime1, fx.mTime2 as u32]
+        });
+        Some(Self { timer, rate, tick, interval })
+    }
+}
+
+/// The interval between ripples shrinks as a unit approaches its maximum speed.
+pub fn update_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+    let Some(RippleStep { timer, rate, interval: [min, max], tick }) = h.ripple_step(class, unit) else { return };
+    if (timer as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
+        if tick != 0 {
+            h.edit_unit(unit, UnitEdit::WakeTimer(timer.wrapping_add(tick)));
+        }
     } else {
         create_ripples(h, class, unit);
-        0
-    };
-    if h.wake_timer(unit) != next {
-        h.edit_unit(unit, UnitEdit::WakeTimer(next));
+        // Emission can update the unit before the timer reset.
+        if h.wake_timer(unit) != 0 {
+            h.edit_unit(unit, UnitEdit::WakeTimer(0));
+        }
     }
 }
 
 /// Only visible units leave ripples, at model tags below the water surface.
-pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn create_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let count = h.ripple_points(unit);
     if count == 0 || !h.seen_by_current(unit) {
         return;
@@ -434,8 +519,8 @@ impl super::step::UnitStep<'_> {
 
 /// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
 pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    let Some(state) = h.regeneration_input(unit, true) else { return };
-    let timer = ee_combat_timer_captured(&crate::combat::EeCombatTimerIn {
+    let Some((state, trace)) = h.regeneration_input(unit, true) else { return };
+    let timer = trace.timer(&crate::combat::EeCombatTimerIn {
         timer: state.timer,
         tick_ms: state.tick_ms,
         interval: state.interval,
@@ -445,7 +530,7 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         let mut scan = GarrisonScan::new(unit);
         while !scan.finished() {
             let Some((cargo, input)) = h.healing_input(&mut scan) else { break };
-            let change = ee_combat_heal_captured(&input);
+            let change = trace.heal(&input);
             if change.set != 0 {
                 h.set_unit_hit_points(cargo, change.hit_points);
                 healed = true;
@@ -460,8 +545,8 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
 pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    let Some(state) = h.regeneration_input(unit, false) else { return };
-    let change = ee_combat_regenerate_captured(&state);
+    let Some((state, trace)) = h.regeneration_input(unit, false) else { return };
+    let change = trace.regenerate(&state);
     if change.set != 0 {
         h.set_unit_hit_points(unit, change.hit_points);
         h.refresh_active_group(unit);
@@ -485,9 +570,9 @@ pub fn region<H: UcRegions + ?Sized>(h: &mut H, _class: u64, simple: u64, add: b
 }
 
 #[cfg(not(test))]
-impl UcRegions for crate::units::uc_body::game::Game {
+impl UcRegions for crate::units::uc_body::game::SessionGame<'_> {
     fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)> {
-        crate::units::rec::with_unit_and_class(simple, |world, u, class| {
+        crate::units::rec::with_unit_and_class_in(self.records.owner, simple, |world, u, class| {
             u.rts.mTileNode?;
             if class.is_some_and(|c| matches!(c.fields.mUnitType, 0x104 | 0xdf)) {
                 return None;
@@ -497,8 +582,8 @@ impl UcRegions for crate::units::uc_body::game::Game {
         })?
     }
     fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions)) {
-        crate::units::rec::MapSource::Active(0).edit(|map| {
-            if let Some(table) = map.unit_regions_mut() {
+        self.records.owner.update(|world| {
+            if let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
                 edit(table);
             }
         });

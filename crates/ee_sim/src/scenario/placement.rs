@@ -16,6 +16,16 @@ use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::ftol;
 use crate::scenario::host::*;
 
+/// A missing or dead unit reuses the previous tiles. A live unit with
+/// no applicable geometry clears them, even when its radius is zero.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlacementSource {
+    Reuse,
+    Clear,
+    Radius(i32, i32, f32),
+    Adjacent(i32, i32, i32),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TileQuery {
     NearPoint(i32, i32, f32),
@@ -218,32 +228,23 @@ pub fn find_placement<H: Host>(
                 && h.read(ScenarioRead::ObjectUnitCount(object)) > 0)
                 || h.read(ScenarioRead::EvaluateObject(object, 0)) != 0)
         {
-            let mut i: i64 = 0;
-            while i < h.read(ScenarioRead::ObjectUnitCount(object)) {
-                let unit = h.read(ScenarioRead::ObjectUnitAt(object, i as i32)) as i32;
-                if h.object_unit(unit).is_some_and(|u| u.alive) {
+            for source in h.placement_sources(object, f.mNearMode) {
+                if source != PlacementSource::Reuse {
                     tiles.clear();
                     other.clear();
-                    match f.mNearMode {
-                        0 | 1 => {
-                            let radius = if f.mNearMode == 0 { h.line_of_sight(unit) } else { h.unit_range(unit) };
-                            if radius > 0.0 {
-                                let (x, y) = h.unit_tile(unit);
-                                tiles = h.tiles(TileQuery::NearPoint(x, y, radius));
-                            }
-                        }
-                        2 => {
-                            let (x, y) = h.unit_tile(unit);
-                            let size = h.read(ScenarioRead::UnitTileSize(unit)) as i32;
-                            tiles = h.tiles(TileQuery::Side(x, y, size));
-                            other = h.tiles(TileQuery::Corner(x, y, size));
-                        }
-                        _ => {}
+                }
+                match source {
+                    PlacementSource::Radius(x, y, radius) if radius > 0.0 => {
+                        tiles = h.tiles(TileQuery::NearPoint(x, y, radius));
                     }
+                    PlacementSource::Adjacent(x, y, size) => {
+                        tiles = h.tiles(TileQuery::Side(x, y, size));
+                        other = h.tiles(TileQuery::Corner(x, y, size));
+                    }
+                    _ => {}
                 }
                 object_tiles.extend_from_slice(&tiles);
                 object_tiles.extend_from_slice(&other);
-                i += 1;
             }
             if near == 2 {
                 // every map tile not near the units
@@ -363,8 +364,21 @@ mod tests {
         fn line_of_sight(&mut self, id: i32) -> f32 {
             self.units.get(&id).map_or(0.0, |u| u.2)
         }
-        fn unit_range(&mut self, id: i32) -> f32 {
-            self.units.get(&id).map_or(0.0, |u| u.3)
+        fn placement_sources(&mut self, _object: i32, mode: u32) -> Vec<PlacementSource> {
+            self.object
+                .iter()
+                .map(|id| {
+                    let Some(&(true, (x, y), sight, range, size, _)) = self.units.get(id) else {
+                        return PlacementSource::Reuse;
+                    };
+                    match mode {
+                        0 => PlacementSource::Radius(x, y, sight),
+                        1 => PlacementSource::Radius(x, y, range),
+                        2 => PlacementSource::Adjacent(x, y, size),
+                        _ => PlacementSource::Clear,
+                    }
+                })
+                .collect()
         }
         fn nearest_tile(&mut self, id: i32, _: i32) -> (i32, i32) {
             self.unit_tile(id)
@@ -385,7 +399,6 @@ mod tests {
                 ScenarioRead::ObjectUnitCount(_a) => self.object.len() as i64,
                 ScenarioRead::ObjectUnitAt(_a, b) => self.object[b as usize] as i64,
                 ScenarioRead::ObjectSelectedByCheck(_a) => self.selected_by,
-                ScenarioRead::UnitTileSize(a) => u(a).4 as i64,
                 ScenarioRead::UnitInReach(a, _b) => u(a).5 as i64,
                 ScenarioRead::UnitCanReachTile(a, b, _c) => (u(a).5 && b == u(a).1 .0) as i64,
                 ScenarioRead::AreaContainsTile(_a, b, c) => {

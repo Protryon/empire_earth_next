@@ -23,13 +23,12 @@ use Event::*;
 struct Fixture {
     world: crate::World,
     log: Vec<Event>,
-    shutdown: bool,
     rock: bool,
     due: bool,
 }
 impl Fixture {
     fn new() -> Self {
-        Self { world: crate::World::new(), log: vec![], shutdown: false, rock: false, due: true }
+        Self { world: crate::World::new(), log: vec![], rock: false, due: true }
     }
     fn add(&mut self) -> (UnitId, u64) {
         self.world.units_mut().insert(Box::new(Unit::new(true)), false)
@@ -66,17 +65,17 @@ impl Lifecycle for Fixture {
     fn removed(&mut self, _: u64) {
         self.log.push(Removed)
     }
-    fn shutting_down(&self) -> bool {
-        self.shutdown
-    }
     fn media(&mut self, _: u64, load: bool, bg: bool) {
         self.log.push(Media(load, bg))
     }
-    fn deactivate(&mut self, u: u64) {
-        assert_eq!(self.unit(u).unit.mHitPoints, 0);
-        self.log.push(Deactivate)
-    }
-    fn invalidate(&mut self, _: u64) {
+    fn invalidate(&mut self, u: u64) {
+        // Observe the real queued deactivation before invalidating its unit.
+        let waiting = crate::app::active::Lists::InWorld(&std::cell::RefCell::new(&mut self.world)).take_unborn();
+        if !waiting.is_empty() {
+            assert_eq!(waiting, [u]);
+            assert_eq!(self.unit(u).unit.mHitPoints, 0);
+            self.log.push(Deactivate)
+        }
         self.log.push(Invalidate)
     }
     fn release(&mut self, u: u64) {
@@ -94,23 +93,23 @@ impl Forest for Fixture {
             1
         }
     }
-    fn due_forest(&self, _: u64) -> Option<u64> {
+    fn due_forest(&mut self, unit: u64) -> Option<Regrowth> {
         assert!(!self.rock);
-        self.due.then_some(40)
+        self.due.then(|| Regrowth::capture(&self.world, unit, 40))
     }
     fn citizen(&self, by: u64) -> bool {
         by == 7
     }
-    fn draw(&mut self, min: i32, max: i32) -> i32 {
+    fn draw(&mut self, _: &Regrowth, min: i32, max: i32) -> i32 {
         self.log.push(Draw(min, max));
         min
     }
-    fn regrow(&mut self, forest: u64, _: u64, r: i32, c: i32) {
-        assert_eq!(forest, 40);
+    fn regrow(&mut self, site: &Regrowth, r: i32, c: i32) {
+        assert_eq!(site.forest, 40);
+        assert_eq!(site.tile, (0, 0));
+        self.world.shared.clock.update(|tick| tick.mGameTime = i32::MAX);
+        self.world.shared.clock.publish();
         self.log.push(Regrow(r, c))
-    }
-    fn time(&self) -> i32 {
-        i32::MAX
     }
     fn renew(&mut self, _: u64, next: u32) {
         self.log.push(Renew(next))
@@ -124,13 +123,17 @@ fn remove_unloads_in_the_background_unless_shutting_down() {
     remove(&mut h, u, true);
     assert_eq!(h.log, [Removed, Media(false, true), Invalidate]);
     h.log.clear();
-    h.shutdown = true;
+    h.world.shared.begin_shutdown();
+    let class = crate::ids::ClassId::new(1);
+    h.world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let unit = h.world.units_mut().get_by_handle_mut(u).unwrap();
+    unit.unit.mUnitClass = Some(class);
+    unit.rts.mUnitID = u32::MAX;
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
     UnitEdit::HitPoints(5).apply_in(&mut h.world, u);
     remove(&mut h, u, true);
     assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate]);
     h.log.clear();
-    h.shutdown = false;
     remove(&mut h, u, false);
     load_media(&mut h, u, true);
     assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate, Media(true, true)]);
@@ -223,7 +226,7 @@ fn clear_and_last_dereference_in_the_originals_order() {
     let mut h = Fixture::new();
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mIsValid = true;
-    let (id, u) = publish(&mut h, unit, false, false, true);
+    let (id, u) = publish(&mut h, unit, false, true);
     assert_eq!(h.unit(u).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
     assert_eq!(h.unit(u).rts.mTileY, -10000);
     h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = true;
@@ -241,12 +244,25 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     unit.complex.mDisabledReason = 4;
     unit.complex.mFlightTime = 12;
     unit.unit.mHitPoints = 15;
-    let (id, u) = publish(&mut h, unit, true, false, true);
+    h.world.units_mut().configure_diagnostics(true, false);
+    let (id, u) = publish(&mut h, unit, true, true);
     finish_complex(&mut h, u);
     assert_eq!(h.unit(u).complex.mDisabledReason, 0);
     assert_eq!(h.world.units().holders(id), Some(0));
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
-    UnitEdit::ClearFlightTime.apply_in(&mut h.world, u);
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 3;
+    h.world.unit_classes_mut().insert(class_id, class);
+    let craft = h.world.units_mut().get_mut(id).unwrap();
+    craft.unit.mUnitClass = Some(class_id);
+    craft.complex.mAmmunition = 1;
+    craft.complex.mTargetSearchTimer = 3;
+    UnitEdit::SurvivedHit(2).apply_in(&mut h.world, u);
+    assert_eq!(h.unit(u).complex.mTargetSearchTimer, 0);
+    assert_eq!(h.unit(u).complex.mFlightTime, 12);
+    UnitEdit::SurvivedHit(1).apply_in(&mut h.world, u);
+    assert_eq!(h.unit(u).unit.mHitPoints, 1);
     UnitEdit::Tile(10, 20).apply_in(&mut h.world, u);
     assert_eq!(h.unit(u).complex.mFlightTime, 0);
     assert_eq!(h.unit(u).rts.mTile, None);
@@ -331,4 +347,19 @@ fn rts_and_unit_resets_apply_independently_and_keep_the_dynamic_kind() {
     reset(&mut h, unit);
     assert_eq!(h.unit(unit).unit.mHitPoints, 0);
     assert_eq!(h.unit(unit).rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);
+}
+
+#[test]
+fn pool_policy_belongs_to_the_publishing_world() {
+    let mut heap = Fixture::new();
+    let mut pool = Fixture::new();
+    heap.world.units_mut().configure_diagnostics(true, true);
+    for _ in 0..2 {
+        let (_, handle) = publish(&mut pool, Box::new(Unit::new(true)), true, false);
+        publish(&mut heap, Box::new(Unit::new(true)), true, false);
+        assert_eq!(pool.world.units().pooled_handles(), [handle]);
+        assert!(heap.world.units().pooled_handles().is_empty());
+        drop(pool.world.units_mut().drain_all());
+        drop(heap.world.units_mut().drain_all());
+    }
 }

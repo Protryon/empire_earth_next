@@ -369,18 +369,9 @@ struct World {
     classes: Vec<u64>,
     stats: Vec<Box<FStats>>,
     players: Vec<u64>,
-    goals: Vec<u64>,
     commands: Vec<Box<FCommand>>,
     map: u64,
     by_id: BTreeMap<u32, usize>,
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        for g in self.goals.drain(..) {
-            ee_sim::units::goal_obj::dealloc(g);
-        }
-    }
 }
 
 fn build(g: &Golden, f: &KFrame) -> World {
@@ -391,7 +382,6 @@ fn build(g: &Golden, f: &KFrame) -> World {
         classes: vec![],
         stats: vec![],
         players: vec![],
-        goals: vec![],
         commands: vec![],
         map: 0,
         by_id: BTreeMap::new(),
@@ -480,8 +470,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.mNextFrame = c.next_frame;
             u.complex.mAnimation = c.animation;
             if c.goal >= 0 {
-                let goal = ee_sim::units::goal_obj::goal_new(c.goal as u8, false);
-                w.goals.push(goal);
+                let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, c.goal as u8, false, 0);
                 u.complex.mActiveGoal = ee_sim::ids::GoalId::from_raw(goal);
             }
             if c.command >= 0 {

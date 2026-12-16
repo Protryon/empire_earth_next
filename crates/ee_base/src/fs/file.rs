@@ -3,9 +3,22 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+/// Save versions before 0.255 store Windows-1252 even when a byte sequence
+/// happens to be valid UTF-8. Other files fall back only on invalid UTF-8.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextDecoding {
+    #[default]
+    Auto,
+    Windows1252,
+}
+
 /// What `FSMemoryFile`/`FSChunk`/`FSArchive` do with a file. The values are little-endian dwords and raw bytes; a
 /// `read_*` that fails leaves the output as `FSFile` left it (a short read may have overwritten part of the value).
 pub trait FsFile {
+    fn text_decoding(&self) -> TextDecoding {
+        TextDecoding::Auto
+    }
+
     /// Reads 4 bytes. `FSFile::Read(uint32_t&)` semantics.
     fn read_u32(&mut self, value: &mut u32) -> i32;
     /// Reads up to `out.len()` bytes; returns the status and how many were read.

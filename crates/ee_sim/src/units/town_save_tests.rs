@@ -134,9 +134,12 @@ fn a_save_loads_back_as_pending_towns() {
     let (result, pending) = load(&mut r, true);
     assert_eq!(result, OK);
     let mut arena = crate::World::new();
-    arena.pending_towns = pending.map(std::sync::Arc::new);
+    pending.unwrap().install(&mut arena);
     let pending = arena.pending_towns.clone().unwrap();
-    clear_pending(&mut arena);
+    let other = crate::World::new();
+    other.shared.fixups.run(|_| panic!("towns leaked to another game"));
+    let queue = arena.shared.fixups.clone();
+    queue.run(|step| assert!(step.apply(&mut arena).is_none()));
     assert!(arena.pending_towns.is_none());
     assert_eq!(pending.counter, 41);
     assert!(!pending.players.contains_key(&0), "a player without towns has no entry");
@@ -229,9 +232,19 @@ fn only_applying_to_a_live_player_restores_the_saved_town_sequence() {
     let applied = prepare(&mut w, p, true).unwrap();
     assert_eq!(w.area_ids.town, 12);
     assert_eq!(w.area_ids.herd, 17);
-    clear_pending(&mut w);
+    w.pending_towns = None;
     assert_eq!(applied.towns.unwrap().counter, 12);
     w.pending_towns = Some(std::sync::Arc::new(PendingTowns { counter: -1, ..Default::default() }));
     assert!(prepare(&mut w, p, true).is_some());
     assert_eq!(w.area_ids.town, 12);
+}
+
+#[test]
+fn aborting_a_restore_drops_its_towns_before_the_next_game() {
+    let mut world = crate::World::new();
+    PendingTowns::default().install(&mut world);
+    let saved = std::sync::Arc::downgrade(world.pending_towns.as_ref().unwrap());
+    world.shared.fixups.discard();
+    world.clear();
+    assert!(saved.upgrade().is_none());
 }

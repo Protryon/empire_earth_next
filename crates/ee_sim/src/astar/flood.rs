@@ -245,10 +245,16 @@ impl EeAStarFlood {
     }
 
     /// `Run()` from `start` towards `goal` (the flood goals' goal tile: the map's size), with the capture's record.
-    pub fn run(&mut self, start: (i32, i32), goal: (i32, i32), cb: &EeAStarViewCallbacks) {
+    pub fn run(
+        &mut self,
+        start: (i32, i32),
+        goal: (i32, i32),
+        cb: &EeAStarViewCallbacks,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+    ) {
         self.start = start;
         self.goal = goal;
-        let mut cap = CaptureRun::begin();
+        let mut cap = CaptureRun::begin(&cb.view.notes);
         if cap.on() {
             cap.i32(self.machine_type);
             cap.bool(self.m.found);
@@ -284,7 +290,7 @@ impl EeAStarFlood {
                 state: &mut self.state,
                 serials: &mut self.serials,
                 stale: &mut self.stale,
-                view: CView(cb),
+                view: CView { callbacks: cb, owner },
             };
             if fresh {
                 machine::start(&mut self.st, &mut host);
@@ -307,7 +313,7 @@ impl EeAStarFlood {
             cap.i32(goal.1);
             capture_storage(&mut cap, &self.st);
         }
-        cap.commit(TAG_TILE_RUN);
+        cap.commit(TAG_TILE_RUN, &cb.view.notes);
     }
 
     /// `CollectTiles()`: every closed, then open, node's tile gets `id` (and the continent's kind or the hill's
@@ -474,7 +480,7 @@ struct ChainGoal {
 }
 
 struct ChainHost<'a, G: ChainGraph> {
-    notes: Notes,
+    notes: &'a Notes,
     goal: &'a mut ChainGoal,
     m: &'a mut GraphMachineState,
     graph: &'a G,
@@ -554,7 +560,7 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
 
 /// `NumberContinentChains(kind)`: one search from every land continent (the last first) without a chain id of that
 /// kind yet; the continents it reaches (closed, then open) get the kind's next id.
-pub fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G) {
+pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &Notes) {
     let slot = (kind < CHAIN_KINDS).then_some(ChainSlot(kind as usize));
     let node_count = graph.count();
     let mut st = GraphStorage::new(GraphKind::Terrain);
@@ -583,7 +589,7 @@ pub fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G) {
         let center = graph.center(continent);
         goal.start_tile = (center.x, center.y);
         goal.start = continent;
-        chain_run(&mut st, &mut m, &mut goal, id, node_count, graph);
+        chain_run(&mut st, &mut m, &mut goal, id, node_count, graph, notes);
         // NumberChain
         let Some(slot) = slot else { continue };
         let chain = graph.next_chain_id(slot);
@@ -603,8 +609,9 @@ fn chain_run<G: ChainGraph>(
     goal_sector: i32,
     node_count: i32,
     graph: &G,
+    notes: &Notes,
 ) {
-    let mut cap = CaptureRun::begin();
+    let mut cap = CaptureRun::begin(notes);
     if cap.on() {
         cap.i32(CHAIN_MACHINE_TYPE);
         cap.bool(m.found);
@@ -627,7 +634,7 @@ fn chain_run<G: ChainGraph>(
         st.init(node_count);
     }
     {
-        let mut host = ChainHost { goal, m, graph, notes: Notes::default() };
+        let mut host = ChainHost { goal, m, graph, notes };
         if fresh {
             graph::start(st, &mut host);
         }
@@ -645,7 +652,7 @@ fn chain_run<G: ChainGraph>(
         cap.bool(false);
         capture_graph_storage(&mut cap, st);
     }
-    cap.commit(TAG_GRAPH_RUN);
+    cap.commit(TAG_GRAPH_RUN, notes);
 }
 
 /// `EEAIAStarGraphStorage::CaptureNodes`
@@ -674,68 +681,77 @@ pub(crate) mod test_view {
     use crate::astar::world_view::EeAStarWorldView;
     use std::ffi::c_void;
 
-    pub(crate) fn no_i(_: &EeAStarWorldView, _: i32, _: i32) -> i32 {
+    pub(crate) fn no_i(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> i32 {
         unreachable!()
     }
-    pub(crate) fn no_b(_: &EeAStarWorldView, _: i32, _: i32) -> bool {
+    pub(crate) fn no_b(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_u16(_: &EeAStarWorldView, _: i32, _: i32) -> u16 {
+    pub(crate) fn no_u16(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> u16 {
         unreachable!()
     }
-    pub(crate) fn no_choke(_: &EeAStarWorldView, _: i32) -> Option<u32> {
+    pub(crate) fn no_choke(_: &crate::astar::ffi::CView<'_>, _: i32) -> Option<u32> {
         unreachable!()
     }
-    pub(crate) fn no_ui(_: &EeAStarWorldView, _: Unit) -> i32 {
+    pub(crate) fn no_ui(_: &crate::astar::ffi::CView<'_>, _: Unit) -> i32 {
         unreachable!()
     }
-    pub(crate) fn no_ub(_: &EeAStarWorldView, _: Unit) -> bool {
+    pub(crate) fn no_ub(_: &crate::astar::ffi::CView<'_>, _: Unit) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_ut(_: &EeAStarWorldView, _: Unit, _: i32) -> bool {
+    pub(crate) fn no_ut(_: &crate::astar::ffi::CView<'_>, _: Unit, _: i32) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_uxy(_: &EeAStarWorldView, _: Unit, _: i32, _: i32) -> i32 {
+    pub(crate) fn no_uxy(_: &crate::astar::ffi::CView<'_>, _: Unit, _: i32, _: i32) -> i32 {
         unreachable!()
     }
-    pub(crate) fn no_pass(_: &EeAStarWorldView, _: Unit, _: i32, _: i32, _: Skip) -> bool {
+    pub(crate) fn no_pass(_: &crate::astar::ffi::CView<'_>, _: Unit, _: i32, _: i32, _: Skip) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_step(_: &EeAStarWorldView, _: Unit, _: bool, _: i32, _: i32) -> bool {
+    pub(crate) fn no_step(_: &crate::astar::ffi::CView<'_>, _: Unit, _: bool, _: i32, _: i32) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_rand(_: &EeAStarWorldView, _: f32) -> bool {
+    pub(crate) fn no_rand(_: &crate::astar::ffi::CView<'_>, _: f32) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_probe(_: &EeAStarWorldView, _: Unit, _: u16, _: i32, _: i32) -> bool {
+    pub(crate) fn no_probe(_: &crate::astar::ffi::CView<'_>, _: Unit, _: u16, _: i32, _: i32) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_enter(_: &EeAStarWorldView, _: *mut c_void, _: i32, _: i32, _: bool) -> bool {
+    pub(crate) fn no_enter(_: &crate::astar::ffi::CView<'_>, _: *mut c_void, _: i32, _: i32, _: bool) -> bool {
         unreachable!()
     }
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn no_cost(_: &EeAStarWorldView, _: *mut c_void, _: i32, _: i32, _: i32, _: i32, _: i32, _: i32) -> i32 {
+    pub(crate) fn no_cost(
+        _: &crate::astar::ffi::CView<'_>,
+        _: *mut c_void,
+        _: i32,
+        _: i32,
+        _: i32,
+        _: i32,
+        _: i32,
+        _: i32,
+    ) -> i32 {
         unreachable!()
     }
-    pub(crate) fn no_cont(_: &EeAStarWorldView, _: i32, _: i32) -> EeAStarContinentInfo {
+    pub(crate) fn no_cont(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> EeAStarContinentInfo {
         unreachable!()
     }
-    pub(crate) fn no_area_at(_: &EeAStarWorldView, _: i32, _: i32) -> EeAStarPathAreaInfo {
+    pub(crate) fn no_area_at(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> EeAStarPathAreaInfo {
         unreachable!()
     }
-    pub(crate) fn no_area(_: &EeAStarWorldView, _: u16) -> EeAStarPathAreaInfo {
+    pub(crate) fn no_area(_: &crate::astar::ffi::CView<'_>, _: u16) -> EeAStarPathAreaInfo {
         unreachable!()
     }
-    pub(crate) fn no_stored(_: &EeAStarWorldView, _: Option<&super::EeAStarFlood>, _: i32, _: i32) -> u16 {
+    pub(crate) fn no_stored(_: &crate::astar::ffi::CView<'_>, _: Option<&super::EeAStarFlood>, _: i32, _: i32) -> u16 {
         unreachable!()
     }
-    pub(crate) fn no_blocker(_: &EeAStarWorldView, _: i32, _: i32) -> EeAStarBlocker {
+    pub(crate) fn no_blocker(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> EeAStarBlocker {
         unreachable!()
     }
-    pub(crate) fn no_owner(_: &EeAStarWorldView, _: i32, _: i32, _: i32) -> i32 {
+    pub(crate) fn no_owner(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32, _: i32) -> i32 {
         unreachable!()
     }
-    pub(crate) fn no_wall(_: &EeAStarWorldView, _: i32, _: i32, _: i32) -> bool {
+    pub(crate) fn no_wall(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32, _: i32) -> bool {
         unreachable!()
     }
 
@@ -794,6 +810,7 @@ mod tests {
     use super::*;
 
     fn continents(cb: &EeAStarViewCallbacks) -> (EeAStarFlood, Vec<(u32, u8, Vec<EePoint>)>) {
+        let owner = crate::world::game_hooks::TestOwner::default();
         let n = cb.view.terrain_rows.len() as i32;
         let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, 6, n);
         f.init(n, n);
@@ -803,7 +820,7 @@ mod tests {
                 if f.id_at(x, y) != 0 {
                     continue;
                 }
-                f.run((x, y), (n, n), cb);
+                f.run((x, y), (n, n), cb, &owner);
                 let id = f.state.next_id as u32;
                 f.collect(id);
                 let mut tiles = f.tiles.clone();
@@ -951,15 +968,15 @@ mod tests {
             ids: vec![0; 4],
             next: 0,
         };
-        number_chains(u32::MAX, &mut chains);
+        number_chains(u32::MAX, &mut chains, &Notes::default());
         assert_eq!(chains.ids, [0; 4]);
         assert_eq!(chains.next, 0);
-        number_chains(CHAIN_LAND_CLIFF, &mut chains);
+        number_chains(CHAIN_LAND_CLIFF, &mut chains, &Notes::default());
         // the last land continent first: 4 alone gets 1, then 3 (water not allowed) 2, then 1 gets 3
         assert_eq!(chains.ids, vec![3, 0, 2, 1]);
         chains.ids.fill(0);
         chains.next = 0;
-        number_chains(CHAIN_LAND_WATER, &mut chains);
+        number_chains(CHAIN_LAND_WATER, &mut chains, &Notes::default());
         // across the water: 3, 2 and 1 share a chain
         assert_eq!(chains.ids, vec![2, 2, 2, 1]);
     }

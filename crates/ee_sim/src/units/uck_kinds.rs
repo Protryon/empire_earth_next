@@ -123,14 +123,22 @@ fn update_for(k: u64) -> Update {
 /// The AI can change the class and animation. Capture the live unit's
 /// identity, initial frame and update body together after the AI returns.
 struct ClassUpdate {
+    #[cfg(not(test))]
+    capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
+    // Keep the correct registry across host callbacks. The active flag
+    // itself is sampled later at the building's camouflage step.
+    calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
     target: crate::units::upd_entry::UpdateTarget,
     class: u64,
     update: Update,
 }
 
 impl ClassUpdate {
-    fn read(unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
+    fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
         Self {
+            #[cfg(not(test))]
+            capture: world.shared.recording.active().then(|| world.shared.recording.clone()),
+            calamities: world.shared.environment.calamities.clone(),
             target: crate::units::upd_entry::UpdateTarget::from_unit(unit),
             class: class.as_handle(),
             update: match update_for(class_kinds_of(class.fields.mCategory)) {
@@ -232,12 +240,16 @@ fn room_for(k: u64, fortress: impl FnOnce() -> bool) -> bool {
 pub mod game {
     use super::*;
     use crate::combat::{cg_query::*, shots::game as shots};
-    use crate::units::{
-        cls_host, uc_body::game::Game, ucb_release, uck_dispatch::game::kinds, ucs_shots, ucx_transports, upd_entry,
-    };
+    use crate::units::{cls_host, uc_body::game::Game, ucb_release, ucs_shots, ucx_transports, upd_entry};
 
-    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        let k = kinds(objects.0);
+    pub(crate) fn collect_surrounding(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        objects: (u64, u64),
+        corners: i64,
+        append: bool,
+        tiles: &mut Vec<[i32; 2]>,
+    ) {
+        let k = crate::units::uck_dispatch::game::kinds_in(owner, objects.0);
         let collect = if k & EE_CLASS_KIND_GATE != 0 {
             crate::units::ucb_gate::game::collect_surrounding
         } else if k & EE_CLASS_KIND_BUILDING != 0 {
@@ -245,93 +257,125 @@ pub mod game {
         } else {
             crate::units::uc_rest::game::collect_surrounding
         };
-        collect(objects, corners as i32 as i64, append, tiles)
+        collect(owner, objects, corners as i32 as i64, append, tiles)
     }
-    pub fn action_changed(class: u64, unit: u64) {
-        action_in_scope(CaptureScope::default(), class, unit);
+    pub fn action_changed_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        action_in_scope_in(owner, CaptureScope::default(), class, unit);
     }
-    pub(crate) fn action_in_scope(scope: CaptureScope, class: u64, unit: u64) {
-        match action_for(kinds(class)) {
-            Action::Missile => shots::missile_action(scope, class, unit),
-            Action::Projectile => shots::projectile_action(scope, class, unit),
-            Action::Sequence(kind) => upd_entry::UpdateTarget::of(unit).action_changed(class, kind),
+    pub(crate) fn action_in_scope_in(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        scope: CaptureScope,
+        class: u64,
+        unit: u64,
+    ) {
+        let flags = owner.inspect(|world| {
+            crate::world::ClassView::from_world_handle(world, class).map_or(0, |c| class_kinds_of(c.category() as u32))
+        });
+        dispatch_action(scope, owner, class, unit, action_for(flags));
+    }
+
+    pub(crate) fn action_for_owner(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        action_changed_in(owner, class, unit);
+    }
+
+    fn dispatch_action(
+        scope: CaptureScope,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+        action: Action,
+    ) {
+        match action {
+            Action::Missile => shots::missile_action_for_owner(owner, scope, class, unit),
+            Action::Projectile => shots::projectile_action_for_owner(owner, scope, class, unit),
+            Action::Sequence(sequence) => upd_entry::UpdateTarget::action_changed(owner, unit, class, sequence),
         }
     }
 
     /// Snapshot after AI, then drop the world borrow before running class logic.
-    pub fn update_after_ai(unit: u64, commands: impl FnMut(crate::units::uu_body::UnitAction)) {
-        let Some(update) = crate::units::host_fwd::with_unit_and_class(unit, |_, u, class| {
-            class.map(|class| ClassUpdate::read(u, class))
-        })
-        .flatten() else {
+    pub fn update_after_ai(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let Some(update) = owner.inspect(|world| {
+            let u = crate::units::rec::unit_in(world, unit)?;
+            let class = world.class(u.unit.mUnitClass?)?;
+            Some(ClassUpdate::read(world, u, class))
+        }) else {
             return;
         };
         let class = update.class;
         let convert = match update.update {
-            Update::Sequence(kind) => update.target.update(class, kind),
-            Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
-            Update::Bomb => return ucs_shots::bomb_update(&mut Game::default(), class, unit),
-            Update::Torpedo => return shots::torpedo_update(CaptureScope::default(), class, unit),
-            Update::Missile => return shots::missile_update(CaptureScope::default(), class, unit),
-            Update::Projectile => return shots::projectile_update(CaptureScope::default(), class, unit),
-            Update::Citizen => return crate::units::ucp_people::game::citizen(class, unit),
+            Update::Sequence(kind) => {
+                update.target.update(owner, class, kind, &update.calamities, update.capture.as_deref())
+            }
+            Update::Priest => ucb_release::priest_update(&mut Game::for_owner(owner), class, unit),
+            Update::Bomb => return ucs_shots::bomb_update(&mut Game::for_owner(owner), class, unit),
+            Update::Torpedo => return shots::torpedo_update_for_owner(owner, CaptureScope::default(), class, unit),
+            Update::Missile => return shots::missile_update_for_owner(owner, CaptureScope::default(), class, unit),
+            Update::Projectile => {
+                return shots::projectile_update_for_owner(owner, CaptureScope::default(), class, unit)
+            }
+            Update::Citizen => return crate::units::ucp_people::game::citizen(owner, class, unit),
             Update::None => return,
         };
         if convert {
-            crate::units::ucp_people::game::convert_due(class, unit, commands);
+            crate::units::ucp_people::game::convert_due(owner, class, unit);
         }
     }
 
-    pub(crate) fn update_effects(class: u64, unit: u64) {
-        use crate::units::rec;
-        use crate::units::uc_view::effect_detailed;
-        // Read unit state only after the class has a relevant effect.
-        let effect = crate::units::uu_host::read(|token| {
-            let cls = rec::class_view(token, class)?;
-            let effect = effect_for(class_kinds_of(cls.category() as u32));
-            let links = cls.links();
-            match effect {
-                Effect::None => return None,
-                Effect::Projectile => return Some(effect),
-                Effect::Trail => {
-                    let trail = links.mTrailEffect;
-                    if trail.is_null() {
-                        return None;
+    pub(crate) fn update_effects(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        use crate::units::uc_view::ClassEffect;
+        // Release the arena before consulting detail settings or emitting anything.
+        let effect = (crate::units::unit_queries::UnitQueries { class, unit })
+            .inspect_target_for(owner, |target| {
+                let ctx = target.dispatch()?;
+                let cls = &ctx.class.fields;
+                let effect = effect_for(class_kinds_of(cls.mCategory));
+                let links = &ctx.class.links;
+                match effect {
+                    Effect::None => return None,
+                    Effect::Projectile => return Some((effect, None)),
+                    Effect::Trail => {
+                        let trail = links.mTrailEffect;
+                        if trail.is_null() {
+                            return None;
+                        }
+                        let u = ctx.unit?;
+                        return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
+                            .then(|| (effect, Some(ClassEffect::new(ctx.world, trail.raw() as u64))));
                     }
-                    let u = rec::unit_view(token, unit)?;
-                    return (u.hit_points() > 0
-                        && u.complex_fields().mVelocity != 0.0
-                        && effect_detailed(trail.raw() as u64))
-                    .then_some(effect);
+                    Effect::Dock if !matches!(cls.mUnitType, 36 | 65) => return None,
+                    _ => {}
                 }
-                Effect::Dock if !matches!(cls.unit_type(), 36 | 65) => return None,
-                _ => {}
-            }
-            let ripple = links.mRippleEffect;
-            if ripple.is_null() {
-                return None;
-            }
-            let u = rec::unit_view(token, unit)?;
-            let hp = u.hit_points();
-            let due = match effect {
-                Effect::Catalina => u.class()?.unit_type() == 731 && hp != 0,
-                Effect::Land => hp > 0,
-                _ => hp != 0,
-            };
-            (due && effect_detailed(ripple.raw() as u64)).then_some(effect)
-        });
+                let ripple = links.mRippleEffect;
+                if ripple.is_null() {
+                    return None;
+                }
+                let u = ctx.unit?;
+                let hp = u.unit.mHitPoints;
+                let due = match effect {
+                    Effect::Catalina => ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == 731 && hp != 0,
+                    Effect::Land => hp > 0,
+                    _ => hp != 0,
+                };
+                due.then(|| (effect, Some(ClassEffect::new(ctx.world, ripple.raw() as u64))))
+            })
+            .and_then(|(kind, link)| link.is_none_or(|fx| fx.detailed()).then_some(kind));
         match effect {
-            Some(Effect::Projectile) => ucs_shots::projectile_effects(&mut Game::default(), class, unit),
-            Some(Effect::Trail) => crate::units::uc_anim::update_trail(&mut Game::default(), class, unit),
-            Some(_) => crate::units::uc_anim::update_ripples(&mut Game::default(), class, unit),
+            Some(Effect::Projectile) => ucs_shots::projectile_effects(&mut Game::for_owner(owner), class, unit),
+            Some(Effect::Trail) => crate::units::uc_anim::update_trail(&mut Game::for_owner(owner), class, unit),
+            Some(_) => crate::units::uc_anim::update_ripples(&mut Game::for_owner(owner), class, unit),
             None => {}
         }
     }
 
     /// Read the class, path and goal together. Naval variants can invoke other
     /// host operations and run only after releasing the unit and class borrow.
-    pub(crate) fn has_arrived(unit: u64, value: f32, note: &mut crate::units::ucbd_note::Note) -> bool {
-        let (class, arrival) = crate::units::rec::with_unit_and_class(unit, |world, u, c| {
+    pub(crate) fn has_arrived(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        value: f32,
+        note: &mut crate::units::ucbd_note::Note,
+    ) -> bool {
+        let (class, arrival) = crate::units::rec::with_unit_and_class_in(owner, unit, |world, u, c| {
             let class = c.map_or(0, |c| c.as_handle());
             let kinds = c.map_or(0, |c| class_kinds_of(c.fields.mCategory));
             note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
@@ -355,33 +399,45 @@ pub mod game {
         });
         match arrival {
             Arrival::Decided(result) => result,
-            Arrival::OffshoreBuilding => {
-                crate::units::ucb_gate::space_arrived(&mut crate::units::ucb_gate::game::GameG, class, unit, value)
-            }
-            Arrival::Transport => cls_host::ee_units_tr_naval_has_arrived(unit, value),
-            Arrival::Naval => crate::units::ucg_ground::naval_arrived(&mut Game::default(), class, unit, value),
+            Arrival::OffshoreBuilding => crate::units::ucb_gate::space_arrived(
+                &mut crate::units::ucb_gate::game::OwnedGate(owner),
+                class,
+                unit,
+                value,
+            ),
+            Arrival::Transport => cls_host::ee_units_tr_naval_has_arrived(owner, unit, value),
+            Arrival::Naval => crate::units::ucg_ground::naval_arrived(&mut Game::for_owner(owner), class, unit, value),
             Arrival::Submerged => {
-                crate::units::ucg_sea::submerged_has_arrived(&mut Game::default(), class, unit, value)
+                crate::units::ucg_sea::submerged_has_arrived(&mut Game::for_owner(owner), class, unit, value)
             }
         }
     }
-    pub(crate) fn has_room(class: u64, unit: u64, cargo: u64) -> bool {
-        room_for(kinds(class), || ucx_transports::fortress_has_room(&mut Game::default(), class, unit, cargo))
+    pub(crate) fn has_room(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
+        room_for(crate::units::uck_dispatch::game::kinds_in(owner, class), || {
+            ucx_transports::fortress_has_room(&mut Game::for_owner(owner), unit, cargo, |_, u| {
+                crate::units::player_econ::unit_population_limit(owner, u)
+            })
+        })
     }
-    pub(crate) fn select_to_release(class: u64, unit: u64) -> bool {
-        let k = kinds(class);
+    pub(crate) fn select_to_release(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
+        let k = crate::units::uck_dispatch::game::kinds_in(owner, class);
         if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
-            ucb_release::naval_select_to_release(&mut Game::default(), class, unit)
+            ucb_release::naval_select_to_release(&mut Game::for_owner(owner), class, unit)
         } else {
-            k & EE_CLASS_KIND_BUILDING != 0 && ucb_release::select_to_release(&mut Game::default(), class, unit)
+            k & EE_CLASS_KIND_BUILDING != 0 && ucb_release::select_to_release(&mut Game::for_owner(owner), class, unit)
         }
     }
     /// `FindBoardingLocation` with typed `at` and `out` points (`objs = [class, unit, transport]`).
-    pub(crate) fn boarding_location_at(objs: [u64; 3], at: [f32; 3], out: &mut [f32; 3]) -> bool {
+    pub(crate) fn boarding_location_at(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        objs: [u64; 3],
+        at: [f32; 3],
+        out: &mut [f32; 3],
+    ) -> bool {
         let [class, unit, transport] = objs;
-        if kinds(class) & EE_CLASS_KIND_TRANSPORT != 0 {
+        if crate::units::uck_dispatch::game::kinds_in(owner, class) & EE_CLASS_KIND_TRANSPORT != 0 {
             return crate::units::ucx_transports::boarding_location(
-                &mut crate::units::uc_body::game::Game::default(),
+                &mut crate::units::uc_body::game::Game::for_owner(owner),
                 class,
                 unit,
                 transport,

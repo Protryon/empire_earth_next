@@ -1,61 +1,42 @@
-//! The random map's host (sim round 1 + round 2; was `Random Map/EERandomMap.cpp`, now deleted): ee_sim's
-//! `rmap/object.rs` asks [`answer`] for every [`EeRmapCpp`] operation. Each answer is the C++ statement's, with its
-//! conversions (a float as its bits).
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
-
-use core::ffi::c_void;
-
-use ee_base::fs::spec::{EeFsString, TempSpec};
-use ee_base::ustring::{startup_path, UString};
-use ee_sim::rmap::object::EeRmapCpp as O;
-use ee_sim::rmap::rmv::EeRmapScriptBytes;
-
+//! The map and media records used by a single random map attempt.
 use super::db_media::{self, EeGameCliff, EeGameTerrain};
 use super::map_more as mx;
 use super::records as rec;
+use ee_base::fs::spec::{EeFsString, TempSpec};
+use ee_base::ustring::startup_path;
+use ee_sim::rmap::game::EeRmapGameTerrainInfo;
+use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame};
+use ee_sim::rmap::rmv::{script_generator, script_name};
 
-/// The world a random map is made in (`EERMWorld`, `rmap_host`'s `p`): `map` is first.
-#[repr(C)]
-struct RmapWorld {
+struct RmapWorld<'a> {
+    owner: &'a crate::sim_world::WorldCell,
     map: usize,
-    players_ptr: *const usize,
-    players_len: usize,
-}
-
-/// `EERMFind`: the generator list's script search (`Data\Random Map Scripts\*.rmv`).
-struct RmapFind {
-    directory: TempSpec,
-    file: TempSpec,
+    directory: Vec<u8>,
+    // Each attempt and every nested include sees the same first result, including a missing file.
+    inputs: std::cell::RefCell<std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>>,
 }
 
 fn startup(directory: bool) -> EeFsString {
     startup_path(directory)
 }
 
-fn push_bytes(sink: i64, bytes: &[u8]) {
-    // SAFETY: `sink` is the live `EeRmapScriptBytes` of `object.rs::text`
-    super::records::at_head_mut::<EeRmapScriptBytes>(sink as usize, 0).push(bytes);
-}
-
-fn push_ustring_obj(sink: i64, s: &UString) {
-    if !s.as_ptr().is_null() {
-        push_bytes(sink, s.text_bytes());
-    }
-}
-
 /// `EERandomMap::CreateRandomMap` for `options`, `players`, `local_index`, `generator`, `seed`, `map`.
 pub(crate) fn create_random_map(
+    owner: &crate::sim_world::WorldCell,
     start_epoch: i32,
     players: &[usize],
     local_index: u32,
     generator: Option<&ee_sim::rmap::object::Generator>,
-    seed: u32,
-    map: usize,
+    (seed, map): (u32, usize),
     out_location: &mut [f32; 3],
 ) -> i32 {
-    let mut world = RmapWorld { map, players_ptr: players.as_ptr(), players_len: players.len() };
+    let mut directory = startup(false).bytes().to_vec();
+    directory.extend_from_slice(startup(true).bytes());
+    directory.extend_from_slice(b"Data\\Random Map Scripts\\");
     let world_arg = ee_sim::rmap::object::World {
-        context: core::ptr::from_mut(&mut world) as usize,
+        owner,
+        game: &RmapWorld { owner, map, directory, inputs: Default::default() },
+        players,
         map,
         start_epoch,
         set_carbon: |enabled| super::records::g_fields().mUsingCarbon = enabled,
@@ -64,186 +45,180 @@ pub(crate) fn create_random_map(
     ee_sim::rmap::object::create_selected_map(world_arg, local_index, generator, seed, out_location)
 }
 
-/// The answer to the random map's operation `op` (`p` the world it makes the map in, an `RmapWorld*`, or the object
-/// named; `a` the integers, `f` the floats).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
-    // SAFETY (the three): the live world of the try (`W->mMap`), the map's record and its mesh's Rust object
-    let world = || super::records::at_head_mut::<RmapWorld>(p, 0);
-    let map = || world().map;
-    let rts = || &*super::map::rts(map());
-    let terrain = || super::rast::terrain_of_mut(map());
-    let (x, y) = (a[0] as u32, a[1] as u32);
-    Some(match op {
-        O::PlayerCount => world().players_len as i64,
-        O::Player => *super::records::at_head_mut::<usize>(
-            world().players_ptr as usize,
-            (a[0] as usize) * core::mem::size_of::<usize>(),
-        ) as i64,
-        O::PlayerId => {
-            if p == 0 {
-                0
-            } else {
-                super::message::prts(p).mPlayerID as i64
+impl RmapWorld<'_> {
+    fn read_input(&self, name: &[u8]) -> Option<Vec<u8>> {
+        self.inputs
+            .borrow_mut()
+            .entry(name.to_vec())
+            .or_insert_with(|| {
+                let mut path = self.directory.clone();
+                path.extend_from_slice(name);
+                ee_base::plat_sys::file::safe::read_text(&path)
+            })
+            .clone()
+    }
+}
+
+impl MapGame for RmapWorld<'_> {
+    fn start_profile(&self, label: &'static str) -> Box<dyn FnOnce()> {
+        let start = ee_base::time::ee_time_get();
+        Box::new(move || {
+            let elapsed = ee_base::time::ee_time_get().wrapping_sub(start) as f32 * 0.001;
+            ee_base::error::debug_out_str(&format!("{label} completed in {:6.2} s\n", elapsed as f64));
+        })
+    }
+    fn debug_out(&self, line: &str) {
+        ee_base::error::debug_out_str(line);
+    }
+    fn is_edge_tile(&self, tile: [i32; 2]) -> bool {
+        let [x, y] = tile;
+        let r = super::map::rts(self.map);
+        let sum = x.wrapping_add(y);
+        sum == r.mL195608 || y.wrapping_sub(x) == r.mL195610 || sum == r.mL19560C || x.wrapping_sub(y) == r.mL195610
+    }
+    fn paint_terrain(&self, tile: [i32; 2], texture: i32) {
+        mx::ee_gamecpp_mx_paint(self.owner, std::ptr::with_exposed_provenance_mut(self.map), tile[0], tile[1], texture);
+    }
+    fn set_cliff_texture(&self, texture: i32) {
+        mx::ee_gamecpp_mx_set_cliff_texture(self.owner, std::ptr::with_exposed_provenance_mut(self.map), texture);
+    }
+    fn update_cliffs(&self) {
+        let size = super::map::rts(self.map).mSize;
+        mx::ee_gamecpp_mx_update_cliffs(self.owner, std::ptr::with_exposed_provenance_mut(self.map), 0, size, 0, size);
+    }
+    fn tile_unit(&self) -> f32 {
+        super::map::rts(self.map).mF1955F4
+    }
+    fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
+        let p = db_media::terrain_get(texture);
+        if p == 0 {
+            return None;
+        }
+        Some(EeRmapGameTerrainInfo {
+            unit_count: rec::at_head_mut::<EeGameTerrain>(p, 0).members.mUnitClasses.len() as u32,
+            ambient_chance: db_media::terrain_ambient_chance(texture),
+        })
+    }
+    fn terrain_unit_class(&self, texture: i32, index: u32) -> i32 {
+        rec::at_head_mut::<EeGameTerrain>(db_media::terrain_get(texture), 0).members.mUnitClasses[index as usize] as i32
+    }
+    fn mesh_z(&self, x: u32, y: u32) -> f32 {
+        super::rast::terrain_of_mut(self.map).z(x, y)
+    }
+    fn mesh_set_z(&self, x: u32, y: u32, z: f32) {
+        super::rast::terrain_of_mut(self.map).set_z(x, y, z);
+    }
+    fn mesh_valid_point(&self, x: u32, y: u32) -> bool {
+        super::rast::terrain_of_mut(self.map).is_valid_point(x, y)
+    }
+    fn mesh_valid_tile(&self, x: u32, y: u32) -> bool {
+        super::rast::terrain_of_mut(self.map).is_valid_tile(x, y)
+    }
+    fn mesh_set_water_color_set(&self, x: u32, y: u32) {
+        super::rast::terrain_of_mut(self.map).set_water_color_set(x, y);
+    }
+    fn mesh_vertex_normal(&self, x: u32, y: u32) {
+        super::rast::terrain_of_mut(self.map).compute_vertex_normal(x, y);
+    }
+    fn mesh_set_is_water(&self, x: u32, y: u32, is_water: bool) {
+        super::rast::terrain_of_mut(self.map).set_is_water(x, y, is_water);
+    }
+    fn mesh_shorelines(&self, x: u32, y: u32) {
+        super::rast::terrain_of_mut(self.map).compute_shorelines(x, y);
+    }
+    fn max_starting_citizens(&self, player: usize) -> i32 {
+        if player == 0 {
+            0
+        } else {
+            super::message::pfields(player).mMaxStartingCitizens
+        }
+    }
+    fn enemies(&self, player: usize, other: usize) -> bool {
+        let id = if other == 0 { 0 } else { super::message::prts(other).mPlayerID };
+        player != 0 && super::message::psaved(player).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
+    }
+    fn animation(&self, unit: usize) -> i32 {
+        rec::cx(unit).mAnimation as i32
+    }
+    fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
+        self.read_input(&[name, b".rmv"].concat())
+    }
+
+    fn age_of_ai_options(&self) -> Option<Vec<u8>> {
+        self.read_input(b"AgeOfAI Options.txt")
+    }
+
+    fn script_size(&self, height: u32) -> Option<i32> {
+        ee_data::ffi::game_rules()
+            .game_options
+            .map_sizes
+            .iter()
+            .filter(|size| size.tiles as u32 >= height)
+            .min_by_key(|size| size.tiles as i32)
+            .map(|size| size.script_size as i32)
+    }
+    fn terrain_names(&self) -> Vec<(Vec<u8>, i32)> {
+        (0..db_media::terrains_len())
+            .filter_map(|i| {
+                let p = db_media::terrain_get(i as i32);
+                if p == 0 {
+                    return None;
+                }
+                let name = &rec::at_head_mut::<EeGameTerrain>(p, 0).members.mName;
+                Some((script_name(Some(name).filter(|s| !s.as_ptr().is_null())?.text_bytes())?, i as i32))
+            })
+            .collect()
+    }
+    fn cliff_names(&self) -> Vec<(Vec<u8>, i32)> {
+        (0..db_media::cliff_count())
+            .filter_map(|i| {
+                let p = db_media::cliff_get(i);
+                if p == 0 {
+                    return None;
+                }
+                let name = &rec::at_head_mut::<EeGameCliff>(p, 0).members.mName;
+                Some((script_name(Some(name).filter(|s| !s.as_ptr().is_null())?.text_bytes())?, i as i32))
+            })
+            .collect()
+    }
+}
+
+/// Keep the file search and localized strings local to the UI's catalog build.
+pub(super) fn discover_generators() -> GeneratorCatalog {
+    ee_base::error::debug_out_str("EERandomMap::Initialize: Default random map generator detected.\n");
+    let mut list = Vec::new();
+    {
+        let mut directory = TempSpec::startup();
+        let mut file = TempSpec::startup();
+        let (vol, dir) = (startup(false), startup(true));
+        directory.0.volume.assign(&vol);
+        let mut d = dir.bytes().to_vec();
+        d.extend_from_slice(b"Data\\Random Map Scripts\\");
+        directory.0.directory.assign_bytes(&d);
+        let mut status = directory.0.first_file(c"*.rmv", &mut file.0, &vol, &dir);
+        while status == 0 {
+            let mut path = file.0.volume.bytes().to_vec();
+            path.extend_from_slice(file.0.directory.bytes());
+            path.extend_from_slice(file.0.file.bytes());
+            let script = ee_base::plat_sys::file::safe::read_text(&path);
+            if let Some(g) = script.and_then(|text| script_generator(file.0.file.bytes(), &text)) {
+                let module = g.module.split(|&c| c == 0).next().unwrap_or_default();
+                if module == b"Default" {
+                    let display = g.string_id.and_then(|id| {
+                        let w = super::wstr::WStr::new();
+                        (super::wstr::resource(w.0, id as u32 as i64) == 0).then(|| super::wstr::bytes(w.0))
+                    });
+                    list.push(Generator::new(&g.name, display.as_deref().unwrap_or(&g.name), module));
+                }
             }
+            status = directory.0.next_file(&mut file.0);
         }
-        O::PlayerEnemy => {
-            if p == 0 {
-                0
-            } else {
-                super::message::psaved(p).mEnemies.get(a[0] as usize).copied().unwrap_or(0) as i64
-            }
-        }
-        O::PlayerMaxStartingCitizens => {
-            if p == 0 {
-                0
-            } else {
-                super::message::pfields(p).mMaxStartingCitizens as i64
-            }
-        }
-        O::RuleMapSizeCount => ee_data::ffi::game_rules().game_options.map_sizes.len() as i64,
-        O::RuleMapSizeTiles => ee_data::ffi::game_rules().game_options.map_sizes[a[0] as usize].tiles as i32 as i64,
-        O::RuleMapSizeScript => {
-            ee_data::ffi::game_rules().game_options.map_sizes[a[0] as usize].script_size as i32 as i64
-        }
-        // `EEMap::IsEdgeTile((long)a0, (long)a1)`
-        O::MapIsEdgeTile => {
-            let (x, y, r) = (a[0] as i32, a[1] as i32, rts());
-            let sum = x.wrapping_add(y);
-            (sum == r.mL195608
-                || y.wrapping_sub(x) == r.mL195610
-                || sum == r.mL19560C
-                || x.wrapping_sub(y) == r.mL195610) as i64
-        }
-        O::MapPaintTerrain => {
-            mx::ee_gamecpp_mx_paint(map() as *mut c_void, a[0] as i32, a[1] as i32, a[2] as i32);
-            0
-        }
-        O::MapSetCliffTexture => {
-            mx::ee_gamecpp_mx_set_cliff_texture(map() as *mut c_void, a[0] as i32);
-            0
-        }
-        O::MapUpdateCliffs => {
-            let size = rts().mSize;
-            mx::ee_gamecpp_mx_update_cliffs(map() as *mut c_void, 0, size, 0, size);
-            0
-        }
-        O::MeshSetZ => {
-            terrain().set_z(x, y, f[0]);
-            0
-        }
-        O::MeshValidPoint => terrain().is_valid_point(x, y) as i64,
-        O::MeshValidTile => terrain().is_valid_tile(x, y) as i64,
-        O::MeshWaterColorSet => {
-            terrain().set_water_color_set(x, y);
-            0
-        }
-        O::MeshVertexNormal => {
-            terrain().compute_vertex_normal(x, y);
-            0
-        }
-        O::MeshSetIsWater => {
-            terrain().set_is_water(x, y, a[2] != 0);
-            0
-        }
-        O::MeshShorelines => {
-            terrain().compute_shorelines(x, y);
-            0
-        }
-        // the float answers (`ee_rmap_cpp_f`'s), as their bits
-        O::MapTileUnit => rts().mF1955F4.to_bits() as i64,
-        O::MeshZ => terrain().z(x, y).to_bits() as i64,
-        O::TerrainCount => db_media::terrains_len() as i64,
-        O::Terrain => db_media::terrain_get(a[0] as u32 as i32) as i64,
-        O::TerrainName => {
-            push_ustring_obj(a[0], &super::records::at_head_mut::<EeGameTerrain>(p, 0).members.mName);
-            0
-        }
-        O::TerrainUnitCount => super::records::at_head_mut::<EeGameTerrain>(p, 0).members.mUnitClasses.len() as i64,
-        O::TerrainUnitClass => {
-            super::records::at_head_mut::<EeGameTerrain>(p, 0).members.mUnitClasses[a[0] as u32 as usize] as i64
-        }
-        O::TerrainAmbientChance => db_media::terrain_ambient_chance(a[0] as u32 as i32) as i64,
-        O::CliffCount => db_media::cliff_count() as i64,
-        O::Cliff => db_media::cliff_get(a[0] as u32) as i64,
-        O::CliffName => {
-            push_ustring_obj(a[0], &super::records::at_head_mut::<EeGameCliff>(p, 0).members.mName);
-            0
-        }
-        O::CxSetBuilt => {
-            #[cfg(test)]
-            unreachable!("CxSetBuilt: no game in the tests");
-            #[cfg(not(test))]
-            {
-                ee_sim::units::cu_body::game::set_built_with_input(
-                    p as u64,
-                    a[0] as i32 != 0,
-                    a[1] as i32 != 0,
-                    a[2] as i32 == 1,
-                    super::unit_ai_host::replant,
-                );
-                0
-            }
-        }
-        O::CxAnimation => rec::cx(p).mAnimation as u32 as i64,
-        O::ScriptDirectory => {
-            let mut path = startup(false).bytes().to_vec();
-            path.extend_from_slice(startup(true).bytes());
-            path.extend_from_slice(b"Data\\Random Map Scripts\\");
-            push_bytes(a[0], &path);
-            0
-        }
-        O::FindNew => {
-            let mut directory = TempSpec::startup();
-            let file = TempSpec::startup();
-            let (vol, dir) = (startup(false), startup(true));
-            directory.0.volume.assign(&vol);
-            let mut d = dir.bytes().to_vec();
-            d.extend_from_slice(b"Data\\Random Map Scripts\\");
-            directory.0.directory.assign_bytes(&d);
-            Box::into_raw(Box::new(RmapFind { directory, file })) as i64
-        }
-        O::FindDelete => {
-            drop(super::take_boxed::<RmapFind>(p));
-            0
-        }
-        O::FindFirst => {
-            let (find, vol, dir) = (
-                super::records::at_head_mut::<RmapFind>(p, 0),
-                startup(false),
-                startup(true),
-            );
-            find.directory.0.first_file(c"*.rmv", &mut find.file.0, &vol, &dir) as i64
-        }
-        O::FindNext => {
-            let find = super::records::at_head_mut::<RmapFind>(p, 0);
-            find.directory.0.next_file(&mut find.file.0) as i64
-        }
-        O::FindName => {
-            let find = super::records::at_head_mut::<RmapFind>(p, 0);
-            push_bytes(a[0], find.file.0.file.bytes());
-            0
-        }
-        O::FindPath => {
-            let find = super::records::at_head_mut::<RmapFind>(p, 0);
-            let mut path = find.file.0.volume.bytes().to_vec();
-            path.extend_from_slice(find.file.0.directory.bytes());
-            path.extend_from_slice(find.file.0.file.bytes());
-            push_bytes(a[0], &path);
-            0
-        }
-        O::ResourceString => {
-            let w = super::wstr::WStr::new();
-            let res = super::wstr::resource(w.0, a[1] as u32 as i64);
-            let bytes = super::wstr::bytes(w.0);
-            push_bytes(a[0], &bytes);
-            res
-        }
-        O::Verify => {
-            if a[0] == 0 {
-                ee_base::error::verify("EERandomMap.cpp", a[1] as i32 as u32, "a[0] != 0");
-            }
-            0
-        }
-    })
+    }
+    if list.is_empty() {
+        ee_base::error::verify("EERandomMap.cpp", 1652, "a[0] != 0");
+    }
+    sort_generators(&mut list);
+    // Append the built-in generator after sorting to preserve saved stock indices.
+    list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
+    list.into()
 }

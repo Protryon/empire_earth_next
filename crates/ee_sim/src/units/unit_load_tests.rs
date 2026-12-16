@@ -306,7 +306,7 @@ fn a_load_reads_back_what_the_save_wrote() {
     let mut c2 = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut f, &mut r2, &mut u2);
     assert_eq!(base, 0);
-    assert_eq!(complex_load_rest(&mut f, &mut c2, &NOW, base), 0);
+    assert_eq!(complex_load_rest(&mut f, &mut c2, &NOW, base, None), 0);
     assert_eq!(r2, EeUnitsRtsUnitFields { mIsEditorSelected: false, ..rts });
     assert_eq!((u2.mResourceType, u2.mResourceAmount), (2, 300));
     // the fractions' bits wait in the longs for FinishLoad: 50 / 100, 25 / 100, 50 / 100; a zero flight time 0
@@ -342,7 +342,7 @@ fn a_failed_read_goes_on_at_the_original_labels() {
     let mut u2 = EeUnitsUnitFields::default();
     let mut c2 = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut f, &mut r2, &mut u2);
-    complex_load_rest(&mut f, &mut c2, &NOW, base);
+    complex_load_rest(&mut f, &mut c2, &NOW, base, None);
     // On height failure, the flags tail starts with conversion time.
     assert_eq!(f.log[height_at], "u32");
     assert_eq!(c2.mVelocity, 0.0);
@@ -350,7 +350,7 @@ fn a_failed_read_goes_on_at_the_original_labels() {
     let mut f = File::default();
     let mut c3 = EeUnitsComplexUnitFields { mIsSpecialAttack: true, mSight: 2.0, ..Default::default() };
     let old = EeUnitsUnitSaveIn { major: 0, minor: 0xe0, ..Default::default() };
-    assert_eq!(complex_load_rest(&mut f, &mut c3, &old, 7), 7);
+    assert_eq!(complex_load_rest(&mut f, &mut c3, &old, 7, None), 7);
     assert!(f.log.is_empty());
     assert!(!c3.mIsSpecialAttack && c3.mSight == 0.0 && c3.mPlanetID == 0);
 }
@@ -364,7 +364,7 @@ fn old_saves_take_their_eras_reads() {
         f.data.push_back((1, 0, 1));
     }
     let mut c = EeUnitsComplexUnitFields { mOpacity: 0.5, mFormationRank: 9, ..Default::default() };
-    assert_eq!(complex_load_rest(&mut f, &mut c, &old, 0), 0);
+    assert_eq!(complex_load_rest(&mut f, &mut c, &old, 0, None), 0);
     assert_eq!(c.mOpacity, 0.5);
     assert_eq!(c.mFormationRank, 9);
     assert!(!c.mIsCloaked && !c.mIsFoundation);
@@ -457,7 +457,7 @@ pub(crate) fn loaded_built_flag(true_byte: u8) -> bool {
     let mut complex = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut file, &mut rts, &mut unit);
     assert_eq!(base, 0);
-    assert_eq!(complex_load_rest(&mut file, &mut complex, &NOW, base), 0);
+    assert_eq!(complex_load_rest(&mut file, &mut complex, &NOW, base, None), 0);
     complex.mIsBuilt
 }
 
@@ -500,7 +500,7 @@ fn loading_the_arena_reacquires_blocks_between_reads() {
     let h =
         crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(Box::new(Unit::new(true)), false).1);
     let mut f = saved(&NOW);
-    assert_eq!(load_with(&mut f, h, 2, &NOW), 0);
+    assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, 2, &NOW), 0);
     assert_eq!(
         crate::units::rec::with_unit(h, |u| (u.rts.mTileX, u.unit.mResourceAmount, u.complex.mHeight)),
         Some((40, 300, 1.25))
@@ -521,4 +521,20 @@ fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
     assert_eq!(current.unit, unit);
     assert!(TakeSavedQueue(1).apply(&mut world, unit).is_none());
     assert!(TakeSavedQueue(0).apply(&mut world, 0).is_none());
+}
+
+#[test]
+fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
+    for depth in 0..=2 {
+        let mut world = crate::World::new();
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let before = world.units().get(id).unwrap();
+        let (amount, height) = (before.unit.mResourceAmount, before.complex.mHeight);
+        let mut file = saved(&NOW);
+        assert_eq!(load_with(&mut file, &mut world, handle, depth, &NOW), 0);
+        let after = world.units().get(id).unwrap();
+        assert_eq!(after.rts.mTileX, 40);
+        assert_eq!(after.unit.mResourceAmount, if depth >= 1 { 300 } else { amount });
+        assert_eq!(after.complex.mHeight, if depth == 2 { 1.25 } else { height });
+    }
 }
