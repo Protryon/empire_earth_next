@@ -14,7 +14,7 @@ pub trait FarmMesh {
     fn normal(&mut self, index: i64, normal: GeVector);
     fn coord(&mut self, index: i64, u: f32, v: f32);
     fn opacity(&mut self, index: i64, opacity: f32);
-    fn triangle(&mut self, index: i64, a: i64, b: i64, c: i64);
+    fn triangle(&mut self, index: i64, vertices: [i64; 3]);
 }
 
 /// `kFarmEpsilon`: the ground's lift over the terrain.
@@ -111,8 +111,8 @@ pub fn ground(f: &EeGfxFarmField, terrain: &mut dyn FarmTerrain, mesh: &mut dyn 
             mesh.coord(c, u, v + step);
             mesh.coord(d, u + step, v + step);
             let p = polygon as i64;
-            mesh.triangle(p, c, b, d);
-            mesh.triangle(p + 1, c, a, b);
+            mesh.triangle(p, [c, b, d]);
+            mesh.triangle(p + 1, [c, a, b]);
             polygon = polygon.wrapping_add(2);
             u += step;
             vertex = vertex.wrapping_add(1);
@@ -175,8 +175,8 @@ pub fn crops(
                 mesh.coord(c, u, 0.0);
                 mesh.coord(d, u + 2.0, 0.0);
                 let p = polygon as i64;
-                mesh.triangle(p, c, a, d);
-                mesh.triangle(p + 1, a, b, d);
+                mesh.triangle(p, [c, a, d]);
+                mesh.triangle(p + 1, [a, b, d]);
                 polygon = polygon.wrapping_add(2);
                 u += 2.0;
                 vertex = vertex.wrapping_add(1);
@@ -252,12 +252,12 @@ impl FarmMesh for Builder<'_> {
             m.point(index, point);
         }
     }
-    fn triangle(&mut self, index: i64, a: i64, b: i64, c: i64) {
+    fn triangle(&mut self, index: i64, [a, b, c]: [i64; 3]) {
         if let Some(t) = self.surface.indices.as_chunks_mut::<3>().0.get_mut(index as usize) {
             *t = [a as u16, b as u16, c as u16];
         }
         if let Some(m) = &mut self.output {
-            m.triangle(index, a, b, c);
+            m.triangle(index, [a, b, c]);
         }
     }
     fn normal(&mut self, index: i64, normal: GeVector) {

@@ -17,7 +17,7 @@ impl farm::FarmMesh for Mesh<'_> {
     fn opacity(&mut self, index: i64, opacity: f32) {
         self.opacity(index, opacity);
     }
-    fn triangle(&mut self, index: i64, a: i64, b: i64, c: i64) {
+    fn triangle(&mut self, index: i64, [a, b, c]: [i64; 3]) {
         self.triangle(index, a, b, c);
     }
 }
