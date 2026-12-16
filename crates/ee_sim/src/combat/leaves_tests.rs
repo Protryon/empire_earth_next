@@ -154,7 +154,7 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     let mut actor = make(source_id);
     actor.complex.mIsSpecialAttack = true;
     actor.complex.mCollisionRadius = 3.;
-    let (_, unit) = world.units_mut().insert(actor, false);
+    let (actor_key, unit) = world.units_mut().insert(actor, false);
     let (key, target) = world.units_mut().insert(make(target_id), false);
     assert_eq!(ReachKind::read(&world, unit, target, ReachUse::Check), ReachKind::Ballistic { radius: 3., reach: 5. });
     let firing = ReachKind::Ballistic { radius: 2., reach: 5. };
@@ -167,6 +167,26 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
     assert_eq!(ReachKind::read(&world, unit, target, ReachUse::Check), ReachKind::Unavailable);
     assert_eq!(ReachKind::read(&world, unit, target, ReachUse::FiringPosition), firing);
+    let ReachSample::Ballistic { radius, reach, positions } =
+        ReachSample::read(&world, unit, target, ReachUse::FiringPosition)
+    else {
+        panic!("expected ballistic")
+    };
+    assert_eq!((radius, reach), (2., 5.));
+    assert!(matches!(positions.1, HitAim::Melee(_)));
+    world.class_mut(source_id).unwrap().links.mProjectileClass = None;
+    let ReachSample::Direct(direct) = ReachSample::read(&world, unit, target, ReachUse::FiringPosition) else {
+        panic!("expected direct")
+    };
+    assert_eq!(direct.input.inner_sphere, 8.);
+    assert!(matches!(direct.positions.1, HitAim::Melee(_)));
+    world.units_mut().get_mut(actor_key).unwrap().complex.mIsSpecialAttack = false;
+    let ReachSample::Contact(input, positions) = ReachSample::read(&world, unit, target, ReachUse::FiringPosition)
+    else {
+        panic!("expected contact")
+    };
+    assert_eq!(input.other_radius, 1.);
+    assert!(matches!(positions.1, HitAim::Melee(_)));
 }
 
 #[test]

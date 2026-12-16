@@ -618,14 +618,9 @@ pub fn cgq_in_gather_reach(
 }
 
 #[cfg(not(test))]
-pub(crate) fn in_contact_range_for(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    target: u64,
-    distance_squared: f32,
-) -> bool {
+pub(crate) fn in_contact_range_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
     crate::combat::cg_context::with_stored_query_for(owner, unit, 0, |h| {
-        crate::combat::leaves::in_contact_range(h, unit, target, distance_squared)
+        crate::combat::leaves::goal_contact(h, unit, target)
     })
 }
 
