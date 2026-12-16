@@ -481,3 +481,24 @@ fn passenger_projection_uses_the_current_manifest_and_passenger_frame() {
     world.units_mut().get_mut(base).unwrap().complex.mCargo.clear();
     assert!(PassengerExit::read(&world, unit, 19).is_none());
 }
+
+#[test]
+fn a_tiled_mine_uses_terrain_height_before_scanning_its_new_footprint() {
+    let mut h = Mock::default().complex(1).tile_size(1).allocating(50).with_tile(9).units_at(9, &[77]);
+    h.elevation = 2.0;
+    let mine = mining_create_unit(&mut h, 1, 3, 4, 2, false, 0);
+    assert_eq!(mine, 50);
+    assert_eq!(h.levels[0], 2.0 + BUILDING_LIFT);
+    assert_eq!(h.building.mine, Some((50, 77)));
+    assert_eq!(h.tile_queries, [[3, 4], [3, 4]]);
+}
+
+#[test]
+fn space_placement_keeps_the_projected_transform_for_the_caller() {
+    let mut h = Mock::default().complex(1).cruise(4.);
+    h.leveled = Some(2.);
+    let mut t = GeTransformation::IDENTITY;
+    space_create_unit(&mut h, 1, &mut t, 2, false, 0);
+    assert_eq!(h.levels, [4.]);
+    assert_eq!(t.m[2][3], 4.);
+}
