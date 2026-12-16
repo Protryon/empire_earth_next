@@ -59,13 +59,10 @@ class CensusTests(unittest.TestCase):
 
     def test_workspace_global_storage(self):
         # Keep the absolute limit even when the PR base predates the cleanup.
-        # Remove the exception once the remaining test callers pass an owner.
         sites = sim['census'](sim['sources'](sim['ROOT']))
         for site in sites:
             if site['scope'] == 'production':
-                self.assertNotIn(site['category'], ('once', 'environment', 'registration', 'shutdown', 'wall_clock', 'process_exit'), site)
-            if site['category'] == 'service' and site['scope'] == 'production':
-                self.assertEqual((site['path'], site['name']), (SRC + 'world/game_hooks.rs', 'HOOKS'), site)
+                self.assertEqual(site['category'], 'immutable', site)
             if site['category'] in ('mutable', 'ambiguous'):
                 self.assertEqual((site['scope'], site['path'], site['name'], site['type'], site['category']),
                                  ('test', SRC + 'world/game_hooks.rs', 'TEST_WORLD', 'WorldAccess', 'mutable'),
@@ -88,22 +85,19 @@ class CensusTests(unittest.TestCase):
         self.assertEqual(counts['production']['registration'], 1)
         self.assertEqual(counts['test']['environment'], 1)
 
-    def test_remaining_registry_cannot_gain_services(self):
-        # The count of OnceLock declarations cannot see an extra callback or
-        # another resource getter hidden behind the existing trait object.
-        code = sim['clean']((sim['ROOT'] / SRC / 'world/game_hooks.rs').read_text())
-        def members(decl, pattern):
-            match = re.search(decl, code)
-            if not match:
-                return set()
-            start = match.end() - 1
-            end = sim['end_of'](code, start, '')
-            return set(re.findall(pattern, code[start + 1:end - 1]))
+    def test_no_implicit_world_access_in_production(self):
+        scanner = runpy.run_path(str(Path(__file__).with_name('unsafe_census.py')))
+        files = (('ee_sim', path, text) for path, text in sim['sources'](sim['ROOT']))
+        self.assertEqual(list(scanner['world_sites'](files)), [])
 
-        hooks = members(r'\bstruct\s+GameHooks\b[^{;]*\{', r'\b(\w+)\s*:(?!:)')
-        owner = members(r'\btrait\s+GameWorld\b[^{;]*\{', r'\bfn\s+(\w+)')
-        self.assertFalse(hooks - {'world'}, hooks)
-        self.assertFalse(owner - {'read', 'write'}, owner)
+    def test_session_only_exposes_borrow_operations(self):
+        code = sim['clean']((sim['ROOT'] / SRC / 'world/game_hooks.rs').read_text(encoding='utf-8'))
+        self.assertNotRegex(code, r'\bstruct\s+GameHooks\b')
+        owner = re.search(r'\btrait\s+GameWorld\b[^{;]*\{', code)
+        self.assertIsNotNone(owner)
+        start = owner.end() - 1
+        end = sim['end_of'](code, start, '')
+        self.assertEqual(set(re.findall(r'\bfn\s+(\w+)', code[start + 1:end - 1])), {'read', 'write'})
 
     def test_legacy_combat_folders_hold_mutable_batches(self):
         sites = rows('', **{'combat/capture_fold.rs': 'static FOLDERS: [Folder; 6] = init();'})
