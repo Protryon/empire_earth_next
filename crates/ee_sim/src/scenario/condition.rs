@@ -297,12 +297,7 @@ fn evaluate_players<H: Host>(host: &mut H, c: &EeScenarioCondition) -> bool {
                 player_result = compare(value, c.op, c.amount);
             }
         } else if c.kind == EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY && host.read(ScenarioRead::PlayerExists(p)) != 0 {
-            let tech = c.technology;
-            if (tech as i64) < host.read(ScenarioRead::EpochCount) {
-                player_result = host.read(ScenarioRead::Epoch(p)) >= tech as i64;
-            } else {
-                player_result = host.technology_available(p, tech);
-            }
+            player_result = host.technology_available(p, c.technology);
         }
         if any {
             result = player_result;
@@ -343,8 +338,8 @@ mod tests {
             self.trigger
         }
         fn technology_available(&mut self, player: i32, technology: i32) -> bool {
-            assert_eq!((player, technology), (1, 100));
-            self.available
+            assert_eq!(player, 1);
+            technology == 4 || (technology == 100 && self.available)
         }
         fn scenario_time_ms(&mut self) -> f32 {
             self.time_ms
@@ -517,8 +512,6 @@ mod tests {
         let mut w = world();
         let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY);
         c.player = 7;
-        w.values.insert(ScenarioRead::EpochCount, 15);
-        w.values.insert(ScenarioRead::Epoch(1), 4);
         c.technology = 4;
         assert!(evaluate(&mut w, &c));
         c.technology = 5;

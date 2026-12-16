@@ -21,8 +21,6 @@ pub enum ScenarioRead {
     Tribute(i32, i32),
     Statistic(i32, i32),
     MiningLimit(i32),
-    EpochCount,
-    Epoch(i32),
     Object(i32),
     Difficulty,
     ChatContains,
@@ -268,7 +266,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         })
     }
     fn technology_available(&mut self, player: i32, technology: i32) -> bool {
-        crate::scenario::tech_native::technology_available_in(self.scene, player, technology)
+        self.scene.records(|records| records.technology_available(player, technology))
     }
     fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
         self.scene.saved_unit(id, crate::scenario::world_views::object_unit)

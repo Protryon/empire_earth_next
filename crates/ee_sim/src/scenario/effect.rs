@@ -280,11 +280,9 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
             ),
             5 => {
                 if exists(h) {
-                    if e.mIsAddTechnology {
-                        h.add_technology(p);
-                    } else {
-                        h.remove_technology(p);
-                    }
+                    use super::technology_effects::TechnologyChange;
+                    let change = if e.mIsAddTechnology { TechnologyChange::Grant } else { TechnologyChange::Remove };
+                    h.change_technology(p, change);
                     h.queue_technology_effect();
                 }
             }

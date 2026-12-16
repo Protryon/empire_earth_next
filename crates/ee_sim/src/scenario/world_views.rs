@@ -391,6 +391,12 @@ impl<'a> ScenarioRecords<'a> {
         super::store::ScenarioLists::new(self.world.scenario(), Some(manager))
     }
 
+    #[cfg(not(test))]
+    pub(super) fn technology_available(&self, player: i32, technology: i32) -> bool {
+        let published = self.view.and_then(|view| view.player(player as usize));
+        super::tech_native::technology_available_in(self.world, published, player, technology)
+    }
+
     pub(super) fn attribute(&self, unit: u32, attribute: u32, percent: bool) -> i32 {
         let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), unit);
         super::unit_views::read_attribute(self.world, handle, attribute, percent)
@@ -423,7 +429,7 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
     let Some(w) = scene.view else {
         // These queries historically returned zero when no game world was registered.
         return match op {
-            ScenarioRead::Epoch(_) | ScenarioRead::World | ScenarioRead::PlayerHuman(_) => Some(0),
+            ScenarioRead::World | ScenarioRead::PlayerHuman(_) => Some(0),
             _ => None,
         };
     };
@@ -456,9 +462,7 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         ScenarioRead::MapTileExists(a, b) => {
             fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
         }
-        ScenarioRead::EpochCount
-        | ScenarioRead::Epoch(_)
-        | ScenarioRead::ObjectExists(_)
+        ScenarioRead::ObjectExists(_)
         | ScenarioRead::ObjectSelectOnMap(_)
         | ScenarioRead::ObjectSelectedByCheck(_)
         | ScenarioRead::ObjectFirstUnitType(_)
@@ -474,13 +478,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
 fn read_records(records: ScenarioRecords<'_>, w: WorldView<'_>, op: ScenarioRead) -> i64 {
     let world = records.world;
     let id = match op {
-        ScenarioRead::EpochCount => return i64::from(world.tech().epoch_count()),
-        ScenarioRead::Epoch(slot) => {
-            return w
-                .player(slot as usize)
-                .and_then(|p| p.player().objects.mTechnologies)
-                .map_or(0, |id| i64::from(world.tech().tree_fields(id).mCurrentEpoch))
-        }
         ScenarioRead::ObjectExists(a)
         | ScenarioRead::ObjectSelectOnMap(a)
         | ScenarioRead::ObjectSelectedByCheck(a)
@@ -539,6 +536,7 @@ pub(crate) struct ScenarioContext<'w> {
     pub view: Option<WorldView<'w>>,
     pub random: Option<&'w ee_base::random::RandomStream>,
     pub recording: Option<&'w crate::app::capture::Recording>,
+    pub(super) calamities: Option<&'w crate::tech::calamity_record::Calamities>,
     pub(super) capture_scope: super::sm_capture::CaptureScope,
 }
 impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
@@ -586,6 +584,7 @@ impl<'w> ScenarioContext<'w> {
             view: Some(view),
             random: Some(&shared.random),
             recording: Some(&shared.recording),
+            calamities: Some(&shared.environment.calamities),
             ..Default::default()
         }
     }

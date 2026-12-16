@@ -104,15 +104,11 @@ impl<'w> LiveChange<'w> {
     }
 }
 impl ChangeHost for LiveChange<'_> {
-    fn apply(&mut self, change: super::effect_types::AttributeChange) -> Option<FollowUp> {
-        self.scene.owner().update(|world| apply_in(world, self.unit, change))
+    fn advance(&mut self, phase: ChangePhase) -> Option<FollowUp> {
+        self.scene.owner().update(|world| phase.advance(world, self.unit))
     }
     fn random(&mut self, low: i32, high: i32) -> i32 {
         self.scene.draw(low, high)
-    }
-    fn set_resource_type(&mut self, kind: u32) {
-        let edit = super::world_views::UnitEdit::ResourceType(kind);
-        self.scene.owner().update(|world| edit.apply(world, self.unit));
     }
     fn hit_points(&mut self, hp: i32) {
         crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), self.unit, i64::from(hp));
@@ -139,9 +135,6 @@ impl ChangeHost for LiveChange<'_> {
             change.population,
         );
     }
-    fn full_garrison(&self, capacity: i32) -> Option<u64> {
-        self.scene.complex(self.unit, |_, handle, u| (u.complex.mGarrisonCount as i32 == capacity).then_some(handle))?
-    }
     fn queue_load(&mut self, cx: u64) {
         let goal = gc::new_load_in(
             self.scene.owner(),
@@ -156,22 +149,15 @@ impl ChangeHost for LiveChange<'_> {
             crate::units::goals::QueueEntry { goal, index: 0 },
         );
     }
-    fn wait_for_cost(&mut self) {
-        let c = self.scene.owner().inspect(|world| complex_in(world, self.unit));
+    fn wait_for_cost(&mut self, c: u64) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             c,
             ACTION_WAIT_FOR_GARRISON_COST,
         );
     }
-    fn action_changed(&mut self) {
-        let (c, cls) = self
-            .scene
-            .complex(self.unit, |w, c, u| {
-                (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
-            })
-            .unwrap_or_default();
-        crate::units::uck_kinds::game::action_for_owner(self.scene.owner(), cls, c);
+    fn action_changed(&mut self, notification: crate::units::uck_kinds::ActionChange) {
+        notification.deliver(self.scene.owner());
     }
     fn pause(&mut self, paused: bool) {
         let (c, anim, frame) = self

@@ -118,8 +118,7 @@ mod live {
     impl<G: ScenarioGame> CalamityEffects for EeScenarioHost<'_, G> {
         fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32> {
             let state = self.ctx.run_state_mut()?;
-            let snapshot =
-                self.scene.owner().inspect(|world| world.shared.environment.calamities.class(ClassKey::Index(kind.0)));
+            let snapshot = self.scene.calamities?.class(ClassKey::Index(kind.0));
             select(state, snapshot)
         }
 
@@ -284,7 +283,13 @@ mod tests {
                 },
                 ..Default::default()
             };
+            let scene = super::super::world_views::ScenarioContext {
+                calamities: Some(&world.shared.environment.calamities),
+                ..Default::default()
+            };
             world.shared.environment.calamities.replace_classes(vec![None, Some(class)]);
+            let live_class = scene.calamities.unwrap().class(crate::tech::calamity_class::ClassKey::Index(1));
+            assert_eq!(live_class.unwrap().handle, 9);
             world.shared.recording.clone()
         });
         let mut state = EeScenarioRunState::default();
