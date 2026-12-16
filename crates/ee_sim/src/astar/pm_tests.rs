@@ -9,6 +9,7 @@ use std::collections::HashMap;
 struct FakeMachine {
     #[allow(dead_code)]
     graph: bool,
+    graph_size: i32,
     runs: i64,
     steps: i64,
     rev_limit: i64,
@@ -816,6 +817,21 @@ fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
 }
 
 #[test]
+fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
+    use crate::astar::pm_host::PathUnits;
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let mut services = test_services(owner);
+    owner.update(|world| {
+        world.unit_ids.register(7, 0x1100);
+        assert!(world.unit_ids.unregister(7, 0x1100));
+    });
+    assert_eq!(services.held_unit(7), 0x1100);
+    assert_eq!(services.saved_path(Some(7), None).unit, 0);
+    owner.update(|world| assert!(!world.unit_ids.unregister(7, 0x1100)));
+    assert_eq!(services.held_unit(7), 0);
+}
+
+#[test]
 fn request_endpoints_resolve_the_current_map_before_clamping() {
     use crate::astar::pm_host::PathUnits;
     let owner: &dyn GameWorld = &TestOwner::default();
@@ -834,12 +850,19 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     let handle = owner.update(|world| world.install_map(map));
     assert_eq!(services.endpoints(0, tiles), Endpoints { map: handle, tiles });
     assert_eq!(services.endpoints(handle, tiles), Endpoints { map: handle, tiles });
-    let query = PathUnit::Request { unit: 0, tiles };
-    let bound = services.bindings(query, None);
-    assert_eq!((bound.map, bound.tiles, bound.player, bound.graph_size), (handle, tiles, 0, 1));
+    let origin = PathOrigin::Explicit { from: tiles[0], graph: true };
+    let bound = services.begin_unit_path(0, origin, tiles[1]).unwrap();
+    assert_eq!(bound.endpoints, Endpoints { map: handle, tiles });
+    assert!(matches!(bound.search, UnitSearch::Graph { player: 0, count: 1 }));
+    let tile = services.begin_unit_path(0, PathOrigin::Explicit { from: tiles[0], graph: false }, tiles[1]).unwrap();
+    assert_eq!(tile.endpoints, bound.endpoints);
+    assert!(matches!(tile.search, UnitSearch::Tile(request) if request.to == tiles[1] && request.history.is_none()));
     owner.update(|world| world.remove_map(handle));
-    let unbound = services.bindings(query, None);
-    assert_eq!((unbound.map, unbound.tiles), (0, tiles));
+    let unbound = services.begin_unit_path(0, origin, tiles[1]).unwrap();
+    assert_eq!(unbound.endpoints, Endpoints { map: 0, tiles });
+    let pending = services.begin_unit_path(0, PathOrigin::Pending, tiles[1]).unwrap();
+    assert_eq!(pending.endpoints.tiles, [(0, 0), tiles[1]]);
+    assert!(matches!(pending.search, UnitSearch::Tile(_)));
 }
 
 impl crate::astar::path_search::Bounded for Fake {
@@ -925,18 +948,16 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         (unit - UNIT) as u32
     }
-    fn bindings(&mut self, walker: PathUnit, graph: Option<&EePathSavedGraph>) -> PathBindings {
+    fn held_unit(&mut self, id: u32) -> u64 {
+        self.calls += 1;
+        unit(u64::from(id))
+    }
+    fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings {
         self.calls += 1;
         PathBindings {
-            unit: match walker {
-                PathUnit::None => 0,
-                PathUnit::Live(id) | PathUnit::Held(id) => unit(u64::from(id)),
-                PathUnit::Request { unit, .. } => unit,
-            },
+            unit: walker.map_or(0, |id| unit(u64::from(id))),
             map: 0x77,
             graph_size: 10,
-            player: 1,
-            tiles: if let PathUnit::Request { tiles, .. } = walker { tiles } else { [(0, 0); 2] },
             goal_unit: graph.filter(|s| s.goal[14] != -1).map_or(0, |s| unit(u64::from(s.goal[14] as u32))),
             endpoints_present: graph.is_some_and(|s| s.goal[15..=16] == [-1, -1]),
         }
@@ -1004,10 +1025,22 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         None
     }
-    fn pending_path(&mut self, unit: u64) -> (Tile, bool) {
-        self.calls += 1;
-        self.pending.push(unit);
-        ((0, 0), false)
+    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin, to: Tile) -> Option<UnitStart> {
+        let (from, graph) = match origin {
+            PathOrigin::Pending => {
+                self.calls += 1;
+                self.pending.push(unit);
+                ((0, 0), false)
+            }
+            PathOrigin::Explicit { from, graph } => (from, graph),
+        };
+        let endpoints = self.endpoints(0, [from, to]);
+        let search = if graph {
+            UnitSearch::Graph { player: 1, count: 10 }
+        } else {
+            UnitSearch::Tile(self.prepare_tile_request(unit, to, GraphAttempt::Skipped)?)
+        };
+        Some(UnitStart { from, endpoints, search })
     }
     fn path_done(&mut self, unit: u64) -> crate::astar::pm_host::PathPosition {
         self.unit_ops += 1;
@@ -1073,9 +1106,10 @@ impl crate::astar::path_search::TileMachines for Fake {
     }
 }
 impl crate::astar::graph_search::GraphMachines for Fake {
-    fn new_graph(&mut self, kind: i32, _: i32) -> u64 {
+    fn new_graph(&mut self, kind: i32, count: i32) -> u64 {
         self.calls += 1;
         let h = self.machine(true);
+        self.machines.get_mut(&h).unwrap().graph_size = count;
         self.machines.get_mut(&h).unwrap().kind = kind.into();
         h
     }
@@ -1085,7 +1119,7 @@ impl crate::astar::graph_search::GraphMachines for Fake {
     }
     fn reuse_graph(&mut self, h: u64, spec: GraphSpec) -> bool {
         self.calls += 1;
-        if spec.count != 10 {
+        if spec.count != self.machines[&h].graph_size {
             return false;
         }
         self.machines.get_mut(&h).unwrap().kind = spec.kind.into();

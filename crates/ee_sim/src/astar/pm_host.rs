@@ -13,6 +13,7 @@ use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
 use crate::astar::world_view::RegisteredManager;
 use crate::units::rec;
+use crate::units::step::{StepUnit, UnitStep};
 use crate::world::UnitView;
 
 /// `kMovementSea`
@@ -211,7 +212,7 @@ pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
 
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
 fn unit_id(owner: &dyn crate::world::game_hooks::GameWorld, h: u64, retain: bool) -> u32 {
-    let (id, missing) = crate::units::step::UnitStep::for_owner(owner, h, |step| {
+    let (id, missing) = UnitStep::for_owner(owner, h, |step| {
         let id = if step.key.is_some() { step.id } else { EE_PATH_NO_UNIT };
         let missing = MissingUnit::record(step.world, (id == EE_PATH_NO_UNIT).then_some(h));
         #[cfg(not(test))]
@@ -303,7 +304,7 @@ impl GraphWorld for PathServices<'_> {
         reference(self.owner, unit, add)
     }
     fn bind_target(&mut self, unit: u64, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| {
+        UnitStep::for_owner(self.owner, unit, |step| {
             let ends = graph_ends(step.world, tiles);
             #[cfg(not(test))]
             if unit != 0 {
@@ -408,48 +409,73 @@ pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) ->
     path_revs(tile_distance(from, to) as i32, amphibious, same)
 }
 
+fn complex_handle(world: &crate::World, handle: u64) -> u64 {
+    UnitView::from_world_handle(world, handle).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
+}
+
+pub(super) fn saved_unit(world: &crate::World, id: u32) -> u64 {
+    complex_handle(world, crate::units::uu_cases::world_unit_in(world, id))
+}
+
 impl PathBindings {
-    pub(super) fn read(world: &crate::World, walker: PathUnit, graph: Option<&EePathSavedGraph>) -> Self {
-        let live = |id| {
-            let h = crate::units::uu_cases::world_unit_in(world, id);
-            UnitView::from_world_handle(world, h).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
-        };
-        let unit = match walker {
-            PathUnit::None => 0,
-            PathUnit::Live(id) => live(id),
-            PathUnit::Held(id) => resolve(world, id),
-            PathUnit::Request { unit, tiles } => {
-                let player = UnitView::from_world_handle(world, unit)
-                    .and_then(|u| u.player_in(world))
-                    .map_or(0, |p| p.id() as i32);
-                let endpoints = world.map().map_or(Endpoints { map: 0, tiles }, |map| Endpoints::on_map(map, tiles));
-                return Self {
-                    unit,
-                    player,
-                    map: endpoints.map,
-                    tiles: endpoints.tiles,
-                    graph_size: (sub_sectors_in(world).len() + 1) as i32,
-                    ..Default::default()
-                };
-            }
-        };
+    fn restore(world: &crate::World, walker: u64, graph: Option<&EePathSavedGraph>) -> Self {
+        let unit = complex_handle(world, walker);
         let mut result = Self { unit, ..Default::default() };
-        if graph.is_none() && !matches!(walker, PathUnit::None) {
-            if matches!(walker, PathUnit::Live(_)) && unit != 0 {
-                result.map = world.map().map_or(0, |m| m.as_handle());
-            }
-            return result;
-        }
-        let table = sub_sectors_in(world);
-        result.graph_size = (table.len() + 1) as i32;
         if let Some(saved) = graph {
+            let table = sub_sectors_in(world);
+            result.graph_size = (table.len() + 1) as i32;
             if saved.goal[14] != -1 {
-                result.goal_unit = live(saved.goal[14] as u32);
+                result.goal_unit = saved_unit(world, saved.goal[14] as u32);
             }
             result.endpoints_present =
                 saved.goal[15..=16].iter().all(|&id| id == -1 || table.get(id as usize).is_some_and(|&h| h != 0));
+        } else if unit != 0 {
+            result.map = world.map().map_or(0, |m| m.as_handle());
         }
         result
+    }
+}
+
+impl TileRequest {
+    fn for_step(step: UnitStep<'_>, to: Tile, graph: GraphAttempt) -> Option<(Self, MissingUnit)> {
+        let request = Self::prepare(step.world, step.key, to, graph)?;
+        let missing = MissingUnit::record(
+            step.world,
+            matches!(request.history, Some((EE_PATH_NO_UNIT, _))).then_some(step.handle),
+        );
+        Some((request, missing))
+    }
+}
+
+impl UnitStart {
+    /// Sample endpoints and the unit's search policy together. Only a graph
+    /// callback can intervene before charging the tile request to the unit.
+    fn prepare(step: UnitStep<'_>, origin: PathOrigin, to: Tile) -> Option<(Self, MissingUnit)> {
+        let (from, graph) = match origin {
+            PathOrigin::Explicit { from, graph } => (from, graph),
+            PathOrigin::Pending => step
+                .key
+                .and_then(|id| PathRoute::for_unit(step.world, id))
+                .map_or_else(Default::default, |r| (r.from, r.has_goal && r.auto.is_none())),
+        };
+        if from.0 == -10000 || from.1 == -10000 {
+            return None;
+        }
+        let tiles = [from, to];
+        let endpoints = step.world.map().map_or(Endpoints { map: 0, tiles }, |map| Endpoints::on_map(map, tiles));
+        let (search, missing) = if graph {
+            let player = step
+                .key
+                .and_then(|id| UnitView::from_world_id(step.world, id))
+                .and_then(|u| u.player_in(step.world))
+                .map_or(0, |p| p.id() as i32);
+            let count = (sub_sectors_in(step.world).len() + 1) as i32;
+            (UnitSearch::Graph { player, count }, MissingUnit::default())
+        } else {
+            let (request, missing) = TileRequest::for_step(step, endpoints.tiles[1], GraphAttempt::Skipped)?;
+            (UnitSearch::Tile(request), missing)
+        };
+        Some((Self { from, endpoints, search }, missing))
     }
 }
 
@@ -457,7 +483,8 @@ impl PathBindings {
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
     fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32;
-    fn bindings(&mut self, unit: PathUnit, graph: Option<&EePathSavedGraph>) -> PathBindings;
+    fn held_unit(&mut self, id: u32) -> u64;
+    fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings;
     fn unit_reference(&mut self, unit: u64, add: bool);
     fn rebuild_regions(&mut self) -> bool;
     fn current_map(&mut self) -> u64;
@@ -470,7 +497,7 @@ pub trait PathUnits {
     fn take_path(&mut self, unit: u64, points: &[EePathPoint], flag: bool);
     fn snap_path(&mut self, unit: u64, taken: bool);
     fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)>;
-    fn pending_path(&mut self, unit: u64) -> (Tile, bool);
+    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin, to: Tile) -> Option<UnitStart>;
     /// Complete the path and sample the waypoints for a possible detour.
     fn path_done(&mut self, unit: u64) -> PathPosition;
 }
@@ -478,8 +505,12 @@ impl PathUnits for PathServices<'_> {
     fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32 {
         unit_id(self.owner, unit, retain)
     }
-    fn bindings(&mut self, unit: PathUnit, graph: Option<&EePathSavedGraph>) -> PathBindings {
-        self.owner.inspect(|world| PathBindings::read(world, unit, graph))
+    fn held_unit(&mut self, id: u32) -> u64 {
+        UnitStep::for_owner(self.owner, StepUnit::Held(id), |step| step.handle)
+    }
+    fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings {
+        let walker = walker.map_or(StepUnit::Handle(0), StepUnit::Saved);
+        UnitStep::for_owner(self.owner, walker, |step| PathBindings::restore(step.world, step.handle, graph))
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
@@ -503,12 +534,7 @@ impl PathUnits for PathServices<'_> {
         rec::with_unit_in(self.owner, unit, |u| PathPosition::read(u, points)).unwrap_or_default()
     }
     fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest> {
-        let (request, missing) = crate::units::step::UnitStep::for_owner(self.owner, unit, |step| {
-            let request = TileRequest::prepare(step.world, step.key, to, graph)?;
-            let missing =
-                MissingUnit::record(step.world, matches!(request.history, Some((EE_PATH_NO_UNIT, _))).then_some(unit));
-            Some((request, missing))
-        })?;
+        let (request, missing) = UnitStep::for_owner(self.owner, unit, |step| TileRequest::for_step(step, to, graph))?;
         missing.emit();
         Some(request)
     }
@@ -544,20 +570,22 @@ impl PathUnits for PathServices<'_> {
         }
     }
     fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)> {
-        let route = rec::with_world_unit_in(self.owner, unit, PathRoute::read)??;
+        let route = rec::with_world_unit_in(self.owner, unit, |w, id, _| PathRoute::for_unit(w, id))??;
         let at = route.auto.filter(|_| route.on_tile)?;
         let to = (ee_base::math::um::floor(at[0]), ee_base::math::um::floor(at[1]));
         self.drop_path(unit);
         Some((route.from, to))
     }
-    fn pending_path(&mut self, unit: u64) -> (Tile, bool) {
-        self.drop_path(unit);
-        rec::with_world_unit_in(self.owner, unit, PathRoute::read)
-            .flatten()
-            .map_or_else(Default::default, |r| (r.from, r.has_goal && r.auto.is_none()))
+    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin, to: Tile) -> Option<UnitStart> {
+        if matches!(origin, PathOrigin::Pending) {
+            self.drop_path(unit);
+        }
+        let (start, missing) = UnitStep::for_owner(self.owner, unit, |step| UnitStart::prepare(step, origin, to))?;
+        missing.emit();
+        Some(start)
     }
     fn path_done(&mut self, unit: u64) -> PathPosition {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| {
+        UnitStep::for_owner(self.owner, unit, |step| {
             let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else {
                 return PathPosition::default();
             };
@@ -573,7 +601,7 @@ struct PathRoute {
     has_goal: bool,
 }
 impl PathRoute {
-    fn read(w: &crate::World, id: crate::ids::UnitId, _: &crate::world::Unit) -> Option<Self> {
+    fn for_unit(w: &crate::World, id: crate::ids::UnitId) -> Option<Self> {
         let u = UnitView::from_world_id(w, id)?;
         let (x, y) = u.tile_xy();
         Some(Self {
@@ -699,12 +727,12 @@ mod tests {
         assert_eq!(graph_ends(&crate::World::new(), tiles).map(|e| e.handle), [0, 0]);
         let mut saved = EePathSavedGraph::default();
         saved.goal[14..=16].copy_from_slice(&[-1, 1, -1]);
-        let bindings = PathBindings::read(&world, PathUnit::None, Some(&saved));
+        let bindings = PathBindings::restore(&world, 0, Some(&saved));
         assert_eq!(bindings.graph_size, 3);
         assert!(bindings.endpoints_present);
         for id in [0, 2, -2] {
             saved.goal[16] = id;
-            assert!(!PathBindings::read(&world, PathUnit::None, Some(&saved)).endpoints_present);
+            assert!(!PathBindings::restore(&world, 0, Some(&saved)).endpoints_present);
         }
     }
 
@@ -735,8 +763,7 @@ mod tests {
         assert_eq!(resolve(&a, 7), 0x1100);
         assert_eq!(resolve(&b, 7), 0x2200);
         assert!(a.unit_ids.unregister(7, 0x1100));
-        assert_eq!(PathBindings::read(&a, PathUnit::Held(7), None).unit, 0x1100);
-        assert_eq!(PathBindings::read(&a, PathUnit::Live(7), None).unit, 0);
+        assert_eq!(saved_unit(&a, 7), 0);
         assert_eq!(resolve(&a, 7), 0x1100);
         assert_eq!(resolve(&b, 7), 0x2200);
         assert!(!a.unit_ids.unregister(7, 0x1100));
