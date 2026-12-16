@@ -715,10 +715,10 @@ pub fn msg_start_loading(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) 
 
 /// The improvement queued for the unit's type if its owner can buy it; otherwise the local owner hears an error
 /// click and sees the reason in the chat log.
-fn improve_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+fn improve_unit(world_owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let mut text = new_str();
     let Some(key) = UnitKey::message(get_i32(m, 1) as u32) else { return };
-    if let Some((owner, ty)) = super::records::read_unit_in(owner, key, |world, unit| {
+    if let Some((owner, ty)) = super::records::read_unit_in(world_owner, key, |world, unit| {
         if unit.unit.mHitPoints <= 0 {
             return None;
         }
@@ -728,7 +728,7 @@ fn improve_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
         let kind = get_i32(m, 2);
         if md::player_refs(owner).is_some_and(|refs| refs.economy(|e| e.can_buy(ty, kind, Some(text.output())))) {
             if let Some(refs) = md::player_refs(owner) {
-                refs.economy(|e| e.queue(ty, kind as u32, false, false));
+                refs.economy(|e| e.queue(world_owner, ty, kind as u32, false));
             }
         } else {
             if owner == current() {

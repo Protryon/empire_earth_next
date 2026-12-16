@@ -91,7 +91,7 @@ impl PlayerHost for World {
     fn queued_cost(&mut self, t: u32, i: i32) -> i32 {
         self.upgrade(t.into()).map_or(0, |u| u.2[i as usize])
     }
-    fn pay_upgrade(&mut self, t: u32, i: i32) {
+    fn pay_upgrade(&mut self, _: &dyn crate::world::game_hooks::GameWorld, t: u32, i: i32) {
         self.log.push(format!("pay improvement {t} {i}"));
     }
     fn improvement_time(&mut self, _: u32, second: bool) -> i32 {
@@ -367,8 +367,15 @@ fn the_level_counts_the_queue_and_can_buy_counts_its_points_and_cost() {
 fn queue_pays_unless_paid_and_remove_refunds_and_stops_the_running_one() {
     let mut r = improving();
     r.caps([0, 0, 1000, 0, 0, 0, 0]);
-    r.p(|p| p.queue_improvement(40, 3, false, false));
-    r.p(|p| p.queue_improvement(40, 4, true, true));
+    r.p(|p| {
+        p.queue_improvement(
+            40,
+            3,
+            false,
+            Some(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()))),
+        )
+    });
+    r.p(|p| p.queue_improvement(40, 4, true, None));
     assert_eq!(r.fields.mQueued.map[&40].1, vec![4, 3]);
     assert_eq!(r.w.log.iter().filter(|l| l.starts_with("pay improvement")).count(), 1);
     r.fields.mQueued.map.get_mut(&40).unwrap().0 = 5.0;

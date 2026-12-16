@@ -331,10 +331,11 @@ pub fn units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
 
 /// `PayImprovement(class, improvement)`.
 #[cfg(not(test))]
-pub fn pay_improvement(p: u64, class: u64, improvement: i32) {
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_pay_improvement(p, class, improvement),
-        _ => own_pay_improvement(p, class, improvement),
+pub fn pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, class: u64, improvement: i32) {
+    if computer_in(owner, p) {
+        cp::pay_improvement_in(owner, p, class, improvement);
+    } else {
+        own_pay_improvement(p, class, improvement);
     }
 }
 

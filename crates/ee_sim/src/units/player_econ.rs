@@ -159,10 +159,10 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let s = Decision::new(self.e);
         s.finish(Trace::Advance, &[ty as i32], self.p.advance(ty))
     }
-    pub fn queue(self, ty: u32, index: u32, front: bool, paid: bool) {
+    pub fn queue(self, owner: &dyn crate::world::game_hooks::GameWorld, ty: u32, index: u32, front: bool) {
         let s = Decision::new(self.e);
-        self.p.queue_improvement(ty, index, front, paid);
-        s.finish(Trace::Queue, &[ty as i32, index as i32, front as i32, paid as i32], 0);
+        self.p.queue_improvement(ty, index, front, Some(owner));
+        s.finish(Trace::Queue, &[ty as i32, index as i32, front as i32, 0], 0);
     }
     pub fn remove_queued(self, ty: u32, index: i32, not_running: bool) {
         let s = Decision::new(self.e);

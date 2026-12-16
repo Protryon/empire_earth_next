@@ -784,8 +784,8 @@ pub fn set_active_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `class` is 0 or a live class.
-pub fn ee_cp_pl_pay_improvement(player: u64, class: u64, improvement: i32) {
-    let cp = Cp::of(player);
+pub fn pay_improvement_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64, improvement: i32) {
+    let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::PAY_IMPROVEMENT);
     let unit_type = with_class_view(class, |c| c.unit_type() as i32).unwrap_or(-1);
     s.i(unit_type as i64).i(improvement as i64);

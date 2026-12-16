@@ -316,12 +316,15 @@ pub trait PlayerHost {
             entry.mLongValue as i32
         }
     }
-    fn pay_upgrade(&mut self, t: u32, index: i32) {
+    fn pay_upgrade(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, t: u32, index: i32) {
         let class = self.class(t.into()).map_or(0, |c| c.handle);
         #[cfg(not(test))]
-        super::player_kind::pay_improvement(self.live().player as u64, class, index);
+        super::player_kind::pay_improvement(owner, self.live().player as u64, class, index);
         #[cfg(test)]
-        panic!("unexpected payment {class} {index}");
+        {
+            let _ = owner;
+            panic!("unexpected payment {class} {index}");
+        }
     }
     fn produce(&mut self, source: u64, made: usize) -> bool {
         let Some((class, complex, unit)) = self.live().read(super::player_upgrades::Production { source, made }) else {
@@ -943,12 +946,18 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `QueueImprovement`: when it can be bought, paid (unless already) and queued at the back or the front.
-    pub fn queue_improvement(&mut self, unit_type: u32, improvement: u32, front: bool, paid: bool) {
+    pub fn queue_improvement(
+        &mut self,
+        unit_type: u32,
+        improvement: u32,
+        front: bool,
+        charge: Option<&dyn crate::world::game_hooks::GameWorld>,
+    ) {
         if self.h.class(unit_type as i64).is_none() || !self.can_buy(unit_type, improvement as i32, &mut None) {
             return;
         }
-        if !paid {
-            self.h.pay_upgrade(unit_type, improvement as i32);
+        if let Some(owner) = charge {
+            self.h.pay_upgrade(owner, unit_type, improvement as i32);
         }
         self.queued_mut(|q| {
             let list = &mut q.entry(unit_type).1;
@@ -1015,7 +1024,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 continue;
             };
             for improvement in list {
-                self.queue_improvement(key, improvement, false, true);
+                self.queue_improvement(key, improvement, false, None);
             }
             self.queued_mut(|q| {
                 if q.map.get(&key).is_some_and(|e| e.1.is_empty()) {
