@@ -35,6 +35,15 @@ fn replace(h: &mut Mock, r: crate::units::uu_body::Replacement) -> u64 {
     r.unit + if r.class == 42 { 10 } else { 20 }
 }
 impl GateConstruction for Mock {
+    fn created(&mut self, _: u64, _: u64) {
+        self.events.push("building")
+    }
+    fn close_head(&mut self, _: u64, _: u64) {
+        self.events.push("close")
+    }
+    fn complete_space(&mut self, _: u64) {
+        self.events.push("space")
+    }
     fn post(&mut self, p: u64) -> [f32; 3] {
         [p as f32, 0., 0.]
     }
@@ -146,15 +155,6 @@ impl GateHost for Mock {
         if u == 2 {
             out.extend([[1, 2], [3, 2], [1, 2], [0, 1]])
         }
-    }
-    fn created(&mut self, _: u64, _: u64) {
-        self.events.push("building")
-    }
-    fn close_head(&mut self, _: u64, _: u64) {
-        self.events.push("close")
-    }
-    fn complete_space(&mut self, _: u64) {
-        self.events.push("space")
     }
     fn sinking(&mut self, _: u64) -> bool {
         false

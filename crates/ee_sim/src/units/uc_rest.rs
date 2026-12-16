@@ -727,9 +727,12 @@ pub mod game {
         }
     }
 
-    impl UcRestRust for Game {
+    impl<R: crate::units::eu_more::UnitRecords> UcRestRust for crate::units::uc_body::game::ClassGame<R> {
         fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
-            crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z)
+            match self.session_owner() {
+                Some(owner) => crate::units::ucn_noted::ee_units_ucn_height_at_in(owner, class, unit, x, y, z),
+                None => crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z),
+            }
         }
         fn elevation_site(
             &mut self,
@@ -737,11 +740,9 @@ pub mod game {
             unit: u64,
             target: u64,
         ) -> (ElevationSite, FormulaTrace) {
-            crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| {
-                    (ElevationSite::read(world, class, handle, target), FormulaTrace::for_session(&world.shared))
-                })
-                .unwrap_or_default()
+            self.records.records(|world| {
+                (ElevationSite::read(world, class, unit, target), FormulaTrace::for_session(&world.shared))
+            })
         }
         fn elevation_launcher(&mut self, _: u64, category: u32) -> bool {
             crate::tech::civ::rules().combat.elevation_launchers.contains(&(category as i32))
@@ -758,12 +759,13 @@ pub mod game {
             trace.elevation(input)
         }
         fn sound_height(&mut self, unit: u64) -> f32 {
-            crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.tile()?.height()))
+            self.records
+                .records(|world| Some(crate::world::UnitView::from_world_handle(world, unit)?.tile_in(world)?.height()))
                 .unwrap_or_default()
         }
         fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
             use crate::units::cu_records::RecordQuery;
-            SoundSource.live(unit)
+            self.records.records(|world| SoundSource.resolve(world, unit))
         }
         fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::compute_sound(volume, point)
@@ -773,11 +775,12 @@ pub mod game {
         }
 
         fn sight_range(&mut self, unit: u64) -> f32 {
-            crate::world::RecordRead::scope(|t| {
-                let u = crate::units::rec::unit_view(t, unit)?;
-                Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight())
-            })
-            .unwrap_or_default()
+            self.records
+                .records(|world| {
+                    let u = crate::world::UnitView::from_world_handle(world, unit)?;
+                    Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight())
+                })
+                .unwrap_or_default()
         }
         fn gathering_storage(&mut self, goal: u64) -> u64 {
             crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64
@@ -789,18 +792,32 @@ pub mod game {
             crate::units::uu_fill::game::ee_units_lf_can_heal(unit, other) != 0
         }
         fn target_reachable(&mut self, unit: u64, other: u64) -> bool {
-            crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), unit, other, false)
+            crate::units::cu_small::reach(
+                &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+                unit,
+                other,
+                false,
+            )
         }
         fn target_continent(&mut self, target: u64) -> u64 {
-            crate::units::host_fwd::cm().unit_continent_at(target)
+            self.records.records(|world| {
+                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
+                crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .expect("registered continent manager")
+                    .continent_at_in(world, crate::astar::continent_grid::EePoint { x, y })
+            })
         }
         fn tile_continent(&mut self, [x, y]: [i32; 2]) -> u64 {
-            use crate::units::uu::UuHost;
-            crate::units::uu_host::Game.continent_at(x, y)
+            self.records.records(|world| {
+                crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
+            })
         }
         fn land_continent(&mut self, continent: u64) -> bool {
-            (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
-                .inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category))
+            self.records
+                .records(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category))
                 .unwrap_or(0)
                 == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
         }
@@ -822,7 +839,8 @@ pub mod game {
         fn volcano_site(&mut self, unit: u64) -> VolcanoSite {
             use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
             let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-            query.inspect_target(|target| {
+            self.records.records(|world| {
+                let target = query.resolve(world);
                 let shared = &target.world.shared;
                 let site = target.view().and_then(|view| {
                     let class = shared.environment.calamities.class(ClassKey::Index(kind::VOLCANO as u32))?;
@@ -832,9 +850,12 @@ pub mod game {
             })
         }
         fn volcano_tile_height(&mut self, [x, y]: [i32; 2]) -> Option<f32> {
-            crate::units::rec::MapSource::Active(0)
-                .read(|_, m| m.tile(i64::from(x as u32), i64::from(y as u32)).map(|t| t.height()))
-                .flatten()
+            self.records.records(|world| {
+                crate::units::rec::MapSource::Active(0)
+                    .select(world)?
+                    .tile(i64::from(x as u32), i64::from(y as u32))
+                    .map(|t| t.height())
+            })
         }
 
         fn set_upgrade_media(
@@ -847,7 +868,10 @@ pub mod game {
         }
 
         fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
-            crate::units::uu_ffi::units_near(center, radius)
+            match self.session_owner() {
+                Some(owner) => crate::units::uu_ffi::units_near_in(owner, center, radius),
+                None => crate::units::uu_ffi::units_near(center, radius),
+            }
         }
         fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
             crate::units::uu_host::surrounding_tiles_of(class, unit, 1)
@@ -857,8 +881,8 @@ pub mod game {
         }
     }
 
-    pub(crate) fn erupt_volcano(class: u64, unit: u64) -> bool {
-        super::erupt_volcano(&mut Game::default(), class, unit)
+    pub(crate) fn erupt_volcano(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
+        super::erupt_volcano(&mut Game::for_owner(owner), class, unit)
     }
     pub fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
         super::distance_3d(&mut Game::default(), unit, point)

@@ -301,7 +301,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::ucn_noted::ee_units_ucn_select_to_release(class, unit)
     }
     fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::uc_rest::game::erupt_volcano(class, unit)
+        crate::units::uc_rest::game::erupt_volcano(self.owner, class, unit)
     }
     fn has_sunk(&mut self, unit: u64, class: u64) -> bool {
         crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit)

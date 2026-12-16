@@ -326,7 +326,7 @@ impl Shot<'_> {
         crate::units::pm::step_of_class_in(self.owner, self.class, self.unit);
     }
     pub(super) fn orbitals(&self) {
-        crate::units::uc_rest::update_orbitals(&mut uc_body::game::Game::default(), self.unit);
+        crate::units::uc_rest::update_orbitals(&mut uc_body::game::Game::for_owner(self.owner), self.unit);
     }
     pub(super) fn effects(&self) {
         crate::units::uck_kinds::game::update_effects(self.owner, self.class, self.unit);

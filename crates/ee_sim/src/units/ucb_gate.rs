@@ -49,6 +49,9 @@ impl WallFacing {
 }
 
 pub trait GateConstruction: GateHost {
+    fn created(&mut self, class: u64, unit: u64);
+    fn close_head(&mut self, class: u64, unit: u64);
+    fn complete_space(&mut self, unit: u64);
     fn post(&mut self, piece: u64) -> [f32; 3];
     fn height(&mut self, x: f32, y: f32) -> f32;
     fn place_post(&mut self, piece: u64, point: [f32; 3]);
@@ -79,9 +82,6 @@ pub trait GateHost {
     fn previous(&mut self, unit: u64) -> u64;
     fn next(&mut self, unit: u64) -> u64;
     fn append_part(&mut self, class: u64, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>);
-    fn created(&mut self, class: u64, unit: u64);
-    fn close_head(&mut self, class: u64, unit: u64);
-    fn complete_space(&mut self, unit: u64);
     fn sinking(&mut self, unit: u64) -> bool;
     fn waypoint(&mut self, unit: u64) -> [f32; 3];
 
@@ -309,7 +309,7 @@ pub fn gate_surrounding<H: GateHost + ?Sized>(
 }
 
 /// `GateUnitCreated(unit)`: a building's set-up; the chain's first piece starts closed.
-pub fn gate_unit_created<H: GateHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn gate_unit_created<H: GateConstruction + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.created(class, unit);
     if h.previous(unit) == 0 && h.next(unit) != 0 {
         h.close_head(class, unit);
@@ -317,7 +317,7 @@ pub fn gate_unit_created<H: GateHost + ?Sized>(h: &mut H, class: u64, unit: u64)
 }
 
 /// `SpaceBuildingUnitCreated(unit)`: a building's set-up, already built.
-pub fn space_unit_created<H: GateHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn space_unit_created<H: GateConstruction + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.created(class, unit);
     h.complete_space(unit);
 }
@@ -446,6 +446,16 @@ pub mod game {
     }
 
     impl GateConstruction for OwnedGate<'_> {
+        fn created(&mut self, class: u64, unit: u64) {
+            ucb_release::unit_created(&mut crate::units::uc_body::game::Game::for_owner(self.0), class, unit)
+        }
+        fn close_head(&mut self, class: u64, unit: u64) {
+            cu_body::start_action(&mut Game::for_owner(self.0), unit, i64::from(ACTION_CLOSED));
+            uck_kinds::game::action_for_owner(self.0, class, unit);
+        }
+        fn complete_space(&mut self, unit: u64) {
+            cu_body::game::complete_space(Some(self.0), unit);
+        }
         fn post(&mut self, piece: u64) -> [f32; 3] {
             unit_geom::position_of_for(self.0, rec::UnitKey::ComplexOf(piece))
         }
@@ -619,19 +629,6 @@ pub mod game {
             if !uck_dispatch::game::part_left_out(class, unit) {
                 uc_rest::game::collect_surrounding((class, unit), corners.into(), true, out);
             }
-        }
-        fn created(&mut self, class: u64, unit: u64) {
-            ucb_release::unit_created(&mut crate::units::uc_body::game::Game::default(), class, unit)
-        }
-        fn close_head(&mut self, class: u64, unit: u64) {
-            cu_body::start_action(&mut Game::default(), unit, i64::from(ACTION_CLOSED));
-            match self.world_owner() {
-                Some(owner) => uck_kinds::game::action_for_owner(owner, class, unit),
-                None => uck_kinds::game::action_changed(class, unit),
-            }
-        }
-        fn complete_space(&mut self, unit: u64) {
-            cu_body::game::complete_space(unit);
         }
         fn sinking(&mut self, unit: u64) -> bool {
             self.inspect_unit(unit, |_, u| u.complex_fields().mCollisionState == 8).unwrap_or(false)
