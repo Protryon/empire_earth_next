@@ -1491,85 +1491,159 @@ pub mod game {
         upgrade_media,
     };
 
-    /// Register before group creation. The original named constructor
-    /// binds the technology tree to the player only after Reset.
-    pub fn construct(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        player: Box<crate::world::Player>,
+    use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
+    use std::ops::ControlFlow::{self, Break, Continue};
+
+    enum ResetPhase {
+        Register(Box<crate::world::Player>),
+        Records(u64),
+        Trade(u64),
+        Effects(u64, PlayerEffects),
+    }
+
+    enum ResetCallback {
+        Groups(u64),
+        Clear(u64, player_events::PendingClear),
+        Load(u64, PlayerEffects, u64),
+    }
+
+    /// Registration precedes group creation. Named players bind the database
+    /// tree only after the final effect has been installed.
+    pub struct Construction {
+        phase: ResetPhase,
         kind: NewKind,
         named: bool,
-    ) -> u64 {
-        let mut phase = ResetPhase::Register(player);
-        let mut warnings = crate::ai::personality::Warnings::default();
-        loop {
-            phase = match owner.update(|world| phase.advance(world, kind, named, &mut warnings)) {
-                Break(player) => {
-                    warnings.report();
-                    return player;
+    }
+
+    pub struct ConstructionPause {
+        callback: ResetCallback,
+        kind: NewKind,
+        named: bool,
+    }
+
+    pub struct Constructed {
+        player: u64,
+        warnings: crate::ai::personality::Warnings,
+    }
+
+    impl Constructed {
+        pub fn report(self) -> u64 {
+            self.warnings.report();
+            self.player
+        }
+    }
+
+    impl Construction {
+        pub fn new(player: Box<crate::world::Player>, kind: NewKind, named: bool) -> Self {
+            Self { phase: ResetPhase::Register(player), kind, named }
+        }
+
+        pub fn advance(self, world: &mut crate::World) -> ControlFlow<Constructed, ConstructionPause> {
+            let Self { phase, kind, named } = self;
+            let pause = |callback| Continue(ConstructionPause { callback, kind, named });
+            let (player, mut effects) = match phase {
+                ResetPhase::Register(player) => {
+                    let handle = RegisterPlayer(player).install(world);
+                    go::ResetGroups(handle).apply_in(world);
+                    return pause(ResetCallback::Groups(handle));
                 }
-                Continue(ResetCallback::Groups(player)) => {
+                ResetPhase::Records(player) => {
+                    if let Some(clear) = reset_records(world, player) {
+                        return pause(ResetCallback::Clear(player, clear));
+                    }
+                    (player, PlayerEffects::begin(world, player))
+                }
+                ResetPhase::Trade(player) => (player, PlayerEffects::begin(world, player)),
+                ResetPhase::Effects(player, effects) => (player, effects),
+            };
+            if let Some(media) = effects.advance(world, player) {
+                return pause(ResetCallback::Load(player, effects, media));
+            }
+            FinishReset { handle: player, target: ResetTarget::Controller(kind), bind_tree: named }.finish(world);
+            let mut warnings = crate::ai::personality::Warnings::default();
+            if kind == NewKind::Computer {
+                crate::cp::player_game::construct_in(world, player, &mut warnings);
+            }
+            Break(Constructed { player, warnings })
+        }
+    }
+
+    impl ConstructionPause {
+        pub fn resume(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Construction {
+            let phase = match self.callback {
+                ResetCallback::Groups(player) => {
                     clear_reset_groups(&mut GameGroups::for_owner(owner), player);
                     ResetPhase::Records(player)
                 }
-                Continue(ResetCallback::Clear(player, clear)) => {
+                ResetCallback::Clear(player, clear) => {
                     clear.run(owner, player);
                     ResetPhase::Trade(player)
                 }
-                Continue(ResetCallback::Load(player, effects, media)) => {
+                ResetCallback::Load(player, effects, media) => {
                     effects.assets.object_media(owner, media as usize, true);
                     ResetPhase::Effects(player, effects)
                 }
-            }
+            };
+            Construction { phase, kind: self.kind, named: self.named }
         }
     }
 
-    /// Lua finalizers and gameplay resource releases run while the player
-    /// is registered. Queue the alert close only after detaching the player.
-    pub fn destroy(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Option<Box<crate::world::Player>> {
-        retire(owner, p, crate::ai::units_state::Retirement::Destroy)
+    enum Phase {
+        Scripts(Scripts),
+        Resources(RetireAssets, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+        Detach,
     }
 
-    /// Lua close and unit releases may re-enter the live roster. Reset
-    /// stops after script cleanup, while destruction also releases resources
-    /// before the final detach and alert shutdown.
-    pub(crate) fn retire(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        p: u64,
-        reason: crate::ai::units_state::Retirement,
-    ) -> Option<Box<crate::world::Player>> {
-        use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
-        type Assets = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
-        enum Phase {
-            Scripts(Scripts),
-            Resources(RetireAssets, Assets),
-            Detach,
+    enum Callback {
+        Script(Pause),
+        Released(Box<crate::ai::units_state::Released>),
+        Asset(ReleaseAsset),
+        Areas,
+    }
+
+    /// Keep the allocation registered until the script and all gameplay
+    /// resources are released. A script reset never detaches the player.
+    pub struct PlayerRetirement {
+        player: u64,
+        reason: Retirement,
+        phase: Phase,
+    }
+
+    pub struct RetirementPause {
+        cursor: PlayerRetirement,
+        callback: Callback,
+    }
+
+    impl PlayerRetirement {
+        pub fn reset_scripts(player: u64) -> Self {
+            Self { player, reason: Retirement::Reset, phase: Phase::Scripts(Scripts::Detach(Retirement::Reset)) }
         }
-        enum Callback {
-            Script(Pause),
-            Released(Box<crate::ai::units_state::Released>),
-            Asset(ReleaseAsset),
-            Areas,
+        pub fn destroy(player: u64) -> Self {
+            Self { player, reason: Retirement::Destroy, phase: Phase::Scripts(Scripts::Delete) }
         }
-        let mut phase = Phase::Scripts(match reason {
-            Retirement::Reset => Scripts::Detach(reason),
-            Retirement::Destroy => Scripts::Delete,
-        });
-        loop {
-            let next = owner.update(|world| match &mut phase {
-                Phase::Scripts(scripts) => match scripts.advance(world, crate::ai::CpHandle(p)) {
-                    None => Break(None),
-                    Some(Continue(pause)) => Continue(Callback::Script(pause)),
-                    Some(Break(released)) => Continue(Callback::Released(Box::new(released))),
+        pub fn advance(
+            mut self,
+            world: &mut crate::World,
+        ) -> ControlFlow<Option<Box<crate::world::Player>>, RetirementPause> {
+            let callback = match &mut self.phase {
+                Phase::Scripts(scripts) => match scripts.advance(world, crate::ai::CpHandle(self.player)) {
+                    None => return Break(None),
+                    Some(Continue(pause)) => Callback::Script(pause),
+                    Some(Break(released)) => Callback::Released(Box::new(released)),
                 },
                 Phase::Resources(cursor, _) => {
-                    Continue(cursor.advance(world, p).map_or(Callback::Areas, Callback::Asset))
+                    cursor.advance(world, self.player).map_or(Callback::Areas, Callback::Asset)
                 }
-                Phase::Detach => Break(RetirePlayer(p).detach(world)),
-            });
-            let callback = match next {
-                Break(player) => return player,
-                Continue(callback) => callback,
+                Phase::Detach => return Break(RetirePlayer(self.player).detach(world)),
             };
+            Continue(RetirementPause { cursor: self, callback })
+        }
+    }
+
+    impl RetirementPause {
+        pub fn resume(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<PlayerRetirement> {
+            let Self { mut cursor, callback } = self;
+            let p = cursor.player;
             match callback {
                 Callback::Script(Pause::ReleaseUnit(unit)) => {
                     crate::units::cu_fwd_view::release_unit_ref_in(owner, unit)
@@ -1577,11 +1651,11 @@ pub mod game {
                 Callback::Script(Pause::Close(vm)) => vm.close(),
                 Callback::Released(released) => {
                     drop(released);
-                    if reason == Retirement::Reset {
+                    if cursor.reason == Retirement::Reset {
                         return None;
                     }
                     let assets = release_before_tree(&mut GameGroups::for_owner(owner), p);
-                    phase = Phase::Resources(RetireAssets::Tree, assets);
+                    cursor.phase = Phase::Resources(RetireAssets::Tree, assets);
                 }
                 Callback::Asset(ReleaseAsset::Tree(id)) => to::delete_tree_in(owner, id),
                 Callback::Asset(ReleaseAsset::Airport(airport)) => airport.release(owner),
@@ -1589,11 +1663,12 @@ pub mod game {
                     upgrade_media::game::unload_player_upgrade(owner, session)
                 }
                 Callback::Areas => {
-                    let Phase::Resources(_, assets) = phase else { unreachable!() };
+                    let Phase::Resources(_, assets) = cursor.phase else { unreachable!() };
                     release_after_upgrades(&mut GameGroups::for_owner(owner), p, assets);
-                    phase = Phase::Detach;
+                    cursor.phase = Phase::Detach;
                 }
             }
+            Some(cursor)
         }
     }
 
@@ -1661,55 +1736,6 @@ pub mod game {
                     player_rest::camouflage_timer(world.units_mut(), target, timer);
                 }
             }
-        }
-    }
-
-    use std::ops::ControlFlow::{self, Break, Continue};
-
-    enum ResetPhase {
-        Register(Box<crate::world::Player>),
-        Records(u64),
-        Trade(u64),
-        Effects(u64, PlayerEffects),
-    }
-
-    enum ResetCallback {
-        Groups(u64),
-        Clear(u64, player_events::PendingClear),
-        Load(u64, PlayerEffects, u64),
-    }
-
-    impl ResetPhase {
-        fn advance(
-            self,
-            world: &mut crate::World,
-            kind: NewKind,
-            named: bool,
-            warnings: &mut crate::ai::personality::Warnings,
-        ) -> ControlFlow<u64, ResetCallback> {
-            let (player, mut effects) = match self {
-                Self::Register(player) => {
-                    let handle = RegisterPlayer(player).install(world);
-                    go::ResetGroups(handle).apply_in(world);
-                    return Continue(ResetCallback::Groups(handle));
-                }
-                Self::Records(player) => {
-                    if let Some(clear) = reset_records(world, player) {
-                        return Continue(ResetCallback::Clear(player, clear));
-                    }
-                    (player, PlayerEffects::begin(world, player))
-                }
-                Self::Trade(player) => (player, PlayerEffects::begin(world, player)),
-                Self::Effects(player, effects) => (player, effects),
-            };
-            if let Some(media) = effects.advance(world, player) {
-                return Continue(ResetCallback::Load(player, effects, media));
-            }
-            FinishReset { handle: player, target: ResetTarget::Controller(kind), bind_tree: named }.finish(world);
-            if kind == NewKind::Computer {
-                crate::cp::player_game::construct_in(world, player, warnings);
-            }
-            Break(player)
         }
     }
 
