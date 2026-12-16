@@ -850,11 +850,12 @@ pub(crate) mod game {
             with_unit(unit, |u| u.complex_fields().mCurrentPhysicsAction == 2).unwrap_or(false)
         }
         fn turn_turrets(&mut self, unit: u64) {
-            let model = crate::units::host_fwd::unit_model_state(unit);
+            let owner = self.records.session_owner().expect("turrets require the tick session");
+            let model = crate::units::host_fwd::unit_model_state(owner, unit);
             if model.assets.graphics.turret_count(model.handle) != 0 {
                 crate::units::uc_anim::turn_turrets(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    rec::unit_class_handle(unit),
+                    &mut crate::units::uc_body::game::Game::for_owner(owner),
+                    owner.inspect(|world| rec::unit_class_handle_in(world, unit)),
                     unit,
                 )
             }

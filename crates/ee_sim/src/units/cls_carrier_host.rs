@@ -31,7 +31,7 @@ impl CarrierHost for ClsGame<'_> {
     }
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint> {
         // the carrier's tags at the plane's frame, the location scaled by the carrier's stats
-        let model = crate::units::host_fwd::unit_model_state(carrier);
+        let model = crate::units::host_fwd::unit_model_state(self.owner, carrier);
         let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
         if part.points.is_empty() {
             return None;

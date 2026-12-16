@@ -63,11 +63,6 @@ impl GoalRepair for Repair<'_> {
     }
 }
 
-pub(crate) fn model_parts(unit: u64) -> i64 {
-    let model = host_fwd::unit_model_state(unit);
-    model.assets.graphics.turret_count(model.handle) as i64
-}
-
 impl Repair<'_> {
     fn read<R: Default>(&self, f: impl FnOnce(&Unit) -> R) -> R {
         rec::with_unit_in(self.owner, self.unit, f).unwrap_or_default()
@@ -136,7 +131,8 @@ impl Repair<'_> {
         })
     }
     fn model_and_wonder(&self) {
-        let parts = model_parts(self.unit) as usize;
+        let model = host_fwd::unit_model_state(self.owner, self.unit);
+        let parts = model.assets.graphics.turret_count(model.handle);
         self.edit(UnitEdit::ResizeTurrets(parts));
         let model = self.stats_model();
         let (start, last) = model
@@ -150,7 +146,7 @@ impl Repair<'_> {
         }
         let research = self.read(|u| u.complex.mCurrentResearch);
         if research != TECH_NONE {
-            host_fwd::UnitMedia::LoadTechnology(research).post(self.unit);
+            host_fwd::UnitMedia::LoadTechnology(research).post(self.owner, self.unit);
         }
         let kind = rec::with_unit_and_class_in(self.owner, self.unit, |world, unit, class| {
             let tech = class.map_or(0, |c| c.fields.mTechnology);

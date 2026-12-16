@@ -621,18 +621,21 @@ fn matching_graphic(
 }
 
 #[cfg(not(test))]
-pub fn immunity_graphic(unit: u64) -> Option<usize> {
-    immunity_effect(unit).map(|(_, graphic)| graphic)
+pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<usize> {
+    immunity_effect(owner, unit).map(|(_, graphic)| graphic)
 }
 
 #[cfg(not(test))]
-pub(crate) fn immunity_effect(unit: u64) -> Option<(crate::world::effects::Provider, usize)> {
+pub(crate) fn immunity_effect(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+) -> Option<(crate::world::effects::Provider, usize)> {
     use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
-    let (provider, links) = crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+    let (provider, links) = crate::units::player_units::UnitQuery::Unit(unit).read_for(owner, |world, handle| {
         let links = AreaLinks::capture(world, handle, UnitEffectList::Affecting)?;
         Some((world.shared.effects, links))
     })??;
-    let graphic = matching_graphic(&mut crate::units::cu_body::game::Game::default(), &links, 3)?;
+    let graphic = matching_graphic(&mut crate::units::cu_body::game::Game::for_owner(owner), &links, 3)?;
     Some((provider, graphic))
 }
 

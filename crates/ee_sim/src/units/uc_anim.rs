@@ -66,9 +66,9 @@ pub(super) struct AnimationSnapshot {
 }
 
 impl AnimationSnapshot {
-    pub(super) fn sample(class: u64, unit: u64) -> Self {
+    pub(super) fn sample(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> Self {
         crate::units::player_units::UnitQuery::Unit(unit)
-            .read(|world, handle| {
+            .read_for(owner, |world, handle| {
                 let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
                 Self::read(world, world.units().get_by_handle(handle), class, tick)
             })
@@ -115,10 +115,11 @@ impl AnimationSnapshot {
     }
 
     pub(super) fn for_tick(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         class: u64,
         unit: u64,
     ) -> (Option<EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        let before = Self::sample(class, unit);
+        let before = Self::sample(owner, class, unit);
         if let Some(model) = before.model {
             // The normal case freezes the entire clock before looking up the graphic.
             // A missing graphic still enters the legacy retry after any reentrant edits.
@@ -131,7 +132,7 @@ impl AnimationSnapshot {
             apply_animation_model(&mut input, &graphic);
         }
         // Keep the state and pause decision, but read the clock after the lookup.
-        let after = Self::sample(class, unit);
+        let after = Self::sample(owner, class, unit);
         after.complete_late(&mut input);
         (Some(input), before.random)
     }
@@ -236,9 +237,14 @@ pub(super) enum FrameSet {
     Attack,
 }
 
-pub(super) fn animation_model(unit: u64, frames: FrameSet, input: &mut EeUnitsAnimateIn) {
+pub(super) fn animation_model(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    frames: FrameSet,
+    input: &mut EeUnitsAnimateIn,
+) {
     let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-    let Some((graphics, model)) = query.inspect_target(|target| {
+    let Some((graphics, model)) = query.inspect_target_for(owner, |target| {
         let graphic = UnitGraphic::read(target.world, target.unit()?);
         if matches!(frames, FrameSet::Attack) {
             input.state = graphic.attack_state();

@@ -47,9 +47,9 @@ pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
 }
 
 /// The internal transform and bounding box come from one model frame.
-pub(super) fn sunk_top_z(unit: u64) -> f32 {
+pub(super) fn sunk_top_z(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> f32 {
     let (assets, source) = crate::units::player_units::UnitQuery::Unit(unit)
-        .read(|world, handle| {
+        .read_for(owner, |world, handle| {
             let source = crate::units::rec::unit_in(world, handle).map(|u| {
                 let pm = &u.physical_model;
                 (super::uu_cases::unit_position_in(world, u), pm.model, pm.frame, pm.location.m, pm.scale)

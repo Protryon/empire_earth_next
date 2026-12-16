@@ -604,16 +604,25 @@ pub trait UcHost {
         class: u64,
         unit: u64,
     ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        crate::units::uc_anim::AnimationSnapshot::for_tick(class, unit)
+        crate::units::uc_anim::AnimationSnapshot::for_tick(
+            self.session_owner().expect("animation requires the tick session"),
+            class,
+            unit,
+        )
     }
     fn animation_clock(&mut self, class: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        crate::units::uc_anim::AnimationSnapshot::sample(class, unit).apply_clock(input);
+        crate::units::uc_anim::AnimationSnapshot::sample(
+            self.session_owner().expect("animation requires the tick session"),
+            class,
+            unit,
+        )
+        .apply_clock(input);
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
-        crate::world::RecordRead::scope(|t| {
-            Some(crate::units::rec::unit_view(t, unit)?.stats()?.upgrade().fields.mCanFireOverWalls)
+        self.session_owner().is_some_and(|owner| {
+            super::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target_for(owner, |target| target.stats().is_some_and(|stats| stats.mCanFireOverWalls))
         })
-        .unwrap_or_default()
     }
     #[cfg(not(test))]
     fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool;
@@ -650,10 +659,14 @@ pub trait UcHost {
         panic!("unexpected horse breath {unit} {state}")
     }
     fn animation_state(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mAnimation).unwrap_or_default()
+        self.session_owner()
+            .and_then(|owner| crate::units::rec::with_unit_in(owner, unit, |u| u.complex.mAnimation))
+            .unwrap_or_default()
     }
     fn animation_paused(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit(unit, |u| u.complex.mIsAnimationPaused).unwrap_or_default()
+        self.session_owner()
+            .and_then(|owner| crate::units::rec::with_unit_in(owner, unit, |u| u.complex.mIsAnimationPaused))
+            .unwrap_or_default()
     }
     fn set_model_frame(&mut self, unit: u64, frame: u32) {
         #[cfg(not(test))]
@@ -675,15 +688,21 @@ pub trait UcHost {
     }
 
     fn animation_frame(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit(unit, |u| u.physical_model.frame).unwrap_or_default()
+        self.session_owner()
+            .and_then(|owner| crate::units::rec::with_unit_in(owner, unit, |u| u.physical_model.frame))
+            .unwrap_or_default()
     }
     fn foundation(&mut self, unit: u64) -> bool {
         use crate::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
-        crate::units::rec::with_unit(unit, |u| {
-            let complex = EE_UNIT_OBJECT_KINDS[u.rts.mObjectKind.mValue as usize] & EE_OBJECT_KIND_COMPLEX_UNIT != 0;
-            complex && u.complex.mIsFoundation
-        })
-        .unwrap_or(false)
+        self.session_owner()
+            .and_then(|owner| {
+                crate::units::rec::with_unit_in(owner, unit, |u| {
+                    let complex =
+                        EE_UNIT_OBJECT_KINDS[u.rts.mObjectKind.mValue as usize] & EE_OBJECT_KIND_COMPLEX_UNIT != 0;
+                    complex && u.complex.mIsFoundation
+                })
+            })
+            .unwrap_or(false)
     }
 
     #[cfg(not(test))]
@@ -742,7 +761,10 @@ pub trait UcHost {
     fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model_state(unit);
+            let model = crate::units::host_fwd::unit_model_state(
+                self.session_owner().expect("unit model requires the tick session"),
+                unit,
+            );
             let graphics = &model.assets.graphics;
             (0..graphics.turret_count(model.handle))
                 .map(|index| {
@@ -765,7 +787,12 @@ pub trait UcHost {
     }
     fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
         let mut frames = crate::units::animate::EeUnitsAnimateIn::default();
-        crate::units::uc_anim::animation_model(unit, crate::units::uc_anim::FrameSet::Attack, &mut frames);
+        crate::units::uc_anim::animation_model(
+            self.session_owner().expect("animation requires the tick session"),
+            unit,
+            crate::units::uc_anim::FrameSet::Attack,
+            &mut frames,
+        );
         frames
     }
 
@@ -1331,7 +1358,10 @@ pub trait UcHost {
     fn model_sounds(&self, unit: u64, state: Option<usize>) -> [u64; 2] {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model_state(unit);
+            let model = crate::units::host_fwd::unit_model_state(
+                self.session_owner().expect("unit model requires the tick session"),
+                unit,
+            );
             model
                 .assets
                 .graphics
@@ -1459,7 +1489,9 @@ pub trait UcHost {
     fn refresh_active_group(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            if let Some(owner) = crate::units::player_units::UnitQuery::Unit(unit).selected_panel_owner() {
+            if let Some(owner) = crate::units::player_units::UnitQuery::Unit(unit)
+                .selected_panel_owner(self.session_owner().expect("healing requires the tick session"))
+            {
                 owner.ui.reset_panel();
             }
         }
@@ -1487,14 +1519,17 @@ pub trait UcHost {
     fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)>;
     #[cfg(test)]
     fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
-        crate::units::player_units::UnitQuery::Unit(scan.carrier)
-            .read(|world, unit| scan.next_in(world, unit))
-            .flatten()
+        self.session_owner().and_then(|owner| owner.inspect(|world| scan.next_in(world, scan.carrier)))
     }
 
     /// Read one animation state from the current graphic, including both sound cues.
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        crate::units::uc_anim::animation_model(unit, crate::units::uc_anim::FrameSet::Current, input);
+        crate::units::uc_anim::animation_model(
+            self.session_owner().expect("animation requires the tick session"),
+            unit,
+            crate::units::uc_anim::FrameSet::Current,
+            input,
+        );
     }
     /// A creation callback may have changed the class. Resolve its link and
     /// the renderer belonging to that class in the same post-callback read.
@@ -1989,7 +2024,10 @@ pub(crate) mod game {
             (state == index && advanced && !paused).then_some(frame)
         }
         fn ripple_points(&mut self, unit: u64) -> usize {
-            let model = crate::units::host_fwd::unit_model_state(unit);
+            let model = crate::units::host_fwd::unit_model_state(
+                self.session_owner().expect("unit model requires the tick session"),
+                unit,
+            );
             let part = model.assets.graphics.part(
                 model.handle,
                 model.animation as u8 as usize,

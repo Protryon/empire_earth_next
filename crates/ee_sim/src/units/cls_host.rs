@@ -770,11 +770,11 @@ impl CondHost for ClsGame<'_> {
         crate::units::ucp_people::game::conversion(Some(self.owner), unit, target).0
     }
     fn frame_count(&mut self, unit: u64) -> u32 {
-        let model = crate::units::host_fwd::unit_model_state(unit);
+        let model = crate::units::host_fwd::unit_model_state(self.owner, unit);
         model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameCounts[model.animation])
     }
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
-        crate::units::uai_fwd_view::sunk_top_z(unit)
+        crate::units::uai_fwd_view::sunk_top_z(self.owner, unit)
     }
     fn unit_behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
         uai_cond::UaiHost::behavior(self, unit)

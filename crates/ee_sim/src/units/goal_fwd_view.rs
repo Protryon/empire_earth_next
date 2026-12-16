@@ -119,7 +119,7 @@ pub(crate) fn goal_fwd(
                 i64::from(crate::units::host_fwd::epoch_high_tech_tools(epoch))
             }
             GoalOp::PostUnloadClass => {
-                crate::units::host_fwd::unit_media(a, false, true);
+                crate::units::host_fwd::unit_media(world_owner, a, false, true);
                 0
             }
             GoalOp::NotifyGroup => {

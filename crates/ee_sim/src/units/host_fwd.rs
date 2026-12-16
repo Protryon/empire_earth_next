@@ -205,9 +205,9 @@ impl UnitModel {
     }
 }
 
-pub(crate) fn unit_model_state(unit: u64) -> UnitModel {
+pub(crate) fn unit_model_state(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> UnitModel {
     super::player_units::UnitQuery::Unit(unit)
-        .read(|world, handle| UnitModel::linked(world, world.units().get_by_handle(handle)))
+        .read_for(owner, |world, handle| UnitModel::linked(world, world.units().get_by_handle(handle)))
         .expect("model query on a registered game")
 }
 
@@ -335,9 +335,9 @@ pub(super) enum UnitMedia {
 impl UnitMedia {
     /// Resolve the media and the owning player together, then release the
     /// unit before posting to the preloader. Ownerless records use player 0.
-    pub(super) fn post(self, unit: u64) {
+    pub(super) fn post(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let (assets, message, player, value) = super::player_units::UnitQuery::Unit(unit)
-            .read(|world, key| {
+            .read_for(owner, |world, key| {
                 let record = world.units().get_by_handle(key);
                 let player = record
                     .and_then(|u| u.rts.mPlayer)
@@ -457,9 +457,9 @@ fn apply_influence(prepared: Option<(usize, crate::cp::influence::UnitInfluence)
 }
 
 /// Only queue media after releasing the owner and class records.
-pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
+pub(super) fn unit_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, load: bool, background: bool) {
     if background {
-        UnitMedia::Class { load }.post(unit);
+        UnitMedia::Class { load }.post(owner, unit);
     } else {
         use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
         unit_class_media(unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
@@ -914,7 +914,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
 
     fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
-        let model = unit_model_state(unit);
+        let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), unit);
         super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
     }
     fn has_insurance(&mut self, unit: u64) -> bool {
@@ -936,15 +936,17 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series).lower(1);
     }
     fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
-        if let Some(owner) = super::player_units::UnitQuery::Unit(unit).selected_panel_for(passenger) {
+        if let Some(owner) = super::player_units::UnitQuery::Unit(unit)
+            .selected_panel_for(crate::units::cu_body::CuHost::world_owner(self), passenger)
+        {
             post_424(&owner);
         }
     }
     fn post_unload_technology(&mut self, unit: u64) {
-        UnitMedia::UnloadTechnology.post(unit);
+        UnitMedia::UnloadTechnology.post(crate::units::cu_body::CuHost::world_owner(self), unit);
     }
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
-        UnitMedia::LoadTechnology(technology as i32).post(unit);
+        UnitMedia::LoadTechnology(technology as i32).post(crate::units::cu_body::CuHost::world_owner(self), unit);
     }
     fn fanaticism_cost(&mut self, _unit: u64) -> f32 {
         ee_data::tables::ee_data_world_entry(W::kWorldFanaticism as u32).mFloatValue
@@ -1047,7 +1049,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         records.release(effect);
     }
     fn unit_model_parts(&mut self, _unit: u64, other: u64) -> usize {
-        let model = unit_model_state(other);
+        let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), other);
         model.assets.graphics.turret_count(model.handle)
     }
     fn graphic_num_parts(&mut self, _unit: u64, other: &super::cu_body::AnimationModel) -> usize {

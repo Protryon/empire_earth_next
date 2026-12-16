@@ -477,12 +477,15 @@ fn apply_effect(run: &Run<'_>) {
     for &u in units.iter().rev() {
         let u = u as P;
         let member = ee_sim::units::UnitMembership { unit: u as u64, index: klass(kl).mUnitSet as u32 as usize };
-        if !member.read() {
+        if !member.read_for(run.owner) {
             continue;
         }
         if leprosy {
-            let immunity =
-                if klass(kl).mIsBlockedByImmunity { ee_sim::units::cu_world::immunity_graphic(u as u64) } else { None };
+            let immunity = if klass(kl).mIsBlockedByImmunity {
+                ee_sim::units::cu_world::immunity_graphic(run.owner, u as u64)
+            } else {
+                None
+            };
             if let Some(effect_out) = immunity {
                 if effect_out != 0 {
                     eff_unit(u, effect_out, None);
@@ -1265,7 +1268,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::Immune => {
             let u = host_unit(host, call.index);
-            if let Some(e) = ee_sim::units::cu_world::immunity_graphic(u as u64) {
+            if let Some(e) = ee_sim::units::cu_world::immunity_graphic(r.owner, u as u64) {
                 capture(cap::CAL_W_IMMUNE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
                 if e != 0 {
                     eff_unit(u, e, None);
@@ -1309,7 +1312,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 out.flags |= 4;
                 let member =
                     ee_sim::units::UnitMembership { unit: u as u64, index: klass(kl).mUnitSet as u32 as usize };
-                if member.read() {
+                if member.read_for(r.owner) {
                     out.flags |= 8;
                     if uf(u).mHitPoints > 0 {
                         out.flags |= 16;
