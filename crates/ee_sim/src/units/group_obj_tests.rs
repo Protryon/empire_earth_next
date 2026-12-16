@@ -184,6 +184,21 @@ impl GroupHost for World {
         self.reference_unit(unit);
         self.update_world(|world| super::step::UnitStep::new(world, unit, false).append_member(group, &member, mode))
     }
+    fn admit_member(&mut self, group: u64, unit: u64, phase: Admission) -> Option<Departure> {
+        let member = self.snapshot(unit);
+        let decision = self.inspect(|world, records| phase.decide(world, records, group, unit, &member));
+        match decision {
+            AdmissionDecision::Wait(departure) => Some(departure),
+            AdmissionDecision::Done => None,
+            AdmissionDecision::Append { join } => {
+                if join {
+                    self.change_membership(unit, Membership::Join(group));
+                }
+                self.append_member(group, unit, Append::Active);
+                None
+            }
+        }
+    }
     fn install_selection(&mut self, target: G, source: G) {
         // This fixture keeps synthetic unit handles in a separate table.
         let copied = self.update_world(|world| {
@@ -586,9 +601,9 @@ fn an_active_group_fills_moves_members_and_finishes() {
         assert_eq!(w.inspect(|world, _| units(world, g)), vec![c]);
         assert_eq!(w.u(a).active_group, g2 as u64);
         assert_eq!(w.inspect(|world, _| references(world, g)), 2);
-        assert_eq!(active_group_of(&mut w, PLAYER, c), g as u64);
+        assert_eq!(w.inspect(|world, records| active_group_in(world, records, PLAYER, c)), g as u64);
         w.lists.insert((PLAYER, GroupList::Pending), vec![g2 as u64, 0]);
-        assert_eq!(active_group_of(&mut w, PLAYER, a), g2 as u64);
+        assert_eq!(w.inspect(|world, records| active_group_in(world, records, PLAYER, a)), g2 as u64);
         w.lists.remove(&(PLAYER, GroupList::Pending));
         // the goal, the destinations, the finish
         set_goal(&mut w, g, 0xaa, true);

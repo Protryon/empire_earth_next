@@ -421,7 +421,16 @@ pub trait GroupHost {
     fn unit(&mut self, unit: u64) -> GroupUnit {
         self.inspect(|_, records| records.snapshot(unit))
     }
-    fn append_member(&mut self, group: u64, unit: u64, mode: Append) -> AddedMember;
+    fn append_member(&mut self, group: u64, unit: u64, mode: Append) -> AddedMember {
+        self.update_world(|world| {
+            let member = world.snapshot(unit);
+            super::step::UnitStep::for_tick(world, unit).append_member(group, &member, mode)
+        })
+    }
+
+    fn admit_member(&mut self, group: u64, unit: u64, phase: Admission) -> Option<Departure> {
+        self.update_world(|world| phase.apply(world, group, unit))
+    }
     /// Retaining is callback-free. Install the whole selection, including
     /// its arena references, in the same edit that reads the source.
     fn install_selection(&mut self, target: G, source: G) {
@@ -431,7 +440,9 @@ pub trait GroupHost {
     fn dereference_unit(&mut self, unit: u64);
     /// On removal, recalculate speeds and detach the member from its pending path.
     /// Return any emptied path for cancellation outside the world borrow.
-    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64>;
+    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
+        self.update_world(|world| super::step::UnitStep::for_tick(world, unit).change_membership(change))
+    }
     /// `gPathManager.RequestPath(player, from, to, flags, 1, -1, NULL, 0)`
     fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64;
     fn path_cancel(&mut self, path: u64);
@@ -2041,6 +2052,92 @@ fn admissible(unit: &GroupUnit) -> bool {
     unit.hit_points > 0 && unit.class != 0 && unit.unit_type != TYPE_NAVAL_MINE
 }
 
+/// Admission is checked exactly once. Removing a previous member or
+/// releasing its group can change the unit before insertion.
+#[derive(Clone, Copy)]
+pub enum Admission {
+    Check { remove_old: bool },
+    Removed,
+    Released,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Departure {
+    Remove(u64),
+    Release(u64),
+}
+
+pub(super) enum AdmissionDecision {
+    Done,
+    Wait(Departure),
+    Append { join: bool },
+}
+
+impl Admission {
+    pub(super) fn decide(
+        self,
+        world: &World,
+        records: &impl GroupRecords,
+        group: u64,
+        unit: u64,
+        member: &GroupUnit,
+    ) -> AdmissionDecision {
+        if let Self::Check { remove_old } = self {
+            if !admissible(member) {
+                return AdmissionDecision::Done;
+            }
+            if remove_old {
+                let old = active_group_in(world, records, member.player, unit);
+                if old != 0 {
+                    return AdmissionDecision::Wait(Departure::Remove(old));
+                }
+            }
+        }
+        if matches!(self, Self::Released) {
+            return AdmissionDecision::Append { join: true };
+        }
+        if member.active_group == group {
+            return AdmissionDecision::Append { join: false };
+        }
+        if member.active_group != 0 {
+            return AdmissionDecision::Wait(Departure::Release(member.active_group));
+        }
+        AdmissionDecision::Append { join: true }
+    }
+
+    fn apply(self, world: &mut World, group: u64, unit: u64) -> Option<Departure> {
+        let member = world.snapshot(unit);
+        match self.decide(world, world, group, unit, &member) {
+            AdmissionDecision::Wait(departure) => Some(departure),
+            AdmissionDecision::Done => None,
+            AdmissionDecision::Append { join } => {
+                let mut step = super::step::UnitStep::for_tick(world, unit);
+                if join {
+                    step.change_membership(Membership::Join(group));
+                }
+                step.append_member(group, &member, Append::Active);
+                None
+            }
+        }
+    }
+}
+
+fn finish_admission(h: &mut impl GroupHost, group: u64, unit: u64, mut pending: Option<Departure>) {
+    while let Some(departure) = pending {
+        let phase = match departure {
+            Departure::Remove(old) => {
+                remove_unit(h, old as G, unit);
+                Admission::Removed
+            }
+            Departure::Release(old) => {
+                dereference(h, old as G);
+                Admission::Released
+            }
+        };
+        pending = h.admit_member(group, unit, phase);
+    }
+}
+
 /// A split always creates an active group, even for an ineligible first
 /// member. Only a prior group release needs to leave the arena.
 pub(super) fn join_split(
@@ -2048,32 +2145,12 @@ pub(super) fn join_split(
     (parent, split): (u64, u64),
     unit: u64,
 ) -> u64 {
-    use super::step::UnitStep;
-    let (group, release) = UnitStep::for_owner(owner, unit, |mut step| {
-        let group = if split == 0 { new_split_group(step.world, parent) } else { split };
-        let member = step.world.snapshot(unit);
-        if !admissible(&member) {
-            return (group, None);
-        }
-        if member.active_group != group {
-            if member.active_group != 0 {
-                return (group, Some(member.active_group));
-            }
-            step.change_membership(Membership::Join(group));
-        }
-        step.append_member(group, &member, Append::Active);
-        (group, None)
+    let mut h = super::group_host::GameGroups::for_owner(owner);
+    let (group, pending) = h.update_world(|world| {
+        let group = if split == 0 { new_split_group(world, parent) } else { split };
+        (group, Admission::Check { remove_old: false }.apply(world, group, unit))
     });
-    if let Some(old) = release {
-        dereference(&mut super::group_host::GameGroups::for_owner(owner), old as G);
-        // The destructor may have changed the member. As in AddMember, the
-        // original admission decision stands but type and speeds are live.
-        UnitStep::for_owner(owner, unit, |mut step| {
-            step.change_membership(Membership::Join(group));
-            let member = step.world.snapshot(unit);
-            step.append_member(group, &member, Append::Active);
-        });
-    }
+    finish_admission(&mut h, group, unit, pending);
     group
 }
 
@@ -2090,37 +2167,26 @@ pub fn unit_set_active_group<H: GroupHost>(h: &mut H, unit: u64, group: G) {
 }
 
 /// `EEPlayer::GetActiveGroupOf(unit)`: the running group holding the unit (from the last), else the pending one.
-pub fn active_group_of<H: GroupHost>(h: &mut H, player: u64, unit: u64) -> u64 {
-    h.inspect(|world, records| {
-        SAVED_LISTS
-            .into_iter()
-            .find_map(|list| {
-                records
-                    .player_groups(player, list)
-                    .iter()
-                    .rev()
-                    .copied()
-                    .find(|&g| world.groups().get_raw(g).is_some_and(|gr| gr.units.contains(&unit)))
-            })
-            .unwrap_or(0)
-    })
+pub(super) fn active_group_in(world: &World, records: &impl GroupRecords, player: u64, unit: u64) -> u64 {
+    SAVED_LISTS
+        .into_iter()
+        .find_map(|list| {
+            records
+                .player_groups(player, list)
+                .iter()
+                .rev()
+                .copied()
+                .find(|&g| world.groups().get_raw(g).is_some_and(|gr| gr.units.contains(&unit)))
+        })
+        .unwrap_or(0)
 }
 
 /// `AddMember(unit, remove_old)`: a living unit (not a naval mine) joins, first leaving its old active group when
 /// asked; the speeds recomputed.
 pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
-    let u = h.unit(unit);
-    if !admissible(&u) {
-        return;
-    }
-    if remove_old {
-        let old = active_group_of(h, u.player, unit);
-        if old != 0 {
-            remove_unit(h, old as G, unit);
-        }
-    }
-    unit_set_active_group(h, unit, g);
-    h.append_member(raw_of(g), unit, Append::Active);
+    let group = raw_of(g);
+    let pending = h.admit_member(group, unit, Admission::Check { remove_old });
+    finish_admission(h, group, unit, pending);
 }
 
 /// `ClearGoal()`.
