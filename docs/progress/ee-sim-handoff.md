@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 88, 2026-12-16. Code checkpoint `182056db73`. Fetch `origin/rust`
+Round 89, 2026-12-16. Code checkpoint `c71ccbba30`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -90,6 +90,7 @@ removed from the count before measuring round 65.
 | 86 (`e18f140c76`) | 0 | 0 | 0 | 0 | 0 |
 | 87 (`d86d3dc4f3`) | 0 | 0 | 0 | 0 | 0 |
 | 88 (`182056db73`) | 0 | 0 | 0 | 0 | 0 |
+| 89 (`c71ccbba30`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -480,6 +481,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 86 | 799 | 404 | 1,203 | 1,603 |
 | 87 | 719 | 386 | 1,105 | 1,592 |
 | 88 | 675 | 359 | 1,034 | 1,588 |
+| 89 | 633 | 342 | 975 | 1,564 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -624,6 +626,18 @@ Order handling re-resolves passengers and carriers after filtering.
 Computer player routes, AI selections and shot prediction use borrowed
 records until the next observable action.
 
+## Round 89
+
+The round 89 probe on `8b8e67a53a` removed 59 direct sites. The two
+subsequent edits initialized the runtime kinds of four test units and
+limited unused goal metadata to tests. The simulation now resolves town
+geometry, member filtering and actor identity in the initiating World.
+Draw observers can replace a member, so acknowledgements read the chosen
+slot after the draw. Scenario depletion keeps the player recorded when
+the resource ran out. Editor list operations use the borrowed scenario
+store, with fresh lookups after callbacks. Path repair, carrier state,
+retaliation and unit creation all gained borrowed phases.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -684,6 +698,18 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 89 evidence.** Linux release, 3,936 simulation and isolation
+tests (one ignored), Linux simulation Clippy, Windows x64 cross-target
+Clippy, unsafe ratchet and globals scan passed. All 28 scenarios, the
+9,358-line editor comparison and all 686 ticks after reload passed.
+Units, scenario, effects, oracle and groups on seed 2 matched 221 golden
+digests and 106 additional round 80 digests. The release used the same
+gameplay code before removing test metadata. After merging the concurrent
+lobby migration `3d88bf652b`, Windows Clippy, 132 lobby-related game
+and network tests and the safety checks passed. The WON coverage scanner
+now checks the surviving ping handlers and removes the exceptions for
+deleted account and initialization operations. It passed.
 
 **Round 88 evidence.** Linux release, 3,925 simulation and isolation
 tests (one ignored), Linux simulation Clippy, Windows x64 cross-target
