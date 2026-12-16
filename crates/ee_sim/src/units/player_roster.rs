@@ -394,15 +394,15 @@ pub fn remove_killed_units(owner: &dyn crate::world::game_hooks::GameWorld, play
 
 #[cfg(not(test))]
 fn remove_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, mut action: Action) {
-    use super::{cu_fwd_view, player_rest, unit_calls::shims};
+    use super::{cu_fwd_view, player_rest, unit_calls::game};
     // Re-read the kill queue after each callback, which can append more units.
     loop {
         action = owner.update(|world| action.advance(world, player));
         match action {
-            Action::Killing { unit, .. } => super::unit_calls::game::kill(unit, false, false, false),
+            Action::Killing { unit, .. } => game::kill_for(Some(owner), unit, false, false, false),
             Action::Removing { unit, sight, .. } => {
                 if sight {
-                    shims::sight_off_here(unit as usize);
+                    game::sight_here_in(owner, unit, false);
                 }
                 player_rest::removing_unit(&mut player_rest::game::RemoveUnit(owner), unit);
             }
@@ -410,7 +410,7 @@ fn remove_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, mu
                 player_rest::unit_removed(&mut player_rest::game::Game, unit);
             }
             Action::Release { unit, .. } => {
-                shims::invalidate(unit as usize);
+                game::invalidate_for(Some(owner), unit);
                 cu_fwd_view::release_unit_ref_in(owner, unit);
             }
             Action::RemovalsDone => {

@@ -18,7 +18,7 @@ fn create_complex(cell: &sim_world::WorldCell) -> u64 {
 
 #[test]
 fn shutdown_releases_retained_pool_entries() {
-    let (cell, _session) = ee_game::ee_rust_init_with_owner(|_| {});
+    let (cell, _session) = ee_game::init_with_owner(|_| {});
     sim_world::write_lock();
     assert!(sim_world::with_world_mut(|world| world.units_mut().set_pool_size(2, 1)));
     let released = create_complex(cell);

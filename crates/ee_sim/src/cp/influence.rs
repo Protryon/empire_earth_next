@@ -234,12 +234,6 @@ impl InfluenceChange {
             Some((std::ptr::from_ref(table) as usize, movement))
         })?
     }
-
-    /// Resolve the table, owner, class and position in the same generation.
-    pub(crate) fn prepare(self, handle: u64) -> Option<(usize, UnitInfluence)> {
-        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::astar::world_view::RegisteredWorld;
-        owner.inspect(|world| self.prepare_in(world, handle))
-    }
 }
 
 impl UnitInfluence {

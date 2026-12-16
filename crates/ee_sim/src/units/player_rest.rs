@@ -1053,7 +1053,7 @@ pub mod game {
             crate::units::uck_dispatch::game::region_membership(self.0, class, unit, false);
         }
         fn remove_influence(&mut self, unit: u64) {
-            crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Remove);
+            crate::units::host_fwd::update_influence_in(self.0, unit, crate::cp::influence::InfluenceChange::Remove);
         }
         fn on_tile(&mut self, unit: u64) -> bool {
             rec::with_unit_in(self.0, unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false)

@@ -458,10 +458,6 @@ pub(super) fn update_influence_in(
     apply_influence(owner.inspect(|world| change.prepare_in(world, unit)));
 }
 
-pub(super) fn update_influence(unit: u64, change: crate::cp::influence::InfluenceChange) {
-    apply_influence(change.prepare(unit));
-}
-
 fn apply_influence(prepared: Option<(usize, crate::cp::influence::UnitInfluence)>) {
     use crate::world::unit_arrays::mut_at;
     if let Some((table, movement)) = prepared {

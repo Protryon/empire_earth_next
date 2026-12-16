@@ -64,7 +64,10 @@ pub mod game {
     }
 
     pub fn invalidate(unit: u64) {
-        let (owner, complex) = dispatch(None, unit);
+        invalidate_for(None, unit)
+    }
+    pub fn invalidate_for(source: Option<&dyn GameWorld>, unit: u64) {
+        let (owner, complex) = dispatch(source, unit);
         if complex {
             cu_body::invalidate(&mut Complex::for_owner(owner), unit)
         } else {

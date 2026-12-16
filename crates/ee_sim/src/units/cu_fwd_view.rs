@@ -90,10 +90,6 @@ pub(crate) fn is_complex_in(w: &crate::World, unit: u64) -> bool {
     rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
 }
 
-pub(crate) fn is_complex(unit: u64) -> bool {
-    with_registered(|w| is_complex_in(w, unit))
-}
-
 pub(crate) fn class_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
     owner.inspect(|w| rec::unit_class_handle_in(w, unit))
 }

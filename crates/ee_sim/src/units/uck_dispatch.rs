@@ -307,7 +307,7 @@ pub mod game {
             kinds & EE_CLASS_KIND_SPACE_BUILDING != 0
         }
     }
-    pub(crate) fn simple_unit_created<R: crate::units::eu_more::UnitRecords>(
+    pub(in crate::units) fn simple_unit_created<R: crate::units::eu_more::UnitRecords>(
         host: &mut crate::units::uc_body::game::ClassGame<R>,
         class: u64,
         unit: u64,
@@ -326,7 +326,7 @@ pub mod game {
             crate::units::uc_body::UcHost::set_unit_hit_points(host, unit, max);
         }
     }
-    pub(crate) fn unit_created<R: crate::units::eu_more::UnitRecords>(
+    pub(in crate::units) fn unit_created<R: crate::units::eu_more::UnitRecords>(
         host: &mut crate::units::uc_body::game::ClassGame<R>,
         class: u64,
         unit: u64,
