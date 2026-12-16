@@ -262,17 +262,14 @@ fn forget(host: &dyn GatherHost, goal: u64) -> Gather {
     }
 }
 
-/// `GetGatherResource()`, `GetGatherStorage()`, `IsGathering()` of a gather goal (zeros for another goal).
-pub fn resource_in(world: &crate::World, goal: u64) -> u64 {
-    state_in(world, goal).resource.object()
-}
-
-pub fn storage_in(world: &crate::World, goal: u64) -> u64 {
-    state_in(world, goal).storage.object()
-}
-
-pub fn is_gathering_in(world: &crate::World, goal: u64) -> bool {
-    state_in(world, goal).gathering
+/// A gather point uses the resource footprint only during active gathering.
+pub(super) fn active_resource_in(world: &crate::World, goal: u64) -> u64 {
+    let state = state_in(world, goal);
+    if state.gathering {
+        state.resource.object()
+    } else {
+        0
+    }
 }
 
 /// What the gatherer's search results and world calls are (the FFI adapter; the tests' mock).
