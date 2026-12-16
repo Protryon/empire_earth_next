@@ -154,9 +154,28 @@ pub(crate) fn players<H: EffectHost>(h: &mut H, kind: u32) -> Vec<i32> {
     choose_player_recorded(h, kind as i32, true, true).1
 }
 
-/// `EESMEffect::Execute`'s body: the effect `e` (its numbers as on entry; `cinematic` whether it runs in a
-/// cinematic).
-pub fn execute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) {
+#[derive(Debug, PartialEq)]
+pub(super) enum Action {
+    Gameplay(EeScenarioEffectFields),
+    Media(super::media_effects::MediaAction),
+}
+
+impl Action {
+    pub(super) fn read(fields: &EeScenarioEffectFields, filename: &[u8], message: &[u8]) -> Self {
+        match super::media_effects::MediaAction::read(fields, filename, message) {
+            Some(action) => Self::Media(action),
+            None => Self::Gameplay(*fields),
+        }
+    }
+}
+
+/// Execute one detached action. Media reads its remaining live inputs only
+/// after the corresponding callback has completed.
+pub(super) fn execute<H: EffectHost>(h: &mut H, action: &Action, cinematic: bool) {
+    let e = match action {
+        Action::Media(action) => return media_effect(h, action, cinematic),
+        Action::Gameplay(fields) => fields,
+    };
     match e.mType {
         1 => match e.mObjectAction {
             0 => {
@@ -192,7 +211,6 @@ pub fn execute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, cinematic: 
                 _ => {}
             }
         }
-        4 => media_effect(h, e, cinematic),
         5 => game_effect(h, e),
         6 => match e.mAIAction {
             0 => crate::scenario::effect_ai::modify_ai_military_target(h, e),
@@ -316,19 +334,18 @@ fn flare_tile<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i
     h.flare_unit_tile(found? as u32)
 }
 
-fn media_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) {
+fn media_effect<H: EffectHost>(h: &mut H, action: &super::media_effects::MediaAction, cinematic: bool) {
     use super::media_effects::MediaAction;
-    let Some(action) = MediaAction::read(e) else { return };
     match action {
-        MediaAction::PlaySound => {
-            h.play_sound();
+        MediaAction::PlaySound(filename) => {
+            h.play_sound(filename);
         }
-        MediaAction::ChangeText => {
-            h.change_text(e.mTextObject, e.mIsClearText);
+        MediaAction::ChangeText { section, clear } => {
+            h.change_text(*section, *clear);
         }
-        MediaAction::Dialogue => {
-            h.expand_message();
-            let list = players(h, e.mMessagePlayer);
+        MediaAction::Dialogue { recipients, message } => {
+            h.expand_message(message);
+            let list = players(h, *recipients);
             for &p in &list {
                 if p == h.current_player() {
                     h.dialogue(cinematic);
@@ -337,14 +354,14 @@ fn media_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, cinematic:
                 }
             }
         }
-        MediaAction::Chat => {
-            h.expand_message();
-            let list = players(h, e.mMessagePlayer);
+        MediaAction::Chat { recipients, log, message } => {
+            h.expand_message(message);
+            let list = players(h, *recipients);
             for &p in &list {
                 if p != h.current_player() {
                     continue;
                 }
-                if e.mDuration > 0 {
+                if *log {
                     h.chat_log();
                 } else {
                     h.chat_box();

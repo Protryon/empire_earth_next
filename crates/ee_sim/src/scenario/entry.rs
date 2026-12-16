@@ -123,7 +123,7 @@ pub mod game {
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists;
     use crate::scenario::round::EeScenarioRoundHost;
-    use crate::scenario::sm_capture::{self, AreaResult, EeScenarioCapVersion};
+    use crate::scenario::sm_capture::{self, AreaResult};
     use crate::scenario::sm_capture_game as cap;
     use crate::scenario::stream::{manager_load_in, manager_save_in};
     use crate::scenario::{cinematic, objeval, placement, trigger_members};
@@ -195,14 +195,6 @@ pub mod game {
     pub(crate) fn elem_ptr(id: crate::ids::ScenarioElementId) -> *mut c_void {
         core::ptr::with_exposed_provenance_mut(id.to_raw() as usize)
     }
-    fn save_version() -> EeScenarioCapVersion {
-        let (major, minor) = crate::save_versions::CURRENT;
-        version(major, minor)
-    }
-    fn version(major: u32, minor: u32) -> EeScenarioCapVersion {
-        ((major as u64 as i64) << 32) | (minor as u32 as i64)
-    }
-
     pub(crate) fn area_state(scene: v::ScenarioContext<'_>, index: u32) -> Option<(bool, bool)> {
         scene.current_lists(|lists| {
             let area = &lists.area(index as usize)?.mFields;
@@ -551,7 +543,7 @@ pub mod game {
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
                 &args,
                 s,
-                save_version(),
+                crate::save_versions::CURRENT,
             );
         }
     }
@@ -573,10 +565,24 @@ pub mod game {
             execute_effect::<G>(self.scene, effect, cinematic);
         }
 
-        pub fn record_round(&self) {
-            if self.scene.capturing() {
-                cap::ee_scenario_cap_update::<G>(self.scene, self.manager, true, save_version());
-            }
+        /// Return owned bytes so publishing never holds the scheduler borrow.
+        pub fn advance_round(
+            &self,
+            world: &mut crate::World,
+            schedule: &mut round::Schedule,
+        ) -> (round::Work, Option<sm_capture::RoundRecords>) {
+            let work = self.resume(world, schedule);
+            let capture = (matches!(work, round::Work::CompletedRound) && self.scene.capturing()).then(|| {
+                sm_capture::round_in(
+                    world,
+                    &mut cap::Files,
+                    self.manager,
+                    self.scene.view,
+                    self.scene.random,
+                    crate::save_versions::CURRENT,
+                )
+            });
+            (work, capture)
         }
     }
 
@@ -596,28 +602,25 @@ pub mod game {
             crate::scenario::player::set_player_attribute(&mut h, player, attribute, mode, amount);
         };
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
-            cap::ee_scenario_cap_player_attribute::<G>(scene, player, attribute, mode, amount, s, save_version())
+            cap::ee_scenario_cap_player_attribute::<G>(
+                scene,
+                player,
+                attribute,
+                mode,
+                amount,
+                s,
+                crate::save_versions::CURRENT,
+            )
         });
     }
 
     /// The scheduler selected the ID and fields together. Execute outside
     /// its borrow and resolve the live element again during capture.
-    fn execute_effect<G: ScenarioGame>(
-        scene: v::ScenarioContext<'_>,
-        mut effect: mc::ScheduledEffect,
-        cinematic: bool,
-    ) {
+    fn execute_effect<G: ScenarioGame>(scene: v::ScenarioContext<'_>, effect: mc::ScheduledEffect, cinematic: bool) {
         let e = elem_ptr(effect.id);
-        let mut run = || {
-            with_run::<G>(e, scene, |h| {
-                if let Some(text) = effect.media_text.take() {
-                    h.ctx.run_mut().expect("effect run").text = text;
-                }
-                crate::scenario::effect::execute(h, &effect.fields, cinematic);
-            })
-        };
+        let mut run = || with_run::<G>(e, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic));
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
-            cap::ee_scenario_cap_effect::<G>(scene, effect.id, cinematic, s, save_version())
+            cap::ee_scenario_cap_effect::<G>(scene, effect.id, cinematic, s, crate::save_versions::CURRENT)
         });
     }
 
@@ -647,13 +650,13 @@ pub mod game {
         });
     }
 
-    /// The run owns the input across token expansion and nested evaluations.
+    /// The scheduled message remains valid across nested evaluations.
     pub(crate) fn expand_message<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
         run: &mut crate::scenario::run_state::EeScenarioRun,
+        kept: &[u8],
     ) {
         let effect = run.ctx.effect;
-        let kept = run.text.bytes();
         let capture = scene.capturing();
         let s = if capture { scene.seed() } else { 0 };
         let mut ctx = EeScenarioHostContext { effect, ..Default::default() };
@@ -707,7 +710,7 @@ pub mod game {
             .shared
             .recording
             .active()
-            .then(|| sm_capture::loaded_in(world, &mut cap::Files, manager, result, version(major, minor)));
+            .then(|| sm_capture::loaded_in(world, &mut cap::Files, manager, result, (major, minor)));
         ManagerLoad { record, result }
     }
 
@@ -733,7 +736,7 @@ pub mod game {
             crate::scenario::sm_capture::ChangeTarget::Class { player_id, upgrade },
             args,
             seed,
-            save_version(),
+            crate::save_versions::CURRENT,
         );
     }
 

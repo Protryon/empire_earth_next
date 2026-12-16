@@ -38,9 +38,8 @@ pub(super) fn capture_area(lists: &ScenarioLists<'_>, area: u64) -> Option<super
     Some(lists.by_id(id)?.as_area()?.mFields)
 }
 
-/// The save version the records' Saves use (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`), packed as the
-/// `_SAVE_*` reads take it: the C++ forwards pass it in.
-pub type EeScenarioCapVersion = i64;
+/// Major and minor versions used by the in-memory save stream.
+pub type EeScenarioCapVersion = (u32, u32);
 
 /// A typed save target keeps manager, element and player IDs distinct.
 #[derive(Clone, Copy)]
@@ -737,40 +736,70 @@ pub(super) fn loaded_in(
     record
 }
 
-fn round_save(w: &mut impl CaptureWorld, manager: ScenarioManagerId, version: EeScenarioCapVersion) {
-    let mut r = R::new(w, b"SMSV");
-    r.i32(1);
-    r.i32(0);
-    r.serialize(version, |archive| archive.manager(manager));
-    r.commit();
+/// The optional manager save precedes the round record on the wire.
+pub struct RoundRecords {
+    save: Option<Record>,
+    round: Record,
 }
 
-/// SMUP: a trigger round (every 120th also SMSV, kind 1).
-pub fn update<W: CaptureWorld>(w: &mut W, manager: ScenarioManagerId, human: bool, version: EeScenarioCapVersion) {
-    let rounds = w.session(CaptureSession::next_round);
-    if rounds.is_multiple_of(120) {
-        round_save(w, manager, version);
+impl RoundRecords {
+    pub fn publish(self, recording: &crate::app::capture::Recording) {
+        for record in self.into_records() {
+            recording.commit(record.tag, &record.data);
+        }
     }
-    let cinematic = w.scene().cinematic;
-    let now = w.seed();
-    emit(w, b"SMUP", manager.to_raw(), |r, lists| {
-        let manager = lists.manager();
-        let f = manager.map(|m| m.fields).unwrap_or_default();
-        r.f32(f.mTime);
-        r.f32(f.mTriggerTimer);
-        r.u32(
-            b(human)
-                | (b(cinematic) << 1)
-                | (b(f.mIsMovingCamera) << 2)
-                | (b(f.mIsShowingDialog) << 3)
-                | (b(f.mIsEndingCinematic) << 4),
-        );
-        triggers_state(r, lists, false);
-        timed(r, manager);
-        r.u32(manager.map_or(0, |m| m.messages.items.len() as u32));
-        r.i32(f.mGameResult as i32);
-        r.u32(now);
-    });
+
+    fn into_records(self) -> impl Iterator<Item = Record> {
+        self.save.into_iter().chain(std::iter::once(self.round))
+    }
+}
+
+fn round_save_in(
+    world: &mut crate::World,
+    files: &mut impl CaptureFiles,
+    manager: ScenarioManagerId,
+    version: EeScenarioCapVersion,
+) -> Record {
+    let mut record = Record::payload(tag(b"SMSV"));
+    record.i32(1);
+    record.i32(0);
+    Archive { world, files, version, record: &mut record }.manager(manager);
+    record
+}
+
+/// The last scheduler step has already removed completed effects and
+/// cleared chat. Format both records before releasing that manager.
+pub(super) fn round_in(
+    world: &mut crate::World,
+    files: &mut impl CaptureFiles,
+    manager: ScenarioManagerId,
+    view: Option<crate::world::WorldView<'_>>,
+    random: Option<&ee_base::random::RandomStream>,
+    version: EeScenarioCapVersion,
+) -> RoundRecords {
+    let rounds = world.scenario_mut().capture_mut().next_round();
+    let save = rounds.is_multiple_of(120).then(|| round_save_in(world, files, manager, version));
+    let cinematic = view.is_some_and(|view| view.in_cinematic());
+    let now = random.map_or(0, ee_base::random::RandomStream::seed);
+    let mut round = Record::payload(tag(b"SMUP"));
+    let lists = ScenarioLists::new(world.scenario(), Some(manager));
+    let manager = lists.manager();
+    let f = manager.map(|m| m.fields).unwrap_or_default();
+    round.f32(f.mTime);
+    round.f32(f.mTriggerTimer);
+    // Only a human-playing tick can finish a trigger round.
+    round.u32(
+        1 | (b(cinematic) << 1)
+            | (b(f.mIsMovingCamera) << 2)
+            | (b(f.mIsShowingDialog) << 3)
+            | (b(f.mIsEndingCinematic) << 4),
+    );
+    triggers_state(&mut round, &lists, false);
+    timed(&mut round, manager);
+    round.u32(manager.map_or(0, |m| m.messages.items.len() as u32));
+    round.i32(f.mGameResult as i32);
+    round.u32(now);
+    RoundRecords { save, round }
 }
 
 /// SMPA: a Set Player Attribute (`player` an index into `mPlayers`).

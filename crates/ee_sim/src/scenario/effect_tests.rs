@@ -8,6 +8,10 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::scenario::fields::{effect_defaults, EeScenarioObjectFields};
 
+fn execute(h: &mut World, fields: &EeScenarioEffectFields, cinematic: bool) {
+    super::execute(h, &Action::read(fields, &[], &[]), cinematic);
+}
+
 #[derive(Clone, Default)]
 struct Unit {
     player: i64,

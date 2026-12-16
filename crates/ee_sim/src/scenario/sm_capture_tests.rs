@@ -129,6 +129,12 @@ impl CaptureWorld for Table {
     }
 }
 
+fn round_save(w: &mut Table, manager: ScenarioManagerId, version: EeScenarioCapVersion) {
+    let (owner, files) = w.files();
+    let record = owner.update(|world| round_save_in(world, files, manager, version));
+    w.commit(record);
+}
+
 fn words(r: &Record) -> Vec<u32> {
     r.data.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
 }
@@ -270,7 +276,7 @@ fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
     let [first, second] = std::array::from_fn(|_| store::new_element(owner, ScenarioElementKind::Triggers));
     store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Triggers).extend([first, second]));
     w.files.fail_on = Some(first.to_raw());
-    round_save(&mut w, mid, 0);
+    round_save(&mut w, mid, (0, 0));
     store::remove_manager(owner, mid);
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMSV"));
@@ -300,7 +306,7 @@ fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
     w.links.insert(0x60, (10, 0x61));
     w.links.insert(0x61, (20, 0));
     w.clock.speed = 2.0;
-    effect_world(&mut w, eid.to_raw(), 0);
+    effect_world(&mut w, eid.to_raw(), (0, 0));
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMEW"));
 
@@ -317,14 +323,20 @@ fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
 
 #[test]
 fn every_120th_round_records_the_saves_too() {
-    let owner = crate::scenario::world_views::fixture_scene(None).owner();
-    let mut w = Table::default();
-    let mid = crate::scenario::store::new_manager(owner);
-    w.session.rounds = 118;
-    update(&mut w, mid, true, 0);
-    update(&mut w, mid, true, 0);
-    crate::scenario::store::remove_manager(owner, mid);
-    let tags: Vec<u32> = w.committed.iter().map(|r| r.tag).collect();
+    let mut world = crate::World::new();
+    let mut files = Files::default();
+    let mid = world.scenario_mut().new_manager();
+    world.scenario_mut().capture_mut().rounds = 118;
+    world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 2.5;
+    let first = round_in(&mut world, &mut files, mid, None, None, (0, 0));
+    world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 3.5;
+    let second = round_in(&mut world, &mut files, mid, None, None, (0, 0));
+    world.scenario_mut().remove_manager(mid);
+    let records: Vec<_> = first.into_records().chain(second.into_records()).collect();
+    assert_eq!(words(&records[0])[0], 2.5f32.to_bits());
+    assert_eq!(words(&records[2])[0], 3.5f32.to_bits());
+    assert_eq!(words(&records[2])[2] & 1, 1);
+    let tags: Vec<u32> = records.iter().map(|r| r.tag).collect();
     let (up, sv) = (u32::from_le_bytes(*b"SMUP"), u32::from_le_bytes(*b"SMSV"));
     assert_eq!(tags, vec![up, sv, up]);
 }
@@ -398,7 +410,7 @@ fn the_effect_record_is_read_in_the_store_by_id() {
         e.mFields = EeScenarioEffectFields { mID: 17, ..Default::default() };
     });
     w.manager = 0x200;
-    effect_world(&mut w, eid.to_raw(), 0);
+    effect_world(&mut w, eid.to_raw(), (0, 0));
     crate::scenario::store::remove_element(owner, eid);
     assert_eq!(words(&w.committed[0])[0], 17);
 }
@@ -428,7 +440,7 @@ fn nested_evaluations_and_rounds_are_local_to_the_world() {
 fn class_change_preserves_signed_player_and_optional_upgrade_words() {
     let mut w = Table { seed: 13, ..Default::default() };
     let args = [1, 2, 3, 4, 5, 6, 7];
-    unit_change(&mut w, ChangeTarget::Class { player_id: -1, upgrade: None }, &args, 11, 0);
+    unit_change(&mut w, ChangeTarget::Class { player_id: -1, upgrade: None }, &args, 11, (0, 0));
     unit_change(
         &mut w,
         ChangeTarget::Class {
@@ -442,7 +454,7 @@ fn class_change_preserves_signed_player_and_optional_upgrade_words() {
         },
         &args,
         11,
-        0,
+        (0, 0),
     );
     assert_eq!(words(&w.committed[0]), [1, 1, 2, 3, 4, 5, 6, 7, 11, 13, u32::MAX, 0]);
     let data = words(&w.committed[1]);
@@ -458,7 +470,7 @@ fn missing_and_stale_units_keep_their_distinct_id_sentinels() {
     assert_eq!(UnitIdentity::read(&world, 0), UnitIdentity::MISSING);
     assert_eq!(UnitIdentity::read(&world, 1), UnitIdentity { handle: 1, id: 0 });
     let mut w = Table { seed: 13, ..Default::default() };
-    unit_change(&mut w, ChangeTarget::Unit(UnitIdentity::MISSING), &[1, 2, -1, 4, 5, 6, 7], 11, 0);
+    unit_change(&mut w, ChangeTarget::Unit(UnitIdentity::MISSING), &[1, 2, -1, 4, 5, 6, 7], 11, (0, 0));
     assert_eq!(words(&w.committed[0]), [0, 1, 2, u32::MAX, 4, 5, 6, 7, 11, 13, 0]);
 }
 
@@ -488,7 +500,7 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
     let mut w = Table { seed: 13, ..Default::default() };
     w.links.insert(unit, (0xfabcde01, 0));
     let identity = w.owner().inspect(|world| UnitIdentity::read(world, unit));
-    unit_change(&mut w, ChangeTarget::Unit(identity), &[1, 2, 3, 4, 5, 6, 7], 11, 0);
+    unit_change(&mut w, ChangeTarget::Unit(identity), &[1, 2, 3, 4, 5, 6, 7], 11, (0, 0));
     assert_eq!(w.committed[0].tag, u32::from_le_bytes(*b"SMCU"));
     assert_eq!(
         words(&w.committed[0]),
@@ -537,7 +549,7 @@ fn save_releases_lists_before_callbacks_and_resolves_the_next_slot_again() {
     store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Triggers).extend([first, second]));
     let mut w = Table::default();
     w.files.replace_next = Some((mid, next));
-    round_save(&mut w, mid, 0);
+    round_save(&mut w, mid, (0, 0));
     let d = &w.committed[0].data;
     assert_eq!(u32::from_le_bytes(d[8..12].try_into().unwrap()), 2);
     let bytes = [first.to_raw().to_le_bytes(), next.to_raw().to_le_bytes()].concat();
@@ -602,7 +614,7 @@ fn manager_archive_writes_pending_as_effects_before_the_manager() {
         m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
         m.lists.list_mut(ScenarioElementKind::Pending).push(pending);
     });
-    round_save(&mut w, mid, 0);
+    round_save(&mut w, mid, (0, 0));
     assert!(matches!(w.files.saved.as_slice(), [
         CaptureSave::Element(ScenarioElementKind::Effects, first),
         CaptureSave::Element(ScenarioElementKind::Effects, second),
@@ -644,8 +656,8 @@ fn detached_load_record_preserves_failure_and_matches_round_archive_bytes() {
     let trigger = store::new_element(owner, ScenarioElementKind::Triggers);
     store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger));
     let mut w = Table::default();
-    let record = owner.update(|world| loaded_in(world, &mut w.files, mid, -7, 0));
-    round_save(&mut w, mid, 0);
+    let record = owner.update(|world| loaded_in(world, &mut w.files, mid, -7, (0, 0)));
+    round_save(&mut w, mid, (0, 0));
     store::remove_manager(owner, mid);
     assert_eq!(record.tag, tag(b"SMSV"));
     assert_eq!(&words(&record)[..2], &[0, (-7i32) as u32]);
