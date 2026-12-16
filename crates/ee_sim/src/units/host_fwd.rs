@@ -664,10 +664,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Generated, index).live(unit)
     }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
-        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series as i32).raise(1);
+        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series as i32)
+            .raise(crate::units::cu_body::CuHost::world_owner(self), 1);
     }
     fn unit_stats_lower(&mut self, other: u64, series: i32) {
-        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series).lower(1);
+        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series)
+            .lower(crate::units::cu_body::CuHost::world_owner(self), 1);
     }
     fn take_over_load(&mut self, unit: u64, other: u64) {
         crate::units::uu_body::game::take_over_load(crate::units::cu_body::CuHost::world_owner(self), unit, other);
@@ -963,10 +965,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         world_long(W::kWorldCamouflageTiming as u32)
     }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
-        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series as i32).raise(1);
+        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series as i32)
+            .raise(crate::units::cu_body::CuHost::world_owner(self), 1);
     }
     fn lower_statistics(&mut self, unit: u64, series: i32) {
-        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series).lower(1);
+        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series)
+            .lower(crate::units::cu_body::CuHost::world_owner(self), 1);
     }
     fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
         if let Some(owner) = super::player_units::UnitQuery::Unit(unit)

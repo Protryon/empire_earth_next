@@ -552,7 +552,7 @@ pub(crate) fn disp_game_size(
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
 pub(crate) fn sc_hk_reset_saved() {
     // SAFETY: live current player
-    ee_sim::units::player_stats::series(es_direct::current_player() as u64, 0x14).raise(1);
+    ee_sim::units::player_stats::series(es_direct::current_player() as u64, 0x14).raise(crate::sim_world::cell(), 1);
 }
 
 /// `MGF(form)->SetUIState(state)`.

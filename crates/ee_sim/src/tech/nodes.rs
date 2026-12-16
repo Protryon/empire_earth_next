@@ -197,9 +197,9 @@ pub trait TechGame: Send + Sync + std::fmt::Debug {
     fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<crate::ids::UnitId>);
     fn update_interface(&self, tree: TechTreeId, changed: bool);
     fn on_researched(&self, owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId, id: i32);
-    fn count_research(&self, tree: TechTreeId);
-    fn count_epoch(&self, tree: TechTreeId);
-    fn set_epoch_stat(&self, tree: TechTreeId, epoch: i32);
+    fn count_research(&self, owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId);
+    fn count_epoch(&self, owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId);
+    fn set_epoch_stat(&self, owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId, epoch: i32);
     fn unload_unit_media(&self, tree: TechTreeId, class: i32);
     fn is_local(&self, tree: TechTreeId) -> bool;
     fn show_epoch_name(&self, tree: TechTreeId, id: i32);
@@ -1734,13 +1734,13 @@ impl TechHost for TreeWalk<'_> {
         self.game.on_researched(self.owner, self.t.0, id)
     }
     fn count_research(&mut self) {
-        self.game.count_research(self.t.0)
+        self.game.count_research(self.owner, self.t.0)
     }
     fn count_epoch(&mut self) {
-        self.game.count_epoch(self.t.0)
+        self.game.count_epoch(self.owner, self.t.0)
     }
     fn set_epoch_stat(&mut self, epoch: i32) {
-        self.game.set_epoch_stat(self.t.0, epoch)
+        self.game.set_epoch_stat(self.owner, self.t.0, epoch)
     }
     fn unload_unit_media(&mut self, class: i32) {
         self.game.unload_unit_media(self.t.0, class)

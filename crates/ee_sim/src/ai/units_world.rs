@@ -23,9 +23,9 @@ pub(super) fn tribute(g: &Game<'_>, other: i32, resource: u64, amount: i32) {
     let resource = resource as i32;
     let transfer = crate::units::player_stats::Tribute { resource, amount };
     crate::units::player_kind::ee_units_player_take_resource(g.world_owner(), me.as_ptr(), resource, amount);
-    transfer.record(me.0, false);
+    transfer.record(g.world_owner(), me.0, false);
     crate::units::player_kind::add_resource(g.world_owner(), to as u64, resource, amount);
-    transfer.record(to as u64, true);
+    transfer.record(g.world_owner(), to as u64, true);
     if receiver_cp != 0 {
         crate::ai::next_game::next_event_add_in(
             g.world_owner(),

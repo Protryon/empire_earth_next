@@ -380,7 +380,7 @@ pub mod game {
         }
         fn record_loss(&mut self, handle: u64, series: i32) {
             if handle != 0 {
-                crate::units::player_stats::series(handle, series).raise(1);
+                crate::units::player_stats::series(handle, series).raise(self.owner, 1);
             }
         }
         fn kill(&mut self) {

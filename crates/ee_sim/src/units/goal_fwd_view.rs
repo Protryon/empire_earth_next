@@ -86,7 +86,8 @@ pub(crate) fn goal_fwd(
                 i64::from(pending.is_some_and(|cast| cast.execute()))
             }
             GoalOp::ResetSavedGroup => {
-                crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(a), 6).raise(1);
+                crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(a), 6)
+                    .raise(world_owner, 1);
                 0
             }
             GoalOp::CanCastAt => {

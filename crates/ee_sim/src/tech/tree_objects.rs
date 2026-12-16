@@ -276,13 +276,13 @@ mod tests {
         fn on_researched(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {
             unreachable!()
         }
-        fn count_research(&self, _: TechTreeId) {
+        fn count_research(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId) {
             unreachable!()
         }
-        fn count_epoch(&self, _: TechTreeId) {
+        fn count_epoch(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId) {
             unreachable!()
         }
-        fn set_epoch_stat(&self, _: TechTreeId, _: i32) {
+        fn set_epoch_stat(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {
             unreachable!()
         }
         fn unload_unit_media(&self, _: TechTreeId, _: i32) {

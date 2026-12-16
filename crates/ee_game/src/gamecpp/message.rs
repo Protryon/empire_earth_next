@@ -1119,7 +1119,7 @@ pub fn msg_resource(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how
         }
         ResourceChange::Tribute { received } => {
             ee_sim::units::player_stats::Tribute { resource: r as i32, amount: amount as i32 }
-                .record(pl as u64, received);
+                .record(owner, pl as u64, received);
         }
     }
 }
@@ -1330,8 +1330,8 @@ pub fn msg_player_act(
         PlayerCommand::Report { first, second } => {
             // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
             {
-                ee_sim::units::player_stats::series(pl as u64, 0x14).set(first as i32);
-                ee_sim::units::player_stats::series(pl as u64, 0x15).set(second as i32);
+                ee_sim::units::player_stats::series(pl as u64, 0x14).set(owner, first as i32);
+                ee_sim::units::player_stats::series(pl as u64, 0x15).set(owner, second as i32);
             }
         }
         PlayerCommand::ClearSaved { index } => {

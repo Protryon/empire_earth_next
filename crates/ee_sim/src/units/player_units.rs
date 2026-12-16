@@ -145,7 +145,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
     fn reset_deaths(&mut self, unit: u64) {
         let series = super::player_rest::game::ee_units_dead_unit_statistic(unit);
         if series != 0 {
-            super::player_stats::series(self.player as u64, series).raise(1);
+            super::player_stats::series(self.player as u64, series).raise(self.owner, 1);
         }
     }
     fn join_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
@@ -208,9 +208,9 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         owner.update(|w| super::player_native::PlayerEdit::WonderTimer { unit, add }.apply_in(w));
         let wonders = super::player_stats::series(player, 0x10);
         if add {
-            wonders.raise(1)
+            wonders.raise(owner, 1)
         } else {
-            wonders.lower(1)
+            wonders.lower(owner, 1)
         }
     }
     fn heal_set(&mut self, index: Option<u32>) {
