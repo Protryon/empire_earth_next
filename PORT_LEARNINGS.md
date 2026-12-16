@@ -47801,3 +47801,13 @@ changes the panel height.
 
 The LAN loading hold must check the rows themselves. A count of two and an all() over an empty row list
 can both pass. Check the named host and joiner at 100/100 plus the main bar and its drawn progress widget.
+
+### Owned strings in record memory
+
+`UString` and `UWideString` became owned values (Drop, deep Clone) but stay one pointer wide: game
+records, globals and Graphics Engine arrays still hold them at fixed offsets. They wrap `Option<Box<_>>`, so
+all-zero memory is a valid unallocated string, and `*slot = UString::new()` over zeroed storage is sound.
+Writing over uninitialized storage needs `ptr::write`, never assignment (the old value would be dropped).
+Two old bugs surfaced. The scratch helpers handed out record pointers where callers expected handles. And
+`rast::ustring_bytes` read a Graphics Engine name handle as if it were the record. Startup paths are now
+an `RwLock` global read by copy. Do not hold a guard across calls that read it again.

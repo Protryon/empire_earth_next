@@ -3,17 +3,17 @@
 //! shim of `UI Events/EEScreens.cpp`, `User Interface Thread/EEUserInterface.cpp` or
 //! `Civilization Builder/EECivilizationBuilder.cpp` whose statement only made, read, assigned, appended or freed a
 //! `UString` / `UWideString` (a scratch slot's, a global's, a call record's), read a language string into one
-//! (`gResource->GetString`) or handed one's text out (`EEShimOut`). Since the strings are handles to Rust-owned
-//! records (ee_base ustring handle.rs), the Rust makes the same record calls the C++ members made, in place.
+//! (`gResource->GetString`) or handed one's text out (`EEShimOut`). The strings are ee_base's owned `UString` /
+//! `UWideString`, and the Rust makes the same calls the C++ members made, in place.
 //!
 //! - `EEShimOut(out, wide)` hands out the string's first `GetTCHARLength()` bytes; `EEShimOut(out, ustring)` its
 //!   text up to the terminator. A wide copy of a narrow string preserves those same UTF-8 bytes.
-//! - `x = UWideString()` is `operator=` from an empty string, which only empties `x` (`ee_uwstring_assign` of a
+//! - `x = UWideString()` is `operator=` from an empty string, which only empties `x` (an assignment of a
 //!   length-0 source: the buffer and capacity kept); the temporary itself is not made.
 //! - `gResource->GetString(id, x)` assigns the resource bytes and returns kErrorOK. A missing id records
 //!   native error 1814 and leaves the destination untouched.
-//! - An `EEScratch<UWideString>` slot Rust reaches first is made as `EEScratchMake<UWideString>` makes it: the
-//!   handle holding `ee_uwstring_new()`.
+//! - An `EEScratch<UWideString>` slot Rust reaches first is made as `EEScratchMake<UWideString>` makes it:
+//!   `UWideString::new()`, kept for the process.
 //!
 //! The logic over `Cpp` and its tests on the recording fake are unchanged.
 
