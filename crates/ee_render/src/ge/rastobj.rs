@@ -159,7 +159,7 @@ pub struct GameRasterizerHost;
 impl RasterizerHost for GameRasterizerHost {
     fn name_new(&self, name: usize) -> usize {
         // SAFETY: the constructor's `UString*`
-        unsafe { crate::ge::cppobj::owned::str_new_copy(name) as usize }
+        unsafe { crate::ge::cppobj::owned::str_new_copy(name) }
     }
     fn name_delete(&self, name: usize) {
         // SAFETY: the copy `name_new` made
