@@ -90,6 +90,7 @@ pub trait QueryHost: QueryReads {
     fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         None
     }
+    #[cfg(test)]
     fn complex_unit(&mut self, object: u64) -> u64;
     #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64;
@@ -100,6 +101,7 @@ pub trait QueryHost: QueryReads {
     #[cfg(test)]
     fn attack_target(&mut self) -> u64;
     fn set_weapon_tag(&mut self, object: u64, tag: u32);
+    #[cfg(test)]
     fn ignore_target(&mut self, object: u64);
     /// a complex unit's `mPhysicalModel.GetLocation()`.
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation;
@@ -450,22 +452,8 @@ pub fn in_reach(
 
 /// `EEUGAttackUnit::IsStillReachable(unit)`: a melee unit must reach the target, any unit find an attack spot, at
 /// most 25 path attempts; if not, the unit starts ignoring the target (unless it already does).
-pub fn still_reachable(
-    #[cfg(not(test))] h: &mut Stored<'_, EeCombatQueryHost<'_>>,
-    #[cfg(test)] h: &mut impl QueryHost,
-    unit: EeCombatHandle,
-) -> bool {
-    #[cfg(not(test))]
-    let (target, melee) = {
-        let goal = h.host.ctx.map(|ctx| ctx.borrow().goal);
-        h.read_records(|w| {
-            let target = goal.map_or(0, |goal| super::goal_objects::GoalRecord::in_world(w, goal).attack().target);
-            let melee =
-                store::unit_of_in(w, unit).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_MELEE != 0);
-            (target, melee)
-        })
-    };
-    #[cfg(test)]
+#[cfg(test)]
+pub fn still_reachable(h: &mut impl QueryHost, unit: EeCombatHandle) -> bool {
     let (target, melee) = (h.attack_target(), h.class_flags(unit) & EE_COMBAT_CLASS_MELEE != 0);
     let mut result = false;
     if !melee || h.can_reach_unit(target) {
@@ -829,6 +817,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         self.host.world_owner()
     }
+    #[cfg(test)]
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.read_records(|w| stored_complex(w, object)).unwrap_or_else(|| self.host.complex_unit(object))
     }
@@ -852,6 +841,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
         self.host.set_weapon_tag(object, tag)
     }
+    #[cfg(test)]
     fn ignore_target(&mut self, object: u64) {
         self.host.ignore_target(object)
     }
@@ -902,11 +892,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
     fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         self.owner
     }
-    #[cfg(not(test))]
-    fn complex_unit(&mut self, object: u64) -> u64 {
-        crate::units::rec::with_unit_in(self.owner, crate::units::rec::UnitKey::ComplexOf(object), |u| u.as_handle())
-            .unwrap_or_default()
-    }
     #[cfg(test)]
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().complex_unit(object)
@@ -937,17 +922,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(test)]
     fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
-    #[cfg(not(test))]
-    fn ignore_target(&mut self, object: u64) {
-        if let Some(ctx) = self.ctx {
-            let unit = ctx.borrow().unit;
-            crate::units::cu_small::ignore_target(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                object,
-            );
-        }
-    }
     #[cfg(test)]
     fn ignore_target(&mut self, _object: u64) {}
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
@@ -967,11 +941,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
         let out = (self.footprint_tile)(self.ctx, object);
         (out[0], out[1])
     }
-}
-
-/// `IsStillReachable` of `unit` (its attack goal is the host's).
-pub fn host_still_reachable(unit: u64, host: &mut EeCombatQueryHost) -> bool {
-    still_reachable(&mut Stored::new(host), unit)
 }
 
 #[cfg(test)]
