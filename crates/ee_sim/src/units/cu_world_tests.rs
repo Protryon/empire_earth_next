@@ -982,3 +982,22 @@ fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     world.units_mut().remove_by_handle(unit);
     assert_eq!(TileReach::read(&actor.resolve(&world), [3, 4]), TileReach::Ranged { range: 0., distance_squared: 25. });
 }
+
+#[test]
+fn squadron_queues_use_the_current_unit_owner_at_the_start_of_each_order() {
+    use crate::units::cu_records::RecordQuery;
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::default());
+    let player = world.player_handle(slot);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mPlayer = Some(slot);
+    let (id, handle) = world.units_mut().insert(unit, false);
+    assert_eq!(SquadronQueues.resolve(&world, handle), 1..=3);
+    let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
+    crate::units::player_civ::grant_for_test(&mut world, player, power);
+    let queues = SquadronQueues.resolve(&world, handle);
+    world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
+    assert_eq!(queues, 1..=4);
+    assert_eq!(SquadronQueues.resolve(&world, handle), 1..=3);
+}

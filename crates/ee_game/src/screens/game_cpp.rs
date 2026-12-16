@@ -245,6 +245,20 @@ impl ShimRet for () {
     fn from_fake(_: i64) -> Self {}
 }
 
+#[derive(Default)]
+pub(crate) struct RallyPowers {
+    pub fanaticism: bool,
+    pub jit: bool,
+    pub jit_on: bool,
+}
+
+#[cfg(test)]
+impl ShimRet for RallyPowers {
+    fn from_fake(v: i64) -> Self {
+        Self { fanaticism: v & 1 != 0, jit: v & 2 != 0, jit_on: v & 4 != 0 }
+    }
+}
+
 impl ShimRet for bool {
     fn from_fake(v: i64) -> Self {
         v != 0
@@ -1109,9 +1123,7 @@ shims! {
     fn mg_current_player() -> usize = uit_world::mg_current_player;
     fn mg_player_observer(player: usize) -> bool = uit_direct::mg_player_observer;
     fn mg_player_human(player: usize) -> bool = ui14a_direct::mg_player_human;
-    fn mg_player_fanaticism(player: usize) -> bool = ui14a_direct::mg_player_fanaticism;
-    fn mg_player_jit(player: usize) -> bool = ui14a_direct::mg_player_jit;
-    fn mg_player_jit_on(player: usize) -> bool = uit_direct::mg_player_jit_on;
+    fn mg_rally_powers(player: usize) -> RallyPowers = uit_direct::mg_rally_powers;
     fn mg_player_node(player: usize, technology: i64) -> usize = tech_direct::mg_player_node;
     fn mg_button_object(index: u32) -> usize = ui14a_direct::mg_button_object;
     fn mg_object_position(object: usize) -> i64 = uit_direct::mg_object_position;

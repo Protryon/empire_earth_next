@@ -155,8 +155,9 @@ pub trait PlayerHost {
     fn scale_cost(&mut self, cost: i32) -> i32 {
         panic!("missing cost scale {cost}")
     }
+    #[cfg(test)]
     fn civ_power(&mut self, power: i32) -> bool {
-        super::player_civ::has_power(self.live().owner, self.live().player as usize, power)
+        panic!("missing test civilization power {power}")
     }
     #[cfg(test)]
     fn take(&mut self, resource: i32, amount: i32) {

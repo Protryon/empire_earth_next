@@ -178,7 +178,6 @@ mod sys {
     // the game's Rust the C++ cases called (not built in the tests)
     pub(super) use crate::screens::area_effect_ffi::ee_screens_aem_tick;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
-    pub use ee_sim::units::player_civ::has_power as ee_screens_civm_has_power;
     pub(crate) use ee_sim::units::unit_calls::game::checksum;
     pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
         let publish =
@@ -291,9 +290,6 @@ mod sys {
         panic!("no world in the tests")
     }
     pub fn ee_screens_aem_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
-        panic!("no world in the tests")
-    }
-    pub fn ee_screens_civm_has_power(_: &dyn ee_sim::world::game_hooks::GameWorld, _: usize, _: i32) -> bool {
         panic!("no world in the tests")
     }
     pub fn ee_screens_cb_set_blinking(_: bool) -> i32 {
@@ -1099,11 +1095,9 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
         let delay = ee_data::tables::ee_data_world_entry(WORLD_JIT_DELAY as u32).mLongValue as i32;
         if step.resource_timer_due(delay) {
             if options().mResources == 4
-                && sys::ee_screens_civm_has_power(
-                    object(p).owner,
-                    view.current_player().map_or(0, |pl| pl.handle() as P),
-                    JIT_POWER,
-                )
+                && view.current_player().is_some_and(|player| {
+                    ee_sim::units::player_civ::has_power(&object(p).shared.data(), player.player(), JIT_POWER)
+                })
             {
                 chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
             }

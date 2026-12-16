@@ -78,3 +78,18 @@ fn show_commands_lays_out_a_unit() {
     assert!(f.log.contains(&"mg_class_command(9, 8)".to_string()));
     assert_eq!(members.0.last(), Some(&(EE_SCREENS_MGR_OP_AIRPORT, 9, 0, 0)));
 }
+
+#[test]
+fn rally_buttons_share_the_player_power_snapshot() {
+    for (powers, fanaticism, manufacturing) in [(1, true, false), (6, false, true)] {
+        let mut f = Fake::default();
+        f.answer("mg_unit_complex", &[7]).answer("mg_current_player", &[3]).answer("mg_unit_player", &[3]);
+        f.answer("mg_complex_built", &[1]).answer("mg_unit_alive", &[1]).answer("mg_complex_commandable", &[1]);
+        f.answer("mg_cancel_hidden", &[1]).answer("mg_player_human", &[1]).answer("mg_mode", &[1]);
+        f.answer("mg_rally_powers", &[powers]);
+        show_commands(&mut f, GROUP, 9, &mut Panel::default());
+        assert_eq!(f.log.iter().filter(|op| *op == "mg_rally_powers(3)").count(), 1);
+        assert_eq!(f.log.iter().any(|op| op == "mg_unit_in_fanatic_set(9)"), fanaticism);
+        assert_eq!(f.log.iter().any(|op| op == "mg_complex_rally(7)"), manufacturing);
+    }
+}

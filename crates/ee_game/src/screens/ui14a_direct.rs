@@ -993,17 +993,6 @@ pub(crate) fn ib_send(message: usize) {
 
 // ---- the main panel group's and the portrait's unit reads
 
-use ee_sim::tech_consts::EECivPowerID;
-
-pub(crate) fn mg_player_fanaticism(player: usize) -> bool {
-    let owner = super::ui_objects::ui().map(|ui| ui.owner);
-    owner.is_some_and(|o| ee_sim::units::player_civ::has_power(o, player, EECivPowerID::kCivPowerFanaticism as i32))
-}
-pub(crate) fn mg_player_jit(player: usize) -> bool {
-    let owner = super::ui_objects::ui().map(|ui| ui.owner);
-    let power = EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
-    owner.is_some_and(|o| ee_sim::units::player_civ::has_power(o, player, power))
-}
 /// `unit->GetComplexUnit()->mCitizenBuildQueue.len()`.
 pub(crate) fn mg_queue_size(unit: usize) -> i64 {
     r::cx(complex_of(unit)).mCitizenBuildQueue.len() as i64

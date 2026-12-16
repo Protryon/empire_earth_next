@@ -339,12 +339,7 @@ pub trait UnitActions {
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool;
     fn world_bordering(&mut self, unit: u64, target: u64) -> bool;
 
-    fn has_camouflage(&mut self, unit: u64) -> bool;
-    fn camouflage_set(&mut self, unit: u64) -> u64;
-
     fn model(&mut self, unit: u64) -> AnimationModel;
-    fn has_insurance(&mut self, unit: u64) -> bool;
-    fn has_paratroopers(&mut self, unit: u64) -> bool;
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
@@ -832,6 +827,32 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
 }
 
+/// The purchased upgrade and its linked set must belong to the same world.
+#[derive(Clone, Copy)]
+pub(super) struct CamouflageSet;
+
+impl RecordQuery for CamouflageSet {
+    type Value = u64;
+    fn resolve(self, world: &crate::World, unit: u64) -> u64 {
+        let power = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
+        if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power) {
+            return 0;
+        }
+        let index = world.tech().civ.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
+        crate::app::unit_sets::set_handle_in(world, index)
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> u64 {
+        use super::cu_records::Trace;
+        if read(Trace::HasCamouflage, 0, 0) != 0 {
+            read(Trace::CamouflageSet, 0, 0) as u64
+        } else {
+            0
+        }
+    }
+}
+
 /// A policy covers only members of its unit set. A farm must also be built.
 /// Copy the amount before paying, since the refund can reenter the simulation.
 #[derive(Clone, Copy)]
@@ -850,6 +871,9 @@ impl Insurance {
 impl RecordQuery for Insurance {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), Self::POWER) {
+            return None;
+        }
         let power = world.tech().civ.power(Self::POWER)?;
         Self::coverage(power, |q| q.get(world, unit))
     }
@@ -860,7 +884,8 @@ impl RecordQuery for Insurance {
         peer: Option<u64>,
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> Self::Value {
-        if read(crate::units::cu_records::Trace::GetInsurance, 0, 0) == 0 {
+        use crate::units::cu_records::Trace;
+        if read(Trace::HasInsurance, 0, 0) == 0 || read(Trace::GetInsurance, 0, 0) == 0 {
             return None;
         }
         Self::coverage(&Default::default(), |q| q.recorded(peer, &mut read))
@@ -949,7 +974,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             }
         }
     }
-    if refund && killed && !suppress && h.has_insurance(unit) {
+    if refund && killed && !suppress {
         if let Some(amount) = h.read_record(unit, Insurance) {
             h.pay_insurance(unit, amount);
         }
