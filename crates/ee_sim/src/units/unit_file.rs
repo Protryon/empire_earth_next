@@ -5,7 +5,6 @@
 #![cfg(not(test))]
 
 use crate::units::cu_body::game::Game;
-use crate::units::cu_records::RecordQuery;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::dop_save;
@@ -88,13 +87,6 @@ impl SaveRecords<'_> {
     }
 }
 
-impl RecordQuery for RetainedLink {
-    type Value = Option<u64>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        self.retained_in(world, unit)
-    }
-}
-
 impl Context<'_> {
     fn write_snapshot(&mut self, snapshot: &UnitSnapshot, input: &EeUnitsUnitSaveIn) -> i32 {
         let mut phase = SavePhase::Begin(snapshot);
@@ -137,12 +129,9 @@ impl Context<'_> {
         ee_base::math::u2d::point_io_long(&mut self.file.file(), &mut [x, y], true)
     }
     fn release_link(&mut self, link: RetainedLink) {
-        if let Some(handle) = link.live_in(self.owner, self.unit) {
-            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, handle);
-            self.edit(match link {
-                RetainedLink::LastAttacker => UnitEdit::ClearLastAttacker,
-                RetainedLink::Owner => UnitEdit::ClearOwner,
-            });
+        if let Some(last) = link.commit_in(self.owner, self.unit) {
+            last.finish(self.owner);
+            self.edit(link.clear());
         }
     }
 }
