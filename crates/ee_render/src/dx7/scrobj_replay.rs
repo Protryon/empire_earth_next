@@ -226,39 +226,11 @@ impl Gx for ReplayGx {
         trace(format!("gx dd caps {fx:08x}"));
         (GX_OK, Caps { dwCaps: 0, dwFXCaps: fx })
     }
-    fn dd_enum_display_modes(&mut self, dd: H, f: &mut dyn FnMut(&SurfaceDesc)) -> i32 {
-        trace(format!("gx dd enum modes {}", g(dd)));
-        let modes = w(|w| w.gx[g(dd) - 1].modes.clone());
-        for m in &modes {
-            f(m);
-        }
-        GX_OK
-    }
-    fn dd_get_display_mode(&mut self, dd: H) -> (i32, SurfaceDesc) {
-        trace(format!("gx dd display mode {}", g(dd)));
-        (GX_OK, w(|w| w.gx[g(dd) - 1].display))
-    }
-    fn dd_set_display_mode(&mut self, dd: H, width: u32, height: u32, bits: u32, _rate: u32, _flags: u32) -> i32 {
-        let res = result(5);
-        trace(format!("gx dd mode {} {width} {height} {bits} -> {:08x}", g(dd), res as u32));
-        res
-    }
-    fn dd_set_cooperative_level(&mut self, dd: H, window: H, flags: u32) -> i32 {
-        let res = result(8);
-        trace(format!("gx dd coop {} window {} {flags:08x} -> {:08x}", g(dd), window as usize as i32, res as u32));
-        res
-    }
     fn dd_get_available_vid_mem(&mut self, _dd: H, _caps: u32) -> (i32, u32, u32) {
         unreachable!()
     }
     fn dd_get_device_identifier(&mut self, _dd: H) -> (i32, Identifier) {
         unreachable!()
-    }
-    fn dd_test_cooperative_level(&mut self, _dd: H) -> i32 {
-        GX_OK
-    }
-    fn dd_restore_all_surfaces(&mut self, _dd: H) -> i32 {
-        GX_OK
     }
     fn dd_enum_devices(&mut self, _dd: H, _f: &mut dyn FnMut(DevCaps) -> bool) -> i32 {
         unreachable!()
@@ -271,52 +243,6 @@ impl Gx for ReplayGx {
     }
     fn device_release(&mut self, d: H) {
         trace(format!("gx device release {}", g(d)));
-    }
-    fn device_get_caps(&mut self, _d: H) -> DevCaps {
-        let depth = if r() % 2 != 0 { 0x100 } else { 0x400 };
-        trace(format!("gx device caps {depth:08x}"));
-        DevCaps { dwDevCaps: 0, dwDeviceRenderBitDepth: depth }
-    }
-    fn device_enum_texture_formats(&mut self, _d: H, f: &mut dyn FnMut(&PixelFormat) -> bool) -> i32 {
-        trace("gx device enum formats".into());
-        let n = r() % 4;
-        for _ in 0..n {
-            let p = match r() % 3 {
-                0 => PixelFormat {
-                    dwFlags: GXPF_RGB | GXPF_ALPHAPIXELS,
-                    dwRGBBitCount: 32,
-                    dwRBitMask: 0xff_0000,
-                    dwGBitMask: 0xff00,
-                    dwBBitMask: 0xff,
-                    dwRGBAlphaBitMask: 0xff00_0000,
-                    ..Default::default()
-                },
-                1 => PixelFormat {
-                    dwFlags: GXPF_RGB,
-                    dwRGBBitCount: 16,
-                    dwRBitMask: 0xf800,
-                    dwGBitMask: 0x7e0,
-                    dwBBitMask: 0x1f,
-                    ..Default::default()
-                },
-                _ => PixelFormat {
-                    dwFlags: GXPF_RGB | GXPF_ALPHAPIXELS,
-                    dwRGBBitCount: 16,
-                    dwRBitMask: 0xf00,
-                    dwGBitMask: 0xf0,
-                    dwBBitMask: 0xf,
-                    dwRGBAlphaBitMask: 0xf000,
-                    ..Default::default()
-                },
-            };
-            let cancel = f(&p);
-            let res = if cancel { 0 } else { 1 };
-            trace(format!("  format {} {:08x} -> {res}", p.dwRGBBitCount, p.dwRGBAlphaBitMask));
-            if res == 0 {
-                break;
-            }
-        }
-        GX_OK
     }
     fn device_begin_scene(&mut self, _d: H) -> i32 {
         unreachable!()
@@ -380,9 +306,34 @@ impl Gx for ReplayGx {
         GxError::check(self.surface_restore(s.h()))
     }
     /// A new surface of display `dd` (a null surface reported as OK is none).
-    fn create_surface(&mut self, dd: H, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
-        let (error, surface) = self.dd_create_surface(dd, desc);
+    fn create_surface(&mut self, dd: GxDisplay, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
+        let (error, surface) = self.dd_create_surface(dd.h(), desc);
         GxError::check(error).map(|()| GxSurface::of(surface))
+    }
+    fn display_modes(&mut self, dd: GxDisplay, f: &mut dyn FnMut(&SurfaceDesc)) -> Result<(), GxError> {
+        GxError::check(self.dd_enum_display_modes(dd.h(), f))
+    }
+    fn display_mode(&mut self, dd: GxDisplay) -> Result<SurfaceDesc, GxError> {
+        let (error, mode) = self.dd_get_display_mode(dd.h());
+        GxError::check(error).map(|()| mode)
+    }
+    fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError> {
+        GxError::check(self.dd_set_display_mode(dd.h(), mode.width, mode.height, mode.bits, mode.refresh_rate, 0))
+    }
+    fn set_cooperative_level(&mut self, dd: GxDisplay, window: H, flags: u32) -> Result<(), GxError> {
+        GxError::check(self.dd_set_cooperative_level(dd.h(), window, flags))
+    }
+    fn test_cooperative_level(&mut self, dd: GxDisplay) -> Result<(), GxError> {
+        GxError::check(self.dd_test_cooperative_level(dd.h()))
+    }
+    fn restore_all_surfaces(&mut self, dd: GxDisplay) -> Result<(), GxError> {
+        GxError::check(self.dd_restore_all_surfaces(dd.h()))
+    }
+    fn device_caps(&mut self, d: GxDevice) -> DevCaps {
+        self.device_get_caps(d.h())
+    }
+    fn texture_formats(&mut self, d: GxDevice, f: &mut dyn FnMut(&PixelFormat) -> bool) -> Result<(), GxError> {
+        GxError::check(self.device_enum_texture_formats(d.h(), f))
     }
 }
 
@@ -498,6 +449,80 @@ impl ReplayGx {
         set_pixels(o, if d.dwWidth != 0 { d.dwWidth } else { 64 }, if d.dwHeight != 0 { d.dwHeight } else { 48 }, bits);
         trace(format!("  -> {}", g(o)));
         (GX_OK, o)
+    }
+    fn dd_enum_display_modes(&mut self, dd: H, f: &mut dyn FnMut(&SurfaceDesc)) -> i32 {
+        trace(format!("gx dd enum modes {}", g(dd)));
+        let modes = w(|w| w.gx[g(dd) - 1].modes.clone());
+        for m in &modes {
+            f(m);
+        }
+        GX_OK
+    }
+    fn dd_get_display_mode(&mut self, dd: H) -> (i32, SurfaceDesc) {
+        trace(format!("gx dd display mode {}", g(dd)));
+        (GX_OK, w(|w| w.gx[g(dd) - 1].display))
+    }
+    fn dd_set_display_mode(&mut self, dd: H, width: u32, height: u32, bits: u32, _rate: u32, _flags: u32) -> i32 {
+        let res = result(5);
+        trace(format!("gx dd mode {} {width} {height} {bits} -> {:08x}", g(dd), res as u32));
+        res
+    }
+    fn dd_set_cooperative_level(&mut self, dd: H, window: H, flags: u32) -> i32 {
+        let res = result(8);
+        trace(format!("gx dd coop {} window {} {flags:08x} -> {:08x}", g(dd), window as usize as i32, res as u32));
+        res
+    }
+    fn dd_test_cooperative_level(&mut self, _dd: H) -> i32 {
+        GX_OK
+    }
+    fn dd_restore_all_surfaces(&mut self, _dd: H) -> i32 {
+        GX_OK
+    }
+    fn device_get_caps(&mut self, _d: H) -> DevCaps {
+        let depth = if r() % 2 != 0 { 0x100 } else { 0x400 };
+        trace(format!("gx device caps {depth:08x}"));
+        DevCaps { dwDevCaps: 0, dwDeviceRenderBitDepth: depth }
+    }
+    fn device_enum_texture_formats(&mut self, _d: H, f: &mut dyn FnMut(&PixelFormat) -> bool) -> i32 {
+        trace("gx device enum formats".into());
+        let n = r() % 4;
+        for _ in 0..n {
+            let p = match r() % 3 {
+                0 => PixelFormat {
+                    dwFlags: GXPF_RGB | GXPF_ALPHAPIXELS,
+                    dwRGBBitCount: 32,
+                    dwRBitMask: 0xff_0000,
+                    dwGBitMask: 0xff00,
+                    dwBBitMask: 0xff,
+                    dwRGBAlphaBitMask: 0xff00_0000,
+                    ..Default::default()
+                },
+                1 => PixelFormat {
+                    dwFlags: GXPF_RGB,
+                    dwRGBBitCount: 16,
+                    dwRBitMask: 0xf800,
+                    dwGBitMask: 0x7e0,
+                    dwBBitMask: 0x1f,
+                    ..Default::default()
+                },
+                _ => PixelFormat {
+                    dwFlags: GXPF_RGB | GXPF_ALPHAPIXELS,
+                    dwRGBBitCount: 16,
+                    dwRBitMask: 0xf00,
+                    dwGBitMask: 0xf0,
+                    dwBBitMask: 0xf,
+                    dwRGBAlphaBitMask: 0xf000,
+                    ..Default::default()
+                },
+            };
+            let cancel = f(&p);
+            let res = if cancel { 0 } else { 1 };
+            trace(format!("  format {} {:08x} -> {res}", p.dwRGBBitCount, p.dwRGBAlphaBitMask));
+            if res == 0 {
+                break;
+            }
+        }
+        GX_OK
     }
 }
 
@@ -1066,7 +1091,7 @@ fn sequence(seed: u64) -> u64 {
                             }
                         }
                         1 => {
-                            let res = screen::restore_all(&mut ReplayGx, &mut ReplayHost, p.dd);
+                            let res = screen::restore_all(&mut ReplayGx, &mut ReplayHost, p.display());
                             trace(format!("restore all {} -> {res}", screen_serial(owner)));
                         }
                         _ => {

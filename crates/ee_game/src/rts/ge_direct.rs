@@ -60,7 +60,7 @@ pub(crate) fn rs(rasterizer: usize, screen: u32) -> crate::gamecpp::rast::Rast {
 
 /// `inRasterizer->GetScreen(inScreen)` restored.
 pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
-    let dd = rs(rasterizer, screen).with_display(|display| display.dd).expect("screen initialized");
+    let dd = rs(rasterizer, screen).with_display(|display| display.display()).expect("screen initialized");
     ee_render::dx7::screen::restore_all(&mut RawGx, &mut RawHost, dd)
 }
 /// `GetSecondarySurface(inScreen)`.

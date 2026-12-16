@@ -6,7 +6,7 @@
 use core::ffi::{c_char, c_void};
 
 use crate::dx7::api::*;
-use crate::gx::abi::{GxColorKey, GxPixelFormat, GxRect, GxResult, GxSCaps, GxSurfaceDesc, GxViewport, Rect};
+use crate::gx::abi::{GxColorKey, GxPixelFormat, GxRect, GxSCaps, GxSurfaceDesc, GxViewport, Rect};
 use crate::gx::consts::GXERR_INVALIDPARAMS;
 use crate::gx::ffi::{self as gxffi, DeviceId, DirectDrawId};
 use crate::gx::surface::SurfaceId;
@@ -15,10 +15,6 @@ use ee_base::plat_core::time::PlatSleep;
 
 // ---- the DX7 layer's `H` for a GX object: its typed id as a number (`dx7::api::H` is still the plug-in's
 // untyped slot; these are its only conversions)
-
-fn h_of(raw: usize) -> H {
-    core::ptr::without_provenance_mut(raw)
-}
 
 fn surface_or_none(h: H) -> Option<SurfaceId> {
     h.addr().checked_sub(1)
@@ -33,18 +29,37 @@ fn gx_surface(id: SurfaceId) -> GxSurface {
     GxSurface::new(id + 1).expect("id + 1 is not zero")
 }
 
-fn direct_draw(h: H) -> DirectDrawId {
-    DirectDrawId::new(h.addr()).expect("a live GX display")
+/// GX's ids of the plug-in's displays and devices (the same numbers), and back.
+fn direct_draw(dd: GxDisplay) -> DirectDrawId {
+    DirectDrawId::new(dd.get()).expect("a display id is not zero")
 }
 
-fn device(h: H) -> DeviceId {
-    DeviceId::new(h.addr()).expect("a live GX device")
+fn gx_display(dd: DirectDrawId) -> GxDisplay {
+    GxDisplay::new(dd.get()).expect("a display id is not zero")
 }
 
-fn status<T>(result: Result<T, GxResult>, h: impl FnOnce(T) -> H) -> (i32, H) {
+fn device(d: GxDevice) -> DeviceId {
+    DeviceId::new(d.get()).expect("a device id is not zero")
+}
+
+fn gx_device_of(d: DeviceId) -> GxDevice {
+    GxDevice::new(d.get()).expect("a device id is not zero")
+}
+
+/// The typed ids of the untyped calls' handles (`raster.rs`, `rastobj.rs`).
+fn display(h: H) -> GxDisplay {
+    GxDisplay::of(h).expect("a live GX display")
+}
+
+fn gx_device(h: H) -> GxDevice {
+    GxDevice::of(h).expect("a live GX device")
+}
+
+/// An untyped call's `(status, handle)`.
+fn untyped<T>(result: Result<T, GxError>, h: impl FnOnce(T) -> H) -> (i32, H) {
     match result {
         Ok(value) => (GX_OK, h(value)),
-        Err(error) => (error, NULL),
+        Err(error) => (error.0, NULL),
     }
 }
 
@@ -133,81 +148,98 @@ fn surface_desc(desc: &GxSurfaceDesc) -> SurfaceDesc {
 }
 
 impl Gx for RawGx {
+    // ---- the untyped calls `raster.rs`/`rastobj.rs` still make: adapters over the typed ones below
     fn dd_create(&mut self) -> (i32, H) {
-        status(gxffi::dd_create(), |dd| h_of(dd.get()))
+        untyped(self.create_display(), GxDisplay::h)
     }
     fn dd_release(&mut self, dd: H) {
-        gxffi::dd_release(direct_draw(dd));
+        self.release_display(display(dd));
     }
-    fn dd_query_interface(&mut self, dd: H, iid: u32) -> (i32, H) {
-        status(gxffi::dd_query_interface(direct_draw(dd), iid), |dd| h_of(dd.get()))
+    fn dd_query_interface(&mut self, dd: H, _iid: u32) -> (i32, H) {
+        untyped(self.direct3d(display(dd)), GxDisplay::h)
     }
-    fn dd_get_caps(&mut self, _dd: H) -> (i32, Caps) {
-        let caps = gxffi::dd_get_caps();
-        (GX_OK, Caps { dwCaps: caps.dwCaps, dwFXCaps: caps.dwFXCaps })
+    fn dd_get_caps(&mut self, dd: H) -> (i32, Caps) {
+        (GX_OK, self.display_caps(display(dd)).unwrap_or_default())
     }
-    fn dd_enum_display_modes(&mut self, _dd: H, f: &mut dyn FnMut(&SurfaceDesc)) -> i32 {
-        gxffi::dd_enum_display_modes(|desc| f(&surface_desc(desc)));
-        GX_OK
-    }
-    fn dd_get_display_mode(&mut self, dd: H) -> (i32, SurfaceDesc) {
-        (GX_OK, surface_desc(&gxffi::dd_get_display_mode(direct_draw(dd))))
-    }
-    fn dd_set_display_mode(&mut self, dd: H, w: u32, h: u32, bits: u32, _rate: u32, _flags: u32) -> i32 {
-        gxffi::dd_set_display_mode(direct_draw(dd), w, h, bits);
-        GX_OK
-    }
-    fn dd_set_cooperative_level(&mut self, dd: H, window: H, flags: u32) -> i32 {
-        gxffi::dd_set_cooperative_level(direct_draw(dd), window, flags);
-        GX_OK
-    }
-    fn dd_get_available_vid_mem(&mut self, _dd: H, _caps: u32) -> (i32, u32, u32) {
-        let (total, free) = gxffi::dd_get_available_vid_mem();
+    fn dd_get_available_vid_mem(&mut self, dd: H, caps: u32) -> (i32, u32, u32) {
+        let (total, free) = self.available_video_memory(display(dd), caps).unwrap_or_default();
         (GX_OK, total, free)
     }
-    fn dd_get_device_identifier(&mut self, _dd: H) -> (i32, Identifier) {
-        let (text, vendor, device) = gxffi::dd_get_device_identifier();
-        (GX_OK, Identifier { description: text.into_bytes().into_iter().take(511).collect(), vendor, device })
+    fn dd_get_device_identifier(&mut self, dd: H) -> (i32, Identifier) {
+        (GX_OK, self.device_identifier(display(dd)).unwrap_or_default())
     }
-    fn dd_test_cooperative_level(&mut self, _dd: H) -> i32 {
-        GX_OK
+    fn dd_enum_devices(&mut self, dd: H, f: &mut dyn FnMut(DevCaps) -> bool) -> i32 {
+        GxError::code(&self.devices(display(dd), f))
     }
-    fn dd_restore_all_surfaces(&mut self, _dd: H) -> i32 {
-        GX_OK
-    }
-    fn dd_enum_devices(&mut self, _dd: H, f: &mut dyn FnMut(DevCaps) -> bool) -> i32 {
-        let _ = f(device_caps());
-        GX_OK
-    }
-    fn dd_create_device(&mut self, _dd: H, _iid: u32, target: H) -> (i32, H) {
-        match surface_or_none(target) {
-            Some(target) => (GX_OK, h_of(gxffi::dd_create_device(target).get())),
+    fn dd_create_device(&mut self, dd: H, iid: u32, target: H) -> (i32, H) {
+        match GxSurface::of(target) {
+            Some(target) => untyped(self.create_device(display(dd), iid, target), GxDevice::h),
             None => (GXERR_INVALIDPARAMS, NULL),
         }
     }
     fn device_release(&mut self, d: H) {
-        gxffi::device_release(device(d));
+        self.release_device(gx_device(d));
     }
-    fn device_get_caps(&mut self, _d: H) -> DevCaps {
-        device_caps()
+    fn device_begin_scene(&mut self, d: H) -> i32 {
+        GxError::code(&self.begin_scene(gx_device(d)))
     }
-    fn device_enum_texture_formats(&mut self, _d: H, f: &mut dyn FnMut(&PixelFormat) -> bool) -> i32 {
-        gxffi::device_enum_texture_formats(|fmt| f(&pixel_format(fmt)));
-        GX_OK
-    }
-    fn device_begin_scene(&mut self, _d: H) -> i32 {
-        gxffi::device_begin_scene()
-    }
-    fn device_end_scene(&mut self, _d: H) -> i32 {
-        GX_OK
+    fn device_end_scene(&mut self, d: H) -> i32 {
+        GxError::code(&self.end_scene(gx_device(d)))
     }
     fn device_set_render_target(&mut self, d: H, s: H) -> i32 {
-        match surface_or_none(s) {
-            Some(target) => gxffi::device_set_render_target(device(d), target),
+        match GxSurface::of(s) {
+            Some(target) => GxError::code(&self.set_render_target(gx_device(d), target)),
             None => GXERR_INVALIDPARAMS,
         }
     }
     fn device_set_viewport(&mut self, d: H, v: &Viewport) -> i32 {
+        GxError::code(&self.set_viewport(gx_device(d), v))
+    }
+    fn device_clear(&mut self, d: H, rect: IRect, flags: u32, color: u32, z: f32) -> i32 {
+        GxError::code(&self.clear_device(gx_device(d), rect, flags, color, z))
+    }
+
+    // ---- the displays and devices, by typed id
+    fn create_display(&mut self) -> Result<GxDisplay, GxError> {
+        gxffi::dd_create().map(gx_display).map_err(GxError)
+    }
+    fn release_display(&mut self, dd: GxDisplay) {
+        gxffi::dd_release(direct_draw(dd));
+    }
+    fn direct3d(&mut self, dd: GxDisplay) -> Result<GxDisplay, GxError> {
+        gxffi::dd_query_interface(direct_draw(dd), IID_DIRECT3D7).map(gx_display).map_err(GxError)
+    }
+    fn display_caps(&mut self, _dd: GxDisplay) -> Result<Caps, GxError> {
+        let caps = gxffi::dd_get_caps();
+        Ok(Caps { dwCaps: caps.dwCaps, dwFXCaps: caps.dwFXCaps })
+    }
+    fn available_video_memory(&mut self, _dd: GxDisplay, _caps: u32) -> Result<(u32, u32), GxError> {
+        Ok(gxffi::dd_get_available_vid_mem())
+    }
+    fn device_identifier(&mut self, _dd: GxDisplay) -> Result<Identifier, GxError> {
+        let (text, vendor, device) = gxffi::dd_get_device_identifier();
+        Ok(Identifier { description: text.into_bytes().into_iter().take(511).collect(), vendor, device })
+    }
+    fn devices(&mut self, _direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
+        let _ = f(device_caps());
+        Ok(())
+    }
+    fn create_device(&mut self, _direct3d: GxDisplay, _iid: u32, target: GxSurface) -> Result<GxDevice, GxError> {
+        Ok(gx_device_of(gxffi::dd_create_device(id(target))))
+    }
+    fn release_device(&mut self, d: GxDevice) {
+        gxffi::device_release(device(d));
+    }
+    fn begin_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
+        GxError::check(gxffi::device_begin_scene())
+    }
+    fn end_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
+        Ok(())
+    }
+    fn set_render_target(&mut self, d: GxDevice, target: GxSurface) -> Result<(), GxError> {
+        GxError::check(gxffi::device_set_render_target(device(d), id(target)))
+    }
+    fn set_viewport(&mut self, d: GxDevice, v: &Viewport) -> Result<(), GxError> {
         let viewport = GxViewport {
             dwX: v.dwX,
             dwY: v.dwY,
@@ -217,10 +249,38 @@ impl Gx for RawGx {
             dvMaxZ: v.dvMaxZ,
         };
         gxffi::device_set_viewport(device(d), viewport);
-        GX_OK
+        Ok(())
     }
-    fn device_clear(&mut self, d: H, rect: IRect, flags: u32, color: u32, z: f32) -> i32 {
-        gxffi::device_clear(device(d), Some(&[rect_c(rect)]), flags, color, z)
+    fn clear_device(&mut self, d: GxDevice, rect: IRect, flags: u32, color: u32, z: f32) -> Result<(), GxError> {
+        GxError::check(gxffi::device_clear(device(d), Some(&[rect_c(rect)]), flags, color, z))
+    }
+    fn display_modes(&mut self, _dd: GxDisplay, f: &mut dyn FnMut(&SurfaceDesc)) -> Result<(), GxError> {
+        gxffi::dd_enum_display_modes(|desc| f(&surface_desc(desc)));
+        Ok(())
+    }
+    fn display_mode(&mut self, dd: GxDisplay) -> Result<SurfaceDesc, GxError> {
+        Ok(surface_desc(&gxffi::dd_get_display_mode(direct_draw(dd))))
+    }
+    fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError> {
+        gxffi::dd_set_display_mode(direct_draw(dd), mode.width, mode.height, mode.bits);
+        Ok(())
+    }
+    fn set_cooperative_level(&mut self, dd: GxDisplay, window: H, flags: u32) -> Result<(), GxError> {
+        gxffi::dd_set_cooperative_level(direct_draw(dd), window, flags);
+        Ok(())
+    }
+    fn test_cooperative_level(&mut self, _dd: GxDisplay) -> Result<(), GxError> {
+        Ok(())
+    }
+    fn restore_all_surfaces(&mut self, _dd: GxDisplay) -> Result<(), GxError> {
+        Ok(())
+    }
+    fn device_caps(&mut self, _d: GxDevice) -> DevCaps {
+        device_caps()
+    }
+    fn texture_formats(&mut self, _d: GxDevice, f: &mut dyn FnMut(&PixelFormat) -> bool) -> Result<(), GxError> {
+        gxffi::device_enum_texture_formats(|fmt| f(&pixel_format(fmt)));
+        Ok(())
     }
     fn release_surface(&mut self, s: GxSurface) {
         gxffi::surface_release(id(s));
@@ -265,7 +325,7 @@ impl Gx for RawGx {
     fn restore_surface(&mut self, _s: GxSurface) -> Result<(), GxError> {
         Ok(())
     }
-    fn create_surface(&mut self, dd: H, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
+    fn create_surface(&mut self, dd: GxDisplay, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
         gxffi::dd_create_surface(direct_draw(dd), &surface_desc_c(desc)).map(|s| Some(gx_surface(s))).map_err(GxError)
     }
     fn capture_state(&mut self) -> CaptureState {

@@ -176,6 +176,11 @@ impl ScreenHost for ScreenRef<*mut EeDx7Screen> {
 }
 
 impl EeDx7Screen {
+    /// The screen's display (`mDirectDraw`; the field stays a handle while `rastobj.rs` reads it).
+    pub fn display(&self) -> GxDisplay {
+        GxDisplay::of(self.dd).expect("a screen over a GX display")
+    }
+
     fn callbacks(&self) -> ScreenRef<()> {
         ScreenRef { state: (), objects: self.objects, owner: self.owner }
     }
@@ -224,7 +229,7 @@ impl EeDx7Screen {
     /// # Safety
     /// `p` is live.
     pub unsafe fn start<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O) {
-        let (dd, owner) = (sc(p).dd, sc(p).owner);
+        let (dd, owner) = (sc(p).display(), sc(p).owner);
         let mut probe = ScreenRef { state: p, objects: sc(p).objects, owner };
         screen::initialize(gx, &mut probe, dd);
         if cfg!(target_os = "macos") {
@@ -241,7 +246,7 @@ impl EeDx7Screen {
     /// # Safety
     /// The host and device must still be live and all borrowed screen handles released.
     pub unsafe fn destroy<G: Gx>(self, gx: &mut G) {
-        let (objects, name, dd) = (self.objects, self.name, self.dd);
+        let (objects, name, dd) = (self.objects, self.name, self.display());
         objects.name_delete(name);
         #[cfg(test)]
         {
@@ -251,7 +256,7 @@ impl EeDx7Screen {
                 screens.remove(i);
             }
         }
-        gx.dd_release(dd);
+        gx.release_display(dd);
     }
 
     /// `Capture`: takes the screen for `window` (a `GEWindow*`), full-screen exclusive or windowed.
@@ -261,7 +266,7 @@ impl EeDx7Screen {
     pub unsafe fn capture<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, window: H, exclusive: bool) -> i32 {
         let os = sc(p).objects.window_os(window);
         let mut state = gx.capture_state();
-        let (dd, attached) = (sc(p).dd, sc(p).attached_to_desktop);
+        let (dd, attached) = (sc(p).display(), sc(p).attached_to_desktop);
         let mut full = sc(p).full_screen;
         let result = screen::capture(gx, host, dd, os, exclusive, attached, &mut state, &mut full);
         sc(p).full_screen = full;
@@ -277,7 +282,7 @@ impl EeDx7Screen {
         let os = sc(p).objects.window_os(window);
         let mut state = gx.capture_state();
         let mut full = sc(p).full_screen;
-        let result = screen::release(gx, host, sc(p).dd, os, &mut state, &mut full);
+        let result = screen::release(gx, host, sc(p).display(), os, &mut state, &mut full);
         sc(p).full_screen = full;
         let first_attached = gx.capture_state().first_attached; // release counts down only
         gx.set_capture_state(CaptureState { captured: state.captured, first_attached });
@@ -293,7 +298,7 @@ impl EeDx7Screen {
         out: &mut H,
     ) -> i32 {
         let mut surfaces = self.callbacks();
-        screen::create_surface(gx, host, &mut surfaces, self.dd, description, out)
+        screen::create_surface(gx, host, &mut surfaces, self.display(), description, out)
     }
 
     /// The display mode at `index`; a stale index after display reconfiguration yields an empty mode.
@@ -321,7 +326,7 @@ impl EeDx7Screen {
         let Some(mode) = self.modes.get(index as usize) else {
             return K_FAILED;
         };
-        let (result, update) = screen::set_mode(gx, host, self.dd, self.full_screen, mode);
+        let (result, update) = screen::set_mode(gx, host, self.display(), self.full_screen, mode);
         if update {
             self.current_mode = index;
         }
