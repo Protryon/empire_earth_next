@@ -720,8 +720,7 @@ fn ship(u: &mut ActionReads<'_>) {
     if u.host.death_sound() {
         u.play_death_sound();
     }
-    u.set_physics_action(2);
-    u.stop();
+    u.stop_motion();
     u.animation(4, false);
     u.drop_path();
 }
@@ -778,16 +777,6 @@ fn basic_priest(u: &mut ActionReads<'_>) {
 
 /// the helpers of the fourteenth round's overrides
 impl ActionReads<'_> {
-    /// `SetCurrentPhysicsAction(a)`, `SetCurrentPhysicsOrder(5)`, `SetHasArrived(false)`, `SetF220(0.0f)`
-    fn moving(&mut self, action: u32) {
-        self.set_physics_action(action);
-        self.set_physics_order(5);
-        self.arrived_cleared();
-    }
-    fn arrived_cleared(&mut self) {
-        self.clear_arrived();
-        self.clear_f220();
-    }
     /// `SetCurrentPhysicsOrder(5)`, `inUnit->NextWaypoint()`
     fn continue_flying(&mut self) {
         self.set_physics_order(5);
@@ -1026,14 +1015,12 @@ fn air_animal(u: &mut ActionReads<'_>) {
             return;
         }
         ACTION_LAND | ACTION_RECALCULATE_LANDING => {
-            u.set_physics_action(0);
-            u.set_physics_order(5);
+            u.reset_flight_motion();
         }
         ACTION_TAKEOFF => {
             u.set_physics_order(5);
             u.return_to_airport();
-            u.set_flight_time_stats();
-            u.set_ammunition();
+            u.replenish_flight();
         }
         ACTION_DYING => {
             u.death_sound();
@@ -1044,8 +1031,7 @@ fn air_animal(u: &mut ActionReads<'_>) {
             return;
         }
         ACTION_PREPARE_TO_MOVE => {
-            u.set_physics_action(0);
-            u.set_physics_order(5);
+            u.reset_flight_motion();
             u.drop_path();
             u.air_animal_path();
         }
@@ -1106,8 +1092,7 @@ fn landable(u: &mut ActionReads<'_>) {
         }
         ACTION_LAND | ACTION_RECALCULATE_LANDING => {
             u.approach_landing(command == ACTION_LAND);
-            u.set_physics_action(0);
-            u.set_physics_order(5);
+            u.reset_flight_motion();
             u.animation(0xd, false);
             u.set_height(compound::Height::NextWaypoint);
         }
@@ -1165,8 +1150,7 @@ fn landable(u: &mut ActionReads<'_>) {
             }
         }
         ACTION_PREPARE_TO_MOVE => {
-            u.set_physics_action(0);
-            u.set_physics_order(5);
+            u.reset_flight_motion();
             u.drop_path();
             if u.host.no_heading() {
                 u.contact_here(true);
