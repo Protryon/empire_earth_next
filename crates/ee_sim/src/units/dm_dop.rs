@@ -39,33 +39,11 @@ impl ImageMedia {
 }
 
 pub trait ImageRecord: DmHost {
-    fn update(&mut self, image: u64, links: Links) -> LinkedImage;
-    fn release(&mut self, unit: u64);
     fn media(&mut self, media: ImageMedia, load: bool);
-}
-
-pub(super) fn release_references<H: ImageRecord + ?Sized>(h: &mut H, media: ImageMedia, complex: bool) {
-    let unit = media.unit;
-    if unit != 0 {
-        if !complex {
-            h.media(media, false);
-        }
-        h.release(unit);
-    }
 }
 
 impl Links {
     pub(super) const CLEAR: Self = Self { unit: Some(0), player: Some(0), tile: Some(0) };
-}
-
-pub(super) fn clear<H: ImageRecord + ?Sized>(
-    h: &mut H,
-    d: u64,
-    media: ImageMedia,
-    complex: bool,
-) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
-    release_references(h, media, complex);
-    h.update(d, Links::CLEAR).complex.map(|c| c.mModel)
 }
 
 /// The target receives the viewer before retaining the source. Retention

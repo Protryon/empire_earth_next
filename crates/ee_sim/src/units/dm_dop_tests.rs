@@ -5,7 +5,6 @@ use ee_base::fs::field_io::{BufferIo, END_OF_FILE, FAILED};
 #[derive(Debug, PartialEq, Eq)]
 enum Event {
     Reference(u64),
-    Release(u64),
     Media(u64, bool),
     Change(Links),
     Link(u64, u64),
@@ -23,11 +22,6 @@ struct Rec {
     valid_id: Option<u32>,
 }
 impl Rec {
-    fn clear(&mut self, d: u64) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
-        let media = ImageMedia { unit: self.image.unit, model: None };
-        let complex = self.image.complex;
-        clear(self, d, media, complex)
-    }
     fn repair(&mut self, d: u64) -> i64 {
         let image = self.image(d);
         let (linked, image, media) = self.restore_links(d, image.unit as u32, image.player as i32);
@@ -98,11 +92,10 @@ impl DmHost for Rec {
         f(self)
     }
     fn dispose(&mut self, d: u64) {
-        self.clear(d);
         self.log.push(Dispose(d))
     }
 }
-impl ImageRecord for Rec {
+impl Rec {
     fn update(&mut self, d: u64, links: Links) -> LinkedImage {
         assert_eq!(d, D);
         self.log.push(Change(links));
@@ -117,9 +110,8 @@ impl ImageRecord for Rec {
         }
         LinkedImage { unit: self.image.unit, complex: self.image.complex.then(Default::default) }
     }
-    fn release(&mut self, u: u64) {
-        self.log.push(Release(u))
-    }
+}
+impl ImageRecord for Rec {
     fn media(&mut self, media: ImageMedia, load: bool) {
         self.log.push(Media(media.unit, load))
     }
@@ -141,23 +133,6 @@ impl Rec {
     }
 }
 
-const RESET: Links = Links { unit: Some(0), player: Some(0), tile: Some(0) };
-
-#[test]
-fn clear_unloads_a_simple_doppelgangers_media_then_releases_and_resets() {
-    let mut r = Rec::default();
-    r.image.unit = 0x200;
-    r.clear(D);
-    assert_eq!(r.log, [Media(0x200, false), Release(0x200), Change(RESET)]);
-    r.log.clear();
-    r.image.unit = 0x200;
-    r.image.complex = true;
-    r.clear(D);
-    assert_eq!(r.log, [Release(0x200), Change(RESET)]);
-    r.log.clear();
-    r.clear(D);
-    assert_eq!(r.log, [Change(RESET)]);
-}
 #[test]
 fn copy_retains_source_once_and_preserves_target_kind() {
     use crate::units::dop_records::{NewImage, RecordUpdate};
@@ -210,7 +185,7 @@ fn repair_pointers_puts_a_found_simple_doppelganger_back_on_its_tile() {
 fn repair_pointers_frees_a_simple_one_whose_unit_is_gone_and_fails_a_complex_one() {
     let mut r = Rec { player: 0x300, ..Default::default() };
     assert_eq!(r.repair(D), 0);
-    assert!(r.log.ends_with(&[Change(RESET), Dispose(D)]));
+    assert!(r.log.ends_with(&[Dispose(D)]));
     assert!(!r.log.iter().any(|e| matches!(e, Media(..))));
     let mut r = Rec { unit: 0x200, ..Default::default() };
     r.image.complex = true;
@@ -218,11 +193,11 @@ fn repair_pointers_frees_a_simple_one_whose_unit_is_gone_and_fails_a_complex_one
     assert!(!r.log.contains(&Dispose(D)));
 }
 #[test]
-fn missing_viewer_balances_media_and_reference_before_disposal() {
+fn missing_viewer_loads_media_before_disposal() {
     let mut r = Rec { unit: 0x200, ..Default::default() };
     assert_eq!(r.repair(D), 0);
     assert_eq!(r.log[1], Reference(0x200));
-    assert!(r.log.ends_with(&[Media(0x200, true), Media(0x200, false), Release(0x200), Change(RESET), Dispose(D)]));
+    assert!(r.log.ends_with(&[Media(0x200, true), Dispose(D)]));
 }
 #[test]
 fn save_writes_flag_unit_and_player_while_each_succeeds() {
@@ -255,9 +230,8 @@ fn linked_complex_images_preserve_the_model_tail_through_load_and_clear() {
     assert_eq!(status, END_OF_FILE);
     assert_eq!(after.unit, 17);
     assert_eq!(after.complex.unwrap().mFrame, 112);
-    let mut r = Rec::default();
-    r.image.complex = true;
-    assert!(r.clear(D).unwrap().is_null());
-    r.image.complex = false;
-    assert!(r.clear(D).is_none());
+    use crate::units::dop_records::RecordUpdate;
+    assert_eq!(Links::CLEAR.apply(&mut world, id.to_raw()).complex.unwrap().mFrame, 112);
+    world.doppelganger_mut(id).unwrap().base.mIsComplex = false;
+    assert!(Links::CLEAR.apply(&mut world, id.to_raw()).complex.is_none());
 }

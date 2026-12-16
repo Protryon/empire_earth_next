@@ -42,29 +42,6 @@ impl RecordUpdate for RestoreImage {
     }
 }
 
-struct ResetReleased;
-impl RecordUpdate for ResetReleased {
-    type Output = (super::dm_dop::ImageMedia, bool);
-    fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
-        use super::dm_body::Records;
-        RecordEdit::Model(ModelView::Unloaded).apply(world, target);
-        let image = world.image(target);
-        (super::dm_dop::ImageMedia::read(world, image.unit, image.complex), image.complex)
-    }
-}
-
-pub(super) fn release_model_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    dop: u64,
-    model: GraphicObjectHandle,
-    unload: impl FnOnce(GraphicObjectHandle),
-) -> (super::dm_dop::ImageMedia, bool) {
-    if !model.is_null() {
-        unload(model);
-    }
-    ResetReleased.commit_in(owner, dop)
-}
-
 /// Read both serialized links while clearing the saved model index. A failed
 /// repair must never unload an integer index as if it were a live model.
 struct TakeImage;
@@ -101,6 +78,7 @@ impl RecordUpdate for PlaceModel {
         let airport = crate::units::rec::unit_in(world, unit)
             .and_then(|u| world.class(u.unit.mUnitClass?))
             .is_some_and(|c| c.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32);
+        super::dm_body::Footprint::placed(x, y, airport).apply(world, target);
         Some((airport, x, y))
     }
 }
@@ -158,11 +136,8 @@ pub(crate) mod game {
 
     impl ModelRepair {
         pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, frames: Option<u32>) {
-            let mut host = Game::for_owner(owner);
-            if let Some((airport, x, y)) = self.place(owner, frames) {
-                dm_body::tiles(&mut host, self.dop, i64::from(x), i64::from(y), airport, true);
-            } else {
-                dm_body::free(&mut host, self.dop);
+            if self.place(owner, frames).is_none() {
+                dm_body::free(&mut Game::for_owner(owner), self.dop);
             }
         }
     }
