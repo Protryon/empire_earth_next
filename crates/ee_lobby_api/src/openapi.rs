@@ -16,7 +16,8 @@ use utoipa::{Modify, OpenApi, PartialSchema, ToSchema};
 pub const VERSION: &str = "0.1.0-draft";
 
 /// The operations that need no bearer token (`security: []`).
-pub const PUBLIC_OPERATIONS: [&str; 4] = ["getInfo", "createAccount", "signIn", "openRelay"];
+pub const PUBLIC_OPERATIONS: [&str; 7] =
+    ["getInfo", "createAccount", "signIn", "verifyEmail", "requestPasswordReset", "resetPassword", "openRelay"];
 
 const DESCRIPTION: &str = "\
 Accounts, rooms, chat, the game list, staging, files and the game relay, all over HTTPS.
@@ -107,6 +108,11 @@ impl Modify for Finish {
         operations::create_account,
         operations::get_me,
         operations::update_me,
+        operations::delete_me,
+        operations::send_verification_mail,
+        operations::verify_email,
+        operations::request_password_reset,
+        operations::reset_password,
         operations::sign_in,
         operations::sign_out,
         operations::list_rooms,
@@ -162,7 +168,10 @@ struct ApiDoc;
 #[allow(dead_code)]
 mod operations {
     use super::{FileBytes, WebSocketUpgrade};
-    use crate::account::{Account, CreateAccount, Session, SignIn, UpdateAccount};
+    use crate::account::{
+        Account, CreateAccount, DeleteAccount, RequestPasswordReset, ResetPassword, Session, SignIn, UpdateAccount,
+        VerifyEmail,
+    };
     use crate::event::Event;
     use crate::game::{
         CreateGame, GameChatText, GameListQuery, GameSettings, GameSummary, JoinGame, KickQuery, SetReady, SlotPatch,
@@ -194,13 +203,61 @@ mod operations {
     fn get_me() {}
 
     #[utoipa::path(patch, path = "/v1/accounts/me", tag = "accounts", operation_id = "updateMe",
-        summary = "Change the password or the email.",
+        summary = "Change the password or the email (a new email is unverified; a verification mail goes out).",
         request_body = UpdateAccount,
         responses(
             (status = 200, description = "Updated.", body = Account),
             (status = 401, response = Problem),
+            (status = 403, response = Problem),
+            (status = 409, response = Problem),
             (status = 422, response = Problem)))]
     fn update_me() {}
+
+    #[utoipa::path(delete, path = "/v1/accounts/me", tag = "accounts", operation_id = "deleteMe",
+        summary = "Delete the account (the current password is required); every session ends.",
+        request_body = DeleteAccount,
+        responses(
+            (status = 204, description = "Deleted."),
+            (status = 401, response = Problem),
+            (status = 403, response = Problem)))]
+    fn delete_me() {}
+
+    #[utoipa::path(post, path = "/v1/accounts/me/verification-mail", tag = "accounts",
+        operation_id = "sendVerificationMail",
+        summary = "Mail a new verification token to the account's email.",
+        responses(
+            (status = 202, description = "Sent (at most one mail per address a minute; none when already verified)."),
+            (status = 401, response = Problem),
+            (status = 501, response = Problem)))]
+    fn send_verification_mail() {}
+
+    #[utoipa::path(post, path = "/v1/email-verifications", tag = "accounts", operation_id = "verifyEmail",
+        summary = "Confirm an email with the token from the verification mail (one use, 24 hours).",
+        request_body = VerifyEmail,
+        responses(
+            (status = 204, description = "Verified."),
+            (status = 422, response = Problem),
+            (status = 501, response = Problem)))]
+    fn verify_email() {}
+
+    #[utoipa::path(post, path = "/v1/password-resets", tag = "accounts", operation_id = "requestPasswordReset",
+        summary = "Mail a password reset token to the account with this email, if there is one.",
+        description = "Always 202, whether an account has the address or not. At most one mail per address a minute.",
+        request_body = RequestPasswordReset,
+        responses(
+            (status = 202, description = "Accepted."),
+            (status = 422, response = Problem),
+            (status = 501, response = Problem)))]
+    fn request_password_reset() {}
+
+    #[utoipa::path(post, path = "/v1/password-resets/confirmations", tag = "accounts", operation_id = "resetPassword",
+        summary = "Set a new password with the token from the reset mail (one use, 24 hours); every session ends.",
+        request_body = ResetPassword,
+        responses(
+            (status = 204, description = "Reset."),
+            (status = 422, response = Problem),
+            (status = 501, response = Problem)))]
+    fn reset_password() {}
 
     #[utoipa::path(post, path = "/v1/session", tag = "accounts", operation_id = "signIn",
         summary = "Sign in with a password, or refresh with a refresh token.",

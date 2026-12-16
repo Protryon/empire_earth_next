@@ -4,19 +4,29 @@
 
 use super::ScreenId;
 
+// the seam's service side (lane J's `LobbyService`) builds the states and notices nothing here makes yet
+#[allow(dead_code)]
+pub(crate) mod backend;
 mod banner;
 pub(crate) mod browser;
 pub(super) mod chat;
 pub(crate) mod fonts;
 pub(super) mod layout;
+pub(crate) mod problem;
+pub(crate) mod protocol;
 pub(super) mod server_details;
 pub(super) mod server_list;
+pub(crate) mod service_backend;
 pub(super) mod skin;
 
+#[cfg(not(test))]
+pub(super) mod internet_launch;
 #[cfg(not(test))]
 mod lan;
 #[cfg(not(test))]
 mod live;
+#[cfg(not(test))]
+pub mod protocol_live;
 #[cfg(not(test))]
 mod staging;
 #[cfg(not(test))]

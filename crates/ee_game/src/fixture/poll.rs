@@ -345,6 +345,9 @@ fn poll(dir: &str, last: &mut u64) {
         out.push_str(&super::scene::load_hold_line(super::scene::LoadPoint::Start));
         out.push_str(&super::scene::comm_hold_line());
         out.push_str(&crate::iced_ui::fixture_lines());
+        // the Internet lobby service's state, also once the lobby is hidden for its launched game
+        #[cfg(not(test))]
+        out.push_str(&crate::iced_ui::lobbynet_line());
         out.push_str(&telem);
         out.push_str(&selection);
         let lobby = Call::new(Op::LobbySnapshot).run();

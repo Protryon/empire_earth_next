@@ -14,21 +14,19 @@ pub enum EeWonRcKind {
     RustRef = 33,
     /// a server list's context (servctx.rs, R6 WON lobby and network round 46)
     ServerContext = 34,
-    /// the op, socket and routing classes the game makes (netmade.rs, R6 WON round 53): `AsyncOp`, `SocketOp`,
-    /// `UDPManagerRecvOp`, `UDPManagerSendRecvOp`, `RoutingOp`, `RustServerOp` (the ops, in this order: netmade.rs
-    /// frees by it), `AsyncSocket`, `QueueSocket`, `BlockingSocket`, `LobbyLanSocket`, `RoutingConnection` and
-    /// `UDPManager`
+    /// the op and socket classes the game makes (netmade.rs, R6 WON round 53): `AsyncOp`, `SocketOp`,
+    /// `UDPManagerRecvOp`, `UDPManagerSendRecvOp`, `RustServerOp` (the ops, in this order: netmade.rs frees by it),
+    /// `AsyncSocket`, `QueueSocket`, `BlockingSocket`, `LobbyLanSocket` and `UDPManager` (39 and 45 were the
+    /// routing op's and connection's)
     NetOp = 35,
     NetSocketOp = 36,
     NetUdpRecvOp = 37,
     NetUdpSendRecvOp = 38,
-    NetRouteOp = 39,
     NetHostOp = 40,
     NetSocket = 41,
     NetQueueSocket = 42,
     NetBlockingSocket = 43,
     NetLanSocket = 44,
-    NetRouteConn = 45,
     NetUdpManager = 46,
     /// a Rust object of a higher crate held by a RefCount ([`boxed_new`]; the lobby's saved-game transfer,
     /// `EELobbyFileTransfer`: R6 WON round 54)
@@ -83,9 +81,6 @@ pub unsafe fn free_net(p: *mut std::ffi::c_void, kind: u32) {
     } else if kind == EeWonRcKind::ServerContext as u32 {
         // SAFETY: the contract: one servctx.rs made
         unsafe { crate::servctx::free_rc(p) }
-    } else if kind == EeWonRcKind::RustRef as u32 {
-        // SAFETY: the contract: one rustref.rs made
-        unsafe { crate::rustref::free_rc(p) }
     } else {
         // SAFETY: the contract: one opobj.rs made
         unsafe { crate::opobj::ee_won_completion_free_rc(p) }

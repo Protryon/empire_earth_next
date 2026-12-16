@@ -22,8 +22,6 @@ use crate::hostop::{
     EE_WON_HOST_FILE_SIZE, EE_WON_HOST_RAND, EE_WON_HOST_RESOLVE, EE_WON_HOST_SRAND, EE_WON_HOST_TICK,
 };
 
-use ee_base::plat_sys::game_file;
-
 static RNG_STATE: Mutex<u32> = Mutex::new(1);
 
 fn lcg_srand(seed: u32) {
@@ -35,9 +33,6 @@ fn lcg_rand() -> i32 {
     *s = s.wrapping_mul(214_013).wrapping_add(2_531_011);
     ((*s >> 16) & 0x7fff) as i32
 }
-
-/// 1601-01-01 to 1970-01-01 in 100 ns units (WONFile's modify time)
-const FILETIME_1970: u64 = 116_444_736_000_000_000;
 
 /// `utime(path, {time, time})`: the file's access and modify times (the path as given; nothing when it fails).
 pub(crate) fn set_file_time(path: &[u8], time: i64) {
@@ -89,37 +84,6 @@ fn stat_size(path: &CString) -> i64 {
     }
 }
 
-/// `WONFile(path)`'s existence (0), size (1) or modify time (2) (`CalcFileInfo`).
-fn won_file(path: &[u8], which: i64) -> i64 {
-    let p = c_path(&crate::path::given(path));
-    let Ok(attributes) = game_file::attributes(p.as_bytes()) else {
-        return 0;
-    };
-    if which == 0 {
-        return 1;
-    }
-    let (mut size, mut modify) = (0u32, 0i64);
-    if attributes & game_file::ATTR_DIRECTORY == 0 {
-        if let Ok((length, time)) = game_file::size_and_write_time(p.as_bytes()) {
-            size = length as u32;
-            if time >= FILETIME_1970 {
-                // `static_cast<long>`
-                modify = ((time - FILETIME_1970) / 10_000_000) as i32 as i64;
-            }
-        }
-    }
-    if which == 1 {
-        i64::from(size)
-    } else {
-        modify
-    }
-}
-
-/// `WONFile(path).GetModifyTime()` (0: no file).
-pub(crate) fn won_file_modify_time(path: &[u8]) -> i64 {
-    won_file(path, 2)
-}
-
 /// `ServerContext`'s generator (its `CopyAddresses`' shuffle): seeds on `true`, else returns next value.
 pub(crate) fn crt_srand_and_rand(seed: bool) -> i32 {
     if seed {
@@ -142,50 +106,6 @@ fn first_char(path: &[u8]) -> i64 {
     } else {
         i64::from(c)
     }
-}
-
-/// The web proxy host (`HTTPGetOp::mStaticProxyHost`) and whether its file was read.
-static PROXY: Mutex<(bool, Vec<u8>)> = Mutex::new((false, Vec::new()));
-
-/// Returns the cached web proxy host read from `_wonwebproxy.txt` (empty if unset).
-pub(crate) fn proxy_host() -> Vec<u8> {
-    PROXY.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
-}
-
-/// `HTTPGetOp::ReadProxyHostFile(false)` as the constructors ran it: `_wonwebproxy.txt` in `dir` (the WON
-/// directory, with its separator), its first line (`fgets` of up to 499 characters, cut at the newline), once per
-/// process.
-pub(crate) fn read_proxy_file(dir: &[u8]) {
-    let mut proxy = PROXY.lock().unwrap_or_else(|e| e.into_inner());
-    if proxy.0 {
-        return;
-    }
-    proxy.0 = true;
-    let mut name = dir.to_vec();
-    name.extend_from_slice(b"_wonwebproxy.txt");
-    let Some(mut file) = CFile::open_bytes(&name, c"r") else {
-        return;
-    };
-    let mut line = Vec::new();
-    while line.len() < 499 {
-        let c = file.getc();
-        if c < 0 {
-            break;
-        }
-        line.push(c as u8);
-        if c == i32::from(b'\n') {
-            break;
-        }
-    }
-    drop(file);
-    // the buffer read as a C string, then cut at its newline
-    if let Some(end) = line.iter().position(|&b| b == 0) {
-        line.truncate(end);
-    }
-    if let Some(end) = line.iter().position(|&b| b == b'\n') {
-        line.truncate(end);
-    }
-    proxy.1 = line;
 }
 
 /// `WONAPICore`'s `mFileDirectory` (the core instance's; empty: none set, or no core).
@@ -318,23 +238,8 @@ mod tests {
         answer(&f, EE_WON_HOST_FILE_CLOSE, [0, 0], &[]);
         assert_eq!(answer(&f, EE_WON_HOST_FILE_SIZE, [0, 0], &p).unwrap().num, 6);
         assert_eq!(answer(&f, EE_WON_HOST_FILE_SIZE, [0, 0], b"no such file here").unwrap().num, -1);
-        assert!(won_file_modify_time(&p) > 1_600_000_000);
-        assert_eq!(won_file_modify_time(b"no such file here"), 0);
         assert_eq!(answer(&f, EE_WON_HOST_FILE_FIRST_CHAR, [0, 0], &p).unwrap().num, i64::from(b'a'));
         assert_eq!(answer(&f, EE_WON_HOST_FILE_FIRST_CHAR, [0, 0], b"no such file here").unwrap().num, -2);
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn the_proxy_file_is_read_once_its_first_line() {
-        let d = scratch("proxy");
-        std::fs::write(d.join("_wonwebproxy.txt"), b"host:81\r\nsecond\n").unwrap();
-        let mut dir = d.to_str().unwrap().as_bytes().to_vec();
-        dir.push(std::path::MAIN_SEPARATOR as u8);
-        read_proxy_file(&dir);
-        std::fs::write(d.join("_wonwebproxy.txt"), b"changed\n").unwrap();
-        read_proxy_file(&dir);
-        assert_eq!(proxy_host(), b"host:81");
         let _ = std::fs::remove_dir_all(&d);
     }
 

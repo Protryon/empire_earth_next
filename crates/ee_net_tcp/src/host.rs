@@ -94,3 +94,98 @@ pub trait Host: Send + Sync + 'static {
         }
     }
 }
+
+/// A boxed host is a host: the Network Engine picks its host at run time (`TokioHost` on a LAN, the lobby's relay
+/// for an Internet game) behind one `Tcp<Box<dyn Host>>`.
+impl<H: Host + ?Sized> Host for Box<H> {
+    fn startup(&self) -> bool {
+        (**self).startup()
+    }
+    fn cleanup(&self) -> bool {
+        (**self).cleanup()
+    }
+    fn last_error(&self) -> u32 {
+        (**self).last_error()
+    }
+    fn open(&self, kind: i32) -> Sock {
+        (**self).open(kind)
+    }
+    fn close(&self, socket: Sock) -> bool {
+        (**self).close(socket)
+    }
+    fn bind(&self, socket: Sock, address: &SockAddr) -> bool {
+        (**self).bind(socket, address)
+    }
+    fn listen(&self, socket: Sock, backlog: i32) -> bool {
+        (**self).listen(socket, backlog)
+    }
+    fn accept(&self, socket: Sock, peer: Option<&mut SockAddr>) -> Sock {
+        (**self).accept(socket, peer)
+    }
+    fn connect(&self, socket: Sock, address: &SockAddr) -> bool {
+        (**self).connect(socket, address)
+    }
+    fn get_name(&self, socket: Sock, address: &mut SockAddr) -> bool {
+        (**self).get_name(socket, address)
+    }
+    fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> bool {
+        (**self).set_non_blocking(socket, non_blocking)
+    }
+    fn set_broadcast(&self, socket: Sock, broadcast: bool) -> bool {
+        (**self).set_broadcast(socket, broadcast)
+    }
+    fn send(&self, socket: Sock, data: &[u8]) -> i32 {
+        (**self).send(socket, data)
+    }
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> i32 {
+        (**self).recv(socket, data)
+    }
+    fn peek(&self, socket: Sock, data: &mut [u8]) -> i32 {
+        (**self).peek(socket, data)
+    }
+    fn send_to(&self, socket: Sock, data: &[u8], to: &SockAddr) -> i32 {
+        (**self).send_to(socket, data, to)
+    }
+    fn recv_from(&self, socket: Sock, data: &mut [u8], from: &mut SockAddr) -> i32 {
+        (**self).recv_from(socket, data, from)
+    }
+    fn select_event(&self, socket: Sock, event: usize, mask: u32) -> bool {
+        (**self).select_event(socket, event, mask)
+    }
+    fn get_host_name(&self, name: &mut [u8]) -> bool {
+        (**self).get_host_name(name)
+    }
+    fn resolve_ipv4(&self, name: &[u8], addresses: &mut [u32]) -> u32 {
+        (**self).resolve_ipv4(name, addresses)
+    }
+    fn reverse_lookup(&self, address: u32, name: &mut [u8]) -> bool {
+        (**self).reverse_lookup(address, name)
+    }
+    fn parse_ipv4(&self, text: &[u8]) -> u32 {
+        (**self).parse_ipv4(text)
+    }
+    fn format_ipv4(&self, address: u32) -> Vec<u8> {
+        (**self).format_ipv4(address)
+    }
+    fn adapters(&self, max: u32) -> Vec<Adapter> {
+        (**self).adapters(max)
+    }
+    fn sleep_ms(&self, milliseconds: u32) {
+        (**self).sleep_ms(milliseconds)
+    }
+    fn time_ms(&self) -> u32 {
+        (**self).time_ms()
+    }
+    fn record_native_error(&self, error: u32) {
+        (**self).record_native_error(error)
+    }
+    fn native_error(&self) -> u32 {
+        (**self).native_error()
+    }
+    fn port_offset(&self) -> i32 {
+        (**self).port_offset()
+    }
+    fn collect_datagrams(&self, socket: Sock, window_ms: u32, on_datagram: &mut dyn FnMut(&mut [u8], SockAddr)) {
+        (**self).collect_datagrams(socket, window_ms, on_datagram)
+    }
+}

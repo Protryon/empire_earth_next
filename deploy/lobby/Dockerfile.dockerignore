@@ -1,0 +1,6 @@
+# The build context is the repository; the image needs only the workspace's manifests and crates.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+crates/*/target/
