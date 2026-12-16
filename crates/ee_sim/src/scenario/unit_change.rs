@@ -32,6 +32,7 @@ impl UnitIdentity {
 pub(super) struct ChangeState {
     pub complex: bool,
     pub complex_handle: u64,
+    pub animation: Animation,
     pub owner: u64,
     pub population: i64,
     pub hp: i32,
@@ -66,7 +67,7 @@ pub(super) enum FollowUp {
     QueueLoad(u64),
     WaitForCost(u64),
     Notify(ActionChange),
-    Pause(bool),
+    Pause(Animation, bool),
     Built { complex: u64, built: bool },
 }
 
@@ -75,6 +76,20 @@ pub(super) struct GarrisonChange {
     pub complex: u64,
     pub delta: i32,
     pub population: i64,
+}
+
+/// Unit edits share the same selection rule. Only the resolved part is
+/// passed in. A phase that needs a gameplay callback returns its arguments.
+pub(super) trait UnitMutation {
+    type Output;
+    fn apply(self, world: &mut crate::World, part: u64) -> Self::Output;
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Animation {
+    pub complex: u64,
+    pub animation: i64,
+    pub frame: i64,
 }
 
 /// Resume only after a random draw or unit callback. The part is fixed,
@@ -87,8 +102,9 @@ pub(super) enum ChangePhase {
     CommandStarted,
 }
 
-impl ChangePhase {
-    pub(super) fn advance(self, world: &mut crate::World, part: u64) -> Option<FollowUp> {
+impl UnitMutation for ChangePhase {
+    type Output = Option<FollowUp>;
+    fn apply(self, world: &mut crate::World, part: u64) -> Option<FollowUp> {
         use crate::units::rec::complex_handle_in;
         match self {
             Self::Start(change) => {
@@ -123,7 +139,7 @@ pub(super) trait ChangeHost {
     fn queue_load(&mut self, complex: u64);
     fn wait_for_cost(&mut self, complex: u64);
     fn action_changed(&mut self, notification: ActionChange);
-    fn pause(&mut self, paused: bool);
+    fn pause(&mut self, animation: Animation, paused: bool);
     fn built(&mut self, complex: u64, built: bool);
 }
 
@@ -178,7 +194,7 @@ pub(super) fn change_unit<H: ChangeHost>(h: &mut H, mut change: AttributeChange,
                 ChangePhase::CommandStarted
             }
             FollowUp::Notify(notification) => return h.action_changed(notification),
-            FollowUp::Pause(paused) => return h.pause(paused),
+            FollowUp::Pause(animation, paused) => return h.pause(animation, paused),
             FollowUp::Built { complex, built } => return h.built(complex, built),
         };
     }
@@ -261,7 +277,7 @@ fn adjust(unit: ChangeState, change: AttributeChange, mut write: impl FnMut(Unit
                 write(UnitEdit::Ammunition(a as u32));
             }
         }
-        11 if complex => return Some(FollowUp::Pause(a != 0)),
+        11 if complex => return Some(FollowUp::Pause(unit.animation, a != 0)),
         12 if complex => {
             counter = Some((unit.reload, UnitEdit::ReloadTimer));
         }
@@ -354,7 +370,7 @@ mod tests {
         fn action_changed(&mut self, _: ActionChange) {
             self.log.push("changed".into())
         }
-        fn pause(&mut self, paused: bool) {
+        fn pause(&mut self, _: Animation, paused: bool) {
             self.log.push(format!("pause {paused}"))
         }
         fn built(&mut self, _: u64, built: bool) {
@@ -380,7 +396,7 @@ mod tests {
             unit.unit.mComplexUnit = Some(original);
             let (part, handle) = world.units_mut().insert(unit, false);
             let change = AttributeChange { attribute: 1, percent: false, amount: 8, mode: 2 };
-            assert_eq!(ChangePhase::Start(change).advance(world, handle), Some(FollowUp::RandomResource));
+            assert_eq!(ChangePhase::Start(change).apply(world, handle), Some(FollowUp::RandomResource));
             (part, handle, original)
         });
         let replacement = owner.update(|world| {
@@ -392,16 +408,16 @@ mod tests {
             replacement
         });
         owner.update(|world| {
-            assert_eq!(ChangePhase::ResourceChosen(4).advance(world, handle), None);
+            assert_eq!(ChangePhase::ResourceChosen(4).apply(world, handle), None);
             assert_eq!(world.units().get(part).unwrap().unit.mResourceType, 4);
             let before = world.units().get(original).unwrap().physical_model.scale;
             let scale = AttributeChange { attribute: 13, percent: false, amount: 3, mode: 2 };
-            assert_eq!(ChangePhase::Start(scale).advance(world, handle), None);
+            assert_eq!(ChangePhase::Start(scale).apply(world, handle), None);
             assert_eq!(world.units().get(original).unwrap().physical_model.scale, before);
             assert_eq!(world.units().get(replacement).unwrap().physical_model.scale, 3.);
             let built = AttributeChange { attribute: 16, ..scale };
             assert_eq!(
-                ChangePhase::Start(built).advance(world, handle),
+                ChangePhase::Start(built).apply(world, handle),
                 Some(FollowUp::Built { complex: world.units().handle_of(replacement).unwrap(), built: true })
             );
         });
@@ -420,7 +436,7 @@ mod tests {
             let second = world.units_mut().insert(Box::new(Unit::new(true)), false);
             (part, handle, first, second)
         });
-        let step = |phase: ChangePhase| owner.update(|world| phase.advance(world, handle));
+        let step = |phase: ChangePhase| owner.scene().edit_unit(handle, phase);
         assert_eq!(step(ChangePhase::GarrisonAdded(4)), None);
         assert_eq!(step(ChangePhase::GarrisonAdded(3)), Some(FollowUp::QueueLoad(first)));
         owner.update(|world| world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(second.0));
@@ -432,6 +448,16 @@ mod tests {
             ActionChange::for_unit(world, second.1)
         });
         assert_eq!(step(ChangePhase::CommandStarted), Some(FollowUp::Notify(expected)));
+        owner.update(|world| {
+            let complex = world.units_mut().get_mut(second.0).unwrap();
+            complex.complex.mAnimation = 5;
+            complex.physical_model.frame = 6;
+        });
+        let pause = AttributeChange { attribute: 11, percent: false, amount: 1, mode: 0 };
+        assert_eq!(
+            step(ChangePhase::Start(pause)),
+            Some(FollowUp::Pause(Animation { complex: second.1, animation: 5, frame: 6 }, true))
+        );
     }
 
     #[test]

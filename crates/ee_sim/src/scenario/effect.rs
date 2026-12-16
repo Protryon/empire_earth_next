@@ -582,9 +582,7 @@ fn kill_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) 
     let n = count(h, e.mObject);
     for i in 0..n {
         let id = unit_at(h, e.mObject, i);
-        if unit(h, id).hit_points > 0 {
-            h.kill_unit(id as u32, kill);
-        }
+        h.kill_living_unit(id as u32, kill);
     }
 }
 
