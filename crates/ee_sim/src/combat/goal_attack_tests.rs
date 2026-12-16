@@ -38,9 +38,6 @@ impl GoalHost for World {
     fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
         panic!("unexpected goal allocation")
     }
-    fn restore_target(&mut self, id: u32) -> u64 {
-        self.session().inspect(|w| crate::units::ffi::UnitLookup::Live.resolve_in(w, id) as u64)
-    }
     fn attack_position(&mut self, _: u64, _: u64, firing: bool, point: &mut [f32; 3]) {
         if firing {
             point[2] = 7.0;
@@ -293,6 +290,7 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     let b = attack_of_for(&w.session, loaded);
     assert_eq!((b.target, b.attacker), (target, attacker));
     assert_eq!(w.holders(target), 3);
+    assert_eq!(w.attackers(), 1, "repair restores the saved count without incrementing it");
     // a dead target without the ghosts' format: -1, and RepairPointers clears both
     w.session().update(|world| rec::unit_mut_in(world, target).unwrap().unit.mHitPoints = 0);
     w.file.fields.clear();

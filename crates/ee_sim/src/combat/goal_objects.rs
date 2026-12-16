@@ -213,17 +213,6 @@ pub trait GoalHost {
             target.handle
         })
     }
-    fn restore_target(&mut self, id: u32) -> u64 {
-        #[cfg(not(test))]
-        {
-            crate::units::world_save::restore_attack_target(self.session(), id)
-        }
-        #[cfg(test)]
-        {
-            let _ = id;
-            0
-        }
-    }
     fn start_attack(&mut self, unit: u64) {
         self.unit_host().start_action(unit, ACTION_INITIAL_ATTACK_STATE);
     }
