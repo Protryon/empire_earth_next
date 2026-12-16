@@ -183,41 +183,37 @@ struct Nearby<'a, 't> {
 }
 
 impl crate::app::map::SightMap for Nearby<'_, '_> {
-    fn local_visibility(&mut self, shared: bool) -> Option<bool> {
-        self.game.owner.inspect(|w| {
-            if !w.sight_updates_enabled {
-                return None;
-            }
+    fn next_water(&mut self, scan: &mut crate::app::map::SightScan) -> Option<(u64, [i32; 2])> {
+        let owner = self.game.owner;
+        owner.inspect(|w| {
             let view = self.game.token.view();
-            let map = match view.and_then(|v| v.map()) {
-                Some(m) => m.handle(),
-                None => w.map().map_or(0, crate::world::Map::as_handle),
-            };
-            self.source = MapSource::Installed(map);
-            let local = tile_sight::local_player(w, view);
-            Some(
-                local == self.player
+            scan.prepare(|[x, y], radius, shared| {
+                if !w.sight_updates_enabled {
+                    return None;
+                }
+                let map = match view.and_then(|v| v.map()) {
+                    Some(m) => m.handle(),
+                    None => w.map().map_or(0, crate::world::Map::as_handle),
+                };
+                self.source = MapSource::Installed(map);
+                let local = tile_sight::local_player(w, view);
+                let visible = local == self.player
                     || (shared
                         && w.player_by_handle(local)
                             .zip(w.player_by_handle(self.player))
-                            .is_some_and(|(a, b)| a.is_allied_with(b) && a.saved.mSharedLOS && b.saved.mSharedLOS)),
-            )
-        })
-    }
-
-    fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<[i32; 2]>) {
-        #[cfg(not(test))]
-        crate::units::uu_ffi::tiles_near_point_in(self.game.owner, [x, y, 0.0], radius, out);
-        #[cfg(test)]
-        crate::units::uu_tiles::tiles_near_point(x, y, radius, out);
-    }
-
-    fn water_tile(&mut self, at: [i32; 2]) -> Option<u64> {
-        self.game.owner.inspect(|w| {
-            let terrain = &self.source.select(w).expect("sight terrain").terrain;
-            let [x, y] = at.map(|i| i as u32);
-            (terrain.is_valid_tile(x, y) && terrain.is_water_tile(x, y))
-                .then(|| tile_sight::tile_at(w, self.game.token.view(), at))
+                            .is_some_and(|(a, b)| a.is_allied_with(b) && a.saved.mSharedLOS && b.saved.mSharedLOS));
+                let mut tiles = Vec::new();
+                #[cfg(not(test))]
+                crate::units::uu_ffi::tiles_near_point_recorded(w, [x, y, 0.], radius, &mut tiles);
+                #[cfg(test)]
+                crate::units::uu_tiles::tiles_near_point(x, y, radius, &mut tiles);
+                Some((visible, tiles))
+            })?;
+            scan.next_water(|at| {
+                let terrain = &self.source.select(w).expect("sight terrain").terrain;
+                let [x, y] = at.map(|i| i as u32);
+                (terrain.is_valid_tile(x, y) && terrain.is_water_tile(x, y)).then(|| tile_sight::tile_at(w, view, at))
+            })
         })
     }
     fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool) {
