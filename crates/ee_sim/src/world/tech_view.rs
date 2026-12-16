@@ -14,8 +14,7 @@ pub struct TechTreeView<'t> {
     store: &'t store::TechStore,
 }
 
-/// A node of a tech tree (an `EETechTreeNode*`; an epoch is one too): its id in the world's tech store, read
-/// there on each call (copies: no borrow of the store lives).
+/// A node or epoch bound to the technology store that issued its ID.
 #[derive(Clone, Copy)]
 pub struct NodeView<'t> {
     id: TechNodeId,
@@ -23,7 +22,7 @@ pub struct NodeView<'t> {
 }
 
 impl<'t> PlayerView<'t> {
-    /// The player record stores the ID; resolving it requires the corresponding arena.
+    /// Resolving the ID in the player record requires its technology store.
     pub fn tech_tree_id(&self) -> Option<TechTreeId> {
         self.player().objects.mTechnologies
     }
@@ -32,6 +31,7 @@ impl<'t> PlayerView<'t> {
         self.tech_tree_id().map(|id| TechTreeView::from_world(world, id))
     }
 
+    /// Copy the current epoch when only the session and a player record are available.
     pub fn epoch_for(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<i32> {
         let id = self.tech_tree_id()?;
         Some(owner.inspect(|world| world.tech().tree_fields(id).mCurrentEpoch))
@@ -60,25 +60,13 @@ impl<'t> TechTreeView<'t> {
     pub fn handle(&self) -> u64 {
         self.id.to_raw()
     }
-    /// Reads the tree's record (`EeTechTreeFields`) from `world`.
-    pub fn with_fields_in<R>(&self, world: &crate::World, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
-        f(world.tech().tree_fields(self.id))
-    }
-    /// Reads the tree's record (`EeTechTreeFields`) in a short window.
+    /// Read fields from the store borrowed by this view.
     pub fn with_fields<R>(&self, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
         f(self.store.tree_fields(self.id))
-    }
-    /// `mCurrentEpoch` in `world`.
-    pub fn current_epoch_in(&self, world: &crate::World) -> i64 {
-        world.tech().tree_fields(self.id).mCurrentEpoch as i64
     }
     /// `mCurrentEpoch`
     pub fn current_epoch(&self) -> i64 {
         self.with_fields(|t| t.mCurrentEpoch as i64)
-    }
-
-    pub fn node_in(&self, world: &'t crate::World, id: i64) -> Option<NodeView<'t>> {
-        world.tech().tree_get(self.id, id as i32).map(|id| NodeView::from_world(world, id))
     }
 
     pub fn node(&self, id: i64) -> Option<NodeView<'t>> {
@@ -103,17 +91,9 @@ impl<'t> NodeView<'t> {
     pub fn handle(&self) -> u64 {
         self.id.to_raw()
     }
-    /// The node's record (`EeTechNodeFields`, a copy) in `world`.
-    pub fn fields_in(&self, world: &crate::World) -> EeTechNodeFields {
-        *world.tech().fields(self.id)
-    }
     /// The node's record (`EeTechNodeFields`, a copy)
     pub fn fields(&self) -> EeTechNodeFields {
         *self.store.fields(self.id)
-    }
-    /// `mData`'s record (`EeTechNodeDataFields`, a copy) in `world`.
-    pub fn data_in(&self, world: &crate::World) -> Option<EeTechNodeDataFields> {
-        world.tech().node_data(self.id).map(|d| d.fields)
     }
     /// `mData`'s record (`EeTechNodeDataFields`, a copy; None while the node has no data)
     pub fn data(&self) -> Option<EeTechNodeDataFields> {
