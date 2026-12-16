@@ -116,11 +116,8 @@ impl SimulationData {
     pub fn cp_behavior(&self, index: usize) -> EeDataCpBehavior {
         self.cp_behaviors[index]
     }
-    pub fn weapon_to_hit_factor(&self, weapon: usize, kind: usize) -> f32 {
-        self.hit_factors[weapon][kind]
-    }
-    pub fn player_color(&self, index: usize, which: u32) -> [f32; 3] {
-        self.colors.get(index).and_then(Option::as_ref).map_or([1.; 3], |c| c.colors[which.min(3) as usize])
+    pub fn minimap_color(&self, index: usize, unit: bool) -> [f32; 3] {
+        self.colors.get(index).and_then(Option::as_ref).map_or([1.; 3], |c| c.colors[if unit { 1 } else { 2 }])
     }
     pub fn behavior_count(&self) -> usize {
         self.behaviors.len()

@@ -5,7 +5,7 @@ summaries and evidence. --ratchet REV rejects growth in production mutable, serv
 ambiguous or one-time storage against a Git tree, using today's classifier for both trees.
 
 The input columns count explicit Rust environment and game registration probes,
-process shutdown checks, exit calls and wall-clock reads. They are input sites,
+process shutdown checks, exit calls, wall-clock reads and shared game database calls. They are input sites,
 separate from static declarations. Aliases and macro expansions can evade
 these patterns. Each category is compared separately.
 
@@ -32,7 +32,17 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 CRATE = 'crates/ee_sim'
+# Keep pure decoders and record types available. Track shared accessors,
+# including the unqualified functions brought in by grouped imports.
+SHARED_ACCESSOR = (
+    r'(?:ee_data_(?:list_\w+|objects_\w+|ai_targeting_table|player_color|world_entry)'
+    r'|cp_behaviors?|world_entry|game_variant|object_bytes_by_addr|unit_behavior'
+    r'|upgrade_by_addr|weapon_to_hit_factor|animals|buttons|find_animal_id|media|game_rules)'
+)
 INPUTS = {
+    'shared_data': re.compile(
+        rf'\b(?:ee_data\s*::\s*(?:tables|ffi|db_tables)\s*::\s*{SHARED_ACCESSOR}'
+        r'|SimulationData\s*::\s*capture|as_float)\s*\('),
     'environment': re.compile(r'\benv\s*::\s*(?:var|vars)(?:_os)?\s*\('),
     'shutdown': re.compile(r'\bee_util_shutdown_in_progress\s*\('),
     'wall_clock': re.compile(r'\b(?:ee_time_get|(?:Instant|SystemTime)\s*::\s*now)\b'),
@@ -312,6 +322,22 @@ def classify(path, ty, mutable, local, aliases, declaration=None):
     return ('once' if any(ONCE.fullmatch(w) for w in words) else 'immutable'), []
 
 
+def input_calls(code):
+    for kind, pattern in INPUTS.items():
+        for match in pattern.finditer(code):
+            yield kind, match
+    names = set()
+    for use in re.finditer(r'\buse\s+(?:::)?ee_data\s*::[^;]+;', code):
+        if re.search(r'\b(?:tables|ffi|db_tables)\s*::', use[0]):
+            for item in re.finditer(rf'\b({SHARED_ACCESSOR})\b(?:\s+as\s+(\w+))?', use[0]):
+                names.add(item[2] or item[1])
+    for name in sorted(names):
+        for match in re.finditer(rf'\b{name}\s*\(', code):
+            prefix = code[:match.start()].rstrip()
+            if prefix.endswith('..') or not prefix.endswith(('.', '::', 'fn')):
+                yield 'shared_data', match
+
+
 def census(files):
     rows = []
     tests = set()
@@ -319,7 +345,7 @@ def census(files):
     for path, text in files:
         if test_file(path):
             tests.add(path)
-        if not any(key in text for key in ('static', 'mod', 'env', 'is_installed')):
+        if not any(key in text for key in ('static', 'mod', 'env', 'is_installed', 'ee_data', 'SimulationData', 'as_float')):
             continue
         code = clean(text)
         spans = list(test_ranges(code, text))
@@ -327,11 +353,10 @@ def census(files):
             # A shared module remains production if any normal build can reach it.
             parents[child].add(None if guarded else path)
         tls = [(m.start(), end_of(code, m.end() - 1, '')) for m in TLS.finditer(code)]
-        for kind, pattern in INPUTS.items():
-            for m in pattern.finditer(code):
-                scope = 'test' if test_file(path) or inside(m.start(), spans) else 'production'
-                rows.append(dict(path=path, line=text.count('\n', 0, m.start()) + 1,
-                                 name=m.group().removesuffix('(').rstrip(), type='call', scope=scope, category=kind, tags=[]))
+        for kind, m in input_calls(code):
+            scope = 'test' if test_file(path) or inside(m.start(), spans) else 'production'
+            rows.append(dict(path=path, line=text.count('\n', 0, m.start()) + 1,
+                             name=m.group().removesuffix('(').rstrip(), type='call', scope=scope, category=kind, tags=[]))
         if not STATIC.search(code):
             continue
         aliases = aliases_in(code)

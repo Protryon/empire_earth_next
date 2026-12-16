@@ -553,9 +553,9 @@ mod tests {
         let timer = EeCombatTimerIn { timer: 4, tick_ms: 17, interval: 20 };
         let heal = EeCombatHealIn { hit_points: 3, healing: 2, max_hit_points: 8 };
         let outer = recorded_as("combat-source", |owner| {
-            let trace = FormulaTrace::for_session(&SharedWorld { recording: owner.clone(), ..Default::default() });
+            let trace = FormulaTrace::for_session(&SharedWorld::with_recording(owner.clone()));
             let inner = recorded_as("combat-nested", |nested| {
-                let other = FormulaTrace::for_session(&SharedWorld { recording: nested.clone(), ..Default::default() });
+                let other = FormulaTrace::for_session(&SharedWorld::with_recording(nested.clone()));
                 assert_eq!(trace.timer(&timer).due, 1);
                 assert_eq!(other.heal(&heal).hit_points, 5);
             });

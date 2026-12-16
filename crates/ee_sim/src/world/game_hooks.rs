@@ -48,6 +48,11 @@ pub struct SharedWorld {
 }
 
 impl SharedWorld {
+    #[cfg(test)]
+    pub(crate) fn with_recording(recording: Arc<Recording>) -> Self {
+        Self { recording, ..Default::default() }
+    }
+
     pub fn data(&self) -> Arc<ee_data::tables::SimulationData> {
         self.data.read().unwrap_or_else(|e| e.into_inner()).clone()
     }

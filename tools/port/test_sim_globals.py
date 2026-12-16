@@ -85,6 +85,27 @@ class CensusTests(unittest.TestCase):
         self.assertEqual(counts['production']['registration'], 1)
         self.assertEqual(counts['test']['environment'], 1)
 
+    def test_shared_database_calls_and_local_rows(self):
+        sites = rows('''
+            use ee_data::{tables::ee_data_world_entry as entry, world_constants::EEWorldConstant};
+            use ee_data::tables::{ee_data_list_count, EeDataList};
+            fn load() {
+                ee_data::ffi::game_rules();
+                ee_data::db_tables::animals();
+                entry(2);
+                for i in 0..ee_data_list_count(EeDataList::UnitBehaviors) {}
+                SimulationData::capture();
+                rule.as_float();
+                world.data.entry(2);
+                ee_data::tables::graphic_object_default();
+            }
+            #[cfg(test)]
+            fn fixture() { ee_data::tables::game_variant(1); }
+        ''')
+        counts = sim['summarize'](sites)
+        self.assertEqual(counts['production']['shared_data'], 6)
+        self.assertEqual(counts['test']['shared_data'], 1)
+
     def test_no_implicit_world_access_in_production(self):
         scanner = runpy.run_path(str(Path(__file__).with_name('unsafe_census.py')))
         files = (('ee_sim', path, text) for path, text in sim['sources'](sim['ROOT']))

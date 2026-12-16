@@ -650,8 +650,7 @@ impl EeAppMiniMapItem {
             item.player = player.rts.mPlayerID as u16;
             item.flag = i32::from(hides_units([class.mCategory, class.mUnitType], resource));
             item.color = if item.player == 0 {
-                let [r, g, b] =
-                    world.data.player_color(class.mMiniMapColor as u32 as usize, if item.unit { 1 } else { 2 });
+                let [r, g, b] = world.data.minimap_color(class.mMiniMapColor as u32 as usize, item.unit);
                 ee_data::pixel::pack_float(2, r, g, b, 1.0) as u16
             } else {
                 pack_a4r4g4b4(if item.unit { player.objects.mColor } else { player.objects.mShadeColor })

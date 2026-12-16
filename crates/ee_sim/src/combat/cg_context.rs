@@ -55,7 +55,7 @@ pub(super) fn damage_inputs(
             let column = UnitView::from_world_handle(world, target)
                 .and_then(|u| u.class_in(world))
                 .map_or(0, |class| class.unit_class().fields.mWeapon);
-            i.weapon_factor = data.weapon_to_hit_factor(column as usize, weapon as usize);
+            i.weapon_factor = data.hit_factors[column as usize][weapon as usize];
         }
         let rules = &data.rules.combat;
         i.minimum_damage = rules.minimum_damage as i32;
