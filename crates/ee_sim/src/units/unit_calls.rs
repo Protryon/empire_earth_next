@@ -28,6 +28,19 @@ pub(crate) fn unit_is_passable_by(
                 .is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0))
 }
 
+/// The receiver of the next lifecycle callback. Never carry this choice
+/// across another callback, since a destructor can change the object kind.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct LifecycleUnit {
+    pub handle: u64,
+    complex: bool,
+}
+impl LifecycleUnit {
+    pub(super) fn read(handle: u64, row: Option<&crate::world::Unit>) -> Self {
+        Self { handle, complex: row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT) }
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -58,19 +71,25 @@ pub mod game {
         }
     }
 
-    pub(crate) fn invalidate(owner: &dyn GameWorld, unit: u64) {
-        if is_complex(owner, unit) {
-            cu_body::invalidate(&mut Complex::for_owner(owner), unit)
-        } else {
-            eu_more::remove(&mut eu_more::Game::for_owner(owner), unit, false)
+    impl LifecycleUnit {
+        pub(crate) fn invalidate(self, owner: &dyn GameWorld) {
+            if self.complex {
+                cu_body::invalidate(&mut Complex::for_owner(owner), self.handle)
+            } else {
+                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, false)
+            }
+        }
+
+        pub(crate) fn kill(self, owner: &dyn GameWorld, killed: bool, keep_research: bool, other: bool) {
+            if self.complex {
+                cu_body::kill(&mut Complex::for_owner(owner), self.handle, killed, keep_research, other)
+            } else {
+                crate::units::eu_body::game::kill_in(owner, self.handle, killed, keep_research, other)
+            }
         }
     }
     pub fn sight_here_in(owner: &dyn GameWorld, unit: u64, on: bool) {
-        if let Some((true, x, y)) = rec::with_unit_in(owner, unit, |u| {
-            (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, u.rts.mTileX, u.rts.mTileY)
-        }) {
-            crate::units::sight_host::ee_units_sight(owner, unit, x as u32, y as u32, on);
-        }
+        crate::units::sight_host::complex_sight(owner, unit, None, on);
     }
     pub fn repair_pointers(owner: &dyn GameWorld, unit: u64, major: u32, minor: u32) {
         if is_complex(owner, unit) {
@@ -105,11 +124,7 @@ pub mod game {
         }
     }
     pub fn kill_for(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
-        if is_complex(owner, unit) {
-            cu_body::kill(&mut Complex::for_owner(owner), unit, killed, keep_research, other)
-        } else {
-            crate::units::eu_body::game::kill_in(owner, unit, killed, keep_research, other)
-        }
+        LifecycleUnit { handle: unit, complex: is_complex(owner, unit) }.kill(owner, killed, keep_research, other);
     }
     pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool) {
         if is_complex(owner, unit) {
