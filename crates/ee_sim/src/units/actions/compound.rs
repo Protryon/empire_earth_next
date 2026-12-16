@@ -288,10 +288,10 @@ impl ActionReads<'_> {
                     return None;
                 }
                 let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
-                (attack.target != 0).then_some((id.to_raw(), attack.target))
+                (attack.target != 0)
+                    .then(|| (id.to_raw(), ucn_noted::nearest_target_building(world, self.host.class, attack.target)))
             });
-            if let Some((goal, target)) = attack {
-                let building = ucn_noted::ee_units_ucn_nearest_target_building(self.owner, self.host.class, target);
+            if let Some((goal, building)) = attack {
                 if building != 0 {
                     crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (building, 0));
                 }
