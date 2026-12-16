@@ -188,7 +188,6 @@ impl PmHost for Game<'_> {
             EeUnitsPmClass {
                 category: f.mCategory,
                 unit_type: f.mUnitType,
-                air_traffic_type: f.mAirTrafficType,
                 tile_size: f.mTileSize as i32,
                 pitches_with_terrain: b(f.mPitchesWithTerrain),
                 rolls_with_terrain: b(f.mRollsWithTerrain),
@@ -337,13 +336,6 @@ impl PmHost for Game<'_> {
         {
             *io = l;
         }
-    }
-    fn path_start(&mut self, obj: u64) -> Ge3DPoint {
-        // the list's start (the origin for an empty list)
-        read_unit(self.owner, obj, |u| {
-            u.waypoints.as_deref().and_then(|w| w.path_start()).map_or(Ge3DPoint::default(), |(p, _)| point(p))
-        })
-        .unwrap_or_default()
     }
     fn command_type(&mut self, obj: u64) -> u32 {
         with_unit(self.owner, obj, |u| u.command_type())
@@ -676,10 +668,8 @@ impl PmHost for Game<'_> {
         let class = crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.orient_on_deck(orientation));
         crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(self.owner, class, obj)
     }
-    fn home_base(&mut self, obj: u64) -> crate::units::pm::HomeBase {
-        crate::units::player_units::UnitQuery::Unit(obj)
-            .read_for(self.owner, crate::units::pm::HomeBase::read)
-            .unwrap_or_default()
+    fn air_route(&mut self, obj: u64) -> crate::units::pm::AirRoute {
+        UnitQueries { unit: obj, class: 0 }.inspect_target_for(self.owner, crate::units::pm::AirRoute::read)
     }
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]> {
         crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.collapse(transform, gate))
