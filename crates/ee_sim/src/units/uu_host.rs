@@ -93,11 +93,15 @@ impl super::uu::SearchHost for Session<'_> {
 }
 
 trait PlacementSource {
+    fn placement_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld>;
     fn manager<R>(&self, read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R;
     fn visit(&self, read: &mut dyn FnMut(&mut dyn PlacementReader));
 }
 
 impl PlacementSource for Session<'_> {
+    fn placement_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        Some(self.0)
+    }
     fn manager<R>(&self, read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
         self.0.inspect(|world| read(world, RegisteredManager::in_world(world)))
     }
@@ -107,6 +111,9 @@ impl PlacementSource for Session<'_> {
 }
 
 impl PlacementSource for Game {
+    fn placement_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        None
+    }
     fn manager<R>(&self, read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
         crate::astar::world_view::with_manager(read)
     }
@@ -254,7 +261,7 @@ impl<T: PlacementSource> UuHost for T {
         })
     }
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
-        crate::units::ucn_noted::facing_quarter(None, x, y)
+        crate::units::ucn_noted::facing_quarter(self.placement_owner(), x, y)
     }
     fn location(&mut self, complex: u64) -> GeTransformation {
         GeTransformation { m: RecordRead::scope(|t| unit_view(t, complex).map(|u| u.transform())).unwrap_or_default() }
