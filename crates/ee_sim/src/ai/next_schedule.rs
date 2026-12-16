@@ -202,7 +202,7 @@ pub fn queue_restore(saved: SavedSchedule, fixups: &crate::world::game_hooks::Lo
     fixups.queue(crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
         let schedule = &mut world.ai_schedule;
         let warning = schedule.cursor.restore(saved, schedule.players.len()).err()?;
-        Some(Box::new(move || {
+        Some(Box::new(move |_| {
             ee_base::error::debug_out(warning.as_bytes());
             None
         }))

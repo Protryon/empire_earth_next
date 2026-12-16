@@ -303,16 +303,7 @@ mod tests {
     #[test]
     fn the_dump_reloads_goals_after_reentrant_callbacks_and_writes_them_twice() {
         use crate::world::game_hooks::GameWorld;
-        struct Owner(std::sync::Mutex<crate::World>);
-        impl GameWorld for Owner {
-            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-                f(&self.0.try_lock().expect("non-reentrant World read"));
-            }
-            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-                f(&mut self.0.try_lock().expect("non-reentrant World write"));
-            }
-        }
-        let owner: &dyn GameWorld = &Owner(std::sync::Mutex::new(crate::World::new()));
+        let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
         let (id, unit, a, b, areas) = owner.update(|w| {
             let a = w.goals_mut().alloc(1, true, 0);
             let b = w.goals_mut().alloc(1, true, 0);
