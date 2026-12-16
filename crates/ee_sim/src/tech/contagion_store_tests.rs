@@ -401,8 +401,8 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
     use crate::world::outputs::Output;
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
-    let record = w.unit(u[0]);
-    assert!(!w.immune(record));
+    let record = arena.inspect(|world| unit_in(world, u[0]));
+    assert!(!arena.update(|world| w.immune_in(world, record)));
     arena.update(|world| {
         let records = &world.shared.areas;
         let template = records.templates.insert(AreaEffectTemplateHead {
@@ -423,7 +423,7 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
             .items
             .push(AreaEffectHandle::from_raw(effect).unwrap());
     });
-    assert!(w.immune(record));
+    assert!(arena.update(|world| w.immune_in(world, record)));
     assert_eq!(w.io.log, ["event 4 17 2"]);
     assert_eq!(
         arena.update(crate::World::take_outputs).unwrap(),
@@ -536,4 +536,27 @@ fn a_missing_functor_set_rejects_candidates_before_the_draw() {
     assert_eq!(random.seed(), 73);
     assert_eq!(w.io.log[1], "event 3 34 0");
     assert_eq!(h.units, [u[0]]);
+}
+
+#[test]
+fn admission_rechecks_health_after_candidate_draws_without_advancing_random_again() {
+    let (arena, u) = world();
+    let mut w = ContagionSession::new(&arena, Log::default());
+    let mut h = EeContagionHelper::new(50, 9);
+    assert!(h.add_unit(&mut w, u[0], false));
+    w.nearby = vec![u[1], u[3]];
+    let random = ee_base::random::RandomStream::default();
+    random.set_seed(42);
+    let params = EeContagionParams { chance: 2., radius: 10., ..Default::default() };
+    let pending = arena.update(|world| h.candidates_in(world, &mut w, &params, 1000., &random, Default::default()));
+    assert_eq!(pending, [u[1], u[3]]);
+    let seed = random.seed();
+    let before = held(&arena, u[3]);
+    assert!(arena.update(|world| h.admit_in(world, &mut w, pending[0], 0)));
+    arena.update(|world| world.units_mut().get_by_handle_mut(u[3]).unwrap().unit.mHitPoints = 0);
+    assert!(!arena.update(|world| h.admit_in(world, &mut w, pending[1], 0)));
+    assert_eq!(random.seed(), seed);
+    assert_eq!(held(&arena, u[3]), before);
+    assert_eq!(h.units, [u[0], u[1]]);
+    assert_eq!(w.io.log.last().unwrap(), "event 4 68 1");
 }

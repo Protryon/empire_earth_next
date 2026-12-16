@@ -644,7 +644,7 @@ pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) ->
     matching_graphic(&links, kind, |effect| h.affecting_template(&links.records, effect))
 }
 
-fn matching_graphic(
+pub(crate) fn matching_graphic(
     links: &crate::tech::area_records::AreaLinks,
     kind: i64,
     mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<crate::ids::AreaGraphicHandle>),

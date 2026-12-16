@@ -1288,7 +1288,7 @@ pub(crate) fn collect_matching_in(
     owner.inspect(|world| collect_matching(world, rect, filter, out))
 }
 
-pub(super) fn collect_matching(
+pub(crate) fn collect_matching(
     world: &crate::World,
     rect: uu_reads::TileRect,
     filter: RegionFilter<'_>,
