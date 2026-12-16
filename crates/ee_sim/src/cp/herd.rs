@@ -112,6 +112,13 @@ pub struct EeHerdFields {
 }
 
 impl EeHerdFields {
+    /// Shared by the mutable herd and the read-only candidate scan.
+    pub(super) fn has_room_for(&self, u: &EeHerdUnit) -> bool {
+        self.mPlayer == u.player
+            && self.mAnimalID == u.animal_id as u32
+            && (self.mLists.units.len() as u64) < (self.mMaxUnits as i64 as u64)
+    }
+
     /// Writes the members a body changed on its copy (`after`, copied as `before`) over the World's record: a member
     /// written by nested code meanwhile, which the body left alone, is kept (cp/herd_game.rs `with_herd`).
     pub(crate) fn merge_changed(&mut self, before: &Self, after: Self) {
@@ -1222,11 +1229,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     pub fn can_take(&mut self, unit: u64, check_range: bool) -> bool {
         let u = self.h.unit(unit);
         let mut result = false;
-        if u.player == self.f().mPlayer
-            && self.h.animal_on_map(unit)
-            && self.f().mAnimalID == u.animal_id as u32
-            && (self.unit_count() as u64) < (self.f().mMaxUnits as i64 as u64)
-        {
+        if u.player == self.f().mPlayer && self.h.animal_on_map(unit) && self.f().has_room_for(&u) {
             result = self.h.num_tiles() == 0;
             if !result && check_range {
                 let continent = self.f().mContinent;

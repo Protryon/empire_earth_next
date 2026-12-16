@@ -432,22 +432,6 @@ pub(crate) fn area_tile_in(
     })
 }
 
-#[cfg(not(test))]
-pub(super) fn area_tile(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    land: bool,
-    range: i64,
-    complex: bool,
-) -> (i64, i64) {
-    owner.inspect(|world| {
-        let cm = crate::astar::world_view::RegisteredManager::in_world(world)
-            .record()
-            .expect("the continent manager's record is registered");
-        area_tile_in(world, cm, unit, land, range, complex)
-    })
-}
-
 /// GetNearestFootprintTile compares only edge tiles, keeping the first on ties.
 pub(super) fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32) -> (f32, i64, i64) {
     let squared = |x, y| {
@@ -532,10 +516,6 @@ pub mod game {
     }
     pub fn run_can_gather_in(owner: &dyn GameWorld, units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
         owner.inspect(|world| gather_class_in(world, units, tile, flags).is_some())
-    }
-
-    pub(crate) fn area_tile(owner: &dyn GameWorld, unit: u64, land: bool, range: i64) -> (i64, i64) {
-        super::area_tile(owner, unit, land, range, false)
     }
 
     pub(crate) fn nearest_tile_in(world: &crate::World, (unit, other): (u64, u64)) -> (f32, i64, i64) {

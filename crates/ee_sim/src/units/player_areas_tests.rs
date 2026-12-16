@@ -5,6 +5,7 @@ use crate::units::player_units::EeUnitsPlayerUnit;
 /// changes.
 #[derive(Default)]
 struct World {
+    scans: usize,
     towns: Vec<u64>,
     herds: Vec<u64>,
     takes: Vec<(u64, u64)>,
@@ -38,7 +39,8 @@ impl World {
         }
     }
 }
-impl Areas for World {
+impl AreaRoster for World {
+    type Draw = ();
     fn unassigned(&self, kind: AreaKind) -> Vec<u64> {
         self.units
             .iter()
@@ -71,17 +73,52 @@ impl Areas for World {
             .rev()
             .find(|&(_, area)| tile.is_none_or(|t| self.contains.contains(&(area, t))))
     }
-    fn town_unit(&self, unit: u64) -> bool {
-        self.town_units.contains(&unit)
+    fn town_tile(&self, unit: u64) -> Option<(i32, i32)> {
+        self.town_units.contains(&unit).then_some((unit as i32 * 10, unit as i32 * 10 + 1))
     }
     fn animal(&self, unit: u64) -> bool {
         self.animals.contains(&unit)
     }
-    fn can_take(&self, _: AreaKind, area: u64, unit: u64) -> bool {
+    fn town_accepts(&mut self, area: u64, unit: u64) -> bool {
         self.takes.contains(&(area, unit))
     }
     fn herd_has(&self, herd: u64, unit: u64) -> bool {
         self.holds.contains(&(herd, unit))
+    }
+    fn tiles(&self, area: u64) -> i32 {
+        self.tiles.iter().find(|t| t.0 == area).map_or(1, |t| t.1)
+    }
+    fn group(&self, town: u64) -> u64 {
+        self.groups.iter().find(|g| g.0 == town).map_or(0, |g| g.1)
+    }
+    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)> {
+        self.patrols.iter().find(|u| u.0 > previous).map(|u| (u.0, u.1))
+    }
+    fn herd_choice(&self, unit: u64) -> HerdChoice<()> {
+        if !self.animal(unit) {
+            return HerdChoice::Rejected;
+        }
+        herd_choice(
+            &self.herds,
+            unit,
+            self.holder,
+            |h| self.takes.contains(&(h, unit)),
+            |h, u| self.herd_has(h, u),
+            || (),
+        )
+    }
+}
+
+impl Areas for World {
+    type Draw = ();
+    type Records<'w> = World;
+    fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
+        self.scans += 1;
+        scan(self)
+    }
+    fn draw(&mut self, (): (), hi: i32) -> i32 {
+        self.log.push(format!("random 0 {hi}"));
+        self.random
     }
     fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {
         self.log.push(format!("add {kind:?} {area} {unit}"));
@@ -92,19 +129,6 @@ impl Areas for World {
         if let Some(entry) = self.after_removal.take() {
             self.contains.push(entry);
         }
-    }
-    fn choose_herd(&mut self, _: u64, candidates: &[u64]) -> u64 {
-        let preferred = holders_herd(candidates, self.holder, |herd, unit| self.holds.contains(&(herd, unit)));
-        choose_herd(candidates, preferred, |hi| {
-            self.log.push(format!("random 0 {hi}"));
-            self.random
-        })
-    }
-    fn tiles(&self, area: u64) -> i32 {
-        self.tiles.iter().find(|t| t.0 == area).map_or(1, |t| t.1)
-    }
-    fn area_tile(&mut self, unit: u64) -> (i32, i32) {
-        (unit as i32 * 10, unit as i32 * 10 + 1)
     }
     fn create(&mut self, kind: AreaKind, unit: u64) -> u64 {
         self.log.push(format!("new {kind:?} {unit}"));
@@ -133,9 +157,6 @@ impl Areas for World {
     fn merge_members(&mut self, town: u64, old: u64) {
         self.log.push(format!("merge {town} {old}"));
     }
-    fn group(&self, town: u64) -> u64 {
-        self.groups.iter().find(|g| g.0 == town).map_or(0, |g| g.1)
-    }
     fn refresh(&mut self, town: u64) {
         self.log.push(format!("refresh {town}"));
     }
@@ -158,9 +179,6 @@ impl Areas for World {
     }
     fn release(&mut self, group: u64) {
         self.log.push(format!("release {group}"));
-    }
-    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)> {
-        self.patrols.iter().find(|u| u.0 > previous).map(|u| (u.0, u.1))
     }
     fn patrol_group(&self, goal: u64) -> u64 {
         self.patrols.iter().find(|u| u.1 == goal).unwrap().2
@@ -395,4 +413,21 @@ fn town_removal_rechecks_earlier_areas_after_membership_changes() {
     };
     w.remove_unit_from_town(1);
     assert_eq!(w.log, ["remove Town 102 1", "remove Town 100 1"]);
+}
+
+#[test]
+fn each_membership_decision_scans_all_candidates_before_the_first_callback() {
+    let mut w = World {
+        towns: vec![101, 102, 103],
+        town_units: vec![1],
+        herds: vec![201, 202, 203],
+        animals: vec![2],
+        takes: vec![(102, 1), (201, 2), (202, 2)],
+        ..Default::default()
+    };
+    assert!(w.add_unit_to_town(1));
+    assert_eq!(w.scans, 1);
+    assert!(w.add_unit_to_herd(2));
+    assert_eq!(w.scans, 2);
+    assert_eq!(w.log, ["add Town 102 1", "random 0 1", "add Herd 202 2"]);
 }
