@@ -222,6 +222,9 @@ impl DamageHost for World {
             }
         }
     }
+    fn same_owner(&mut self, [first, second]: [u64; 2]) -> bool {
+        self.unit_player(first) == self.unit_player(second)
+    }
     fn occupant_complex(&mut self, unit: u64) -> u64 {
         unit
     }

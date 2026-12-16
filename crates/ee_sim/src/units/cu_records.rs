@@ -202,6 +202,7 @@ pub enum Query {
     Blocking,
     LastResource,
     WeaponTag,
+    #[cfg(test)]
     HasSound,
     #[cfg(test)]
     NoHealEffect,
@@ -740,6 +741,7 @@ impl Query {
             Self::Blocking => linked(cx.mBlockingUnit),
             Self::LastResource => linked(cx.mLastResource),
             Self::WeaponTag => i64::from(cx.mWeaponTagPoint),
+            #[cfg(test)]
             Self::HasSound => i64::from(cx.mSound.is_some()),
             #[cfg(test)]
             Self::NoHealEffect => i64::from(cx.mHealEffect.mValue == u32::MAX),

@@ -1450,66 +1450,173 @@ fn clear_built_parts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-// A fresh completion can send local input before the next part is visited.
-// Do not defer submission until the loop returns.
+trait PartRecords {
+    fn inspect_part(&mut self, part: u64) -> (u64, bool, bool);
+    fn mark_built(&mut self, part: u64);
+    fn granary(&mut self, part: u64) -> Option<u32>;
+    fn pay_part(&mut self, part: u64, already_built: bool) -> u64;
+}
+
+impl PartRecords for crate::World {
+    fn inspect_part(&mut self, part: u64) -> (u64, bool, bool) {
+        BuildingPart.resolve(self, part)
+    }
+    fn mark_built(&mut self, part: u64) {
+        Change::Field(Field::Built(true)).apply(self, part);
+    }
+    fn granary(&mut self, part: u64) -> Option<u32> {
+        let kind = Query::Class(ClassField::UnitType).get(self, part);
+        matches!(kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY).then(|| Query::UnitId.get(self, part) as u32)
+    }
+    fn pay_part(&mut self, part: u64, already_built: bool) -> u64 {
+        super::step::UnitStep::for_tick(self, part).finish_part(already_built)
+    }
+}
+
+#[cfg(test)]
+impl<H: CuHost + ?Sized> PartRecords for (&mut H, u64) {
+    fn inspect_part(&mut self, part: u64) -> (u64, bool, bool) {
+        self.0.read_peer(self.1, part, BuildingPart)
+    }
+    fn mark_built(&mut self, part: u64) {
+        self.0.write_peer(self.1, part, Change::Field(Field::Built(true)));
+    }
+    fn granary(&mut self, part: u64) -> Option<u32> {
+        let kind = self.0.read_peer(self.1, part, Query::Class(ClassField::UnitType));
+        matches!(kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY)
+            .then(|| self.0.read_record(part, Query::UnitId) as u32)
+    }
+    fn pay_part(&mut self, part: u64, already_built: bool) -> u64 {
+        if already_built {
+            self.mark_built(part);
+        }
+        self.0.write_peer(self.1, part, Change::Field(Field::Paid));
+        self.0.read_peer(self.1, part, Query::NextPart) as u64
+    }
+}
+
+#[derive(Clone, Copy)]
+enum PartPhase {
+    Inspect,
+    Build(u64),
+    Completed,
+    Pay,
+}
+
+#[derive(Debug, PartialEq)]
+enum PartAction {
+    LowerSight,
+    Notify(u64),
+    Refresh(Option<u32>),
+    Done,
+}
+
+struct Completion {
+    part: u64,
+    phase: PartPhase,
+    update_sight: bool,
+    load_buttons: bool,
+}
+
+impl Completion {
+    /// Walk already-built parts without yielding. After any callback,
+    /// read the live record again before paying or taking the next link.
+    fn advance(&mut self, records: &mut impl PartRecords) -> PartAction {
+        loop {
+            match self.phase {
+                PartPhase::Inspect => {
+                    let (player, built, land) = records.inspect_part(self.part);
+                    if !built {
+                        self.phase = PartPhase::Build(player);
+                        if land && self.update_sight {
+                            return PartAction::LowerSight;
+                        }
+                        continue;
+                    }
+                    self.part = records.pay_part(self.part, true);
+                }
+                PartPhase::Build(player) => {
+                    records.mark_built(self.part);
+                    self.phase = if player != 0 { PartPhase::Completed } else { PartPhase::Pay };
+                    if player != 0 || self.update_sight {
+                        return PartAction::Notify(player);
+                    }
+                    if self.load_buttons {
+                        return PartAction::Refresh(None);
+                    }
+                    continue;
+                }
+                PartPhase::Completed => {
+                    self.phase = PartPhase::Pay;
+                    let replant = records.granary(self.part);
+                    if replant.is_some() || self.load_buttons {
+                        return PartAction::Refresh(replant);
+                    }
+                    continue;
+                }
+                PartPhase::Pay => {
+                    self.part = records.pay_part(self.part, false);
+                    self.phase = PartPhase::Inspect;
+                }
+            }
+            if self.part == 0 {
+                return PartAction::Done;
+            }
+        }
+    }
+}
+
 fn set_built_with<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,
     update_sight: bool,
     load_buttons: bool,
-    mut first: Option<(u64, bool, bool)>,
+    media: Option<(u64, i32)>,
     #[cfg(test)] mut replant: impl FnMut(&mut H, u32),
 ) {
-    let mut part = unit;
+    let mut walk = Completion { part: unit, phase: PartPhase::Inspect, update_sight, load_buttons };
+    #[cfg(not(test))]
+    let mut media = media;
+    #[cfg(test)]
+    assert!(media.is_none());
     loop {
-        let (player, built, land) = first.take().unwrap_or_else(|| h.read_peer(unit, part, BuildingPart));
-        if !built {
-            if land && update_sight {
-                h.part_sight_off(unit, part);
+        #[cfg(not(test))]
+        let action = h.world_owner().update(|world| {
+            if let Some((player, target_type)) = media.take() {
+                crate::units::player_rest::media_check(world, player, target_type, true);
             }
-            h.write_peer(unit, part, Change::Field(Field::Built(true)));
-            if update_sight {
-                h.part_sight_on(unit, part);
+            let action = walk.advance(world);
+            if let PartAction::Refresh(Some(id)) = action {
+                world.request_replant(id);
             }
-            if player != 0 {
-                h.part_atc_add_airport((unit, part), player);
-                h.part_unit_completed(part, player);
-                // Completion may replace the granary. Read both fields after it returns.
-                #[cfg(not(test))]
-                super::step::UnitStep::for_owner(h.world_owner(), part, |step| {
-                    let kind = Query::Class(ClassField::UnitType).get(step.world, part);
-                    if matches!(kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) {
-                        let id = Query::UnitId.get(step.world, part) as u32;
-                        step.world.request_replant(id);
-                    }
-                });
-                #[cfg(test)]
-                if matches!(
-                    h.read_peer(unit, part, Query::Class(ClassField::UnitType)),
-                    UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY
-                ) {
-                    let id = h.read_record(part, Query::UnitId) as u32;
-                    replant(h, id);
+            action
+        });
+        #[cfg(test)]
+        let action = walk.advance(&mut (&mut *h, unit));
+        let part = walk.part;
+        match action {
+            PartAction::LowerSight => h.part_sight_off(unit, part),
+            PartAction::Notify(player) => {
+                if update_sight {
+                    h.part_sight_on(unit, part);
+                }
+                if player != 0 {
+                    h.part_atc_add_airport((unit, part), player);
+                    h.part_unit_completed(part, player);
+                } else if load_buttons {
+                    h.part_load_buttons(part);
                 }
             }
-            if load_buttons {
-                h.part_load_buttons(part);
+            PartAction::Refresh(_id) => {
+                #[cfg(test)]
+                if let Some(id) = _id {
+                    replant(h, id);
+                }
+                if load_buttons {
+                    h.part_load_buttons(part);
+                }
             }
-        }
-        #[cfg(not(test))]
-        {
-            part = super::step::UnitStep::for_owner(h.world_owner(), part, |step| step.finish_part(built));
-        }
-        #[cfg(test)]
-        {
-            if built {
-                h.write_peer(unit, part, Change::Field(Field::Built(true)));
-            }
-            h.write_peer(unit, part, Change::Field(Field::Paid));
-            part = h.read_peer(unit, part, Query::NextPart) as u64;
-        }
-        if part == 0 {
-            return;
+            PartAction::Done => return,
         }
     }
 }
@@ -2050,11 +2157,7 @@ pub mod game {
         target_type: i32,
     ) {
         let (player, building) = site;
-        let first = crate::units::step::UnitStep::for_owner(owner, building, |step| {
-            crate::units::player_rest::media_check(step.world, player, target_type, true);
-            BuildingPart.resolve(step.world, building)
-        });
-        set_built_with(&mut Game { owner }, building, true, true, Some(first));
+        set_built_with(&mut Game { owner }, building, true, true, Some((player, target_type)));
     }
 
     pub fn set_built(
