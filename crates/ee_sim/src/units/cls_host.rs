@@ -629,8 +629,8 @@ impl CondHost for ClsGame<'_> {
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
         crate::units::uai_fwd_view::sunk_top_z(self.owner, unit)
     }
-    fn unit_behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        uai_cond::UaiHost::behavior(self, unit)
+    fn permits(&mut self, unit: u64, rule: cond::OrderRule) -> bool {
+        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| rule.read(world, source))
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         uai_cond::drop_location(self, unit)
@@ -647,8 +647,10 @@ impl CondHost for ClsGame<'_> {
     fn obstacle(&mut self, unit: u64) -> bool {
         uai_cond::obstacle(self.owner, unit)
     }
-    fn attack_nearby(&mut self, unit: u64, _class: u64, goal: u64) -> bool {
-        uai_cond::attack_nearby(self, unit, goal)
+    fn attack_nearby(&mut self, unit: u64, _class: u64, request: cond::NearbyRequest) -> bool {
+        let search =
+            UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| request.plan(world, source));
+        uai_cond::attack_nearby(self, unit, request.goal, search)
     }
     fn ground_z(&mut self, _unit: u64, point: [f32; 3]) -> f32 {
         uai_cond::UaiHost::ground_point(self, point)

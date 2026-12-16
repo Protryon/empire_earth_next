@@ -49,22 +49,12 @@ impl RecordQuery for LocalOwnership {
 }
 
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
-    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        crate::units::rec::with_world_unit_in(self.owner, unit, |w, _, u| {
-            crate::world::unit_fields::behavior_fields(w, u.complex.mBehavior)
-        })
-        .flatten()
-        .unwrap_or_default()
-    }
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
         crate::units::ucp_people::game::conversion(self.owner, priest, target)
     }
 
     fn uai_location(&mut self, unit: u64) -> [f32; 3] {
         crate::units::cls_condition::CondHost::location(self, unit)
-    }
-    fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<crate::units::uai_cond::NearbySearch> {
-        self.owner.inspect(|world| crate::units::uai_cond::NearbySearch::read(world, unit, goal))
     }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
         crate::units::uu_body::find_target_near(
