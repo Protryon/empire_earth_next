@@ -572,7 +572,7 @@ pub fn run(command_line: &str) -> i32 {
             super::window_pump::install();
             let com = com_initialize();
             crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
-            ee_base::util::fp::set_precision(ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32);
+            ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
             super::globals::set!(gInstance, instance); // WinMain's instance (the original's 0x5319d8)

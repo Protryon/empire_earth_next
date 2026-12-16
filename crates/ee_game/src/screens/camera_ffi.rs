@@ -22,13 +22,13 @@ pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
 /// Route wheel and middle-button input for the active world view.
 pub(crate) fn pointer(view: super::camera::View) {
     use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
-    use ee_base::lle_enums::ISMouseEntity as Axis;
+    use ee_base::lle_enums::MouseEntity as Axis;
     let mouse = |axis: Axis| EntityHandle::mouse(axis as u32);
-    let middle = mouse(Axis::kMouseMiddleButton);
+    let middle = mouse(Axis::MiddleButton);
     let grabbing = GRABS.lock().unwrap()[view as usize].grabbing;
     let pointer = super::camera::CameraPointer {
-        moved: grabbing && (mouse(Axis::kMouseXAxis).value() != 0 || mouse(Axis::kMouseYAxis).value() != 0),
-        wheel: mouse(Axis::kMouseZAxis).value() != 0,
+        moved: grabbing && (mouse(Axis::XAxis).value() != 0 || mouse(Axis::YAxis).value() != 0),
+        wheel: mouse(Axis::ZAxis).value() != 0,
         pressed: middle.test(HotKeyEvent::JustPressed),
         released: middle.test(HotKeyEvent::JustUnpressed),
     };

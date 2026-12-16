@@ -121,14 +121,14 @@ pub(crate) mod live {
     /// binding is permanent until the next player refresh.
     pub(crate) fn dock(unit: Option<i32>) {
         use ee_base::input::{bindings::EntityHandle, hotkey::ScanCode};
-        use ee_base::lle_enums::ISKeyCode::{kKeyControl, kKeyD, kKeyNone};
+        use ee_base::lle_enums::KeyCode as K;
         let form = crate::screens::ui_objects::main_game_form();
         if crate::screens::world_form::get(form).is_none() {
             return;
         }
         let form = Shortcuts(form.cast());
-        let scan = kKeyD as u32;
-        let modifiers = [kKeyControl as u32, kKeyNone as u32, kKeyNone as u32];
+        let scan = K::D as u32;
+        let modifiers = [K::Control as u32, K::NoKey as u32, K::NoKey as u32];
         if let Some(unit) = unit {
             let id = crate::screens::hot_keys::ee_screens_hot_key_unit_selection(unit, false, false, false);
             let event = if id == 0 { 0 } else { crate::screens::cpp_direct::screen_event_new(id) };

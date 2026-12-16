@@ -12,7 +12,7 @@ use crate::fs::spec::{EeFsSpec, EeFsString, FsFileMut, FsFileRef};
 use crate::fs::status;
 
 /// kErrorFailed, the memory file's answer to the disk-only members.
-const FAILED: i32 = crate::lle_enums::ESError::kErrorFailed as i32;
+const FAILED: i32 = crate::lle_enums::ErrorCode::Failed as i32;
 
 // ---- Safe by-kind methods on FsFileRef / FsFileMut (FSFile virtual dispatch) ----
 
