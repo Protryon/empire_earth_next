@@ -123,11 +123,13 @@ impl Change {
 
 enum Walk {
     Start(Change),
+    Power(Change),
     Sight(Enemies),
     Finished,
 }
 
 enum Callback {
+    FinalRelease(crate::units::cu_records::FinalRelease),
     Health(crate::units::uu_body::WonderHealth),
     Sight(u64),
 }
@@ -136,7 +138,16 @@ impl Walk {
     /// Keep the zero count visible throughout callbacks. Recheck enemies
     /// after sharing and finish health changes before removing the count.
     fn next(&mut self, world: &mut crate::World, player: u64, cleanup: &mut Option<i32>) -> Option<Callback> {
-        if let Self::Start(change) = self {
+        if let Self::Start(change) = *self {
+            *self = Self::Power(change);
+            if !change.loading {
+                if let Some(release) = crate::units::player_lists::change_wonder(world, player, change.unit, change.add)
+                {
+                    return Some(Callback::FinalRelease(release));
+                }
+            }
+        }
+        if let Self::Power(change) = self {
             let (power, kind) = change.apply(world, player)?;
             *cleanup = (!power.add).then_some(kind);
             if power.kind == 2 {
@@ -192,21 +203,19 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
     }
 
     fn change_wonder(&mut self, owner: &dyn GameWorld, change: Change) {
-        let Change { unit, add, loading } = change;
+        let add = change.add;
         match &self.backing {
             PlayerBacking::World(player) => {
-                #[cfg(not(test))]
-                if !loading {
-                    use crate::units::player_lists::{player_op_in, ListOp, PlayerList};
-                    let op = if add { ListOp::Add(unit) } else { ListOp::Remove(unit) };
-                    player_op_in(owner, *player, PlayerList::Wonders, op);
-                }
-                #[cfg(test)]
-                assert!(loading, "live reference changes require a game host");
                 let mut walk = Walk::Start(change);
                 let mut cleanup = None;
                 while let Some(call) = owner.update(|world| walk.next(world, *player, &mut cleanup)) {
                     match call {
+                        Callback::FinalRelease(release) => {
+                            #[cfg(not(test))]
+                            release.finish(owner);
+                            #[cfg(test)]
+                            panic!("final wonder release for {} needs a game host", release.unit);
+                        }
                         Callback::Health(scan) => {
                             #[cfg(not(test))]
                             scan.apply(owner, *player, add);
@@ -227,6 +236,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
             }
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
+                let Change { unit, loading, .. } = change;
                 if !loading {
                     self.h.changes().wonder(owner, unit, add);
                 }

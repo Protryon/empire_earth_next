@@ -487,8 +487,8 @@ pub fn create_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u
     let mut effect = GeTransformation::IDENTITY;
     for index in 0..count {
         let location = model.apply_point(h.ripple_offset(unit, index));
-        let tile = h.tile_at([floor(location.x) as i32, floor(location.y) as i32]);
-        if tile != 0 && h.ground_height(tile) < 0.0 && location.z < 0.0 {
+        let ground = h.ground_height_at([floor(location.x) as i32, floor(location.y) as i32]);
+        if ground < 0.0 && location.z < 0.0 {
             effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
             effect.m[0][3] = location.x;
             effect.m[1][3] = location.y;

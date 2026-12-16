@@ -785,10 +785,10 @@ pub fn mining_create_unit<H: PlacementHost + BuildingActions + ?Sized>(
     creator: u64,
 ) -> u64 {
     let mut t = GeTransformation::IDENTITY;
-    let tile = h.tile_at([x as i32, y as i32]);
+    let ground = h.ground_height_at([x as i32, y as i32]);
     t.m[0][3] = x as i32 as f32;
     t.m[1][3] = y as i32 as f32;
-    t.m[2][3] = if tile != 0 { h.ground_height(tile) } else { 0.0 };
+    t.m[2][3] = ground;
     mining_create_unit_at(h, class, t.m, player, foundation, creator)
 }
 

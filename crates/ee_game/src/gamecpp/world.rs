@@ -30,7 +30,6 @@ use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsRtsPlayerFields};
 use crate::app::game_options::EeAppOptionsFields;
 
 use ee_sim::units::player_body as pb;
-use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
 
 use super::P;
 
@@ -94,11 +93,6 @@ fn sf<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
 
 fn num_players(w: P) -> u32 {
     wrts(w).mNumPlayers
-}
-
-/// One operation on player `pl`'s allies (`mAllies`: ee_sim player_lists.rs).
-fn allies(owner: &crate::sim_world::WorldCell, pl: P, op: ListOp) -> u64 {
-    player_op_in(owner, pl as u64, PlayerList::Allies, op)
 }
 
 fn player(w: P, i: u32) -> P {
@@ -505,31 +499,10 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     );
     ee_sim::units::player_roster::kill_all(owner, old as u64);
     drop_queued(owner);
-    for i in 0..num_players(w) {
-        if old != player(w, i) {
-            let mut j = 0;
-            while j < allies(owner, player(w, i), ListOp::Len) {
-                if allies(owner, player(w, i), ListOp::At(j as usize)) as P != old {
-                    j += 1;
-                    continue;
-                }
-                ee_sim::units::player_rest::remove_ally(
-                    &mut ee_sim::units::player_rest::game::Lists(owner),
-                    player(w, i) as u64,
-                    old as u64,
-                );
-                allies(owner, player(w, i), ListOp::Add(new as u64));
-                j += 1;
-            }
-        } else {
-            let mut j = 0;
-            while j < allies(owner, player(w, i), ListOp::Len) {
-                let ally = allies(owner, old, ListOp::At(j as usize));
-                allies(owner, new, ListOp::Add(ally));
-                j += 1;
-            }
-        }
-    }
+    let players: Vec<_> = (0..num_players(w)).map(|i| player(w, i) as u64).collect();
+    owner.update(std::panic::Location::caller(), |world| {
+        ee_sim::units::player_lists::transfer_allies(world, &players, old as u64, new as u64);
+    });
     if !media_loaded(w) && prts(old).mPlayerID > 0 {
         unload_foundations(owner, old);
     }

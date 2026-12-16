@@ -302,6 +302,11 @@ fn lists_and_groups() {
     remove_patrol_group(&mut w, 1, 77);
     assert_eq!(w.patrols, vec![76, 78]);
     assert_eq!(w.refs, vec![('-', 77)]);
+    w.patrols = vec![77, 78, 77];
+    remove_patrol_group(&mut w, 1, 77);
+    remove_patrol_group(&mut w, 1, 79);
+    assert_eq!(w.patrols, vec![78, 77]);
+    assert_eq!(w.refs, vec![('-', 77), ('-', 77), ('-', 79)]);
     let mut w = World { complex: true, goal_queues: 2, ..Default::default() };
     unit_removed(&mut w, 9);
     assert_eq!(w.calls.iter().filter(|c| c.0 == ClearGoalQueue).count(), 2);

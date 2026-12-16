@@ -541,23 +541,17 @@ pub fn distance_3d<H: UcHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) ->
 
 /// `EEIsTileFree(unit, x, y)`: a map tile that is no cliff, deep water or space, and not on the map's edge.
 pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32) -> bool {
-    let xy = [x as i32, y as i32];
-    let tile = h.tile_at(xy);
-    tile != 0 && free_terrain(h.ground_type(tile)) && !h.on_map_edge(xy)
+    h.tile_is_free([x as i32, y as i32])
 }
 
-fn free_terrain(terrain: i32) -> bool {
+pub(super) fn free_terrain(terrain: i32) -> bool {
     !matches!(terrain, TERRAIN_CLIFF | TERRAIN_DEEP_WATER | TERRAIN_SPACE)
 }
 
-/// As in `UcHost::tile_at`, a published map selects the active map by handle.
-/// Without a publication, read the installed map.
 pub(crate) fn tile_free_in_world(world: &crate::World, [x, y]: [i32; 2]) -> bool {
-    use super::rec::MapSource;
-    let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-    let Some(map) = MapSource::Active(handle).select(world) else { return false };
-    map.tile(x.into(), y.into()).is_some_and(|t| free_terrain(t.terrain_type()))
-        && !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
+    super::uc_body::placement_tile(world, [x, y]).is_some_and(|(map, tile)| {
+        free_terrain(tile.terrain_type()) && !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
+    })
 }
 
 #[cfg(test)]

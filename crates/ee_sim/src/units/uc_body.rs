@@ -590,6 +590,18 @@ impl GarrisonScan {
     }
 }
 
+/// A published map has to match the installed one. Before publication,
+/// use the active map, as the original tile lookup did.
+pub(super) fn placement_tile(
+    world: &crate::World,
+    [x, y]: [i32; 2],
+) -> Option<(&crate::world::Map, &crate::world::Tile)> {
+    use super::rec::MapSource;
+    let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+    let map = MapSource::Active(handle).select(world)?;
+    Some((map, map.tile(x.into(), y.into())?))
+}
+
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
     #[cfg(not(test))]
@@ -1034,18 +1046,8 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
-    fn ground_type(&mut self, tile: u64) -> i32 {
-        self.map_records(|w| super::rec::TileSource::Handle(tile).in_world(w).map_or(0, |t| t.terrain_type()))
-    }
-    fn on_map_edge(&mut self, [x, y]: [i32; 2]) -> bool {
-        #[cfg(not(test))]
-        {
-            self.map_records(|world| {
-                world.map().is_some_and(|map| crate::terrain::ground::is_edge_tile(&map.rts, x, y))
-            })
-        }
-        #[cfg(test)]
-        panic!("unexpected edge read at {x},{y}")
+    fn tile_is_free(&mut self, xy: [i32; 2]) -> bool {
+        self.map_records(|world| super::uc_rest::tile_free_in_world(world, xy))
     }
     #[cfg(test)]
     fn unit_tile(&mut self, unit: u64) -> u64 {
@@ -1072,26 +1074,14 @@ pub trait UcHost {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargo.len() as u32)
             .unwrap_or_default()
     }
-    fn ground_height(&mut self, tile: u64) -> f32 {
-        self.map_records(|w| super::rec::TileSource::Handle(tile).in_world(w).map_or(0.0, |t| t.height()))
+    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
+        self.map_records(|world| placement_tile(world, xy).map_or(0., |(_, tile)| tile.height()))
     }
     fn unit_ground_height(&mut self, unit: u64) -> f32 {
         self.map_records(|w| super::rec::TileSource::Unit(unit).in_world(w).map_or(0.0, |t| t.height()))
     }
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
-        #[cfg(not(test))]
-        {
-            self.map_records(|world| {
-                use crate::units::rec::MapSource;
-                let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-                MapSource::Active(handle)
-                    .select(world)
-                    .and_then(|m| m.tile(xy[0].into(), xy[1].into()))
-                    .map_or(0, |t| t.as_handle())
-            })
-        }
-        #[cfg(test)]
-        panic!("unexpected tile read at {xy:?}");
+        self.map_records(|world| placement_tile(world, xy).map_or(0, |(_, tile)| tile.as_handle()))
     }
 
     /// Set the complex unit's transformation, updating tile membership.

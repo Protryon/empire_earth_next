@@ -463,7 +463,7 @@ impl Driver {
         let current = w.current_player_index();
         for (i, epoch) in crate::game_log::player_epochs(owner, &w, count).into_iter().enumerate().skip(1) {
             let Some(player) = w.player(i) else { continue };
-            s.players.push(sample_player(owner, &*self.game, &player, i, i as i64 == current, epoch));
+            s.players.push(sample_player(&*self.game, &player, i, i as i64 == current, epoch));
         }
         s
     }
@@ -1680,14 +1680,13 @@ pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: i32) -> bool {
 }
 
 fn sample_player(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     game: &dyn Game,
     player: &ee_sim::world::PlayerView,
     i: usize,
     human: bool,
     epoch: i32,
 ) -> PlayerSample {
-    use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
+    use ee_sim::units::player_lists::PlayerList;
     let saved = &player.player().saved;
     let tree = player.tech_tree_id();
     let caps: [i32; 7] = saved.mResourceCaps;
@@ -1698,7 +1697,7 @@ fn sample_player(
         population: saved.mPopulationCount,
         victory_units: saved.mEndOfGameCount,
         result: saved.mGameResult,
-        wonders: player_op_in(owner, player.handle(), PlayerList::Wonders, ListOp::Len) as i32,
+        wonders: player.list(PlayerList::Wonders).len() as i32,
         resources: [caps[2], caps[3], caps[4], caps[5], caps[6]],
         ..PlayerSample::default()
     };
