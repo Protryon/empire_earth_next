@@ -193,7 +193,7 @@ fn player_at(world: &crate::World, index: usize) -> Option<u64> {
 /// while swap notification uses the roster as it stands after births.
 #[cfg(not(test))]
 pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
-    use crate::units::{cu_fwd_view::release_unit_ref_in, placement, player_kind, player_roster, player_units};
+    use crate::units::{placement, player_kind, player_roster, player_units};
 
     let players = placement::flush_physics(owner);
     let player = |index| owner.inspect(|world| player_at(world, index));
@@ -203,7 +203,7 @@ pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
         }
     }
     let mut births = Transfers::default();
-    let (after_births, swaps) = drain(owner, |world| births.births(world, true), swap_notifications);
+    let (after_births, swaps) = drain(owner, |world| births.births(world, true).into(), swap_notifications);
     if !swaps.is_empty() {
         for slot in 1..after_births {
             if let Some(handle) = player(slot) {
@@ -211,16 +211,7 @@ pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
             }
         }
         let mut cursor = SwapCursor::default();
-        loop {
-            match owner.update(|world| cursor.advance(world)) {
-                SwapStep::Camera => continue,
-                SwapStep::Release([old, new]) => {
-                    release_unit_ref_in(owner, old);
-                    release_unit_ref_in(owner, new);
-                }
-                SwapStep::Done => break,
-            }
-        }
+        drain(owner, |world| cursor.resume(world), |_| ());
     }
     for slot in 0..players {
         if let Some(handle) = player(slot) {
@@ -236,6 +227,7 @@ pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
 struct SwapCursor {
     index: usize,
     pending: Option<crate::world::outputs::UnitSwap>,
+    releases: Option<std::array::IntoIter<u64, 2>>,
 }
 
 enum SwapStep {
@@ -245,6 +237,27 @@ enum SwapStep {
 }
 
 impl SwapCursor {
+    /// Deliver both notifications before dropping either reference. Only a
+    /// final release needs to leave this borrow and dispatch a destructor.
+    fn resume(&mut self, world: &mut crate::World) -> DrainStep {
+        if let Some(releases) = &mut self.releases {
+            for handle in releases {
+                if let Some(last) = release(world, handle, 1) {
+                    return DrainStep::Destroy(last);
+                }
+            }
+            self.releases = None;
+        }
+        match self.advance(world) {
+            SwapStep::Camera => DrainStep::Deliver,
+            SwapStep::Release(pair) => {
+                self.releases = Some(pair.into_iter());
+                DrainStep::Deliver
+            }
+            SwapStep::Done => DrainStep::Done,
+        }
+    }
+
     fn advance(&mut self, world: &mut crate::World) -> SwapStep {
         if let Some(pair) = self.pending.take() {
             let manager = crate::scenario::entry::current_manager_in(world);
@@ -400,19 +413,33 @@ impl ClearLists {
     }
 }
 
+enum DrainStep {
+    Deliver,
+    Destroy(LastHolder),
+    Done,
+}
+
+impl From<Option<LastHolder>> for DrainStep {
+    fn from(last: Option<LastHolder>) -> Self {
+        last.map_or(Self::Done, Self::Destroy)
+    }
+}
+
 #[cfg(not(test))]
 fn drain<T>(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    mut resume: impl FnMut(&mut crate::World) -> Option<LastHolder>,
+    mut resume: impl FnMut(&mut crate::World) -> DrainStep,
     finish: impl Fn(&crate::World) -> T,
 ) -> T {
     use std::ops::ControlFlow::{Break, Continue};
     loop {
         match owner.update(|world| match resume(world) {
-            Some(last) => Continue(last),
-            None => Break(finish(world)),
+            DrainStep::Destroy(last) => Continue(Some(last)),
+            DrainStep::Deliver => Continue(None),
+            DrainStep::Done => Break(finish(world)),
         }) {
-            Continue(last) => owner.release_generation(last.handle, last.generation),
+            Continue(Some(last)) => owner.release_generation(last.handle, last.generation),
+            Continue(None) => continue,
             Break(result) => return result,
         }
     }
@@ -421,13 +448,13 @@ fn drain<T>(
 #[cfg(not(test))]
 pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
     let mut pending = Transfers::default();
-    drain(owner, |world| pending.tick(world), |_| ());
+    drain(owner, |world| pending.tick(world).into(), |_| ());
 }
 
 #[cfg(not(test))]
 pub fn clear_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
     let mut clear = ClearLists::default();
-    drain(owner, |world| clear.resume(world), |_| ());
+    drain(owner, |world| clear.resume(world).into(), |_| ());
 }
 
 impl<'a> Lists<'a> {
@@ -739,6 +766,29 @@ mod swap_tests {
         assert_eq!(world.units_mut().release_holder(key), Some(1));
         assert!(matches!(cursor.advance(&mut world), SwapStep::Done));
         assert!(world.active_lists.swaps.is_empty());
+    }
+
+    #[test]
+    fn swap_destruction_pauses_between_holders_after_both_notifications() {
+        use crate::world::outputs::Output;
+        let mut w = crate::World::new();
+        let [(old, a), (new, b)] =
+            [(); 2].map(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+        w.active_lists.swaps.push([a as usize, b as usize]);
+        w.units_mut().set_holders(new, 2);
+        let mut cursor = SwapCursor::default();
+        assert!(matches!(cursor.resume(&mut w), DrainStep::Deliver));
+        assert!(matches!(&w.take_outputs().unwrap()[..], [Output::SwapCamera(_)]));
+        assert!(matches!(cursor.resume(&mut w), DrainStep::Deliver));
+        assert!(matches!(&w.take_outputs().unwrap()[..], [Output::SwapEffects(_)]));
+        let DrainStep::Destroy(last) = cursor.resume(&mut w) else { panic!("old holder") };
+        assert_eq!(last, LastHolder { handle: a, generation: old });
+        assert_eq!(w.units().holders(new), Some(2));
+        assert_eq!(w.active_lists.swaps.len(), 1);
+        w.units_mut().remove(old).unwrap();
+        assert!(matches!(cursor.resume(&mut w), DrainStep::Done));
+        assert_eq!(w.units().holders(new), Some(1));
+        assert!(w.active_lists.swaps.is_empty());
     }
 
     #[test]
