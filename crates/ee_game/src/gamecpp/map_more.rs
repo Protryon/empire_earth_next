@@ -205,7 +205,7 @@ fn host_has_tile(map: *mut c_void, x: u32, y: u32) -> bool {
 }
 
 /// The tile's height, then each of its units back on the ground (`UpdateTiles` 0x1225fa; `PlaceUnitOnGround`).
-fn host_settle_tile(map: *mut c_void, x: u32, y: u32, height: f32) {
+fn host_settle_tile(owner: &crate::sim_world::WorldCell, map: *mut c_void, x: u32, y: u32, height: f32) {
     let tile = host_tile(map, x, y) as *mut ee_sim::world::Tile;
     if tile.is_null() {
         return;
@@ -214,7 +214,7 @@ fn host_settle_tile(map: *mut c_void, x: u32, y: u32, height: f32) {
     tile_ref.set_height(height);
     let units: Vec<u64> = tile_ref.units().to_vec();
     for unit in units {
-        ee_sim::units::cu_more::game::place_unit_on_ground(unit);
+        ee_sim::units::cu_more::game::place_unit_on_ground(owner, unit);
     }
 }
 
@@ -228,14 +228,14 @@ fn host_tile(map: *mut c_void, x: u32, y: u32) -> *mut c_void {
 }
 
 /// The map's tiles and water for ee_sim's terrain raise.
-struct RaiseTiles(*mut c_void);
+struct RaiseTiles<'a>(*mut c_void, &'a crate::sim_world::WorldCell);
 
-impl MapTiles for RaiseTiles {
+impl MapTiles for RaiseTiles<'_> {
     fn has_tile(&self, x: u32, y: u32) -> bool {
         host_has_tile(self.0, x, y)
     }
     fn settle_tile(&mut self, x: u32, y: u32, height: f32) {
-        host_settle_tile(self.0, x, y, height)
+        host_settle_tile(self.1, self.0, x, y, height)
     }
     fn update_water(&mut self, x: i32, y: i32) {
         host_update_water(self.0, x, y)
@@ -287,6 +287,7 @@ pub fn ee_gamecpp_map_location_on_line(
 /// rectangle back through the in/out bounds.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_gamecpp_map_raise(
+    owner: &crate::sim_world::WorldCell,
     map: *mut c_void,
     left: *mut i32,
     right: *mut i32,
@@ -307,7 +308,7 @@ pub fn ee_gamecpp_map_raise(
     );
     let mut bounds = [*l, *r, *t, *b];
     raise_terrain(
-        &mut RaiseTiles(map),
+        &mut RaiseTiles(map, owner),
         terrain_of_mut(map as P),
         fields,
         &mut bounds,

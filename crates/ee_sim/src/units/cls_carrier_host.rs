@@ -38,7 +38,7 @@ impl CarrierHost for ClsGame<'_> {
         }
         let location = carrier_location(self.owner, carrier, true);
         let tag = *part.points.get(usize::try_from(index).ok()?)?;
-        let frame = crate::units::host_fwd::unit_frame(plane);
+        let frame = crate::units::host_fwd::unit_frame(self.owner, plane);
         let offset = model.assets.models.tag_chain(tag, frame).offset();
         Some(location.apply_point(offset))
     }

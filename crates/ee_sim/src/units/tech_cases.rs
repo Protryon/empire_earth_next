@@ -335,11 +335,15 @@ impl ResearchHost for crate::units::cu_body::game::Game<'_> {
             .unwrap_or(0.0)
     }
     fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
-        crate::units::rec::with_unit_and_class(unit, |world, _, class| {
-            let ty = class?.fields.mUnitType as i32 as usize;
-            let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(ty)?;
-            super::cu_body::AreaTemplate::read(world, upgrade, index)
-        })?
+        crate::units::rec::with_unit_and_class_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+            |world, _, class| {
+                let ty = class?.fields.mUnitType as i32 as usize;
+                let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(ty)?;
+                super::cu_body::AreaTemplate::read(world, upgrade, index)
+            },
+        )?
     }
 }
 
