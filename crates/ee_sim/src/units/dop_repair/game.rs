@@ -3,7 +3,7 @@
 use super::*;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::{RecordEdit, RecordUpdate};
-use crate::units::{cu_body, goal_calls, goal_obj, goals, host_fwd, player_lists, rec, tech_cases};
+use crate::units::{cu_body, goal_calls, goal_obj, goals, host_fwd, player_lists, rec};
 use crate::world::unit::PendingComplexUnitRefs;
 use crate::world::unit_fields::behavior_id_from_index;
 
@@ -84,25 +84,7 @@ impl Repair<'_> {
         crate::units::dop_records::RestorePatrol(result).commit_in(self.owner, self.unit)
     }
     fn research(&self) {
-        let current = self.read(|u| u.complex.mCurrentResearch);
-        if current == TECH_NONE {
-            self.edit(UnitEdit::ProductionTime(0));
-        } else if current < TECH_LIMIT && !tech_cases::repair_technology(self.owner, self.unit, current, false) {
-            self.edit(UnitEdit::CurrentResearch(TECH_NONE));
-            self.edit(UnitEdit::ProductionTime(0));
-        }
-        if crate::units::cls_dispatch::class_is_land_building(
-            self.owner.inspect(|w| rec::unit_class_handle_in(w, self.unit)),
-        ) {
-            let current = self.read(|u| u.complex.mCurrentResearch);
-            if current != TECH_NONE && current < TECH_LIMIT {
-                tech_cases::repair_technology(self.owner, self.unit, current, true);
-            }
-        }
-        let queue = self.read(|u| u.complex.mBuildQueue.clone());
-        let restored =
-            repair_build_queue(queue, |tech| tech_cases::repair_technology(self.owner, self.unit, tech, true));
-        self.edit(UnitEdit::BuildQueue(restored));
+        RepairResearch.commit_in(self.owner, self.unit);
     }
 
     fn gathered_and_owner(&self) -> bool {
