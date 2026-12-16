@@ -1069,3 +1069,20 @@ fn resource_ring_keeps_the_prefix_and_checks_foundations_after_passability() {
     assert!(spots.contains(&[2, 7]));
     assert_eq!(m.reads, before);
 }
+
+#[test]
+fn gate_links_append_and_airport_facing_replaces_in_one_read_each() {
+    let mut m = Mock::with_tiles(16, 16);
+    let first = m.add(3, 3, 80, 1, |c| c.mCategory = UU_CATEGORY_GATE);
+    let second = m.add(4, 3, 80, 1, |c| c.mCategory = UU_CATEGORY_GATE);
+    m.parts = vec![first, second];
+    let mut out = vec![[0, 0]];
+    footprint_tiles(&mut m, second, &mut out);
+    assert_eq!(out, [[0, 0], [3, 3], [4, 3]]);
+    assert_eq!(m.reads, 1);
+
+    let airport = m.add(6, 7, UU_TYPE_AIRPORT, 1, |_| {});
+    footprint_tiles(&mut m, airport, &mut out);
+    assert_eq!(out, [[6, 7], [6, 8], [6, 9], [6, 10]]);
+    assert_eq!(m.reads, 2);
+}

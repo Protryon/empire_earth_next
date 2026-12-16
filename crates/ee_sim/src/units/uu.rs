@@ -374,8 +374,12 @@ pub(super) fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
 /// Only immutable data needed during a placement walk. The virtual movement,
 /// pathing and graphics calls stay on UuHost, outside the walk.
 pub trait PlacementReader {
+    fn airport_facing(&mut self, at: Tile) -> i32;
+    fn sees_tile(&mut self, tile: u64, player: u64) -> bool;
+    fn ground_at(&mut self, x: f32, y: f32) -> f32;
+
     fn wall_corners(&mut self, map: u64, at: Tile) -> i32;
-    fn wall_elevation(&mut self, map: u64, at: Tile) -> f32;
+    fn mesh_elevation(&mut self, map: u64, at: Tile) -> f32;
     fn hostile(&mut self, player: u64, other_id: i32) -> bool;
     fn human(&mut self, player: u64) -> bool;
     fn height(&mut self, tile: u64) -> f32;
@@ -405,10 +409,27 @@ pub trait PlacementReader {
 }
 
 impl PlacementReader for super::uu_cases::View<'_> {
+    fn airport_facing(&mut self, [x, y]: Tile) -> i32 {
+        #[cfg(not(test))]
+        {
+            super::ucn_noted::facing_quarter_in(self.0, x, y)
+        }
+        #[cfg(test)]
+        {
+            super::cls_building::facing_quarter(self.0, x, y)
+        }
+    }
+    fn sees_tile(&mut self, tile: u64, player: u64) -> bool {
+        use super::player::PlayerQuery;
+        super::tile_sight::VisibleTile(tile).query_in(self.0, player)
+    }
+    fn ground_at(&mut self, x: f32, y: f32) -> f32 {
+        super::rec::MapSource::terrain(0).select(self.0).expect("terrain map").terrain.mesh_z(x, y)
+    }
     fn wall_corners(&mut self, map: u64, [x, y]: Tile) -> i32 {
         super::rec::MapSource::Installed(map).select(self.0).map_or(0, |m| m.raised_corners(x as u32, y as u32))
     }
-    fn wall_elevation(&mut self, map: u64, [x, y]: Tile) -> f32 {
+    fn mesh_elevation(&mut self, map: u64, [x, y]: Tile) -> f32 {
         super::rec::MapSource::terrain(map).select(self.0).expect("terrain map").terrain.z(x as u32, y as u32)
     }
     fn hostile(&mut self, player: u64, other_id: i32) -> bool {
@@ -429,9 +450,8 @@ impl PlacementReader for super::uu_cases::View<'_> {
         super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self.0).stats().map_or(0.0, |s| s.mRange)
     }
     fn placement_visible(&mut self, tile: u64, player: u64) -> bool {
-        use crate::units::player::PlayerQuery;
         !crate::world::PlayerView::from_world_handle(self.0, player).is_some_and(|p| p.save_vis_map())
-            || crate::units::tile_sight::VisibleTile(tile).query_in(self.0, player)
+            || self.sees_tile(tile, player)
     }
     fn linked_part(&mut self, complex: u64, next: bool) -> u64 {
         let Some(u) = super::rec::unit_in(self.0, complex) else { return 0 };
@@ -511,13 +531,23 @@ impl PlacementReader for super::uu_cases::View<'_> {
 
 #[cfg(test)]
 impl<H: UuHost> PlacementReader for H {
+    fn airport_facing(&mut self, [x, y]: Tile) -> i32 {
+        self.facing_quarter(x, y)
+    }
+    fn sees_tile(&mut self, tile: u64, player: u64) -> bool {
+        self.tile_visible_to(tile, player)
+    }
+    fn ground_at(&mut self, x: f32, y: f32) -> f32 {
+        self.mesh_ground(x, y)
+    }
+
     fn passable(&mut self, obj: u64, by: u64) -> bool {
         self.passable_by(obj, by)
     }
     fn wall_corners(&mut self, map: u64, [x, y]: Tile) -> i32 {
         self.raised_corners(map, x, y)
     }
-    fn wall_elevation(&mut self, map: u64, [x, y]: Tile) -> f32 {
+    fn mesh_elevation(&mut self, map: u64, [x, y]: Tile) -> f32 {
         self.mesh_z(map, x, y)
     }
     fn hostile(&mut self, player: u64, other_id: i32) -> bool {
@@ -628,7 +658,9 @@ pub trait UuHost {
     /// `map->GetNumRaisedCorners(x, y)`, `map->mTerrainMesh.GetZ(x, y)`, `GetMeshZ(x, y)`
     #[cfg(test)]
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32;
+    #[cfg(test)]
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32;
+    #[cfg(test)]
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
     /// a unit's records and pointer members (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
@@ -688,6 +720,7 @@ pub trait UuHost {
     #[cfg(test)]
     fn part(&mut self, complex: u64, next: bool) -> u64;
     /// `EEGetFacingQuarter(x, y)`
+    #[cfg(test)]
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32;
     /// a complex unit's `mPhysicalModel.GetLocation()`; `SetAnimation(animation, -1, 0)`; `SetTransformation(m,
     /// true)`
@@ -698,6 +731,7 @@ pub trait UuHost {
     fn set_transformation(&mut self, complex: u64, m: &GeTransformation);
     /// `gWorld.mMap->IsTileFlat(x, y)`; `tile->IsVisibleTo(player)`
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool;
+    #[cfg(test)]
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool;
     /// Continent of the active selection, if any units are selected.
     fn selection_continent(&mut self, player: u64) -> Option<u16>;
@@ -1085,42 +1119,42 @@ pub(super) fn player_units_of_type_in(
 /// cleared) the unit's square, an airport's four tiles long the way its quarter faces. The coordinates are the C++'s
 /// `unsigned long`s.
 pub fn footprint_tiles<H: UuHost + ?Sized>(h: &mut H, obj: u64, out: &mut Vec<Tile>) {
-    let unit = UuView(h.unit(obj));
-    footprint_from(h, unit, out);
+    h.read_placement(|reader| {
+        let unit = reader.record(obj);
+        footprint_from(reader, unit, out);
+    });
 }
 
-pub(super) fn footprint_from<H: UuHost + ?Sized>(h: &mut H, unit: UuView, out: &mut Vec<Tile>) {
+pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<Tile>) {
     let cls = unit.class();
     let y = unit.tile_y() as u32;
     let mut size = cls.tile_size() as u32;
     let x = unit.tile_x() as u32;
     if cls.category() == UU_CATEGORY_GATE {
-        h.read_placement(|reader| {
-            let mut piece = unit.0.complex;
-            loop {
-                let prev = reader.linked_part(piece, false);
-                if prev == 0 {
-                    break;
-                }
-                piece = prev;
+        let mut piece = unit.0.complex;
+        loop {
+            let prev = reader.linked_part(piece, false);
+            if prev == 0 {
+                break;
             }
-            loop {
-                let p = reader.record(piece);
-                out.push([p.tile_x(), p.tile_y()]);
-                let next = reader.linked_part(piece, true);
-                if next == 0 {
-                    break;
-                }
-                piece = next;
+            piece = prev;
+        }
+        loop {
+            let p = reader.record(piece);
+            out.push([p.tile_x(), p.tile_y()]);
+            let next = reader.linked_part(piece, true);
+            if next == 0 {
+                break;
             }
-        });
+            piece = next;
+        }
         return;
     }
     let mut height = size;
     let mut start_x = x;
     let mut start_y = y;
     if cls.unit_type() == UU_TYPE_AIRPORT {
-        match h.facing_quarter(x as i32, y as i32) {
+        match reader.airport_facing([x as i32, y as i32]) {
             0 => height = size.wrapping_mul(4),
             1 => start_y = y.wrapping_sub(size.wrapping_mul(3)),
             2 => size = size.wrapping_mul(4),
@@ -1405,7 +1439,7 @@ fn wall_pieces_in(h: &mut dyn PlacementReader, map: u64, tiles: &[Tile]) -> Vec<
         let t = h.tile_handle(map, [x, y]);
         let raised = h.wall_corners(map, [x, y]);
         let height = h.height(t);
-        let z = |h: &mut dyn PlacementReader, zx: i32, zy: i32| h.wall_elevation(map, [zx, zy]);
+        let z = |h: &mut dyn PlacementReader, zx: i32, zy: i32| h.mesh_elevation(map, [zx, zy]);
         let o = i - 1;
         if dx == 0 && dy == 1 {
             if run == 2 {
@@ -2063,7 +2097,7 @@ pub(super) fn pick_near<H: SearchHost + ?Sized>(
 /// nearest the point, and that squared distance (a one-tile unit: its tile, the ground distance... in 3D from the
 /// tile's centre at height 0).
 pub fn nearest_footprint_tile<H: UuHost + ?Sized>(h: &mut H, obj: u64, point: [f32; 3]) -> (f32, Tile) {
-    nearest_footprint_tile_from(UuView(h.unit(obj)), point, |x, y| h.mesh_ground(x, y))
+    h.read_placement(|reader| nearest_footprint_tile_from(reader.record(obj), point, |x, y| reader.ground_at(x, y)))
 }
 
 pub(super) fn nearest_footprint_tile_from(

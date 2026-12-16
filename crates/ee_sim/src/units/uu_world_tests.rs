@@ -359,6 +359,9 @@ impl StepAsideHost for World {
 }
 
 impl WorldSearch for World {
+    fn valid_ground(&mut self, [x, y]: Tile) -> bool {
+        self.valid_tile(x as u32, y as u32)
+    }
     fn placement_position(&mut self, unit: u64) -> [f32; 3] {
         self.position(unit)
     }
@@ -487,6 +490,7 @@ fn a_submarine_dives_to_its_depth_above_the_seabed() {
     // off the mesh: 0
     let edge = w.add(7, 7, 9, 1, |c| c.mCruiseAltitude = 1.0);
     assert_eq!(seabed_under(&mut w, edge, map, 7.5, 7.5), 0.0);
+    assert_eq!(w.placement_reads, 0, "depth checks stay on the borrowed terrain");
 }
 
 #[test]

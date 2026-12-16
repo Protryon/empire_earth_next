@@ -99,6 +99,7 @@ pub trait StepAsideHost: UuHost {
 
 /// A borrowed view for wall assignments, escape routes and editor spacing.
 pub trait WorldSearch: PlacementReader {
+    fn valid_ground(&mut self, at: Tile) -> bool;
     fn group_len(&mut self, group: u64) -> i32;
     fn group_unit(&mut self, group: u64, index: i32) -> u64;
     fn line_of_sight(&mut self, complex: u64) -> f32;
@@ -187,12 +188,12 @@ fn zero_or_normalize(v: &mut GeVector) {
 /// `EEGetSeabedUnder` (0x23efa1): the highest terrain under the unit's tiles (both rows of each tile, the far edge
 /// of the last), 0 once a tile is off the mesh. An empty tile list (an unplaced unit) reads past the C++'s vector;
 /// here it keeps the ground under the point.
-pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, x: f32, y: f32) -> f32 {
-    let mut z = h.mesh_ground(x, y);
+pub fn seabed_under(h: &mut dyn WorldSearch, unit: u64, map: u64, x: f32, y: f32) -> f32 {
+    let mut z = h.ground_at(x, y);
     let mut tiles = Vec::new();
     unit_tiles(h, unit, &mut tiles, 1.0);
-    let higher = |h: &mut H, z: f32, tx: i32, ty: i32| {
-        let height = h.mesh_z(map, tx, ty);
+    let higher = |h: &mut dyn WorldSearch, z: f32, tx: i32, ty: i32| {
+        let height = h.mesh_elevation(map, [tx, ty]);
         if z > height {
             z
         } else {
@@ -200,7 +201,7 @@ pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, x: f32,
         }
     };
     for t in &tiles {
-        if h.valid_tile(t[0] as u32, t[1] as u32) {
+        if h.valid_ground(*t) {
             z = higher(h, z, t[0], t[1]);
             z = higher(h, z, t[0], t[1] + 1);
         } else {
@@ -208,7 +209,7 @@ pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, x: f32,
         }
     }
     let Some(last) = tiles.last() else { return z };
-    if h.valid_tile((last[0] + 1) as u32, last[1] as u32) {
+    if h.valid_ground([last[0] + 1, last[1]]) {
         z = higher(h, z, last[0] + 1, last[1]);
         z = higher(h, z, last[0] + 1, last[1] + 1);
     } else {
@@ -218,9 +219,9 @@ pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, x: f32,
 }
 
 /// `EEGetSeabedDepth` (0x23f27e): the cruise depth, or the surface (-0.4) when the seabed is as high as the point.
-pub fn seabed_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f32; 3]) -> f32 {
+pub fn seabed_depth(h: &mut dyn WorldSearch, unit: u64, map: u64, at: [f32; 3]) -> f32 {
     let ground = seabed_under(h, unit, map, at[0], at[1]);
-    let depth = view(h, unit).class().cruise_altitude();
+    let depth = h.record(unit).class().cruise_altitude();
     if ground >= at[2] {
         -0.4
     } else {
@@ -229,9 +230,9 @@ pub fn seabed_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f3
 }
 
 /// `EEAdjustDiveDepth` (0x23f2c0): one step of 0.005 up (to the surface at most) or down (to the cruise depth).
-pub fn adjust_dive_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f32; 3]) -> f32 {
+pub fn adjust_dive_depth(h: &mut dyn WorldSearch, unit: u64, map: u64, at: [f32; 3]) -> f32 {
     let ground = seabed_under(h, unit, map, at[0], at[1]);
-    let depth = -view(h, unit).class().cruise_altitude();
+    let depth = -h.record(unit).class().cruise_altitude();
     if ground >= at[2] {
         let z = at[2] + 0.005;
         if z >= -0.4 {
@@ -251,19 +252,12 @@ pub fn adjust_dive_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, at
 
 /// `EEGetUnitTiles` (0x248fe4): the tiles a unit covers widened by `margin`: a building's footprint, a ship's line
 /// along its heading (`EEGetTileLine` with both ends), else the disc around its position (appended).
-pub fn unit_tiles<H: SearchHost + ?Sized>(h: &mut H, unit: u64, out: &mut Vec<Tile>, margin: f32) {
-    let (u, capture) = h.read_placement(|r| (r.record(unit), r.capture()));
-    unit_tiles_from(h, unit, u, &capture, out, margin);
+pub fn unit_tiles(h: &mut dyn WorldSearch, unit: u64, out: &mut Vec<Tile>, margin: f32) {
+    let u = h.record(unit);
+    unit_tiles_from(h, unit, u, out, margin);
 }
 
-pub(super) fn unit_tiles_from<H: SearchHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    u: UuView,
-    capture: &crate::units::uu_line::CombatCapture,
-    out: &mut Vec<Tile>,
-    margin: f32,
-) {
+pub(super) fn unit_tiles_from(h: &mut dyn WorldSearch, unit: u64, u: UuView, out: &mut Vec<Tile>, margin: f32) {
     if u.tile_x() == -10000 || u.tile_y() == -10000 {
         return;
     }
@@ -271,17 +265,26 @@ pub(super) fn unit_tiles_from<H: SearchHost + ?Sized>(
     if class.tile_size() > 1 {
         crate::units::uu::footprint_from(h, u, out);
     } else if u.0.complex != 0 && class.domains() & UU_MOVEMENT_SEA != 0 {
-        let mut direction =
-            h.read_placement(|reader| reader.transform(u.0.complex)).apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
+        let mut direction = h.transform(u.0.complex).apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
         direction.normalize();
         let scale = margin + class.inner();
         let direction = GeVector { x: scale * direction.x, y: scale * direction.y, z: scale * direction.z };
-        let p = h.position(unit);
+        let p = h.placement_position(unit);
         let front = [direction.x * 0.5 + p[0], direction.y * 0.5 + p[1]];
         let back = [direction.x * -0.5 + p[0], direction.y * -0.5 + p[1]];
-        *out = h.tile_line(capture, [floor(front[0]), floor(front[1])], [floor(back[0]), floor(back[1])], true, false);
+        *out = crate::units::uu_line::tile_line_recorded(
+            crate::app::capture_record::Record::commit,
+            &h.capture(),
+            [floor(front[0]), floor(front[1])],
+            [floor(back[0]), floor(back[1])],
+            true,
+            false,
+        )
+        .into_iter()
+        .map(|(x, y)| [x, y])
+        .collect();
     } else {
-        let p = h.position(unit);
+        let p = h.placement_position(unit);
         tiles_near_point(p[0], p[1], margin + class.inner(), out);
     }
 }
@@ -422,7 +425,7 @@ pub(super) fn within_reach_from<H: InteractionHost + ?Sized>(
 
 /// `EEIsFootprintVisibleTo` (0x24793c): whether the player sees a tile of the unit's footprint (its own tile for a
 /// one-tile unit); false without a map.
-pub fn footprint_visible<H: UuHost + ?Sized>(h: &mut H, unit: UuView, map: u64, player: u64) -> bool {
+pub fn footprint_visible(h: &mut dyn PlacementReader, unit: UuView, map: u64, player: u64) -> bool {
     if map == 0 {
         return false;
     }
@@ -434,12 +437,12 @@ pub fn footprint_visible<H: UuHost + ?Sized>(h: &mut H, unit: UuView, map: u64, 
             if result {
                 break;
             }
-            let tile = h.map_tile(map, t[0], t[1]);
-            result = tile != 0 && h.tile_visible_to(tile, player);
+            let tile = h.tile_handle(map, t);
+            result = tile != 0 && h.sees_tile(tile, player);
         }
         result
     } else {
-        unit.0.tile != 0 && h.tile_visible_to(unit.0.tile, player)
+        unit.0.tile != 0 && h.sees_tile(unit.0.tile, player)
     }
 }
 

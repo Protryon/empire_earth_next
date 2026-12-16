@@ -120,12 +120,6 @@ impl UuHost for Session<'_> {
         self.read_map(rec::MapSource::Active(0), |_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
             .unwrap_or(false)
     }
-    fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32 {
-        self.read_map(rec::MapSource::terrain(map), |_, m| m.terrain.z(x as u32, y as u32)).expect("terrain map")
-    }
-    fn mesh_ground(&mut self, x: f32, y: f32) -> f32 {
-        self.read_map(rec::MapSource::terrain(0), |_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
-    }
 
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         use super::uu::PlacementRead;
@@ -206,9 +200,7 @@ impl UuHost for Session<'_> {
     fn player_units(&mut self, index: i32) -> Vec<u64> {
         self.manager(|w, _| crate::units::player_units::Roster::Slot(index as usize).handles_in(w, false))
     }
-    fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
-        crate::units::ucn_noted::facing_quarter(self.0, x, y)
-    }
+
     fn set_animation(&mut self, complex: u64, animation: i32) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.0),
@@ -229,10 +221,7 @@ impl UuHost for Session<'_> {
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool {
         self.read_map(super::rec::MapSource::Active(0), |_, m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
     }
-    fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
-        use crate::units::player::PlayerQuery;
-        self.manager(|w, _| crate::units::tile_sight::VisibleTile(tile).query_in(w, player))
-    }
+
     fn selection_continent(&mut self, player: u64) -> Option<u16> {
         let group = self.0.inspect(|world| {
             let player = world.player_by_handle(player)?;
@@ -289,9 +278,8 @@ impl UuHost for Session<'_> {
         })
     }
     fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16 {
-        let actor = self.manager(|w, _| super::uu_ffi::recorded_actor(w, complex));
         let mut tiles = Vec::new();
-        super::uu_ffi::footprint_recorded(self, actor, &mut tiles);
+        super::uu_ffi::footprint_tiles_in(self.0, complex, &mut tiles);
         self.manager(|w, _| crate::astar::cm_unit::footprint_region_in(w, &tiles, kind))
     }
     fn in_same_area(&mut self, tiles: &[Tile], kind: i32) -> bool {
@@ -344,6 +332,9 @@ impl super::uu_world::StepAsideHost for Session<'_> {
     }
 }
 impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
+    fn valid_ground(&mut self, [x, y]: Tile) -> bool {
+        rec::MapSource::terrain(0).select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
+    }
     fn group_len(&mut self, group: u64) -> i32 {
         self.0.groups().get_raw(group).map_or(0, |g| g.units.len() as i32)
     }
