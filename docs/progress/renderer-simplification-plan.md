@@ -2292,18 +2292,17 @@ Against the final base, ee_render's crate ratchet holds. ee_game's `unsafe` bloc
 `rts/ge_direct.rs` had used `records::ref_of(x as *const T)`, a safe call that dereferences an integer. It now
 uses an honest `SurfaceShell`/`ScreenShell::from_handle` block.
 
-Verification (after the merges with 5237198e7d (r4-geval) and cdfbbd1081 (r4-gx round 2)):
+Verification on the final tip (all five merges in):
 - `rust_build.py gate` PASS. Both game builds (`tools/build_game.py`, release and `--test-profile`) have no warnings.
 - Oracle seed 2 is identical to 14dd6eec2c (7879 lines).
-- render_compare `core` against r4-geval's c01d612ff9 run: 0% or the known row-814 strip (0.0202%) on every shot,
-  with two exceptions that were run-to-run:
-  - before the r4-gx merge, `stone-volcano` differed by 1.43% (the lava's glow); a second `stone` run matched on
-    every shot;
-  - after it, `industrial-home-far` captured the near zoom (81.9%); a second `industrial` run gave 0% on both shots.
+- render_compare `core` against r4-geval's c01d612ff9 run: every shot 0%, or the known row-814 strip (0.0202%).
+  Earlier runs had two run-to-run outliers, both 0% when replayed:
+  - `stone-volcano` at 1.43% (the lava's glow);
+  - `industrial-home-far` at 81.9%, captured at the near zoom.
 - `gates.sh` GATES PASS:
-  - before the r4-gx merge: tour; ai-game PT 10111, units [5, 28, 28]; lan-game PT 2946/2944;
-  - after it: tour; ai-game PT 9945, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT
-    2956/2966.
+  - tour;
+  - ai-game PT 10386, units [5, 30, 29], `alive_computers [2, 3]`, `classic_lua` x2;
+  - lan-game PT 2881/2878.
 
 ### R4 idiomatic dx7 lane (`r4-dx7`, 2026-12-16)
 
