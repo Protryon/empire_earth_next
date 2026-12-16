@@ -203,16 +203,9 @@ mod live {
                 action.into(),
             );
             // Starting an action may change the unit or class. Re-resolve both before notification.
-            let (unit, class) = self
-                .scene
-                .complex(PlayerBucket(id), |world, handle, u| {
-                    (
-                        handle,
-                        u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, crate::world::UnitClass::as_handle),
-                    )
-                })
-                .unwrap_or_default();
-            crate::units::uck_kinds::game::action_for_owner(self.scene.owner(), class, unit);
+            self.scene
+                .saved_unit(id as i32, crate::units::uck_kinds::ActionChange::for_part)
+                .deliver(self.scene.owner());
         }
         fn set_deletable(&mut self, id: u32, value: bool) {
             self.scene.edit_complex(PlayerBucket(id), |unit| unit.complex.mIsDeletable = value);

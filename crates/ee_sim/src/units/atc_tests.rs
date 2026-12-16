@@ -621,8 +621,8 @@ fn registered_planes_and_callbacks_stay_with_the_queue_owner() {
     let (a, id, airport, plane) = fixture();
     let (b, other, second, _) = fixture();
     assert_eq!(id, other);
-    host_add_airport(&a, id, airport);
-    host_add_airport(&b, other, second);
+    (&a as &dyn GameWorld).update(|world| add_airport_in(world, id, airport));
+    (&b as &dyn GameWorld).update(|world| add_airport_in(world, other, second));
     assert_eq!(host_queue_request(&a, id, airport, plane, 0), 0);
     assert_eq!(host_queue_request(&b, other, airport, plane, 0), 3);
     let state = |owner: &dyn GameWorld| {

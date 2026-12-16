@@ -7,6 +7,46 @@ enum Action {
     Missile,
     Projectile,
 }
+/// An action notification resolved after the command changed. Gameplay code
+/// runs only after the caller releases the unit and class tables.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(crate) struct ActionChange {
+    class: u64,
+    unit: u64,
+    action: Action,
+}
+
+impl ActionChange {
+    pub(crate) fn for_part(world: &crate::World, part: u64) -> Self {
+        Self::for_unit(world, crate::units::rec::complex_handle_in(world, part))
+    }
+
+    pub(crate) fn for_unit(world: &crate::World, unit: u64) -> Self {
+        let class = crate::units::rec::unit_and_class_in(world, unit).and_then(|(_, class)| class);
+        let flags = class.map_or(0, |c| class_kinds_of(c.fields.mCategory));
+        Self { class: class.map_or(0, crate::world::UnitClass::as_handle), unit, action: action_for(flags) }
+    }
+}
+
+#[test]
+fn action_change_resolves_the_current_class_of_the_complex_unit() {
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 3;
+    let handle = world.unit_classes_mut().insert(id, class);
+    let (cid, complex) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(cid).unwrap().unit.mUnitClass = Some(id);
+    let mut part = Box::new(crate::world::Unit::new(false));
+    part.unit.mComplexUnit = Some(cid);
+    let (_, part) = world.units_mut().insert(part, false);
+    let change = ActionChange::for_part(&world, part);
+    assert_eq!((change.unit, change.class, change.action), (complex, handle, action_for(class_kinds_of(3))));
+    world.units_mut().remove(cid);
+    let stale = ActionChange::for_part(&world, part);
+    assert_eq!((stale.unit, stale.class, stale.action), (0, 0, action_for(0)));
+}
+
 fn action_for(k: u64) -> Action {
     if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
         Action::Sequence(ActionSequence::AirAnimal)
@@ -272,6 +312,12 @@ pub mod game {
             crate::world::ClassView::from_world_handle(world, class).map_or(0, |c| class_kinds_of(c.category() as u32))
         });
         dispatch_action(scope, owner, class, unit, action_for(flags));
+    }
+
+    impl ActionChange {
+        pub(crate) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+            dispatch_action(CaptureScope::default(), owner, self.class, self.unit, self.action);
+        }
     }
 
     pub(crate) fn action_for_owner(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
