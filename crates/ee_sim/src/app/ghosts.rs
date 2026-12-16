@@ -149,22 +149,24 @@ fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Opti
 }
 
 pub(crate) fn inspect<R>(owner: &dyn GameWorld, key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
-    owner.inspect(|world| {
-        let handle;
-        let slots = match key {
-            GhostKey::Index(start) => world.app_ghosts.get(start..).unwrap_or_default(),
-            GhostKey::Handle(raw) => {
-                handle = GhostId::from_raw(raw);
-                handle.as_slice()
-            }
-        };
-        read(Window { world, count: count_in(world), slots })
-    })
+    owner.inspect(|world| window_in(world, key, read))
+}
+
+pub(crate) fn window_in<R>(world: &crate::World, key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
+    let handle;
+    let slots = match key {
+        GhostKey::Index(start) => world.app_ghosts.get(start..).unwrap_or_default(),
+        GhostKey::Handle(raw) => {
+            handle = GhostId::from_raw(raw);
+            handle.as_slice()
+        }
+    };
+    read(Window { world, count: count_in(world), slots })
 }
 
 /// A gate needs three parts, ordinary placements need one.
-pub(crate) fn parts<const N: usize>(world: &dyn GameWorld, index: usize) -> (usize, [Option<GhostId>; N]) {
-    inspect(world, GhostKey::Index(index), |list| {
+pub(crate) fn parts<const N: usize>(world: &crate::World, index: usize) -> (usize, [Option<GhostId>; N]) {
+    window_in(world, GhostKey::Index(index), |list| {
         (list.count, std::array::from_fn(|offset| list.slots.get(offset).copied()))
     })
 }
@@ -504,11 +506,11 @@ mod tests {
         assert_eq!(pop_in(&mut w), Some(b));
         assert_eq!(pop_in(&mut w), Some(a));
         preview.set_visible(true);
-        let (count_at_gate, gate) = parts::<3>(&Fixture, 0);
+        let (count_at_gate, gate) = with_world(|w| parts::<3>(w, 0));
         assert_eq!(count_at_gate, 2);
         assert_eq!(gate, [Some(a), Some(b), None]);
-        assert_eq!(parts::<3>(&Fixture, 1).1, [Some(b), None, None]);
-        assert_eq!(parts::<3>(&Fixture, usize::MAX).1, [None; 3]);
+        assert_eq!(with_world(|w| parts::<3>(w, 1)).1, [Some(b), None, None]);
+        assert_eq!(with_world(|w| parts::<3>(w, usize::MAX)).1, [None; 3]);
         assert_eq!((count(), preview.visible()), (2, true));
         clear(&Fixture);
         assert_eq!((count(), preview.visible()), (0, true));

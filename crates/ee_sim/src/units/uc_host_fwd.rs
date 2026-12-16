@@ -33,12 +33,16 @@ pub(super) fn new_unload(owner: &dyn crate::world::game_hooks::GameWorld, transp
 
 /// Resolve the robotic farm upgrade in the session that owns the placement.
 pub(super) fn farm_type(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u32 {
+    owner.inspect(|world| farm_type_in(world, player))
+}
+pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
     let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i32;
-    match owner.inspect(|world| {
+    let researched = || {
         let tree = world.player_by_handle(player)?.objects.mTechnologies?;
         let node = world.tech().tree_get(tree, robotic)?;
         Some(world.tech().fields(node).mIsResearched)
-    }) {
+    };
+    match researched() {
         Some(true) => 0x33a,
         Some(false) => 0x2a,
         None => 0,

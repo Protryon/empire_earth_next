@@ -91,11 +91,6 @@ pub(crate) fn closest_tile_in(m: &crate::world::Map, [x, y, z]: [f32; 3]) -> (u6
     (handle, tx, ty)
 }
 
-#[cfg(not(test))]
-pub(crate) fn mesh_z(owner: &dyn crate::world::game_hooks::GameWorld, x: f32, y: f32) -> f32 {
-    crate::units::rec::MapSource::terrain(0).read(owner, |_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
-}
-
 /// `kSlopeScale` (0x441cf8: GetTerrainPitch / GetTerrainRoll).
 const MP_SLOPE_SCALE: f32 = -0.769_230_8;
 /// The pitch's and roll's quarter turn.

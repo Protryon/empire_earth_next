@@ -51,10 +51,30 @@ pub struct GateSite {
 /// Operations that can reenter gameplay take copied values. Ghost edits
 /// operate only on the checked record and must not reenter the simulation.
 pub trait GhostHost {
+    type Records: GhostRecords;
+    fn read_ghosts<R>(&self, read: impl FnOnce(&Self::Records) -> R) -> R;
+    fn edit_ghosts<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R;
     type Guard;
     fn lock(&self) -> Self::Guard;
     fn changed(&mut self, on: bool);
-    /// Total length and the next N handles from the same list observation.
+    fn clear(&mut self);
+    fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64;
+    fn wall_piece(&mut self, index: i32) -> (usize, bool);
+    fn can_place(&mut self, p: Placement, at: [f32; 3], x: i32, y: i32) -> bool;
+    fn space_site_open(&self, p: Placement) -> bool;
+    fn space_yaw(&self, tile: [i32; 2]) -> f32;
+    fn facing(&self, tile: [i32; 2], airport: bool) -> usize;
+    fn in_view(&self) -> bool;
+    fn ground(&mut self) -> (bool, [f32; 3]);
+    fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2];
+    fn pick(&self) -> u64;
+    fn release(&mut self, unit: u64);
+    fn cursor_tile(&self) -> [i32; 2];
+}
+
+/// A placement operation may borrow the live list, class table and terrain
+/// together. Only GhostHost operations may invoke services outside that borrow.
+pub trait GhostRecords {
     fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]);
     fn count(&self) -> usize {
         self.parts::<0>(0).0
@@ -62,8 +82,6 @@ pub trait GhostHost {
     fn at(&self, i: usize) -> u64 {
         self.parts::<1>(i).1[0]
     }
-    fn clear(&mut self);
-    fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64;
     fn add(&mut self, g: u64) {
         self.edit(GhostEdit::Publish(g), |_| ());
     }
@@ -74,7 +92,6 @@ pub trait GhostHost {
     fn gate_class(&self, handle: u64) -> Class;
     fn wall_class(&self, player: u64, tech: i64) -> Class;
     fn farm_type(&self, player: u64) -> i64;
-    fn wall_piece(&mut self, index: i32) -> (usize, bool);
     fn orient_wall(&mut self, g: u64, corner: i32);
     fn animate(&mut self, g: u64, index: i32);
     fn placement(&self, g: u64) -> Placement;
@@ -85,24 +102,13 @@ pub trait GhostHost {
     fn terrain(&self, x: i64, y: i64) -> Option<i32>;
     fn terrain_height(&self, x: i32, y: i32) -> f32;
     fn mesh_height(&self, x: f32, y: f32) -> f32;
-    fn can_place(&mut self, g: u64, at: [f32; 3], x: i32, y: i32) -> bool;
     fn unblocked(&mut self, g: u64, x: i32, y: i32) -> bool;
     fn edge(&self, x: i32, y: i32) -> bool;
     fn volcano_blocked(&self, g: u64, tile: [i32; 2]) -> bool;
-    fn space_site_open(&self, g: u64) -> bool;
-    fn space_yaw(&self, g: u64) -> f32;
-    fn facing(&self, tile: [i32; 2], airport: bool) -> usize;
     fn mining_site(&mut self, g: u64) -> (Placement, bool);
-    fn in_view(&self) -> bool;
-    fn ground(&mut self) -> (bool, [f32; 3]);
     fn land_building(&self, class: Class) -> bool;
-    fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2];
-    /// Resolve the final projected tile and disallow placement over holes.
     fn locate(&mut self, g: u64, position: [f32; 3]);
-    fn pick(&self) -> u64;
     fn wall(&self, unit: u64) -> Option<Wall>;
-    fn release(&mut self, unit: u64);
-    fn cursor_tile(&self) -> [i32; 2];
     fn gate_site(&self, tile: [i32; 2], direction: i64) -> Option<GateSite>;
     fn turn_gate(&mut self, g: u64, direction: i32, part: i32);
 }
@@ -155,7 +161,7 @@ const WALL_ROTATIONS: [f32; 4] = [0.0, std::f32::consts::PI, -std::f32::consts::
 const ROW: i64 = 12;
 
 /// One sample of the terrain. Missing tiles and water are at sea level.
-fn sample<H: GhostHost + ?Sized>(h: &mut H, g: u64, index: i64, x: i64, y: i64, space: bool) -> Option<i32> {
+fn sample<H: GhostRecords + ?Sized>(h: &mut H, g: u64, index: i64, [x, y]: [i64; 2], space: bool) -> Option<i32> {
     let terrain = h.terrain(x, y);
     let z = match terrain {
         None | Some(TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER) => 0.,
@@ -177,7 +183,7 @@ fn offset(size: i64) -> f32 {
 }
 
 pub fn footprint_offset<H: GhostHost + ?Sized>(h: &mut H, g: u64) -> f32 {
-    offset(h.placement(g).class.size)
+    h.read_ghosts(|r| offset(r.placement(g).class.size))
 }
 
 fn square(p: Placement) -> [i64; 4] {
@@ -195,113 +201,154 @@ fn paint(o: &mut GhostObj, [left, bottom, right, top]: [i64; 4], value: bool) {
 }
 
 pub fn fill_dock_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    rim(h, g, true);
+    let p = h.read_ghosts(|r| r.placement(g));
+    rim(h, g, p, true);
 }
 pub fn fill_rim_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    rim(h, g, false);
+    let p = h.read_ghosts(|r| r.placement(g));
+    rim(h, g, p, false);
 }
 
-/// A dock needs three land tiles on its rim. Space structures need two,
-/// except for an open space dock site which qualifies immediately.
-fn rim<H: GhostHost + ?Sized>(h: &mut H, g: u64, space: bool) {
-    let p = h.placement(g);
+/// Height sampling precedes each dock check. Publish the previous cell
+/// before walking the next stretch of shoreline, stopping at live callbacks.
+fn rim<H: GhostHost + ?Sized>(h: &mut H, g: u64, p: Placement, space: bool) {
     let sq = square(p);
     let [left, bottom, right, top] = sq;
     let mut border = 0;
     let mut valid = true;
     if space && p.class.kind == UNIT_TYPE_SPACE_DOCK {
-        valid = h.space_site_open(g);
+        valid = h.space_site_open(p);
         if valid {
             border = 2;
-            h.edit(g, |o| paint(o, sq, true));
+            h.edit_ghosts(|r| r.edit(g, |o| paint(o, sq, true)));
         }
     } else {
-        for x in left..=right {
-            for y in bottom..=top {
-                let t = sample(h, g, (x - left) * ROW + y - bottom, x, y, space);
-                if x == left || y == bottom || x == right || y == top {
-                    if t.is_some_and(|v| !matches!(v, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | 9 | TERRAIN_SPACE)) {
-                        border += 1;
-                    }
-                } else {
-                    let cell = t.is_some() && h.can_place(g, p.position(), x as i32, y as i32);
-                    h.edit(g, |o| o.footprint(x - left - 1, y - bottom - 1, cell));
-                    valid &= cell;
+        let mut cells = (left..=right).flat_map(|x| (bottom..=top).map(move |y| [x, y]));
+        let mut previous: Option<([i64; 2], bool)> = None;
+        loop {
+            let call = h.edit_ghosts(|r| {
+                if let Some(([i, j], cell)) = previous.take() {
+                    r.edit(g, |o| o.footprint(i, j, cell));
                 }
-            }
+                for [x, y] in cells.by_ref() {
+                    let terrain = sample(r, g, (x - left) * ROW + y - bottom, [x, y], space);
+                    if x == left || x == right || y == bottom || y == top {
+                        if terrain.is_some_and(|v| {
+                            !matches!(v, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | 9 | TERRAIN_SPACE)
+                        }) {
+                            border += 1;
+                        }
+                    } else if terrain.is_some() {
+                        return Some(([x, y], r.placement(g)));
+                    } else {
+                        r.edit(g, |o| o.footprint(x - left - 1, y - bottom - 1, false));
+                        valid = false;
+                    }
+                }
+                None
+            });
+            let Some(([x, y], live)) = call else {
+                break;
+            };
+            let cell = h.can_place(live, p.position(), x as i32, y as i32);
+            valid &= cell;
+            previous = Some(([x - left - 1, y - bottom - 1], cell));
         }
     }
-    // Facing is a noted query, even when the rim later disqualifies this site.
+    // Facing emits a note even when a short border later vetoes the site.
     let yaw = if valid && space {
-        let now = h.placement(g);
+        let now = h.read_ghosts(|r| r.placement(g));
         if now.class.kind == UNIT_TYPE_SPACE_DOCK {
-            h.space_yaw(g)
+            h.space_yaw(now.tile)
         } else {
             WALL_ROTATIONS[h.facing(now.tile, false)]
         }
     } else {
         0.
     };
-    if border < if space { 2 } else { 3 } {
-        h.edit(g, |o| paint(o, sq, false));
-        valid = false;
-    }
-    h.edit(g, |o| {
-        o.fields.mCanPlace = valid;
-        if space && valid {
-            o.yaw(yaw);
-        }
+    h.edit_ghosts(|r| {
+        r.edit(g, |o| {
+            if border < if space { 2 } else { 3 } {
+                paint(o, sq, false);
+                valid = false;
+            }
+            o.fields.mCanPlace = valid;
+            if space && valid {
+                o.yaw(yaw);
+            }
+        })
     });
 }
 
 pub fn update_footprint<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    let (p, can) = h.mining_site(g);
-    h.edit(g, |o| {
-        o.fields.mCanPlace = can;
-        paint(o, square(p), can);
-    });
+    h.edit_ghosts(|r| {
+        let (p, can) = r.mining_site(g);
+        r.edit(g, |o| {
+            o.fields.mCanPlace = can;
+            paint(o, square(p), can);
+        });
+    })
 }
 
 pub fn fill_volcano_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    let p = h.placement(g);
+    let p = h.read_ghosts(|r| r.placement(g));
     plain(h, g, p, true);
 }
 
-/// The extra row and column contribute heights and footprint flags, but
-/// never veto placement. Volcanoes additionally check edge tiles and immunity.
+/// The extra row and column contribute heights and flags but never veto
+/// placement. Volcano tests are entirely local. Ordinary sites can reenter
+/// during CanPlace, so sample their height only after that call returns.
 fn plain<H: GhostHost + ?Sized>(h: &mut H, g: u64, p: Placement, volcano: bool) {
     let size = p.class.size.max(1);
     let half = i64::from((size as f32 * 0.5) as i32);
     let [left, bottom] = p.tile.map(|v| i64::from(v) - half);
+    let mut cells = (0..=size).flat_map(|i| (0..=size).map(move |j| [i, j]));
     let mut valid = true;
-    for i in 0..=size {
-        for j in 0..=size {
-            let (x, y) = (left + i, bottom + j);
-            let index = i * ROW + j;
-            let cell = if h.terrain(x, y).is_some() {
-                let (tx, ty) = (x as i32, y as i32);
-                let allowed = if volcano { h.unblocked(g, tx, ty) } else { h.can_place(g, p.position(), tx, ty) };
-                sample(h, g, index, x, y, false);
-                allowed && (!volcano || (!h.edge(tx, ty) && !h.volcano_blocked(g, [tx, ty])))
+    let mut previous: Option<([i64; 2], bool)> = None;
+    loop {
+        let call = h.edit_ghosts(|r| loop {
+            let ([i, j], allowed) = if let Some((at, result)) = previous.take() {
+                (at, Some(result))
+            } else if let Some(at) = cells.next() {
+                (at, None)
             } else {
-                h.edit(g, |o| o.height(index, 0.));
-                false
+                r.edit(g, |o| o.fields.mCanPlace = valid);
+                return None;
             };
-            h.edit(g, |o| o.footprint(i, j, cell));
+            let (x, y) = (left + i, bottom + j);
+            let tile = [x as i32, y as i32];
+            let index = i * ROW + j;
+            let cell = if let Some(result) = allowed {
+                sample(r, g, index, [x, y], false);
+                result
+            } else if r.terrain(x, y).is_none() {
+                r.edit(g, |o| o.height(index, 0.));
+                false
+            } else if volcano {
+                let allowed = r.unblocked(g, tile[0], tile[1]);
+                sample(r, g, index, [x, y], false);
+                allowed && !r.edge(tile[0], tile[1]) && !r.volcano_blocked(g, tile)
+            } else {
+                return Some(([i, j], tile, r.placement(g)));
+            };
+            r.edit(g, |o| o.footprint(i, j, cell));
             if i < size && j < size {
                 valid &= cell;
             }
-        }
+        });
+        let Some((at, [x, y], live)) = call else {
+            return;
+        };
+        previous = Some((at, h.can_place(live, p.position(), x, y)));
     }
-    h.edit(g, |o| o.fields.mCanPlace = valid);
 }
 
 pub fn fill_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    let p = h.placement(g);
+    let p = h.read_ghosts(|r| r.placement(g));
     match p.class.kind {
         _ if p.class.category == CATEGORY_MINING_BUILDING => update_footprint(h, g),
-        UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD => fill_rim_square(h, g),
-        UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION => fill_dock_square(h, g),
+        UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD => rim(h, g, p, false),
+        UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION => rim(h, g, p, true),
         UNIT_TYPE_VOLCANO => plain(h, g, p, true),
         _ => plain(h, g, p, false),
     }
@@ -311,7 +358,7 @@ pub fn fill_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
 /// height when a snapped part falls outside the map.
 pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
     let _lock = h.lock();
-    if !h.in_view() || h.count() == 0 {
+    if !h.in_view() || h.read_ghosts(|r| r.count()) == 0 {
         h.changed(false);
         return;
     }
@@ -322,75 +369,102 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
     let mut i = 0;
     loop {
         // The previous part may have invoked a placement callback.
-        let (count, [g]) = h.parts(i);
-        if i >= count {
+        let Some((count, g, initial, half)) = h.edit_ghosts(|r| {
+            let (count, [g]) = r.parts(i);
+            if i >= count {
+                return None;
+            }
+            r.edit(g, |o| o.tile(x, y));
+            let initial = r.placement(g);
+            let half = (initial.class.kind == UNIT_TYPE_AIRPORT).then(|| (r.class(UNIT_TYPE_AIRPORT).size / 2) as i32);
+            Some((count, g, initial, half))
+        }) else {
             break;
-        }
-        h.edit(g, |o| o.tile(x, y));
-        let initial = h.placement(g);
-        let class = initial.class;
-        match class.kind {
+        };
+        let slot = match initial.class.kind {
             UNIT_TYPE_AIRPORT => {
-                let half = (h.class(UNIT_TYPE_AIRPORT).size / 2) as i32;
+                let half = half.expect("airport footprint");
                 direction = h.facing([x.wrapping_sub(half), y.wrapping_sub(half)], true);
-                if let Some(&angle) = WALL_ROTATIONS.get(direction) {
-                    h.edit(g, |o| o.yaw(angle));
+                None
+            }
+            UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if count != 1 => Some(h.farm_slot(initial.tile, i as i32)),
+            _ => None,
+        };
+        let c = h.edit_ghosts(|h| {
+            match initial.class.kind {
+                UNIT_TYPE_AIRPORT => {
+                    if let Some(&angle) = WALL_ROTATIONS.get(direction) {
+                        h.edit(g, |o| o.yaw(angle));
+                    }
+                }
+                UNIT_TYPE_AIRPORT_RUNWAY => {
+                    let d = ((initial.class.size as u32).wrapping_mul(i as u32) as f32) as i32;
+                    h.edit(g, |o| match direction {
+                        0 => o.fields.mTileY = y.wrapping_add(d),
+                        1 => o.fields.mTileY = y.wrapping_sub(d),
+                        2 => o.fields.mTileX = x.wrapping_add(d),
+                        3 => o.fields.mTileX = x.wrapping_sub(d),
+                        _ => {}
+                    });
+                }
+                _ => {
+                    if let Some([tx, ty]) = slot {
+                        h.edit(g, |o| o.tile(tx, ty));
+                    }
                 }
             }
-            UNIT_TYPE_AIRPORT_RUNWAY => {
-                let d = ((class.size as u32).wrapping_mul(i as u32) as f32) as i32;
-                h.edit(g, |o| match direction {
-                    0 => o.fields.mTileY = y.wrapping_add(d),
-                    1 => o.fields.mTileY = y.wrapping_sub(d),
-                    2 => o.fields.mTileX = x.wrapping_add(d),
-                    3 => o.fields.mTileX = x.wrapping_sub(d),
-                    _ => {}
-                });
+            let p = h.placement(g);
+            let c = p.class;
+            if (c.size > 1 || h.land_building(c) || (c.kind != UNIT_TYPE_PATH_POINT && !c.complex)) && on_map {
+                let [tx, ty] = p.tile;
+                let d = if c.size & 1 == 0 { 0. } else { 0.5 };
+                position[0] = tx as f32 + d;
+                position[1] = ty as f32 + d;
+                if h.terrain(tx.into(), ty.into()).is_some() {
+                    position[2] = h.mesh_height(position[0], position[1]);
+                    if position[2] < 0. {
+                        position[2] = 0.;
+                    }
+                }
             }
-            UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if count != 1 => {
-                let [tx, ty] = h.farm_slot(initial.tile, i as i32);
-                h.edit(g, |o| o.tile(tx, ty));
+            h.edit(g, |o| {
+                o.position(position);
+                if !on_map {
+                    o.fields.mCanPlace = false;
+                }
+            });
+            if !on_map {
+                h.locate(g, position);
             }
-            _ => {}
+            c
+        });
+        if on_map {
+            if c.kind == UNIT_TYPE_AIRPORT_RUNWAY {
+                // Each prior part triggers its own placement callback in order.
+                for j in 0..i {
+                    if h.edit_ghosts(|r| {
+                        r.edit(g, |o| o.fields.mCanPlace = true);
+                        if !r.placeable_at(j) {
+                            r.edit(g, |o| o.fields.mCanPlace = false);
+                        }
+                        r.placement(g).placeable
+                    }) {
+                        fill_square(h, g);
+                    }
+                }
+            } else {
+                fill_square(h, g);
+            }
+            h.edit_ghosts(|r| {
+                if c.kind == UNIT_TYPE_AIRPORT_RUNWAY && !r.placement(g).placeable {
+                    for k in 0..i {
+                        let other = r.at(k);
+                        r.edit(other, |o| o.fields.mCanPlace = false);
+                    }
+                }
+                r.locate(g, position);
+            });
         }
-        let p = h.placement(g);
-        let c = p.class;
-        if (c.size > 1 || h.land_building(c) || (c.kind != UNIT_TYPE_PATH_POINT && !c.complex)) && on_map {
-            let [tx, ty] = p.tile;
-            let d = if c.size & 1 == 0 { 0. } else { 0.5 };
-            position[0] = tx as f32 + d;
-            position[1] = ty as f32 + d;
-            if h.terrain(tx.into(), ty.into()).is_some() {
-                position[2] = h.mesh_height(position[0], position[1]);
-                if position[2] < 0. {
-                    position[2] = 0.;
-                }
-            }
-        }
-        h.edit(g, |o| o.position(position));
-        if !on_map {
-            h.edit(g, |o| o.fields.mCanPlace = false);
-        } else if c.kind == UNIT_TYPE_AIRPORT_RUNWAY {
-            // Each prior part triggers its own placement test in order.
-            for j in 0..i {
-                h.edit(g, |o| o.fields.mCanPlace = true);
-                if !h.placeable_at(j) {
-                    h.edit(g, |o| o.fields.mCanPlace = false);
-                }
-                if h.placement(g).placeable {
-                    fill_square(h, g);
-                }
-            }
-            if !h.placement(g).placeable {
-                for k in 0..i {
-                    let other = h.at(k);
-                    h.edit(other, |o| o.fields.mCanPlace = false);
-                }
-            }
-        } else {
-            fill_square(h, g);
-        }
-        h.locate(g, position);
         i += 1;
     }
 }
@@ -405,10 +479,15 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64) {
     }
     h.changed(true);
     let unit = h.pick();
-    let tile = if unit != 0 { h.wall(unit) } else { None }.map_or_else(|| h.cursor_tile(), |w| w.tile);
+    let tile =
+        if unit != 0 { h.read_ghosts(|r| r.wall(unit)) } else { None }.map_or_else(|| h.cursor_tile(), |w| w.tile);
     if unit != 0 {
         h.release(unit);
     }
+    h.edit_ghosts(|r| place_gate(r, tile, direction));
+}
+
+fn place_gate(h: &mut impl GhostRecords, tile: [i32; 2], direction: &mut i64) {
     let Some(GateSite { ghosts: [left, middle, right], marked, points }) = h.gate_site(tile, *direction) else {
         return;
     };
@@ -431,7 +510,7 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64) {
         for i in 0..2 {
             for j in 0..2 {
                 if h.terrain(sx + i, sy + j).is_some() {
-                    sample(h, g, i * ROW + j, sx + i, sy + j, false);
+                    sample(h, g, i * ROW + j, [sx + i, sy + j], false);
                 }
             }
         }
