@@ -167,7 +167,15 @@ pub(crate) mod game {
                         class: self.class,
                     },
                 ),
-                _ => crate::units::cls_host::ee_units_cls_base_condition(self.owner, self.class, self.unit, self.event),
+                CombatGoal::Missile | CombatGoal::Projectile => crate::units::cls_host::ee_units_cls_base_condition(
+                    self.owner.expect("projectile condition requires the firing session"),
+                    self.class,
+                    self.unit,
+                    self.event,
+                ),
+                CombatGoal::AttackGround | CombatGoal::AttackUnit => {
+                    unreachable!("attack goals have no class condition")
+                }
             }
         }
         fn can_reach_tile(&mut self) -> bool {
@@ -205,10 +213,20 @@ pub(crate) mod game {
             ) != 0
         }
         fn ground_impact(&mut self) -> bool {
-            crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, false)
+            crate::units::uck_dispatch::game::check_impact(
+                self.owner.expect("projectile impact requires the firing session"),
+                self.class,
+                self.unit,
+                false,
+            )
         }
         fn water_impact(&mut self) -> bool {
-            crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, true)
+            crate::units::uck_dispatch::game::check_impact(
+                self.owner.expect("projectile impact requires the firing session"),
+                self.class,
+                self.unit,
+                true,
+            )
         }
     }
     impl Actions for Context<'_> {
@@ -308,10 +326,6 @@ pub(crate) mod game {
             crate::combat::capture_fold::capture_condition(&recording, &record, &out);
         }
         out.result
-    }
-
-    pub(crate) fn condition(kind: CombatGoal, unit: u64, event: u32, target: u64, goal: u64, class: u64) -> i32 {
-        condition_for_owner(None, GoalConditionCall { kind, unit, event, target, goal, class })
     }
 
     pub(crate) fn step_for_owner(owner: Option<&dyn GameWorld>, call: GoalStepCall) {

@@ -196,7 +196,11 @@ mod live {
             uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(self.owner), x, y)
         }
         fn facing(&self, [x, y]: [i32; 2], airport: bool) -> usize {
-            (if airport { ucn_noted::facing_quarter(x, y) } else { ucn_noted::dock_facing(x, y) }) as usize
+            (if airport {
+                ucn_noted::facing_quarter(Some(self.owner), x, y)
+            } else {
+                ucn_noted::dock_facing(self.owner, x, y)
+            }) as usize
         }
         fn overlaps(&mut self, g: u64, unit: u64) -> bool {
             self.owner.inspect(|w| {

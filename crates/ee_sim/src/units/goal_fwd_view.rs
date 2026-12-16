@@ -221,7 +221,7 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::UnloadAt => {
                 let (x, y) = (io.i[0] as i32 as i64, io.i[1] as i32 as i64);
-                crate::units::uck_dispatch::game::unload_at(class_of(a), a, x, y);
+                crate::units::uck_dispatch::game::unload_at(world_owner, class_of(a), a, x, y);
                 0
             }
             GoalOp::TransportCanLoad => {
@@ -338,7 +338,7 @@ pub(crate) fn goal_fwd(
             GoalOp::BoardingFind => {
                 let at = [io.f[0], io.f[1], io.f[2]];
                 let mut out = [io.f[3], io.f[4], io.f[5]];
-                crate::units::ucn_noted::ee_units_ucn_boarding_location(class_of(b), a, b, &at, &mut out);
+                crate::units::ucn_noted::ee_units_ucn_boarding_location(world_owner, class_of(b), a, b, &at, &mut out);
                 io.f[3..6].copy_from_slice(&out);
                 0
             }

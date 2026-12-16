@@ -253,7 +253,7 @@ impl<T: PlacementSource> UuHost for T {
         })
     }
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
-        crate::units::ucn_noted::facing_quarter(x, y)
+        crate::units::ucn_noted::facing_quarter(None, x, y)
     }
     fn location(&mut self, complex: u64) -> GeTransformation {
         GeTransformation { m: RecordRead::scope(|t| unit_view(t, complex).map(|u| u.transform())).unwrap_or_default() }

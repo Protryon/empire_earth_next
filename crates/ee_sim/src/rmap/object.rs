@@ -454,10 +454,12 @@ impl Site {
 #[cfg(not(test))]
 fn create_unit(class: u32, player: usize, map: usize, site: Site, heading: f32) -> views::Placement {
     use crate::units::{rec::ClassRef, uc_body::game::Game, uc_create};
-    let kind = ClassRef::at(class as usize).and_then(uc_create::ClassProfile::read).unwrap_or_default();
+    let owner = &crate::astar::world_view::RegisteredWorld;
+    let kind =
+        ClassRef::at(class as usize).and_then(|key| uc_create::ClassProfile::read_for(owner, key)).unwrap_or_default();
     let (point, tile) = site.coordinates();
     let unit = uc_create::place_pending_unit(
-        &mut Game::default(),
+        &mut Game::for_owner(owner),
         (kind.handle, kind),
         player as u64,
         point,
@@ -465,7 +467,7 @@ fn create_unit(class: u32, player: usize, map: usize, site: Site, heading: f32) 
         map as u64,
         heading,
     );
-    crate::units::cu_fwd_view::release_and_read(unit, views::Placement::read).unwrap_or_default()
+    crate::units::cu_fwd_view::release_and_read_in(owner, unit, views::Placement::read).unwrap_or_default()
 }
 
 #[cfg(test)]

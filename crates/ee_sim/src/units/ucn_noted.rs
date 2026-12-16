@@ -104,6 +104,7 @@ pub fn filter_loadable_list(
 
 /// `FindBoardingLocation` (note 32).
 pub fn ee_units_ucn_boarding_location(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     unit: u64,
     transport: u64,
@@ -112,7 +113,7 @@ pub fn ee_units_ucn_boarding_location(
 ) -> bool {
     let mut n = note(32);
     n.c(&mut W, class).u(&mut W, unit).u(&mut W, transport).p(*at);
-    let r = crate::units::uck_kinds::game::boarding_location_at([class, unit, transport], *at, out);
+    let r = crate::units::uck_kinds::game::boarding_location_at(owner, [class, unit, transport], *at, out);
     n.i(i64::from(r));
     n.p(*out);
     done(n);
@@ -434,16 +435,16 @@ fn record_facing(tag: u32, x: i32, y: i32, compute: impl FnOnce() -> i32) -> i32
     facing
 }
 
-pub fn dock_facing(x: i32, y: i32) -> i32 {
-    record_facing(23, x, y, || crate::units::cls_host::ee_units_cls_dock_facing(x as u32, y as u32))
+pub fn dock_facing(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> i32 {
+    record_facing(23, x, y, || crate::units::cls_host::ee_units_cls_dock_facing(owner, x as u32, y as u32))
 }
 
-pub fn navy_yard_facing(x: i32, y: i32) -> i32 {
-    record_facing(22, x, y, || crate::units::cls_host::ee_units_cls_navy_yard_facing(x as u32, y as u32))
+pub fn navy_yard_facing(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> i32 {
+    record_facing(22, x, y, || crate::units::cls_host::ee_units_cls_navy_yard_facing(owner, x as u32, y as u32))
 }
 
-pub fn facing_quarter(x: i32, y: i32) -> i32 {
-    record_facing(21, x, y, || crate::units::cls_host::ee_units_cls_facing_quarter(x, y))
+pub fn facing_quarter(owner: Option<&dyn crate::world::game_hooks::GameWorld>, x: i32, y: i32) -> i32 {
+    record_facing(21, x, y, || crate::units::cls_host::ee_units_cls_facing_quarter(owner, x, y))
 }
 
 /// `FindNearestTargetBuilding` (note 35).

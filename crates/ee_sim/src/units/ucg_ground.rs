@@ -30,13 +30,15 @@ pub struct Hull {
     pub radius: f32,
 }
 
-pub trait UcgRust: PathToward {
-    fn tile_status(&self, unit: u64) -> ([i32; 2], bool);
-    fn tile_membership(&mut self, tile: u64, unit: u64, add: bool);
-    fn initialize_health(&mut self, unit: u64);
+pub trait ParatroopHost: UcHost + PathToward {
     fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64;
     fn carrier_aircraft(&mut self, caller: u64, plane: u64);
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64;
+}
+pub trait UcgRust {
+    fn tile_status(&self, unit: u64) -> ([i32; 2], bool);
+    fn tile_membership(&mut self, tile: u64, unit: u64, add: bool);
+    fn initialize_health(&mut self, unit: u64);
     fn hull(&self, unit: u64) -> Hull;
     fn waypoints(&self, unit: u64) -> (usize, [f32; 3]);
 }
@@ -108,7 +110,7 @@ pub(crate) fn approach_tile([x, mut y]: [i32; 2], mut exists: impl FnMut(i32, i3
 
 /// `LandCallParatroopPlane(unit)`: a paratroop plane over the last map tile beyond the unit in +y, flying to the
 /// unit's goal location to unload its cargo.
-pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64, [x, y]: [i32; 2]) {
+pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(h: &mut H, _class: u64, unit: u64, [x, y]: [i32; 2]) {
     let (plane_class, plane_profile) = h.class_by_type(UNIT_TYPE_PARATROOPER_PLANE);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
@@ -224,6 +226,31 @@ pub(crate) mod game {
             }
         }
     }
+    impl ParatroopHost for crate::units::uc_body::game::SessionGame<'_> {
+        fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64 {
+            let unit = crate::units::uck_dispatch::game::create_unit_at(
+                Some(self.records.owner),
+                class,
+                creator,
+                Some(t.m),
+                0,
+                0,
+            );
+            self.records.owner.inspect(|w| rec::complex_handle_in(w, unit as u64))
+        }
+        fn carrier_aircraft(&mut self, caller: u64, plane: u64) {
+            if let Some(id) = self
+                .records
+                .owner
+                .inspect(|w| UnitView::from_world_handle(w, caller)?.player_in(w).map(|p| p.id() as i32))
+            {
+                crate::units::uca_air::carrier_aircraft(self, plane, id);
+            }
+        }
+        fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64 {
+            crate::units::uc_host_fwd::new_unload(plane, tile)
+        }
+    }
     impl UcgRust for Game {
         fn tile_status(&self, unit: u64) -> ([i32; 2], bool) {
             with_owner(|w| tile_status_in(w, unit))
@@ -237,40 +264,12 @@ pub(crate) mod game {
                 crate::units::eu_body::game::set_hit_points(unit, max);
             }
         }
-        fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64 {
-            let unit = crate::units::uck_dispatch::game::create_unit_at(class, creator, Some(t.m), 0, 0);
-            with_owner(|w| rec::complex_handle_in(w, unit as u64))
-        }
-        fn carrier_aircraft(&mut self, caller: u64, plane: u64) {
-            if let Some(id) =
-                with_owner(|w| UnitView::from_world_handle(w, caller)?.player_in(w).map(|p| p.id() as i32))
-            {
-                crate::units::uca_air::carrier_aircraft(&mut crate::units::uc_body::game::Game::default(), plane, id);
-            }
-        }
-        fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64 {
-            crate::units::uc_host_fwd::new_unload(plane, tile)
-        }
         fn hull(&self, unit: u64) -> Hull {
             with_owner(|w| hull_in(w, unit))
         }
         fn waypoints(&self, unit: u64) -> (usize, [f32; 3]) {
             crate::units::waypoints::with_list(unit, |l| (l.len(), l.path_start().map(|(p, _)| p).unwrap_or_default()))
                 .unwrap_or_default()
-        }
-    }
-    impl PathToward for Game {
-        fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
-            crate::units::cls_move_host::ee_units_mv_path_toward(
-                unit,
-                from[0],
-                from[1],
-                from[2],
-                to[0],
-                to[1],
-                to[2],
-                u8::from(snap),
-            );
         }
     }
 }

@@ -296,7 +296,7 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::uc_body::game::Game;
-    impl UcgSeaRust for Game {
+    impl<R: crate::units::eu_more::UnitRecords> UcgSeaRust for crate::units::uc_body::game::ClassGame<R> {
         fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
             crate::terrain::ground::mesh_z(x, y)
         }
@@ -304,18 +304,11 @@ pub(crate) mod game {
             crate::units::u12a_small::game::cu_set_location(unit, x, y, z, true);
         }
         fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
-            crate::units::uc_create::base_create_unit_at(
-                &mut Game::default(),
-                class,
-                t.m,
-                i64::from(player),
-                foundation,
-                creator,
-            )
+            crate::units::uc_create::base_create_unit_at(self, class, t.m, i64::from(player), foundation, creator)
         }
         fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
             let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-            query.inspect_target(|target| {
+            query.inspect_target_for_owner(self.session_owner(), |target| {
                 let depth = target.unit().map_or(0., |u| u.physical_model.location.m[2][3]);
                 (depth, target.world.shared.random.clone())
             })

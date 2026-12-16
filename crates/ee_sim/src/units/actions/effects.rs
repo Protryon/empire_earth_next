@@ -128,7 +128,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::uck_dispatch::game::call_paratroop_plane(class, unit);
+            crate::units::uck_dispatch::game::call_paratroop_plane(self.owner, class, unit);
         }
     }
     pub(super) fn return_to_airport(&mut self) {

@@ -823,7 +823,7 @@ pub mod game {
             });
         });
         let Some((class, x, y, player)) = origin else { return };
-        let new = crate::units::uck_dispatch::game::create_unit(class, 0, [x, y], player, false) as u64;
+        let new = crate::units::uck_dispatch::game::create_unit(Some(owner), class, 0, [x, y], player, false) as u64;
         let mut young = 0;
         owner.read(std::panic::Location::caller(), &mut |world| {
             if world.units().get_by_handle(new).is_some_and(|u| {

@@ -181,7 +181,7 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_PLANT_CREATE => {
             let player = crate::gamecpp::player_id(g_player(0));
             let class = class_at(i(0) as usize) as u64;
-            ee_sim::units::uck_dispatch::game::create_unit(class, 0, [l(1), l(2)], player as i32, false);
+            ee_sim::units::uck_dispatch::game::create_unit(Some(cell), class, 0, [l(1), l(2)], player as i32, false);
             0
         }
         EE_SCREENS_SEAX_PAUSE_POST => {
@@ -223,7 +223,8 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_CREATE_AT_WORLD => {
             let mat = g_rts().mTransformation.m;
-            ee_sim::units::uck_dispatch::game::create_unit_at(p as u64, 0, Some(mat), i(0) as i64, 0) as isize
+            ee_sim::units::uck_dispatch::game::create_unit_at(Some(cell), p as u64, 0, Some(mat), i(0) as i64, 0)
+                as isize
         }
         EE_SCREENS_SEAX_UNIT_CLOAKABLE | EE_SCREENS_SEAX_UNIT_CLOAKED => {
             let change = if op == EE_SCREENS_SEAX_UNIT_CLOAKED {
@@ -272,7 +273,7 @@ pub(crate) fn native(
             // the levelling's terrain handle: the map's
             let mesh = map() as u64;
             let (x, y) = (rts(p).mTileX as i64 as u64, rts(p).mTileY as i64 as u64);
-            sys::ee_units_lv_level_ground(u_class(p) as u64, mesh, x, y, &mut f[0]);
+            sys::ee_units_lv_level_ground(cell, u_class(p) as u64, mesh, x, y, &mut f[0]);
             0
         }
         // the terrain mesh's statements (GETerrainMesh's inline members over its Rust object)
@@ -353,7 +354,7 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_CREATE_AT => {
             let mat = t.map(|transform| transform.m);
-            ee_sim::units::uck_dispatch::game::create_unit_at(p as u64, 0, mat, i(0) as i64, 0) as isize
+            ee_sim::units::uck_dispatch::game::create_unit_at(Some(cell), p as u64, 0, mat, i(0) as i64, 0) as isize
         }
         EE_SCREENS_SEAX_PLAYERS_CLEAR => {
             SEAX_RMAP.lock().unwrap().0.clear();
@@ -428,7 +429,7 @@ pub(crate) fn native(
                 .unwrap_or(0);
             // the levelling's terrain handle: the map's
             let m = map() as u64;
-            sys::ee_units_lv_level_ground(cls, m, i(1) as u64, i(2) as u64, &mut f[0]);
+            sys::ee_units_lv_level_ground(cell, cls, m, i(1) as u64, i(2) as u64, &mut f[0]);
             0
         }
         EE_SCREENS_SEAX_SLEEP => {
@@ -454,7 +455,7 @@ pub(crate) fn native(
         }) as isize,
         EE_SCREENS_SEAX_FACING_QUARTER => {
             let r = rts(p);
-            sys::facing_quarter(r.mTileX as i32, r.mTileY as i32) as isize
+            sys::facing_quarter(Some(cell), r.mTileX as i32, r.mTileY as i32) as isize
         }
         EE_SCREENS_SEAX_EVENT_POST => {
             crate::screens::ui_objects::ui_post_event(p);

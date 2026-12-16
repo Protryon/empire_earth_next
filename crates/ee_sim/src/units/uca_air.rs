@@ -597,7 +597,7 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::uc_body::game::Game;
-    impl<R> Carrier for crate::units::uc_body::game::ClassGame<R> {
+    impl<R: crate::units::eu_more::UnitRecords> Carrier for crate::units::uc_body::game::ClassGame<R> {
         fn owner(&self, carrier: u64) -> i32 {
             crate::units::unit_queries::UnitQueries { unit: carrier, class: 0 }
                 .inspect_target(|target| target.owner().map_or(0, crate::world::Player::raw_id)) as i32
@@ -618,8 +618,14 @@ pub(crate) mod game {
             crate::units::rec::with_unit_class(carrier, |_, class| class.fields.mTransportCapacity).unwrap_or_default()
         }
         fn create_fighter(&mut self, carrier: u64, class: u64, at: GeTransformation, player: i32) -> u64 {
-            let plane =
-                crate::units::uck_dispatch::game::create_unit_at(class, carrier, Some(at.m), i64::from(player), 0);
+            let plane = crate::units::uck_dispatch::game::create_unit_at(
+                self.records.session_owner(),
+                class,
+                carrier,
+                Some(at.m),
+                i64::from(player),
+                0,
+            );
             crate::units::rec::complex_handle(plane as u64)
         }
         fn embark(&mut self, carrier: u64, aircraft: u64) {

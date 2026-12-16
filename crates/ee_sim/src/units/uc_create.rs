@@ -169,7 +169,7 @@ impl CreationEvent {
     pub(super) fn apply(self, host: &mut crate::units::uc_body::game::ClassGame<impl UnitRecords>, class: u64) {
         let records = &mut host.records;
         use crate::units::{
-            cu_fwd_view, uc_host_fwd,
+            cu_fwd_view,
             uck_dispatch::game::{simple_unit_created, unit_created},
         };
         match self {
@@ -204,8 +204,10 @@ impl CreationEvent {
                 crate::units::unit_calls::game::load_media(records.session_owner(), unit, foundation)
             }
             Self::Runways { unit, player, foundation } => {
-                if let Some(id) = uc_host_fwd::player_id(player) {
+                let owner = records.session_owner().expect("runways require an airport placement session");
+                if let Some(id) = owner.inspect(|w| w.player_by_handle(player).map(|p| p.raw_id())) {
                     crate::units::cls_level_host::ee_units_lv_create_runways(
+                        owner,
                         class,
                         unit,
                         id as i32 as i64,

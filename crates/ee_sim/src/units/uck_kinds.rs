@@ -428,11 +428,16 @@ pub mod game {
         }
     }
     /// `FindBoardingLocation` with typed `at` and `out` points (`objs = [class, unit, transport]`).
-    pub(crate) fn boarding_location_at(objs: [u64; 3], at: [f32; 3], out: &mut [f32; 3]) -> bool {
+    pub(crate) fn boarding_location_at(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        objs: [u64; 3],
+        at: [f32; 3],
+        out: &mut [f32; 3],
+    ) -> bool {
         let [class, unit, transport] = objs;
-        if kinds(class) & EE_CLASS_KIND_TRANSPORT != 0 {
+        if crate::units::uck_dispatch::game::kinds_in(owner, class) & EE_CLASS_KIND_TRANSPORT != 0 {
             return crate::units::ucx_transports::boarding_location(
-                &mut crate::units::uc_body::game::Game::default(),
+                &mut crate::units::uc_body::game::Game::for_owner(owner),
                 class,
                 unit,
                 transport,

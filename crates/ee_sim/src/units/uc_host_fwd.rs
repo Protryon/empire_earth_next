@@ -90,11 +90,6 @@ pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields:
     read_class(class, |k| *k.links())
 }
 
-/// `player->GetPlayerID()` of a live player
-pub(super) fn player_id(player: u64) -> Option<u32> {
-    read_player(player, |p| p.id())
-}
-
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
 pub(crate) fn conversion_cost(unit: u64) -> i32 {
     conversion_cost_and_trace(unit).0
