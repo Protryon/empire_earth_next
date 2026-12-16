@@ -376,9 +376,13 @@ impl Attachment {
 
 impl super::uu_world::DepositReader for View<'_> {
     type Target = Attachment;
-    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit) {
+    fn deposit_site(&mut self, container: u64) -> super::uu_world::DepositSite {
         let factor = crate::world::view::game_variant(self.0).unwrap_or_default().mDepositFactor;
-        (factor, super::uu::unit_record(self.0, container))
+        super::uu_world::DepositSite {
+            factor,
+            unit: super::uu::unit_record(self.0, container),
+            stream: self.0.shared.recording.utilities.existing(),
+        }
     }
     fn last_resource(&mut self, unit: u64) -> (u64, Self::Target) {
         let resource = unit_in(self.0, unit).map_or(0, |u| self.0.units().handle_of_opt(u.complex.mLastResource));

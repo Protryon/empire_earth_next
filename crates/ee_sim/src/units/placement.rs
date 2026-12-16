@@ -406,8 +406,7 @@ fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, entry: Placement
         return;
     }
     if let Some(class) = region {
-        game::region_membership(owner, class, unit, true);
-        super::host_fwd::update_influence_in(owner, unit, crate::cp::influence::InfluenceChange::Place);
+        game::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Place);
     }
     use super::step::UnitStep;
     let drain = UnitStep::for_owner(owner, unit, |step| step.place_and_refresh(anchor, x));

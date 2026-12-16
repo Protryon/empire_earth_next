@@ -397,8 +397,8 @@ impl WorldSearch for World {
 }
 
 impl DepositReader for World {
-    fn deposit_site(&mut self, container: u64) -> (f32, EeUnitsUuUnit) {
-        (1.5, self.unit(container))
+    fn deposit_site(&mut self, container: u64) -> DepositSite {
+        DepositSite { factor: 1.5, unit: self.unit(container), stream: None }
     }
     type Target = u64;
     fn last_resource(&mut self, unit: u64) -> (u64, u64) {
@@ -462,10 +462,9 @@ impl UuWorld for World {
     fn deposit_effect(&mut self, unit: u64) {
         self.acts.push(format!("effect {}", h_of(unit)));
     }
-    fn add_resource(&mut self, _container: u64, _unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
+    fn credit_deposit(&mut self, _container: u64, unit: u64, credit: DepositCredit) {
+        let DepositCredit { amount, carried, near, bonus, series } = credit;
         self.acts.push(format!("resource {amount} {carried} {near} {bonus}"));
-    }
-    fn finish_deposit(&mut self, _container: u64, unit: u64, series: i32, amount: i32) {
         if series != 0 {
             self.acts.push(format!("statistic {series} {amount}"));
         }
@@ -799,6 +798,31 @@ fn the_sound_fades_off_screen_and_far_away() {
     assert_eq!(doppler_pitch(1.0, 0.0, &GeTransformation::IDENTITY, [0.0; 3]), None);
     // moving north towards a camera to the north: higher
     assert!(doppler_pitch(1.0, 2.0, &GeTransformation::IDENTITY, [0.0, 50.0, 0.0]).unwrap() > 1.0);
+}
+
+#[test]
+fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
+    let mut world = crate::World::new();
+    let player = crate::ids::PlayerId::new(1).unwrap();
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.rts.mPlayerID = 1;
+    owner.saved.mResourceCaps[2] = 0;
+    let handle = owner.as_handle();
+    world.set_player(player, owner);
+    let (_, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mResourceType = 1;
+    unit.unit.mResourceAmount = 9;
+    let (id, carrier) = world.units_mut().insert(unit, false);
+    let credit = DepositCredit { amount: 13, carried: 9, near: false, bonus: 0., series: 0 };
+    // These records can change between planning and applying the credit.
+    world.units_mut().get_by_handle_mut(container).unwrap().rts.mPlayer = Some(player);
+    world.units_mut().get_by_handle_mut(carrier).unwrap().unit.mResourceType = 2;
+    assert_eq!(credit.credit(&mut world, container, carrier), (handle, 2));
+    assert_eq!(world.player_by_handle(handle).unwrap().saved.mResourceCaps[2], 13);
+    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 9);
+    credit.finish(&mut world, container, carrier);
+    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 0);
 }
 
 #[test]

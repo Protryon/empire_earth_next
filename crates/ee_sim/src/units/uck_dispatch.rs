@@ -376,31 +376,58 @@ pub mod game {
             }
         }
     }
-    pub(crate) fn region_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
+    pub(crate) fn region_membership(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+        change: crate::cp::influence::InfluenceChange,
+    ) {
+        use crate::cp::influence::InfluenceChange;
         use crate::units::{uu_cases::OwnedOps, uu_world::BuildingClearance, uu_world_ops::kill_ambient};
-        let mut state = None;
-        while let Some(ambient) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-            let world = step.world;
-            if state.is_none() {
-                let kinds = class_kinds(world, class);
-                if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) == 0 {
-                    if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
-                        crate::units::uc_anim::region(world, unit, add);
+        let add = matches!(change, InfluenceChange::Place | InfluenceChange::Enter(..));
+        let mut influence = None;
+        {
+            let mut state = None;
+            let mut advance = |world: &mut crate::World| {
+                if state.is_none() {
+                    let kinds = class_kinds(world, class);
+                    if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) == 0 {
+                        if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
+                            crate::units::uc_anim::region(world, unit, add);
+                        }
+                        return None;
                     }
-                    return None;
+                    let (record, note) = FootprintNote::begin(world, unit, if add { 69 } else { 70 });
+                    state = Some((note, BuildingClearance::begin(world, record, add)));
                 }
-                let (record, note) = FootprintNote::begin(world, unit, if add { 69 } else { 70 });
-                state = Some((note, BuildingClearance::begin(world, record, add)));
+                let (note, scan) = state.as_mut()?;
+                let removal = scan.as_mut().and_then(|scan| scan.next_removal(world));
+                if removal.is_none() && add {
+                    note.finish(world);
+                }
+                removal
+            };
+            // Each ambient death can change the current class and position.
+            // Only the completed region operation can prepare the influence delta.
+            while let Some(ambient) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                let world = step.world;
+                if let Some(ambient) = advance(world) {
+                    return Some(ambient);
+                }
+                // The player removal path skips zero influence, unlike final destruction.
+                if !matches!(change, InfluenceChange::Remove)
+                    || crate::units::rec::unit_and_class_in(world, unit)
+                        .and_then(|(_, c)| c)
+                        .is_some_and(|c| c.fields.mInfluence != 0)
+                {
+                    influence = change.prepare_in(world, unit);
+                }
+                None
+            }) {
+                kill_ambient(&mut OwnedOps(owner), ambient);
             }
-            let (note, scan) = state.as_mut()?;
-            let removal = scan.as_mut().and_then(|scan| scan.next_removal(world));
-            if removal.is_none() && add {
-                note.finish(world);
-            }
-            removal
-        }) {
-            kill_ambient(&mut OwnedOps(owner), ambient);
         }
+        crate::units::host_fwd::apply_influence(influence);
     }
     pub(crate) fn unload_at(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, x: i64, y: i64) {
         use crate::units::{kinds::*, uc_body::game::Game, ucx_transports};

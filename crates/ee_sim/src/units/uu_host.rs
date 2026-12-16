@@ -444,17 +444,8 @@ impl UuWorld for Session<'_> {
     fn deposit_effect(&mut self, target: Self::DepositTarget) {
         target.emit(self.0, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
     }
-    fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
-        crate::units::host_fwd::deposit_resource(self.0, container, unit, amount, carried, near, bonus);
-    }
-    fn finish_deposit(&mut self, container: u64, unit: u64, series: i32, amount: i32) {
-        self.0.update(|world| {
-            if series != 0 {
-                let stats = super::player_stats::series(super::player_units::Roster::OwnerOf(container), series);
-                stats.raise_in(world, amount);
-            }
-            super::cu_view::UnitEdit::ResourceAmount(0).apply_in(world, unit);
-        });
+    fn credit_deposit(&mut self, container: u64, unit: u64, credit: super::uu_world::DepositCredit) {
+        super::host_fwd::deposit_resource(self.0, container, unit, credit);
     }
 }
 

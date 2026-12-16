@@ -375,26 +375,6 @@ impl PlayerMutation for RetireRoute {
     }
 }
 
-/// New lone patrols create their first path point using the player ID
-/// from the same roster that owns the new route.
-pub(super) struct NewLone(pub u64);
-
-impl NewLone {
-    fn allocate(self, world: &mut crate::World) -> (u64, u32) {
-        let route = new_group_in(world.patrol_groups_mut());
-        let owner = world.player_by_handle(self.0).map_or(0, crate::world::Player::raw_id);
-        (route, owner)
-    }
-}
-
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for NewLone {
-    type Output = (u64, u32);
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        self.allocate(world)
-    }
-}
-
 pub(super) fn new_group_in(pg: &mut PatrolGroups) -> u64 {
     let g = EeUnitsPatrolGroup {
         refs: 1,
@@ -718,6 +698,32 @@ impl PatrolGroupHost for Ffi<'_> {
     }
 }
 
+/// A new patrol takes its player ID and prepares the first point in
+/// the allocation borrow. Subsequent phases always resume a live route.
+enum RouteCursor {
+    Lone { owner: u64, at: [i32; 2] },
+    Existing(u64, Resume),
+}
+
+impl RouteCursor {
+    fn advance(self, world: &mut crate::World, edit: &mut RouteEdit<'_>) -> (u64, Option<RouteAction>) {
+        let (group, resume) = match self {
+            Self::Lone { owner, at } => {
+                let group = new_group_in(world.patrol_groups_mut());
+                let player = world.player_by_handle(owner).map_or(0, crate::world::Player::raw_id);
+                (group, Resume::Append { at, player })
+            }
+            Self::Existing(group, resume) => (group, resume),
+        };
+        (group, edit.advance(world, group, resume))
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn game_new_lone(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, at: [i32; 2]) -> u64 {
+    run_edit(owner, RouteEdit::Single, RouteCursor::Lone { owner: player, at })
+}
+
 /// `SetPatrolPoints`'s tiles for the group of player `player`.
 #[cfg(not(test))]
 pub(crate) fn game_set_points(
@@ -726,14 +732,16 @@ pub(crate) fn game_set_points(
     pairs: &[(i64, i64)],
     player: u64,
 ) {
-    run_edit(owner, group, RouteEdit::Town(TownEdit::new(player, pairs)), Resume::Start);
+    run_edit(owner, RouteEdit::Town(TownEdit::new(player, pairs)), RouteCursor::Existing(group, Resume::Start));
 }
 
 #[cfg(not(test))]
-fn run_edit(owner: &dyn crate::world::game_hooks::GameWorld, group: u64, mut edit: RouteEdit<'_>, mut resume: Resume) {
+fn run_edit(owner: &dyn crate::world::game_hooks::GameWorld, mut edit: RouteEdit<'_>, mut cursor: RouteCursor) -> u64 {
     let mut host = Ffi::new(owner);
-    while let Some(action) = owner.update(|w| edit.advance(w, group, resume)) {
-        resume = match action {
+    loop {
+        let (group, action) = owner.update(|w| cursor.advance(w, &mut edit));
+        let Some(action) = action else { return group };
+        let resume = match action {
             RouteAction::Delete(unit) => {
                 host.set_patrol_group(unit, 0);
                 host.kill_unit(unit, true);
@@ -748,6 +756,7 @@ fn run_edit(owner: &dyn crate::world::game_hooks::GameWorld, group: u64, mut edi
                 Resume::Created { after, unit }
             }
         };
+        cursor = RouteCursor::Existing(group, resume);
     }
 }
 
@@ -795,7 +804,7 @@ impl PlayerMutation for TownPatrol {
 #[cfg(not(test))]
 pub fn game_add_point(owner: &dyn crate::world::game_hooks::GameWorld, group: u64, x: f32, y: f32, player: u32) {
     let at = [x as i32, y as i32];
-    run_edit(owner, group, RouteEdit::Single, Resume::Append { at, player });
+    run_edit(owner, RouteEdit::Single, RouteCursor::Existing(group, Resume::Append { at, player }));
 }
 
 /// `InsertPatrolPointAt(point, player, after)`
@@ -809,7 +818,7 @@ pub fn game_insert_at(
     after: u64,
 ) {
     let unit = Ffi::new(owner).create_point([x as i32, y as i32], player);
-    run_edit(owner, group, RouteEdit::Single, Resume::Created { after, unit });
+    run_edit(owner, RouteEdit::Single, RouteCursor::Existing(group, Resume::Created { after, unit }));
 }
 
 /// Remove one point in the town merge walk. The last iteration

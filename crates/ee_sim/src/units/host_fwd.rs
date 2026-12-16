@@ -199,7 +199,9 @@ pub(crate) fn has_power(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
 
 /// Scan until the next minimap callback. The unit can change during that
 /// callback, so only carry the next effect index across the boundary.
-fn restore_cloaks(world: &mut crate::World, unit: u64, mut index: usize) -> Option<usize> {
+fn restore_cloaks(step: UnitStep<'_>, mut index: usize) -> Option<(usize, crate::app::minimap::live::UnitDot)> {
+    let unit = step.handle;
+    let world = step.world;
     use crate::units::rec;
     loop {
         let (record, class) = rec::unit_and_class_in(world, unit)?;
@@ -234,7 +236,10 @@ fn restore_cloaks(world: &mut crate::World, unit: u64, mut index: usize) -> Opti
         let cloakable = class.is_some_and(|c| c.fields.mIsCloakable);
         crate::units::player_rest::CloakChange::Cloakable(cloakable).apply_in(world.units_mut(), unit);
         if show {
-            return Some(index);
+            let record = world.units().get_by_handle(unit)?;
+            if let Some(dot) = crate::app::minimap::live::UnitDot::read(world, record) {
+                return Some((index, dot));
+            }
         }
     }
 }
@@ -381,15 +386,7 @@ pub fn place_farm(
 }
 
 /// Mutate only after the influence lookup releases the World and table view.
-pub(super) fn update_influence_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    change: crate::cp::influence::InfluenceChange,
-) {
-    apply_influence(owner.inspect(|world| change.prepare_in(world, unit)));
-}
-
-fn apply_influence(prepared: Option<(usize, crate::cp::influence::UnitInfluence)>) {
+pub(super) fn apply_influence(prepared: Option<(usize, crate::cp::influence::UnitInfluence)>) {
     use crate::world::unit_arrays::mut_at;
     if let Some((table, movement)) = prepared {
         // SAFETY: the loaded world's influence table is exclusively updated by the simulation thread.
@@ -496,27 +493,19 @@ pub(super) fn deposit_resource(
     owner: &dyn crate::world::game_hooks::GameWorld,
     container: u64,
     carrier: u64,
-    amount: i32,
-    carried: i32,
-    near: bool,
-    bonus: f32,
+    credit: super::uu_world::DepositCredit,
 ) {
-    let (player, res_type, stream) = owner.inspect(|world| {
-        let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
-        let player = super::player_units::Roster::OwnerOf(container).resolve(target.world);
-        (player, target.unit().map_or(0, |u| u.unit.mResourceType), target.world.shared.recording.utilities.existing())
-    });
-    super::uu_note::event(stream, [amount, i32::from(near), 3]);
-    crate::units::player_kind::add_resource(owner, player, res_type as i32, amount);
-    // The resource change can trigger gameplay. Resolve trace settings and
-    // both current records together only after that action has returned.
-    let traced = owner.inspect(|world| {
+    let traced = UnitStep::for_owner(owner, carrier, |step| {
+        let world = step.world;
+        let (player, res_type) = credit.credit(world, container, carrier);
         let enabled = crate::units::player::with_player_in(world, player, |pl| {
             pl.is_computer()
                 && crate::ai::personality::trace_on(pl.ai_session())
                 && pl.ai_session().switches().experiment(u64::from(pl.raw_id()), "deposits")
-        })?;
+        })
+        .unwrap_or(false);
         if !enabled {
+            credit.finish(world, container, carrier);
             return None;
         }
         let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
@@ -525,13 +514,16 @@ pub(super) fn deposit_resource(
         let store = crate::units::rec::unit_in(world, container);
         let now = world.shared.clock.snapshot().map_or(0, |p| p.mGameTime);
         Some((
+            player,
+            res_type,
             unit.map_or(0, |u| u.rts.mUnitID),
             class.map_or(0, |c| c.fields.mUnitType),
             store.map_or(0, |u| u.rts.mUnitID),
             now,
         ))
     });
-    if let Some((b_id, b_cls, a_id, now)) = traced {
+    if let Some((player, res_type, b_id, b_cls, a_id, now)) = traced {
+        let super::uu_world::DepositCredit { carried, amount, bonus, .. } = credit;
         let msg = format!(
             "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
             b_id,
@@ -544,6 +536,8 @@ pub(super) fn deposit_resource(
             i64::from(now),
         );
         crate::ai::trace_line::trace_out(crate::ai::CpHandle::from_ptr(p(player)), None, b"deposit", msg.as_bytes());
+        // The AI trace samples stock before statistics and load clearing.
+        UnitStep::for_owner(owner, carrier, |step| credit.finish(step.world, container, carrier));
     }
 }
 
@@ -577,8 +571,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn detach_affecting_effects(&mut self, unit: u64) {
         let owner = self.world_owner();
         let mut index = 0;
-        while let Some(next) = owner.update(|world| restore_cloaks(world, unit, index)) {
-            move_unit(owner, unit, Movement::Show);
+        while let Some((next, dot)) = UnitStep::for_owner(owner, unit, |step| restore_cloaks(step, index)) {
+            dot.apply(Movement::Show);
             index = next;
         }
     }
