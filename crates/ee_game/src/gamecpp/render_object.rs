@@ -378,7 +378,7 @@ fn model_in_view(model: Option<ee_sim::geom::model_handle::ModelHandle>, t: &GeT
 
 /// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
 /// queues, the render units' bars, once per scene, and the shared bitmap.
-pub fn ee_gamecpp_ro_initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
     if SCENE_INITIALISED.load(Relaxed) {
         return;
     }
@@ -407,7 +407,7 @@ fn effect_queues_clear(all: bool) {
 
 /// EEReleaseScene: the effect queues' references dropped, the render pools and lists emptied, the shared bitmap
 /// released and the unit picker reset (only after EEInitialiseScene).
-pub fn ee_gamecpp_ro_release_scene() {
+pub fn release_scene() {
     if !SCENE_INITIALISED.load(Relaxed) {
         return;
     }
@@ -473,7 +473,7 @@ fn unload_ghost_records() {
 }
 
 /// EEStartLetterboxOut / EEStartLetterboxIn over a number of frames (at once for 0).
-pub fn ee_gamecpp_ro_letterbox(out: bool, frames: u32) {
+pub fn letterbox(out: bool, frames: u32) {
     let zoom = super::globals::get!(gF4BE374);
     with_env(|e| scene::start_letterbox(&mut e.fade, out, frames, zoom))
 }
@@ -499,7 +499,7 @@ pub fn restart_frame_clocks(now: u32) {
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
 /// bars cleared, the view band set, the UI's backgrounds shown or hidden), the camera and viewport, and the light
 /// colours on a time-of-day change; once per frame (gB529066).
-pub fn ee_gamecpp_ro_fn10c036(
+pub fn frame_clocks_and_camera(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
 ) {
@@ -616,7 +616,7 @@ pub fn ee_gamecpp_ro_fn10c036(
 
 /// EERenderObject::Fn10E8D1: the terrain pass's set-up: the frame's scene state, the space-cliff textures, the
 /// visible terrain and its lighting, then the camera transform (at most every 100 ms while the camera follows).
-pub fn ee_gamecpp_ro_fn10e8d1(
+pub fn terrain_setup(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
 ) {
@@ -628,7 +628,7 @@ pub fn ee_gamecpp_ro_fn10e8d1(
     let now = now();
     let elapsed = now.wrapping_sub(last);
     if !camera.following() {
-        ee_gamecpp_ro_fn10c036(owner, camera);
+        frame_clocks_and_camera(owner, camera);
         if crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
             && world_render_terrain(owner).space_cliff_texture_count() < 1
             && CLIFF_TEXTURES.lock().unwrap().is_empty()
@@ -682,7 +682,7 @@ fn load_cliff_textures() {
 }
 
 /// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).
-pub fn ee_gamecpp_ro_queue_effects(
+pub fn queue_effects(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {
@@ -767,7 +767,7 @@ pub(super) fn apply_lighting(kind: EeGfxLighting) {
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
 /// user interface's last (left out of the reset).
-pub fn ee_gamecpp_ro_post_render_objects(all: bool) {
+pub fn post_render_objects(all: bool) {
     crate::rts::render_objects::post_clear();
     for k in 0..if all { 6 } else { 5 } {
         crate::rts::render_objects::post_push(k);
@@ -1469,7 +1469,7 @@ fn drawn_unit(
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
-pub fn ee_gamecpp_ro_fill_render_lists(
+pub fn fill_render_lists(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {
@@ -1489,7 +1489,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(
         SWAY_LAST.store(last, Relaxed);
     }
     let camera = &session.camera;
-    ee_gamecpp_ro_fn10e8d1(owner, camera);
+    terrain_setup(owner, camera);
     unload_render_objects();
     unload_render_units();
     with_pools(|p| p.lines.clear());
@@ -1724,7 +1724,7 @@ impl Fnv {
 // the member functions' forwarders (EERenderObject.cpp)
 
 /// EERenderObject::FillUnit et al. are FillRenderLists' own; the scene's pieces the C++ still names.
-pub fn ee_gamecpp_ro_light_fade(down: bool, frames: u32) {
+pub fn light_fade(down: bool, frames: u32) {
     with_env(|e| scene::start_fade(&mut e.fade, down, frames))
 }
 

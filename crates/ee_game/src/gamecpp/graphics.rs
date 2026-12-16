@@ -57,7 +57,7 @@ pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     }
     super::globals::set!(gB529066, false);
     super::globals::set!(gB529068, false);
-    super::ro_views::ee_gamecpp_sn_take();
+    super::ro_views::take_render_snapshot();
     engine_pass(g, 0);
     let mode = lock_mode(g);
     if mode == 0 {
@@ -94,22 +94,22 @@ pub fn ee_gamecpp_gfx_handle_message(
     let (g, p1, p2) = (g as P, p1 as P, p2 as P);
     match message {
         0x506 => {
-            super::render_object::ee_gamecpp_ro_light_fade(false, p1 as u32);
+            super::render_object::light_fade(false, p1 as u32);
         }
         0x507 => {
-            super::render_object::ee_gamecpp_ro_light_fade(true, p1 as u32);
+            super::render_object::light_fade(true, p1 as u32);
         }
         0x508 => {
-            super::render_object::ee_gamecpp_ro_letterbox(false, p1 as u32);
+            super::render_object::letterbox(false, p1 as u32);
         }
         0x509 => {
-            super::render_object::ee_gamecpp_ro_letterbox(true, p1 as u32);
+            super::render_object::letterbox(true, p1 as u32);
         }
         0x503 => {
-            super::render_object::ee_gamecpp_ro_initialise_scene(&session.camera);
+            super::render_object::initialise_scene(&session.camera);
         }
         0x504 => {
-            super::render_object::ee_gamecpp_ro_release_scene();
+            super::render_object::release_scene();
         }
         0x50b => crate::frame::request_redraw(),
         0x505 => screenshot(owner, g, p1, session),
@@ -173,7 +173,7 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
         post(g, 0x50b);
         mouse_frame(true);
         #[cfg(not(test))]
-        super::ro_views::ee_gamecpp_mo_load(super::globals::get!(gMouse) as *mut c_void, rast().screen_object());
+        super::ro_views::load_mouse_pointers(super::globals::get!(gMouse) as *mut c_void, rast().screen_object());
         mouse_frame(false);
         super::world_write_lock(false);
         if was_drawing {
@@ -207,7 +207,7 @@ fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee
             break;
         }
     }
-    super::render_to::ee_gamecpp_gfx_render_to(owner, g, &mut capture, session);
+    super::render_to::render_to(owner, g, &mut capture, session);
     #[cfg(not(test))]
     {
         let jpg = super::global_objects::with_pref(|p| p.mTakeJPGScreenshots) || capture.post_game;

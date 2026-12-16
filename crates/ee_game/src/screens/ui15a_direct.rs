@@ -879,7 +879,7 @@ pub(crate) fn delete_unit(unit: usize) {
 /// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
 pub(crate) fn arrow_mesh_model() -> ee_render::gfx::raster::EeGfxModel {
     use ee_render::renderer::built_models::ModelCounts;
-    let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+    let table = crate::gamecpp::ro_raster::raster_table();
     let mut x = table.list(false);
     let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "Unit Direction Model", 1);
     let (vertices, triangles) = crate::screens::command_units_calls::arrow_mesh();

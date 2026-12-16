@@ -220,7 +220,7 @@ fn world() -> EeGfxEffectWorld {
         weapon_point: ee_gamecpp_fx_weapon_point,
         height,
         terrain,
-        raster: super::ro_raster::ee_gamecpp_ro_raster(),
+        raster: super::ro_raster::raster_table(),
         unit_graphic,
         storm: EeGfxStormHost {
             context: std::ptr::null_mut(),

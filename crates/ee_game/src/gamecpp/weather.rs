@@ -457,7 +457,7 @@ impl StormHost for Host<'_> {
     fn move_to(&mut self, goal: bool) {
         let t = target(self.storm, goal);
         let mut bounds = area(self.storm);
-        super::ro_views::ee_gamecpp_fx_storm_move(*effect(self.storm) as *mut c_void, t[0], t[1], &mut bounds);
+        super::ro_views::storm_move(*effect(self.storm) as *mut c_void, t[0], t[1], &mut bounds);
         sm(self.storm).area.set(bounds);
     }
     fn tile_count(&mut self) -> u32 {
@@ -502,11 +502,11 @@ fn end_effect(s: P) {
     r.storm.elapsed = r.storm.duration as f32; // the C++'s implicit unsigned -> float
 }
 
-/// The storm's area from its effect's tiles (`ee_gamecpp_fx_storm_bounds`).
+/// The storm's area from its effect's tiles (`storm_bounds`).
 fn effect_bounds(s: P) {
     let record = effect_record(s) as *mut EeGfxEffectRecord as *const c_void;
     let mut bounds = area(s);
-    super::ro_views::ee_gamecpp_fx_storm_bounds(record, &mut bounds);
+    super::ro_views::storm_bounds(record, &mut bounds);
     sm(s).area.set(bounds);
 }
 

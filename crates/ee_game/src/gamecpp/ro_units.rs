@@ -13,7 +13,7 @@ use ee_render::gfx::fill::EeGfxOpacityHost;
 use ee_render::gfx::rfil::EeGfxRfilFrame;
 use ee_render::gfx::ro_units::{ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene};
 
-use super::ro_raster::ee_gamecpp_ro_raster as raster;
+use super::ro_raster::raster_table as raster;
 use super::P;
 
 /// `gUnitPanelActive` (0x5297a0): the current player has a selection or a viewed unit (EEROUserInterface's

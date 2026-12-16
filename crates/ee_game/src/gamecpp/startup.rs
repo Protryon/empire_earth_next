@@ -452,7 +452,7 @@ fn shutdown_persistents(_: bool) {
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models() {
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::ffi::ee_gfx_effect_planes_create(super::ro_raster::ee_gamecpp_ro_raster());
+    ee_render::gfx::ffi::ee_gfx_effect_planes_create(super::ro_raster::raster_table());
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -462,9 +462,9 @@ pub fn ee_gamecpp_startup_load_media() {
     crate::iced_ui::minimap_flare::load();
     create_plane_models();
     super::ro_units::ee_gamecpp_ru_load_media();
-    super::ro_views::ee_gamecpp_te_create_sky_model();
+    super::ro_views::create_sky_model();
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::shadows::ee_gfx_ground_shadows_create(super::ro_raster::ee_gamecpp_ro_raster());
+    ee_render::gfx::shadows::ee_gfx_ground_shadows_create(super::ro_raster::raster_table());
 }
 
 /// EEUnloadGameMedia: the same released.
@@ -472,11 +472,11 @@ pub fn ee_gamecpp_startup_unload_media() {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::ffi::ee_gfx_effect_planes_release(super::ro_raster::ee_gamecpp_ro_raster());
+    ee_render::gfx::ffi::ee_gfx_effect_planes_release(super::ro_raster::raster_table());
     super::ro_units::ee_gamecpp_ru_release_media();
-    super::ro_views::ee_gamecpp_te_release_sky_models();
+    super::ro_views::release_sky_models();
     // SAFETY: the same
-    ee_render::gfx::shadows::ee_gfx_ground_shadows_release(super::ro_raster::ee_gamecpp_ro_raster());
+    ee_render::gfx::shadows::ee_gfx_ground_shadows_release(super::ro_raster::raster_table());
 }
 
 // Searches can touch an archive's file cursor. Serialize these lookups with
@@ -694,7 +694,7 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     pause_graphics();
     stop_physics_timer();
     super::graphics_release_scene();
-    super::render_to::ee_gamecpp_gfx_post_50a_and_wait(crate::gamecpp::globals::get!(gGraphics));
+    super::render_to::post_queue_barrier_and_wait(crate::gamecpp::globals::get!(gGraphics));
     crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
         super::comm_delete(true);
@@ -1105,7 +1105,7 @@ fn mouse_load_current_screen() -> i64 {
     {
         let sid = super::global_objects::with_pref(|p| p.mScreenID as u32);
         let screen = crate::rts::ge_direct::rs(super::globals::get!(gRasterizer) as usize, sid).screen_object();
-        super::ro_views::ee_gamecpp_mo_load(super::globals::get!(gMouse), screen) as i64
+        super::ro_views::load_mouse_pointers(super::globals::get!(gMouse), screen) as i64
     }
     #[cfg(test)]
     {
@@ -1116,7 +1116,7 @@ fn mouse_load_current_screen() -> i64 {
 fn mouse_release_current() {
     #[cfg(not(test))]
     {
-        super::ro_views::ee_gamecpp_mo_release(super::globals::get!(gMouse));
+        super::ro_views::release_mouse_pointers(super::globals::get!(gMouse));
     }
 }
 
