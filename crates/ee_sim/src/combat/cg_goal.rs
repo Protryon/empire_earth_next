@@ -270,7 +270,11 @@ pub(crate) mod game {
         }
         fn fire_shot(&mut self) {
             if let Some(class) = class_of(self.owner, self.unit) {
-                ucn_noted::ee_units_ucn_fire_shot(self.owner, class, self.unit);
+                ucn_noted::ee_units_ucn_fire_shot(
+                    self.owner.expect("combat step requires a firing session"),
+                    class,
+                    self.unit,
+                );
             }
         }
         fn reload_timer(&mut self, time: i32) {

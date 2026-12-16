@@ -138,7 +138,7 @@ impl TownHost for Game<'_> {
         town_world::new_patrol_in(self.owner, f)
     }
     fn set_patrol(&mut self, f: &EeTownFields, points: &[Point]) {
-        town_world::set_patrol(f, points)
+        town_world::set_patrol(self.owner, f, points)
     }
     fn drop_patrol(&mut self, f: &mut EeTownFields) {
         town_world::drop_patrol(f)

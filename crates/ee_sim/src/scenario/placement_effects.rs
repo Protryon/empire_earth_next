@@ -497,7 +497,7 @@ mod live {
             create_wall::<G>(host.scene, run, class, player)
         } else {
             units::uck_dispatch::game::create_unit(
-                Some(host.scene.owner()),
+                host.scene.owner(),
                 class,
                 0,
                 [point.x as i32, point.y as i32],

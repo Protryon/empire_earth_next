@@ -274,7 +274,7 @@ impl Shot<'_> {
         crate::units::cu_cargo::kill_cargo(&mut cu_body::game::Game::for_owner(self.owner), self.unit);
     }
     pub(super) fn fire(&self) {
-        crate::units::ucn_noted::ee_units_ucn_fire_shot(Some(self.owner), self.class, self.unit);
+        crate::units::ucn_noted::ee_units_ucn_fire_shot(self.owner, self.class, self.unit);
     }
     pub(super) fn sight_here(&self, add: bool) {
         crate::units::unit_calls::game::sight_here_in(self.owner, self.unit, add);

@@ -166,7 +166,7 @@ fn add_pending(world: &mut crate::World, player: u64, unit: u64, place_after: Op
 
 #[cfg(not(test))]
 impl CreationEvent {
-    pub(super) fn apply(self, host: &mut crate::units::uc_body::game::ClassGame<impl UnitRecords>, class: u64) {
+    pub(super) fn apply(self, host: &mut crate::units::uc_body::game::SessionGame<'_>, class: u64) {
         let records = &mut host.records;
         use crate::units::{
             cu_fwd_view,
@@ -196,10 +196,10 @@ impl CreationEvent {
                 records.records(|world| crate::units::player_rest::media_check(world, player, unit_type, buttons));
             }
             Self::UnitMedia { unit, foundation } => {
-                crate::units::unit_calls::game::load_media(records.session_owner(), unit, foundation)
+                crate::units::unit_calls::game::load_media(Some(records.owner), unit, foundation)
             }
             Self::Runways { unit, player, foundation } => {
-                let owner = records.session_owner().expect("runways require an airport placement session");
+                let owner = records.owner;
                 if let Some(id) = owner.inspect(|w| w.player_by_handle(player).map(|p| p.raw_id())) {
                     crate::units::cls_level_host::ee_units_lv_create_runways(
                         owner,
@@ -211,7 +211,7 @@ impl CreationEvent {
                 }
             }
             Self::Count { unlisted } => count_unit(records, class, unlisted),
-            Self::Release(unit) => cu_fwd_view::unit_dereference(unit),
+            Self::Release(unit) => cu_fwd_view::release_unit_ref_in(records.owner, unit),
         }
     }
 }
@@ -309,7 +309,7 @@ fn reaches_planet(domains: i64, unit_type: i64) -> bool {
 /// `CreateUnitAtTile`'s and `CreateUnitAtPoint`'s body: a unit of `class` for `player` at `point` (tile `x`, `y`)
 /// with `heading`, grounded and levelled on `map` when one is given, queued in the player's pending units.
 #[allow(clippy::too_many_arguments)]
-pub fn create_at_point<H: UcHost + ?Sized>(
+pub fn create_at_point<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
     player: u64,
@@ -328,7 +328,7 @@ pub fn create_at_point<H: UcHost + ?Sized>(
 /// The caller resolved this class together with its placement profile.
 /// Profile reads following game callbacks still use the current class.
 /// The caller must release the creator reference after the pending list takes its holder.
-pub(crate) fn place_pending_unit<H: UcHost + ?Sized>(
+pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     (class, kind): (u64, ClassProfile),
     player: u64,
@@ -391,7 +391,7 @@ fn orient<H: UcHost + ?Sized>(h: &mut H, class: u64, t: &mut GeTransformation, m
 /// The tail both creations share: the media, the pending entry, the world entry, an airport's runways and the
 /// attached effect (`keep` its keeps-unit argument)
 #[allow(clippy::too_many_arguments)]
-fn add_created<H: UcHost + ?Sized>(
+fn add_created<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
     player: u64,
@@ -416,7 +416,7 @@ fn add_created<H: UcHost + ?Sized>(
 }
 
 /// The buttons a mobile unit's class preloads
-fn check_buttons<H: UcHost + ?Sized>(h: &mut H, class: u64, placement: &PlacementWorld) {
+fn check_buttons<H: PlacementHost + ?Sized>(h: &mut H, class: u64, placement: &PlacementWorld) {
     if !placement.land_building {
         h.created(class, CreationEvent::ClassMedia { player: placement.player, buttons: true });
     }
@@ -424,7 +424,7 @@ fn check_buttons<H: UcHost + ?Sized>(h: &mut H, class: u64, placement: &Placemen
 
 /// `BaseCreateUnitAt(transformation, player, foundation, creator)`: a unit of the class at a transformation for a
 /// player, added to the world (an airport gets its runways).
-pub fn base_create_unit_at<H: UcHost + ?Sized>(
+pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
     transformation: [[f32; 4]; 4],
@@ -467,7 +467,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
 
 /// `BaseCreateUnit(x, y, player, foundation, creator)`: a unit of the class at a tile for a player (yaw pi), added
 /// to the world (an airport gets its runways).
-pub fn base_create_unit<H: UcHost + ?Sized>(
+pub fn base_create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
     x: i64,
@@ -521,7 +521,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     unit
 }
 
-pub trait FarmHost: UcCreateRust {
+pub trait FarmHost: UcCreateRust + PlacementHost {
     fn block_takes(&mut self, player: u64, unit_type: i32, at: [i32; 2], size: i32) -> bool;
     fn farm_owner(&mut self, player: u64, class: u64) -> Option<u32>;
 }
@@ -632,7 +632,7 @@ impl super::rec::ClassUnit<'_> {
 }
 
 /// `CreateRemainsUnit(unit)`: the class's remains unit for the dead unit's player at a free spot near where it died.
-pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn create_remains_unit<H: PlacementHost + UcRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let Some(RemainsSite { class: remains, transform: mut t, tile, size, human }) = h.remains_site(class, unit) else {
         return;
     };
@@ -792,7 +792,7 @@ impl super::step::UnitStep<'_> {
 
 /// `LaunchShot(unit, target, location, cargo)`: a projectile (or the carried cargo) launched from the unit's weapon
 /// tag point toward the target or ground point (the launch, its tile and the special attack's choices ee_combat's).
-pub fn launch_shot<H: UcCreateRust + ?Sized>(
+pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
@@ -859,7 +859,13 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
 
 /// `LaunchFromTurret(unit, target, location)`: the class's projectile fired from the unit's turret weapon point
 /// (ee_combat's launch_from_turret); without a turret part, a plain `LaunchShot`.
-pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64, location: [f32; 3]) {
+pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    target: u64,
+    location: [f32; 3],
+) {
     let mut input = EeCombatLaunchIn::default();
     let index = h.weapon_tag(unit);
     let Some((part, trace)) = h.turret_part(unit) else {
@@ -883,7 +889,7 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
 
 /// `UnitDied(unit)`: the death class spawned, the death effect and sound (not for ICBMs), the dying animation (not
 /// for walls); the unit uncommandable, its path dropped.
-pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.place_death_class(class, unit);
     if h.unit_type_id(unit) != UNIT_TYPE_CP_ICBM {
         let (provider, profile) = h.attachment_profile(class);
@@ -905,7 +911,7 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.drop_unit_path(unit);
 }
 
-pub trait EscapeHost: UcHost {
+pub trait EscapeHost: PlacementHost {
     fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]>;
 }
 

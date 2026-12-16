@@ -118,7 +118,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::NewAttackUnit => crate::gamecpp::gameops_direct::new_attack_unit(p, &[a[0], 0, 0], &[]),
         O::NewAttackGround => crate::gamecpp::gameops_direct::new_attack_ground(0, &[f.as_ptr() as i64, 0], &[]),
         O::ClassCreateUnit => ee_sim::units::uck_dispatch::game::create_unit(
-            Some(crate::sim_world::cell()),
+            crate::sim_world::cell(),
             p as u64,
             a[3] as u64,
             [a[0] as i32, a[1] as i32],

@@ -703,9 +703,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn create_remains_unit(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
+        let class = owner.inspect(|world| crate::units::rec::unit_class_handle_in(world, unit));
         crate::units::uc_create::create_remains_unit(
             &mut crate::units::uc_body::game::Game::for_owner(owner),
-            owner.inspect(|world| crate::units::rec::unit_class_handle_in(world, unit)),
+            class,
             unit,
         );
     }

@@ -181,7 +181,7 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_PLANT_CREATE => {
             let player = crate::gamecpp::player_id(g_player(0));
             let class = class_at(i(0) as usize) as u64;
-            ee_sim::units::uck_dispatch::game::create_unit(Some(cell), class, 0, [l(1), l(2)], player as i32, false);
+            ee_sim::units::uck_dispatch::game::create_unit(cell, class, 0, [l(1), l(2)], player as i32, false);
             0
         }
         EE_SCREENS_SEAX_PAUSE_POST => {
@@ -223,8 +223,7 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_CREATE_AT_WORLD => {
             let mat = g_rts().mTransformation.m;
-            ee_sim::units::uck_dispatch::game::create_unit_at(Some(cell), p as u64, 0, Some(mat), i(0) as i64, 0)
-                as isize
+            ee_sim::units::uck_dispatch::game::create_unit_at(cell, p as u64, 0, Some(mat), i(0) as i64, 0) as isize
         }
         EE_SCREENS_SEAX_UNIT_CLOAKABLE | EE_SCREENS_SEAX_UNIT_CLOAKED => {
             let change = if op == EE_SCREENS_SEAX_UNIT_CLOAKED {
@@ -354,7 +353,7 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_CREATE_AT => {
             let mat = t.map(|transform| transform.m);
-            ee_sim::units::uck_dispatch::game::create_unit_at(Some(cell), p as u64, 0, mat, i(0) as i64, 0) as isize
+            ee_sim::units::uck_dispatch::game::create_unit_at(cell, p as u64, 0, mat, i(0) as i64, 0) as isize
         }
         EE_SCREENS_SEAX_PLAYERS_CLEAR => {
             SEAX_RMAP.lock().unwrap().0.clear();

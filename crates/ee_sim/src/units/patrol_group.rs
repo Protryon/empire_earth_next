@@ -775,32 +775,39 @@ impl PlayerMutation for InsertPoint {
 
 #[cfg(not(test))]
 #[derive(Default)]
-struct Ffi {
+struct Ffi<'a> {
+    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
     file: u64,
     edit: Option<RouteEdit>,
 }
 
 #[cfg(not(test))]
-impl Ffi {
+impl Ffi<'_> {
     fn file(&self) -> ee_base::fs::cppfile::CppFile {
         ee_base::fs::cppfile::CppFile(self.file as usize as *mut std::ffi::c_void)
     }
 }
 
 #[cfg(not(test))]
-impl PatrolGroupHost for Ffi {
+impl PatrolGroupHost for Ffi<'_> {
     fn points(&mut self, _: u64) -> Vec<u64> {
         self.edit.as_ref().expect("town edit").points.clone()
     }
     fn set_points(&mut self, group: u64, points: &[u64]) {
-        set_group_points(group, points);
+        match self.owner {
+            Some(owner) => owner.update(|w| SetPoints { group, points: Some(points), close: false }.apply_in(w)),
+            None => set_group_points(group, points),
+        }
         if let Some(edit) = &mut self.edit {
             edit.points.clear();
             edit.points.extend_from_slice(points);
         }
     }
     fn insert_created(&mut self, group: u64, (unit, after): (u64, u64)) {
-        self.edit = InsertPoint { group, after, unit, editing: self.edit.is_some() }.apply();
+        self.edit = self
+            .owner
+            .expect("new patrol point")
+            .update(|w| InsertPoint { group, after, unit, editing: self.edit.is_some() }.apply_in(w));
     }
     fn take_points(&mut self, group: u64) -> Vec<u64> {
         TakePoints(group).apply()
@@ -809,13 +816,15 @@ impl PatrolGroupHost for Ffi {
         owner.update(|world| RemovePoint { group, unit }.apply_in(world))
     }
     fn close_route(&mut self, group: u64, points: &[u64]) {
-        SetPoints { group, points: Some(points), close: true }.apply();
+        self.owner
+            .expect("town patrol edit")
+            .update(|w| SetPoints { group, points: Some(points), close: true }.apply_in(w));
     }
     fn fields(&mut self, _: u64) -> GroupFields {
         self.edit.as_ref().expect("town edit").fields
     }
     fn make_loop(&mut self, group: u64) {
-        SetPoints { group, points: None, close: true }.apply();
+        self.owner.expect("new patrol point").update(|w| SetPoints { group, points: None, close: true }.apply_in(w));
     }
     fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
         LoadFields { group, fields, floor: next_id_floor }.apply();
@@ -831,31 +840,35 @@ impl PatrolGroupHost for Ffi {
     }
     fn tile_at(&mut self, x: f32, y: f32, probe: u64) -> (f32, bool) {
         // the map's tile at ((long)x, (long)y): its height; whether it `HasUnit(probe)` (AddPoint's first point)
-        crate::units::rec::MapSource::Active(0)
-            .read(|_, m| {
-                m.tile(x as i32 as i64, y as i32 as i64)
-                    .map_or((0.0, false), |tile| (tile.height(), probe != 0 && tile.has_unit(probe)))
-            })
-            .unwrap_or((0.0, false))
+        self.owner.expect("patrol point placement requires a session").inspect(|w| {
+            w.map()
+                .and_then(|m| m.tile(x as i32 as i64, y as i32 as i64))
+                .map_or((0., false), |tile| (tile.height(), probe != 0 && tile.has_unit(probe)))
+        })
     }
     fn create_point(&mut self, group: u64, x: f32, y: f32, player: u32) -> u64 {
         // a path point of the player's at the point (`CreateUnit`), its complex unit, its group set
         // `CreateUnit` of `gUnitClassTable[kUnitTypePathPoint]` at ((long)x, (long)y) for the player
+        let owner = self.owner.expect("patrol point placement requires a session");
         let tile = [x as i32, y as i32];
         let created = crate::units::uck_dispatch::game::create_from_slot(
-            None,
+            owner,
             crate::ids::ClassId::new(UNIT_TYPE_PATH_POINT),
             tile,
             player as i32,
         )
-        .unwrap_or_else(|| crate::units::uck_dispatch::game::create_unit(None, 0, 0, tile, player as i32, false))
+        .unwrap_or_else(|| crate::units::uck_dispatch::game::create_unit(owner, 0, 0, tile, player as i32, false))
             as u64;
-        let unit = crate::units::rec::complex_handle(created);
+        let unit = owner.inspect(|w| crate::units::rec::complex_handle_in(w, created));
         self.set_patrol_group(unit, group);
         unit
     }
     fn set_patrol_group(&mut self, unit: u64, group: u64) {
-        crate::units::cu_world::set_patrol_group(&mut crate::units::cu_body::game::Game::default(), unit, group);
+        crate::units::cu_world::set_patrol_group(
+            &mut crate::units::cu_body::game::Game { owner: self.owner },
+            unit,
+            group,
+        );
     }
     fn patrol_group_of(&mut self, unit: u64) -> u64 {
         with_unit_or(unit, |u| u.complex.mPatrolGroup.map_or(0, PatrolGroupId::to_raw))
@@ -863,7 +876,7 @@ impl PatrolGroupHost for Ffi {
     fn kill_unit(&mut self, unit: u64, kill: bool) {
         if kill {
             // SAFETY: a live unit's `Kill(true)`
-            crate::units::unit_calls::game::kill(unit, true, false, false);
+            crate::units::unit_calls::game::kill_for(self.owner, unit, true, false, false);
         }
         crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(unit), unit, false);
     }
@@ -900,7 +913,12 @@ impl PatrolGroupHost for Ffi {
 
 /// `SetPatrolPoints`'s tiles for the group of player `player`.
 #[cfg(not(test))]
-pub(crate) fn game_set_points(group: u64, pairs: &[(i64, i64)], player: u64) {
+pub(crate) fn game_set_points(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    group: u64,
+    pairs: &[(i64, i64)],
+    player: u64,
+) {
     use super::player::PlayerQuery;
     struct TownRoute(u64);
     impl PlayerQuery for TownRoute {
@@ -915,8 +933,8 @@ pub(crate) fn game_set_points(group: u64, pairs: &[(i64, i64)], player: u64) {
             (id, route)
         }
     }
-    let (id, route) = TownRoute(group).query(player);
-    set_points(group, pairs, id, &mut Ffi { file: 0, edit: Some(route) });
+    let (id, route) = owner.inspect(|world| TownRoute(group).query_in(world, player));
+    set_points(group, pairs, id, &mut Ffi { owner: Some(owner), file: 0, edit: Some(route) });
 }
 
 /// `Dereference()` (the last one detaches and kills the points and frees the group)
@@ -952,10 +970,9 @@ impl super::player_native::PlayerMutation for TownPatrol {
 
 /// `AddPoint(point, player)`
 #[cfg(not(test))]
-pub fn game_add_point(group: u64, x: f32, y: f32, player: u32) {
-    use super::group_obj::GroupHost;
+pub fn game_add_point(owner: &dyn crate::world::game_hooks::GameWorld, group: u64, x: f32, y: f32, player: u32) {
     // Read both endpoints with the active tile before creating a point.
-    let (last, height, close) = super::group_host::GameGroups.inspect(|world, _| {
+    let (last, height, close) = owner.inspect(|world| {
         let groups = world.patrol_groups();
         let first = groups.get_raw(group).and_then(|r| r.points.first().copied()).unwrap_or(0);
         let tile = crate::units::rec::MapSource::Active(0)
@@ -967,7 +984,7 @@ pub fn game_add_point(group: u64, x: f32, y: f32, player: u32) {
             first != 0 && tile.is_some_and(|t| t.has_unit(first)),
         )
     });
-    let mut host = Ffi::default();
+    let mut host = Ffi { owner: Some(owner), ..Default::default() };
     if close {
         host.make_loop(group);
     } else {
@@ -977,8 +994,15 @@ pub fn game_add_point(group: u64, x: f32, y: f32, player: u32) {
 
 /// `InsertPatrolPointAt(point, player, after)`
 #[cfg(not(test))]
-pub fn game_insert_at(group: u64, x: f32, y: f32, player: u32, after: u64) {
-    insert_point_at(group, x, y, player, after, &mut Ffi::default());
+pub fn game_insert_at(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    group: u64,
+    x: f32,
+    y: f32,
+    player: u32,
+    after: u64,
+) {
+    insert_point_at(group, x, y, player, after, &mut Ffi { owner: Some(owner), ..Default::default() });
 }
 
 /// `GetLast()` (0: none)
@@ -996,13 +1020,13 @@ pub fn game_remove(owner: &dyn crate::world::game_hooks::GameWorld, group: u64, 
 /// `Load(major, minor, file)`: the first read error
 #[cfg(not(test))]
 pub fn game_load(major: u32, minor: u32, file: u64) -> (u64, i32) {
-    RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { file, edit: None }).apply()
+    RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { owner: None, file, edit: None }).apply()
 }
 
 /// `Save(major, minor, file)`: the first write error
 #[cfg(not(test))]
 pub fn game_save(record: PatrolSave, major: u32, minor: u32, file: u64) -> i32 {
-    save(record, major, minor, &mut Ffi { file, edit: None })
+    save(record, major, minor, &mut Ffi { owner: None, file, edit: None })
 }
 
 /// `RepairPointers()`: 3 at the first id with no unit

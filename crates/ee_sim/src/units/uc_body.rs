@@ -685,13 +685,6 @@ pub trait UcHost {
         })
         .unwrap_or(false)
     }
-    /// Apply the transformation and let the movement code repair an off-map position.
-    fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4]) {
-        #[cfg(not(test))]
-        crate::units::uu_body::game::update_tile(self.session_owner(), unit, matrix);
-        #[cfg(test)]
-        panic!("unexpected placement for {unit}: {matrix:?}");
-    }
 
     #[cfg(not(test))]
     fn advance_orbitals(&mut self, unit: u64);
@@ -775,12 +768,6 @@ pub trait UcHost {
         crate::units::uc_anim::animation_model(unit, crate::units::uc_anim::FrameSet::Attack, &mut frames);
         frames
     }
-    fn fire_shot(&mut self, class: u64, unit: u64) {
-        #[cfg(not(test))]
-        crate::units::ucn_noted::ee_units_ucn_fire_shot(self.session_owner(), class, unit);
-        #[cfg(test)]
-        panic!("unexpected shot for class {class} unit {unit}")
-    }
 
     fn unit_is_wall(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsWall).unwrap_or_default()
@@ -827,20 +814,7 @@ pub trait UcHost {
             panic!("unexpected farm_type {player:?}")
         }
     }
-    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
-        #[cfg(not(test))]
-        {
-            let to = (i64::from(xy[0]), i64::from(xy[1]));
-            match self.session_owner() {
-                Some(owner) => crate::units::eu_body::game::move_to_in(owner, unit, to, true),
-                None => crate::units::eu_body::game::move_to(unit, to, true),
-            }
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected move_unit_to {unit:?} {xy:?}")
-        }
-    }
+
     fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
         #[cfg(not(test))]
         {
@@ -995,18 +969,7 @@ pub trait UcHost {
         (crate::units::unit_queries::UnitQueries { class, unit })
             .inspect_target_for_owner(self.session_owner(), |target| target.dispatch()?.remains())
     }
-    fn place_death_class(&mut self, class: u64, unit: u64) {
-        #[cfg(not(test))]
-        {
-            if let Some((death, owner, tile)) = (crate::units::unit_queries::UnitQueries { class, unit })
-                .inspect_target_for_owner(self.session_owner(), |target| target.dispatch()?.immediate())
-            {
-                crate::units::uck_dispatch::game::create_unit(self.session_owner(), death, 0, tile, owner, false);
-            }
-        }
-        #[cfg(test)]
-        panic!("unexpected death class {class} {unit}")
-    }
+
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
         #[cfg(not(test))]
         {
@@ -1038,92 +1001,14 @@ pub trait UcHost {
     fn is_land_building(&mut self, class: u64) -> bool {
         crate::units::cls_dispatch::class_is_land_building(class)
     }
-    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64 {
-        #[cfg(not(test))]
-        {
-            crate::units::uck_dispatch::game::create_unit_at(
-                self.session_owner(),
-                class,
-                creator.unwrap_or_default(),
-                Some(m),
-                i64::from(player),
-                0,
-            ) as u64
-        }
-        #[cfg(test)]
-        panic!("unexpected placement {class} {creator:?} {m:?} {player}")
-    }
-    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
-        #[cfg(not(test))]
-        {
-            crate::units::uck_dispatch::game::create_unit(
-                self.session_owner(),
-                class,
-                creator.unwrap_or_default(),
-                tile,
-                player,
-                false,
-            ) as u64
-        }
-        #[cfg(test)]
-        panic!("unexpected tile placement {class} {creator:?} {tile:?} {player}")
-    }
-    fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
-        #[cfg(not(test))]
-        let owner = self.session_owner().expect("unit allocation requires a placement session");
-        #[cfg(not(test))]
-        match placement {
-            crate::units::uc_create::Placement::Tile(tile) => {
-                crate::units::eu_more::game::create_unit(owner, class, tile, player)
-            }
-            crate::units::uc_create::Placement::Complex { matrix, queues } => {
-                crate::units::u12a_small::game::cu_create_init(owner, class, &matrix, player, queues)
-            }
-        }
-        #[cfg(test)]
-        panic!("unexpected allocation {class} {player} {placement:?}")
-    }
-    #[cfg(not(test))]
-    fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent);
-    #[cfg(test)]
-    fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
-        panic!("unexpected creation event {class} {event:?}");
-    }
-    fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld {
-        use super::player::PlayerQuery;
-        #[cfg(not(test))]
-        if let Some(owner) = self.session_owner() {
-            return owner.inspect(|w| PlacementForClass(class).query_in(w, super::player_units::Roster::Slot(slot)));
-        }
-        PlacementForClass(class).query(super::player_units::Roster::Slot(slot))
-    }
+
     fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
         #[cfg(test)]
         panic!("unexpected map projection {map} {point:?}");
         #[cfg(not(test))]
         crate::terrain::ground::project(map, point)
     }
-    fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32) {
-        #[cfg(not(test))]
-        {
-            let owner = self.session_owner().expect("terrain levelling requires a placement session");
-            let mesh = if map == 0 {
-                owner.inspect(|w| crate::units::rec::MapSource::Published.select(w).map_or(0, |m| m.as_handle()))
-            } else {
-                map
-            };
-            crate::units::cls_level_host::ee_units_lv_level_ground(
-                owner,
-                class,
-                mesh,
-                xy[0] as u32 as u64,
-                xy[1] as u32 as u64,
-                height,
-            );
-        }
-        #[cfg(test)]
-        panic!("unexpected leveling {class} {map} {xy:?} {height}")
-    }
+
     /// The forced move used to redirect produced and released units.
     fn new_location(&mut self, [x, y, z]: [f32; 3]) -> u64 {
         crate::units::goal_calls::ee_units_goal_new_location(false, x, y, z, true, false, 0., false, 0)
@@ -1171,6 +1056,9 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
     /// Resolve the table row and its construction inputs in one read, before any creation callback.
+    #[cfg(not(test))]
+    fn class_by_type(&mut self, unit_type: u32) -> (u64, crate::units::uc_create::ClassProfile);
+    #[cfg(test)]
     fn class_by_type(&mut self, unit_type: u32) -> (u64, crate::units::uc_create::ClassProfile) {
         let profile = super::rec::ClassRef::at(unit_type as usize)
             .and_then(super::uc_create::ClassProfile::read)
@@ -1639,11 +1527,10 @@ pub trait UcHost {
         panic!("unexpected attachment {effect} on {unit} (keep={keep}, provider={provider:?})");
     }
 
+    #[cfg(not(test))]
+    fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile;
+    #[cfg(test)]
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
-        #[cfg(not(test))]
-        if let Some(owner) = self.session_owner() {
-            return crate::units::uc_create::ClassProfile::read_for(owner, class).unwrap_or_default();
-        }
         crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()
     }
 
@@ -1702,8 +1589,31 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     }
 }
 
+/// Allocating and publishing units must target the same session throughout placement.
+pub trait TileSpawn: UcHost {
+    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64;
+}
+pub trait PlacementHost: TileSpawn {
+    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64;
+    fn place_death_class(&mut self, class: u64, unit: u64);
+    #[cfg(not(test))]
+    fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
+    fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent);
+    fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64;
+    fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld;
+    fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32);
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]);
+    /// Apply the transformation and let the movement code repair an off-map position.
+    fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4]);
+}
 /// Class updates borrow the same session for physics, effects and camouflage.
 pub trait TickHost: UcHost {
+    #[cfg(not(test))]
+    fn fire_shot(&mut self, class: u64, unit: u64);
+    #[cfg(test)]
+    fn fire_shot(&mut self, class: u64, unit: u64) {
+        panic!("unexpected shot for class {class} unit {unit}")
+    }
     fn step_physics(&mut self, class: u64, unit: u64);
     fn advance_camouflage(&mut self, class: u64, unit: u64);
     fn advance_effects(&mut self, class: u64, unit: u64);
@@ -1815,7 +1725,7 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `CreateDeathUnit(unit)`: the class's death unit spawned on the unit's (or its container's) tile, launched at
 /// that point (a ground attack from there, owned by the dying unit), with the muzzle flash.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // the original's `!(z > 0)`: a NaN height is raised too
-pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn create_death_unit<H: TileSpawn + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let Some(DeathSpawn { class: spawn, owner, position: mut point, tile }) = h.death_spawn(class, unit) else {
         return;
     };
@@ -1867,7 +1777,90 @@ pub(crate) mod game {
         }
     }
 
+    impl TileSpawn for SessionGame<'_> {
+        fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
+            crate::units::uck_dispatch::game::create_unit(
+                self.records.owner,
+                class,
+                creator.unwrap_or_default(),
+                tile,
+                player,
+                false,
+            ) as u64
+        }
+    }
+    impl PlacementHost for SessionGame<'_> {
+        fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64 {
+            crate::units::uck_dispatch::game::create_unit_at(
+                self.records.owner,
+                class,
+                creator.unwrap_or_default(),
+                Some(m),
+                i64::from(player),
+                0,
+            ) as u64
+        }
+        fn place_death_class(&mut self, class: u64, unit: u64) {
+            if let Some((death, owner, tile)) = (crate::units::unit_queries::UnitQueries { class, unit })
+                .inspect_target_for(self.records.owner, |target| target.dispatch()?.immediate())
+            {
+                crate::units::uck_dispatch::game::create_unit(self.records.owner, death, 0, tile, owner, false);
+            }
+        }
+        fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            self.records.owner
+        }
+        fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
+            event.apply(self, class);
+        }
+        fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
+            use crate::units::uc_create::Placement;
+            match placement {
+                Placement::Tile(tile) => {
+                    crate::units::eu_more::game::create_unit(self.placement_owner(), class, tile, player)
+                }
+                Placement::Complex { matrix, queues } => crate::units::u12a_small::game::cu_create_init(
+                    self.placement_owner(),
+                    class,
+                    &matrix,
+                    player,
+                    queues,
+                ),
+            }
+        }
+        fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld {
+            use crate::units::player::PlayerQuery;
+            self.placement_owner()
+                .inspect(|w| PlacementForClass(class).query_in(w, crate::units::player_units::Roster::Slot(slot)))
+        }
+        fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32) {
+            let owner = self.placement_owner();
+            let mesh = if map == 0 {
+                owner.inspect(|w| crate::units::rec::MapSource::Published.select(w).map_or(0, |m| m.as_handle()))
+            } else {
+                map
+            };
+            crate::units::cls_level_host::ee_units_lv_level_ground(
+                owner,
+                class,
+                mesh,
+                xy[0] as u32 as u64,
+                xy[1] as u32 as u64,
+                height,
+            );
+        }
+        fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
+            let to = (i64::from(xy[0]), i64::from(xy[1]));
+            crate::units::eu_body::game::move_to_in(self.placement_owner(), unit, to, true);
+        }
+        fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4]) {
+            crate::units::uu_body::game::update_tile(self.placement_owner(), unit, matrix);
+        }
+    }
     impl TickHost for SessionGame<'_> {
+        fn fire_shot(&mut self, class: u64, unit: u64) {
+            crate::units::ucn_noted::ee_units_ucn_fire_shot(self.records.owner, class, unit);
+        }
         fn step_physics(&mut self, class: u64, unit: u64) {
             crate::units::pm::step_of_class_in(self.records.owner, class, unit);
         }
@@ -1895,6 +1888,22 @@ pub(crate) mod game {
     }
 
     impl<R: crate::units::eu_more::UnitRecords> UcHost for ClassGame<R> {
+        fn class_by_type(&mut self, unit_type: u32) -> (u64, crate::units::uc_create::ClassProfile) {
+            let profile = self
+                .records
+                .records(|w| {
+                    crate::units::uc_create::ClassProfile::in_world(
+                        w,
+                        crate::units::rec::ClassRef::at(unit_type as usize)?,
+                    )
+                })
+                .unwrap_or_default();
+            (profile.handle, profile)
+        }
+        fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
+            self.records.records(|w| crate::units::uc_create::ClassProfile::in_world(w, class)).unwrap_or_default()
+        }
+
         fn advance_orbitals(&mut self, unit: u64) {
             crate::units::uc_rest::update_orbitals(self, unit)
         }
@@ -1949,9 +1958,6 @@ pub(crate) mod game {
         }
         fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
             self.records.session_owner()
-        }
-        fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
-            event.apply(self, class);
         }
 
         fn world_position(&mut self, unit: u64) -> [f32; 3] {

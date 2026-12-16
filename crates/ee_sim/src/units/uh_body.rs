@@ -598,7 +598,7 @@ pub(crate) mod game {
         }
         fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64 {
             crate::units::uck_dispatch::game::create_unit_at(
-                Some(self.0),
+                self.0,
                 crate::units::rec::ClassRef::at(unit_type as usize).unwrap_or(crate::units::rec::ClassRef::Handle(0)),
                 0,
                 Some(transform),
@@ -611,7 +611,7 @@ pub(crate) mod game {
             self.0.update(|w| crate::units::patrol_group::NewLone(player).apply_in(w))
         }
         fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32) {
-            crate::units::patrol_group::game_add_point(group, x, y, player)
+            crate::units::patrol_group::game_add_point(self.0, group, x, y, player)
         }
         fn pg_dereference(&mut self, group: u64) {
             crate::units::patrol_group::game_dereference(group)

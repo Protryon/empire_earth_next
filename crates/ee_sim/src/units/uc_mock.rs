@@ -351,7 +351,41 @@ impl Mock {
     }
 }
 
+impl crate::units::uc_body::PlacementHost for Mock {
+    fn place_death_class(&mut self, class: u64, unit: u64) {
+        self.death_calls.push((class, unit));
+    }
+    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64 {
+        self.spawn_points.push((class, creator.unwrap_or_default(), m, player));
+        self.new_unit
+    }
+    fn allocate_unit(&mut self, class: u64, player: u64, placement: Placement) -> u64 {
+        self.allocations.push((class, player, placement));
+        self.new_unit
+    }
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
+        self.moves.push((unit, xy));
+    }
+    fn update_unit_tile(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.tile_updates.push((unit, self.edits.len(), [m[0][3], m[1][3], m[2][3]]));
+    }
+    fn level_ground(&mut self, _class: u64, _map: u64, _xy: [i32; 2], height: &mut f32) {
+        self.levels.push(*height);
+        if let Some(z) = self.leveled {
+            *height = z;
+        }
+    }
+    fn created(&mut self, _class: u64, event: CreationEvent) {
+        self.notices.push(event);
+    }
+    fn placement_world(&mut self, _: u64, _: usize) -> crate::units::uc_body::PlacementWorld {
+        Default::default()
+    }
+}
 impl crate::units::uc_body::TickHost for Mock {
+    fn fire_shot(&mut self, class: u64, unit: u64) {
+        self.fired_shots.push((class, unit));
+    }
     fn step_physics(&mut self, class: u64, unit: u64) {
         self.ticks.push(TickCall::Physics(class, unit));
     }
@@ -363,6 +397,12 @@ impl crate::units::uc_body::TickHost for Mock {
     }
 }
 
+impl crate::units::uc_body::TileSpawn for Mock {
+    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
+        self.spawn_tiles.push((class, creator.unwrap_or_default(), tile, player));
+        self.new_unit
+    }
+}
 impl UcHost for Mock {
     fn unit_is_wall(&mut self, _: u64) -> bool {
         self.wall
@@ -460,9 +500,6 @@ impl UcHost for Mock {
         self.foundation_reads.push(unit);
         false
     }
-    fn update_unit_tile(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
-        self.tile_updates.push((unit, self.edits.len(), [m[0][3], m[1][3], m[2][3]]));
-    }
 
     fn advance_orbitals(&mut self, unit: u64) {
         self.ticks.push(TickCall::Orbitals(unit));
@@ -483,9 +520,6 @@ impl UcHost for Mock {
         self.farm.unwrap_or_default()
     }
 
-    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
-        self.moves.push((unit, xy));
-    }
     fn projectile_class(&mut self, _: u64) -> u64 {
         self.projectile
     }
@@ -512,9 +546,7 @@ impl UcHost for Mock {
         self.animation_model(unit, &mut frames);
         frames
     }
-    fn fire_shot(&mut self, class: u64, unit: u64) {
-        self.fired_shots.push((class, unit));
-    }
+
     fn restore_health(&mut self, unit: u64) {
         self.restored.push(unit);
     }
@@ -647,9 +679,7 @@ impl UcHost for Mock {
             human: self.human_owner(unit),
         })
     }
-    fn place_death_class(&mut self, class: u64, unit: u64) {
-        self.death_calls.push((class, unit));
-    }
+
     fn death_sound(&mut self, _: u64) -> crate::units::audio::Cue {
         crate::units::audio::Cue::mock(self.death_audio)
     }
@@ -663,37 +693,16 @@ impl UcHost for Mock {
     fn is_land_building(&mut self, _: u64) -> bool {
         false
     }
-    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64 {
-        self.spawn_points.push((class, creator.unwrap_or_default(), m, player));
-        self.new_unit
-    }
-    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
-        self.spawn_tiles.push((class, creator.unwrap_or_default(), tile, player));
-        self.new_unit
-    }
-    fn allocate_unit(&mut self, class: u64, player: u64, placement: Placement) -> u64 {
-        self.allocations.push((class, player, placement));
-        self.new_unit
-    }
+
     fn attach_effect(&mut self, unit: u64, _: crate::world::effects::Provider, effect: u64, keep: bool) {
         self.notices.push(CreationEvent::Attach { unit, effect, keep });
     }
-    fn created(&mut self, _class: u64, event: CreationEvent) {
-        self.notices.push(event);
-    }
-    fn placement_world(&mut self, _: u64, _: usize) -> crate::units::uc_body::PlacementWorld {
-        Default::default()
-    }
+
     fn project_ground(&mut self, _map: u64, point: [f32; 3]) -> [f32; 3] {
         self.projections.push(point);
         self.projected.unwrap_or(point)
     }
-    fn level_ground(&mut self, _class: u64, _map: u64, _xy: [i32; 2], height: &mut f32) {
-        self.levels.push(*height);
-        if let Some(z) = self.leveled {
-            *height = z;
-        }
-    }
+
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
         self.position_reads.push((self.log.len(), unit));
         self.position

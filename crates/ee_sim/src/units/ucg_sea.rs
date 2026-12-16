@@ -29,10 +29,13 @@ const SEA_ANIMAL_MINIMUM_DEPTH: f32 = -0.6;
 const SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR: f32 = 0.81;
 
 /// The unit utilities' Rust these bodies call (as the C++ called it).
+pub trait SeaPlacement: SeabedHost + crate::units::uc_body::PlacementHost {
+    fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64;
+}
 pub trait UcgSeaRust {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
     fn place(&mut self, unit: u64, at: [f32; 3]);
-    fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64;
+
     fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>);
     fn random(&mut self, random: &ee_base::random::RandomStream) -> f32 {
         random.generate()
@@ -111,7 +114,7 @@ impl Projection {
 }
 
 /// `NavalCitizenCreateUnit(x, y, player, foundation, creator)`: the unit at tile (`x`, `y`) on the water plane.
-pub fn naval_citizen_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
+pub fn naval_citizen_create_unit<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: u64,
     x: i32,
@@ -128,7 +131,7 @@ pub fn naval_citizen_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
 }
 
 /// `NavalPriestCreateUnitAt(t, player, foundation, creator)`: the unit at `t` on the water plane.
-pub fn naval_priest_create_unit_at<H: UcHost + UcgSeaRust + ?Sized>(
+pub fn naval_priest_create_unit_at<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: u64,
     t: &[[f32; 4]; 4],
@@ -168,7 +171,7 @@ fn to_seabed<H: UcHost + SeabedHost + ?Sized>(h: &mut H, unit: u64, mut position
 
 /// `SubmergedNavalCreateUnitAt(t, player, foundation, creator)`: the unit at the grounded point of `t`, then on the
 /// seabed.
-pub fn submerged_create_unit_at<H: UcHost + SeabedHost + ?Sized>(
+pub fn submerged_create_unit_at<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: u64,
     t: &[[f32; 4]; 4],
@@ -190,7 +193,7 @@ pub fn submerged_create_unit_at<H: UcHost + SeabedHost + ?Sized>(
 /// `SubmergedNavalCreateUnit(x, y, player, foundation, creator)`: the unit at tile (`x`, `y`)'s grounded height,
 /// yaw pi, then on the seabed.
 #[allow(clippy::too_many_arguments)]
-pub fn submerged_create_unit<H: UcHost + SeabedHost + ?Sized>(
+pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: u64,
     mut position: [f32; 3],
@@ -299,6 +302,11 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::uc_body::game::Game;
+    impl SeaPlacement for crate::units::uc_body::game::SessionGame<'_> {
+        fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
+            crate::units::uc_create::base_create_unit_at(self, class, t.m, i64::from(player), foundation, creator)
+        }
+    }
     impl<R: crate::units::eu_more::UnitRecords> UcgSeaRust for crate::units::uc_body::game::ClassGame<R> {
         fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
             crate::terrain::ground::mesh_z(x, y)
@@ -306,9 +314,7 @@ pub(crate) mod game {
         fn place(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
             crate::units::u12a_small::game::cu_set_location(unit, x, y, z, true);
         }
-        fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
-            crate::units::uc_create::base_create_unit_at(self, class, t.m, i64::from(player), foundation, creator)
-        }
+
         fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
             let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
             query.inspect_target_for_owner(self.session_owner(), |target| {

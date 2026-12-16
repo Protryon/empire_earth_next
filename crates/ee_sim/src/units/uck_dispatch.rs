@@ -372,7 +372,7 @@ pub mod game {
     /// Resolve the placement and class in one session, then release the lookup before
     /// creation can re-enter the table. A missing slot can be reported to the caller.
     fn create_resolved(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         class: crate::units::rec::ClassRef,
         creator: u64,
         site: Site,
@@ -381,7 +381,7 @@ pub mod game {
     ) -> Option<i64> {
         use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
         use ee_base::math::types::GeTransformation;
-        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+
         let (class, kind) = match class {
             crate::units::rec::ClassRef::Handle(h) => (h, creation(kinds_in(owner, h))),
             crate::units::rec::ClassRef::Slot(_) => {
@@ -449,7 +449,7 @@ pub mod game {
     }
 
     pub(crate) fn create_from_slot(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         id: crate::ids::ClassId,
         tile: [i32; 2],
         player: i32,
@@ -458,7 +458,7 @@ pub mod game {
     }
 
     pub fn create_unit(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         class: u64,
         creator: u64,
         tile: [i32; 2],
@@ -470,7 +470,7 @@ pub mod game {
     }
 
     pub fn create_unit_at(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         class: impl Into<crate::units::rec::ClassRef>,
         creator: u64,
         mat: Option<[[f32; 4]; 4]>,

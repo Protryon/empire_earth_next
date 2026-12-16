@@ -321,7 +321,13 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
 
 /// `FireOnAttackFrame(unit, steps, frame)`: a shot fired when an attacking unit's animation steps across one of its
 /// attack set's sound frames.
-pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, steps: u32, frame: u32) {
+pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    steps: u32,
+    frame: u32,
+) {
     let frames = h.attack_animation(unit);
     let index = frames.state;
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);

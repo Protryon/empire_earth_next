@@ -262,8 +262,8 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
             // A point can dispatch unit logic. Resolve the goal's group again
             // before adding each point and before registering the patrol.
             let patrol = || crate::units::patrol::group(state.mGroupGoal);
-            game_add_point(patrol(), tx as f32, ty as f32, player);
-            game_add_point(patrol(), x, y, player);
+            game_add_point(self.scene.owner(), patrol(), tx as f32, ty as f32, player);
+            game_add_point(self.scene.owner(), patrol(), x, y, player);
             let group = patrol();
             player_op(
                 crate::units::player_units::Roster::OwnerOf(

@@ -99,10 +99,9 @@ pub(super) fn damage_inputs(
     i.trample_threshold = rules.trample_threshold;
 }
 
-pub(super) fn notify_damage(owner: Option<&dyn GameWorld>, victim: u64) {
-    let roll = inspect_or_global(owner, |world| {
-        crate::units::cls_status::DamageRoll::prepare(world, world.units().get_by_handle(victim)?)
-    });
+pub(super) fn notify_damage(owner: &dyn GameWorld, victim: u64) {
+    let roll = owner
+        .inspect(|world| crate::units::cls_status::DamageRoll::prepare(world, world.units().get_by_handle(victim)?));
     if let Some(roll) = roll {
         roll.apply_for(owner);
     }

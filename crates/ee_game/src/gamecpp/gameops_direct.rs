@@ -1299,7 +1299,7 @@ mod imp {
     pub(crate) fn uc_create_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_sim::units::uck_dispatch::game::create_unit(
-            Some(crate::sim_world::cell()),
+            crate::sim_world::cell(),
             p as u64,
             a[4] as u64,
             [l(a[0]), l(a[1])],

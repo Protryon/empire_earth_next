@@ -112,7 +112,7 @@ pub trait WorldHost: QueryHost {
         {
             crate::units::ucs_shots::launch_stored(
                 &mut crate::units::uc_body::game::Game::for_owner(
-                    self.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
+                    self.world_owner().expect("stored missile requires the firing session"),
                 ),
                 self.combat_class(),
                 unit,
@@ -179,7 +179,9 @@ pub trait WorldHost: QueryHost {
     fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool) {
         #[cfg(not(test))]
         {
-            let game = &mut crate::units::uc_body::game::Game::default();
+            let game = &mut crate::units::uc_body::game::Game::for_owner(
+                self.world_owner().expect("projectile requires the firing session"),
+            );
             if turret {
                 crate::units::uc_create::launch_from_turret(game, self.combat_class(), unit, target, point);
             } else {
@@ -597,7 +599,10 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let _ = (source, amount);
-            crate::combat::cg_context::notify_damage(self.world_owner(), victim)
+            crate::combat::cg_context::notify_damage(
+                self.world_owner().expect("damage requires the firing session"),
+                victim,
+            )
         }
         #[cfg(test)]
         {
