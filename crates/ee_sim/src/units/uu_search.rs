@@ -117,22 +117,34 @@ pub enum TargetMode {
     Retarget,
 }
 
+/// Unit links, classes and capture IDs read together between combat calls.
+/// The view cannot invoke a reachability, visibility or retarget callback.
+pub trait SearchData {
+    fn complex(&mut self, unit: u64) -> u64;
+    fn id(&mut self, unit: u64) -> i32;
+    fn class(&mut self, unit: u64) -> u64;
+    fn priest(&mut self, class: u64) -> bool;
+    fn can_attack_class(&mut self, unit: u64, class: u64) -> bool;
+    fn has_ignored(&mut self, unit: u64) -> bool;
+
+    fn attackable(&mut self, unit: u64, target: u64) -> bool {
+        let class = self.class(target);
+        self.can_attack_class(unit, class)
+    }
+}
+
 pub trait SrHost {
+    type Data<'w>: SearchData;
+    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Data<'_>) -> R) -> R;
     #[cfg(not(test))]
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn stats(&mut self, unit: u64) -> EeCombatSearchIn;
     fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate;
     fn neighbors(&mut self, unit: u64) -> [u64; 2];
     fn dummy_head(&mut self, unit: u64) -> bool;
-    fn complex(&mut self, unit: u64) -> u64;
-    fn id(&mut self, unit: u64) -> i32;
-    fn class(&mut self, unit: u64) -> u64;
     fn attacked_by(&mut self, unit: u64, t: u64) -> bool;
     fn visible_target(&mut self, unit: u64, t: u64, mode: TargetMode) -> bool;
-    fn priest(&mut self, class: u64) -> bool;
     fn can_convert(&mut self, unit: u64, t: u64) -> bool;
-    fn can_attack_class(&mut self, unit: u64, class: u64) -> bool;
-    fn has_ignored(&mut self, unit: u64) -> bool;
     fn ignored(&mut self, unit: u64, t: u64, check_location: bool) -> bool;
     fn ignore(&mut self, unit: u64, t: u64);
     fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool;
@@ -173,7 +185,7 @@ impl<H: SrHost + ?Sized> Search<'_, H> {
         if self.kind == Kind::Regions {
             handle
         } else {
-            self.h.complex(handle)
+            self.h.read(|data| data.complex(handle))
         }
     }
 }
@@ -205,8 +217,10 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
     }
     fn priest(&mut self, t: u64) -> bool {
         // Region scoring tests the candidate. List scoring tests the searching unit.
-        let class = self.h.class(if self.kind == Kind::Regions { t } else { self.unit });
-        self.h.priest(class)
+        self.h.read(|data| {
+            let class = data.class(if self.kind == Kind::Regions { t } else { self.unit });
+            data.priest(class)
+        })
     }
     fn can_priest_convert(&mut self, t: u64) -> bool {
         let target = self.complex(t);
@@ -214,15 +228,22 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
     }
     fn can_attack_class(&mut self, t: u64) -> bool {
         // List scoring still asks for the class of a missing complex unit.
-        let target = self.complex(t);
-        let class = self.h.class(target);
-        self.h.can_attack_class(self.unit, class)
+        self.h.read(|data| {
+            let target = if self.kind == Kind::Regions { t } else { data.complex(t) };
+            data.attackable(self.unit, target)
+        })
     }
     fn ignored(&mut self, t: u64) -> bool {
-        if !self.h.has_ignored(self.unit) {
-            return false;
-        }
-        let target = self.complex(t);
+        let target = self.h.read(|data| {
+            if !data.has_ignored(self.unit) {
+                return 0;
+            }
+            if self.kind == Kind::Regions {
+                t
+            } else {
+                data.complex(t)
+            }
+        });
         target != 0 && self.h.ignored(self.unit, target, true)
     }
     fn attacks_unit(&mut self, t: u64) -> bool {
@@ -255,7 +276,7 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
             let mut tile: [i32; 2] = [0, 0];
             return self.h.reachable(self.unit, unit, &mut tile);
         }
-        let x = self.h.complex(unit);
+        let x = self.complex(unit);
         self.h.reachable(self.unit, x, &mut self.tile)
     }
     fn ignore(&mut self, unit: u64) {
@@ -273,8 +294,10 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         if self.record.is_none() {
             return;
         }
-        let of = if self.kind == Kind::Pursuer { self.h.complex(unit) } else { unit };
-        let id = self.h.id(of);
+        let id = self.h.read(|data| {
+            let of = if self.kind == Kind::Pursuer { data.complex(unit) } else { unit };
+            data.id(of)
+        });
         self.trace.push(id);
         self.trace.push(code);
         if self.kind != Kind::Pursuer {
@@ -293,7 +316,7 @@ fn search<H: SrHost + ?Sized>(h: &mut H, kind: Kind, unit: u64) -> Search<'_, H>
 }
 
 /// a unit's id in the CB** records (-1: none)
-fn capture_id<H: SrHost + ?Sized>(h: &mut H, unit: u64) -> i32 {
+fn capture_id<H: SearchData + ?Sized>(h: &mut H, unit: u64) -> i32 {
     if unit == 0 {
         -1
     } else {
@@ -337,7 +360,8 @@ pub fn search_target<H: SrHost + ?Sized>(
     let out = walk(&i, regions, &mut s);
     let trace = std::mem::take(&mut s.trace);
     if let Some(mut r) = s.record {
-        r.i32(capture_id(h, unit));
+        let (source, best) = h.read(|data| (capture_id(data, unit), capture_id(data, out.best)));
+        r.i32(source);
         r.i32(x);
         r.i32(y);
         r.f32(scale);
@@ -348,7 +372,7 @@ pub fn search_target<H: SrHost + ?Sized>(
         r.i32(i.tick_random);
         r.i32((trace.len() / 3) as i32);
         trace.iter().for_each(|&v| r.i32(v));
-        r.i32(capture_id(h, out.best));
+        r.i32(best);
         r.i32(out.score);
         r.i32(out.done);
         h.commit(&r);
@@ -371,14 +395,15 @@ pub fn search_along_list<H: SrHost + ?Sized>(
     let out = walk(&i, None, &mut s);
     let trace = std::mem::take(&mut s.trace);
     if let Some(mut r) = s.record {
-        r.i32(capture_id(h, unit));
+        let (source, best) = h.read(|data| (capture_id(data, unit), capture_id(data, out.best)));
+        r.i32(source);
         r.i32(x);
         r.i32(y);
         // the scaled range, as the C++ search's record had it (it wrote its inScale after `inScale = theRange * inScale`)
         r.f32(i.range * scale);
         r.i32((trace.len() / 3) as i32);
         trace.iter().for_each(|&v| r.i32(v));
-        r.i32(capture_id(h, out.best));
+        r.i32(best);
         r.i32(out.score);
         h.commit(&r);
     }
@@ -395,14 +420,20 @@ pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64, walk: &mut PursuerWa
     let pursuer = walk(unit, x, y, &mut s);
     let trace = std::mem::take(&mut s.trace);
     let record = s.record;
-    let result = if pursuer != 0 { h.complex(pursuer) } else { 0 };
-    if let Some(mut r) = record {
-        r.i32(capture_id(h, unit));
+    if pursuer == 0 && record.is_none() {
+        return 0;
+    }
+    let (result, capture) = h.read(|data| {
+        let result = if pursuer != 0 { data.complex(pursuer) } else { 0 };
+        (result, record.map(|r| (r, capture_id(data, unit), capture_id(data, result))))
+    });
+    if let Some((mut r, source, best)) = capture {
+        r.i32(source);
         r.i32(x);
         r.i32(y);
         r.i32((trace.len() / 2) as i32);
         trace.iter().for_each(|&v| r.i32(v));
-        r.i32(capture_id(h, result));
+        r.i32(best);
         h.commit(&r);
     }
     result
@@ -436,11 +467,10 @@ impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
         self.h.visible_target(self.unit, t, TargetMode::Retarget)
     }
     fn can_attack_class(&mut self, t: u64) -> bool {
-        let class = self.h.class(t);
-        self.h.can_attack_class(self.unit, class)
+        self.h.read(|data| data.attackable(self.unit, t))
     }
     fn ignored(&mut self, t: u64) -> bool {
-        self.h.has_ignored(self.unit) && self.h.ignored(self.unit, t, self.ignore_argument != 0)
+        self.h.read(|data| data.has_ignored(self.unit)) && self.h.ignored(self.unit, t, self.ignore_argument != 0)
     }
 }
 
@@ -473,20 +503,23 @@ pub fn find_new_target<H: SrHost + ?Sized>(
         h.retarget(unit, goal, units[n]);
     }
     if let Some(mut r) = h.begin_record(TAG_CBFT) {
-        r.i32(capture_id(h, unit));
-        r.i32(tile.0);
-        r.i32(tile.1);
-        r.i32(radius);
-        r.i32(i32::from(skip_kind));
-        r.i32(ignore_argument as i32);
-        r.i32(units.len() as i32);
-        for &u in &units {
-            let id = capture_id(h, u);
-            r.i32(id);
-        }
-        r.i32(i32::from(choice.is_some()));
-        let chosen = choice.map_or(0, |n| units[n]);
-        r.i32(capture_id(h, chosen));
+        // Resolve all IDs after retargeting, then release the world before committing.
+        h.read(|data| {
+            r.i32(capture_id(data, unit));
+            r.i32(tile.0);
+            r.i32(tile.1);
+            r.i32(radius);
+            r.i32(i32::from(skip_kind));
+            r.i32(ignore_argument as i32);
+            r.i32(units.len() as i32);
+            for &u in &units {
+                let id = capture_id(data, u);
+                r.i32(id);
+            }
+            r.i32(i32::from(choice.is_some()));
+            let chosen = choice.map_or(0, |n| units[n]);
+            r.i32(capture_id(data, chosen));
+        });
         h.commit(&r);
     }
     choice.is_some()
@@ -522,8 +555,34 @@ pub mod game {
         screen: Option<TargetScreen>,
     }
 
-    use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uc_is, uck_dispatch, uu_body};
+    use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uck_dispatch, uu_body};
+    impl SearchData for crate::units::uu_cases::View<'_> {
+        fn complex(&mut self, unit: u64) -> u64 {
+            rec::complex_handle_in(self.0, unit)
+        }
+        fn id(&mut self, unit: u64) -> i32 {
+            rec::unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)
+        }
+        fn class(&mut self, unit: u64) -> u64 {
+            rec::unit_class_handle_in(self.0, unit)
+        }
+        fn priest(&mut self, class: u64) -> bool {
+            self.0.unit_classes().by_handle(class).is_some_and(|c| c.fields.is_priest())
+        }
+        fn can_attack_class(&mut self, unit: u64, class: u64) -> bool {
+            crate::units::ag_host::attack_class(self.0, unit, class)
+        }
+        fn has_ignored(&mut self, unit: u64) -> bool {
+            rec::unit_in(self.0, unit).is_some_and(|u| !u.complex.mIgnoredTargets.is_empty())
+        }
+    }
+
     impl SrHost for Game<'_> {
+        type Data<'w> = crate::units::uu_cases::View<'w>;
+        fn read<R>(&mut self, f: impl FnOnce(&mut Self::Data<'_>) -> R) -> R {
+            crate::units::uu_cases::read_records_in(self.owner, f)
+        }
+
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             self.owner
         }
@@ -569,15 +628,6 @@ pub mod game {
         fn dummy_head(&mut self, unit: u64) -> bool {
             host_fwd::is_dummy_head(unit)
         }
-        fn complex(&mut self, unit: u64) -> u64 {
-            self.owner.inspect(|w| rec::complex_handle_in(w, unit))
-        }
-        fn id(&mut self, unit: u64) -> i32 {
-            self.owner.inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.rts.mUnitID as i32))
-        }
-        fn class(&mut self, unit: u64) -> u64 {
-            self.owner.inspect(|w| rec::unit_class_handle_in(w, unit))
-        }
         fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
             crate::combat::cg_context::with_stored_query_for(self.owner, unit, 0, |h| {
                 crate::combat::leaves::is_attacked_by(h, unit, t)
@@ -610,17 +660,8 @@ pub mod game {
                     || !cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t))
                 && !uck_dispatch::game::part_left_out(self.owner, class, complex)
         }
-        fn priest(&mut self, class: u64) -> bool {
-            uc_is::is_priest(class)
-        }
         fn can_convert(&mut self, unit: u64, t: u64) -> bool {
             uu_body::game::can_priest_convert(self.owner, unit, t)
-        }
-        fn can_attack_class(&mut self, unit: u64, class: u64) -> bool {
-            self.owner.inspect(|world| crate::units::ag_host::attack_class(world, unit, class))
-        }
-        fn has_ignored(&mut self, unit: u64) -> bool {
-            self.owner.inspect(|w| rec::unit_in(w, unit).is_some_and(|u| !u.complex.mIgnoredTargets.is_empty()))
         }
         fn ignored(&mut self, unit: u64, t: u64, check_location: bool) -> bool {
             cu_small::is_target_ignored(&mut cu_body::game::Game::for_owner(self.owner), unit, t, check_location)
