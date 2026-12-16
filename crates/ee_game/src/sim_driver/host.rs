@@ -83,7 +83,12 @@ pub trait Game: Send + Sync {
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         recording: &ee_sim::app::capture::Recording,
     );
-    fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>, recording: &ee_sim::app::capture::Recording);
+    fn capture_cheats(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        world: Option<ee_sim::world::WorldView<'_>>,
+        recording: &ee_sim::app::capture::Recording,
+    );
     fn end_sweep(
         &self,
         arena: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -230,8 +235,13 @@ impl Game for CppGame {
     fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
         super::sim_host::capture_minute(token, shared)
     }
-    fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>, recording: &ee_sim::app::capture::Recording) {
-        crate::gamecpp::cheats::ee_gamecpp_capture_cheat_sweep(world, recording)
+    fn capture_cheats(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        world: Option<ee_sim::world::WorldView<'_>>,
+        recording: &ee_sim::app::capture::Recording,
+    ) {
+        crate::gamecpp::cheats::ee_gamecpp_capture_cheat_sweep(owner, world, recording)
     }
     fn capture_storms(
         &self,

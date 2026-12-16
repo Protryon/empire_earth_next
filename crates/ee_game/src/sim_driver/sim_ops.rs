@@ -39,12 +39,8 @@ pub enum EeSimDriverSim {
     // the capture and its sweeps
     DialogShowing = Self::ClassGroundImpact as u32 + 4,
     ShowDialogMessage,
-    // the map's sight (the app sweep)
-    MapAddSight,
-    MapRemoveSight,
-    MapFogSeen,
     // the state dump (dump.rs)
-    DmWorldFirstUnit = Self::MapFogSeen as u32 + 6,
+    DmWorldFirstUnit = Self::ShowDialogMessage as u32 + 9,
     DmUnitChecksum,
     DmComplexChecksum,
 
@@ -145,15 +141,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         }
         O::ClassWaterImpact | O::ClassGroundImpact => {
             i64::from(ee_sim::units::uck_dispatch::game::check_impact(p as u64, a[0] as u64, op == O::ClassWaterImpact))
-        }
-        // the map's sight (EEMap::AddSight, RemoveSight, FogSeen of the world's map)
-        O::MapAddSight | O::MapRemoveSight => {
-            ee_sim::units::tile_sight_host::sight_near(p as u64, [f[0], f[1]], f[2], a[0] != 0, op == O::MapAddSight);
-            0
-        }
-        O::MapFogSeen => {
-            ee_sim::units::tile_sight_host::fog_seen(p as u64);
-            0
         }
         // the state dump's (dump.rs)
         O::DmUnitChecksum => {

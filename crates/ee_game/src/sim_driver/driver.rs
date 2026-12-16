@@ -682,7 +682,7 @@ impl Driver {
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;
-                self.game.capture_cheats(world, &shared.recording);
+                self.game.capture_cheats(owner, world, &shared.recording);
             }
             if options.app_sweep && ticks.app_sweeps == 1 && time >= 600000 {
                 ticks.app_sweeps = 2;

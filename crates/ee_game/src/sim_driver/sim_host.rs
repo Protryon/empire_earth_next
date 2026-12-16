@@ -701,17 +701,19 @@ pub fn sight_capture_sweep(arena: &dyn ee_sim::world::game_hooks::GameWorld, rec
         if player == 0 {
             continue;
         }
-        for point in &points {
-            hf(O::MapAddSight, player, &[0], &[point[0], point[1], radius]);
-            hf(O::MapAddSight, player, &[1], &[point[0] + 2.0, point[1] - 1.0, radius * 0.5]);
-            hf(O::MapRemoveSight, player, &[0], &[point[0], point[1], radius]);
+        use ee_sim::units::tile_sight_host::sight_near_in;
+        let shared = |[x, y]: [f32; 2]| [x + 2.0, y - 1.0];
+        for point in points {
+            sight_near_in(arena, player as u64, point, radius, false, true);
+            sight_near_in(arena, player as u64, shared(point), radius * 0.5, true, true);
+            sight_near_in(arena, player as u64, point, radius, false, false);
         }
-        hf(O::MapRemoveSight, player, &[1], &[points[0][0] + 2.0, points[0][1] - 1.0, radius * 0.5]);
+        sight_near_in(arena, player as u64, shared(points[0]), radius * 0.5, true, false);
     }
     if n > 1 {
-        let last = crate::gamecpp::records::g_player((n - 1) as usize);
-        ee_sim::units::tile_sight_host::explore_unseen(last as u64);
-        h(O::MapFogSeen, last, &[]);
+        let last = crate::gamecpp::records::g_player((n - 1) as usize) as u64;
+        ee_sim::units::tile_sight_host::explore_unseen_in(arena, last);
+        ee_sim::units::tile_sight_host::fog_seen_in(arena, last);
     }
     // two full cycles of the checksum's 64 x 64 windows
     let bands = (map_size + 63) / 64;
@@ -785,7 +787,7 @@ pub(super) fn end_sweep(
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        ee_sim::units::ag_sweep::ee_units_ag_sweep(crate::gamecpp::message::group_marker, recording);
+        ee_sim::units::ag_sweep::ee_units_ag_sweep(arena, crate::gamecpp::message::group_marker, recording);
         recording.flush_combat();
         recording.close();
         return;

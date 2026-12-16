@@ -264,27 +264,12 @@ fn forget(host: &dyn GatherHost, goal: u64) -> Gather {
 }
 
 /// `GetGatherResource()`, `GetGatherStorage()`, `IsGathering()` of a gather goal (zeros for another goal).
-#[cfg(not(test))]
-pub(crate) fn resource(goal: u64) -> u64 {
-    state_for(None, goal).resource.object()
-}
-
 pub fn resource_in(world: &crate::World, goal: u64) -> u64 {
     state_in(world, goal).resource.object()
 }
 
-#[cfg(not(test))]
-pub(crate) fn storage(goal: u64) -> u64 {
-    state_for(None, goal).storage.object()
-}
-
 pub fn storage_in(world: &crate::World, goal: u64) -> u64 {
     state_in(world, goal).storage.object()
-}
-
-#[cfg(not(test))]
-pub(crate) fn is_gathering(goal: u64) -> bool {
-    state_for(None, goal).gathering
 }
 
 pub fn is_gathering_in(world: &crate::World, goal: u64) -> bool {

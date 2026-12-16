@@ -110,6 +110,17 @@ impl World {
     }
 }
 
+impl UnitLoader for World {
+    fn next_unit(&mut self, _: u64, previous: u64) -> u64 {
+        self.observe(NextUnit, previous, 0, 0);
+        let i = if previous == 0 { 0 } else { self.units.iter().position(|u| *u == previous).unwrap() + 1 };
+        self.units.get(i).copied().unwrap_or_default()
+    }
+    fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
+        self.observe(FinishLoad, unit, major as i64, minor as i64);
+    }
+}
+
 impl ReloadHost for World {
     fn save_tree(&mut self, _: u64, file: &mut EeFsMemFileObj) {
         assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).write_i32(0x4321), 0);
@@ -176,14 +187,6 @@ impl RestHost for World {
     }
     fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
         self.observe(ClearGoalQueue, unit, queue as i64, 0);
-    }
-    fn next_unit(&mut self, _: u64, previous: u64) -> u64 {
-        self.observe(NextUnit, previous, 0, 0);
-        let i = if previous == 0 { 0 } else { self.units.iter().position(|u| *u == previous).unwrap() + 1 };
-        self.units.get(i).copied().unwrap_or_default()
-    }
-    fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
-        self.observe(FinishLoad, unit, major as i64, minor as i64);
     }
     fn loaded_media(&mut self, _: u64, start: usize) -> Option<LoadedClass> {
         for i in start..self.stats.len() {

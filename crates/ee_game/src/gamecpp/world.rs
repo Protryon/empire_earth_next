@@ -842,7 +842,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         camera.set_location(center, false, true);
     }
     camera.set_changed();
-    super::state::ee_gamecpp_state_repair_restorables(&session);
+    super::state::ee_gamecpp_state_repair_restorables(owner, &session);
     progress(23);
     ee_sim::units::uu_cases::set_sight_updates(true);
     if loaded {
@@ -876,8 +876,8 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
                             for p in 1..num_players(w) {
                                 use ee_sim::units::tile_sight_host as ts;
                                 let pl = player(w, p) as u64;
-                                ts::player_sight(pl, tile as u64, [x, y], false, true);
-                                ts::player_sight(pl, tile as u64, [x, y], false, false);
+                                ts::player_sight_in(owner, pl, tile as u64, [x, y], false, true);
+                                ts::player_sight_in(owner, pl, tile as u64, [x, y], false, false);
                             }
                             x += 1;
                         }
@@ -995,7 +995,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, sf(st).mNumPlayersMade as u32);
     }
     if sf(st).mIsLoadedGame == true {
-        world_notify_loaded(w, sf(st).mMajorVersion as u32, sf(st).mMinorVersion);
+        world_notify_loaded(owner, w, sf(st).mMajorVersion as u32, sf(st).mMinorVersion);
     }
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
@@ -1073,7 +1073,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             let _ = dock;
         }
         if sf(st).mIsLoadedGame && (prts(pl).mPlayerID as i64) < map_players(sf(st).mMap as P) {
-            ee_sim::units::tile_sight_host::fog_seen(pl as u64);
+            ee_sim::units::tile_sight_host::fog_seen_in(owner, pl as u64);
         }
         super::app_direct_ops::tech_apply_saved(tree);
         let mut start = 0;
@@ -1231,11 +1231,11 @@ pub fn ee_gamecpp_world_remove_disconnected(w: *mut c_void, id: u32) {
 }
 
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
-fn world_notify_loaded(w: P, major: u32, minor: u32) {
+fn world_notify_loaded(owner: &crate::sim_world::WorldCell, w: P, major: u32, minor: u32) {
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
             ee_sim::units::player_rest::finish_units_load(
-                &mut ee_sim::units::player_rest::game::Game,
+                &mut ee_sim::units::player_rest::LoadUnits(owner),
                 player(w, i) as u64,
                 major as i32,
                 minor as i32,

@@ -23,11 +23,6 @@ pub(super) fn release_model_in(
     RecordEdit::Model(ModelView::Unloaded).commit_in(owner, dop);
 }
 
-#[cfg(test)]
-pub(super) fn release_model(dop: u64, model: GraphicObjectHandle, unload: impl FnOnce(GraphicObjectHandle)) {
-    release_model_in(&crate::astar::world_view::RegisteredWorld, dop, model, unload);
-}
-
 /// Read both serialized links while clearing the saved model index. A failed
 /// repair must never unload an integer index as if it were a live model.
 struct TakeImage;
@@ -84,17 +79,6 @@ fn restore_model_in(
     PlaceModel { model, last }.commit_in(owner, dop)
 }
 
-#[cfg(test)]
-fn restore_model(
-    dop: u64,
-    index: u32,
-    repair: impl FnOnce() -> bool,
-    load: impl FnOnce(u32) -> Option<GraphicObjectHandle>,
-    frames: impl FnOnce(GraphicObjectHandle) -> u32,
-) -> Option<(bool, i32, i32)> {
-    restore_model_in(&crate::astar::world_view::RegisteredWorld, dop, index, repair, load, frames)
-}
-
 pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u32) -> bool {
     unit.complex.mIsFoundation = land
         && kind != crate::unit_ids::EEUnitTypeID::kUnitTypeFarm as u32
@@ -137,10 +121,6 @@ pub(crate) mod game {
         }
     }
 
-    pub fn repair_pointers(dop: u64, assets: &crate::world::game_hooks::SharedWorld) {
-        repair_pointers_in(&crate::astar::world_view::RegisteredWorld, dop, assets);
-    }
-
     #[cfg(not(test))]
     pub(crate) fn finish_load_in(
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -153,11 +133,6 @@ pub(crate) mod game {
             // Unloading media can re-enter. Resolve the new owner and class together.
             host_fwd::unit_media(unit, true, true);
         }
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn finish_load(unit: u64, major: u32, minor: u32) {
-        finish_load_in(&crate::astar::world_view::RegisteredWorld, unit, (major, minor));
     }
 }
 #[cfg(test)]

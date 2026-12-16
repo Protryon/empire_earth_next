@@ -448,18 +448,6 @@ pub(super) fn construct_goal_for_owner(
     goal
 }
 
-#[cfg(not(test))]
-pub(super) fn initialize(
-    service: Option<GoalServiceFn>,
-    goal: u64,
-    kind: u8,
-    action: GoalAction,
-    targets: (u64, u64),
-    io: &mut EeUnitsGoalIo,
-) {
-    initialize_for_owner(None, service, goal, kind, action, targets, io);
-}
-
 pub(super) fn initialize_for_owner(
     owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     service: Option<GoalServiceFn>,
@@ -719,12 +707,6 @@ fn prepare_call_for_owner(
     action: GoalAction,
 ) -> (u8, u32, GoalCall) {
     prepare_call_from_order(GoalOrder::read_for(owner, goal), goal, action)
-}
-
-#[cfg(not(test))]
-pub(super) fn capture_location(goal: u64) -> (u8, u32, [f32; 3]) {
-    let (kind, id, call) = prepare_call_for_owner(None, goal, GoalAction::Location);
-    (kind, id, call.location_for_owner(None))
 }
 
 #[cfg(not(test))]

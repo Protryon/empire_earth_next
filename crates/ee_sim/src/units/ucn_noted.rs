@@ -281,6 +281,7 @@ pub fn ee_units_ucn_away_from_goal(class: u64, unit: u64) -> bool {
 /// `FindResourceOfKind` (note 41), excluding units already taken by this goal.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_units_ucn_resource_of_kind(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     category: u32,
     unit: u64,
@@ -294,15 +295,8 @@ pub fn ee_units_ucn_resource_of_kind(
     let mut n = note(41);
     n.c(&mut W, class).u(&mut W, unit).u(&mut W, center).u(&mut W, wanted).i(i64::from(range)).i(i64::from(kind));
     n.ul(&mut W, units).i(i64::from(farms));
-    let r = crate::units::citizen_host::ee_units_cz_find_resource_of_kind(
-        category,
-        unit,
-        center,
-        wanted,
-        range,
-        kind,
-        units,
-        u8::from(farms),
+    let r = crate::units::citizen_host::find_resource_of_kind_in(
+        owner, category, unit, center, wanted, range, kind, units, farms,
     );
     n.u(&mut W, r);
     done(n);
@@ -310,10 +304,15 @@ pub fn ee_units_ucn_resource_of_kind(
 }
 
 /// `FindStorage` (note 43).
-pub fn ee_units_ucn_find_storage(class: u64, unit: u64, any_storage: bool) -> u64 {
+pub fn ee_units_ucn_find_storage(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    any_storage: bool,
+) -> u64 {
     let mut n = note(43);
     n.c(&mut W, class).u(&mut W, unit).i(i64::from(any_storage)).resource(&mut W, unit);
-    let r = crate::units::citizen_host::ee_units_cz_find_storage(unit, u8::from(any_storage));
+    let r = crate::units::citizen_host::find_storage_in(owner, unit, any_storage);
     n.u(&mut W, r).resource(&mut W, unit);
     done(n);
     r

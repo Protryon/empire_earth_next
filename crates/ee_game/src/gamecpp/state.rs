@@ -284,7 +284,10 @@ pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_vo
 }
 
 /// EEGameState::RepairRestorables: every restorable repairs its pointers with the loaded save's versions.
-pub fn ee_gamecpp_state_repair_restorables(shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn ee_gamecpp_state_repair_restorables(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     let mut i = 0;
     while let Some(r) = shared.restorables.at(i) {
         match r {
@@ -303,7 +306,7 @@ pub fn ee_gamecpp_state_repair_restorables(shared: &ee_sim::world::game_hooks::S
                 super::persist_parts::pch_repair(helper);
             }
             Restorable::Doppelganger(r) => {
-                ee_sim::units::dop_calls::repair_pointers(r.to_raw(), shared);
+                ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw(), shared);
             }
         }
         i += 1;

@@ -255,14 +255,6 @@ pub fn player_sight_in(owner: &dyn GameWorld, player: u64, tile: u64, at: [i32; 
     with_player_in(owner, player, |g| player_change(g, player, tile, at, shared, add));
 }
 
-pub fn player_sight_for(owner: Option<&dyn GameWorld>, player: u64, tile: u64, at: [i32; 2], shared: bool, add: bool) {
-    player_sight_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), player, tile, at, shared, add);
-}
-
-pub fn player_sight(player: u64, tile: u64, at: [i32; 2], shared: bool, add: bool) {
-    player_sight_in(&crate::astar::world_view::RegisteredWorld, player, tile, at, shared, add);
-}
-
 /// A circle change and its capture share one set of arguments.
 pub(super) fn circle<'t>(g: &mut impl SightScope<'t>, sight: Sight, player: u64, [x0, y0, x1, y1, radius]: [f32; 5]) {
     let token = g.read_token();
@@ -285,14 +277,6 @@ pub fn prepare_save_in(owner: &dyn GameWorld, token: &WorldRead) {
     tile_sight::prepare_save(&mut OwnedGame { owner, token })
 }
 
-pub fn prepare_save_for(owner: Option<&dyn GameWorld>, token: &WorldRead) {
-    prepare_save_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), token)
-}
-
-pub fn prepare_save(token: &WorldRead) {
-    prepare_save_in(&crate::astar::world_view::RegisteredWorld, token)
-}
-
 pub fn fog_seen_in(owner: &dyn GameWorld, player: u64) {
     with_player_in(owner, player, |g| {
         let rec = map_recording(g.token.view());
@@ -302,14 +286,6 @@ pub fn fog_seen_in(owner: &dyn GameWorld, player: u64) {
     });
 }
 
-pub fn fog_seen_for(owner: Option<&dyn GameWorld>, player: u64) {
-    fog_seen_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), player);
-}
-
-pub fn fog_seen(player: u64) {
-    fog_seen_in(&crate::astar::world_view::RegisteredWorld, player);
-}
-
 pub fn explore_unseen_in(owner: &dyn GameWorld, player: u64) {
     with_player_in(owner, player, |g| {
         let rec = map_recording(g.token.view());
@@ -317,14 +293,6 @@ pub fn explore_unseen_in(owner: &dyn GameWorld, player: u64) {
             tile_sight::fog_or_explore(g, false, player)
         })
     });
-}
-
-pub fn explore_unseen_for(owner: Option<&dyn GameWorld>, player: u64) {
-    explore_unseen_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), player);
-}
-
-pub fn explore_unseen(player: u64) {
-    explore_unseen_in(&crate::astar::world_view::RegisteredWorld, player);
 }
 
 /// Hold only handles across player changes. Each terrain borrow ends before the next
@@ -402,17 +370,6 @@ pub fn sight_near_in(owner: &dyn GameWorld, player: u64, [x, y]: [f32; 2], radiu
             crate::app::map::sight(&mut near, x, y, radius, shared, add);
         })
     });
-}
-
-pub fn sight_near_for(
-    owner: Option<&dyn GameWorld>,
-    player: u64,
-    [x, y]: [f32; 2],
-    radius: f32,
-    shared: bool,
-    add: bool,
-) {
-    sight_near_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), player, [x, y], radius, shared, add);
 }
 
 /// EEMap::AddSight and RemoveSight. Keep TSGT around the walk and MAPS after it.

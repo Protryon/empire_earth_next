@@ -1,12 +1,26 @@
 use super::*;
-fn image(dop: u64) -> crate::units::obj_fields::DoppelgangerObj {
-    crate::world::game_hooks::with_world(|w| *w.doppelganger(doppelganger_id(dop).unwrap()).unwrap())
+use crate::world::game_hooks::{GameWorld, WorldAccess};
+use std::panic::Location;
+use std::sync::Mutex;
+
+struct LocalOwner(Mutex<WorldAccess>);
+impl GameWorld for LocalOwner {
+    fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+        self.0.try_lock().expect("non-reentrant read").read(caller, f);
+    }
+    fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+        self.0.try_lock().expect("non-reentrant write").write(caller, f);
+    }
 }
-fn configure(dop: u64, edit: impl FnOnce(&mut crate::units::obj_fields::DoppelgangerObj)) {
-    crate::world::game_hooks::with_world_mut(|w| edit(w.doppelganger_mut(doppelganger_id(dop).unwrap()).unwrap()));
+
+fn image(owner: &dyn GameWorld, dop: u64) -> crate::units::obj_fields::DoppelgangerObj {
+    owner.inspect(|w| *w.doppelganger(doppelganger_id(dop).unwrap()).unwrap())
 }
-fn view() -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| w.register_doppelganger(Default::default()).to_raw())
+fn configure(owner: &dyn GameWorld, dop: u64, edit: impl FnOnce(&mut crate::units::obj_fields::DoppelgangerObj)) {
+    owner.update(|w| edit(w.doppelganger_mut(doppelganger_id(dop).unwrap()).unwrap()));
+}
+fn view(owner: &dyn GameWorld) -> u64 {
+    owner.update(|w| w.register_doppelganger(Default::default()).to_raw())
 }
 #[test]
 fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
@@ -32,52 +46,56 @@ fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
 }
 #[test]
 fn clear_unloads_before_reset_and_preserves_the_transform() {
-    let dop = view();
-    configure(dop, |d| {
+    let owner = LocalOwner(Mutex::new(WorldAccess::new(crate::World::new())));
+    let dop = view(&owner);
+    configure(&owner, dop, |d| {
         d.complex.mModel = GraphicObjectHandle::from_raw(40);
         d.complex.mTransformation.m[1][3] = 5.;
         d.complex.mIsFoundation = true;
         d.complex.mFrame = 77;
     });
     let mut called = false;
-    release_model(dop, GraphicObjectHandle::from_raw(40), |model| {
+    release_model_in(&owner, dop, GraphicObjectHandle::from_raw(40), |model| {
         assert_eq!(model.raw(), 40);
-        assert_eq!(image(dop).complex.mFrame, 77);
+        assert_eq!(image(&owner, dop).complex.mFrame, 77);
         called = true;
     });
     assert!(called);
-    let record = image(dop).complex;
+    let record = image(&owner, dop).complex;
     assert_eq!((record.mTileX, record.mTileY, record.mFrame), (-10000, -10000, 0));
     assert_eq!(record.mTransformation.m[1][3], 5.);
     assert!(record.mModel.is_null() && !record.mIsFoundation);
-    release_model(dop, record.mModel, |_| panic!("already cleared"));
+    release_model_in(&owner, dop, record.mModel, |_| panic!("already cleared"));
 }
 #[test]
 fn simple_images_do_not_consume_a_model_index() {
-    let dop = view();
-    configure(dop, |d| {
+    let owner = LocalOwner(Mutex::new(WorldAccess::new(crate::World::new())));
+    let dop = view(&owner);
+    configure(&owner, dop, |d| {
         d.base.mIsComplex = false;
         d.complex.mModel = GraphicObjectHandle::from_raw(33);
     });
-    assert_eq!(TakeImage.commit_in(&crate::astar::world_view::RegisteredWorld, dop).model, None);
-    assert_eq!(image(dop).complex.mModel.raw(), 33);
+    assert_eq!(TakeImage.commit_in(&owner, dop).model, None);
+    assert_eq!(image(&owner, dop).complex.mModel.raw(), 33);
 }
 
 #[test]
 fn only_a_repaired_and_loaded_model_is_placed() {
-    let dop = view();
+    let owner = LocalOwner(Mutex::new(WorldAccess::new(crate::World::new())));
+    let dop = view(&owner);
     for (repair, load) in [(false, true), (true, false), (true, true)] {
-        configure(dop, |d| {
+        configure(&owner, dop, |d| {
             d.base.mIsComplex = true;
             d.complex.mModel = GraphicObjectHandle::from_raw(33);
             d.complex.mTileY = 5;
             d.complex.mFrame = 24;
         });
-        let placed = restore_model(
+        let placed = restore_model_in(
+            &owner,
             dop,
-            TakeImage.commit_in(&crate::astar::world_view::RegisteredWorld, dop).model.unwrap(),
+            TakeImage.commit_in(&owner, dop).model.unwrap(),
             || {
-                assert!(image(dop).complex.mModel.is_null());
+                assert!(image(&owner, dop).complex.mModel.is_null());
                 repair
             },
             |id| {
@@ -91,7 +109,7 @@ fn only_a_repaired_and_loaded_model_is_placed() {
             },
         );
         assert_eq!(placed, (repair && load).then_some((false, 0, 5)));
-        let r = image(dop).complex;
+        let r = image(&owner, dop).complex;
         assert_eq!((r.mFrame, r.mModel.raw()), if repair && load { (11, 40) } else { (24, 0) });
     }
 }
@@ -110,20 +128,6 @@ fn legacy_foundations_exclude_farms_and_built_units() {
 #[test]
 fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     use crate::units::dop_records::FoundationMedia;
-    use crate::world::game_hooks::{GameWorld, WorldAccess};
-    use std::panic::Location;
-    use std::sync::Mutex;
-
-    struct LocalOwner(Mutex<WorldAccess>);
-    impl GameWorld for LocalOwner {
-        fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            self.0.try_lock().expect("non-reentrant read").read(caller, f);
-        }
-        fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            self.0.try_lock().expect("non-reentrant write").write(caller, f);
-        }
-    }
-
     let make_owner = |unit_type: u32, model_raw: usize, frame: u32| {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(3);
