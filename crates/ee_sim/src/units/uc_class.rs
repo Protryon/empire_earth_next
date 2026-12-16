@@ -261,8 +261,10 @@ pub struct Pending<'a> {
 impl Pending<'_> {
     /// Return the pending row only when it needs an external script.
     fn publish(mut self, world: &mut crate::World, loaded: Option<Box<crate::units::script::Script>>) -> Option<Self> {
-        self.links.mBehavior =
-            crate::world::unit_fields::behavior_id_from_index(self.row.integer(offset_of!(D, mBehavior)) as usize);
+        self.links.mBehavior = crate::world::unit_fields::behavior_id_from_index(
+            world,
+            self.row.integer(offset_of!(D, mBehavior)) as usize,
+        );
         let mut has_patrol_action = false;
         if !self.name.is_empty() {
             let Some(script) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {

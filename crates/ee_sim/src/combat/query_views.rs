@@ -460,10 +460,10 @@ mod live {
     }
 
     pub(super) fn targets_enemies(h: &Host<'_>, object: u64) -> bool {
-        read_unit_for(h.owner, object, |u| {
-            crate::world::unit_fields::behavior_fields(u.complex.mBehavior).is_some_and(|b| b.mCanTargetEnemies)
+        inspect(h, |w| {
+            let behavior = w.units().get_by_handle(object).and_then(|u| u.complex.mBehavior);
+            crate::world::unit_fields::behavior_fields(w, behavior).is_some_and(|b| b.mCanTargetEnemies)
         })
-        .unwrap_or(false)
     }
 
     pub(super) fn moves_freely(h: &Host<'_>, object: u64) -> bool {

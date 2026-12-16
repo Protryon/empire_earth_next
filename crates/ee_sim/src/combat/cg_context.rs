@@ -33,7 +33,7 @@ pub(crate) fn side_part_for(owner: &dyn GameWorld, object: u64) -> Option<bool> 
 pub(crate) fn moves_freely_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
     owner.inspect(|w| {
         let u = w.units().get_by_handle(object)?;
-        let b = crate::world::unit_fields::behavior_fields(u.complex.mBehavior)?;
+        let b = crate::world::unit_fields::behavior_fields(w, u.complex.mBehavior)?;
         let melee = w.class(u.unit.mUnitClass?)?.fields.mIsMelee;
         Some(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely))
     })

@@ -756,7 +756,7 @@ pub(super) fn capture_unit(w: &crate::World, unit: u64) -> CaptureUnit {
                 })
                 .collect(),
             flags,
-            behavior: c.behavior_handle() as u64,
+            behavior: crate::world::unit_fields::behavior_handle(w, c.behavior_id()),
             container: c
                 .container_id()
                 .and_then(|id| UnitView::from_world_id(w, id))

@@ -363,12 +363,12 @@ mod live {
             if self.ctx.run_mut().is_none() {
                 return;
             }
-            let behavior = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, index);
-            self.scene.edit_complex(PlayerBucket(id), |u| {
-                if crate::world::unit_fields::behavior_ptr(u.complex.mBehavior).cast::<std::ffi::c_void>()
-                    != behavior.cast_const()
-                {
-                    u.complex.mBehavior = crate::world::unit_fields::behavior_id_from_index(index);
+            self.scene.owner().update(|world| {
+                let Some((_, unit)) = PlayerBucket(id).complex_in(world) else { return };
+                let Some(current) = world.units().get(unit) else { return };
+                if !crate::world::unit_fields::behavior_matches(world, current.complex.mBehavior, index) {
+                    let behavior = crate::world::unit_fields::behavior_id_from_index(world, index);
+                    world.units_mut().get_mut(unit).expect("resolved unit").complex.mBehavior = behavior;
                 }
             });
         }

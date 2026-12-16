@@ -182,14 +182,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         self.scene.saved_unit(id as i32, |_, unit| unit)
     }
     fn behavior_index(&mut self, behavior: u64) -> i32 {
-        use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList::UnitBehaviors};
-        let mut index = -1;
-        for i in 0..ee_data_list_count(UnitBehaviors) {
-            if ee_data_list_get(UnitBehaviors, i as usize) as usize as u64 == behavior {
-                index = i as i32;
-            }
-        }
-        index
+        self.scene.owner().inspect(|w| w.data.behavior_index(behavior as usize).map_or(-1, |index| index as i32))
     }
     fn clock(&mut self) -> sm_capture::CaptureClock {
         super::world_views::capture_clock(self.scene.view, T::camera_progress)

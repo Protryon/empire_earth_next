@@ -105,6 +105,7 @@ trait SearchInput {
 }
 
 struct LiveSearch<'a> {
+    world: &'a crate::World,
     unit: Option<&'a crate::world::Unit>,
     goal: Option<&'a crate::world::goal::Goal>,
 }
@@ -123,7 +124,7 @@ impl SearchInput for LiveSearch<'_> {
         self.unit.map_or(0., |u| u.complex.mInitialContactHeading)
     }
     fn returns_to_contact(&mut self) -> bool {
-        crate::world::unit_fields::behavior_fields(self.unit.and_then(|u| u.complex.mBehavior))
+        crate::world::unit_fields::behavior_fields(self.world, self.unit.and_then(|u| u.complex.mBehavior))
             .is_some_and(|b| b.mReturnsToInitialContactLocation)
     }
     fn suppress_contact(&mut self) -> bool {
@@ -137,7 +138,7 @@ impl SearchInput for LiveSearch<'_> {
 
 impl NearbySearch {
     pub(super) fn read(world: &crate::World, unit: u64, goal: u64) -> Option<Self> {
-        LiveSearch { unit: world.units().get_by_handle(unit), goal: world.goals().get_raw(goal) }.plan()
+        LiveSearch { world, unit: world.units().get_by_handle(unit), goal: world.goals().get_raw(goal) }.plan()
     }
 }
 

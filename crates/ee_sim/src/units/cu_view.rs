@@ -125,8 +125,11 @@ fn traffic_for(
 }
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        let id = crate::units::rec::with_unit_in(self.owner, unit, |u| u.complex.mBehavior).flatten();
-        crate::world::unit_fields::behavior_fields(id).unwrap_or_default()
+        crate::units::rec::with_world_unit_in(self.owner, unit, |w, _, u| {
+            crate::world::unit_fields::behavior_fields(w, u.complex.mBehavior)
+        })
+        .flatten()
+        .unwrap_or_default()
     }
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
         crate::units::ucp_people::game::conversion(self.owner, priest, target)

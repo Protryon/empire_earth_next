@@ -363,7 +363,10 @@ impl UnitEdit {
                 u.mAmmunition = ammo as u32;
                 u.mBehavior = behavior;
             }
-            Self::GatherBehavior => u.complex.mBehavior = crate::world::unit_fields::behavior_id_from_index(5),
+            Self::GatherBehavior => {
+                let behavior = crate::world::unit_fields::behavior_id_from_index(world, 5);
+                world.units_mut().get_mut(id)?.complex.mBehavior = behavior;
+            }
             Self::RestoreBehavior => {
                 let class = world.units().get(id)?.unit.mUnitClass?;
                 let behavior = world.class(class)?.links.mBehavior;

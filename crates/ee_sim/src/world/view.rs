@@ -942,9 +942,6 @@ impl<'t> UnitView<'t> {
     pub fn behavior_id(&self) -> Option<crate::ids::BehaviorId> {
         self.complex_fields().mBehavior
     }
-    pub fn behavior_handle(&self) -> u64 {
-        crate::world::unit_fields::behavior_handle(self.complex_fields().mBehavior)
-    }
     pub fn last_resource_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mLastResource
     }

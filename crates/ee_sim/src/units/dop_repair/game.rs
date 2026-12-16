@@ -176,11 +176,13 @@ impl Repair<'_> {
 
     fn behavior_and_resources(&self) {
         let index = self.pending(|p| p.behavior);
-        let current = self.read(|u| u.complex.mBehavior);
-        let class =
-            rec::with_unit_and_class_in(self.owner, self.unit, |_, _, class| class.and_then(|c| c.links.mBehavior))
-                .flatten();
-        self.edit(UnitEdit::Behavior(behavior(self.version, index, current, class, behavior_id_from_index)));
+        if let Some(restored) = rec::with_unit_and_class_in(self.owner, self.unit, |world, u, class| {
+            behavior(self.version, index, u.complex.mBehavior, class.and_then(|c| c.links.mBehavior), |i| {
+                behavior_id_from_index(world, i)
+            })
+        }) {
+            self.edit(UnitEdit::Behavior(restored));
+        }
         if self.player() != 0 {
             let model = self.stats_model();
             let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
