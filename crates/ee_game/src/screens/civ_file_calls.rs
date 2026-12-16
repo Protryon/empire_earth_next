@@ -80,6 +80,18 @@ mod tests {
     use crate::screens::game_cpp::Fake;
 
     #[test]
+    fn purchases_and_file_capture_use_the_same_session() {
+        use ee_sim::tech::capture_rec::CivilizationFiles;
+        let first = crate::sim_world::WorldCell::isolated();
+        let second = crate::sim_world::WorldCell::isolated();
+        let a = CivFileContext::new(&first, 7, b"Rome.civ");
+        let b = CivFileContext::new(&second, 7, b"Rome.civ");
+        let purchase = a.owner.inspect(CivilizationFiles::from_world);
+        assert!(std::ptr::eq(purchase.recording(), a.files.recording()));
+        assert!(!std::ptr::eq(purchase.recording(), b.files.recording()));
+    }
+
+    #[test]
     fn state_owns_the_loaded_name_and_upgrades_after_the_context_drops() {
         let owner = crate::sim_world::WorldCell::isolated();
         let mut ctx = CivFileContext::new(&owner, 7, b"Rome.civ");
