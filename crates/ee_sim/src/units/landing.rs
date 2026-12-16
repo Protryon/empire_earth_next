@@ -131,18 +131,39 @@ fn abs(v: f32) -> f32 {
     }
 }
 
-/// `EEFindLandingPoint(unit, ioTarget)` in `owner`.
+/// Retain the original position across reachability callbacks. The first
+/// query can start in the same borrow that discarded an unusable route.
+#[cfg(not(test))]
+pub(super) struct Landing {
+    unit: u64,
+    at: [f32; 2],
+    target: [f32; 3],
+    initial: crate::astar::cm_unit::ReachCheck,
+}
+
+#[cfg(not(test))]
+impl Landing {
+    pub(super) fn begin(world: &crate::World, unit: u64, target: [f32; 3]) -> Self {
+        let [x, y, _] = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit").location();
+        let to = (target[0] as i32, target[1] as i32);
+        let initial = crate::astar::cm_unit::ReachCheck::read(world, unit, to);
+        Self { unit, at: [x, y], target, initial }
+    }
+
+    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> [f32; 3] {
+        let Self { unit, at, mut target, initial } = self;
+        if !initial.finish(owner) {
+            fallback_landing(&mut |x, y| crate::astar::cm_unit::can_get_to_unit(owner, unit, x, y), at, &mut target);
+        }
+        target
+    }
+}
+
 #[cfg(not(test))]
 pub fn find_landing_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: &mut [f32; 3]) {
-    let (at, initial) = super::unit_geom::geometry_for(owner, unit, |world, u| {
-        let [x, y, _] = u.location();
-        let to = (target[0] as i32, target[1] as i32);
-        Some(([x, y], crate::astar::cm_unit::ReachCheck::read(world, unit, to)))
-    })
-    .expect("a live unit");
-    if !initial.finish(owner) {
-        fallback_landing(&mut |x, y| crate::astar::cm_unit::can_get_to_unit(owner, unit, x, y), at, target);
-    }
+    let landing = super::rec::with_world_unit_in(owner, unit, |world, _, _| Landing::begin(world, unit, *target))
+        .expect("a live unit");
+    *target = landing.finish(owner);
 }
 
 #[cfg(not(test))]

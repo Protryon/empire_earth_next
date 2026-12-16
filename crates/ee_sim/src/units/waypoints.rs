@@ -742,11 +742,14 @@ mod game {
 
     /// Check the landing waypoint against the same unit generation as its cargo.
     pub fn fly_check_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let Some((mut target, check)) = FlightCheck.live_in(owner, unit) else { return };
+        let Some((target, check)) = FlightCheck.live_in(owner, unit) else { return };
         if !check.finish(owner) {
-            UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
-            crate::units::landing::find_landing_point_in(owner, unit, &mut target);
-            UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Add { at: target, snap: false }));
+            let landing = UnitStep::for_owner(owner, unit, |mut step| {
+                step.drop_path();
+                crate::units::landing::Landing::begin(step.world, unit, target)
+            });
+            let point = landing.finish(owner);
+            add(owner, unit, point, false);
         }
     }
 
