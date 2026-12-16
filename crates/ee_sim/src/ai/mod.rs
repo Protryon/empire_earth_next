@@ -115,7 +115,9 @@ impl CpHandle {
         read: impl FnOnce(&crate::world::WorldRead<'_>) -> R,
     ) -> R {
         let publication = owner.inspect(|world| {
-            crate::world::view::WorldPublication::for_player(crate::world::PlayerView::from_world_handle(world, self.0))
+            // During setup the allocation can belong to this world before it has a slot.
+            let player = world.player_by_handle(self.0).map(crate::world::PlayerView::from_player);
+            crate::world::view::WorldPublication::for_player(player)
         });
         read(&publication.read_for(owner))
     }
