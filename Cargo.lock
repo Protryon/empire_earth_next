@@ -1204,11 +1204,15 @@ dependencies = [
 name = "ee_lobby_client"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "bytes",
  "ee_lobby_api",
  "ee_lobby_server",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
+ "sqlx",
  "tokio",
  "url",
 ]
