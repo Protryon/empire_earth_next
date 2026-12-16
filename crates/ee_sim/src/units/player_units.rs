@@ -253,7 +253,6 @@ pub fn find_bucket_unit(units: &crate::world::unit::Units, bucket: EeRtsUnitBuck
 /// Resolve the requested link and any bookkeeping fields in one borrowed arena.
 /// No reference to a player or unit survives the next virtual call.
 pub(crate) enum UnitQuery {
-    Unit(u64),
     /// A saved ID may have no live bucket entry. Let the caller check
     /// alternate owners (such as the ghost list) in the same World.
     WorldId(u32),
@@ -274,7 +273,6 @@ impl UnitQuery {
     pub(crate) fn resolve(&self, world: &crate::World) -> Option<u64> {
         let units = world.units();
         match *self {
-            Self::Unit(handle) => Some(handle),
             Self::WorldId(id) => Some(super::uu_cases::world_unit_in(world, id)),
             Self::WorldComplex(id) => {
                 let handle = super::uu_cases::world_unit_in(world, id);
@@ -292,15 +290,6 @@ impl UnitQuery {
 
     pub(crate) fn read_in<R>(self, world: &crate::World, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
         self.resolve(world).map(|handle| project(world, handle))
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn read_for<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        project: impl FnOnce(&crate::World, u64) -> R,
-    ) -> Option<R> {
-        owner.inspect(|world| self.read_in(world, project))
     }
 }
 

@@ -11,7 +11,7 @@ use crate::tech::nodes::BoundTree;
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 use crate::units::player::PlayerQuery;
-use crate::units::player_units::{Roster, UnitQuery};
+use crate::units::player_units::Roster;
 use crate::units::rec;
 use crate::world::game_hooks::GameWorld;
 
@@ -581,7 +581,7 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
 /// Both technologies belong to the garrison owner. A missing replacement
 /// class still reports the upgrade, but cannot authorize replacement.
 pub(crate) fn garrison_upgrade(world: &crate::World, unit: u64, technology: i32) -> Option<(i32, bool)> {
-    let owner = ResearchOwner::read(world, UnitQuery::Unit(unit).resolve(world)?)?;
+    let owner = ResearchOwner::read(world, unit)?;
     let node = owner.technology(world, technology)?;
     let effect = world
         .tech()

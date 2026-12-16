@@ -1992,18 +1992,15 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
     let player = {
         let owner = h.world_owner();
         let Some((player, target)) = super::step::UnitStep::for_owner(owner, unit, |step| {
-            let w = step.world;
-            before.credit(w, player);
-            super::player_units::UnitQuery::Unit(unit).read_in(w, |world, unit| {
-                let owner = crate::units::rec::player_handle_in(
-                    world,
-                    world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
-                );
-                let current = crate::world::WorldView::from_world(world)
-                    .and_then(|w| w.current_player())
-                    .map_or(0, |p| p.handle());
-                (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
-            })?
+            let world = step.world;
+            before.credit(world, player);
+            let owner = crate::units::rec::player_handle_in(
+                world,
+                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
+            );
+            let current =
+                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
+            (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
         }) else {
             return;
         };
