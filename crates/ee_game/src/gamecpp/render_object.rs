@@ -616,10 +616,7 @@ pub fn frame_clocks_and_camera(
 
 /// EERenderObject::Fn10E8D1: the terrain pass's set-up: the frame's scene state, the space-cliff textures, the
 /// visible terrain and its lighting, then the camera transform (at most every 100 ms while the camera follows).
-pub fn terrain_setup(
-    owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
-) {
+pub fn terrain_setup(owner: &crate::sim_world::WorldCell, camera: &ee_sim::world::camera_targets::CameraTargets) {
     let last = {
         let mut s = TERRAIN_LAST.lock().unwrap();
         *s.get_or_insert_with(now)
@@ -682,10 +679,7 @@ fn load_cliff_textures() {
 }
 
 /// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).
-pub fn queue_effects(
-    owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-) {
+pub fn queue_effects(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
     // Release the mesh before replacing the queues, which can reenter rendering.
     let rows = world_render_terrain(owner).visible_rows().to_vec();
     exec_ro(RoCmd::EffectQueuesFill(session, &rows));
@@ -1469,10 +1463,7 @@ fn drawn_unit(
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
-pub fn fill_render_lists(
-    owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-) {
+pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;

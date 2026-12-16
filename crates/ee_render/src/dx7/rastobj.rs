@@ -124,12 +124,12 @@ mod objects {
     }
 
     /// `surface->Reference()`.
-    pub(super) fn surface_reference(s: H) {
+    pub(super) unsafe fn surface_reference(s: H) {
         cppobj::reference(s as usize);
     }
 
     /// `surface->Dereference()`.
-    pub(super) fn surface_dereference(s: H) {
+    pub(super) unsafe fn surface_dereference(s: H) {
         cppobj::release(s as usize);
     }
 
@@ -227,7 +227,11 @@ impl EeDx7Rasterizer {
         let state = &mut self.screens[screen as usize];
         // SAFETY: the screen and the surface are the activation's own, live through it
         let (target, dd, (width, height)) = unsafe {
-            (objects::surface_gx(secondary), objects::screen_direct_draw(state.screen), objects::surface_size(secondary))
+            (
+                objects::surface_gx(secondary),
+                objects::screen_direct_draw(state.screen),
+                objects::surface_size(secondary),
+            )
         };
         raster::activate_the_screen(&mut RawGx, &mut RawHost, state, dd, target, width, height, flavor)
     }
@@ -246,8 +250,11 @@ impl EeDx7Rasterizer {
         g.secondary_surface = secondary;
         g.window = window as H;
         g.is_screen_activated = true;
-        self.set_render_target(secondary, screen);
-        objects::surface_reference(secondary);
+        // SAFETY: the screen's live secondary surface
+        unsafe {
+            self.set_render_target(secondary, screen);
+            objects::surface_reference(secondary);
+        }
     }
 
     /// `Deactivate`: each screen's lights, device and Direct3D released and its screen deleted, then the base's.
@@ -276,8 +283,12 @@ impl EeDx7Rasterizer {
     // ---- scene, clears, memory ---------------------------------------------------------------------------------------
 
     /// `BeginScene`: the render target, then the scene (9 when the surface is lost).
-    pub fn begin_scene(&mut self, target: H, screen: u32) -> i32 {
-        self.set_render_target(target, screen);
+    ///
+    /// # Safety
+    /// `target` is a live surface of this screen.
+    pub unsafe fn begin_scene(&mut self, target: H, screen: u32) -> i32 {
+        // SAFETY: the caller's contract
+        unsafe { self.set_render_target(target, screen) };
         raster::begin_scene(&mut RawGx, &mut RawHost, self.device_of(screen))
     }
 
@@ -315,16 +326,20 @@ impl EeDx7Rasterizer {
 
     /// `SetRenderTarget`: the target referenced (the previous one dereferenced), the device target and viewport size.
     /// `target` is a surface handle (a reference-counted `DX7Surface`).
-    pub fn set_render_target(&mut self, target: H, screen: u32) {
+    /// # Safety
+    /// `target` is a live surface of this screen.
+    unsafe fn set_render_target(&mut self, target: H, screen: u32) {
         let current = self.ge(screen).render_target;
         if target == current {
             return;
         }
         if !current.is_null() {
-            objects::surface_dereference(current);
+            // SAFETY: the current target, referenced when it was set
+            unsafe { objects::surface_dereference(current) };
         }
         self.ge(screen).render_target = target;
-        objects::surface_reference(target);
+        // SAFETY: the caller's live surface
+        unsafe { objects::surface_reference(target) };
         // SAFETY: the target is live (referenced above)
         let (gx_target, (width, height)) = unsafe { (objects::surface_gx(target), objects::surface_size(target)) };
         raster::set_render_target(&mut RawGx, &mut self.screens[screen as usize], gx_target, width, height);
@@ -442,7 +457,8 @@ impl RasterHost for Activation<'_> {
         unsafe { objects::surface_attach(surface, attached) }
     }
     fn dereference(&mut self, surface: H) {
-        objects::surface_dereference(surface);
+        // SAFETY: a surface the activation referenced
+        unsafe { objects::surface_dereference(surface) };
     }
     fn activate_the_screen(&mut self, _primary: H, secondary: H) -> i32 {
         let screen = self.0.activation.0;
@@ -480,8 +496,7 @@ impl EnumerationHost for Enumeration<'_> {
         unsafe { objects::screen_delete(screen) };
     }
     fn set_active(&mut self) {
-        // SAFETY: the owner is the live C++ rasterizer of this object
-        unsafe { ee_ge_rast_set_active(self.0.owner as *mut c_void) }
+        ee_ge_rast_set_active(self.0.owner as *mut c_void)
     }
 }
 

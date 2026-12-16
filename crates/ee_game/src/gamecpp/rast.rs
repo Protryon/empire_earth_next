@@ -151,8 +151,10 @@ impl Rast {
         self.with_dx7(|d| d.show_scene(self.screen))
     }
     /// `BeginScene(target)`: `target` is the render target's `GESurface*`.
+    #[cfg(not(test))]
     pub(crate) fn begin_scene(self, target: *mut c_void) -> i32 {
-        self.with_dx7(|d| d.begin_scene(target, self.screen))
+        // SAFETY: the callers pass the screen's live render-target surface
+        self.with_dx7(|d| unsafe { d.begin_scene(target, self.screen) })
     }
     /// `Activate`.
     pub(crate) fn activate(self) -> i64 {
@@ -160,6 +162,7 @@ impl Rast {
         self.with_base(|base| unsafe { EeGeRasterizer::activate(base) }) as i64
     }
     /// `EndScene`.
+    #[cfg(not(test))]
     pub(crate) fn end_scene(self) -> i32 {
         self.with_dx7(|d| d.end_scene(self.screen))
     }

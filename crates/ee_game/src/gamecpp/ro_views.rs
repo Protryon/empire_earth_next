@@ -241,10 +241,7 @@ fn te_media() -> EeGfxTerrainMedia {
 
 /// EEROTerrain::FrameStarting: the sky colours and models, the clouds (a black fog on space maps instead), the fog
 /// of war (all seen for see-all or the free camera), the map's grid runs and the terrain's snapshot.
-pub fn terrain_frame_starting(
-    owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-) {
+pub fn terrain_frame_starting(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
     let camera = &session.camera;
     super::render_object::frame_clocks_and_camera(owner, camera);
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
