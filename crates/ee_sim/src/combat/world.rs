@@ -118,24 +118,10 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected retarget_nearby")
         }
     }
+    #[cfg(test)]
     fn firing_ring(&mut self, unit: u64, target: u64, range: i32, point: &mut Ge3DPoint) -> bool {
-        #[cfg(not(test))]
-        {
-            let origin = self.location(unit);
-            crate::combat::cg_world::firing_ring(
-                self.action_session(),
-                [origin.x(), origin.y(), origin.z()],
-                unit,
-                target,
-                range,
-                point,
-            )
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target, range, point);
-            panic!("unexpected firing_ring")
-        }
+        let _ = (unit, target, range, point);
+        panic!("unexpected firing_ring")
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         #[cfg(not(test))]
