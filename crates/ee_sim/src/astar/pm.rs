@@ -56,6 +56,20 @@ pub struct Endpoints {
     pub tiles: [(i32, i32); 2],
 }
 
+/// Outcome of the optional graph pass before a unit tile search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphAttempt {
+    Skipped,
+    Started,
+    Failed,
+}
+
+pub struct TileRequest {
+    pub to: (i32, i32),
+    pub kind: i64,
+    pub record_history: bool,
+}
+
 /// Identity of the world that owns a host's search machines and requests.
 /// Implementations retain the same owner across reentrant callbacks.
 pub trait SearchSession {
@@ -619,23 +633,21 @@ impl PathManager {
             return;
         }
         let Endpoints { map, tiles: [mut from, mut to] } = host.endpoints(0, [from, to]);
-        let mut started = false;
-        let mut no_path = true;
-        if use_graph {
+        let graph = if !use_graph {
+            GraphAttempt::Skipped
+        } else {
             let player = host.unit_player(unit);
-            started = self.start_graph_path(host, unit, raw_from, to, player, 0, 1, -1, modifier, unlimited);
-            if !started {
-                if let Some(tile) = host.goal_tile(unit) {
-                    to = tile;
-                }
+            if self.start_graph_path(host, unit, raw_from, to, player, 0, 1, -1, modifier, unlimited) {
+                GraphAttempt::Started
+            } else {
+                GraphAttempt::Failed
             }
-            no_path = host.path_position(unit).count == 0;
-        }
-        if unit != 0 && !no_path {
-            return;
-        }
-        let kind = host.path_type(unit);
-        if host.count_request(unit) {
+        };
+        // Graph callbacks can replace both the unit's goal and its path.
+        let Some(request) = host.prepare_tile_request(unit, to, graph) else { return };
+        to = request.to;
+        let kind = request.kind;
+        if request.record_history {
             let time = host.clock().time;
             let id = Self::unit_id(host, unit);
             self.record.add_history(id as i32, raw_to.0, raw_to.1, time);
@@ -652,7 +664,7 @@ impl PathManager {
                 return;
             }
         }
-        if !started || !use_graph {
+        if graph != GraphAttempt::Started {
             let n = self.new_node(host);
             let machine = self.new_path_machine(host, kind, map);
             let limit = if unlimited { -1 } else { STEP_LIMIT };

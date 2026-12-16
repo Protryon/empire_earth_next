@@ -92,7 +92,12 @@ fn the_flat_costs() {
     assert_eq!(r.cost(0, 0, 1, 1, 0, 0), 1);
     assert!(r.can_enter(7, 0, 0, false));
     assert!(!r.can_enter(0, 0, 0, false));
-    assert!(r.modifier.kind.graph_can_enter(owner, &crate::astar::graph_search::EeAStarGraphGoalRec::new(), 5, 0));
+    assert!(r.modifier.kind.graph_can_enter(
+        &crate::World::new(),
+        &crate::astar::graph_search::EeAStarGraphGoalRec::new(),
+        5,
+        0
+    ));
 }
 
 #[test]

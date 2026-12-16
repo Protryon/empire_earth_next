@@ -729,9 +729,12 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         1
     }
-    fn path_type(&mut self, _: u64) -> i64 {
+    fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest> {
         self.calls += 1;
-        1
+        if graph != GraphAttempt::Skipped && unit != 0 && !self.waypoints.is_empty() {
+            return None;
+        }
+        Some(TileRequest { to, kind: 1, record_history: true })
     }
     fn path_budget(&mut self, _: u64, _: Tile, _: Tile) -> i32 {
         self.calls += 1;
@@ -740,10 +743,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
     fn waypoints(&mut self, _: u64) -> Vec<EePathPoint> {
         self.calls += 1;
         self.waypoints.clone()
-    }
-    fn goal_tile(&mut self, _: u64) -> Option<Tile> {
-        self.calls += 1;
-        None
     }
     fn drop_path(&mut self, _: u64) {
         self.calls += 1;
@@ -767,10 +766,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         self.pending.push(unit);
         ((0, 0), false)
-    }
-    fn count_request(&mut self, _: u64) -> bool {
-        self.calls += 1;
-        true
     }
     fn path_done(&mut self, _: u64) {
         self.calls += 1;

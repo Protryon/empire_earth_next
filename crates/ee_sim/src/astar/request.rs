@@ -94,13 +94,18 @@ pub fn dereference(owner: &dyn GameWorld, h: u64) {
 }
 
 /// A found graph path's tiles, its summed length; done (`RequestUnitPaths`' request half).
-pub fn set_path(owner: &dyn GameWorld, h: u64, tiles: &[(i32, i32)], length: i32) {
-    update_request(owner, h, |q| {
+pub(super) fn set_path_in(world: &mut crate::World, h: u64, tiles: &[(i32, i32)], length: i32) {
+    if let Some(q) = id_of(h).and_then(|id| world.path_requests.get_mut(id)) {
         q.path.clear();
         q.path.extend(tiles.iter().map(|t| [t.0, t.1]));
         q.r.length = length;
         q.r.done = true;
-    });
+    }
+}
+
+#[cfg(test)]
+pub fn set_path(owner: &dyn GameWorld, h: u64, tiles: &[(i32, i32)], length: i32) {
+    owner.update(|world| set_path_in(world, h, tiles, length));
 }
 
 // ---- the owners waiting for their loaded requests
@@ -266,7 +271,7 @@ pub fn cancel(owner: &dyn GameWorld, h: u64) {
 /// `gPathManager.CancelAutoPathRequest(request)` then `request->Dereference()`.
 pub fn cancel_and_release(owner: &dyn GameWorld, h: u64) {
     cancel(owner, h);
-    owner.update(|w| release_in(w, h));
+    dereference(owner, h);
 }
 
 /// The goal host's reach test (EEUGRust.cpp's `PATH_REACHABLE`): unit `unit`'s player's request from `from` to `to`
@@ -276,27 +281,27 @@ pub fn cancel_and_release(owner: &dyn GameWorld, h: u64) {
 #[cfg(not(test))]
 pub fn path_reachable(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     use crate::astar::pm_host::sub_sector_at;
-    let (class, player) = owner.inspect(|world| {
+    let (flags, player) = owner.inspect(|world| {
         let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
-        (u.class_in(world).map_or(0, |c| c.handle()), u.player_in(world).map_or(0, |p| i64::from(p.id())))
+        let flags = EePathAsgFlags { player: 0, flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit) };
+        (flags, u.player_in(world).map_or(0, |p| i64::from(p.id())))
     });
-    let flags = EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(owner, class, unit) };
     let to64 = (i64::from(to.0), i64::from(to.1));
     let path = request_path(owner, player, (i64::from(from.0), i64::from(from.1)), to64, &flags, 1, 10, 0, true);
-    let reachable = owner.inspect(|w| {
-        let Some(last) = id_of(path).and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()) else {
-            return false;
-        };
-        let first = sub_sector_at(w, (last[0], last[1]));
-        let second = sub_sector_at(w, to);
-        first == second
-            || (first != 0
-                && second != 0
-                && w.areas().sub(first).is_some_and(|s| s.lists.neighbors.contains(&second))
-                && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
-    });
-    owner.update(|w| release_in(w, path));
-    reachable
+    owner.update(|w| {
+        let last = id_of(path).and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()).copied();
+        let reachable = last.is_some_and(|last| {
+            let first = sub_sector_at(w, (last[0], last[1]));
+            let second = sub_sector_at(w, to);
+            first == second
+                || (first != 0
+                    && second != 0
+                    && w.areas().sub(first).is_some_and(|s| s.lists.neighbors.contains(&second))
+                    && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
+        });
+        release_in(w, path);
+        reachable
+    })
 }
 
 #[cfg(test)]
