@@ -77,7 +77,9 @@ impl StatusHost for ClsGame<'_> {
         self.queries.position(obj)
     }
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64> {
-        crate::units::cls_building::BuildingHost::units_near(self, point, radius)
+        self.owner.inspect(|world| {
+            crate::units::cls_building::BuildingHost::units_near(&mut super::uu_cases::View(world), point, radius)
+        })
     }
     fn enemy(&mut self, player: u64, id: i32) -> bool {
         self.queries.enemy(player, id)

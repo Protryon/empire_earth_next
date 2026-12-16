@@ -6,7 +6,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
-use std::ffi::c_void;
 
 use ee_sim::scenario::lists::ScenarioElementKind;
 
@@ -145,10 +144,11 @@ pub fn digest(label: &str, out: &mut Vec<String>) {
 /// The scenario manager's list in `kind` (triggers, conditions, effects, pending effects, objects, areas): its
 /// elements as packed [`ee_sim::ids::ScenarioElementId`] handles.
 pub fn sm_list(owner: &crate::sim_world::WorldCell, list: ScenarioElementKind) -> Vec<usize> {
-    ee_sim::scenario::entry::manager_list(owner, x::sm() as *mut c_void, list)
-        .into_iter()
-        .map(|id| id.to_raw() as usize)
-        .collect()
+    let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(x::sm() as u64) else { return Vec::new() };
+    owner.inspect(std::panic::Location::caller(), |world| {
+        let Some(manager) = world.scenario().manager(id) else { return Vec::new() };
+        manager.lists.list(list).iter().map(|id| id.to_raw() as usize).collect()
+    })
 }
 
 fn with_effect_fields<R>(

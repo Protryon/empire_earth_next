@@ -56,7 +56,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32;
     fn requeue(&mut self, player: u64);
     fn restore_town_techs(&mut self, player: u64);
-    fn town_refresh(&mut self, town: u64);
+    fn repair_town_patrols(&mut self, player: u64, adopt: bool);
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
     fn repatrol_unit(&mut self, player: u64, index: usize) -> Option<u64>;
     fn nearest_town(&mut self, unit: u64) -> u64;
@@ -66,7 +66,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn plan_patrol(&mut self, group: u64);
     fn kill_stranded(&mut self, unit: u64);
     fn kill_unit(&mut self, player: u64, unit: u64);
-    fn town_needing_refresh(&mut self, player: u64, index: usize, adopt: bool) -> Option<u64>;
     fn pulse_unit(&mut self, unit: u64, sight: f32);
     fn is_local(&mut self, player: u64) -> bool;
     fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool;
@@ -585,11 +584,7 @@ impl PlayerRepair {
         h.restore_town_techs(p);
         h.apply_saved_towns(p);
         let live = h.has_live_state(version);
-        for t in (0..h.list_len(p, PlayerList::Towns)).rev() {
-            if let Some(town) = h.town_needing_refresh(p, t, live) {
-                h.town_refresh(town);
-            }
-        }
+        h.repair_town_patrols(p, live);
         h.finish_unit_repair(p, first == 0 && second < 0xd7);
         result
     }
@@ -1205,7 +1200,7 @@ pub mod game {
     /// again before binding the copied tree and resetting the economy.
     pub(in crate::units) fn reset_editor_tree(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
         let id = owner.update(|world| {
-            native::PlayerEdit::ShareBonus { remove: true }.apply_in(world);
+            crate::units::player_units::share_bonus_in(world, true);
             world.player_by_handle(player)?.objects.mTechnologies
         });
         if let Some(id) = id {
@@ -1505,8 +1500,8 @@ pub mod game {
                 fn restore_town_techs(&mut self, player: u64) {
                     self.world_owner().update(|world| restore_town_techs(world, player));
                 }
-                fn town_refresh(&mut self, town: u64) {
-                    native::refresh_town_in(self.world_owner(), town);
+                fn repair_town_patrols(&mut self, player: u64, adopt: bool) {
+                    player_rest::TownRefresh::Repair { adopt }.run(self.world_owner(), player);
                 }
                 fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
                     self.inspect(|world, _| {
@@ -1541,9 +1536,6 @@ pub mod game {
                 }
                 fn kill_unit(&mut self, player: u64, unit: u64) {
                     player_units::kill_unit(self.world_owner(), player, unit, false);
-                }
-                fn town_needing_refresh(&mut self, player: u64, index: usize, adopt: bool) -> Option<u64> {
-                    self.world_owner().update(|world| player_rest::town_needing_refresh(world, player, index, adopt))
                 }
                 fn pulse_unit(&mut self, unit: u64, sight: f32) {
                     let owner = self.world_owner();

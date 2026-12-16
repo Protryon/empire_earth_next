@@ -36,20 +36,17 @@ struct Context<'a> {
     major: u32,
     minor: u32,
     spare: Option<crate::units::goals::EeUnitsGoalQueue>,
-    loading_scenario: bool,
+    source: crate::save_versions::LoadSource,
 }
 
 /// `RTSUnit::Load`/`Save` (`kind` 0), `EEUnit`'s (1) and `EEComplexUnit`'s (2) on `unit`: the result.
 pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, archive: SaveFile) -> i32 {
-    let (kind, loading_scenario) = owner.inspect(|world| {
-        let kind = world.units().get_by_handle(u).expect("unit file").rts.mObjectKind.mValue;
-        (kind, load && world.scenario().loading_scenario())
-    });
+    let kind = owner.inspect(|world| world.units().get_by_handle(u).expect("unit file").rts.mObjectKind.mValue);
     let depth = i32::from(kind);
     let (major, minor, file) = (archive.major, archive.minor, SaveCtx(archive.file));
     let is_complex = depth >= 2;
     let spare = (load && is_complex).then(|| crate::units::goals::EeUnitsGoalQueue { unit: u, ..Default::default() });
-    let mut ctx = Context { owner, unit: u, file, major, minor, spare, loading_scenario };
+    let mut ctx = Context { owner, unit: u, file, major, minor, spare, source: archive.source };
     let input = EeUnitsUnitSaveIn {
         major,
         minor,
@@ -326,7 +323,7 @@ impl Loader for Context<'_> {
         self.apply(RecordEdit::LauncherClass(index));
     }
     fn scale(&mut self, saved: f32) {
-        self.apply(RecordEdit::Scale { saved, scenario: self.loading_scenario });
+        self.apply(RecordEdit::Scale { saved, source: self.source });
     }
     fn start_action(&mut self, action: u32) {
         if let Some(value) = self.query(ResumeAction(action)) {

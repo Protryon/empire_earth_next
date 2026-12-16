@@ -89,7 +89,7 @@ pub fn resource_add<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `ResourceSimpleUnitCreated(unit)`: a new resource unit with the class's resource type and amount.
 pub fn resource_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    h.initialize_health(unit);
+    UcgRust::initialize_health(h, unit);
     h.edit_unit(unit, UnitEdit::ResourceFrom(class));
 }
 

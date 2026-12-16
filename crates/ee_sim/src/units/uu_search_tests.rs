@@ -30,6 +30,9 @@ struct Mock {
 }
 
 impl SearchData for Mock {
+    fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
+        self.gather == Some((t, unit)) && include_gather
+    }
     fn complex(&mut self, unit: u64) -> u64 {
         self.log.push(Event::Complex(unit));
         self.complex.get(&unit).copied().unwrap_or_default()
@@ -95,9 +98,6 @@ impl SrHost for Mock {
     }
     fn ignore(&mut self, unit: u64, t: u64) {
         self.log.push(Event::Ignore(unit, t))
-    }
-    fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
-        self.gather == Some((t, unit)) && include_gather
     }
     fn retarget(&mut self, unit: u64, goal: u64, t: u64) {
         self.log.push(Event::Retarget(unit, goal, t))
@@ -234,6 +234,7 @@ fn list_tech_kind_and_pursues() {
     let mut s = search(&mut m, Kind::Pursuer, UNIT);
     assert!(!s.attacks_unit(5));
     assert!(s.pursues(5));
+    assert_eq!(m.reads, 2); // one borrowed goal check per predicate
     let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
     assert!(!t.check_target(5, false).kind_six);
     t.h.kind_six = Some((UNIT, 5));

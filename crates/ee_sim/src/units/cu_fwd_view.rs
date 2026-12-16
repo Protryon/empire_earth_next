@@ -81,7 +81,6 @@ fn release_checked<R>(
     holder: Holder,
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
-    use super::cu_records::Release;
     let (unit, release) = UnitStep::for_owner(owner, unit, |step| {
         let step = match holder {
             Holder::Generation(key) if step.key != Some(key) => return None,
@@ -96,6 +95,15 @@ fn release_checked<R>(
         };
         Some((step.handle, step.release(inspect)?))
     })?;
+    finish_release(owner, unit, release)
+}
+
+pub(super) fn finish_release<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    release: super::cu_records::Release<R>,
+) -> Option<R> {
+    use super::cu_records::Release;
     match release {
         Release::Retained(snapshot) => return Some(snapshot),
         Release::Complex(pending) => {
@@ -552,6 +560,28 @@ impl Relocation for OwnedLiveUnit<'_> {
 }
 
 impl OwnedLiveUnit<'_> {
+    fn death_sound(&mut self) {
+        use crate::units::audio::{self, Playback};
+        let unit = self.unit;
+        // Effect delivery can reenter gameplay. Resolve the sound afterwards.
+        let (link, class) =
+            self.owner.inspect(|w| (audio::UnitCue::Death.resolve(w, unit).handle, rec::unit_class_handle_in(w, unit)));
+        if link != 0 {
+            let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
+            crate::units::uck_dispatch::game::ee_units_uck_sound(
+                self.owner,
+                p(class),
+                p(unit),
+                p(link),
+                &mut volume,
+                &mut pan,
+                &mut pitch,
+            );
+            // Parameter lookup can invoke class behavior, so read the sound again.
+            audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial([volume, pan, pitch]));
+        }
+    }
+
     pub(super) fn selected_owner(
         &self,
         require_tile: bool,
@@ -572,27 +602,23 @@ impl UnitLife for OwnedLiveUnit<'_> {
     fn begin_death(&mut self) -> bool {
         use crate::units::dm_body;
         let unit = self.unit;
-        let Some((tile, off_map, player)) = self.owner.inspect(|w| {
-            let u = rec::unit_in(w, unit)?;
-            if u.unit.mHitPoints == 0 {
-                return None;
-            }
-            Some((
-                u.rts.mTile.and_then(|t| w.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64),
-                i64::from(u.rts.mTileX) == crate::units::eu_body::OFF_MAP,
-                rec::player_handle_in(w, u.rts.mPlayer),
-            ))
-        }) else {
+        let query = super::unit_queries::UnitQueries { unit, class: 0 };
+        let Some(DeathStart { tile, off_map_owner, sight: origin }) =
+            query.inspect_link_for(self.owner, |w, u| DeathStart::read(w, u?))
+        else {
             return false;
         };
-        if off_map {
+        if let Some(player) = off_map_owner {
             crate::units::player_lists::player_off_map_in(
                 self.owner,
                 player,
                 crate::units::player_lists::OffMapOp::Remove { unit },
             );
+            // Off-map removal can run a destructor before sight changes.
+            sight(self.owner, unit, None, false);
+        } else if let Some((x, y)) = origin {
+            crate::units::sight_host::ee_units_sight(self.owner, unit, x, y, false);
         }
-        sight(self.owner, unit, None, false);
         // Sight updates can change the image list. Keep the original tile,
         // but resolve the dying unit and its owner again after the update.
         use dm_body::DmHost;
@@ -614,56 +640,27 @@ impl UnitLife for OwnedLiveUnit<'_> {
     }
     fn mark_dead(&mut self, killed: bool) -> bool {
         let unit = self.unit;
-        self.owner.update(|w| {
-            crate::units::cu_view::UnitEdit::HitPoints(0).apply_in(w, unit);
-            let complex = rec::complex_handle_in(w, unit) != 0;
-            if killed && !complex {
-                let effect = rec::unit_and_class_in(w, unit).and_then(|(_, c)| c).map(|c| c.links.mDeathEffect);
-                if let Some(effect) = effect.filter(|e| !e.is_null()) {
-                    w.emit_effect(crate::units::host_fwd::unit_request(unit, effect.raw() as u64, false));
-                }
+        let phase = UnitStep::for_owner(self.owner, unit, |mut step| {
+            let phase = step.mark_dead(killed);
+            if let DeathPhase::Play { effect: Some(effect) } = &phase {
+                step.world.emit_effect(crate::units::host_fwd::unit_request(unit, *effect, false));
             }
-            complex
-        })
-    }
-    fn death_sound(&mut self) {
-        use crate::units::audio::{self, Playback};
-        let unit = self.unit;
-        // Effect delivery can reenter gameplay. Resolve the sound afterwards.
-        let (link, class) =
-            self.owner.inspect(|w| (audio::UnitCue::Death.resolve(w, unit).handle, rec::unit_class_handle_in(w, unit)));
-        if link != 0 {
-            let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
-            crate::units::uck_dispatch::game::ee_units_uck_sound(
-                self.owner,
-                p(class),
-                p(unit),
-                p(link),
-                &mut volume,
-                &mut pan,
-                &mut pitch,
-            );
-            // Parameter lookup can invoke class behavior, so read the sound again.
-            self.owner
-                .inspect(|w| audio::UnitCue::Death.resolve(w, unit))
-                .play(self.owner, Playback::Spatial([volume, pan, pitch]));
-        }
-    }
-    fn clear_death_resource(&mut self) {
-        self.owner.update(|w| {
-            if rec::unit_and_class_in(w, self.unit)
-                .and_then(|(_, c)| c)
-                .is_some_and(|c| loses_resource(i64::from(c.fields.mCategory), c.fields.mUnitType))
-            {
-                crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, self.unit);
-            }
+            phase
         });
+        let (complex, sight) = match phase {
+            DeathPhase::Ready { complex, sight } => (complex, sight),
+            DeathPhase::Play { .. } => {
+                self.death_sound();
+                (false, UnitStep::for_owner(self.owner, unit, |mut step| step.finish_death()))
+            }
+        };
+        if let Some((x, y)) = sight {
+            crate::units::sight_host::ee_units_sight(self.owner, unit, x, y, true);
+        }
+        complex
     }
     fn take(&mut self, amount: i32) -> bool {
         self.owner.update(|w| take_resource(w, self.unit, amount))
-    }
-    fn restore_sight(&mut self) {
-        sight(self.owner, self.unit, None, true);
     }
     fn leave_minimap(&mut self) {
         use crate::app::minimap::live::{move_unit, Movement};

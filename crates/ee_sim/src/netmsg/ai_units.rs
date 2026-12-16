@@ -1,10 +1,9 @@
 //! Unit orders issued by the computer player, using the issuing simulation's
 //! selection. No message envelope, network transport or local UI is involved.
 
-use super::bodies::{unit_orders, OrderFeedback, Record, SelectionEdit, Simulation, UnitOrders, View};
+use super::bodies::{unit_orders, DeleteRefund, OrderFeedback, Record, Simulation, UnitOrders, View};
 use crate::units::cu_body::game::Game;
-use crate::units::player::PlayerQuery;
-use crate::units::{cu_cargo, cu_world, kinds, player, rec, uc_create, unit_calls, uu_adapt, uu_body, uu_ffi};
+use crate::units::{cu_cargo, cu_world, player, rec, uc_create, unit_calls, uu_adapt, uu_body, uu_ffi};
 use crate::world::game_hooks::GameWorld;
 
 pub(crate) fn execute(
@@ -36,33 +35,11 @@ impl UnitOrders for Orders<'_, '_> {
         self.owner.inspect(|world| read(&mut View(world)))
     }
 
-    fn first_complex(&mut self, group: u64) -> u64 {
-        // A cast checks the selected object's kind, not its linked complex unit.
-        self.owner.inspect(|world| {
-            let unit = View(world).group_unit(group, 0);
-            let Some(u) = rec::unit_in(world, unit) else { return 0 };
-            if kinds::object_kinds_of(u.rts.mObjectKind.mValue) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
-                unit
-            } else {
-                0
-            }
-        })
-    }
-
     fn can_delete(&mut self, unit: u64) -> bool {
         cu_world::can_delete(&mut Game::for_owner(self.owner), unit)
     }
 
-    fn delete_refund(&mut self, unit: u64) {
-        use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
-        let Some((player, node, factor)) = self.owner.inspect(|world| {
-            let player = View(world).owner(unit);
-            let class = world.class(rec::unit_in(world, unit)?.unit.mUnitClass?)?;
-            let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(world, player)?;
-            Some((player, node, world.data.entry(kWorldDeleteRefundFactor as u32).mFloatValue))
-        }) else {
-            return;
-        };
+    fn refund(&mut self, DeleteRefund { player, node, factor }: DeleteRefund) {
         if let Some(refs) = player::refs_of(self.owner, player) {
             refs.economy(|e| e.refund(self.owner, node.to_raw(), 0x20, factor));
         }
@@ -105,10 +82,6 @@ impl UnitOrders for Orders<'_, '_> {
             world.units_mut().get_by_handle_mut(new).expect("replacement unit").complex.mIsPacked =
                 unpack_for.is_none();
         });
-    }
-
-    fn edit_selection(&mut self, group: u64, edit: SelectionEdit) {
-        self.owner.update(|world| edit.apply_in(world, group));
     }
 
     fn toggle_jit(&mut self, unit: u64) {

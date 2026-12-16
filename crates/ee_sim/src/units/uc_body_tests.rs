@@ -265,11 +265,8 @@ impl UcHost for Mock {
     fn animation_model(&mut self, unit: u64, model: &mut crate::units::animate::EeUnitsAnimateIn) {
         self.animation_models.push((unit, model.state));
     }
-    fn animation_state(&mut self, _: u64) -> u32 {
-        0
-    }
-    fn animation_paused(&mut self, _: u64) -> bool {
-        false
+    fn animation_progress(&mut self, _: u64) -> (u32, bool, u32) {
+        (0, false, self.frame)
     }
     fn animation_frame(&mut self, _: u64) -> u32 {
         self.frame
@@ -764,6 +761,7 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
         let class = crate::ids::ClassId::new(1);
         let mut wall = crate::world::UnitClass::new();
         wall.fields.mIsWall = true;
+        wall.fields.mCanFly = true;
         world.unit_classes_mut().insert(class, wall);
         let (id, part) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut u = Box::new(crate::world::Unit::new(true));
@@ -774,12 +772,32 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     });
 
     host.edit_unit(unit, UnitEdit::Height(2.5));
-    assert!(host.unit_is_wall(unit));
+    assert!(!host.begin_dying_animation(unit));
     assert_eq!(host.next_part(unit), part);
-    assert_eq!(host.flight_height(unit), 2.5);
-    assert!(!other.unit_is_wall(unit));
+    assert_eq!(host.tile_centre(unit)[2], 2.5);
+    assert!(other.begin_dying_animation(unit));
     assert_eq!(other.next_part(unit), 0);
-    assert_eq!(other.flight_height(unit), 0.0);
+    assert_eq!(other.tile_centre(unit)[2], 0.0);
+}
+
+#[test]
+fn linked_rot_time_and_class_loadout_use_live_records() {
+    let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAmmunition = 7;
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (head, unit) = add();
+    let (middle, _) = add();
+    let (tail, _) = add();
+    world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(middle);
+    world.units_mut().get_mut(middle).unwrap().complex.mNextPart = Some(tail);
+    copy_rot_time(&mut world, unit, 313);
+    for id in [middle, tail] {
+        assert_eq!(world.units().get(id).unwrap().complex.mRottingAwayTime, 313);
+    }
+    crate::units::step::UnitStep::new(&mut world, unit, false).initialize_loadout(class);
+    assert_eq!(world.units().get(head).unwrap().complex.mAmmunition, 7);
 }
 
 #[test]

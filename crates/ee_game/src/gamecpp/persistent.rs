@@ -398,8 +398,23 @@ fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
 /// A load keeps its original arena and its callback-safe resources together.
 #[derive(Clone, Copy)]
 pub(super) struct LoadDestination<'a> {
+    pub source: ee_sim::save_versions::LoadSource,
     pub owner: &'static crate::sim_world::WorldCell,
     pub session: &'a Arc<SharedWorld>,
+}
+
+/// Finish the SMSV record after releasing the borrow used by the reader.
+pub(crate) fn load_scenario_manager(
+    owner: &crate::sim_world::WorldCell,
+    manager: ee_sim::ids::ScenarioManagerId,
+    file: ee_base::fs::CppFile,
+    version: (u32, u32),
+    source: ee_sim::save_versions::LoadSource,
+) -> i32 {
+    let load = owner.update(std::panic::Location::caller(), |world| {
+        ee_sim::scenario::entry::manager_load_for(world, manager, file, version, source)
+    });
+    load.finish(owner)
 }
 
 /// `Load` (`save` false) or `Save` by kind: the persistent's own body over a file; 0 for none or an unknown tag.
@@ -415,7 +430,7 @@ fn persistent_io(
     use super::map_more::{ee_gamecpp_mx_load, ee_gamecpp_mx_save};
     use super::persist_parts::*;
     use super::persist_world::{ee_gamecpp_pwh_load, ee_gamecpp_pwh_save};
-    use ee_sim::scenario::entry::{ee_scenario_en_manager_load, ee_scenario_en_manager_save};
+    use ee_sim::scenario::entry::manager_save_for;
     if p.is_null() {
         return 0;
     }
@@ -438,28 +453,27 @@ fn persistent_io(
             ee_gamecpp_mx_save(chunk.world_owner.expect("map save source"), chunk.object, file, major, minor)
         }
         PS_TAG_MAP => ee_gamecpp_mx_load(destination.expect("load destination").owner, object(p), file, major, minor),
-        PS_TAG_SCENARIO if save => {
-            let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
-            ee_scenario_en_manager_save(
-                chunk.world_owner.expect("scenario save source"),
-                chunk.object,
-                // SAFETY: `file` is the open save file this chunk is written to.
-                unsafe { ee_base::fs::CppFile::from_raw(file) },
-                major,
-                minor,
-            )
-        }
         PS_TAG_SCENARIO => {
-            // SAFETY: `file` is the open save file this chunk is read from.
+            let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
+            let mid =
+                ee_sim::ids::ScenarioManagerId::from_raw(chunk.object.addr() as u64).expect("live scenario manager");
+            // SAFETY: the scenario chunk owns this open file until the transfer returns.
             let file = unsafe { ee_base::fs::CppFile::from_raw(file) };
-            ee_scenario_en_manager_load(destination.expect("load destination").owner, object(p), file, major, minor)
+            if let Some(destination) = destination {
+                load_scenario_manager(destination.owner, mid, file, (major, minor), destination.source)
+            } else {
+                chunk
+                    .world_owner
+                    .expect("scenario save source")
+                    .update(std::panic::Location::caller(), |world| manager_save_for(world, mid, file, (major, minor)))
+            }
         }
         PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),
         PS_TAG_EFFECTS => ee_gamecpp_fw_load(effects_rust(object(p)), file, major, minor),
         PS_TAG_ENVIRONMENT if save => super::weather::save(chunk_object(p as P), Pf(file as P)),
         PS_TAG_ENVIRONMENT => super::weather::load(chunk_object(p as P), Pf(file as P)),
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
-        PS_TAG_PLAYERS => ee_gamecpp_pph_load(destination.expect("load destination").owner, p, major, minor, file),
+        PS_TAG_PLAYERS => ee_gamecpp_pph_load(destination.expect("load destination"), p, major, minor, file),
         PS_TAG_WORLD if save => {
             let source = super::records::ref_of(p.cast::<WorldChunk>()).source.clone();
             ee_gamecpp_pwh_save(p, major, minor, file, source)
@@ -659,7 +673,11 @@ mod tests {
                 &types,
                 &mut chunk,
                 &mut out,
-                LoadDestination { owner: crate::sim_world::cell(), session }
+                LoadDestination {
+                    source: ee_sim::save_versions::LoadSource::SavedGame,
+                    owner: crate::sim_world::cell(),
+                    session
+                }
             ),
             ee_base::fs::status::END_OF_FILE
         );
@@ -683,7 +701,11 @@ mod tests {
                 &types,
                 &mut chunk,
                 &mut out,
-                LoadDestination { owner: crate::sim_world::cell(), session: &ee_sim::World::new().shared }
+                LoadDestination {
+                    source: ee_sim::save_versions::LoadSource::SavedGame,
+                    owner: crate::sim_world::cell(),
+                    session: &ee_sim::World::new().shared
+                }
             ),
             0
         );
@@ -697,7 +719,11 @@ mod tests {
         let a = ee_sim::World::new();
         let b = ee_sim::World::new();
         for session in [&a.shared, &b.shared] {
-            let item = LoadItem::Environment.create(LoadDestination { owner: crate::sim_world::cell(), session });
+            let item = LoadItem::Environment.create(LoadDestination {
+                source: ee_sim::save_versions::LoadSource::SavedGame,
+                owner: crate::sim_world::cell(),
+                session,
+            });
             assert_eq!(tag_of(item) as i64, PS_TAG_ENVIRONMENT);
             let owner = super::super::weather::owner(chunk_object(item)).unwrap();
             assert!(Arc::ptr_eq(&owner, &session.environment));

@@ -3,6 +3,7 @@
 //! the caller. Each edit uses the supplied unit or World for its whole lifetime.
 
 use crate::ids::{BehaviorId, HerdHandle, PatrolGroupId};
+use crate::save_versions::LoadSource;
 use crate::units::obj_fields::{doppelganger_id, EeUnitsComplexDopFields};
 use crate::units::rec;
 use crate::units::waypoints::EeUnitsWaypoint;
@@ -248,7 +249,7 @@ pub(super) enum RecordEdit {
     Model(ModelView),
     FinishFractions { legacy: bool },
     LauncherClass(u32),
-    Scale { saved: f32, scenario: bool },
+    Scale { saved: f32, source: LoadSource },
     ClassDeletability,
 }
 
@@ -431,8 +432,8 @@ impl RecordUpdate for RecordEdit {
                     crate::units::unit_load::restore_launcher_class(world, id, index);
                 }
             }
-            Self::Scale { saved, scenario } => {
-                let scale = crate::units::unit_load::saved_scale(saved, scenario, || {
+            Self::Scale { saved, source } => {
+                let scale = crate::units::unit_load::saved_scale(saved, source == LoadSource::Scenario, || {
                     let class = rec::unit_in(world, target)?.unit.mUnitClass?;
                     Some(world.class(class)?.fields.mScale)
                 });
@@ -522,7 +523,7 @@ mod tests {
         unit.complex.mIsBuilt = false;
         unit.complex.mIsFoundation = false;
         let (_, handle) = world.units_mut().insert(unit, false);
-        RecordEdit::Scale { saved: 2.0, scenario: true }.apply(&mut world, handle);
+        RecordEdit::Scale { saved: 2.0, source: LoadSource::Scenario }.apply(&mut world, handle);
         RecordEdit::LauncherClass(3).apply(&mut world, handle);
         let result = RecordEdit::FinishFractions { legacy: false }.apply(&mut world, handle);
         assert_eq!(result, None);
@@ -530,7 +531,7 @@ mod tests {
         assert!(!u.complex.mIsFoundation);
         assert_eq!(u.physical_model.scale, 1.25);
         assert_eq!(u.complex.mLauncherClass, Some(id));
-        RecordEdit::Scale { saved: 2.0, scenario: false }.apply(&mut world, handle);
+        RecordEdit::Scale { saved: 2.0, source: LoadSource::SavedGame }.apply(&mut world, handle);
         let result = RecordEdit::FinishFractions { legacy: true }.apply(&mut world, handle);
         assert_eq!(result, Some(FoundationMedia { player: 0, kind: 43 }));
         let u = rec::unit_in(&world, handle).unwrap();

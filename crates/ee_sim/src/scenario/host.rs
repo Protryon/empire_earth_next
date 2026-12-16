@@ -434,15 +434,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         if let TileQuery::Area(index) = op {
-            use crate::scenario::{entry, lists::ScenarioElementKind};
-            let Some(area) = entry::current_element(self.scene, ScenarioElementKind::Areas, index as u32 as usize)
-            else {
-                return Vec::new();
-            };
-            return entry::ee_scenario_en_area_tiles::<G>(self.scene, entry::elem_ptr(area))
-                .into_iter()
-                .map(|[x, y]| (x, y))
-                .collect();
+            return crate::scenario::entry::area_tiles::<G>(self.scene, index as u32);
         }
         crate::scenario::object_reads::tiles(self.scene, op)
     }

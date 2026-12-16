@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use super::more;
 use super::*;
 
-use crate::ai::units_command::{CommandSlot, BORROWED_SLOT};
+use crate::ai::units_command::{CommandSlot, CommandStep};
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
@@ -16,22 +16,25 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
         return false;
     }
     let owner = crate::cp::Owner::Player(g.me_ptr.0);
-    let Some((upg, costs, scale, modifier)) = g
-        .world_owner()
-        .inspect(|world| {
-            owner.read_in(world, |world, player| {
-                let class = ClassView::from_class(world.unit_classes().at(usize::try_from(ty).ok()?)?);
-                let tech = world.tech();
-                let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
-                let costs = tech.node_data(node)?.fields.mCosts;
-                if !tech.is_available(node) || tech.is_obsolete(node) {
-                    return None;
-                }
-                let upgrade = world.data.upgrade_by_addr(class.links().mImprovements.raw())?;
-                let handle = player.objects.upgrades.get(ty as usize).copied().unwrap_or(0);
-                let scale = world.upgrade(handle).map_or(0.0, |u| u.fields.mCostScale);
-                Some((upgrade, costs, scale, player.computer().map(|cp| cp.fields.cost_scale())))
-            })
+    let Some((max, cost_factor, costs, scale, modifier)) = owner
+        .read_for(g.world_owner(), |world, player| {
+            let class = ClassView::from_class(world.unit_classes().at(usize::try_from(ty).ok()?)?);
+            let tech = world.tech();
+            let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
+            let costs = tech.node_data(node)?.fields.mCosts;
+            if !tech.is_available(node) || tech.is_obsolete(node) {
+                return None;
+            }
+            let upgrade = world.data.upgrade_by_addr(class.links().mImprovements.raw())?;
+            let handle = player.objects.upgrades.get(ty as usize).copied().unwrap_or(0);
+            let scale = world.upgrade(handle).map_or(0.0, |u| u.fields.mCostScale);
+            Some((
+                upgrade.mMaxLevel as i32,
+                upgrade.mFactors[imp as usize].mScale,
+                costs,
+                scale,
+                player.computer().map(|cp| cp.fields.cost_scale()),
+            ))
         })
         .flatten()
     else {
@@ -40,8 +43,7 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
     // Keep the economy capture outside the technology read.
     out.level = crate::units::player::refs_of(g.world_owner(), g.me_ptr.0)
         .map_or(0, |refs| refs.economy(|e| e.level(ty as u32, imp as i32)));
-    out.max = upg.mMaxLevel as i32;
-    let cost_factor = upg.mFactors[imp as usize].mScale;
+    out.max = max;
     let factor = cost_factor * out.level as f32;
     out.cost = std::array::from_fn(|i| {
         let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
@@ -69,37 +71,39 @@ pub(super) fn block_takes(
 /// player's own slot put back after; on the selection the selection is cleared after).
 pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
     let owner = g.world_owner();
-    let me = g.me_ptr.0;
-
-    if m.mode == Execution::AsIs {
-        execute_local(g, m, 0xff);
+    use crate::netmsg::bodies::Record;
+    let mut fields = m.fields();
+    let record = Record::new(m.kind as u8, &mut fields);
+    // Gate placement uses the player encoded in the message and needs no slot.
+    if m.mode == Execution::AsIs && matches!(m.kind, EEMessageID::kMessageBuildGate) {
+        record.gate_order().apply(owner);
         return;
     }
-
-    let (restore, accepted) =
-        owner.update(|w| CommandSlot { roster: Some(g.world), player: me, mode: m.mode }.borrow_in(w));
-    if accepted {
-        execute_local(g, m, BORROWED_SLOT);
-    }
-    if let Some(group) = owner.update(|w| restore.restore_in(w)) {
+    let slot = CommandSlot { roster: Some(g.world), player: g.me_ptr.0 };
+    let clear = match owner.update(|w| slot.begin(w, m.mode, &record)) {
+        CommandStep::Complete(group) => group,
+        CommandStep::Dispatch { sender, restore } => {
+            execute_local(g, m.kind, sender, &record);
+            restore.and_then(|slot| owner.update(|w| slot.restore_in(w)))
+        }
+    };
+    if let Some(group) = clear {
         clear_group(owner, group);
     }
 }
 
-/// Resolve the same published roster as the network path. Even for an
-/// unchecked borrow the first player with the slot wins. An unmodified
-/// local message has the default originating slot 0xff.
-fn execute_local(g: &Game<'_>, message: &EeAiUnitsMessage, slot: u8) {
+fn execute_local(
+    g: &Game<'_>,
+    message: EEMessageID,
+    sender: Option<PlayerView<'_>>,
+    record: &crate::netmsg::bodies::Record<'_>,
+) {
     use crate::message_ids::EEMessageID::*;
-    use crate::netmsg::bodies::{decode_order, Order, Record};
+    use crate::netmsg::bodies::{decode_order, Order};
 
     let owner = g.world_owner();
-    let kind = message.kind as u8;
-    let mut fields = message.fields();
-    let record = Record::new(kind, &mut fields);
-    let sender = (1..g.world.num_players()).filter_map(|i| g.world.player(i as usize)).find(|p| p.slot() == slot);
-
-    if let Some(order) = decode_order(&record, kind) {
+    let kind = message as u8;
+    if let Some(order) = decode_order(record, kind) {
         let actor = match order {
             Order::BuildWall { .. } => g.world.player(record.i32(4) as usize),
             _ => sender,
@@ -116,21 +120,15 @@ fn execute_local(g: &Game<'_>, message: &EeAiUnitsMessage, slot: u8) {
     }
     let seat = sender;
     let sender = sender.map_or(0, |p| p.handle());
-    match message.kind {
-        kMessageChangeFormation => crate::ai::command_improve::change_formation(owner, sender, &record),
+    match message {
         kMessageImproveUnit => {
-            if let Some(reason) = crate::ai::command_improve::improve_unit(owner, sender, &record) {
+            if let Some(reason) = crate::ai::command_improve::improve_unit(owner, sender, record) {
                 owner.update(|w| w.improvement_rejected(reason));
             }
         }
-        kMessageBuildGate => crate::ai::command_gate::build_gate(owner, sender, &record),
-        kMessageExchangeResources => crate::ai::command_trade::exchange(owner, sender, &record),
+        kMessageBuildGate => record.gate_order().apply(owner),
         _ => {
-            assert!(
-                crate::netmsg::ai_units::execute(owner, seat, kind, &record),
-                "unsupported AI order {:?}",
-                message.kind
-            );
+            assert!(crate::netmsg::ai_units::execute(owner, seat, kind, record), "unsupported AI order {:?}", message);
         }
     }
 }

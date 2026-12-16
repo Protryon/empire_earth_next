@@ -33,13 +33,3 @@ pub(super) fn shot_class(world: &crate::World, class: u64) -> ShotClass {
         })
         .unwrap_or_default()
 }
-
-pub(super) fn take_hit(world_owner: &dyn GameWorld, victim: u64, source: u64, amount: i32) {
-    let id = world_owner
-        .inspect(|w| {
-            let player = crate::units::rec::unit_in(w, source)?.rts.mPlayer?;
-            Some(w.player(player)?.rts.mPlayerID)
-        })
-        .unwrap_or(0);
-    crate::units::eu_hit::game::run_take_hit(world_owner, (victim, source), i64::from(amount), id, 1);
-}

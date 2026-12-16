@@ -374,6 +374,8 @@ pub(super) fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
 /// Only immutable data needed during a placement walk. The virtual movement,
 /// pathing and graphics calls stay on UuHost, outside the walk.
 pub trait PlacementReader {
+    fn wall_corners(&mut self, map: u64, at: Tile) -> i32;
+    fn wall_elevation(&mut self, map: u64, at: Tile) -> f32;
     fn hostile(&mut self, player: u64, other_id: i32) -> bool;
     fn human(&mut self, player: u64) -> bool;
     fn height(&mut self, tile: u64) -> f32;
@@ -404,6 +406,12 @@ pub trait PlacementReader {
 }
 
 impl PlacementReader for super::uu_cases::View<'_> {
+    fn wall_corners(&mut self, map: u64, [x, y]: Tile) -> i32 {
+        super::rec::MapSource::Installed(map).select(self.0).map_or(0, |m| m.raised_corners(x as u32, y as u32))
+    }
+    fn wall_elevation(&mut self, map: u64, [x, y]: Tile) -> f32 {
+        super::rec::MapSource::terrain(map).select(self.0).expect("terrain map").terrain.z(x as u32, y as u32)
+    }
     fn hostile(&mut self, player: u64, other_id: i32) -> bool {
         crate::world::PlayerView::from_world_handle(self.0, player).is_some_and(|p| p.enemy(other_id as usize) != 0)
     }
@@ -504,6 +512,12 @@ impl PlacementReader for super::uu_cases::View<'_> {
 
 #[cfg(test)]
 impl<H: UuHost> PlacementReader for H {
+    fn wall_corners(&mut self, map: u64, [x, y]: Tile) -> i32 {
+        self.raised_corners(map, x, y)
+    }
+    fn wall_elevation(&mut self, map: u64, [x, y]: Tile) -> f32 {
+        self.mesh_z(map, x, y)
+    }
     fn hostile(&mut self, player: u64, other_id: i32) -> bool {
         self.enemy(player, other_id)
     }
@@ -590,8 +604,6 @@ pub trait SearchHost: UuHost {
     /// `container->GetClass()->GetContainerContinent(container, unit)` (0: none)
     fn container_continent(&mut self, container: u64, unit: u64) -> u64;
     fn continent_number(&mut self, continent: u64) -> u16;
-    /// Inspect a tile occupant and the farm it links to under the same owner.
-    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64>;
 }
 
 /// The world the utilities ask (the C++ in the game: `ee_units_uu_host_*`, EEFOFindNewTargetNearOldTarget.cpp).
@@ -612,6 +624,7 @@ pub trait UuHost {
     /// `RTSMap::IsEdgeTile(x, y)`
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool;
     /// `map->GetNumRaisedCorners(x, y)`, `map->mTerrainMesh.GetZ(x, y)`, `GetMeshZ(x, y)`
+    #[cfg(test)]
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32;
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32;
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
@@ -929,24 +942,26 @@ pub(super) fn units_on_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out:
 /// `EEGetUnitsOnTiles` (0x24b7e9): appends the units of the tiles' lists, the tiles from the last; when a unit
 /// bigger than a tile was among them, the whole list sorted by descending id and its repeats dropped. Its length.
 pub fn units_on_tiles<H: UuHost + ?Sized>(h: &mut H, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
-    h.read_placement(|reader| {
-        let map = reader.map_handle();
-        if map != 0 {
-            let mut large = false;
-            for &[x, y] in tiles.iter().rev() {
-                for u in reader.occupants(map, [x, y]) {
-                    if large || reader.record(u).class().tile_size() > 1 {
-                        large = true;
-                    }
-                    out.push(u);
+    h.read_placement(|reader| units_on_tiles_in(reader, tiles, out))
+}
+
+pub(super) fn units_on_tiles_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
+    let map = reader.map_handle();
+    if map != 0 {
+        let mut large = false;
+        for &[x, y] in tiles.iter().rev() {
+            for u in reader.occupants(map, [x, y]) {
+                if large || reader.record(u).class().tile_size() > 1 {
+                    large = true;
                 }
-            }
-            if large {
-                sort_unique_by_id_descending(reader, out);
+                out.push(u);
             }
         }
-        out.len() as i32
-    })
+        if large {
+            sort_unique_by_id_descending(reader, out);
+        }
+    }
+    out.len() as i32
 }
 
 /// `EESortUnique(units, EEUUUnitIDGreater, EEUUUnitIDSame)`: by descending id, one unit per id (equal ids are one
@@ -1150,7 +1165,7 @@ pub fn resource_spots<H: UuHost + ?Sized>(h: &mut H, unit: UuView, map: u64, out
 
 /// `EEGetFarmDropSites` (0x245903): appends the unit's player's granaries on the corners and sides of its footprint
 /// (and on it, for a granary); whether `out` holds any.
-pub fn farm_drop_sites<H: UuHost + ?Sized>(h: &mut H, unit: UuView, out: &mut Vec<u64>) -> bool {
+pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<u64>) -> bool {
     let cls = unit.class();
     let size = cls.tile_size();
     let (x, y) = (unit.tile_x(), unit.tile_y());
@@ -1168,9 +1183,9 @@ pub fn farm_drop_sites<H: UuHost + ?Sized>(h: &mut H, unit: UuView, out: &mut Ve
         dx += size;
     }
     let mut units = Vec::new();
-    units_on(h, &tiles, &mut units);
+    units_on_in(h, &tiles, &mut units);
     for u in units {
-        let other = UuView(h.unit(u));
+        let other = h.record(u);
         let t = other.class().unit_type();
         if (t == UU_TYPE_GRANARY_IMPROVED || t == UU_TYPE_GRANARY) && other.0.player == unit.0.player {
             out.push(u);
@@ -1179,9 +1194,25 @@ pub fn farm_drop_sites<H: UuHost + ?Sized>(h: &mut H, unit: UuView, out: &mut Ve
     !out.is_empty()
 }
 
-/// `EEGetTownCenterLastRing` (0x24ba75's neighbour): the granary class's size and the last ring, max(size, 3)^2 - 1.
-fn town_center_last_ring<H: UuHost + ?Sized>(h: &mut H) -> i32 {
-    let size = UuClassView(h.class_of_type(UU_TYPE_GRANARY as i32).fields, 0).tile_size();
+/// The full ring search holds one mutable borrow because checking a farm's
+/// worker count can materialize an entry in the resource users table.
+pub(super) trait FarmScan {
+    fn placement<R>(&mut self, f: impl FnOnce(&mut dyn PlacementReader) -> R) -> R;
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64>;
+}
+
+impl FarmScan for crate::World {
+    fn placement<R>(&mut self, f: impl FnOnce(&mut dyn PlacementReader) -> R) -> R {
+        f(&mut super::uu_cases::View(self))
+    }
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        super::step::UnitStep::for_tick(self, unit).farm_candidate(player, free_only)
+    }
+}
+
+/// `EEGetTownCenterLastRing`: max(granary size, 3)^2 - 1.
+fn town_center_last_ring(h: &mut dyn PlacementReader) -> i32 {
+    let size = UuClassView(h.class_at(UU_TYPE_GRANARY as usize).unwrap_or_default().fields, 0).tile_size();
     let m = size.max(3);
     m * m - 1
 }
@@ -1217,9 +1248,9 @@ impl super::step::UnitStep<'_> {
 /// `EEFindFreeFarm` (0x245a19): the unit's player's first farm (or robotic farm) on the slot tiles ring by ring from
 /// `ring` (free: a built farm nobody works or an unbuilt one nobody builds, with `free_only`); the units of every
 /// ring so far are read again each ring, as the C++'s list grows. The ring reached goes back.
-pub fn find_free_farm<H: SearchHost + ?Sized>(h: &mut H, unit: UuView, free_only: bool, ring: &mut i32) -> u64 {
+pub(super) fn find_free_farm<H: FarmScan + ?Sized>(h: &mut H, unit: UuView, free_only: bool, ring: &mut i32) -> u64 {
     let mut r = *ring;
-    let last = town_center_last_ring(h);
+    let last = h.placement(town_center_last_ring);
     let from = [unit.tile_x(), unit.tile_y()];
     let mut units = Vec::new();
     let mut result = 0;
@@ -1229,7 +1260,7 @@ pub fn find_free_farm<H: SearchHost + ?Sized>(h: &mut H, unit: UuView, free_only
             break;
         }
         let tiles = [crate::units::uu_tiles::slot_tile(from, r)];
-        units_on(h, &tiles, &mut units);
+        h.placement(|reader| units_on_in(reader, &tiles, &mut units));
         let mut i = 0;
         while !found && !units.is_empty() && i < units.len() {
             let other = units[i];
@@ -1342,6 +1373,15 @@ pub fn extend_wall_line<H: UuHost + ?Sized>(
 /// `EEPickWallPieces` (0x24cca5): each wall tile's piece (0: flat) from the step to the next tile and the heights
 /// (the tile's, its raised corners, the terrain corners), as the C++'s run states pick them.
 pub fn pick_wall_pieces<H: UuHost + ?Sized>(h: &mut H, map: u64, tiles: &[Tile]) -> Vec<i32> {
+    h.read_placement(|reader| wall_pieces_in(reader, map, tiles))
+}
+
+/// Choose pieces in the map borrow that filtered the wall line.
+pub(crate) fn pick_wall_pieces_in(world: &crate::World, map: u64, tiles: &[Tile]) -> Vec<i32> {
+    wall_pieces_in(&mut super::uu_cases::View(world), map, tiles)
+}
+
+fn wall_pieces_in(h: &mut dyn PlacementReader, map: u64, tiles: &[Tile]) -> Vec<i32> {
     let count = tiles.len();
     let mut out = vec![0; count];
     let mut prev_height = 0.0f32;
@@ -1361,10 +1401,10 @@ pub fn pick_wall_pieces<H: UuHost + ?Sized>(h: &mut H, map: u64, tiles: &[Tile])
         if !y_up {
             dy = -dy;
         }
-        let t = h.map_tile(map, x, y);
-        let raised = h.raised_corners(map, x, y);
-        let height = h.tile_height(t);
-        let z = |h: &mut H, zx: i32, zy: i32| h.mesh_z(map, zx, zy);
+        let t = h.tile_handle(map, [x, y]);
+        let raised = h.wall_corners(map, [x, y]);
+        let height = h.height(t);
+        let z = |h: &mut dyn PlacementReader, zx: i32, zy: i32| h.wall_elevation(map, [zx, zy]);
         let o = i - 1;
         if dx == 0 && dy == 1 {
             if run == 2 {
@@ -1522,39 +1562,39 @@ pub fn pick_wall_pieces<H: UuHost + ?Sized>(h: &mut H, map: u64, tiles: &[Tile])
 /// plain junction piece (frame set 11) facing south.
 pub fn make_wall_junctions<H: UuHost + ?Sized>(h: &mut H, units: &[u64], placed: &[Tile], player: u64, map: u64) {
     for &u in units {
-        let unit = UuView(h.unit(u));
-        let x = unit.tile_x() as u32;
-        let y = unit.tile_y() as u32;
-        let mut count = 0u32;
-        let mut nx = x.wrapping_sub(1);
-        while nx <= x.wrapping_add(1) {
-            let mut ny = y.wrapping_sub(1);
-            while ny <= y.wrapping_add(1) {
-                if !(nx == x && ny == y) {
-                    let t = h.map_tile(map, nx as i32, ny as i32);
-                    if t != 0 {
-                        for other in units_of(h, t) {
+        let count = h.read_placement(|reader| {
+            let unit = reader.record(u);
+            let x = unit.tile_x() as u32;
+            let y = unit.tile_y() as u32;
+            let mut count = 0u32;
+            let mut nx = x.wrapping_sub(1);
+            while nx <= x.wrapping_add(1) {
+                let mut ny = y.wrapping_sub(1);
+                while ny <= y.wrapping_add(1) {
+                    if !(nx == x && ny == y) {
+                        for other in reader.occupants(map, [nx as i32, ny as i32]) {
                             if other == 0 {
                                 continue;
                             }
-                            let o = UuView(h.unit(other));
+                            let o = reader.record(other);
                             if o.0.player == player && o.hit_points() > 0 && o.class().is_wall() {
                                 count += 1;
                             }
                         }
                     }
+                    ny = ny.wrapping_add(1);
                 }
-                ny = ny.wrapping_add(1);
+                nx = nx.wrapping_add(1);
             }
-            nx = nx.wrapping_add(1);
-        }
-        for t in placed.iter().rev() {
-            let dx = (t[0] as u32).wrapping_sub(x) as f32;
-            let dy = (t[1] as u32).wrapping_sub(y) as f32;
-            if dx.abs() <= 1.0 && dy.abs() <= 1.0 {
-                count += 1;
+            for t in placed.iter().rev() {
+                let dx = (t[0] as u32).wrapping_sub(x) as f32;
+                let dy = (t[1] as u32).wrapping_sub(y) as f32;
+                if dx.abs() <= 1.0 && dy.abs() <= 1.0 {
+                    count += 1;
+                }
             }
-        }
+            count
+        });
         if count < 3 {
             continue;
         }

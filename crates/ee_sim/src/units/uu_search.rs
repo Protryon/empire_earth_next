@@ -120,6 +120,7 @@ pub enum TargetMode {
 /// Unit links, classes and capture IDs read together between combat calls.
 /// The view cannot invoke a reachability, visibility or retarget callback.
 pub trait SearchData {
+    fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool;
     fn complex(&mut self, unit: u64) -> u64;
     fn id(&mut self, unit: u64) -> i32;
     fn class(&mut self, unit: u64) -> u64;
@@ -147,7 +148,6 @@ pub trait SrHost {
     fn can_convert(&mut self, unit: u64, t: u64) -> bool;
     fn ignored(&mut self, unit: u64, t: u64, check_location: bool) -> bool;
     fn ignore(&mut self, unit: u64, t: u64);
-    fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool;
     fn retarget(&mut self, unit: u64, goal: u64, t: u64);
     fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32) -> f32;
     fn attack_factor(&mut self, unit: u64, t: u64) -> f32;
@@ -180,6 +180,15 @@ struct Search<'h, H: SrHost + ?Sized> {
 }
 
 impl<H: SrHost + ?Sized> Search<'_, H> {
+    /// A region entry is already a complex unit. For a list entry read its
+    /// link, goal and goal target in the same world as the candidate.
+    fn pursuing(&mut self, t: u64, include_gather: bool) -> bool {
+        self.h.read(|data| {
+            let target = if self.kind == Kind::Regions { t } else { data.complex(t) };
+            target != 0 && data.pursuing(target, self.unit, include_gather)
+        })
+    }
+
     /// a handle's complex unit: the region's own, a list unit's `mComplexUnit`
     fn complex(&mut self, handle: u64) -> u64 {
         if self.kind == Kind::Regions {
@@ -247,8 +256,7 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         target != 0 && self.h.ignored(self.unit, target, true)
     }
     fn attacks_unit(&mut self, t: u64) -> bool {
-        let target = self.complex(t);
-        target != 0 && self.h.pursuing(target, self.unit, false)
+        self.pursuing(t, false)
     }
     fn list_target(&mut self, t: u64) -> TargetCheck {
         let c = self.h.candidate(self.unit, t, TechnologyOwner::Target);
@@ -258,8 +266,7 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         if self.kind == Kind::Regions {
             return false;
         }
-        let target = self.complex(t);
-        target != 0 && self.h.pursuing(target, self.unit, true)
+        self.pursuing(t, true)
     }
     fn hit_distance_squared(&mut self, unit: u64, x: f32, y: f32) -> f32 {
         self.h.distance_squared(self.unit, unit, x, y)
@@ -557,6 +564,9 @@ pub mod game {
 
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uck_dispatch, uu_body};
     impl SearchData for crate::units::uu_cases::View<'_> {
+        fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
+            host_fwd::pursuing_in(self.0, t, unit, include_gather)
+        }
         fn complex(&mut self, unit: u64) -> u64 {
             rec::complex_handle_in(self.0, unit)
         }
@@ -668,9 +678,6 @@ pub mod game {
         }
         fn ignore(&mut self, unit: u64, t: u64) {
             cu_small::ignore_target(&mut cu_body::game::Game::for_owner(self.owner), unit, t)
-        }
-        fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
-            host_fwd::pursuing(self.owner, t, unit, include_gather)
         }
         fn retarget(&mut self, unit: u64, goal: u64, t: u64) {
             uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.owner), unit, goal, t)

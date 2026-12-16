@@ -116,9 +116,7 @@ impl<'t> Scan<'t> {
         if matches!(self, Self::Head(_, 0) | Self::Next(None)) {
             return None;
         }
-        owner
-            .inspect(|world| self.read_in(world, |world, mut units| units.find_map(|unit| select(world, unit))))
-            .flatten()
+        self.read_for(owner, |world, mut units| units.find_map(|unit| select(world, unit)))?
     }
 }
 

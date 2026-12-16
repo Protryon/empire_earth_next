@@ -249,8 +249,6 @@ impl Default for ScenarioManager {
 /// Generational arena storage for scenario managers, elements and trigger wrappers.
 #[derive(Debug, Default)]
 pub struct ScenarioStore {
-    /// Set for the duration of a scenario file load, including unit restores.
-    loading_scenario: bool,
     capture: super::sm_capture::CaptureSession,
     managers: Arena<ScenarioManagerId, ScenarioManager>,
     elements: Arena<ScenarioElementId, ScenarioElement>,
@@ -259,10 +257,6 @@ pub struct ScenarioStore {
 }
 
 impl ScenarioStore {
-    pub fn loading_scenario(&self) -> bool {
-        self.loading_scenario
-    }
-
     pub fn capture_mut(&mut self) -> &mut super::sm_capture::CaptureSession {
         &mut self.capture
     }
@@ -531,6 +525,17 @@ impl<'a> ScenarioLists<'a> {
         self.store.element(*self.list(kind).get(index)?)
     }
 
+    /// Identify and copy the test before evaluating it. Nested effects can
+    /// change the list before capture records the result against this ID.
+    pub(super) fn condition_test(
+        &self,
+        index: usize,
+    ) -> Option<(ScenarioElementId, super::condition::EeScenarioCondition)> {
+        let id = *self.list(ScenarioElementKind::Conditions).get(index)?;
+        let condition = self.by_id(id).and_then(ScenarioElement::as_condition).expect("live condition");
+        Some((id, (&condition.mFields).into()))
+    }
+
     pub fn area(&self, index: usize) -> Option<&'a EESMArea> {
         self.element(ScenarioElementKind::Areas, index)?.as_area()
     }
@@ -579,30 +584,12 @@ pub fn current_lists<R>(
     owner.inspect(|world| current_lists_in(world, read))
 }
 
-/// Run a loading operation on `owner` without holding a world borrow across
-/// any file I/O or nested host calls. Restore the previous mode on every exit.
-pub fn during_load_for<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    scenario: bool,
-    load: impl FnOnce() -> R,
-) -> R {
-    struct Restore<'a>(&'a dyn crate::world::game_hooks::GameWorld, bool);
-    impl Drop for Restore<'_> {
-        fn drop(&mut self) {
-            self.0.update(|world| world.scenario_mut().loading_scenario = self.1);
-        }
-    }
-    let _restore =
-        Restore(owner, owner.update(|world| std::mem::replace(&mut world.scenario_mut().loading_scenario, scenario)));
-    load()
-}
-
 #[cfg(test)]
 pub(super) fn new_manager(owner: &dyn crate::world::game_hooks::GameWorld) -> ScenarioManagerId {
     owner.update(|world| world.scenario_mut().new_manager())
 }
 
-/// Test fixture teardown. Live managers unload media before removal in `destroy_manager_for`.
+/// Test fixture teardown. Live managers unload media before removal through `MediaRelease::retire`.
 #[cfg(test)]
 pub(super) fn remove_manager(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioManagerId) {
     owner.update(|world| world.scenario_mut().remove_manager(id));
@@ -858,23 +845,6 @@ mod tests {
         }
         world.remove_upgrade(upgrade);
         assert_eq!(portrait(&world, 2), None);
-    }
-
-    #[test]
-    fn nested_load_restores_the_outer_mode_after_failure() {
-        let owner = crate::scenario::world_views::TestOwner::new();
-        assert!(!owner.inspect(|world| world.scenario().loading_scenario()));
-        let ok = during_load_for(&owner, true, || {
-            assert!(owner.inspect(|world| world.scenario().loading_scenario()));
-            let nested = during_load_for(&owner, false, || {
-                assert!(!owner.inspect(|world| world.scenario().loading_scenario()));
-                false
-            });
-            assert!(owner.inspect(|world| world.scenario().loading_scenario()));
-            nested
-        });
-        assert!(!ok);
-        assert!(!owner.inspect(|world| world.scenario().loading_scenario()));
     }
 
     #[test]

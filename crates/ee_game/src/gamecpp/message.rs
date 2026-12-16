@@ -1128,25 +1128,6 @@ pub fn msg_disband(
     crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
 }
 
-/// a deleted unit's technology refunded at the delete refund factor.
-pub fn msg_delete_refund(world_owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) {
-    // u->GetPlayer()->GetTechTree()->Get(u->GetUnitClass()->GetTechnology())
-    let owner = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
-    let tree = crate::tech_tree::objects::player_tree(owner);
-    let tech = crate::tech_tree::objects::handle_of(crate::tech_tree::objects::get(
-        tree,
-        ucf(unit_class(u)).mTechnology as i32,
-    ));
-    if tech != 0 {
-        // RefundTechnology(tech, 0x20, gWorldTable.GetFloatValue(kWorldDeleteRefundFactor))
-        let factor = ee_data::tables::ee_data_world_entry(
-            ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor as u32,
-        )
-        .mFloatValue;
-        md::refund_technology(world_owner, owner, tech, 0x20, factor);
-    }
-}
-
 /// a unit's one action (`class` the unit class or player the act names, `u` the unit).
 pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: UnitCommand, u: P) {
     match command {

@@ -1,9 +1,6 @@
-//! The manager's cinematics and dialog round trips (the scenario editor lane's round 3, from EEScenarioManager.cpp):
-//! `EndCinematic`, `StartCinematic`, `ExitCinematic`, the round's shown message, hidden messages and human test, the
-//! dropped messages, `ApplyPendingEffects`, `Prepare`'s and the destructor's media unload, `ReplaceUnit`; over the
-//! game calls run in the original order, outside manager borrows.
+//! Cinematic transitions and dialog presentation. Every game call runs outside manager borrows.
 use crate::scenario::ftol;
-use crate::scenario::round::{ManagerState, TRIGGER_INTERVAL};
+use crate::scenario::round::ManagerState;
 pub trait Cinematic: ManagerState {
     fn in_cinematic(&mut self) -> bool;
     fn set_in_cinematic(&mut self, enabled: bool);
@@ -27,13 +24,6 @@ pub trait Cinematic: ManagerState {
     fn unselect(&mut self, index: u32);
     fn copy_selection(&mut self, index: u32);
     fn letterbox_in(&mut self);
-    fn execute_pending(&mut self, effect: crate::ids::ScenarioElementId);
-    fn post_dialog(&mut self, message: super::elements::EESMDialogMessage);
-    fn message_scroll(&mut self, index: usize) -> Option<i32>;
-    fn move_dialog(&mut self, index: usize, facing: bool);
-}
-pub trait Media: ManagerState {
-    fn media_unload(&mut self, entry: super::manager::EeScenarioUnitClassMedia);
 }
 const CINEMATIC_DELAY: i32 = 3000;
 
@@ -123,63 +113,6 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H) {
     h.letterbox_in();
 }
 
-/// `EEScenarioManager::ApplyPendingEffects`: every pending effect of a loaded game run again, the triggers evaluated
-/// on the next tick, new pending effects recorded from now on.
-pub fn apply_pending<H: Cinematic>(h: &mut H) {
-    use super::lists::ScenarioElementKind::Pending;
-    // Freeze the bound with the timer edit. An executed effect can replace
-    // subsequent slots, so only detach the next live ID before dispatch.
-    let (count, first) = h.edit_manager(|m| {
-        m.fields.mTriggerTimer = TRIGGER_INTERVAL;
-        let list = m.lists.list(Pending);
-        (list.len(), list.first().copied())
-    });
-    if let Some(first) = first {
-        h.execute_pending(first);
-        for index in 1..count {
-            if let Some(effect) = h.edit_manager(|m| m.lists.list(Pending).get(index).copied()) {
-                h.execute_pending(effect);
-            }
-        }
-    }
-    h.edit_manager(|m| m.fields.mB234 = false);
-}
-
-/// Prepare also clears the list. Destruction only unloads its resources.
-pub fn unload_media<H: Media>(h: &mut H, prepare: bool) {
-    let (count, first) = h.edit_manager(|m| {
-        let entries = &m.data.mUnitClassMedia.items;
-        (entries.len(), entries.first().copied())
-    });
-    if let Some(first) = first {
-        h.media_unload(first);
-        for i in 1..count {
-            let entry = h.edit_manager(|m| m.data.mUnitClassMedia.items[i]);
-            h.media_unload(entry);
-        }
-    }
-    if prepare {
-        h.edit_manager(|m| m.data.mUnitClassMedia.items.clear());
-    }
-}
-
-pub(super) fn show_message<H: Cinematic>(h: &mut H, index: usize, voiced: bool) {
-    if voiced {
-        h.stop_sounds()
-    }
-    // Stopping an existing voice can change the queue. The UI gets a copy
-    // of the message now at this position, never a borrowed queue entry.
-    let copy = h.edit_manager(|m| m.messages.items[index].clone_of());
-    h.post_dialog(copy);
-    if let Some(speed) = h.message_scroll(index).filter(|s| *s >= 0) {
-        h.move_dialog(index, speed == 0)
-    }
-    h.edit_manager(|m| super::round::finish_dialog(m, index));
-}
-pub fn hide_messages<H: Cinematic>(h: &mut H) {
-    h.post_hide();
-    h.stop_sounds();
-}
 /// Resolve only published slots, validating handles in the same player arena throughout the scan.
 pub(super) fn human_playing(world: &crate::World, view: crate::world::WorldView<'_>) -> bool {
     (0..view.num_players() as u32).any(|index| {

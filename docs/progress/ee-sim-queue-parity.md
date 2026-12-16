@@ -1,0 +1,26 @@
+# Unit goal queue parity
+
+## Baseline at 4d5cb17dec
+
+Three reachable queries in `crates/ee_sim/src/units/rust_goal.rs` go through
+`OpHost::call`. Neither `goal_view::goal_view_in` (including
+`goal_fwd_view::goal_fwd`) nor `goal_split::split` handles them. The fallback
+`ScopedFfiSplit::raw` returns zero. This applies even when the unit owns
+nonempty queues. The gathering migration leaves these decisions alone.
+
+The historical source is available with
+`git show '00ea20b6cb^:src/Empire Earth/Units/EEUGRust.cpp'`.
+The following line numbers refer to that version of the reconstructed C++
+host. Rust paths below are relative to `crates/ee_sim/src/units`.
+
+| Query and caller | Rust baseline | Historical host |
+| --- | --- | --- |
+| `GoalQueueLen` in `location.rs`, `evaluate_at` | `cls_condition.rs` prepares evaluation, then `LocationRead::run` evaluates `TRIGGER_UNIT_FACING_NOT_REQUIRED`. When `should_face` is true the length comparison always fails. When false it short-circuits to true. | Lines 914–915 return the full size of queue 0. A length above one also satisfies the trigger. |
+| `OtherGoalQueued` in `build.rs`, `shift_queue_next` | `GoalAction::Step` reaches `build::step` for a human citizen in `ACTION_TASK_SMART_CITIZEN`. The query always returns false, so the shift-build flag and farm exception decide whether the citizen can take a smart task. | Lines 748–759 scan queue 0, skipping the current goal and automatic location waypoints. Any other goal makes the query true immediately. |
+| `QueuedGoalKind` in `load.rs`, `replace_unit` | Replacement from `host_fwd.rs` or `uu_body.rs` reaches `load::body`. When the old container matches a garrison and owner differs from replacement, kind zero never matches `GOAL_LOAD_GARRISON` (12). The early clear of queue 1 is skipped and ordinary replacement logic runs. | Lines 649–652 return the kind of the front goal in the requested queue, or −1 when absent. A queued garrison therefore clears queue 1 and returns before replacing the container. |
+
+## Validation for a separate behavior change
+
+1. Exercise the live host with records in the owning world. Check queue 0 at lengths zero, one and two. Cover the current goal alone, automatic and ordinary location waypoints, and another non-location goal. Check queue 1 absent, empty, garrison first and garrison behind another goal. Verify the queries leave both queues unchanged.
+2. Run the location, build and load tests and `cargo test -p ee_sim`. Tests with mocked goal hosts can exercise the decision branches even if production dispatch is missing. Use the real queue records to cover the wiring too.
+3. Rebuild EE-SIM for each candidate. Run and check the units and scenario profiles first, then the full capture and save/load matrix in `docs/PORTING.md`. Compare the first differing tick and records against the C++ goldens and the baseline build. Preserve the existing goldens. A changed outcome needs a review of the triggering queue contents and resulting orders before integration.

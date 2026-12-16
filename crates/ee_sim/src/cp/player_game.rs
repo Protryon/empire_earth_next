@@ -1474,7 +1474,12 @@ pub fn ee_cp_pl_save(
     let r = crate::units::player_save::player_save(
         owner,
         player,
-        crate::units::player_save::SaveFile { file: file as usize, major, minor },
+        crate::units::player_save::SaveFile {
+            file: file as usize,
+            major,
+            minor,
+            source: crate::save_versions::LoadSource::SavedGame,
+        },
     );
     let (now, snapshot) = file_snapshot(owner, player);
     let mut stream = Stream(file as usize);
@@ -1488,18 +1493,13 @@ pub fn ee_cp_pl_save(
 pub fn ee_cp_pl_load(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
-    major: u32,
-    minor: u32,
-    file: u64,
+    archive: crate::units::player_save::SaveFile,
 ) -> i32 {
     let cp = Cp::in_world(owner, player);
-    let r = crate::units::player_save::player_load(
-        owner,
-        player,
-        crate::units::player_save::SaveFile { file: file as usize, major, minor },
-    );
-    let mut stream = Stream(file as usize);
-    let mut c = SaveCtx { owner, cp, file, major, minor };
+    let r = crate::units::player_save::player_load(owner, player, archive);
+    let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
+    let mut stream = Stream(file);
+    let mut c = SaveCtx { owner, cp, file: file as u64, major, minor };
     let mut loaded = EeCpLoaded::default();
     let mut sf = SaveFile::new(&mut stream);
     // File operations call the live placement and centre handlers. Never borrow

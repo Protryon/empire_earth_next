@@ -24,6 +24,8 @@ use crate::tech::effects::{
     self, EeTechAttributeOp, EeTechEffectHandler, EeTechEffectValues, EeTechUnitView, EeTechUnitWalk,
     EE_TECH_UNIT_BUILT, EE_TECH_UNIT_CARRIED, EE_TECH_UNIT_COMPLEX, EE_TECH_UNIT_ON_TILE,
 };
+use crate::tech::nodes::{ActiveTree, BoundTree, PlayerTechnology};
+use crate::units::player::PlayerQuery;
 use crate::units::upgrade_media::MediaSlot;
 use crate::world::player_fields::EeUnitsPlayerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -310,6 +312,12 @@ impl ConversionWalk {
 /// A read-only borrow of the roster, including its class and upgrade links.
 /// The cursor keeps handles and indices across calls, never borrowed records.
 pub trait EventRoster {
+    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64>;
+    fn event_context(&self, player: u64, index: i32) -> EventContext;
+    fn tree_node(&self, player: u64, technology: i32) -> Option<TechNodeId>;
+    fn research_target(&self, player: u64, technology: i32) -> Option<TreeTarget<TechNodeId>>;
+    fn active_target(&self, player: u64, technology: i32) -> Option<TreeTarget<i32>>;
+    fn media_target(&self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia>;
     fn event_slot(&self, event: i32, index: usize) -> (usize, Option<EventStep>);
     fn unit_number(&self, unit: u64) -> u32;
     fn unit_state(&self, unit: u64) -> EventUnit;
@@ -327,6 +335,41 @@ pub struct GroupClass {
 }
 
 impl EventRoster for crate::World {
+    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64> {
+        // An absent explicit class still has a null entry unless a set replaces it.
+        let class = (e.mUnitClass != -1)
+            .then(|| self.unit_classes().at(e.mUnitClass as u32 as usize).map_or(0, |c| c.as_handle()));
+        if class.unwrap_or_default() == 0 && e.mUnitSet != -1 {
+            return self
+                .unit_classes()
+                .iter()
+                .filter(|(_, c)| {
+                    crate::app::unit_sets::contains_in(self, e.mUnitSet as u32 as usize, c.fields.mUnitType)
+                })
+                .map(|(_, c)| c.as_handle())
+                .collect();
+        }
+        class.into_iter().collect()
+    }
+    fn event_context(&self, player: u64, index: i32) -> EventContext {
+        let view = crate::world::WorldView::from_world(self);
+        let player =
+            if player == 0 { view.and_then(|w| w.player(index as usize)).map_or(0, |p| p.handle()) } else { player };
+        EventContext { player, loading: view.is_some_and(|w| w.loading_saved_game()) }
+    }
+    fn tree_node(&self, player: u64, technology: i32) -> Option<TechNodeId> {
+        PlayerTechnology(technology).read(self, player)
+    }
+    fn research_target(&self, player: u64, technology: i32) -> Option<TreeTarget<TechNodeId>> {
+        let target = self.tree_node(player, technology)?;
+        Some(TreeTarget { tree: BoundTree::of_node(self, target)?, technology: target })
+    }
+    fn active_target(&self, player: u64, technology: i32) -> Option<TreeTarget<i32>> {
+        Some(TreeTarget { tree: ActiveTree.read(self, player)?, technology })
+    }
+    fn media_target(&self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia> {
+        MediaTarget { effect, id }.read(self, player)
+    }
     fn event_slot(&self, event: i32, index: usize) -> (usize, Option<EventStep>) {
         self.tech().events.event_step(event, Some(index), None)
     }
@@ -445,11 +488,9 @@ pub trait EventEffects {
     fn loading(&mut self) -> bool;
     fn player(&mut self, index: i32) -> u64;
     fn current_player(&mut self) -> u64;
-    fn tree_node(&mut self, player: u64, technology: i32) -> Option<TechNodeId>;
     fn button_class(&mut self, player: u64, node: TechNodeId) -> Option<ClassMedia>;
-    fn research(&mut self, player: u64, technology: i32) -> i32;
+    fn research(&mut self, target: TreeTarget<TechNodeId>) -> i32;
     fn tree_media(&mut self, player: u64, media: i32);
-    fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia>;
     fn make_area_effects(&mut self, complex: u64);
     fn sight(&mut self, unit: u64, on: bool);
     fn set_flight(&mut self, unit: u64, value: i32);
@@ -463,8 +504,8 @@ pub trait EventEffects {
     fn swap_graphic(&mut self, unit: u64, old: u64, model: NonZeroUsize);
     fn sound(&mut self, index: i32) -> Option<NonZeroUsize>;
     fn play(&mut self, sound: NonZeroUsize);
-    fn obsolete(&mut self, player: u64, technology: i32);
-    fn prerequisite(&mut self, player: u64, technology: i32, id: i32);
+    fn obsolete(&mut self, target: TreeTarget<i32>);
+    fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32);
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32);
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64;
 }
@@ -498,6 +539,93 @@ pub struct EventStep {
     pub enabled: bool,
 }
 
+/// Retain the tree generation selected with the event slot. A walk can
+/// trigger another event, so no world references cross into the walk.
+pub struct TreeTarget<T> {
+    pub(super) tree: BoundTree,
+    pub(super) technology: T,
+}
+
+pub struct EventContext {
+    pub player: u64,
+    pub loading: bool,
+}
+
+enum AttributeTargets {
+    Player(EeTechAttributeOp),
+    Classes(Vec<u64>),
+}
+
+enum EventAction {
+    Return(i32),
+    Attribute(AttributeTargets),
+    Prerequisite(TreeTarget<i32>),
+    Obsolete(TreeTarget<i32>),
+    UnitModel(EventMedia),
+    TreeMedia,
+    Research(TreeTarget<TechNodeId>),
+    Button(Option<TechNodeId>),
+    Sound,
+    UnitSound(EventMedia),
+    Convert,
+}
+
+struct PreparedStep {
+    step: EventStep,
+    context: EventContext,
+    action: EventAction,
+}
+
+impl EventStep {
+    fn prepare(self, records: &impl EventRoster, context: EventContext, id: i32) -> PreparedStep {
+        use EeTechEffectHandler as Handler;
+        use EventAction as Action;
+        let e = self.effect.unwrap_or_default();
+        let player = context.player;
+        let handler =
+            effects::effect_handler(self.effect.is_some(), e.mKind, context.loading, e.mRunOnLoad, self.enabled);
+        let action = match handler {
+            Handler::Refused => Action::Return(9),
+            Handler::UnknownKind => Action::Return(3),
+            Handler::Nothing | Handler::Kind7 => Action::Return(0),
+            Handler::Attribute => Action::Attribute(if player == 0 {
+                AttributeTargets::Classes(Vec::new())
+            } else {
+                match effects::attribute(e.mAttribute).op {
+                    op @ (EeTechAttributeOp::PopulationBonus
+                    | EeTechAttributeOp::TributeFee
+                    | EeTechAttributeOp::PlayerFlag) => AttributeTargets::Player(op),
+                    _ => AttributeTargets::Classes(records.attribute_classes(&e)),
+                }
+            }),
+            Handler::Prerequisite | Handler::Obsolete | Handler::Research if player == 0 => Action::Return(9),
+            Handler::Prerequisite => {
+                records.active_target(player, e.mTechnology).map_or(Action::Return(0), Action::Prerequisite)
+            }
+            Handler::Obsolete => {
+                records.active_target(player, e.mTechnology).map_or(Action::Return(0), Action::Obsolete)
+            }
+            Handler::Research => {
+                records.research_target(player, e.mTechnology).map_or(Action::Return(0), Action::Research)
+            }
+            Handler::TechTreeMedia if player == 0 => Action::Return(0),
+            Handler::TechTreeMedia => Action::TreeMedia,
+            Handler::Button => Action::Button(records.tree_node(player, e.mTechnology)),
+            Handler::Sound => Action::Sound,
+            Handler::UnitModel => records.media_target(player, &e, id).map_or(Action::Return(9), Action::UnitModel),
+            Handler::UnitSound => records.media_target(player, &e, id).map_or(Action::Return(9), Action::UnitSound),
+            Handler::ConvertUnits => Action::Convert,
+        };
+        PreparedStep { step: self, context, action }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct EventKey {
+    event: i32,
+    id: i32,
+}
+
 /// Playback and capture share the same effect ordering.
 pub trait EvHost: EventEffects {
     type Records: EventEdits + EventRoster;
@@ -523,7 +651,6 @@ pub trait EvHost: EventEffects {
 pub trait EventEdits {
     fn conversion_source(&self, player: u64, source: ConversionSource) -> Option<(u32, bool)>;
     fn player_number(&self, player: u64) -> u32;
-    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64>;
     fn class_data(&mut self, player: u64, class: u64) -> (EeUnitsUnitClassFields, Option<StatsHandle>);
     fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32);
     fn player_fields(&mut self, player: u64) -> Option<&mut EeUnitsPlayerFields>;
@@ -549,27 +676,10 @@ impl ClassTarget {
 
 impl EventEdits for crate::World {
     fn conversion_source(&self, player: u64, source: ConversionSource) -> Option<(u32, bool)> {
-        use crate::units::player::PlayerQuery;
         source.read(self, player)
     }
     fn player_number(&self, player: u64) -> u32 {
         self.player_by_handle(player).map_or(0, |p| p.raw_id())
-    }
-    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64> {
-        // An absent explicit class still has a null entry unless a set replaces it.
-        let class = (e.mUnitClass != -1)
-            .then(|| self.unit_classes().at(e.mUnitClass as u32 as usize).map_or(0, |c| c.as_handle()));
-        if class.unwrap_or_default() == 0 && e.mUnitSet != -1 {
-            return self
-                .unit_classes()
-                .iter()
-                .filter(|(_, c)| {
-                    crate::app::unit_sets::contains_in(self, e.mUnitSet as u32 as usize, c.fields.mUnitType)
-                })
-                .map(|(_, c)| c.as_handle())
-                .collect();
-        }
-        class.into_iter().collect()
     }
     fn class_data(&mut self, player: u64, class: u64) -> (EeUnitsUnitClassFields, Option<StatsHandle>) {
         let fields = self.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default();
@@ -674,13 +784,6 @@ struct Ev<'a, H: EvHost + ?Sized> {
 }
 
 impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
-    fn player_or(&mut self, player: u64, index: i32) -> u64 {
-        if player == 0 {
-            self.h.player(index)
-        } else {
-            player
-        }
-    }
     /// EVUN observes the same unit state as the walk until a callback can mutate it.
     fn step(&mut self, state: EventUnit, applies: bool, value: i32) {
         if self.h.capturing() {
@@ -689,77 +792,59 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `EEEvent::Trigger`.
-    fn trigger(&mut self, event: i32, id: i32, mut actor: EventActor, first: (usize, Option<EventStep>)) -> i32 {
+    fn trigger(&mut self, key: EventKey, mut actor: EventActor, first: (usize, Option<PreparedStep>)) -> i32 {
         let mut result = 0;
         // Fix the loop bound once but resolve subsequent slots after each callback.
         let (count, mut step) = first;
         for i in 0..count {
             if i != 0 {
-                step = self.h.read_records(|records| actor.read_slot(records, event, i)).1;
+                step = self.h.read_records(|records| actor.read_slot(records, key, i)).1;
             }
-            if let Some(slot) = step {
-                result = self.run_effect(slot, id, &actor);
+            if let Some(slot) = step.take() {
+                result = self.run_effect(slot, key.id, &actor);
             }
         }
         result
     }
 
     /// `EEEvent::RunEffect`: the EVRN record around the run.
-    fn run_effect(&mut self, step: EventStep, id: i32, actor: &EventActor) -> i32 {
+    fn run_effect(&mut self, slot: PreparedStep, id: i32, actor: &EventActor) -> i32 {
         if !self.h.capturing() {
-            return self.run_uncaptured(step, id, actor);
+            return self.run_uncaptured(slot, id, actor);
         }
         let mut r = self.h.record(tag(b"EVRN"));
-        let EventStep { key, effect: e, enabled } = step;
+        let EventStep { key, effect: e, enabled } = slot.step;
         r.u32(key);
         r.i32(e.map_or(-1, |e| e.mKind));
         r.i32(e.map_or(-1, |e| e.mAttribute));
         r.i32(actor.player_index);
         r.i32(id);
         r.i32(actor.unit_number);
-        let loading = self.h.loading();
-        r.u32((if loading { 1 } else { 0 }) | (if enabled { 2 } else { 0 }));
-        let result = self.run_uncaptured(step, id, actor);
+        r.u32((if slot.context.loading { 1 } else { 0 }) | (if enabled { 2 } else { 0 }));
+        let result = self.run_uncaptured(slot, id, actor);
         r.i32(result as i32);
         self.h.commit(&r);
         result
     }
 
-    /// `EEEvent::RunEffectUncaptured`: the handler of the effect's kind.
-    fn run_uncaptured(&mut self, step: EventStep, id: i32, actor: &EventActor) -> i32 {
-        let EventActor { player_index, player, unit, .. } = *actor;
-        let EventStep { key: k, effect, enabled } = step;
-        let known = effect.is_some();
-        let e = effect.unwrap_or_default();
-        let loading = self.h.loading();
-        let handler = effects::effect_handler(known, e.mKind, loading, e.mRunOnLoad, enabled);
-        match handler {
-            EeTechEffectHandler::Refused => 9,
-            EeTechEffectHandler::UnknownKind => 3,
-            EeTechEffectHandler::Nothing | EeTechEffectHandler::Kind7 => 0,
-            EeTechEffectHandler::Attribute => self.attribute(k as i32, &e, player_index, player),
-            EeTechEffectHandler::Prerequisite => {
-                let p = self.player_or(player, player_index);
-                if p == 0 {
-                    return 9;
-                }
-                self.h.prerequisite(p, e.mTechnology, id);
+    fn run_uncaptured(&mut self, slot: PreparedStep, id: i32, actor: &EventActor) -> i32 {
+        let EventActor { player_index, unit, .. } = *actor;
+        let e = slot.step.effect.unwrap_or_default();
+        let k = slot.step.key as i32;
+        let p = slot.context.player;
+        match slot.action {
+            EventAction::Return(result) => result,
+            EventAction::Attribute(targets) => self.attribute(k, &e, actor, p, targets),
+            EventAction::Prerequisite(target) => {
+                self.h.prerequisite(target, id);
                 0
             }
-            EeTechEffectHandler::Obsolete => {
-                let p = self.player_or(player, player_index);
-                if p == 0 {
-                    return 9;
-                }
-                self.h.obsolete(p, e.mTechnology);
+            EventAction::Obsolete(target) => {
+                self.h.obsolete(target);
                 0
             }
-            EeTechEffectHandler::UnitModel => self.unit_model(&e, player_index, id, player),
-            EeTechEffectHandler::TechTreeMedia => {
-                let p = self.player_or(player, player_index);
-                if p == 0 {
-                    return 0;
-                }
+            EventAction::UnitModel(media) => self.unit_model(&e, p, media),
+            EventAction::TreeMedia => {
                 self.h.tree_media(p, e.mMediaIndex);
                 self.h.background();
                 if p == self.h.current_player() {
@@ -767,28 +852,20 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 }
                 0
             }
-            EeTechEffectHandler::Research => {
-                let p = self.player_or(player, player_index);
-                if p == 0 {
-                    return 9;
-                }
-                self.h.research(p, e.mTechnology)
-            }
-            EeTechEffectHandler::Button => self.button(&e, player_index, player),
-            EeTechEffectHandler::Sound => {
+            EventAction::Research(target) => self.h.research(target),
+            EventAction::Button(node) => self.button(&e, p, node),
+            EventAction::Sound => {
                 let Some(sound) = self.h.sound(e.mSoundID) else { return 9 };
                 self.h.play(sound);
                 0
             }
-            EeTechEffectHandler::UnitSound => self.unit_sound(&e, player_index, id, player),
-            EeTechEffectHandler::ConvertUnits => self.convert(k as i32, &e, player_index, id, unit),
+            EventAction::UnitSound(media) => self.unit_sound(&e, media),
+            EventAction::Convert => self.convert(k, &e, player_index, id, unit),
         }
     }
 
     /// `SetEventButton`.
-    fn button(&mut self, e: &EeScenarioEvEffect, index: i32, player: u64) -> i32 {
-        let p = self.player_or(player, index);
-        let node = self.h.tree_node(p, e.mTechnology);
+    fn button(&mut self, e: &EeScenarioEvEffect, p: u64, node: Option<TechNodeId>) -> i32 {
         let button = self.h.button(e.mButton as u32);
         let (Some(node), Some(button)) = (node, button) else { return 9 };
         self.h.set_button(node, e.mButton as u32);
@@ -811,11 +888,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventUnitModel`.
-    fn unit_model(&mut self, e: &EeScenarioEvEffect, index: i32, id: i32, player: u64) -> i32 {
-        let p = self.player_or(player, index);
-        let Some(EventMedia { target, upgrade, old_model: old }) = self.h.media_target(p, e, id) else {
-            return 9;
-        };
+    fn unit_model(&mut self, e: &EeScenarioEvEffect, p: u64, media: EventMedia) -> i32 {
+        let EventMedia { target, upgrade, old_model: old } = media;
         let Some(model) = self.h.model(e.mMediaIndex as u32) else { return 9 };
         let class = target.class.handle;
         if let Some(slot) = target.active {
@@ -829,11 +903,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventUnitSound`.
-    fn unit_sound(&mut self, e: &EeScenarioEvEffect, index: i32, id: i32, player: u64) -> i32 {
-        let p = self.player_or(player, index);
-        let Some(EventMedia { target, .. }) = self.h.media_target(p, e, id) else {
-            return 9;
-        };
+    fn unit_sound(&mut self, e: &EeScenarioEvEffect, media: EventMedia) -> i32 {
+        let EventMedia { target, .. } = media;
         let Some(sound) = self.h.sound(e.mSoundID) else { return 9 };
         let slot = match e.mKind {
             0xf => MediaSlot::AcknowledgeFirst,
@@ -1013,9 +1084,15 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `ApplyEventAttribute` with its EVAT records.
-    fn attribute(&mut self, k: i32, e: &EeScenarioEvEffect, index: i32, player: u64) -> i32 {
-        let p = self.player_or(player, index);
-        let mut classes = Vec::new();
+    fn attribute(
+        &mut self,
+        k: i32,
+        e: &EeScenarioEvEffect,
+        actor: &EventActor,
+        p: u64,
+        targets: AttributeTargets,
+    ) -> i32 {
+        let index = actor.player_index;
         let mut result: i32 = 0;
         let capture = self.h.capturing();
         let mut call = self.h.record(tag(b"EVAT"));
@@ -1026,24 +1103,20 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             call.i32(index as i32);
         }
         let values = EeTechEffectValues { value: e.mValue, offset: e.mOffset, factor: e.mFactor };
-        let op = effects::attribute(e.mAttribute);
-        if p != 0
-            && matches!(
-                op.op,
-                EeTechAttributeOp::PopulationBonus | EeTechAttributeOp::TributeFee | EeTechAttributeOp::PlayerFlag
-            )
-        {
-            self.player_attribute(p, op.op, &values, capture.then_some(&mut call));
-            if capture {
-                self.h.commit(&call);
+        let classes = match targets {
+            AttributeTargets::Player(op) => {
+                self.player_attribute(p, op, &values, capture.then_some(&mut call));
+                if capture {
+                    self.h.commit(&call);
+                }
+                return 0;
             }
-            return 0;
-        }
+            AttributeTargets::Classes(classes) => classes,
+        };
         if capture {
             self.capture_player(&mut call, p);
         }
         if p != 0 {
-            classes = self.h.edit_records(|records| records.attribute_classes(e));
             for &class in &classes {
                 let mut rec = self.h.record(tag(b"EVAT"));
                 let follow = self.h.edit_records(|records| {
@@ -1074,7 +1147,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                         }
                         UnitWork::Area => {
                             if !self.h.loading() {
-                                let target = ClassTarget { player: self.player_or(player, index), unit_type };
+                                let player = if actor.player == 0 { self.h.player(index) } else { actor.player };
+                                let target = ClassTarget { player, unit_type };
                                 self.refresh_units(target, k, Refresh::Area);
                             }
                         }
@@ -1342,8 +1416,9 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
 /// `EEEvent::Trigger` over a host.
 pub fn trigger<H: EvHost + ?Sized>(h: &mut H, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
     let mut actor = EventActor { player_index: index, player, unit, unit_number: -1 };
-    let first = h.read_records(|records| actor.read_slot(records, event, 0));
-    Ev { h }.trigger(event, id, actor, first)
+    let key = EventKey { event, id };
+    let first = h.read_records(|records| actor.read_slot(records, key, 0));
+    Ev { h }.trigger(key, actor, first)
 }
 
 // ---- the tables (were EEEvent.cpp's `gEventEffects` and `EEEvent::sEvents`)
@@ -1505,14 +1580,25 @@ impl EventActor {
     fn read_slot(
         &mut self,
         records: &(impl EventRoster + EventEdits),
-        event: i32,
+        key: EventKey,
         index: usize,
-    ) -> (usize, Option<EventStep>) {
+    ) -> (usize, Option<PreparedStep>) {
         if self.player != 0 {
             self.player_index = records.player_number(self.player) as i32;
         }
         self.unit_number = if self.unit == 0 { -1 } else { records.unit_number(self.unit) as i32 };
-        records.event_slot(event, index)
+        self.prepare_slot(records, key, index)
+    }
+
+    /// Bind only the current effect to its tree, media or class targets.
+    /// The callback for this slot may replace any of them before the next.
+    fn prepare_slot(&self, records: &impl EventRoster, key: EventKey, index: usize) -> (usize, Option<PreparedStep>) {
+        let (count, step) = records.event_slot(key.event, index);
+        let prepared = step.map(|step| {
+            let context = records.event_context(self.player, self.player_index);
+            step.prepare(records, context, key.id)
+        });
+        (count, prepared)
     }
     fn from_tree(world: &crate::World, tree: crate::ids::TechTreeId, unit: Option<crate::ids::UnitId>) -> Self {
         let tree = world.tech().tree_fields(tree);
@@ -1589,10 +1675,13 @@ pub(crate) fn ee_scenario_ev_trigger(
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
+    let key = EventKey { event, id };
     let (actor, first, owner, recording, publication) = arena.inspect(|world| {
+        let actor = EventActor::from_tree(world, tree, unit);
+        let first = actor.prepare_slot(world, key, 0);
         (
-            EventActor::from_tree(world, tree, unit),
-            world.event_slot(event, 0),
+            actor,
+            first,
             world.shared.clone(),
             world.shared.recording.clone(),
             crate::world::view::WorldPublication::from_world(world),
@@ -1610,7 +1699,7 @@ pub(crate) fn ee_scenario_ev_trigger(
         recording,
         unit_steps: Default::default(),
     };
-    Ev { h: &mut host }.trigger(event, id, actor, first)
+    Ev { h: &mut host }.trigger(key, actor, first)
 }
 
 impl EvTable {

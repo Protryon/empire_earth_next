@@ -128,8 +128,8 @@ impl<W: ContagionIo> ContagionSession<'_, W> {
     fn infect(&self, functor: u64, unit: u64, calamity: u64) {
         self.io.functor(functor).infect(self.owner, unit, self.io.cast(calamity));
     }
-    fn cure(&self, functor: u64, unit: u64) {
-        self.io.functor(functor).cure(self.owner, unit);
+    fn cure(&self, helper: &EeContagionHelper, unit: u64, flags: u32) {
+        self.io.functor(helper.functor).cure_marked(self.owner, unit, flags);
     }
     fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32) {
         let (class, cast) = self.io.timers(functor, calamity);
@@ -251,17 +251,20 @@ pub struct InfectionSource {
 /// becomes visible only after the infection callbacks have returned.
 pub fn create<W: ContagionIo>(w: &mut ContagionSession<'_, W>, source: InfectionSource, target: u64) -> i32 {
     let flags = w.io.class_flags(source.calamity);
-    let (helper, added) = w.owner.update(|world| {
-        let mut helper = world.contagions.new_helper(source, flags);
-        let added = target != 0 && helper.add_in(world.units_mut(), target);
-        (helper, added)
-    });
-    let id = helper.fields.mHelperID;
+    let (active, added) = ActiveHelper::take(w.owner, Origin::New(source, flags), target).expect("new helper");
     if added {
         w.infect(source.functor, target, source.calamity);
     }
-    w.owner.update(|world| world.contagions.helpers.push(helper));
-    id
+    active.finish()
+}
+
+/// Admit a target while taking the helper so it is marked and held before infection.
+pub fn add_target<W: ContagionIo>(w: &mut ContagionSession<'_, W>, id: i32, target: u64) {
+    let (active, added) = ActiveHelper::take(w.owner, Origin::Existing(id), target).expect("active contagion");
+    if added {
+        w.infect(active.helper.functor, target, active.helper.calamity);
+    }
+    active.finish();
 }
 
 /// A cure may reenter unit management. Remove the helper before running it.
@@ -274,26 +277,53 @@ pub fn destroy<W: ContagionIo>(w: &mut ContagionSession<'_, W>, id: i32) -> bool
 
 /// A helper update calls into unit and media code. Keep its position in the
 /// list while lending its contents to the operation outside the arena.
-pub fn with_helper<R>(owner: &dyn GameWorld, id: i32, run: impl FnOnce(Option<&mut EeContagionHelper>) -> R) -> R {
-    let mut taken = owner.update(|world| {
-        let slot = world.contagions.helper_mut(id)?;
-        let reserved = EeContagionHelper {
-            fields: slot.fields,
-            functor: slot.functor,
-            calamity: slot.calamity,
-            class_flags: slot.class_flags,
-            ..Default::default()
-        };
-        Some(std::mem::replace(slot, reserved))
-    });
-    let result = run(taken.as_mut());
-    if let Some(helper) = taken {
-        owner.update(|world| {
-            let slot = world.contagions.helper_mut(id).expect("active contagion helper");
-            *slot = helper;
-        });
+#[must_use = "finish the helper update to put the held units back in the manager"]
+pub struct ActiveHelper<'a> {
+    owner: &'a dyn GameWorld,
+    slot: Option<i32>,
+    pub helper: EeContagionHelper,
+}
+
+enum Origin {
+    New(InfectionSource, u32),
+    Existing(i32),
+}
+
+impl<'a> ActiveHelper<'a> {
+    pub fn begin(owner: &'a dyn GameWorld, id: i32) -> Option<Self> {
+        Self::take(owner, Origin::Existing(id), 0).map(|(active, _)| active)
     }
-    result
+
+    fn take(owner: &'a dyn GameWorld, origin: Origin, target: u64) -> Option<(Self, bool)> {
+        owner.update(|world| {
+            let (mut helper, slot) = match origin {
+                Origin::New(source, flags) => (world.contagions.new_helper(source, flags), None),
+                Origin::Existing(id) => {
+                    let slot = world.contagions.helper_mut(id)?;
+                    let held = EeContagionHelper {
+                        fields: slot.fields,
+                        functor: slot.functor,
+                        calamity: slot.calamity,
+                        class_flags: slot.class_flags,
+                        units: std::mem::take(&mut slot.units),
+                        unit_ids: std::mem::take(&mut slot.unit_ids),
+                    };
+                    (held, Some(id))
+                }
+            };
+            let added = target != 0 && helper.add_in(world.units_mut(), target);
+            Some((Self { owner, slot, helper }, added))
+        })
+    }
+
+    pub fn finish(self) -> i32 {
+        let id = self.helper.fields.mHelperID;
+        self.owner.update(|world| match self.slot {
+            Some(slot) => *world.contagions.helper_mut(slot).expect("active contagion helper") = self.helper,
+            None => world.contagions.helpers.push(self.helper),
+        });
+        id
+    }
 }
 
 /// One contagion helper (`EEContagionHelper`).
@@ -344,48 +374,17 @@ impl EeContagionHelper {
         true
     }
 
-    /// `AddUnit`: a live unit not yet held is referenced, marked and infected if asked; whether it was added.
-    pub fn add_unit<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, unit: u64, notify: bool) -> bool {
-        if !w.owner.update(|world| self.add_in(world.units_mut(), unit)) {
-            return false;
-        }
-        if notify {
-            w.infect(self.functor, unit, self.calamity);
-        }
-        true
-    }
-
-    /// `RemoveUnit(iterator)`: the held unit at `index` unmarked, cured if asked, released and erased.
-    pub fn remove_at<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, index: usize, notify: bool) {
+    fn release_at<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, index: usize, flags: u32) {
         let unit = self.units[index];
-        w.owner.update(|world| mark(world.units_mut(), unit, self.class_flags, false));
-        self.release_unmarked(w, index, notify);
-    }
-
-    fn release_unmarked<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, index: usize, notify: bool) {
-        let unit = self.units[index];
-        if notify {
-            w.cure(self.functor, unit);
-        }
+        w.cure(self, unit, flags);
         w.release(unit);
         self.units.remove(index);
-    }
-
-    /// `RemoveUnit(inUnit)`: whether it was held.
-    pub fn remove_unit<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, unit: u64, notify: bool) -> bool {
-        match self.units.iter().position(|&u| u == unit) {
-            Some(i) => {
-                self.remove_at(w, i, notify);
-                true
-            }
-            None => false,
-        }
     }
 
     /// `~EEContagionHelper`: every held unit removed and cured.
     pub fn release<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>) {
         while !self.units.is_empty() {
-            self.remove_at(w, 0, true);
+            self.release_at(w, 0, self.class_flags);
         }
         self.calamity = 0;
     }
@@ -489,7 +488,7 @@ impl EeContagionHelper {
                 }
             });
             if !alive {
-                self.release_unmarked(w, index, true);
+                self.release_at(w, index, 0);
                 continue;
             }
             #[cfg(not(test))]

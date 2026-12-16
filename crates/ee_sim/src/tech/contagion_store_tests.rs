@@ -47,8 +47,11 @@ impl<W: ContagionIo> ContagionSession<'_, W> {
         let unit = number(self.owner, unit);
         self.io.log().push(format!("infect {unit}"));
     }
-    pub(super) fn cure(&mut self, _functor: u64, unit: u64) {
-        let unit = number(self.owner, unit);
+    pub(super) fn cure(&mut self, _helper: &EeContagionHelper, unit: u64, flags: u32) {
+        let unit = self.owner.update(|world| {
+            mark(world.units_mut(), unit, flags, false);
+            unit_in(world, unit).id / 0x11
+        });
         self.io.log().push(format!("cure {unit}"));
     }
     pub(super) fn apply(&mut self, _functor: u64, unit: u64, _calamity: u64, elapsed: f32) {
@@ -232,12 +235,14 @@ fn helper_callbacks_can_reenter_their_world_without_redirecting_other_sessions()
     let mut other = ContagionSession::new(&b, Log::default());
     let id = create(&mut w, InfectionSource { functor: 50, calamity: 9 }, u[0]);
     assert_eq!(create(&mut other, InfectionSource { functor: 52, calamity: 8 }, 0), id);
-    with_helper(&a, id, |helper| {
-        let helper = helper.unwrap();
-        assert_eq!(helper.class_flags, 0x20);
-        assert_eq!(create(&mut w, InfectionSource { functor: 51, calamity: 10 }, 0), 2);
-        helper.add_unit(&mut w, u[1], true);
-    });
+    let active = ActiveHelper::begin(&a, id).unwrap();
+    assert_eq!(active.helper.class_flags, 0x20);
+    assert!(a.inspect(|w| w.contagions.helper(id).unwrap().units.is_empty()));
+    assert_eq!(create(&mut w, InfectionSource { functor: 51, calamity: 10 }, 0), 2);
+    active.finish();
+    add_target(&mut w, id, u[1]);
+    add_target(&mut w, id, u[1]);
+    add_target(&mut w, id, u[2]);
     a.inspect(|world| {
         let list = world.contagions.helpers().map(|h| h.calamity).collect::<Vec<_>>();
         assert_eq!(list, [9, 10]);
@@ -559,4 +564,22 @@ fn admission_rechecks_health_after_candidate_draws_without_advancing_random_agai
     assert_eq!(held(&arena, u[3]), before);
     assert_eq!(h.units, [u[0], u[1]]);
     assert_eq!(w.io.log.last().unwrap(), "event 4 68 1");
+}
+
+impl EeContagionHelper {
+    /// `AddUnit`: a live unit not yet held is referenced, marked and infected if asked; whether it was added.
+    pub(super) fn add_unit<W: ContagionIo>(
+        &mut self,
+        w: &mut ContagionSession<'_, W>,
+        unit: u64,
+        notify: bool,
+    ) -> bool {
+        if !w.owner.update(|world| self.add_in(world.units_mut(), unit)) {
+            return false;
+        }
+        if notify {
+            w.infect(self.functor, unit, self.calamity);
+        }
+        true
+    }
 }

@@ -874,7 +874,11 @@ mod tests {
                 0,
                 0,
                 283,
-                super::super::persistent::LoadDestination { owner: crate::sim_world::cell(), session: &destination },
+                super::super::persistent::LoadDestination {
+                    source: ee_sim::save_versions::LoadSource::SavedGame,
+                    owner: crate::sim_world::cell(),
+                    session: &destination,
+                },
             );
             assert!(std::ptr::eq(ctx.owner(), crate::sim_world::cell()));
             assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &destination.areas));

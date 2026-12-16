@@ -20,46 +20,19 @@ fn unit<R>(owner: &dyn GameWorld, object: u64, f: impl FnOnce(&crate::World, &Un
 }
 
 pub(crate) fn side_part_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
-    unit(owner, object, |w, u| {
-        let g = u.complex_unit_in(w)?;
-        let (next, previous) = (g.next_part_id(), g.previous_part_id());
-        let after_next = next.and_then(|nid| UnitView::from_world_id(w, nid)?.next_part_id());
-        let middle = next.is_some() && after_next.is_none() && previous.is_some();
-        Some((next.is_none() && previous.is_some()) || middle)
-    })
+    unit(owner, object, side_part_in)
+}
+
+pub(crate) fn side_part_in(w: &crate::World, u: &UnitView<'_>) -> Option<bool> {
+    let g = u.complex_unit_in(w)?;
+    let (next, previous) = (g.next_part_id(), g.previous_part_id());
+    let after_next = next.and_then(|nid| UnitView::from_world_id(w, nid)?.next_part_id());
+    let middle = next.is_some() && after_next.is_none() && previous.is_some();
+    Some((next.is_none() && previous.is_some()) || middle)
 }
 
 pub(crate) fn moves_freely_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
     owner.inspect(|w| super::retaliation::Behavior::read(w, w.units().get_by_handle(object)?).map(|b| b.moves_freely))
-}
-
-pub(super) fn damage_inputs(
-    owner: &dyn GameWorld,
-    source: u64,
-    target: u64,
-    factors: Option<(i32, i32)>,
-    i: &mut crate::combat::EeCombatDamageIn,
-) {
-    if let Some((ammo, _)) = factors {
-        i.attack_factor = crate::combat::captured::attack_factor_for(owner, source, target, Some(ammo));
-    }
-    owner.inspect(|world| {
-        let data = &world.data;
-        if let Some((_, weapon)) = factors {
-            let column = UnitView::from_world_handle(world, target)
-                .and_then(|u| u.class_in(world))
-                .map_or(0, |class| class.unit_class().fields.mWeapon);
-            i.weapon_factor = data.hit_factors[column as usize][weapon as usize];
-        }
-        let rules = &data.rules.combat;
-        i.minimum_damage = rules.minimum_damage as i32;
-        i.fanatic_factor = data.rule_float(&rules.fanatic_factor);
-        i.elevation_step = rules.elevation_step;
-        i.ally_factor = rules.ally_factor;
-        i.herd_ally_factor = rules.herd_ally_factor;
-        i.trample_damage = rules.trample_damage as i32;
-        i.trample_threshold = rules.trample_threshold;
-    });
 }
 
 pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::types::Ge3DPoint {

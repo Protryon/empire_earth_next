@@ -190,6 +190,63 @@ fn the_insurance_pays_a_covered_unit() {
 }
 
 #[test]
+fn link_drain_pauses_before_clearing_the_last_holder_and_resumes_in_order() {
+    use crate::units::{cu_records::Release, step::UnitStep};
+    let mut world = crate::World::new();
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (source, unit) = add();
+    let (old, old_handle) = add();
+    let (next, _) = add();
+    let (fresh, _) = add();
+    world.units_mut().add_holder(next);
+    world.units_mut().add_holder(fresh);
+    let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
+    cx.mOwner = Some(old);
+    cx.mLastAttacker = Some(next);
+    let mut drain = LinkDrain::default();
+    let slots = [LinkSlot::Owner, LinkSlot::LastAttacker];
+    let last = drain.advance(UnitStep::new(&mut world, unit, false), &slots).unwrap();
+    assert_eq!(last.unit, old_handle);
+    assert_eq!(last.release, Release::Simple);
+    assert_eq!(world.units().get(source).unwrap().complex.mOwner, Some(old));
+    assert_eq!(world.units().holders(next), Some(2));
+    world.units_mut().remove(old);
+    world.units_mut().get_mut(source).unwrap().complex.mLastAttacker = Some(fresh);
+    assert!(drain.advance(UnitStep::new(&mut world, unit, false), &slots).is_none());
+    let cx = &world.units().get(source).unwrap().complex;
+    assert_eq!((cx.mOwner, cx.mLastAttacker), (None, None));
+    assert_eq!(world.units().holders(next), Some(2));
+    assert_eq!(world.units().holders(fresh), Some(1));
+}
+
+#[test]
+fn invalidation_rechecks_build_targets_before_releasing_the_owner() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (source, unit) = add();
+    let (old, old_handle) = add();
+    let (next, _) = add();
+    let (owner, _) = add();
+    world.units_mut().add_holder(next);
+    world.units_mut().add_holder(owner);
+    let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
+    cx.mOwner = Some(owner);
+    cx.mCitizenBuildQueue = vec![Some(old), Some(next)];
+    let mut drain = LinkDrain { targets: Some(0), ..Default::default() };
+    let last = drain.advance(UnitStep::new(&mut world, unit, false), &[LinkSlot::Owner]).unwrap();
+    assert_eq!(last.unit, old_handle);
+    assert_eq!(world.units().holders(owner), Some(2));
+    let queue = &mut world.units_mut().get_mut(source).unwrap().complex.mCitizenBuildQueue;
+    assert_eq!(queue.len(), 2);
+    queue.truncate(1);
+    assert!(drain.advance(UnitStep::new(&mut world, unit, false), &[LinkSlot::Owner]).is_none());
+    assert_eq!(world.units().holders(next), Some(2));
+    assert_eq!(world.units().holders(owner), Some(1));
+    assert!(world.units().get(source).unwrap().complex.mCitizenBuildQueue.is_empty());
+}
+
+#[test]
 fn invalidate_releases_every_reference() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Research), 0, 5)

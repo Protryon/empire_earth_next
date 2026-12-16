@@ -360,8 +360,26 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     unit.unit.mUnitClass = Some(source);
     unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
     unit.complex.mWeaponTagPoint = 3;
+    unit.complex.mTurretAngles = vec![1.25, -0.5];
+    unit.complex.mVelocity = 0.625;
+    unit.physical_model.location.m[2][3] = 3.;
     unit.physical_model.location.m[1][3] = 3.25;
     let (key, handle) = world.units_mut().insert(unit, true);
+    let (mount, scale, yaw) = TurretLaunch::read(&world, handle, 1);
+    assert_eq!((mount.m[1][3], scale, yaw), (3.25, 0.75, -0.5));
+    let mut parts = [crate::units::turret::EeUnitsTurretPart::default(); 2];
+    let input =
+        crate::units::turret::EeUnitsTurretsIn { alive: true, turn_rate: 10., tick_seconds: 0.1, ..Default::default() };
+    UnitStep::new(&mut world, handle, false).turn_mounts(&input, &mut parts);
+    assert_eq!(world.units().get(key).unwrap().complex.mTurretAngles, [0.25, 0.]);
+    let (shot_id, created) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let stats = world.units().get(key).unwrap().unit.mStats;
+    let created_record = world.units_mut().get_mut(shot_id).unwrap();
+    created_record.unit.mComplexUnit = Some(shot_id);
+    created_record.unit.mStats = stats;
+    assert_eq!(UnitStep::new(&mut world, handle, false).inherit_motion(created), created);
+    let launched = &world.units().get(shot_id).unwrap().complex;
+    assert_eq!((launched.mVelocity, launched.mHeight), (0.625, 3.));
     let shot = UnitStep::new(&mut world, handle, false).shot(class);
     assert_eq!(shot.projectile, projectile);
     assert_eq!(shot.unit_type, UNIT_TYPE_SP15_CAPITAL_SHIP);

@@ -250,8 +250,7 @@ pub fn units_in_rectangle(
     [left, top, right, bottom]: [f32; 4],
     units: &mut Vec<u64>,
 ) -> i32 {
-    let n = Note::for_session(38, Some(Session::borrowed(recording)));
-    n.f(left).f(top).f(right).f(bottom).us_in(owner, units);
+    let session = Session::borrowed(recording);
     let floor = ee_base::math::um::floor;
     let (r, b, l, t) = (floor(right), floor(bottom), floor(left), floor(top));
     let mut tiles = Vec::new();
@@ -260,8 +259,14 @@ pub fn units_in_rectangle(
             tiles.push([x, y]);
         }
     }
-    let count = uu::units_on_tiles(&mut Scoped(owner), &tiles, units);
-    n.i(count.into()).us_in(owner, units);
+    // Sorting large occupants can change the prefix, so sample both lists.
+    let (prefix, count, result) = super::uu_cases::read_records_in(owner, |reader| {
+        let prefix = session.unit_ids(reader.0, units);
+        let count = uu::units_on_tiles_in(reader, &tiles, units);
+        (prefix, count, session.unit_ids(reader.0, units))
+    });
+    let n = Note::for_session(38, Some(session));
+    n.f(left).f(top).f(right).f(bottom).ids(prefix.into_iter()).i(count.into()).ids(result.into_iter());
     count
 }
 
@@ -297,9 +302,31 @@ pub fn tile_unit_of_type_in(owner: &dyn GameWorld, [x, y]: Tile, unit_type: u32)
 
 /// `EEGetPlayerUnitsOfType` (40): appended to `units`; their number.
 pub fn player_units_of_type_in(owner: &dyn GameWorld, unit_type: i32, index: i32, units: &mut Vec<u64>) -> i32 {
+    units_of_player(owner, unit_type, PlayerSource::Slot(index), units)
+}
+
+pub(super) enum PlayerSource {
+    Slot(i32),
+    Handle(u64),
+}
+
+/// A production search starts with a player handle. Resolve its slot with
+/// the roster, and skip the capture if the player no longer exists.
+pub(super) fn units_of_player(
+    owner: &dyn GameWorld,
+    unit_type: i32,
+    source: PlayerSource,
+    units: &mut Vec<u64>,
+) -> i32 {
     let before = units.len();
-    let (count, ids, recording) = super::uu_cases::read_records_in(owner, |reader| {
+    let Some((index, count, ids, recording)) = super::uu_cases::read_records_in(owner, |reader| {
         let world = reader.0;
+        let index = match source {
+            PlayerSource::Slot(index) => index,
+            PlayerSource::Handle(player) => {
+                crate::units::player::with_player_in(world, player, |pl| pl.raw_id() as i32)?
+            }
+        };
         let player = if let Some(view) = crate::world::WorldView::from_world(world) {
             view.player(index as usize)
         } else {
@@ -311,8 +338,11 @@ pub fn player_units_of_type_in(owner: &dyn GameWorld, unit_type: i32, index: i32
         let handles = player.into_iter().flat_map(|p| p.units_in(world)).map(|unit| unit.handle()).filter(|&h| h != 0);
         let count = uu::player_units_of_type_in(reader, handles, unit_type, units);
         let session = Session::from_world(world);
-        (count, session.unit_ids(world, units), session)
-    });
+        Some((index, count, session.unit_ids(world, units), session))
+    }) else {
+        units.clear();
+        return 0;
+    };
     let n = Note::for_session(40, Some(recording));
     n.i(unit_type.into()).i(index.into()).appended(ids, before, count);
     count
@@ -377,43 +407,45 @@ impl ResourceSearch {
     }
 
     pub(super) fn waiting_worker(self, owner: &dyn GameWorld) -> u64 {
-        use super::uu_body::{game::Game as WorkerHost, waiting_gatherer};
+        use super::uu_body::waiting_gatherer;
         let resource = self.record.obj();
         let mut tiles = Vec::new();
         self.append(owner, &mut tiles);
         let mut units = Vec::new();
-        let mut host = WorkerHost::for_owner(owner);
         let stream = units_on_in(owner, &tiles, &mut units);
         // Draw once even when the list is empty.
-        waiting_gatherer(&mut host, resource, units, stream.generate())
+        let random = stream.generate();
+        if units.is_empty() {
+            return 0;
+        }
+        super::uu_cases::read_records_in(owner, |reader| waiting_gatherer(reader, resource, units, random))
     }
 }
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
 pub fn farm_drop_sites_in(owner: &dyn GameWorld, unit: u64) -> (bool, Vec<u64>) {
-    let (record, recording) = recorded_actor_in(owner, unit);
-    let n = Note::for_session(16, Some(recording));
-    n.i(recorded_id(&record));
     let mut units = Vec::new();
-    n.us_in(owner, &units);
-    let found = uu::farm_drop_sites(&mut Scoped(owner), record, &mut units);
-    n.b(found).us_in(owner, &units);
+    let (source, found, ids, session) = super::uu_cases::read_records_in(owner, |reader| {
+        let (record, session) = recorded_actor(reader.0, unit);
+        let found = uu::farm_drop_sites(reader, record, &mut units);
+        (recorded_id(&record), found, session.unit_ids(reader.0, &units), session)
+    });
+    let n = Note::for_session(16, Some(session));
+    n.i(source).ids(std::iter::empty()).b(found).ids(ids.into_iter());
     (found, units)
 }
 
 /// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
 pub fn find_free_farm_in(owner: &dyn GameWorld, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    let (record, recording) = recorded_actor_in(owner, unit);
-    let n = Note::for_session(17, Some(recording));
-    n.i(recorded_id(&record));
-    n.i(i64::from(free_only)).i((*ring).into());
-    let farm = uu::find_free_farm(&mut Scoped(owner), record, free_only, ring);
-    let (complex, id) = owner.inspect(|world| {
+    let before = *ring;
+    let (source, complex, id, session) = owner.update(|world| {
+        let (record, session) = recorded_actor(world, unit);
+        let farm = uu::find_free_farm(world, record, free_only, ring);
         let complex = UnitView::from_world_handle(world, farm).map_or(0, |u| u.complex_unit_handle_in(world));
-        let id = if n.on() { super::uu_note::unit_id_in(world, complex) } else { -2 };
-        (complex, id)
+        (recorded_id(&record), complex, session.unit_id(world, complex), session)
     });
-    n.i(id).i((*ring).into());
+    let n = Note::for_session(17, Some(session));
+    n.i(source).i(i64::from(free_only)).i(before.into()).i(id).i((*ring).into());
     complex
 }
 

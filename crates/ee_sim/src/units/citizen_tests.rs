@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Mock {
+    reads: usize,
+    writes: usize,
     units: BTreeMap<u64, EeUnitsCzUnit>,
     terrain: BTreeMap<(i32, i32), i32>,
     goals: BTreeMap<u64, (u64, u64, bool)>,
@@ -44,15 +46,94 @@ impl Mock {
     }
 }
 
-impl CzHost for Mock {
+impl CitizenRecords for Mock {
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         self.units.get(&u).copied().unwrap_or_default()
     }
-    fn class_tile_size(&mut self, _t: i32) -> i32 {
-        1
-    }
     fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>) {
         (64, 64, Default::default())
+    }
+    fn tile(&mut self, x: i32, y: i32) -> u64 {
+        if x < 0 || y < 0 {
+            0
+        } else {
+            tile_id(x, y)
+        }
+    }
+    fn tile_units(&mut self, tile: u64) -> Vec<u64> {
+        let (x, y) = tile_xy(tile);
+        self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.on_map != 0).map(|u| u.obj).collect()
+    }
+    fn tile_terrain(&mut self, tile: u64) -> i32 {
+        *self.terrain.get(&tile_xy(tile)).unwrap_or(&0)
+    }
+    fn tile_height(&mut self, tile: u64) -> f32 {
+        tile_xy(tile).0 as f32 / 10.0
+    }
+    fn distance_2d(&mut self, u: u64, x: f32, y: f32) -> f32 {
+        let s = self.units[&u];
+        let dx = s.tile_x as f32 - x;
+        let dy = s.tile_y as f32 - y;
+        dx * dx + dy * dy
+    }
+    fn tile_distance(&mut self, u: u64, c: u64) -> f32 {
+        let (a, b) = (self.units[&u], self.units[&c]);
+        ((a.tile_x - b.tile_x).pow(2) + (a.tile_y - b.tile_y).pow(2)) as f32
+    }
+    fn path_area(&mut self, _x: i32, _y: i32) -> u16 {
+        1
+    }
+    fn gather_units(&mut self, g: u64) -> (u64, u64) {
+        let (storage, resource, _) = self.goals[&g];
+        (resource, storage)
+    }
+    fn active_resource(&mut self, g: u64) -> u64 {
+        let (_, resource, active) = self.goals[&g];
+        if active {
+            resource
+        } else {
+            0
+        }
+    }
+    fn wall_type(&mut self, g: u64) -> Option<u32> {
+        self.walls.get(&g).copied()
+    }
+    fn can_take(&mut self, storage: u64, kind: u32) -> bool {
+        self.takes || self.units[&storage].resource_type == kind
+    }
+    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
+        let (a, b) = (self.units[&a], self.units[&b]);
+        ((a.tile_x - b.tile_x).pow(2) + (a.tile_y - b.tile_y).pow(2)) as f32
+    }
+    fn distance_to(&mut self, a: u64, b: u64) -> f32 {
+        self.distance_to_unit(a, b)
+    }
+    fn player_units(&mut self, _p: u64) -> Vec<u64> {
+        self.player_list.clone()
+    }
+}
+impl StorageRecords for Mock {
+    fn empty_load(&mut self, u: u64, t: u32) {
+        self.log.push(format!("empty {u} {t}"));
+        self.units.get_mut(&u).unwrap().resource_type = t;
+    }
+}
+impl CzHost for Mock {
+    fn farm_drop_sites(&mut self, _farm: u64) -> Vec<u64> {
+        self.drop_sites.clone()
+    }
+    type Records<'w> = Self;
+    type Storage<'w> = Self;
+    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
+        self.reads += 1;
+        f(self)
+    }
+    fn store<R>(&mut self, f: impl FnOnce(&mut Self::Storage<'_>) -> R) -> R {
+        self.writes += 1;
+        f(self)
+    }
+    fn class_tile_size(&mut self, _t: i32) -> i32 {
+        1
     }
     fn square_ring_tiles(&mut self, x: i32, y: i32, r: i32) -> Vec<CzTile> {
         vec![[x + r, y], [x - r, y]]
@@ -78,73 +159,11 @@ impl CzHost for Mock {
     fn block_takes(&mut self, _u: u64, _t: i32, x: i32, _y: i32, _s: i32) -> bool {
         x > 12
     }
-    fn tile(&mut self, x: i32, y: i32) -> u64 {
-        if x < 0 || y < 0 {
-            0
-        } else {
-            tile_id(x, y)
-        }
-    }
-    fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        let (x, y) = tile_xy(tile);
-        self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.on_map != 0).map(|u| u.obj).collect()
-    }
-    fn tile_terrain(&mut self, tile: u64) -> i32 {
-        *self.terrain.get(&tile_xy(tile)).unwrap_or(&0)
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        tile_xy(tile).0 as f32 / 10.0
-    }
     fn can_gather(&mut self, _u: u64, _t: u64, _x: i32, _y: i32) -> bool {
         true
     }
     fn can_get_to_unit(&mut self, _a: u64, _b: u64) -> bool {
         true
-    }
-    fn distance_2d(&mut self, u: u64, x: f32, y: f32) -> f32 {
-        let s = self.units[&u];
-        (s.tile_x as f32 - x).powi(2) + (s.tile_y as f32 - y).powi(2)
-    }
-    fn tile_distance(&mut self, u: u64, c: u64) -> f32 {
-        let (a, b) = (self.units[&u], self.units[&c]);
-        ((a.tile_x - b.tile_x).pow(2) + (a.tile_y - b.tile_y).pow(2)) as f32
-    }
-    fn path_area(&mut self, _x: i32, _y: i32) -> u16 {
-        1
-    }
-    fn gather_storage(&mut self, g: u64) -> u64 {
-        self.goals[&g].0
-    }
-    fn gather_resource(&mut self, g: u64) -> u64 {
-        self.goals[&g].1
-    }
-    fn is_gathering(&mut self, g: u64) -> bool {
-        self.goals[&g].2
-    }
-    fn build_target_is_wall(&mut self, g: u64) -> bool {
-        self.walls.contains_key(&g)
-    }
-    fn build_target_type(&mut self, g: u64) -> u32 {
-        self.walls[&g]
-    }
-    fn farm_drop_sites(&mut self, _farm: u64) -> Vec<u64> {
-        self.drop_sites.clone()
-    }
-    fn can_take(&mut self, _s: u64, _u: u64, _t: u32) -> bool {
-        self.takes
-    }
-    fn empty_load(&mut self, u: u64, t: u32) {
-        self.log.push(format!("empty {u} {t}"));
-    }
-    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
-        let (a, b) = (self.units[&a], self.units[&b]);
-        ((a.tile_x - b.tile_x).pow(2) + (a.tile_y - b.tile_y).pow(2)) as f32
-    }
-    fn distance_to(&mut self, a: u64, b: u64) -> f32 {
-        self.distance_to_unit(a, b)
-    }
-    fn player_units(&mut self, _p: u64) -> Vec<u64> {
-        self.player_list.clone()
     }
 }
 
@@ -234,6 +253,7 @@ fn storage_prefers_the_goal_then_the_nearest_drop_site() {
     m.player_list = vec![20, 21, 22];
     m.takes = true;
     assert_eq!(find_storage(&mut m, 1, false), 21);
+    assert_eq!((m.reads, m.writes), (1, 0));
     // a gather goal's storage is kept unless asked for any
     m.goals.insert(50, (20, 0, true));
     m.units.get_mut(&1).unwrap().goal_state = 50;
@@ -257,4 +277,21 @@ fn storage_of_a_farm_is_its_drop_site_and_empties_a_load_it_does_not_take() {
     m.player_list = vec![];
     assert_eq!(find_storage(&mut m, 1, false), 31);
     assert_eq!(m.log, vec!["empty 1 6"]);
+    assert_eq!((m.reads, m.writes), (1, 1));
+}
+
+#[test]
+fn later_sites_see_the_load_changed_by_an_unfinished_drop_site() {
+    let mut m = Mock::default();
+    m.put(1, 0, 0, |u| {
+        (u.category, u.resource_type, u.goal_state, u.goal_kind) = (CATEGORY_LAND_CITIZEN, 3, 50, GOAL_GATHER)
+    });
+    m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
+    m.put(31, 3, 0, |u| (u.resource_type, u.built) = (6, 0));
+    m.put(32, 4, 0, |u| u.resource_type = 6);
+    m.goals.insert(50, (0, 30, true));
+    m.drop_sites = vec![31, 32];
+    assert_eq!(find_storage(&mut m, 1, false), 32);
+    assert_eq!(m.log, ["empty 1 6"]);
+    assert_eq!((m.reads, m.writes), (1, 1));
 }

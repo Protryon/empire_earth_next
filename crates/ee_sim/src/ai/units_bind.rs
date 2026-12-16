@@ -113,7 +113,7 @@ impl StateRef {
     /// A scan can read its player state and the world in one consistent borrow.
     /// No Lua API or host calls are allowed in this scope.
     fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
-        self.owner.inspect(|world| f(world, self.key.select_in(world).expect("live UnitsState")))
+        self.key.read_for(self.owner, f).expect("live UnitsState")
     }
 
     fn change<C: Change>(&self, change: C) -> C::Output {
@@ -3037,27 +3037,23 @@ pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
 /// state); TEST ONLY with EE_AI_SAVE_CHECK=1, a `next.savecheck units=` line (the bytes decode into a fresh state
 /// that encodes to the same bytes).
 pub fn units_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) {
-    let mut snapshot = None;
-    owner.inspect(|world| {
-        snapshot = world.player_by_handle(me.0).and_then(|player| {
-            let s = player.computer()?.objects.units_state(world)?;
-            Some((
-                s.save(),
-                s.held.len(),
-                s.events.len(),
-                s.memory.len(),
-                s.trades.len(),
-                player.ai_session().inputs().save_check,
-            ))
-        });
+    let snapshot = me.read_for(owner, |world, (player, objects)| {
+        let s = objects.units_state(world)?;
+        let check = player.ai_session().inputs().save_check.then_some((
+            s.held.len(),
+            s.events.len(),
+            s.memory.len(),
+            s.trades.len(),
+        ));
+        Some((s.save(), check))
     });
-    let Some((bytes, held, events, memory, trades, check)) = snapshot else {
+    let Some(Some((bytes, check))) = snapshot else {
         return;
     };
     out.extend_from_slice(&bytes);
-    if !check {
+    let Some((held, events, memory, trades)) = check else {
         return;
-    }
+    };
     let mut copy = UnitsState::default();
     let same = copy.load(&bytes) && copy.save() == bytes;
     trace(

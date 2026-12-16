@@ -28,14 +28,81 @@ const CAT_RESOURCE: u64 = 1;
 const CAT_NAVAL: u64 = 4;
 const CAT_PROJECTILE: u64 = 9;
 
-/// Report whether this is a new danger area. Repeated hits still add a
-/// separate timestamp, so each report expires after its own interval.
-fn zone_add(g: &G<'_>, x: i32, y: i32) -> bool {
-    let time = g.world.game_time() as u32;
+/// Retreats mark the danger after orders. A raid first checks how many
+/// attackers are present and may send defenders to the last attacker.
+enum Danger<'t> {
+    Retreat,
+    Raid { citizen: UnitView<'t>, foe: PlayerView<'t> },
+}
+
+struct Response<'t> {
+    raider: UnitView<'t>,
+    near: Vec<(i32, UnitView<'t>)>,
+}
+
+fn danger<'t>(g: &G<'t>, [cx, cy]: [i32; 2], source: Danger<'t>) -> Option<Response<'t>> {
     g.world_owner().update(|world| {
-        let new = !g.me_ptr.in_danger_range(world, [x, y], DANGER_RANGE);
-        g.me_ptr.zones_mut(world).push(crate::cp::lists::EeCpDangerZone { x, y, time });
-        new
+        if let Danger::Raid { foe, .. } = &source {
+            let mut enemies = Scan::new(g.t, foe);
+            let mut raiders = 0;
+            for u in enemies.select_in(world)? {
+                let Some(k) = u.class_in(world) else {
+                    continue;
+                };
+                if u.complex_unit_handle_in(world) == 0
+                    || hp(&u) <= 0
+                    || !armed(&u)
+                    || is_land_building(&k)
+                    || matches!(
+                        k.category(),
+                        CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN | CAT_AMBIENT | CAT_RESOURCE | CAT_PROJECTILE
+                    )
+                {
+                    continue;
+                }
+                if rm_near(&u, cx, cy, DANGER_RANGE) {
+                    raiders += 1;
+                    if raiders > MAX_RAIDERS {
+                        return None;
+                    }
+                }
+            }
+            if g.town_tile().is_some_and(|(tx, ty)| sq(cx, cy, tx, ty) < HOME_RANGE * HOME_RANGE) {
+                return None;
+            }
+        }
+        if !g.me_ptr.report_danger(world, [cx, cy], g.world.game_time() as u32, DANGER_RANGE) {
+            return None;
+        }
+        let Danger::Raid { citizen, .. } = source else {
+            return None;
+        };
+        let attacker = citizen.complex_unit_in(world)?.complex_fields().mLastAttacker?;
+        let raider = UnitView::of_handle_in(g.t, world, world.units().handle_of_opt(Some(attacker)))?;
+        if hp(&raider) <= 0 {
+            return None;
+        }
+        let (rx, ry) = xy(&raider);
+        let mut near = Vec::new();
+        let mut own = Scan::new(g.t, &g.me);
+        for u in own.select_in(world)? {
+            let Some(c) = u.complex_unit_in(world) else {
+                continue;
+            };
+            if !rm_soldier(world, &u)
+                || disabled(&c)
+                || detached(&c)
+                || c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_ATTACK_UNIT)
+            {
+                continue;
+            }
+            let (ux, uy) = xy(&u);
+            let distance = sq(ux, uy, rx, ry);
+            if distance <= DEFEND_RANGE * DEFEND_RANGE {
+                near.push((distance, c));
+            }
+        }
+        Some(Response { raider, near })
     })
 }
 
@@ -107,8 +174,8 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
     let mut defending = Scan::new(g.t, &g.me);
     let mut tower = None;
     let count_towers = g.session.switches().militia_towers_on(u64::from(g.id()));
-    let (fight, home) = g.world_owner().inspect(|world| {
-        (&mut attacking, &mut defending).read_in(world, |world, (enemies, own)| {
+    let (fight, home) = (&mut attacking, &mut defending)
+        .read_for(g.world_owner(), |world, (enemies, own)| {
             for u in enemies {
                 if rm_soldier(world, &u) && rm_near(&u, x, y, MILITIA_RANGE) {
                     raiders.push(u);
@@ -117,7 +184,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
                 }
             }
             if raiders.is_empty() {
-                return;
+                return (false, None);
             }
             for u in own {
                 let Some(c) = u.complex_unit_in(world) else { continue };
@@ -145,62 +212,59 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
                     attack_sum += attack_f(&u);
                 }
             }
-        });
-        if raiders.is_empty() {
-            return (false, None);
-        }
-        // military.militia_towers: the own built towers within kMilitiaTowerRange count in the defence, and a raid the
-        // town cannot fight sends the citizens to the nearest tower within kDefendRange instead of the far drop site
-        if count_towers {
-            let mut best: i32 = -1;
-            for (u, c) in living(world, g.me) {
-                if !u.class_in(world).is_some_and(|class| is_tower(&class)) || !c.is_built() || !armed(&u) {
-                    continue;
-                }
-                if rm_near(&u, x, y, MILITIA_TOWER_RANGE) {
-                    hp_sum += hp(&u) as f32;
-                    attack_sum += attack_f(&u);
-                }
-                let (ux, uy) = xy(&u);
-                let distance = sq(ux, uy, x, y);
-                if distance <= DEFEND_RANGE * DEFEND_RANGE && (best < 0 || distance < best) {
-                    best = distance;
-                    tower = Some(xy(&u));
+            // military.militia_towers: the own built towers within kMilitiaTowerRange count in the defence, and a raid the
+            // town cannot fight sends the citizens to the nearest tower within kDefendRange instead of the far drop site
+            if count_towers {
+                let mut best: i32 = -1;
+                for (u, c) in living(world, g.me) {
+                    if !u.class_in(world).is_some_and(|class| is_tower(&class)) || !c.is_built() || !armed(&u) {
+                        continue;
+                    }
+                    if rm_near(&u, x, y, MILITIA_TOWER_RANGE) {
+                        hp_sum += hp(&u) as f32;
+                        attack_sum += attack_f(&u);
+                    }
+                    let (ux, uy) = xy(&u);
+                    let distance = sq(ux, uy, x, y);
+                    if distance <= DEFEND_RANGE * DEFEND_RANGE && (best < 0 || distance < best) {
+                        best = distance;
+                        tower = Some(xy(&u));
+                    }
                 }
             }
-        }
-        let fight = hp_sum * attack_sum >= MILITIA_ODDS * raider_hp * raider_attack;
-        if fight {
-            return (true, None);
-        }
-        let town = g.town_tile();
-        let mut home = None;
-        if let Some(t) = tower.filter(|&(tx, ty)| sq(tx, ty, x, y) > 9) {
-            home = Some(t);
-        } else if let Some((tx, ty)) = town.filter(|&(tx, ty)| !rm_near(citizen, tx, ty, HOME_RANGE)) {
-            home = Some((tx, ty));
-        } else {
-            // the attack is at the town centre: to the drop site farthest from it
-            let mut refuge: Option<UnitView<'_>> = None;
-            let mut farthest: i32 = -1;
-            for center in me.centers(world) {
-                let Some(u) = UnitView::from_world_handle(world, center.main) else { continue };
-                if !u.class_in(world).is_some_and(|c| is_land_building(&c)) || hp(&u) <= 0 {
-                    continue;
+            let fight = hp_sum * attack_sum >= MILITIA_ODDS * raider_hp * raider_attack;
+            if fight {
+                return (true, None);
+            }
+            let town = g.town_tile();
+            let mut home = None;
+            if let Some(t) = tower.filter(|&(tx, ty)| sq(tx, ty, x, y) > 9) {
+                home = Some(t);
+            } else if let Some((tx, ty)) = town.filter(|&(tx, ty)| !rm_near(citizen, tx, ty, HOME_RANGE)) {
+                home = Some((tx, ty));
+            } else {
+                // the attack is at the town centre: to the drop site farthest from it
+                let mut refuge: Option<UnitView<'_>> = None;
+                let mut farthest: i32 = -1;
+                for center in me.centers(world) {
+                    let Some(u) = UnitView::from_world_handle(world, center.main) else { continue };
+                    if !u.class_in(world).is_some_and(|c| is_land_building(&c)) || hp(&u) <= 0 {
+                        continue;
+                    }
+                    let (ux, uy) = xy(&u);
+                    let distance = sq(ux, uy, x, y);
+                    if distance > farthest {
+                        farthest = distance;
+                        refuge = Some(u);
+                    }
                 }
-                let (ux, uy) = xy(&u);
-                let distance = sq(ux, uy, x, y);
-                if distance > farthest {
-                    farthest = distance;
-                    refuge = Some(u);
+                if let Some(r) = refuge.filter(|_| farthest > MILITIA_RANGE * MILITIA_RANGE) {
+                    home = Some(xy(&r));
                 }
             }
-            if let Some(r) = refuge.filter(|_| farthest > MILITIA_RANGE * MILITIA_RANGE) {
-                home = Some(xy(&r));
-            }
-        }
-        (false, home)
-    });
+            (false, home)
+        })
+        .expect("both roster walks are available");
     if raiders.is_empty() {
         return;
     }
@@ -254,7 +318,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
             }
         }
         if !citizens.is_empty() {
-            zone_add(g, x, y);
+            danger(g, [x, y], Danger::Retreat);
         }
     }
     if trace_on(&g.session) {
@@ -301,63 +365,9 @@ pub(crate) fn ee_ai_next_note_danger(
             return;
         }
         let (cx, cy) = xy(&citizen);
-        let mut raiders: i32 = 0;
-        let too_many = Scan::new(g.t, &foe).next_matching(g.world_owner(), |world, u| {
-            let k = u.class_in(world)?;
-            if u.complex_unit_handle_in(world) == 0 || hp(&u) <= 0 || !armed(&u) || is_land_building(&k) {
-                return None;
-            }
-            if matches!(
-                k.category(),
-                CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN | CAT_AMBIENT | CAT_RESOURCE | CAT_PROJECTILE
-            ) {
-                return None;
-            }
-            let (ux, uy) = xy(&u);
-            if sq(ux, uy, cx, cy) <= DANGER_RANGE * DANGER_RANGE {
-                raiders += 1;
-                if raiders > MAX_RAIDERS {
-                    return Some(());
-                }
-            }
-            None
-        });
-        if too_many.is_some() {
+        let Some(Response { raider, mut near }) = danger(&g, [cx, cy], Danger::Raid { citizen, foe }) else {
             return;
-        }
-        if let Some((tx, ty)) = g.town_tile() {
-            if sq(cx, cy, tx, ty) < HOME_RANGE * HOME_RANGE {
-                return; // at home: the town's defence answers, the gatherers keep working
-            }
-        }
-        let new = zone_add(&g, cx, cy);
-        // a new zone: up to kDefenders of the nearest soldiers within kDefendRange tiles that are not attacking already
-        // go for the raider
-        let raider = citizen.complex_unit().and_then(|c| g.unit(c.last_attacker_handle()));
-        let Some(raider) = raider.filter(|r| new && hp(r) > 0) else { return };
-        let (rx, ry) = xy(&raider);
-        let mut near: Vec<(i32, UnitView<'_>)> = Vec::new();
-        let mut cursor = Scan::new(g.t, &g.me);
-        while let Some((u, c)) = cursor.next_matching(g.world_owner(), |world, u| {
-            let c = u.complex_unit_in(world)?;
-            let k = u.class_in(world)?;
-            if hp(&u) <= 0 || !armed(&u) || is_land_building(&k) || disabled(&c) || detached(&c) {
-                return None;
-            }
-            if !matches!(k.category(), CAT_LAND | CAT_HERO) {
-                return None;
-            }
-            if c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_ATTACK_UNIT) {
-                return None;
-            }
-            Some((u, c))
-        }) {
-            let (ux, uy) = xy(&u);
-            let distance = sq(ux, uy, rx, ry);
-            if distance <= DEFEND_RANGE * DEFEND_RANGE {
-                near.push((distance, c));
-            }
-        }
+        };
         near.sort_by_key(|e| e.0); // stable
         let sent = near.len().min(DEFENDERS);
         for (_, c) in &near[..sent] {
@@ -438,7 +448,7 @@ pub(crate) fn ee_ai_next_naval_flee(
             count += 1;
         }
         if count > 0 {
-            zone_add(&g, x, y);
+            danger(&g, [x, y], Danger::Retreat);
         }
         trace(me, None, "navalflee", &format!("{} units={count}", if boat { "boats" } else { "land" }));
     });

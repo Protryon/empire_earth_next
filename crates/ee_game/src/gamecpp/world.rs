@@ -482,13 +482,23 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     ee_sim::units::player_save::player_save(
         owner,
         old as u64,
-        ee_sim::units::player_save::SaveFile { file, major, minor },
+        ee_sim::units::player_save::SaveFile {
+            file,
+            major,
+            minor,
+            source: ee_sim::save_versions::LoadSource::SavedGame,
+        },
     );
     super::mem_file_rewind(file);
     ee_sim::units::player_save::player_load(
         owner,
         new as u64,
-        ee_sim::units::player_save::SaveFile { file, major, minor },
+        ee_sim::units::player_save::SaveFile {
+            file,
+            major,
+            minor,
+            source: ee_sim::save_versions::LoadSource::SavedGame,
+        },
     );
     ee_sim::units::player_roster::kill_all(owner, old as u64);
     drop_queued(owner);
@@ -1492,9 +1502,8 @@ pub(crate) mod direct {
     pub fn prepare_and_apply_pending(shared: &ee_sim::world::game_hooks::SharedWorld) {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
-            use crate::gamecpp::scenario_host::Game;
             let view = scope.view().expect("live scenario world");
-            ee_sim::scenario::entry::prepare_and_apply_pending::<Game>(
+            crate::gamecpp::scenario_host::prepare_and_apply_pending(
                 view,
                 scope.owner.expect("live scenario owner"),
                 shared,
@@ -1511,11 +1520,11 @@ pub(crate) mod direct {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
             let view = scope.view().expect("live scenario world");
-            ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(
+            let mut host = ee_sim::scenario::entry::current_round::<crate::gamecpp::scenario_host::Game>(
                 scope.owner.expect("live scenario owner"),
                 view,
-                |host| ee_sim::scenario::cinematic::end_cinematic(host),
             );
+            ee_sim::scenario::cinematic::end_cinematic(&mut host);
         });
         #[cfg(test)]
         panic!("no scenario manager in the tests")

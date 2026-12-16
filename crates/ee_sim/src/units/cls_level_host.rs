@@ -39,15 +39,3 @@ pub fn ee_units_lv_level_ground(
 ) {
     owner.update(|world| lv::level_ground(world, class, mesh, x, y, z));
 }
-
-/// `EEUnitClass::CreateRunways(airport, player, foundation)`.
-pub fn ee_units_lv_create_runways(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    player: i64,
-    foundation: u8,
-) {
-    let plan = owner.update(|world| lv::prepare_runways(world, class, unit));
-    plan.create(&mut ClsGame::new(owner), player, foundation != 0);
-}

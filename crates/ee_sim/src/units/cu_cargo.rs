@@ -7,6 +7,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use super::step::UnitStep;
+use super::tech_cases::{queued_node, CurrentResearch};
 use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query};
 
@@ -177,32 +179,30 @@ impl HeroSlot {
             Self::Release => (heroes > 0).then_some(heroes.wrapping_sub(1)),
         }
     }
-    fn apply(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) {
-        #[cfg(not(test))]
-        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
-            let index = super::tech_cases::node_class(step.world, node);
-            if index > 0 {
-                self.apply_in(step, HeroClass(index));
-            }
-        });
-        #[cfg(test)]
-        {
-            let index = long(h.node_unit_class(unit, node));
-            if index <= 0 {
-                return;
-            }
-            if !h.read_record(unit, HeroClass(index)) {
-                return;
-            }
-            if self == Self::Release && long(h.read_record(unit, Query::HeroesInProduction)) <= 0 {
-                return;
-            }
-            if let Some(next) = self.next(long(h.read_record(unit, Query::HeroesInProduction))) {
-                h.write_record(unit, Change::HeroesInProduction(next));
-            }
+    fn apply_node(self, step: &mut UnitStep<'_>, node: u64) {
+        let index = super::tech_cases::node_class(step.world, node);
+        if index > 0 {
+            self.apply_in(step, HeroClass(index));
         }
     }
-    fn apply_in(self, step: super::step::UnitStep<'_>, class: HeroClass) {
+
+    #[cfg(test)]
+    fn apply(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) {
+        let index = long(h.node_unit_class(unit, node));
+        if index <= 0 {
+            return;
+        }
+        if !h.read_record(unit, HeroClass(index)) {
+            return;
+        }
+        if self == Self::Release && long(h.read_record(unit, Query::HeroesInProduction)) <= 0 {
+            return;
+        }
+        if let Some(next) = self.next(long(h.read_record(unit, Query::HeroesInProduction))) {
+            h.write_record(unit, Change::HeroesInProduction(next));
+        }
+    }
+    fn apply_in(self, step: &mut UnitStep<'_>, class: HeroClass) {
         use super::cu_records::RecordQuery;
         if !class.resolve(step.world, step.handle) {
             return;
@@ -228,34 +228,30 @@ enum Refund {
 }
 
 impl Refund {
+    fn release_in(self, step: &mut UnitStep<'_>, node: u64) -> bool {
+        let index = super::tech_cases::node_class(step.world, node);
+        if self == Self::Cancel || index <= 0 {
+            step.world.tech_mut().fields_mut(super::tech_cases::nd(node).expect("live node")).mIsAllowed = true;
+        }
+        if index > 0 {
+            HeroSlot::Release.apply_in(step, HeroClass(index));
+        }
+        index <= 0
+    }
+
+    #[cfg(test)]
     fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
-                let index = super::tech_cases::node_class(step.world, node);
-                if self == Self::Cancel || index <= 0 {
-                    step.world.tech_mut().fields_mut(super::tech_cases::nd(node).expect("live node")).mIsAllowed = true;
-                }
-                if index > 0 {
-                    HeroSlot::Release.apply_in(step, HeroClass(index));
-                }
-                index <= 0
-            })
-        }
-        #[cfg(test)]
-        {
-            if self == Self::Cancel {
-                h.set_node_allowed(unit, node, true);
-                release_queued_hero(h, unit, node);
-                return false;
-            }
-            if long(h.node_unit_class(unit, node)) <= 0 {
-                h.set_node_allowed(unit, node, true);
-                return true;
-            }
+        if self == Self::Cancel {
+            h.set_node_allowed(unit, node, true);
             HeroSlot::Release.apply(h, unit, node);
-            false
+            return false;
         }
+        if long(h.node_unit_class(unit, node)) <= 0 {
+            h.set_node_allowed(unit, node, true);
+            return true;
+        }
+        HeroSlot::Release.apply(h, unit, node);
+        false
     }
 }
 
@@ -298,44 +294,105 @@ impl crate::units::cu_records::RecordQuery for QueueTail {
     }
 }
 
+#[derive(Default)]
+struct Jit {
+    refunded: bool,
+    changed: bool,
+}
+
+impl Jit {
+    /// A refund may change the queue. Pop the live tail only after it
+    /// returns, then prepare exactly one more refund on the same borrow.
+    fn advance(&mut self, mut step: UnitStep<'_>) -> std::ops::ControlFlow<Option<ProductionNotice>, u64> {
+        use super::cu_records::RecordQuery;
+        use std::ops::ControlFlow;
+        if self.refunded {
+            Change::Field(Field::PopQueue).apply(step.world, step.handle);
+        } else if let Some(current) = CurrentResearch::read(step.world, step.handle) {
+            let node = current.handle();
+            if node != 0 {
+                self.changed |= Refund::Jit.release_in(&mut step, node);
+            }
+        }
+        match (QueueTail { changed: self.changed }).resolve(step.world, step.handle) {
+            Tail::Empty(notice) => ControlFlow::Break(notice),
+            Tail::Technology(id) => {
+                let node = queued_node(step.world, step.handle, id as i32);
+                if node != 0 {
+                    self.changed |= Refund::Jit.release_in(&mut step, node);
+                }
+                self.refunded = true;
+                ControlFlow::Continue(node)
+            }
+        }
+    }
+}
+
 /// `UpdateJITManufacturing()`: the current research and the whole build queue released and refunded (the queue
 /// from the back).
 pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut changed = false;
-    let node = h.current_node(unit);
-    if node != 0 && Refund::Jit.release(h, unit, node) {
-        changed = true;
-    }
-    let notice = loop {
-        let technology = match h.read_record(unit, QueueTail { changed }) {
-            Tail::Technology(id) => id,
-            Tail::Empty(notice) => break notice,
-        };
-        let node = h.research_node(unit, technology);
+    #[cfg(not(test))]
+    let notice = {
+        let mut jit = Jit::default();
+        loop {
+            match UnitStep::for_owner(h.world_owner(), unit, |step| jit.advance(step)) {
+                std::ops::ControlFlow::Break(notice) => break notice,
+                std::ops::ControlFlow::Continue(node) => h.refund_technology(unit, node, 1.0),
+            }
+        }
+    };
+    #[cfg(test)]
+    let notice = {
+        let mut changed = false;
+        let node = h.current_node(unit);
         if node != 0 && Refund::Jit.release(h, unit, node) {
             changed = true;
         }
-        h.refund_technology(unit, node, 1.0);
-        h.write_record(unit, Change::Field(Field::PopQueue));
+        loop {
+            let technology = match h.read_record(unit, QueueTail { changed }) {
+                Tail::Technology(id) => id,
+                Tail::Empty(notice) => break notice,
+            };
+            let node = h.research_node(unit, technology);
+            if node != 0 && Refund::Jit.release(h, unit, node) {
+                changed = true;
+            }
+            h.refund_technology(unit, node, 1.0);
+            h.write_record(unit, Change::Field(Field::PopQueue));
+        }
     };
     if let Some(notice) = notice {
         h.post_jit(notice);
     }
 }
 
-/// `if (uc > 0 && hero && heroes > 0) heroes--` (the queue's cancel and removal)
-pub(crate) fn release_queued_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) {
+#[cfg(test)]
+pub(super) fn release_queued_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) {
     HeroSlot::Release.apply(h, unit, node);
 }
 
-impl super::step::UnitStep<'_> {
+impl UnitStep<'_> {
+    pub(super) fn release_current_hero(&mut self) -> Option<CurrentResearch> {
+        let current = CurrentResearch::read(self.world, self.handle)?;
+        if current.handle() != 0 {
+            HeroSlot::Release.apply_node(self, current.handle());
+        }
+        Some(current)
+    }
+
+    fn cancel_order(&mut self, technology: i64) -> u64 {
+        let node = queued_node(self.world, self.handle, technology as i32);
+        Refund::Cancel.release_in(self, node);
+        node
+    }
+
     fn production_orders(&mut self) -> Option<&mut Vec<crate::world::unit_fields::EeUnitsProductionEntry>> {
         Some(&mut self.world.units_mut().get_mut(self.key?)?.complex.mBuildQueue)
     }
 
     /// The refund can replace the queue. Remove just this entry before
     /// returning to the host and resolve the next one after the callback.
-    fn take_order(mut self) -> Option<(i64, i64)> {
+    fn take_order(&mut self) -> Option<(i64, i64)> {
         let queue = self.production_orders()?;
         if queue.is_empty() {
             return None;
@@ -346,7 +403,7 @@ impl super::step::UnitStep<'_> {
 
     /// Drain the unchanged prefix and its first match. The host must
     /// refund that one match before inspecting the remaining queue.
-    fn remove_until(mut self, technology: i32, keep_next: bool, kept: &mut Vec<(i64, i64)>) -> Option<i64> {
+    fn remove_until(&mut self, technology: i32, keep_next: bool, kept: &mut Vec<(i64, i64)>) -> Option<i64> {
         let queue = self.production_orders()?;
         let count = if keep_next {
             queue
@@ -383,10 +440,13 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-fn cancel_front<H: CuHost + ?Sized>(_h: &mut H, unit: u64) -> Option<i64> {
+fn cancel_front<H: CuHost + ?Sized>(_h: &mut H, unit: u64) -> Option<u64> {
     #[cfg(not(test))]
     {
-        super::step::UnitStep::for_owner(_h.world_owner(), unit, |step| step.take_order().map(|entry| entry.0))
+        UnitStep::for_owner(_h.world_owner(), unit, |mut step| {
+            let (technology, _) = step.take_order()?;
+            Some(step.cancel_order(technology))
+        })
     }
     #[cfg(test)]
     {
@@ -395,7 +455,9 @@ fn cancel_front<H: CuHost + ?Sized>(_h: &mut H, unit: u64) -> Option<i64> {
         }
         let tech = _h.read_record(unit, Query::Technology(0));
         _h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
-        Some(tech)
+        let node = _h.research_node(unit, tech);
+        Refund::Cancel.release(_h, unit, node);
+        Some(_h.research_node(unit, tech))
     }
 }
 
@@ -406,10 +468,13 @@ fn refund_match<H: CuHost + ?Sized>(
     technology: i32,
     keep_next: bool,
     kept: &mut Vec<(i64, i64)>,
-) -> Option<i64> {
+) -> Option<u64> {
     #[cfg(not(test))]
     {
-        super::step::UnitStep::for_owner(_h.world_owner(), unit, |step| step.remove_until(technology, keep_next, kept))
+        UnitStep::for_owner(_h.world_owner(), unit, |mut step| {
+            let order = step.remove_until(technology, keep_next, kept)?;
+            Some(step.cancel_order(order))
+        })
     }
     #[cfg(test)]
     {
@@ -417,7 +482,9 @@ fn refund_match<H: CuHost + ?Sized>(
             let entry = (_h.read_record(unit, Query::Technology(0)), _h.read_record(unit, Query::FrontFlag));
             _h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
             if keep_next && super::uu_reads::is_same_research(entry.0 as i32, technology) {
-                return Some(entry.0);
+                let node = _h.research_node(unit, entry.0);
+                Refund::Cancel.release(_h, unit, node);
+                return Some(_h.research_node(unit, entry.0));
             }
             kept.push(entry);
         }
@@ -431,22 +498,34 @@ pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if h.read_record(unit, Query::QueueSize) == 0 {
         return;
     }
-    while let Some(technology) = cancel_front(h, unit) {
-        let node = h.research_node(unit, technology);
-        Refund::Cancel.release(h, unit, node);
-        let node = h.research_node(unit, technology);
+    while let Some(node) = cancel_front(h, unit) {
         h.refund_technology(unit, node, 1.0);
     }
 }
 
 /// `ToggleJITManufacturing()`: the current research cancelled and refunded.
 pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let current = h.read_record(unit, Query::Research);
-    if current == TECH_NONE {
+    #[cfg(not(test))]
+    let Some(node) = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+        if Query::Research.get(step.world, unit) == TECH_NONE {
+            return None;
+        }
+        let node = CurrentResearch::read(step.world, unit).map_or(0, |current| current.handle());
+        Refund::Cancel.release_in(&mut step, node);
+        Some(node)
+    }) else {
         return;
-    }
-    let node = h.current_node(unit);
-    Refund::Cancel.release(h, unit, node);
+    };
+    #[cfg(test)]
+    let node = {
+        let current = h.read_record(unit, Query::Research);
+        if current == TECH_NONE {
+            return;
+        }
+        let node = h.current_node(unit);
+        Refund::Cancel.release(h, unit, node);
+        node
+    };
     h.refund_technology(unit, node, 1.0);
     h.play_effect(unit, 100000);
     h.write_record(unit, Change::Field(Field::ProductionTime(0)));
@@ -464,11 +543,8 @@ pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64
     #[cfg(not(test))]
     let had_queue = true;
     if had_queue {
-        while let Some(order) = refund_match(h, unit, technology as i32, !retained || remove_all, &mut kept) {
-            let node = h.research_node(unit, order);
-            Refund::Cancel.release(h, unit, node);
+        while let Some(node) = refund_match(h, unit, technology as i32, !retained || remove_all, &mut kept) {
             retained = true;
-            let node = h.research_node(unit, order);
             h.refund_technology(unit, node, 1.0);
         }
     }
@@ -500,11 +576,14 @@ pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64
 /// entries of `technology` renamed (or, for no new technology, dropped), from the back.
 pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, new: i64) {
     let (technology, new) = (long(technology), long(new));
-    if long(h.read_record(unit, Query::Research)) == technology {
+    let replace_current = long(h.read_record(unit, Query::Research)) == technology;
+    if replace_current {
         h.play_effect(unit, i64::from(new));
         if i64::from(new) == TECH_NONE {
             h.write_record(unit, Change::Field(Field::ProductionTime(0)));
-        } else {
+        }
+        #[cfg(test)]
+        if i64::from(new) != TECH_NONE {
             let node = h.research_node(unit, i64::from(new));
             if node != 0 {
                 HeroSlot::Reserve.apply(h, unit, node);
@@ -512,7 +591,15 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
         }
     }
     #[cfg(not(test))]
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.replace_orders(technology, new));
+    UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+        if replace_current && i64::from(new) != TECH_NONE {
+            let node = queued_node(step.world, unit, new);
+            if node != 0 {
+                HeroSlot::Reserve.apply_node(&mut step, node);
+            }
+        }
+        step.replace_orders(technology, new);
+    });
     #[cfg(test)]
     {
         let size = h.read_record(unit, Query::QueueSize);
@@ -545,11 +632,27 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
         Eligibility::CheckHeroes(limit) if h.hero_count(unit) >= limit => return,
         _ => {}
     }
-    let flag = h.read_record(unit, Query::JitManufacturing) != 0;
-    let entry = crate::units::cu_records::production_entry(technology, i64::from(flag));
-    let notice =
-        h.production_edit(unit, if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) });
-    HeroSlot::Reserve.apply(h, unit, node);
+    #[cfg(not(test))]
+    let notice = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+        let flag = Query::JitManufacturing.get(step.world, unit) != 0;
+        let entry = super::cu_records::production_entry(technology, i64::from(flag));
+        let edit = if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) };
+        Change::Field(edit).apply(step.world, unit);
+        let notice = ProductionNotice::for_world(step.world);
+        HeroSlot::Reserve.apply_node(&mut step, node);
+        notice
+    });
+    #[cfg(test)]
+    let notice = {
+        let flag = h.read_record(unit, Query::JitManufacturing) != 0;
+        let entry = crate::units::cu_records::production_entry(technology, i64::from(flag));
+        let notice = h.production_edit(
+            unit,
+            if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) },
+        );
+        HeroSlot::Reserve.apply(h, unit, node);
+        notice
+    };
     h.pay(unit, node);
     #[cfg(not(test))]
     let changed = {

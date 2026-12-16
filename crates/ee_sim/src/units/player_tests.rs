@@ -598,3 +598,44 @@ fn live_prices_use_class_costs_and_charge_the_required_statistic_once() {
     assert_eq!(p.saved.mResourceCaps[2], 25);
     assert_eq!(p.stats_store.last(3), 3);
 }
+
+#[test]
+fn improvement_progress_reads_the_current_queue_and_upgrade() {
+    let mut w = crate::World::new();
+    let class = crate::ids::ClassId::new(2);
+    w.unit_classes_mut().insert(class, crate::world::unit_class::UnitClass::new());
+    let mut up = crate::world::UnitClassUpgrade::new(Some(class));
+    up.levels[1] = 3;
+    let upgrade = w.register_upgrade(up);
+    let mut p = Box::new(crate::world::Player::new());
+    p.objects.upgrades = vec![0, 0, upgrade];
+    p.fields.mQueued.map.insert(2, (0., vec![1, 2, 1]));
+    let player = w.register_unplaced_player(p);
+    let order = Order { unit_type: 2, index: 1 };
+    assert_eq!(improvement::Progress(order).read(&w, player), Some((5, 1)));
+    w.player_by_handle_mut(player).unwrap().objects.upgrades.clear();
+    assert_eq!(improvement::Progress(order).read(&w, player), None);
+    assert!(matches!(improvement::advance(&mut w, player, 2), improvement::Advance::Missing));
+}
+
+#[test]
+fn only_purchase_compares_wrapped_improvement_points_as_unsigned() {
+    let offer = Offer {
+        tech: 1,
+        level: 1,
+        points: i32::MAX,
+        improvement: Improvement {
+            can_upgrade: true,
+            cost: 1,
+            total: i32::MAX,
+            level: 1,
+            max_level: 1,
+            points_max: 50,
+            step: 1.,
+            factor: 1.,
+        },
+    };
+    assert!(offer.can_improve());
+    assert!(!offer.maxed());
+    assert!(matches!(offer.can_buy(|_, _| panic!("must reject before pricing")), Err(Rejection::Improvements)));
+}

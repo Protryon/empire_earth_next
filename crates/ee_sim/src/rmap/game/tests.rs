@@ -170,23 +170,7 @@ impl Fake {
     }
 }
 
-impl GameHost for Fake {
-    fn tile(&mut self, x: u32, y: u32) -> Option<EeRmapGameTile> {
-        (x < self.size && y < self.size && !self.missing.contains(&(x, y)))
-            .then(|| EeRmapGameTile { terrain_type: self.terrain[self.at(x, y)], height: self.height[self.at(x, y)] })
-    }
-    fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        self.edges.contains(&(x, y))
-    }
-    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32) {
-        self.painted.push((x, y, texture));
-    }
-    fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
-        (texture >= 0).then(|| self.ambient.unwrap_or_default())
-    }
-    fn terrain_unit_class(&mut self, _texture: i32, index: u32) -> i32 {
-        index as i32 + 1
-    }
+impl HeightMesh for Fake {
     fn mesh_z(&mut self, x: u32, y: u32) -> f32 {
         self.mesh[self.m(x, y)]
     }
@@ -213,6 +197,34 @@ impl GameHost for Fake {
     fn set_tile_height(&mut self, x: u32, y: u32, height: f32) {
         let i = self.at(x, y);
         self.height[i] = height;
+    }
+}
+
+impl TileGrid for Fake {
+    fn tile(&mut self, x: u32, y: u32) -> Option<EeRmapGameTile> {
+        (x < self.size && y < self.size && !self.missing.contains(&(x, y)))
+            .then(|| EeRmapGameTile { terrain_type: self.terrain[self.at(x, y)], height: self.height[self.at(x, y)] })
+    }
+    fn push_water_point(&mut self, point: Point) {
+        self.water.push(point);
+    }
+}
+
+impl GameHost for Fake {
+    fn interior_tile(&mut self, x: i32, y: i32) -> Option<EeRmapGameTile> {
+        self.tile(x as u32, y as u32).filter(|_| !self.edges.contains(&(x, y)))
+    }
+    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32) {
+        self.painted.push((x, y, texture));
+    }
+    fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
+        (texture >= 0).then(|| self.ambient.unwrap_or_default())
+    }
+    fn terrain_unit_class(&mut self, _texture: i32, index: u32) -> i32 {
+        index as i32 + 1
+    }
+    fn highest_corner(&mut self, x: u32, y: u32) -> f32 {
+        highest_corner(x, y, |x, y| self.mesh_z(x, y))
     }
     fn unit_class_count(&mut self) -> u32 {
         self.classes.len() as u32
@@ -245,9 +257,6 @@ impl GameHost for Fake {
             y += (end.y as i32 - y).signum();
             out.push((x, y));
         }
-    }
-    fn push_water_point(&mut self, point: Point) {
-        self.water.push(point);
     }
 }
 
@@ -385,7 +394,7 @@ fn applying_heights_clamps_flattens_and_sets_the_tiles() {
     f.heights.set(0, 0, 2.0); // 30 -> clamped to 10, x 2
     f.heights.set(0, 1, 0.49); // -0.2: flattened to 0
     f.heights.set(1, 0, 0.4); // -2 x 2
-    f.run(&mut h, |g, h| g.apply_heights(h));
+    f.run(&mut h, |g, h| assert_eq!(g.apply_heights(h, &mut [0, 0]), None));
     assert_eq!(h.mesh[h.m(0, 0)], 20.0);
     assert_eq!(h.mesh[h.m(0, 1)], 0.0);
     assert_eq!(h.mesh[h.m(1, 0)], -4.0);
@@ -395,6 +404,39 @@ fn applying_heights_clamps_flattens_and_sets_the_tiles() {
     assert!(h.water_tiles.contains(&(1, 1, false)));
     assert_eq!(h.normals, 9);
     assert_eq!(h.shorelines, 4);
+}
+
+#[test]
+fn space_paint_observes_only_the_finished_prefix_then_normals_run_once() {
+    let mut f = Fixture::new(2);
+    let mut h = Fake::new(2);
+    f.state.maximum_y = 2;
+    f.state.tile_unit = 1.0;
+    f.state.is_space_map = 1;
+    f.state.space_terrain = 17;
+    f.tiles.set(0, 1, TILE_LAND);
+    f.heights.set(0, 1, 1.0);
+    h.mesh.fill(42.0);
+    f.run(&mut h, |g, h| {
+        let mut next = [0, 0];
+        let mut paints = Vec::new();
+        while let Some((tile, texture)) = g.apply_heights(h, &mut next) {
+            assert_eq!(texture, 17);
+            let [x, y] = tile.map(|v| v as u32);
+            assert_eq!(h.mesh_z(x, y), 0.0);
+            assert_eq!(h.normals, 0);
+            if tile == [0, 0] {
+                assert_eq!(h.mesh_z(0, 1), 42.0);
+                h.mesh_set_z(0, 0, 3.0);
+            }
+            paints.push(tile);
+            assert!(paints.len() <= 8);
+        }
+        assert_eq!(paints, [[0, 0], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]]);
+        assert_eq!(h.mesh_z(0, 0), 3.0);
+        assert_eq!(h.mesh_z(0, 1), 10.0);
+        assert_eq!((h.normals, h.shorelines), (9, 4));
+    });
 }
 
 #[test]

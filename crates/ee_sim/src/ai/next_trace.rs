@@ -275,7 +275,10 @@ pub(crate) fn ee_ai_trace_unit_lost(owner: &dyn crate::world::game_hooks::GameWo
                     n.lost_near[k] += 1;
                 }
             });
-            if !has_state_in(owner, me) {
+            if me
+                .read_for(owner, |_, (_, objects)| LiveNext::existing(objects).is_none())
+                .expect("registered computer player")
+            {
                 soldier_lost(&g, &u, &c); // (a script's seat has its next.death line)
             }
         } else if building_category(category) {

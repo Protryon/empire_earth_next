@@ -378,8 +378,9 @@ impl crate::units::uc_body::PlacementHost for Mock {
     fn created(&mut self, _class: u64, event: CreationEvent) {
         self.notices.push(event);
     }
-    fn placement_world(&mut self, _: u64, _: usize) -> crate::units::uc_body::PlacementWorld {
-        Default::default()
+    fn placement_world(&mut self, class: u64, _: usize) -> crate::units::uc_body::PlacementWorld {
+        self.created(class, CreationEvent::ClassMedia { player: 0, buttons: true });
+        crate::units::uc_body::PlacementWorld { profile: self.class_profile(class), ..Default::default() }
     }
 }
 impl crate::units::uc_body::TickHost for Mock {
@@ -421,17 +422,16 @@ impl crate::units::uc_body::UnitActionHost for Mock {
 }
 
 impl UcHost for Mock {
-    fn unit_is_wall(&mut self, _: u64) -> bool {
-        self.wall
+    fn begin_dying_animation(&mut self, unit: u64) -> bool {
+        self.edit_unit(unit, UnitEdit::PhysicsAction(2));
+        !self.wall
     }
     fn computer_controlled(&mut self, _: u64) -> bool {
         self.computer
     }
-    fn unit_can_fly(&mut self, _: u64) -> bool {
-        self.flying.is_some()
-    }
-    fn flight_height(&mut self, _: u64) -> f32 {
-        self.flying.unwrap()
+    fn tile_centre(&mut self, unit: u64) -> [f32; 3] {
+        let [x, y] = self.tile_coords(unit).map(|v| v as f32 + 0.5);
+        [x, y, self.flying.unwrap_or(self.elevation)]
     }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
@@ -497,11 +497,8 @@ impl UcHost for Mock {
     fn fires_over_walls(&mut self, _: u64) -> bool {
         self.fires_over_walls
     }
-    fn animation_state(&mut self, _: u64) -> u32 {
-        self.animation_state
-    }
-    fn animation_paused(&mut self, _: u64) -> bool {
-        self.animation_paused
+    fn animation_progress(&mut self, _: u64) -> (u32, bool, u32) {
+        (self.animation_state, self.animation_paused, self.frame)
     }
     fn animation_frame(&mut self, _: u64) -> u32 {
         self.frame
@@ -533,19 +530,27 @@ impl UcHost for Mock {
         self.projections_to_tile.push(point);
         [0, 0]
     }
-    fn turret_yaw(&mut self, _: u64, index: usize) -> f32 {
-        self.turret_reads.push(index);
-        self.turret_angles.get(index).copied().unwrap_or_default()
-    }
-    fn turret_motion(&mut self, _: u64) -> (f32, f32, f32) {
-        (0., self.turret_rate, self.clock.seconds)
-    }
-    fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
+    fn turn_mounts(&mut self, unit: u64, mut input: super::turret::EeUnitsTurretsIn) {
+        input.alive = self.living(unit);
+        if !input.aim && !input.alive {
+            return;
+        }
+        input.turn_rate = self.turret_rate;
+        input.tick_seconds = self.clock.seconds;
+        self.read_transform(unit, &mut input.location);
         self.turret_models.push(unit);
-        self.turret_angles
+        let mut parts: Vec<_> = self
+            .turret_angles
             .iter()
-            .map(|&angle| crate::units::turret::EeUnitsTurretPart { angle, ..Default::default() })
-            .collect()
+            .map(|&angle| super::turret::EeUnitsTurretPart { angle, ..Default::default() })
+            .collect();
+        super::turret::turn_turrets(&input, &mut parts);
+        for (index, part) in parts.iter().enumerate() {
+            self.turret_reads.push(index);
+            if self.turret_angles[index] != part.angle {
+                self.edit_unit(unit, UnitEdit::TurretAngle(index, part.angle));
+            }
+        }
     }
     fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
         let mut frames = crate::units::animate::EeUnitsAnimateIn { state: self.attack_frame, ..Default::default() };
@@ -553,8 +558,14 @@ impl UcHost for Mock {
         frames
     }
 
-    fn restore_health(&mut self, unit: u64) {
+    fn initialize_health(&mut self, class: u64, unit: u64) {
+        self.edit_unit(unit, UnitEdit::HealDelayFrom(class));
         self.restored.push(unit);
+    }
+    fn initialize_loadout(&mut self, class: u64, unit: u64) {
+        self.edit_unit(unit, UnitEdit::RememberMaxHitPoints);
+        self.edit_unit(unit, UnitEdit::Velocity(0.));
+        self.edit_unit(unit, UnitEdit::LoadoutFrom(class));
     }
     fn stray_distance(&mut self) -> f32 {
         0.25
@@ -563,7 +574,7 @@ impl UcHost for Mock {
         let projectile = self.projectile_class(class);
         let unit_type = self.unit_type_id(unit);
         let has_special = self.class_profile(class).special_attack;
-        let tag = self.weapon_tag(unit);
+        let tag = 0;
         let building = self.class_profile(class).category == super::uc_create::CATEGORY_BUILDING;
         let bomb = projectile != 0 && self.class_profile(projectile).category == super::uc_create::CATEGORY_BOMB;
         let mut location = ee_base::math::types::GeTransformation::IDENTITY;
@@ -577,19 +588,12 @@ impl UcHost for Mock {
             building,
             bomb,
             location,
-            scale: self.unit_stats_scale(unit),
+            scale: 0.,
         }
     }
     fn special_shot(&mut self, _: u64, _: bool) -> super::uc_create::SpecialShot {
         super::uc_create::SpecialShot::Ordinary
     }
-    fn weapon_tag(&mut self, _: u64) -> u32 {
-        0
-    }
-    fn unit_stats_scale(&mut self, _: u64) -> f32 {
-        0.
-    }
-
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
@@ -923,8 +927,30 @@ impl UcCreateRust for Mock {
         self.tag_reads.push(unit);
         (self.weapon_count, Default::default())
     }
-    fn turret_part(&mut self, _: u64) -> Option<(u32, FormulaTrace)> {
-        self.turret.map(|p| (p, Default::default()))
+    fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32) {
+        (self.projectile_class(class), self.unit_player_id(unit) as i32)
+    }
+    fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64 {
+        let velocity = self.unit_velocity(unit);
+        let complex = self.complex_handle(shot);
+        self.edit_unit(complex, UnitEdit::Velocity(velocity));
+        let here = self.physical_position(unit);
+        let complex = self.complex_handle(shot);
+        self.edit_unit(complex, UnitEdit::Height(here[2]));
+        complex
+    }
+    fn turret_launch(&mut self, unit: u64) -> Option<super::uc_create::TurretLaunch> {
+        let index = self.turret? as usize;
+        let mut location = ee_base::math::types::GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut location.m);
+        self.turret_reads.push(index);
+        Some(super::uc_create::TurretLaunch {
+            tag: 0,
+            location,
+            scale: 0.,
+            yaw: self.turret_angles.get(index).copied().unwrap_or_default(),
+            trace: Default::default(),
+        })
     }
     fn tag_chain(&mut self, _unit: u64, _index: usize) -> Option<crate::units::uc_create::TagChain> {
         self.launch_tag.take()

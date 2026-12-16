@@ -339,11 +339,6 @@ impl UbHost for Mock {
     fn replace_research(&mut self, unit: u64, change: [i32; 2]) {
         self.replaced.push((unit, change));
     }
-    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
-        self.inspected.push(unit);
-        self.waiting.get(&unit).copied()
-    }
-
     fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
         self.walked.push(player);
         self.links.get(&previous).copied()
@@ -727,6 +722,13 @@ fn upgrade_text_preserves_the_resource_adapters_inverted_result() {
     assert!(upgrade_text(0.105, Some(vec![1]), || panic!(), || panic!()).is_empty());
     assert!(upgrade_text(0.105, None, || Some(vec![2]), || panic!()).is_empty());
     assert!(upgrade_text(0.105, None, || None, || true).is_empty());
+}
+
+impl WaitingWorkers for Mock {
+    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
+        self.inspected.push(unit);
+        self.waiting.get(&unit).copied()
+    }
 }
 
 #[test]

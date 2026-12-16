@@ -12,6 +12,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::save_versions::LoadSource;
 use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
@@ -743,15 +744,14 @@ fn loader_load(state: P, file: P) -> Option<&'static crate::sim_world::WorldCell
     let source = unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) };
     let scenario = super::persist_text::is_scenario_file(source.file_name_bytes());
     let owner = crate::sim_world::cell();
-    ee_sim::scenario::store::during_load_for(owner, scenario, || {
-        if !(Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) || memory.load(file) != PF_OK {
-            return None;
-        }
-        Pf(file).close();
-        let result = load_game(owner, state, &mut memory);
-        Pf(memory.0).close();
-        result
-    })
+    let source = if scenario { LoadSource::Scenario } else { LoadSource::SavedGame };
+    if !(Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) || memory.load(file) != PF_OK {
+        return None;
+    }
+    Pf(file).close();
+    let result = load_game(owner, state, &mut memory, source);
+    Pf(memory.0).close();
+    result
 }
 
 /// `EEGameStateLoader::Load`'s C++ entry.
@@ -763,6 +763,7 @@ fn load_game(
     owner: &'static crate::sim_world::WorldCell,
     st: P,
     memory: &mut super::persistent::MemFile,
+    source: LoadSource,
 ) -> Option<&'static crate::sim_world::WorldCell> {
     let header = super::persist_parts::Header::new();
     // The destination owns every restored chunk and, on a reload,
@@ -784,7 +785,7 @@ fn load_game(
             super::persist_parts::hdr_options(header.0) as *const c_void,
         );
         let tags = header_tags(header.0);
-        if restore_persistents(owner, st, &tags, memory.0) == PF_OK {
+        if restore_persistents(owner, st, &tags, memory.0, source) == PF_OK {
             result = Some(owner);
         }
     }
@@ -812,7 +813,13 @@ fn read_persistent(file: P, out: &mut P, destination: super::persistent::LoadDes
 
 /// `EEGameStateLoader::RestorePersistents`: every saved chunk in tag order into the game state while the load
 /// progress bar advances; 3 for an unknown tag or a chunk of the wrong type.
-fn restore_persistents(owner: &'static crate::sim_world::WorldCell, st: P, tags: &[i32], file: P) -> i64 {
+fn restore_persistents(
+    owner: &'static crate::sim_world::WorldCell,
+    st: P,
+    tags: &[i32],
+    file: P,
+    source: LoadSource,
+) -> i64 {
     use ee_sim::world::restore::Restorable;
     // Keep the destination queue stable while each chunk loads and posts UI progress.
     #[cfg(not(test))]
@@ -822,7 +829,7 @@ fn restore_persistents(owner: &'static crate::sim_world::WorldCell, st: P, tags:
         let _ = owner;
         ee_sim::world::game_hooks::test_shared()
     };
-    let destination = super::persistent::LoadDestination { owner, session: &session };
+    let destination = super::persistent::LoadDestination { owner, session: &session, source };
     let mut r = PF_OK;
     let n = tags.len();
     let mut i = 0;

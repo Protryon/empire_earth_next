@@ -45,8 +45,6 @@ pub mod next_state;
 mod next_sync;
 pub use next_sync::checksum;
 #[cfg(not(test))]
-mod command_gate;
-#[cfg(not(test))]
 pub mod command_improve;
 pub(crate) mod command_trade;
 pub mod next_value;
@@ -115,6 +113,17 @@ impl Session {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CpHandle(pub(crate) u64);
 
+/// Staged computer players can already have script memory before entering
+/// the roster. Resolve both parts together and never follow a foreign handle.
+impl crate::cp::Selection for CpHandle {
+    type Matched<'w> = (&'w crate::world::Player, &'w crate::cp::objects::EeCpObjects);
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
+        let player = world.player_by_handle(self.0)?;
+        Some((player, &player.computer()?.objects))
+    }
+}
+
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
     /// Snapshot the publication from this installed or staged player before
@@ -124,11 +133,12 @@ impl CpHandle {
         owner: &dyn crate::world::game_hooks::GameWorld,
         read: impl FnOnce(&crate::world::WorldRead<'_>) -> R,
     ) -> R {
-        let publication = owner.inspect(|world| {
-            // During setup the allocation can belong to this world before it has a slot.
-            let player = world.player_by_handle(self.0).map(crate::world::PlayerView::from_player);
-            crate::world::view::WorldPublication::for_player(player)
-        });
+        use crate::cp::Selection;
+        let publication = crate::cp::Owner::Player(self.0)
+            .read_for(owner, |_, player| {
+                crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(player)))
+            })
+            .unwrap_or_else(|| crate::world::view::WorldPublication::for_player(None));
         read(&publication.read_for(owner))
     }
 

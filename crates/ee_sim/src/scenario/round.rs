@@ -154,6 +154,63 @@ pub(super) fn finish_dialog(manager: &mut ScenarioManager, index: usize) {
     manager.fields.mIsShowingDialog = true;
 }
 
+/// A posted message may replace its own queue slot. Keep only the index
+/// and the facing decision over the camera callbacks.
+pub(super) enum Dialog {
+    Choose,
+    Stopped(usize),
+    Posted(usize),
+    Cleared(usize, bool),
+    Moved(usize),
+}
+
+pub(super) enum DialogAction {
+    Hide,
+    Stop,
+    Post(super::elements::EESMDialogMessage),
+    ClearCamera,
+    Move { unit: u64, speed: i32, facing: bool },
+    Finish(usize),
+}
+
+impl Dialog {
+    pub(super) fn next(
+        &mut self,
+        manager: &ScenarioManager,
+        cinematic: bool,
+        resolve: impl FnOnce(u32) -> u64,
+    ) -> DialogAction {
+        use DialogAction::*;
+        let index = match *self {
+            Self::Choose => match dialog(manager, cinematic) {
+                None => return Hide,
+                Some((index, true)) => {
+                    *self = Self::Stopped(index);
+                    return Stop;
+                }
+                Some((index, false)) => index,
+            },
+            Self::Stopped(index) => index,
+            Self::Posted(index) => {
+                let f = manager.messages.items[index].mFields;
+                if resolve(f.mUnitID) == 0 || f.mScrollSpeed < 0 {
+                    return Finish(index);
+                }
+                *self = Self::Cleared(index, f.mScrollSpeed == 0);
+                return ClearCamera;
+            }
+            Self::Cleared(index, facing) => {
+                let f = manager.messages.items[index].mFields;
+                *self = Self::Moved(index);
+                return Move { unit: resolve(f.mUnitID), speed: f.mScrollSpeed, facing };
+            }
+            Self::Moved(index) => return Finish(index),
+        };
+        *self = Self::Posted(index);
+        Post(manager.messages.items[index].clone_of())
+    }
+}
+
 /// `EEScenarioManager::MoveCameraToStart`'s step: the camera's focus `at` moved by up to `step` (shared between x and
 /// y by their distances, each step at most its distance) towards the scenario's start; at the start already,
 /// `mIsMovingCamera` cleared and `false` (the focus unmoved).
@@ -189,7 +246,6 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
 /// Trigger updates carry the computer difficulty preference for the duration of the round.
 pub struct EeScenarioRoundHost<'w, G> {
     /// The world address stays fixed while triggers run. Read fields afresh after callbacks.
-    /// Preparing or destroying detached managers requires no world.
     pub(crate) scene: super::world_views::ScenarioContext<'w>,
     pub manager: crate::ids::ScenarioManagerId,
     difficulty: Option<i32>,
@@ -391,6 +447,48 @@ mod tests {
         assert_eq!(r.next(&mut m, false), Some(Due::Effect(element(2), false)));
         assert_eq!(r.next(&mut m, false), None);
         assert_eq!(m.timed.entries, [entry(4, 50, false)]);
+    }
+
+    #[test]
+    fn a_voice_stop_and_camera_clear_each_refresh_the_live_slot() {
+        use DialogAction::*;
+        let mut m = manager();
+        m.messages.resize(2);
+        m.messages.items[1].mFields.mIsCinematic = true;
+        m.messages.items[1].mSound.assign_bytes(b"voice");
+        let mut dialog = Dialog::Choose;
+        assert!(matches!(dialog.next(&m, true, |_| unreachable!()), Stop));
+        m.messages.items[1].mFields.mUnitID = 7;
+        let Post(snapshot) = dialog.next(&m, true, |_| unreachable!()) else { panic!() };
+        assert_eq!(snapshot.mFields.mUnitID, 7);
+        m.messages.items[1].mFields.mUnitID = 11;
+        m.messages.items[1].mFields.mScrollSpeed = 0;
+        assert!(matches!(
+            dialog.next(&m, true, |id| {
+                assert_eq!(id, 11);
+                1
+            }),
+            ClearCamera
+        ));
+        m.messages.items[1].mFields.mUnitID = 13;
+        m.messages.items[1].mFields.mScrollSpeed = 4;
+        assert!(matches!(dialog.next(&m, true, u64::from), Move { unit: 13, speed: 4, facing: true }));
+        assert!(matches!(dialog.next(&m, true, |_| unreachable!()), Finish(1)));
+        finish_dialog(&mut m, 1);
+        assert!(m.fields.mIsShowingDialog);
+        assert_eq!(m.messages.items.len(), 1);
+    }
+
+    #[test]
+    fn a_missing_unit_or_negative_speed_skips_camera_motion() {
+        for (unit, speed) in [(0, 1), (1, -1)] {
+            let mut m = manager();
+            m.messages.resize(1);
+            m.messages.items[0].mFields.mScrollSpeed = speed;
+            let mut dialog = Dialog::Choose;
+            assert!(matches!(dialog.next(&m, false, |_| unreachable!()), DialogAction::Post(_)));
+            assert!(matches!(dialog.next(&m, false, |_| unit), DialogAction::Finish(0)));
+        }
     }
 
     #[test]

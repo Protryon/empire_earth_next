@@ -109,3 +109,52 @@ fn tile_membership_and_priest_media_follow_all_class_categories() {
         assert_eq!(priest_media(kinds), matches!(category, 13 | 14 | 26 | 30));
     }
 }
+
+#[test]
+fn creation_preserves_missing_slot_and_stale_handle_fallbacks() {
+    use crate::units::rec::ClassRef;
+    let mut world = crate::World::new();
+    let slot = crate::ids::ClassId::new(4);
+    let tile = Some([3, 5]);
+    assert_eq!(creation_at(&world, ClassRef::Slot(slot), tile), None);
+    assert_eq!(creation_at(&world, ClassRef::Slot(slot), None), Some((0, Creation::Base, 0.)));
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 10;
+    let old = world.unit_classes_mut().insert(slot, class);
+    assert_eq!(creation_at(&world, slot.into(), tile), Some((old, Creation::Submerged, 0.)));
+    let mut replacement = crate::world::UnitClass::new();
+    replacement.fields.mCategory = 2;
+    let new = world.unit_classes_mut().insert(slot, replacement);
+    assert_eq!(creation_at(&world, slot.into(), tile), Some((new, Creation::Building, 0.)));
+    assert_eq!(creation_at(&world, old.into(), tile), Some((old, Creation::Base, 0.)));
+}
+
+#[test]
+fn cargo_adjustment_uses_current_fortress_owner_and_passenger_class() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let slot = PlayerId::new(2).unwrap();
+    let mut owner = Box::new(Player::new());
+    owner.saved.mPopulationCount = 12;
+    world.set_player(slot, owner);
+    let mut fortress = UnitClass::new();
+    fortress.fields.mCategory = 0x1d;
+    world.unit_classes_mut().insert(ClassId::new(1), fortress);
+    let mut passenger = UnitClass::new();
+    passenger.fields.mWeight = 3;
+    world.unit_classes_mut().insert(ClassId::new(2), passenger);
+    let mut carrier = Box::new(Unit::new(true));
+    carrier.rts.mPlayer = Some(slot);
+    carrier.unit.mUnitClass = Some(ClassId::new(1));
+    let (id, carrier) = world.units_mut().insert(carrier, true);
+    let mut cargo = Box::new(Unit::new(true));
+    cargo.unit.mUnitClass = Some(ClassId::new(2));
+    let (_, cargo) = world.units_mut().insert(cargo, true);
+    assert_eq!(adjust_population(&mut world, carrier, cargo, false), Some(()));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
+    assert_eq!(adjust_population(&mut world, carrier, cargo, true), Some(()));
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(ClassId::new(2));
+    assert_eq!(adjust_population(&mut world, carrier, cargo, true), None);
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
+}

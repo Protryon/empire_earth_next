@@ -931,13 +931,13 @@ const OBJECT_ACTION_CREATE: u32 = 0;
 /// Freeze the number of triggers at entry and each trigger's length when
 /// reached. Each subsequent effect still comes from its live wrapper.
 #[derive(Default)]
-pub(super) struct MediaCursor {
+pub struct MediaCursor {
     triggers: Option<std::ops::Range<usize>>,
     trigger: Option<ScenarioElementId>,
     entries: std::ops::Range<usize>,
 }
 
-pub(super) struct CreateMedia {
+pub struct CreateMedia {
     owner: i32,
     class: i32,
 }
@@ -957,7 +957,7 @@ impl CreateMedia {
 impl MediaCursor {
     /// Keep each completed load before advancing. A media callback may have
     /// changed an object, replaced an effect or retired the whole manager.
-    pub(super) fn resume(
+    pub fn resume(
         &mut self,
         store: &mut ScenarioStore,
         manager: ScenarioManagerId,
