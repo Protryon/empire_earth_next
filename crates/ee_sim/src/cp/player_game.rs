@@ -488,7 +488,7 @@ pub fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, play
         })
         .expect("ee_sim::cp: null player handle");
     if ignore_others {
-        let Some(refs) = crate::units::player::refs_of(player) else { return 0 };
+        let Some(refs) = crate::units::player::refs_of(owner, player) else { return 0 };
         return refs.base_population_limit(owner);
     }
     if pop_cap == 0 && !active {
@@ -542,7 +542,7 @@ pub fn can_afford_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     if epoch && has_tree && session.switches().cheat_on(player_id, difficulty, ops::CHEAT_EPOCHS as i32) {
         return true;
     }
-    let Some(refs) = crate::units::player::refs_of(player) else { return false };
+    let Some(refs) = crate::units::player::refs_of(owner, player) else { return false };
     refs.base_can_afford(owner, query.node, query.unit_type, query.count)
 }
 
@@ -760,7 +760,7 @@ pub fn pay_improvement_in(owner: &dyn crate::world::game_hooks::GameWorld, playe
     let s = cp.scope(cpev::PAY_IMPROVEMENT);
     let unit_type = with_class_view(class, |c| c.unit_type() as i32).unwrap_or(-1);
     s.i(unit_type as i64).i(improvement as i64);
-    pk::own_pay_improvement(player, class, improvement);
+    pk::own_pay_improvement(owner, player, class, improvement);
 }
 
 pub fn pay_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, payment: (u64, i32, f32)) {

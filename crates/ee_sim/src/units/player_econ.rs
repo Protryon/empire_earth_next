@@ -264,12 +264,12 @@ pub mod game {
     use crate::app::{capture, capture_record};
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
 
-    pub struct GameEcon {
-        refs: EeUnitsPlayerRefs,
+    pub struct GameEcon<'a> {
+        refs: EeUnitsPlayerRefs<'a>,
         owner: Option<std::sync::Arc<capture::Recording>>,
     }
 
-    impl EconHost for GameEcon {
+    impl EconHost for GameEcon<'_> {
         fn enter_decision(&mut self) -> bool {
             self.owner.as_ref().and_then(|o| o.with_economy(EconCapture::enter)).unwrap_or(false)
         }
@@ -326,28 +326,37 @@ pub mod game {
             text.length() as i32
         }
         fn player_record(&mut self) -> (i32, [i32; 5], i32) {
-            crate::units::player::with_player(
-                crate::units::player::PlayerLookup::SlotOf(self.refs.player as usize as u64),
-                |pl| {
-                    let mut caps = [0i32; 5];
-                    for (i, c) in caps.iter_mut().enumerate() {
-                        *c = pl.saved.mResourceCaps[i + 2] as i32;
-                    }
-                    (pl.raw_id() as i32, caps, pl.saved.mPopulationCount as i32)
-                },
-            )
-            .unwrap_or((0, [0; 5], 0))
+            self.refs
+                .owner
+                .inspect(|w| {
+                    crate::units::player::with_player_in(
+                        w,
+                        crate::units::player::PlayerLookup::SlotOf(self.refs.player as usize as u64),
+                        |pl| {
+                            let mut caps = [0i32; 5];
+                            for (i, c) in caps.iter_mut().enumerate() {
+                                *c = pl.saved.mResourceCaps[i + 2] as i32;
+                            }
+                            (pl.raw_id() as i32, caps, pl.saved.mPopulationCount as i32)
+                        },
+                    )
+                })
+                .unwrap_or((0, [0; 5], 0))
         }
     }
-    impl EeUnitsPlayerRefs {
-        pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon>) -> R) -> R {
+    impl<'a> EeUnitsPlayerRefs<'a> {
+        pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon<'a>>) -> R) -> R {
             // The player can reenter economy code through a virtual call.
             // Retain only this session's writer across the decision, never
             // the player view or a lock on the recording.
-            let owner = crate::units::rec::with_player(self.player as u64, |view| {
-                view.player().recording().filter(|owner| owner.active()).cloned()
-            })
-            .flatten();
+            let owner = self
+                .owner
+                .inspect(|w| {
+                    crate::units::player::with_player_in(w, self.player as u64, |player| {
+                        player.recording().filter(|owner| owner.active()).cloned()
+                    })
+                })
+                .flatten();
             let mut host = GameEcon { refs: *self, owner };
             with_ref(self, |p| body(Economy { p, e: &mut host }))
         }
@@ -408,7 +417,7 @@ pub(super) fn unit_population_limit(owner: &dyn crate::world::game_hooks::GameWo
     let player = owner.inspect(|world| {
         super::rec::player_handle_in(world, super::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer))
     });
-    super::player::refs_of(player).map_or(0, |refs| refs.population_limit(owner))
+    super::player::refs_of(owner, player).map_or(0, |refs| refs.population_limit(owner))
 }
 
 #[cfg(test)]

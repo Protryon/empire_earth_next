@@ -309,7 +309,7 @@ pub(crate) mod game {
                 .inspect_target_for(self.records.owner, |t| {
                     rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
                 });
-            crate::cp::player_world::total_population(player, false, false) as i32
+            crate::cp::player_world::total_population(self.records.owner, player, false, false) as i32
         }
         fn clear_built(&mut self, unit: u64) {
             cu_body::game::clear_built(Some(self.records.owner), unit)

@@ -77,7 +77,7 @@ pub fn own_can_produce(
     reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
 ) -> bool {
     #[cfg(not(test))]
-    return crate::units::player::refs_of(p)
+    return crate::units::player::refs_of(owner, p)
         .is_some_and(|refs| refs.economy(|e| e.can_produce(owner, order, check, wonder, reason)));
     #[cfg(test)]
     false
@@ -86,15 +86,15 @@ pub fn own_can_produce(
 /// `EEPlayer::Pay`.
 pub fn own_pay(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, tech: u64, unit_type: i32, fraction: f32) {
     #[cfg(not(test))]
-    if let Some(refs) = crate::units::player::refs_of(p) {
+    if let Some(refs) = crate::units::player::refs_of(owner, p) {
         refs.economy(|e| e.pay(owner, tech, unit_type, fraction));
     }
 }
 
 /// `EEPlayer::PayImprovement`.
-pub fn own_pay_improvement(p: u64, class: u64, improvement: i32) {
+pub fn own_pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, class: u64, improvement: i32) {
     #[cfg(not(test))]
-    if let Some(refs) = crate::units::player::refs_of(p) {
+    if let Some(refs) = crate::units::player::refs_of(owner, p) {
         refs.economy(|e| e.pay_improvement(class, improvement));
     }
 }
@@ -102,19 +102,19 @@ pub fn own_pay_improvement(p: u64, class: u64, improvement: i32) {
 /// Base bookkeeping also used by computer players before their AI notifications.
 #[cfg(not(test))]
 pub(crate) fn own_unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    if let Some(refs) = super::player::refs_of(player) {
+    if let Some(refs) = super::player::refs_of(owner, player) {
         super::player::with_ref(&refs, |p| p.unit_placed(owner, unit));
     }
 }
 #[cfg(not(test))]
 pub(crate) fn own_unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64, swapped: bool) {
-    if let Some(refs) = super::player::refs_of(player) {
+    if let Some(refs) = super::player::refs_of(owner, player) {
         super::player::with_ref(&refs, |p| p.unit_taken(owner, unit, swapped));
     }
 }
 #[cfg(not(test))]
 pub(crate) fn own_unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    if let Some(refs) = super::player::refs_of(player) {
+    if let Some(refs) = super::player::refs_of(owner, player) {
         super::player::with_ref(&refs, |p| p.unit_completed(owner, unit));
     }
 }
@@ -328,7 +328,7 @@ pub fn pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, 
     if computer_in(owner, p) {
         cp::pay_improvement_in(owner, p, class, improvement);
     } else {
-        own_pay_improvement(p, class, improvement);
+        own_pay_improvement(owner, p, class, improvement);
     }
 }
 

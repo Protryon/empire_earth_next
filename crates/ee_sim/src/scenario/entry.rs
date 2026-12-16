@@ -404,7 +404,7 @@ pub mod game {
         fn delay_wonders(&mut self, index: u32, elapsed: i32) {
             if let Some(player) = self.world().player(index as usize).map(|p| p.handle()) {
                 crate::units::player_rest::delay_wonder_timers(
-                    &mut crate::units::player_rest::game::Game,
+                    &mut crate::units::player_rest::game::Game(self.scene.owner()),
                     player,
                     elapsed,
                 )

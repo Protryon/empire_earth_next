@@ -30,7 +30,7 @@ pub(crate) fn set_stance(
     stance: u32,
     flag: bool,
 ) {
-    let refs = ee_sim::units::player::refs_of(player as u64).expect("live player");
+    let refs = ee_sim::units::player::refs_of(owner, player as u64).expect("live player");
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,

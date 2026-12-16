@@ -114,7 +114,7 @@ fn research_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
         let upgrade = slot.upgrade as P;
         if upgrade != 0 {
             for j in 0..0x10i64 {
-                let Some(refs) = super::msg_direct::player_refs(pl) else { continue };
+                let Some(refs) = super::msg_direct::player_refs(owner, pl) else { continue };
                 if !refs.economy(|e| e.can_improve(i as u32, j as i32, None)) {
                     continue;
                 }

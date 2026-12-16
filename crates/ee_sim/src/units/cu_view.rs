@@ -219,7 +219,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
     }
     fn notice_foreign(&mut self, unit: u64, target: u64) {
-        crate::units::uai_fwd_view::notice_foreign(LocalOwnership.live_in(self.owner, unit).owner, target);
+        crate::units::uai_fwd_view::notice_foreign(self.owner, LocalOwnership.live_in(self.owner, unit).owner, target);
     }
     fn restart_search(&mut self, unit: u64) {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |mut step| {
@@ -420,25 +420,33 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         graphic.fields().map(|g| g.mLastFrames[part as usize]).unwrap_or(0)
     }
     fn refund_total(&mut self, player: u64, index: i64) -> i32 {
-        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
-            p.saved.mInsuranceRefunds.get(index as usize).copied()
-        })
-        .flatten()
-        .unwrap_or(0)
+        self.world_owner()
+            .inspect(|w| {
+                crate::units::player::with_player_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
+                    p.saved.mInsuranceRefunds.get(index as usize).copied()
+                })
+            })
+            .flatten()
+            .unwrap_or(0)
     }
     fn resource(&mut self, player: u64, index: i64) -> i32 {
-        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
-            p.saved.mResourceCaps.get(index as usize).copied()
-        })
-        .flatten()
-        .unwrap_or(0)
+        self.world_owner()
+            .inspect(|w| {
+                crate::units::player::with_player_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
+                    p.saved.mResourceCaps.get(index as usize).copied()
+                })
+            })
+            .flatten()
+            .unwrap_or(0)
     }
     fn set_refund_total(&mut self, player: u64, refund: (i64, i64)) {
         let (index, total) = refund;
-        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
-            if let Some(slot) = p.saved.mInsuranceRefunds.get_mut(index as usize) {
-                *slot = total as i32;
-            }
+        self.world_owner().update(|w| {
+            crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
+                if let Some(slot) = p.saved.mInsuranceRefunds.get_mut(index as usize) {
+                    *slot = total as i32;
+                }
+            })
         });
     }
     fn add_contact(&mut self, owner: u64, other: u64) {
@@ -459,14 +467,14 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
         if !flag {
-            crate::units::uck_dispatch::game::cargo_population(unit, cargo, false);
+            crate::units::uck_dispatch::game::cargo_population(self.world_owner(), unit, cargo, false);
         }
     }
     fn cargo_removed(&mut self, unit: u64, cargo: u64) {
-        crate::units::uck_dispatch::game::cargo_population(unit, cargo, true);
+        crate::units::uck_dispatch::game::cargo_population(self.world_owner(), unit, cargo, true);
     }
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64) {
-        crate::units::uck_dispatch::game::cargo_population(unit, cargo, true);
+        crate::units::uck_dispatch::game::cargo_population(self.world_owner(), unit, cargo, true);
     }
     fn map_tile(&mut self, x: i64, y: i64) -> u64 {
         self.world_owner().inspect(|world| {

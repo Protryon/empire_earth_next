@@ -804,7 +804,7 @@ pub(super) fn end_sweep(
         // EEWorld::RecordStatistics (WSTA): only a game left runs it (EEWorld::Clear); its random draws and the
         // computers' topped-up totals reach nothing after it
         capture_only(recording, tag(b"WSTA"));
-        stats_capture::ee_gamecpp_capture_statistics_sweep(shared);
+        stats_capture::ee_gamecpp_capture_statistics_sweep(arena, shared);
         recording.exclusive(false);
         capture_only(recording, 0);
         recording.close();

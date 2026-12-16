@@ -229,7 +229,7 @@ fn walk_sight(mut step: impl FnMut(u64) -> Option<(u64, bool)>, mut apply: impl 
 }
 
 #[cfg(not(test))]
-impl Diplomacy for super::player::EeUnitsPlayerRefs {
+impl Diplomacy for super::player::EeUnitsPlayerRefs<'_> {
     fn reconcile(&self, other: u64, change: TeamChange) -> bool {
         Reconcile { other: self.resolve(other), change }.apply()
     }
@@ -265,7 +265,7 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs {
     }
     fn reset_wonders(&mut self, other: u64) {
         super::player_rest::reset_wonder_timers(
-            &mut super::player_rest::game::Game,
+            &mut super::player_rest::game::Game(self.owner),
             self.resolve(0),
             self.resolve(other),
         );
@@ -280,7 +280,7 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs {
         crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, self.resolve(0), 0, true);
     }
     fn refresh_local(&mut self, other: u64) {
-        if let Some(p) = super::player::local_player(self.resolve(0)) {
+        if let Some(p) = super::player::local_player(self.owner, self.resolve(0)) {
             if p == self.resolve(0) || p == self.resolve(other) {
                 super::player_body::refresh_terrain_visibility(&mut super::group_host::GameGroups, p);
             }
@@ -414,7 +414,7 @@ pub struct WorldStance {
 impl WorldStance {
     pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, redraw: impl FnOnce()) {
         let Self { ids, players, stance, map } = self;
-        let refs = crate::units::player::refs_of(players[0]).expect("live player");
+        let refs = crate::units::player::refs_of(owner, players[0]).expect("live player");
         with_ref(&refs, |player| {
             player.change_stance(owner, ids, players[1], stance, map, |_| redraw());
         });
@@ -423,7 +423,7 @@ impl WorldStance {
 
 pub fn set_stance(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    refs: &EeUnitsPlayerRefs,
+    refs: &EeUnitsPlayerRefs<'_>,
     other: u64,
     stance: u32,
     map: bool,
@@ -432,7 +432,7 @@ pub fn set_stance(
     with_ref(refs, |p| p.set_diplomatic_stance(owner, other, stance, map, |_| redraw()))
 }
 
-pub fn set_shared_los(session: &dyn GameWorld, refs: &EeUnitsPlayerRefs, enabled: bool) {
+pub fn set_shared_los(session: &dyn GameWorld, refs: &EeUnitsPlayerRefs<'_>, enabled: bool) {
     with_ref(refs, |p| p.set_shared_los(session, enabled))
 }
 

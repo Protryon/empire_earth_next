@@ -277,7 +277,11 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GA_OP_SAVED_GROUP_RESET => {
-            crate::gamecpp::msg_direct::with_statistics(cur_pl(), |s, time, flags| s.raise(0x15, 1, time, flags));
+            crate::gamecpp::msg_direct::with_statistics(
+                owner.unwrap_or_else(|| rec::user_interface().owner),
+                cur_pl(),
+                |s, time, flags| s.raise(0x15, 1, time, flags),
+            );
             0
         }
         EE_SCREENS_GA_OP_PICK => {
@@ -342,10 +346,15 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_P_EVENT => {
             #[cfg(not(test))]
             {
-                let next = ee_sim::units::player::with_player_mut(cur_pl() as u64, |player| {
-                    player.events.events.as_deref_mut().and_then(sys::ee_units_events_next)
-                })
-                .flatten();
+                let player = cur_pl() as u64;
+                let next = owner
+                    .unwrap_or_else(|| rec::user_interface().owner)
+                    .update(std::panic::Location::caller(), |world| {
+                        ee_sim::units::player::with_player_mut_in(world, player, |player| {
+                            player.events.events.as_deref_mut().and_then(sys::ee_units_events_next)
+                        })
+                    })
+                    .flatten();
                 let (x, y) = next.unwrap_or_default();
                 i[1] = i64::from(x);
                 i[2] = i64::from(y);
@@ -523,10 +532,9 @@ pub(crate) fn ga(
                 let u = p;
                 let (pl, ut) = rec::owner_and_type(u).expect("live unit class");
                 let ut = ut as i32;
-                if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
-                    refs.economy(|e| {
-                        e.apply(owner.expect("editor improvement owner"), ut, r.mImprovement as i32, i[1] != 0)
-                    });
+                let owner = owner.expect("editor improvement owner");
+                if let Some(refs) = ee_sim::units::player::refs_of(owner, pl as u64) {
+                    refs.economy(|e| e.apply(owner, ut, r.mImprovement as i32, i[1] != 0));
                 }
             }
             0

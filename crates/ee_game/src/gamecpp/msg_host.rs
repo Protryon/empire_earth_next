@@ -119,7 +119,7 @@ impl MsgHost for Network<'_> {
         crate::gamecpp::gameops_direct::un_kill(unit as P, &[1, 0, 0], &[]);
     }
     fn can_delete(&mut self, unit: u64) -> bool {
-        ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::default(), unit)
+        ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::for_owner(self.owner), unit)
     }
     fn as_complex(&mut self, unit: u64) -> u64 {
         crate::gamecpp::gameops_direct::un_cast_complex(unit as P, &[], &[]) as u64

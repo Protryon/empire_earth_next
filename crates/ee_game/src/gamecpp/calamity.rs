@@ -862,7 +862,7 @@ fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     let node =
         crate::tech_tree::objects::node_of_handle(crate::gamecpp::gameops_direct::un_tech_node(cx, &[], &[]) as usize);
     if node.is_some_and(|n| crate::tech_tree::objects::data_kind(n) == 4) {
-        if let Some(refs) = ee_sim::units::player::refs_of(unit_player(cx) as u64) {
+        if let Some(refs) = ee_sim::units::player::refs_of(owner, unit_player(cx) as u64) {
             ee_sim::units::player::with_ref(&refs, |p| p.remove_wonder(owner, cx as u64));
         }
     }
@@ -1095,7 +1095,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         );
         let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
         let tech = crate::tech_tree::objects::handle_of(tech);
-        out.ok = ee_sim::units::player::ee_units_player_refs(player as *const c_void).can_afford(
+        out.ok = ee_sim::units::player::ee_units_player_refs(r.owner, player as *const c_void).can_afford(
             r.owner,
             tech as u64,
             unit_type as i32,
@@ -1111,7 +1111,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
         let tech = crate::tech_tree::objects::handle_of(tech);
         ee_sim::units::player_kind::pay(r.owner, player as u64, tech as u64, unit_type as i32, 1.0);
-        crate::gamecpp::gameops_direct::cx_play_effect(target_cx, &[0x138d], &[]);
+        crate::gamecpp::gameops_direct::cx_play_effect(r.owner, target_cx, &[0x138d], &[]);
         crate::gamecpp::gameops_direct::play_unit_effect(target_cx, &[0x138d], &[]);
     } else if is(kind::CAL_K_LOGIC_BOMB, 1) {
         let mut at = Ge3DPoint::new(call.x, call.y, call.z);
@@ -1129,7 +1129,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
     } else if is(kind::CAL_K_LOGIC_BOMB, 3) {
         let player = unit_player(target_unit);
         let unit = complex(target_unit);
-        let refs = ee_sim::units::player::ee_units_player_refs(player as *const c_void);
+        let refs = ee_sim::units::player::ee_units_player_refs(r.owner, player as *const c_void);
         ee_sim::units::player::with_ref(&refs, |p| p.add_wonder(r.owner, unit as u64, false));
     } else if is(kind::CAL_K_DROP_OBJECT, 1) {
         // the dropped unit next to the target, attacking it

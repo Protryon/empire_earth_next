@@ -16,7 +16,10 @@ pub(crate) fn mg_current_player() -> usize {
 }
 /// `gWorld.GetCurrentPlayer()->mSelectedGroup`'s group record.
 fn selected_group() -> usize {
-    crate::gamecpp::message::selected_group(es_direct::current_player())
+    crate::gamecpp::message::selected_group(
+        crate::gamecpp::records::user_interface().owner,
+        es_direct::current_player(),
+    )
 }
 pub(crate) fn selected_count() -> u32 {
     // SAFETY: the local player's live selected group

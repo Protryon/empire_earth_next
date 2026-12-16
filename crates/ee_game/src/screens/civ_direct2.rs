@@ -36,13 +36,14 @@ pub(crate) fn civh_sight_off(unit: usize) {
 
 /// `gWorld.mPlayers[player]->mSelectedGroup->ShowSelectionAreas()` (the group's op 7).
 pub(crate) fn civh_show_selection_areas(player: i32) {
-    let Some(group) =
-        ee_sim::units::player::with_player(player_handle(player as i64), |p| p.objects.mSelectedGroup.raw())
-    else {
-        return;
-    };
+    let player = player_handle(player as i64);
     super::hud_views::dispatch(|screen| {
         let Some(owner) = screen.owner else { return };
+        let Some(group) = owner.inspect(std::panic::Location::caller(), |w| {
+            ee_sim::units::player::with_player_in(w, player, |p| p.objects.mSelectedGroup.raw())
+        }) else {
+            return;
+        };
         ee_sim::units::group_obj::show_selection_areas(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
             group as *mut _,
@@ -284,9 +285,13 @@ pub(crate) fn cbh_civ_name(civ: usize, o: EeScreensShimOut) {
 
 /// `gWorld.mPlayers[player]->mCivilizationFile + ".civ" == file`.
 pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool {
-    let Some(mut name) =
-        ee_sim::units::player::with_player(player_handle(player as i64), |p| p.names.mCivilizationFile.bytes_vec())
-    else {
+    let published = crate::gamecpp::records::PublishedWorld::capture();
+    let handle = published.at(player as i64) as u64;
+    let Some(mut name) = published.owner.and_then(|owner| {
+        owner.inspect(std::panic::Location::caller(), |w| {
+            ee_sim::units::player::with_player_in(w, handle, |p| p.names.mCivilizationFile.bytes_vec())
+        })
+    }) else {
         return false;
     };
     name.extend_from_slice(b".civ");
@@ -494,8 +499,9 @@ pub(crate) fn civh_population_limit(player: i32) -> i64 {
     if p == 0 {
         return 0;
     }
-    let refs = ee_sim::units::player::ee_units_player_refs(p as *const c_void);
-    i64::from(refs.population_limit(world.owner.expect("published player world")))
+    let owner = world.owner.expect("published player world");
+    let refs = ee_sim::units::player::ee_units_player_refs(owner, p as *const c_void);
+    i64::from(refs.population_limit(owner))
 }
 
 pub(crate) fn civh_sound(kind: i64) -> usize {

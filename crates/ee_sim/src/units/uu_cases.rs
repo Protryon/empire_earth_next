@@ -481,7 +481,7 @@ mod game {
                 class,
                 0,
                 [x, y],
-                host_fwd::player_id_of(player) as i32,
+                host_fwd::player_id_of(self.world_owner(), player) as i32,
                 foundation,
             ) as u64
         }

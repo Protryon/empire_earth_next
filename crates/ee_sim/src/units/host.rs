@@ -1112,7 +1112,7 @@ pub mod game {
             })
         }
         fn scenario_game(&mut self, player: HostRef) -> bool {
-            crate::units::player::scenario_for_player(player.0 as usize as u64)
+            crate::units::player::scenario_for_player(self.owner, player.0 as usize as u64)
         }
         fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool {
             self.view_of(unit, |u| {

@@ -270,10 +270,10 @@ pub mod game {
         };
         ucg_ground::call_paratroop_plane(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, start);
     }
-    pub(crate) fn cargo_population(unit: u64, cargo: u64, add: bool) {
+    pub(crate) fn cargo_population(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, cargo: u64, add: bool) {
         use crate::units::{kinds::*, rec, unit_queries::UnitQueries};
         // Only fortress cargo leaves the player's population total while aboard.
-        let Some((player, cost)) = (UnitQueries { unit, class: 0 }).inspect_link(|world, u| {
+        let Some((player, cost)) = (UnitQueries { unit, class: 0 }).inspect_link_for(owner, |world, u| {
             let unit = u?;
             let category = world.class(unit.unit.mUnitClass?)?.fields.mCategory;
             if class_kinds_of(category) & EE_CLASS_KIND_FORTRESS == 0 {
@@ -285,12 +285,14 @@ pub mod game {
         }) else {
             return;
         };
-        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
-            if add {
-                p.saved.mPopulationCount += cost;
-            } else {
-                p.saved.mPopulationCount -= cost;
-            }
+        owner.update(|w| {
+            crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
+                if add {
+                    p.saved.mPopulationCount += cost;
+                } else {
+                    p.saved.mPopulationCount -= cost;
+                }
+            })
         });
     }
 

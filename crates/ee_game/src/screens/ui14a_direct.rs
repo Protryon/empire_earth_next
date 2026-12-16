@@ -471,8 +471,11 @@ pub(crate) fn mf_comms_paused() -> bool {
 pub(crate) fn mf_population() -> i64 {
     i64::from(player_refs(es_direct::current_player()).economy(|e| e.total_population(false, false)))
 }
-fn player_refs(player: usize) -> ee_sim::units::player::EeUnitsPlayerRefs {
-    ee_sim::units::player::ee_units_player_refs(player as *const c_void)
+fn player_refs(player: usize) -> ee_sim::units::player::EeUnitsPlayerRefs<'static> {
+    ee_sim::units::player::ee_units_player_refs(
+        crate::gamecpp::records::user_interface().owner,
+        player as *const c_void,
+    )
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
 pub(crate) fn sb_count_queued(call: &BoxCallHead, improvement: i64, kind: i64) -> i64 {
@@ -729,7 +732,7 @@ pub(crate) fn md_set_entity_group(rec: &FormCallHead, group: i64) {
 
 // ---- HUD improvement costs and eligibility
 
-fn upgrade_owner(unit: i64) -> (ee_sim::units::player::EeUnitsPlayerRefs, u32) {
+fn upgrade_owner(unit: i64) -> (ee_sim::units::player::EeUnitsPlayerRefs<'static>, u32) {
     let ty = r::uc(class_of(unit as usize)).mUnitType;
     (player_refs(r::unit_player(unit as usize)), ty)
 }

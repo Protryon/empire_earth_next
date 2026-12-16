@@ -417,7 +417,11 @@ impl PlayerTickHost for LivePlayer<'_> {
         crate::cp::herd_game::update(self.owner, herd, time);
     }
     fn kill_herd(&mut self, members: &[u64]) {
-        crate::units::player_rest::kill_herd_units(&mut crate::units::player_rest::game::Game, members, false);
+        crate::units::player_rest::kill_herd_units(
+            &mut crate::units::player_rest::game::Game(self.owner),
+            members,
+            false,
+        );
     }
     fn update_air_traffic(&mut self) {
         crate::units::player_rest::update_air_traffic(self.owner, self.player);
@@ -426,12 +430,12 @@ impl PlayerTickHost for LivePlayer<'_> {
         crate::units::player_events::tick(self.owner, self.player, self.tick.elapsed);
     }
     fn apply_improvement(&mut self, key: u32, improvement: u32) {
-        if let Some(refs) = crate::units::player::refs_of(self.player) {
+        if let Some(refs) = crate::units::player::refs_of(self.owner, self.player) {
             refs.economy(|e| e.apply(self.owner, key as i32, improvement as i32, false));
         }
     }
     fn advance_improvement(&mut self, key: u32) -> bool {
-        crate::units::player::refs_of(self.player).is_some_and(|refs| refs.economy(|e| e.advance(key)))
+        crate::units::player::refs_of(self.owner, self.player).is_some_and(|refs| refs.economy(|e| e.advance(key)))
     }
     fn tick_ms(&self) -> i32 {
         self.tick.tick_ms

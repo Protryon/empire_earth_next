@@ -36,8 +36,8 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
         return false;
     };
     let upgrade = g.me.player().objects.upgrades.get(ty as usize).copied().unwrap_or(0);
-    out.level =
-        crate::units::player::refs_of(g.me_ptr.0).map_or(0, |refs| refs.economy(|e| e.level(ty as u32, imp as i32)));
+    out.level = crate::units::player::refs_of(g.world_owner(), g.me_ptr.0)
+        .map_or(0, |refs| refs.economy(|e| e.level(ty as u32, imp as i32)));
     out.max = upg.mMaxLevel as i32;
     let cost_factor = upg.mFactors[imp as usize].mScale;
     let factor = cost_factor * out.level as f32;

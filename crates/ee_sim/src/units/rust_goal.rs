@@ -977,7 +977,7 @@ impl OpHost<'_> {
     pub(crate) fn call(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
         let owner = Some(self.owner);
         if let Some(v) =
-            crate::units::tech_cases::goal_in(owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
+            crate::units::tech_cases::goal_in(self.owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
         {
             return v;
         }

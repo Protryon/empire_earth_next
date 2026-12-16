@@ -81,7 +81,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
         finish_player(
             player,
             won,
-            |result| player_rest::set_game_result(&mut player_rest::game::Game, handle, result),
+            |result| player_rest::set_game_result(&mut player_rest::game::Game(self.scene.owner()), handle, result),
             G::remove_player,
         );
     }

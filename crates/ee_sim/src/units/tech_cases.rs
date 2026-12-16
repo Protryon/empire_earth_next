@@ -181,8 +181,8 @@ impl Research {
     }
 }
 
-pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
-    let r = UnitQuery::Unit(unit).read(Research::read)??;
+pub(crate) fn due_research(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(i64, bool)> {
+    let r = UnitQuery::Unit(unit).read_for(owner, Research::read)??;
     r.node?;
     r.product.is_none().then_some((i64::from(r.technology), r.bundeswehr))
 }
@@ -265,7 +265,7 @@ impl ResearchHost for crate::units::cu_body::game::Game<'_> {
     }
     fn class_tech_node(&mut self, unit: u64, player: u64) -> u64 {
         UnitQuery::Unit(unit)
-            .read(|world, handle| {
+            .read_for(self.owner.expect("research session"), |world, handle| {
                 let class = world.class(rec::unit_in(world, handle)?.unit.mUnitClass?)?;
                 crate::tech::nodes::PlayerTechnology(class.fields.mTechnology as i32).read(world, player)
             })
@@ -274,7 +274,9 @@ impl ResearchHost for crate::units::cu_body::game::Game<'_> {
     }
     fn current_node(&mut self, unit: u64) -> u64 {
         UnitQuery::Unit(unit)
-            .read(|world, handle| ResearchOwner::read(world, handle)?.current(world)?.1)
+            .read_for(self.owner.expect("research session"), |world, handle| {
+                ResearchOwner::read(world, handle)?.current(world)?.1
+            })
             .flatten()
             .map_or(0, TechNodeId::to_raw)
     }
@@ -293,7 +295,7 @@ impl ResearchHost for crate::units::cu_body::game::Game<'_> {
     }
     fn citizen_tech_has_type(&mut self, unit: u64) -> bool {
         UnitQuery::Unit(unit)
-            .read(|world, handle| {
+            .read_for(self.owner.expect("research session"), |world, handle| {
                 let owner = ResearchOwner::read(world, handle)?;
                 let node = owner.technology(world, T::kTechCitizen as i32)?;
                 let class = world.class(world.units().get(owner.unit)?.unit.mUnitClass?)?;
@@ -538,10 +540,7 @@ pub(crate) struct GoalCall {
     pub arg: i64,
 }
 
-pub(crate) fn goal_in(owner: Option<&dyn crate::world::game_hooks::GameWorld>, req: GoalCall) -> Option<i64> {
-    let Some(owner) = owner else {
-        return goal(req.op, req.a, req.arg);
-    };
+pub(crate) fn goal_in(owner: &dyn crate::world::game_hooks::GameWorld, req: GoalCall) -> Option<i64> {
     let read_node = |read: NodeRead| owner.inspect(|w| read.read(w, 0));
     Some(match req.op {
         GoalOp::TechTreeGet => owner.inspect(|world| {
@@ -583,22 +582,6 @@ pub(crate) fn goal_in(owner: Option<&dyn crate::world::game_hooks::GameWorld>, r
     })
 }
 
-/// The goal host's statement `op` (EEUGRust.cpp `GoalOp`; `i0` its first integer).
-fn goal(op: GoalOp, a: u64, i0: i64) -> Option<i64> {
-    Some(match op {
-        GoalOp::TechTreeGet => UnitQuery::Unit(a)
-            .read(|world, handle| Some(h(ResearchOwner::read(world, handle)?.technology(world, i0 as i32))))??,
-        GoalOp::PlayerHasTech => i64::from(PlayerHasTree.query(a)),
-        GoalOp::PlayerTechAvailable => i64::from(PlayerTechAvailable(i0 as i32).query(a)),
-        GoalOp::NodeNewClass => NodeRead::NewClass(nd(a).expect("a live tech node")).query(0).number,
-        GoalOp::NodeAvailable => i64::from(available(nd(a))),
-        GoalOp::NodeId => data(nd(a)).mID as i64,
-        GoalOp::NodeKind => data(nd(a)).mKind as i64,
-        GoalOp::NodeBuildTime => build_time(nd(a)),
-        _ => return None,
-    })
-}
-
 #[cfg(not(test))]
 pub(super) fn tech_available(player: u64, technology: i64) -> bool {
     PlayerTechAvailable(technology as i32).query(player)
@@ -616,9 +599,9 @@ pub(super) struct Caster {
 
 #[cfg(not(test))]
 impl Caster {
-    pub fn read(unit: u64, technology: i32) -> Option<Self> {
+    pub fn read(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, technology: i32) -> Option<Self> {
         crate::units::player_units::UnitQuery::Unit(unit)
-            .read(|world, handle| Self::read_in(world, handle, technology))?
+            .read_for(owner, |world, handle| Self::read_in(world, handle, technology))?
     }
     pub(crate) fn read_in(world: &crate::World, handle: u64, technology: i32) -> Option<Self> {
         let source = rec::unit_in(world, handle)?;

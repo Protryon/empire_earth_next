@@ -194,22 +194,26 @@ pub trait GoalHost {
     fn begin_attack(&mut self, unit: u64, restored_live: bool) {
         let player = self.player(unit);
         if player != 0 {
-            crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
-                if pl.fields.mNumAttacks == 0 && !restored_live {
-                    pl.saved.mCombatState = 2;
-                }
-                pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_add(1);
+            self.world_owner().expect("live combat player").update(|w| {
+                crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(player), |pl| {
+                    if pl.fields.mNumAttacks == 0 && !restored_live {
+                        pl.saved.mCombatState = 2;
+                    }
+                    pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_add(1);
+                })
             });
         }
     }
     fn end_attack(&mut self, unit: u64) {
         let player = self.player(unit);
         if player != 0 {
-            crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
-                pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_sub(1);
-                if pl.fields.mNumAttacks == 0 {
-                    pl.saved.mCombatState = 1;
-                }
+            self.world_owner().expect("live combat player").update(|w| {
+                crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(player), |pl| {
+                    pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_sub(1);
+                    if pl.fields.mNumAttacks == 0 {
+                        pl.saved.mCombatState = 1;
+                    }
+                })
             });
         }
     }

@@ -1420,7 +1420,7 @@ pub mod game {
                     player_units::recount_roster(&[player]);
                 }
                 fn recount_heroes(&mut self, player: u64) {
-                    if let Some(refs) = player::refs_of(player) {
+                    if let Some(refs) = player::refs_of(self.world_owner(),player) {
                         player::with_ref(&refs, |p| p.recount_heroes_and_teleporters());
                     }
                 }
@@ -1436,7 +1436,7 @@ pub mod game {
                     0
                 }
                 fn requeue(&mut self, player: u64) {
-                    if let Some(refs) = player::refs_of(player) {
+                    if let Some(refs) = player::refs_of(self.world_owner(),player) {
                         player::requeue(&refs);
                     }
                 }
@@ -1530,7 +1530,7 @@ pub mod game {
                     vc::game::sight_here_in(self.world_owner(),unit,true);
                 }
                 fn is_local(&mut self, player: u64) -> bool {
-                    crate::units::player::local_player(player) == Some(player)
+                    crate::units::player::local_player(self.world_owner(),player) == Some(player)
                 }
                 fn waterless(&mut self, player: u64) -> bool {
                     self.world_owner().inspect(|w| MapTraits.query_in(w, player)).waterless

@@ -1486,11 +1486,14 @@ pub fn players_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>
             });
         let caps: Vec<String> = (2..7).map(|i| (h(owner, O::PlayerResourceCap, q, &[i]) as i32).to_string()).collect();
         let enemies: String = (0..n).map(|j| (h(owner, O::PlayerEnemy, q, &[j as i64]) as i32).to_string()).collect();
-        let (upgrades, points, shared_los) = ee_sim::units::player::with_player(q as u64, |player| {
-            let civ = &player.civilization;
-            (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints, player.saved.mSharedLOS)
-        })
-        .unwrap_or_default();
+        let (upgrades, points, shared_los) = owner
+            .inspect(std::panic::Location::caller(), |world| {
+                ee_sim::units::player::with_player_in(world, q as u64, |player| {
+                    let civ = &player.civilization;
+                    (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints, player.saved.mSharedLOS)
+                })
+            })
+            .unwrap_or_default();
         let mut line = format!(
             "  player {p} '{}' colour={} civ='{}' epochs={},{},{} caps={} los={} upgrades={} points={} enemies={enemies}",
             ht(owner,O::PlayerName, q, 0),

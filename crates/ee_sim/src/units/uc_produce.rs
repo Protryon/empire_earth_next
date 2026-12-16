@@ -464,7 +464,7 @@ pub(crate) mod game {
                 .inspect_target_for(self.records.owner, |t| {
                     rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
                 });
-            crate::cp::player_world::total_population(player, true, false) as i32
+            crate::cp::player_world::total_population(self.records.owner, player, true, false) as i32
         }
         fn is_aircraft(&mut self, class: u64) -> bool {
             self.records.owner.inspect(|w| crate::units::cu_fwd_view::is_aircraft_in(w, class))

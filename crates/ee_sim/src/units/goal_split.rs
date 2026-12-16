@@ -565,7 +565,7 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     #[cfg(not(test))]
     fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
         let Some(super::tech_cases::Caster { index, class, .. }) =
-            super::tech_cases::Caster::read(unit, io.i[0] as i32)
+            super::tech_cases::Caster::read(self.owner, unit, io.i[0] as i32)
         else {
             return 0;
         };
@@ -614,10 +614,9 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     }
 
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        if let Some(v) = crate::units::tech_cases::goal_in(
-            Some(self.owner),
-            crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] },
-        ) {
+        if let Some(v) =
+            crate::units::tech_cases::goal_in(self.owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
+        {
             return v;
         }
         #[cfg(not(test))]

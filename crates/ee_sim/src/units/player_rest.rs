@@ -964,7 +964,6 @@ pub mod game {
     }
     use super::*;
     use crate::units::patrol_group::{game_dereference, reference};
-    use std::ffi::c_void;
 
     use crate::tech::nodes::ActiveTree;
     use crate::units::rec;
@@ -1049,7 +1048,7 @@ pub mod game {
         }
     }
 
-    pub struct Game;
+    pub struct Game<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
     pub(in crate::units) struct RemoveUnit<'a>(pub(in crate::units) &'a dyn crate::world::game_hooks::GameWorld);
 
@@ -1256,54 +1255,56 @@ pub mod game {
         }
     }
 
-    impl RestHost for Game {
+    impl RestHost for Game<'_> {
         fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum) {
-            crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
-                crate::units::player_units::checksum(p, out)
+            self.0.inspect(|w| {
+                crate::units::player::with_player_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
+                    crate::units::player_units::checksum(p, out)
+                })
             });
         }
         fn tech_checksum(&mut self, player: u64) -> u32 {
             use crate::units::player::PlayerQuery;
-            PlayerTechChecksum.query(player).verified()
+            self.0.inspect(|w| PlayerTechChecksum.query_in(w, player)).verified()
         }
         fn goal_queues(&mut self, unit: u64) -> u32 {
             crate::units::goals::unit_queues(unit).len() as u32
         }
         fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
             crate::units::cu_misc::clear_goal_queue(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.0),
                 unit,
                 i64::from(queue),
             );
         }
         fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass> {
             use crate::units::player::PlayerQuery;
-            crate::units::player_upgrades::LoadedMedia(start).query(player)
+            self.0.inspect(|w| crate::units::player_upgrades::LoadedMedia(start).query_in(w, player))
         }
         fn load_media(&mut self, player: u64, media: LoadedClass) {
             use crate::units::player_native::PlayerMutation;
             crate::units::uc_media::class_media(crate::units::uc_media::ClassSource::Handle(media.class), true);
-            crate::units::player_upgrades::RecordLoadedClass { player, media }.apply();
+            self.0.update(|w| crate::units::player_upgrades::RecordLoadedClass { player, media }.apply_in(w));
         }
         fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish {
-            FinishGoal { player, unit }.apply()
+            self.0.update(|w| FinishGoal { player, unit }.apply_in(w))
         }
         fn group_remove(&mut self, group: u64, unit: u64) {
             crate::units::group_obj::remove_unit(
-                &mut crate::units::group_host::GameGroups,
+                &mut crate::units::group_host::GameGroups::for_owner(self.0),
                 std::ptr::with_exposed_provenance_mut(group as usize),
                 unit,
             );
         }
         fn change_wonders(&mut self, player: u64, change: WonderChange) {
-            crate::units::player_native::PlayerEdit::WonderTimers { player, change }.apply();
+            self.0.update(|w| crate::units::player_native::PlayerEdit::WonderTimers { player, change }.apply_in(w));
         }
         fn is_local(&mut self, player: u64) -> bool {
-            crate::units::player::local_player(player) == Some(player)
+            crate::units::player::local_player(self.0, player) == Some(player)
         }
         fn is_human(&mut self, player: u64) -> bool {
-            use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-            kind_of(player) == EeUnitsPlayerKindTag::Human
+            self.0.inspect(|w| crate::units::player::with_player_in(w, player, |pl| pl.kind.mKind))
+                == Some(crate::units::player_kind::EeUnitsPlayerKindTag::Human)
         }
         fn no_human_defeat(&mut self) -> bool {
             ee_base::plat_core::sim::gPlatSimNoHumanDefeat.get() != 0
@@ -1314,10 +1315,10 @@ pub mod game {
         }
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;
-            vc::game::kill(unit, killed, false, false);
+            vc::game::kill_for(Some(self.0), unit, killed, false, false);
         }
         fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
-            crate::units::player::with_player_mut(p, |pl| f(&mut pl.saved));
+            self.0.update(|w| crate::units::player::with_player_mut_in(w, p, |pl| f(&mut pl.saved)));
         }
         fn is_complex(&mut self, u: u64) -> bool {
             crate::units::rec::with_unit(u, |v| v.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
@@ -1327,7 +1328,7 @@ pub mod game {
             crate::units::rec::with_unit(u, |v| (v.rts.mTileX as i32, v.rts.mTileY as i32)).unwrap_or((0, 0))
         }
         fn player_id(&mut self, p: u64) -> u32 {
-            crate::units::host_fwd::player_id_of(p)
+            crate::units::host_fwd::player_id_of(self.0, p)
         }
         type Chat = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
         fn chat_result(&mut self, owner: Self::Chat, title: &[u8], line: &[u8]) {
@@ -1348,7 +1349,7 @@ pub mod game {
                     (name, civ, world.shared.clone())
                 }
             }
-            Announcement.query(p)
+            self.0.inspect(|w| Announcement.query_in(w, p))
         }
     }
 
@@ -1367,18 +1368,6 @@ pub mod game {
         pub fn apply(self, unit: u64) {
             crate::units::player_native::PlayerEdit::Cloak { unit, change: self }.apply();
         }
-    }
-
-    /// `EEPlayer::SetGameResult(long)` (exported under its MSVC name on Windows x64 for `tools/harness/no_human_defeat.py`).
-    ///
-    /// # Safety
-    /// `player` must be a live `EEPlayer` pointer.
-    ///
-    /// cbindgen:ignore
-    #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
-    #[inline(never)]
-    pub fn ee_player_set_game_result(player: *mut c_void, state: i32) {
-        set_game_result(&mut Game, player as u64, state);
     }
 }
 

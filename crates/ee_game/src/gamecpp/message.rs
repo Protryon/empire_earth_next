@@ -110,15 +110,18 @@ pub(crate) fn group_contains(g: P, unit: P) -> bool {
 }
 
 /// Selection and viewed unit are read together before copying the group.
-fn selected_group_and_viewed(pl: P) -> (P, u64) {
-    ee_sim::units::player::with_player(pl as u64, |p| {
-        (p.objects.mSelectedGroup.raw() as P, p.objects.mViewedUnit.raw() as u64)
-    })
-    .unwrap_or_default()
+fn selected_group_and_viewed(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> (P, u64) {
+    owner
+        .inspect(|world| {
+            ee_sim::units::player::with_player_in(world, pl as u64, |p| {
+                (p.objects.mSelectedGroup.raw() as P, p.objects.mViewedUnit.raw() as u64)
+            })
+        })
+        .unwrap_or_default()
 }
 
-pub(crate) fn selected_group(pl: P) -> P {
-    selected_group_and_viewed(pl).0
+pub(crate) fn selected_group(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> P {
+    selected_group_and_viewed(owner, pl).0
 }
 
 /// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
@@ -561,7 +564,7 @@ fn load_unit_data(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
 
 /// After a host migration, a player moved to its new slot; one left without a slot announced as dropped and (unless
 /// observing) removed as defeated; the local client told a new host is set.
-fn migration_slot_info(m: P) {
+fn migration_slot_info(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let text = new_str();
     let format = new_str();
     let index = get_byte(m, 1) as i64;
@@ -574,7 +577,7 @@ fn migration_slot_info(m: P) {
         }
         if !prts(world_player(index)).mObserverMode {
             super::world::ee_gamecpp_world_remove_player(world() as *mut c_void, false, index as u32);
-            set_game_result(world_player(index), 2);
+            set_game_result(owner, world_player(index), 2);
         }
     }
     prts(world_player(index)).mSlot = get_byte(m, 2);
@@ -651,7 +654,7 @@ fn saved_group_select(
         super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;
         });
-        let unit = group_unit(selected_group(pl), 0);
+        let unit = group_unit(selected_group(owner, pl), 0);
         if unit != 0 {
             if get_bool(m, 2) {
                 crate::gamecpp::gameops_direct::un_position(unit, &[ptr(&mut location)], &[]);
@@ -751,8 +754,10 @@ fn improve_unit(world_owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
         Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType))
     }) {
         let kind = get_i32(m, 2);
-        if md::player_refs(owner).is_some_and(|refs| refs.economy(|e| e.can_buy(ty, kind, Some(text.output())))) {
-            if let Some(refs) = md::player_refs(owner) {
+        if md::player_refs(world_owner, owner)
+            .is_some_and(|refs| refs.economy(|e| e.can_buy(ty, kind, Some(text.output()))))
+        {
+            if let Some(refs) = md::player_refs(world_owner, owner) {
                 refs.economy(|e| e.queue(world_owner, ty, kind as u32, false));
             }
         } else {
@@ -782,7 +787,7 @@ pub fn msg_body(
         GameMessage::LoadMainScreen => load_main_screen(owner, m, shared),
         GameMessage::LoadOrSaveGame => load_or_save_game(m),
         GameMessage::LoadUnitData => load_unit_data(m, shared),
-        GameMessage::MigrationSlotInfo => migration_slot_info(m),
+        GameMessage::MigrationSlotInfo => migration_slot_info(owner, m),
         GameMessage::SavedGroupSelect => saved_group_select(owner, m, shared),
         GameMessage::SendFlare => send_flare(owner, m),
         GameMessage::SetDiplomaticStance => set_diplomatic_stance(owner, m),
@@ -1075,9 +1080,13 @@ pub fn msg_select(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: 
 }
 
 /// EEPlayer::SetGameResult.
-fn set_game_result(pl: P, state: i64) {
+fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, state: i64) {
     // SAFETY: the live player
-    ee_sim::units::player_rest::set_game_result(&mut ee_sim::units::player_rest::game::Game, pl as u64, state as i32);
+    ee_sim::units::player_rest::set_game_result(
+        &mut ee_sim::units::player_rest::game::Game(owner),
+        pl as u64,
+        state as i32,
+    );
 }
 
 /// EEPlayer::UnselectAllUnits.
@@ -1341,10 +1350,10 @@ pub fn msg_player_act(
         PlayerCommand::LockCiv => psaved(pl).mCivilizationLocked = true,
         PlayerCommand::Remove => {
             super::world::ee_gamecpp_world_remove_player(world() as *mut c_void, false, prts(pl).mPlayerID);
-            set_game_result(pl, 2);
+            set_game_result(owner, pl, 2);
         }
         PlayerCommand::RemoveImprovement { category, item } => {
-            if let Some(refs) = md::player_refs(pl) {
+            if let Some(refs) = md::player_refs(owner, pl) {
                 let (ty, index) = (category as u32, item as i32);
                 let queued = refs.economy(|e| e.queued(ty, index)) != 0;
                 refs.economy(|e| e.remove_queued(owner, ty, index, queued));
@@ -1382,7 +1391,7 @@ fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTai
 }
 
 pub(super) fn copy_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    let (selection, viewed) = selected_group_and_viewed(pl);
+    let (selection, viewed) = selected_group_and_viewed(owner, pl);
     let mut groups = gh::GameGroups::for_owner(owner);
     group_obj::copy_selection(&mut groups, group(selection), group(crate::gamecpp::pobj(pl).mActiveGroup.raw()));
     ee_sim::units::player_body::set_selected_viewed_unit(&mut groups, pl as u64, viewed);
@@ -1392,7 +1401,7 @@ pub(super) fn reset_local_selection(owner: &dyn ee_sim::world::game_hooks::GameW
     unselect_all(owner, pl);
     group_obj::copy_selection(
         &mut gh::GameGroups::for_owner(owner),
-        group(selected_group(pl)),
+        group(selected_group(owner, pl)),
         group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
     );
 }

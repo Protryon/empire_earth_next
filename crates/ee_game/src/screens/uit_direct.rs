@@ -272,10 +272,18 @@ pub(crate) fn mg_node_allowed(node: usize) -> bool {
 }
 
 pub(crate) fn mg_player_observer(player: usize) -> bool {
-    ee_sim::units::player::with_player(player as u64, |p| p.rts.mObserverMode).unwrap_or(false)
+    super::ui_objects::ui().is_some_and(|ui| {
+        ui.owner.inspect(std::panic::Location::caller(), |w| {
+            ee_sim::units::player::with_player_in(w, player as u64, |p| p.rts.mObserverMode).unwrap_or(false)
+        })
+    })
 }
 pub(crate) fn mg_player_jit_on(player: usize) -> bool {
-    ee_sim::units::player::with_player(player as u64, |p| p.fields.mJITManufacturing).unwrap_or(false)
+    super::ui_objects::ui().is_some_and(|ui| {
+        ui.owner.inspect(std::panic::Location::caller(), |w| {
+            ee_sim::units::player::with_player_in(w, player as u64, |p| p.fields.mJITManufacturing).unwrap_or(false)
+        })
+    })
 }
 
 pub(crate) fn select_default_scenario(name: super::game_cpp::EeScreensShimText) {

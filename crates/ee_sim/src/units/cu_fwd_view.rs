@@ -172,7 +172,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         let (player, kind) = owner_and_type(self.world_owner(), unit);
-        if let Some(refs) = crate::units::player::refs_of(player) {
+        if let Some(refs) = crate::units::player::refs_of(self.world_owner(), player) {
             refs.economy(|e| e.refund(self.world_owner(), node, kind as i32, fraction));
         }
     }
@@ -406,7 +406,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn update_free_unit_power(&mut self, _unit: u64, player: u64) {
         // `UpdateFreeUnitPower()`: EEPlayerUnits(player, 12)
-        if let Some(refs) = crate::units::player::refs_of(player) {
+        if let Some(refs) = crate::units::player::refs_of(self.world_owner(), player) {
             crate::units::player::with_ref(&refs, |p| p.update_free_unit_power(self.world_owner()));
         }
     }
@@ -420,10 +420,11 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn can_afford(&mut self, unit: u64, node: u64) -> bool {
         let (player, kind) = owner_and_type(self.world_owner(), unit);
-        crate::units::player::refs_of(player).is_some_and(|r| r.can_afford(self.world_owner(), node, kind, 1))
+        crate::units::player::refs_of(self.world_owner(), player)
+            .is_some_and(|r| r.can_afford(self.world_owner(), node, kind, 1))
     }
     fn hero_count(&mut self, unit: u64) -> i32 {
-        crate::units::player::refs_of(owner_in(self.world_owner(), unit))
+        crate::units::player::refs_of(self.world_owner(), owner_in(self.world_owner(), unit))
             .map_or(0, |r| r.hero_count(self.world_owner(), true, true))
     }
     fn part_owner(&mut self, _unit: u64, part: u64) -> u64 {
