@@ -158,30 +158,99 @@ pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
     }
 }
 
-struct SetTarget {
-    goal: u64,
-    state: EeCombatAttackGoal,
+#[cfg(not(test))]
+fn verify_target(world: &crate::World, attacker: u64, target: u64) {
+    let (valid, weapon) = rec::unit_and_class_in(world, target)
+        .map(|(_, class)| {
+            let Some(class) = class else { return (false, -1) };
+            let input =
+                crate::units::uh_body::targetable_input(world, attacker, crate::world::ClassView::from_class(class));
+            (crate::combat::leaves::targetable(&input), class.fields.mWeapon)
+        })
+        .unwrap_or((false, -1));
+    if !valid {
+        ee_base::error::verify("EEUnitAI.cpp", 729, "ee_units_uu_targetable(inA, target->GetClass(), 0) != 0");
+    }
+    const WEAPON_TOTAL: i32 = 6;
+    if !(0..WEAPON_TOTAL).contains(&weapon) {
+        ee_base::error::verify("EEUnitAI.cpp", 730, "weapon >= 0 && weapon < keeucwTotal");
+    }
 }
 
-impl GoalMutation for SetTarget {
+enum TargetChange {
+    Set(u64),
+    Replace { old: u64, new: u64 },
+}
+
+/// The old goal stays published if releasing the last holder calls unit cleanup.
+struct TargetCommit {
+    goal: u64,
+    state: EeCombatAttackGoal,
+    update_tile: bool,
+}
+
+impl GoalMutation for TargetCommit {
     type Pending = ();
     fn prepare_in(mut self, w: &mut crate::World) {
-        self.state.retain_target(w);
+        if self.update_tile {
+            #[cfg(not(test))]
+            if self.state.target != 0 {
+                verify_target(w, self.state.attacker, self.state.target);
+            }
+            self.state.retain_target(w);
+        } else {
+            // ReplaceUnit preserves the last known tile, even for a moved target.
+            retain(w, self.state.target);
+        }
         self.state.publish(w, self.goal);
     }
 }
 
-/// `SetTarget(inTarget)`: the reference moved, the target's tile (-10000 without one).
+impl GoalMutation for (u64, TargetChange) {
+    type Pending = Option<(crate::units::step::FinalRelease, TargetCommit)>;
+
+    fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
+        let (goal, change) = self;
+        let mut state = GoalRecord::in_world(w, goal).attack();
+        let (next, update_tile) = match change {
+            TargetChange::Set(target) => (target, true),
+            TargetChange::Replace { old, new } => {
+                if old == state.attacker {
+                    state.attacker = new;
+                    state.publish(w, goal);
+                    return None;
+                }
+                if state.target == 0 || old == 0 || rec::complex_handle_in(w, state.target) != old {
+                    return None;
+                }
+                (new, false)
+            }
+        };
+        let release = crate::units::step::FinalRelease::take(w, state.target);
+        state.target = next;
+        let commit = TargetCommit { goal, state, update_tile };
+        if let Some(release) = release {
+            return Some((release, commit));
+        }
+        commit.prepare_in(w);
+        None
+    }
+}
+
+impl TargetChange {
+    fn apply(self, h: &mut impl GoalHost, goal: u64) {
+        if let Some((release, commit)) = (goal, self).commit_for(h.session()) {
+            #[cfg(not(test))]
+            release.finish(h.session());
+            #[cfg(test)]
+            let _ = release;
+            commit.commit_for(h.session());
+        }
+    }
+}
+
 pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
-    let mut a = attack_of_for(h.session(), goal);
-    if a.target != 0 {
-        h.dereference(a.target);
-    }
-    a.target = target;
-    if target != 0 {
-        h.verify_target(a.attacker, target);
-    }
-    SetTarget { goal, state: a }.commit_for(h.session());
+    TargetChange::Set(target).apply(h, goal);
 }
 
 /// `RetargetGatePart`: a gate target becomes the part `EEGetAttackPart` gives.
@@ -199,18 +268,24 @@ pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: u64) {
 
 struct UpdateDestination {
     goal: u64,
-    location: Option<[u32; 3]>,
+    location: Option<(u64, [u32; 3])>,
 }
 
 impl GoalMutation for UpdateDestination {
     type Pending = ();
     fn prepare_in(self, w: &mut crate::World) {
         let mut a = GoalRecord::in_world(w, self.goal).attack();
-        if let Some(point) = self.location {
+        if let Some((_, point)) = self.location {
             a.location = point;
         }
         a.tile = tile(w, a.target);
         a.publish(w, self.goal);
+        #[cfg(not(test))]
+        if let Some((unit, point)) = self.location {
+            if let Some(key) = w.units().id_of_handle(unit) {
+                UnitStep::retained(w, key).reserve_destination(point.map(f32::from_bits));
+            }
+        }
     }
 }
 
@@ -220,22 +295,7 @@ pub fn update_target_tile<H: GoalHost>(h: &mut H, goal: u64) {
 
 /// `ReplaceUnit(old, new)`: the attacker, or a target whose complex unit is the old unit (the reference moved).
 pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
-    let (mut a, complex) = read_goal(h.session(), goal, |record| {
-        let a = record.attack();
-        (a, rec::complex_handle_in(record.world, a.target))
-    });
-    if old == a.attacker {
-        a.attacker = new;
-    } else if a.target != 0 {
-        if complex != 0 && complex == old {
-            h.dereference(a.target);
-            a.target = new;
-            h.reference(new);
-        }
-    } else {
-        return;
-    }
-    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
+    TargetChange::Replace { old, new }.apply(h, goal);
 }
 
 /// `GetDestination(inUnit, out)`: a lead position on a moving target, else a firing position (both for the goal's
@@ -251,7 +311,8 @@ pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]
     let mut point = inout.map(f32::from_bits);
     h.attack_position(a.attacker, a.target, !moving, &mut point);
     let out = point.map(f32::to_bits);
-    UpdateDestination { goal, location: Some(out) }.commit_for(h.session());
+    UpdateDestination { goal, location: Some((unit, out)) }.commit_for(h.session());
+    #[cfg(test)]
     h.tell_group(unit, out);
     out
 }
