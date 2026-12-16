@@ -1219,7 +1219,7 @@ pub(crate) fn update_selection(form: *mut c_void, begin: bool) {
                         |a| super::ui15a_direct::select_visible_type(a, unit, mode as i64),
                     );
                 }
-                obj_direct::su_unit_release(unit);
+                crate::gamecpp::unit_dereference(owner, unit);
             }
         }
         Gesture::Box(_, rect) => {

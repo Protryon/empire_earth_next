@@ -218,7 +218,7 @@ pub(crate) fn seax(
             0
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_UNIT_RELEASE => {
-            crate::gamecpp::unit_dereference(p as usize);
+            crate::gamecpp::unit_dereference(owner.expect("editor unit operation requires a world"), p as usize);
             0
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_TOGGLE => {
@@ -256,11 +256,11 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_UNIT_REFERENCE | EE_SCREENS_SEAX_COMPLEX_REFERENCE => {
-            crate::gamecpp::unit_reference(p as usize);
+            crate::gamecpp::unit_reference(owner.expect("editor unit operation requires a world"), p as usize);
             0
         }
         EE_SCREENS_SEAX_UNIT_DEREFERENCE | EE_SCREENS_SEAX_COMPLEX_DEREFERENCE => {
-            crate::gamecpp::unit_dereference(p as usize);
+            crate::gamecpp::unit_dereference(owner.expect("editor unit operation requires a world"), p as usize);
             0
         }
         EE_SCREENS_SEAX_OPTIONS_DIMENSIONS => {

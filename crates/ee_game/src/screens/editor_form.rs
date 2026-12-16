@@ -102,6 +102,7 @@ pub const EE_SCREENS_SEFM_OP_RENDER_LIST: u32 = 822;
 pub const EE_SCREENS_SEFM_OP_REDRAW_ALL: u32 = 823;
 pub const EE_SCREENS_SEFM_OP_UNIT_ID: u32 = 826;
 /// The unit p0's editor selection flag set to i0, then referenced (i1 = 1) or dereferenced (i1 = -1).
+#[cfg(test)]
 pub const EE_SCREENS_SEFM_OP_UNIT_SELECT: u32 = 827;
 /// -> whether the unit p0 is placed and has cargo room or cargo.
 pub const EE_SCREENS_SEFM_OP_UNIT_CARGO: u32 = 828;
@@ -352,9 +353,18 @@ pub enum EditorHandle<'a> {
     Record { list: i32, index: usize },
 }
 
+/// Unmarking can precede release while cargo and status panels still need the unit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SelectionChange {
+    Select,
+    Unmark,
+    Release,
+}
+
 /// The main form can defer its first tab until the UI thread has installed it.
 /// Keyboard shortcuts share the toolbar commands with the iced actions.
 pub trait EditorFormHost: SeplHost {
+    fn mark(&mut self, form: &EditorForm, unit: usize, change: SelectionChange);
     /// Create the editor's edge scroll action.
     fn new_scroll(&mut self) -> usize;
     fn preview_placement(
@@ -863,10 +873,6 @@ impl EditorForm {
         op(h, EE_SCREENS_SEFM_OP_UNIT_CARGO, [unit, 0, 0], [0; 4], [0.0; 4]) != 0
     }
 
-    fn mark<H: SeplHost + ?Sized>(h: &mut H, unit: usize, selected: bool, reference: i32) {
-        op(h, EE_SCREENS_SEFM_OP_UNIT_SELECT, [unit, 0, 0], [i32::from(selected), reference, 0, 0], [0.0; 4]);
-    }
-
     fn cargo_add(&self, delta: isize) -> isize {
         let mut state = self.model();
         state.cargo_units = state.cargo_units.wrapping_add(delta);
@@ -883,9 +889,9 @@ impl EditorForm {
 
     /// `SelectUnit(unit)`: referenced and added; a placed carrier counts and shows the cargo panel; a lone unit's
     /// status shown.
-    pub fn select_unit<H: SeplHost + ?Sized>(&self, h: &mut H, unit: usize) {
+    pub fn select_unit<H: EditorFormHost + ?Sized>(&self, h: &mut H, unit: usize) {
         let id = op(h, EE_SCREENS_SEFM_OP_UNIT_ID, [unit, 0, 0], [0; 4], [0.0; 4]) as u32;
-        Self::mark(h, unit, true, 1);
+        h.mark(self, unit, SelectionChange::Select);
         let count = {
             let mut s = self.selected.lock().unwrap_or_else(|e| e.into_inner());
             s.push(id);
@@ -915,12 +921,12 @@ impl EditorForm {
             return;
         }
         let unit = self.first_unit(h);
-        Self::mark(h, unit, false, 0);
+        h.mark(self, unit, SelectionChange::Unmark);
         self.remove(0);
         if unit != 0 && Self::has_cargo(h, unit) && self.cargo_add(-1) == 0 {
             self.show_cargo(h, false);
         }
-        Self::mark(h, unit, false, -1);
+        h.mark(self, unit, SelectionChange::Release);
         let first = self.first_unit(h);
         self.show_status(h, first);
     }
@@ -933,13 +939,13 @@ impl EditorForm {
             return;
         };
         let found = Self::resolve(h, ids[k]);
-        Self::mark(h, found, false, 0);
+        h.mark(self, found, SelectionChange::Unmark);
         let first = found == Self::resolve(h, ids[0]);
         if found != 0 && Self::has_cargo(h, found) && self.cargo_add(-1) == 0 {
             self.show_cargo(h, false);
         }
         self.remove(k);
-        Self::mark(h, found, false, -1);
+        h.mark(self, found, SelectionChange::Release);
         if first {
             let next = self.first_unit(h);
             self.show_status(h, next);
@@ -953,7 +959,7 @@ impl EditorForm {
             let last = self.selected.lock().ok().and_then(|s| s.last().copied());
             let Some(id) = last else { break };
             let unit = Self::resolve(h, id);
-            Self::mark(h, unit, false, -1);
+            h.mark(self, unit, SelectionChange::Release);
             let mut s = self.selected.lock().unwrap_or_else(|e| e.into_inner());
             s.pop();
         }

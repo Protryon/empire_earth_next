@@ -78,7 +78,7 @@ impl ObjectHost for Host {
                     if Ffi.unit_has_complex(unit) {
                         ui14a_direct::trigger_add_visible_type(unit);
                     }
-                    crate::screens::obj_direct::su_unit_release(unit);
+                    crate::gamecpp::unit_dereference(self.0, unit);
                 }
             }
         }

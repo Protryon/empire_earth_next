@@ -98,7 +98,10 @@ impl SewHost for Host<'_> {
             as i32
     }
     fn delete(&mut self, what: crate::screens::editor_actions::SeuDelete) {
-        crate::screens::editor_actions::delete_units(&mut crate::screens::editor_actions_ffi::Selection, what);
+        crate::screens::editor_actions::delete_units(
+            &mut crate::screens::editor_actions_ffi::Selection(self.world().expect("editor deletion requires a world")),
+            what,
+        );
     }
     fn elevation(&mut self) -> Option<SewElevation> {
         editor_seax::elevation(&mut Seax(self.world()), crate::screens::editor_map_ffi::elevation_input())

@@ -371,11 +371,11 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             crate::gamecpp::gameops_direct::world_unit(0, &[i[0] as u32 as i64], &[])
         }
         _ if key == EE_SCREENS_GA_OP_UNIT_REFERENCE => {
-            crate::gamecpp::unit_reference(p);
+            crate::gamecpp::unit_reference(screen.action_owner(), p);
             0
         }
         _ if key == EE_SCREENS_GA_OP_UNIT_RELEASE => {
-            crate::gamecpp::unit_dereference(p);
+            crate::gamecpp::unit_dereference(screen.action_owner(), p);
             0
         }
         // the network's and the editor's statements the game's cases already make word for word
@@ -468,13 +468,19 @@ impl GaHost for ScreenWorld<'_> {
         use crate::screens::editor_actions_ffi as sea;
         use crate::screens::editor_whole_ffi as sew;
         match call {
-            GaEditorCall::Click(message) => sea::ee_screens_seu_click(message as *mut c_void),
-            GaEditorCall::ClickExecute { rotating } => return sea::ee_screens_seu_click_execute(rotating) as i64,
-            GaEditorCall::Lasso(message) => sea::ee_screens_seu_lasso_message(message as *mut c_void),
-            GaEditorCall::LassoInRectangle { action, rectangle } => {
-                sea::ee_screens_seu_lasso_in_rectangle(action, rectangle)
+            GaEditorCall::Click(message) => sea::ee_screens_seu_click(self.action_owner(), message as *mut c_void),
+            GaEditorCall::ClickExecute { rotating } => {
+                return sea::ee_screens_seu_click_execute(self.action_owner(), rotating) as i64
             }
-            GaEditorCall::PaintRun(paint) => sea::ee_screens_sea_paint_run(&paint, &self.action_session().camera),
+            GaEditorCall::Lasso(message) => {
+                sea::ee_screens_seu_lasso_message(self.action_owner(), message as *mut c_void)
+            }
+            GaEditorCall::LassoInRectangle { action, rectangle } => {
+                sea::ee_screens_seu_lasso_in_rectangle(self.action_owner(), action, rectangle)
+            }
+            GaEditorCall::PaintRun(paint) => {
+                sea::ee_screens_sea_paint_run(self.action_owner(), &paint, &self.action_session().camera)
+            }
             GaEditorCall::PaintSetArea(paint, [l, t, r, b]) => {
                 return i64::from(sea::ee_screens_sea_paint_set_area(&paint, l, t, r, b))
             }
