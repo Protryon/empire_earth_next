@@ -269,8 +269,8 @@ mod game {
     ///
     /// # Safety
     /// `unit` a live complex unit.
-    pub fn update_wall_unit(unit: u64, now: bool) {
-        let (q, id, wall_info) = read_world(|world| {
+    pub fn update_wall_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, now: bool) {
+        let (q, id, wall_info) = owner.inspect(|world| {
             let u = UnitView::from_world_handle(world, unit);
             let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
             let info = u.map(|u| {
@@ -283,7 +283,7 @@ mod game {
         q.i(id);
         q.i(now as i64);
         if let Some(info) = wall_info {
-            update_wall(unit, info, now);
+            update_wall(owner, unit, info, now);
         }
         if q.on() {
             if let Some(r) = cm() {
@@ -292,7 +292,12 @@ mod game {
         }
     }
 
-    fn update_wall(unit: u64, (has_map, foundation, blocks, category): (bool, bool, bool, u64), now: bool) {
+    fn update_wall(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        (has_map, foundation, blocks, category): (bool, bool, bool, u64),
+        now: bool,
+    ) {
         let Some(r) = cm() else { return };
         if r.tables().areas.is_empty() || r.clearing || !has_map {
             return;
@@ -301,7 +306,7 @@ mod game {
             return;
         }
         let mut tiles = Vec::new();
-        crate::units::uu_ffi::footprint_tiles(unit, &mut tiles);
+        crate::units::uu_ffi::footprint_tiles_in(owner, unit, &mut tiles);
         let points: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as i32, y: t[1] as i32 }).collect();
         // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
@@ -312,7 +317,7 @@ mod game {
         }
         .add_sector_tiles(&points);
         // gPathManager.SetRegionUpdates(true, now)
-        crate::astar::pm::call(crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
+        crate::astar::pm::call(owner, crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
     }
 
     /// Safe internal entry for `AreConnectedForUnit(unit, first, second)`.

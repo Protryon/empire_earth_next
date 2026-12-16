@@ -444,7 +444,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     #[cfg(not(test))]
     fn cancel_paths(&mut self, unit: u64) {
-        crate::units::waypoints::cancel_paths(unit);
+        crate::units::waypoints::cancel_paths(self.world_owner(), unit);
     }
 
     #[cfg(test)]

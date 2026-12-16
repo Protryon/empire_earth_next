@@ -263,7 +263,7 @@ impl Writer for Context<'_> {
         })
     }
     fn save_path(&mut self) -> i32 {
-        let goal = match crate::astar::pm::call(crate::astar::pm::PathCall::PathGoal { unit: self.unit }) {
+        let goal = match crate::astar::pm::call(self.owner, crate::astar::pm::PathCall::PathGoal { unit: self.unit }) {
             crate::astar::pm::PathReply::Goal(goal) => goal,
             _ => None,
         };
@@ -354,7 +354,7 @@ impl Loader for Context<'_> {
         });
         if let Some([x, y]) = pending {
             let id = self.read(|u| u.rts.mUnitID).unwrap_or_default();
-            crate::astar::pm::call(crate::astar::pm::PathCall::AddPending { unit: id, tile: (x, y) });
+            crate::astar::pm::call(self.owner, crate::astar::pm::PathCall::AddPending { unit: id, tile: (x, y) });
         }
         r
     }

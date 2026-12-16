@@ -80,8 +80,8 @@ mod game {
     }
 
     /// `EEPathCaptureUnitID`: the unit's id, 0xffffffff for none.
-    fn unit_id(unit: u64) -> u32 {
-        crate::astar::world_view::read_unit(unit, |u| u.rts.mUnitID).unwrap_or(0xffff_ffff)
+    fn unit_id(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u32 {
+        owner.inspect(|w| w.units().get_by_handle(unit).map(|u| u.rts.mUnitID)).unwrap_or(0xffff_ffff)
     }
 
     /// `FindPath(unit, map, from, to, window, path, kind, revs, modifier, visited)` of the game's manager: the
@@ -91,6 +91,7 @@ mod game {
     /// `unit` 0 or a live complex unit, `map` the live map, `modifier` 0 or a live modifier.
     #[allow(clippy::too_many_arguments)]
     pub fn find_path_visited(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         map: u64,
         from: (i32, i32),
@@ -101,10 +102,13 @@ mod game {
         modifier: u64,
         visited: bool,
     ) -> (Vec<EePoint>, Vec<EePoint>) {
-        with_path_host(|host| {
+        with_path_host(owner, |host| {
             bounded(host, 3, |host, mut capture| {
                 if let Some(record) = capture.as_deref_mut() {
-                    put(record, &find_path_inputs(unit_id(unit), from, to, b, kind, revs, modifier != 0, visited));
+                    put(
+                        record,
+                        &find_path_inputs(unit_id(owner, unit), from, to, b, kind, revs, modifier != 0, visited),
+                    );
                 }
                 let mut path: Vec<EePoint> = Vec::new();
                 let mut seen: Vec<EePoint> = Vec::new();
@@ -142,6 +146,7 @@ mod game {
     /// As [`find_path_visited`].
     #[allow(clippy::too_many_arguments)]
     pub fn find_path(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         map: u64,
         from: (i32, i32),
@@ -152,7 +157,7 @@ mod game {
         modifier: u64,
     ) -> Vec<EePoint> {
         // SAFETY: the caller's contract
-        find_path_visited(unit, map, from, to, b, kind, revs, modifier, false).0
+        find_path_visited(owner, unit, map, from, to, b, kind, revs, modifier, false).0
     }
 
     /// `FindBoundedPath(unit, map, kind, from, to, path, margin)`: whether it reached `to`, and the path (start first).
@@ -160,6 +165,7 @@ mod game {
     /// # Safety
     /// `unit` 0 or a live complex unit, `map` the live map.
     pub fn find_bounded_path(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         map: u64,
         kind: i32,
@@ -167,10 +173,10 @@ mod game {
         to: (i32, i32),
         margin: i32,
     ) -> (bool, Vec<EePathPoint>) {
-        with_path_host(|host| {
+        with_path_host(owner, |host| {
             bounded(host, 4, |host, mut capture| {
                 if let Some(record) = capture.as_deref_mut() {
-                    put(record, &bounded_inputs(unit_id(unit), kind, from, to, margin));
+                    put(record, &bounded_inputs(unit_id(owner, unit), kind, from, to, margin));
                 }
                 let (reached, path) =
                     crate::astar::pm_bounded::find_bounded_path(host, unit, map, i64::from(kind), from, to, margin);

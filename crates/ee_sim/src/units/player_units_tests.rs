@@ -63,7 +63,7 @@ impl UnitChanges for World {
     fn pulse(&mut self, unit: u64) {
         self.log.push(format!("pulse {unit}"));
     }
-    fn wall(&mut self, unit: u64, remove: bool) {
+    fn wall(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
         self.log.push(format!("wall {unit} {remove}"));
     }
     fn recompute(&mut self) {
@@ -340,15 +340,17 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
     w.units = vec![hero, gate];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.unit_placed(1);
-        p.unit_placed(2);
+        p.unit_placed(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1);
+        p.unit_placed(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 2);
     });
     assert_eq!((r.fields.mNumHeroes, r.fields.mNumTeleporters), (1, 1));
     assert_eq!(w.log, ["join_town 1", "join_herd 1", "join_town 2", "join_herd 2", "wall 2 false"]);
     // while loading nothing
     w.state.loading = true;
     w.log.clear();
-    r.run(&mut w, |p| p.unit_placed(1));
+    r.run(&mut w, |p| {
+        p.unit_placed(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1)
+    });
     assert!(w.log.is_empty());
     assert_eq!(r.fields.mNumHeroes, 1);
 }
@@ -371,7 +373,9 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
     r.saved.mEndOfGameCount = 1;
     r.saved.mNumVitalBuildings = 1;
     r.saved.mNumCapitols = 1;
-    r.run(&mut w, |p| p.unit_taken(1, false));
+    r.run(&mut w, |p| {
+        p.unit_taken(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false)
+    });
     assert_eq!((r.saved.mPopulationCount, r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (4, 0, 0));
     assert_eq!(r.saved.mNumCapitols, 0);
     assert_eq!(
@@ -407,14 +411,16 @@ fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
     w.units = vec![tree, wall];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.unit_taken(1, true);
-        p.unit_taken(2, true);
+        p.unit_taken(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, true);
+        p.unit_taken(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 2, true);
     });
     assert_eq!(w.log, ["wall 1 true", "remove_tree 1", "leave_town 2", "leave_herd 2", "remove_site 2"]);
     // while the world clears, no town and no walls
     w.state.clearing = true;
     w.log.clear();
-    r.run(&mut w, |p| p.unit_taken(1, true));
+    r.run(&mut w, |p| {
+        p.unit_taken(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, true)
+    });
     assert!(w.log.is_empty());
 }
 
@@ -432,7 +438,9 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
     wonder.vital = true;
     w.units = vec![wonder];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.unit_completed(1));
+    r.run(&mut w, |p| {
+        p.unit_completed(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1)
+    });
     assert_eq!((r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (1, 1));
     assert_eq!(w.log, ["register_wonder 1", "camouflage true", "clear_footprint 1", "join_town 1"]);
 }

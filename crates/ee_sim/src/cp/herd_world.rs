@@ -512,6 +512,9 @@ pub mod game {
         }
     }
     impl<T: HerdAccess> HerdHost for Game<T> {
+        fn cancel_request(&mut self, request: u64) {
+            crate::astar::request::cancel_and_release(self.tick.owner(), request);
+        }
         fn this(&self) -> u64 {
             self.herd
         }

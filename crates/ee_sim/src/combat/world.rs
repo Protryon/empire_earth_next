@@ -1293,6 +1293,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
             crate::combat::world_views::inspect_or_global(self.world_owner(), |w| w.map().map_or(0, |m| m.as_handle()));
         let modifier = crate::astar::modifier_obj::new_attackable(unit, target);
         crate::astar::pm_entry::find_path_visited(
+            self.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
             unit,
             map,
             path.from,

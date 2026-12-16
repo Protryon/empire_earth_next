@@ -227,6 +227,7 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
         right: bounds.right,
     };
     let (_tiles, seen) = ee_sim::astar::pm_entry::find_path_visited(
+        crate::sim_world::cell(),
         0,
         map,
         (start[0], start[1]),
@@ -268,7 +269,10 @@ fn storm_is_over(s: P) -> bool {
 fn cancel_request(s: P) {
     let r = *request(s);
     if r != 0 {
-        ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::CancelAutoPathRequest { request: r as u64 });
+        ee_sim::astar::pm::call(
+            crate::sim_world::cell(),
+            ee_sim::astar::pm::PathCall::CancelAutoPathRequest { request: r as u64 },
+        );
         dereference(r as u64);
         *request(s) = 0;
     }
@@ -281,16 +285,19 @@ fn storm_request_route(s: P) {
     let flags = ee_sim::astar::request::EePathAsgFlags { player: 0, flags: [true; 17] };
     let from = sm(s).start;
     let to = sm(s).goal;
-    *request(s) = ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::RequestPath {
-        player: 0,
-        from: (from[0], from[1]),
-        to: (to[0], to[1]),
-        flags,
-        kind: 1,
-        revs: 500,
-        modifier: handle(&planner) as usize as u64,
-        unlimited: false,
-    })
+    *request(s) = ee_sim::astar::pm::call(
+        crate::sim_world::cell(),
+        ee_sim::astar::pm::PathCall::RequestPath {
+            player: 0,
+            from: (from[0], from[1]),
+            to: (to[0], to[1]),
+            flags,
+            kind: 1,
+            revs: 500,
+            modifier: handle(&planner) as usize as u64,
+            unlimited: false,
+        },
+    )
     .request() as P;
     drop(planner);
 }

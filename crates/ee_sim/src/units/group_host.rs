@@ -312,10 +312,10 @@ mod live {
             fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
                 // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
                 let f = request::EePathAsgFlags { player: 0, flags: flags.map(|b| b != 0) };
-                request::request_path(player_id as i32 as i64, from, to, &f, 1, -1, 0, false)
+                request::request_path(self.world_owner(),player_id as i32 as i64, from, to, &f, 1, -1, 0, false)
             }
             fn path_cancel(&mut self, path: u64) {
-                request::cancel(path);
+                request::cancel(self.world_owner(),path);
             }
             fn path_reference(&mut self, path: u64) {
                 // SAFETY: the group's live request
@@ -552,11 +552,11 @@ mod live {
             fn await_path(&mut self, request_id: i64, group: G, key: i64) {
                 // the group referenced for the wait (group_obj.rs restore_active); the attach releases it
                 let g = group as u64;
-                request::await_request(
+                request::await_request(self.world_owner(),
                     request_id as i32 as i64,
-                    Box::new(move |r| {
+                    Box::new(move |owner,r| {
                         // SAFETY: the waiting group, referenced until now
-                        go::path_resolved(&mut GameGroups, g as G, key, r)
+                        go::path_resolved(&mut GameGroups::for_owner(owner), g as G, key, r)
                     }),
                 );
             }

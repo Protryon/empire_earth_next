@@ -99,8 +99,8 @@ fn entries(m: &PathManager) -> Vec<Entry> {
 }
 
 /// `EEPathCaptureUnitID`: the unit's `mUnitID`, all ones for none.
-fn unit_id(unit: u64) -> u32 {
-    crate::astar::world_view::read_unit(unit, |u| u.rts.mUnitID).unwrap_or(u32::MAX)
+fn unit_id(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u32 {
+    owner.inspect(|w| w.units().get_by_handle(unit).map(|u| u.rts.mUnitID)).unwrap_or(u32::MAX)
 }
 
 /// `Unit(id)`: the unit's path state as it is now.
@@ -236,16 +236,16 @@ pub(crate) fn open_call(m: &PathManager, host: &mut PathServices, c: &PathCall) 
             rec.u32(m.next_region_time);
         }
         C::CancelPaths { unit, auto_paths } => {
-            rec.u32(unit_id(unit));
+            rec.u32(unit_id(host.owner, unit));
             rec.u32(u32::from(auto_paths));
         }
         C::CancelAutoPathRequest { request } | C::CompleteAutoPath { request } => write_request(rec, request),
         C::CompletePath { unit } => {
-            let id = unit_id(unit);
+            let id = unit_id(host.owner, unit);
             rec.u32(id);
             write_unit(rec, host, id);
         }
-        C::HasAutoPath { unit } | C::IsPathDone { unit } | C::PathGoal { unit } => rec.u32(unit_id(unit)),
+        C::HasAutoPath { unit } | C::IsPathDone { unit } | C::PathGoal { unit } => rec.u32(unit_id(host.owner, unit)),
         C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
             rec.u32(player as u32);
             tile(rec, from);
@@ -260,7 +260,7 @@ pub(crate) fn open_call(m: &PathManager, host: &mut PathServices, c: &PathCall) 
             rec.u32(u32::from(unlimited));
         }
         C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } => {
-            let id = unit_id(unit);
+            let id = unit_id(host.owner, unit);
             rec.u32(id);
             tile(rec, from);
             tile(rec, to);
@@ -302,11 +302,11 @@ pub(super) fn bounded<R>(
     if !host.recording.active() {
         return search(host, None);
     }
-    let Some(mut scope) = with_manager(|m, _| open(m, &host.recording, kind)).flatten() else {
+    let Some(mut scope) = with_manager(host.owner, |m, _| open(m, &host.recording, kind)).flatten() else {
         return search(host, None);
     };
     let result = search(host, Some(&mut scope.rec));
-    with_manager(|m, host| close(scope, m, host));
+    with_manager(host.owner, |m, host| close(scope, m, host));
     result
 }
 
@@ -336,12 +336,20 @@ mod tests {
         let m = PathManager::default();
         let mut inner = Vec::new();
         let bytes = recorded(|owner| {
-            let mut services = PathServices { recording: owner.clone(), closest_tile: |_, _| unreachable!() };
+            let mut services = PathServices {
+                owner: &crate::astar::cm_passes::Fixture,
+                recording: owner.clone(),
+                closest_tile: |_, _| unreachable!(),
+            };
             assert!(open_call(&m, &mut services, &PathCall::Clear).is_none());
             let scope = open_call(&m, &mut services, &PathCall::Reset).unwrap();
             assert!(open_call(&m, &mut services, &PathCall::Reset).is_none());
             inner = recorded_as("path", |other| {
-                let mut nested = PathServices { recording: other.clone(), closest_tile: |_, _| unreachable!() };
+                let mut nested = PathServices {
+                    owner: &crate::astar::cm_passes::Fixture,
+                    recording: other.clone(),
+                    closest_tile: |_, _| unreachable!(),
+                };
                 let own = open_call(&m, &mut nested, &PathCall::Reset).unwrap();
                 close_call(own, &m, &mut nested, &PathCall::Reset, &PathReply::Done);
             });

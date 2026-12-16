@@ -1944,7 +1944,7 @@ fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64
     };
     let pather = new_wall_pather();
     // SAFETY: live unit, map and wall pather on simulation thread
-    let path = { crate::astar::pm_entry::find_path(unit, map, from, to, window, 1, 0x32, handle(&pather)) };
+    let path = { crate::astar::pm_entry::find_path(s.owner, unit, map, from, to, window, 1, 0x32, handle(&pather)) };
     drop(pather);
     s.with_mut(|st| {
         let v = &mut st.tiles;
@@ -1972,6 +1972,7 @@ fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32
         request::EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(citizen, 0) };
     let planner = new_wall_planner(enemy as u32, 0);
     let r = request::request_path(
+        s.owner,
         enemy as i32 as i64,
         (i64::from(from[0]), i64::from(from[1])),
         (i64::from(to[0]), i64::from(to[1])),

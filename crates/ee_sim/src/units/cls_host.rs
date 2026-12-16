@@ -709,10 +709,10 @@ impl CondHost for ClsGame<'_> {
     }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
         self.trigger_state(unit, cond::Focus::AutoWaypoint).auto_waypoint_queued
-            && crate::units::waypoints::can_advance_auto_path(unit)
+            && crate::units::waypoints::can_advance_auto_path(self.owner, unit)
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
-        crate::units::waypoints::waypoint_step(unit, check)
+        crate::units::waypoints::waypoint_step(self.owner, unit, check)
     }
     fn waypoints(&mut self, unit: u64) -> usize {
         crate::units::rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref().map_or(0, |l| l.len()))

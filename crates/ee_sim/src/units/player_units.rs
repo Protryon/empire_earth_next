@@ -103,7 +103,7 @@ pub trait UnitChanges {
     fn remove_site(&mut self, unit: u64);
     fn lost(&mut self, unit: u64);
     fn pulse(&mut self, unit: u64);
-    fn wall(&mut self, unit: u64, remove: bool);
+    fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool);
     fn recompute(&mut self);
     fn remove_tree(&mut self, unit: u64);
     fn camouflage(&mut self, on: bool);
@@ -174,8 +174,8 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
         let (amount, id) = self.read(ExplorationPulse(unit));
         super::player_body::pulse_sight(&mut super::group_host::GameGroups, self.player as u64, true, amount, id);
     }
-    fn wall(&mut self, unit: u64, remove: bool) {
-        crate::astar::cm_unit::update_wall_unit(unit, remove);
+    fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
+        crate::astar::cm_unit::update_wall_unit(owner, unit, remove);
     }
     fn recompute(&mut self) {
         super::uu_body::recompute_area_effects(self.player as u64);
@@ -994,7 +994,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::UnitPlaced` (outside a load, on the game screen): the heroes and teleporters, the town and the
     /// herd, the exploration pulse, the walls.
-    pub fn unit_placed(&mut self, x: u64) {
+    pub fn unit_placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
         let state = self.h.play_state();
         if state.loading || !state.game_screen {
             return;
@@ -1017,7 +1017,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if !self.h.foundation(x) {
             let u = self.unit(x);
             if u.blocks_tile || u.category == CATEGORY_GATE {
-                self.h.changes().wall(x, false);
+                self.h.changes().wall(owner, x, false);
             }
         }
     }
@@ -1025,7 +1025,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UnitTaken`: the game log (unless swapped), the population, the vital units, the wonder, the vital
     /// buildings, the town, the herd, the heroes and teleporters, the construction site, the capitols (the last one
     /// allows a capitol again), the houses' area effects, the walls and the forest.
-    pub fn unit_taken(&mut self, x: u64, swapped: bool) {
+    pub fn unit_taken(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64, swapped: bool) {
         if !swapped {
             self.h.changes().lost(x);
         }
@@ -1104,7 +1104,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if !(!self.h.play_state().clearing && (u.blocks_tile || u.category == CATEGORY_GATE)) {
             return;
         }
-        self.h.changes().wall(x, true);
+        self.h.changes().wall(owner, x, true);
         if !self.unit(x).tree || !self.h.play_state().game_screen {
             return;
         }
@@ -1114,7 +1114,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UnitCompleted`: the owner's wonder, the vital
     /// units and buildings, the exploration pulse, the footprint, the houses' area effects, a wall's construction
     /// site, then (outside a load, on the game screen) the town and the walls.
-    pub fn unit_completed(&mut self, c: u64) {
+    pub fn unit_completed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, c: u64) {
         let tech = self.unit(c).technology;
         let node = self.h.node(tech);
         if self.is_wonder_node(node) {
@@ -1150,7 +1150,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.h.changes().join_town(c);
         let u = self.unit(c);
         if u.blocks_tile || u.category == CATEGORY_GATE {
-            self.h.changes().wall(c, u.category == CATEGORY_GATE);
+            self.h.changes().wall(owner, c, u.category == CATEGORY_GATE);
         }
     }
 

@@ -121,6 +121,12 @@ impl World {
     }
 }
 impl HerdHost for World {
+    fn cancel_request(&mut self, request: u64) {
+        crate::astar::request::cancel_and_release(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            request,
+        );
+    }
     fn this(&self) -> u64 {
         HERD
     }

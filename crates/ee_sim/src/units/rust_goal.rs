@@ -1420,7 +1420,12 @@ impl ExploreHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             // SAFETY: the goal's live unit
-            crate::astar::request::path_reachable(unit, from, to)
+            crate::astar::request::path_reachable(
+                self.owner.unwrap_or(&crate::astar::world_view::RegisteredWorld),
+                unit,
+                from,
+                to,
+            )
         }
         #[cfg(test)]
         {

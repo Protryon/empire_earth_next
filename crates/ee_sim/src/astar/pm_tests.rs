@@ -80,7 +80,8 @@ impl Fake {
         self.log.push(event);
         if self.cancel_on.is_some_and(|(trigger, _)| trigger == event) {
             let (_, unit) = self.cancel_on.take().unwrap();
-            with_manager(|manager, _| manager.cancel_paths(self, unit, true)).unwrap();
+            with_manager(&crate::astar::cm_passes::Fixture, |manager, _| manager.cancel_paths(self, unit, true))
+                .unwrap();
         }
     }
     fn run(&mut self, h: u64, event: Event) -> bool {
@@ -359,50 +360,69 @@ fn loaded_searches_go_first() {
 
 #[test]
 fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
-    install_for_test();
-    let fixups = read_world(|world| world.shared.fixups.clone());
-    request::queue_resolve(None);
-    fixups.after_load(
-        crate::world::game_hooks::LoadPhase::Restore,
-        Box::new(|| {
-            call(PathCall::AddPending { unit: 3, tile: (1, 2) });
-        }),
-    );
+    use crate::world::game_hooks::{GameWorld, TestOwner, WorldFixup};
+    let a = TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let b = TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let owner: &dyn GameWorld = &a;
+    let other: &dyn GameWorld = &b;
+    for session in [owner, other] {
+        session.update(|w| install(w, test_services().closest_tile));
+    }
+    call(other, PathCall::AddPending { unit: 42, tile: (8, 9) });
+    let fixups = owner.inspect(|world| world.shared.fixups.clone());
+    let run_fixups = || {
+        fixups.run(|edit| {
+            if let Some(next) = owner.update(|w| edit.apply(w)) {
+                if let Some(f) = next(owner) {
+                    owner.update(f);
+                }
+            }
+        })
+    };
+    request::queue_resolve(owner, None);
+    fixups.queue(WorldFixup::Then(Box::new(|_| {
+        Some(Box::new(|owner| {
+            call(owner, PathCall::AddPending { unit: 3, tile: (1, 2) });
+            None
+        }))
+    })));
     crate::astar::request::await_request(
+        owner,
         27,
-        Box::new(|handle| {
+        Box::new(|owner, handle| {
             assert_eq!(handle, 0);
-            let before = with_manager(|m, _| m.pending.len());
+            let before = with_manager(owner, |m, _| m.pending.len());
             assert_eq!(before, Some(1));
-            call(PathCall::AddPending { unit: 4, tile: (5, 6) });
+            call(owner, PathCall::AddPending { unit: 4, tile: (5, 6) });
             request::await_request(
+                owner,
                 28,
-                Box::new(|handle| {
+                Box::new(|owner, handle| {
                     assert_eq!(handle, 0);
-                    call(PathCall::AddPending { unit: 5, tile: (7, 8) });
+                    call(owner, PathCall::AddPending { unit: 5, tile: (7, 8) });
                 }),
             );
         }),
     );
-    crate::World::new().shared.fixups.run(|_| unreachable!());
-    assert_eq!(with_manager(|m, _| m.pending.len()), Some(0));
-    fixups.run(|_| unreachable!());
-    let pending = with_manager(|m, _| m.pending.iter().map(|p| (p.unit, p.x, p.y)).collect::<Vec<_>>()).unwrap();
+    assert_eq!(with_manager(owner, |m, _| m.pending.len()), Some(0));
+    run_fixups();
+    let pending = with_manager(owner, |m, _| m.pending.iter().map(|p| (p.unit, p.x, p.y)).collect::<Vec<_>>()).unwrap();
     assert_eq!(pending, vec![(3, 1, 2), (4, 5, 6)]);
     // Both the graph reader and its owner scheduled the first resolution.
     // The request registered from inside it must wait for the next tick.
-    fixups.run(|_| unreachable!());
-    assert_eq!(with_manager(|m, _| m.pending.last().copied()), Some(Some(Pending { unit: 5, x: 7, y: 8 })));
+    run_fixups();
+    assert_eq!(with_manager(owner, |m, _| m.pending.last().copied()), Some(Some(Pending { unit: 5, x: 7, y: 8 })));
+    assert_eq!(with_manager(other, |m, _| m.pending.clone()), Some(vec![Pending { unit: 42, x: 8, y: 9 }]));
 }
 
 #[test]
 fn nested_manager_calls_restore_the_queues_on_unwind() {
     install_for_test();
     let result = std::panic::catch_unwind(|| {
-        with_manager(|m, _| {
+        with_manager(&crate::astar::cm_passes::Fixture, |m, _| {
             m.lcc = 7;
             m.during_callback(|| {
-                with_manager(|inner, _| {
+                with_manager(&crate::astar::cm_passes::Fixture, |inner, _| {
                     assert_eq!(inner.lcc, 7);
                     inner.lcc = 13;
                     panic!("host unwound");
@@ -411,14 +431,14 @@ fn nested_manager_calls_restore_the_queues_on_unwind() {
         });
     });
     assert!(result.is_err());
-    assert_eq!(with_manager(|m, _| m.lcc), Some(13));
+    assert_eq!(with_manager(&crate::astar::cm_passes::Fixture, |m, _| m.lcc), Some(13));
 }
 
 #[test]
 fn cancelling_the_running_search_leaves_the_next_unit_queued() {
     install_for_test();
     for graph in [false, true] {
-        with_manager(|m, _| {
+        with_manager(&crate::astar::cm_passes::Fixture, |m, _| {
             let mut host = Fake::new(3, 32);
             for id in [7, 8] {
                 m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, graph, 0, false);
@@ -443,7 +463,7 @@ fn cancelling_the_running_search_leaves_the_next_unit_queued() {
 #[test]
 fn cancellation_during_release_does_not_free_a_machine_twice() {
     install_for_test();
-    with_manager(|m, _| {
+    with_manager(&crate::astar::cm_passes::Fixture, |m, _| {
         let mut host = Fake::new(3, 32);
         for id in [7, 8] {
             m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, false, 0, false);
@@ -475,12 +495,16 @@ fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
     let b = second.path_manager.as_ref().unwrap();
     assert!(Arc::ptr_eq(&slot, &a.slot));
     assert!(!Arc::ptr_eq(&slot, &b.slot));
-    assert!(Arc::ptr_eq(&a.services.recording, &first.shared.recording));
-    assert!(Arc::ptr_eq(&b.services.recording, &second.shared.recording));
+    assert!(Arc::ptr_eq(&a.recording, &first.shared.recording));
+    assert!(Arc::ptr_eq(&b.recording, &second.shared.recording));
 }
 
-fn test_services() -> PathServices {
-    PathServices { recording: Default::default(), closest_tile: |_, _| panic!("unexpected tile lookup") }
+fn test_services() -> PathServices<'static> {
+    PathServices {
+        owner: &crate::astar::cm_passes::Fixture,
+        recording: Default::default(),
+        closest_tile: |_, _| panic!("unexpected tile lookup"),
+    }
 }
 
 #[test]
@@ -488,7 +512,7 @@ fn bounded_searches_use_the_manager_session_recording() {
     install_for_test();
     let recording = read_world(|world| world.shared.recording.clone());
     let unrelated = crate::World::new();
-    with_path_host(|services| {
+    with_path_host(&crate::astar::cm_passes::Fixture, |services| {
         assert!(std::sync::Arc::ptr_eq(&recording, &services.recording));
         assert!(!std::sync::Arc::ptr_eq(&unrelated.shared.recording, &services.recording));
     })
@@ -498,6 +522,7 @@ fn bounded_searches_use_the_manager_session_recording() {
 #[test]
 fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
     let services = PathServices {
+        owner: &crate::astar::cm_passes::Fixture,
         recording: Default::default(),
         closest_tile: |map, point| {
             assert_eq!(map, 0x7000);

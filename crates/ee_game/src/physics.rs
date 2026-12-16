@@ -888,7 +888,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
             ee_sim::units::atc::ee_units_atc_dump(frame.owner, atc, |line| put(file, &line));
         }
     }
-    let pm_dump = ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::OutOfSynch);
+    let pm_dump = ee_sim::astar::pm::dump_text(crate::sim_world::cell(), ee_sim::astar::pm::PathDump::OutOfSynch);
     if !pm_dump.is_empty() {
         put(file, &pm_dump);
     }

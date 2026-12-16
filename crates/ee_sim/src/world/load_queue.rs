@@ -39,7 +39,10 @@ impl LoadQueue {
     }
 
     pub fn queue(&self, task: WorldFixup) {
-        self.batch(LoadPhase::Restore).push(Fixup::Edit(task));
+        self.queue_at(LoadPhase::Restore, task);
+    }
+    pub(crate) fn queue_at(&self, phase: LoadPhase, task: WorldFixup) {
+        self.batch(phase).push(Fixup::Edit(task));
     }
 
     /// Abandon a load before its first tick. Release captured resources

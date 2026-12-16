@@ -405,9 +405,9 @@ impl WorldBlock {
 fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
     let path = |part: SavedPart| {
         if load {
-            i64::from(load_part(part, CppFile(file), ctx.fixups()).err().unwrap_or(0))
+            i64::from(load_part(ctx.owner(), part, CppFile(file), ctx.fixups()).err().unwrap_or(0))
         } else {
-            save_part(part, CppFile(file));
+            save_part(ctx.owner(), part, CppFile(file));
             0
         }
     };

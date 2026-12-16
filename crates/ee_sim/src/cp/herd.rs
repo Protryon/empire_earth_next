@@ -339,6 +339,7 @@ pub struct Candidate {
 
 /// The world the herd asks.
 pub trait HerdHost: AreaBounds {
+    fn cancel_request(&mut self, request: u64);
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
     fn unit(&mut self, u: u64) -> EeHerdUnit;
@@ -520,7 +521,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if request != 0 {
             // `gPathManager.CancelAutoPathRequest(request)`, then `request->Dereference()` (request.rs)
             // SAFETY: the herd's reference to its live request
-            crate::astar::request::cancel_and_release(request);
+            self.h.cancel_request(request);
             self.f().mPathRequest = 0;
         }
         self.release_leader();

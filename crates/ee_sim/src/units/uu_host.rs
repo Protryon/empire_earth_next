@@ -468,6 +468,7 @@ impl UuWorld for Session<'_> {
         // SAFETY: a live unit, the live map, the modifier made here
         let path = {
             crate::astar::pm_entry::find_path(
+                self.0,
                 unit,
                 map,
                 (from[0], from[1]),

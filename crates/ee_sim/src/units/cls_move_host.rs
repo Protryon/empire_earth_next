@@ -235,7 +235,11 @@ impl MoveHost for ClsGame<'_> {
         })
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
-        crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, target);
+        crate::units::cu_small::ignore_target(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            unit,
+            target,
+        );
     }
     fn melee_retarget(&mut self, unit: u64, target: u64, attack: u64) -> bool {
         // units round 19 (was the C++ case over EEFOFindNewTargetInMeleeRange): `EEFindNewTarget(the melee screen of
@@ -264,7 +268,11 @@ impl MoveHost for ClsGame<'_> {
         ) != 0
     }
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64) {
-        crate::units::cu_world::set_blocking_unit(&mut crate::units::cu_body::game::Game::default(), unit, blocker);
+        crate::units::cu_world::set_blocking_unit(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            unit,
+            blocker,
+        );
     }
     fn drop_path(&mut self, unit: u64) {
         waypoints::drop_path_safe(unit);
@@ -305,6 +313,7 @@ impl MoveHost for ClsGame<'_> {
         // SAFETY: as above
         let (_, path) = {
             crate::astar::pm_entry::find_bounded_path(
+                self.owner,
                 unit,
                 map,
                 kind,
@@ -324,16 +333,24 @@ impl MoveHost for ClsGame<'_> {
         *path = p.iter().map(|q| Ge3DPoint { x: q[0], y: q[1], z: q[2] }).collect();
     }
     fn start_action(&mut self, unit: u64, action: i32) {
-        crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, i64::from(action));
+        crate::units::cu_body::start_action(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            unit,
+            i64::from(action),
+        );
     }
     fn action_changed(&mut self, class: u64, unit: u64) {
         crate::units::uck_kinds::game::action_changed_in(self.owner, class, unit);
     }
     fn update_water_state(&mut self, unit: u64) {
-        crate::units::cu_misc::update_water_state(&mut crate::units::cu_body::game::Game::default(), unit, true);
+        crate::units::cu_misc::update_water_state(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            unit,
+            true,
+        );
     }
     fn cancel_paths(&mut self, unit: u64) {
-        crate::units::waypoints::cancel_paths(unit);
+        crate::units::waypoints::cancel_paths(self.owner, unit);
     }
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
         use crate::astar::modifier_obj::{handle_of, new_enemy_avoidance};
@@ -350,16 +367,19 @@ impl MoveHost for ClsGame<'_> {
                 (tile, modifier)
             }
         };
-        crate::astar::pm::call(crate::astar::pm::PathCall::RequestUnitPath {
-            unit,
-            from,
-            to: (to[0], to[1]),
-            unlimited: false,
-            revs: i64::from(revs),
-            graph,
-            modifier: handle_of(modifier.as_ref()),
-            arg8,
-        });
+        crate::astar::pm::call(
+            self.owner,
+            crate::astar::pm::PathCall::RequestUnitPath {
+                unit,
+                from,
+                to: (to[0], to[1]),
+                unlimited: false,
+                revs: i64::from(revs),
+                graph,
+                modifier: handle_of(modifier.as_ref()),
+                arg8,
+            },
+        );
         drop(modifier);
     }
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], keep: bool) {

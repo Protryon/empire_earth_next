@@ -504,44 +504,51 @@ mod game {
 
     /// `EEComplexUnit::RefreshPath`: complete the group's pending path, then
     /// the unit's own path when at most two waypoints remain.
-    pub fn refresh_path(unit: u64) {
-        let (pending, count) = Refresh::Always.live(unit);
-        complete(unit, pending, count);
+    pub fn refresh_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let (pending, count) = Refresh::Always.live_in(owner, unit);
+        complete(owner, unit, pending, count);
     }
-    fn complete(unit: u64, pending: Option<crate::ids::PathRequestId>, count: usize) {
+    fn complete(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        pending: Option<crate::ids::PathRequestId>,
+        count: usize,
+    ) {
         let count = if let Some(request) = pending {
             let path = request.to_raw();
-            pm::call(PathCall::CompleteAutoPath { request: path });
+            pm::call(owner, PathCall::CompleteAutoPath { request: path });
             // Completion can replace or clear the path.
-            with_list(unit, |l| l.len()).unwrap_or(0)
+            owner.inspect(|w| {
+                w.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()).map_or(0, EeUnitsWaypoints::len)
+            })
         } else {
             count
         };
         if count <= 2 {
-            pm::call(PathCall::CompletePath { unit });
+            pm::call(owner, PathCall::CompletePath { unit });
         }
     }
 
     /// `gPathManager.IsPathDone(unit)`, `HasAutoPath(unit)`, `CancelPaths(unit, true)`
-    pub fn is_path_done(unit: u64) -> bool {
-        pm::call(PathCall::IsPathDone { unit }).flag()
+    pub fn is_path_done(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        pm::call(owner, PathCall::IsPathDone { unit }).flag()
     }
-    pub fn has_auto_path(unit: u64) -> bool {
-        pm::call(PathCall::HasAutoPath { unit }).flag()
+    pub fn has_auto_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        pm::call(owner, PathCall::HasAutoPath { unit }).flag()
     }
-    pub fn cancel_paths(unit: u64) {
-        pm::call(PathCall::CancelPaths { unit, auto_paths: true });
+    pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true });
     }
 
     /// The current order is an automatic waypoint with a following goal.
     /// Run path manager callbacks before sampling the remaining path.
-    pub(crate) fn can_advance_auto_path(unit: u64) -> bool {
-        if !is_path_done(unit) || has_auto_path(unit) {
+    pub(crate) fn can_advance_auto_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        if !is_path_done(owner, unit) || has_auto_path(owner, unit) {
             return false;
         }
         // The archived region size can differ from the live influence map.
         let map = crate::astar::world_view::cm();
-        CanAdvance(map).live(unit)
+        CanAdvance(map).live_in(owner, unit)
     }
 
     #[derive(Clone, Copy)]
@@ -574,32 +581,40 @@ mod game {
     }
 
     /// Waypoint trigger checks may refresh the route before inspecting it.
-    pub fn waypoint_step(unit: u64, check: crate::units::cls_condition::WaypointCheck) -> bool {
+    pub fn waypoint_step(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        check: crate::units::cls_condition::WaypointCheck,
+    ) -> bool {
         use crate::units::cls_condition::WaypointCheck;
-        let len = || with_list(unit, |l| l.len()).unwrap_or(0);
+        let len = || {
+            owner.inspect(|w| {
+                w.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()).map_or(0, EeUnitsWaypoints::len)
+            })
+        };
         let flag = match check {
             WaypointCheck::Empty => {
                 let mut f = len() == 0;
-                if f && (!has_auto_path(unit) || !is_path_done(unit)) {
-                    refresh_path(unit);
+                if f && (!has_auto_path(owner, unit) || !is_path_done(owner, unit)) {
+                    refresh_path(owner, unit);
                     f = len() == 0;
                 }
                 f
             }
             WaypointCheck::Next => {
-                let (pending, count) = Refresh::ForNext.live(unit);
+                let (pending, count) = Refresh::ForNext.live_in(owner, unit);
                 if count <= 1 {
-                    complete(unit, pending, count);
+                    complete(owner, unit, pending, count);
                 }
                 return count != 0 || len() > 0;
             }
             WaypointCheck::Arrived => true,
-            WaypointCheck::Last => return len() == 1 && is_path_done(unit),
+            WaypointCheck::Last => return len() == 1 && is_path_done(owner, unit),
         };
         if !flag {
             return false;
         }
-        UnitStep::live(unit, |mut step| {
+        UnitStep::for_owner(owner, unit, |mut step| {
             step.edit_path(PathEdit::ClearCollision { require_arrival: check == WaypointCheck::Arrived })
         })
     }

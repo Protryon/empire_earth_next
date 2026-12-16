@@ -105,7 +105,7 @@ impl ActionReads<'_> {
     pub(super) fn cancel_paths(&mut self) {
         self.note(ActionNote::CancelPaths, 0, 0);
         #[cfg(not(test))]
-        crate::units::waypoints::cancel_paths(self.host.unit);
+        crate::units::waypoints::cancel_paths(self.owner, self.host.unit);
     }
     pub(super) fn fly_check_path(&mut self) {
         self.note(ActionNote::FlyCheckPath, 0, 0);

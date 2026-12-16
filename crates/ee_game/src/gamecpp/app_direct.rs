@@ -127,7 +127,7 @@ pub(crate) fn path_manager_call(what: i32) {
         5 => PathCall::RequestPendingPaths,
         _ => return,
     };
-    ee_sim::astar::pm::call(call);
+    ee_sim::astar::pm::call(crate::sim_world::cell(), call);
 }
 
 /// `gContinentManager.BuildRegions(map)`.
