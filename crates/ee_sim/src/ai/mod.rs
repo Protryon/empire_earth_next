@@ -78,7 +78,6 @@ pub struct Session {
     pub(crate) shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     traces: trace_line::Traces,
     reflexes: reflex_times::ReflexTimes,
-    inbox: chat::Inbox,
     names: names_db::Tables,
 }
 
@@ -95,13 +94,8 @@ impl Session {
             switches: Default::default(),
             traces: Default::default(),
             reflexes: Default::default(),
-            inbox: Default::default(),
             names: Default::default(),
         }
-    }
-
-    pub(crate) fn clear(&self) {
-        self.inbox.clear();
     }
 }
 

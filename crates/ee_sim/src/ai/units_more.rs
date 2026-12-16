@@ -875,8 +875,8 @@ pub(super) fn unsupported_identity(l: LuaCtx<'_>) -> i32 {
 /// `ai.chat()` -> the next in-game chat line since the last call: `text, player`, or nil
 pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    StateRef::charged(l, me_ptr, COST_CALL);
-    let line = crate::ai::chat::poll(&crate::ai::lua_host::session(l));
+    let state = StateRef::charged(l, me_ptr, COST_CALL);
+    let line = state.change(crate::ai::chat::Poll);
     match line {
         Some((player, text)) => {
             l.push_bytes(&text);

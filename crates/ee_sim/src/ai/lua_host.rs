@@ -1606,14 +1606,15 @@ mod tests {
 
     #[test]
     fn state_and_callbacks_share_only_the_configured_session() {
-        let host = LuaHost::new(config(10));
+        let first = config(10);
+        first.session.configure(crate::ai::Inputs { test_spawn: true, ..Default::default() });
+        let host = LuaHost::new(first);
         let other = LuaHost::new(config(11));
         let owner = host.session();
         assert!(std::sync::Arc::ptr_eq(&owner, &session(host.ctx())));
         assert!(!std::sync::Arc::ptr_eq(&owner, &session(other.ctx())));
-        super::super::chat::push(&owner, 3, b"hello");
-        assert_eq!(super::super::chat::poll(&other.session()), None);
-        assert_eq!(super::super::chat::poll(&session(host.ctx())), Some((3, b"hello".to_vec())));
+        assert!(!other.session().inputs().test_spawn);
+        assert!(session(host.ctx()).inputs().test_spawn);
     }
 
     #[test]
