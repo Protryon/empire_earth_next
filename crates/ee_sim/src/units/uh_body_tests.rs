@@ -105,14 +105,19 @@ impl UhHost for Mock {
         self.created = Some(ground_transform([x + 1., y + 2., 7.]));
         self.record(Trace::CreateAt, 0, 0, unit_type.into(), player.into()) as u64
     }
-    fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64 {
+    fn pg_new_with_point(&mut self, player: u64, _: [i32; 2]) -> u64 {
         self.rust.push("new");
-        let id = self.record(Trace::PlayerId, player, 0, 0, 0) as u32;
-        self.pg_add_point(70, at[0] as f32, at[1] as f32, id);
+        self.record(Trace::PlayerId, player, 0, 0, 0);
+        self.rust.push("add");
+        self.record(Trace::AddPatrolGroup, player, 70, 0, 0);
         70
     }
-    fn pg_add_point(&mut self, _group: u64, _x: f32, _y: f32, _player: u32) {
+    fn pg_goal_point(&mut self, player: u64, goal: u64, _: [i32; 2]) {
+        self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0);
+        self.record(Trace::PlayerId, player, 0, 0, 0);
         self.rust.push("add");
+        let group = self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64;
+        self.record(Trace::AddPatrolGroup, player, group, 0, 0);
     }
     fn pg_dereference(&mut self, _group: u64) {
         self.rust.push("deref");
@@ -120,10 +125,6 @@ impl UhHost for Mock {
     fn plan_wall(&mut self, _start: (f32, f32), _end: (f32, f32), class: u64, player: u64) -> Vec<u64> {
         self.rust.push("plan");
         vec![class, player, class]
-    }
-    fn farm_drop_sites(&mut self, _farm: u64) -> (bool, Vec<u64>) {
-        self.rust.push("sites");
-        (true, vec![12, 8, 12])
     }
     fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
         self.loads.push((kind, container, units.clone(), arg));
@@ -282,7 +283,9 @@ fn drop_sites_use_a_list_of_their_own() {
     );
     let pieces = wall_plan(&mut h, 72, 9, (0., 0.), (1., 1.));
     let mut out = vec![5];
+    let before = h.reads;
     assert!(farm_drop_sites(&mut h, 4, &mut out));
+    assert_eq!(h.reads - before, 1);
     assert_eq!(out, [33, 99, 33]);
     assert_eq!(pieces, [51, 72, 51]);
     assert_eq!(h.rust, ["plan", "sites"]);
@@ -301,6 +304,9 @@ fn the_garrison_rally_load() {
         .answer(Trace::GoalClone, 0, 60, 0, 61);
     assert_eq!(garrison_rally_load(&mut h, 6), 61);
     assert_eq!(h.asked(Trace::CStartAction)[0].3, ACTION_PICKED_UP_LOADABLE_UNITS);
+    let mut h = h.float(Trace::MaxVelocity, 1.);
+    assert_eq!(garrison_rally_load(&mut h, 6), 61);
+    assert_eq!(h.asked(Trace::CStartAction)[1].3, ACTION_PREPARE_TO_MOVE);
 }
 
 #[test]
@@ -412,24 +418,18 @@ impl OrderRecords for &mut Mock {
     fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
         self.record(Trace::TechClass, player, 0, technology, 0) as u64
     }
-    fn patrol_group(&mut self, goal: u64) -> u64 {
-        self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64
-    }
     fn transport_class(&mut self, _: u64) -> u64 {
         0
     }
     fn object_id(&mut self, unit: u64) -> u32 {
         self.record(Trace::ObjectId, 0, unit, 0, 0) as u32
     }
-    fn player_id(&mut self, player: u64) -> u32 {
-        self.record(Trace::PlayerId, player, 0, 0, 0) as u32
-    }
     fn resolve_unit(&mut self, unit: u32) -> u64 {
         self.record(Trace::Complex, unit as u64, 0, 0, 0) as u64
     }
-    fn max_velocity(&mut self, unit: u32) -> f32 {
-        self.record(Trace::MaxVelocity, unit as u64, 0, 0, 0);
-        self.floats.get(&Trace::MaxVelocity).copied().unwrap_or_default()
+    fn farm_sites(&mut self, _farm: u64) -> FarmSites {
+        self.rust.push("sites");
+        FarmSites { handles: vec![12, 8, 12], notes: Default::default() }
     }
     fn placed_building(&mut self, unit: u64) -> Option<u64> {
         (self.record(Trace::HasTileNode, 0, unit, 0, 0) != 0).then_some(unit)
@@ -456,7 +456,11 @@ impl UnitOrders for Mock {
     fn linked_action_changed(&mut self, id: u32) {
         self.record(Trace::ActionChanged, id as u64, 0, 0, 0);
     }
-    fn start_unit_action(&mut self, id: u32, action: i64) {
+    fn start_unit_action(&mut self, id: u32, action: OrderAction) {
+        let action = action.resolve(|| {
+            self.record(Trace::MaxVelocity, id as u64, 0, 0, 0);
+            self.floats.get(&Trace::MaxVelocity).copied().unwrap_or_default()
+        });
         self.record(Trace::CStartAction, id as u64, 0, action, 0);
     }
     fn unit_action_changed(&mut self, id: u32) {
@@ -481,9 +485,6 @@ impl UnitOrders for Mock {
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32> {
         let point = self.record(Trace::TownPatrolPoint, unit.into(), town, 0, 0);
         (point != 0).then_some(point as u32)
-    }
-    fn add_patrol_group(&mut self, player: u64, group: u64) {
-        self.record(Trace::AddPatrolGroup, player, group, 0, 0);
     }
     fn delete_goal(&mut self, goal: u64) {
         self.record(Trace::DeleteGoal, 0, goal, 0, 0);

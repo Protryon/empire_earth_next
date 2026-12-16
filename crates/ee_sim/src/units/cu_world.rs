@@ -8,7 +8,7 @@
 
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
-use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, Query};
 
 /// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
 const CATEGORY_GATE: i64 = 0x19;
@@ -44,38 +44,20 @@ fn bits(v: f32) -> i64 {
 /// `GetConditionTarget()`: the last attacker while it still attacks this unit (in reach with a clear line, or a
 /// ground attack covering it); otherwise it is forgotten. The attacker or 0.
 pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    let s = &mut S { h, unit };
-    let last = s.h.read_record(s.unit, Query::LastAttacker) as u64;
-    if last == 0 {
-        return 0;
-    }
-    let attack = s.h.attack_goal_of(s.unit, last);
-    if attack != 0 {
-        if s.h.attack_target_is_this(s.unit, attack)
-            && s.h.in_reach_of(s.unit, last)
-            && (s.h.read_record(s.unit, Query::Class(ClassField::ShootsHigh)) != 0
-                || (s.h.read_record(s.unit, Query::FiresOverWalls) != 0)
-                || !s.h.line_from_blocked([unit, last]))
+    use super::cu_records::{LastAttack, ShootsOverWalls, Threat};
+    match h.read_record(unit, LastAttack) {
+        Threat::None => return 0,
+        Threat::Ground(last) => return last,
+        Threat::Direct(last)
+            if h.in_reach_of(unit, last)
+                && (h.read_record(unit, ShootsOverWalls) || !h.line_from_blocked([unit, last])) =>
         {
-            return last;
+            return last
         }
-    } else {
-        let ground = s.h.ground_goal_of(s.unit, last);
-        if ground != 0 {
-            let dx = s.h.location_x(s.unit) - s.h.ground_target(ground, false);
-            let dy = s.h.location_y(s.unit) - s.h.ground_target(ground, true);
-            let radius = s.h.read_peer(s.unit, last, FloatField::AreaEffect);
-            if dx * dx + dy * dy <= radius * radius {
-                return last;
-            }
-        }
+        Threat::Direct(_) | Threat::Forget => {}
     }
-    let last = s.h.read_record(s.unit, Query::LastAttacker) as u64;
-    if last != 0 {
-        s.h.dereference(s.unit, last);
-    }
-    s.h.write_record(s.unit, Change::Link(Link::LastAttacker, 0));
-    s.h.read_record(s.unit, Query::LastAttacker) as u64
+    release_links(h, unit, &[LinkSlot::LastAttacker]);
+    h.read_record(unit, Query::LastAttacker) as u64
 }
 
 /// `ReplaceUnit(old, new)`: the old unit in the cargo replaced (references moved, the new one's container this
@@ -701,20 +683,30 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// The squadron queues: 1..3, 1..4 with the paratroopers power.
-fn last_squadron<H: CuHost + ?Sized>(s: &mut S<'_, H>) -> i64 {
-    if s.h.has_paratroopers(s.unit) {
-        4
-    } else {
-        3
+/// Freeze the queue range before the first goal callback.
+#[derive(Clone, Copy)]
+struct SquadronQueues;
+
+impl super::cu_records::RecordQuery for SquadronQueues {
+    type Value = std::ops::RangeInclusive<i64>;
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
+        let extra = super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power);
+        1..=3 + i64::from(extra)
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        let extra = read(super::cu_records::Trace::HasParatroopers, 0, 0) != 0;
+        1..=3 + i64::from(extra)
     }
 }
 
 /// `QueueSquadronGoals(goal, clone)`: the goal (or clones of it) queued on the squadron queues.
 pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, clone: bool) {
     let s = &mut S { h, unit };
-    let last = last_squadron(s);
-    for i in 1..=last {
+    for i in s.h.read_record(s.unit, SquadronQueues) {
         let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal) };
         if s.h.queued_goal(s.unit, i) != 0 {
             s.h.queue_goal(s.unit, (g, i));
@@ -726,8 +718,7 @@ pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64,
 
 /// `SetSquadronGoals(goal, clone)`: the squadron queues' goals replaced by the goal or clones of it.
 pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, clone: bool) {
-    let last = last_squadron(&mut S { h: &mut *h, unit });
-    for i in 1..=last {
+    for i in h.read_record(unit, SquadronQueues) {
         clear_goals(h, unit, i);
         let s = &mut S { h: &mut *h, unit };
         s.h.clear_goal_queue(s.unit, i as usize);
@@ -803,16 +794,14 @@ pub(crate) fn matching_graphic(
 }
 
 pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<usize> {
-    use crate::tech::{
-        area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY},
-        area_records::AreaLinks,
-    };
-    let links = super::rec::with_world_unit_in(owner, unit, |world, _, u| AreaLinks {
-        records: world.shared.areas.clone(),
-        items: UnitEffectList::Affecting.get(&u.complex).items.clone(),
-    })?;
-    matching_graphic(&links, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY), |effect| {
-        links.records.affecting_template(effect)
+    super::rec::with_world_unit_in(owner, unit, |world, _, u| immunity_graphic_in(world, u))?
+}
+
+pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
+    use crate::tech::area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY};
+    UnitEffectList::Affecting.get(&u.complex).items.iter().find_map(|&effect| {
+        let (kind, graphic) = world.shared.areas.affecting_template(effect);
+        (kind == EE_AREA_EFFECT_CALAMITY_IMMUNITY).then(|| crate::ids::AreaGraphicHandle::opt_raw(graphic))
     })
 }
 
@@ -866,13 +855,11 @@ pub fn go_fanatic<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `CanDelete()`: whether the unit may be deleted (a built unit of the citizen tech's types not with one capitol).
-pub fn can_delete<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    let s = &mut S { h, unit };
-    let mut result = s.h.read_record(s.unit, Query::Deletable) != 0;
-    if result && s.h.citizen_tech_has_type(s.unit) {
-        result = !((s.h.read_record(s.unit, Query::Built) != 0) && s.h.read_record(s.unit, Query::Capitols) == 1);
-    }
-    result
+pub fn can_delete(world: &crate::World, unit: u64) -> bool {
+    Query::Deletable.get(world, unit) != 0
+        && !(super::tech_cases::citizen_tech_has_type(world, unit)
+            && Query::Built.get(world, unit) != 0
+            && Query::Capitols.get(world, unit) == 1)
 }
 
 /// `ReleaseHeld(other)`: a unit removed from those this one holds; whether it was held.
@@ -914,13 +901,14 @@ pub fn release_held<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> boo
     true
 }
 
-/// Resolve exactly one live link before running a destructor. The slot may
-/// point to a different unit after the reciprocal reference has been released.
+/// Stop the reverse traversal only when a destructor can reenter gameplay.
+/// A reciprocal release suspends before clearing the holder and rereading
+/// the live slot. A target release resumes at the previous slot.
 pub(super) struct HeldRelease {
     pub(super) owner: crate::ids::UnitId,
-    index: usize,
-    target: u64,
+    before: usize,
     reciprocal: Option<crate::ids::UnitId>,
+    release: FinalRelease,
 }
 
 impl HeldRelease {
@@ -930,52 +918,63 @@ impl HeldRelease {
         before: usize,
         reset: bool,
     ) -> Option<Self> {
-        let held = &world.units().get(owner)?.complex.mHeldUnits;
-        for (index, &link) in held.iter().take(before).enumerate().rev() {
-            let Some((key, target)) = link.and_then(|key| world.units().get(key).map(|unit| (key, unit))) else {
-                continue;
-            };
-            return Some(Self {
-                owner,
-                index,
-                target: target.as_handle(),
-                reciprocal: (target.complex.mHolder == Some(owner)).then_some(key),
-            });
-        }
-        let cx = &mut world.units_mut().get_mut(owner)?.complex;
-        cx.mHeldUnits.clear();
-        if reset {
-            super::cu_life::reset_after_release(cx);
-        }
-        None
+        Self::advance(world, owner, before, None, reset)
     }
 
-    fn clear_holder(&self, world: &mut crate::World) -> u64 {
-        if let Some(held) = self.reciprocal.and_then(|id| world.units_mut().get_mut(id)) {
-            held.complex.mHolder = None;
+    fn advance(
+        world: &mut crate::World,
+        owner: crate::ids::UnitId,
+        mut before: usize,
+        mut reciprocal: Option<crate::ids::UnitId>,
+        reset: bool,
+    ) -> Option<Self> {
+        loop {
+            let target = if let Some(held) = reciprocal.take() {
+                if let Some(held) = world.units_mut().get_mut(held) {
+                    held.complex.mHolder = None;
+                }
+                let link = world.units().get(owner)?.complex.mHeldUnits.get(before).copied().flatten();
+                world.units().handle_of_opt(link)
+            } else {
+                let holder = world.units().get(owner)?;
+                let next =
+                    holder.complex.mHeldUnits.iter().take(before).enumerate().rev().find_map(|(index, &link)| {
+                        let id = link?;
+                        Some((index, id, world.units().get(id)?))
+                    });
+                let Some((index, id, held)) = next else {
+                    let cx = &mut world.units_mut().get_mut(owner)?.complex;
+                    cx.mHeldUnits.clear();
+                    if reset {
+                        super::cu_life::reset_after_release(cx);
+                    }
+                    return None;
+                };
+                before = index;
+                if held.complex.mHolder == Some(owner) {
+                    reciprocal = Some(id);
+                    let handle = holder.as_handle();
+                    if let Some(release) = FinalRelease::take(world, handle) {
+                        return Some(Self { owner, before, reciprocal, release });
+                    }
+                    continue;
+                }
+                held.as_handle()
+            };
+            if let Some(release) = FinalRelease::take(world, target) {
+                return Some(Self { owner, before, reciprocal: None, release });
+            }
         }
-        let link =
-            world.units().get(self.owner).and_then(|owner| owner.complex.mHeldUnits.get(self.index)).copied().flatten();
-        world.units().handle_of_opt(link)
     }
 
     #[cfg(not(test))]
-    pub(super) fn run_in(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reset: bool) {
-        use super::{cu_fwd_view::release_unit_ref_in, step::UnitStep};
-        loop {
-            if self.reciprocal.is_some() {
-                release_unit_ref_in(owner, unit);
-                self.target = UnitStep::for_owner(owner, unit, |step| self.clear_holder(step.world));
-            }
-            if self.target != 0 {
-                release_unit_ref_in(owner, self.target);
-            }
-            let Some(next) =
-                UnitStep::for_owner(owner, unit, |step| Self::next(step.world, self.owner, self.index, reset))
-            else {
-                return;
-            };
-            self = next;
+    pub(super) fn run_in(self, session: &dyn crate::world::game_hooks::GameWorld, unit: u64, reset: bool) {
+        let mut cursor = Some(self);
+        while let Some(Self { owner, before, reciprocal, release }) = cursor {
+            release.finish(session);
+            cursor = super::step::UnitStep::for_owner(session, unit, |step| {
+                Self::advance(step.world, owner, before, reciprocal, reset)
+            });
         }
     }
 }
@@ -1016,11 +1015,12 @@ pub enum BuildQueueStep {
 }
 
 impl crate::units::step::UnitStep<'_> {
-    pub(super) fn build_queue(self, step: BuildQueueStep) -> Option<u64> {
+    pub(super) fn build_queue(&mut self, step: BuildQueueStep) -> Option<u64> {
         let cx = &mut self.world.units_mut().get_mut(self.key?)?.complex;
         match step {
             BuildQueueStep::Start => {}
             BuildQueueStep::ResetProduction => cx.mBuildQueue.clear(),
+            BuildQueueStep::RemoveFront if cx.mCitizenBuildQueue.is_empty() => {}
             BuildQueueStep::RemoveFront => {
                 cx.mCitizenBuildQueue.remove(0);
             }
@@ -1032,10 +1032,36 @@ impl crate::units::step::UnitStep<'_> {
         // Even a missing link still occupies a slot that must be removed.
         Some(self.world.units().handle_of_opt(target))
     }
+
+    fn drain_targets(mut self, mut action: BuildQueueStep) -> Option<FinalRelease> {
+        while let Some(target) = self.build_queue(action) {
+            if let Some(last) = FinalRelease::take(self.world, target) {
+                return Some(last);
+            }
+            action = BuildQueueStep::RemoveFront;
+        }
+        None
+    }
 }
 
-/// Release can reenter gameplay. The front stays linked until release returns,
-/// then its removal and selection of the next live entry share a borrow.
+/// Keep the front linked through its destructor and resume only on the
+/// original builder, even if the address is reused by the callback.
+#[cfg(not(test))]
+fn drain_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, mut action: BuildQueueStep) {
+    let owner = h.world_owner();
+    use super::step::{StepUnit, UnitStep};
+    let mut builder = StepUnit::Handle(unit);
+    while let Some((id, last)) = UnitStep::for_owner(owner, builder, |step| {
+        let id = step.key?;
+        Some((id, step.drain_targets(action)?))
+    }) {
+        builder = StepUnit::Retained(id);
+        last.finish(owner);
+        action = BuildQueueStep::RemoveFront;
+    }
+}
+
+#[cfg(test)]
 fn drain_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, mut step: BuildQueueStep) {
     while let Some(target) = h.build_queue(unit, step) {
         h.citizen_front_dereference(unit, target);

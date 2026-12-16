@@ -135,6 +135,7 @@ impl Host for World {
             id,
             complex_handle: if u.complex { 2 } else { 0 },
             hit_points: u.hp as i32,
+            turns: true,
             tile: (u.x as i32, u.y as i32),
             on_tile: u.x != -10000,
             player: u.player as i32,
@@ -268,6 +269,21 @@ fn kill_takes_only_living_units_and_evaluates_a_dynamic_object() {
     e.mObject = 3;
     execute(&mut w, &e, false);
     assert_eq!(w.calls(), vec!["evaluate 3", "21 10 1"]);
+}
+
+#[test]
+fn face_skips_dead_units_and_selects_the_requested_turn() {
+    let mut e = effect(1);
+    e.mObjectAction = 11;
+    e.mAttributeAmount = 90;
+    for (immediate, step) in [(false, Trace::FaceGoal), (true, Trace::FaceSet)] {
+        let mut w = World::new(2).object(0, &[1, 2]).unit(1, Unit::default()).unit(2, living(1, 0, 0));
+        w.answers.insert(Trace::FaceTest, 1);
+        e.mUsesPercent = immediate;
+        execute(&mut w, &e, false);
+        let yaw = (90. * DEGREE).to_bits();
+        assert_eq!(w.log, ["evaluate 0".to_owned(), format!("{} 2 {yaw}", Trace::FaceTest), format!("{step} 2 {yaw}")]);
+    }
 }
 
 #[test]

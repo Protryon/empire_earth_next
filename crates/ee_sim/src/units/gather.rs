@@ -399,10 +399,10 @@ pub fn create(goal: u64, resource: u64, storage: u64, host: &mut dyn GatherHost)
 /// Both links are retained independently, even if they name the same
 /// unit. Neither retain can re-enter, so initialize the waiting area
 /// before releasing the arena.
-struct NewGather {
-    goal: u64,
-    resource: u64,
-    storage: u64,
+pub(super) struct NewGather {
+    pub(super) goal: u64,
+    pub(super) resource: u64,
+    pub(super) storage: u64,
 }
 impl super::goal_obj::GoalMutation for NewGather {
     type Pending = ();

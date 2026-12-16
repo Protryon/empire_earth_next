@@ -690,6 +690,18 @@ pub fn create_unit_at<H: PlacementHost + ?Sized>(
     base_create_unit_at(h, class, t.m, player, foundation, creator)
 }
 
+fn building_site(unit_type: i64, [x, y]: [i32; 2], project: impl FnOnce([f32; 3]) -> Option<[f32; 3]>) -> [f32; 3] {
+    let center = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
+    if matches!(unit_type, UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD) {
+        return center;
+    }
+    let Some(mut ground) = project(center) else {
+        return [-10000., -10000., 0.];
+    };
+    ground[2] += BUILDING_LIFT;
+    ground
+}
+
 /// `BuildingCreateUnit(x, y, ...)`: a building on a tile's centre (docks and navy yards at water level, off-map
 /// tiles at the -10000 sentinel).
 pub fn create_unit<H: PlacementHost + ?Sized>(
@@ -702,25 +714,20 @@ pub fn create_unit<H: PlacementHost + ?Sized>(
     creator: u64,
 ) -> u64 {
     let mut t = GeTransformation::IDENTITY;
-    let unit_type = h.class_profile(class).unit_type;
-    let cx = x as i32 as f32 + 0.5;
-    let cy = y as i32 as f32 + 0.5;
-    if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
-        t.m[0][3] = cx;
-        t.m[1][3] = cy;
-        t.m[2][3] = 0.0;
-    } else if h.tile_at([x as i32, y as i32]) != 0 {
-        let mut ground = [cx, cy, 0.0f32];
-        // A zero terrain handle selects the current published map at projection.
-        ground = h.project_ground(0, ground);
-        ground[2] += BUILDING_LIFT;
-        t.m[0][3] = ground[0];
-        t.m[1][3] = ground[1];
-        t.m[2][3] = ground[2];
-    } else {
-        t.m[0][3] = -10000.0;
-        t.m[1][3] = -10000.0;
-    }
+    let tile = [x as i32, y as i32];
+    #[cfg(not(test))]
+    let point = h.map_records(|world| {
+        let unit_type = ClassProfile::in_world(world, class).unwrap_or_default().unit_type;
+        building_site(unit_type, tile, |center| {
+            placement_tile(world, tile)?;
+            Some(crate::terrain::ground::project_in(world, 0, center))
+        })
+    });
+    #[cfg(test)]
+    let point = building_site(h.class_profile(class).unit_type, tile, |center| {
+        (h.tile_at(tile) != 0).then(|| h.project_ground(0, center))
+    });
+    [t.m[0][3], t.m[1][3], t.m[2][3]] = point;
     base_create_unit_at(h, class, t.m, player, foundation, creator)
 }
 

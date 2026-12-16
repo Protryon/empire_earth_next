@@ -191,27 +191,26 @@ pub(crate) fn with_outgoing<R>(m: P, run: impl FnOnce(u32, &Outgoing<'_>) -> R) 
     run(class, &Outgoing { header, members })
 }
 
-/// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1), `ExecuteMessage` (2): the
-/// type's body (ee_netmsg bodies.rs) over the record and its list (was EEMessage.cpp's EENetMsgExecute).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Framing {
+    Raw,
+    Selection,
+    Command,
+}
+
+/// Run the message on a private copy of its fields, releasing the record
+/// table before entering the simulation or the fast-selection lock.
 pub fn execute(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     m: P,
-    framing: u8,
+    framing: Framing,
     shared: &ee_sim::world::game_hooks::SharedWorld,
 ) {
     let (kind, slot, fast) =
         RECORDS.with(m, |r| (r.header.message_type, r.header.originating_slot, r.fast_selection_id));
     execute_body(m, |fields, list| {
-        ee_sim::netmsg::bodies::ee_netmsg_execute(
-            &mut super::msg_host::Network { owner, shared },
-            m as u64,
-            kind,
-            slot,
-            fast,
-            fields,
-            list,
-            framing,
-        )
+        let frame = super::msg_host::Frame { message: m as u64, kind, slot, fast, fields, list };
+        super::msg_host::Network { owner, shared }.execute(frame, framing);
     });
 }
 

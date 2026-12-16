@@ -68,6 +68,56 @@ pub enum GraphicKind {
     Marching,
     Single,
 }
+/// Each object member is resolved after the preceding graphic has been delivered.
+#[derive(Clone, Copy)]
+pub enum GraphicPlacement {
+    Tile(i32, i32),
+    Object { object: u32, kind: GraphicKind },
+}
+
+pub(super) enum GraphicTarget {
+    Point(ee_base::math::types::Ge3DPoint),
+    Unit(u64),
+    Between([u64; 2]),
+}
+
+impl GraphicPlacement {
+    pub(super) fn next(
+        self,
+        records: &super::world_views::ScenarioRecords<'_>,
+        index: &mut usize,
+    ) -> Option<GraphicTarget> {
+        use super::world_views::placement_point;
+        match self {
+            Self::Tile(x, y) => {
+                let point = records.geography().tile(x, y).map_or_else(
+                    || placement_point(x, y, 0., 0),
+                    |tile| placement_point(x, y, tile.height(), tile.terrain_type()),
+                );
+                Some(GraphicTarget::Point(point))
+            }
+            Self::Object { object, kind } => {
+                let members = &records.current_lists().object(object as usize).expect("live object").mUnits.items;
+                while let Some(&id) = members.get(*index) {
+                    *index += 1;
+                    let Some((unit, complex)) = records.saved(id).graphic_source() else { continue };
+                    if kind == GraphicKind::Marching || (kind == GraphicKind::Pair && complex) {
+                        // Pair only adjacent live entries. The second member is also the
+                        // first candidate after the callback, even if the list changed.
+                        if let Some(&next) = members.get(*index) {
+                            if let Some((next, _)) = records.saved(next).graphic_source() {
+                                return Some(GraphicTarget::Between([unit, next]));
+                            }
+                        }
+                    }
+                    return Some(GraphicTarget::Unit(unit));
+                }
+                None
+            }
+        }
+    }
+}
+
 impl GraphicKind {
     pub(super) fn from_id(effect_id: i32) -> Self {
         match effect_id {
@@ -412,7 +462,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32)) != 0;
     match ty {
         EE_CALAMITY_TARGET_GLOBAL => {
-            h.try_cast(kind, ImmediateCast::At { tile: [0, 0], target: None, destination: CastTarget::Global });
+            h.cast_immediate(kind, ImmediateCast::At { tile: [0, 0], destination: CastTarget::Global });
         }
         EE_CALAMITY_TARGET_LOCATION => {
             let area = area_state(h, e.mPlaceArea);
@@ -421,30 +471,23 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
                     shuffle(h, &mut tiles);
                     if let Some(&(x, y)) = tiles.first() {
-                        h.try_cast(
+                        h.cast_immediate(
                             kind,
-                            ImmediateCast::At { tile: [x, y], target: None, destination: CastTarget::Location(x, y) },
+                            ImmediateCast::At { tile: [x, y], destination: CastTarget::Location(x, y) },
                         );
                     }
                 }
             } else if !e.mUsesPlaceArea && object_exists(h) && evaluate(h, object) {
-                h.cast_object(kind, object, MemberTarget::Location);
+                h.cast_immediate(kind, ImmediateCast::Object { object, mode: MemberTarget::Location });
             }
         }
         EE_CALAMITY_TARGET_UNIT => {
             if object_exists(h) && !e.mUsesPlaceArea && evaluate(h, object) {
-                h.cast_object(kind, object, MemberTarget::Unit);
+                h.cast_immediate(kind, ImmediateCast::Object { object, mode: MemberTarget::Unit });
             }
             if e.mUsesPlaceArea && area_usable(h, e.mPlaceArea) {
                 let tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
-                let mut seen = std::collections::BTreeSet::new();
-                for (x, y) in tiles {
-                    for unit in h.tile_units(x, y) {
-                        if unit != 0 && !seen.contains(&unit) && h.try_cast(kind, ImmediateCast::Handle(unit)) {
-                            seen.insert(unit);
-                        }
-                    }
-                }
+                h.cast_immediate(kind, ImmediateCast::Area(tiles));
             }
         }
         _ => {}
@@ -465,7 +508,7 @@ fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                 shuffle(h, &mut tiles);
                 if let Some(&(x, y)) = tiles.first() {
                     if h.read(ScenarioRead::MapTileExists(x, y)) != 0 {
-                        h.place_graphic(graphic, (x, y));
+                        h.place_graphic(graphic, GraphicPlacement::Tile(x, y));
                     }
                 }
             }
@@ -473,30 +516,7 @@ fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     } else {
         let object = e.mPlaceObject;
         if h.read(ScenarioRead::ObjectExists(object as i32)) != 0 && evaluate(h, object) {
-            let mut i = 0;
-            while i < count(h, object) {
-                let id = unit_at(h, object, i);
-                if !exists(h, id) {
-                    i += 1;
-                    continue;
-                }
-                let next = if i + 1 < count(h, object) {
-                    let n = unit_at(h, object, i + 1);
-                    exists(h, n).then_some(n)
-                } else {
-                    None
-                };
-                let pair = kind == GraphicKind::Pair && unit(h, id).complex();
-                match next {
-                    Some(n) if pair || kind == GraphicKind::Marching => {
-                        h.graphic_between(graphic, [id as u32, n as u32]);
-                    }
-                    _ => {
-                        h.graphic_on_unit(graphic, id as u32);
-                    }
-                }
-                i += 1;
-            }
+            h.place_graphic(graphic, GraphicPlacement::Object { object, kind });
         }
     }
     h.unload_graphic(graphic);
@@ -549,11 +569,7 @@ fn kill_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) 
     if !evaluate_for_units(h, e.mObject) {
         return;
     }
-    let n = count(h, e.mObject);
-    for i in 0..n {
-        let id = unit_at(h, e.mObject, i);
-        h.kill_living_unit(id as u32, kill);
-    }
+    h.kill_members(e.mObject, kill);
 }
 
 /// Set Units Owner: the object's living units (farms last, the newest first) converted, each to a player picked from
@@ -595,27 +611,7 @@ fn face_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         return; // (the original read through a missing object)
     }
     evaluate(h, e.mObject);
-    let n = count(h, e.mObject);
-    for i in 0..n {
-        let id = unit_at(h, e.mObject, i);
-        let target = unit(h, id);
-        if !target.alive_complex()
-            || (target.has_goal && i64::from(target.command) != EE_SCENARIO_K_ACTION_IDLE)
-            || !target.turns()
-        {
-            continue;
-        }
-        let yaw = e.mAttributeAmount as f32 * DEGREE;
-        let id = id as u32;
-        if !h.needs_turn(id, yaw) {
-            continue;
-        }
-        if e.mUsesPercent {
-            h.turn_now(id, yaw);
-        } else {
-            h.turn_goal(id, yaw);
-        }
-    }
+    h.face_members(e.mObject, e.mAttributeAmount as f32 * DEGREE, e.mUsesPercent);
 }
 
 /// Whether the object selects its units beyond its class and owner (any check or a parent): then it is evaluated.
@@ -636,17 +632,12 @@ fn set_class_name<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     if selects(&f) {
         evaluate(h, e.mObject);
     }
-    let n = count(h, e.mObject);
-    if n > 0 {
-        for i in 0..n {
-            let id = unit_at(h, e.mObject, i);
-            h.rename(super::unit_effects::RenameTarget::LivingUnit(id as u32));
-        }
-    } else {
+    use super::unit_effects::{RenameResult, RenameTarget};
+    if h.rename(RenameTarget::Members(e.mObject)) == RenameResult::EmptySelection {
         let list = players(h, f.mOwner);
         for &p in &list {
             if let Some(class) = h.pick_object_class(e.mObject) {
-                h.rename(super::unit_effects::RenameTarget::Class { slot: p, class });
+                h.rename(RenameTarget::Class { slot: p, class });
             }
         }
     }
@@ -659,14 +650,18 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         return;
     }
     evaluate(h, e.mObject);
-    let n = count(h, e.mObject);
-    for i in 0..n {
+    use super::unit_effects::Stance;
+    match e.mStance {
+        2 | 3 => return h.set_member_stance(e.mObject, Stance::Lock(e.mStance == 2)),
+        5..=10 => return h.set_member_stance(e.mObject, Stance::Behavior((e.mStance - 5) as usize)),
+        _ => {}
+    }
+    for i in 0..count(h, e.mObject) {
         let id = unit_at(h, e.mObject, i);
-        use super::unit_effects::Stance;
+        if !alive_complex(h, id) {
+            continue;
+        }
         match e.mStance {
-            2 | 3 => h.set_unit_stance(id as u32, Stance::Lock(e.mStance == 2)),
-            5..=10 => h.set_unit_stance(id as u32, Stance::Behavior((e.mStance - 5) as usize)),
-            _ if !alive_complex(h, id) => continue,
             0 => {
                 h.explore(id as u32);
             }

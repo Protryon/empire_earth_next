@@ -40,19 +40,6 @@ pub(super) enum UnitTurn {
     Class(Option<super::uck_kinds::ClassUpdate>),
 }
 
-#[cfg(not(test))]
-impl UnitTurn {
-    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let update = match self {
-            Self::Ai => super::ai::game::prepare_update(owner, unit),
-            Self::Class(update) => update,
-        };
-        if let Some(update) = update {
-            super::uck_kinds::game::run_update(owner, update);
-        }
-    }
-}
-
 #[test]
 fn disabled_units_skip_ai_but_still_receive_their_class_update() {
     let mut world = World::new();

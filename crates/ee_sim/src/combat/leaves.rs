@@ -233,13 +233,15 @@ pub fn host_attack_position(
     let mut out = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
     if firing {
         firing_position(h, attacker, target, &mut out);
+    } else if host.query.ctx.is_some() {
+        h.read_records(|world| {
+            let complex = super::reads::stored_complex(world, target)
+                .unwrap_or_else(|| crate::units::rec::complex_handle_in(world, target));
+            lead_position(world, attacker, complex, &mut out);
+        });
     } else {
         let complex = h.complex_unit(target);
-        if host.query.ctx.is_some() {
-            h.read_records(|world| lead_position(world, attacker, complex, &mut out));
-        } else {
-            out = translation(&h.location(complex));
-        }
+        out = translation(&h.location(complex));
     }
     *point = [out.x, out.y, out.z];
 }

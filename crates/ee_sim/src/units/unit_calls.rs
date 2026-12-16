@@ -44,9 +44,7 @@ impl LifecycleUnit {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{
-        cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, cu_small, dop_more, dop_repair, eu_more,
-    };
+    use crate::units::{cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, cu_small, dop_repair, eu_more};
 
     use crate::world::game_hooks::GameWorld;
 
@@ -92,8 +90,9 @@ pub mod game {
         crate::units::sight_host::complex_sight(owner, unit, None, on);
     }
     pub fn repair_pointers(owner: &dyn GameWorld, unit: u64, major: u32, minor: u32) {
-        if is_complex(owner, unit) {
-            dop_repair::game::repair_pointers(owner, unit, major, minor);
+        use crate::units::dop_records::RecordUpdate;
+        if let Some(repair) = dop_repair::BeginRepair((major, minor)).commit_in(owner, unit) {
+            repair.finish(owner);
         }
     }
     pub fn clear(owner: &dyn GameWorld, unit: u64) {
@@ -132,11 +131,5 @@ pub mod game {
         } else {
             eu_more::load_media(&mut eu_more::Game::for_owner(owner), unit, foundation)
         }
-    }
-    pub(crate) fn finish_load(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, major: i32, minor: i32) {
-        if rec::with_unit_in(owner, unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false) {
-            dop_more::game::finish_load_in(owner, unit, (major as u32, minor as u32));
-        }
-        crate::units::step::UnitStep::for_owner(owner, unit, |step| step.finish_load());
     }
 }

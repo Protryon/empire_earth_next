@@ -17,7 +17,8 @@ use std::ffi::CString;
 
 use crate::ai::units_lua::EeAiUnitsSortEntry;
 use crate::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
-use crate::cp::{Change, Selection};
+use crate::cp::Selection;
+use crate::units::player::PlayerMutation;
 
 pub const EV_ATTACKED: i32 = 1;
 pub const EV_DIED: i32 = 2;
@@ -150,7 +151,7 @@ impl Selection for UnitsStateId {
 /// Editing Lua scratch data never grants the caller a mutable World.
 pub(super) struct EditState<F>(pub UnitsStateId, pub F);
 
-impl<F: FnOnce(&mut UnitsState) -> R, R> Change for EditState<F> {
+impl<F: FnOnce(&mut UnitsState) -> R, R> PlayerMutation for EditState<F> {
     type Output = R;
 
     fn apply_in(self, w: &mut crate::World) -> R {
@@ -162,7 +163,7 @@ impl<F: FnOnce(&mut UnitsState) -> R, R> Change for EditState<F> {
 /// The state is restored before any Lua operations or host calls.
 pub(super) struct ScanState<F>(pub UnitsStateId, pub F);
 
-impl<F: FnOnce(&crate::World, &mut UnitsState) -> R, R> Change for ScanState<F> {
+impl<F: FnOnce(&crate::World, &mut UnitsState) -> R, R> PlayerMutation for ScanState<F> {
     type Output = R;
 
     fn apply_in(self, w: &mut crate::World) -> R {
@@ -175,7 +176,7 @@ pub(super) enum RouteChange {
     Take(UnitsStateId, i64),
 }
 
-impl Change for RouteChange {
+impl PlayerMutation for RouteChange {
     type Output = ();
 
     fn apply_in(self, w: &mut crate::World) {
@@ -231,7 +232,7 @@ pub(super) struct UpdateHeld<F> {
     pub select: F,
 }
 
-impl<F: Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>> Change for UpdateHeld<F> {
+impl<F: Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>> PlayerMutation for UpdateHeld<F> {
     type Output = i32;
 
     fn apply_in(self, w: &mut crate::World) -> i32 {
@@ -443,7 +444,7 @@ pub(super) enum BindingInput<'a> {
     Ids(&'a [i32]),
 }
 
-impl Change for BindingEntry<'_> {
+impl PlayerMutation for BindingEntry<'_> {
     type Output = (UnitsStateId, usize);
 
     fn apply_in(self, w: &mut crate::World) -> Self::Output {
@@ -476,7 +477,7 @@ impl Change for BindingEntry<'_> {
 pub(super) struct LoadUnits<'a>(pub super::CpHandle, pub &'a [u8]);
 
 #[cfg(not(test))]
-impl crate::units::player_native::PlayerMutation for LoadUnits<'_> {
+impl crate::units::player::PlayerMutation for LoadUnits<'_> {
     type Output = bool;
     fn apply_in(self, w: &mut crate::World) -> bool {
         let key = self.0.ensure_units(w);

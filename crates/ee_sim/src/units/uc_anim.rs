@@ -536,8 +536,8 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         tick_ms: state.tick_ms,
         interval: state.interval,
     });
+    let mut healed = false;
     if timer.due != 0 && state.hit_points > 0 {
-        let mut healed = false;
         let mut scan = GarrisonScan::new(unit);
         while !scan.finished() {
             let Some((cargo, input)) = h.healing_input(&mut scan) else { break };
@@ -547,11 +547,8 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
                 healed = true;
             }
         }
-        if healed {
-            h.refresh_active_group(unit);
-        }
     }
-    h.edit_unit(unit, UnitEdit::RegenerationTimer(timer.timer));
+    h.finish_regeneration(unit, timer.timer, healed);
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
@@ -560,9 +557,8 @@ pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     let change = trace.regenerate(&state);
     if change.set != 0 {
         h.set_unit_hit_points(unit, change.hit_points);
-        h.refresh_active_group(unit);
     }
-    h.edit_unit(unit, UnitEdit::RegenerationTimer(change.timer));
+    h.finish_regeneration(unit, change.timer, change.set != 0);
 }
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or

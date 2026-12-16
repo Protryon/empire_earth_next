@@ -94,6 +94,19 @@ impl Fixture {
         }
     }
 
+    fn height_pass(&mut self) -> HeightPass<'_> {
+        HeightPass {
+            heights: self.heights.rows(),
+            tiles: self.tiles.rows(),
+            maximum_y: self.state.maximum_y,
+            space: self.state.is_space_map != 0,
+            min_int_elevation: self.state.min_int_elevation,
+            max_int_elevation: self.state.max_int_elevation,
+            tile_unit: self.state.tile_unit,
+            space_terrain: self.state.space_terrain,
+        }
+    }
+
     fn run<R>(&mut self, host: &mut Fake, pass: impl FnOnce(&mut Game, &mut Fake) -> R) -> R {
         let lists = EeRmapGameLists {
             players: &self.players,
@@ -402,7 +415,7 @@ fn applying_heights_clamps_flattens_and_sets_the_tiles() {
     f.heights.set(0, 0, 2.0); // 30 -> clamped to 10, x 2
     f.heights.set(0, 1, 0.49); // -0.2: flattened to 0
     f.heights.set(1, 0, 0.4); // -2 x 2
-    f.run(&mut h, |g, h| assert_eq!(g.apply_heights(h, &mut [0, 0]), None));
+    assert_eq!(f.height_pass().apply_heights(&mut h, &mut [0, 0]), None);
     assert_eq!(h.mesh[h.m(0, 0)], 20.0);
     assert_eq!(h.mesh[h.m(0, 1)], 0.0);
     assert_eq!(h.mesh[h.m(1, 0)], -4.0);
@@ -425,26 +438,40 @@ fn space_paint_observes_only_the_finished_prefix_then_normals_run_once() {
     f.tiles.set(0, 1, TILE_LAND);
     f.heights.set(0, 1, 1.0);
     h.mesh.fill(42.0);
-    f.run(&mut h, |g, h| {
-        let mut next = [0, 0];
-        let mut paints = Vec::new();
-        while let Some((tile, texture)) = g.apply_heights(h, &mut next) {
-            assert_eq!(texture, 17);
-            let [x, y] = tile.map(|v| v as u32);
-            assert_eq!(h.mesh_z(x, y), 0.0);
-            assert_eq!(h.normals, 0);
-            if tile == [0, 0] {
-                assert_eq!(h.mesh_z(0, 1), 42.0);
-                h.mesh_set_z(0, 0, 3.0);
-            }
-            paints.push(tile);
-            assert!(paints.len() <= 8);
+    let mut next = [0, 0];
+    let mut paints = Vec::new();
+    while let Some((tile, texture)) = f.height_pass().apply_heights(&mut h, &mut next) {
+        assert_eq!(texture, 17);
+        let [x, y] = tile.map(|v| v as u32);
+        assert_eq!(h.mesh_z(x, y), 0.0);
+        assert_eq!(h.normals, 0);
+        if tile == [0, 0] {
+            assert_eq!(h.mesh_z(0, 1), 42.0);
+            h.mesh_set_z(0, 0, 3.0);
         }
-        assert_eq!(paints, [[0, 0], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]]);
-        assert_eq!(h.mesh_z(0, 0), 3.0);
-        assert_eq!(h.mesh_z(0, 1), 10.0);
-        assert_eq!((h.normals, h.shorelines), (9, 4));
-    });
+        paints.push(tile);
+        assert!(paints.len() <= 8);
+    }
+    assert_eq!(paints, [[0, 0], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]]);
+    assert_eq!(h.mesh_z(0, 0), 3.0);
+    assert_eq!(h.mesh_z(0, 1), 10.0);
+    assert_eq!((h.normals, h.shorelines), (9, 4));
+}
+
+#[test]
+fn height_pass_resumes_with_current_tiles_and_heights_after_paint() {
+    let mut f = Fixture::new(1);
+    let mut h = Fake::new(1);
+    f.state.maximum_y = 1;
+    f.state.is_space_map = 1;
+    let mut next = [0, 0];
+    assert_eq!(f.height_pass().apply_heights(&mut h, &mut next), Some(([0, 0], 99)));
+    f.tiles.set(0, 1, TILE_CLIFF | TILE_LAND);
+    f.heights.set(0, 1, 0.75);
+    f.tiles.set(1, 0, TILE_CLIFF);
+    assert_eq!(f.height_pass().apply_heights(&mut h, &mut next), Some(([1, 0], 99)));
+    assert_eq!(h.mesh_z(0, 1), 5.0);
+    assert_eq!(h.normals, 0);
 }
 
 #[test]

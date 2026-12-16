@@ -88,12 +88,6 @@ impl QueryHost for World {
     fn unit_player(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
     }
-    fn previous_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
-    fn next_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
     fn attack_target(&mut self) -> u64 {
         0
     }
@@ -264,6 +258,41 @@ fn reachable_world() -> World {
 }
 
 #[test]
+fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mTileSize = 3;
+    class.fields.mUnitType = W_TYPE_ROMAN_LEGIONNAIRE;
+    class.fields.mDomains = 2;
+    class.fields.mMaxVelocity = 1.;
+    class.fields.mHealRange = 5.;
+    world.unit_classes_mut().insert(id, class);
+    let make = |tile: i32, x: f32| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mTileX = tile;
+        unit.rts.mTileY = tile;
+        unit.physical_model.location.m[0][3] = x;
+        unit
+    };
+    let mut unit = make(20, 5.);
+    unit.complex.mIsSpecialAttack = true;
+    let (key, source) = world.units_mut().insert(unit, false);
+    let (_, target) = world.units_mut().insert(make(10, 0.), false);
+    assert!(matches!(Approach::read(&world, source, target), Approach::InRange));
+    world.units_mut().get_mut(key).unwrap().complex.mIsSpecialAttack = false;
+    let Approach::Search(path, range) = Approach::read(&world, source, target) else {
+        panic!("expected a path search")
+    };
+    assert_eq!(range, 2.);
+    assert_eq!(path.from, (20, 20));
+    assert_eq!(path.to, (12, 12));
+    assert_eq!(path.limit, W_PATH_LIMIT);
+}
+
+#[test]
 fn an_attack_off_the_map_or_on_another_continent_leaves_the_tile() {
     let mut w = reachable_world();
     w.tile(TARGET, -10000, 3);
@@ -311,6 +340,7 @@ fn the_path_window_is_the_two_tiles_grown_by_twice_the_sight() {
     assert_eq!(
         path,
         AttackPath {
+            map: 0,
             from: (10, 10),
             to: (20, 14),
             window: EePathWindow { top: 0, left: 0, bottom: 24, right: 24 },
@@ -338,6 +368,7 @@ fn the_sight_sets_the_margin_when_beyond_the_range_and_a_big_target_its_nearest_
     assert_eq!(
         path,
         AttackPath {
+            map: 0,
             from: (10, 10),
             to: (19, 13),
             window: EePathWindow { top: 4, left: 4, bottom: 19, right: 25 },
@@ -375,6 +406,15 @@ const DROP: u64 = 0x500;
 const BLOCKER: u64 = 0x600;
 
 impl ShotHost for World {
+    fn friendly_blocker(&mut self, unit: u64, blocker: u64) -> bool {
+        use crate::combat::query_views::QueryReads;
+        let other = self.unit_player(blocker);
+        let player = self.unit_player(unit);
+        other == player || {
+            let id = self.player_id(other);
+            !self.is_enemy(player, id)
+        }
+    }
     fn apply_hit(&mut self, _: u64, target: u64) {
         self.log.push(Hit(target));
     }
@@ -708,8 +748,8 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     let mut stored = Stored::with_world(&mut fallback, &world);
     assert_eq!(stored.map_size(), 4);
     assert_eq!(crate::combat::reads::impact_region(&world, handle), Some(vec![12, 13]));
-    assert_eq!(stored.tile_units(3, 1), [13, 12]);
-    assert!(stored.tile_units(-1, 1).is_empty());
+    assert_eq!(crate::combat::damage::tile_occupants(&world, 3, 1), [13, 12]);
+    assert!(crate::combat::damage::tile_occupants(&world, -1, 1).is_empty());
     // Disabled capture must not attempt to resolve fixture handles as live victims.
     stored.capture_area(handle, 0, &[12, 13], [3, 1], 1., false);
 }

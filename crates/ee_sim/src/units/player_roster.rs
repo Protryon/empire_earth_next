@@ -351,69 +351,82 @@ impl Action {
     }
 }
 
-/// Resolve each slot at the first edit. Keep that recipient for the rest of
-/// this walk, even if a sight callback installs a replacement player.
-#[derive(Clone, Copy)]
-pub(super) enum Recipient {
-    Slot(usize),
-    Handle(u64),
+/// Resolve the next slot only after callbacks for the previous player have
+/// returned. The recipient stays pinned throughout that player's walk.
+pub(crate) struct RosterWalk {
+    slots: std::ops::Range<usize>,
+    removals: bool,
+    current: Option<(u64, Action)>,
 }
 
-impl Recipient {
-    pub(super) fn resolve(self, world: &World) -> Option<u64> {
-        match self {
-            Self::Slot(index) => crate::app::active::player_at(world, index),
-            Self::Handle(handle) => Some(handle),
+impl RosterWalk {
+    pub(crate) fn additions(players: usize) -> Self {
+        Self { slots: 0..players, removals: false, current: None }
+    }
+
+    pub(crate) fn removals(players: usize) -> Self {
+        Self { removals: true, ..Self::additions(players) }
+    }
+
+    /// An empty slot or a finished list needs no delivery. A sight,
+    /// registration or final-release notification ends the borrowed phase.
+    pub(crate) fn advance(&mut self, world: &mut World) -> bool {
+        loop {
+            let (player, action) = match self.current.take() {
+                Some(current) => current,
+                None => {
+                    let Some(player) = self.slots.find_map(|slot| crate::app::active::player_at(world, slot)) else {
+                        return false;
+                    };
+                    let action = if self.removals {
+                        Action::Next(0)
+                    } else {
+                        Action::Pending(PendingCursor::new(PendingPass::Add { release: true }, false))
+                    };
+                    (player, action)
+                }
+            };
+            let next = action.advance(world, player);
+            if !matches!(next, Action::Done) {
+                self.current = Some((player, next));
+                return true;
+            }
         }
     }
 }
 
 #[cfg(not(test))]
-pub(crate) fn flush_pending(owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) {
-    let cursor = PendingCursor::new(PendingPass::Add { release: true }, false);
-    change_roster(owner, Recipient::Slot(slot), Action::Pending(cursor));
-}
-
-#[cfg(not(test))]
-pub(crate) fn flush_removals(owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) {
-    change_roster(owner, Recipient::Slot(slot), Action::Next(0));
-}
-
-#[cfg(not(test))]
 pub(super) fn pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, cursor: PendingCursor) {
-    change_roster(owner, Recipient::Handle(player), Action::Pending(cursor));
+    change_roster(owner, player, Action::Pending(cursor));
 }
 
 #[cfg(not(test))]
 pub(super) fn add_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64, keep_id: bool) {
-    change_roster(owner, Recipient::Handle(player), Action::Register { unit, keep_id });
+    change_roster(owner, player, Action::Register { unit, keep_id });
 }
 
 #[cfg(not(test))]
 pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    change_roster(owner, Recipient::Handle(player), Action::BeginKills);
+    change_roster(owner, player, Action::BeginKills);
     super::player_units::release_pending_units(owner, player);
 }
 
 #[cfg(not(test))]
 pub fn remove_killed_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    change_roster(owner, Recipient::Handle(player), Action::Next(0));
+    change_roster(owner, player, Action::Next(0));
 }
 
 #[cfg(not(test))]
-fn change_roster(owner: &dyn crate::world::game_hooks::GameWorld, mut recipient: Recipient, mut action: Action) {
-    use super::{player_rest, unit_calls::game};
-    // Sight, kill and release callbacks can each change the same player list.
-    // Reenter the arena with the previous action's handles, never its links.
-    loop {
-        let Some((player, next)) = owner.update(|world| {
-            let player = recipient.resolve(world)?;
-            Some((player, action.advance(world, player)))
-        }) else {
-            return;
-        };
-        recipient = Recipient::Handle(player);
-        action = next;
+fn change_roster(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, action: Action) {
+    let walk = RosterWalk { slots: 0..0, removals: false, current: Some((player, action)) };
+    crate::app::active::drain_roster(owner, walk);
+}
+
+#[cfg(not(test))]
+impl RosterWalk {
+    pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        use super::{player_rest, unit_calls::game};
+        let (player, mut action) = self.current.take().expect("pending roster notification");
         match action {
             Action::SightOn { unit, .. } | Action::PendingSight { unit, .. } => game::sight_here_in(owner, unit, true),
             Action::PendingAdded { unit, .. } => {
@@ -446,8 +459,8 @@ fn change_roster(owner: &dyn crate::world::game_hooks::GameWorld, mut recipient:
             Action::RemovalsDone => {
                 super::group_obj::removals_done(&mut super::group_host::GameGroups::for_owner(owner), player)
             }
-            Action::Done => break,
-            Action::Pending(_)
+            Action::Done
+            | Action::Pending(_)
             | Action::Register { .. }
             | Action::BeginKills
             | Action::Next(_)
@@ -455,12 +468,13 @@ fn change_roster(owner: &dyn crate::world::game_hooks::GameWorld, mut recipient:
                 unreachable!("roster entry must advance before callback")
             }
         }
+        self.current = Some((player, action));
     }
 }
 
 #[cfg(not(test))]
 pub(super) fn invalidate(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    change_roster(owner, Recipient::Handle(0), Action::Invalidate(unit));
+    change_roster(owner, 0, Action::Invalidate(unit));
 }
 
 #[cfg(test)]
@@ -469,18 +483,25 @@ mod tests {
     use Action::*;
 
     #[test]
-    fn pin_the_recipient_only_for_the_current_slot_walk() {
+    fn walk_skips_gaps_and_keeps_the_recipient_until_the_next_slot() {
         let mut world = World::new();
-        let slot = crate::ids::PlayerId::new(2).unwrap();
-        let next = Recipient::Slot(2);
-        assert_eq!(next.resolve(&world), None);
-        world.set_player(slot, Box::default());
-        let original = next.resolve(&world).unwrap();
-        let current = Recipient::Handle(original);
-        world.set_player(slot, Box::default());
-        assert_eq!(current.resolve(&world), Some(original));
-        assert_ne!(next.resolve(&world), Some(original));
-        assert_eq!(Recipient::Handle(0).resolve(&world), Some(0));
+        let install = |world: &mut World, slot| {
+            let mut pl = Box::new(crate::world::Player::new());
+            pl.lists = Some(Box::default());
+            let id = crate::ids::PlayerId::new(slot).unwrap();
+            world.set_player(id, pl);
+            world.player(id).unwrap().as_handle()
+        };
+        let first = install(&mut world, 2);
+        let mut empty = RosterWalk::additions(5);
+        assert!(!empty.advance(&mut world));
+        let mut walk = RosterWalk::removals(5);
+        assert!(walk.advance(&mut world));
+        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==first));
+        let second = install(&mut world, 4);
+        assert!(walk.advance(&mut world));
+        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==second));
+        assert!(!walk.advance(&mut world));
     }
 
     #[test]

@@ -72,14 +72,6 @@ pub(super) fn sight_ready_in(owner: &dyn crate::world::game_hooks::GameWorld, un
     read_records_in(owner, |v| i64::from(v.sight_ready(unit)))
 }
 
-/// Resolve the civilization power and its linked unit set before releasing the world.
-pub(super) fn power_set_in(owner: &dyn crate::world::game_hooks::GameWorld, power: i32, missing: usize) -> u64 {
-    read_records_in(owner, |v| {
-        let index = v.0.tech().civ.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
-        crate::app::unit_sets::set_handle_in(v.0, index)
-    })
-}
-
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
 /// header may point at a staged player, so use the actual slot in mPlayers.
 pub fn world_unit_in(w: &World, id: u32) -> u64 {
@@ -477,9 +469,6 @@ mod game {
         fn pay(&mut self, class: u64, player: u64) {
             host_fwd::pay_class(self.0, player, class);
         }
-        fn add_construction_site(&mut self, unit: u64) {
-            crate::units::player_lists::register_site(self.0, unit);
-        }
         fn space_energy_wall(&mut self, unit: u64) {
             crate::units::uu_body::space_energy_wall(
                 &mut crate::units::uu_body::game::Game::for_owner(self.0),
@@ -487,8 +476,13 @@ mod game {
                 false,
             );
         }
-        fn ensure_paid(&mut self, unit: u64) {
-            UnitStep::for_owner(self.0, unit, |step| step.ensure_paid());
+        fn finish_wall(&mut self, unit: u64, foundation: bool) {
+            UnitStep::for_owner(self.0, unit, |step| {
+                if foundation && View(step.world).is_wall_not_tower(unit) {
+                    crate::units::player_lists::register_site(step.world, unit);
+                }
+                step.ensure_paid();
+            });
         }
         fn top_point(&mut self, model: Self::Model) -> Option<[f32; 3]> {
             let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);

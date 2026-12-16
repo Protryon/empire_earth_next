@@ -484,6 +484,7 @@ pub(super) struct UnitSnapshot {
 }
 
 impl UnitSnapshot {
+    #[cfg(test)]
     pub(super) fn depth(&self) -> i32 {
         i32::from(self.rts.mObjectKind.mValue)
     }

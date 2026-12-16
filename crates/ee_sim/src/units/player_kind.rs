@@ -256,16 +256,6 @@ fn notify_taken(owner: &dyn crate::world::game_hooks::GameWorld, target: Recipie
     }
 }
 
-/// `UnitCompleted(unit)`.
-#[cfg(not(test))]
-pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64) {
-    if let Some(cp) = cp::Cp::controller(owner, p) {
-        cp::unit_completed_in(cp, unit);
-    } else {
-        own_unit_completed(owner, p, unit);
-    }
-}
-
 /// `DamageTaken(attacker, amount, unit)`.
 #[cfg(not(test))]
 pub(super) fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, hit: (u32, i32)) -> Option<u64> {

@@ -109,12 +109,6 @@ impl QueryHost for World {
     fn unit_player(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
     }
-    fn previous_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
-    fn next_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
     fn attack_target(&mut self) -> u64 {
         0
     }
@@ -129,10 +123,6 @@ impl QueryHost for World {
 }
 
 impl WorldHost for World {
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-        self.tiles.get(&(x, y)).cloned().unwrap_or_default()
-    }
-
     fn capture_damage(
         &mut self,
         unit: EeCombatHandle,
@@ -154,6 +144,38 @@ impl WorldHost for World {
     ) {
         self.log.push((Event::Area, unit, target, 0));
         self.victims = victims.to_vec();
+    }
+}
+
+struct TestArea<'a> {
+    world: &'a World,
+    source: u64,
+}
+impl AreaRead for TestArea<'_> {
+    fn occupants(&self, x: i32, y: i32) -> Vec<u64> {
+        self.world.tiles.get(&(x, y)).cloned().unwrap_or_default()
+    }
+    fn parent(&self, unit: u64) -> u64 {
+        unit
+    }
+    fn distance(&self, unit: u64) -> f32 {
+        f32::from_bits(self.world.reads.get(&(Field::DistanceSquared, unit)).copied().unwrap_or(0))
+    }
+    fn targetable(&self, _: u64) -> bool {
+        true
+    }
+    fn same_player(&self, other: u64) -> bool {
+        let player = |u| self.world.handles.get(&(Link::Player, u)).copied().unwrap_or(0);
+        player(self.source) == player(other)
+    }
+}
+impl World {
+    fn immune(&mut self, unit: u64, victim: u64) -> bool {
+        if self.unit_type(unit) != TYPE_VOLCANO_PROJECTILE || victim == 0 {
+            return false;
+        }
+        self.log.push((Event::Immunity, victim, 0, 0));
+        self.effect
     }
 }
 
@@ -194,15 +216,24 @@ impl DamageHost for World {
         }
         DamageSample { input, before: self.hit_points(target), ..Default::default() }
     }
-    fn hit_class(&mut self, unit: u64) -> HitClass {
+    fn begin_hit(&mut self, unit: u64, target: u64) -> Option<HitPlan> {
+        let complex = if target == 0 { 0 } else { self.complex_unit(target) };
+        if self.immune(unit, complex) {
+            return None;
+        }
         self.log.push((Event::Weapon, unit, 0, 0));
-        self.class
+        Some(HitPlan { class: self.class, complex, tile: [self.tile_x(unit), self.tile_y(unit)] })
     }
-    fn volcano_effect(&mut self, victim: u64) -> bool {
-        self.log.push((Event::Immunity, victim, 0, 0));
-        self.effect
+    fn next_splash(
+        &mut self,
+        unit: u64,
+        scan: &mut AreaScan,
+        call: &EeCombatDamageCall,
+    ) -> Option<(u64, Option<DamageSample>)> {
+        let victim = scan.next(&TestArea { world: self, source: unit })?;
+        let sample = (!self.immune(unit, victim)).then(|| self.sample_damage(unit, victim, call));
+        Some((victim, sample))
     }
-
     fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>) {
         let Hit { source, target, amount, .. } = hit;
         self.log.push((Event::Hit, target, source, amount));
@@ -227,9 +258,6 @@ impl DamageHost for World {
                 self.log.push((Event::Food, v, 0, food));
             }
         }
-    }
-    fn occupant_complex(&mut self, unit: u64) -> u64 {
-        unit
     }
     fn capture_hit(&mut self, unit: u64, target: u64) {
         self.log.push((Event::EndHit, unit, target, 0));
@@ -511,4 +539,26 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 149;
     hit.settle_in(&mut world, None, Some(hunt));
     assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 37);
+}
+
+#[test]
+fn splash_reads_a_parts_current_parent_and_ground_distance() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let mut add = |x: f32, y: f32| {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.physical_model.location.m[0][3] = x;
+        u.physical_model.location.m[1][3] = y;
+        world.units_mut().insert(u, false)
+    };
+    let (_, unit) = add(3., 4.);
+    let (key, other) = add(6., 8.);
+    let (part, handle) = add(0., 0.);
+    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(key);
+    let area = AreaMap { world: &world, unit };
+    assert_eq!(area.parent(handle), other);
+    assert_eq!(area.distance(other), 25.);
+    world.units_mut().remove(key);
+    assert_eq!(AreaMap { world: &world, unit }.parent(handle), 0);
 }

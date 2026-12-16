@@ -158,9 +158,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             refs.economy(|e| e.refund(self.world_owner(), node, kind as i32, fraction));
         }
     }
-    fn part_unit_completed(&mut self, part: u64, player: u64) {
-        crate::units::player_kind::unit_completed(self.world_owner(), player, part);
-    }
     fn player_update_selection(&mut self, _part: u64, player: i64) {
         crate::units::selection::update_selection(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
@@ -298,16 +295,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         0
     }
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        let [v, pa, pi, ..] = parameters;
-        crate::units::uck_dispatch::game::ee_units_uck_sound(
-            self.world_owner(),
-            p(class_for(self.world_owner(), unit)),
-            p(unit),
-            p(sound),
-            v,
-            pa,
-            pi,
-        );
+        let params = super::uck_dispatch::SoundClass(None)
+            .live_in(self.world_owner(), unit)
+            .parameters(self.world_owner(), sound);
+        parameters[..3].copy_from_slice(&params);
     }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
@@ -388,17 +379,21 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn sight_on_here(&mut self, unit: u64) {
         sight(self.world_owner(), unit, None, true);
     }
-    fn part_sight_off(&mut self, _unit: u64, part: u64) {
-        sight(self.world_owner(), part, None, false);
-    }
-    fn part_sight_on(&mut self, _unit: u64, part: u64) {
-        sight(self.world_owner(), part, None, true);
-    }
-    fn add_dead_statistic(&mut self, unit: u64) -> i32 {
-        crate::units::player_rest::game::ee_units_dead_unit_statistic(self.world_owner(), unit)
-    }
-    fn unit_dead_statistic(&mut self, _unit: u64, cargo: u64) -> i32 {
-        crate::units::player_rest::game::ee_units_dead_unit_statistic(self.world_owner(), cargo)
+    fn record_death(&mut self, unit: u64, count: super::cu_body::DeathCount) {
+        use super::player_stats::series;
+        use super::player_units::Roster;
+        let dead = count.target(unit);
+        super::step::UnitStep::for_owner(self.world_owner(), dead, |step| {
+            if let Some(index) = count.loss(|q| q.get(step.world, dead)) {
+                series(Roster::OwnerOf(dead), index).raise_in(step.world, 1);
+            }
+            let index = super::player_rest::death_series(step.world, dead);
+            if index != 0 {
+                // Garrison losses are attributed to the building even if the cargo had another owner.
+                let credited = if matches!(count, super::cu_body::DeathCount::Cargo { .. }) { dead } else { unit };
+                series(Roster::OwnerOf(credited), index).lower_in(step.world, 1);
+            }
+        })
     }
     fn dereference(&mut self, _unit: u64, other: u64) {
         release_unit_ref_in(self.world_owner(), other);
@@ -418,16 +413,8 @@ pub(super) struct OwnedLiveUnit<'a> {
 }
 
 impl Relocation for OwnedLiveUnit<'_> {
-    fn off_map(&mut self, origin: &MoveOrigin, leaving: bool) {
-        use crate::units::player_lists::{player_off_map_in, OffMapOp};
-        let unit = self.unit;
-        let change = if leaving {
-            let (x, y) = origin.coords;
-            OffMapOp::Add { unit, x: x as i32, y: y as i32, time: origin.off_map_time }
-        } else {
-            OffMapOp::Remove { unit }
-        };
-        player_off_map_in(self.owner, origin.owner, change);
+    fn release_off_map(&mut self, release: super::cu_records::FinalRelease) {
+        release.finish(self.owner);
     }
     fn refresh_visibility(&mut self, MoveVisibility { draw, sight_origin }: MoveVisibility, (x, y): (i64, i64)) {
         use crate::app::minimap::live::{move_unit, Movement};
@@ -509,18 +496,10 @@ impl OwnedLiveUnit<'_> {
     fn death_sound(&mut self, link: u64, class: u64) {
         use crate::units::audio::{self, Playback};
         let unit = self.unit;
-        let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
-        crate::units::uck_dispatch::game::ee_units_uck_sound(
-            self.owner,
-            p(class),
-            p(unit),
-            p(link),
-            &mut volume,
-            &mut pan,
-            &mut pitch,
-        );
+        let params =
+            super::uck_dispatch::SoundClass(Some(class)).live_in(self.owner, unit).parameters(self.owner, link);
         // Parameter lookup can invoke class behavior, so read the sound again.
-        audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial([volume, pan, pitch]));
+        audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial(params));
     }
 }
 
@@ -528,23 +507,23 @@ impl UnitLife for OwnedLiveUnit<'_> {
     fn begin_death(&mut self) -> bool {
         use crate::units::dm_body;
         let unit = self.unit;
-        let query = super::unit_queries::UnitQueries { unit, class: 0 };
-        let Some((tile, off_map_owner, origin)) = query.inspect_link_for(self.owner, |w, u| {
-            let start = DeathStart::read(w, u?)?;
+        use super::player_lists::{move_off_map, OffMapOp};
+        let Some((tile, removal, origin)) = UnitStep::for_owner(self.owner, unit, |step| {
+            let w = step.world;
+            let start = DeathStart::read(w, rec::unit_in(w, unit)?)?;
             let origin = match (start.off_map_owner, start.sight) {
                 (None, Some((x, y))) => Some((PreparedSight::read(w, unit), [x, y])),
                 _ => None,
             };
-            Some((start.tile, start.off_map_owner, origin))
+            let removal = start.off_map_owner.map(|player| move_off_map(w, player, OffMapOp::Remove { unit }));
+            Some((start.tile, removal, origin))
         }) else {
             return false;
         };
-        if let Some(player) = off_map_owner {
-            crate::units::player_lists::player_off_map_in(
-                self.owner,
-                player,
-                crate::units::player_lists::OffMapOp::Remove { unit },
-            );
+        if let Some(release) = removal {
+            if let Some(release) = release {
+                release.finish(self.owner);
+            }
             // Off-map removal can run a destructor before sight changes.
             sight(self.owner, unit, None, false);
         } else if let Some((prepared, at)) = origin {
@@ -562,10 +541,11 @@ impl UnitLife for OwnedLiveUnit<'_> {
             let owner = crate::world::UnitView::from_world_handle(world, unit)?.player_in(world);
             let id = owner.as_ref().map_or(0, |p| i64::from(p.id() as i32));
             dm_body::get_doppelganger(world, tile, unit, id)?;
-            Some((u.rts.mTileX, u.rts.mTileY, owner.map_or(0, |p| p.handle())))
+            let origin = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
+            dm_body::ShownTile::prepare(world, tile, owner.map_or(0, |p| p.handle()), origin)
         });
-        if let Some((x, y, owner)) = reveal {
-            dm_body::tile_shown(&mut manager, tile, i64::from(x), i64::from(y), owner);
+        if let Some(shown) = reveal {
+            shown.apply(&mut manager);
         }
         true
     }

@@ -95,28 +95,9 @@ pub fn tile_units_standing(
     })
 }
 
-/// `EEGetTilesAroundUnit`.
-pub fn tiles_around(
-    owner: &dyn GameWorld,
-    unit: u64,
-    target: u64,
-    range: i32,
-    corners: i32,
-    virtual_call: bool,
-) -> Vec<Tile> {
-    game!(ffi::tiles_around_in(owner, (unit, target), (range, corners), virtual_call))
-}
-
-/// `EEPickTileNear`.
-pub fn pick_tile_near(
-    owner: &dyn GameWorld,
-    tiles: &[Tile],
-    unit: u64,
-    container: u64,
-    ignore_blocked_line: bool,
-    io: &mut [f32; 3],
-) -> bool {
-    game!(ffi::pick_tile_near_in(owner, tiles, (unit, container), ignore_blocked_line, io))
+/// EEGetTilesAroundUnit followed by EEPickTileNear for boarding.
+pub(crate) fn pick_adjacent(owner: &dyn GameWorld, actors: (u64, u64), io: &mut [f32; 3]) -> bool {
+    game!(ffi::pick_tile_near_in(owner, actors, ffi::Approach::Adjacent, io))
 }
 
 /// `EEGetFootprintTiles` (into an empty list).

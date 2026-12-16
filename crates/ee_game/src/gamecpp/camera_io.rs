@@ -625,9 +625,9 @@ impl CameraHost for CameraIoHost<'_> {
         super::rast::game_viewport_ref().front_clipping_distance
     }
     fn set_clipping(&mut self, front: f32, rear: f32) {
-        let viewport = super::records::at_head_mut(super::rast::game_viewport() as P, 0);
-        ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(viewport, front);
-        ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(viewport, rear);
+        let viewport = super::records::ref_mut(super::rast::game_viewport());
+        viewport.set_front_clipping_distance(front);
+        viewport.set_rear_clipping_distance(rear);
         self.targets.set_projection(*viewport, super::orthographic());
     }
 }

@@ -70,8 +70,8 @@ impl Default for Moves<'_> {
 }
 
 impl Relocation for Moves<'_> {
-    fn off_map(&mut self, _: &MoveOrigin, leaving: bool) {
-        self.log.push(if leaving { "off map" } else { "on map" });
+    fn release_off_map(&mut self, _: super::super::cu_records::FinalRelease) {
+        self.log.push("release");
     }
     fn refresh_visibility(&mut self, _: MoveVisibility, _: (i64, i64)) {
         self.log.push("sight")
@@ -177,7 +177,7 @@ fn leaving_the_map_sorts_in_the_position_edit_but_a_missing_map_cancels_sorting(
             (OFF_MAP, 0),
         );
         assert_eq!(owner.edits, 2); // post-list collision and visibility, then position
-        assert_eq!(h.log, ["off map", "sight", "leave region", "leave tile", "relocate"]);
+        assert_eq!(h.log, ["sight", "leave region", "leave tile", "relocate"]);
         assert_eq!(
             world.borrow().units().first_placed().unwrap().as_handle(),
             if destination.is_some() { unit } else { other }
@@ -188,17 +188,24 @@ fn leaving_the_map_sorts_in_the_position_edit_but_a_missing_map_cancels_sorting(
 #[test]
 fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
     let (world, [unit, other]) = moving_pair([OFF_MAP as i32, 7]);
+    let player = {
+        let mut w = world.borrow_mut();
+        let mut player = Box::new(crate::world::Player::new());
+        // Transfer the unit's only existing reference into the loaded list.
+        player.lists.get_or_insert_with(Default::default).off_map_add(&mut Vec::new(), unit, 3, 4, 5);
+        w.register_unplaced_player(player)
+    };
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut h = Moves::default();
     update_move(
         &mut owner,
         &mut h,
         unit,
-        MoveOrigin { coords: (OFF_MAP, 0), complex: true, ..Default::default() },
+        MoveOrigin { owner: player, coords: (OFF_MAP, 0), complex: true, ..Default::default() },
         (9, 0),
     );
-    assert_eq!(owner.edits, 3); // post-list visibility, position, activation and sort
-    assert_eq!(&h.log[..2], &["on map", "sight"]);
+    assert_eq!(owner.edits, 4); // removal, post-release visibility, position, activation and sort
+    assert_eq!(&h.log[..2], &["release", "sight"]);
     let w = world.borrow();
     assert_eq!(w.units().first_placed().unwrap().as_handle(), other);
     assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate), [1]);

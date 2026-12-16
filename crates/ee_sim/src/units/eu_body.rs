@@ -113,7 +113,7 @@ pub(super) fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), up
 
 /// Each phase releases its world borrow before a callback can reenter movement.
 pub(super) trait Relocation {
-    fn off_map(&mut self, origin: &MoveOrigin, leaving: bool);
+    fn release_off_map(&mut self, release: super::cu_records::FinalRelease);
     fn refresh_visibility(&mut self, visibility: MoveVisibility, to: (i64, i64));
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool;
     /// A leaf edit only. No movement callbacks while the world is borrowed.
@@ -147,9 +147,25 @@ fn update_move(
 ) {
     use super::placement::Change::Resort;
     let visibility = if origin.coords.0 == OFF_MAP || to.0 == OFF_MAP {
-        h.off_map(&origin, to.0 == OFF_MAP);
-        // A list update may release the unit, so refresh the old tile and owner now.
-        owner.records(|world| finish_collision(world, unit, origin.complex))
+        use super::player_lists::{move_off_map, OffMapOp};
+        let change = if to.0 == OFF_MAP {
+            let (x, y) = origin.coords;
+            OffMapOp::Add { unit, x: x as i32, y: y as i32, time: origin.off_map_time }
+        } else {
+            OffMapOp::Remove { unit }
+        };
+        match owner.records(|world| {
+            if let Some(release) = move_off_map(world, origin.owner, change) {
+                return Err(release);
+            }
+            Ok(finish_collision(world, unit, origin.complex))
+        }) {
+            Ok(visibility) => visibility,
+            Err(release) => {
+                h.release_off_map(release);
+                owner.records(|world| finish_collision(world, unit, origin.complex))
+            }
+        }
     } else {
         origin.visibility
     };
@@ -486,7 +502,7 @@ pub(crate) fn area_tile_in(
 }
 
 /// GetNearestFootprintTile compares only edge tiles, keeping the first on ties.
-pub(super) fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32) -> (f32, i64, i64) {
+pub(crate) fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32) -> (f32, i64, i64) {
     let squared = |x, y| {
         let dx = mx.wrapping_sub(x);
         let dy = my.wrapping_sub(y);

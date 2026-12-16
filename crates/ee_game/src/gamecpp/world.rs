@@ -413,7 +413,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     crate::rts::minimap::remove(&session.minimap);
     super::app_direct::path_manager_call(2);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
-    active_clear(owner);
+    reset_active(owner, ee_sim::app::active::ActiveReset::default());
     super::globals::set!(gCollisionDetectionUnit, 2000);
     set_calamity_helper(owner, w, 0);
     super::app_direct_ops::w_delete_influence(w);
@@ -457,11 +457,12 @@ fn repair_loaded_player(
     let computer = ee_sim::cp::player_game::computer_context(owner, player);
     let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
     use ee_sim::units::{player_areas::Areas, player_body::RepairCallback};
-    let mut repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
+    let mut repair = ee_sim::units::player_body::begin_repair(player, version);
     let mut blink = None;
     let mut result = None;
     loop {
         match owner.update(std::panic::Location::caller(), |world| repair.advance(world)) {
+            RepairCallback::Unit(repair) => repair.finish(owner),
             RepairCallback::Relink { unit, group } => ee_sim::units::cu_world::set_patrol_group(
                 &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
                 unit,
@@ -501,7 +502,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     let old = player(w, index);
     ee_sim::units::placement::flush_in(owner);
     let new = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0);
-    ee_sim::units::player_save::player_save(
+    super::player_archive::save_base(
         owner,
         old as u64,
         ee_sim::units::player_save::SaveFile {
@@ -512,7 +513,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
         },
     );
     super::mem_file_rewind(file);
-    ee_sim::units::player_save::player_load(
+    super::player_archive::load_base(
         owner,
         new as u64,
         ee_sim::units::player_save::SaveFile {
@@ -1219,16 +1220,17 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
 }
 
 /// Pending queues, waiting deactivations, and stepped references drain in that order.
-fn active_clear(owner: &crate::sim_world::WorldCell) {
-    ee_sim::app::active::clear_active_units(owner);
+fn reset_active(owner: &crate::sim_world::WorldCell, mut reset: ee_sim::app::active::ActiveReset) {
+    while let Some(last) = owner.update(std::panic::Location::caller(), |world| reset.advance(world)) {
+        last.finish(owner);
+    }
 }
 
 /// EEWorld::RebuildActiveUnits: the active list from the placed units (first parts; units of inactive classes only
 /// when dead), the pending queues dropped.
 pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell) {
     // Releasing the old references can destroy units and reenter the world.
-    active_clear(owner);
-    owner.update(std::panic::Location::caller(), ee_sim::app::active::start_placed);
+    reset_active(owner, ee_sim::app::active::ActiveReset::rebuild());
 }
 
 /// EEWorld::Reset: effects and calamities cleared, a fresh calamity helper, every unit removed, the scenario and
@@ -1289,13 +1291,12 @@ fn depart_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P, id: u32
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
 fn world_notify_loaded(owner: &crate::sim_world::WorldCell, w: P, major: u32, minor: u32) {
     for i in 0..num_players(w) {
-        if player(w, i) != 0 {
-            ee_sim::units::player_rest::finish_units_load(
-                &mut ee_sim::units::player_rest::LoadUnits(owner),
-                player(w, i) as u64,
-                major as i32,
-                minor as i32,
-            );
+        let current = player(w, i);
+        if current != 0 {
+            let mut units = ee_sim::units::player_rest::LoadUnits::new(current as u64, (major, minor));
+            while let Some(foundation) = owner.update(std::panic::Location::caller(), |world| units.advance(world)) {
+                foundation.reload(owner);
+            }
         }
     }
 }

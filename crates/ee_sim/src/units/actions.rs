@@ -294,19 +294,19 @@ impl ActionReads<'_> {
 /// unlisted the actor or reused the ID, so never borrow a replacement's
 /// record. Keep the unlisted unit fallback and its class in this world.
 struct ActionInput<'w> {
-    actor: super::unit_queries::Target<'w>,
+    host: super::unit_queries::Target<'w>,
     record: Option<EeUnitRecord>,
 }
 
 impl<'w> ActionInput<'w> {
     fn new(actor: super::unit_queries::Target<'w>, original_id: u32, handle: u64) -> Self {
         let record = actor.world.update_record(original_id, handle);
-        Self { actor, record }
+        Self { host: actor, record }
     }
 
     fn live(&self) -> Option<(crate::world::UnitView<'w>, crate::world::ClassView<'w>)> {
-        let unit = self.actor.view().filter(|u| u.is_complex())?;
-        let class = unit.class_in(self.actor.world)?;
+        let unit = self.host.view().filter(|u| u.is_complex())?;
+        let class = unit.class_in(self.host.world)?;
         Some((unit, class))
     }
     fn command(&self) -> u32 {
@@ -336,14 +336,14 @@ impl<'w> ActionInput<'w> {
         let loaded = self.record.as_ref().map_or_else(
             || {
                 self.live()
-                    .is_some_and(|(u, _)| self.actor.world.units().handle_of_opt(u.complex_fields().mContainer) != 0)
+                    .is_some_and(|(u, _)| self.host.world.units().handle_of_opt(u.complex_fields().mContainer) != 0)
             },
             |r| r.container != 0,
         );
-        loaded && self.actor.unit().and_then(|u| u.owned_goal_queue(0)).is_some_and(|q| q.len() > 1)
+        loaded && self.host.unit().and_then(|u| u.owned_goal_queue(0)).is_some_and(|q| q.len() > 1)
     }
     fn stats(&self) -> Option<&'w crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
-        if let Some(stats) = self.record.as_ref().and_then(|r| self.actor.world.upgrade(r.stats)) {
+        if let Some(stats) = self.record.as_ref().and_then(|r| self.host.world.upgrade(r.stats)) {
             return Some(&stats.fields);
         }
         let (unit, _) = self.live()?;
@@ -357,7 +357,7 @@ impl<'w> ActionInput<'w> {
     }
     fn goal(&self) -> i32 {
         self.record.as_ref().map_or_else(
-            || self.live().map_or(0, |(u, _)| u.goal_in(self.actor.world).map_or(-1, |g| i32::from(g.0))),
+            || self.live().map_or(0, |(u, _)| u.goal_in(self.host.world).map_or(-1, |g| i32::from(g.0))),
             |r| r.goal_kind,
         )
     }
@@ -379,17 +379,11 @@ impl ActionReads<'_> {
     fn command(&self) -> u32 {
         self.current(|input| input.command())
     }
-    fn category(&self) -> u32 {
-        self.current(|input| input.category())
-    }
     fn domains(&self) -> u8 {
         self.current(|input| input.domains())
     }
     fn goal(&self) -> i32 {
         self.current(|input| input.goal())
-    }
-    fn carrying(&self) -> bool {
-        self.current(|input| input.carrying())
     }
     fn resource_amount(&self) -> i32 {
         self.current(|input| input.resource_amount())
@@ -413,6 +407,9 @@ impl ActionReads<'_> {
 
 #[cfg(test)]
 impl ActionReads<'_> {
+    fn current<R>(&mut self, read: impl FnOnce(&mut Self) -> R) -> R {
+        read(self)
+    }
     fn domains(&mut self) -> u8 {
         self.record.map_or_else(|| self.host.domains(), |r| r.domains)
     }
@@ -493,10 +490,11 @@ fn base(u: &mut ActionReads<'_>) {
             }
         }
         ACTION_WAIT_FOR_RELOAD => {
-            if (u.domains() & MOVEMENT_AIR) == 0
-                && u.category() != CATEGORY_PLANET_SPACESHIP
-                && u.host.outside_attack_animation()
-            {
+            if u.current(|input| {
+                (input.domains() & MOVEMENT_AIR) == 0
+                    && input.category() != CATEGORY_PLANET_SPACESHIP
+                    && input.host.outside_attack_animation()
+            }) {
                 u.set_physics_action(3);
                 if u.host.animation() != 0 {
                     u.animation(0, true);
@@ -582,9 +580,8 @@ fn base(u: &mut ActionReads<'_>) {
             u.find_safe_location();
         }
         ACTION_ADVANCE => {
-            u.set_physics_action(0);
-            u.clear_arrived();
-            if u.carrying() || u.host.swimming() {
+            u.begin_advance();
+            if u.current(|input| input.carrying() || input.host.swimming()) {
                 u.animation(2, false);
             } else {
                 u.animation(0xd, false);
@@ -593,11 +590,15 @@ fn base(u: &mut ActionReads<'_>) {
         ACTION_TURN_TO_UNIT_FACING => {
             if !(u.goal() == GOAL_LOCATION && u.face_yaw()) {
                 u.set_physics_action(5);
-                // (the original's two tests in order: a loaded citizen not walking loaded, a swimmer)
-                if (u.carrying() && u.host.animation() != 2) || u.host.swimming() {
-                    u.animation(2, false);
-                } else if u.host.animation() != 0xd {
-                    u.animation(0xd, false);
+                let animation = u.current(|input| {
+                    if (input.carrying() && input.host.animation() != 2) || input.host.swimming() {
+                        Some(2)
+                    } else {
+                        (input.host.animation() != 0xd).then_some(0xd)
+                    }
+                });
+                if let Some(animation) = animation {
+                    u.animation(animation, false);
                 }
             }
         }
@@ -647,7 +648,7 @@ fn base(u: &mut ActionReads<'_>) {
         ACTION_SPECIAL_LOCATION => {}
         _ => return,
     }
-    if u.goal() != GOAL_NONE && !u.host.world_clearing() {
+    if u.current(|input| input.goal() != GOAL_NONE && !input.host.world_clearing()) {
         u.goal_start_time();
     }
 }
@@ -657,22 +658,37 @@ fn base(u: &mut ActionReads<'_>) {
 /// hold; the path dropped, a ship's or spaceship's water state, the player told, the goals cleared (not a citizen's
 /// queue in a container), no heading, the paths cancelled without a goal.
 fn idle(u: &mut ActionReads<'_>) {
-    u.set_physics_action(3);
-    u.set_next_trigger_time(-1);
-    let state = u.host.animation();
-    let hold = if u.host.swimming() {
-        u.animation(2, false);
-        None
-    } else if u.host.can_idle_armed() && state != 7 && (u.fire_over_walls() || state != 8) {
-        let draw = u.random();
-        if draw < 0.5 || u.fire_over_walls() {
-            u.animation(7, false);
+    u.begin_idle();
+    enum Stance {
+        Swim,
+        Draw,
+        Keep,
+    }
+    let stance = u.current(|input| {
+        let state = input.host.animation();
+        if input.host.swimming() {
+            Stance::Swim
+        } else if input.host.can_idle_armed() && state != 7 && (input.fire_over_walls() || state != 8) {
+            Stance::Draw
         } else {
-            u.animation(8, false);
+            Stance::Keep
         }
-        Some(u.random_animation_time())
-    } else {
-        None
+    });
+    let hold = match stance {
+        Stance::Swim => {
+            u.animation(2, false);
+            None
+        }
+        Stance::Draw => {
+            let draw = u.random();
+            if draw < 0.5 || u.fire_over_walls() {
+                u.animation(7, false);
+            } else {
+                u.animation(8, false);
+            }
+            Some(u.random_animation_time())
+        }
+        Stance::Keep => None,
     };
     u.drop_path_after(hold);
     if u.domains() & MOVEMENT_SEA_OR_SPACE != 0 {
@@ -835,7 +851,7 @@ fn citizen(u: &mut ActionReads<'_>) {
             return;
         }
         ACTION_TASK_SMART_CITIZEN => {
-            if u.goal() != GOAL_NONE && u.host.is_human() {
+            if u.current(|input| input.goal() != GOAL_NONE && input.host.is_human()) {
                 u.goal_step();
             }
             return;
@@ -1529,6 +1545,7 @@ mod tests {
         m.queued_goals = true;
         m.goal_kind = GOAL_PATROL;
         let log = run(ActionSequence::Base, &mut m);
+        assert_eq!(m.random_reads, 0);
         assert!(log.contains(&(ActionNote::SetAnimation, 2, 0)));
         assert!(!ops(&log).contains(&ActionNote::ClearGoals));
         assert!(!ops(&log).contains(&ActionNote::CancelPaths));

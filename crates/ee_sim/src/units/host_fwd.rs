@@ -25,13 +25,6 @@ pub(crate) fn class_fields_in(
     crate::units::rec::ClassRef::Handle(class).resolve(world).map(|c| c.fields)
 }
 
-/// Resolve an active-map tile before copying the unit list for a callback.
-pub(crate) fn active_tile_in(world: &crate::World, tile: u64) -> Option<&crate::world::Tile> {
-    let map = crate::units::rec::MapSource::Active(0).select(world)?;
-    let index = map.array_index_of_handle(tile)?;
-    map.tile_by_array_index(index as usize)
-}
-
 /// Resolve the tool style against the same session as the unit's technology tree.
 pub(crate) fn high_tech_tools(world: &crate::World, unit: u64) -> bool {
     let epoch = crate::world::UnitView::from_world_handle(world, unit)
@@ -48,26 +41,10 @@ pub fn player_class_media(
     unit_type: i32,
     media_op: crate::units::upgrade_media::Request,
 ) {
-    crate::units::upgrade_media::game::player_slot(owner, player, unit_type as u32 as usize, media_op);
+    crate::units::upgrade_media::UpgradeRequest::slot(player, unit_type as u32 as usize, media_op).submit(owner);
 }
 
 use crate::units::upgrade_media::game::unit_class_media;
-
-/// `ee_gamecpp_player_add_event(&player->mEvents, player, x, y, from, kind, text, false)`
-pub(crate) fn add_event(
-    session: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    x: i32,
-    y: i32,
-    from: (i32, i32),
-    kind: i32,
-    text: i32,
-) {
-    crate::units::player_events::player_add_from(session, player, (x, y), from, kind, text);
-}
-
-/// No source location (`AddEvent`'s -10000, -10000)
-pub(crate) const NO_SOURCE: (i32, i32) = (-10000, -10000);
 
 pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -177,15 +154,7 @@ pub(crate) fn emit_unit_effect(
 
 pub(super) use super::uu_cases::linked_tail_in;
 
-/// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)
-const POWER_INSURANCE: i32 = 45;
-const POWER_CAMOUFLAGE: i32 = 49;
-const POWER_PARATROOPERS: i32 = 52;
-
-/// `gCivPowersManager.HasPower(unit's player, id)`
-pub(crate) fn has_power(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, id: i32) -> bool {
-    super::player_civ::power_in(owner, super::player_units::Roster::OwnerOf(unit), id)
-}
+const POWER_CAMOUFLAGE: i32 = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
 
 /// Scan until the next minimap callback. The unit can change during that
 /// callback, so only carry the next effect index across the boundary.
@@ -536,22 +505,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn set_scaled_model(&mut self, unit: u64, model: u64) {
         ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled);
     }
-    fn dereference_sound(&mut self, unit: u64) {
-        UnitStep::for_owner(self.world_owner(), unit, |step| step.release_sound_ref());
-    }
-    fn reference_sound(&mut self, unit: u64) {
-        UnitStep::for_owner(self.world_owner(), unit, |step| step.retain_sound());
-    }
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
         UnitStep::for_owner(self.world_owner(), unit, |step| step.stop_sound(unless_looping));
     }
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        audio::VoiceStart::Frame.play(
-            self.world_owner(),
-            unit,
-            sound as usize,
-            [parameters[0], parameters[1], parameters[2]],
-        );
+        audio::VoiceChange::Frame { handle: sound as usize, params: [parameters[0], parameters[1], parameters[2]] }
+            .apply(self.world_owner(), unit);
     }
     fn detach_affecting_effects(&mut self, unit: u64) {
         let owner = self.world_owner();
@@ -560,14 +519,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             dot.apply(Movement::Show);
             index = next;
         }
-    }
-    fn unit_stats_reset(&mut self, other: u64, series: i64) {
-        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series as i32)
-            .raise(crate::units::cu_body::CuHost::world_owner(self), 1);
-    }
-    fn unit_stats_lower(&mut self, other: u64, series: i32) {
-        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series)
-            .lower(crate::units::cu_body::CuHost::world_owner(self), 1);
     }
     fn take_over_load(&mut self, unit: u64, other: u64) {
         crate::units::uu_body::game::take_over_load(crate::units::cu_body::CuHost::world_owner(self), unit, other);
@@ -659,17 +610,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             },
         )
     }
-    fn ground_target(&mut self, target: u64, vertical: bool) -> f32 {
-        let t = crate::combat::goal_objects::ground_target_point_for(
-            crate::units::cu_body::CuHost::world_owner(self),
-            target,
-        );
-        if vertical {
-            t.y
-        } else {
-            t.x
-        }
-    }
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64)) {
         let (old, new) = replacement;
         goal_calls::goal_call3_in(
@@ -721,13 +661,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         unit_class_media(
             crate::units::cu_body::CuHost::world_owner(self),
             unit,
-            crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
-        );
-    }
-    fn part_load_buttons(&mut self, part: u64) {
-        unit_class_media(
-            crate::units::cu_body::CuHost::world_owner(self),
-            part,
             crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
         );
     }
@@ -815,37 +748,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         )
     }
 
-    fn has_camouflage(&mut self, unit: u64) -> bool {
-        has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_CAMOUFLAGE)
-    }
-    fn camouflage_set(&mut self, _unit: u64) -> u64 {
-        crate::units::uu_cases::power_set_in(crate::units::cu_body::CuHost::world_owner(self), POWER_CAMOUFLAGE, 0)
-    }
-
     fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
         let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), unit);
         super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
-    }
-    fn has_insurance(&mut self, unit: u64) -> bool {
-        has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_INSURANCE)
-    }
-    fn has_paratroopers(&mut self, unit: u64) -> bool {
-        has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_PARATROOPERS)
-    }
-    fn reset_statistics(&mut self, unit: u64, series: i64) {
-        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series as i32)
-            .raise(crate::units::cu_body::CuHost::world_owner(self), 1);
-    }
-    fn lower_statistics(&mut self, unit: u64, series: i32) {
-        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series)
-            .lower(crate::units::cu_body::CuHost::world_owner(self), 1);
-    }
-    fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
-        if let Some(owner) = super::player_units::UnitQuery::Unit(unit)
-            .selected_panel_for(crate::units::cu_body::CuHost::world_owner(self), passenger)
-        {
-            post_424(&owner);
-        }
     }
     fn post_unload_technology(&mut self, unit: u64) {
         UnitMedia::UnloadTechnology.post(crate::units::cu_body::CuHost::world_owner(self), unit);
@@ -853,25 +758,29 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
         UnitMedia::LoadTechnology(technology as i32).post(crate::units::cu_body::CuHost::world_owner(self), unit);
     }
-    fn add_event(&mut self, unit: u64, event: i32) {
-        crate::units::player_events::UnitAlert::Text(event)
-            .post(crate::units::cu_body::CuHost::world_owner(self), unit);
+    fn report_unload_failure(&mut self, unit: u64, transport: bool) {
+        use super::eu_more::{Game, UnitRecords};
+        use super::player_events::{EventBatch, UnitAlert};
+        let owner = CuHost::world_owner(self);
+        let mut records = Game::for_owner(owner);
+        let mut events = None;
+        while let Some(boundary) = records.records(|world| {
+            let batch = events.get_or_insert_with(|| {
+                let failure = super::cu_cargo::UnloadFailure { transport };
+                failure
+                    .resolve(world, unit)
+                    .map_or_else(EventBatch::default, |text| EventBatch::unit(world, unit, UnitAlert::Text(text)))
+            });
+            batch.advance(world)
+        }) {
+            boundary.deliver(owner);
+        }
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
     }
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize) {
         crate::units::goals::pop_delete_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, true);
-    }
-    fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
-        current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackUnit)
-    }
-    fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool {
-        crate::combat::goal_attack::attack_of_for(crate::units::cu_body::CuHost::world_owner(self), attack).target
-            == unit
-    }
-    fn ground_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
-        current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackGround)
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         current_order(crate::units::cu_body::CuHost::world_owner(self), unit, K::kGoalGather)

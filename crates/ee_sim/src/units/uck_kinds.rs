@@ -406,26 +406,35 @@ pub mod game {
 
     /// The tick already selected the update in the last AI phase, or at slot
     /// lookup for disabled units. Gameplay starts after that borrow ends.
-    pub(in crate::units) fn run_update(owner: &dyn crate::world::game_hooks::GameWorld, update: ClassUpdate) {
+    pub(in crate::units) fn run_update(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        update: ClassUpdate,
+    ) -> Option<crate::units::update_steps::Sequence> {
         let unit = update.target.unit;
         let class = update.class;
-        let convert = match update.update {
+        match update.update {
             Update::Sequence(kind) => {
-                update.target.update(owner, class, kind, &update.calamities, update.capture.as_deref())
+                return Some(crate::units::update_steps::Sequence {
+                    kind,
+                    target: update.target,
+                    class,
+                    calamities: update.calamities,
+                    capture: update.capture,
+                });
             }
-            Update::Priest => ucb_release::priest_update(&mut Game::for_owner(owner), class, unit),
-            Update::Bomb => return ucs_shots::bomb_update(&mut Game::for_owner(owner), class, unit),
-            Update::Torpedo => return shots::torpedo_update_for_owner(owner, CaptureScope::default(), class, unit),
-            Update::Missile => return shots::missile_update_for_owner(owner, CaptureScope::default(), class, unit),
-            Update::Projectile => {
-                return shots::projectile_update_for_owner(owner, CaptureScope::default(), class, unit)
+            Update::Priest => {
+                if ucb_release::priest_update(&mut Game::for_owner(owner), class, unit) {
+                    crate::units::ucp_people::game::convert_due(owner, class, unit);
+                }
             }
-            Update::Citizen => return crate::units::ucp_people::game::citizen(owner, class, unit),
-            Update::None => return,
-        };
-        if convert {
-            crate::units::ucp_people::game::convert_due(owner, class, unit);
+            Update::Bomb => ucs_shots::bomb_update(&mut Game::for_owner(owner), class, unit),
+            Update::Torpedo => shots::torpedo_update_for_owner(owner, CaptureScope::default(), class, unit),
+            Update::Missile => shots::missile_update_for_owner(owner, CaptureScope::default(), class, unit),
+            Update::Projectile => shots::projectile_update_for_owner(owner, CaptureScope::default(), class, unit),
+            Update::Citizen => crate::units::ucp_people::game::citizen(owner, class, unit),
+            Update::None => {}
         }
+        None
     }
 
     pub(crate) fn update_effects(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {

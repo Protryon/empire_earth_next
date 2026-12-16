@@ -200,33 +200,45 @@ impl Shot<'_> {
             }
         })
     }
-    pub(super) fn tick_timers(&self, timer: FlightTimer) {
+    /// Rotting, opacity and both flight clocks are record-only work. Return
+    /// a torpedo transform for the model callback after releasing the arena.
+    pub(super) fn finish_motion(&self, timer: FlightTimer) -> Option<[[f32; 4]; 4]> {
         UnitStep::for_owner(self.owner, self.unit, |step| {
             let w = step.world;
+            let id = step.key?;
+            let flight = Flight::read(w, self.unit);
+            #[cfg(not(test))]
+            if flight.command == super::shots::A_UNIT_ROTTING {
+                crate::units::ucp_people::game::rotting_time(w, self.unit);
+            }
+            if let Some(opacity) = timer.fade(flight.command, || {
+                let u = UnitView::from_world_id(w, id).expect("a live unit");
+                if u.is_complex() {
+                    u.location_in(w)[2]
+                } else {
+                    u.tile_in(w).map_or(0., |t| t.height())
+                }
+            }) {
+                crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(w.units_mut(), self.unit);
+            }
             let elapsed = match WorldView::from_world(w).map_or(0, |world| world.tick_ms() as i32) {
                 0 => 1,
                 t => t,
             };
-            let (time, cloak) = timer.changes(Flight::read(w, self.unit), elapsed);
-            let Some(id) = step.key else { return };
-            let Some(unit) = w.units_mut().get_mut(id) else { return };
+            let (time, cloak) = timer.changes(flight, elapsed);
+            let unit = w.units_mut().get_mut(id)?;
             if let Some(time) = time {
                 unit.complex.mFlightTime = time;
             }
             if let Some(cloak) = cloak {
                 unit.complex.mCloaked = cloak as u32;
             }
-        });
-    }
-    pub(super) fn position_z(&self) -> f32 {
-        self.source().inspect_target_for(self.owner, |source| {
-            let w = source.world;
-            let u = source.view().expect("a live unit");
-            if u.is_complex() {
-                u.location_in(w)[2]
-            } else {
-                u.tile_in(w).map_or(0., |t| t.height())
+            if matches!(timer, FlightTimer::Torpedo) && flight.location[2] > 0. {
+                let mut m = UnitView::from_world_id(w, id).map_or([[0.; 4]; 4], |u| u.transform_in(w));
+                m[2][3] = 0.;
+                return Some(m);
             }
+            None
         })
     }
 }
@@ -241,34 +253,35 @@ impl Shot<'_> {
         crate::units::host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);
     }
     pub(super) fn death_sound(&self) {
-        let Some(cue) = self.source().inspect_target_for(self.owner, |source| {
+        let Some((cue, sample)) = self.source().inspect_target_for(self.owner, |source| {
             let w = source.world;
             let sound = stats_in(w, &source.view()?)?.links().mDeathSound.raw() as u64;
-            (sound != 0).then(|| audio::Cue::new(w, sound))
+            (sound != 0).then(|| {
+                (
+                    audio::Cue::new(w, sound),
+                    crate::units::uck_dispatch::SpatialSound::read(w, self.unit, Some(self.class)),
+                )
+            })
         }) else {
             return;
         };
-        let sound = cue.handle;
-        let mut at = [0.; 3];
-        let [volume, pan, pitch] = &mut at;
-        crate::units::uck_dispatch::game::sound_params(
-            self.owner,
-            [self.class, self.unit, sound],
-            &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
-        );
+        let at = sample.parameters(self.owner, cue.handle);
         cue.play(self.owner, Playback::Spatial(at));
     }
     pub(super) fn set_animation(&self, index: i32) {
         cu_body::set_animation(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(index), -1, false);
     }
-    pub(super) fn drop_path(&self) {
+    pub(super) fn drop_path(&self) -> Flight {
         UnitStep::for_owner(self.owner, self.unit, |step| {
-            let Some(u) = step.combat_unit() else { return };
+            let Some(u) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) else {
+                return Flight::default();
+            };
             u.complex.mCollisionResolutionCount = 0.;
             if let Some(list) = u.waypoints.as_deref_mut() {
                 list.clear();
             }
-        });
+            Flight::read(step.world, self.unit)
+        })
     }
     pub(super) fn unload(&self, x: i32, y: i32) {
         crate::units::cu_cargo::unload_cargo_at_tile(
@@ -346,26 +359,7 @@ impl Shot<'_> {
     pub(super) fn refresh_sound(&self) {
         uc_body::refresh_sound(&mut uc_body::game::Game::for_owner(self.owner), self.class, self.unit);
     }
-    pub(super) fn finish_motion(&self) -> u32 {
-        UnitStep::for_owner(self.owner, self.unit, |step| {
-            let world = step.world;
-            let command = Flight::read(world, self.unit).command;
-            if command == super::shots::A_UNIT_ROTTING {
-                crate::units::ucp_people::game::rotting_time(world, self.unit);
-            }
-            command
-        })
-    }
-    pub(super) fn opacity(&self, opacity: f32) {
-        UnitStep::for_owner(self.owner, self.unit, |step| {
-            crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(step.world.units_mut(), step.handle)
-        });
-    }
-    pub(super) fn water_plane(&self) {
-        let mut m = self.source().inspect_target_for(self.owner, |source| {
-            source.view().map_or([[0.; 4]; 4], |u| u.transform_in(source.world))
-        });
-        m[2][3] = 0.;
+    pub(super) fn water_plane(&self, m: [[f32; 4]; 4]) {
         crate::combat::cg_view::cg_set_transformation(
             self.owner,
             self.unit,
@@ -507,6 +501,21 @@ mod tests {
     }
 
     #[test]
+    fn torpedo_finishes_both_timers_before_the_water_plane_callback() {
+        let (world, ids) = build_world(0, false);
+        let owner: &dyn GameWorld = &world;
+        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let m = shot.finish_motion(FlightTimer::Torpedo).unwrap();
+        assert_eq!([m[0][3], m[1][3], m[2][3]], [1., 2., 0.]);
+        let flight = shot.flight();
+        assert_eq!((flight.flight_time, flight.cloak), (14, 6));
+        assert_eq!(flight.location[2], 9.);
+        owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().physical_model.location.m[2][3] = -1.);
+        assert!(shot.finish_motion(FlightTimer::Torpedo).is_none());
+        assert_eq!(shot.flight().flight_time, 13);
+    }
+
+    #[test]
     fn post_fire_uses_the_live_target_and_handles_a_retired_projectile() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
@@ -548,8 +557,8 @@ mod tests {
 
         assert_eq!(shot_a.flight().flight_time, 15);
         assert_eq!(shot_b.flight().flight_time, 35);
-        assert_eq!(shot_a.position_z(), 9.0);
-        assert_eq!(shot_b.position_z(), 29.0);
+        assert_eq!(shot_a.flight().location[2], 9.0);
+        assert_eq!(shot_b.flight().location[2], 29.0);
         assert_eq!(shot_a.source().inspect_target_for(shot_a.owner, |source| shot_a.impact(&source)).splash, 100);
         assert_eq!(shot_b.source().inspect_target_for(shot_b.owner, |source| shot_b.impact(&source)).splash, 120);
         assert!(shot_a.has_cargo());
@@ -571,7 +580,7 @@ mod tests {
         );
 
         // Mutating shot_a must never bleed into world_b (or touch any global fallback world).
-        shot_a.tick_timers(FlightTimer::Missile);
+        assert!(shot_a.finish_motion(FlightTimer::Missile).is_none());
         shot_a.physics_action(4);
         shot_a.begin_rotting();
         shot_a.place_for_death([3.0, 4.0, 5.5], false);
@@ -587,8 +596,8 @@ mod tests {
         assert_eq!(shot_b.flight().flight_time, 35);
         assert_eq!(shot_a.flight().cloak, 6);
         assert_eq!(shot_b.flight().cloak, 7);
-        assert_eq!(shot_a.position_z(), 5.5);
-        assert_eq!(shot_b.position_z(), 29.0);
+        assert_eq!(shot_a.flight().location[2], 5.5);
+        assert_eq!(shot_b.flight().location[2], 29.0);
 
         owner_a.inspect(|w| {
             let u = w.units().get(a.shot_id).unwrap();
@@ -626,7 +635,7 @@ mod tests {
         assert!(nested_scope != CaptureScope::default());
         let nested_a = Shot { owner: owner_a, capture: nested_scope, unit: a.shot_handle, class: a.class_handle };
         let nested_b = Shot { owner: owner_b, capture: nested_scope, unit: b.shot_handle, class: b.class_handle };
-        nested_a.tick_timers(FlightTimer::Projectile);
+        assert!(nested_a.finish_motion(FlightTimer::Projectile).is_none());
         assert_eq!(nested_a.flight().flight_time, 15);
         assert_eq!(nested_b.flight().flight_time, 35);
     }

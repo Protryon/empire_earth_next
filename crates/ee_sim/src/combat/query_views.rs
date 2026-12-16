@@ -9,17 +9,17 @@ use super::world::EeCombatWorldHost;
 // the same method signatures. No operation tags are passed at runtime.
 macro_rules! query_reads {
     (stored { $($key:ident $method:ident ($($arg:ident:$arg_ty:ident),*) -> $ret:ident |$world:ident| $select:expr;)* }
-     direct { $($direct_key:ident $direct:ident ($($d:ident:$dt:ident),*) -> $out:ident;)* }) => {
+     direct { $($(#[$attr:meta])* $direct_key:ident $direct:ident ($($d:ident:$dt:ident),*) -> $out:ident;)* }) => {
         pub trait QueryReads {
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret;)*
-            $(fn $direct(&mut self,$($d:$dt),*)->$out;)*
+            $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out;)*
         }
 
         impl<H:QueryHost> QueryReads for Stored<'_,H> {
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 self.read_records(|$world| $select).unwrap_or_else(||self.host.$method($($arg),*))
             })*
-            $(fn $direct(&mut self,$($d:$dt),*)->$out {
+            $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out {
                 self.host.$direct($($d),*)
             })*
         }
@@ -28,7 +28,7 @@ macro_rules! query_reads {
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 self.query.$method($($arg),*)
             })*
-            $(fn $direct(&mut self,$($d:$dt),*)->$out {
+            $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out {
                 self.query.$direct($($d),*)
             })*
         }
@@ -40,7 +40,7 @@ macro_rules! query_reads {
                 let _=($($arg,)*);
                 Default::default()
             })*
-            $(fn $direct(&mut self,$($d:$dt),*)->$out { live::$direct(self,$($d),*) })*
+            $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out { live::$direct(self,$($d),*) })*
         }
 
         #[cfg(test)]
@@ -52,7 +52,7 @@ macro_rules! query_reads {
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 fixture_value!($ret,self.sample(Field::$key, fixture_object!($($arg),*), fixture_arg!($($arg:$arg_ty),*)))
             })*
-            $(fn $direct(&mut self,$($d:$dt),*)->$out {
+            $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out {
                 fixture_value!($out,self.sample(Field::$direct_key,fixture_object!($($d),*),fixture_arg!($($d:$dt),*)))
             })*
         }
@@ -121,7 +121,6 @@ query_reads! {
         ClassFlags class_flags(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.class_flags as u32);
         Built built(object:u64) -> bool |w| store::unit_of_in(w,object).map(|r|r.built!=0);
         Command command_type(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.command);
-        SearchTimer search_timer(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.target_search_timer);
         Domains domains(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.domains as u32);
         Container has_container(object:u64) -> bool |w| store::unit_of_in(w,object).map(|r|r.container!=0);
         GoalKind goal_kind(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.goal_kind as u32);
@@ -146,7 +145,7 @@ query_reads! {
     }
     direct {
         Model has_model(object:u64) -> bool;
-        Targetable class_targetable(object:u64, include_attacker:bool) -> bool;
+        #[cfg(test)] Targetable class_targetable(object:u64, include_attacker:bool) -> bool;
         FiringHigh firing_high(object:u64) -> bool;
         Passable passable(object:u64) -> bool;
         UnitSet in_unit_set(object:u64, set:i32) -> bool;
@@ -155,9 +154,7 @@ query_reads! {
         CanReachUnit can_reach_unit(object:u64) -> bool;
         AttackReachable attack_reachable(object:u64) -> bool;
         Ignored target_ignored(object:u64) -> bool;
-        LineOfSight line_of_sight(object:u64) -> f32;
-        Seen seen_by_attacker(object:u64) -> bool;
-        DummyHead is_dummy_head(object:u64) -> bool;
+        #[cfg(test)] LineOfSight line_of_sight(object:u64) -> f32;
         SpecialAttack special_attack(object:u64) -> bool;
         HealRange heal_range(object:u64) -> f32;
         ProjectileCategory projectile_category(object:u64) -> u32;
@@ -174,8 +171,8 @@ query_reads! {
         ContactZ contact_z(object:u64) -> f32;
         TileSize tile_size(object:u64) -> i32;
         IgnoredCount ignored_count(object:u64) -> u32;
-        ClassMaxVelocity class_max_velocity(object:u64) -> f32;
-        DistanceSquared distance_squared(object:u64) -> f32;
+        #[cfg(test)] ClassMaxVelocity class_max_velocity(object:u64) -> f32;
+        #[cfg(test)] DistanceSquared distance_squared(object:u64) -> f32;
         HighTechTools high_tech_tools(object:u64) -> bool;
         ResourceType resource_type(object:u64) -> u32;
         InnerSphere inner_sphere(object:u64) -> f32;
@@ -237,11 +234,26 @@ mod tests {
     }
 }
 
+pub(super) fn distance_squared_in(world: &crate::World, unit: u64, other: u64) -> f32 {
+    use crate::world::UnitView;
+    let position = |unit| {
+        let m = UnitView::from_world_handle(world, unit)?.transform_in(world);
+        Some([m[0][3], m[1][3]])
+    };
+    match (position(unit), position(other)) {
+        (Some(from), Some(to)) => crate::units::u12a_small::distance_squared(from, to),
+        _ => 0.,
+    }
+}
+
+pub(super) fn sight_range(w: &crate::World, u: &crate::world::UnitView) -> f32 {
+    super::world_views::stats_in(w, u).map_or(0., |s| s.upgrade().fields.mLineOfSight + u.sight())
+}
+
 #[cfg(not(test))]
 mod live {
     use super::EeCombatQueryHost;
     use crate::combat::cg_query::*;
-    use crate::combat::world_views::stats_in;
     use crate::world::UnitView;
     type Host<'a> = EeCombatQueryHost<'a>;
 
@@ -266,19 +278,6 @@ mod live {
     pub(super) fn has_model(h: &Host<'_>, object: u64) -> bool {
         crate::units::rec::with_unit_in(h.owner, object, |u| {
             u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some()
-        })
-        .unwrap_or(false)
-    }
-
-    pub(super) fn class_targetable(h: &Host<'_>, object: u64, include_attacker: bool) -> bool {
-        let Some(unit) = source(h) else { return false };
-        geometry_for(h.owner, object, |w, v| {
-            let attacker = if include_attacker { unit } else { 0 };
-            Some(crate::combat::leaves::targetable(&crate::units::uh_body::targetable_input(
-                w,
-                attacker,
-                v.class_in(w)?,
-            )))
         })
         .unwrap_or(false)
     }
@@ -335,25 +334,6 @@ mod live {
                 true,
             )
         })
-    }
-
-    pub(super) fn line_of_sight(h: &Host<'_>, object: u64) -> f32 {
-        geometry_for(h.owner, object, |w, u| Some(stats_in(w, u)?.upgrade().fields.mLineOfSight + u.sight()))
-            .unwrap_or_default()
-    }
-
-    pub(super) fn seen_by_attacker(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| {
-            UnitQueries { unit, class: 0 }.inspect_target_for(h.owner, |source| {
-                let w = source.world;
-                let player = source.view().and_then(|v| v.player_in(w)).map_or(0, |p| p.handle());
-                crate::combat::leaves::seen_by_in(w, object, Some(player), true)
-            })
-        })
-    }
-
-    pub(super) fn is_dummy_head(_: &Host<'_>, object: u64) -> bool {
-        object == 0 || crate::units::host_fwd::is_dummy_head(object)
     }
 
     pub(super) fn special_attack(h: &Host<'_>, object: u64) -> bool {
@@ -428,19 +408,6 @@ mod live {
 
     pub(super) fn ignored_count(h: &Host<'_>, object: u64) -> u32 {
         crate::units::rec::with_unit_in(h.owner, object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
-    }
-
-    pub(super) fn class_max_velocity(h: &Host<'_>, object: u64) -> f32 {
-        field(h, object, false, |_, _, c| c.unit_class().fields.mMaxVelocity)
-    }
-
-    pub(super) fn distance_squared(h: &Host<'_>, object: u64) -> f32 {
-        let me = source(h).unwrap_or(0);
-        geometry_for(h.owner, object, |w, other| {
-            let from = UnitView::from_world_handle(w, me)?;
-            Some(crate::units::u12a_small::game::cu_distance_squared(&from.transform_in(w), &other.transform_in(w)))
-        })
-        .unwrap_or_default()
     }
 
     pub(super) fn high_tech_tools(h: &Host<'_>, object: u64) -> bool {

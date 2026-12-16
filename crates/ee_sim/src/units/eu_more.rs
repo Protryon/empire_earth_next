@@ -30,8 +30,6 @@ pub(super) trait Lifecycle: UnitRecords {
     fn removal_media(&mut self, unit: u64, complex: bool) -> bool;
     fn media(&mut self, unit: u64, load: bool, background: bool);
     fn invalidate(&mut self, unit: u64);
-    fn release(&mut self, unit: u64);
-    fn reference(&mut self, unit: u64);
 }
 
 /// RTSUnit::Reset preserves dynamic kind and store membership.
@@ -321,17 +319,6 @@ pub(super) fn regrow_forest(h: &mut OwnedGame<'_>, unit: u64, by: u64) {
         next = h.records(|world| tree.created(world, handle as u64));
     }
 }
-pub(super) fn set_last_attacker(h: &mut impl Lifecycle, unit: u64, attacker: u64) {
-    let last = h.records(|w| w.units().handle_of_opt(rec::unit_in(w, unit).and_then(|u| u.complex.mLastAttacker)));
-    if last == attacker {
-        return;
-    }
-    if last != 0 {
-        h.release(last)
-    }
-    h.records(|w| UnitEdit::LastAttacker(attacker).apply_in(w, unit));
-    h.reference(attacker)
-}
 /// Both kinds start with the RTS constructor's off-map, unlinked defaults.
 /// Publish the allocation before the EE constructors, which look it up again.
 pub(super) fn allocate_unit(#[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld, complex: bool) -> u64 {
@@ -412,7 +399,7 @@ impl UnitRecords for Game {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{cu_fwd_view as fwd, host_fwd};
+    use crate::units::host_fwd;
 
     pub(crate) use super::{Game, OwnedGame};
     impl Lifecycle for OwnedGame<'_> {
@@ -439,12 +426,6 @@ pub mod game {
         }
         fn invalidate(&mut self, unit: u64) {
             crate::units::player_roster::invalidate(self.owner, unit);
-        }
-        fn release(&mut self, unit: u64) {
-            fwd::release_unit_ref_in(self.owner, unit)
-        }
-        fn reference(&mut self, unit: u64) {
-            fwd::add_unit_ref_in(self.owner, unit);
         }
     }
     pub fn new_unit(owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {

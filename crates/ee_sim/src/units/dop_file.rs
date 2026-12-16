@@ -6,23 +6,26 @@ use crate::units::obj_fields::EeUnitsComplexDopFields;
 use crate::units::rec;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
-/// The typed calls of a file the fields make ([`ee_base::fs::FileHandle`]; a byte file in the tests):
-/// `Read`/`Write` of a `long` (an `int32_t` in the file), an `unsigned long` (a `uint32_t`), a `float` and a `bool`
-/// (one byte).
-pub trait DopFile {
-    fn read_i32(&mut self, v: &mut i32) -> i32;
-    fn read_u32(&mut self, v: &mut u32) -> i32;
-    fn read_f32(&mut self, v: &mut f32) -> i32;
-    fn read_u8(&mut self, v: &mut u8) -> i32;
-    fn write_i32(&mut self, v: i32) -> i32;
-    fn write_u32(&mut self, v: u32) -> i32;
-    fn write_f32(&mut self, v: f32) -> i32;
-    fn write_u8(&mut self, v: u8) -> i32;
+use ee_base::fs::field_io::FieldIo;
+
+/// Read the base and optional complex fields under the tile loader's borrow.
+/// The manager still registers the image for repair after a short read.
+pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo, (major, minor): (u32, u32)) {
+    let (status, linked) = super::dm_dop::load(world, image, file);
+    if status != 0 {
+        return;
+    }
+    let Some(mut fields) = linked.complex else {
+        return;
+    };
+    ee_data::value_codecs::transform_io(&mut fields.mTransformation, file, false);
+    read_tail(file, &mut fields, major, minor);
+    RecordEdit::Model(super::dop_records::ModelView::Decoded(fields)).apply(world, image);
 }
 
 /// Read in file order, keeping every partial read. Even a failed model read
 /// replaces the saved media index, as the original initialized its local to zero.
-fn read_tail(file: &mut impl DopFile, r: &mut EeUnitsComplexDopFields, major: i64, minor: i64) -> i32 {
+fn read_tail(file: &mut impl FieldIo, r: &mut EeUnitsComplexDopFields, major: u32, minor: u32) -> i32 {
     let mut model = 0;
     let status = file.read_i32(&mut model);
     r.mModel = GraphicObjectHandle::from_raw(model as usize);
@@ -52,7 +55,7 @@ fn read_tail(file: &mut impl DopFile, r: &mut EeUnitsComplexDopFields, major: i6
     status
 }
 
-fn write_tail(file: &mut impl DopFile, r: &EeUnitsComplexDopFields, media_id: i32) -> i32 {
+fn write_tail(file: &mut impl FieldIo, r: &EeUnitsComplexDopFields, media_id: i32) -> i32 {
     macro_rules! write {
         ($write:expr) => {{
             let result = $write;
@@ -139,50 +142,12 @@ impl RecordUpdate for ObserveUnit {
 
 pub(crate) mod game {
     use super::*;
+    #[cfg(not(test))]
     use crate::units::dop_records::ModelView;
     use crate::units::{dm_body::game::Game, dm_body::ImageSource, dm_dop};
     use crate::world::game_hooks::GameWorld;
-    use ee_base::fs::{FileHandle, FsFile, FsWrite};
-
-    impl DopFile for FileHandle {
-        fn read_i32(&mut self, v: &mut i32) -> i32 {
-            FsFile::read_i32(self, v)
-        }
-        fn read_u32(&mut self, v: &mut u32) -> i32 {
-            FsFile::read_u32(self, v)
-        }
-        fn read_f32(&mut self, v: &mut f32) -> i32 {
-            FsFile::read_f32(self, v)
-        }
-        // (a `bool` is one byte in the file, read and written as the byte: `Read(unsigned char&)`)
-        fn read_u8(&mut self, v: &mut u8) -> i32 {
-            FsFile::read_u8(self, v)
-        }
-        fn write_i32(&mut self, v: i32) -> i32 {
-            FsWrite::write_i32(self, v)
-        }
-        fn write_u32(&mut self, v: u32) -> i32 {
-            FsWrite::write_u32(self, v)
-        }
-        fn write_f32(&mut self, v: f32) -> i32 {
-            FsWrite::write_f32(self, v)
-        }
-        fn write_u8(&mut self, v: u8) -> i32 {
-            FsWrite::write_u8(self, v)
-        }
-    }
-
-    pub(crate) fn load_in(owner: &dyn GameWorld, dop: u64, mut file: FileHandle, (major, minor): (i64, i64)) -> i64 {
-        let (result, linked) = dm_dop::load(&mut Game::for_owner(owner), dop, file.raw() as u64);
-        if result != 0 {
-            return result;
-        }
-        let Some(mut fields) = linked.complex else { return 0 };
-        ee_data::value_codecs::transform_load(&mut fields.mTransformation, &mut file);
-        let status = read_tail(&mut file, &mut fields, major, minor);
-        RecordEdit::Model(ModelView::Decoded(fields)).commit_in(owner, dop);
-        i64::from(status)
-    }
+    #[cfg(not(test))]
+    use ee_base::fs::{field_io::FileFieldIo, FileHandle};
 
     /// The save owns the image fields and graphics library until the tail is written.
     #[cfg(not(test))]
@@ -195,21 +160,33 @@ pub(crate) mod game {
             let image = crate::units::obj_fields::DoppelgangerView::new(world, id)?;
             image.saved_on(tile).then(|| Self(world.save_record(id.to_raw())))
         }
-        pub fn write_in(self, owner: &dyn GameWorld, mut file: FileHandle) -> i64 {
-            let (fields, graphics) = match dm_dop::save(self.0, &mut Game::for_owner(owner), file.raw() as u64) {
+        pub fn write(self, file: FileHandle) -> i32 {
+            if file.is_null() {
+                return ee_base::fs::field_io::FAILED;
+            }
+            let mut file = FileFieldIo(file);
+            let (mut fields, graphics) = match dm_dop::save(self.0, &mut file) {
                 Err(status) => return status,
                 Ok(None) => return 0,
                 Ok(Some(fields)) => fields,
             };
-            ee_data::value_codecs::transform_save(&fields.mTransformation, &mut file);
+            ee_data::value_codecs::transform_io(&mut fields.mTransformation, &mut file, true);
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
-            i64::from(write_tail(&mut file, &fields, media))
+            write_tail(&mut file, &fields, media)
         }
     }
 
     #[cfg(not(test))]
     pub fn initialize_copy_in(owner: &dyn GameWorld, dop: u64, (other, player): (u64, u64)) {
-        if dm_dop::initialize_copy(&mut Game::for_owner(owner), dop, other, player) {
+        use dm_dop::ImageRecord;
+        let mut game = Game::for_owner(owner);
+        let (complex, unit) = (dm_dop::BeginCopy { other, player }).commit_in(owner, dop);
+        game.reference(unit);
+        let linked = dm_dop::CopyLinks(other).commit_in(owner, dop);
+        if linked.complex.is_none() {
+            game.media(linked.unit, true);
+        }
+        if complex {
             RecordEdit::Model(ModelView::Copy(other)).commit_in(owner, dop);
         }
     }

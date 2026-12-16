@@ -198,6 +198,25 @@ pub struct LoadUnit {
     pub no_waypoints: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Replacement {
+    ClearGarrison,
+    SamePlayer,
+    OtherPlayer,
+}
+
+/// Waiting animations already in progress consume no draw.
+pub(super) fn waiting_animation(
+    current: i64,
+    random: &ee_base::random::RandomStream,
+    fires_over_walls: impl FnOnce() -> bool,
+) -> Option<i64> {
+    if matches!(current, 7 | 8) {
+        return None;
+    }
+    Some(if random.generate() >= 0.5 && !fires_over_walls() { 8 } else { 7 })
+}
+
 /// The world calls of the load goals (the FFI adapter; the tests' mock).
 pub trait LoadHost: GoalHost {
     fn loading_action(&mut self, goal: u64, unit: u64) -> Option<LoadingAction>;
@@ -232,8 +251,8 @@ pub trait LoadHost: GoalHost {
     /// current order of the given kind instead of the active one.
     fn contains_passenger(&mut self, container: u64, unit: u64) -> bool;
     fn remove_passenger(&mut self, container: u64, unit: u64, current_kind: Option<u8>);
-    /// the kind of the unit's goal queue `index`'s next goal (-1: none); the unit's `ClearGoals(index)`
-    fn queued_goal_kind(&mut self, unit: u64, index: i64) -> i64;
+    /// Read the players and the optional owner's next garrison order together.
+    fn replacement(&mut self, old: u64, new: u64, check_queue: Option<u64>) -> Replacement;
     fn clear_goals(&mut self, unit: u64, index: i64);
     /// the unit's `mContainer`
     fn holder(&mut self, unit: u64) -> u64;
@@ -242,16 +261,13 @@ pub trait LoadHost: GoalHost {
     /// the container's `GarrisonUnit(unit)`, `LoadCargo(unit, 0, 0)`, `HasCargo(unit)`
     fn garrison_unit(&mut self, container: u64, unit: u64) -> bool;
     fn load_cargo(&mut self, container: u64, unit: u64) -> i64;
-    fn has_cargo(&mut self, container: u64, unit: u64) -> bool;
+    fn carried(&mut self, container: u64, unit: u64, garrison: bool) -> bool;
     /// a sound at the unit (`EESoundObject::Get(id)` with the class's parameters)
     fn play_sound(&mut self, unit: u64, sound: i64);
     /// `EEReplaceUnit(container, its player, gUnitClassTable[class])` when that class exists
     fn replace_class(&mut self, replacement: super::uu_body::Replacement);
-    /// Stop movement and sample the animation before the random draw.
-    fn begin_waiting(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>);
-    fn fires_over_walls(&mut self, unit: u64) -> bool;
-    /// whether the two units' players are one; `mHitPoints`
-    fn same_player(&mut self, unit: u64, other: u64) -> bool;
+    /// Stop movement and choose the next animation before calling the animation handler.
+    fn begin_waiting(&mut self, unit: u64) -> Option<i64>;
     fn hit_points(&mut self, unit: u64) -> i32;
     /// the typed `float` file calls
     fn write_f32(&mut self, value: f32) -> i32;
@@ -433,17 +449,6 @@ fn remaining_load(l: &Load, host: &mut dyn LoadHost) -> i32 {
         return l.cost.wrapping_sub(host.load_unit(l.container.object()).garrison_count);
     }
     l.units.iter().fold(0i32, |s, u| s.wrapping_add(host.load_class(*u).weight))
-}
-
-/// `CanContain`: a garrison takes every unit; a transport carries the unit.
-fn can_contain(l: &Load, unit: u64, host: &mut dyn LoadHost) -> bool {
-    if l.garrison() {
-        return true;
-    }
-    match l.container {
-        Held::Object(c) => host.has_cargo(c, unit),
-        _ => false,
-    }
 }
 
 /// `IsLoadable`: a listed unit within loading distance of the container with a clear line to it.
@@ -681,10 +686,8 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn LoadHost) {
             remove_unit(goal, unit, host);
         }
         ACTION_REACQUIRE_GOAL | ACTION_WAIT_FOR_PASSENGERS | ACTION_WAIT_FOR_TRANSPORT => {
-            let (animation, random) = host.begin_waiting(unit);
-            if animation != 7 && animation != 8 {
-                let eight = random.generate() >= 0.5f32 && !host.fires_over_walls(unit);
-                host.set_animation(unit, if eight { 8 } else { 7 });
+            if let Some(animation) = host.begin_waiting(unit) {
+                host.set_animation(unit, animation);
             }
         }
         _ => {}
@@ -692,8 +695,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn LoadHost) {
 }
 
 /// The base's triggers (`EEUGLoadContainer::EvaluateCondition`).
-fn base_evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn LoadHost) -> bool {
-    let Some(l) = state(host, goal) else { return false };
+fn base_evaluate(l: &Load, unit: u64, event: i64, host: &mut dyn LoadHost) -> bool {
     let c = l.container.object();
     match event {
         TRIGGER_CONTAINER_HAS_LOST_GOAL => !host.contains_passenger(c, unit),
@@ -707,11 +709,11 @@ fn base_evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn LoadHost) -> b
                 u.hit_points <= 0 || u.disabled
             }
         }
-        TRIGGER_CONTAINER_IS_FULL => free_capacity(&l, host) <= 0,
+        TRIGGER_CONTAINER_IS_FULL => free_capacity(l, host) <= 0,
         TRIGGER_CONTAINER_IS_IDLE => host.load_unit(c).hit_points > 0 && host.unit_command(c) == ACTION_IDLE,
-        TRIGGER_EXTRA_LOADABLE_UNITS_BUMPED => remaining_load(&l, host) == 0,
-        TRIGGER_MORE_LOADABLE_UNITS_TO_PICK_UP => free_capacity(&l, host) > 0 && !l.units.is_empty(),
-        TRIGGER_NO_MORE_LOADABLE_UNITS_TO_PICK_UP => free_capacity(&l, host) == 0 || l.units.is_empty(),
+        TRIGGER_EXTRA_LOADABLE_UNITS_BUMPED => remaining_load(l, host) == 0,
+        TRIGGER_MORE_LOADABLE_UNITS_TO_PICK_UP => free_capacity(l, host) > 0 && !l.units.is_empty(),
+        TRIGGER_NO_MORE_LOADABLE_UNITS_TO_PICK_UP => free_capacity(l, host) == 0 || l.units.is_empty(),
         TRIGGER_HAVE_REACHED_RENDEZVOUS_POINT | TRIGGER_HAVE_NOT_REACHED_RENDEZVOUS_POINT => {
             let tile = if unit == c { l.container_tile } else { l.unit_tile };
             let d = distance_squared_to_tile(host.unit_location(unit), tile);
@@ -729,6 +731,9 @@ fn base_evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn LoadHost) -> b
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn LoadHost) -> bool {
     let Some(l) = state(host, goal) else { return false };
     let c = l.container.object();
+    if event == EVENT_CARRIED {
+        return c != 0 && host.carried(c, unit, l.garrison());
+    }
     if l.garrison() {
         match event {
             TRIGGER_CONTAINER_IN_RANGE => {
@@ -740,7 +745,6 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn LoadHost) -> bo
             }
             TRIGGER_GARRISON_COST_MET => return l.cost == host.load_unit(c).garrison_count,
             TRIGGER_GOAL_IS_LOAD_GARRISON | TRIGGER_GOAL_IS_LOAD_CONTAINER => return true,
-            EVENT_CARRIED => return host.load_unit(c).hit_points > 0 && host.hit_points(unit) <= 0,
             TRIGGER_COMPLETED_UNIT_FACING | TRIGGER_UNIT_FACING_NOT_REQUIRED => return true,
             TRIGGER_NO_MORE_WAYPOINTS => return false,
             _ => {}
@@ -755,11 +759,10 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn LoadHost) -> bo
                     && is_loadable(goal, unit, host)
                     && host.can_load(c, unit);
             }
-            EVENT_CARRIED => return c != 0 && host.load_unit(c).hit_points > 0 && can_contain(&l, unit, host),
             _ => {}
         }
     }
-    base_evaluate(goal, unit, event, host)
+    base_evaluate(&l, unit, event, host)
 }
 
 /// `ReplaceUnit`: a replaced container of the same player is followed (the garrison's: unless the unit's next goal
@@ -767,13 +770,18 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn LoadHost) -> bo
 /// unit is swapped (dropped when the new one changed player).
 pub fn replace_unit(goal: u64, old: u64, new: u64, owner: u64, host: &mut dyn LoadHost) {
     let Some(l) = state(host, goal) else { return };
-    let same = host.same_player(old, new);
-    if l.container.object() == old && old != 0 {
+    let container = l.container.object() == old && old != 0;
+    let check_queue = (container && l.garrison() && owner != new).then_some(owner);
+    let same = match host.replacement(old, new, check_queue) {
+        Replacement::ClearGarrison => {
+            host.clear_goals(owner, 1);
+            return;
+        }
+        Replacement::SamePlayer => true,
+        Replacement::OtherPlayer => false,
+    };
+    if container {
         if l.garrison() {
-            if owner != new && host.queued_goal_kind(owner, 1) == i64::from(GOAL_LOAD_GARRISON) {
-                host.clear_goals(owner, 1);
-                return;
-            }
             if same && new != owner {
                 host.dereference(old);
                 set_container(host, goal, GOAL_LOAD_GARRISON, Held::of(new));
@@ -1439,8 +1447,14 @@ mod tests {
                 }
             }
         }
-        fn queued_goal_kind(&mut self, _u: u64, _i: i64) -> i64 {
-            self.queued_kind
+        fn replacement(&mut self, _: u64, _: u64, check_queue: Option<u64>) -> Replacement {
+            if check_queue.is_some() && self.queued_kind == i64::from(GOAL_LOAD_GARRISON) {
+                Replacement::ClearGarrison
+            } else if self.same_player {
+                Replacement::SamePlayer
+            } else {
+                Replacement::OtherPlayer
+            }
         }
         fn clear_goals(&mut self, u: u64, i: i64) {
             self.log.push(format!("clear {u:x} {i}"));
@@ -1459,8 +1473,8 @@ mod tests {
             self.log.push(format!("cargo {c:x} {u:x}"));
             self.cargo_result
         }
-        fn has_cargo(&mut self, _c: u64, u: u64) -> bool {
-            u == U1
+        fn carried(&mut self, c: u64, u: u64, garrison: bool) -> bool {
+            self.load_unit(c).hit_points > 0 && if garrison { self.hit_points(u) <= 0 } else { u == U1 }
         }
         fn play_sound(&mut self, u: u64, s: i64) {
             self.log.push(format!("sound {u:x} {s:#x}"));
@@ -1474,16 +1488,10 @@ mod tests {
         fn replace_class(&mut self, r: crate::units::uu_body::Replacement) {
             self.log.push(format!("replace {:x} {}", r.unit, r.class as i32));
         }
-        fn begin_waiting(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>) {
+        fn begin_waiting(&mut self, unit: u64) -> Option<i64> {
             self.set_physics_action(unit, 3);
             self.log.push("read animation".into());
-            (self.animation, self.random.clone())
-        }
-        fn fires_over_walls(&mut self, _u: u64) -> bool {
-            false
-        }
-        fn same_player(&mut self, _u: u64, _o: u64) -> bool {
-            self.same_player
+            waiting_animation(self.animation, &self.random, || false)
         }
         fn hit_points(&mut self, u: u64) -> i32 {
             self.units.get(&u).map_or(0, |x| x.hit_points)

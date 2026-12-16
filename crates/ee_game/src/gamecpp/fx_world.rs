@@ -19,7 +19,6 @@ use ee_render::gfx::effect_obj::{
 };
 use ee_render::gfx::effect_reads::{ee_gfx_object_layout_set, EeGfxObjectLayout};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
-use ee_render::gfx::ffi::ee_gfx_effect_in_view;
 use ee_render::gfx::ffi_effect::{EeGfxEffectFile, EeGfxStormHost};
 use ee_render::gfx::ffi_manager::{
     ee_gfx_manager_create, ee_gfx_manager_load, ee_gfx_manager_save, ee_gfx_manager_world_set, EeGfxEffectArgs,
@@ -105,7 +104,7 @@ fn regions() -> *mut EeGfxEffectRegions {
 fn in_view(point: *const Ge3DPoint, radius: f32) -> bool {
     let vp = super::rast::game_viewport_ref();
     let pt = *super::records::at_head_mut::<Ge3DPoint>(point as P, 0);
-    ee_gfx_effect_in_view(vp, super::global_objects::with_settings(|p| p.mB5D6), pt, radius)
+    ee_render::gfx::view::effect_in_view(vp, super::global_objects::with_settings(|p| p.mB5D6), pt, radius)
 }
 
 /// `(uint32_t)(unsigned long)gPhysics->mGameTime` from its `(int64_t)` widening.
@@ -221,7 +220,7 @@ fn world() -> EeGfxEffectWorld {
         weapon_point: ee_gamecpp_fx_weapon_point,
         height,
         terrain,
-        raster: super::ro_raster::ee_gamecpp_ro_raster(),
+        raster: super::ro_raster::raster_table(),
         unit_graphic,
         storm: EeGfxStormHost {
             context: std::ptr::null_mut(),

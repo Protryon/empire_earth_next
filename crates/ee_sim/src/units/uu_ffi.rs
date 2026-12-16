@@ -118,11 +118,9 @@ pub fn orient_wall_piece(t: &mut GeTransformation, corner: i32) -> i32 {
 }
 
 /// `EEIsCornerBlocked` (23).
-pub fn is_corner_blocked_in(owner: &dyn GameWorld, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
-    let (r, session) = super::uu_cases::read_records_in(owner, |reader| {
-        (uu::corner_blocked_in(reader, [x1, y1], [x2, y2]), Session::from_world(reader.0))
-    });
-    let n = Note::for_session(23, Some(session));
+pub(crate) fn is_corner_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
+    let r = uu::corner_blocked_in(&mut super::uu_cases::View(world), [x1, y1], [x2, y2]);
+    let n = Note::for_session(23, Some(Session::borrowed(&world.shared.recording)));
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     n.b(r);
     r
@@ -184,21 +182,21 @@ pub(crate) fn ring_corners(
     })
 }
 
-/// `EEGetSortedRingTiles` (6), noted: the tiles.
-pub(crate) fn sorted_ring_tiles(
-    owner: &dyn GameWorld,
-    from: [f32; 3],
-    x: i32,
-    y: i32,
-    size: i32,
-    range: i32,
-    corners: i32,
-) -> Vec<Tile> {
-    let n = note_in(owner, 6);
-    n.p(from).i(x.into()).i(y.into()).i(size.into()).i(range.into()).i(corners.into());
-    let tiles = uu::sorted_ring_tiles(&mut Scoped(owner), from, x, y, size, range, corners);
-    n.t(&tiles);
-    tiles
+/// Two EEGetSortedRingTiles records, emitted inner ring first. Their
+/// combined distance sort starts with the outer ring for equal distances.
+fn firing_tiles(reader: &mut super::uu_cases::View<'_>, from: [f32; 3], target: u64, range: i32) -> Vec<Tile> {
+    let square = super::rec::unit_and_class_in(reader.0, target)
+        .map(|(u, class)| [u.rts.mTileX, u.rts.mTileY, class.map_or(0, |c| c.fields.mTileSize)])
+        .unwrap_or_default();
+    let [x, y, size] = square;
+    let [inner, outer] = [range, range.wrapping_add(1)].map(|radius| {
+        let n = Note::for_session(6, Some(Session::from_world(reader.0)));
+        n.p(from).i(x.into()).i(y.into()).i(size.into()).i(radius.into()).i(0);
+        let tiles = uu::sorted_ring_tiles_in(reader, from, square, radius, 0);
+        n.t(&tiles);
+        tiles
+    });
+    uu::combine_rings(from, inner, outer)
 }
 
 /// Capture the existing prefix and appended occupants under the same borrow.
@@ -614,41 +612,43 @@ pub fn find_place_on_tile_in(
     })
 }
 
-pub(crate) fn tiles_around_in(
-    owner: &dyn GameWorld,
-    (unit, target): (u64, u64),
-    (range, corners): (i32, i32),
-    virtual_call: bool,
-) -> Vec<Tile> {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let world = reader.0;
-        let actor = UnitView::from_world_handle(world, unit).map_or(-2, |u| i64::from(u.id()));
-        let dst = UnitView::from_world_handle(world, target);
-        let destination = dst.as_ref().map_or(-2, |u| i64::from(u.id()));
-        let (x, y) = dst.as_ref().map_or((0, 0), UnitView::tile_xy);
-        let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.mTileSize);
-        let n = Note::for_session(5, Some(Session::from_world(world)));
-        n.i(actor).i(destination).i(range.into()).i(corners.into()).b(virtual_call);
-        let tiles = uu::surrounding(reader, (unit, target), [x as i32, y as i32], size, (range, corners), virtual_call);
-        n.t(&tiles);
-        tiles
-    })
+pub(crate) enum Approach {
+    Adjacent,
+    Firing { origin: [f32; 3], range: i32 },
+}
+
+fn adjacent_tiles(reader: &mut super::uu_cases::View<'_>, actors: (u64, u64)) -> Vec<Tile> {
+    let (unit, target) = actors;
+    let world = reader.0;
+    let actor = UnitView::from_world_handle(world, unit).map_or(-2, |u| i64::from(u.id()));
+    let dst = UnitView::from_world_handle(world, target);
+    let destination = dst.as_ref().map_or(-2, |u| i64::from(u.id()));
+    let (x, y) = dst.as_ref().map_or((0, 0), UnitView::tile_xy);
+    let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.mTileSize);
+    let n = Note::for_session(5, Some(Session::from_world(world)));
+    n.i(actor).i(destination).i(1).i(0).b(false);
+    let tiles = uu::surrounding(reader, actors, [x as i32, y as i32], size, (1, 0), false);
+    n.t(&tiles);
+    tiles
 }
 
 pub(crate) fn pick_tile_near_in(
     owner: &dyn GameWorld,
-    tiles: &[Tile],
     (unit, container): (u64, u64),
-    ignore_blocked_line: bool,
+    approach: Approach,
     io: &mut [f32; 3],
 ) -> bool {
-    let (actors, session) = super::uu_cases::read_records_in(owner, |reader| {
-        ((reader.record(unit), reader.record(container)), Session::from_world(reader.0))
+    let (tiles, actors, session) = super::uu_cases::read_records_in(owner, |reader| {
+        let tiles = match approach {
+            Approach::Adjacent => adjacent_tiles(reader, (unit, container)),
+            Approach::Firing { origin, range } => firing_tiles(reader, origin, container, range),
+        };
+        (tiles, (reader.record(unit), reader.record(container)), Session::from_world(reader.0))
     });
     let n = Note::for_session(7, Some(session));
-    n.t(tiles).i(recorded_id(&actors.0)).i(recorded_id(&actors.1)).b(ignore_blocked_line);
+    n.t(&tiles).i(recorded_id(&actors.0)).i(recorded_id(&actors.1)).b(false);
     let mut p = *io;
-    let found = uu::pick_near(&mut Scoped(owner), tiles, unit, container, actors, ignore_blocked_line, &mut p);
+    let found = uu::pick_near(&mut Scoped(owner), &tiles, unit, container, actors, false, &mut p);
     io[0] = p[0];
     io[1] = p[1];
     n.b(found).p(*io);
@@ -884,13 +884,27 @@ pub fn adjust_dive_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f
 }
 
 pub(crate) fn unit_tiles_in(owner: &dyn GameWorld, unit: u64, margin: f32) -> Vec<Tile> {
+    unit_tiles_matching(owner, unit, margin, None)
+}
+
+/// A filtered walker has no UUTL entry when its class does not match.
+/// Resolve the class and the footprint before handing the note to the writer.
+pub(crate) fn unit_tiles_matching(owner: &dyn GameWorld, unit: u64, margin: f32, domains: Option<u8>) -> Vec<Tile> {
     let mut tiles = Vec::new();
-    let (id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    let Some((id, session)) = super::uu_cases::read_records_in(owner, |reader| {
+        if let Some(domains) = domains {
+            let class = super::rec::unit_and_class_in(reader.0, unit)?.1?;
+            if class.fields.mDomains & domains == 0 {
+                return None;
+            }
+        }
         let session = Session::from_world(reader.0);
         let actor = reader.record(unit);
         uu_world::unit_tiles_from(reader, unit, actor, &mut tiles, margin);
-        (recorded_id(&actor), session)
-    });
+        Some((recorded_id(&actor), session))
+    }) else {
+        return tiles;
+    };
     let n = Note::for_session(53, Some(session));
     n.i(id).f(margin).t(&[]).t(&tiles);
     tiles
@@ -1168,39 +1182,9 @@ pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], 
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
 pub fn compute_sound_in(owner: &dyn GameWorld, volume: f32, at: [f32; 3]) -> [f32; 3] {
     let (camera, assets) = super::uu_cases::read_records_in(owner, |view| {
-        (super::uu_host::sound_camera(view.0, Some(at)), view.0.shared.clone())
+        (super::audio::sound_camera(view.0, Some(at)), view.0.shared.clone())
     });
-    let view = uu_world::sound_view(camera, || uu_world::project_sound(&assets.camera, at));
-    let _n = Note::for_session(82, Some(Session::borrowed(&assets.recording)));
-    uu_world::sound_parameters(&view, volume, at)
-}
-
-/// A Doppler sample is captured from one arena, including the identity sent
-/// to the UUTL stream. Aircraft without their own UUTL entry still compute a
-/// factor with a zero camera if there is no published viewer.
-pub(super) fn doppler_pitch_in(owner: &dyn GameWorld, unit: u64, volume: f32, pitch: &mut f32, noted: bool) {
-    let sample = super::uu_cases::read_records_in(owner, |view| {
-        let world = view.0;
-        let camera = super::uu_host::sound_camera(world, None);
-        if noted && camera.is_none() {
-            return None;
-        }
-        let source = world.units().get_by_handle(unit);
-        let motion = source
-            .and_then(|u| world.units().get(u.unit.mComplexUnit?))
-            .map(|c| (c.complex.mVelocity, c.physical_model.location.m));
-        let (velocity, location) =
-            if noted { motion.expect("a unit's complex unit") } else { motion.unwrap_or_default() };
-        let id = source.map_or(-2, |u| i64::from(u.rts.mUnitID));
-        Some((camera.unwrap_or_default(), velocity, location, id, noted.then(|| Session::from_world(world))))
-    });
-    let Some((camera, velocity, location, id, session)) = sample else { return };
-    let n = Note::for_session(83, session);
-    n.i(id).f(volume).f(*pitch);
-    if let Some(p) = uu_world::doppler_pitch(volume, velocity, &GeTransformation { m: location }, camera) {
-        *pitch = p;
-    }
-    n.f(*pitch);
+    super::audio::project_audio(&assets, camera, volume, at)
 }
 
 /// `EEEditorCanPlace` (72).

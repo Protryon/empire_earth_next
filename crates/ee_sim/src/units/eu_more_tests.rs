@@ -12,8 +12,6 @@ enum Event {
     Media(bool, bool),
     Deactivate,
     Invalidate,
-    Release(u64),
-    Reference(u64),
 }
 use Event::*;
 
@@ -73,12 +71,6 @@ impl Lifecycle for Fixture {
             self.log.push(Deactivate)
         }
         self.log.push(Invalidate)
-    }
-    fn release(&mut self, u: u64) {
-        self.log.push(Release(u))
-    }
-    fn reference(&mut self, u: u64) {
-        self.log.push(Reference(u))
     }
 }
 #[test]
@@ -158,19 +150,6 @@ fn the_inits() {
     assert_eq!(h.unit(u).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
     assert_eq!(h.world.units().holders(id), Some(2));
     assert_eq!(h.unit(u).unit.mComplexUnit, Some(id));
-}
-
-#[test]
-fn the_last_attacker_moves_its_reference() {
-    let mut h = Fixture::new();
-    let (_, u) = h.add();
-    let (_, a) = h.add();
-    let (id, b) = h.add();
-    set_last_attacker(&mut h, u, a);
-    set_last_attacker(&mut h, u, a);
-    set_last_attacker(&mut h, u, b);
-    assert_eq!(h.log, [Reference(a), Release(a), Reference(b)]);
-    assert_eq!(h.unit(u).complex.mLastAttacker, Some(id));
 }
 
 #[test]

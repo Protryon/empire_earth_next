@@ -22,7 +22,7 @@ pub fn push_ui_render_object() {
 
 /// `EEPostGraphicsAll()`: the game's render objects posted, the UI's last.
 pub fn post_graphics_all() {
-    crate::gamecpp::render_object::ee_gamecpp_ro_post_render_objects(true);
+    crate::gamecpp::render_object::post_render_objects(true);
 }
 
 /// `gGraphics->PostFadeIn(value)`.
@@ -65,5 +65,5 @@ pub fn release_scene() {
 
 /// `EEGraphics::PostMessage50AAndWait` on gGraphics.
 pub fn wait_50a() {
-    crate::gamecpp::render_to::ee_gamecpp_gfx_post_50a_and_wait(get!(gGraphics));
+    crate::gamecpp::render_to::post_queue_barrier_and_wait(get!(gGraphics));
 }

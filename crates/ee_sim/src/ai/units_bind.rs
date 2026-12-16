@@ -10,7 +10,8 @@
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::cp::{Change, Selection};
+use crate::cp::player_game::Cp;
+use crate::cp::Selection;
 use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -80,32 +81,19 @@ fn trace(me: CpHandle, event: &CStr, text: &str) {
     super::trace_line::trace_out(me, Some("next"), event.to_bytes(), text.as_bytes());
 }
 
-/// Borrowed handle to a player's live `UnitsState` inside a Lua binding.
-/// Zero-cost, `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp`.
-#[derive(Clone, Copy)]
-struct StateRef<K = UnitsStateId> {
-    key: K,
-    pub(super) owner: &'static dyn crate::world::game_hooks::GameWorld,
-}
+/// Both contexts are Copy with no destructor across a Lua longjmp.
+type StateRef = Cp<'static, UnitsStateId>;
 
-impl<K> StateRef<K> {
-    fn change<C: Change>(&self, change: C) -> C::Output {
-        self.owner.update(|world| change.apply_in(world))
-    }
-}
-
-impl StateRef<CpHandle> {
+impl StateRef {
     /// Resolve the Lua upvalue once. Further changes target this exact
     /// state generation, even if a callback later replaces the player.
     fn enter(l: LuaCtx<'_>, player: CpHandle, input: BindingInput<'_>) -> (StateRef, usize) {
         let owner = crate::ai::lua_host::binding_owner(l);
-        let seat = Self { key: player, owner };
-        let (key, n) = seat.change(BindingEntry { player: seat.key, input });
-        (StateRef { key, owner }, n)
+        let seat = Cp { ctx: player, owner };
+        let (ctx, n) = seat.notify(BindingEntry { player: seat.ctx, input });
+        (Self { ctx, owner }, n)
     }
-}
 
-impl StateRef {
     /// The Lua arguments are plain IDs. Stage them and mark the call used
     /// in one borrow after Lua reads and before any budget check.
     fn with_ids(l: LuaCtx<'_>, player: CpHandle) -> (Self, usize) {
@@ -132,15 +120,15 @@ impl StateRef {
     /// A scan can read its player state and the world in one consistent borrow.
     /// No Lua API or host calls are allowed in this scope.
     fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
-        self.key.read_for(self.owner, f).expect("live UnitsState")
+        self.select(self.ctx, f).expect("live UnitsState")
     }
 
     fn scan<R>(self, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
-        self.change(ScanState(self.key, f))
+        self.notify(ScanState(self.ctx, f))
     }
 
     fn with_mut<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
-        self.change(EditState(self.key, f))
+        self.notify(EditState(self.ctx, f))
     }
 }
 
@@ -598,7 +586,7 @@ impl StateRef {
         take: bool,
         select: impl Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>,
     ) -> i32 {
-        self.change(UpdateHeld { key: self.key, count, take, select })
+        self.notify(UpdateHeld { key: self.ctx, count, take, select })
     }
 }
 
@@ -652,7 +640,7 @@ impl MicroScan {
     }
 }
 
-use crate::units::player_native::PlayerMutation;
+use crate::units::player::PlayerMutation;
 
 /// Transfer held IDs before the player updates its resource centres.
 pub(crate) fn swaps_notice(me: CpHandle, swaps: &[(u64, u64)]) -> impl PlayerMutation<Output = ()> + '_ {
@@ -1032,7 +1020,7 @@ struct ResourceList<'a, 't> {
     room: bool,
 }
 
-impl Change for ResourceList<'_, '_> {
+impl PlayerMutation for ResourceList<'_, '_> {
     type Output = (i64, usize);
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
@@ -1069,7 +1057,7 @@ impl Change for ResourceList<'_, '_> {
 
 struct ResourceRecord<'a, 't>(&'a Game<'t>, u64);
 
-impl Change for ResourceRecord<'_, '_> {
+impl PlayerMutation for ResourceRecord<'_, '_> {
     type Output = (i32, bool);
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
@@ -1085,7 +1073,7 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let filter = read_filter(l, s, 1);
     let limit = filter.limit;
     let room = opt_bool(l, 1, c"has_room", false);
-    let (tested, len) = s.change(ResourceList { state: s.key, game: &g, filter, room });
+    let (tested, len) = s.notify(ResourceList { state: s.ctx, game: &g, filter, room });
     push_sorted(l, s, scan_cost(tested, len), limit);
     1
 }
@@ -1116,7 +1104,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
         set_int(l, c"amount", u.resource_amount() as i32);
         // a resource's hit points stand at 1 until it is first gathered from
         set_bool(l, c"untapped", u.hit_points() > 0);
-        let (workers, room) = s.change(ResourceRecord(g, u.handle()));
+        let (workers, room) = s.notify(ResourceRecord(g, u.handle()));
         set_int(l, c"workers", workers);
         set_bool(l, c"has_room", room);
         return;
@@ -1856,7 +1844,7 @@ fn trace_cmd(g: &Game<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
 fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
-    case_ops::exec(g, s, m, Some(CommandSelection::new(s.key, take_them)));
+    case_ops::exec(g, s, m, Some(CommandSelection::new(s.ctx, take_them)));
 }
 
 /// Only the plain ID array crosses Lua reads. Publish the input and

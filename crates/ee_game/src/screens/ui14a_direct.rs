@@ -848,8 +848,9 @@ pub(crate) fn mf_node_load(rec: &mut FormCallHead, technology: i64) {
 }
 /// `node->Contains(unit)`.
 pub(crate) fn sbt_node_contains(owner: &crate::sim_world::WorldCell, node: usize, unit: i64) -> bool {
-    ee_sim::tech::tree_objects::with_node_data_in(owner, tt::live(node), |d| d.contains_class(unit as i32))
-        .expect("a loaded tech node's data")
+    owner.inspect(std::panic::Location::caller(), |world| {
+        world.tech().node_data(tt::live(node)).expect("a loaded tech node's data").contains_class(unit as i32)
+    })
 }
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
 fn tree_node(tree: usize, technology: i64) -> ee_sim::ids::TechNodeId {
@@ -993,17 +994,6 @@ pub(crate) fn ib_send(message: usize) {
 
 // ---- the main panel group's and the portrait's unit reads
 
-use ee_sim::tech_consts::EECivPowerID;
-
-pub(crate) fn mg_player_fanaticism(player: usize) -> bool {
-    let owner = super::ui_objects::ui().map(|ui| ui.owner);
-    owner.is_some_and(|o| ee_sim::units::player_civ::has_power(o, player, EECivPowerID::kCivPowerFanaticism as i32))
-}
-pub(crate) fn mg_player_jit(player: usize) -> bool {
-    let owner = super::ui_objects::ui().map(|ui| ui.owner);
-    let power = EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
-    owner.is_some_and(|o| ee_sim::units::player_civ::has_power(o, player, power))
-}
 /// `unit->GetComplexUnit()->mCitizenBuildQueue.len()`.
 pub(crate) fn mg_queue_size(unit: usize) -> i64 {
     r::cx(complex_of(unit)).mCitizenBuildQueue.len() as i64

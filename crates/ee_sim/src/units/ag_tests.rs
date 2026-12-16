@@ -25,6 +25,7 @@ struct MockGoal {
     resource: u64,
     unload_ok: bool,
     suits: bool,
+    convert: bool,
 }
 
 #[derive(Default)]
@@ -35,7 +36,10 @@ struct Mock {
     slots: Vec<Slot>,
     next: u64,
     log: Vec<String>,
+    plan_reads: std::cell::Cell<usize>,
+    disable_on_action: Option<u64>,
     can_attack: bool,
+    convert_on_check: Option<u64>,
     can_get_to: bool,
     can_take: bool,
     seen: bool,
@@ -156,6 +160,15 @@ impl AgRecords for Mock {
     fn goal_b1c(&self, goal: u64) -> bool {
         self.goals[&goal].fields.b1c
     }
+    fn attack_target(&self, goal: u64) -> u64 {
+        self.goals[&goal].target
+    }
+    fn is_convert_attack(&self, goal: u64) -> bool {
+        self.goals[&goal].convert
+    }
+    fn heal_target(&self, goal: u64) -> u64 {
+        self.goals[&goal].target
+    }
     fn gather_targets(&self, goal: u64) -> Option<(u64, u64)> {
         let record = self.goals.get(&goal)?;
         (record.kind == GOAL_GATHER).then_some((record.resource, record.storage))
@@ -171,6 +184,7 @@ impl AgRecords for Mock {
 impl AgHost for Mock {
     type Records = Self;
     fn read_plan<R>(&self, phase: impl FnOnce(&Self::Records) -> R) -> R {
+        self.plan_reads.set(self.plan_reads.get() + 1);
         phase(self)
     }
     fn remove(&mut self, g: u64, u: u64) {
@@ -247,10 +261,14 @@ impl AgHost for Mock {
         self.groups.get_mut(&group).unwrap().units.push(unit);
         group
     }
-    fn set_formation(&mut self, ng: u64, g: u64) {
+    fn form_split(&mut self, ng: u64, g: u64) -> (u64, [f32; 3]) {
         self.say(format!("formation {ng} {g}"));
+        let first = first_unit(self, ng);
+        (first, self.unit(first).location)
     }
-    fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
+    fn launch(&mut self, g: u64, order: crate::units::ag::SplitOrder) {
+        let crate::units::ag::SplitOrder { group: ng, goal, action, target, command } = order;
+        let queued = self.group(g).queued != 0;
         self.say(format!("launch {g} {ng} goal {goal} {queued} {action} {target} {command:#x}"));
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32) {
@@ -273,6 +291,9 @@ impl AgHost for Mock {
     }
     fn act(&mut self, u: u64, action: i32) {
         self.say(format!("act {u} {action}"));
+        if let Some(next) = self.disable_on_action.take() {
+            self.set(next, |s| s.commandable = 0);
+        }
     }
     fn squadron(&mut self, u: u64, goal: u64, flag: bool, queued: bool) {
         self.say(format!("squadron {u} {goal} {flag} {queued}"));
@@ -291,6 +312,9 @@ impl AgHost for Mock {
     }
     fn can_convert(&mut self, _u: u64, _t: u64, flag: &mut bool) -> bool {
         *flag = true;
+        if let Some(goal) = self.convert_on_check.take() {
+            self.goals.get_mut(&goal).unwrap().convert = true;
+        }
         true
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
@@ -351,17 +375,8 @@ impl AgHost for Mock {
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
         self.say(format!("storage {goal} {storage}"));
     }
-    fn attack_target(&mut self, goal: u64) -> u64 {
-        self.goals[&goal].target
-    }
-    fn is_convert_attack(&mut self, _goal: u64) -> bool {
-        false
-    }
     fn clear_attacker(&mut self, goal: u64) {
         self.say(format!("no attacker {goal}"));
-    }
-    fn heal_target(&mut self, goal: u64) -> u64 {
-        self.goals[&goal].target
     }
     fn suits(&mut self, goal: u64, _u: u64) -> bool {
         self.goals[&goal].suits
@@ -408,6 +423,24 @@ fn keep_filters_remove_in_index_order() {
     m.set(b, |u| u.max_velocity = 0.0);
     keep_mobile(&mut m, g);
     assert!(m.groups[&g].units.is_empty());
+}
+
+#[test]
+fn planning_skips_ineligible_members_until_an_action_changes_the_next_one() {
+    let mut m = Mock::new();
+    let goal = m.goal(MockGoal::default());
+    let [skip, first, changed, last] = [0., 1., 2., 3.].map(|x| m.soldier(x, 0.));
+    for unit in [first, changed, last] {
+        m.set(unit, |s| s.can_attack_ground = 1);
+    }
+    let group = m.group_of(&[skip, first, changed, last], goal, ACTION_ATTACK_LOCATION);
+    m.disable_on_action = Some(changed);
+    plan(&mut m, group);
+    assert_eq!(m.plan_reads.get(), 2);
+    assert!(m.has(&format!("act {first} {ACTION_PREPARE_TO_MOVE}")));
+    assert!(m.has(&format!("act {last} {ACTION_PREPARE_TO_MOVE}")));
+    assert!(!m.has(&format!("act {changed} {ACTION_PREPARE_TO_MOVE}")));
+    assert!(!m.has(&format!("act {skip} {ACTION_PREPARE_TO_MOVE}")));
 }
 
 #[test]
@@ -645,12 +678,13 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
     let weak = m.soldier(1.0, 0.0);
     m.set(weak, |u| (u.has_special_attack, u.power) = (1, 1));
     let g = m.group_of(&[caster, weak], 0, ACTION_IDLE);
+    m.groups.get_mut(&g).unwrap().queued = true;
     split_calamity_casters(&mut m, g, 1, 2, target);
     assert_eq!(m.groups[&g].units, vec![caster]);
     let r = m.log.iter().position(|l| *l == format!("ref {weak}")).unwrap();
     assert_eq!(m.log[r + 1], format!("remove {g} {weak}"));
     assert!(m.log[r + 3] == format!("deref {weak}") || m.log[r + 2] == format!("deref {weak}"));
-    assert!(m.log.last().unwrap().contains(&format!("{ACTION_ATTACK_ENEMY_UNIT} 0 0xb8")));
+    assert!(m.log.last().unwrap().contains(&format!("true {ACTION_ATTACK_ENEMY_UNIT} 0 0xb8")));
 }
 
 #[test]
@@ -715,4 +749,22 @@ fn member_scan_resumes_on_the_shifted_member_after_removal() {
     h.set(last, |s| s.hit_points = 0);
     let (index, unit, _) = next_member(&h, group, index, dead).unwrap();
     assert_eq!((index, unit), (1, last));
+}
+
+#[test]
+fn crusader_uses_the_goal_after_the_conversion_check() {
+    let mut m = Mock::new();
+    let target = m.soldier(7.0, 8.0);
+    m.set(target, |u| u.complex = u.obj);
+    let goal = m.goal(MockGoal { kind: 2, target, ..Default::default() });
+    let unit = m.soldier(0.0, 0.0);
+    m.set(unit, |s| (s.is_priest, s.is_crusader) = (1, 1));
+    let group = m.group_of(&[unit], goal, ACTION_ATTACK_ENEMY_UNIT);
+    plan(&mut m, group);
+    assert!(m.has(&format!("act {unit} {ACTION_INITIAL_ATTACK_STATE}")));
+    m.log.clear();
+    m.convert_on_check = Some(goal);
+    plan(&mut m, group);
+    assert!(m.has(&format!("act {unit} {ACTION_CONVERT_ENEMY_UNIT}")));
+    assert!(!m.has(&format!("act {unit} {ACTION_INITIAL_ATTACK_STATE}")));
 }

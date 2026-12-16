@@ -121,14 +121,7 @@ impl crate::units::uc_body::TileSpawn for Mock {
         8
     }
 }
-impl crate::units::uc_body::UnitActionHost for Mock {
-    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
-        let Some(request) = heal_request(unit, self.graphic?, || self.heal_target(goal)) else {
-            return Some(EffectCreated::default());
-        };
-        self.requests.push(request);
-        Some(self.created)
-    }
+impl Mock {
     fn heal_target(&self, goal: u64) -> u64 {
         assert_eq!(goal, 7);
         if self.animations.is_empty() {
@@ -137,11 +130,21 @@ impl crate::units::uc_body::UnitActionHost for Mock {
             10
         }
     }
+}
+impl crate::units::uc_body::UnitActionHost for Mock {
+    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
+        let Some(request) = heal_request(unit, self.graphic?, || self.heal_target(goal)) else {
+            return Some(EffectCreated::default());
+        };
+        self.requests.push(request);
+        Some(self.created)
+    }
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
         self.queries.push((class, unit, sound));
         [0.5, 0., 0.]
     }
-    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+    fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
+        let target = self.heal_target(goal);
         assert!(self.path_dropped);
         assert_eq!((unit, target), (1, 9));
         self.in_range
@@ -574,12 +577,15 @@ fn frame_and_contact_edits_keep_equal_signed_zeros() {
     unit.complex.mInitialContactHeading = 1.25;
     let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::AnimationFrame { next: 4, fraction: 0.0 }.apply_in(&mut world, handle).unwrap();
-    UnitEdit::StartContact([0.0; 3]).apply_in(&mut world, handle).unwrap();
+    UnitEdit::StartContact.apply_in(&mut world, handle).unwrap();
     let c = &world.units().get(id).unwrap().complex;
     assert_eq!(c.mNextFrame, 4);
     assert_eq!(c.mAnimationFraction.to_bits(), (-0.0f32).to_bits());
     assert_eq!(c.mInitialContactLocation.x.to_bits(), (-0.0f32).to_bits());
     assert_eq!(c.mInitialContactHeading, 0.0);
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[1][3] = 3.75;
+    UnitEdit::StartContact.apply_in(&mut world, handle).unwrap();
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.y, 3.75);
 }
 
 #[test]
@@ -847,5 +853,6 @@ fn placement_reads_height_from_the_installed_map_before_publication() {
     map.set_grid_slot(1, 1, Some(id));
     world.install_map(map);
     assert_eq!(placement_tile(&world, [1, 1]).unwrap().1.height(), -2.5);
+    assert_eq!(launch_tile_in(&world, [1, 1], [0.; 3]), [1, 1]);
     assert!(placement_tile(&world, [0, 0]).is_none());
 }

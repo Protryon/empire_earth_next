@@ -111,11 +111,10 @@ impl<'a> FormCallHead<'a> {
 pub(crate) fn main_form(call: &mut FormCallHead, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> Option<i64> {
     let form = call.o.mForm;
     Some(match op {
-        // ---- the viewport's view rectangle (ee_gfx input_views.rs: gViewport; zeros before the graphics made it)
+        // ---- the viewport's view rectangle: only the original's replay reads it, before any viewport exists
         #[cfg(test)]
         EE_SCREENS_MF_OP_VIEW_RECT => {
-            let v = ee_render::gfx::input_views::main_viewport().map(|v| v.view_rectangle).unwrap_or_default();
-            io.f[..4].copy_from_slice(&[v.left, v.top, v.right, v.bottom]);
+            io.f[..4].fill(0.0);
             0
         }
         // ---- the chat log's entries (EEUIECLEFormManager::GetEntryCount: chat_log_ffi.rs; absent from a test build)

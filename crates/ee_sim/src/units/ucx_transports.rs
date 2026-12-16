@@ -236,7 +236,7 @@ pub fn fortress_unload_at<H: TransportCargo + ?Sized>(h: &mut H, class: u64, tra
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::{cu_body, cu_cargo, host_fwd, rec, uca_air::UcaRust};
+    use crate::units::{cu_body, cu_cargo, rec, uca_air::UcaRust};
     impl crate::units::ucg_ground::PathToward for crate::units::uc_body::game::SessionGame<'_> {
         fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
             UcaRust::path_toward(self, unit, from, to, snap)
@@ -254,8 +254,7 @@ pub(crate) mod game {
     }
     impl TransportCargo for crate::units::uc_body::game::SessionGame<'_> {
         fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool {
-            let tiles = crate::units::uu_ffi::tiles_around_in(self.records.owner, (transport, cargo), (1, 0), false);
-            crate::units::uu_ffi::pick_tile_near_in(self.records.owner, &tiles, (transport, cargo), false, out)
+            crate::units::uu_direct::pick_adjacent(self.records.owner, (transport, cargo), out)
         }
         fn unload(&mut self, unit: u64, [x, y]: [i32; 2], tower: bool) {
             cu_cargo::unload_cargo_at_tile(
@@ -275,11 +274,17 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn unload_event(&mut self, unit: u64, [x, y]: [i32; 2]) {
-            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| {
-                    rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
+            use crate::units::{eu_more::UnitRecords, player_events::EventBatch};
+            let mut events = None;
+            while let Some(boundary) = self.records.records(|world| {
+                let batch = events.get_or_insert_with(|| {
+                    let slot = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
+                    EventBatch::message(rec::player_handle_in(world, slot), (x, y), 0x274e)
                 });
-            host_fwd::add_event(self.records.owner, player, x, y, host_fwd::NO_SOURCE, 2, 0x274e);
+                batch.advance(world)
+            }) {
+                boundary.deliver(self.records.owner);
+            }
         }
     }
     impl UcxRust for crate::units::uc_body::game::SessionGame<'_> {

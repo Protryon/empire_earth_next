@@ -148,16 +148,17 @@ impl SeplHost for Host {
         let op = if op == EE_SCREENS_SEPL_OP_PLAYER_SET
             && (i[1] == EE_SCREENS_SEPL_PV_CITIZENS || (i[1] == EE_SCREENS_SEPL_PV_AI && i[2] == 0))
         {
-            let cp = self
-                .0
-                .inspect(std::panic::Location::caller(), |world| {
-                    let id = ee_sim::ids::PlayerId::from_index(i[0] as usize)?;
-                    Some(world.player(id)?.objects.mComputerPlayer.raw() as u64)
-                })
-                .expect("editor computer player");
+            let computer = |world: &ee_sim::World| {
+                let id = ee_sim::ids::PlayerId::from_index(i[0] as usize).expect("editor player slot");
+                world.player(id).expect("editor computer player").objects.mComputerPlayer.raw() as u64
+            };
             if i[1] == EE_SCREENS_SEPL_PV_CITIZENS {
-                ee_sim::cp::player_game::set_citizen_percentage_in(self.0, cp, i[3] as f32 * 0.01);
+                self.0.update(std::panic::Location::caller(), |world| {
+                    let cp = computer(world);
+                    ee_sim::cp::player_game::set_citizen_percentage_in(world, cp, i[3] as f32 * 0.01);
+                });
             } else {
+                let cp = self.0.inspect(std::panic::Location::caller(), computer);
                 ee_sim::cp::player_game::set_active_in(self.0, cp, i[3] != 0);
             }
             EE_SCREENS_SEPL_OP_PLAYER_GET
