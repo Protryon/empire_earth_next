@@ -61,6 +61,23 @@ impl<'a> SavedUnit<'a> {
             .is_some()
     }
 
+    #[cfg(not(test))]
+    pub(super) fn filter_transport(
+        &self,
+        group: u64,
+        lists: &mut super::run_state::EeScenarioRunLists,
+    ) -> crate::units::ucbd_note::Note {
+        lists.load.clear();
+        let (class, transport) = self.prepare_transport(group, &mut lists.load);
+        crate::units::ucn_noted::filter_loadable_list(
+            self.world,
+            class,
+            &mut lists.load,
+            transport,
+            &mut lists.rejected,
+        )
+    }
+
     pub(super) fn prepare_transport(&self, group: u64, load: &mut Vec<u64>) -> (u64, u64) {
         let Self { world, handle } = *self;
         if let Some(group) = world.groups().get_raw(group) {

@@ -142,15 +142,16 @@ pub fn ee_units_ucn_can_unload_at(owner: &dyn GameWorld, class: u64, transport: 
 
 /// `FilterLoadable` does not invoke gameplay. Capture both lists before
 /// and after filtering while the same transport and map are borrowed.
-pub fn filter_loadable_list(
-    owner: &dyn GameWorld,
+pub(crate) fn filter_loadable_list(
+    world: &crate::World,
     class: u64,
     units: &mut Vec<u64>,
     transport: u64,
     rejected: &mut Vec<u64>,
-) {
-    let (n, ()) = prepare(owner, CaptureTag::FilterLoadable, |n, w| filter_in(n, w, class, units, transport, rejected));
-    n.commit();
+) -> Note {
+    let mut n = note(world, CaptureTag::FilterLoadable);
+    filter_in(&mut n, world, class, units, transport, rejected);
+    n
 }
 
 /// Filtering is read-only. Resolve both sides of the command and its

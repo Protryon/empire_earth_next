@@ -245,14 +245,13 @@ fn object_order<H: EffectHost>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty)
         return Next::Done;
     }
     if ta == TASK_LOAD && target_complex {
-        if !unit(h, target).transport {
+        let prepared = h.prepare_load_goal(LoadKind::Transport, target as u32);
+        if prepared == LoadPreparation::NotTransport {
             return Next::Move;
         }
-        h.filter_loadable(target as u32);
-        let mut done = false;
-        let destination = if h.load_count() > 0 {
-            done = true;
-            if h.prepare_load_goal(LoadKind::Transport, target as u32) == LoadPreparation::Created {
+        let done = prepared != LoadPreparation::Empty;
+        let destination = if done {
+            if prepared == LoadPreparation::Created {
                 h.assign_load_goal(target as u32);
             }
             let [x, y] = h.goal_load_tile();
