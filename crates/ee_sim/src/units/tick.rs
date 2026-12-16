@@ -133,7 +133,8 @@ mod tests {
         let mut world = owner.0.into_inner().unwrap();
         assert_eq!(world.collision_period, 1);
         begin_unit_tick(&mut world, 1);
-        assert_eq!(world.collision_period, 2);
+        // Growth is deferred for this sweep, then counted at the start of the next tick.
+        assert_eq!(world.collision_period, 3);
         assert_eq!(seen, [(second, b), (first, replacement)]);
     }
 
