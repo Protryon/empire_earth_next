@@ -53,7 +53,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(ee_sim::astar::cm_unit::can_get_to_unit(crate::sim_world::cell(), c.h, i[0] as i32, i[1] as i32))
+            i64::from(ee_sim::astar::cm_unit::can_get_to_unit(owner, c.h, i[0] as i32, i[1] as i32))
         }
         Op::FxMessageType => {
             if c.h == 0 {
@@ -263,32 +263,23 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), c.h as usize) as i64
+                ee_sim::units::goal_obj::goal_kind_at(owner, c.h as usize) as i64
             }
         }
         Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
-        Op::FxGoalGatherResource => {
-            crate::sim_world::cell().inspect(std::panic::Location::caller(), |w| goal_obj::gather_units_in(w, c.h)).0
-                as i64
+        Op::FxGoalGatherResource => ee_sim::units::gather::gather_units(owner, c.h).0 as i64,
+        Op::FxGoalPatrolTarget => {
+            goal_obj::invoke_in(owner, c.h, ee_sim::units::rust_goal::GoalAction::PatrolTarget, (0, 0))
         }
-        Op::FxGoalPatrolTarget => goal_obj::invoke_in(
-            crate::sim_world::cell(),
-            c.h,
-            ee_sim::units::rust_goal::GoalAction::PatrolTarget,
-            (0, 0),
-        ),
-        Op::FxGoalPatrolGroup => goal_obj::invoke_in(
-            crate::sim_world::cell(),
-            c.h,
-            ee_sim::units::rust_goal::GoalAction::PatrolGroup,
-            (0, 0),
-        ),
+        Op::FxGoalPatrolGroup => {
+            goal_obj::invoke_in(owner, c.h, ee_sim::units::rust_goal::GoalAction::PatrolGroup, (0, 0))
+        }
         Op::FxGoalLocationAt => {
             if c.h == 0 {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            let pt: Ge3DPoint = ee_sim::units::goal_calls::location_goal_point_for(crate::sim_world::cell(), c.h);
+            let pt: Ge3DPoint = ee_sim::units::goal_calls::location_goal_point_for(owner, c.h);
             c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
             0
         }

@@ -120,7 +120,9 @@ def ambient_sites(text):
 
 FN_DEF = re.compile(r"\bfn\s+(\w+)\s*(?:<[^{;]*?>)?\s*\(([^{;]*?)\{", re.S)
 CFG_TEST_ITEM = re.compile(
-    r"#\[(?:test|cfg\(test\))\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:mod|fn|impl)\b[^;{]*\{")
+    r'#\[(?:test|cfg\((?:test|any\(test,\s*feature\s*=\s*"test-world"\))\))\]\s*'
+    r'(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?'
+    r'(?:(?:mod|fn|impl)\b[^;{]*\{|const\s+\w+\s*:[^;{}]*;)')
 WRAPPER_MAX_LINES = 6
 BACKSLASH = chr(92)
 
@@ -163,12 +165,12 @@ def block_end(t: str, i: int) -> int:
 
 
 def strip_cfg_test(t: str) -> str:
-    """`t` without its `#[test]` functions and `#[cfg(test)]` modules, fns and impls (blanked, newlines kept so line numbers hold)."""
+    """`t` without its `#[test]` functions and test-only modules, fns, impls and simple constants (blanked, newlines kept so line numbers hold)."""
     out, pos = [], 0
     for m in CFG_TEST_ITEM.finditer(t):
         if m.start() < pos:
             continue
-        end = block_end(t, m.end() - 1)
+        end = m.end() if m[0].endswith(";") else block_end(t, m.end() - 1)
         out.append(t[pos:m.start()])
         out.append("\n" * t.count("\n", m.start(), end))
         pos = end
@@ -377,6 +379,8 @@ def selftest() -> int:
         "fn f() { new(); }\n"
         "#[cfg(test)]\nmod tests {\n    fn g() { with_world(|w| \"}\"); with_units(|u| 0); }\n}\n"
         "#[test]\n#[should_panic]\nfn inline_test() { read_world(|_| unreachable!()); }\n"
+        '#[cfg(any(test, feature = "test-world"))] mod fixture { fn access() { with_world_at(c, f); } }\n'
+        '#[cfg(test)] pub(super) const MOCK: &dyn GameWorld = &RegisteredWorld;\n'
         "fn h() { with_world(|w| '{'); }\n"
     )
     stripped = strip_cfg_test(hooks)
@@ -384,6 +388,9 @@ def selftest() -> int:
         (world_counts(["cell().inspect(c, f); cell().update(c, f); owner.inspect(c, f)"])["world_hook"] == 2,
          "count global cell calls but exclude explicitly supplied owners"),
         (world_counts(["try_with_world(|w| w.x())"])["world_hook"] == 1, "optional probes count as hooks"),
+        ("mod fixture" not in stripped and "const MOCK" not in stripped, "exclude only test fixtures"),
+        ("live" in strip_cfg_test('#[cfg(any(test, feature = "network"))] fn live() { with_world(f); }'),
+         "keep code shared with production features"),
         (stripped.count("\n") == hooks.count("\n"), "strip keeps the line count"),
         ("fn g()" not in stripped and "inline_test" not in stripped and "fn h()" in stripped, "strip test items only"),
         # every thin fn over a hook is a wrapper (`a`, `b`, `d`, `h` too); `new` is not, as it is defined twice

@@ -59,9 +59,6 @@ pub(crate) fn release_and_read_in<R>(
     None
 }
 
-/// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
-/// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
-
 pub(crate) fn is_complex_in(w: &crate::World, unit: u64) -> bool {
     rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
 }

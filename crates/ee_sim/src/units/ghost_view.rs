@@ -116,7 +116,7 @@ mod live {
             })
         }
         fn wall_class(&self, player: u64, tech: i64) -> Class {
-            let handle = crate::units::tech_cases::wall_class(self.owner,player, tech);
+            let handle = crate::units::tech_cases::wall_class(self.owner, player, tech);
             self.owner.inspect(|w| Class::resolve(w, handle))
         }
         fn farm_type(&self, player: u64) -> i64 {
