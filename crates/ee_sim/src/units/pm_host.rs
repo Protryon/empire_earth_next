@@ -76,12 +76,6 @@ fn current_call(
     })
 }
 
-/// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
-pub(crate) fn model_parts(owner: &dyn GameWorld, obj: u64) -> i32 {
-    let model = crate::units::host_fwd::unit_model_state(owner, obj);
-    model.assets.graphics.turret_count(model.handle) as i32
-}
-
 /// Missing swim support differs from an available animation on dry ground.
 pub(super) fn swim_state(w: &crate::World, obj: u64) -> Option<bool> {
     let (u, class) = rec::unit_and_class_in(w, obj)?;
@@ -304,9 +298,23 @@ impl PmHost for Game<'_> {
             }
         })
     }
-    fn turn_input(&mut self, obj: u64, facing: bool) -> crate::units::physics::EeUnitsTurnIn {
-        with_unit_and_class(self.owner, obj, |w, u, cls| pm_flight::turn_input_in(w, u, cls, facing))
-            .unwrap_or(crate::units::physics::EeUnitsTurnIn { use_facing: u8::from(facing), ..Default::default() })
+    fn turn_input(&mut self, obj: u64, source: super::pm::TurnSource) -> super::pm::TurnSample {
+        let facing = source.facing();
+        with_unit_and_class(self.owner, obj, |world, unit, class| {
+            let has_parts = source == super::pm::TurnSource::Braking && {
+                let model = super::uu_body::linked_graphic(world, unit, class);
+                world.shared.graphics.turret_count(model.raw() as u64) > 0
+            };
+            super::pm::TurnSample {
+                input: pm_flight::turn_input_in(world, unit, class, facing),
+                location: unit.physical_model.location,
+                has_parts,
+            }
+        })
+        .unwrap_or_else(|| super::pm::TurnSample {
+            input: crate::units::physics::EeUnitsTurnIn { use_facing: u8::from(facing), ..Default::default() },
+            ..Default::default()
+        })
     }
     fn speed_input(&mut self, obj: u64, helicopter: bool) -> crate::units::physics::EeUnitsSpeedIn {
         with_unit_and_class(self.owner, obj, |w, u, cls| pm_flight::speed_input_in(w, u, cls, helicopter))
@@ -340,13 +348,8 @@ impl PmHost for Game<'_> {
     fn command_type(&mut self, obj: u64) -> u32 {
         with_unit(self.owner, obj, |u| u.command_type())
     }
-    fn model_parts(&mut self, obj: u64) -> i32 {
-        model_parts(self.owner, obj)
-    }
-    fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
-        // `GetModel()->mFrameTimes[animation]`
-        let model = crate::units::host_fwd::unit_model_state(self.owner, obj);
-        model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[animation as usize] as u32)
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32) {
+        super::step::UnitStep::for_owner(self.owner, obj, |step| step.finish_push(started_shuffle, elapsed));
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         rec::TileSource::Unit(obj).sample(self.owner).map_or(0, |t| t.handle)

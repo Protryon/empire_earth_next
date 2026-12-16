@@ -108,12 +108,7 @@ pub(crate) fn land_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let step = c.t.tick_seconds;
     let (mut target, _) = step1_target(c, u, true, false);
     target.z = 0.0;
-    let (yaw_rate, yaw) = if c.h.model_parts(u.obj) == 0 {
-        let (_, r, y) = turn_toward(c, k, u, l, target, true);
-        (r, y)
-    } else {
-        spin_down(c, u)
-    };
+    let (yaw_rate, yaw) = braking_turn(c, k, u, l, target, false);
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     let new = rotation(yaw, 0.0, 0.0);
     // `kPMLandBrakeFactor * theStep`: 1.0f times the step is the step
@@ -467,12 +462,7 @@ pub(crate) fn naval_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let step = c.t.tick_seconds;
     let (mut target, _) = step1_target(c, u, false, false);
     target.z = 0.0;
-    let (yaw_rate, yaw) = if c.h.model_parts(u.obj) == 0 {
-        let (_, r, y) = turn_toward(c, k, u, l, target, true);
-        (r, y)
-    } else {
-        spin_down(c, u)
-    };
+    let (yaw_rate, yaw) = braking_turn(c, k, u, l, target, false);
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     ypr(&mut t, yaw, 0.0, 0.0);
     let mut new = speed - step * brake;
@@ -806,12 +796,7 @@ pub(crate) fn sub_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let step = c.t.tick_seconds;
     let (mut target, _) = step1_target(c, u, false, false);
     target.z = 0.0;
-    let (yaw_rate, yaw) = if c.h.model_parts(u.obj) == 0 {
-        let (_, r, y) = turn_toward(c, k, u, l, target, true);
-        (r, y)
-    } else {
-        spin_down(c, u)
-    };
+    let (yaw_rate, yaw) = braking_turn(c, k, u, l, target, false);
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     ypr(&mut t, yaw, 0.0, 0.0);
     let mut new = speed - step * brake;
@@ -1158,12 +1143,7 @@ pub(crate) fn spaceship_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     {
         air = false;
     }
-    let (yaw_rate, yaw) = if c.h.model_parts(u.obj) == 0 && !air {
-        let (_, r, y) = turn_toward(c, k, u, l, target, true);
-        (r, y)
-    } else {
-        spin_down(c, u)
-    };
+    let (yaw_rate, yaw) = braking_turn(c, k, u, l, target, air);
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     ypr(&mut t, yaw, 0.0, rd!(c, u, mRoll));
     let mut new = speed - step * brake;
