@@ -3,8 +3,7 @@
 
 use crate::ids::{StatsHandle, TechNodeId};
 use crate::scenario::event::*;
-use crate::tech::{nodes::ActiveTree, tree_objects as to};
-use crate::units::player::PlayerQuery;
+use crate::tech::tree_objects as to;
 use crate::units::upgrade_media::MediaSlot;
 use std::num::NonZeroUsize;
 
@@ -18,9 +17,6 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn current_player(&mut self) -> u64 {
         self.scene.view.and_then(|v| v.current_player()).map_or(0, |p| p.handle())
     }
-    fn tree_node(&mut self, player: u64, technology: i32) -> Option<TechNodeId> {
-        self.scene.owner().inspect(|w| crate::tech::nodes::PlayerTechnology(technology).read(w, player))
-    }
     fn button_class(&mut self, player: u64, node: TechNodeId) -> Option<ClassMedia> {
         self.scene.owner().inspect(|world| {
             let id = world.tech().node_data(node).expect("live node data").fields.mUnitClass as u32;
@@ -28,13 +24,8 @@ impl EventEffects for EeScenarioEvGame<'_> {
             Some(ClassMedia::read(world, player, class))
         })
     }
-    fn research(&mut self, player: u64, technology: i32) -> i32 {
-        let owner = self.scene.owner();
-        let target = owner.inspect(|world| {
-            let node = crate::tech::nodes::PlayerTechnology(technology).read(world, player)?;
-            Some((crate::tech::nodes::BoundTree::of_node(world, node)?, node))
-        });
-        target.map_or(0, |(tree, node)| tree.walk_in(owner).research_node_now(node))
+    fn research(&mut self, target: TreeTarget<TechNodeId>) -> i32 {
+        target.tree.walk_in(self.scene.owner()).research_node_now(target.technology)
     }
     fn tree_media(&mut self, player: u64, media: i32) {
         self.scene.owner().update(|world| {
@@ -45,9 +36,6 @@ impl EventEffects for EeScenarioEvGame<'_> {
                 .expect("live tech tree");
             world.tech_mut().tree_fields_mut(tree).mMediaID = media;
         });
-    }
-    fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia> {
-        self.scene.owner().inspect(|w| MediaTarget { effect, id }.read(w, player))
     }
     fn make_area_effects(&mut self, complex: u64) {
         crate::units::cu_world::make_area_effects(
@@ -104,17 +92,11 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn play(&mut self, sound: NonZeroUsize) {
         self.scene.owner().update(|world| world.scenario_sound(sound));
     }
-    fn obsolete(&mut self, player: u64, technology: i32) {
-        let owner = self.scene.owner();
-        if let Some(tree) = owner.inspect(|w| ActiveTree.read(w, player)) {
-            tree.walk_in(owner).make_obsolete(technology);
-        }
+    fn obsolete(&mut self, target: TreeTarget<i32>) {
+        target.tree.walk_in(self.scene.owner()).make_obsolete(target.technology);
     }
-    fn prerequisite(&mut self, player: u64, technology: i32, id: i32) {
-        let owner = self.scene.owner();
-        if let Some(tree) = owner.inspect(|w| ActiveTree.read(w, player)) {
-            tree.walk_in(owner).require(technology, id);
-        }
+    fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32) {
+        target.tree.walk_in(self.scene.owner()).require(target.technology, id);
     }
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
         crate::units::uu_body::replace_queued_technology(
