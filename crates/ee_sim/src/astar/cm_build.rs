@@ -169,12 +169,6 @@ impl EeAStarCmRecord {
         });
         best
     }
-
-    /// `EEAIRectangleArea::UpdateContinents`: its tiles on the map counted by their continent's category, the
-    /// continent with most of them (the lowest id on a tie, 0 for none) stored and returned.
-    pub fn rect_update_continents(&self, area: u64) -> u16 {
-        self.rect_update_continents_in(super::cm_passes::RegionOwner(&crate::astar::world_view::RegisteredWorld), area)
-    }
 }
 
 #[cfg(test)]
@@ -185,7 +179,8 @@ mod tests {
     fn tile_values_of_an_empty_map() {
         let r = &mut EeAStarCmRecord::new();
         r.tables_mut().shore[EeAStarCmShore::IceShore as usize].push(EeHullPoint { x: 1, y: 1 });
-        r.update_tile_values(crate::astar::cm_passes::RegionOwner(&crate::astar::cm_passes::Fixture), true);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+        r.update_tile_values(crate::astar::cm_passes::RegionOwner(&owner), true);
         assert!(r.tables().shore[EeAStarCmShore::IceShore as usize].is_empty());
     }
 }

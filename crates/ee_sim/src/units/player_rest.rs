@@ -1190,7 +1190,7 @@ pub mod game {
     pub struct Lists<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl ListHost for Lists<'_> {
         fn register_area(&mut self, area: u64) {
-            crate::astar::cm_passes::register_player_area(area);
+            crate::astar::cm_passes::register_player_area_in(self.0, area);
         }
         fn unload_media(&mut self, index: usize) {
             crate::units::uc_media::class_media(crate::units::uc_media::ClassSource::Slot(index), false);

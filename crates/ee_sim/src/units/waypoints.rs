@@ -550,21 +550,21 @@ mod game {
         if !is_path_done(owner, unit) || has_auto_path(owner, unit) {
             return false;
         }
-        // The archived region size can differ from the live influence map.
-        let map = crate::astar::world_view::cm();
-        CanAdvance(map).live_in(owner, unit)
+        CanAdvance.live_in(owner, unit)
     }
 
     #[derive(Clone, Copy)]
-    struct CanAdvance<'a>(Option<&'a crate::astar::cm::EeAStarCmRecord>);
+    struct CanAdvance;
 
-    impl RecordQuery for CanAdvance<'_> {
+    impl RecordQuery for CanAdvance {
         type Value = bool;
         fn resolve(self, world: &crate::World, unit: u64) -> bool {
             let Some(list) = world.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) else {
                 return false;
             };
-            let region_size = self.0.map_or(5, |cm| cm.archive_region_size());
+            // The archived region size can differ from the live influence map.
+            let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
+            let region_size = manager.map_or(5, |cm| cm.archive_region_size());
             let n = list.len() as i32;
             if n <= region_size || n <= 0 {
                 return n <= region_size;
@@ -572,8 +572,8 @@ mod game {
             let back = list.back().expect("a waypoint").location;
             let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
             let (tx, ty) = u.tile_xy();
-            let from = sector_at(self.0, tx, ty);
-            let to = sector_at(self.0, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
+            let from = sector_at(manager, tx, ty);
+            let to = sector_at(manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
             if from == 0 || to == 0 {
                 return false;
             }
