@@ -456,8 +456,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
             );
         }
         if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
-            let row = crate::screens::editor_form_ffi::player_epochs(self.0, field.row);
-            return field.lines(row, |id| <Self as scenario_editor::ScenarioEditorHost>::string(self, id));
+            return crate::screens::editor_form_ffi::epoch_lines(self.0, field, |id| {
+                <Self as scenario_editor::ScenarioEditorHost>::string(self, id)
+            });
         }
         if crate::screens::editor_map::MapRow::from_id(control).is_some() {
             let draft = crate::screens::editor_form_ffi::editor_snapshot().map;

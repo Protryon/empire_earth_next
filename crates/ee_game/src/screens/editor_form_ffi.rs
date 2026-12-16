@@ -274,6 +274,20 @@ pub(crate) fn player_engine(shell: usize, row: usize) -> crate::screens::editor_
     read_editor(shell, |form| form.model.lock().player_engines[row]).unwrap_or_default()
 }
 
+pub(crate) fn epoch_lines(
+    shell: usize,
+    field: crate::screens::editor_players::epochs::EpochField,
+    text: impl FnMut(u32) -> String,
+) -> Vec<String> {
+    let Some((row, titles)) = read_editor(shell, |form| {
+        let model = form.model.lock();
+        (model.player_epochs[field.row], model.epoch_titles.clone())
+    }) else {
+        return Vec::new();
+    };
+    field.lines(row, &titles, text)
+}
+
 pub(crate) fn player_epochs(shell: usize, row: usize) -> crate::screens::editor_players::epochs::EpochRange {
     read_editor(shell, |form| form.model.lock().player_epochs[row]).unwrap_or_default()
 }

@@ -330,6 +330,11 @@ pub(crate) fn run_worker(
             }
         },
         inbox,
+        &|epoch| {
+            // The loader releases locked_player's guard before reporting progress.
+            let _world = crate::gamecpp::WorldReadGuard::acquire();
+            i64::from(ee_sim::tech::tech_ids::epoch_title_id_in(owner, epoch as i32))
+        },
     );
 }
 
