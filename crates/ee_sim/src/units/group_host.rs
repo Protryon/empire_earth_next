@@ -31,9 +31,9 @@ mod live {
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
-    use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
-    use crate::units::group_obj::{PathWaits, SavedPaths};
+    use crate::units::group_obj::SavedPaths;
+    use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
     use crate::units::save_prim::{Primitive, SaveIo};
     use crate::world::{UnitView, WorldView};
@@ -473,18 +473,6 @@ mod live {
         }
     }
 
-    #[cfg(not(test))]
-    impl PathWaits for OwnedGroups<'_> {
-        fn await_path(&mut self, request_id: i64, group: G, key: i64) {
-            // the group referenced for the wait (group_obj.rs restore_active); the attach releases it
-            request::await_request(
-                self.world_owner(),
-                request_id as i32 as i64,
-                request::Attach { group: group as usize, key },
-            );
-        }
-    }
-
     /// `kGoalLocation`
     const GOAL_LOCATION: u8 = 1;
 
@@ -585,7 +573,7 @@ mod live {
                 Err(e) => e as i32,
                 Ok(lists) => {
                     // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
-                    fixups.queue(crate::world::game_hooks::WorldFixup::Groups(lists));
+                    fixups.queue(crate::world::game_hooks::WorldFixup::Groups(go::GroupRestore::new(lists)));
                     0
                 }
             }
