@@ -555,8 +555,7 @@ pub fn ee_gamecpp_ro_fn10c036(
     }
     super::globals::set!(gF4BE374, step.zoom);
     let (game, r) = (game_viewport(), rast());
-    let viewport: &mut ee_render::geval::viewport::GeViewport = super::records::ref_mut(game);
-    viewport.set_camera(&super::records::g_rts().mTransformation);
+    super::records::ref_mut(game).set_camera(&super::records::g_rts().mTransformation);
     super::rast::publish_projection(camera, super::records::ref_of(game));
     r.set_viewport(super::records::ref_of(game));
     super::rast::scene_viewport(super::records::ref_of(game));

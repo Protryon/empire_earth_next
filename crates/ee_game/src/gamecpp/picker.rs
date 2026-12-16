@@ -5,7 +5,7 @@
 
 use std::ffi::c_void;
 
-use ee_base::math::types::{Ge2DPoint, Ge3DPlane, GeRectangle, GeTransformation};
+use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 use ee_base::ts::{EeTsSection, PlatHost};
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};

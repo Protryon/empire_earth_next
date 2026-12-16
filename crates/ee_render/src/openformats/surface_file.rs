@@ -14,11 +14,11 @@ use ee_base::png::png_to_picture;
 const FAILED: i32 = 9;
 const K_FILE_ACCESS_READ: u32 = 1;
 const K_FILE_ACCESS_WRITE: u32 = 2;
-const K_FILE_ORIGIN_BEGIN: u32 = 0;
 
 /// A file operation's outcome: the file system's status code on failure.
 pub type FileResult<T = ()> = Result<T, i32>;
 
+#[cfg_attr(test, allow(dead_code))]
 fn status(code: i32) -> FileResult {
     if code == 0 {
         Ok(())
@@ -111,6 +111,7 @@ impl SurfFile for ee_base::fs::CppFile {
         status(ee_base::fs::CppFile::close(self))
     }
     fn set_position(&mut self, offset: i32, extend: bool) -> FileResult {
+        const K_FILE_ORIGIN_BEGIN: u32 = 0;
         status(ee_base::fs::CppFile::set_position(self, offset, K_FILE_ORIGIN_BEGIN, extend))
     }
     fn write(&mut self, data: &[u8]) -> FileResult {
@@ -155,8 +156,8 @@ fn writing(file: &mut dyn SurfFile, write: impl FnOnce(&mut dyn SurfFile) -> Fil
     result.and(close)
 }
 
-/// The surface's rows, top first, each as three bytes a pixel in `order` (`row_size` bytes with the padding), or
-/// None when the lock fails.
+/// The surface's rows, top first, each as three bytes a pixel in `order` (`row_size` bytes with the padding); the
+/// lock's status when it fails.
 fn rows_out(surface: &mut dyn SurfTarget, order: EeGeSurfRow) -> Result<Vec<Vec<u8>>, i32> {
     let format = surface.format();
     let width = surface.pixel_width();
@@ -211,7 +212,7 @@ fn save_jpg(surface: &mut dyn SurfTarget, file: &mut dyn SurfFile) -> FileResult
     let width = surface.pixel_width();
     let height = surface.pixel_height();
     let w3 = width as usize * 3;
-    let data = match rows_out(surface, EeGeSurfRow::Rgb) {
+    let data: Vec<u8> = match rows_out(surface, EeGeSurfRow::Rgb) {
         Ok(rows) => rows.iter().flat_map(|row| &row[..w3]).copied().collect(),
         Err(_) => vec![0u8; w3 * height as usize],
     };
@@ -235,7 +236,7 @@ fn read_whole(file: &mut dyn SurfFile) -> FileResult<Vec<u8>> {
     } else {
         file.open(K_FILE_ACCESS_READ)?;
     }
-    let read = |file: &mut dyn SurfFile| {
+    let read = |file: &mut dyn SurfFile| -> FileResult<Vec<u8>> {
         let length = file.length()?;
         let mut data = vec![0u8; length as usize];
         if length != 0 && file.read(&mut data)? != length {
