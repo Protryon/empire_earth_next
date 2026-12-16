@@ -201,12 +201,18 @@ impl TileHost for Mock {
         self.applied.iter().rev().find(|entry| entry.0 == unit).map_or([[0.0; 4]; 4], |entry| entry.1)
     }
 
-    fn utility_input(&self, unit: u64) -> UtilityInput {
-        UbHost::utility_input(self, unit)
-    }
-    fn tile_exists(&mut self, tile: [i32; 2]) -> bool {
-        self.checked.push(tile);
-        self.on_map
+    fn tile_destination(
+        &mut self,
+        unit: u64,
+        point: [f32; 3],
+        requested: [i32; 2],
+    ) -> (UtilityInput, Option<[i32; 2]>) {
+        self.checked.push(requested);
+        let correction = (!self.on_map).then(|| {
+            self.closest.push(point);
+            [0, 3]
+        });
+        (UbHost::utility_input(self, unit), correction)
     }
     fn move_to(&mut self, unit: u64, tile: [i32; 2]) {
         self.moved.push((unit, tile));
@@ -216,10 +222,6 @@ impl TileHost for Mock {
     }
     fn set_height(&mut self, unit: u64, height: f32) {
         self.heights.push((unit, height));
-    }
-    fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
-        self.closest.push(point);
-        [0, 3]
     }
     fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
         self.applied.push((unit, *matrix, update_tiles));
@@ -608,6 +610,7 @@ fn update_unit_tile_moves_a_unit_on_the_map() {
     matrix[0][3] = 1.5;
     matrix[1][3] = 2.5;
     assert_eq!(update_unit_tile(&mut h, &matrix, UNIT), [1, 2]);
+    assert_eq!(h.checked, [[1, 2]]);
     assert_eq!(h.applied, [(UNIT, matrix, true)]);
     assert!(h.closest.is_empty());
 }

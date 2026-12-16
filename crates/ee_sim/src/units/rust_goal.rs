@@ -1606,22 +1606,10 @@ impl crate::units::world::WorldHost for OpHost<'_> {
         crate::units::uu_direct::units_on(self.owner, &crate::units::uu_direct::footprint_tiles(self.owner, unit))
     }
     fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_direct::tile_units_standing(
-            self.owner,
-            player,
-            unit_type,
-            crate::units::uu_direct::map_tile(self.owner, x, y),
-            2,
-        )
+        crate::units::uu_direct::tile_units_standing(self.owner, player, unit_type, [x, y], 2)
     }
     fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_direct::tile_units_standing(
-            self.owner,
-            player,
-            unit_type,
-            crate::units::uu_direct::map_tile(self.owner, x, y),
-            1,
-        )
+        crate::units::uu_direct::tile_units_standing(self.owner, player, unit_type, [x, y], 1)
     }
     fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32 {
         crate::units::uu_direct::tile_unit_standing(self.owner, unit, player, unit_type, false)

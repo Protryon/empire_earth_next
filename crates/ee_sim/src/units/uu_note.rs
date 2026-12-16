@@ -67,6 +67,30 @@ impl Session<'static> {
 }
 
 impl<'a> Session<'a> {
+    /// Resolve capture inputs alongside the gameplay read. Never look up
+    /// additional records when capture is disabled, or retain a World borrow
+    /// while appending to a note.
+    pub(super) fn unit_id(&self, world: &crate::World, unit: u64) -> i64 {
+        if self.stream.is_none() {
+            return -2;
+        }
+        unit_id_in(world, unit)
+    }
+
+    pub(super) fn player_id(&self, world: &crate::World, player: u64) -> i64 {
+        if self.stream.is_none() {
+            return -2;
+        }
+        world.player_by_handle(player).map_or(-2, |p| i64::from(p.raw_id()))
+    }
+
+    pub(super) fn unit_ids(&self, world: &crate::World, units: &[u64]) -> Vec<u32> {
+        if self.stream.is_none() {
+            return Vec::new();
+        }
+        units.iter().map(|&u| unit_id_in(world, u) as u32).collect()
+    }
+
     /// Pure geometry can run before registration, on a standalone recording,
     /// or inside an existing world borrow.
     pub(crate) fn borrowed(source: &'a Recording) -> Self {
@@ -224,21 +248,11 @@ impl<'a> Note<'a> {
         self
     }
 
-    #[cfg(not(test))]
-    pub(super) fn appended_in(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        units: &[u64],
-        before: usize,
-        count: i32,
-    ) {
-        if self.on {
-            self.appended(unit_ids(owner, units), before, count);
-        }
-    }
-
     /// Encode the original prefix, count and full output in word order.
-    fn appended(&self, ids: Vec<u32>, before: usize, count: i32) {
+    pub(super) fn appended(&self, ids: Vec<u32>, before: usize, count: i32) {
+        if !self.on {
+            return;
+        }
         self.ids(ids[..before].iter().copied()).i(count.into()).ids(ids.into_iter());
     }
 
@@ -258,14 +272,6 @@ impl<'a> Note<'a> {
         }
         self
     }
-    #[cfg(not(test))]
-    pub(crate) fn pl_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> &Self {
-        if self.on {
-            self.i(owner.inspect(|w| w.player_by_handle(player).map_or(-2, |p| i64::from(p.raw_id()))));
-        }
-        self
-    }
-
     /// The units on each tile of the `size` x `size` footprint at (x, y), each tile's list closed by -3.
     pub(crate) fn foot(&self, owner: &dyn crate::world::game_hooks::GameWorld, x: i64, y: i64, size: i64) -> &Self {
         if self.on && size > 0 {
@@ -432,6 +438,21 @@ mod tests {
 
     fn records() -> Vec<[u32; 4]> {
         notes::with(|d, _| d.utility_host.records.clone())
+    }
+
+    #[test]
+    fn capture_ids_use_the_borrowed_world_and_preserve_nulls() {
+        let mut world = crate::World::new();
+        let player = world.register_unplaced_player(Box::default());
+        let disabled = Session::from_world(&world);
+        assert!(disabled.unit_ids(&world, &[0]).is_empty());
+        assert_eq!(disabled.player_id(&world, player), -2);
+        world.unit_diagnostics.utility_host.active = true;
+        let session = Session::from_world(&world);
+        assert_eq!(session.unit_ids(&world, &[0, 0]), [(-2_i32) as u32; 2]);
+        assert_eq!(session.unit_id(&world, 0), -2);
+        assert_eq!(session.player_id(&world, player), i64::from(world.player_by_handle(player).unwrap().raw_id()));
+        assert_eq!(session.player_id(&crate::World::new(), player), -2);
     }
 
     #[test]
