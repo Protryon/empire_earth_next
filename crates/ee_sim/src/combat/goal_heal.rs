@@ -39,7 +39,6 @@ pub struct EeCombatHealGoal {
     pub elapsed: u32,
 }
 
-#[cfg(not(test))]
 pub(crate) fn heal_target_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> u64 {
     crate::combat::goal_objects::with_goal_kind_for(owner, goal, |k| match k {
         Some(GoalKind::Heal(x)) => x.target,
@@ -71,7 +70,7 @@ pub fn create<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
         x.location = h.location(target);
         h.reference(target);
     }
-    put(goal, x);
+    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::Heal(x));
 }
 
 /// `EEUGHealUnit(inArg)`: the load's empty goal (no target, the location 0, 0, 0).

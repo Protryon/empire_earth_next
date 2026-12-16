@@ -3,8 +3,8 @@
 use crate::combat::goal_attack::{self as attack, attack_of};
 use crate::combat::goal_heal::{self as heal, heal_of, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
-    goal_drop, ground_checksum, ground_create, ground_destination, ground_load, ground_save, ground_target_bits,
-    EeCombatGoalIo, EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
+    goal_drop, ground_checksum, ground_destination, ground_load, ground_save, ground_target_bits, EeCombatGoalIo,
+    EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
 };
 use crate::units::rust_goal::GoalAction;
 
@@ -187,7 +187,7 @@ fn heal_body<H: GoalHost>(
     h: &mut H,
     text: &mut dyn FnMut(&str),
 ) -> i64 {
-    let target = heal_of(goal).target;
+    let target = heal::heal_target_for(h.world_owner(), goal);
     match op {
         GoalAction::NewHeal => {
             heal::create(h, goal, a);
@@ -268,7 +268,13 @@ pub fn body<H: GoalHost>(
     let combat_kind = if ground { CombatGoal::AttackGround } else { CombatGoal::AttackUnit };
     match op {
         GoalAction::NewGround => {
-            ground_create(goal, *point);
+            crate::combat::goal_objects::set_goal_kind_for(
+                h.world_owner(),
+                goal,
+                crate::world::goal::GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal {
+                    target: bits_of(*point),
+                }),
+            );
             0
         }
         GoalAction::NewAttack { convert } => {
@@ -301,9 +307,14 @@ pub fn body<H: GoalHost>(
         GoalAction::Clone => {
             let copy = h.allocate_goal(kind, b != 0);
             if ground {
-                ground_create(copy, floats(ground_target_bits(goal)));
+                let record = crate::combat::goal_objects::ground_of_for(h.world_owner(), goal);
+                crate::combat::goal_objects::set_goal_kind_for(
+                    h.world_owner(),
+                    copy,
+                    crate::world::goal::GoalKind::AttackGround(record),
+                );
             } else {
-                let x = attack_of(goal);
+                let x = attack::attack_of_for(h.world_owner(), goal);
                 attack::create(h, copy, x.attacker, x.target, x.convert != 0);
             }
             copy as i64
@@ -416,6 +427,7 @@ pub fn body<H: GoalHost>(
 
 /// Safe internal dispatch for combat goal kinds.
 pub(crate) fn run_combat_goal(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     dispatch: (GoalAction, u8),
     goal: u64,
     targets: (u64, u64),
@@ -424,7 +436,7 @@ pub(crate) fn run_combat_goal(
 ) -> i64 {
     let (op, kind) = dispatch;
     let (a, b) = targets;
-    let mut h = TableHost(table);
+    let mut h = TableHost(table, owner);
     let mut point = [io.f[0], io.f[1], io.f[2]];
     let mut texts: Vec<String> = Vec::new();
     let result = body(op, kind, goal, a, b, &mut point, &mut h, &mut |t: &str| texts.push(t.to_string()));

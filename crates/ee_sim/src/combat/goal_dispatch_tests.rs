@@ -133,8 +133,19 @@ fn the_attack_goal_through_the_dispatch() {
 #[test]
 fn live_goal_diagnostics_preserve_unanswered_read_defaults() {
     let table = EeCombatGoalTable { context: Default::default(), op: |_| panic!("unexpected diagnostic service") };
-    let mut host = TableHost(&table);
+    let mut host = TableHost(&table, None);
     assert_eq!(host.text_id(0x100), 0);
     assert_eq!(host.text_tile(0x100), (0, 0));
     assert_eq!(host.text_health(0x100), 0);
+}
+
+#[test]
+fn combat_callbacks_keep_the_unit_goal_session() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let table = EeCombatGoalTable { context: Default::default(), op: |_| panic!("unexpected goal service") };
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let host = TableHost(&table, Some(owner));
+    let unit_host = host.unit_host();
+    let nested = crate::units::rust_goal::GoalHost::world_owner(&unit_host).unwrap();
+    assert!(std::ptr::eq(owner, nested));
 }

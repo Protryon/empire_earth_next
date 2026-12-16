@@ -81,7 +81,7 @@ pub fn create<H: GoalHost>(h: &mut H, goal: u64, attacker: u64, target: u64, con
         h.begin_attack(attacker, false);
     }
     a.sidestep = 0;
-    put(goal, a);
+    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::AttackUnit(a));
 }
 
 /// The empty goal of the load (`EEUGAttackUnit(inArg)`: no target, no sidestep; the rest as the load reads it).
