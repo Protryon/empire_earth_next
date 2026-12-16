@@ -366,7 +366,7 @@ pub trait WorldHost: QueryHost {
     fn footprint(&mut self, unit: u64) -> Vec<[i32; 2]> {
         #[cfg(not(test))]
         {
-            crate::units::uu_direct::footprint_tiles(self.world_owner(), unit)
+            crate::units::uu_direct::footprint_tiles(self.action_session(), unit)
         }
         #[cfg(test)]
         {

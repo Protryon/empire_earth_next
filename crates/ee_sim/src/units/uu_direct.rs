@@ -111,13 +111,10 @@ pub fn pick_tile_near(
 }
 
 /// `EEGetFootprintTiles` (into an empty list).
-pub fn footprint_tiles(owner: Option<&dyn GameWorld>, unit: u64) -> Vec<Tile> {
+pub fn footprint_tiles(owner: &dyn GameWorld, unit: u64) -> Vec<Tile> {
     game!({
         let mut tiles = Vec::new();
-        match owner {
-            Some(owner) => ffi::footprint_tiles_in(owner, unit, &mut tiles),
-            None => ffi::footprint_tiles(unit, &mut tiles),
-        };
+        ffi::footprint_tiles_in(owner, unit, &mut tiles);
         tiles
     })
 }
