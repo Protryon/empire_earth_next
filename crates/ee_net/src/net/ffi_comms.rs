@@ -48,12 +48,12 @@ fn get_comms(c: EeNetComms) -> Option<Arc<Comms>> {
 }
 
 /// The base class's constructor: the CTs processed given, the rest as the original's.
-pub fn ee_net_comms_new(cts_processed: u32) -> EeNetComms {
+pub fn comms_new(cts_processed: u32) -> EeNetComms {
     alloc_comms(Arc::new(Comms::new(cts_processed)))
 }
 
 /// The base class's destructor (the Rust server or client keeps the state while it lives).
-pub fn ee_net_comms_free(c: EeNetComms) {
+pub fn comms_free(c: EeNetComms) {
     if let Some(idx) = c.checked_sub(1) {
         if let Some(slot) = COMMS_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx) {
             *slot = None;
@@ -62,19 +62,19 @@ pub fn ee_net_comms_free(c: EeNetComms) {
 }
 
 /// A field's value (the last tick received as its 32 bits, a flag 0 or 1).
-pub fn ee_net_comms_get(c: EeNetComms, f: EeNetCommsField) -> u32 {
+pub fn comms_get(c: EeNetComms, f: EeNetCommsField) -> u32 {
     get_comms(c).map_or(0, |comms| comms.get(f))
 }
 
 /// A field set.
-pub fn ee_net_comms_set(c: EeNetComms, f: EeNetCommsField, value: u32) {
+pub fn comms_set(c: EeNetComms, f: EeNetCommsField, value: u32) {
     if let Some(comms) = get_comms(c) {
         comms.set(f, value);
     }
 }
 
 /// IncrementNumberOfCTsProcessedInPhysics.
-pub fn ee_net_comms_increment_cts(c: EeNetComms) {
+pub fn comms_increment_cts(c: EeNetComms) {
     if let Some(comms) = get_comms(c) {
         comms.increment_cts_processed();
     }

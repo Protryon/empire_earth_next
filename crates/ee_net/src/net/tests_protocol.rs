@@ -202,56 +202,56 @@ fn log() -> Vec<String> {
 #[test]
 fn the_registry_and_initialize() {
     let g = script(&[0, 0, 0, 0]);
-    assert_eq!(ee_net_pr_count(), 0);
+    assert_eq!(pr_count(), 0);
     // valid: kept
-    assert_eq!(ee_net_pr_initialize(), 0);
-    assert_eq!(ee_net_pr_count(), 1);
+    assert_eq!(pr_initialize(), 0);
+    assert_eq!(pr_count(), 1);
     let mut p = 0;
-    assert_eq!(ee_net_pr_get(0, &mut p), 0);
+    assert_eq!(pr_get(0, &mut p), 0);
     assert_ne!(p, 0);
     let mut q = 7usize;
-    assert_eq!(ee_net_pr_get(1, &mut q), 0xa);
+    assert_eq!(pr_get(1, &mut q), 0xa);
     assert_eq!(q, 7, "past the end leaves the out argument");
-    ee_net_pr_shutdown();
-    assert_eq!(ee_net_pr_count(), 0);
+    pr_shutdown();
+    assert_eq!(pr_count(), 0);
     assert_eq!(log(), ["activate", "is_valid", "is_valid", "deactivate"]);
     // NEInitialize: the same through the shutdown list's registration; the hook frees the protocol
-    assert_eq!(ee_net_initialize(), 0);
-    assert_eq!(ee_net_pr_count(), 1);
-    ee_net_pr_shutdown();
-    assert_eq!(ee_net_pr_count(), 0);
+    assert_eq!(initialize(), 0);
+    assert_eq!(pr_count(), 1);
+    pr_shutdown();
+    assert_eq!(pr_count(), 0);
     assert_eq!(log(), ["activate", "is_valid", "is_valid", "deactivate"]);
     // not valid: freed again (deactivate skipped while not valid), no protocol
     drop(g);
     let _g = script(&[0, 1, 1]);
-    assert_eq!(ee_net_pr_initialize(), 3);
-    assert_eq!(ee_net_pr_count(), 0);
+    assert_eq!(pr_initialize(), 3);
+    assert_eq!(pr_count(), 0);
     assert_eq!(log(), ["activate", "is_valid", "is_valid"]);
-    assert_eq!(ee_net_pr_name(), b"TCP/IP Protocol");
-    assert_eq!(ee_net_pr_type(), 1);
+    assert_eq!(pr_name(), b"TCP/IP Protocol");
+    assert_eq!(pr_type(), 1);
 }
 
 #[test]
 fn opens_hand_on_the_handle_only_on_success() {
     let _g = script(&[0]);
-    let p = ee_net_pr_new();
+    let p = pr_new();
     log();
     let ev = 0x40;
     let mut out = 7usize;
-    assert_eq!(ee_net_pr_connect(p, b"n", b"h", b"a", 2, ev, &mut out, 900), 0);
+    assert_eq!(pr_connect(p, b"n", b"h", b"a", 2, ev, &mut out, 900), 0);
     assert_eq!(out, stub::NEW);
     *stub::ANSWERS.lock().unwrap() = vec![6, 0, 7, 9];
-    assert_eq!(ee_net_pr_connect(p, b"n", b"h", b"a", 2, ev, &mut out, 900), 6);
+    assert_eq!(pr_connect(p, b"n", b"h", b"a", 2, ev, &mut out, 900), 6);
     assert_eq!(out, 0);
     let mut c = 0;
-    assert_eq!(ee_net_pr_accept(p, 0x77, false, &mut c), 0);
+    assert_eq!(pr_accept(p, 0x77, false, &mut c), 0);
     assert_eq!(c, stub::NEW);
-    assert_eq!(ee_net_pr_accept(p, 0x77, true, &mut c), 7);
+    assert_eq!(pr_accept(p, 0x77, true, &mut c), 7);
     assert_eq!(c, 0);
-    assert_eq!(ee_net_pr_connect_for_xfer(p, 0x88, 1, ev, &mut c), 9);
+    assert_eq!(pr_connect_for_xfer(p, 0x88, 1, ev, &mut c), 9);
     assert_eq!(c, 0);
     let events = [0x10, 0x20, 0x30];
-    assert_eq!(ee_net_pr_publish(p, b"EEService", b"me", 2, events, &mut c, true, false, 3), 0);
+    assert_eq!(pr_publish(p, b"EEService", b"me", 2, events, &mut c, true, false, 3), 0);
     assert_eq!(c, stub::NEW);
     assert_eq!(
         log(),
@@ -264,32 +264,32 @@ fn opens_hand_on_the_handle_only_on_success() {
             "publish EEService me 2 11 21 31 true false 3"
         ]
     );
-    ee_net_pr_free(p);
+    pr_free(p);
 }
 
 #[test]
 fn the_counters_add_what_moved() {
     let _g = script(&[0]);
-    let p = ee_net_pr_new();
+    let p = pr_new();
     log();
     let mut data = [1u8, 2, 3];
     *stub::ANSWERS.lock().unwrap() = vec![4, 0, 0, 5, 3, 0, 9, 2];
-    assert_eq!(ee_net_pr_send(p, 0x11, &mut data), 4, "counted even when it failed");
-    assert_eq!(ee_net_pr_send_to(p, 0x2, false, 3, &mut data[..2]), 0);
-    assert_eq!(ee_net_pr_send_to(p, 0x2, true, 3, &mut data[..1]), 0);
-    assert_eq!(ee_net_pr_send_single(p, b"host", 0x1234, &data), 5);
-    assert_eq!(ee_net_pr_bytes(p, true), 9);
+    assert_eq!(pr_send(p, 0x11, &mut data), 4, "counted even when it failed");
+    assert_eq!(pr_send_to(p, 0x2, false, 3, &mut data[..2]), 0);
+    assert_eq!(pr_send_to(p, 0x2, true, 3, &mut data[..1]), 0);
+    assert_eq!(pr_send_single(p, b"host", 0x1234, &data), 5);
+    assert_eq!(pr_bytes(p, true), 9);
     let mut buf = [0u8; 8];
     let mut got = 1u32;
-    assert_eq!(ee_net_pr_receive(p, 0x3, &mut buf, &mut got), 3);
+    assert_eq!(pr_receive(p, 0x3, &mut buf, &mut got), 3);
     assert_eq!(got, 0);
     let mut index = 0;
-    assert_eq!(ee_net_pr_receive_from(p, 0x4, &mut buf, &mut got, &mut index), 9);
+    assert_eq!(pr_receive_from(p, 0x4, &mut buf, &mut got, &mut index), 9);
     assert_eq!((got, index), (2, 5));
     *stub::ANSWERS.lock().unwrap() = vec![0, 6];
-    assert_eq!(ee_net_pr_xfer_receive(p, &mut buf[..4], &mut got), 0);
+    assert_eq!(pr_xfer_receive(p, &mut buf[..4], &mut got), 0);
     assert_eq!(got, 4);
-    assert_eq!(ee_net_pr_bytes(p, false), 6);
+    assert_eq!(pr_bytes(p, false), 6);
     assert_eq!(
         log(),
         [
@@ -302,32 +302,32 @@ fn the_counters_add_what_moved() {
             "xfer_receive 4 2"
         ]
     );
-    ee_net_pr_free(p);
+    pr_free(p);
 }
 
 #[test]
 fn the_rest_forward() {
     let _g = script(&[0]);
-    let p = ee_net_pr_new();
+    let p = pr_new();
     log();
     *stub::ANSWERS.lock().unwrap() = vec![2, 0, 3, 4, 1, 5, 6];
-    let (r, addr) = ee_net_pr_client_address(p, 0x9, 2);
+    let (r, addr) = pr_client_address(p, 0x9, 2);
     assert_eq!(r, 2);
-    let (r, g) = ee_net_pr_detected_game(p, 1);
+    let (r, g) = pr_detected_game(p, 1);
     assert_eq!(r, 0);
     let (gn, gh, ga) = g.unwrap();
-    assert_eq!(ee_net_pr_detected_game_count(p), 3);
-    let local = ee_net_pr_local_address(p, 1);
-    let adapters = ee_net_pr_enumerate_adapters(p);
+    assert_eq!(pr_detected_game_count(p), 3);
+    let local = pr_local_address(p, 1);
+    let adapters = pr_enumerate_adapters(p);
     assert_eq!(adapters.len(), 2);
-    assert_eq!(ee_net_pr_status(p), 4);
-    assert!(ee_net_pr_is_alive(p, 0xa));
-    assert_eq!(ee_net_pr_search_for_game(p, b"EEService", true), 5);
-    ee_net_pr_allow_new_connections(p, 0xb, false);
-    ee_net_pr_reset(p, 0xb, false, 4);
-    ee_net_pr_reset(p, 0xb, true, 0);
-    assert_eq!(ee_net_pr_close(p, 0xc, false), 6);
-    assert_eq!(ee_net_pr_close(p, 0xd, true), 0);
+    assert_eq!(pr_status(p), 4);
+    assert!(pr_is_alive(p, 0xa));
+    assert_eq!(pr_search_for_game(p, b"EEService", true), 5);
+    pr_allow_new_connections(p, 0xb, false);
+    pr_reset(p, 0xb, false, 4);
+    pr_reset(p, 0xb, true, 0);
+    assert_eq!(pr_close(p, 0xc, false), 6);
+    assert_eq!(pr_close(p, 0xd, true), 0);
     assert_eq!(addr, b"addr");
     assert_eq!((gn, gh, ga), (b"n".to_vec(), b"h".to_vec(), b"a".to_vec()));
     assert_eq!(local, b"local");
@@ -350,6 +350,6 @@ fn the_rest_forward() {
             "close_server d"
         ]
     );
-    assert_eq!(ee_net_pr_bytes(p, true) + ee_net_pr_bytes(p, false), 0);
-    ee_net_pr_free(p);
+    assert_eq!(pr_bytes(p, true) + pr_bytes(p, false), 0);
+    pr_free(p);
 }

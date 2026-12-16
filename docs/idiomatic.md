@@ -173,6 +173,8 @@ behavior and test cancellation, disconnect, reconnect and late completions.
 Remove obsolete C++ descriptions, prefixes and redundant wrappers as interfaces change.
 For example, the opening comment in `group_obj.rs` still describes addresses, while the
 group type documents packed generational keys. Keep useful provenance and layout constraints.
+`ee_net`'s Rust-only `ee_net_cl_*`, `ee_net_sv_*`, `ee_net_pr_*` and `ee_net_comms_*`
+functions dropped the `ee_net_` prefix; their modules already name them.
 
 ## Reproducing the review
 

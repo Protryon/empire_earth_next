@@ -502,7 +502,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::ProtocolLocalAddress => {
             static PROTO_ADDR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
             let addr = static_wide_string(&PROTO_ADDR);
-            let local = ee_net::net::ffi_protocol::ee_net_pr_local_address(a as usize, b as u32);
+            let local = ee_net::net::ffi_protocol::pr_local_address(a as usize, b as u32);
             crate::gamecpp::wstr::assign(addr, &local);
             addr as isize
         }
@@ -539,17 +539,15 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         // the communications (their Rust objects)
         Op::CommIsServer => (net().server != 0) as isize,
         Op::ServerStartThreads => {
-            ee_net::net::ffi_server::ee_net_sv_start_threads(net().server);
+            ee_net::net::ffi_server::sv_start_threads(net().server);
             0
         }
         Op::ServerPublished => {
-            (ee_net::net::ffi_server::ee_net_sv_get(
-                net().server,
-                ee_net::net::ffi_server::EeNetSvGet::GameWasPublished,
-            ) != 0) as isize
+            (ee_net::net::ffi_server::sv_get(net().server, ee_net::net::ffi_server::EeNetSvGet::GameWasPublished) != 0)
+                as isize
         }
         Op::ServerAllowNewPlayersOff => {
-            ee_net::net::ffi_server::ee_net_sv_allow_new_players(net().server, false);
+            ee_net::net::ffi_server::sv_allow_new_players(net().server, false);
             0
         }
         Op::ServerSetLoadingState => {
@@ -562,9 +560,9 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         Op::ServerResetXfer => {
             let server = net().server;
-            ee_net::net::ffi_protocol::ee_net_pr_reset(
-                ee_net::net::ffi_server::ee_net_sv_protocol(server),
-                ee_net::net::ffi_server::ee_net_sv_server(server),
+            ee_net::net::ffi_protocol::pr_reset(
+                ee_net::net::ffi_server::sv_protocol(server),
+                ee_net::net::ffi_server::sv_server(server),
                 true,
                 0,
             );
@@ -580,7 +578,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::ClientStartThreads | Op::ClientStartThreadsDynamic => {
-            ee_net::net::ffi_client::ee_net_cl_start_threads(net().client);
+            ee_net::net::ffi_client::cl_start_threads(net().client);
             0
         }
         // the user interface thread: the quit post, the action queue
@@ -823,7 +821,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             *join_load() = JoinLoad::Connecting;
             let j = JOIN.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let client = crate::gamecpp::net::global().client;
-            let r = ee_net::net::ffi_client::ee_net_cl_connect_text(client, &j.address, &j.service, &j.game_name);
+            let r = ee_net::net::ffi_client::cl_connect_text(client, &j.address, &j.service, &j.game_name);
             (r == 0) as isize
         }
         Op::JoinRequestNew => {
@@ -836,10 +834,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::JoinSendStart => {
             let request = JOIN_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some(request) = request {
-                ee_net::net::ffi_client::ee_net_cl_send_start_connect_message(
-                    crate::gamecpp::net::global().client,
-                    request.0,
-                );
+                ee_net::net::ffi_client::cl_send_start_connect_message(crate::gamecpp::net::global().client, request.0);
             }
             0
         }

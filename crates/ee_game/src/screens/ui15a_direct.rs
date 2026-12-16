@@ -20,8 +20,8 @@ use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
 use ee_base::lle_enums::ISMouseEntity;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::{EeUWideStringObj, OwnedUString};
-use ee_net::net::ffi_protocol::{ee_net_pr_get, ee_net_pr_reset, ee_net_pr_send_single};
-use ee_net::net::ffi_server::{ee_net_sv_protocol, ee_net_sv_server, ee_net_sv_xfer_file_to_client};
+use ee_net::net::ffi_protocol::{pr_get, pr_reset, pr_send_single};
+use ee_net::net::ffi_server::{sv_protocol, sv_server, sv_xfer_file_to_client};
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
@@ -221,7 +221,7 @@ pub(crate) fn delete_communications() {
 /// `static_cast<EEServer*>(gCommunications)->ResetXfer()`.
 pub(crate) fn server_reset_xfer() {
     let sv = net::global().server;
-    ee_net_pr_reset(ee_net_sv_protocol(sv), ee_net_sv_server(sv), true, 0);
+    pr_reset(sv_protocol(sv), sv_server(sv), true, 0);
 }
 
 /// `static_cast<NESynchronousServer*>(gCommunications)->XferFileToClient(*lobby_file, lobby_header->mChecksum, send_to, *id, false)`.
@@ -232,7 +232,7 @@ pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     let checksum = persist_parts::hdr_mut(header).mChecksum as u32;
     let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);
     let mut out_id = 0u32;
-    if ee_net_sv_xfer_file_to_client(sv, file, checksum, send_to, &mut out_id) == 0 {
+    if sv_xfer_file_to_client(sv, file, checksum, send_to, &mut out_id) == 0 {
         *id.0 = out_id;
     }
 }
@@ -390,12 +390,12 @@ pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShi
     let h = str_direct::shim_c_text(host);
     // SAFETY: payload bytes valid for payload.len
     let data = payload.bytes();
-    ee_net_pr_send_single(proto, &h[..h.len().saturating_sub(1)], port as u16, data);
+    pr_send_single(proto, &h[..h.len().saturating_sub(1)], port as u16, data);
 }
 
 fn load_protocol(slot: &slots::Handle) {
     let mut proto = 0usize;
-    if ee_net_pr_get(0, &mut proto) == 0 {
+    if pr_get(0, &mut proto) == 0 {
         slot.set(proto);
     }
 }
@@ -1925,7 +1925,7 @@ pub(crate) fn tt_list_clear() {
 pub(crate) fn tt_adapters_enumerate() {
     let proto = slots::ADAPTERS_PROTOCOL.get();
     let mut names = Vec::new();
-    for adapter in ee_net::net::ffi_protocol::ee_net_pr_enumerate_adapters(proto) {
+    for adapter in ee_net::net::ffi_protocol::pr_enumerate_adapters(proto) {
         crate::campaign::list_push(&mut names, &adapter);
     }
     *TEXT_LIST.lock().unwrap() = names;

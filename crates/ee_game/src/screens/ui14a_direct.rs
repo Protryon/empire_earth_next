@@ -960,7 +960,7 @@ fn comms() -> crate::gamecpp::net::Net {
 }
 /// `server->UnpauseGame()`.
 pub(crate) fn server_unpause(server: usize) {
-    ee_net::net::ffi_server::ee_net_sv_pause_game(crate::gamecpp::net::net(server as *const c_void).server, false)
+    ee_net::net::ffi_server::sv_pause_game(crate::gamecpp::net::net(server as *const c_void).server, false)
 }
 pub(crate) fn server_set_humans(humans: u32) {
     comms().set(EeNetCommsField::NumHumanPlayers, humans as u8 as u32)
@@ -969,10 +969,10 @@ pub(crate) fn server_set_multiplayer(multiplayer: bool) {
     comms().set(EeNetCommsField::IsMultiplayerSession, multiplayer as u32)
 }
 pub(crate) fn client_disconnect() {
-    ee_net::net::ffi_client::ee_net_cl_disconnect(comms().client);
+    ee_net::net::ffi_client::cl_disconnect(comms().client);
 }
 pub(crate) fn client_start_threads() {
-    ee_net::net::ffi_client::ee_net_cl_start_threads(comms().client)
+    ee_net::net::ffi_client::cl_start_threads(comms().client)
 }
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`.
 pub(crate) fn ib_send(message: usize) {

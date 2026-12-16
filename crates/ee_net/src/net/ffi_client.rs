@@ -192,13 +192,13 @@ impl ClientHost for ClFfiHost {
     }
     fn protocol_count(&self) -> u32 {
         if self.tcp.is_some() {
-            return ee_net_pr_count();
+            return pr_count();
         }
         self.call(EeNetClOp::ProtocolCount, 0, 0, 0, 0) as u32
     }
     fn protocol_get(&self, out: &mut usize) -> i32 {
         if let Some(slot) = &self.tcp {
-            let r = ee_net_pr_get(0, out);
+            let r = pr_get(0, out);
             slot.store(*out, SeqCst);
             return r;
         }
@@ -206,56 +206,56 @@ impl ClientHost for ClFfiHost {
     }
     fn connect(&self, name: &[u8], host: &[u8], address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32 {
         if let Some(p) = self.p() {
-            return ee_net_pr_connect(p, name, host, address, 2, event, out, timeout);
+            return pr_connect(p, name, host, address, 2, event, out, timeout);
         }
         self.call(EeNetClOp::Connect, 0, event, out as *mut usize as usize, timeout as usize) as i32
     }
     fn connect_for_xfer(&self, connection: usize, event: Ev, out: &mut usize) -> i32 {
         if let Some(p) = self.p() {
-            return ee_net_pr_connect_for_xfer(p, connection, 1, event, out);
+            return pr_connect_for_xfer(p, connection, 1, event, out);
         }
         self.call(EeNetClOp::ConnectForXfer, connection, event, out as *mut usize as usize, 0) as i32
     }
     fn conn_close(&self, connection: usize) -> i32 {
         if let Some(p) = self.p() {
-            return ee_net_pr_close(p, connection, false);
+            return pr_close(p, connection, false);
         }
         self.call(EeNetClOp::ConnClose, connection, 0, 0, 0) as i32
     }
     fn conn_receive(&self, connection: usize, buf: &mut [u8], length: &mut u32) -> i32 {
         if let Some(p) = self.p() {
-            return ee_net_pr_receive(p, connection, buf, length);
+            return pr_receive(p, connection, buf, length);
         }
         let (p, n) = (buf.as_mut_ptr() as usize, buf.len());
         self.call(EeNetClOp::ConnReceive, connection, p, n, length as *mut u32 as usize) as i32
     }
     fn conn_send(&self, connection: usize, data: &mut [u8]) -> i32 {
         if let Some(p) = self.p() {
-            return ee_net_pr_send(p, connection, data);
+            return pr_send(p, connection, data);
         }
         self.call(EeNetClOp::ConnSend, connection, data.as_mut_ptr() as usize, data.len(), 0) as i32
     }
     fn detected_game_count(&self) -> u32 {
         if let Some(p) = self.p() {
-            return ee_net_pr_detected_game_count(p);
+            return pr_detected_game_count(p);
         }
         self.call(EeNetClOp::DetectedGameCount, 0, 0, 0, 0) as u32
     }
     fn detected_game(&self, index: u32) -> (i32, Option<DetectedGameInfo>) {
         if let Some(p) = self.p() {
-            return ee_net_pr_detected_game(p, index);
+            return pr_detected_game(p, index);
         }
         (self.call(EeNetClOp::DetectedGame, index as usize, 0, 0, 0) as i32, None)
     }
     fn search_for_game(&self, start: bool) -> i32 {
         if let Some(p) = self.p() {
-            return ee_net_pr_search_for_game(p, SERVICE, start);
+            return pr_search_for_game(p, SERVICE, start);
         }
         self.call(EeNetClOp::SearchForGame, start as usize, 0, 0, 0) as i32
     }
     fn xfer_receive(&self, buf: &mut [u8], received: &mut u32) -> i32 {
         if let Some(p) = self.p() {
-            return ee_net_pr_xfer_receive(p, buf, received);
+            return pr_xfer_receive(p, buf, received);
         }
         let (p, n) = (buf.as_mut_ptr() as usize, buf.len());
         self.call(EeNetClOp::XferReceive, p, n, received as *mut u32 as usize, 0) as i32
@@ -387,7 +387,7 @@ fn cl(c: EeNetClient) -> Option<Arc<Client<ClFfiHost>>> {
 }
 
 /// The constructor (protocol 0, the events, the lag simulator, the recorder).
-pub fn ee_net_cl_new(
+pub fn cl_new(
     ctx: usize,
     host: EeNetClHostFn,
     queue: Box<dyn QueueServices>,
@@ -402,7 +402,7 @@ pub fn ee_net_cl_new(
 }
 
 /// The destructor's work, then the object freed.
-pub fn ee_net_cl_free(c: EeNetClient) {
+pub fn cl_free(c: EeNetClient) {
     let taken = c
         .checked_sub(1)
         .and_then(|idx| CLIENT_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx).and_then(Option::take));
@@ -424,83 +424,83 @@ pub fn cl_playback_thread(c: EeNetClient) -> u32 {
     cl(c).map_or(0, |client| client.playback_thread())
 }
 
-pub fn ee_net_cl_start_threads(c: EeNetClient) {
+pub fn cl_start_threads(c: EeNetClient) {
     if let Some(client) = cl(c) {
         client.start_threads(c);
     }
 }
-pub fn ee_net_cl_stop_threads(c: EeNetClient) {
+pub fn cl_stop_threads(c: EeNetClient) {
     if let Some(client) = cl(c) {
         client.stop_threads();
     }
 }
-pub fn ee_net_cl_send_start_connect_message(c: EeNetClient, msg: usize) {
+pub fn cl_send_start_connect_message(c: EeNetClient, msg: usize) {
     if let Some(client) = cl(c) {
         client.send_start_connect_message(msg);
     }
 }
-pub fn ee_net_cl_connect_text(c: EeNetClient, name: &[u8], host: &[u8], address: &[u8]) -> i32 {
+pub fn cl_connect_text(c: EeNetClient, name: &[u8], host: &[u8], address: &[u8]) -> i32 {
     cl(c).map_or(0, |client| client.connect(name, host, address))
 }
-pub fn ee_net_cl_disconnect(c: EeNetClient) -> i32 {
+pub fn cl_disconnect(c: EeNetClient) -> i32 {
     cl(c).map_or(0, |client| client.disconnect())
 }
-pub fn ee_net_cl_detected_game(c: EeNetClient, index: u32) -> (i32, Option<DetectedGameInfo>) {
+pub fn cl_detected_game(c: EeNetClient, index: u32) -> (i32, Option<DetectedGameInfo>) {
     cl(c).map_or((0, None), |client| client.detected_game(index))
 }
-pub fn ee_net_cl_detected_game_count(c: EeNetClient) -> u32 {
+pub fn cl_detected_game_count(c: EeNetClient) -> u32 {
     cl(c).map_or(0, |client| client.detected_game_count())
 }
-pub fn ee_net_cl_search_for_game(c: EeNetClient, start: bool) -> i32 {
+pub fn cl_search_for_game(c: EeNetClient, start: bool) -> i32 {
     cl(c).map_or(0, |client| client.search_for_game(start))
 }
-pub fn ee_net_cl_process_user_input(c: EeNetClient, msg: usize, player: u8, guaranteed: bool) -> i32 {
+pub fn cl_process_user_input(c: EeNetClient, msg: usize, player: u8, guaranteed: bool) -> i32 {
     cl(c).map_or(0, |client| client.process_user_input(msg, player, guaranteed))
 }
-pub fn ee_net_cl_connection(c: EeNetClient) -> usize {
+pub fn cl_connection(c: EeNetClient) -> usize {
     cl(c).map_or(0, |client| client.connection())
 }
-pub fn ee_net_cl_current_communications_tick(c: EeNetClient) -> u32 {
+pub fn cl_current_communications_tick(c: EeNetClient) -> u32 {
     cl(c).map_or(0, |client| client.current_communications_tick())
 }
-pub fn ee_net_cl_set_current_communications_tick(c: EeNetClient, tick: u32) {
+pub fn cl_set_current_communications_tick(c: EeNetClient, tick: u32) {
     if let Some(client) = cl(c) {
         client.set_current_communications_tick(tick);
     }
 }
-pub fn ee_net_cl_current_physics_tick(c: EeNetClient) -> u32 {
+pub fn cl_current_physics_tick(c: EeNetClient) -> u32 {
     cl(c).map_or(0, |client| client.current_physics_tick())
 }
-pub fn ee_net_cl_set_current_physics_tick(c: EeNetClient, tick: u32) {
+pub fn cl_set_current_physics_tick(c: EeNetClient, tick: u32) {
     if let Some(client) = cl(c) {
         client.set_current_physics_tick(tick);
     }
 }
-pub fn ee_net_cl_my_send_to_slot(c: EeNetClient) -> u8 {
+pub fn cl_my_send_to_slot(c: EeNetClient) -> u8 {
     cl(c).map_or(0, |client| client.my_send_to_slot())
 }
-pub fn ee_net_cl_set_my_send_to_slot(c: EeNetClient, slot: u8) {
+pub fn cl_set_my_send_to_slot(c: EeNetClient, slot: u8) {
     if let Some(client) = cl(c) {
         client.set_my_send_to_slot(slot);
     }
 }
-pub fn ee_net_cl_num_connection_trys(c: EeNetClient) -> u32 {
+pub fn cl_num_connection_trys(c: EeNetClient) -> u32 {
     cl(c).map_or(0, |client| client.num_connection_trys())
 }
-pub fn ee_net_cl_set_max_num_connection_trys(c: EeNetClient, max: u32) {
+pub fn cl_set_max_num_connection_trys(c: EeNetClient, max: u32) {
     if let Some(client) = cl(c) {
         client.set_max_num_connection_trys(max);
     }
 }
-pub fn ee_net_cl_record_playback_mode(c: EeNetClient) -> u8 {
+pub fn cl_record_playback_mode(c: EeNetClient) -> u8 {
     cl(c).map_or(1, |client| client.record_playback_mode())
 }
-pub fn ee_net_cl_set_slow_playback(c: EeNetClient) {
+pub fn cl_set_slow_playback(c: EeNetClient) {
     if let Some(client) = cl(c) {
         client.rec().set_slow_playback();
     }
 }
-pub fn ee_net_cl_set_normal_playback(c: EeNetClient) {
+pub fn cl_set_normal_playback(c: EeNetClient) {
     if let Some(client) = cl(c) {
         client.rec().set_normal_playback();
     }

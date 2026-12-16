@@ -121,7 +121,7 @@ pub fn ee_gamecpp_update_saved_games(
     super::startup::create_plane_models();
     super::comm_delete(false);
     super::entry_new_server();
-    ee_net::net::ffi_server::ee_net_sv_start_threads(super::net::global().server);
+    ee_net::net::ffi_server::sv_start_threads(super::net::global().server);
     let time = super::time_of_day();
     let mut log = TempSpec::startup();
     log.0.file.assign_bytes(b"saved game conversion.log");

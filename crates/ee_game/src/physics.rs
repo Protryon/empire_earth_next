@@ -247,10 +247,10 @@ mod answers {
             // gCommunications->ProcessLocalUserInput(message, slot)
             O::ProcessLocalInput => i64::from(gc::net::global().local_input(p, a[0] as u8)),
             // SERVER->LogResponse(message)
-            O::LogResponse => i64::from(ee_net::net::ffi_server::ee_net_sv_log_response(gc::net::global().server, p)),
+            O::LogResponse => i64::from(ee_net::net::ffi_server::sv_log_response(gc::net::global().server, p)),
             // SERVER->PauseGame()
             O::PauseGame => {
-                ee_net::net::ffi_server::ee_net_sv_pause_game(gc::net::global().server, true);
+                ee_net::net::ffi_server::sv_pause_game(gc::net::global().server, true);
                 0
             }
             // unit->mTileNode->mNext
@@ -450,7 +450,7 @@ fn send_auto_save(name: &[u8]) {
         V::string(name),
     ];
     let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
-    ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net.server, record, 15000, 12);
+    ee_net::net::ffi_server::sv_send_to_all_and_wait(net.server, record, 15000, 12);
 }
 
 /// `gGamePreferences.mSettings`' plain members.
@@ -1332,7 +1332,7 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                     h(O::ProcessLocalInput, response, &[SLOT_NONE]);
                 } else {
                     // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
-                    ee_net::net::ffi_server::ee_net_sv_log_checksum_response(
+                    ee_net::net::ffi_server::sv_log_checksum_response(
                         gc::net::global().server,
                         tick as u32,
                         checksum as u32,

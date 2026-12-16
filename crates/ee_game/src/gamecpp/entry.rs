@@ -308,7 +308,7 @@ fn push_main_menu() {
 fn start_client(tries: Option<i32>) {
     super::entry_new_client();
     if let Some(tries) = tries {
-        ee_net::net::ffi_client::ee_net_cl_set_max_num_connection_trys(super::net::global().client, tries as u32);
+        ee_net::net::ffi_client::cl_set_max_num_connection_trys(super::net::global().client, tries as u32);
     }
     super::entry_client_start_threads();
 }
@@ -382,7 +382,7 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
         super::file_spec_delete(file);
         super::records::g_state_options().mIsMultiplayer = false;
         super::entry_new_server();
-        ee_net::net::ffi_server::ee_net_sv_start_threads(super::net::global().server);
+        ee_net::net::ffi_server::sv_start_threads(super::net::global().server);
         super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mNumLoadResponses = 0);
         super::records::g_state_options().mLoadType = 2;
         super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
