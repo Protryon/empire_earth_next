@@ -8,9 +8,9 @@ use ee_sim::scenario::store::{with_manager, with_manager_mut};
 const SOURCES: [(&[u8], &[u8]); 3] =
     [(b"data\\Scenarios\\", b".jpg"), (b"data\\Movies\\", b".mpg"), (b"data\\Sounds\\", b".mp3")];
 
-pub(super) fn create(form: usize, index: &mut u32) -> SharedEditorModel {
+pub(super) fn create(form: usize, index: &mut u32) -> (SharedEditorModel, &'static crate::sim_world::WorldCell) {
     // Keep the original script indices of any controls constructed after this tab.
-    let model = super::editor_form_ffi::building_model(form);
+    let (model, owner, _) = super::editor_form_ffi::building_tab(form);
     model.lock().instructions_mut().first_index = *index;
     *index += 18;
     for (dir, _) in SOURCES {
@@ -19,7 +19,7 @@ pub(super) fn create(form: usize, index: &mut u32) -> SharedEditorModel {
         }
     }
     refresh(&model);
-    model
+    (model, owner)
 }
 
 fn refresh(model: &SharedEditorModel) {
@@ -30,7 +30,7 @@ fn refresh(model: &SharedEditorModel) {
     }
 }
 
-pub(super) fn call(model: &SharedEditorModel, slot: i32) {
+pub(super) fn call(owner: &crate::sim_world::WorldCell, model: &SharedEditorModel, slot: i32) {
     if slot == EE_SCREENS_SEFM_GROUP_ENTER {
         refresh(model);
         return;
@@ -39,7 +39,7 @@ pub(super) fn call(model: &SharedEditorModel, slot: i32) {
         return;
     };
     if slot == EE_SCREENS_SEFM_GROUP_LOAD {
-        let Some((names, texts, file)) = with_manager(crate::sim_world::cell(), mid, |mgr| {
+        let Some((names, texts, file)) = with_manager(owner, mid, |mgr| {
             let m = &mgr.media_strings;
             (
                 [m.mMapFile.bytes_vec(), m.mMovieFile.bytes_vec(), m.mSoundFile.bytes_vec()],
@@ -62,7 +62,7 @@ pub(super) fn call(model: &SharedEditorModel, slot: i32) {
     } else {
         // Leaving the tab also stores the current edits.
         let draft = model.lock().instructions.clone();
-        with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
+        with_manager_mut(owner, mid, |mgr| {
             let m = &mut mgr.media_strings;
             for (value, media) in [&mut m.mMapFile, &mut m.mMovieFile, &mut m.mSoundFile].into_iter().zip(&draft.files)
             {

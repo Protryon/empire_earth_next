@@ -17,7 +17,7 @@ use super::{
 
 impl TriggerHost for Host<'_> {
     fn set_view(&mut self, editor: usize, enter: bool) {
-        super::editor_trigx_ffi::sets_view(editor, enter, &self.0.camera);
+        super::editor_trigx_ffi::sets_view(self.0.owner, editor, enter, &self.0.camera);
     }
     fn entry_names(&mut self, page: i32) -> Vec<String> {
         use ee_sim::scenario::lists::*;
@@ -112,11 +112,11 @@ impl TriggerPages {
         let pages = Self {
             owner,
             camera: session.camera.clone(),
-            trigger: TriggerPage::new(index, model.clone()),
+            trigger: TriggerPage::new(owner, index, model.clone()),
             condition: ConditionPage::new(index, model.clone(), owner, session.graphic_effects.clone()),
             effect: EffectPage::new(index, model.clone(), owner, session.graphic_effects.clone()),
             object: ObjectPage::new(index, model.clone(), owner),
-            area: AreaPage::new(index, model),
+            area: AreaPage::new(owner, index, model),
             tab,
             pages: Subs::default(),
         };

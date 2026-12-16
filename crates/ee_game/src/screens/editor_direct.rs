@@ -15,16 +15,19 @@ fn string(id: i32) -> Vec<u8> {
 }
 
 /// Read scenario data and localized strings shared by both trigger screens.
-pub fn seet(condition: bool, op: u32, call: &mut Statement<'_>, i: &[i32; 4]) -> Option<i32> {
+pub fn seet(
+    owner: &crate::sim_world::WorldCell,
+    condition: bool,
+    op: u32,
+    call: &mut Statement<'_>,
+    i: &[i32; 4],
+) -> Option<i32> {
     let p = call.args;
     Some(match op {
         // class i2's name string (`gUnitClassTable[i2]`'s record)
         EE_SCREENS_SEET_OP_UNIT_NAME => {
             #[cfg(not(test))]
-            let c = match super::editor_form_ffi::editor_owner(0) {
-                Some(owner) => crate::gamecpp::records::uc_at_in(owner, i[2] as usize),
-                None => crate::gamecpp::records::uc_at(i[2] as usize),
-            };
+            let c = crate::gamecpp::records::uc_at_in(owner, i[2] as usize);
             #[cfg(test)]
             let c = crate::gamecpp::records::uc_at(i[2] as usize);
             if c == 0 {
@@ -34,16 +37,10 @@ pub fn seet(condition: bool, op: u32, call: &mut Statement<'_>, i: &[i32; 4]) ->
         }
         // the effect's objects (the effect screen's only: its record's list)
         EE_SCREENS_SEET_OP_OBJECT_COUNT if !condition => ee_sim::ids::ScenarioElementId::from_raw(p[1] as u64)
-            .and_then(|id| {
-                ee_sim::scenario::store::with_effect(crate::sim_world::cell(), id, |e| e.mObjects.items.len() as i32)
-            })
+            .and_then(|id| ee_sim::scenario::store::with_effect(owner, id, |e| e.mObjects.items.len() as i32))
             .unwrap_or(0),
         EE_SCREENS_SEET_OP_OBJECT if !condition => ee_sim::ids::ScenarioElementId::from_raw(p[1] as u64)
-            .and_then(|id| {
-                ee_sim::scenario::store::with_effect(crate::sim_world::cell(), id, |e| {
-                    e.mObjects.items[i[2] as usize] as i32
-                })
-            })
+            .and_then(|id| ee_sim::scenario::store::with_effect(owner, id, |e| e.mObjects.items[i[2] as usize] as i32))
             .unwrap_or(0),
         EE_SCREENS_SEET_OP_STRING => call.write(&string(i[2])),
         _ => return None,

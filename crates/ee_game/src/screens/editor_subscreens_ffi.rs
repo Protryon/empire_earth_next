@@ -45,10 +45,10 @@ impl SeplHost for DetailHost<'_> {
         i: &mut [i32; 4],
         f: &mut [f32; 4],
     ) -> i32 {
-        if let Some(r) = crate::screens::editor_direct::seet(self.condition, op, call, i) {
+        if let Some(r) = crate::screens::editor_direct::seet(self.owner, self.condition, op, call, i) {
             return r;
         }
-        if let Some(r) = crate::screens::editor_trigx_ffi::seet(self.condition, op, call, i, f) {
+        if let Some(r) = crate::screens::editor_trigx_ffi::seet(self.owner, self.condition, op, call, i, f) {
             return r;
         }
         crate::screens::editor_hosts::seet(op, call)

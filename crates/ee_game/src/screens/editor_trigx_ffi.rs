@@ -8,8 +8,7 @@ use crate::screens::editor_trigx::{self as trgx, *};
 use crate::screens::hud_direct::resource_string;
 
 /// Look up trigger metadata from the handles produced by this editor request.
-fn record(op: u32, p: [usize; 3]) -> Option<i32> {
-    let owner = crate::sim_world::cell();
+fn record(owner: &'static crate::sim_world::WorldCell, op: u32, p: [usize; 3]) -> Option<i32> {
     use crate::screens::editor_trigger::*;
     use ee_sim::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId};
     use ee_sim::scenario::store;
@@ -80,8 +79,13 @@ pub(crate) fn scenario_element(
 }
 
 /// Resolve scenario elements by id and borrow the caller's text and object lists.
-fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    let owner = crate::sim_world::cell();
+fn scenario(
+    owner: &'static crate::sim_world::WorldCell,
+    op: u32,
+    call: &mut Statement<'_>,
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+) -> Option<i32> {
     use crate::screens::editor_trigger::*;
     use ee_sim::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId};
     use ee_sim::scenario::entry::*;
@@ -341,7 +345,13 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
 }
 
 /// One statement of the family: a toolkit call answered here, else its file's C++ statement host.
-fn statement(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+fn statement(
+    owner: &'static crate::sim_world::WorldCell,
+    op: u32,
+    call: &mut Statement<'_>,
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+) -> i32 {
     let p = call.args;
     match op {
         EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT => {
@@ -369,10 +379,10 @@ fn statement(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 
             0
         }
         _ => {
-            if let Some(r) = scenario(op, call, i, f) {
+            if let Some(r) = scenario(owner, op, call, i, f) {
                 return r;
             }
-            if let Some(r) = record(op, p) {
+            if let Some(r) = record(owner, op, p) {
                 return r;
             }
             use crate::screens::editor_hosts as hosts;
@@ -390,42 +400,75 @@ fn statement(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 
 }
 
 /// The live statements as the compositions take them.
-fn live() -> impl FnMut(u32, &mut Statement<'_>, &mut [i32; 4], &mut [f32; 4]) -> i32 {
-    statement
+fn live(
+    owner: &'static crate::sim_world::WorldCell,
+) -> impl FnMut(u32, &mut Statement<'_>, &mut [i32; 4], &mut [f32; 4]) -> i32 {
+    move |op, call, i, f| statement(owner, op, call, i, f)
 }
 
 // ---- the hosts' entries (after editor_direct's toolkit answers; `None`: the C++ host's)
 
 /// The effect (`condition` false) or condition screen's generic host.
-pub(crate) fn seet(condition: bool, op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    trgx::seet(&mut live(), condition, op, p, i, f)
+pub(crate) fn seet(
+    owner: &'static crate::sim_world::WorldCell,
+    condition: bool,
+    op: u32,
+    p: &mut Statement<'_>,
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+) -> Option<i32> {
+    trgx::seet(&mut live(owner), condition, op, p, i, f)
 }
 
 /// The object screen's host.
-pub(crate) fn seob(op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    trgx::seob(&mut live(), op, p, i, f)
+pub(crate) fn seob(
+    owner: &'static crate::sim_world::WorldCell,
+    op: u32,
+    p: &mut Statement<'_>,
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+) -> Option<i32> {
+    trgx::seob(&mut live(owner), op, p, i, f)
 }
 
 /// The trigger screen's host.
-pub(crate) fn setr(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
-    trgx::setr(&mut live(), op, p, i)
+pub(crate) fn setr(
+    owner: &'static crate::sim_world::WorldCell,
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+) -> Option<i32> {
+    trgx::setr(&mut live(owner), op, p, i)
 }
 
 /// Switch between the full editor and trigger panel view.
-pub(crate) fn sets_view(editor: usize, enter: bool, camera: &ee_sim::world::camera_targets::CameraTargets) {
-    trgx::sets_view(&mut live(), editor, enter, camera)
+pub(crate) fn sets_view(
+    owner: &'static crate::sim_world::WorldCell,
+    editor: usize,
+    enter: bool,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+) {
+    trgx::sets_view(&mut live(owner), editor, enter, camera)
 }
 
 /// The area screen's host.
-pub(crate) fn sear(op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    trgx::sear(&mut live(), op, i, f)
+pub(crate) fn sear(
+    owner: &'static crate::sim_world::WorldCell,
+    op: u32,
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+) -> Option<i32> {
+    trgx::sear(&mut live(owner), op, i, f)
 }
 
 // ---- the C ABI (the C++ that still calls these by name forwards here)
 
 /// `EESETriggerJump(kind, selection)` ([`trigger_jump`]).
 pub fn ee_screens_trgx_trigger_jump(kind: u32, selection: u32) {
-    trgx::trigger_jump(&mut live(), kind, selection);
+    let Some(owner) = super::editor_form_ffi::editor_owner(0) else {
+        return;
+    };
+    trgx::trigger_jump(&mut live(owner), kind, selection);
 }
 
 #[cfg(test)]
@@ -443,13 +486,16 @@ mod record_tests {
         let (w, e) =
             store::with_trigger(crate::sim_world::cell(), trigger, |t| (t.mConditions.items[0], t.mEffects.items[0]))
                 .unwrap();
-        assert_eq!(record(EE_SCREENS_SETRX_CONDITION_NOT, [w.to_raw() as usize, 0, 0]), Some(1));
         assert_eq!(
-            record(EE_SCREENS_SETRX_EFFECT_DELAY, [e.to_raw() as usize, 0, 0]),
+            record(crate::sim_world::cell(), EE_SCREENS_SETRX_CONDITION_NOT, [w.to_raw() as usize, 0, 0]),
+            Some(1)
+        );
+        assert_eq!(
+            record(crate::sim_world::cell(), EE_SCREENS_SETRX_EFFECT_DELAY, [e.to_raw() as usize, 0, 0]),
             Some(-2),
             "(int32_t) of the delay"
         );
         store::remove_element(crate::sim_world::cell(), trigger);
-        assert_eq!(record(u32::MAX, [0; 3]), None);
+        assert_eq!(record(crate::sim_world::cell(), u32::MAX, [0; 3]), None);
     }
 }
