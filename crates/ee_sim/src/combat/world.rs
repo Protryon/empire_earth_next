@@ -592,6 +592,7 @@ impl ShotEnd {
 }
 
 pub(crate) trait ShotHost: WorldHost {
+    fn friendly_blocker(&mut self, unit: u64, blocker: u64) -> bool;
     fn apply_hit(&mut self, unit: u64, target: u64);
     fn can_attack_class(&mut self, unit: u64, target: u64) -> bool;
     fn launch_stored(&mut self, unit: u64);
@@ -606,6 +607,9 @@ pub(crate) trait ShotHost: WorldHost {
 
 #[cfg(not(test))]
 impl<H: WorldHost> ShotHost for Stored<'_, H> {
+    fn friendly_blocker(&mut self, unit: u64, blocker: u64) -> bool {
+        self.read_records(|world| super::reads::friendly_blocker(world, unit, blocker))
+    }
     fn apply_hit(&mut self, unit: u64, target: u64) {
         super::damage::apply_hit(self, unit, target);
     }
@@ -709,13 +713,7 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
         match obstacle {
             Some(Obstruction::Unit(blocker)) => {
                 target = blocker;
-                let other = h.unit_player(blocker);
-                let player = h.unit_player(unit);
-                let friendly = other == player || {
-                    let id = h.player_id(other);
-                    !h.is_enemy(player, id)
-                };
-                if friendly {
+                if h.friendly_blocker(unit, blocker) {
                     h.show(unit, ShotVisual::Impact(Obstruction::Unit(blocker)));
                 } else {
                     h.apply_hit(unit, target);
@@ -792,6 +790,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.query.goal_target(object)
     }
+    #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64 {
         self.query.unit_player(object)
     }

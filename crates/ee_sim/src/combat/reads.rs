@@ -93,6 +93,7 @@ pub trait QueryHost: QueryReads {
     fn unit_owner(&mut self, object: u64) -> u64;
     #[cfg(test)]
     fn goal_target(&mut self, object: u64) -> u64;
+    #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64;
     fn attack_target(&mut self) -> u64;
     fn set_weapon_tag(&mut self, object: u64, tag: u32);
@@ -764,6 +765,25 @@ impl<'a, H: QueryHost> Stored<'a, H> {
     }
 }
 
+/// Read both owners from one arena generation, including dying units that
+/// are absent from player lists. Missing records have no owner.
+pub(super) fn owners(world: &crate::World, units: [u64; 2]) -> [u64; 2] {
+    units.map(|unit| store::unit_of_in(world, unit).map_or(0, |record| record.player))
+}
+
+pub(super) fn friendly_blocker(world: &crate::World, unit: u64, blocker: u64) -> bool {
+    let [other, player] = owners(world, [blocker, unit]);
+    other == player || !world.enemies(player, other)
+}
+
+pub(super) fn stored_complex(world: &crate::World, object: u64) -> Option<u64> {
+    match store::unit_of_in(world, object)?.complex {
+        EE_COMBAT_STORED_COMPLEX_SELF => Some(object),
+        EE_COMBAT_STORED_COMPLEX_NONE => Some(0),
+        _ => None,
+    }
+}
+
 impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn action_session(&self) -> &dyn crate::world::game_hooks::GameWorld {
         self.host.action_session()
@@ -774,12 +794,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         self.host.world_owner()
     }
     fn complex_unit(&mut self, object: u64) -> u64 {
-        self.read_records(|w| match store::unit_of_in(w, object)?.complex {
-            EE_COMBAT_STORED_COMPLEX_SELF => Some(object),
-            EE_COMBAT_STORED_COMPLEX_NONE => Some(0),
-            _ => None,
-        })
-        .unwrap_or_else(|| self.host.complex_unit(object))
+        self.read_records(|w| stored_complex(w, object)).unwrap_or_else(|| self.host.complex_unit(object))
     }
     #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
@@ -789,6 +804,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.host.goal_target(object)
     }
+    #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64 {
         self.read_records(|w| store::unit_of_in(w, object).map(|r| r.player))
             .unwrap_or_else(|| self.host.unit_player(object))
@@ -863,10 +879,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
     #[cfg(test)]
     fn goal_target(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().goal_target(object)
-    }
-    #[cfg(not(test))]
-    fn unit_player(&mut self, _object: u64) -> u64 {
-        0
     }
     #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64 {
