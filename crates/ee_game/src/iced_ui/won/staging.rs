@@ -162,6 +162,14 @@ impl ws::WonStagingHost for LiveWonStagingHost {
 }
 
 pub(in super::super) fn read_won_staging_snapshot() -> ws::Snapshot {
+    if super::protocol_live::active() {
+        use ws::WonStagingHost as _;
+        let mut host = LiveWonStagingHost;
+        let (texts, map_types, colors) = (host.texts(), host.map_types(), host.colors());
+        if let Some(snap) = super::protocol_live::with(|l| l.staging_snapshot(texts, map_types, colors)) {
+            return snap;
+        }
+    }
     ws::Snapshot::read(&mut LiveWonStagingHost)
 }
 
@@ -175,6 +183,9 @@ fn game_type(mode: ws::GameMode) -> lanview::StagingGameType {
 }
 
 pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
+    if super::protocol_live::active() {
+        return super::protocol_live::with(|l| l.staging_action(action));
+    }
     use ws::Action as A;
     let option = |o: GameOption, v: usize| lanview::set_option(o, v as u32);
     match action {

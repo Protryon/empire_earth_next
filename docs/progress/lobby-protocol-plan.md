@@ -40,6 +40,22 @@ Internet screens wait for). Draft, 2026-12-07. The API is specified in [../lobby
 - **P1 in progress (2026-12-16, branch `won-next`).** `crates/ee_lobby_server` (core: config, problem-detail
   errors, access tokens, the event hub, a test harness) and `crates/ee_lobby_client` (the client and the relay
   connection, kept free of game crates: `ee_net` wraps it for the UI). Areas: accounts, social, games, relay.
+- **P3 in progress (2026-12-16, branch `lobby-k`).** The Internet screens keep their models and views; only what
+  they talk to changes. In `crates/ee_game/src/iced_ui/won/`:
+  - `backend.rs`, the seam: `LobbyBackend` (`state() -> &LobbyState`, `send(LobbyAction)`, `poll() -> Vec<LobbyNotice>`,
+    the shape of `ee_net::lobby::LobbyService`), `LobbyState` in `ee_lobby_api` types (connection, server info with
+    terms and `email_reset`, account, rooms, the current room and its members, chat with whispers, friends with
+    presence, ignored, games, staging and its chat, the local identity), `FakeBackend` for tests, `NoService`.
+  - `protocol.rs`: `ProtocolLobby` maps the state onto the `won_internet`, `won_dialogs` and `won_staging`
+    snapshots and their actions onto `LobbyAction`s (login; create account with the service's rules, email required,
+    no birth date, then the terms; rooms with passwords; chat, whispers, friends, ignore; the game list with the
+    relay round trip as the ping and the identity check; Create Game; staging slots, teams, colours, settings,
+    ready, kick, chat, launch). `problem.rs`: every `ProblemCode`'s message (the lobby's strings where one fits,
+    else the port's English and German).
+  - The lobby's Internet page shows only these screens (`protocol_live.rs`; `install_backend` takes the service;
+    without one they show no server). WON's Internet stack is no longer reached from the menu. Left: lane J's
+    service behind the seam,
+    the launch over the relay (`take_launches`), password reset by email, a harness run with a server.
 
 ## Goal
 
@@ -56,8 +72,9 @@ Internet play through one central service, reached only over HTTPS:
 ## Where things are
 
 - The WON Internet stack (`ee_won_net`: routing, directory, auth, GameSpy, the HTTP client now on reqwest + rustls;
-  `ee_won_lobby`'s Internet screens and logic) talks to servers that no longer exist. The owner keeps that code as a
-  reference (memory: "WON Internet code: port, not delete"); this plan replaces its use, not the code.
+  `ee_won_lobby`'s Internet screens and logic) talks to servers that no longer exist. It is being deleted (the owner's
+  decision, 2026-12-16, reversing "port, not delete"): the WON Internet stack goes, the pieces LAN and direct-IP play
+  use stay (docs/progress/won-internet-removal.md).
 - Networking is on tokio (C2 done): one runtime in `ee_net`, `reqwest` with `rustls` (`ring`), transport timeouts on
   real time, pacing on the game clock, inputs reach the sim through an ordered channel at tick boundaries.
 - The lockstep transport (`ee_net` client/server, the `ee_net_tcp` plug-in) is peer-hosted: the host runs the
@@ -123,12 +140,13 @@ Internet play through one central service, reached only over HTTPS:
 - Each player opens `wss://<server>/v1/games/{gameId}/relay` with its ticket. The server is a **tunnel, not a game
   host**: it carries the existing `ee_net` lockstep byte streams unchanged between the host's lockstep server and each
   client, so the lockstep protocol, its ordering and its determinism do not change.
-- Frames: binary WebSocket messages, `[u8 channel][u16 peer][payload]`; channel 0 game (33334's stream), 1 transfer
-  (33335's stream), 2 control (peer joined/left, keep-alive). The host's relay connection carries every peer's
+- Frames: binary WebSocket messages, `[u8 channel][u16 peer][payload]`; channel 0 game (the lockstep's UDP datagrams
+  on 33334, one per frame: the relay keeps frame boundaries and order), 1 transfer (33335's TCP stream; the adapter
+  adds its own one-byte open/data/close tag to each frame), 2 control (peer joined/left, keep-alive). The host's relay connection carries every peer's
   streams multiplexed by `peer`; a client's carries only its own.
-- On the client, the relay is a new implementation of `ee_net_tcp`'s `Host` trait (the seam C2.2 created): the plug-in
-  and the lockstep code above it see sockets as before. The host's lockstep server accepts relay peers as if they were
-  TCP connections.
+- On the client, the relay is a new implementation of `ee_net_tcp`'s `Host` trait (the seam C2.2 created),
+  `ee_net::net::relay_host::RelayHost`: the plug-in and the lockstep code above it see sockets as before (virtual
+  addresses 10.88.x.y per peer). The host's lockstep server accepts relay peers as if they were LAN peers.
 - Latency: one extra hop through the server. The tick interval and the lag tuning (`tune.rs`) already absorb
   Internet latency; measure in the gate below. A direct peer path (host reachable) can be added later as an option;
   it is not part of "everything over HTTPS".
@@ -171,7 +189,7 @@ Each phase is its own merge, with tests; nothing changes LAN play.
    against the in-process server.
 4. **P3, the screens.** The iced Internet screens on the new client (login, create account, terms, rooms, chat, game
    list, host and join), keeping the original screens' look (the parity gate applies). The WON Internet path is no
-   longer reached from the menus; its code stays (owner's decision).
+   longer reached from the menus, and its code is deleted (the owner's decision, 2026-12-16).
 5. **P4, staging and files.** Server-held staging, the iced staging screen on it, content-addressed files.
 6. **P5, the relay and the launch.** The relay endpoint, the relay `Host` implementation, launch tickets; the first
    Internet game end to end.
@@ -202,7 +220,7 @@ Each phase is its own merge, with tests; nothing changes LAN play.
 - Don't change the lockstep protocol or the sim for this: the relay carries the existing streams.
 - Don't put networking in `ee_sim`.
 - Don't send anything that identifies the player except the account; don't log passwords or tokens.
-- Don't delete the WON Internet code (owner's decision); stop reaching it from the menus.
+- Don't break LAN or direct-IP play while the WON Internet code is deleted: they keep their own path.
 - Don't change the Internet screens' look: they keep the original's (iced parity rule).
 
 ## The owner's decisions (2026-12-16)
@@ -224,3 +242,5 @@ Each phase is its own merge, with tests; nothing changes LAN play.
    their keep-alives well under Cloudflare's 100-second idle timeout; file uploads stay under its body limit (100 MB
    on the free plan); the event stream is sent unbuffered (`Cache-Control: no-cache`).
 9. **One server process.** Rooms, staging and the relay stay in memory.
+10. **The WON Internet stack is deleted**, not kept as a reference (reversing the earlier "port, not delete"). LAN and
+    direct-IP play keep the WON pieces they use; the new screens are the only Internet path.

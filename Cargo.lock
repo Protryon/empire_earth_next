@@ -1219,6 +1219,7 @@ dependencies = [
  "ee_base",
  "ee_data",
  "ee_iced",
+ "ee_lobby_api",
  "ee_net",
  "ee_net_tcp",
  "ee_render",
@@ -1233,6 +1234,7 @@ dependencies = [
  "parking_lot",
  "serde",
  "serde_json",
+ "time",
  "windows-sys 0.61.2",
 ]
 
@@ -1329,10 +1331,18 @@ dependencies = [
 name = "ee_net"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "ee_base",
+ "ee_lobby_api",
+ "ee_lobby_client",
+ "ee_lobby_server",
  "ee_net_tcp",
  "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
  "tokio",
+ "url",
 ]
 
 [[package]]
