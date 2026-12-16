@@ -29,6 +29,13 @@ pub struct ServerConfig {
     pub terms: Option<Terms>,
     /// Rooms, chat and presence ([`crate::social::SocialConfig`]).
     pub social: crate::social::SocialConfig,
+    /// `EE_LOBBY_SMTP_URL` and `EE_LOBBY_MAIL_FROM`: mail, optional ([`crate::mail`]). Without it addresses stay
+    /// unverified and an admin resets passwords.
+    pub mail: Option<crate::mail::MailSettings>,
+    /// The shortest time between two mails to one address (verification, password reset).
+    pub mail_interval: Duration,
+    /// How long a mailed token (verification, password reset) lives.
+    pub mail_token_ttl: Duration,
 }
 
 /// The terms of use and their version (`ServerInfo.termsOfUse`, `termsVersion`).
@@ -52,6 +59,9 @@ impl Default for ServerConfig {
             news: Vec::new(),
             terms: None,
             social: crate::social::SocialConfig::default(),
+            mail: None,
+            mail_interval: Duration::from_secs(60),
+            mail_token_ttl: Duration::from_secs(24 * 60 * 60),
         }
     }
 }
@@ -95,6 +105,11 @@ impl ServerConfig {
             let version =
                 version.parse().map_err(|error| ConfigError(format!("EE_LOBBY_TERMS_VERSION {version:?}: {error}")))?;
             config.terms = Some(Terms { text, version });
+        }
+        match (std::env::var("EE_LOBBY_SMTP_URL"), std::env::var("EE_LOBBY_MAIL_FROM")) {
+            (Ok(smtp_url), Ok(from)) => config.mail = Some(crate::mail::MailSettings { smtp_url, from }),
+            (Err(_), Err(_)) => {}
+            _ => return Err(ConfigError("EE_LOBBY_SMTP_URL and EE_LOBBY_MAIL_FROM go together".to_owned())),
         }
         Ok(config)
     }
