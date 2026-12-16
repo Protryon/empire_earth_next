@@ -9,7 +9,7 @@
 //! The caller supplies the output writer. Standalone worlds start with capture disabled.
 
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{self, Write};
 use std::sync::{Mutex, OnceLock};
 use std::thread::{current, ThreadId};
 
@@ -25,6 +25,49 @@ pub enum Divergence {
 type Sink = std::io::BufWriter<std::fs::File>;
 #[cfg(test)]
 type Sink = Box<dyn Write + Send>;
+
+/// A trace with a missing record is unusable even if the device recovers
+/// before the final flush. Remember the first error until the driver checks
+/// the trace, without changing how the simulation advances after a failed write.
+pub struct TraceWriter<W> {
+    inner: W,
+    failure: Option<io::Error>,
+}
+
+impl<W> TraceWriter<W> {
+    pub fn new(inner: W) -> Self {
+        Self { inner, failure: None }
+    }
+
+    fn check<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
+        if let Err(err) = &result {
+            if self.failure.is_none() && err.kind() != io::ErrorKind::Interrupted {
+                self.failure = Some(io::Error::new(err.kind(), err.to_string()));
+            }
+        }
+        result
+    }
+}
+
+impl<W: Write> Write for TraceWriter<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let result = self.inner.write(bytes);
+        self.check(result)
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let result = self.inner.write_all(bytes);
+        self.check(result)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        let result = self.inner.flush();
+        if let Some(err) = &self.failure {
+            return Err(io::Error::new(err.kind(), err.to_string()));
+        }
+        self.check(result)
+    }
+}
 
 #[derive(Default)]
 struct Filters {
@@ -129,7 +172,7 @@ impl Recording {
 }
 
 struct CaptureStream<W> {
-    writer: W,
+    writer: TraceWriter<W>,
     filters: Filters,
     placement: crate::cp::place_capture::Scopes,
     decision_tables_done: bool,
@@ -142,7 +185,7 @@ struct CaptureStream<W> {
 impl<W> CaptureStream<W> {
     fn new(writer: W, full_combat_tags: &[u32]) -> Self {
         Self {
-            writer,
+            writer: TraceWriter::new(writer),
             filters: Default::default(),
             placement: Default::default(),
             decision_tables_done: false,
@@ -230,10 +273,8 @@ impl Recording {
         });
     }
 
-    pub fn flush(&self) {
-        self.with_stream(|s| {
-            let _ = s.writer.flush();
-        });
+    pub fn flush(&self) -> io::Result<()> {
+        self.with_stream(|s| s.writer.flush()).unwrap_or(Ok(()))
     }
 }
 
@@ -280,9 +321,41 @@ pub(crate) mod tests {
         let sink = Memory::default();
         owner.attach(sink.clone(), &[]).unwrap_or_else(|err| panic!("{label}: {err}"));
         run(&owner);
-        owner.flush();
+        owner.flush().unwrap();
         let mut bytes = sink.0.lock().unwrap();
         std::mem::take(&mut *bytes)
+    }
+
+    #[test]
+    fn a_recovered_writer_cannot_hide_a_missing_record() {
+        struct FailOnce(bool);
+        impl Write for FailOnce {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                if std::mem::take(&mut self.0) {
+                    return Err(io::Error::other("missing record"));
+                }
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        for combat in [false, true] {
+            let owner = Recording::default();
+            owner.attach(FailOnce(true), &[]).unwrap();
+            if combat {
+                owner.fold_combat(crate::combat::capture_fold::Batch::Condition, b"first");
+                owner.flush_combat();
+            } else {
+                owner.commit(1, b"first");
+            }
+            owner.commit(2, b"later");
+            assert_eq!(owner.flush().unwrap_err().to_string(), "missing record");
+            assert!(owner.flush().is_err());
+            assert!(Recording::default().flush().is_ok());
+        }
     }
 
     #[test]

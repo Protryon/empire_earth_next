@@ -28,7 +28,9 @@ pub(crate) fn check_capture(
     result: Result<(), ee_sim::app::capture::Divergence>,
 ) {
     if result.is_err() {
-        recording.flush();
+        if let Err(err) = recording.flush() {
+            eprintln!("Could not write simulation capture: {err}");
+        }
         std::process::exit(3);
     }
 }
