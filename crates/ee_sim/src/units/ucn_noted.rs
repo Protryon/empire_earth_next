@@ -243,10 +243,10 @@ pub fn ee_units_ucn_has_room(
 }
 
 /// `SelectUnitToRelease` (note 30).
-pub fn ee_units_ucn_select_to_release(class: u64, unit: u64) -> bool {
+pub fn ee_units_ucn_select_to_release(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
     let mut n = note(30);
     n.c(&mut W, class).u(&mut W, unit);
-    let r = k::game::select_to_release(class, unit);
+    let r = k::game::select_to_release(owner, class, unit);
     n.i(i64::from(r));
     done(n);
     r

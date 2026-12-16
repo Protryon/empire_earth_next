@@ -724,15 +724,17 @@ pub mod game {
                 .unwrap_or_default()
         }
         fn goals(&mut self, u: u64) -> usize {
-            crate::units::goals::queue_len(u, 0).unwrap_or(0) as usize
+            crate::units::goals::queue_len(self.tick.owner(), u, 0).unwrap_or(0)
         }
         fn goal_location(&mut self, u: u64, index: usize) -> Option<[f32; 2]> {
-            let goal = crate::units::goals::with_queue(u, 0, |q| q.goals[index])?;
-            if goal == 0 || crate::units::goal_obj::goal_kind_at(goal as usize) != crate::units::location::GOAL_LOCATION
+            let goal = crate::units::goals::with_queue(self.tick.owner(), u, 0, |q| q.goals[index])?;
+            if goal == 0
+                || self.tick.inspect_world(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize))
+                    != crate::units::location::GOAL_LOCATION
             {
                 return None;
             }
-            let p = crate::units::goal_calls::ee_units_location_goal_point(goal);
+            let p = crate::units::goal_calls::location_goal_point_for(self.tick.owner(), goal);
             Some([p.x, p.y])
         }
         fn physical(&mut self, u: u64) -> [f32; 2] {

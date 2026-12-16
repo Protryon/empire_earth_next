@@ -310,19 +310,25 @@ impl TownSearch for World {
     }
 }
 
-impl RestHost for World {
-    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
-        out.add(b"RTSPlayer", 1);
-    }
-    fn tech_checksum(&mut self, _: u64) -> u32 {
-        2
-    }
+impl RemovedUnitOrders for World {
     fn goal_queues(&mut self, unit: u64) -> u32 {
         self.observe(GoalQueues, unit, 0, 0);
         self.goal_queues
     }
     fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
         self.observe(ClearGoalQueue, unit, queue as i64, 0);
+    }
+    fn is_complex(&mut self, _: u64) -> bool {
+        self.complex
+    }
+}
+
+impl RestHost for World {
+    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
+        out.add(b"RTSPlayer", 1);
+    }
+    fn tech_checksum(&mut self, _: u64) -> u32 {
+        2
     }
     fn loaded_media(&mut self, _: u64, start: usize) -> Option<LoadedClass> {
         for i in start..self.stats.len() {
@@ -398,9 +404,6 @@ impl RestHost for World {
     fn with_saved_mut(&mut self, _: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
         let s = self.saved.get_or_insert_with(|| Box::new(EeUnitsPlayerSaved::default()));
         f(s);
-    }
-    fn is_complex(&mut self, _: u64) -> bool {
-        self.complex
     }
     fn tile(&mut self, _: u64) -> (i32, i32) {
         (3, 4)

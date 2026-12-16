@@ -134,8 +134,8 @@ impl RecordQuery for LocalOwnership {
 }
 
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
-fn goal_at(unit: u64, queue: usize, index: usize) -> Option<u64> {
-    goals::with_queue(unit, queue, |q| q.goal(index).unwrap_or(0))
+fn goal_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, queue: usize, index: usize) -> Option<u64> {
+    goals::with_queue(owner, unit, queue, |q| q.goal(index).unwrap_or(0))
 }
 
 fn traffic_for(
@@ -286,7 +286,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         );
     }
     fn select_to_release(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_select_to_release(class, unit)
+        crate::units::ucn_noted::ee_units_ucn_select_to_release(self.owner, class, unit)
     }
     fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool {
         crate::units::uc_rest::game::erupt_volcano(self.owner, class, unit)
@@ -380,23 +380,23 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), target);
     }
     fn first_queue_len(&mut self, unit: u64) -> usize {
-        goals::queue_len(unit, 0).unwrap_or(0)
+        goals::queue_len(self.world_owner(), unit, 0).unwrap_or(0)
     }
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64 {
-        goal_at(unit, queue, 0).unwrap_or(0)
+        goal_at(self.world_owner(), unit, queue, 0).unwrap_or(0)
     }
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize {
-        goals::queue_len(unit, queue).unwrap_or(0)
+        goals::queue_len(self.world_owner(), unit, queue).unwrap_or(0)
     }
 
     fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> u64 {
         let (queue, index) = slot;
-        goal_at(unit, queue, index).unwrap_or(0)
+        goal_at(self.world_owner(), unit, queue, index).unwrap_or(0)
     }
 
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool {
         let (queue, index) = slot;
-        goals::with_queue(unit, queue, |q| q.goal(index) != Some(goal)).unwrap_or(false)
+        goals::with_queue(self.world_owner(), unit, queue, |q| q.goal(index) != Some(goal)).unwrap_or(false)
     }
     fn model_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
         graphic.fields().map(|g| g.mStartFrames[part as usize] as i32).unwrap_or(0)
@@ -516,7 +516,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         rec::TileSource::Unit(unit).handle(self.world_owner())
     }
     fn goal_queue_count(&mut self, unit: u64) -> usize {
-        goals::unit_queues(unit).len()
+        goals::queue_count(self.world_owner(), unit)
     }
     fn create_death_unit(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
@@ -677,7 +677,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::waypoints::ee_units_waypoints_drop(unit);
     }
     fn drop_finished_goals(&mut self, unit: u64) {
-        goals::ee_units_unit_drop_finished_goals(unit, false);
+        goals::unit_drop_finished_goals_in(self.world_owner(), unit, false);
     }
     fn is_transport(&mut self, unit: u64) -> bool {
         rec::with_unit_class(unit, |_, c| c.fields.is_transport()).unwrap_or(false)
@@ -696,9 +696,9 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         U(other).complex().0
     }
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
-        goals::queued_goal(unit, index as u32 as usize)
+        goals::queued_goal_in(self.world_owner(), unit, index as u32 as usize)
     }
     fn refresh_goals(&mut self, unit: u64) {
-        goals::refresh_both(unit);
+        goals::refresh_both_for(Some(self.world_owner()), unit);
     }
 }

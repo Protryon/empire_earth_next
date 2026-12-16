@@ -704,7 +704,7 @@ fn se_player_call(
 // ---- icon bar shims
 
 pub(crate) fn ib_queued_goal(unit: usize, goal: u64) -> bool {
-    ee_sim::units::goals::ee_units_unit_queued_goal(unit as u64, goal as u32) != 0
+    ee_sim::units::goals::queued_goal_in(crate::sim_world::cell(), unit as u64, goal as u32 as usize) != 0
 }
 
 pub(crate) fn ib_select_these(ids: &[i32]) -> usize {

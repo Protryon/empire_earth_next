@@ -283,18 +283,22 @@ impl Description {
     }
 
     /// The goal's debug callback may reenter the simulation.
-    pub fn append_to(self, text: &mut ee_base::ustring::EeUWideStringObj) {
+    pub fn append_to(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        text: &mut ee_base::ustring::EeUWideStringObj,
+    ) {
         for line in self.lines() {
             text.append_str(&line);
         }
         if let Some(goal) = self.goal {
             use crate::units::rust_goal::EeUnitsGoalContext;
             let context = EeUnitsGoalContext { text: std::ptr::from_mut(text).cast(), ..Default::default() };
-            crate::units::goal_obj::call_in(
+            crate::units::goal_obj::call_for_owner(
+                owner,
                 crate::units::rust_goal::GoalAction::DebugLine,
                 goal.to_raw(),
-                0,
-                0,
+                (0, 0),
                 context,
             );
         }

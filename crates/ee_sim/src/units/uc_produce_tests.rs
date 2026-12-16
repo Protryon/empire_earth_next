@@ -174,7 +174,7 @@ impl Production for Mock {
     }
 }
 impl UcHost for Mock {
-    fn queued_goal_at(&mut self, unit: u64, queue: usize, i: usize) -> Option<u64> {
+    fn queued_goal_at(&mut self, unit: u64, (queue, i): (usize, usize)) -> Option<u64> {
         assert_eq!((unit, queue), (1, 1));
         self.reads += 1;
         self.orders.get(i).copied()

@@ -12,7 +12,7 @@ use std::os::raw::c_void;
 use super::cu_small::ModelChange;
 use super::step::UnitStep;
 use crate::app::minimap::live::{move_unit, Movement};
-use crate::units::goal_obj::invoke;
+use crate::units::goal_obj::invoke_in;
 use crate::units::rec::with_unit;
 use crate::units::uc_body::UnitEdit;
 
@@ -122,8 +122,8 @@ pub(crate) fn p(h: u64) -> *mut c_void {
 }
 
 /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0
-fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
-    if goal != 0 && crate::units::goal_obj::goal_kind_at(goal as usize) == kind as u8 {
+fn goal_cast(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
+    if goal != 0 && owner.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize)) == kind as u8 {
         goal
     } else {
         0
@@ -357,8 +357,8 @@ pub(super) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
     }
 }
 
-fn current_order(unit: u64, kind: K) -> u64 {
-    super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+fn current_order(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, kind: K) -> u64 {
+    super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
         let goal = target.current_goal();
         if goal.is_kind(kind) {
             goal.handle
@@ -731,11 +731,15 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         Some(search?.map_or(0, |search| search.waiting_worker(owner)))
     }
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
-        crate::units::goals::append_copy(unit, entry);
+        crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry);
     }
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64)) {
         let (goal, queue) = entry;
-        crate::units::goals::ee_units_unit_queue_goal(unit, goal, queue as u32);
+        crate::units::goals::unit_queue_goal_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+            crate::units::goals::QueueEntry { index: queue as u32 as usize, goal },
+        );
     }
     fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]) {
         point[..3].fill(0.0);
@@ -745,14 +749,42 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64)) {
         let (keep, queue) = options;
-        crate::units::goals::ee_units_unit_set_goal(unit, goal, keep, queue as i32);
+        if let Ok(index) = usize::try_from(queue as i32) {
+            crate::units::goals::unit_set_goal_in(
+                crate::units::cu_body::CuHost::world_owner(self),
+                unit,
+                crate::units::goals::QueueEntry { index, goal },
+                keep,
+            );
+        }
     }
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]) {
-        let goal = goal_calls::ee_units_goal_new_location(true, point[0], point[1], 0.0, true, false, 0.0, false, 0);
-        crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
+        let goal = goal_calls::goal_new_location_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            true,
+            crate::units::location::EeUnitsLocationGoal {
+                location: [point[0], point[1], 0.],
+                forced_move: true,
+                ..Default::default()
+            },
+        );
+        crate::units::goals::unit_set_goal_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+            crate::units::goals::QueueEntry { index: 0, goal },
+            false,
+        );
     }
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64 {
-        goal_calls::ee_units_goal_new_location(false, point[0], point[1], 0.0, true, false, 0.0, false, 0) as u64
+        goal_calls::goal_new_location_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            false,
+            crate::units::location::EeUnitsLocationGoal {
+                location: [point[0], point[1], 0.],
+                forced_move: true,
+                ..Default::default()
+            },
+        )
     }
     fn ground_target(&mut self, target: u64, vertical: bool) -> f32 {
         let t = crate::combat::goal_objects::ee_combat_ground_target_point(target);
@@ -764,7 +796,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64)) {
         let (old, new) = replacement;
-        goal_calls::ee_units_goal_call3(
+        goal_calls::goal_call3_in(
+            crate::units::cu_body::CuHost::world_owner(self),
             crate::units::rust_goal::GoalAction::ReplaceUnit,
             goal,
             (old, new),
@@ -773,8 +806,17 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn goal_checksum(&mut self, unit: u64, slot: (usize, usize)) -> i32 {
         let (queue, index) = slot;
-        let g = crate::units::goals::with_queue(unit, queue, |q| q.goal(index)).flatten().unwrap_or(0);
-        invoke(g, crate::units::rust_goal::GoalAction::Checksum, (0, 0)) as i32
+        let g = crate::units::goals::with_queue(crate::units::cu_body::CuHost::world_owner(self), unit, queue, |q| {
+            q.goal(index)
+        })
+        .flatten()
+        .unwrap_or(0);
+        invoke_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            g,
+            crate::units::rust_goal::GoalAction::Checksum,
+            (0, 0),
+        ) as i32
     }
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
@@ -978,52 +1020,86 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             .post(crate::units::cu_body::CuHost::world_owner(self), unit);
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
-        crate::units::goals::clear_queue(unit, index);
+        crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
     }
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize) {
-        crate::units::goals::pop_delete_queue(unit, index, true);
+        crate::units::goals::pop_delete_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, true);
     }
     fn waypoint_count(&mut self, unit: u64) -> usize {
         crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0)
     }
     fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
-        current_order(other, K::kGoalAttackUnit)
+        current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackUnit)
     }
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool {
         crate::combat::goal_attack::ee_combat_attack_of(attack).target == unit
     }
     fn ground_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
-        current_order(other, K::kGoalAttackGround)
+        current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackGround)
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
-        current_order(unit, K::kGoalGather)
+        current_order(crate::units::cu_body::CuHost::world_owner(self), unit, K::kGoalGather)
     }
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool {
-        invoke(goal, crate::units::rust_goal::GoalAction::GatherFindSpot, (unit, 0)) != 0
+        invoke_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            goal,
+            crate::units::rust_goal::GoalAction::GatherFindSpot,
+            (unit, 0),
+        ) != 0
     }
     fn set_unload_transport(&mut self, unit: u64, goal: u64) {
-        invoke(
-            goal_cast(goal, K::kGoalUnloadTransport),
+        invoke_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            goal_cast(crate::units::cu_body::CuHost::world_owner(self), goal, K::kGoalUnloadTransport),
             crate::units::rust_goal::GoalAction::UnloadSetTransport,
             (unit, 0),
         );
     }
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
-        crate::units::goal_obj::clone_unit_order(goal)
+        crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)
     }
     fn goal_suits(&mut self, unit: u64, goal: u64) -> bool {
-        invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
+        invoke_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            goal,
+            crate::units::rust_goal::GoalAction::Suits,
+            (unit, 0),
+        ) != 0
     }
     fn goal_start(&mut self, unit: u64, goal: u64) {
-        invoke(goal, crate::units::rust_goal::GoalAction::Start, (unit, 0));
+        invoke_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            goal,
+            crate::units::rust_goal::GoalAction::Start,
+            (unit, 0),
+        );
     }
     fn abandon_goal(&mut self, unit: u64, index: usize) {
-        let g = crate::units::goals::with_queue(unit, 0, |q| q.goal(index)).flatten().unwrap_or(0);
-        invoke(g, crate::units::rust_goal::GoalAction::Abandon, (unit, 0));
+        let g = crate::units::goals::with_queue(crate::units::cu_body::CuHost::world_owner(self), unit, 0, |q| {
+            q.goal(index)
+        })
+        .flatten()
+        .unwrap_or(0);
+        invoke_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            g,
+            crate::units::rust_goal::GoalAction::Abandon,
+            (unit, 0),
+        );
     }
     fn queue_abandon_front(&mut self, unit: u64, index: usize) {
-        let g = crate::units::goals::with_queue(unit, index, |q| q.goal(0)).flatten().unwrap_or(0);
-        invoke(g, crate::units::rust_goal::GoalAction::Abandon, (unit, 0));
+        let g = crate::units::goals::with_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, |q| {
+            q.goal(0)
+        })
+        .flatten()
+        .unwrap_or(0);
+        invoke_in(
+            crate::units::cu_body::CuHost::world_owner(self),
+            g,
+            crate::units::rust_goal::GoalAction::Abandon,
+            (unit, 0),
+        );
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
         crate::units::uu_cases::sight_ready_in(crate::units::cu_body::CuHost::world_owner(self), unit) != 0

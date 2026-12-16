@@ -242,7 +242,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
         h.clear_goal_queue(created);
         // Earlier callbacks can change the producer's queue. Read one order at a time.
         let mut i = 0;
-        while let Some(queued) = h.queued_goal_at(unit, queue, i) {
+        while let Some(queued) = h.queued_goal_at(unit, (queue, i)) {
             i += 1;
             let mut goal: u64;
             if h.goal_suits(queued, created) {

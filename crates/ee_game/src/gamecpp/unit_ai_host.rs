@@ -156,7 +156,7 @@ pub(crate) fn goal_dump(goal: usize) -> String {
         return String::new();
     }
     let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op: goal_host_op };
-    ee_sim::units::goal_obj::dump_goal(goal as u64, &host);
+    ee_sim::units::goal_obj::dump_goal(crate::sim_world::cell(), goal as u64, &host);
     host.context.dump.into_inner()
 }
 

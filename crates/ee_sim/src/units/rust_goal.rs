@@ -983,7 +983,7 @@ impl OpHost<'_> {
             return v;
         }
         #[cfg(not(test))]
-        if let Some(v) = crate::units::goal_view::goal_view_in(owner, op, a, b, io) {
+        if let Some(v) = crate::units::goal_view::goal_view_in(self.owner, op, a, b, io) {
             return v;
         }
         use crate::units::goal_split::{split, GoalSplitHost, ScopedFfiSplit};

@@ -240,9 +240,7 @@ fn room_for(k: u64, fortress: impl FnOnce() -> bool) -> bool {
 pub mod game {
     use super::*;
     use crate::combat::{cg_query::*, shots::game as shots};
-    use crate::units::{
-        cls_host, uc_body::game::Game, ucb_release, uck_dispatch::game::kinds, ucs_shots, ucx_transports, upd_entry,
-    };
+    use crate::units::{cls_host, uc_body::game::Game, ucb_release, ucs_shots, ucx_transports, upd_entry};
 
     pub(crate) fn collect_surrounding(
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -432,12 +430,12 @@ pub mod game {
             })
         })
     }
-    pub(crate) fn select_to_release(class: u64, unit: u64) -> bool {
-        let k = kinds(class);
+    pub(crate) fn select_to_release(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
+        let k = crate::units::uck_dispatch::game::kinds_in(owner, class);
         if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
-            ucb_release::naval_select_to_release(&mut Game::default(), class, unit)
+            ucb_release::naval_select_to_release(&mut Game::for_owner(owner), class, unit)
         } else {
-            k & EE_CLASS_KIND_BUILDING != 0 && ucb_release::select_to_release(&mut Game::default(), class, unit)
+            k & EE_CLASS_KIND_BUILDING != 0 && ucb_release::select_to_release(&mut Game::for_owner(owner), class, unit)
         }
     }
     /// `FindBoardingLocation` with typed `at` and `out` points (`objs = [class, unit, transport]`).

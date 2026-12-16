@@ -7,7 +7,6 @@ use crate::units::cu_records::RecordQuery;
 use crate::units::rust_goal::GoalOp;
 use std::ffi::c_void;
 
-use crate::units::player_units::UnitQuery;
 use crate::units::{cu_fwd_view, kinds, rec};
 
 use crate::units::rust_goal::EeUnitsGoalIo;
@@ -43,13 +42,12 @@ fn read_unit<R>(
 
 /// The answer of the goals' host's statement `op` when its member's body is Rust (None: the C++ host's).
 pub(crate) fn goal_fwd(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    world_owner: &dyn crate::world::game_hooks::GameWorld,
     op: GoalOp,
     a: u64,
     b: u64,
     io: &mut EeUnitsGoalIo,
 ) -> Option<i64> {
-    let world_owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
     let class_of = |unit| crate::units::cu_fwd_view::class_for(world_owner, unit);
     {
         Some(match op {
@@ -123,7 +121,9 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::NotifyGroup => {
-                crate::units::group_host::notify_group(a, [io.f[0], io.f[1], io.f[2]]);
+                crate::units::step::UnitStep::for_owner(world_owner, a, |step| {
+                    step.reserve_destination(None, [io.f[0], io.f[1], io.f[2]])
+                });
                 0
             }
             GoalOp::Dereference => {
@@ -182,21 +182,11 @@ pub(crate) fn goal_fwd(
             // units round 21 (fork B): GoalOp's one-call statements and record reads
             GoalOp::FindComplex | GoalOp::FindPlain => {
                 let complex = matches!(op, GoalOp::FindComplex);
-                match owner {
-                    Some(owner) => owner.inspect(|w| {
-                        let lookup = if complex {
-                            crate::units::ffi::UnitLookup::Live
-                        } else {
-                            crate::units::ffi::UnitLookup::Held
-                        };
-                        w.unit_ids.resolve(a as u32, lookup) as i64
-                    }),
-                    None => {
-                        let query =
-                            if complex { UnitQuery::WorldComplex(a as u32) } else { UnitQuery::WorldId(a as u32) };
-                        world_owner.inspect(|w| query.resolve(w).unwrap_or_default() as i64)
-                    }
-                }
+                world_owner.inspect(|w| {
+                    let lookup =
+                        if complex { crate::units::ffi::UnitLookup::Live } else { crate::units::ffi::UnitLookup::Held };
+                    w.unit_ids.resolve(a as u32, lookup) as i64
+                })
             }
             GoalOp::InContactRange => {
                 i64::from(crate::combat::cg_query::in_contact_range_for(world_owner, a, b, io.f[0]))
@@ -205,13 +195,17 @@ pub(crate) fn goal_fwd(
                 crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(world_owner), a)
                     as i64
             }
-            GoalOp::IsTransport => i64::from(crate::units::uc_is::is_transport(class_of(a))),
+            GoalOp::IsTransport => i64::from(world_owner.inspect(|w| {
+                crate::world::UnitView::from_world_handle(w, a)
+                    .and_then(|u| u.class_in(w))
+                    .is_some_and(|c| c.unit_class().fields.is_transport())
+            })),
             GoalOp::TransportCanUnloadAt => {
                 let (x, y) = (io.i[0] as i32 as i32, io.i[1] as i32 as i32);
                 i64::from(crate::units::ucn_noted::ee_units_ucn_can_unload_at(world_owner, class_of(a), a, x, y))
             }
             GoalOp::TileFree => i64::from(crate::units::uc_rest::tile_free(
-                &mut crate::units::uc_body::game::Game::default(),
+                &mut crate::units::uc_body::game::Game::for_owner(world_owner),
                 io.i[0] as u32,
                 io.i[1] as u32,
             )),
@@ -251,8 +245,9 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::NextTree => crate::units::uu_gather_tree::game::ee_units_gather_next_tree(world_owner, a, b) as i64,
             GoalOp::SetAttackGoal => {
-                let goal = crate::units::uai_fwd_view::new_attack(a, b, io.i[0] != 0);
-                crate::units::goals::ee_units_unit_set_goal(a, goal as u64, true, 0);
+                use crate::units::goals::{unit_set_goal_in, QueueEntry};
+                let goal = crate::units::goal_calls::attack_in(world_owner, io.i[0] != 0, a, b, false);
+                unit_set_goal_in(world_owner, a, QueueEntry { index: 0, goal }, true);
                 0
             }
             // `mWaypoints.back().mLocation` into `f[0..3]`

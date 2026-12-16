@@ -747,7 +747,7 @@ impl UcHost for Mock {
     fn read_transform(&mut self, unit: u64, _: &mut [[f32; 4]; 4]) {
         self.transform_reads.push((unit, self.log.len(), self.edits.len()));
     }
-    fn queued_goal_at(&mut self, _: u64, _: usize, _: usize) -> Option<u64> {
+    fn queued_goal_at(&mut self, _: u64, _: (usize, usize)) -> Option<u64> {
         None
     }
     fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
