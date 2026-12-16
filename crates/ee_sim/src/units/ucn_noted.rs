@@ -808,8 +808,5 @@ pub fn ee_units_ucn_gate_part(world: &crate::World, class: u64, gate: u64, index
 /// `FireShot(unit)`: the world plan's shot (ee_combat world.rs fire_shot over the world host), then its CBXA record
 /// with the shot's target.
 pub fn ee_units_ucn_fire_shot(owner: &dyn GameWorld, class: u64, unit: u64) {
-    use crate::combat::cg_query as q;
     crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::fire_shot(h, unit));
-    use crate::combat::capture_units::game::capture_x_action_for;
-    capture_x_action_for(owner, unit, (q::EE_COMBAT_XA_FIRE_SHOT, 0), |w| q::shot_target_in(w, unit));
 }

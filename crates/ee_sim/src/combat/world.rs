@@ -747,7 +747,6 @@ pub(crate) fn high_shot(world: &crate::World, unit: u64) -> bool {
 
 pub(crate) trait ShotHost: WorldHost {
     fn begin_shot(&mut self, unit: u64) -> Option<u32>;
-    fn select_last_tag(&mut self, unit: u64);
     fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult;
     fn launch_stored(&mut self, unit: u64);
 
@@ -756,7 +755,7 @@ pub(crate) trait ShotHost: WorldHost {
     fn idle(&mut self, unit: u64);
     fn shot_plan(&mut self, unit: u64) -> ShotPlan;
     fn show(&mut self, unit: u64, effect: ShotVisual);
-    fn finish_shot(&mut self, unit: u64, end: ShotEnd);
+    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>);
 }
 
 #[cfg(not(test))]
@@ -777,18 +776,6 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         // Re-read both the firing mode and timer after the ordinary reload draw.
         crate::units::cu_world::refresh_reload_timer(owner, unit, ReloadSource::HighShot);
         Some(count)
-    }
-
-    fn select_last_tag(&mut self, unit: u64) {
-        crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| {
-            let (count, tag) = weapon_tags(step.world, unit);
-            let last = count.wrapping_sub(1);
-            if tag != last {
-                if let Some(u) = step.combat_unit() {
-                    u.complex.mWeaponTagPoint = last;
-                }
-            }
-        });
     }
 
     fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
@@ -848,7 +835,18 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         let class = self.combat_class();
         crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| match effect {
             ShotVisual::Impact(obstacle) => world_views::impact_sparks(step.world, obstacle),
-            ShotVisual::Special { target } => world_views::special_effect(step.world, class, step.handle, target),
+            ShotVisual::Special { target } => {
+                // Capital ships fire from the final tag. Publish that tag
+                // before queuing the effect that will read it.
+                let (count, tag) = weapon_tags(step.world, unit);
+                let last = count.wrapping_sub(1);
+                if tag != last {
+                    if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                        u.complex.mWeaponTagPoint = last;
+                    }
+                }
+                world_views::special_effect(step.world, class, step.handle, target);
+            }
             ShotVisual::Muzzle => world_views::flash(step.world, class, step.handle),
             ShotVisual::Trail { target, point } => {
                 if super::store::unit_of_in(step.world, step.handle)
@@ -862,12 +860,21 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         })
     }
 
-    fn finish_shot(&mut self, unit: u64, end: ShotEnd) {
-        crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| {
-            if let Some(key) = step.key {
+    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>) {
+        use super::capture_units::game::ActionSample;
+        use super::cg_query::{shot_target_in, EE_COMBAT_XA_FIRE_SHOT};
+        let sample = crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| {
+            if let (Some(key), Some(end)) = (step.key, end) {
                 end.commit(step.world, key);
             }
+            if !step.world.shared.recording.active() {
+                return None;
+            }
+            ActionSample::read(step.world, unit, shot_target_in(step.world, unit))
         });
+        if let Some(sample) = sample {
+            sample.commit(EE_COMBAT_XA_FIRE_SHOT, 0);
+        }
     }
 }
 
@@ -879,6 +886,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
 pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
     let Some(count) = h.begin_shot(unit) else {
         h.launch_stored(unit);
+        h.finish_shot(unit, None);
         return;
     };
     let mut done = false;
@@ -902,8 +910,6 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
         h.launch(unit, target, point, turret);
     } else if special {
         if capital(unit_type) {
-            // `mTagPoints[GetAnimation()]->mPoints.size() - 1`
-            h.select_last_tag(unit);
             h.show(unit, ShotVisual::Special { target });
             if h.apply_hit(unit, target, HitKind::CapitalSpecial) == HitResult::Idle {
                 h.idle(unit);
@@ -925,7 +931,7 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
             h.show(unit, ShotVisual::Trail { target, point });
         }
     }
-    h.finish_shot(unit, ShotEnd { tags: count, uses_ammunition: class.ammunition });
+    h.finish_shot(unit, Some(ShotEnd { tags: count, uses_ammunition: class.ammunition }));
 }
 
 // ---- Query host
