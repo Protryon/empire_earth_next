@@ -265,6 +265,8 @@ pub(super) trait LocalConditions {
     fn distance_squared(&mut self) -> f32;
     fn gate_closed(&mut self) -> bool;
     fn heal_in_range(&mut self) -> bool;
+    fn bordering(&mut self) -> bool;
+    fn enemy_in_range(&mut self) -> bool;
     fn repairable(&mut self) -> bool;
 }
 pub(super) trait Triggers {
@@ -272,10 +274,8 @@ pub(super) trait Triggers {
     fn faces(&mut self, check: FacingCheck, aim: Self::Aim) -> bool;
     fn in_range_to_hit(&mut self) -> bool;
     fn in_reach(&mut self) -> bool;
-    fn bordering(&mut self) -> bool;
     fn line_blocked(&mut self) -> bool;
     fn still_reachable(&mut self) -> bool;
-    fn enemy_in_range(&mut self) -> bool;
     fn base(&mut self) -> i32;
     fn can_reach_tile(&mut self) -> bool;
     fn impact_unit(&mut self) -> bool;
@@ -346,6 +346,8 @@ pub(super) fn prepare<H: LocalConditions>(
                 r.float(Read::DistanceSquared, H::distance_squared) > minimum * minimum
             }
         }
+        (CombatGoal::AttackUnit, T_UNIT_ON_TILE_BORDERING_TARGET) => r.flag(Read::Bordering, H::bordering),
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_IN_LOS) => r.flag(Read::EnemyInRange, H::enemy_in_range),
         (CombatGoal::AttackUnit, T_TARGET_IS_SPECIAL_ENEMY) => r.flag(Read::GateClosed, H::gate_closed),
         (CombatGoal::Heal, T_HEALEE_NO_LONGER_VISIBLE) => !(i.human == 0 || r.flag(Read::Seen, H::seen)),
         (CombatGoal::Heal, T_HEALEE_IN_HEALING_RANGE) => r.flag(Read::HealInRange, H::heal_in_range),
@@ -426,7 +428,6 @@ fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
             }
         }
         T_READY_TO_FIRE_AGAIN => i.reload_timer >= i.reload_time,
-        T_UNIT_ON_TILE_BORDERING_TARGET => r.flag(Read::Bordering, H::bordering),
         T_ATTACKER_IS_RANGED_UNIT => i.range > 1.0,
         T_TARGET_IS_NOT_DEFENSIVE_BUILDING => {
             i.has_target != 0 && i.target_land_building != 0 && i.target_attack == 0.0
@@ -437,7 +438,6 @@ fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
         T_ENEMY_UNIT_MOVED => i.target_tile != i.goal_tile,
         T_ENEMY_UNIT_HAS_NOT_MOVED_ONE_TILE => i.target_tile == i.goal_tile,
         T_ENEMY_UNIT_REACHABLE => r.flag(Read::StillReachable, H::still_reachable),
-        T_ENEMY_UNIT_IN_LOS => r.flag(Read::EnemyInRange, H::enemy_in_range),
         event => goal_base(event),
     }
 }

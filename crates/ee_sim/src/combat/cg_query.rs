@@ -622,12 +622,8 @@ pub(crate) fn still_reachable_for(owner: &dyn crate::world::game_hooks::GameWorl
     use crate::units::goal_obj::{read_goal, GoalMutation};
     let check = read_goal(owner, goal, |record| ReachCheck::read(record, unit, goal));
     let route = if !check.melee
-        || crate::units::cu_small::reach(
-            &mut crate::units::cu_body::game::Game::for_owner(owner),
-            unit,
-            check.target,
-            false,
-        ) {
+        || crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, check.target)
+    {
         Some(super::cg_context::with_stored_query_for(owner, unit, 0, |h| {
             super::world::attack_reachable(h, unit, super::world::PathTarget::ComplexOf(check.target))
         }))

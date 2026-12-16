@@ -351,18 +351,11 @@ pub fn is_target_ignored<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, 
     h.target_ignored(unit, target, check_location)
 }
 
-/// `CanReachUnit(target)` (`bordering` false) or `IsOnTileBorderingTarget(target)`: the combat world's answer,
-/// recorded.
-pub fn reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, bordering: bool) -> bool {
-    if bordering {
-        let result = h.world_bordering(unit, target);
-        h.capture_bordering(unit, target, result);
-        result
-    } else {
-        let result = h.world_can_reach(unit, target);
-        h.capture_can_reach(unit, target, result);
-        result
-    }
+/// Record the reachability decision after the path and link queries.
+pub fn reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
+    let result = h.world_can_reach(unit, target);
+    h.capture_can_reach(unit, target, result);
+    result
 }
 
 /// `IDS_YOU_HAVE_RECEIVED`, `IDS_IN_INSURANCE`, `IDS_RESOURCE_NAME_BASE` (ee/EEStringIDs.h)
@@ -705,11 +698,8 @@ mod tests {
         assert!(is_target_ignored(&mut r, 1, 9, true));
         assert_eq!(r.log, [(Trace::TargetIgnored, 9, 1, 0), (Trace::CaptureIgnored, 9, 1, 1)]);
         let mut r = Rec::default();
-        assert!(!reach(&mut r, 1, 9, false));
+        assert!(!reach(&mut r, 1, 9));
         assert_eq!(r.log, [(Trace::WorldCanReach, 9, 0, 0), (Trace::SCaptureCanReach, 9, 0, 0)]);
-        let mut r = Rec { answers: vec![(Trace::WorldBordering, 1)], ..Default::default() };
-        assert!(reach(&mut r, 1, 9, true));
-        assert_eq!(r.log[1], (Trace::SCaptureBordering, 9, 1, 0));
         let mut r = Rec::default();
         ignore_target(&mut r, 1, 9);
         assert_eq!(ops(&r), [Trace::IgnoreTarget, Trace::CaptureIgnore]);

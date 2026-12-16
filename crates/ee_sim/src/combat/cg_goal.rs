@@ -118,6 +118,13 @@ pub(crate) mod game {
         fn heal_in_range(&mut self) -> bool {
             crate::combat::reads::heal_in_range(self.state.world, self.unit, self.target)
         }
+        fn bordering(&mut self) -> bool {
+            crate::combat::world::on_tile_bordering(self.state.world, self.unit, self.target)
+        }
+        fn enemy_in_range(&mut self) -> bool {
+            let world = self.state.world;
+            crate::combat::reads::search_enemies(world, world.units().get_by_handle(self.unit).expect("a live unit"))
+        }
         fn repairable(&mut self) -> bool {
             let w = self.state.world;
             let Some(u) = UnitView::from_world_handle(w, self.target) else { return false };
@@ -146,17 +153,11 @@ pub(crate) mod game {
                 self.target,
             )
         }
-        fn bordering(&mut self) -> bool {
-            crate::units::cu_small::reach(&mut Game::for_owner(self.owner), self.unit, self.target, true)
-        }
         fn line_blocked(&mut self) -> bool {
             crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target)
         }
         fn still_reachable(&mut self) -> bool {
             still_reachable_for(self.owner, self.unit, self.goal)
-        }
-        fn enemy_in_range(&mut self) -> bool {
-            enemy_within_range_for(self.owner, self.unit)
         }
         fn base(&mut self) -> i32 {
             match self.kind {
