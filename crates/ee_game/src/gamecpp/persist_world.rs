@@ -338,6 +338,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
         SaveFeature::GraphSearches => EESaveHasGraphSearches,
         SaveFeature::TechAllowed => EESaveHasTechAllowed,
         SaveFeature::TileTypes => EESaveHasTileTypes,
+        SaveFeature::GhostScale => EESaveHasGhostScale,
     }
 }
 
@@ -650,8 +651,11 @@ impl WorldHost for PwCtx<'_> {
             ..Default::default()
         };
         if complex {
-            ghost.is_built = cxf(u).mIsBuilt;
-            ghost.placement = super::gameops_direct::cx_location(u).m;
+            super::records::with_unit_in(self.owner(), u, |unit| {
+                ghost.is_built = unit.complex.mIsBuilt;
+                ghost.placement = unit.physical_model.location.m;
+                ghost.model_scale = Some(unit.physical_model.scale);
+            });
         }
         ghost
     }
