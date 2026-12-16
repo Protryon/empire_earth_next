@@ -455,19 +455,6 @@ impl PmHost for Game<'_> {
     fn collision_motion(&mut self, obj: u64) -> crate::units::pm::CollisionMotion {
         with_unit_and_class(self.owner, obj, crate::units::pm::CollisionMotion::from_unit).unwrap_or_default()
     }
-    fn collision_at_rest(&mut self, obj: u64) -> bool {
-        with_unit_and_class(self.owner, obj, |w, u, class| {
-            let cx = &u.complex;
-            crate::units::pm::linear_rest(cx, class.map_or(0., |c| c.fields.mMaxVelocity))
-                && cx.mAngularVelocity.yaw == 0.
-                && !(class.is_some_and(|c| c.fields.mIsMelee)
-                    && cx.mGoalState.is_some_and(|id| {
-                        crate::units::goal_obj::goal_kind_at_in(w, id.to_raw() as usize)
-                            == crate::units::pm::GOAL_ATTACK_UNIT
-                    }))
-        })
-        .unwrap_or(true)
-    }
     fn idle_shuffle(&mut self, obj: u64) -> bool {
         with_unit(self.owner, obj, |u| {
             u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().mAnimation == 0xd
@@ -481,23 +468,11 @@ impl PmHost for Game<'_> {
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.push_motion(speed, tick))
     }
-    fn level_roll(&mut self, unit: u64, before: f32, elapsed: f32) -> f32 {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.level_roll(before, elapsed))
+    fn after_motion(&mut self, unit: u64, roll_elapsed: Option<f32>) -> super::pm::AfterMotion {
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.after_motion(roll_elapsed))
     }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         read_unit(self.owner, obj, |u| u.contacts().to_vec()).unwrap_or_default()
-    }
-    fn after_step_inputs(&mut self, obj: u64) -> (f32, bool, bool) {
-        read_unit(self.owner, obj, |u| {
-            let cx = &u.complex;
-            let collidable = cx.mIsCollidable != 0;
-            let needs_resolution = cx.mCollisionResolutionCount != 0. || (collidable && !u.contacts().is_empty());
-            (cx.mRoll, collidable, needs_resolution)
-        })
-        .unwrap_or_default()
-    }
-    fn contact_count(&mut self, obj: u64) -> i32 {
-        read_unit(self.owner, obj, |u| u.contacts().len() as i32).unwrap_or(0)
     }
     fn contact_gate(&mut self, obj: u64) -> i32 {
         // 0 none, 1 a gate the unit collides with, 2 a closed gate

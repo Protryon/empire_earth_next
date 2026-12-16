@@ -349,19 +349,32 @@ impl PmHost for World {
             .with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.unit_notes().reads, id, obj, &input));
         (input, result)
     }
-    fn level_roll(&mut self, obj: u64, before: f32, elapsed: f32) -> f32 {
-        let id = self.u(obj).rts.mUnitID;
-        let roll = self.mirror.with_unit_store_ctx(|s, d| {
-            crate::units::motion::step_roll(s, &mut d.unit_notes().reads, id, obj, before, elapsed)
-        });
-        self.u(obj).cx.mRoll = roll;
-        roll
+    fn after_motion(&mut self, obj: u64, roll_elapsed: Option<f32>) -> AfterMotion {
+        let u = self.u(obj);
+        let before = u.cx.mRoll;
+        if let Some(elapsed) = roll_elapsed.filter(|_| before != 0.) {
+            let id = u.rts.mUnitID;
+            let after = self.mirror.with_unit_store_ctx(|s, d| {
+                crate::units::motion::step_roll(s, &mut d.unit_notes().reads, id, obj, before, elapsed)
+            });
+            self.u(obj).cx.mRoll = after;
+            return AfterMotion::Roll { before, after };
+        }
+        let (action, clear) = collision_outcome(
+            &u.cx,
+            !u.contacts.is_empty(),
+            u.class.max_velocity,
+            u.angular.yaw,
+            || u.class.is_melee != 0 && u.goal_kind == GOAL_ATTACK_UNIT,
+            || u.command == ACTION_IDLE,
+        );
+        if clear {
+            u.cx.mCollisionResolutionCount = 0.;
+        }
+        action
     }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         self.u(obj).contacts.clone()
-    }
-    fn contact_count(&mut self, obj: u64) -> i32 {
-        self.u(obj).contacts.len() as i32
     }
     fn contact_gate(&mut self, obj: u64) -> i32 {
         if let Some((source, visited)) = &mut self.gate_walk {
@@ -1249,4 +1262,27 @@ fn aircraft_checks_the_live_surface_after_a_splash_and_planes_ignore_space() {
     assert_eq!(contact.resolve(space), SurfaceHit::Stop { death: true, decal: false });
     contact.at.z = 0.;
     assert_eq!(contact.resolve(space), SurfaceHit::Clear);
+}
+
+#[test]
+fn after_motion_rechecks_the_unit_after_roll_delivery_without_repeating_the_roll() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mRoll = 0.25;
+    unit.complex.mCollisionResolutionCount = 3.;
+    unit.complex.mIsCollidable = 1;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let action = UnitStep::new(&mut world, handle, false).after_motion(Some(0.025));
+    assert!(matches!(action, AfterMotion::Roll { before: 0.25, .. }));
+    let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert_eq!(cx.mCollisionResolutionCount, 3.);
+    cx.mRoll = 0.125;
+    cx.mVelocity = 2.;
+    assert_eq!(UnitStep::new(&mut world, handle, false).after_motion(None), AfterMotion::Resolve);
+    let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert_eq!((cx.mCollisionResolutionCount, cx.mRoll), (3., 0.125));
+    cx.mIsCollidable = 0;
+    assert_eq!(UnitStep::new(&mut world, handle, false).after_motion(None), AfterMotion::Done);
+    assert_eq!(world.units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
 }
