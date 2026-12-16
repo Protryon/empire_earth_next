@@ -87,6 +87,11 @@ impl FacingHost for Mock {
 }
 
 impl HealingSearch for Mock {
+    fn healing_area(&mut self, _: u64, range: f32) -> Vec<u64> {
+        let radius = if range == 0. { self.rest.sight } else { range };
+        self.log.push((-5, 0, radius as i64, 0));
+        vec![11, 12, 13]
+    }
     fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
         self.rest.checked.push(other);
         true
@@ -114,10 +119,6 @@ impl UcRestRust for Mock {
         *pitch = 0.625;
     }
 
-    fn sight_range(&mut self, _: u64) -> f32 {
-        self.rest.sight
-    }
-
     fn missing_volcano(&mut self) {
         self.volcano_missing = true;
     }
@@ -141,10 +142,6 @@ impl UcRestRust for Mock {
         (x >= 0).then_some(3.5)
     }
 
-    fn units_near(&mut self, _center: [f32; 3], radius: f32) -> Vec<u64> {
-        self.log.push((-5, 0, radius as i64, 0));
-        vec![11, 12, 13]
-    }
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
         self.rings.push((corners, ring, tiles.len(), append));
     }
