@@ -332,6 +332,7 @@ fn target_search_uses_the_live_unit_and_class_in_the_supplied_world() {
     class.fields.mUnitType = 1;
     world.unit_classes_mut().insert(id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(id);
     unit.unit.mHitPoints = 1;
     let (key, handle) = world.units_mut().insert(unit, true);
