@@ -37,6 +37,7 @@ struct Mock {
     next: u64,
     log: Vec<String>,
     plan_reads: std::cell::Cell<usize>,
+    replacement: Option<u64>,
     disable_on_action: Option<u64>,
     remove_effect: Option<fn(&mut Mock, u64)>,
     can_attack: bool,
@@ -101,6 +102,13 @@ impl Mock {
 }
 
 impl AgRecords for Mock {
+    fn live_handle(&self, id: u32) -> u64 {
+        self.replacement.unwrap_or(u64::from(id))
+    }
+    fn cast_target(&self, order: CastOrder) -> (u64, u64) {
+        (order.technology as u64, self.live_handle(order.target))
+    }
+
     fn group(&self, g: u64) -> EeUnitsAgGroup {
         let m = &self.groups[&g];
         let kind = if m.goal != 0 { self.goals[&m.goal].kind } else { -1 };
@@ -661,7 +669,7 @@ fn unit_spread_batches_the_attacker_filter_and_every_supported_member() {
     let target = m.soldier(8., 9.);
     let members = [0., 1., 2., 3.].map(|x| m.soldier(x, 0.));
     let g = m.group_of(&members, 0, ACTION_IDLE);
-    spread_around_unit(&mut m, g, target, 8, 9);
+    spread_around_unit(&mut m, g, SpreadTarget::Handle(target), 8, 9);
     assert_eq!(m.plan_reads.get(), 1);
     assert_eq!(m.groups[&g].units, members);
     assert!(m.log.is_empty());
@@ -678,14 +686,14 @@ fn spread_around_unit_splits_the_unable() {
     m.seen = false;
     m.set(able, |u| u.unit_type = UNIT_TYPE_CP_MISSILE_BASE);
     let g = m.group_of(&[able, ranged], 0, ACTION_IDLE);
-    spread_around_unit(&mut m, g, target, 9, 9);
+    spread_around_unit(&mut m, g, SpreadTarget::Live(target as u32), 9, 9);
     // the ranged unit is unseen: removed, kept out of the split (slow); nothing splits
     assert_eq!(m.groups[&g].units, vec![able]);
     assert!(!m.log.iter().any(|l| l.starts_with("new group")));
     m.set(ranged, |u| u.range = 1.0);
     m.groups.get_mut(&g).unwrap().units.push(ranged);
     m.log.clear();
-    spread_around_unit(&mut m, g, target, 9, 9);
+    spread_around_unit(&mut m, g, SpreadTarget::Live(target as u32), 9, 9);
     let ng: u64 = m.log.iter().find_map(|l| l.strip_prefix("new group ")).unwrap().parse().unwrap();
     let heading = um::um_arctan2(-(9.0 + 0.5 - 1.0), 9.0 + 0.5 - 0.0);
     assert!(m
@@ -738,7 +746,7 @@ fn calamity_split_rechecks_health_before_creating_the_attack_group() {
     let unit = m.soldier(1., 1.);
     let group = m.group_of(&[unit], 0, ACTION_IDLE);
     m.remove_effect = Some(|m, u| m.set(u, |s| s.hit_points = 0));
-    split_calamity_casters(&mut m, group, 1, 2, 0);
+    split_calamity_casters(&mut m, group, CastOrder { class: 1, technology: 2, target: 0, player: 0 });
     assert_eq!(m.log, [format!("ref {unit}"), format!("remove {group} {unit}"), format!("deref {unit}")]);
 }
 
@@ -752,7 +760,11 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
     m.set(weak, |u| (u.has_special_attack, u.power) = (1, 1));
     let g = m.group_of(&[caster, weak], 0, ACTION_IDLE);
     m.groups.get_mut(&g).unwrap().queued = true;
-    split_calamity_casters(&mut m, g, 1, 2, target);
+    // A removal callback can replace a live ID while the split is in progress.
+    m.remove_effect = Some(|m, u| m.replacement = Some(u));
+    split_calamity_casters(&mut m, g, CastOrder { class: 1, technology: 2, target: target as u32, player: 0 });
+    assert_eq!(m.live_handle(target as u32), weak);
+    assert!(m.log.iter().any(|l| l.starts_with("new attack ") && l.ends_with(&format!(" {target}"))));
     assert_eq!(m.groups[&g].units, vec![caster]);
     let r = m.log.iter().position(|l| *l == format!("ref {weak}")).unwrap();
     assert_eq!(m.log[r + 1], format!("remove {g} {weak}"));

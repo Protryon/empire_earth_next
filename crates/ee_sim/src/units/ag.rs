@@ -271,6 +271,9 @@ impl NewLocation {
 /// A read-only planning phase can resolve several records without reaching the
 /// owner. Production uses a borrowed World, tests use plain record tables.
 pub trait AgRecords {
+    fn live_handle(&self, id: u32) -> u64;
+    fn cast_target(&self, order: CastOrder) -> (u64, u64);
+
     fn group(&self, g: u64) -> EeUnitsAgGroup;
     fn group_unit(&self, g: u64, i: u32) -> u64;
     /// Resolve a member and its planning fields at the same point in the order.
@@ -506,16 +509,30 @@ pub fn compute_values(cap: f32, members: impl ExactSizeIterator<Item = [f32; 4]>
     v
 }
 
+#[derive(Clone, Copy)]
+pub enum SpreadTarget {
+    Handle(u64),
+    Live(u32),
+}
+
+#[derive(Clone, Copy)]
+pub struct CastOrder {
+    pub player: u64,
+    pub class: u64,
+    pub technology: i32,
+    pub target: u32,
+}
+
 /// A filter scans through every member that can stay without a callback.
 /// After a removal the next member occupies the removed index.
 #[derive(Clone, Copy)]
 enum Filter {
     Attackers,
     Mobile,
-    AroundUnit(u64),
+    AroundUnit(SpreadTarget),
     Resource(u64),
     Tile { tile: (i32, i32), unload: bool },
-    Calamity { spell: (u64, u64) },
+    Calamity(CastOrder),
 }
 
 fn attacker(s: &EeUnitsAgUnit) -> bool {
@@ -548,15 +565,31 @@ pub struct FilterWalk {
     pub(super) group: u64,
     filter: Filter,
     index: u32,
-    target: Option<EeUnitsAgUnit>,
+    target: Option<(u64, EeUnitsAgUnit)>,
     checking_range: bool,
 }
 
 impl FilterWalk {
     pub(super) fn next(&mut self, r: &impl AgRecords, groups: &mut SplitGroups) -> Option<(u64, Departure)> {
-        // Snapshot class and complex identity before the first removal.
-        if let Filter::AroundUnit(target) | Filter::Resource(target) = self.filter {
-            self.target.get_or_insert_with(|| r.unit(target));
+        // Resolve the live ID once, before any removal can replace it.
+        // The later range checks and attack launch retain that same target.
+        match self.filter {
+            Filter::AroundUnit(target) => {
+                self.target.get_or_insert_with(|| {
+                    let unit = match target {
+                        SpreadTarget::Handle(handle) => handle,
+                        SpreadTarget::Live(id) => r.live_handle(id),
+                    };
+                    (unit, r.unit(unit))
+                });
+            }
+            Filter::Resource(target) => {
+                self.target.get_or_insert_with(|| (target, r.unit(target)));
+            }
+            Filter::Calamity(order) => {
+                groups.cast.get_or_insert_with(|| r.cast_target(order));
+            }
+            _ => {}
         }
         loop {
             let count = r.group(self.group).count;
@@ -566,8 +599,8 @@ impl FilterWalk {
                     Filter::Attackers => (!attacker(&s)).then_some(Departure::Remove),
                     Filter::Mobile => (!mobile(&s)).then_some(Departure::Remove),
                     Filter::AroundUnit(_) if !self.checking_range => (!attacker(&s)).then_some(Departure::Remove),
-                    Filter::AroundUnit(target) => {
-                        let t = self.target.as_ref().expect("attack target");
+                    Filter::AroundUnit(_) => {
+                        let (target, t) = self.target.as_ref().expect("attack target");
                         if s.hit_points <= 0 {
                             Some(Departure::Remove)
                         } else {
@@ -582,7 +615,7 @@ impl FilterWalk {
                                 Some(if slow { Departure::Remove } else { Departure::Split(unit, SplitRoute::Move) })
                             } else {
                                 Some(Departure::CheckRange {
-                                    target,
+                                    target: *target,
                                     player: s.player,
                                     convert: (!attacks).then_some(t.complex),
                                     slow,
@@ -590,11 +623,12 @@ impl FilterWalk {
                             }
                         }
                     }
-                    Filter::Calamity { spell } => {
+                    Filter::Calamity(order) => {
+                        let (node, _) = groups.cast.expect("resolved cast order");
                         let casts = s.commandable != 0
                             && s.hit_points > 0
                             && s.has_special_attack != 0
-                            && r.can_cast(unit, spell);
+                            && r.can_cast(unit, (order.class, node));
                         (!casts).then_some(Departure::HoldAttacker)
                     }
                     Filter::Resource(_) | Filter::Tile { .. } => {
@@ -611,8 +645,8 @@ impl FilterWalk {
                             } else {
                                 self.target
                                     .as_ref()
-                                    .filter(|t| t.family == FAMILY_ANIMAL)
-                                    .map_or(SplitRoute::Move, |t| SplitRoute::Animal(t.class_obj))
+                                    .filter(|(_, t)| t.family == FAMILY_ANIMAL)
+                                    .map_or(SplitRoute::Move, |(_, t)| SplitRoute::Animal(t.class_obj))
                             };
                             Some(Departure::Split(s.obj, route))
                         } else {
@@ -701,7 +735,7 @@ fn launch_move<H: AgHost + ?Sized>(h: &mut H, g: u64, ng: u64, point: [f32; 2], 
 
 /// `SpreadAroundUnit`: keeps the attackers able to hit the target (ranged ones only if they see it); the other
 /// mobile non-priests split off into a group moving to the target's tile.
-pub fn spread_around_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64, x: i32, y: i32) {
+pub fn spread_around_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, target: SpreadTarget, x: i32, y: i32) {
     let ng = filter_members(h, g, Filter::AroundUnit(target)).moving;
     if ng == 0 {
         return;
@@ -720,6 +754,7 @@ pub enum SplitRoute {
 }
 
 pub struct SplitGroups {
+    cast: Option<(u64, u64)>,
     pub(super) parent: u64,
     moving: u64,
     attacking: u64,
@@ -727,7 +762,7 @@ pub struct SplitGroups {
 }
 impl SplitGroups {
     fn new(parent: u64) -> Self {
-        Self { parent, moving: 0, attacking: 0, point: [0.; 2] }
+        Self { cast: None, parent, moving: 0, attacking: 0, point: [0.; 2] }
     }
     pub(super) fn destination(&mut self, records: &impl AgRecords, unit: u64, route: SplitRoute) -> Option<&mut u64> {
         match route {
@@ -792,11 +827,13 @@ pub fn spread_around_tile<H: AgHost + ?Sized>(h: &mut H, g: u64, x: i32, y: i32,
 
 /// `SplitCalamityCasters`: the units able to cast the calamity stay; the other living attackers split off into a
 /// group attacking the target.
-pub fn split_calamity_casters<H: AgHost + ?Sized>(h: &mut H, g: u64, calamity: u64, node: u64, target: u64) {
-    let ng = filter_members(h, g, Filter::Calamity { spell: (calamity, node) }).attacking;
+pub fn split_calamity_casters<H: AgHost + ?Sized>(h: &mut H, g: u64, order: CastOrder) {
+    let groups = filter_members(h, g, Filter::Calamity(order));
+    let ng = groups.attacking;
     if ng == 0 {
         return;
     }
+    let (_, target) = groups.cast.expect("resolved cast order");
     let goal = h.new_attack_unit(ng, target, Some(g));
     h.launch(g, SplitOrder { group: ng, goal, action: ACTION_ATTACK_ENEMY_UNIT, target: 0, command: AG_COMMAND_MOVE });
 }
