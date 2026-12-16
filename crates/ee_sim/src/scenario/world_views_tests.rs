@@ -272,6 +272,10 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));
     assert_eq!(rd(ScenarioRead::NumPlayers), Some(2));
+    fixture_scene(world).records(|records| {
+        assert!(!records.matches_technology(&[-1, 12], 0, true));
+        assert!(!records.matches_technology(&[], 0, false));
+    });
     assert_eq!(rd(ScenarioRead::PlayerExists(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerHuman(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerId(1)), Some(1));
