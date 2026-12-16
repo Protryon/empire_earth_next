@@ -309,6 +309,20 @@ fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
     }
 }
 
+/// The class used for gather-point capture belongs to the same source
+/// that passed the gather test. No other query intervenes.
+pub(super) fn gather_class_in(
+    world: &crate::World,
+    units: (u64, u64),
+    tile: (i64, i64),
+    flags: (bool, bool),
+) -> Option<u64> {
+    let (unit, class) = crate::units::rec::unit_and_class_in(world, units.0)?;
+    let target = if units.1 == 0 { unit } else { crate::units::rec::unit_in(world, units.1)? };
+    can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
+        .then(|| class.map_or(0, crate::world::UnitClass::as_handle))
+}
+
 /// All gather decisions are reads. Keep the source, target, classes and
 /// players in the same world borrow, including the staged owner handles.
 fn can_gather(
@@ -517,15 +531,7 @@ pub mod game {
         super::deplete_resource(&mut OwnedLiveUnit { owner, unit }, amount)
     }
     pub fn run_can_gather_in(owner: &dyn GameWorld, units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
-        owner
-            .inspect(|world| {
-                let (unit, class) = crate::units::rec::unit_and_class_in(world, units.0)?;
-                let target = if units.1 == 0 { Some(unit) } else { crate::units::rec::unit_in(world, units.1) };
-                Some(target.is_some_and(|target| {
-                    can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
-                }))
-            })
-            .unwrap_or(false)
+        owner.inspect(|world| gather_class_in(world, units, tile, flags).is_some())
     }
 
     pub(crate) fn area_tile(owner: &dyn GameWorld, unit: u64, land: bool, range: i64) -> (i64, i64) {

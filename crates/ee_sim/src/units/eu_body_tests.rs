@@ -358,6 +358,20 @@ fn gathering_uses_the_current_target_and_player_records() {
     assert!(sea(&resource, true));
     resource.rts.mPlayer = Some(mine);
     assert!(!sea(&resource, true));
+
+    let worker = ClassId::new(4);
+    let mut worker_class = UnitClass::new();
+    worker_class.fields.mCategory = CATEGORY_NAVAL_CITIZEN as u32;
+    world.unit_classes_mut().insert(worker, worker_class);
+    citizen.unit.mUnitClass = Some(worker);
+    resource.rts.mPlayer = Some(theirs);
+    let (_, actor) = world.units_mut().insert(Box::new(citizen), true);
+    let (_, target) = world.units_mut().insert(Box::new(resource), true);
+    assert_eq!(
+        gather_class_in(&world, (actor, target), (0, 0), (true, true)),
+        Some(world.class(worker).unwrap().as_handle())
+    );
+    assert_eq!(gather_class_in(&world, (actor, target), (0, 0), (true, false)), None);
 }
 
 #[test]
