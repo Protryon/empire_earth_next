@@ -57,7 +57,7 @@ impl<'a> MiniMapIoHost<'a> {
     }
 
     fn terrain(&self) -> &TerrainField {
-        super::rast::terrain_of(self.map)
+        crate::rts::map::terrain(self.map)
     }
 }
 

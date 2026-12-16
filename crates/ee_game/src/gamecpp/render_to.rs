@@ -330,8 +330,8 @@ pub(crate) fn render_to(
         super::viewport_set_view_rect(targets, &source);
         let mut destination = GeRectangle { bottom: tile_height_f, left: 0.0, right: tile_width_f, top: 0.0 };
 
-        let front = super::rast::world_terrain().planes()[0];
-        let left = super::rast::world_terrain().planes()[2];
+        let front = crate::gamecpp::map::world_terrain().planes()[0];
+        let left = crate::gamecpp::map::world_terrain().planes()[2];
         // GE3DLine's default: the origin, along +x (kept when the planes are parallel)
         let corner = left.intersects(&front).unwrap_or(Ge3DLine {
             start: Ge3DPoint::default(),

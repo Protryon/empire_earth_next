@@ -27,7 +27,8 @@ use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::DrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
 
-use super::rast::{game_viewport, rast, world_render_terrain, world_render_terrain_mut, world_terrain};
+use super::map::world_terrain;
+use super::rast::{game_viewport, rast, world_render_terrain, world_render_terrain_mut};
 use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
 use super::{set_position, P};
@@ -754,7 +755,7 @@ impl FillHost for GameFill<'_> {
         super::gfxops_direct::gobj_frame_count(object as P, index as usize) as u64
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
-        super::rast::world_terrain().is_water_tile(x as u32, y as u32)
+        crate::gamecpp::map::world_terrain().is_water_tile(x as u32, y as u32)
     }
     fn valid_tile(&mut self, x: i32, y: i32) -> bool {
         crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
@@ -1199,7 +1200,7 @@ fn fill_doppelganger_unit(
         }
     }
     super::media_load(source, true);
-    let water = super::rast::world_terrain().is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
+    let water = crate::gamecpp::map::world_terrain().is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
     let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z([t.x(), t.y(), t.z()]) };
     let image = dop::image(owner, d);
     if !image.object.is_built() && image.object.hit_points() != 1 {

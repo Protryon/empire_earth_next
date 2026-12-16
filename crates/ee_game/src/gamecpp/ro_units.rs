@@ -37,7 +37,7 @@ impl OpacityHost for Opacity {
         ee_render::gfx::effect_reads::model_radius(unit_model_part(unit, index), frame as usize)
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        super::rast::world_terrain().mesh_z(x, y)
+        crate::gamecpp::map::world_terrain().mesh_z(x, y)
     }
 }
 

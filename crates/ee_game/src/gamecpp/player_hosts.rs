@@ -142,7 +142,7 @@ mod game {
                     );
                 }),
                 PlayerAlert::Tile { x, y, show } => {
-                    let terrain = crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map());
+                    let terrain = crate::rts::map::terrain_mut(crate::gamecpp::map::world_map());
                     if show {
                         terrain.reference_tile(x as _, y as _);
                     } else {

@@ -637,7 +637,7 @@ fn direct_case(
     use crate::screens::game_actions_host::*;
 
     let (op, field) = (key >> 8, (key & 0xff) as i64);
-    let terrain = crate::gamecpp::rast::world_terrain;
+    let terrain = crate::gamecpp::map::world_terrain;
     let cur_pl = || screen.live.and_then(|w| w.current_player()).map_or(0, |p| p.handle());
     Some(match key {
         EE_SCREENS_GA_OP_MOUSE => {

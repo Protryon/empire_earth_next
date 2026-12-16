@@ -23,9 +23,10 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
+use super::map::world_terrain;
 use super::rast::{
-    frame_viewport, rast, scene, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA,
-    COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_TEST_ONLY,
+    frame_viewport, rast, scene, world_render_terrain_mut, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL,
+    CULL_NONE, Z_BUFFER_TEST_ONLY,
 };
 use super::render_object::apply_lighting;
 use super::ro_raster::raster_table as raster;
@@ -623,7 +624,7 @@ pub(crate) struct Snapshot {
 impl Snapshot {
     /// The frame's map's terrain.
     fn terrain(&self) -> &'static TerrainField {
-        super::rast::terrain_of(self.map)
+        crate::rts::map::terrain(self.map)
     }
 }
 
@@ -657,7 +658,7 @@ pub fn take_render_snapshot() {
     s.camera_pitch = pitch;
     s.in_cinematic = cinematic;
     s.map = map;
-    s.space_map = map != 0 && super::rast::terrain_of(map).is_space_map();
+    s.space_map = map != 0 && crate::rts::map::terrain(map).is_space_map();
 }
 
 /// EETakeTerrainSnapshot (EEROTerrain's frame): the map's coloured rectangles back to front under their lock (a zero

@@ -19,7 +19,6 @@ use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBuffer
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
-use ee_sim::terrain::TerrainField;
 
 /// `kZBufferDisabled`.
 #[cfg(test)]
@@ -346,23 +345,6 @@ pub(crate) fn world_render_terrain_mut(
     owner: &crate::sim_world::WorldCell,
 ) -> parking_lot::MappedRwLockWriteGuard<'_, TerrainRender> {
     owner.terrain_views.write(super::map::world_map())
-}
-
-/// A map's terrain (`map->mTerrainMesh`'s height field: the map's own).
-pub(crate) fn terrain_of(map: usize) -> &'static TerrainField {
-    // SAFETY: a live map's record (the maps' transitional handles, as `map_ref`'s other readers)
-    &crate::rts::map::map(map).terrain
-}
-
-/// A map's terrain, to edit.
-pub(crate) fn terrain_of_mut<'a>(map: usize) -> &'a mut TerrainField {
-    // SAFETY: as above; the edits run where the map's other edits run (the simulation, the editor)
-    &mut crate::rts::map::map_mut(map).terrain
-}
-
-/// The world's map's terrain (`gWorld.mMap->mTerrainMesh`).
-pub(crate) fn world_terrain() -> &'static TerrainField {
-    terrain_of(super::map::world_map())
 }
 
 /// The bytes of a C++ `UString` (none for NULL).

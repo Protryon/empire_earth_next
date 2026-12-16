@@ -139,10 +139,10 @@ fn screen(preferences: bool) -> u32 {
 fn height(point: *const Ge3DPoint) -> f32 {
     // SAFETY: the caller's point
     let at = *super::records::at_head_mut::<Ge3DPoint>(point as P, 0);
-    super::rast::world_terrain().mesh_z(at.x, at.y)
+    crate::gamecpp::map::world_terrain().mesh_z(at.x, at.y)
 }
 fn terrain() -> &'static ee_sim::terrain::TerrainField {
-    super::rast::world_terrain()
+    crate::gamecpp::map::world_terrain()
 }
 fn unit_graphic(owner: &dyn GameWorld, u: u64) -> u64 {
     crate::gamecpp::gameops_direct::unit_model_in(owner, u as P) as u64
@@ -153,7 +153,7 @@ fn storm_on_map(_: *mut c_void, x: i32, y: i32) -> bool {
     crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize != 0
 }
 fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
-    super::rast::terrain_of(super::map::world_map()).z(x as u32, y as u32)
+    crate::rts::map::terrain(super::map::world_map()).z(x as u32, y as u32)
 }
 
 /// The unit handle of an answer's effect.

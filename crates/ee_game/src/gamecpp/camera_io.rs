@@ -554,7 +554,7 @@ impl CameraHost for CameraIoHost<'_> {
     }
     fn edge_planes(&mut self) -> EeGfxEdgePlanes {
         // the world's terrain's four edge planes (GetFrontPlane .. GetRightPlane)
-        let t = super::rast::world_terrain();
+        let t = crate::gamecpp::map::world_terrain();
         let [front, back, left, right] = *t.planes();
         EeGfxEdgePlanes { front, back, left, right }
     }
@@ -616,7 +616,7 @@ pub(crate) fn keys() -> std::sync::MutexGuard<'static, Vec<crate::app::camera::E
 /// `gWorld.GetMap()->mTerrainMesh->GetIsValidTile` (`tile`) or `GetIsValidPoint` at the floored coordinates.
 pub(crate) fn mesh_valid(x: f32, y: f32, tile: bool) -> bool {
     let (tx, ty) = (ee_base::math::um::floor_unsigned(x) as u32, ee_base::math::um::floor_unsigned(y) as u32);
-    let terrain = super::rast::world_terrain();
+    let terrain = crate::gamecpp::map::world_terrain();
     if tile {
         terrain.is_valid_tile(tx, ty)
     } else {
