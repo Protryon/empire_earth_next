@@ -23,10 +23,6 @@ pub(super) fn refresh_town_in(owner: &dyn crate::world::game_hooks::GameWorld, t
     crate::cp::town_game::refresh_patrol_group_in(owner, town);
 }
 
-pub(super) fn refresh_town(town: u64) {
-    refresh_town_in(&crate::astar::world_view::RegisteredWorld, town);
-}
-
 pub(crate) use super::player::PlayerMutation;
 
 /// Player operations which must resolve a linked record before writing it.

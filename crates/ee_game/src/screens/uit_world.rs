@@ -41,14 +41,6 @@ pub(crate) fn uh_player_skipped(player: i32) -> bool {
     let p = records::g_player(player as usize);
     p == 0 || p == es_direct::current_player()
 }
-pub(crate) fn player_refresh_town_groups(player: u32) {
-    // SAFETY: the world's live player
-    {
-        ee_sim::units::player_kind::ee_units_player_refresh_town_groups(
-            records::g_player(player as usize) as *mut c_void
-        )
-    }
-}
 /// `gWorld.mUnitImprovementsAllowed == true`.
 pub(crate) fn upx_allowed(_call: usize, _a: i64, _b: i64) -> i64 {
     records::world(records::g_world()).mUnitImprovementsAllowed as i64

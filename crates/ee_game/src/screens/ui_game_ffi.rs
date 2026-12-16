@@ -62,6 +62,13 @@ impl ui_game::UiQueue for GameHost<'_> {
 
 impl UiHost for GameHost<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
+        if op == ui_game::EE_SCREENS_UG_OP_PLAYER && b == ui_game::EE_SCREENS_UG_PLAYER_TOWN_GROUPS {
+            if let Some(slot) = ee_sim::ids::PlayerId::new(a as u8) {
+                let player = self.0.owner.inspect(std::panic::Location::caller(), |w| w.player_handle(slot));
+                ee_sim::units::player_kind::refresh_town_groups_in(self.0.owner, player);
+            }
+            return 0;
+        }
         if op == ui_game::EE_SCREENS_UG_OP_APPLY_ENGINES {
             super::cpp_direct::ug_apply_engines(self.0.owner);
             return 0;
