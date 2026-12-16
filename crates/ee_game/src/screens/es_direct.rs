@@ -195,21 +195,27 @@ pub fn won_rejoin_room(_flag: bool) -> bool {
 
 // ---- the window's platform calls (platform/PlatWindow.h: ee_base's)
 
-use ee_base::plat_winit::exports as plat;
+use ee_base::plat_winit::{self as plat, GameWindow};
 
-/// `PlatWindowSetFixedSize(window, fixed)`.
+/// Fixes or frees the window's size against mode changes.
 pub fn window_set_fixed_size(window: usize, fixed: i32) {
-    plat::PlatWindowSetFixedSize(core::ptr::with_exposed_provenance_mut(window), fixed);
+    if let Some(window) = GameWindow::from_raw(window) {
+        window.set_fixed_size(fixed != 0);
+    }
 }
 
-/// `PlatWindowSetFullscreen(window, full)`.
+/// Enters or leaves fullscreen.
 pub fn window_set_fullscreen(window: usize, full: i32) {
-    plat::PlatWindowSetFullscreen(core::ptr::with_exposed_provenance_mut(window), full);
+    if let Some(window) = GameWindow::from_raw(window) {
+        window.set_fullscreen(full != 0);
+    }
 }
 
-/// `PlatWindowSetSize(window, width, height)`.
+/// Requests a logical client size.
 pub fn window_set_size(window: usize, width: i32, height: i32) {
-    plat::PlatWindowSetSize(core::ptr::with_exposed_provenance_mut(window), width, height);
+    if let Some(window) = GameWindow::from_raw(window) {
+        window.set_size(width, height);
+    }
 }
 
 /// Read the primary display in logical units.
@@ -217,7 +223,7 @@ pub fn display_logical_size(
     width: crate::screens::game_cpp::EeScreensShimI32Out,
     height: crate::screens::game_cpp::EeScreensShimI32Out,
 ) -> i32 {
-    let Some(size) = plat::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut()) else { return 0 };
+    let Some(size) = plat::primary_display_logical_size() else { return 0 };
     (*width.0, *height.0) = size;
     1
 }

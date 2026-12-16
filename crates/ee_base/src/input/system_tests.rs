@@ -60,7 +60,7 @@ fn initialize_and_shutdown() {
     assert_eq!(UiKey::LeftMouse.value(), 0);
     assert_eq!(UiKey::RightMouse.value(), 0);
     ee_input_shutdown(false); // nothing left: only the devices again
-    assert_eq!(*RELATIVE_CALLS.lock().unwrap(), vec![1, 0, 1, 0]);
+    assert_eq!(*RELATIVE_CALLS.lock().unwrap(), vec![true, false, true, false]);
     ee_input_set_double_press_delay(250);
 }
 

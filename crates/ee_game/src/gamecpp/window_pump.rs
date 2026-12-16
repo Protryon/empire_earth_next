@@ -10,7 +10,7 @@ use ee_base::plat_ui::event::PLAT_EVENT_WAKE;
 use ee_base::plat_ui::event::{PlatInputEvent, PLAT_EVENT_TEXT};
 
 #[cfg(not(test))]
-use ee_base::plat_winit::exports::PlatWindowPollEvent;
+use ee_base::plat_winit::poll_event;
 
 /// The log line of an event (the C++'s `"EE-WINDOW-EVENT %u (key %u/%u, text '%s') ui %d window %lux%lu\n"`).
 pub fn log_line(event: &PlatInputEvent, ui: bool, width: u64, height: u64) -> String {
@@ -52,7 +52,6 @@ pub fn pump() -> bool {
             }
         }
     }
-    let mut event = PlatInputEvent::zeroed();
     // Keep the registered thread alive across callbacks. Temporarily release
     // its message lock so the pump can acquire the world outside that lock.
     let thread = ee_base::ts::SCHEDULER.current_arc(&ee_base::ts::PlatHost);
@@ -75,10 +74,10 @@ pub fn pump() -> bool {
         if ee_won_lobby::lobbyrun::driving() {
             crate::fixture::lobby::pump();
             // The lobby handles its inputs and returns unclaimed game-window events.
-            if PlatWindowPollEvent(&mut event) == 0 {
+            let Some(event) = poll_event() else {
                 crate::iced_ui::drive_lobby(None);
                 return false;
-            }
+            };
             let (key, mouse, text) = (event.data.key(), event.data.mouse(), event.data.text());
             if crate::iced_ui::drive_lobby(Some(crate::iced_ui::PumpedEvent {
                 input: &event,
@@ -92,9 +91,7 @@ pub fn pump() -> bool {
         }
         crate::iced_ui::pump_begin();
     }
-    if PlatWindowPollEvent(&mut event) == 0 {
-        return false;
-    }
+    let Some(event) = poll_event() else { return false };
     if event.event_type == PLAT_EVENT_WAKE {
         return true;
     }
