@@ -3,7 +3,7 @@ use super::db_media::{self, EeGameCliff, EeGameTerrain};
 use super::map_more as mx;
 use super::records as rec;
 use ee_base::fs::spec::{EeFsString, TempSpec};
-use ee_base::ustring::ee_ustring_startup_path;
+use ee_base::ustring::startup_path;
 use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame};
 use ee_sim::rmap::rmv::{script_generator, script_name};
@@ -16,8 +16,8 @@ struct RmapWorld<'a> {
     inputs: std::cell::RefCell<std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>>,
 }
 
-fn startup(directory: bool) -> *const EeFsString {
-    ee_ustring_startup_path(directory) as *const EeFsString
+fn startup(directory: bool) -> EeFsString {
+    startup_path(directory)
 }
 
 /// `EERandomMap::CreateRandomMap` for `options`, `players`, `local_index`, `generator`, `seed`, `map`.
@@ -30,8 +30,8 @@ pub(crate) fn create_random_map(
     (seed, map): (u32, usize),
     out_location: &mut [f32; 3],
 ) -> i32 {
-    let mut directory = rec::ref_of(startup(false)).bytes().to_vec();
-    directory.extend_from_slice(rec::ref_of(startup(true)).bytes());
+    let mut directory = startup(false).bytes().to_vec();
+    directory.extend_from_slice(startup(true).bytes());
     directory.extend_from_slice(b"Data\\Random Map Scripts\\");
     let world_arg = ee_sim::rmap::object::World {
         owner,
@@ -165,7 +165,7 @@ impl MapGame for RmapWorld<'_> {
                     return None;
                 }
                 let name = &rec::at_head_mut::<EeGameTerrain>(p, 0).members.mName;
-                Some((script_name(name.as_record().filter(|s| !s.as_ptr().is_null())?.text_bytes())?, i as i32))
+                Some((script_name(Some(name).filter(|s| !s.as_ptr().is_null())?.text_bytes())?, i as i32))
             })
             .collect()
     }
@@ -177,7 +177,7 @@ impl MapGame for RmapWorld<'_> {
                     return None;
                 }
                 let name = &rec::at_head_mut::<EeGameCliff>(p, 0).members.mName;
-                Some((script_name(name.as_record().filter(|s| !s.as_ptr().is_null())?.text_bytes())?, i as i32))
+                Some((script_name(Some(name).filter(|s| !s.as_ptr().is_null())?.text_bytes())?, i as i32))
             })
             .collect()
     }
@@ -190,12 +190,12 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
     {
         let mut directory = TempSpec::startup();
         let mut file = TempSpec::startup();
-        let (vol, dir) = (rec::ref_of(startup(false)), rec::ref_of(startup(true)));
-        directory.0.volume.assign(vol);
+        let (vol, dir) = (startup(false), startup(true));
+        directory.0.volume.assign(&vol);
         let mut d = dir.bytes().to_vec();
         d.extend_from_slice(b"Data\\Random Map Scripts\\");
         directory.0.directory.assign_bytes(&d);
-        let mut status = directory.0.first_file(c"*.rmv", &mut file.0, vol, dir);
+        let mut status = directory.0.first_file(c"*.rmv", &mut file.0, &vol, &dir);
         while status == 0 {
             let mut path = file.0.volume.bytes().to_vec();
             path.extend_from_slice(file.0.directory.bytes());

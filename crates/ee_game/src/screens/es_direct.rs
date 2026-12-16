@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::fs::cppfile::CppFile;
-use ee_base::ustring::{EeUWideString, EeUWideStringObj};
+use ee_base::ustring::UWideString;
 use ee_won_lobby::records::EeWonNetInfoFields;
 
 use crate::gamecpp::global_objects as gobj;
@@ -872,9 +872,7 @@ pub fn sc_dsu_first_selected() -> bool {
 
 /// `ustring = UString(text)` (the temporary made, assigned, freed).
 fn assign_ustring_from_shim(target: gobj::LoadName, text: EeScreensShimText) {
-    let mut temp = ee_base::ustring::EeUString::from_bytes(text.bytes());
-    target.assign(&temp);
-    temp.free_buffer();
+    target.assign(&ee_base::ustring::UString::from_bytes(text.bytes()));
 }
 
 /// `gPlayerName = EEShimText(text)`.
@@ -1319,11 +1317,7 @@ pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShim
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
 pub fn cl_read_string(file: usize) -> i32 {
-    let mut text = EeUWideStringObj { rec: str_direct::scratch(S::kScratchChatLogString) };
-    ee_base::ustring::uwstring_load(
-        text.as_record_mut().expect("initialized chat log text"),
-        &mut CppFile(file as *mut _),
-    )
+    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString)).load(&mut CppFile(file as *mut _))
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
@@ -1338,10 +1332,7 @@ pub fn cl_write_ulong(file: usize, value: u32) -> i32 {
 
 /// `EEShimText(text).Save(file)`.
 pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
-    let mut w = EeUWideString::from_bytes(text.bytes());
-    let result = ee_base::ustring::uwstring_save(&w, &mut CppFile(file as *mut _));
-    w.free_buffer();
-    result
+    UWideString::from_bytes(text.bytes()).save(&mut CppFile(file as *mut _))
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
@@ -1612,10 +1603,11 @@ pub fn world_dump_media(spec: usize, leaks: bool) {
 /// `*target = file.GetIndexedSubstring(0, file.GetLength() - 5)` (the file name without its extension).
 fn name_from_file(target: gobj::LoadName, spec: usize) {
     let file = CppFile(spec as *mut _);
-    let Some(name) = file.as_file().as_spec().file.as_record() else { return };
-    let mut sub = name.indexed_substring(0, name.length.wrapping_sub(5));
-    target.assign(&sub);
-    sub.free_buffer();
+    let name = &file.as_file().as_spec().file;
+    if !name.is_allocated() {
+        return;
+    }
+    target.assign(&name.indexed_substring(0, name.length().wrapping_sub(5)));
 }
 
 /// `gLoadSavedGameName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.

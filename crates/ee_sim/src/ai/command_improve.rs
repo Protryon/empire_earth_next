@@ -6,7 +6,7 @@ use crate::units::group_obj::{set_player_formation_in, FormationOrder};
 use crate::units::player::refs_of;
 use crate::units::player_units::{player_unit_in, Roster};
 use crate::world::{game_hooks::GameWorld, WorldView};
-use ee_base::ustring::{EeUWideString, EeUWideStringObj};
+use ee_base::ustring::UWideString;
 
 /// Change the sender's active formation and any saved group linked to it.
 pub fn change_formation(owner: &dyn GameWorld, player: u64, record: &Record<'_>) {
@@ -48,16 +48,13 @@ pub fn improve_unit(owner: &dyn GameWorld, _player: u64, record: &Record<'_>) ->
 
     // Supplying text also preserves the economy trace's reason-length field.
     // The economy borrows this output only for the duration of can_buy.
-    let mut reason = EeUWideString::new();
-    let allowed = refs_of(owner, buyer).is_some_and(|refs| {
-        let mut output = EeUWideStringObj { rec: &mut reason };
-        refs.economy(|e| e.can_buy(ty, kind, Some(&mut output)))
-    });
+    let mut reason = UWideString::new();
+    let allowed = refs_of(owner, buyer).is_some_and(|refs| refs.economy(|e| e.can_buy(ty, kind, Some(&mut reason))));
     if allowed {
         if let Some(refs) = refs_of(owner, buyer) {
             refs.economy(|e| e.queue(owner, ty, kind as u32, false));
         }
         return None;
     }
-    owner.inspect(|world| Roster::Current.resolve(world) == buyer).then(|| reason.as_bytes().to_vec())
+    owner.inspect(|world| Roster::Current.resolve(world) == buyer).then(|| reason.bytes().to_vec())
 }

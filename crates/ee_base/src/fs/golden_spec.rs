@@ -22,8 +22,8 @@ static LOCK: Mutex<()> = Mutex::new(());
 struct Replay {
     root_dir: String, // the root's directory part ("\...\")
     root: String,     // volume + directory
-    volume: crate::ustring::OwnedUString,
-    directory: crate::ustring::OwnedUString,
+    volume: crate::ustring::UString,
+    directory: crate::ustring::UString,
     slots: Vec<Option<TempSpec>>,
 }
 
@@ -43,11 +43,11 @@ fn unhex(s: &str) -> Vec<u8> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
 }
 
-fn mk(text: &[u8]) -> crate::ustring::OwnedUString {
-    crate::ustring::OwnedUString::from_bytes(text)
+fn mk(text: &[u8]) -> crate::ustring::UString {
+    crate::ustring::UString::from_bytes(text)
 }
 
-fn free(s: crate::ustring::OwnedUString) {
+fn free(s: crate::ustring::UString) {
     drop(s);
 }
 
@@ -440,8 +440,8 @@ fn replay(golden: &str, tag: &str) -> Result<usize, String> {
         r.drop_slot(k);
     }
     r.remove_root();
-    free(std::mem::replace(&mut r.volume, crate::ustring::OwnedUString(EeFsString::blank())));
-    free(std::mem::replace(&mut r.directory, crate::ustring::OwnedUString(EeFsString::blank())));
+    free(std::mem::replace(&mut r.volume, EeFsString::unallocated()));
+    free(std::mem::replace(&mut r.directory, EeFsString::unallocated()));
     Ok(sequences)
 }
 

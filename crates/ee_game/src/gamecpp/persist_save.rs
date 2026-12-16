@@ -120,11 +120,9 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
     f.mDescription.assign_str("No game description provided.");
     f.mMajorVersion = major() as u32;
     f.mMinorVersion = minor() as u32;
-    let mut empty = us::EeUString::new();
-    if let Some(r) = f.mPlayerNames.as_record_mut() {
-        r.assign_from(&empty);
+    if f.mPlayerNames.is_allocated() {
+        f.mPlayerNames.assign(&us::UString::new());
     }
-    empty.free_buffer();
     for i in 1..players {
         f.mPlayerNames.append_bytes(&super::player_name(super::records::g_player(i as usize)));
         if i + 1 < players {
@@ -183,7 +181,7 @@ pub fn ee_gamecpp_ps_trim_auto_saves(pattern: &[u8], directory: &[u8], max: u32)
     let volume = startup_path(false);
     let start = startup_path(true);
     dir.0.directory.assign_bytes(directory);
-    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, volume, start) as i64;
+    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, &volume, &start) as i64;
     while r == PF_OK {
         files.push(TempSpec::clone_from(&file.0));
         if files.len() as u32 > max {
@@ -382,7 +380,7 @@ fn open_save_file(file: &mut ee_base::fs::spec::EeFsSpec, loading: bool, name: &
 pub(crate) fn error_message() -> P {
     static LOAD_SAVE_ERROR_MSG: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *LOAD_SAVE_ERROR_MSG
-        .get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj::from_bytes(b""))) as usize)
+        .get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::UWideString::from_bytes(b""))) as usize)
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.
@@ -981,7 +979,7 @@ fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
 pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i32> {
     let header = super::persist_parts::Header::new();
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let name = ee_base::ustring::OwnedUString::from_bytes(if name.contains(&0) { &[] } else { name });
+    let name = ee_base::ustring::UString::from_bytes(if name.contains(&0) { &[] } else { name });
     let mut spec = std::ptr::null_mut();
     let mut directory = ee_base::fs::spec::TempSpec::startup();
     let mut r = i64::from(
