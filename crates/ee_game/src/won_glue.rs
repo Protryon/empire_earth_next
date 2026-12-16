@@ -6,6 +6,7 @@
 //! is the glue host's `sEELobbyPlayer` (its `PlayerRecord` op). Bound with the game's glue host
 //! ([`ee_app_won_glue_set_game_host`]); the drivers' scripted hosts still see every op.
 
+pub(crate) mod internet;
 mod temporaries;
 #[cfg(not(test))]
 use temporaries::Handles;
