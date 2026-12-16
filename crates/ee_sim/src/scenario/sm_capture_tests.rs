@@ -342,13 +342,13 @@ fn the_trigger_record_is_read_in_the_store_by_id() {
     crate::scenario::store::with_trigger_mut(owner, tid, |t| {
         t.mFields = EeScenarioTriggerFields { mID: 23, mIsOn: true, mConditionStartTime: 900, ..Default::default() };
     });
-    let before = trigger_before_in(owner, tid.to_raw());
+    let before = owner.inspect(|world| trigger_before_in(world.scenario(), tid));
     assert_eq!(before, EeScenarioCapTriggerBefore { mIsOn: true, mHasFired: false, mStart: 900 });
     trigger(&mut w, tid.to_raw(), &before, 0.0, 0);
     crate::scenario::store::remove_element(owner, tid);
     assert_eq!(words(&w.committed[0])[0], 23);
     // a trigger gone from the store reads as the empty record
-    assert_eq!(trigger_before_in(owner, tid.to_raw()), EeScenarioCapTriggerBefore::default());
+    assert_eq!(owner.inspect(|world| trigger_before_in(world.scenario(), tid)), EeScenarioCapTriggerBefore::default());
 }
 
 #[test]

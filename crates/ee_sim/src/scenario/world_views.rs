@@ -897,7 +897,7 @@ impl ScenarioCamera {
         self.apply(ScenarioCameraCommand::SetChanged);
         self.apply(ScenarioCameraCommand::Update);
     }
-    pub(super) fn clear_dialog_camera(&self) {
+    pub fn clear_dialog_camera(&self) {
         self.apply(ScenarioCameraCommand::ClearA);
         self.apply(ScenarioCameraCommand::ClearB);
         self.apply(ScenarioCameraCommand::SetMode(0));

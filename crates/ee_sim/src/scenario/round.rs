@@ -15,9 +15,6 @@ pub trait ManagerState {
     fn edit_manager<R>(&mut self, edit: impl FnOnce(&mut ScenarioManager) -> R) -> R;
 }
 
-#[cfg(not(test))]
-pub use super::entry::game::show_dialog;
-
 /// Resume a round at the next numeric position. The count is fixed, but the
 /// IDs, clock and timed queue must be read again after every gameplay call.
 pub(super) struct TriggerRound {
@@ -93,11 +90,34 @@ pub(super) enum Update {
     Scanning(TriggerRound),
 }
 
+/// Tick inputs remain fixed across a dialog or camera callback.
+pub struct Schedule {
+    cursor: Update,
+    tick_ms: f32,
+    speed: f32,
+}
+
+impl Schedule {
+    pub fn new(speed: f32, tick_seconds: f32) -> Self {
+        Self { cursor: Update::Start, tick_ms: tick_seconds * 1000., speed }
+    }
+}
+
+/// The trigger and its pre-evaluation capture fields come from the same
+/// generation. No arena borrow is retained by the caller.
 #[derive(Debug, PartialEq)]
-pub(super) enum Work {
+pub struct Trigger {
+    pub(super) id: ScenarioElementId,
+    pub(super) time: f32,
+    pub(super) before: Option<super::sm_capture::EeScenarioCapTriggerBefore>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Work {
     Dialog,
     Camera,
-    Run(Due),
+    Trigger(Trigger),
+    Timed(super::manager_compose::ScheduledEffect, bool),
     CompletedRound,
     Idle,
 }
@@ -110,6 +130,7 @@ impl Update {
         id: crate::ids::ScenarioManagerId,
         tick_ms: f32,
         speed: f32,
+        capture: bool,
     ) -> Work {
         if matches!(self, Self::Start) {
             let manager = world.scenario().manager(id).expect("live manager");
@@ -138,7 +159,17 @@ impl Update {
             *self = Self::Scanning(round);
         }
         let Self::Scanning(cursor) = self else { unreachable!("only active rounds scan triggers") };
-        cursor.next(manager, view.in_cinematic()).map_or(Work::CompletedRound, Work::Run)
+        match cursor.next(manager, view.in_cinematic()) {
+            None => Work::CompletedRound,
+            Some(Due::Trigger(id, time)) => Work::Trigger(Trigger {
+                id,
+                time,
+                before: capture.then(|| super::sm_capture::trigger_before_in(world.scenario(), id)),
+            }),
+            Some(Due::Effect(id, cinematic)) => {
+                Work::Timed(super::manager_compose::ScheduledEffect::read(world.scenario(), id), cinematic)
+            }
+        }
     }
 }
 
@@ -156,7 +187,7 @@ pub(super) fn finish_dialog(manager: &mut ScenarioManager, index: usize) {
 
 /// A posted message may replace its own queue slot. Keep only the index
 /// and the facing decision over the camera callbacks.
-pub(super) enum Dialog {
+pub enum Dialog {
     Choose,
     Stopped(usize),
     Posted(usize),
@@ -164,7 +195,7 @@ pub(super) enum Dialog {
     Moved(usize),
 }
 
-pub(super) enum DialogAction {
+pub enum DialogAction {
     Hide,
     Stop,
     Post(super::elements::EESMDialogMessage),
@@ -174,12 +205,22 @@ pub(super) enum DialogAction {
 }
 
 impl Dialog {
-    pub(super) fn next(
+    /// Complete the queue mutation before allowing presentation to reenter.
+    pub fn resume(
         &mut self,
-        manager: &ScenarioManager,
+        world: &mut crate::World,
+        manager: crate::ids::ScenarioManagerId,
         cinematic: bool,
-        resolve: impl FnOnce(u32) -> u64,
     ) -> DialogAction {
+        let Some(m) = world.scenario().manager(manager) else { return DialogAction::Hide };
+        let action = self.next(m, cinematic, |id| crate::units::uu_cases::world_unit_in(world, id));
+        if let DialogAction::Finish(index) = action {
+            finish_dialog(world.scenario_mut().manager_mut(manager).expect("live manager"), index);
+        }
+        action
+    }
+
+    fn next(&mut self, manager: &ScenarioManager, cinematic: bool, resolve: impl FnOnce(u32) -> u64) -> DialogAction {
         use DialogAction::*;
         let index = match *self {
             Self::Choose => match dialog(manager, cinematic) {
@@ -262,6 +303,17 @@ impl<'w, G> EeScenarioRoundHost<'w, G> {
     pub(crate) fn world(&self) -> crate::world::WorldView<'w> {
         self.scene.view.expect("active scenario round")
     }
+    pub fn resume(&self, world: &mut crate::World, schedule: &mut Schedule) -> Work {
+        schedule.cursor.resume(
+            world,
+            self.world(),
+            self.manager,
+            schedule.tick_ms,
+            schedule.speed,
+            self.scene.capturing(),
+        )
+    }
+
     pub(crate) fn difficulty(&self) -> i32 {
         self.difficulty.expect("trigger evaluation during update")
     }
@@ -334,7 +386,7 @@ mod tests {
             id
         });
         let mut update = Update::Start;
-        let mut next = || write_world(|w| update.resume(w, view, id, 100., 1.));
+        let mut next = || write_world(|w| update.resume(w, view, id, 100., 1., false));
         assert_eq!(next(), Work::Dialog);
         write_world(|w| {
             assert_eq!(w.scenario().manager(id).unwrap().fields.mTime, 0.);
@@ -352,13 +404,39 @@ mod tests {
             m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
             trigger
         });
-        assert_eq!(next(), Work::Run(Due::Trigger(trigger, 100.)));
+        assert_eq!(next(), Work::Trigger(Trigger { id: trigger, time: 100., before: None }));
         assert_eq!(next(), Work::CompletedRound);
         write_world(|w| {
             let m = w.scenario().manager(id).unwrap();
             assert_eq!((m.fields.mTime, m.fields.mTriggerTimer), (100., 0.));
             w.scenario_mut().remove_manager(id);
         });
+    }
+
+    #[test]
+    fn trigger_capture_and_timed_effects_follow_their_selected_generation() {
+        let fixture = crate::world::view_tests::fixture();
+        let view = crate::world::WorldView::fixture(&fixture.world);
+        let mut world = crate::World::new();
+        let store = world.scenario_mut();
+        let id = store.new_manager();
+        let trigger = store.new_element(ScenarioElementKind::Triggers);
+        let effect = store.new_element(ScenarioElementKind::Effects);
+        store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mConditionStartTime = 33;
+        let m = store.manager_mut(id).unwrap();
+        m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+        m.fields.mTime = 200.;
+        m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
+        m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
+        m.timed.add(0, 100, false);
+        let mut update = Update::Scanning(TriggerRound::start(m).unwrap());
+        let Work::Trigger(selected) = update.resume(&mut world, view, id, 1., 1., true) else { panic!() };
+        world.scenario_mut().element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mConditionStartTime = 99;
+        assert_eq!(selected.before.unwrap().mStart, 33);
+        world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap().mFields.mPlayer = 7;
+        let Work::Timed(snapshot, false) = update.resume(&mut world, view, id, 1., 1., true) else { panic!() };
+        assert_eq!((snapshot.id, snapshot.fields.mPlayer), (effect, 7));
+        assert_eq!(update.resume(&mut world, view, id, 1., 1., true), Work::CompletedRound);
     }
 
     #[test]

@@ -4,22 +4,6 @@ use crate::scenario::{manager::EeScenarioTimedEntry, store::ScenarioManager};
 #[derive(Default)]
 struct Mock {
     manager: ScenarioManager,
-    start: [f32; 2],
-    moved: Option<[f32; 2]>,
-}
-impl ManagerOps for Mock {
-    fn line_start(&mut self) -> [f32; 2] {
-        self.start
-    }
-    fn camera_zoom(&mut self) -> f32 {
-        4.5
-    }
-    fn side_scroll_speed(&mut self) -> f32 {
-        1.0
-    }
-    fn camera_set_start(&mut self, at: [f32; 2]) {
-        self.moved = Some(at)
-    }
 }
 impl crate::scenario::round::ManagerState for Mock {
     fn edit_manager<R>(&mut self, edit: impl FnOnce(&mut ScenarioManager) -> R) -> R {
@@ -105,17 +89,15 @@ fn the_timed_flag_by_the_effects_index() {
 
 #[test]
 fn the_camera_moves_one_step_or_stops() {
-    let mut m = Mock { start: [13., 24.], ..Default::default() };
-    m.manager.fields.mStartX = 10.0;
-    m.manager.fields.mStartY = 20.0;
-    m.manager.fields.mIsMovingCamera = true;
-    move_camera_to_start(&mut m);
-    assert_eq!(m.moved, Some([13.0 - 3.0 * 5.0 / 7.0, 24.0 - 4.0 * 5.0 / 7.0]));
-    let mut m = Mock { start: [10., 20.], ..Default::default() };
-    m.manager.fields.mStartX = 10.0;
-    m.manager.fields.mStartY = 20.0;
-    move_camera_to_start(&mut m);
-    assert!(m.moved.is_none());
+    let mut m = ScenarioManager::new();
+    m.fields.mStartX = 10.;
+    m.fields.mStartY = 20.;
+    m.fields.mIsMovingCamera = true;
+    let moved = move_camera_to_start(&mut m.fields, [13., 24.], 4.5, 1.);
+    assert_eq!(moved, Some([13.0 - 3.0 * 5.0 / 7.0, 24.0 - 4.0 * 5.0 / 7.0]));
+    assert!(m.fields.mIsMovingCamera);
+    assert_eq!(move_camera_to_start(&mut m.fields, [10., 20.], 4.5, 1.), None);
+    assert!(!m.fields.mIsMovingCamera);
 }
 
 #[test]

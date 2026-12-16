@@ -325,8 +325,7 @@ pub(crate) fn show_dialog(owner: &crate::sim_world::WorldCell, view: WorldView<'
     let _ = (view, owner);
     #[cfg(not(test))]
     {
-        let mut host = ee_sim::scenario::entry::current_round::<crate::gamecpp::scenario_host::Game>(owner, view);
-        ee_sim::scenario::round::show_dialog(&mut host)
+        crate::gamecpp::scenario_host::show_dialog(owner, view, scenario_id(view));
     }
     #[cfg(test)]
     panic!("no world in the tests");
@@ -1183,13 +1182,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
         let manager = scenario_id(view);
         let difficulty = crate::gamecpp::global_objects::with_settings(|p| p.mComputerPlayerDifficultyLevel);
         let shared = object(p).shared.clone();
-        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(
-            manager,
-            difficulty,
-            view,
-            frame.owner,
-            &shared,
-        );
+        crate::gamecpp::scenario_host::update_manager(manager, difficulty, view, frame.owner, &shared);
     }
     let mut new_result =
         if view.in_cinematic() { 0 } else { with_scenario(frame.owner, view, |s| s.mGameResult) as i64 };

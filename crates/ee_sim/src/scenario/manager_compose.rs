@@ -7,12 +7,6 @@ use super::{manager::EeScenarioUnitClassMedia, store::ScenarioStore};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::scenario::round::camera_step;
 
-pub trait ManagerOps: crate::scenario::round::ManagerState {
-    fn line_start(&mut self) -> [f32; 2];
-    fn camera_zoom(&mut self) -> f32;
-    fn side_scroll_speed(&mut self) -> f32;
-    fn camera_set_start(&mut self, at: [f32; 2]);
-}
 /// Freeze the original length, reading each entry after the previous game
 /// callback. Retiring a manager also deletes its lists in this last borrow.
 pub struct MediaRelease {
@@ -45,6 +39,7 @@ impl MediaRelease {
 
 /// Pending and timed effects detach only the current effect's numbers.
 /// Strings, references and capture records still resolve the original ID.
+#[derive(Debug, PartialEq)]
 pub struct ScheduledEffect {
     pub(super) id: ScenarioElementId,
     pub(super) fields: super::fields::EeScenarioEffectFields,
@@ -95,7 +90,11 @@ fn destroy(store: &mut ScenarioStore, manager: ScenarioManagerId) {
     store.remove_manager(manager);
 }
 
-pub fn set_timed_has_run<H: ManagerOps>(h: &mut H, effect: Option<crate::ids::ScenarioElementId>, flag: bool) {
+pub fn set_timed_has_run<H: super::round::ManagerState>(
+    h: &mut H,
+    effect: Option<crate::ids::ScenarioElementId>,
+    flag: bool,
+) {
     h.edit_manager(|m| {
         let effects = m.lists.list(super::lists::ScenarioElementKind::Effects);
         let index = effect.and_then(|id| effects.iter().position(|e| *e == id)).map(|i| i as u32);
@@ -104,14 +103,13 @@ pub fn set_timed_has_run<H: ManagerOps>(h: &mut H, effect: Option<crate::ids::Sc
 }
 /// `MoveCameraToStart`: the camera one step from the line's start towards the scenario's start (`mStartX`,
 /// `mStartY`), the step `(mZoom + 0.5) * gSideScrollSpeed`.
-pub fn move_camera_to_start<H: ManagerOps>(h: &mut H) {
-    let mut at = h.line_start();
-    let zoom = h.camera_zoom();
-    let speed = h.side_scroll_speed();
-    if !h.edit_manager(|m| camera_step(&mut m.fields, &mut at, (zoom + 0.5) * speed)) {
-        return;
-    }
-    h.camera_set_start(at);
+pub fn move_camera_to_start(
+    fields: &mut super::manager::EeScenarioManagerFields,
+    mut at: [f32; 2],
+    zoom: f32,
+    speed: f32,
+) -> Option<[f32; 2]> {
+    camera_step(fields, &mut at, (zoom + 0.5) * speed).then_some(at)
 }
 
 #[cfg(test)]

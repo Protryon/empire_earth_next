@@ -92,7 +92,7 @@ pub mod game {
     use super::*;
     use crate::scenario::area;
     use crate::scenario::area_fields::{self, EeScenarioAreaRect};
-    use crate::scenario::elements::{self, EESMArea};
+    use crate::scenario::elements::EESMArea;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists;
     use crate::scenario::round::EeScenarioRoundHost;
@@ -109,13 +109,7 @@ pub mod game {
         fn last_checksum() -> u32;
         fn checksum(flags: u32) -> u32;
         fn restore_checksum(value: u32) -> u32;
-        fn tick_seconds() -> f32;
-        fn dialog_paused() -> bool;
-        fn line_start() -> [f32; 2];
-        fn side_scroll_speed() -> f32;
         fn camera() -> Option<crate::scenario::world_views::ScenarioCamera>;
-        fn camera_set_start(x: f32, y: f32);
-        fn letterbox() -> f32;
         fn latency(value: u32);
         fn hide_messages();
         fn stop_sounds();
@@ -129,8 +123,6 @@ pub mod game {
         fn cursor_lock(locked: bool);
         fn mouse_pointer(index: i32);
         fn center_mouse();
-        fn post_dialog(msg: elements::EESMDialogMessage);
-        fn message_move(unit: u64, scroll_speed: i32, facing: bool);
     }
 
     impl<'w> v::ScenarioContext<'w> {
@@ -202,97 +194,7 @@ pub mod game {
         })
     }
 
-    use crate::scenario::{
-        cinematic::Cinematic,
-        manager_compose::{self as mc, ManagerOps},
-        round::{self, Due, Update, Work},
-        store, world_views as v,
-    };
-    /// A manual dialog request clears the flag even when the game is paused.
-    pub fn show_dialog<G: ScenarioGame>(host: &mut EeScenarioRoundHost<'_, G>) {
-        use crate::scenario::round::ManagerState;
-        host.edit_manager(|m| m.fields.mIsShowingDialog = false);
-        present_dialog(host);
-    }
-
-    fn present_dialog<G: ScenarioGame>(host: &mut EeScenarioRoundHost<'_, G>) {
-        if G::dialog_paused() {
-            return;
-        }
-        use round::DialogAction::*;
-        let mut dialog = round::Dialog::Choose;
-        loop {
-            let action = host.scene.owner().update(|world| {
-                let manager = world.scenario().manager(host.manager)?;
-                let action = dialog
-                    .next(manager, host.world().in_cinematic(), |id| crate::units::uu_cases::world_unit_in(world, id));
-                if let Finish(index) = action {
-                    round::finish_dialog(world.scenario_mut().manager_mut(host.manager).expect("live manager"), index);
-                }
-                Some(action)
-            });
-            match action.unwrap_or(Hide) {
-                Stop => G::stop_sounds(),
-                Post(message) => G::post_dialog(message),
-                ClearCamera => {
-                    if let Some(camera) = G::camera() {
-                        camera.clear_dialog_camera()
-                    }
-                }
-                Move { unit, speed, facing } => G::message_move(unit, speed, facing),
-                Hide => {
-                    G::hide_messages();
-                    G::stop_sounds();
-                    break;
-                }
-                Finish(_) => break,
-            }
-        }
-    }
-
-    fn update_round<G: ScenarioGame>(host: &mut EeScenarioRoundHost<'_, G>) {
-        use crate::scenario::round::ManagerState;
-        let scene = host.scene;
-        let mid = host.manager;
-        let owner = scene.owner();
-        let view = host.world();
-        let speed = view.game_speed();
-        let tick = G::tick_seconds() * 1000.;
-        let mut update = Update::Start;
-        loop {
-            let (work, effect) = owner.update(|world| {
-                let work = update.resume(world, view, mid, tick, speed);
-                let effect = if let Work::Run(Due::Effect(id, _)) = work {
-                    Some(mc::ScheduledEffect::read(world.scenario(), id))
-                } else {
-                    None
-                };
-                (work, effect)
-            });
-            match work {
-                Work::Dialog => present_dialog(host),
-                Work::Camera => mc::move_camera_to_start(host),
-                Work::Run(Due::Trigger(id, time)) => {
-                    ee_scenario_en_trigger_evaluate::<G>(elem_ptr(id), time, host.difficulty(), scene)
-                }
-                Work::Run(Due::Effect(_, cinematic)) => {
-                    execute_effect::<G>(scene, effect.expect("scheduled effect"), cinematic)
-                }
-                Work::Idle => break,
-                Work::CompletedRound => {
-                    if scene.capturing() {
-                        cap::ee_scenario_cap_update::<G>(scene, mid, true, save_version());
-                    }
-                    break;
-                }
-            }
-        }
-        if host.edit_manager(|m| m.fields.mIsEndingCinematic) && G::letterbox() == 1. {
-            host.edit_manager(|m| m.fields.mIsEndingCinematic = false);
-            cinematic::exit_cinematic(host);
-        }
-    }
-
+    use crate::scenario::{cinematic::Cinematic, manager_compose as mc, round, store, world_views as v};
     impl<G: ScenarioGame> Cinematic for EeScenarioRoundHost<'_, G> {
         fn in_cinematic(&mut self) -> bool {
             self.world().in_cinematic()
@@ -374,21 +276,6 @@ pub mod game {
             G::letterbox_in()
         }
     }
-    impl<G: ScenarioGame> ManagerOps for EeScenarioRoundHost<'_, G> {
-        fn line_start(&mut self) -> [f32; 2] {
-            G::line_start()
-        }
-        fn camera_zoom(&mut self) -> f32 {
-            G::camera().map_or(0., |camera| camera.session.camera.zoom())
-        }
-        fn side_scroll_speed(&mut self) -> f32 {
-            G::side_scroll_speed()
-        }
-        fn camera_set_start(&mut self, at: [f32; 2]) {
-            G::camera_set_start(at[0], at[1]);
-        }
-    }
-
     pub(crate) fn object_write(scene: v::ScenarioContext<'_>, o: *mut c_void, edit: objeval::ObjectEdit) {
         use objeval::ObjectEdit;
         let id = elem_id(o);
@@ -648,25 +535,26 @@ pub mod game {
 
     // ----------------------------------------------------------------------------------------- the trigger
     /// `EESMTrigger::Evaluate` (with the SMTE record).
-    fn ee_scenario_en_trigger_evaluate<G: ScenarioGame>(
-        t: *mut c_void,
-        time: f32,
-        difficulty: i32,
-        scene: v::ScenarioContext<'_>,
-    ) {
-        let run = || {
-            let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
-            let mut h = host::<G>(&mut ctx, scene);
-            trigger_members::evaluate_trigger(&mut h, elem_id(t), time, scene);
-        };
-        if !scene.capturing() {
-            run();
-            return;
+    impl<G: ScenarioGame> EeScenarioRoundHost<'_, G> {
+        pub fn evaluate_trigger(&self, trigger: round::Trigger) {
+            let scene = self.scene;
+            let seed = trigger.before.map(|_| scene.seed());
+            let mut ctx = EeScenarioHostContext { difficulty: self.difficulty(), ..Default::default() };
+            trigger_members::evaluate_trigger(&mut host::<G>(&mut ctx, scene), trigger.id, trigger.time, scene);
+            if let Some((before, seed)) = trigger.before.zip(seed) {
+                cap::ee_scenario_cap_trigger::<G>(trigger.id, &before, scene, trigger.time, seed);
+            }
         }
-        let before = cap::trigger_before_in(scene, elem_id(t));
-        let s = scene.seed();
-        run();
-        cap::ee_scenario_cap_trigger::<G>(t, &before, scene, time, s);
+
+        pub fn execute_timed(&self, effect: mc::ScheduledEffect, cinematic: bool) {
+            execute_effect::<G>(self.scene, effect, cinematic);
+        }
+
+        pub fn record_round(&self) {
+            if self.scene.capturing() {
+                cap::ee_scenario_cap_update::<G>(self.scene, self.manager, true, save_version());
+            }
+        }
     }
 
     // ------------------------------------------------------------------------------------------ the effect
@@ -818,16 +706,15 @@ pub mod game {
     }
 
     /// Run this tick with the same difficulty preference for every trigger.
-    pub fn update_manager<G: ScenarioGame>(
+    pub fn begin_round<'w, G: ScenarioGame>(
         manager: crate::ids::ScenarioManagerId,
         difficulty: i32,
-        view: crate::world::WorldView<'_>,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        shared: &crate::world::game_hooks::SharedWorld,
-    ) {
+        view: crate::world::WorldView<'w>,
+        owner: &'w dyn crate::world::game_hooks::GameWorld,
+        shared: &'w crate::world::game_hooks::SharedWorld,
+    ) -> EeScenarioRoundHost<'w, G> {
         let scene = v::ScenarioContext::live(view, owner, shared);
-        let mut host = EeScenarioRoundHost::<G>::new(manager, Some(difficulty), scene);
-        update_round(&mut host);
+        EeScenarioRoundHost::new(manager, Some(difficulty), scene)
     }
 
     /// Install the built-in entries before the new manager handle escapes.
