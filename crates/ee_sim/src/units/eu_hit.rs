@@ -70,26 +70,49 @@ fn threat(world: &crate::World, unit: &crate::world::Unit, attacker: u64) -> Opt
     })
 }
 
+#[derive(Clone, Copy)]
+enum Damage {
+    Survived(i32),
+    Depleted,
+    Killed(i32),
+}
+
+impl Damage {
+    fn points(self) -> i32 {
+        match self {
+            Self::Survived(points) | Self::Killed(points) => points,
+            Self::Depleted => 0,
+        }
+    }
+
+    fn resets_timers(self, complex: bool) -> bool {
+        matches!(self, Self::Survived(_)) && complex
+    }
+
+    fn explodes(self, kind: u32) -> bool {
+        matches!(self, Self::Killed(0)) && kind == CP_ICBM
+    }
+}
+
 trait Combatant {
-    type Panel;
     fn defense(&mut self, hit: Hit) -> (Defense, i32);
     fn forward(&mut self, previous: u64, hit: Hit);
     fn enemy_target(&self, attacker: u64) -> Option<Threat>;
-    fn remember_attacker(&mut self, target: Threat) -> bool;
-    fn calculate(&mut self, points: i32, damage: i32) -> crate::combat::EeCombatHitPointsOut;
+    fn remember_attacker(&mut self, target: Threat);
+    fn calculate(
+        &mut self,
+        points: i32,
+        damage: i32,
+        source: Option<u64>,
+    ) -> (crate::combat::EeCombatHitPointsOut, bool);
     fn badly_hurt(&mut self);
     fn attack_event(&mut self, hit: Hit, damage: i32);
     fn damage_effect(&mut self, points: i32);
     fn impact(&mut self, sparks: bool);
-    fn store_points(&mut self, points: i32, reset_timers: bool);
     fn loss(&self, attacker: u32) -> Loss;
     fn record_loss(&mut self, handle: u64, series: i32);
     fn kill(&mut self);
-    type Explosion;
-    fn finish_kill(&mut self, points: i32) -> (u32, Self::Explosion);
-    fn explode(&mut self, target: Self::Explosion);
-    fn notify_damage(&mut self, complex: bool) -> Option<Self::Panel>;
-    fn refresh_selection(&mut self, panel: Self::Panel);
+    fn finish_damage(&mut self, damage: Damage, complex: bool);
 }
 
 fn take_hit(h: &mut impl Combatant, hit: Hit) {
@@ -105,37 +128,39 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
         h.impact(true);
         return;
     }
-    let tracers =
-        complex && hit.attacker != 0 && h.enemy_target(hit.attacker).is_some_and(|target| h.remember_attacker(target));
-    let result = h.calculate(points, damage);
+    let source = if complex && hit.attacker != 0 {
+        h.enemy_target(hit.attacker).map(|target| {
+            let source = target.attacker;
+            h.remember_attacker(target);
+            source
+        })
+    } else {
+        None
+    };
+    let (result, tracers) = h.calculate(points, damage, source);
     if result.badly_hurt != 0 {
         h.badly_hurt()
     }
     let points = result.hit_points;
     h.attack_event(hit, damage);
-    if points > 0 {
+    let outcome = if points > 0 {
         h.damage_effect(points);
         h.impact(!tracers);
-        h.store_points(points, complex);
+        Damage::Survived(points)
     } else {
         let loss = h.loss(hit.player);
         if matches!(loss.category, 0 | RESOURCE) {
-            h.store_points(0, false)
+            Damage::Depleted
         } else {
             if complex && loss.owner != loss.first && loss.owner != hit.player {
                 let buildings = matches!(loss.complex_category, 2 | 0x13 | GATE | 0x18);
                 h.record_loss(loss.credited_player, if buildings { 2 } else { 3 });
             }
             h.kill();
-            let (kind, target) = h.finish_kill(points);
-            if kind == CP_ICBM && points == 0 {
-                h.explode(target)
-            }
+            Damage::Killed(points)
         }
-    }
-    if let Some(panel) = h.notify_damage(complex) {
-        h.refresh_selection(panel)
-    }
+    };
+    h.finish_damage(outcome, complex);
 }
 
 #[cfg(not(test))]
@@ -191,7 +216,6 @@ pub mod game {
     }
 
     impl Combatant for OwnedLiveUnit<'_> {
-        type Panel = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
         fn defense(&mut self, hit: Hit) -> (Defense, i32) {
             use std::ops::ControlFlow::{Break, Continue};
             let mut pass = crate::tech::area_records::ModifierPass::damage(hit.damage);
@@ -259,26 +283,37 @@ pub mod game {
         fn enemy_target(&self, attacker: u64) -> Option<Threat> {
             rec::with_world_unit_in(self.owner, self.unit, |world, _, unit| threat(world, unit, attacker))?
         }
-        fn remember_attacker(&mut self, threat: Threat) -> bool {
+        fn remember_attacker(&mut self, threat: Threat) {
             let target = threat.attacker;
             eu_more::set_last_attacker(&mut eu_more::game::Game::for_owner(self.owner), threat.defender, target);
             react_if_idle(self.owner, self.unit);
-            rec::with_unit_and_class_in(self.owner, target, |w, _, cls| {
-                cls.and_then(|c| w.shared.graphic_effects.active_fields(c.links.mShotEffect.raw() as u64))
-                    .is_some_and(|f| f.mKind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64)
-            })
-            .unwrap_or(false)
         }
-        fn calculate(&mut self, hit_points: i32, damage: i32) -> crate::combat::EeCombatHitPointsOut {
+        fn calculate(
+            &mut self,
+            hit_points: i32,
+            damage: i32,
+            source: Option<u64>,
+        ) -> (crate::combat::EeCombatHitPointsOut, bool) {
             use crate::units::cu_records::{Query, RecordQuery};
-            let (max_hit_points, trace) = (crate::units::unit_queries::UnitQueries { unit: self.unit, class: 0 })
-                .inspect_target_for(self.owner, |t| {
-                    (
-                        Query::MaxHitPoints.resolve(t.world, self.unit) as i32,
-                        crate::combat::captured::FormulaTrace::for_session(&t.world.shared),
-                    )
-                });
-            trace.hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points })
+            // Starting an action may change the attacker and the defender's stats.
+            let (tracers, max_hit_points, trace) =
+                (crate::units::unit_queries::UnitQueries { unit: self.unit, class: 0 }).inspect_target_for(
+                    self.owner,
+                    |t| {
+                        let w = t.world;
+                        let tracers = source
+                            .and_then(|unit| rec::unit_and_class_in(w, unit))
+                            .and_then(|(_, class)| class)
+                            .and_then(|c| w.shared.graphic_effects.active_fields(c.links.mShotEffect.raw() as u64))
+                            .is_some_and(|f| f.mKind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64);
+                        (
+                            tracers,
+                            Query::MaxHitPoints.resolve(w, self.unit) as i32,
+                            crate::combat::captured::FormulaTrace::for_session(&w.shared),
+                        )
+                    },
+                );
+            (trace.hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points }), tracers)
         }
         fn badly_hurt(&mut self) {
             use crate::units::ucx_transports::UnloadPassengers;
@@ -341,11 +376,6 @@ pub mod game {
                 host_fwd::emit_unit_effect(self.owner, self.unit, effect.raw() as u64, false);
             }
         }
-        fn store_points(&mut self, points: i32, reset_timers: bool) {
-            use crate::units::eu_more::{Game, UnitRecords};
-            let edit = if reset_timers { UnitEdit::SurvivedHit(points) } else { UnitEdit::HitPoints(points) };
-            Game::for_owner(self.owner).records(|w| edit.apply_in(w, self.unit));
-        }
         fn loss(&self, attacker: u32) -> Loss {
             rec::with_unit_and_class_in(self.owner, self.unit, |w, u, c| {
                 let cx = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
@@ -378,36 +408,56 @@ pub mod game {
                 crate::units::eu_body::game::kill_in(self.owner, self.unit, true, false, false)
             }
         }
-        type Explosion = crate::units::uu_cases::Attachment;
-        fn finish_kill(&mut self, points: i32) -> (u32, Self::Explosion) {
+        fn finish_damage(&mut self, damage: Damage, complex: bool) {
             use crate::units::eu_more::{Game, UnitRecords};
-            Game::for_owner(self.owner).records(|world| {
-                UnitEdit::HitPoints(points).apply_in(world, self.unit);
-                let kind = rec::unit_and_class_in(world, self.unit)
-                    .and_then(|(_, class)| class)
-                    .map_or(0, |class| class.fields.mUnitType);
-                (kind, Self::Explosion::capture(world, self.unit))
-            })
-        }
-        fn explode(&mut self, target: Self::Explosion) {
-            target.emit(self.owner, crate::game_ids::EEGraphicEffectID::kGraphicEffectAircraftExplosion, false);
-        }
-        fn notify_damage(&mut self, complex: bool) -> Option<Self::Panel> {
-            // Neither delivery mutates simulation state. Capture both from
-            // the same post-explosion unit before posting the minimap ping.
-            let (ping, panel) = self.owner.inspect(|world| {
-                let panel =
-                    if complex { crate::units::eu_body::selected_owner_in(world, self.unit, false) } else { None };
-                let ping = damage_ping(world, self.unit);
-                (ping, panel)
+            use std::ops::ControlFlow::{Break, Continue};
+            let pending = Game::for_owner(self.owner).records(|world| {
+                let edit = if damage.resets_timers(complex) {
+                    UnitEdit::SurvivedHit(damage.points())
+                } else {
+                    UnitEdit::HitPoints(damage.points())
+                };
+                edit.apply_in(world, self.unit);
+                if matches!(damage, Damage::Killed(0)) {
+                    let kind = rec::unit_and_class_in(world, self.unit)
+                        .and_then(|(_, class)| class)
+                        .map_or(0, |class| class.fields.mUnitType);
+                    if damage.explodes(kind) {
+                        return Break(crate::units::uu_cases::Attachment::capture(world, self.unit));
+                    }
+                }
+                Continue(DamageNotice::read(world, self.unit, complex))
             });
-            if let Some((point, session)) = ping {
+            let notice = match pending {
+                Continue(notice) => notice,
+                Break(target) => {
+                    target.emit(self.owner, crate::game_ids::EEGraphicEffectID::kGraphicEffectAircraftExplosion, false);
+                    // The effect may retire or move the unit. Only this path needs another read.
+                    (crate::units::unit_queries::UnitQueries { unit: self.unit, class: 0 })
+                        .inspect_target_for(self.owner, |t| DamageNotice::read(t.world, self.unit, complex))
+                }
+            };
+            notice.deliver();
+        }
+    }
+
+    type Session = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
+    struct DamageNotice {
+        ping: Option<([f32; 2], Session)>,
+        panel: Option<Session>,
+    }
+    impl DamageNotice {
+        fn read(world: &crate::World, unit: u64, complex: bool) -> Self {
+            let panel = if complex { crate::units::eu_body::selected_owner_in(world, unit, false) } else { None };
+            Self { panel, ping: damage_ping(world, unit) }
+        }
+        fn deliver(self) {
+            if let Some((point, session)) = self.ping {
                 session.minimap.ping(point);
             }
-            panel
-        }
-        fn refresh_selection(&mut self, panel: Self::Panel) {
-            host_fwd::post_424(&panel);
+            if let Some(panel) = self.panel {
+                host_fwd::post_424(&panel);
+            }
         }
     }
     fn damage_ping(
