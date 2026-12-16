@@ -82,42 +82,43 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     ) -> i64 {
         use crate::scenario::entry::*;
         use sm_capture::CaptureSave;
-        let file = core::ptr::from_mut(file).cast();
         let (major, minor) = ((version >> 32) as u32, version as u32);
         use super::stream::record_io_for;
         let owner = self.scene.owner();
-        let save = |kind| {
-            record_io_for(
-                owner,
-                kind,
-                crate::ids::ScenarioElementId::from_raw(object).expect("live captured element"),
-                unsafe { ee_base::fs::CppFile::from_raw(file) },
-                (major, minor),
-                true,
-            )
-        };
-        i64::from(match kind {
-            CaptureSave::Trigger => save(ScenarioElementKind::Triggers),
-            CaptureSave::Condition => save(ScenarioElementKind::Conditions),
-            CaptureSave::Effect => save(ScenarioElementKind::Effects),
-            CaptureSave::Object => save(ScenarioElementKind::Objects),
-            CaptureSave::Area => save(ScenarioElementKind::Areas),
-            CaptureSave::Manager => manager_save_for(
-                owner,
-                crate::ids::ScenarioManagerId::from_raw(object).expect("live captured manager"),
-                unsafe { ee_base::fs::CppFile::from_raw(file) },
-                (major, minor),
-            ),
-            CaptureSave::Groups => self.scene.owner().update(|w| {
-                w.player_by_handle_mut(object).map_or(0, |pl| {
-                    crate::units::player_save_members::ee_units_statistics_file(
-                        &mut pl.statistics,
-                        &mut pl.stats_store,
-                        crate::units::player_save::SaveCtx(file.expose_provenance()),
-                        true,
-                    )
-                })
-            }),
+        ee_base::fs::FileHandle::lend_memory(file, |file| {
+            let save = |kind| {
+                record_io_for(
+                    owner,
+                    kind,
+                    crate::ids::ScenarioElementId::from_raw(object).expect("live captured element"),
+                    file,
+                    (major, minor),
+                    true,
+                )
+            };
+            i64::from(match kind {
+                CaptureSave::Trigger => save(ScenarioElementKind::Triggers),
+                CaptureSave::Condition => save(ScenarioElementKind::Conditions),
+                CaptureSave::Effect => save(ScenarioElementKind::Effects),
+                CaptureSave::Object => save(ScenarioElementKind::Objects),
+                CaptureSave::Area => save(ScenarioElementKind::Areas),
+                CaptureSave::Manager => manager_save_for(
+                    owner,
+                    crate::ids::ScenarioManagerId::from_raw(object).expect("live captured manager"),
+                    file,
+                    (major, minor),
+                ),
+                CaptureSave::Groups => self.scene.owner().update(|w| {
+                    w.player_by_handle_mut(object).map_or(0, |pl| {
+                        crate::units::player_save_members::ee_units_statistics_file(
+                            &mut pl.statistics,
+                            &mut pl.stats_store,
+                            crate::units::player_save::SaveCtx::of(file),
+                            true,
+                        )
+                    })
+                }),
+            })
         })
     }
 

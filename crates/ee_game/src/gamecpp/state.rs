@@ -168,7 +168,7 @@ fn res_string_verify(dst: P, id_line: (i64, u32)) {
 }
 
 fn spec_set_file_w(spec: P, name: P) {
-    super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).file.assign_bytes(&wstr::bytes(name));
+    ee_base::fs::FileHandle::from_raw(spec).with(|f| f.spec_mut().file.assign_bytes(&wstr::bytes(name)));
 }
 
 fn campaign_file_name(dst: P, opt: P) {

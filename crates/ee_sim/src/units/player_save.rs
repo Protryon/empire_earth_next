@@ -33,18 +33,18 @@ pub struct EeUnitsPlayerSaveIo {
     pub b: u8,
 }
 
-/// Address of an open save stream.
+/// An open save stream, by its file handle's number.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SaveCtx(pub usize);
 
 impl SaveCtx {
     #[inline]
-    pub fn from_ptr<T>(p: *mut T) -> Self {
-        Self(p as usize)
+    pub fn of(file: ee_base::fs::FileHandle) -> Self {
+        Self(file.raw())
     }
     #[inline]
-    pub fn as_ptr<T>(self) -> *mut T {
-        core::ptr::with_exposed_provenance_mut(self.0)
+    pub fn file(self) -> ee_base::fs::FileHandle {
+        ee_base::fs::FileHandle::from_raw(self.0)
     }
 }
 

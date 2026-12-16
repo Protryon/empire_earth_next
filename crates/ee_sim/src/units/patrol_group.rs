@@ -796,8 +796,8 @@ impl<'a> Ffi<'a> {
     fn new(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
         Self { owner, file: 0, edit: None }
     }
-    fn file(&self) -> ee_base::fs::cppfile::CppFile {
-        unsafe { ee_base::fs::cppfile::CppFile::from_raw(self.file as usize as *mut std::ffi::c_void) }
+    fn file(&self) -> ee_base::fs::FileHandle {
+        ee_base::fs::FileHandle::from_raw(self.file as usize)
     }
 }
 
@@ -916,13 +916,13 @@ impl PatrolGroupHost for Ffi<'_> {
         ee_base::fs::FsWrite::write_u32(&mut self.file(), value)
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        self.file().write_bool(value)
+        ee_base::fs::FsWrite::write_bool(&mut self.file(), value)
     }
     fn read_u32(&mut self, value: &mut u32) -> i32 {
         ee_base::fs::FsFile::read_u32(&mut self.file(), value)
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
-        self.file().read_bool(value)
+        ee_base::fs::FsFile::read_bool(&mut self.file(), value)
     }
 }
 

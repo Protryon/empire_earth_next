@@ -689,7 +689,7 @@ impl ee_won_lobby::eeglue::LobbySave for SavedGame {
 
     fn length(&mut self) -> u32 {
         let mut length = 0;
-        unsafe { ee_base::fs::CppFile::from_raw(self.spec.0 as *mut _) }.length(&mut length);
+        ee_base::fs::FileHandle::from_raw(self.spec.0 as usize).length(&mut length);
         length
     }
 
@@ -741,11 +741,11 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::SierraSetDirectory => {
-            let mut file = unsafe { ee_base::fs::CppFile::from_raw(a as *mut c_void) };
-            let mut file = file.as_file_mut();
-            let dir = &mut file.as_spec_mut().directory;
-            dir.assign(&ee_base::ustring::startup_path(true));
-            dir.append_str("Sierra Update\\");
+            ee_base::fs::FileHandle::from_raw(a as usize).with(|file| {
+                let dir = &mut file.spec_mut().directory;
+                dir.assign(&ee_base::ustring::startup_path(true));
+                dir.append_str("Sierra Update\\");
+            });
             0
         }
         Op::SierraSetFile => {
@@ -761,7 +761,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         #[cfg(windows)]
         Op::SierraLaunch => {
-            let file = unsafe { ee_base::fs::CppFile::from_raw(a as *mut c_void) };
+            let file = ee_base::fs::FileHandle::from_raw(a as usize);
             let s = file.as_file().as_spec();
             let directory = [s.volume.bytes(), s.directory.bytes()].concat();
             shell_open(&[directory.as_slice(), s.file.bytes()].concat(), &directory) as isize

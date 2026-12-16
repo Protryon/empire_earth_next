@@ -13,7 +13,7 @@ use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update}
 use super::calamity::{calamity_call, ee_gamecpp_calamity_set_state, ee_gamecpp_calamity_state};
 use super::calamity_hosts::*;
 use super::persistent::Pf;
-use ee_base::fs::CppFile;
+use ee_base::fs::FileHandle;
 use ee_data::value_codecs::{point_3d_load, point_3d_save, rect_load, rect_save};
 
 use super::P;
@@ -65,11 +65,11 @@ impl CalamityFile for CalamityIoCtx<'_> {
 
     fn rectangle(&mut self) -> i32 {
         let r = &mut crate::gamecpp::records::cal_links(self.calamity).mRectangle;
-        let file = unsafe { CppFile::from_raw(self.file.0 as *mut c_void) };
+        let mut file = FileHandle::from_raw(self.file.0 as usize);
         if self.loading {
-            rect_load(r, file)
+            rect_load(r, &mut file)
         } else {
-            rect_save(r, file)
+            rect_save(r, &mut file)
         }
     }
     fn target_location(&mut self) -> i32 {
@@ -114,9 +114,9 @@ impl CalamityFile for CalamityIoCtx<'_> {
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
 fn point_io(p: &mut ee_base::math::types::Ge3DPoint, file: *mut c_void, loading: bool) -> i32 {
     if loading {
-        point_3d_load(p, unsafe { CppFile::from_raw(file) })
+        point_3d_load(p, &mut FileHandle::from_raw(file as usize))
     } else {
-        point_3d_save(p, unsafe { CppFile::from_raw(file) })
+        point_3d_save(p, &mut FileHandle::from_raw(file as usize))
     }
 }
 

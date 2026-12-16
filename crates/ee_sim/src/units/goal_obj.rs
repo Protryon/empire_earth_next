@@ -337,7 +337,7 @@ impl GoalMutation for (u64, GoalUpdate) {
     }
 }
 
-/// The typed calls of a C++ `FSFile` the goals make ([`ee_base::fs::cppfile::CppFile`]; a test file in the tests).
+/// The typed calls of a file the goals make ([`ee_base::fs::FileHandle`]; a test file in the tests).
 pub trait GoalFile {
     fn is_open(&mut self) -> bool;
     fn write_u32(&mut self, v: u32) -> i32;
@@ -350,33 +350,33 @@ pub trait GoalFile {
     fn read_bool(&mut self, v: &mut bool) -> i32;
 }
 
-impl GoalFile for ee_base::fs::cppfile::CppFile {
+impl GoalFile for ee_base::fs::FileHandle {
     fn is_open(&mut self) -> bool {
-        ee_base::fs::cppfile::CppFile::is_open(self)
+        ee_base::fs::FsFile::is_open(self)
     }
     fn write_u32(&mut self, v: u32) -> i32 {
         ee_base::fs::FsWrite::write_u32(self, v)
     }
     fn write_i32(&mut self, v: i32) -> i32 {
-        ee_base::fs::cppfile::CppFile::write_i32(self, v)
+        ee_base::fs::FsWrite::write_i32(self, v)
     }
     fn write_f32(&mut self, v: f32) -> i32 {
-        ee_base::fs::cppfile::CppFile::write_f32(self, v)
+        ee_base::fs::FsWrite::write_f32(self, v)
     }
     fn write_bool(&mut self, v: bool) -> i32 {
-        ee_base::fs::cppfile::CppFile::write_bool(self, v)
+        ee_base::fs::FsWrite::write_bool(self, v)
     }
     fn read_u32(&mut self, v: &mut u32) -> i32 {
         ee_base::fs::FsFile::read_u32(self, v)
     }
     fn read_i32(&mut self, v: &mut i32) -> i32 {
-        ee_base::fs::cppfile::CppFile::read_i32(self, v)
+        ee_base::fs::FsFile::read_i32(self, v)
     }
     fn read_f32(&mut self, v: &mut f32) -> i32 {
-        ee_base::fs::cppfile::CppFile::read_f32(self, v)
+        ee_base::fs::FsFile::read_f32(self, v)
     }
     fn read_bool(&mut self, v: &mut bool) -> i32 {
-        ee_base::fs::cppfile::CppFile::read_bool(self, v)
+        ee_base::fs::FsFile::read_bool(self, v)
     }
 }
 

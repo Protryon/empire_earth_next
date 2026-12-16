@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ee_audio::sound::managerobj;
-use ee_base::fs::{CppFile, FsFile};
+use ee_base::fs::{FileHandle, FsFile};
 use ee_base::ustring::UString;
 use ee_data::db_tables::media;
 use ee_data::media::{EeDataMediaLock, EeDataMediaUse};
@@ -322,9 +322,8 @@ pub(crate) fn print(file: P, line: &[u8]) {
     if file == 0 {
         return;
     }
-    let mut file = unsafe { CppFile::from_raw(file as *mut c_void) };
     let text = line.split(|&byte| byte == 0).next().unwrap_or_default();
-    file.as_file_mut().as_spec_mut().write_stream(text);
+    FileHandle::from_raw(file as usize).try_with(|f| f.spec_mut().write_stream(text));
 }
 
 /// `UIsNone32`: the sound manager's "none".
@@ -835,11 +834,11 @@ fn read_table<T>(
     file: P,
     size: usize,
     begin: impl FnMut(u32) -> bool,
-    lead: impl FnMut(&mut CppFile, u32) -> T,
+    lead: impl FnMut(&mut FileHandle, u32) -> T,
     each: impl FnMut(u32, &[u8], T),
 ) -> i32 {
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
-    let result = read_prefixed(&mut unsafe { CppFile::from_raw(file as *mut c_void) }, size, begin, lead, each);
+    let result = read_prefixed(&mut FileHandle::from_raw(file as usize), size, begin, lead, each);
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result
 }

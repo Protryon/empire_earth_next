@@ -618,7 +618,7 @@ pub fn ee_gamecpp_world_dump_media(
     super::db_media::ee_gamecpp_db_terrain_dump(file as *mut c_void);
     super::app_direct::dump_textures_and_models(file);
     if leaks {
-        super::unit_complex_host::dump_unit_leaks(file as *mut _, report.leaks);
+        super::unit_complex_host::dump_unit_leaks(ee_base::fs::FileHandle::from_raw(file as usize), report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }

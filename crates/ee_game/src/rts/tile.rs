@@ -37,15 +37,14 @@ impl TileCpp for ee_base::seam::Live {
         tile_mut(tile).height = value;
     }
     fn read_float(&mut self, file: usize, out: &mut f32) -> i32 {
-        unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.read_f32(out) as i32
+        ee_base::fs::FsFile::read_f32(&mut ee_base::fs::FileHandle::from_raw(file as usize), out) as i32
     }
     fn write_float(&mut self, file: usize, value: f32) -> i32 {
-        unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.write_f32(value) as i32
+        ee_base::fs::FsWrite::write_f32(&mut ee_base::fs::FileHandle::from_raw(file as usize), value) as i32
     }
     fn read_visibility(&mut self, tile: usize, file: usize, bytes: &u32) -> i32 {
         let mut buf = vec![0u8; *bytes as usize];
-        let (status, _) =
-            unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.read_text(&mut buf);
+        let (status, _) = ee_base::fs::FileHandle::from_raw(file as usize).read_text(&mut buf);
         let words = tile_mut(tile).visibility_words_mut();
         let (chunks, _) = buf.as_chunks::<4>();
         for (dst, chunk) in words.iter_mut().zip(chunks) {
@@ -60,8 +59,7 @@ impl TileCpp for ee_base::seam::Live {
             buf.extend_from_slice(&w.to_le_bytes());
         }
         buf.truncate(*bytes as usize);
-        let (status, _) =
-            unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.write_text(&buf);
+        let (status, _) = ee_base::fs::FileHandle::from_raw(file as usize).write_text(&buf);
         status as i32
     }
     fn write_line(&mut self, file: usize, line: &str) {

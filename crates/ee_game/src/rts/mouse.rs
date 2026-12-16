@@ -84,8 +84,8 @@ pub struct TextureFile {
 
 #[cfg(not(test))]
 impl TextureFile {
-    pub(super) fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::CppFile) -> R) -> R {
-        read(&mut unsafe { ee_base::fs::CppFile::from_raw(self.owner.0 as *mut _) })
+    pub(super) fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::GameFile) -> R) -> R {
+        ee_base::fs::FileHandle::from_raw(self.owner.0 as usize).with(read)
     }
 }
 

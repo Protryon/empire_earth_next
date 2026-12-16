@@ -2,7 +2,7 @@
 //! lives at a stable address until the last operation has released the owner.
 //! Never hold the publication lock across a renderer or filesystem callback.
 
-use ee_base::fs::{spec::EeFsSpec, status};
+use ee_base::fs::{spec::EeFsSpec, status, FileHandle};
 use ee_render::ge::texobj::{self, EeGeTextureDescription, EeGeTextureManager};
 use std::{
     ffi::{c_void, CStr},
@@ -45,8 +45,8 @@ impl Manager {
 
     /// A screen can only search its own live manager. Never interpret a
     /// supplied integer as a pointer, even if no manager is installed.
-    fn lookup(&self, screen_manager: usize, name: &CStr) -> (i32, *mut EeFsSpec) {
-        let mut spec = ptr::null_mut();
+    fn lookup(&self, screen_manager: usize, name: &CStr) -> (i32, FileHandle) {
+        let mut spec = FileHandle::NULL;
         if screen_manager != self.address() as usize {
             return (status::NOT_FOUND, spec);
         }
@@ -65,7 +65,7 @@ impl Manager {
         unsafe {
             match update {
                 Update::Dump(file) => {
-                    texobj::ee_ge_texman_dump(manager, ptr::from_mut(file).cast());
+                    FileHandle::lend_spec(file, |file| texobj::ee_ge_texman_dump(manager, file.raw() as *mut _));
                     status::OK
                 }
                 Update::Clear => texobj::ee_ge_texman_remove_all(manager),
@@ -95,7 +95,7 @@ impl Manager {
                         path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
                     match found {
                         Ok(found) => {
-                            *spec = found.into_raw();
+                            *spec = found.into_handle();
                             status::OK
                         }
                         Err(status) => status,
@@ -150,7 +150,7 @@ enum Update<'a> {
     Path,
     Load(&'a CStr, &'a EeGeTextureDescription, &'a mut *mut c_void),
     Reload(&'a CStr, &'a EeGeTextureDescription),
-    Find(&'a CStr, &'a mut *mut EeFsSpec),
+    Find(&'a CStr, &'a mut FileHandle),
 }
 
 pub(super) fn clear() {
@@ -189,8 +189,8 @@ pub(super) fn reload(name: &CStr, desc: &EeGeTextureDescription) -> i32 {
 }
 
 #[cfg(not(test))]
-pub(crate) fn find_file(screen_manager: usize, name: &CStr) -> (i32, *mut EeFsSpec) {
-    current().map_or((status::NOT_FOUND, ptr::null_mut()), |manager| manager.lookup(screen_manager, name))
+pub(crate) fn find_file(screen_manager: usize, name: &CStr) -> (i32, FileHandle) {
+    current().map_or((status::NOT_FOUND, FileHandle::NULL), |manager| manager.lookup(screen_manager, name))
 }
 
 #[cfg(test)]
@@ -205,9 +205,9 @@ mod tests {
         let address = first.address() as usize;
         drop(first);
         assert_eq!(retained.address() as usize, address);
-        assert_eq!(other.lookup(address, c"missing"), (status::NOT_FOUND, ptr::null_mut()));
-        assert_eq!(retained.lookup(0, c"missing"), (status::NOT_FOUND, ptr::null_mut()));
-        assert_eq!(retained.lookup(address, c"missing"), (status::NOT_FOUND, ptr::null_mut()));
+        assert_eq!(other.lookup(address, c"missing"), (status::NOT_FOUND, FileHandle::NULL));
+        assert_eq!(retained.lookup(0, c"missing"), (status::NOT_FOUND, FileHandle::NULL));
+        assert_eq!(retained.lookup(address, c"missing"), (status::NOT_FOUND, FileHandle::NULL));
         assert_eq!(retained.apply(Update::Filter(2)), status::OK);
         assert_eq!(retained.apply(Update::Clear), status::OK);
     }

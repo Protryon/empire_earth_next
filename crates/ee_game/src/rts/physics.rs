@@ -120,8 +120,7 @@ ee_base::seam! {
 #[cfg(not(test))]
 pub(crate) mod rust {
     use super::*;
-    use core::ffi::c_void;
-    use ee_base::fs::cppfile::CppFile;
+    use ee_base::fs::FileHandle;
     use ee_base::fs::{FsFile, FsWrite};
 
     pub(super) fn f(physics: usize) -> *mut EeRtsPhysicsFields {
@@ -199,8 +198,8 @@ pub(crate) mod rust {
     pub fn current_ct() -> u32 {
         crate::gamecpp::net::global().current_ct() as u32
     }
-    fn file(file: usize) -> CppFile {
-        unsafe { CppFile::from_raw(file as *mut c_void) }
+    fn file(file: usize) -> FileHandle {
+        FileHandle::from_raw(file as usize)
     }
     pub fn read_ulong(f: usize, out: Out<u32>) -> i32 {
         file(f).read_u32(out.0)

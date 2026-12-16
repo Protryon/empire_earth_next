@@ -495,15 +495,17 @@ fn direct(
         }
         O::SmExportText | O::SmImportText => crate::sim_world::WorldScope::with_current(|scope| {
             let export = matches!(op, O::SmExportText);
-            en::transfer_text::<gc::scenario_text::Language>(
-                owner,
-                scope.view(),
-                Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
-                unsafe { ee_base::fs::CppFile::from_raw(a[0] as *mut c_void) },
-                export,
-                if export { 0 } else { a[1] as u32 },
-                !export && a[2] != 0,
-            ) as i64
+            ee_base::fs::FileHandle::from_raw(a[0] as usize).with(|file| {
+                en::transfer_text::<gc::scenario_text::Language>(
+                    owner,
+                    scope.view(),
+                    Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
+                    file.spec_mut(),
+                    export,
+                    if export { 0 } else { a[1] as u32 },
+                    !export && a[2] != 0,
+                )
+            }) as i64
         }),
         O::SmAddPendingCopy => {
             en::add_pending_copy(
@@ -1069,11 +1071,10 @@ pub fn spec_text(spec: usize) -> Vec<u8> {
     if spec == 0 {
         return Vec::new();
     }
-    let mut file = unsafe { ee_base::fs::CppFile::from_raw(spec as *mut _) };
-    match file.as_file_mut() {
+    ee_base::fs::FileHandle::from_raw(spec as usize).with(|file| match file.as_file_mut() {
         ee_base::fs::spec::FsFileMut::Spec(s) => s.read_stream(),
         ee_base::fs::spec::FsFileMut::Mem(_) => Vec::new(),
-    }
+    })
 }
 
 /// `fputs` to an FOpen'ed spec.
@@ -1081,15 +1082,14 @@ pub fn spec_puts(spec: usize, text: &[u8]) {
     if spec == 0 {
         return;
     }
-    let mut file = unsafe { ee_base::fs::CppFile::from_raw(spec as *mut _) };
     let first = text.split(|&b| b == 0).next().unwrap_or_default();
-    file.as_file_mut().as_spec_mut().write_stream(first);
+    ee_base::fs::FileHandle::from_raw(spec as usize).try_with(|f| f.spec_mut().write_stream(first));
 }
 
 /// A memory file's position.
 pub fn mem_position(file: usize) -> i32 {
     let mut n: i32 = 0;
-    unsafe { ee_base::fs::CppFile::from_raw(file as *mut _) }.position(&mut n);
+    ee_base::fs::FileHandle::from_raw(file as usize).position(&mut n);
     n
 }
 

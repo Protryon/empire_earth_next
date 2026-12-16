@@ -319,7 +319,7 @@ pub(crate) fn aes_file_close(file: usize) {
 
 pub(crate) fn aes_file_read_count(file: usize, count: EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut _) }.read_u32(count.0)
+    ee_base::fs::FileHandle::from_raw(file as usize).read_u32(count.0)
 }
 
 /// The record zeroed.

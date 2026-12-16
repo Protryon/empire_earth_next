@@ -3,8 +3,6 @@
 //! Editor/EEUIFScenarioEditor.cpp): the toolkit's calls on its Rust objects, the tables' reads, the file specs.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::c_void;
-
 use ee_base::math::types::GeRectangle;
 
 use crate::screens::mouse_modes::{
@@ -160,7 +158,7 @@ pub(crate) fn seltx(
     transfer: crate::screens::editor_selt::Transfer<'_>,
 ) -> Option<i64> {
     use crate::screens::editor_selt::*;
-    let mut file = unsafe { ee_base::fs::CppFile::from_raw(p[1] as *mut c_void) };
+    let file = ee_base::fs::FileHandle::from_raw(p[1] as usize);
     if op == EE_SCREENS_SELTX_POST_TEXT {
         let Transfer::Text(text) = transfer else { return None };
         // Each queued notification owns its text until the UI consumes it.
@@ -175,11 +173,11 @@ pub(crate) fn seltx(
     Some(match op {
         EE_SCREENS_SELTX_FGETS => {
             let Transfer::Line(line) = transfer else { return None };
-            i64::from(file.as_file_mut().as_spec_mut().read_stream_line(line))
+            i64::from(file.with(|f| f.spec_mut().read_stream_line(line)))
         }
         EE_SCREENS_SELTX_WRITE_HEADER => {
             let header = format!("{{Version_{}}}\n\n", a[0] as i32);
-            let written = file.as_file_mut().as_spec_mut().write_stream(header.as_bytes());
+            let written = file.with(|f| f.spec_mut().write_stream(header.as_bytes()));
             i64::from(written == header.len())
         }
         EE_SCREENS_SELTX_MESSAGE | EE_SCREENS_SELTX_FORM_MESSAGE => {
@@ -189,7 +187,7 @@ pub(crate) fn seltx(
         }
         EE_SCREENS_SELTX_FOPEN_W | EE_SCREENS_SELTX_FOPEN_R => {
             let mode = if op == EE_SCREENS_SELTX_FOPEN_W { c"w" } else { c"r" };
-            file.as_file_mut().fopen(mode) as i64
+            file.with(|f| f.as_file_mut().fopen(mode)) as i64
         }
         EE_SCREENS_SELTX_CLOSE => {
             file.close();

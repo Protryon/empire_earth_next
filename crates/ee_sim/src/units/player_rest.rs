@@ -1015,17 +1015,21 @@ pub mod game {
     impl ReloadHost for Reload<'_> {
         fn save_tree(&mut self, player: u64, file: &mut MemoryFile) {
             if let Some(id) = self.tree_for(player) {
-                crate::tech::nodes::save_player_tree_in(self.0, id, crate::units::player_save::SaveCtx::from_ptr(file));
+                ee_base::fs::FileHandle::lend_memory(file, |file| {
+                    crate::tech::nodes::save_player_tree_in(self.0, id, crate::units::player_save::SaveCtx::of(file))
+                });
             }
         }
         fn load_tree(&mut self, player: u64, file: &mut MemoryFile) -> i32 {
             let Some(id) = self.tree_for(player) else { return 0 };
-            crate::tech::nodes::load_player_tree_in(
-                self.0,
-                id,
-                crate::units::player_save::SaveCtx::from_ptr(file),
-                crate::save_versions::CURRENT,
-            )
+            ee_base::fs::FileHandle::lend_memory(file, |file| {
+                crate::tech::nodes::load_player_tree_in(
+                    self.0,
+                    id,
+                    crate::units::player_save::SaveCtx::of(file),
+                    crate::save_versions::CURRENT,
+                )
+            })
         }
         fn remove_shared_bonus(&mut self) {
             self.0.update(|w| crate::units::player_native::PlayerEdit::ShareBonus { remove: true }.apply_in(w));

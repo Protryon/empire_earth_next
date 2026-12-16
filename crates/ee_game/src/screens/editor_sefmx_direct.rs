@@ -322,7 +322,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(file(p)),
         EE_SCREENS_SEFMX_FILE_OPEN_WRITE => {
             let write = ee_base::lle_enums::FileAccess::Write as u32;
-            return Some(unsafe { ee_base::fs::CppFile::from_raw(file(p) as *mut c_void) }.open(write));
+            return Some(ee_base::fs::FileHandle::from_raw(file(p) as usize).open(write));
         }
         EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(file(p))),
         EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(file(p)),

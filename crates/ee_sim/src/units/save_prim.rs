@@ -52,8 +52,8 @@ pub trait SaveIo {
 }
 impl SaveIo for crate::units::player_save::SaveCtx {
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
-        use ee_base::fs::{CppFile, FsFile, FsWrite};
-        let mut f = unsafe { CppFile::from_raw(self.as_ptr()) };
+        use ee_base::fs::{FsFile, FsWrite};
+        let mut f = self.file();
         match field {
             Primitive::ReadU32(v) => f.read_u32(v),
             Primitive::ReadI32(v) => f.read_i32(v),
@@ -76,14 +76,12 @@ pub trait FilePrims {
 }
 impl FilePrims for crate::units::player_save::SaveCtx {
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
-        use ee_base::fs::CppFile;
-        let (r, n) = unsafe { CppFile::from_raw(self.as_ptr()) }.read_text(data);
+        let (r, n) = self.file().read_text(data);
         *read = n;
         r
     }
     fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32 {
-        use ee_base::fs::CppFile;
-        let (r, n) = unsafe { CppFile::from_raw(self.as_ptr()) }.write_text(data);
+        let (r, n) = self.file().write_text(data);
         *written = n;
         r
     }

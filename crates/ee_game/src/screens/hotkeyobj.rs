@@ -362,7 +362,7 @@ pub trait HotKeyFile {
     fn close(&mut self);
 }
 
-impl HotKeyFile for ee_base::fs::CppFile {
+impl HotKeyFile for ee_base::fs::GameFile {
     fn open(&mut self) {
         const READ: u32 = 1;
         self.open(READ);

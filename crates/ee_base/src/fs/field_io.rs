@@ -3,7 +3,7 @@
 //! per-class end-of-file and short-read rules, and the position a failed load leaves, stay exactly the C++'s).
 //! `GERustIO.h` fills the table from an `FSFile&`. Results are the engine's `long` codes, 0 for `kErrorOK`.
 
-use crate::fs::{CppFile, FsFile, FsWrite};
+use crate::fs::FileIo;
 
 /// `kErrorOK`.
 pub const OK: i32 = 0;
@@ -41,11 +41,11 @@ pub trait FieldIo {
     }
 }
 
-/// A field stream over an `FSFile*` (`ee_base::fs::CppFile`). A plain `FSFile` has no position: both position calls
-/// fail (`kErrorFailed`).
-pub struct CppFileIo(pub CppFile);
+/// A field stream over a file (a [`crate::fs::GameFile`], a [`crate::fs::FileHandle`], or a borrow of either). A
+/// plain `FSFile` has no position: both position calls fail (`kErrorFailed`).
+pub struct FileFieldIo<F>(pub F);
 
-impl FieldIo for CppFileIo {
+impl<F: FileIo> FieldIo for FileFieldIo<F> {
     fn read_u8(&mut self, out: &mut u8) -> i32 {
         self.0.read_u8(out)
     }
@@ -53,7 +53,7 @@ impl FieldIo for CppFileIo {
         self.0.read_u16(out)
     }
     fn read_u32(&mut self, out: &mut u32) -> i32 {
-        FsFile::read_u32(&mut self.0, out)
+        self.0.read_u32(out)
     }
     fn read_f32(&mut self, out: &mut f32) -> i32 {
         self.0.read_f32(out)
@@ -65,7 +65,7 @@ impl FieldIo for CppFileIo {
         self.0.write_u16(value)
     }
     fn write_u32(&mut self, value: u32) -> i32 {
-        FsWrite::write_u32(&mut self.0, value)
+        self.0.write_u32(value)
     }
     fn write_f32(&mut self, value: f32) -> i32 {
         self.0.write_f32(value)

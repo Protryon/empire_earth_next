@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use ee_base::fs::cppfile::CppFile;
+use ee_base::fs::FileHandle;
 use ee_base::ustring::UWideString;
 use ee_won_lobby::records::EeWonNetInfoFields;
 
@@ -1315,37 +1315,33 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 /// `file.Read(*value)` (an `unsigned long`).
 pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    unsafe { CppFile::from_raw(file as *mut _) }.read_u32(value.0)
+    FileHandle::from_raw(file as usize).read_u32(value.0)
 }
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
 pub fn cl_read_string(file: usize) -> i32 {
     crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString))
-        .load(&mut unsafe { CppFile::from_raw(file as *mut _) })
+        .load(&mut FileHandle::from_raw(file as usize))
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
 pub fn cl_read_colour(file: usize) -> i32 {
-    ee_render::geval::values::ee_ge_color_load(&mut colour(), unsafe {
-        ee_base::fs::CppFile::from_raw(file as *mut c_void)
-    })
+    ee_render::geval::values::ee_ge_color_load(&mut colour(), &mut FileHandle::from_raw(file as usize))
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
 pub fn cl_write_ulong(file: usize, value: u32) -> i32 {
-    unsafe { CppFile::from_raw(file as *mut _) }.as_file_mut().write_value(&value.to_ne_bytes())
+    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().write_value(&value.to_ne_bytes()))
 }
 
 /// `EEShimText(text).Save(file)`.
 pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
-    UWideString::from_bytes(text.bytes()).save(&mut unsafe { CppFile::from_raw(file as *mut _) })
+    UWideString::from_bytes(text.bytes()).save(&mut FileHandle::from_raw(file as usize))
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
 pub fn cl_write_colour(file: usize) -> i32 {
-    ee_render::geval::values::ee_ge_color_save(&colour(), unsafe {
-        ee_base::fs::CppFile::from_raw(file as *mut c_void)
-    })
+    ee_render::geval::values::ee_ge_color_save(&colour(), &mut FileHandle::from_raw(file as usize))
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp
@@ -1533,10 +1529,8 @@ pub fn last_quick_save(o: EeScreensShimOut) {
 
 /// `spec->SetDirectory(gGamePreferences.GetSettings().mInstalledFromDirectory)`.
 pub fn tt_spec_installed_directory(spec: usize) {
-    wstr::narrow::copy_to(
-        settings_member(gobj::SET_INSTALLED_DIRECTORY),
-        &mut unsafe { CppFile::from_raw(spec as *mut _) }.as_file_mut().as_spec_mut().directory,
-    );
+    FileHandle::from_raw(spec as usize)
+        .with(|f| wstr::narrow::copy_to(settings_member(gobj::SET_INSTALLED_DIRECTORY), &mut f.spec_mut().directory));
 }
 
 /// `EEScreensMedia::Prefix(EEUISCIFormManager::Get()->mMediaStrings)` (the same shim as the UI helpers').
@@ -1610,12 +1604,13 @@ pub fn world_dump_media(spec: usize, leaks: bool) {
 
 /// `*target = file.GetIndexedSubstring(0, file.GetLength() - 5)` (the file name without its extension).
 fn name_from_file(target: gobj::LoadName, spec: usize) {
-    let file = unsafe { CppFile::from_raw(spec as *mut _) };
-    let name = &file.as_file().as_spec().file;
-    if !name.is_allocated() {
-        return;
+    let name = FileHandle::from_raw(spec as usize).with(|f| {
+        let name = &f.spec().file;
+        name.is_allocated().then(|| name.indexed_substring(0, name.length().wrapping_sub(5)))
+    });
+    if let Some(name) = name {
+        target.assign(&name);
     }
-    target.assign(&name.indexed_substring(0, name.length().wrapping_sub(5)));
 }
 
 /// `gLoadSavedGameName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
@@ -1630,27 +1625,26 @@ pub fn load_scenario_name_from_spec(spec: usize) {
 
 /// The same of the scenario intro's file (`EEScratch<FSFileSpec>(kScratchScenario)`).
 pub fn load_scenario_name_from_intro() {
-    load_scenario_name_from_spec(crate::screens::fs_direct::spec_slot(
-        crate::screens::scratch::SpecSlot::kScratchScenario,
-    ) as usize)
+    load_scenario_name_from_spec(
+        crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario).raw(),
+    )
 }
 
 /// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
 pub fn lobby_options_map_type_from_spec(spec: usize) {
-    let file = unsafe { CppFile::from_raw(spec as *mut _) };
-    set_lobby_text(gobj::OPT_MAP_TYPE, file.file_name_bytes());
+    set_lobby_text(gobj::OPT_MAP_TYPE, &FileHandle::from_raw(spec as usize).file_name());
 }
 
 /// The same of the scenario intro's file.
 pub fn options_map_type_from_intro() {
-    lobby_options_map_type_from_spec(crate::screens::fs_direct::spec_slot(
-        crate::screens::scratch::SpecSlot::kScratchScenario,
-    ) as usize)
+    lobby_options_map_type_from_spec(
+        crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario).raw(),
+    )
 }
 
 /// `ee_screens_sci_get_scenario(EEUISCIFormManager::Get(), &EEScratch<FSFileSpec>(kScratchScenario))`.
 pub fn rc_si_get_scenario() -> u32 {
-    let spec = crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario) as usize;
+    let spec = crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario).raw();
     sci::ee_screens_sci_get_scenario(sci::ee_screens_sci_get(), spec) as u32
 }
 

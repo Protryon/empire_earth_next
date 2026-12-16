@@ -398,7 +398,7 @@ pub fn map_load_tile(owner: &crate::sim_world::WorldCell, m: P, major: u32, mino
     if major == 0 && minor <= 0x2e {
         let mut terrain: u32 = 0;
         let mut model: u32 = 0;
-        let mut f = unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) };
+        let mut f = ee_base::fs::FileHandle::from_raw(file as usize);
         ee_base::fs::FsFile::read_u32(&mut f, &mut terrain);
         ee_base::fs::FsFile::read_u32(&mut f, &mut model);
         let terrain = terrain as i32;

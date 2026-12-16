@@ -311,7 +311,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
 /// The file's bytes so far: their length and the bytes.
 fn file_bytes(r: &mut Record, file: P) {
     let mut length: i32 = 0; // GetPosition's out value
-    unsafe { ee_base::fs::CppFile::from_raw(file as *mut _) }.position(&mut length);
+    ee_base::fs::FileHandle::from_raw(file as usize).position(&mut length);
     super::with_mem_bytes(file, |bytes| {
         let end = (length.max(0) as usize).min(bytes.len());
         r.u32(end as u32);

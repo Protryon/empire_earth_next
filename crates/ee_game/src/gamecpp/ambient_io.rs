@@ -8,8 +8,6 @@
 //! exercises them, no EE-SIM gate does.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
-
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use crate::app::ambient::{
@@ -20,7 +18,7 @@ use ee_audio::sound::managerobj::{
     ee_sound_manager_node_set_parameters, ee_sound_manager_play, ee_sound_manager_play_node, ee_sound_manager_stop_node,
 };
 use ee_audio::sound::objects::ee_sound_node_dereference;
-use ee_base::fs::{CppFile, FsFile};
+use ee_base::fs::{FileHandle, FsFile};
 use ee_base::random::LcgRandom;
 
 use super::P;
@@ -231,7 +229,7 @@ fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut EeAppAmbientCoun
 fn load_sounds(m: P, file: P) -> i32 {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
-    let mut cf = unsafe { CppFile::from_raw(file as *mut c_void) };
+    let mut cf = FileHandle::from_raw(file as usize);
     cf.open(1);
     // mRandom.SetSeed(TMGetTime())
     head(m).mRandom.seed = ee_base::time::current_time();
@@ -241,7 +239,7 @@ fn load_sounds(m: P, file: P) -> i32 {
         v.resize_with(count as usize, SoundM::new);
         store_sounds(m, v);
         for _ in 0..count {
-            result = cf.as_file_mut().read_bytes(&mut record).0 as i64;
+            result = cf.read_bytes(&mut record).0 as i64;
             let slot = i32_at(&record, RECORD_INDEX);
             if slot >= 0 {
                 let s = sound_at(m, slot as u32);
