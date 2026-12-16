@@ -2157,6 +2157,7 @@ fn planned_removal_holds_only_active_members_and_defers_erasure() {
     let saved = new_in(&mut world, GroupKind::Saved, 0, 0);
     let active = new_in(&mut world, GroupKind::Active, 0, 0);
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     let initial = world.units().holders(key).unwrap();
     assert!(RemoveMember::hold_active(&mut world, saved, unit).is_none());
     assert_eq!(world.units().holders(key), Some(initial));
