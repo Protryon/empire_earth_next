@@ -151,6 +151,29 @@ pub(super) enum Skip {
     Immune,
 }
 
+pub(super) struct Strike {
+    hit: Hit,
+    react: bool,
+    hunt: Option<Hunt>,
+}
+
+/// Splash victims settle individually. The final event always records the
+/// original pair, even on a miss or an immune target.
+pub(super) enum Delivery {
+    Splash { hit: Hit, hunt: Hunt },
+    Final { unit: u64, target: u64, kind: HitKind, strike: Option<Strike> },
+}
+impl Delivery {
+    fn parts(self) -> (u64, u64, Option<Strike>, Option<HitKind>) {
+        match self {
+            Self::Splash { hit, hunt } => {
+                (hit.source, hit.target, Some(Strike { hit, react: false, hunt: Some(hunt) }), None)
+            }
+            Self::Final { unit, target, kind, strike } => (unit, target, strike, Some(kind)),
+        }
+    }
+}
+
 pub(super) trait DamageHost: WorldHost {
     fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample;
     fn record_factors(&self, sample: &DamageSample);
@@ -162,8 +185,7 @@ pub(super) trait DamageHost: WorldHost {
         scan: &mut AreaScan,
         call: &EeCombatDamageCall,
     ) -> Option<(u64, Option<DamageSample>)>;
-    fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>);
-    fn finish_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult;
+    fn deliver(&mut self, delivery: Delivery) -> HitResult;
 }
 
 #[cfg(not(test))]
@@ -253,24 +275,37 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         };
         Some((victim, sample))
     }
-    fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>) {
+    fn deliver(&mut self, delivery: Delivery) -> HitResult {
+        use super::capture_units::game::ActionSample;
+        let (unit, target, strike, finish) = delivery.parts();
         let owner = self.action_session();
-        crate::units::eu_hit::game::run_take_hit(owner, (hit.target, hit.source), i64::from(hit.amount), hit.player, 1);
-        // Both the hit and draw observers may re-enter. Apply the resulting
-        // roll and settle the hit together only after both return.
-        let roll = if react { crate::units::cls_status::DamageRoll::draw(owner, hit.target) } else { None };
-        crate::units::step::UnitStep::for_owner(owner, hit.source, |step| {
+        let roll = strike.as_ref().and_then(|strike| {
+            let hit = strike.hit;
+            crate::units::eu_hit::game::run_take_hit(
+                owner,
+                (hit.target, hit.source),
+                i64::from(hit.amount),
+                hit.player,
+                1,
+            );
+            if strike.react {
+                crate::units::cls_status::DamageRoll::draw(owner, hit.target)
+            } else {
+                None
+            }
+        });
+        // Both damage and draws can reenter. Settle only after both, then
+        // capture the updated experience and food before another callback.
+        let (sample, idle) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
             if let Some(roll) = roll {
                 roll.apply_in(step.world);
             }
-            hit.settle_in(step.world, step.key, hunt);
-        });
-    }
-    fn finish_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
-        use super::capture_units::game::ActionSample;
-        let (sample, idle) = self.read_records(|w| {
-            let sample = ActionSample::read(w, unit, target);
-            let idle = kind == HitKind::CapitalSpecial && !super::retaliation::can_attack_in(w, unit, target);
+            if let Some(strike) = strike {
+                strike.hit.settle_in(step.world, step.key, strike.hunt);
+            }
+            let Some(kind) = finish else { return (None, false) };
+            let sample = ActionSample::read(step.world, unit, target);
+            let idle = kind == HitKind::CapitalSpecial && !super::retaliation::can_attack_in(step.world, unit, target);
             (sample, idle)
         });
         if let Some(sample) = sample {
@@ -500,11 +535,10 @@ fn area_damage(h: &mut impl DamageHost, unit: u64, plan: &mut HitPlan) {
     while let Some((victim, sample)) = h.next_splash(unit, plan, &mut scan, &call) {
         let Some(sample) = sample else { continue };
         let Some(hit) = resolve_sample(h, unit, victim, sample) else { continue };
-        h.deliver(
+        h.deliver(Delivery::Splash {
             hit,
-            false,
-            Some(Hunt { victim, category: c.splash_category, share: c.dead_food_share, splash: true }),
-        );
+            hunt: Hunt { victim, category: c.splash_category, share: c.dead_food_share, splash: true },
+        });
     }
 }
 
@@ -512,31 +546,30 @@ fn area_damage(h: &mut impl DamageHost, unit: u64, plan: &mut HitPlan) {
 /// effect; else the splash (an area effect), then the direct damage, the target's reaction (`UnitDamaged`, unless
 /// the class has a shot effect), the kill count and a hunted animal's food.
 pub(super) fn apply_hit(h: &mut impl DamageHost, unit: u64, target: u64, kind: HitKind) -> HitResult {
-    match h.begin_hit(unit, target, kind) {
+    let strike = match h.begin_hit(unit, target, kind) {
         Err(Skip::Friendly) => return HitResult::Friendly,
-        Err(Skip::Immune) => {}
-        Ok(plan) => hit(h, unit, plan),
-    }
-    h.finish_hit(unit, target, kind)
+        Err(Skip::Immune) => None,
+        Ok(plan) => direct_strike(h, unit, plan),
+    };
+    h.deliver(Delivery::Final { unit, target, kind, strike })
 }
 
-fn hit(h: &mut impl DamageHost, unit: u64, mut plan: HitPlan) {
-    let target = plan.target;
+fn direct_strike(h: &mut impl DamageHost, unit: u64, mut plan: HitPlan) -> Option<Strike> {
     if plan.class.radius != 0. {
         area_damage(h, unit, &mut plan);
     }
-    let HitPlan { class, complex, direct: Some(sample), .. } = plan else { return };
-    let Some(hit) = resolve_sample(h, unit, target, sample) else { return };
-    h.deliver(
+    let HitPlan { target, class, complex, direct, .. } = plan;
+    let hit = resolve_sample(h, unit, target, direct?)?;
+    Some(Strike {
         hit,
-        complex != 0 && !class.shot_effect,
-        (hit.amount > 0).then_some(Hunt {
+        react: complex != 0 && !class.shot_effect,
+        hunt: (hit.amount > 0).then_some(Hunt {
             victim: complex,
             category: class.category,
             share: class.dead_food_share,
             splash: false,
         }),
-    );
+    })
 }
 
 // ---- the C ABI
