@@ -191,7 +191,9 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
             if i <= 4 || skipped > 3 {
                 break 'test true;
             }
-            if h.goal_kind(unit) == GOAL_ATTACK_UNIT && count as f32 - h.stats_range(unit) > i as f32 {
+            if h.read_placement(|reader| {
+                reader.goal(unit) == GOAL_ATTACK_UNIT && count as f32 - reader.range(unit) > i as f32
+            }) {
                 break 'test true;
             }
             let y = floor(path[i as usize][1]);
@@ -331,7 +333,7 @@ pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
     let kind = if facing_only { 1 } else { 3 };
     let (mut x, mut y) = h.center_offset(complex, me.tile_x() as f32, me.tile_y() as f32);
     if !facing_only {
-        let location = h.location(complex);
+        let location = h.read_placement(|reader| reader.transform(complex));
         let facing = um_arctan2(location.m[1][0], location.m[0][0]);
         let mut try_x = x;
         let mut try_y = y;
