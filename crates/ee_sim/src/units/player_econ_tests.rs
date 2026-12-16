@@ -39,7 +39,7 @@ impl PlayerHost for Host {
     fn take(&mut self, _: i32, _: i32) {
         self.calls.push("take");
     }
-    fn add(&mut self, _: i32, _: i32) {
+    fn add(&mut self, _: &dyn crate::world::game_hooks::GameWorld, _: i32, _: i32) {
         self.calls.push("add");
     }
 }
@@ -243,7 +243,12 @@ fn a_refund_captures_the_exact_fraction_after_crediting_all_five_resources() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.refund(1005, -1, 0.75);
+        Economy { p, e: &mut e }.refund(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            1005,
+            -1,
+            0.75,
+        );
         assert_eq!(p.h.calls.iter().filter(|&&c| c == "add").count(), 5);
         assert_eq!(e.records, [vec![8, 3, 5, -1, 0x3f400000, 0, -1, 1, 2, 3, 4, 5, 9]]);
     });

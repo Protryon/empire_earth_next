@@ -151,7 +151,7 @@ impl PlayerHost for World {
         }
         self.log.push(format!("take {resource} {amount}"));
     }
-    fn add(&mut self, resource: i32, amount: i32) {
+    fn add(&mut self, _: &dyn crate::world::game_hooks::GameWorld, resource: i32, amount: i32) {
         self.saved.borrow_mut().mResourceCaps[resource as usize] += amount;
         self.log.push(format!("add {resource} {amount}"));
     }
@@ -368,27 +368,21 @@ fn the_level_counts_the_queue_and_can_buy_counts_its_points_and_cost() {
 fn queue_pays_unless_paid_and_remove_refunds_and_stops_the_running_one() {
     let mut r = improving();
     r.caps([0, 0, 1000, 0, 0, 0, 0]);
-    r.p(|p| {
-        p.queue_improvement(
-            40,
-            3,
-            false,
-            Some(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()))),
-        )
-    });
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+    r.p(|p| p.queue_improvement(40, 3, false, Some(&owner)));
     r.p(|p| p.queue_improvement(40, 4, true, None));
     assert_eq!(r.fields.mQueued.map[&40].1, vec![4, 3]);
     assert_eq!(r.w.log.iter().filter(|l| l.starts_with("pay improvement")).count(), 1);
     r.fields.mQueued.map.get_mut(&40).unwrap().0 = 5.0;
     // not the running one: 4 is running, so 4 is not found past it
-    r.p(|p| p.remove_queued(40, 4, true));
+    r.p(|p| p.remove_queued(&owner, 40, 4, true));
     assert_eq!(r.fields.mQueued.map[&40].1, vec![4, 3]);
     r.w.log.clear();
-    r.p(|p| p.remove_queued(40, 4, false));
+    r.p(|p| p.remove_queued(&owner, 40, 4, false));
     assert_eq!(r.fields.mQueued.map[&40], (0.0, vec![3]));
     // the refund at the level after the removal: improvement 4's is 0 (none queued now), so nothing
     assert_eq!(r.w.log.iter().filter(|l| l.starts_with("add 2")).collect::<Vec<_>>(), ["add 2 0"]);
-    r.p(|p| p.remove_queued(40, 3, false));
+    r.p(|p| p.remove_queued(&owner, 40, 3, false));
     assert!(r.fields.mQueued.map.is_empty());
 }
 
@@ -433,7 +427,14 @@ fn pay_and_refund_improvement_at_the_queued_level() {
     r.caps([0, 0, 60, 0, 0, 0, 0]);
     r.p(|p| p.pay_improvement(40, 3));
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 10);
-    r.p(|p| p.refund_improvement(40, 3, 0.5));
+    r.p(|p| {
+        p.refund_improvement(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            40,
+            3,
+            0.5,
+        )
+    });
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 35);
 }
 

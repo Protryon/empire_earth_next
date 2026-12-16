@@ -156,11 +156,14 @@ pub trait PlayerHost {
             panic!("test requested the computer player's resource accounting");
         }
     }
-    fn add(&mut self, resource: i32, amount: i32) {
+    fn add(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, resource: i32, amount: i32) {
         #[cfg(not(test))]
-        super::player_kind::ee_units_player_add_resource(self.live().player, resource, amount);
+        super::player_kind::add_resource(owner, self.live().player as u64, resource, amount);
         #[cfg(test)]
-        panic!("unexpected resource credit {resource} {amount}");
+        {
+            let _ = owner;
+            panic!("unexpected resource credit {resource} {amount}");
+        }
     }
     fn lower_stat(&mut self, series: i32, value: i32) {
         #[cfg(not(test))]
@@ -830,11 +833,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `RefundTechnology`: each resource's cost times `fraction` added back.
-    pub fn refund_technology(&mut self, node: u64, unit_type: i32, fraction: f32) {
+    pub fn refund_technology(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        node: u64,
+        unit_type: i32,
+        fraction: f32,
+    ) {
         for i in 2..7 {
             let cost = self.h.cost(node, i, unit_type);
             let amount = trunc_long(self.h.scale_cost(cost) as f32 * fraction);
-            self.h.add(i, amount);
+            self.h.add(owner, i, amount);
         }
     }
 
@@ -879,12 +888,18 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `RefundImprovement`: each resource's cost at the queued level times `fraction` added back.
-    pub fn refund_improvement(&mut self, unit_type: u32, improvement: i32, fraction: f32) {
+    pub fn refund_improvement(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit_type: u32,
+        improvement: i32,
+        fraction: f32,
+    ) {
         let Some((node, scale)) = self.improvement_scale(unit_type, improvement) else { return };
         for i in 2..7 {
             let cost = trunc_long(self.h.cost(node, i, 0) as f32 * scale + 0.0001);
             let amount = trunc_long(self.h.scale_cost(cost) as f32 * fraction);
-            self.h.add(i, amount);
+            self.h.add(owner, i, amount);
         }
     }
 
@@ -986,7 +1001,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `RemoveQueuedImprovement`: the first queued `improvement` (past the running one with `not_running`) dropped and
     /// refunded; the timer stopped when it was the running one, the entry erased when empty.
-    pub fn remove_queued(&mut self, unit_type: u32, improvement: i32, not_running: bool) {
+    pub fn remove_queued(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit_type: u32,
+        improvement: i32,
+        not_running: bool,
+    ) {
         let Some(at) = self.queued_mut(|q| {
             let entry = q.map.get_mut(&unit_type)?;
             let skip = usize::from(not_running);
@@ -996,7 +1017,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }) else {
             return;
         };
-        self.refund_improvement(unit_type, improvement, 1.0);
+        self.refund_improvement(owner, unit_type, improvement, 1.0);
         self.queued_mut(|q| {
             let entry = q.entry(unit_type);
             if at == 0 {

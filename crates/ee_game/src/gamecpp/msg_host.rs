@@ -140,13 +140,13 @@ impl MsgHost for Network<'_> {
         msg_select(self.owner, player as P, how, id);
     }
     fn resource(&mut self, player: u64, change: ResourceChange, resource: i64, amount: i64) {
-        msg_resource(player as P, change, resource, amount);
+        msg_resource(self.owner, player as P, change, resource, amount);
     }
     fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
-        msg_disband(player as P, unit as P, fraction, self.shared);
+        msg_disband(self.owner, player as P, unit as P, fraction, self.shared);
     }
     fn delete_refund(&mut self, unit: u64) {
-        msg_delete_refund(unit as P);
+        msg_delete_refund(self.owner, unit as P);
     }
     fn unit_command(&mut self, unit: u64, command: UnitCommand) {
         msg_unit_act(self.owner, command, unit as P);

@@ -300,7 +300,7 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::AddResource => {
                 let (i, n) = (io.i[0] as u32 as i32, io.i[1] as i32);
-                crate::units::player_kind::ee_units_player_add_resource(p(cu_fwd_view::owner(a)), i, n);
+                crate::units::player_kind::add_resource(world_owner, cu_fwd_view::owner(a), i, n);
                 0
             }
             // `ee_units_eu_take_hit(a, b, UMFloatToLong(b->mStats->mAttack), 0, 1)`

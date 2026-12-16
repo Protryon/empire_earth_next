@@ -1064,11 +1064,11 @@ fn unselect_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
 }
 
 /// a resource added (0), taken (1), traded (2) or a tribute recorded.
-pub fn msg_resource(pl: P, how: ResourceChange, r: i64, amount: i64) {
+pub fn msg_resource(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: ResourceChange, r: i64, amount: i64) {
     match how {
         ResourceChange::Add => {
             // SAFETY: a live player
-            ee_sim::units::player_kind::ee_units_player_add_resource(pl as *mut c_void, r as i32, amount as i32);
+            ee_sim::units::player_kind::add_resource(owner, pl as u64, r as i32, amount as i32);
         }
         ResourceChange::Take => {
             // SAFETY: a live player
@@ -1087,18 +1087,24 @@ pub fn msg_resource(pl: P, how: ResourceChange, r: i64, amount: i64) {
 
 /// the unit's technology refunded at the factor, the disband emitter played and the unit
 /// killed.
-pub fn msg_disband(pl: P, u: P, factor: f32, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn msg_disband(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    pl: P,
+    u: P,
+    factor: f32,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     let class = ucf(unit_class(u));
     let (technology, unit_type) = (class.mTechnology, class.mUnitType);
     let tech = crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), technology as i32);
-    md::refund_technology(pl, crate::tech_tree::objects::handle_of(tech), unit_type as i32, factor);
+    md::refund_technology(owner, pl, crate::tech_tree::objects::handle_of(tech), unit_type as i32, factor);
     let effect = shared.graphic_effects.get(EFFECT_DISBAND as u32);
     crate::gamecpp::gameops_direct::eff_unit(u, &[pa(effect), 0, 1, 0, 0], &[]);
     crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
 }
 
 /// a deleted unit's technology refunded at the delete refund factor.
-pub fn msg_delete_refund(u: P) {
+pub fn msg_delete_refund(world_owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) {
     // u->GetPlayer()->GetTechTree()->Get(u->GetUnitClass()->GetTechnology())
     let owner = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     let tree = crate::tech_tree::objects::player_tree(owner);
@@ -1112,7 +1118,7 @@ pub fn msg_delete_refund(u: P) {
             ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor as u32,
         )
         .mFloatValue;
-        md::refund_technology(owner, tech, 0x20, factor);
+        md::refund_technology(world_owner, owner, tech, 0x20, factor);
     }
 }
 
@@ -1312,7 +1318,7 @@ pub fn msg_player_act(
             if let Some(refs) = md::player_refs(pl) {
                 let (ty, index) = (category as u32, item as i32);
                 let queued = refs.economy(|e| e.queued(ty, index)) != 0;
-                refs.economy(|e| e.remove_queued(ty, index, queued));
+                refs.economy(|e| e.remove_queued(owner, ty, index, queued));
             }
         }
         // Iced refreshes the hovered command's cost with the next HUD snapshot.

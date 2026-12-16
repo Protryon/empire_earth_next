@@ -49,11 +49,13 @@ pub fn is_computer(p: u64) -> bool {
 // The player's own bodies (EEPlayer's), which a computer player's bodies call too
 
 /// `EEPlayer::AddResource`: the resource raised, the game log's income.
-pub fn own_add_resource(p: u64, index: i32, amount: i32) {
-    crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
-        let caps = &mut pl.saved.mResourceCaps;
-        caps[index as usize] = caps[index as usize].wrapping_add(amount);
-        pl.ai_session().shared.log.income(pl, index, amount);
+pub fn own_add_resource(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, index: i32, amount: i32) {
+    owner.update(|world| {
+        crate::units::player::with_player_mut_in(world, crate::units::player::PlayerLookup::SlotOf(p), |pl| {
+            let caps = &mut pl.saved.mResourceCaps;
+            caps[index as usize] = caps[index as usize].wrapping_add(amount);
+            pl.ai_session().shared.log.income(pl, index, amount);
+        })
     });
 }
 
@@ -145,23 +147,20 @@ pub fn own_units_swapped(p: u64, swaps: &[(u64, u64)]) {
 // ---------------------------------------------------------------------------------------------------------------
 // The overridden calls: a match on the kind
 
-/// `AddResource(index, amount)`.
-///
-/// # Safety
-/// `player` is a live player.
+/// Credit resources and notify the player AI in the same session.
 #[cfg(not(test))]
-pub fn ee_units_player_add_resource(player: *mut c_void, index: i32, amount: i32) {
-    let p = player as u64;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_add_resource(p, index, amount),
-        _ => own_add_resource(p, index, amount),
+pub fn add_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: i32, amount: i32) {
+    if computer_in(owner, player) {
+        cp::add_resource_in(owner, player, (index, amount));
+    } else {
+        own_add_resource(owner, player, index, amount);
     }
 }
 
 /// `TakeResource(index, amount)`.
 ///
 /// # Safety
-/// As [`ee_units_player_add_resource`].
+/// `player` is a live player.
 #[cfg(not(test))]
 pub fn ee_units_player_take_resource(player: *mut c_void, index: i32, amount: i32) {
     let p = player as u64;

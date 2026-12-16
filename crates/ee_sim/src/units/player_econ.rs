@@ -127,9 +127,9 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         };
         s.finish(Trace::PayImprovement, &[ty, index], 0);
     }
-    pub fn refund(self, node: u64, ty: i32, fraction: f32) {
+    pub fn refund(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, ty: i32, fraction: f32) {
         let s = Decision::new(self.e);
-        self.p.refund_technology(node, ty, fraction);
+        self.p.refund_technology(owner, node, ty, fraction);
         let id = s.host.node_id(node);
         s.finish(Trace::Refund, &[id, ty, fraction.to_bits() as i32], 0);
     }
@@ -165,9 +165,15 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         self.p.queue_improvement(ty, index, front, Some(owner));
         s.finish(Trace::Queue, &[ty as i32, index as i32, front as i32, 0], 0);
     }
-    pub fn remove_queued(self, ty: u32, index: i32, not_running: bool) {
+    pub fn remove_queued(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        ty: u32,
+        index: i32,
+        not_running: bool,
+    ) {
         let s = Decision::new(self.e);
-        self.p.remove_queued(ty, index, not_running);
+        self.p.remove_queued(owner, ty, index, not_running);
         s.finish(Trace::Remove, &[ty as i32, index, not_running as i32], 0);
     }
     pub fn can_repair(self, (unit, other): (u64, u64), amount: u32) -> bool {

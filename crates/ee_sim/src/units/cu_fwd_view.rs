@@ -199,7 +199,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         let (player, kind) = owner_and_type(unit);
         if let Some(refs) = crate::units::player::refs_of(player) {
-            refs.economy(|e| e.refund(node, kind as i32, fraction));
+            refs.economy(|e| e.refund(self.world_owner(), node, kind as i32, fraction));
         }
     }
     fn part_unit_completed(&mut self, part: u64, player: u64) {

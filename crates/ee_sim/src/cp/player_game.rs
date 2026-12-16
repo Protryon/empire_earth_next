@@ -414,19 +414,11 @@ pub fn is_deathmatch(options: &crate::app::options_fields::EeAppOptionsFields) -
 pub fn add_resource_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, resource: (i32, i32)) {
     let (index, amount) = resource;
     let cp = Cp::in_world(owner, player);
-    pk::own_add_resource(player, index, amount);
+    pk::own_add_resource(owner, player, index, amount);
     if cp.trace_on() {
         crate::ai::next_game::trace::ee_ai_trace_income(cp.session(), cp.ctx.player_id as u32, index, amount);
     }
     crate::ai::next_game::next_income_in(owner, cp.cp_handle(), index - ops::RESOURCE_FOOD, amount);
-}
-
-/// `AddResource`: the player's, the trace's income line, the next engine's view.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_add_resource(player: u64, index: i32, amount: i32) {
-    add_resource_in(&crate::astar::world_view::RegisteredWorld, player, (index, amount));
 }
 
 /// `TakeResource`: positive amounts only.
