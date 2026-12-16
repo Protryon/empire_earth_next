@@ -54,21 +54,11 @@ pub(in super::super) fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
     f(lobby)
 }
 
-/// The launches the service announced, for the game's launch over the relay (P4; none are started yet).
-#[allow(dead_code)] // the launch over the relay (P4) takes them
-pub fn take_launches() -> Vec<ee_lobby_api::Launch> {
-    std::mem::take(&mut *launches())
-}
-
-fn launches() -> MutexGuard<'static, Vec<ee_lobby_api::Launch>> {
-    static LAUNCHES: Mutex<Vec<ee_lobby_api::Launch>> = Mutex::new(Vec::new());
-    LAUNCHES.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// Once a pump: the service's notices.
 pub(in super::super) fn poll() {
-    let new = with(|l| l.poll());
-    launches().extend(new);
+    for launch in with(|l| l.poll()) {
+        super::internet_launch::begin(launch);
+    }
 }
 
 /// The lobby's texts for the Internet screen.

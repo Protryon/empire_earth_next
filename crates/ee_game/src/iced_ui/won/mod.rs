@@ -20,6 +20,8 @@ pub(crate) mod service_backend;
 pub(super) mod skin;
 
 #[cfg(not(test))]
+mod internet_launch;
+#[cfg(not(test))]
 mod lan;
 #[cfg(not(test))]
 mod live;
