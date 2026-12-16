@@ -123,7 +123,6 @@ fn world_once() {
             sound_release,
             sound_object_unload,
             sound_object_load: unused(),
-            unit_damaged: unused(),
             loading_saved_game: loading,
             regions,
             tile_seen,

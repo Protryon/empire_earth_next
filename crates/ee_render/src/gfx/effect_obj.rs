@@ -210,8 +210,6 @@ pub struct EeGfxEffectWorld {
     /// `EESoundObject::Get(id)`'s `UnloadMedia` / `LoadMedia` (none: nothing)
     pub sound_object_unload: fn(id: u32),
     pub sound_object_load: fn(id: u32),
-    /// a hit on the unit: its class's `UnitDamaged(complex unit, NULL, 0)`
-    pub unit_damaged: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: u64),
     /// `gLoadingSavedGame`
     pub loading_saved_game: fn() -> bool,
     /// the map's effect regions (`gWorld.mMap->mEffectRegions`; null without a map)
@@ -586,12 +584,7 @@ pub fn ee_gfx_effect_release_resources(e: EffectPtr) {
 /// `GetGraphicObject`: the graphic effect's object (`GetMedia`: a random one of its kind without one; 0 without a
 /// graphic effect).
 fn ee_gfx_effect_graphic_object(token: EffectScope<'_>, e: EffectPtr) -> u64 {
-    let g = head(e).graphic_effect;
-    if g == 0 {
-        0
-    } else {
-        token.session.graphic_effects.media(g as usize, &token.session.random) as u64
-    }
+    token.session.effect_media(head(e).graphic_effect as usize) as u64
 }
 
 /// The 3D kinds' tile test (`EEEffect3D` 0x105429: the current player sees the tile at (x, y)); the farm's
@@ -1552,13 +1545,15 @@ pub(super) fn a_shot_hit(token: EffectScope<'_>, ask: &EeGfxEffectAsk, at: Ge3DP
     if g != 0 {
         place(token, g, at);
     }
-    if head(e).unit != 0 {
-        (world().unit_damaged)(ask.owner, head(e).unit);
+    let unit = head(e).unit;
+    if unit != 0 {
+        ee_sim::units::cls_status::notify_damage(ask.owner, unit);
     }
 }
 /// the tracer beam's hit on its target
-fn a_tracer_hit(context: *mut c_void) {
-    (world().unit_damaged)(ask_of(context).owner, head(e_of(context)).target);
+pub(super) fn a_tracer_hit(ask: &EeGfxEffectAsk) {
+    let target = head(ask.effect).target;
+    ee_sim::units::cls_status::notify_damage(ask.owner, target);
 }
 /// the rain's three sound objects' media (`EEE3DRain::Virtual64`)
 fn a_rain_media(context: *mut c_void) {
@@ -1672,7 +1667,6 @@ fn host3d<'a>(e: EffectPtr, ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>) -> Ee
         space_tile: a_space_tile,
         wall_gate_posts: c.wall_gate_posts,
         wall_piece: c.wall_piece,
-        tracer_hit: a_tracer_hit,
         tracer_saved_target: a_tracer_saved_target,
         volcano_build: c.volcano_build,
         farm_terrain: c.farm_terrain,

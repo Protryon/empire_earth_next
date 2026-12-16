@@ -68,14 +68,6 @@ pub(super) fn damage_inputs(
     });
 }
 
-pub(super) fn notify_damage(owner: &dyn GameWorld, victim: u64) {
-    let roll = owner
-        .inspect(|world| crate::units::cls_status::DamageRoll::prepare(world, world.units().get_by_handle(victim)?));
-    if let Some(roll) = roll {
-        roll.apply_for(owner);
-    }
-}
-
 pub(super) fn goal_location(owner: &dyn GameWorld, object: u64) -> ee_base::math::types::Ge3DPoint {
     let goal = unit(owner, object, |_, u| Some(u.active_goal_handle())).unwrap_or(0);
     let mut p = [0.; 3];

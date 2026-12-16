@@ -172,10 +172,3 @@ pub fn ee_units_st_power_in(owner: &dyn crate::world::game_hooks::GameWorld, cla
         frame.power(class, clock, interval);
     });
 }
-
-/// `EEUnitClass::UnitDamaged(unit, attacker, damage)`.
-impl st::DamageRoll {
-    pub fn apply_for(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        self.apply_to(&mut ClsGame::new(owner));
-    }
-}
