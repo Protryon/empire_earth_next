@@ -257,19 +257,6 @@ pub trait ResearchHost {
 }
 
 #[cfg(not(test))]
-#[allow(dead_code)]
-pub(crate) fn unload_research_media_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    let Some((player, node)) = owner.inspect(|world| {
-        let handle = UnitQuery::Unit(unit).resolve(world)?;
-        let research_owner = ResearchOwner::read(world, handle)?;
-        Some((research_owner.player, research_owner.current(world)?.1))
-    }) else {
-        return;
-    };
-    to::unload_media_in(owner, node.expect("a live tech node"), player as usize);
-}
-
-#[cfg(not(test))]
 impl ResearchHost for crate::units::cu_body::game::Game<'_> {
     fn research_node(&mut self, unit: u64, technology: i64) -> u64 {
         crate::tech::nodes::PlayerTechnology(technology as i32)
@@ -292,16 +279,17 @@ impl ResearchHost for crate::units::cu_body::game::Game<'_> {
             .map_or(0, TechNodeId::to_raw)
     }
     fn unload_research_media(&mut self, unit: u64) {
-        let Some((player, node)) = UnitQuery::Unit(unit)
-            .read(|world, handle| {
-                let owner = ResearchOwner::read(world, handle)?;
-                Some((owner.player, owner.current(world)?.1))
-            })
-            .flatten()
-        else {
+        // Only world teardown unloads synchronously. Invalidation retains the
+        // session that is removing this unit, including during a saved-game swap.
+        let owner = self.owner.expect("world teardown requires the outgoing session");
+        let Some((player, node)) = owner.inspect(|world| {
+            let handle = UnitQuery::Unit(unit).resolve(world)?;
+            let research_owner = ResearchOwner::read(world, handle)?;
+            Some((research_owner.player, research_owner.current(world)?.1))
+        }) else {
             return;
         };
-        to::unload_media(node.expect("a live tech node"), player as usize);
+        to::unload_media_in(owner, node.expect("a live tech node"), player as usize);
     }
     fn citizen_tech_has_type(&mut self, unit: u64) -> bool {
         UnitQuery::Unit(unit)

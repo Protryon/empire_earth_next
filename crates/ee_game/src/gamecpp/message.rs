@@ -444,7 +444,7 @@ fn immediate_cargo_unload(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P
         return;
     };
     if !ee_sim::units::cu_cargo::unload_cargo_now(
-        &mut ee_sim::units::cu_body::game::Game::default(),
+        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
         carrier as u64,
         passenger as u64,
     ) {
@@ -1155,18 +1155,18 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
             crate::gamecpp::gameops_direct::uc_action_changed(unit_class(u), &[pa(u)], &[]);
         }
         UnitCommand::GoFanatic => {
-            ee_sim::units::cu_world::go_fanatic(&mut ee_sim::units::cu_body::game::Game::default(), u as u64);
+            ee_sim::units::cu_world::go_fanatic(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), u as u64);
         }
         UnitCommand::Jit => {
-            ee_sim::units::cu_cargo::toggle_jit(&mut ee_sim::units::cu_body::game::Game::default(), u as u64);
-            ee_sim::units::cu_cargo::update_jit(&mut ee_sim::units::cu_body::game::Game::default(), u as u64);
+            ee_sim::units::cu_cargo::toggle_jit(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), u as u64);
+            ee_sim::units::cu_cargo::update_jit(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), u as u64);
         }
         UnitCommand::JitToggle => {
-            ee_sim::units::cu_cargo::toggle_jit(&mut ee_sim::units::cu_body::game::Game::default(), u as u64);
+            ee_sim::units::cu_cargo::toggle_jit(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), u as u64);
         }
         UnitCommand::RemoveResearch { technology } => {
             ee_sim::units::cu_cargo::remove_research(
-                &mut ee_sim::units::cu_body::game::Game::default(),
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
                 u as u64,
                 technology as i32 as i64,
                 0,
@@ -1185,7 +1185,7 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
             }
         }
         UnitCommand::RallyTime { queue } => {
-            if !super::with_goal_queue(crate::sim_world::cell(), u, queue as usize, |queue| queue.is_empty()) {
+            if !super::with_goal_queue(owner, u, queue as usize, |queue| queue.is_empty()) {
                 queue_add_time(u, queue, 60000);
             }
         }
@@ -1200,7 +1200,11 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
             ee_sim::units::uc_create::game::replant(owner, u as u64, player);
         }
         UnitCommand::HomeBase { base } => {
-            ee_sim::units::cu_world::set_home_base(&mut ee_sim::units::cu_body::game::Game::default(), u as u64, base);
+            ee_sim::units::cu_world::set_home_base(
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+                u as u64,
+                base,
+            );
         }
         UnitCommand::Land => {
             crate::gamecpp::gameops_direct::cx_set_flight_time(u, &[0], &[]);
@@ -1219,7 +1223,7 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
                 0,
             );
             ee_sim::units::cu_small::clear_all_goal_queues(
-                &mut ee_sim::units::cu_body::game::Game::default(),
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
                 u as u64,
             );
             ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal, 0);
