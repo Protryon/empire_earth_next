@@ -623,8 +623,14 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
 /// `QueueResearchUncaptured(technology, front)`: an affordable, allowed entry (a hero within the limit) queued and
 /// paid; a technology (no unit class, not kind 3) is no longer allowed.
 pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, front: bool) {
-    let node = h.research_node(unit, technology);
-    if !h.can_afford(unit, node) {
+    let offer = h.read_record(unit, super::tech_cases::ResearchOffer(technology));
+    let node = offer.node;
+    #[cfg(not(test))]
+    let affordable = super::player::refs_of(h.world_owner(), offer.player)
+        .is_some_and(|r| r.can_afford(h.world_owner(), node, offer.kind, 1));
+    #[cfg(test)]
+    let affordable = h.can_afford(unit, node);
+    if !affordable {
         return;
     }
     match h.read_record(unit, ResearchAdmission(node)) {

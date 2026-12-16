@@ -404,44 +404,50 @@ fn bomber_retargets_ground_with_the_original_goal_flag() {
     assert_eq!(h.events, [Drop, Ground(2, [3., 4., 5.], true)]);
 }
 #[test]
-fn the_carrier_fills_with_its_best_fighter() {
-    #[derive(Default)]
+fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
     struct Fleet {
-        available: Option<usize>,
+        world: crate::World,
         loaded: Vec<u64>,
     }
     impl Carrier for Fleet {
-        fn owner(&self, carrier: u64) -> i32 {
-            assert_eq!(carrier, 2);
-            3
-        }
-        fn fighter(&self, player: i32, priority: usize) -> Option<usize> {
-            assert_eq!(player, 3);
-            if self.available.is_some() {
-                assert!(priority <= 1);
-            }
-            (self.available == Some(priority)).then_some(77)
-        }
-        fn aircraft_and_cargo(&self, _: u64, index: usize) -> (u64, i32) {
-            assert_eq!(index, if self.available.is_some() { 77 } else { 0x1f });
-            (88, 1)
+        fn load_plan(&self, carrier: u64, player: i32) -> CarrierLoad {
+            let target = crate::units::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(&self.world);
+            CarrierLoad::read(target, player)
         }
         fn capacity(&self, _: u64) -> i32 {
-            3
+            if self.loaded.len() == 2 {
+                3
+            } else {
+                5
+            }
         }
         fn create_fighter(&mut self, carrier: u64, class: u64, at: GeTransformation, player: i32) -> u64 {
-            assert_eq!((carrier, class, player), (2, 88, 3));
+            assert!(self.world.units().get_by_handle(carrier).is_some());
+            assert_eq!(class, self.world.unit_classes().handle_at(CARRIER_DEFAULT_CLASS).unwrap());
+            assert_eq!(player, 3);
             assert_eq!((at.m[0][3], at.m[1][3]), (-10000., -10000.));
             90 + self.loaded.len() as u64
         }
         fn embark(&mut self, carrier: u64, aircraft: u64) {
-            assert_eq!(carrier, 2);
+            assert!(self.world.units().get_by_handle(carrier).is_some());
             self.loaded.push(aircraft);
         }
     }
-    for available in [Some(1), None] {
-        let mut h = Fleet { available, ..Default::default() };
-        carrier_aircraft(&mut h, 2, -1);
+    for player in [-1, 3] {
+        let mut world = crate::World::new();
+        let pid = crate::ids::PlayerId::new(1).unwrap();
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.rts.mPlayerID = if player == -1 { 3 } else { 2 };
+        world.set_player(pid, owner);
+        world
+            .unit_classes_mut()
+            .insert(crate::ids::ClassId::new(CARRIER_DEFAULT_CLASS as u16), crate::world::UnitClass::new());
+        let mut carrier = Box::new(crate::world::Unit::new(true));
+        carrier.rts.mPlayer = Some(pid);
+        carrier.complex.mCargo.push(None);
+        let (_, unit) = world.units_mut().insert(carrier, false);
+        let mut h = Fleet { world, loaded: vec![] };
+        carrier_aircraft(&mut h, unit, player);
         assert_eq!(h.loaded, [90, 91]);
     }
 }
