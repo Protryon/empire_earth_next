@@ -115,11 +115,11 @@ fn set_player(owner: &crate::sim_world::WorldCell, w: P, index: i32, player: P, 
     }
     #[cfg(test)]
     {
-        let _ = (owner, w, index);
+        let _ = (w, index);
         match binding {
             pb::TreeBinding::Keep => 0,
             pb::TreeBinding::Bind => {
-                ee_sim::tech::tree_objects::tree_raw(pb::game::install_player(None, player as u64, binding))
+                ee_sim::tech::tree_objects::tree_raw(pb::game::install_player(owner, None, player as u64, binding))
             }
         }
     }

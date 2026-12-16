@@ -169,7 +169,7 @@ impl MsgHost for Network<'_> {
         super::msg_direct::fast_selection_lock(lock);
     }
     fn mark_local_selection(&mut self, local: bool) {
-        ee_sim::units::player_body::game::mark_local_selection(local);
+        ee_sim::units::player_body::game::mark_local_selection(self.owner, local);
     }
     fn selection_id(&mut self) -> u8 {
         with_selection_ids(|current, _| current)
