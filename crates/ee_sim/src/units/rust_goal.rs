@@ -1100,7 +1100,7 @@ impl ExploreHost for OpHost<'_> {
     fn notice_foreign(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            let target = super::uu_body::game::Search(self.owner).exploration_target(unit);
+            let target = super::uu_body::game::Search::Explore.run(self.owner, unit);
             if target != 0 {
                 let player = super::cu_fwd_view::owner_in(self.owner, unit);
                 super::uai_fwd_view::notice_foreign(self.owner, player, target);

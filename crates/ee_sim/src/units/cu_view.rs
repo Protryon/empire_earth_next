@@ -57,15 +57,10 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::cls_condition::CondHost::location(self, unit)
     }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
-        crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::Search(self.owner),
-            unit,
-            [x, y],
-            radius,
-        )
+        crate::units::uu_body::game::Search::Near([x, y], radius).run(self.owner, unit)
     }
     fn find_nearby_target(&mut self, unit: u64) -> u64 {
-        crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(self.owner), unit)
+        crate::units::uu_body::game::Search::Nearby.run(self.owner, unit)
     }
     fn target_decision(&mut self, unit: u64, target: u64) -> crate::units::uai_cond::TargetDecision {
         crate::units::uai_cond::NearbyTarget(target).live_in(self.owner, unit)
