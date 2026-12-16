@@ -254,8 +254,7 @@ pub(crate) mod game {
     }
     impl TransportCargo for crate::units::uc_body::game::SessionGame<'_> {
         fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool {
-            let tiles = crate::units::uu_ffi::tiles_around_in(self.records.owner, (transport, cargo), (1, 0), false);
-            crate::units::uu_ffi::pick_tile_near_in(self.records.owner, &tiles, (transport, cargo), false, out)
+            crate::units::uu_direct::pick_adjacent(self.records.owner, (transport, cargo), out)
         }
         fn unload(&mut self, unit: u64, [x, y]: [i32; 2], tower: bool) {
             cu_cargo::unload_cargo_at_tile(

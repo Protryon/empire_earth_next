@@ -1554,8 +1554,7 @@ impl LoadHost for OpHost<'_> {
         let _ = (unit, container, location, out);
     }
     fn pick_tile_near(&mut self, unit: u64, container: u64, out: &mut [f32; 3]) -> bool {
-        let tiles = crate::units::uu_direct::tiles_around(self.owner, unit, container, 1, 0, false);
-        crate::units::uu_direct::pick_tile_near(self.owner, &tiles, unit, container, false, out)
+        crate::units::uu_direct::pick_adjacent(self.owner, (unit, container), out)
     }
     fn rendezvous_tiles(&mut self, container: u64, units: &[u64], base: bool, tiles: &mut [(i32, i32); 2]) {
         if base {
