@@ -105,7 +105,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::ucn_noted::ee_units_ucn_attacked(class, unit);
+            crate::units::ucn_noted::ee_units_ucn_attacked(self.owner, class, unit);
         }
     }
     pub(super) fn flee_attacker(&mut self) {

@@ -611,9 +611,9 @@ pub(crate) fn faces_point(scope: CaptureScope, class: u64, unit: u64, x: f32, y:
 }
 
 /// FindImpactUnit records the result after the query has completed.
-pub fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
-    let found = crate::combat::cg_query::cgq_impact_unit(unit);
-    crate::combat::capture_units::game::capture_impact(unit, found);
+pub fn ee_units_ucn_impact_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
+    let found = crate::combat::cg_query::cgq_impact_unit(owner, unit);
+    crate::combat::capture_units::game::capture_impact(owner, unit, found);
     found
 }
 
@@ -667,15 +667,26 @@ pub fn ee_units_ucn_fire_shot(owner: &dyn crate::world::game_hooks::GameWorld, c
     });
     let target = q::shot_target_for(Some(owner), unit);
     use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
-    capture_x_action_for(Some(owner), XActionCapture { func: q::EE_COMBAT_XA_FIRE_SHOT, unit, target, before: 0 });
+    capture_x_action_for(owner, XActionCapture { func: q::EE_COMBAT_XA_FIRE_SHOT, unit, target, before: 0 });
 }
 
 /// `Attacked(unit)`: the world plan's reaction (world.rs attacked), then its CBXA record with the last attacker's id
 /// from before it (0: none).
-pub fn ee_units_ucn_attacked(class: u64, unit: u64) {
-    use crate::combat::cg_query as q;
-    let attacker = RecordRead::scope(|t| unit_view(t, unit).map_or(0, |u| u.last_attacker_handle()));
-    let before = if attacker != 0 { W.unit_id(attacker) } else { 0 };
-    crate::combat::cg_context::with_stored_query(unit, class, |h| crate::combat::world::attacked(h, unit));
-    crate::combat::capture_units::ee_combat_capture_x_action(q::EE_COMBAT_XA_ATTACKED, unit, 0, before);
+pub fn ee_units_ucn_attacked(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+    use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
+    let before = owner.inspect(|world| {
+        let units = world.units();
+        units
+            .get_by_handle(unit)
+            .and_then(|u| u.complex.mLastAttacker)
+            .and_then(|id| units.get(id))
+            .map_or(0, |u| u.rts.mUnitID)
+    });
+    crate::combat::cg_context::with_stored_query_for(Some(owner), unit, class, |h| {
+        crate::combat::world::attacked(h, unit)
+    });
+    capture_x_action_for(
+        owner,
+        XActionCapture { func: crate::combat::cg_query::EE_COMBAT_XA_ATTACKED, unit, target: 0, before },
+    );
 }

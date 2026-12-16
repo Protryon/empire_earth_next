@@ -202,7 +202,10 @@ pub(crate) mod game {
             .unwrap_or(false)
         }
         fn impact_unit(&mut self) -> bool {
-            self.impact = ucn_noted::ee_units_ucn_impact_unit(self.unit);
+            self.impact = ucn_noted::ee_units_ucn_impact_unit(
+                self.owner.expect("projectile impact requires the firing session"),
+                self.unit,
+            );
             self.impact != 0
         }
         fn targetable(&mut self) -> bool {

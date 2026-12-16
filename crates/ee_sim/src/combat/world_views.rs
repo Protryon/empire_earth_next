@@ -81,8 +81,8 @@ pub(crate) fn read_player_for<R>(
 #[cfg(not(test))]
 const XA_APPLY_HIT: u32 = 3;
 #[cfg(not(test))]
-pub(super) fn last_attacker(owner: Option<&dyn GameWorld>, unit: u64) -> u64 {
-    inspect_or_global(owner, |w| {
+pub(super) fn last_attacker(owner: &dyn GameWorld, unit: u64) -> u64 {
+    owner.inspect(|w| {
         UnitView::from_world_handle(w, unit)
             .and_then(|u| u.last_attacker_id())
             .and_then(|id| w.units().handle_of(id))
@@ -90,22 +90,25 @@ pub(super) fn last_attacker(owner: Option<&dyn GameWorld>, unit: u64) -> u64 {
     })
 }
 #[cfg(not(test))]
-pub(super) fn release_attacker(owner: Option<&dyn GameWorld>, unit: u64) {
-    let previous = inspect_or_global(owner, |w| {
+pub(super) fn release_attacker(owner: &dyn GameWorld, unit: u64) {
+    let previous = owner.inspect(|w| {
         w.units().get_by_handle(unit)?.complex.mLastAttacker.map(|id| w.units().handle_of(id).unwrap_or(0))
     });
     if let Some(previous) = previous {
-        match owner {
-            Some(owner) => crate::units::cu_fwd_view::release_unit_ref_in(owner, previous),
-            None => crate::units::cu_fwd_view::unit_dereference(previous),
-        }
+        crate::units::cu_fwd_view::release_unit_ref_in(owner, previous);
     }
-    write_unit_for(owner, unit, |u| u.complex.mLastAttacker = None);
+    owner.update(|world| {
+        if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
+            u.complex.mLastAttacker = None;
+        }
+    });
 }
 #[cfg(not(test))]
-pub(super) fn capture_hit(owner: Option<&dyn GameWorld>, unit: u64, target: u64) {
-    x_action(owner, XA_APPLY_HIT, (unit, target), 0);
+pub(super) fn capture_hit(owner: &dyn GameWorld, unit: u64, target: u64) {
+    use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
+    capture_x_action_for(owner, XActionCapture { func: XA_APPLY_HIT, unit, target, before: 0 });
 }
+#[cfg(not(test))]
 const XA_AREA_DAMAGE: u32 = 4;
 
 /// TEST ONLY: the area damage's records: CBAD (the attacker, the centre, the radius, the victims) and CBXA (the
@@ -114,6 +117,8 @@ pub(super) struct AreaSnapshot {
     victims: Vec<[u32; 3]>,
     attacker_id: u32,
     target_id: i32,
+    #[cfg(not(test))]
+    action: Option<crate::combat::capture_units::game::ActionSample>,
 }
 
 impl AreaSnapshot {
@@ -127,19 +132,23 @@ impl AreaSnapshot {
             .collect();
         let attacker = UnitView::from_world_handle(w, object).expect("a live attacker");
         let target = UnitView::from_world_handle(w, other).filter(|u| u.complex_unit_handle_in(w) != 0);
-        Self { victims, attacker_id: attacker.id(), target_id: target.map_or(-1, |u| u.id() as i32) }
+        Self {
+            victims,
+            attacker_id: attacker.id(),
+            target_id: target.map_or(-1, |u| u.id() as i32),
+            #[cfg(not(test))]
+            action: crate::combat::capture_units::game::ActionSample::read(w, object, other),
+        }
     }
 
     pub(super) fn commit(
         self,
-        world_owner: Option<&dyn GameWorld>,
         owner: std::sync::Arc<crate::app::capture::Recording>,
-        units: [u64; 2],
         tile: [i32; 2],
         radius: f32,
         friendly: bool,
     ) {
-        let Self { victims, attacker_id, target_id } = self;
+        let Self { victims, attacker_id, target_id, .. } = self;
         let mut r = crate::app::capture_record::Record::for_recording(u32::from_le_bytes(*b"CBAD"), owner);
         r.i32(attacker_id as i32);
         r.i32(tile[0]);
@@ -152,33 +161,25 @@ impl AreaSnapshot {
             r.i32(v[0] as i32);
         }
         r.commit();
-        let mut hash: u32 = 0x811c_9dc5;
-        for v in &victims {
-            for w in v {
-                for b in w.to_le_bytes() {
-                    hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
+        #[cfg(not(test))]
+        if let Some(action) = self.action {
+            let mut hash: u32 = 0x811c_9dc5;
+            for v in &victims {
+                for w in v {
+                    for b in w.to_le_bytes() {
+                        hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
+                    }
                 }
             }
+            action.commit(XA_AREA_DAMAGE, hash);
         }
-        x_action(world_owner, XA_AREA_DAMAGE, (units[0], units[1]), hash);
     }
-}
-
-/// `EECombatCaptureXAction` (capture_units.rs; the game's only).
-fn x_action(world_owner: Option<&dyn GameWorld>, func: u32, (unit, target): (u64, u64), before: u32) {
-    #[cfg(not(test))]
-    {
-        use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
-        capture_x_action_for(world_owner, XActionCapture { func, unit, target, before });
-    }
-    #[cfg(test)]
-    let _ = (world_owner, func, unit, target, before);
 }
 
 #[cfg(not(test))]
-pub(super) fn unit_sparks(owner: Option<&dyn GameWorld>, unit: u64) {
+pub(super) fn unit_sparks(owner: &dyn GameWorld, unit: u64) {
     const CLASS_EFFECT_IMPACT_SPARKS: usize = 9;
-    let Some((effects, graphic_effect)) = inspect_or_global(owner, |w| {
+    let Some((effects, graphic_effect)) = owner.inspect(|w| {
         Some((
             w.shared.effects,
             UnitView::from_world_handle(w, unit)?.class_in(w)?.effect_handle(CLASS_EFFECT_IMPACT_SPARKS),
@@ -193,9 +194,9 @@ pub(super) fn unit_sparks(owner: Option<&dyn GameWorld>, unit: u64) {
 }
 
 #[cfg(not(test))]
-pub(super) fn terrain_sparks(owner: Option<&dyn GameWorld>, [x, y]: [i32; 2]) {
+pub(super) fn terrain_sparks(owner: &dyn GameWorld, [x, y]: [i32; 2]) {
     const GRAPHIC_EFFECT_IMPACT_SPARKS: u32 = 0xf;
-    let Some((effects, height, graphic_effect)) = inspect_or_global(owner, |w| {
+    let Some((effects, height, graphic_effect)) = owner.inspect(|w| {
         let height = w.map()?.tile(i64::from(x), i64::from(y))?.height();
         Some((w.shared.effects, height, w.shared.graphic_effects.get(GRAPHIC_EFFECT_IMPACT_SPARKS) as u64))
     }) else {
@@ -206,9 +207,9 @@ pub(super) fn terrain_sparks(owner: Option<&dyn GameWorld>, [x, y]: [i32; 2]) {
 }
 
 #[cfg(not(test))]
-pub(super) fn special_effect(owner: Option<&dyn GameWorld>, class: u64, from: u64, to: u64) {
+pub(super) fn special_effect(owner: &dyn GameWorld, class: u64, from: u64, to: u64) {
     const CLASS_EFFECT_SPECIAL_ATTACK: usize = 18;
-    let Some((effects, graphic_effect)) = inspect_or_global(owner, |w| {
+    let Some((effects, graphic_effect)) = owner.inspect(|w| {
         Some((w.shared.effects, w.unit_classes().by_handle(class)?.effect_handle(CLASS_EFFECT_SPECIAL_ATTACK)))
     }) else {
         return;
@@ -217,9 +218,9 @@ pub(super) fn special_effect(owner: Option<&dyn GameWorld>, class: u64, from: u6
 }
 
 #[cfg(not(test))]
-pub(super) fn flash(owner: Option<&dyn GameWorld>, class: u64, unit: u64) {
+pub(super) fn flash(owner: &dyn GameWorld, class: u64, unit: u64) {
     const CLASS_EFFECT_MUZZLE_FLASH: usize = 6;
-    let Some((effects, graphic_effect)) = inspect_or_global(owner, |w| {
+    let Some((effects, graphic_effect)) = owner.inspect(|w| {
         Some((w.shared.effects, w.unit_classes().by_handle(class)?.effect_handle(CLASS_EFFECT_MUZZLE_FLASH)))
     }) else {
         return;
@@ -231,9 +232,9 @@ pub(super) fn flash(owner: Option<&dyn GameWorld>, class: u64, unit: u64) {
 }
 
 #[cfg(not(test))]
-pub(super) fn shot_effect(owner: Option<&dyn GameWorld>, class: u64, unit: u64, target: u64, [x, y, z]: [f32; 3]) {
+pub(super) fn shot_effect(owner: &dyn GameWorld, class: u64, unit: u64, target: u64, [x, y, z]: [f32; 3]) {
     const CLASS_EFFECT_SHOT: usize = 20;
-    let Some((effects, graphic_effect, place)) = inspect_or_global(owner, |world| {
+    let Some((effects, graphic_effect, place)) = owner.inspect(|world| {
         let class = world.unit_classes().by_handle(class);
         let (graphic, place) = if target == 0 {
             let effect = class.map_or(0, |c| c.links.mShotEffect.raw() as u64);

@@ -67,6 +67,13 @@ const W_PATH_LIMIT: i32 = 0x23;
 
 /// The world of the bodies here: the reads plus the operations (`EeCombatWorldHost` over the C++, a mock in the tests).
 pub trait WorldHost: QueryHost {
+    /// Both action entry points (fire_shot and attacked) are invoked with a session.
+    /// Read-only queries can also use this host without running an action.
+    #[cfg(not(test))]
+    fn action_session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.world_owner().expect("combat actions require a simulation session")
+    }
+
     fn shot_class(&mut self) -> ShotClass {
         #[cfg(not(test))]
         {
@@ -111,9 +118,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::ucs_shots::launch_stored(
-                &mut crate::units::uc_body::game::Game::for_owner(
-                    self.world_owner().expect("stored missile requires the firing session"),
-                ),
+                &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
                 self.combat_class(),
                 unit,
             );
@@ -157,7 +162,7 @@ pub trait WorldHost: QueryHost {
     fn unit_sparks(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::unit_sparks(self.world_owner(), unit);
+            crate::combat::world_views::unit_sparks(self.action_session(), unit);
         }
         #[cfg(test)]
         {
@@ -168,7 +173,7 @@ pub trait WorldHost: QueryHost {
     fn terrain_sparks(&mut self, tile: [i32; 2]) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::terrain_sparks(self.world_owner(), tile);
+            crate::combat::world_views::terrain_sparks(self.action_session(), tile);
         }
         #[cfg(test)]
         {
@@ -179,9 +184,7 @@ pub trait WorldHost: QueryHost {
     fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool) {
         #[cfg(not(test))]
         {
-            let game = &mut crate::units::uc_body::game::Game::for_owner(
-                self.world_owner().expect("projectile requires the firing session"),
-            );
+            let game = &mut crate::units::uc_body::game::Game::for_owner(self.action_session());
             if turret {
                 crate::units::uc_create::launch_from_turret(game, self.combat_class(), unit, target, point);
             } else {
@@ -209,7 +212,7 @@ pub trait WorldHost: QueryHost {
     fn special_effect(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::special_effect(self.world_owner(), self.combat_class(), unit, target);
+            crate::combat::world_views::special_effect(self.action_session(), self.combat_class(), unit, target);
         }
         #[cfg(test)]
         {
@@ -220,7 +223,7 @@ pub trait WorldHost: QueryHost {
     fn flash(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::flash(self.world_owner(), self.combat_class(), unit);
+            crate::combat::world_views::flash(self.action_session(), self.combat_class(), unit);
         }
         #[cfg(test)]
         {
@@ -231,7 +234,7 @@ pub trait WorldHost: QueryHost {
     fn shot_effect(&mut self, unit: u64, target: u64, point: [f32; 3]) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::shot_effect(self.world_owner(), self.combat_class(), unit, target, point);
+            crate::combat::world_views::shot_effect(self.action_session(), self.combat_class(), unit, target, point);
         }
         #[cfg(test)]
         {
@@ -436,7 +439,7 @@ pub trait WorldHost: QueryHost {
     fn last_attacker(&mut self, unit: u64) -> u64 {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::last_attacker(self.world_owner(), unit)
+            crate::combat::world_views::last_attacker(self.action_session(), unit)
         }
         #[cfg(test)]
         {
@@ -520,7 +523,7 @@ pub trait WorldHost: QueryHost {
     fn release_attacker(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::release_attacker(self.world_owner(), unit)
+            crate::combat::world_views::release_attacker(self.action_session(), unit)
         }
         #[cfg(test)]
         {
@@ -603,10 +606,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let _ = (source, amount);
-            crate::combat::cg_context::notify_damage(
-                self.world_owner().expect("damage requires the firing session"),
-                victim,
-            )
+            crate::combat::cg_context::notify_damage(self.action_session(), victim)
         }
         #[cfg(test)]
         {
@@ -654,7 +654,7 @@ pub trait WorldHost: QueryHost {
     fn capture_hit(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::capture_hit(self.world_owner(), unit, target)
+            crate::combat::world_views::capture_hit(self.action_session(), unit, target)
         }
         #[cfg(test)]
         {
@@ -806,7 +806,7 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
         // post-hit snapshot only when recording, then release the world before CBXA.
         if let Some(owner) = self.trace.as_ref().and_then(|trace| trace.recording()) {
             let snapshot = self.read_records(|w| super::world_views::AreaSnapshot::read(w, unit, target, victims));
-            snapshot.commit(self.world_owner(), owner, [unit, target], tile, radius, friendly);
+            snapshot.commit(owner, tile, radius, friendly);
         } else {
             self.host.capture_area(unit, target, victims, tile, radius, friendly);
         }

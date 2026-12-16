@@ -313,7 +313,7 @@ fn captured(
     run(&mut Shot { owner, unit, class, capture });
     if let Some((recording, before)) = before {
         use crate::combat::capture_units::game::{capture_shot_for, ShotCapture};
-        capture_shot_for(Some(owner), &recording, ShotCapture { func, unit, before });
+        capture_shot_for(owner, &recording, ShotCapture { func, unit, before });
     }
 }
 
