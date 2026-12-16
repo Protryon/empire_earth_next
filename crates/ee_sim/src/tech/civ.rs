@@ -744,20 +744,6 @@ impl CivTables {
     }
 }
 
-#[cfg(not(test))]
-pub(crate) fn upgrade_info_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    category: u32,
-    index: u32,
-) -> Option<UpgradeInfo> {
-    catalog_in(owner).upgrade_info(category, index)
-}
-
-#[cfg(not(test))]
-pub(crate) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
-    upgrade_info_in(&crate::astar::world_view::RegisteredWorld, category, index)
-}
-
 #[cfg(test)]
 pub(crate) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
     catalog().upgrade_info(category, index)
