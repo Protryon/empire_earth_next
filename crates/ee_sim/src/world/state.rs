@@ -194,12 +194,7 @@ impl World {
 
     /// Connect the renderer's existing model table before sharing the session with AI players.
     pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
-        Self::with_renderer(models, Default::default())
-    }
-
-    /// Connect the model table and effect provider for this session.
-    pub fn with_renderer(models: crate::geom::model_library::ModelReader, effects: super::effects::Provider) -> Self {
-        let shared = std::sync::Arc::new(super::game_hooks::SharedWorld { models, effects, ..Default::default() });
+        let shared = std::sync::Arc::new(super::game_hooks::SharedWorld { models, ..Default::default() });
         let ai_session = std::sync::Arc::new(crate::ai::Session::with_shared(shared.clone()));
         Self {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),

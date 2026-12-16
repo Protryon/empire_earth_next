@@ -39,11 +39,7 @@ pub(crate) fn check_capture(
 
 fn owned_world() -> WorldStore {
     // Install the renderer's cache before the world and AI share their session.
-    #[cfg(not(test))]
-    let effects = ee_sim::world::effects::Provider::new(&crate::gamecpp::fx_world::GameEffects);
-    #[cfg(test)]
-    let effects = Default::default();
-    let mut world = World::with_renderer(ee_render::model_cache::cache().model_reader(), effects);
+    let mut world = World::with_models(ee_render::model_cache::cache().model_reader());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -576,6 +572,21 @@ impl WorldCell {
         use ee_sim::world::outputs::Output;
         for output in batch.outputs {
             match output {
+                #[cfg(not(test))]
+                Output::Effect { request, reply } => {
+                    use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
+                    // A renderer setup may re-enter the game. Use this cell even
+                    // when another session has a matching unit ID.
+                    let world = ee_sim::world::WorldRead::from_publication(self, &self.publication());
+                    let created = RenderEffects::create(EffectScope { world: &world, session: &self.shared }, &request);
+                    if let Some(reply) = reply {
+                        reply.set(created).expect("one reply per effect creation");
+                    }
+                }
+                #[cfg(not(test))]
+                Output::DestroyEffect(handle) => ee_render::gfx::sim_effects::RenderEffects::destroy(handle),
+                #[cfg(test)]
+                Output::Effect { .. } | Output::DestroyEffect(_) => {}
                 Output::RefreshGroup => {
                     if crate::screens::ui_objects::main_game_form() as usize != 0 {
                         crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);

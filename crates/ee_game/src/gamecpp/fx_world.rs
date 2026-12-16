@@ -10,10 +10,6 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-#[cfg(not(test))]
-use ee_render::gfx::sim_effects::RenderEffects;
-#[cfg(not(test))]
-use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectRequest};
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -57,36 +53,6 @@ static EFFECT_OWNER: std::sync::OnceLock<&'static crate::sim_world::WorldCell> =
 
 pub(super) fn effect_owner() -> &'static crate::sim_world::WorldCell {
     EFFECT_OWNER.get().copied().expect("effect world registered with world owner")
-}
-
-/// The simulation asks for effects synchronously on the current game
-/// thread. Creation may call back into the simulation between unit reads.
-#[cfg(not(test))]
-pub(crate) struct GameEffects;
-
-#[cfg(not(test))]
-impl ee_sim::world::effects::Effects for GameEffects {
-    fn create(&self, request: &EffectRequest) -> EffectCreated {
-        crate::sim_world::WorldScope::with_current(|scope| {
-            let session = scope.owner.expect("installed game world").shared();
-            RenderEffects::create(
-                ee_render::gfx::effect_reads::EffectScope { world: scope.token(), session: &session },
-                request,
-            )
-        })
-    }
-    fn destroy(&self, handle: EffectHandle) {
-        RenderEffects::destroy(handle)
-    }
-    fn kind(&self, handle: EffectHandle) -> Option<i32> {
-        RenderEffects::kind(handle)
-    }
-    fn set_local_to(&self, handle: EffectHandle, player: i32) -> bool {
-        RenderEffects::set_local_to(handle, player)
-    }
-    fn finish_damaged(&self, handle: EffectHandle) -> bool {
-        RenderEffects::finish_damaged(handle)
-    }
 }
 
 impl ee_render::gfx::effect_obj::EffectUnits for crate::sim_world::WorldCell {
