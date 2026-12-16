@@ -12,7 +12,7 @@
 use core::ffi::{c_char, c_void};
 use std::ffi::CString;
 
-use crate::ge::rastobj::{ee_ge_rast_set_active, EeGeRastScreen, EeGeRasterizer};
+use crate::ge::rastobj::{set_active, EeGeRastScreen, EeGeRasterizer};
 use crate::ge::viewport::GeViewport;
 
 use crate::dx7::api::*;
@@ -106,7 +106,7 @@ mod objects {
     /// `screen->SetTextureManager(manager)`, then `manager->SetScreen(screen)`.
     pub(super) unsafe fn join_texture_manager(screen: H, manager: H) {
         cpp_screen(screen).texture_manager = manager;
-        crate::ge::texobj::ee_ge_texman_set_screen(cppobj::plain(manager as usize), screen);
+        (*cppobj::plain::<crate::ge::texobj::EeGeTextureManager>(manager as usize)).set_screen(screen as usize);
     }
 
     unsafe fn surface(surface: H) -> *mut EeDx7Surface {
@@ -150,8 +150,7 @@ mod objects {
 
     /// `window->GetClientOrigin()`.
     pub(super) unsafe fn window_origin(window: H) -> [f32; 2] {
-        use crate::ge::smallobj::{ee_ge_win_origin, EeGeWin};
-        let origin = *ee_ge_win_origin(cppobj::plain::<EeGeWin>(window as usize));
+        let origin = *(*cppobj::plain::<crate::ge::smallobj::EeGeWin>(window as usize)).origin();
         [origin.x, origin.y]
     }
 }
@@ -496,7 +495,7 @@ impl EnumerationHost for Enumeration<'_> {
         unsafe { objects::screen_delete(screen) };
     }
     fn set_active(&mut self) {
-        ee_ge_rast_set_active(self.0.owner as *mut c_void)
+        set_active(self.0.owner as *mut c_void)
     }
 }
 
