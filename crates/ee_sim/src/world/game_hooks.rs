@@ -30,8 +30,6 @@ pub struct SharedWorld {
     pub preload: super::preload::PreloadQueue,
     pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
-    /// Stateless adapter to the renderer's effect manager.
-    pub effects: super::effects::Provider,
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
     pub graphics: Arc<crate::geom::graphic_store::GraphicLibrary>,
     pub models: crate::geom::model_library::ModelReader,
@@ -81,7 +79,6 @@ impl Default for SharedWorld {
             stepping_unit: Default::default(),
             defeat_guard: Default::default(),
             clock: environment.calamities.recording.clock.clone(),
-            effects: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
             graphics: areas.graphics.clone(),
             sounds: areas.sounds.clone(),

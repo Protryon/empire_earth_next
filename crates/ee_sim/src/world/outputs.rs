@@ -1,14 +1,26 @@
 //! Outputs of one simulation update. The game consumes them in sequence
 //! after releasing the world and before the next simulation operation.
 
+use super::effects::{EffectCreated, EffectHandle, EffectRequest};
 use crate::units::ag::GroupMarker;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Output {
-    Replant { unit_id: u32 },
+    /// Deliver immediately after the write. A reply, when requested, belongs to this one creation.
+    Effect {
+        request: EffectRequest<'static>,
+        reply: Option<std::sync::Arc<std::sync::OnceLock<EffectCreated>>>,
+    },
+    DestroyEffect(EffectHandle),
+    Replant {
+        unit_id: u32,
+    },
     Flush,
     RefreshGroup,
-    WonderStarted { player: Vec<u8>, name_id: i32 },
+    WonderStarted {
+        player: Vec<u8>,
+        name_id: i32,
+    },
     MayNotUnpack,
     UpdateJit,
     GroupMarker(GroupMarker),
