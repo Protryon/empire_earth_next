@@ -82,21 +82,66 @@ pub(super) fn initialize(rec: &mut EeAppCameraFields, targets: &CameraTargets) {
     targets.set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
 }
 
+mod scenario;
+
+#[cfg(not(test))]
+pub(super) struct ScenarioCamera {
+    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+}
+
 /// The camera is unavailable until its game record has been constructed.
 #[cfg(not(test))]
-pub(super) fn scenario_controls() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
+pub(super) fn scenario_controls() -> Option<ScenarioCamera> {
     if fields().is_null() {
         return None;
     }
-    Some(ee_sim::scenario::world_views::ScenarioCamera {
-        session: crate::sim_world::shared(),
-        command: scenario_camera,
-        mode: |targets| edit_target_fields(targets, |f| f.mMode),
-        path_progress: |targets| {
-            let count = keys().len() as u32;
-            (count, edit_target_fields(targets, |f| f.mPathIndex as u32))
-        },
-    })
+    Some(ScenarioCamera { session: crate::sim_world::shared() })
+}
+
+#[cfg(not(test))]
+impl ScenarioCamera {
+    fn apply(&self, command: scenario::Command<'_>) {
+        scenario_camera(&self.session, command);
+    }
+
+    pub(super) fn save_camera(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        manager: ee_sim::ids::ScenarioManagerId,
+    ) {
+        scenario::Cinematic { owner, manager }.save(|command| self.apply(command));
+    }
+    pub(super) fn restore_camera(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        manager: ee_sim::ids::ScenarioManagerId,
+    ) {
+        scenario::Cinematic { owner, manager }.restore(|command| self.apply(command));
+    }
+    pub(super) fn clear_dialog_camera(&self) {
+        self.apply(scenario::Command::ClearA);
+        self.apply(scenario::Command::ClearB);
+        self.apply(scenario::Command::SetMode(0));
+    }
+    pub(super) fn zoom(&self) -> f32 {
+        self.session.camera.zoom()
+    }
+    pub(super) fn path_progress(&self) -> (u32, u32) {
+        let count = keys().len() as u32;
+        (count, edit_target_fields(&self.session.camera, |f| f.mPathIndex as u32))
+    }
+    pub(super) fn reset_path(&self) {
+        self.apply(scenario::Command::ResetPath);
+    }
+    pub(super) fn reset_turn(&self) {
+        self.apply(scenario::Command::TurnReset);
+    }
+    pub(super) fn cinematic_mode(&self, zoom: Option<f32>) {
+        self.apply(scenario::Command::SetMode(3));
+        if let Some(level) = zoom {
+            self.apply(scenario::Command::SetZoom(level));
+        }
+    }
 }
 
 /// Individual UI commands enter here. Physics and multi-stage updates
@@ -109,11 +154,8 @@ fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost<'_
 
 /// Apply one scenario command to the live camera.
 #[cfg(not(test))]
-fn scenario_camera(
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>,
-) {
-    use ee_sim::scenario::world_views::ScenarioCameraCommand as Cmd;
+fn scenario_camera(session: &ee_sim::world::game_hooks::SharedWorld, command: scenario::Command<'_>) {
+    use scenario::Command as Cmd;
     let owner = crate::sim_world::cell();
     let mut host = CameraIoHost::new(owner, &session.camera);
     match command {
@@ -121,6 +163,8 @@ fn scenario_camera(
         Cmd::SetLocation(pt) => host.apply(|c, h| camera::set_location(c, h, *pt, true, false)),
         Cmd::SetViewTurn(t) => host.apply(|c, h| camera::set_view_turn(c, h, t, true)),
         Cmd::SetOffsetTurn(t) => host.apply(|c, h| camera::set_offset_turn(c, h, t, true)),
+        Cmd::GetMode(out) => *out = edit_target_fields(&session.camera, |f| f.mMode),
+        Cmd::GetZoom(out) => *out = session.camera.zoom(),
         Cmd::GetOffset(pt) => *pt = host.edit(|c| camera::offset(c, c.mFraction)),
         Cmd::GetLocation(pt) => *pt = host.edit(|c| camera::location(c, c.mFraction)),
         Cmd::GetViewTurn(t) => *t = host.edit(|c| camera::view_turn(c, c.mFraction)),

@@ -367,50 +367,6 @@ fn capture_rejects_an_object_id_when_querying_an_area() {
 }
 
 #[test]
-fn cinematic_commands_read_and_write_the_matching_key_fields() {
-    use ScenarioCameraCommand as Cmd;
-    let mut key = crate::scenario::store::ScenarioCameraKey::default();
-
-    let mut order = Vec::new();
-    save_key(&mut key, |cmd| {
-        order.push(match cmd {
-            Cmd::GetOffset(_) => 0,
-            Cmd::GetLocation(pt) => {
-                pt.x = 37.;
-                1
-            }
-            Cmd::GetViewTurn(_) => 2,
-            Cmd::GetOffsetTurn(turn) => {
-                turn.m[0][1] = 0.75;
-                3
-            }
-            _ => panic!(),
-        })
-    });
-    restore_key(&key, |cmd| {
-        order.push(match cmd {
-            Cmd::SetOffset(pt) => {
-                assert_eq!(pt.x, 0.);
-                4
-            }
-            Cmd::SetLocation(pt) => {
-                assert_eq!(pt.x, 37.);
-                5
-            }
-            Cmd::SetViewTurn(turn) => {
-                assert_eq!(turn.m[0][1], 0.);
-                6
-            }
-            Cmd::SetOffsetTurn(turn) => {
-                assert_eq!(turn.m[0][1], 0.75);
-                7
-            }
-            _ => panic!(),
-        })
-    });
-    assert_eq!(order, [0, 1, 2, 3, 4, 5, 6, 7]);
-}
-#[test]
 fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner() {
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Unit::new(true));

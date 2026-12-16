@@ -200,6 +200,14 @@ impl Default for ScenarioCameraKey {
     }
 }
 
+/// Camera state retained while a cinematic plays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SavedCamera {
+    pub key: ScenarioCameraKey,
+    pub mode: i32,
+    pub zoom: f32,
+}
+
 /// One scenario manager (`EEScenarioManager`) owned by [`ScenarioStore`].
 #[derive(Debug)]
 pub struct ScenarioManager {
@@ -213,6 +221,16 @@ pub struct ScenarioManager {
 }
 
 impl ScenarioManager {
+    pub fn saved_camera(&self) -> SavedCamera {
+        SavedCamera { key: self.camera_key, mode: self.fields.mSavedCameraMode, zoom: self.fields.mSavedZoom }
+    }
+
+    pub fn save_camera(&mut self, saved: SavedCamera) {
+        self.camera_key = saved.key;
+        self.fields.mSavedCameraMode = saved.mode;
+        self.fields.mSavedZoom = saved.zoom;
+    }
+
     pub fn new() -> Self {
         Self {
             fields: EeScenarioManagerFields::default(),
