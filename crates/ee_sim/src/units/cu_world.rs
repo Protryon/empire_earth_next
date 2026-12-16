@@ -44,38 +44,20 @@ fn bits(v: f32) -> i64 {
 /// `GetConditionTarget()`: the last attacker while it still attacks this unit (in reach with a clear line, or a
 /// ground attack covering it); otherwise it is forgotten. The attacker or 0.
 pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    let s = &mut S { h, unit };
-    let last = s.h.read_record(s.unit, Query::LastAttacker) as u64;
-    if last == 0 {
-        return 0;
-    }
-    let attack = s.h.attack_goal_of(s.unit, last);
-    if attack != 0 {
-        if s.h.attack_target_is_this(s.unit, attack)
-            && s.h.in_reach_of(s.unit, last)
-            && (s.h.read_record(s.unit, Query::Class(ClassField::ShootsHigh)) != 0
-                || (s.h.read_record(s.unit, Query::FiresOverWalls) != 0)
-                || !s.h.line_from_blocked([unit, last]))
+    use super::cu_records::{LastAttack, ShootsOverWalls, Threat};
+    match h.read_record(unit, LastAttack) {
+        Threat::None => return 0,
+        Threat::Ground(last) => return last,
+        Threat::Direct(last)
+            if h.in_reach_of(unit, last)
+                && (h.read_record(unit, ShootsOverWalls) || !h.line_from_blocked([unit, last])) =>
         {
-            return last;
+            return last
         }
-    } else {
-        let ground = s.h.ground_goal_of(s.unit, last);
-        if ground != 0 {
-            let dx = s.h.location_x(s.unit) - s.h.ground_target(ground, false);
-            let dy = s.h.location_y(s.unit) - s.h.ground_target(ground, true);
-            let radius = s.h.read_peer(s.unit, last, FloatField::AreaEffect);
-            if dx * dx + dy * dy <= radius * radius {
-                return last;
-            }
-        }
+        Threat::Direct(_) | Threat::Forget => {}
     }
-    let last = s.h.read_record(s.unit, Query::LastAttacker) as u64;
-    if last != 0 {
-        s.h.dereference(s.unit, last);
-    }
-    s.h.write_record(s.unit, Change::Link(Link::LastAttacker, 0));
-    s.h.read_record(s.unit, Query::LastAttacker) as u64
+    release_links(h, unit, &[LinkSlot::LastAttacker]);
+    h.read_record(unit, Query::LastAttacker) as u64
 }
 
 /// `ReplaceUnit(old, new)`: the old unit in the cargo replaced (references moved, the new one's container this

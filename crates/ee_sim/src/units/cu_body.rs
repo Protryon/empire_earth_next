@@ -162,8 +162,6 @@ pub trait UnitProperties {
     fn approach_attach(&mut self, unit: u64);
     fn model_frame(&mut self, unit: u64) -> u32;
     fn unit_player(&mut self, unit: u64) -> u64;
-    fn location_x(&mut self, unit: u64) -> f32;
-    fn location_y(&mut self, unit: u64) -> f32;
     #[cfg(test)]
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
@@ -313,7 +311,6 @@ pub trait UnitActions {
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64));
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]);
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
-    fn ground_target(&mut self, target: u64, vertical: bool) -> f32;
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64));
     fn goal_checksum(&mut self, unit: u64, slot: (usize, usize)) -> i32;
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]);
@@ -360,9 +357,6 @@ pub trait UnitActions {
     fn add_event(&mut self, unit: u64, event: i32);
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
-    fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64;
-    fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool;
-    fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64;
     fn gather_goal(&mut self, unit: u64) -> u64;
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool;
     #[cfg(test)]
@@ -623,7 +617,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         }
         #[cfg(test)]
         {
-            query.recorded(None, |key, a, b| self.record(key, unit, a, b, 0, &mut [0.0; 4]))
+            query.recorded(None, |key, a, b| self.record(key, key.subject(unit), a, b, 0, &mut [0.0; 4]))
         }
     }
     fn read_peer<Q: RecordQuery>(&mut self, _unit: u64, peer: u64, query: Q) -> Q::Value {
