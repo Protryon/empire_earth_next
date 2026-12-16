@@ -1665,9 +1665,7 @@ pub mod game {
         }
 
         fn line_from_blocked(&mut self, units: [u64; 2]) -> bool {
-            let (mut blocker, mut bx, mut by) = (0u64, 0i32, 0i32);
-            crate::units::uu_line::game::ee_units_lf_line_blocked(units[1], units[0], &mut blocker, &mut bx, &mut by)
-                != 0
+            crate::units::uu_line::line_blocked_for(self.owner, units[1], units[0])
         }
 
         fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>) {

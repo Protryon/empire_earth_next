@@ -338,17 +338,6 @@ pub(crate) mod game {
     ) -> (bool, Option<u64>, i32, i32) {
         line_to_unit_blocked(&mut Game::for_owner(owner), unit, target)
     }
-
-    /// `EEIsLineToUnitBlocked`: `blocker` written only when a tile was asked; `x`, `y` the last tile reached.
-    pub fn ee_units_lf_line_blocked(unit: u64, target: u64, blocker: &mut u64, x: &mut i32, y: &mut i32) -> u8 {
-        let (blocked, wall, last_x, last_y) = line_blocked_with_blocker(None, unit, target);
-        if let Some(w) = wall {
-            *blocker = w;
-        }
-        *x = last_x;
-        *y = last_y;
-        u8::from(blocked)
-    }
 }
 
 #[cfg(test)]

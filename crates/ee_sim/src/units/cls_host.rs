@@ -749,10 +749,10 @@ impl CondHost for ClsGame<'_> {
         })
     }
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32 {
-        crate::combat::cg_query::cgq_hit_distance_squared(unit, target, -10000.0, -10000.0)
+        crate::combat::cg_query::hit_distance_squared_for(Some(self.owner), unit, target, (-10000.0, -10000.0))
     }
     fn enemy_in_range(&mut self, unit: u64) -> bool {
-        crate::combat::cg_query::cgq_is_enemy_within_range(unit)
+        crate::combat::cg_query::enemy_within_range_for(Some(self.owner), unit)
     }
     fn can_convert(&mut self, unit: u64, target: u64) -> bool {
         crate::units::ucp_people::game::conversion(Some(self.owner), unit, target).0

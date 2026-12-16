@@ -199,12 +199,3 @@ pub(crate) fn with_stored_query_for<R>(
 ) -> R {
     with_context_for(owner, (unit, 0), class, |host| body(&mut Stored::new(host)))
 }
-
-/// Give one attack or reachability query its own query context, including on reentry.
-pub(crate) fn with_stored_query<R>(
-    unit: u64,
-    class: u64,
-    body: impl FnOnce(&mut Stored<'_, EeCombatWorldHost<'_>>) -> R,
-) -> R {
-    with_stored_query_for(None, unit, class, body)
-}

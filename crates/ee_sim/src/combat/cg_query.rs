@@ -690,12 +690,6 @@ pub(crate) fn hit_distance_squared_for(
     game::Game::for_owner(owner).hit_distance_squared(unit, target, x, y)
 }
 
-/// `EECombatHitDistanceSquared(unit, target, x, y)`
-#[cfg(not(test))]
-pub fn cgq_hit_distance_squared(unit: u64, target: u64, x: f32, y: f32) -> f32 {
-    hit_distance_squared_for(None, unit, target, (x, y))
-}
-
 #[cfg(not(test))]
 pub(crate) fn is_seen_by_for(
     owner: Option<&dyn crate::world::game_hooks::GameWorld>,
@@ -738,32 +732,14 @@ pub(crate) fn still_reachable_for(
     still_reachable(CaptureScope::default(), &mut game::Game::for_owner(owner), unit, goal)
 }
 
-/// `EECombatIsStillReachable(unit, goal)` with its CBQR record
-#[cfg(not(test))]
-pub fn cgq_still_reachable(unit: u64, goal: u64) -> bool {
-    still_reachable_for(None, unit, goal)
-}
-
 #[cfg(not(test))]
 pub(crate) fn gate_closed_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64, goal: u64) -> bool {
     gate_closed(CaptureScope::default(), &mut game::Game::for_owner(owner), unit, goal)
 }
 
-/// `EECombatIsGateClosed(unit, goal)` with its CBQR record
-#[cfg(not(test))]
-pub fn cgq_gate_closed(unit: u64, goal: u64) -> bool {
-    gate_closed_for(None, unit, goal)
-}
-
 #[cfg(not(test))]
 pub(crate) fn enemy_within_range_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) -> bool {
     is_enemy_within_range(CaptureScope::default(), &mut game::Game::for_owner(owner), unit)
-}
-
-/// `EEIsEnemyWithinRange(unit)` with its CBQR record
-#[cfg(not(test))]
-pub fn cgq_is_enemy_within_range(unit: u64) -> bool {
-    enemy_within_range_for(None, unit)
 }
 
 #[cfg(not(test))]
@@ -776,16 +752,15 @@ pub(crate) fn is_attack_reachable_for(
     is_attack_reachable(&mut game::Game::for_owner(owner), unit, target, x, y)
 }
 
-/// `EEIsAttackReachable(unit, target, outTile)` with its CBXR record (`x`, `y` the tile's longs)
-#[cfg(not(test))]
-pub fn cgq_is_attack_reachable(unit: u64, target: u64, x: &mut i32, y: &mut i32) -> bool {
-    is_attack_reachable_for(None, unit, target, (x, y))
-}
-
 /// `EENearOldScreen`: a candidate of the old target's screen (`range` its `mDistanceSquared`) with its CBFS record
 #[cfg(not(test))]
-pub fn cgq_near_old_screen(candidate: u64, target: u64, range: f32) -> bool {
-    near_old_screen(&mut game::Game::default(), candidate, target, range)
+pub fn cgq_near_old_screen(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    candidate: u64,
+    target: u64,
+    range: f32,
+) -> bool {
+    near_old_screen(&mut game::Game::for_owner(owner), candidate, target, range)
 }
 
 /// `EEIsInWorkReach(unit, target)` with its CBRW record
@@ -820,8 +795,15 @@ pub fn cgq_in_contact_range(unit: u64, target: u64, distance_squared: f32) -> bo
 
 /// `EECombatCaptureIgnored(func, unit, target, result, checkLocation)` (CBXR's fold)
 #[cfg(not(test))]
-pub fn cgq_capture_ignored(func: u32, unit: u64, target: u64, result: i32, check: u32) {
-    capture_ignored(&mut game::Game::default(), func, unit, target, result, check)
+pub fn cgq_capture_ignored(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    func: u32,
+    unit: u64,
+    target: u64,
+    result: i32,
+    check: u32,
+) {
+    capture_ignored(&mut game::Game::for_owner(owner), func, unit, target, result, check)
 }
 
 #[cfg(not(test))]
@@ -843,12 +825,6 @@ pub(crate) fn attack_reachable_from_zero_for(
 ) -> bool {
     let (mut x, mut y): (i32, i32) = (0, 0);
     is_attack_reachable_for(owner, unit, target, (&mut x, &mut y))
-}
-
-/// The query host's `ATTACK_REACHABLE` (`EEIsAttackReachable` from a zero tile, its CBXR record)
-#[cfg(not(test))]
-pub fn cgq_attack_reachable_from_zero(unit: u64, target: u64) -> bool {
-    attack_reachable_from_zero_for(None, unit, target)
 }
 
 #[cfg(not(test))]

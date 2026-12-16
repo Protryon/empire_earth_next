@@ -501,11 +501,6 @@ fn attack_pair(
 /// `EEToHitTable::GetAttackFactor` (0xdbe44). Read the pair, damage row and
 /// player kinds and difficulty together, then consult rules and emit CBAF after release.
 #[cfg(not(test))]
-pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<i32>) -> f32 {
-    attack_factor_for(None, source, target, ammo)
-}
-
-#[cfg(not(test))]
 pub(crate) fn attack_factor_for(
     owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     source: u64,

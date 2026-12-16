@@ -592,7 +592,9 @@ pub mod game {
             self.world_owner().inspect(|w| rec::unit_class_handle_in(w, unit))
         }
         fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
-            crate::combat::cg_context::with_stored_query(unit, 0, |h| crate::combat::leaves::is_attacked_by(h, unit, t))
+            crate::combat::cg_context::with_stored_query_for(self.owner, unit, 0, |h| {
+                crate::combat::leaves::is_attacked_by(h, unit, t)
+            })
         }
         fn foundation(&mut self, t: u64) -> bool {
             self.world_owner().inspect(|w| cu_fwd_view::is_foundation_in(w, t))
@@ -640,23 +642,24 @@ pub mod game {
             uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.world_owner(), ()), unit, goal, t)
         }
         fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32) -> f32 {
-            crate::combat::cg_query::cgq_hit_distance_squared(unit, t, x, y)
+            crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, t, (x, y))
         }
         fn attack_factor(&mut self, unit: u64, t: u64) -> f32 {
-            crate::combat::captured::ee_combat_attack_factor_of(unit, t, None)
+            crate::combat::captured::attack_factor_for(self.owner, unit, t, None)
         }
         fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine) -> bool {
-            crate::units::uu_line::game::ee_units_lf_line_blocked(
-                unit,
-                target,
-                &mut line.blocker,
-                &mut line.x,
-                &mut line.y,
-            ) != 0
+            let (blocked, blocker, x, y) =
+                crate::units::uu_line::game::line_blocked_with_blocker(self.owner, unit, target);
+            if let Some(blocker) = blocker {
+                line.blocker = blocker;
+            }
+            line.x = x;
+            line.y = y;
+            blocked
         }
         fn reachable(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]) -> bool {
             let [tx, ty] = tile;
-            crate::combat::cg_query::cgq_is_attack_reachable(unit, target, tx, ty)
+            crate::combat::cg_query::is_attack_reachable_for(self.owner, unit, target, (tx, ty))
         }
         fn footprint_tile(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]) {
             let (_, x, y) =
@@ -667,14 +670,14 @@ pub mod game {
         fn screen_unit(&mut self, _unit: u64, _screen: u64, candidate: u64) -> bool {
             match self.screen {
                 Some(TargetScreen::NearOld { target, range }) => {
-                    crate::combat::cg_query::cgq_near_old_screen(candidate, target, range)
+                    crate::combat::cg_query::cgq_near_old_screen(self.owner, candidate, target, range)
                 }
                 Some(TargetScreen::Melee { unit, range }) => {
                     // The walk only runs when this session supplied a map.
                     let Some(owner) = &self.recording else { return false };
                     let hp =
                         self.world_owner().inspect(|w| rec::unit_in(w, candidate).map_or(0, |u| u.unit.mHitPoints));
-                    crate::combat::screen::ee_units_melee_screen(owner, unit, candidate, hp, range)
+                    crate::combat::screen::ee_units_melee_screen(self.owner, owner, unit, candidate, hp, range)
                 }
                 None => false,
             }
