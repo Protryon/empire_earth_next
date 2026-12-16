@@ -132,6 +132,26 @@ pub(super) fn capture_gate(world: &crate::World, pair: [u64; 2], result: bool) {
     }
 }
 
+fn enemy_words(source: &crate::world::Unit, result: bool) -> [u32; 7] {
+    [
+        super::cg_query::EE_COMBAT_HR_ENEMY_IN_RANGE,
+        source.rts.mUnitID,
+        0,
+        u32::from(result),
+        source.complex.mTargetSearchTimer as u32,
+        0,
+        0,
+    ]
+}
+
+#[cfg(not(test))]
+pub(super) fn capture_enemy(world: &crate::World, source: &crate::world::Unit, result: bool) {
+    let recording = &world.shared.recording;
+    if recording.active() {
+        recording.fold_combat(super::capture_fold::EE_COMBAT_FOLD_HOST_READS, &bytes(&enemy_words(source, result)));
+    }
+}
+
 pub(super) enum IgnoreChange {
     Remember,
     Check { ignored: bool, check_location: bool },
@@ -385,6 +405,16 @@ pub(crate) mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enemy_capture_keeps_raw_post_search_timer_bits() {
+        let mut source = crate::world::Unit::new(true);
+        source.rts.mUnitID = 42;
+        source.complex.mTargetSearchTimer = 250;
+        assert_eq!(enemy_words(&source, true), [4, 42, 0, 1, 250, 0, 0]);
+        source.complex.mTargetSearchTimer = -1;
+        assert_eq!(enemy_words(&source, false), [4, 42, 0, 0, u32::MAX, 0, 0]);
+    }
 
     #[test]
     fn gate_capture_uses_unit_ids_and_zeroes_a_retired_target() {

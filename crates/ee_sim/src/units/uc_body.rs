@@ -1513,13 +1513,6 @@ pub trait UnitActionHost: UcHost {
         #[cfg(test)]
         panic!("unexpected attack target query for {goal}")
     }
-    fn heal_target(&self, goal: u64) -> u64 {
-        #[cfg(not(test))]
-        return crate::combat::goal_heal::heal_target_for(self.action_owner(), goal);
-        #[cfg(test)]
-        panic!("unexpected heal target query for {goal}")
-    }
-
     fn update_horse_breath(&mut self, unit: u64, state: u32) {
         #[cfg(not(test))]
         {
@@ -1575,13 +1568,13 @@ pub trait UnitActionHost: UcHost {
         #[cfg(test)]
         panic!("unexpected sound parameters for {class} {unit} {sound}");
     }
-    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+    fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_query::heal_in_range_for(self.action_owner(), unit, target)
+            crate::combat::goal_heal::patient_in_range(self.action_owner(), unit, goal)
         }
         #[cfg(test)]
-        panic!("unexpected range query on {unit} for {target}");
+        panic!("unexpected range query on {unit} for goal {goal}");
     }
 }
 
@@ -1594,7 +1587,7 @@ pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     let goal = h.current_goal(unit);
     let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
     h.drop_unit_path(unit);
-    if !healing || !h.can_reach_patient(unit, h.heal_target(goal)) {
+    if !healing || !h.can_reach_patient(unit, goal) {
         return;
     }
     h.play_animation(unit, 3);

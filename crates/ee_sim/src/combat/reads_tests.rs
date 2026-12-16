@@ -58,6 +58,7 @@ struct World {
     projectile: u32,
     collision: f32,
     search_timer: i32,
+    sight_checks: std::cell::RefCell<Vec<u64>>,
     sight: f32,
     scale: f32,
     contact_point: [f32; 3],
@@ -100,10 +101,7 @@ impl FixtureReads for World {
             Field::CanReachUnit => self.can_reach as u32,
             Field::AttackReachable => self.attack_reachable as u32,
             Field::Ignored => self.ignored as u32,
-            Field::SearchTimer => self.search_timer as u32,
             Field::LineOfSight => self.sight.to_bits(),
-            Field::Seen => u.seen as u32,
-            Field::DummyHead => (object == 0 || u.dummy) as u32,
             Field::SpecialAttack => self.special as u32,
             Field::Range => self.range.to_bits(),
             Field::HealRange => self.heal_range.to_bits(),
@@ -138,12 +136,6 @@ impl QueryHost for World {
     }
     fn unit_player(&mut self, object: u64) -> u64 {
         self.unit(object).player
-    }
-    fn previous_on_tile(&mut self, object: u64) -> u64 {
-        self.unit(object).prev
-    }
-    fn next_on_tile(&mut self, object: u64) -> u64 {
-        self.unit(object).next
     }
     fn attack_target(&mut self) -> u64 {
         self.target
@@ -458,6 +450,41 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
 }
 
+impl EnemyWalk for World {
+    fn tile(&self, object: u64) -> SearchTile {
+        let u = self.unit(object);
+        SearchTile {
+            xy: u.tile,
+            player: u.player,
+            hp: u.hp,
+            complex: object,
+            previous: u.prev,
+            next: u.next,
+            timer: self.search_timer,
+        }
+    }
+    fn dummy(&self, object: u64) -> bool {
+        self.unit(object).dummy
+    }
+    fn sight(&self, _: u64) -> f32 {
+        self.sight
+    }
+    fn hostile(&self, player: u64, other: u64) -> bool {
+        let id = self.players[&other].0;
+        id != 0 && self.players[&player].1[id as usize] != 0
+    }
+    fn targetable_by(&self, _: u64, candidate: u64) -> bool {
+        self.unit(candidate).targetable
+    }
+    fn visible(&self, _: u64, seen: u64) -> bool {
+        self.sight_checks.borrow_mut().push(seen);
+        self.unit(seen).seen
+    }
+    fn footprint(&self, _: u64, candidate: u64) -> (i32, i32) {
+        self.unit(candidate).footprint
+    }
+}
+
 fn chain_world() -> World {
     let mut w = World { sight: 3.0, ..Default::default() };
     players(&mut w);
@@ -480,27 +507,41 @@ fn chain_world() -> World {
 }
 
 #[test]
+fn visibility_checks_alternate_and_keep_the_first_unit_on_each_side() {
+    let mut w = chain_world();
+    w.units.get_mut(&11).unwrap().seen = false;
+    w.units.get_mut(&12).unwrap().seen = false;
+    assert!(!enemy_in_range(&w, SHOT));
+    assert_eq!(*w.sight_checks.borrow(), [11, 12, 12]);
+    w.sight_checks.borrow_mut().clear();
+    w.units.get_mut(&11).unwrap().hp = 1;
+    w.units.get_mut(&12).unwrap().hp = 1;
+    assert!(!enemy_in_range(&w, SHOT));
+    assert_eq!(*w.sight_checks.borrow(), [12]);
+}
+
+#[test]
 fn an_enemy_in_sight_along_the_chain() {
     let mut w = chain_world();
-    assert!(enemy_in_range(&mut w, SHOT));
+    assert!(enemy_in_range(&w, SHOT));
     w.search_timer = 1;
-    assert!(!enemy_in_range(&mut w, SHOT), "the search timer runs");
+    assert!(!enemy_in_range(&w, SHOT), "the search timer runs");
     w.search_timer = 0;
     // the near ones are allies: 13 is 4 tiles out (16 > 9)
     w.units.get_mut(&11).unwrap().player = P1;
     w.units.get_mut(&12).unwrap().player = P1;
-    assert!(!enemy_in_range(&mut w, SHOT));
+    assert!(!enemy_in_range(&w, SHOT));
     w.units.get_mut(&13).unwrap().footprint = (13, 0);
-    assert!(enemy_in_range(&mut w, SHOT), "the footprint's nearest tile");
+    assert!(enemy_in_range(&w, SHOT), "the footprint's nearest tile");
     // the seen test is the first unit's on each side (the original's)
     w.units.get_mut(&12).unwrap().seen = false;
-    assert!(!enemy_in_range(&mut w, SHOT));
+    assert!(!enemy_in_range(&w, SHOT));
     // nature (player 0) and a unit at 1 hit point are no enemies
     let mut w = chain_world();
     w.units.get_mut(&11).unwrap().hp = 1;
     w.players.insert(P2, (0, [0, 1, 0, 0]));
     w.players.get_mut(&P1).unwrap().1[0] = 1;
-    assert!(!enemy_in_range(&mut w, SHOT));
+    assert!(!enemy_in_range(&w, SHOT));
 }
 
 fn facing(point: [f32; 2]) -> EeCombatFacingIn {
@@ -599,12 +640,6 @@ impl QueryHost for Plain {
     fn unit_player(&mut self, _object: u64) -> u64 {
         0x77
     }
-    fn previous_on_tile(&mut self, _object: u64) -> u64 {
-        0x77
-    }
-    fn next_on_tile(&mut self, _object: u64) -> u64 {
-        0x77
-    }
     fn attack_target(&mut self) -> u64 {
         0x77
     }
@@ -651,7 +686,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(h.tile_x(61) as u32, 9, "the store's");
         assert_eq!(h.hit_points(61) as u32, (-3i32) as u32);
         assert_eq!(h.position(61).x, 7.5);
-        assert_eq!(h.search_timer(61) as u32, 250);
+        assert_eq!(store::unit_of_in(&world, 61).unwrap().target_search_timer, 250);
         assert_eq!(h.unit_id(61), 900_061);
         assert_eq!(h.class_flags(61), EE_COMBAT_CLASS_WALL | EE_COMBAT_CLASS_MELEE);
         assert_eq!(h.goal_kind(61), u32::MAX);
@@ -762,24 +797,22 @@ fn the_stats_reads_come_from_the_stats_table() {
 }
 
 #[test]
-fn the_heal_range_test_takes_the_class_range_and_the_stored_positions() {
+fn healing_uses_current_class_range_and_three_dimensional_positions() {
     let mut world = crate::World::new();
-    let at = |object, x: f32, y: f32| EeCombatStoredUnit {
-        object,
-        object_kind: EE_COMBAT_STORED_COMPLEX_UNIT,
-        location: [x.to_bits(), y.to_bits(), 0],
-        ..Default::default()
-    };
-    world.combat_records.put_unit(at(91, 0.0, 0.0));
-    world.combat_records.put_unit(at(92, 3.0, 4.0));
-    // the Plain host's heal range: 1 (its default answer): 5 * 5 is outside
-    let mut host = Plain { asked: Vec::new() };
-    assert!(!heal_in_range(&mut Stored::with_world(&mut host, &world), 91, 92));
-    assert_eq!(host.asked, vec![Field::HealRange], "the range is the host's, the positions the store's");
-    // within_range's own rule over the same distance
-    let d = Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 }.distance_to_squared(Ge3DPoint { x: 3.0, y: 4.0, z: 0.0 });
-    assert_eq!(crate::combat::within_range(d, 5.0), 1);
-    assert_eq!(crate::combat::within_range(d, 1.0), 0);
+    let class = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let [(_, healer), (_, target)] = [0., 4.].map(|z| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(class);
+        unit.physical_model.location.m[0][3] = if z == 0. { 0. } else { 3. };
+        unit.physical_model.location.m[2][3] = z;
+        world.units_mut().insert(unit, false)
+    });
+    world.class_mut(class).unwrap().fields.mHealRange = 5.;
+    assert!(heal_in_range(&world, healer, target));
+    world.class_mut(class).unwrap().fields.mHealRange = 3.;
+    assert!(!heal_in_range(&world, healer, target));
 }
 
 #[test]
