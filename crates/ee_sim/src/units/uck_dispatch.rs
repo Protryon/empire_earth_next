@@ -203,6 +203,54 @@ fn sound_kind(k: u64) -> SoundKind {
     }
 }
 
+fn class_kinds(world: &crate::World, class: u64) -> u64 {
+    world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory))
+}
+
+/// A missing table entry aborts tile placement, whereas matrix placement
+/// falls back to the base class. An explicit handle always passes through.
+fn creation_at(
+    world: &crate::World,
+    source: super::rec::ClassRef,
+    tile: Option<[i32; 2]>,
+) -> Option<(u64, Creation, f32)> {
+    use super::rec::{ClassRef, MapSource};
+    let (handle, kind) = match source {
+        ClassRef::Handle(h) => (h, creation(class_kinds(world, h))),
+        ClassRef::Slot(_) => match source.resolve(world) {
+            Some(class) => creation_for_class(class),
+            None if tile.is_none() => (0, Creation::Base),
+            None => return None,
+        },
+    };
+    let z = match (&kind, tile) {
+        (Creation::Submerged, Some([x, y])) => {
+            MapSource::Published.select(world).map_or(0., |map| map.terrain.z(x as u32, y as u32))
+        }
+        _ => 0.,
+    };
+    Some((handle, kind, z))
+}
+
+/// Only fortress cargo leaves its owner's population total while aboard.
+fn adjust_population(world: &mut crate::World, unit: u64, cargo: u64, add: bool) -> Option<()> {
+    use super::rec;
+    let fortress = rec::unit_in(world, unit)?;
+    let category = world.class(fortress.unit.mUnitClass?)?.fields.mCategory;
+    if class_kinds_of(category) & EE_CLASS_KIND_FORTRESS == 0 {
+        return None;
+    }
+    let carried = rec::unit_in(world, cargo)?;
+    let cost = world.class(carried.unit.mUnitClass?)?.fields.mWeight;
+    let player = world.player_mut(fortress.rts.mPlayer?)?;
+    if add {
+        player.saved.mPopulationCount += cost;
+    } else {
+        player.saved.mPopulationCount -= cost;
+    }
+    Some(())
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -210,20 +258,12 @@ pub mod game {
     use std::os::raw::c_void;
 
     pub(crate) fn kinds_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> u64 {
-        owner.inspect(|world| {
-            crate::units::rec::ClassRef::Handle(class)
-                .resolve(world)
-                .map_or(0, |c| crate::units::kinds::class_kinds_of(c.fields.mCategory))
-        })
+        owner.inspect(|world| class_kinds(world, class))
     }
 
     pub(crate) fn tile_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
         use crate::units::{uc_body::game::Game, ucg_ground, ucg_sea, ucx_transports, uu_ffi};
-        let kinds = owner.inspect(|world| {
-            crate::units::rec::ClassRef::Handle(class)
-                .resolve(world)
-                .map_or(0, |c| crate::units::kinds::class_kinds_of(c.fields.mCategory))
-        });
+        let kinds = kinds_in(owner, class);
         let h = &mut Game::for_owner(owner);
         match tile_placement(kinds, add) {
             TilePlacement::Footprint => uu_ffi::footprint_link_in(owner, unit, add),
@@ -254,10 +294,10 @@ pub mod game {
     }
     pub(crate) fn call_paratroop_plane(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
         use crate::units::{ucg_ground, unit_queries::UnitQueries};
-        if kinds_in(owner, class) & crate::units::kinds::EE_CLASS_KIND_LAND == 0 {
-            return;
-        }
         let Some(start) = (UnitQueries { unit, class }).inspect_link_for(owner, |world, u| {
+            if class_kinds(world, class) & EE_CLASS_KIND_LAND == 0 {
+                return None;
+            }
             let rts = &u?.rts;
             Some(ucg_ground::approach_tile([rts.mTileX, rts.mTileY], |i, j| {
                 world.map().is_some_and(|m| m.tile(i64::from(i), i64::from(j)).is_some())
@@ -268,41 +308,28 @@ pub mod game {
         ucg_ground::call_paratroop_plane(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, start);
     }
     pub(crate) fn cargo_population(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, cargo: u64, add: bool) {
-        use crate::units::{kinds::*, rec, unit_queries::UnitQueries};
-        // Only fortress cargo leaves the player's population total while aboard.
-        let Some((player, cost)) = (UnitQueries { unit, class: 0 }).inspect_link_for(owner, |world, u| {
-            let unit = u?;
-            let category = world.class(unit.unit.mUnitClass?)?.fields.mCategory;
-            if class_kinds_of(category) & EE_CLASS_KIND_FORTRESS == 0 {
-                return None;
-            }
-            let carried = rec::unit_in(world, cargo)?;
-            let cost = world.class(carried.unit.mUnitClass?)?.fields.mWeight;
-            Some((rec::player_handle_in(world, unit.rts.mPlayer), cost))
-        }) else {
-            return;
-        };
-        owner.update(|w| {
-            crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
-                if add {
-                    p.saved.mPopulationCount += cost;
-                } else {
-                    p.saved.mPopulationCount -= cost;
-                }
-            })
-        });
+        owner.update(|world| adjust_population(world, unit, cargo, add));
     }
 
     pub(crate) fn part_left_out(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
-        if kinds_in(owner, class) & crate::units::kinds::EE_CLASS_KIND_GATE == 0
-            || crate::combat::cg_context::side_part_for(owner, unit) == Some(true)
-        {
-            return false;
-        }
-        let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::for_owner(owner), unit);
+        use crate::world::UnitView;
         const ACTION_CLOSED: u32 = 15001;
-        owner.inspect(|w| {
-            crate::world::UnitView::from_world_handle(w, first).is_none_or(|u| u.command_type() != ACTION_CLOSED)
+        owner.inspect(|world| {
+            if class_kinds(world, class) & EE_CLASS_KIND_GATE == 0 {
+                return false;
+            }
+            let mut piece = UnitView::from_world_handle(world, unit);
+            if piece.as_ref().and_then(|u| crate::combat::cg_context::side_part_in(world, u)) == Some(true) {
+                return false;
+            }
+            while let Some(part) = piece {
+                let previous = part.previous_part_handle();
+                if previous == 0 {
+                    return part.command_type() != ACTION_CLOSED;
+                }
+                piece = UnitView::from_world_handle(world, previous);
+            }
+            true
         })
     }
 
@@ -322,10 +349,7 @@ pub mod game {
     ) {
         let (resource, maximum) = host.records.owner.inspect(|world| {
             let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
-            let resource = target.world.unit_classes().by_handle(class).is_some_and(|c| {
-                crate::units::kinds::class_kinds_of(c.fields.mCategory) & crate::units::kinds::EE_CLASS_KIND_RESOURCE
-                    != 0
-            });
+            let resource = class_kinds(world, class) & EE_CLASS_KIND_RESOURCE != 0;
             (resource, target.stats().map(|stats| stats.mMaxHitPoints))
         });
         if resource {
@@ -342,9 +366,7 @@ pub mod game {
         use crate::units::{
             uc_create, uca_air, ucb_gate, ucb_gate::game::OwnedGate, ucb_release, ucg_ground, ucs_shots, ucx_transports,
         };
-        let flags = host.records.owner.inspect(|world| {
-            world.unit_classes().by_handle(class).map_or(0, |c| crate::units::kinds::class_kinds_of(c.fields.mCategory))
-        });
+        let flags = kinds_in(host.records.owner, class);
         match initializer(flags) {
             Initializer::AirAnimal => uca_air::air_animal_created(host, class, unit),
             Initializer::Fortress => ucx_transports::fortress_created(host, class, unit),
@@ -381,56 +403,35 @@ pub mod game {
         use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
         use ee_base::math::types::GeTransformation;
 
-        let (class, kind) = match class {
-            crate::units::rec::ClassRef::Handle(h) => (h, creation(kinds_in(owner, h))),
-            crate::units::rec::ClassRef::Slot(_) => {
-                let resolved = owner.inspect(|world| class.resolve(world).map(creation_for_class));
-                match site {
-                    Site::Tile(_) => resolved?,
-                    Site::Matrix(_) => resolved.unwrap_or((0, Creation::Base)),
-                }
-            }
+        let tile = match site {
+            Site::Tile(xy) => Some(xy),
+            Site::Matrix(_) => None,
         };
+        let (class, kind, z) = owner.inspect(|world| creation_at(world, class, tile))?;
         let h = &mut Game::for_owner(owner);
         let foundation = found != 0;
         let unit = match site {
-            Site::Tile([x, y]) => {
-                match kind {
-                    Creation::Mining => ucb_release::mining_create_unit(
-                        h,
-                        class,
-                        i64::from(x),
-                        i64::from(y),
-                        player,
-                        foundation,
-                        creator,
-                    ),
-                    Creation::Naval => ucg_sea::naval_citizen_create_unit(h, class, x, y, player, foundation, creator),
-                    Creation::Space => {
-                        let mut t = ee_base::math::types::GeTransformation::IDENTITY;
-                        t.m[0][3] = x as f32;
-                        t.m[1][3] = y as f32;
-                        ucb_release::space_create_unit(h, class, &mut t, player, foundation, creator)
-                    }
-                    Creation::Building => {
-                        ucb_release::create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
-                    }
-                    Creation::Submerged => {
-                        // Use the published terrain even during map generation.
-                        let z = owner
-                            .inspect(|w| {
-                                crate::units::rec::MapSource::Published
-                                    .select(w)
-                                    .map(|map| map.terrain.z(x as u32, y as u32))
-                            })
-                            .unwrap_or(0.);
-                        ucg_sea::submerged_create_unit(h, class, [x as f32, y as f32, z], player, foundation, creator)
-                    }
-                    Creation::Base => {
-                        uc_create::base_create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
-                    }
+            Site::Tile([x, y]) => match kind {
+                Creation::Mining => {
+                    ucb_release::mining_create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
                 }
-            }
+                Creation::Naval => ucg_sea::naval_citizen_create_unit(h, class, x, y, player, foundation, creator),
+                Creation::Space => {
+                    let mut t = ee_base::math::types::GeTransformation::IDENTITY;
+                    t.m[0][3] = x as f32;
+                    t.m[1][3] = y as f32;
+                    ucb_release::space_create_unit(h, class, &mut t, player, foundation, creator)
+                }
+                Creation::Building => {
+                    ucb_release::create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
+                }
+                Creation::Submerged => {
+                    ucg_sea::submerged_create_unit(h, class, [x as f32, y as f32, z], player, foundation, creator)
+                }
+                Creation::Base => {
+                    uc_create::base_create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
+                }
+            },
             Site::Matrix(m) => match kind {
                 Creation::Mining => ucb_release::mining_create_unit_at(h, class, m, player, foundation, creator),
                 Creation::Naval => ucg_sea::naval_priest_create_unit_at(h, class, &m, player, foundation, creator),

@@ -9,7 +9,7 @@ use std::ffi::c_void;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, AirHost, ConditionHost, FlightHost};
-use crate::units::cls_building::{self as bld, BuildingHost};
+use crate::units::cls_building::BuildingHost;
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::SearchHost;
@@ -405,30 +405,38 @@ impl FlightHost for ClsGame<'_> {
     }
 }
 
-impl BuildingHost for ClsGame<'_> {
+/// Gate search is read-only, including the region scan and hostility tests.
+impl BuildingHost for super::uu_cases::View<'_> {
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
-        self.queries.unit(obj)
+        use super::uu::PlacementReader;
+        self.placed(obj, None).0
     }
     fn gate_unit(&mut self, obj: u64) -> (EeUnitsUuUnit, bool) {
-        self.queries.inspect_unit(obj, Some(crate::units::uu::Overlap::Set(crate::units::cls_building::GATE_SET)))
+        use super::uu::PlacementReader;
+        self.placed(obj, Some(crate::units::uu::Overlap::Set(crate::units::cls_building::GATE_SET)))
     }
     fn position(&mut self, unit: u64) -> [f32; 3] {
-        self.queries.position(unit)
+        super::unit_geom::position_of_in(self.0, unit)
     }
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64> {
-        // EEGetUnitsNear (ee_units_uu_units_near's units)
-        crate::units::uu_ffi::units_near_in(self.owner, point, radius)
+        use super::uu_ffi::{collect_matching, RegionFilter};
+        let mut units = Vec::new();
+        collect_matching(
+            self.0,
+            super::uu_reads::near_rect(point, radius),
+            RegionFilter::Near(point, radius),
+            &mut units,
+        );
+        units
     }
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
-        self.queries.enemy(player, other_id)
+        use super::uu::PlacementReader;
+        self.hostile(player, other_id)
     }
     fn gate_pieces(&mut self, unit: u64) -> [u64; 3] {
         use super::uu::PlacementReader;
-        self.owner.inspect(|world| {
-            let mut view = super::uu_cases::View(world);
-            let next = view.linked_part(unit, true);
-            [unit, next, view.linked_part(next, true)]
-        })
+        let next = self.linked_part(unit, true);
+        [unit, next, self.linked_part(next, true)]
     }
 }
 
@@ -631,36 +639,6 @@ pub fn ee_units_cls_take_off_from_runway(
     let mut h = ClsGame::new(owner);
     let fields = class_fields(owner, class);
     air::take_off_from_runway(&mut h, class, &fields, unit, dx, dy);
-}
-
-/// `EEGetFacingQuarter`.
-pub fn ee_units_cls_facing_quarter(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> i32 {
-    owner.inspect(|world| bld::facing_quarter(world, x, y))
-}
-
-/// A navy yard's facing at a tile (`GetNavyYardFacing`).
-pub fn ee_units_cls_navy_yard_facing(owner: &dyn crate::world::game_hooks::GameWorld, x: u32, y: u32) -> i32 {
-    owner.inspect(|world| bld::navy_yard_facing(world, x, y))
-}
-
-/// `EEGetDockFacing`.
-pub fn ee_units_cls_dock_facing(owner: &dyn crate::world::game_hooks::GameWorld, x: u32, y: u32) -> i32 {
-    owner.inspect(|world| bld::dock_facing(world, x, y))
-}
-
-/// `EEAreTilesLevel`.
-pub fn tiles_level(owner: &dyn crate::world::game_hooks::GameWorld, tiles: &[Tile]) -> bool {
-    owner.inspect(|world| bld::tiles_level(world, tiles))
-}
-
-/// The gate's `AreEnemiesNear` (`passers` false) or `IsPasserNear`.
-pub fn ee_units_cls_gate_near(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, passers: bool) -> bool {
-    let mut h = ClsGame::new(owner);
-    if passers {
-        bld::passer_near(&mut h, unit)
-    } else {
-        bld::enemies_near(&mut h, unit)
-    }
 }
 
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, MapCheck, Member, WaypointCheck};
