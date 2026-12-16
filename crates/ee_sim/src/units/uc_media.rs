@@ -38,31 +38,39 @@ pub(super) enum ClassSource {
     Slot(usize),
 }
 
-impl super::player::PlayerQuery for ClassSource {
-    type Output = Option<(std::sync::Arc<crate::world::game_hooks::SharedWorld>, EeUnitsUnitClassLinks)>;
-    fn read(self, world: &crate::World, _: u64) -> Self::Output {
+impl ClassSource {
+    pub(super) fn snapshot(self, world: &crate::World) -> Option<ClassMediaWork> {
+        let load = matches!(self, Self::Handle(_));
         let classes = world.unit_classes();
         let class = match self {
             Self::Handle(class) => classes.by_handle(class)?,
             Self::Slot(index) => classes.get(crate::ids::ClassId::new(u16::try_from(index).ok()?))?,
         };
-        Some((world.shared.clone(), class.links))
+        Some(ClassMediaWork { shared: world.shared.clone(), links: class.links, load })
     }
 }
 
+/// One editor media operation, detached from the player and class tables.
+pub struct ClassMediaWork {
+    pub(super) shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub(super) links: EeUnitsUnitClassLinks,
+    pub(super) load: bool,
+}
+
 #[cfg(not(test))]
-pub(super) fn class_media(owner: &dyn crate::world::game_hooks::GameWorld, source: ClassSource, load: bool) {
-    use super::player::PlayerQuery;
-    let Some((shared, links)) = owner.inspect(|w| source.read(w, 0)) else { return };
-    assets(&links, load, |asset, load| {
-        match asset {
-            Asset::Sound(sound) => shared.sounds.load_media(owner, sound.raw(), load),
-            Asset::Model(model) => shared.object_media(owner, model.raw(), load),
-            Asset::Button(button) => {
-                button.load_media(&shared.data(), load);
-            }
-        };
-    })
+impl ClassMediaWork {
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let Self { shared, links, load } = self;
+        assets(&links, load, |asset, load| {
+            match asset {
+                Asset::Sound(sound) => shared.sounds.load_media(owner, sound.raw(), load),
+                Asset::Model(model) => shared.object_media(owner, model.raw(), load),
+                Asset::Button(button) => {
+                    button.load_media(&shared.data(), load);
+                }
+            };
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

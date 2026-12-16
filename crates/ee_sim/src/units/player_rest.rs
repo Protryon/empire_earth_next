@@ -72,21 +72,14 @@ pub trait FootprintHost {
 
 /// Player lists and their linked town, route and unit records.
 pub trait ListHost {
-    fn unload_media(&mut self, index: usize);
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
-    /// the player's list `list`: length, entry, push, cleared
+    /// the player's list `list`: length and entry
     fn list_len(&mut self, p: u64, list: PlayerList) -> usize {
         self.list_op(p, list, ListOp::Len) as usize
     }
     fn list_at(&mut self, p: u64, list: PlayerList, i: usize) -> u64 {
         self.list_op(p, list, ListOp::At(i))
-    }
-    fn list_add(&mut self, p: u64, list: PlayerList, v: u64) {
-        self.list_op(p, list, ListOp::Add(v));
-    }
-    fn list_clear(&mut self, p: u64, list: PlayerList) {
-        self.list_op(p, list, ListOp::Clear(false));
     }
     fn pg_dereference(&mut self, g: u64);
 }
@@ -137,8 +130,6 @@ impl DefeatGuard {
 }
 
 pub trait RestHost {
-    fn loaded_media(&mut self, player: u64, previous: Option<LoadedClass>) -> Option<LoadedClass>;
-    fn load_media(&mut self, media: LoadedClass);
     fn kill_herd_unit(&mut self, unit: u64, killed: bool);
 }
 
@@ -267,24 +258,57 @@ pub fn finish_units_load<H: UnitLoader + ?Sized>(h: &mut H, p: u64, major: i32, 
     }
 }
 
-/// `LoadAllClassMedia`: each class with media loads its class media and is recorded for the unload.
-pub fn load_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
-    let mut previous = None;
-    while let Some(media) = h.loaded_media(p, previous) {
-        h.load_media(media);
-        previous = Some(media);
-    }
+/// Editor media is applied outside the world borrow. Resolve the next class
+/// from the live table after each operation, even during unload.
+pub struct EditorClassMedia {
+    player: u64,
+    cursor: MediaCursor,
 }
 
-/// `UnloadAllClassMedia`: the recorded classes' class media unloaded, the record emptied.
-pub fn unload_all_class_media<H: ListHost + ?Sized>(h: &mut H, p: u64) {
-    let mut i = 0;
-    while i < h.list_len(p, PlayerList::SoundClasses) {
-        let unit_type = h.list_at(p, PlayerList::SoundClasses, i);
-        h.unload_media(unit_type as usize);
-        i += 1;
+enum MediaCursor {
+    Load(Option<LoadedClass>),
+    Unload(usize),
+    Done,
+}
+
+impl EditorClassMedia {
+    pub fn load(player: u64) -> Self {
+        Self { player, cursor: MediaCursor::Load(None) }
     }
-    h.list_clear(p, PlayerList::SoundClasses);
+    pub fn unload(player: u64) -> Self {
+        Self { player, cursor: MediaCursor::Unload(0) }
+    }
+
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<super::uc_media::ClassMediaWork> {
+        use super::uc_media::ClassSource;
+        loop {
+            let source = match std::mem::replace(&mut self.cursor, MediaCursor::Done) {
+                MediaCursor::Load(previous) => {
+                    // Record the last load's unit type only after its callback.
+                    let next = super::player_upgrades::next_loaded_media(world, self.player, previous)?;
+                    self.cursor = MediaCursor::Load(Some(next));
+                    ClassSource::Handle(next.class)
+                }
+                MediaCursor::Unload(index) => {
+                    let lists = world
+                        .player_by_handle_mut(self.player)
+                        .and_then(|p| p.lists.as_deref_mut())
+                        .expect("live player for mLists");
+                    let slots = &mut lists[PlayerList::SoundClasses];
+                    let Some(&slot) = slots.get(index) else {
+                        slots.clear();
+                        return None;
+                    };
+                    self.cursor = MediaCursor::Unload(index + 1);
+                    ClassSource::Slot(slot as usize)
+                }
+                MediaCursor::Done => return None,
+            };
+            if let Some(work) = source.snapshot(world) {
+                return Some(work);
+            }
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1186,9 +1210,6 @@ pub mod game {
 
     pub struct Lists<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl ListHost for Lists<'_> {
-        fn unload_media(&mut self, index: usize) {
-            crate::units::uc_media::class_media(self.0, crate::units::uc_media::ClassSource::Slot(index), false);
-        }
         fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op_in(self.0, p, list, op)
         }
@@ -1245,12 +1266,6 @@ pub mod game {
     }
 
     impl RestHost for Game<'_> {
-        fn loaded_media(&mut self, player: u64, previous: Option<LoadedClass>) -> Option<LoadedClass> {
-            self.0.update(|w| crate::units::player_upgrades::next_loaded_media(w, player, previous))
-        }
-        fn load_media(&mut self, media: LoadedClass) {
-            crate::units::uc_media::class_media(self.0, crate::units::uc_media::ClassSource::Handle(media.class), true);
-        }
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;
             vc::game::kill_for(self.0, unit, killed, false, false);
