@@ -217,7 +217,7 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     let inner = StormRect::at(start).grown(4, size);
     let outer = inner.grown(4, size);
     let steps = env.random.generate_int(0x2d, 0x87);
-    let shaper = new_storm_shaper(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
+    let shaper = new_storm_shaper(world, inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
     let bounds = StormRect::at(start).grown(30, size);
     let map = super::records::g_rts().mMap as usize as u64;
     let window = ee_sim::astar::pm_entry::EePathWindow {
@@ -227,7 +227,7 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
         right: bounds.right,
     };
     let (_tiles, seen) = ee_sim::astar::pm_entry::find_path_visited(
-        crate::sim_world::cell(),
+        world,
         0,
         map,
         (start[0], start[1]),
@@ -257,7 +257,7 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     effect_bounds(s);
     effect_record(s).storm.sustained = true;
     drop(shaper);
-    storm_request_route(s);
+    storm_request_route(world, s);
     fields(s).mState = 2;
 }
 
@@ -266,27 +266,24 @@ fn storm_is_over(s: P) -> bool {
     *effect(s) == 0 || fields(s).mState == 6
 }
 
-fn cancel_request(s: P) {
+fn cancel_request(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
     let r = *request(s);
     if r != 0 {
-        ee_sim::astar::pm::call(
-            crate::sim_world::cell(),
-            ee_sim::astar::pm::PathCall::CancelAutoPathRequest { request: r as u64 },
-        );
+        ee_sim::astar::pm::call(world, ee_sim::astar::pm::PathCall::CancelAutoPathRequest { request: r as u64 });
         dereference(r as u64);
         *request(s) = 0;
     }
 }
 
 /// `RequestRoute`: the old request cancelled, a route requested with the kind's planner.
-fn storm_request_route(s: P) {
-    cancel_request(s);
-    let planner = new_storm_planner(is_rain(fields(s).mType));
+fn storm_request_route(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
+    cancel_request(world, s);
+    let planner = new_storm_planner(world, is_rain(fields(s).mType));
     let flags = ee_sim::astar::request::EePathAsgFlags { player: 0, flags: [true; 17] };
     let from = sm(s).start;
     let to = sm(s).goal;
     *request(s) = ee_sim::astar::pm::call(
-        crate::sim_world::cell(),
+        world,
         ee_sim::astar::pm::PathCall::RequestPath {
             player: 0,
             from: (from[0], from[1]),
@@ -317,7 +314,7 @@ fn take_path(s: P) {
 
 /// `Release`: the route request cancelled, the effect ended and released.
 fn storm_release(s: P) {
-    cancel_request(s);
+    cancel_request(crate::sim_world::cell(), s);
     if *effect(s) == 0 {
         return;
     }
@@ -439,7 +436,7 @@ impl StormHost for Host<'_> {
         take_path(self.0);
     }
     fn request_route(&mut self) {
-        storm_request_route(self.0);
+        storm_request_route(crate::sim_world::cell(), self.0);
     }
     fn path_len(&mut self) -> usize {
         sm(self.0).path.len()
