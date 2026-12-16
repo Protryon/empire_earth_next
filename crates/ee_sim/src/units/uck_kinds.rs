@@ -368,8 +368,8 @@ pub mod game {
             .and_then(|(kind, link)| link.is_none_or(|fx| fx.detailed()).then_some(kind));
         match effect {
             Some(Effect::Projectile) => ucs_shots::projectile_effects(&mut Game::for_owner(owner), class, unit),
-            Some(Effect::Trail) => crate::units::uc_anim::update_trail(&mut Game::default(), class, unit),
-            Some(_) => crate::units::uc_anim::update_ripples(&mut Game::default(), class, unit),
+            Some(Effect::Trail) => crate::units::uc_anim::update_trail(&mut Game::for_owner(owner), class, unit),
+            Some(_) => crate::units::uc_anim::update_ripples(&mut Game::for_owner(owner), class, unit),
             None => {}
         }
     }
@@ -406,19 +406,22 @@ pub mod game {
         });
         match arrival {
             Arrival::Decided(result) => result,
-            Arrival::OffshoreBuilding => {
-                crate::units::ucb_gate::space_arrived(&mut crate::units::ucb_gate::game::GameG, class, unit, value)
-            }
+            Arrival::OffshoreBuilding => crate::units::ucb_gate::space_arrived(
+                &mut crate::units::ucb_gate::game::OwnedGate(owner),
+                class,
+                unit,
+                value,
+            ),
             Arrival::Transport => cls_host::ee_units_tr_naval_has_arrived(owner, unit, value),
-            Arrival::Naval => crate::units::ucg_ground::naval_arrived(&mut Game::default(), class, unit, value),
+            Arrival::Naval => crate::units::ucg_ground::naval_arrived(&mut Game::for_owner(owner), class, unit, value),
             Arrival::Submerged => {
-                crate::units::ucg_sea::submerged_has_arrived(&mut Game::default(), class, unit, value)
+                crate::units::ucg_sea::submerged_has_arrived(&mut Game::for_owner(owner), class, unit, value)
             }
         }
     }
     pub(crate) fn has_room(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
-        room_for(kinds(class), || {
-            ucx_transports::fortress_has_room(&mut Game::default(), unit, cargo, |_, u| {
+        room_for(crate::units::uck_dispatch::game::kinds_in(owner, class), || {
+            ucx_transports::fortress_has_room(&mut Game::for_owner(owner), unit, cargo, |_, u| {
                 crate::units::player_econ::unit_population_limit(owner, u)
             })
         })

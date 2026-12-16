@@ -499,7 +499,7 @@ mod imp {
     use ee_sim::units::goals::ee_units_unit_set_goal;
     use ee_sim::units::group_host::ee_units_group_tell;
 
-    use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
+    use ee_sim::units::ucn_noted::ee_units_ucn_height_at_in;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::advance_waypoint;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
@@ -1272,7 +1272,11 @@ mod imp {
     /// `UcActionChanged`.
     #[allow(unused_variables)]
     pub(crate) fn uc_action_changed(p: P, a: &[i64], _: &[f32]) -> i64 {
-        ee_sim::units::uck_kinds::game::action_changed(p as u64, a.first().copied().unwrap_or(0) as usize as u64);
+        ee_sim::units::uck_kinds::game::action_changed_in(
+            crate::sim_world::cell(),
+            p as u64,
+            a.first().copied().unwrap_or(0) as usize as u64,
+        );
         0
     }
 
@@ -1756,7 +1760,7 @@ mod imp {
         {
             {
                 let t = *at::<Ge3DPoint>(a[1]);
-                f64::from(ee_units_ucn_height_at(p as u64, a[0] as u64, t.x, t.y, t.z))
+                f64::from(ee_units_ucn_height_at_in(crate::sim_world::cell(), p as u64, a[0] as u64, t.x, t.y, t.z))
             }
         }
     }

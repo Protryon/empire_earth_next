@@ -186,12 +186,7 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::rec;
-    use crate::units::uc_body::game::Game;
     use crate::world::UnitView;
-
-    fn with_owner<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld).inspect(f)
-    }
 
     pub(crate) fn tile_status_in(w: &crate::World, unit: u64) -> ([i32; 2], bool) {
         UnitView::from_world_handle(w, unit)
@@ -241,14 +236,8 @@ pub(crate) mod game {
     }
     impl ParatroopHost for crate::units::uc_body::game::SessionGame<'_> {
         fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64 {
-            let unit = crate::units::uck_dispatch::game::create_unit_at(
-                Some(self.records.owner),
-                class,
-                creator,
-                Some(t.m),
-                0,
-                0,
-            );
+            let unit =
+                crate::units::uck_dispatch::game::create_unit_at(self.records.owner, class, creator, Some(t.m), 0, 0);
             self.records.owner.inspect(|w| rec::complex_handle_in(w, unit as u64))
         }
         fn carrier_aircraft(&mut self, caller: u64, plane: u64) {
@@ -264,19 +253,25 @@ pub(crate) mod game {
             crate::units::uc_host_fwd::new_unload(plane, tile)
         }
     }
-    impl UcgRust for Game {
+    impl UcgRust for crate::units::uc_body::game::SessionGame<'_> {
         fn initialize_health(&mut self, unit: u64) {
-            if let Some(max) = with_owner(|w| UnitView::from_world_handle(w, unit)?.stats().map(|s| s.max_hit_points()))
+            if let Some(max) = self
+                .records
+                .owner
+                .inspect(|w| UnitView::from_world_handle(w, unit)?.stats().map(|s| s.max_hit_points()))
             {
-                crate::units::eu_body::game::set_hit_points(unit, max);
+                crate::units::eu_body::game::set_hit_points_in(self.records.owner, unit, max);
             }
         }
         fn hull(&self, unit: u64) -> Hull {
-            with_owner(|w| hull_in(w, unit))
+            self.records.owner.inspect(|w| hull_in(w, unit))
         }
         fn waypoints(&self, unit: u64) -> (usize, [f32; 3]) {
-            crate::units::waypoints::with_list(unit, |l| (l.len(), l.path_start().map(|(p, _)| p).unwrap_or_default()))
-                .unwrap_or_default()
+            rec::with_unit_in(self.records.owner, unit, |u| {
+                u.waypoints.as_deref().map(|l| (l.len(), l.path_start().map(|(p, _)| p).unwrap_or_default()))
+            })
+            .flatten()
+            .unwrap_or_default()
         }
     }
 }

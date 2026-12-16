@@ -161,10 +161,22 @@ pub fn ee_units_ucn_unload_tiles(
     done(n);
 }
 
-/// `GetHeightAt` (note 11).
-pub fn ee_units_ucn_height_at(class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32 {
-    ee_units_ucn_height_at_in(&crate::astar::world_view::RegisteredWorld, class, unit, x, y, z)
+fn class_unit_note(owner: &dyn crate::world::game_hooks::GameWorld, kind: u32, class: u64, unit: u64) -> Note {
+    owner.inspect(|w| {
+        let mut note = Note::for_session(kind, &w.unit_diagnostics, &w.shared.recording);
+        if note.is_on() {
+            let ty = if class == 0 {
+                -2
+            } else {
+                w.unit_classes().by_handle(class).map_or(0, |c| i64::from(c.fields.mUnitType))
+            };
+            let id = if unit == 0 { -2 } else { w.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.mUnitID)) };
+            note.i(ty).i(id);
+        }
+        note
+    })
 }
+/// `GetHeightAt` (note 11).
 pub fn ee_units_ucn_height_at_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
@@ -173,8 +185,8 @@ pub fn ee_units_ucn_height_at_in(
     y: f32,
     z: f32,
 ) -> f32 {
-    let mut n = note(11);
-    n.c(&mut W, class).u(&mut W, unit).p([x, y, z]);
+    let mut n = class_unit_note(owner, 11, class, unit);
+    n.p([x, y, z]);
     let r = crate::units::cls_host::ee_units_cls_height_at(owner, class, unit, x, y, z);
     n.f(r);
     done(n);
