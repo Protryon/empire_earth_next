@@ -475,6 +475,8 @@ mod tests {
 
     #[test]
     fn a_timed_wait_ends() {
+        // waits count game milliseconds: hold the harness clock at real time
+        let _guard = crate::plat_core::test_globals();
         let e = Event::new(true);
         let start = Instant::now();
         assert!(!e.wait_timeout(30));
