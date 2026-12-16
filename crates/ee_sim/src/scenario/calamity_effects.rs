@@ -397,7 +397,10 @@ mod tests {
         choices.collect(&mut state, CalamityIndex(7));
         assert_eq!(state.lists().node_ids, [100, 100]);
         assert!(state.lists().calamities.is_empty());
-        assert!(choices.goal(&mut state, 0, TaskTarget::Unit(1)).is_none());
+        if let Some(CastGoal { technology, unit, destination, tile }) = choices.goal(&mut state, 0, TaskTarget::Unit(1))
+        {
+            panic!("unexpected cast of {technology} from {unit} to {destination} at {tile:?}");
+        }
     }
 
     #[test]
