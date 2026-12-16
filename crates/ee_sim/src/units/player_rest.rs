@@ -312,24 +312,44 @@ impl EditorClassMedia {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum GoalFinish {
-    Computer,
+pub(super) enum GoalFinish {
+    Computer(u64),
     Done,
-    Leave(u64),
+    Leave(crate::ids::GroupId),
 }
 
 /// The computer player's override and group callbacks run only after the
 /// queue read and the plain player's detach flag update have finished.
-fn unit_goal_done(world: &mut crate::World, player: u64, unit: u64) -> GoalFinish {
-    if world.player_by_handle(player).is_some_and(crate::world::Player::is_computer) {
-        return GoalFinish::Computer;
+impl super::step::UnitStep<'_> {
+    pub(super) fn finish_goal(self) -> GoalFinish {
+        let Some(id) = self.key else { return GoalFinish::Done };
+        let player = self.world.units().get(id).and_then(|u| u.rts.mPlayer);
+        let owner = super::rec::player_handle_in(self.world, player);
+        if self.world.player_by_handle(owner).is_some_and(crate::world::Player::is_computer) {
+            return GoalFinish::Computer(owner);
+        }
+        let Some(u) = self.world.units_mut().get_mut(id) else { return GoalFinish::Done };
+        u.complex.mIsDetachedFromAI = false;
+        if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.mCitizenBuildQueue.is_empty() {
+            return GoalFinish::Done;
+        }
+        u.complex.mActiveGroup.map_or(GoalFinish::Done, GoalFinish::Leave)
     }
-    let Some(u) = super::rec::unit_mut_in(world, unit) else { return GoalFinish::Done };
-    u.complex.mIsDetachedFromAI = false;
-    if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.mCitizenBuildQueue.is_empty() {
-        return GoalFinish::Done;
+}
+
+#[cfg(not(test))]
+impl GoalFinish {
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        match self {
+            Self::Computer(player) => crate::cp::player_game::unit_goal_done_in(owner, player, unit),
+            Self::Done => {}
+            Self::Leave(group) => crate::units::group_obj::remove_unit(
+                &mut crate::units::group_host::GameGroups::for_owner(owner),
+                std::ptr::with_exposed_provenance_mut(group.to_raw() as usize),
+                unit,
+            ),
+        }
     }
-    u.complex.mActiveGroup.map_or(GoalFinish::Done, |id| GoalFinish::Leave(id.to_raw()))
 }
 
 /// Re-read each slot after the preceding town's refresh callback. During
@@ -1020,21 +1040,6 @@ pub fn wonder_time(world: &crate::World, player: u64, index: usize) -> i32 {
 
 #[cfg(not(test))]
 pub mod game {
-    /// Finish the queue edit before re-entering the group or computer player.
-    pub(crate) fn finish_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-        match owner.update(|world| unit_goal_done(world, player, unit)) {
-            GoalFinish::Computer => crate::cp::player_game::unit_goal_done_in(owner, player, unit),
-            GoalFinish::Done => {}
-            GoalFinish::Leave(group) => {
-                crate::units::group_obj::remove_unit(
-                    &mut crate::units::group_host::GameGroups::for_owner(owner),
-                    std::ptr::with_exposed_provenance_mut(group as usize),
-                    unit,
-                );
-            }
-        }
-    }
-
     use super::*;
     use crate::units::patrol_group::game_dereference;
 

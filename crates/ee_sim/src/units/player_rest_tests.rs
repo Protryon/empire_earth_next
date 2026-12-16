@@ -327,22 +327,28 @@ fn lists_and_groups() {
 fn goal_completion_decides_on_the_live_group_before_callbacks() {
     use crate::units::player_kind::EeUnitsPlayerKindTag;
     let mut world = crate::World::new();
-    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    use crate::units::step::UnitStep;
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    world.set_player(slot, Box::new(crate::world::Player::new()));
+    let player = world.player_handle(slot);
     let group = world.groups_mut().alloc(Default::default());
     let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mPlayer = Some(slot);
     unit.complex.mActiveGroup = Some(group);
     unit.complex.mIsDetachedFromAI = true;
     unit.complex.mCitizenBuildQueue.push(None);
     let (id, unit) = world.units_mut().insert(unit, false);
     world.player_by_handle_mut(player).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
-    assert_eq!(unit_goal_done(&mut world, player, unit), GoalFinish::Computer);
+    assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Computer(player));
     assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
-    world.player_by_handle_mut(player).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
-    assert_eq!(unit_goal_done(&mut world, player, unit), GoalFinish::Done);
+    let human = crate::ids::PlayerId::new(3).unwrap();
+    world.set_player(human, Box::new(crate::world::Player::new()));
+    world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(human);
+    assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Done);
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     assert!(!cx.mIsDetachedFromAI);
     cx.mCitizenBuildQueue.clear();
-    assert_eq!(unit_goal_done(&mut world, player, unit), GoalFinish::Leave(group.to_raw()));
+    assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Leave(group));
 }
 
 #[test]
