@@ -653,7 +653,7 @@ impl Playing {
 
 impl Drop for Playing {
     fn drop(&mut self) {
-        ee_audio::sound::objects::ee_sound_node_dereference(self.0.get());
+        ee_audio::sound::objects::node_dereference(self.0.get());
     }
 }
 

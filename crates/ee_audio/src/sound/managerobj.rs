@@ -104,55 +104,56 @@ impl Objects {
 
 impl Host for Objects {
     fn node_new(&mut self) -> Node {
-        Node(objects::node_new())
+        objects::node_new()
     }
     fn node_reference(&mut self, n: Node) {
-        objects::ee_sound_node_reference(n.0)
+        n.reference()
     }
     fn node_dereference(&mut self, n: Node) {
-        objects::ee_sound_node_dereference(n.0)
+        n.dereference()
     }
     fn node(&self, n: Node) -> NodeFields {
-        objects::node_fields(n.0)
+        n.fields().unwrap_or(objects::CLEARED)
     }
     fn set_node(&mut self, n: Node, f: &NodeFields) {
-        objects::node_set_fields(n.0, *f)
+        n.set_fields(*f)
     }
+    // a missing sample reads as the old handle table's defaults
     fn sample_is_looping(&self, s: Sample) -> bool {
-        objects::ee_sound_sample_is_looping(s.0)
+        s.is_looping().unwrap_or(false)
     }
     fn sample_set_looping(&mut self, s: Sample, looping: bool) {
-        objects::ee_sound_sample_set_is_looping(s.0, looping)
+        s.set_looping(looping)
     }
     fn sample_volume(&self, s: Sample) -> f32 {
-        objects::ee_sound_sample_volume(s.0)
+        s.volume().unwrap_or(0.0)
     }
     fn sample_pan(&self, s: Sample) -> f32 {
-        objects::ee_sound_sample_pan(s.0)
+        s.pan().unwrap_or(0.0)
     }
     fn sample_pitch(&self, s: Sample) -> f32 {
-        objects::ee_sound_sample_pitch(s.0)
+        s.pitch().unwrap_or(0.0)
     }
     fn sample_set_volume(&mut self, s: Sample, v: f32) -> i32 {
-        objects::ee_sound_sample_set_volume(s.0, v)
+        s.set_volume(v)
     }
     fn sample_set_pan(&mut self, s: Sample, v: f32) -> i32 {
-        objects::ee_sound_sample_set_pan(s.0, v)
+        s.set_pan(v)
     }
     fn sample_set_pitch(&mut self, s: Sample, v: f32) -> i32 {
-        objects::ee_sound_sample_set_pitch(s.0, v)
+        s.set_pitch(v)
     }
     fn sample_mixer_channel(&self, s: Sample) -> u32 {
-        objects::ee_sound_sample_mixer_channel(s.0)
+        s.mixer_channel().unwrap_or(NONE)
     }
     fn sample_set_mixer_channel(&mut self, s: Sample, channel: u32) {
-        objects::ee_sound_sample_set_mixer_channel(s.0, channel)
+        s.store_mixer_channel(channel)
     }
     fn sample_length(&self, s: Sample) -> u32 {
-        objects::ee_sound_sample_length_in_samples(s.0)
+        s.length_in_samples().unwrap_or(0)
     }
     fn sample_rate(&self, s: Sample) -> u32 {
-        objects::ee_sound_sample_rate(s.0)
+        s.rate().unwrap_or(0)
     }
     fn sample_load(&mut self, file: &mut FileSpec) -> Sample {
         let s = objects::sample_new();
@@ -160,8 +161,8 @@ impl Host for Objects {
         let spec = file.as_mut_ptr() as usize;
         #[cfg(test)]
         let spec = file.0;
-        objects::ee_sound_sample_load_wave_data(s, spec);
-        Sample(s)
+        s.load_wave_data(spec);
+        s
     }
     fn sample_duplicate(&mut self, s: Sample) -> Option<Sample> {
         let mut copy = 0usize;
@@ -170,7 +171,7 @@ impl Host for Objects {
     }
     fn sample_delete(&mut self, s: Option<Sample>) {
         if let Some(s) = s {
-            objects::sample_delete(s.0)
+            s.delete()
         }
     }
     fn find_file(&mut self, name: &[u8]) -> Option<FileSpec> {
@@ -405,7 +406,12 @@ pub fn ee_sound_manager_node_instance_id(m: usize, node: usize) -> u32 {
     let Some(me) = get_manager(m) else {
         return NONE;
     };
-    sys::locked(me.lock, || objects::node_fields(node).instance_id)
+    sys::locked(me.lock, || node_fields(node).instance_id)
+}
+
+/// A node's fields ([`objects::CLEARED`] for a missing one).
+fn node_fields(node: usize) -> NodeFields {
+    Node(node).fields().unwrap_or(objects::CLEARED)
 }
 
 /// `GetSampleID(node)` (`NONE`: no node).
@@ -416,7 +422,7 @@ pub fn ee_sound_manager_node_sample_id(m: usize, node: usize) -> u32 {
     let Some(me) = get_manager(m) else {
         return NONE;
     };
-    sys::locked(me.lock, || objects::node_fields(node).sample_id)
+    sys::locked(me.lock, || node_fields(node).sample_id)
 }
 
 /// `GetIsLooping(id)`.
@@ -536,8 +542,8 @@ pub fn ee_sound_manager_play(m: usize, sample_id: u32, volume: f32, pan: f32, pi
         return NONE;
     };
     sys::locked(me.lock, || {
-        let id = objects::node_fields(n).instance_id;
-        objects::ee_sound_node_dereference(n);
+        let id = node_fields(n).instance_id;
+        Node(n).dereference();
         id
     })
 }
@@ -648,7 +654,7 @@ pub fn ee_sound_manager_stop_node(m: usize, node: usize, flag: bool) -> i32 {
     let Some(me) = get_manager(m) else {
         return 0;
     };
-    let id = sys::locked(me.lock, || objects::node_fields(node).instance_id);
+    let id = sys::locked(me.lock, || node_fields(node).instance_id);
     if id != NONE {
         ee_sound_manager_stop(m, id, flag);
     }

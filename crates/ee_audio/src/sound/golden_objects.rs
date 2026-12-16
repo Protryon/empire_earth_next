@@ -15,6 +15,7 @@ use crate::dmusic::loader::Resolve;
 use crate::mixer::mixer::SourceFn;
 use crate::sound::conductor::{ConductorFields, Score, OK};
 use crate::sound::conductorobj::*;
+use crate::sound::manager::{Sample, NONE};
 use crate::sound::managerobj::*;
 use crate::sound::mixerobj::{self, MixerId, MixerStart, MusicSource, Spim, WindowMessage};
 use crate::sound::mixers;
@@ -355,8 +356,8 @@ fn delete_wave_data(s: usize) {
     w(|w| w.samples.remove(&s));
 }
 fn duplicate_sample(s: usize, out: &mut usize) -> i32 {
-    let copy = ee_sound_sample_duplicate(s);
-    ee_sound_sample_set_data(copy, ee_sound_sample_data(s));
+    let copy = Sample(s).duplicate().map_or(0, |c| c.0);
+    Sample(copy).store_data(Sample(s).data().unwrap_or(0));
     let from = label(s);
     let n = new_label(copy);
     t(format!("dup:S{from}>S{n}"));
@@ -418,12 +419,14 @@ fn load_wave_data(spec: usize, s: usize) -> i32 {
         return 9;
     }
     let len = name.len() as u32;
-    ee_sound_sample_set_filename(s, &name);
-    ee_sound_sample_set_data(s, (0x1000 + n) as usize);
-    ee_sound_sample_set_length_in_bytes(s, len * 1000);
-    ee_sound_sample_set_bits(s, 8);
-    ee_sound_sample_set_length_in_samples(s, len * 500 + if name[1] == b'2' { 0 } else { 17 });
-    ee_sound_sample_set_rate(s, if name[1] == b'3' { 0 } else { 22050 + len });
+    Sample(s).store_wave(WaveMeta {
+        filename: &name,
+        data: (0x1000 + n) as usize,
+        length_in_bytes: len * 1000,
+        bits: 8,
+        length_in_samples: len * 500 + if name[1] == b'2' { 0 } else { 17 },
+        rate: if name[1] == b'3' { 0 } else { 22050 + len },
+    });
     0
 }
 fn mix_ahead() -> i32 {
@@ -442,7 +445,7 @@ fn set_channel_sample(channel: u32, s: usize) -> i32 {
     t(format!("setch{channel}:S{}", label(s)));
     let r = fail();
     if r == 0 {
-        ee_sound_sample_set_mixer_channel(s, channel);
+        Sample(s).store_mixer_channel(channel);
     }
     r
 }
@@ -452,7 +455,7 @@ fn set_latency(ms: u32) -> i32 {
 }
 fn set_sample_looping(s: usize, looping: bool) {
     t(format!("loop:S{}={}", label(s), looping as i32));
-    ee_sound_sample_set_the_is_looping(s, looping);
+    Sample(s).store_looping(looping);
 }
 fn set_sample_offset(s: usize, offset: u32) -> i32 {
     t(format!("setoff:S{}={offset}", label(s)));
@@ -461,19 +464,19 @@ fn set_sample_offset(s: usize, offset: u32) -> i32 {
 fn set_sample_pan(s: usize, v: f32) -> i32 {
     t(format!("pan:S{}={}", label(s), bits(v)));
     let r = fail();
-    ee_sound_sample_set_the_pan(s, v);
+    Sample(s).store_pan(v);
     r
 }
 fn set_sample_pitch(s: usize, v: f32) -> i32 {
     t(format!("pitch:S{}={}", label(s), bits(v)));
     let r = fail();
-    ee_sound_sample_set_the_pitch(s, v);
+    Sample(s).store_pitch(v);
     r
 }
 fn set_sample_volume(s: usize, v: f32) -> i32 {
     t(format!("vol:S{}={}", label(s), bits(v)));
     let r = fail();
-    ee_sound_sample_set_the_volume(s, v);
+    Sample(s).store_volume(v);
     r
 }
 fn set_volume(v: f32) -> i32 {
@@ -716,21 +719,22 @@ fn dump_samples() {
     let mut order: Vec<(i32, usize)> = w(|w| w.samples.iter().map(|(&p, &l)| (l, p)).collect());
     order.sort();
     for (l, s) in order {
-        let raw = ee_sound_sample_filename(s);
-        let file = std::str::from_utf8(raw.strip_suffix(b"\0").unwrap_or(&raw)).unwrap();
+        let s = Sample(s);
+        let raw = s.filename().unwrap_or_default();
+        let file = std::str::from_utf8(&raw).unwrap();
         t(format!(
             "S{l}[{},{:x},{},{},{},{},{},{},{},{},{}]",
             if file.is_empty() { "-" } else { file },
-            ee_sound_sample_data(s),
-            bits(ee_sound_sample_volume(s)),
-            bits(ee_sound_sample_pan(s)),
-            bits(ee_sound_sample_pitch(s)),
-            ee_sound_sample_mixer_channel(s) as i32,
-            ee_sound_sample_length_in_bytes(s),
-            ee_sound_sample_length_in_samples(s),
-            ee_sound_sample_bits(s),
-            ee_sound_sample_rate(s),
-            ee_sound_sample_is_looping(s) as i32
+            s.data().unwrap_or(0),
+            bits(s.volume().unwrap_or(0.0)),
+            bits(s.pan().unwrap_or(0.0)),
+            bits(s.pitch().unwrap_or(0.0)),
+            s.mixer_channel().unwrap_or(NONE) as i32,
+            s.length_in_bytes().unwrap_or(0),
+            s.length_in_samples().unwrap_or(0),
+            s.bits().unwrap_or(0),
+            s.rate().unwrap_or(0),
+            s.is_looping().unwrap_or(false) as i32
         ));
     }
 }
@@ -750,7 +754,7 @@ fn b(v: bool) -> i32 {
 impl Replay {
     fn set_node(&mut self, k: usize, n: usize) {
         if self.nodes[k] != 0 {
-            ee_sound_node_dereference(self.nodes[k]);
+            node_dereference(self.nodes[k]);
         }
         self.nodes[k] = n;
     }
@@ -837,8 +841,8 @@ impl Replay {
                 format!("{} {}", mixerobj::count(), b(mixerobj::active().is_some()))
             }
             "cleanup" => {
-                ee_sound_pool_cleanup();
-                ee_sound_pool_cleanup();
+                pool_cleanup();
+                pool_cleanup();
                 "-".into()
             }
             "samples" => {
@@ -864,7 +868,7 @@ impl Replay {
             "refcopy" => {
                 let (k, j) = (i(1) as usize, i(2) as usize);
                 if self.nodes[k] != 0 && k != j {
-                    ee_sound_node_reference(self.nodes[k]);
+                    node_reference(self.nodes[k]);
                     let n = self.nodes[k];
                     self.set_node(j, n);
                 }
@@ -1066,16 +1070,15 @@ impl Replay {
                     return "null".into();
                 };
                 let id = c.score_id(score).unwrap_or(-1);
-                let s = score.0;
-                let rep = ee_sound_score_repeat_count(s);
+                let rep = score.repeat_count().unwrap_or(0);
                 let n = {
                     let k = expected.find("setrep").unwrap();
                     let e = expected[k..].find('=').unwrap() + k + 1;
                     expected[e..].split(' ').next().unwrap().parse::<u32>().unwrap()
                 };
-                ee_sound_score_set_repeat_count(s, n);
-                let now = ee_sound_score_repeat_count(s);
-                let secondary = ee_sound_score_is_secondary(s);
+                score.set_repeat_count(n);
+                let now = score.repeat_count().unwrap_or(0);
+                let secondary = score.is_secondary().unwrap_or(false);
                 format!("{id} {} {rep} {now} 0", b(secondary))
             }
             // `GetScoreID(NULL)`: score handles start at 1, so `Score(0)` is never the table's

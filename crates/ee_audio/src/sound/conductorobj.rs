@@ -125,21 +125,21 @@ impl Host for Dm<'_> {
         if r != sys::DM_SUCCESS || segment == 0 {
             return None;
         }
-        Some(Score(objects::score_new(segment, false)))
+        Some(objects::score_new(segment, false))
     }
     fn delete(&mut self, s: Score) {
-        objects::score_delete(s.0)
+        s.delete()
     }
     fn is_secondary(&self, s: Score) -> bool {
-        objects::ee_sound_score_is_secondary(s.0)
+        s.is_secondary().unwrap_or(false)
     }
     fn play(&mut self, s: Option<Score>, timing: Timing) -> bool {
-        let segment = s.map_or(0, |s| objects::score_segment(s.0));
+        let segment = s.and_then(Score::segment).unwrap_or(0);
         let p = self.c.performance.load(Ordering::SeqCst);
         sys::dm_performance_play_segment(p, segment, timing as i32) == sys::DM_SUCCESS
     }
     fn play_transition(&mut self, s: Score, pattern: Embellishment) -> bool {
-        let segment = objects::score_segment(s.0);
+        let segment = s.segment().unwrap_or(0);
         let p = self.c.performance.load(Ordering::SeqCst);
         sys::dm_performance_play_transition(p, segment, pattern as i32, sys::DM_TIMING_MEASURE) == sys::DM_SUCCESS
     }

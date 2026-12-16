@@ -1109,7 +1109,7 @@ fn ee_gamecpp_startup_delete_sound_manager(voices: &crate::preload_media::Voices
     voices.clear();
     let sm = super::globals::swap!(gSoundManager, core::ptr::null_mut());
     ee_audio::sound::managerobj::ee_sound_manager_free(sm as usize);
-    ee_audio::sound::objects::ee_sound_pool_cleanup();
+    ee_audio::sound::objects::pool_cleanup();
 }
 
 fn mouse_load_current_screen() -> i64 {

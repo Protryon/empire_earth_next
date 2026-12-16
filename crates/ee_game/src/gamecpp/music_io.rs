@@ -234,7 +234,7 @@ impl Host for MusicHost {
         self.conductor?.score(id)
     }
     fn set_repeat_count(&mut self, s: Score, count: u32) {
-        ee_audio::sound::objects::ee_sound_score_set_repeat_count(s.0, count);
+        s.set_repeat_count(count);
     }
     fn conductor_set_intensity(&mut self, intensity: u32, immediate: bool) {
         self.with_conductor(|c| c.set_intensity(intensity, immediate));
