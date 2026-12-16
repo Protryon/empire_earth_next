@@ -746,3 +746,21 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
     assert_ne!(shared.clock.saved().mTickStartTime, replay.shared().clock.saved().mTickStartTime);
     assert_eq!(shared.random.seed(), replay.shared().random.seed());
 }
+
+#[test]
+fn empty_world_flush_needs_only_the_initial_borrow() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Empty {
+        store: WorldStore,
+        entered: AtomicBool,
+    }
+    impl GameWorld for Empty {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
+            assert!(!self.entered.swap(true, Ordering::Relaxed), "unexpected phase break");
+            ee_sim::world::game_hooks::Access::Standalone(&self.store)
+        }
+    }
+    let session = Empty { store: WorldStore::default(), entered: AtomicBool::new(false) };
+    ee_sim::app::active::flush_world(&session);
+    assert!(session.entered.load(Ordering::Relaxed));
+}
