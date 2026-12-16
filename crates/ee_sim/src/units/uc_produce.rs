@@ -387,7 +387,7 @@ pub(crate) mod game {
                 )
             });
             if check == Some(true) {
-                crate::units::player_rest::game::CloakChange::Cloakable(true).apply(created);
+                crate::units::player_rest::game::CloakChange::Cloakable(true).apply_for(self.records.owner, created);
             }
         }
         fn creation_sound(&mut self, producer: u64, created: u64) {

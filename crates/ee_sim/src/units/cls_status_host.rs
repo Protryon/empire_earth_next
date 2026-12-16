@@ -129,16 +129,16 @@ impl StatusHost for ClsGame<'_> {
     }
     fn mini_map_move(&mut self, unit: u64, show: bool) {
         use crate::app::minimap::live::{move_unit, Movement};
-        move_unit(unit, if show { Movement::Show } else { Movement::Hide });
+        move_unit(self.owner, unit, if show { Movement::Show } else { Movement::Hide });
     }
     fn set_cloakable_chain(&mut self, unit: u64, on: bool) {
-        crate::units::player_rest::game::CloakChange::Cloakable(on).apply(unit);
+        crate::units::player_rest::game::CloakChange::Cloakable(on).apply_for(self.owner, unit);
     }
     fn set_cloaked_chain(&mut self, unit: u64, on: bool) {
-        crate::units::player_rest::game::CloakChange::Cloaked(on).apply(unit);
+        crate::units::player_rest::game::CloakChange::Cloaked(on).apply_for(self.owner, unit);
     }
     fn set_opacity_chain(&mut self, unit: u64, opacity: f32) {
-        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply(unit);
+        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, unit);
     }
     fn cloak_detection(&mut self, class: u64, unit: u64) {
         st::update_cloak_detection(self, class, unit);

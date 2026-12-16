@@ -218,7 +218,7 @@ impl UpdateSteps for LiveUpdate<'_> {
 
     fn opacity_chain(&mut self, opacity: f32) {
         self.note(52, i64::from(opacity.to_bits()), 0);
-        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply(self.queries.unit);
+        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, self.queries.unit);
     }
 
     fn goal_queues(&mut self) {

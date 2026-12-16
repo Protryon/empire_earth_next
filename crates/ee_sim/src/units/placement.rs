@@ -340,7 +340,7 @@ fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, creat
     let Some((tx, ty)) = owner.inspect(|w| w.units().get_by_handle(unit).map(|u| (u.rts.mTileX, u.rts.mTileY))) else {
         return;
     };
-    crate::app::minimap::live::move_unit(unit, crate::app::minimap::live::Movement::Place([tx, ty]));
+    crate::app::minimap::live::move_unit(owner, unit, crate::app::minimap::live::Movement::Place([tx, ty]));
     let Some(region) = owner.inspect(|w| {
         let u = w.units().get_by_handle(unit)?;
         let cls = u.unit.mUnitClass.and_then(|id| w.class(id));

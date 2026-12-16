@@ -324,7 +324,7 @@ impl Shot<'_> {
     }
     pub(super) fn hide_minimap(&self) {
         use crate::app::minimap::live::{move_unit, Movement};
-        move_unit(self.unit, Movement::Hide);
+        move_unit(self.owner, self.unit, Movement::Hide);
     }
     pub(super) fn step_physics(&self) {
         crate::units::pm::step_of_class_in(self.owner, self.class, self.unit);
@@ -342,7 +342,7 @@ impl Shot<'_> {
         self.owner.update(|world| crate::units::ucp_people::game::rotting_time(world, self.unit));
     }
     pub(super) fn opacity(&self, opacity: f32) {
-        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply(self.unit);
+        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, self.unit);
     }
     pub(super) fn water_plane(&self) {
         let mut m =
