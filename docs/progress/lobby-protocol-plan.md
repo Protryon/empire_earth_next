@@ -40,6 +40,22 @@ Internet screens wait for). Draft, 2026-12-07. The API is specified in [../lobby
 - **P1 in progress (2026-12-16, branch `won-next`).** `crates/ee_lobby_server` (core: config, problem-detail
   errors, access tokens, the event hub, a test harness) and `crates/ee_lobby_client` (the client and the relay
   connection, kept free of game crates: `ee_net` wraps it for the UI). Areas: accounts, social, games, relay.
+- **P3 in progress (2026-12-16, branch `lobby-k`).** The Internet screens keep their models and views; only what
+  they talk to changes. In `crates/ee_game/src/iced_ui/won/`:
+  - `backend.rs`, the seam: `LobbyBackend` (`state() -> &LobbyState`, `send(LobbyAction)`, `poll() -> Vec<LobbyNotice>`,
+    the shape of `ee_net::lobby::LobbyService`), `LobbyState` in `ee_lobby_api` types (connection, server info with
+    terms and `email_reset`, account, rooms, the current room and its members, chat with whispers, friends with
+    presence, ignored, games, staging and its chat, the local identity), `FakeBackend` for tests, `NoService`.
+  - `protocol.rs`: `ProtocolLobby` maps the state onto the `won_internet`, `won_dialogs` and `won_staging`
+    snapshots and their actions onto `LobbyAction`s (login; create account with the service's rules, email required,
+    no birth date, then the terms; rooms with passwords; chat, whispers, friends, ignore; the game list with the
+    relay round trip as the ping and the identity check; Create Game; staging slots, teams, colours, settings,
+    ready, kick, chat, launch). `problem.rs`: every `ProblemCode`'s message (the lobby's strings where one fits,
+    else the port's English and German).
+  - The lobby's Internet page shows only these screens (`protocol_live.rs`; `install_backend` takes the service;
+    without one they show no server). WON's Internet stack is no longer reached from the menu. Left: lane J's
+    service behind the seam,
+    the launch over the relay (`take_launches`), password reset by email, a harness run with a server.
 
 ## Goal
 
