@@ -22,7 +22,7 @@ struct Inner {
 
 /// The conductor.
 pub struct EeSoundConductor {
-    lock: usize,
+    lock: sys::Section,
     performance: AtomicUsize,
     /// The folder the score files are read from, NUL-terminated.
     folder: Mutex<Vec<u8>>,
@@ -130,7 +130,7 @@ impl Host for Dm<'_> {
 impl EeSoundConductor {
     /// Runs `f` under the lock with the decisions' view.
     fn with<R>(&self, id: usize, f: impl FnOnce(&mut Conductor, &mut Dm, &mut ConductorFields) -> R) -> R {
-        sys::locked(self.lock, || {
+        sys::locked(&self.lock, || {
             let (mut table, mut fields, mixer, loader) = {
                 let mut i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 (std::mem::take(&mut i.table), i.fields, i.mixer, i.loader)
@@ -152,7 +152,7 @@ impl EeSoundConductor {
 
 /// The constructor: its lock, volume 1, reverb on, stopped, no scores.
 pub(crate) fn create() -> usize {
-    let lock = sys::ts_section_new();
+    let lock = sys::section_new();
     let c = Arc::new(EeSoundConductor {
         lock,
         performance: AtomicUsize::new(0),
@@ -183,7 +183,7 @@ pub(crate) fn destroy(c: usize) {
     if cond.fields().state == 1 {
         cond.with(c, |t, h, f| t.uninitialize(h, f));
     }
-    sys::ts_section_free(cond.lock);
+    sys::section_free(&cond.lock);
     if let Some(slot) = conductors().get_mut(c.wrapping_sub(1)) {
         *slot = None;
     }
@@ -313,7 +313,7 @@ pub fn ee_sound_conductor_set_music_folder(c: usize, folder: &[u8]) -> i32 {
         v.truncate(k);
     }
     v.push(0);
-    sys::locked(cond.lock, || *cond.folder.lock().unwrap_or_else(|e| e.into_inner()) = v);
+    sys::locked(&cond.lock, || *cond.folder.lock().unwrap_or_else(|e| e.into_inner()) = v);
     0
 }
 
