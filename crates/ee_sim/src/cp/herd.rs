@@ -380,14 +380,6 @@ pub(super) fn nearest_herd(herds: &[u64], mut distance: impl FnMut(u64) -> f32) 
     chosen
 }
 
-/// Non-owning hunting candidate. Only the winner needs its unit roster.
-pub struct Candidate {
-    pub handle: u64,
-    pub animal_id: u32,
-    pub animal: u64,
-    pub continent: u16,
-}
-
 /// Use explicit tiles for new territories and the post-media roster for a loaded one.
 pub enum HerdTerritory<'a> {
     Tiles(&'a [EeHerdPoint]),
@@ -411,12 +403,12 @@ pub trait HerdHost {
     fn set_growth(&mut self, u: u64, growth: f32);
     fn draw(&mut self) -> f32;
     fn game_time(&mut self) -> i32;
-    /// A nonzero area includes its first candidate. Retries need fresh terrain.
-    fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)>;
     /// None keeps the target. Some releases it before scanning the region.
     fn ship_targets(&mut self, search: ShipSearch, continent: u16, target: u32) -> Option<Vec<u64>>;
     fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect;
-    fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
+    /// Resolve the leader and candidates before releasing the old target,
+    /// then measure the nearest herd and resolve its current members.
+    fn nearest_prey(&mut self, fields: &EeHerdFields) -> (u64, Vec<u64>);
     fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool;
     fn media(&mut self, media: u64, load: bool);
     fn animal(&mut self, index: i32) -> u64;
@@ -428,14 +420,86 @@ pub trait HerdHost {
     fn waypoint(&mut self, u: u64, index: usize) -> Ge3DPoint;
     fn position(&mut self, u: u64) -> Ge3DPoint;
     fn distance_squared(&mut self, a: u64, b: u64) -> f32;
-    /// Return the map side for a destination inside the required continent.
-    fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32>;
-    fn other_herds(&mut self, player: u64) -> Vec<Candidate>;
     fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)>;
     fn flags(&mut self) -> (bool, bool);
     fn goal_attack(&mut self, u: u64, target: u64) -> bool;
     fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal) -> bool;
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields;
+}
+
+/// Continue the resting roster after each draw, goal or birth. The original
+/// member IDs stay ordered while each lookup observes the live generation.
+pub struct GrazingWalk {
+    pub(super) remaining: usize,
+    pub(super) time: u32,
+    pub(super) check: Option<(u64, EeHerdPoint, u16)>,
+    pub(super) prefer_young: Option<bool>,
+}
+
+pub enum Grazing {
+    Sample { unit: u64, area: u64, tile: EeHerdPoint, continent: u16 },
+    Move { unit: u64, tile: EeHerdPoint, side: i32 },
+    ChooseMother,
+    ResetBirthTimer,
+}
+
+impl GrazingWalk {
+    pub(super) fn next_id(&mut self, fields: &EeHerdFields) -> Option<u32> {
+        self.remaining = self.remaining.checked_sub(1)?;
+        Some(fields.mLists.units[self.remaining])
+    }
+
+    pub(super) fn due(&self, fields: &EeHerdFields, u: &EeHerdUnit) -> bool {
+        !u.disabled
+            && u.tile_x != OFF_MAP
+            && matches!(u.command, ACTION_IDLE | ACTION_CIRCLE)
+            && fields.mState == 0
+            && u.initialized
+            && u.graze_time < self.time
+            && u.holder == 0
+    }
+
+    pub(super) fn birth_due(&self, fields: &EeHerdFields) -> bool {
+        fields.mBreeds
+            && (fields.mLists.units.len() as u64) < (fields.mMaxUnits as i64 as u64)
+            && fields.mBirthTimer < self.time
+    }
+}
+
+/// In reverse roster order the first unencumbered adult wins, unless the
+/// rare draw prefers a parent already holding one or two young. The legacy
+/// fallback remembers the last adult but tests the smallest held count.
+pub(super) fn find_mother(animals: impl Iterator<Item = (u64, EeHerdUnit)>, prefer_young: bool) -> u64 {
+    let mut free = 0;
+    let mut best = 0;
+    let mut count = i64::MAX;
+    for (handle, u) in animals {
+        if u.tile_x == OFF_MAP || u.disabled {
+            continue;
+        }
+        if prefer_young && (1..=2).contains(&u.held) {
+            return handle;
+        }
+        if u.growth != 1.0 || free != 0 {
+            continue;
+        }
+        if u.held == 0 {
+            if !prefer_young {
+                return handle;
+            }
+            free = handle;
+        } else {
+            best = handle;
+            count = count.min(u.held);
+        }
+    }
+    if free != 0 {
+        free
+    } else if count <= 2 {
+        best
+    } else {
+        0
+    }
 }
 
 /// Only physics updates may move formations or advance births and growth.
@@ -445,7 +509,7 @@ pub trait HerdTickHost: HerdHost {
     fn finish_growth(&mut self, u: u64, t: u32) -> u64;
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>);
     fn release_holder(&mut self, u: u64, holder: u64);
-    fn birth(&mut self, parent: u64, animal: u64);
+    fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing>;
 }
 
 /// A slot of a placed formation.
@@ -858,15 +922,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.pick_leader();
     }
 
-    /// `Graze`: a free animal walks to a random tile it can stand on (the graze area's, else the territory's); its
-    /// young follow to tiles near it.
-    pub fn graze(&mut self, unit: u64, time: u32)
+    /// Try the supplied sample before drawing another. A failed search
+    /// still passes the final tile through the live continent check.
+    fn graze_tile(&mut self, unit: u64, area: u64, mut tile: EeHerdPoint) -> EeHerdPoint
     where
         H: HerdTickHost,
     {
-        let mut tried: Vec<EeHerdPoint> = Vec::new();
-        let area_id = self.f().mGrazeAreaID;
-        let Some((area, mut tile, continent)) = self.h.grazing_start(unit, area_id) else { return };
         let mut found = false;
         if area != 0 {
             for attempt in 0..15 {
@@ -885,7 +946,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             found = self.stand(unit, tile.mX, tile.mY);
             j += 1;
         }
-        let Some(side) = self.h.destination_side(tile.mX, tile.mY, continent) else { return };
+        tile
+    }
+
+    fn graze(&mut self, walk: &GrazingWalk, unit: u64, mut tile: EeHerdPoint, side: i32) {
+        let time = walk.time;
+        let mut tried = Vec::new();
         let mut location = Ge3DPoint::default();
         location.x = tile.mX as f32 + self.random_float(HEIGHT_EPSILON, 0.99);
         location.y = tile.mY as f32 + self.random_float(HEIGHT_EPSILON, 0.99);
@@ -911,7 +977,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             let young = self.h.held(unit, k as usize);
             tile = start;
             if self.h.unit(young).growth > 0.79 {
-                found = false;
+                let mut found = false;
                 let mut other = EeHerdPoint::default();
                 let mut m = 0;
                 while !found && m < 5 {
@@ -937,52 +1003,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
             self.h.set_graze(young, (r as u32).wrapping_add(time));
         }
-    }
-
-    /// `FindMother`: the parent of a newborn (rarely one with one or two young, else an adult with none, or failing
-    /// that one with young); none when the pick has more than two.
-    fn find_mother(&mut self) -> u64 {
-        let mut result = 0u64;
-        let mut best = 0u64;
-        let mut count: i64 = -1;
-        if self.h.draw() <= 0.065 {
-            for i in (0..self.unit_count()).rev() {
-                let p = self.unit_at(i);
-                let u = self.h.unit(p);
-                if u.tile_x == OFF_MAP || u.disabled || u.held <= 0 || u.held > 2 {
-                    continue;
-                }
-                result = p;
-                count = u.held;
-                break;
-            }
-        }
-        if result == 0 {
-            for j in (0..self.unit_count()).rev() {
-                let p = self.unit_at(j);
-                let u = self.h.unit(p);
-                if u.growth != 1.0 || u.tile_x == OFF_MAP || u.disabled {
-                    continue;
-                }
-                if u.held != 0 {
-                    best = p;
-                    if count < 0 || count >= u.held {
-                        count = u.held;
-                    }
-                } else {
-                    result = p;
-                    count = 0;
-                    break;
-                }
-            }
-            if result == 0 && best != 0 {
-                result = best;
-            }
-        }
-        if count > 2 {
-            result = 0;
-        }
-        result
     }
 
     /// `GetRandomTile`: a random tile of the territory.
@@ -1035,29 +1055,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     where
         H: HerdTickHost,
     {
-        let leader = self.f().mLeader;
-        let mut leader = self.h.resolve(leader);
-        if leader == 0 {
-            leader = if self.unit_count() > 0 { self.unit_at(0) } else { 0 };
-        }
-        let this = self.h.this();
-        let player = self.f().mPlayer;
-        let all = self.h.other_herds(player);
-        let (own_animal, own_continent) = (self.f().mAnimalID, self.f().mContinent);
-        let mut herds = Vec::new();
-        for Candidate { handle: herd, animal_id, animal, continent } in all {
-            if animal_id != own_animal
-                && animal != 0
-                && !self.h.animal_fields(animal).mIsPredator
-                && continent == own_continent
-            {
-                herds.push(herd);
-            }
-        }
-        self.release_target();
-        if !herds.is_empty() {
-            // Releasing the previous target can mutate the live roster.
-            let others = self.h.nearest_prey(this, &herds);
+        let (leader, others) = self.h.nearest_prey(self.f);
+        self.f.mTarget = NO_UNIT;
+        if !others.is_empty() {
             let mut target = 0u64;
             let mut nearest = 0.0f32;
             for &u in others.iter().rev() {
@@ -1147,24 +1147,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// `HasUnit`.
     pub fn has_unit(&mut self, unit: u64) -> bool {
         (0..self.unit_count()).any(|i| self.unit_at(i) == unit)
-    }
-
-    /// `GiveBirth`: a newborn held by a parent (when one is found); the next birth set.
-    fn give_birth(&mut self, time: u32) -> bool
-    where
-        H: HerdTickHost,
-    {
-        let parent = self.find_mother();
-        let mut result = false;
-        if parent != 0 {
-            let animal = self.f().mAnimal;
-            self.h.birth(parent, animal);
-            result = true;
-        }
-        let a = self.animal();
-        let r = self.h.random_long(a.mMinBirthInterval, a.mMaxBirthInterval);
-        self.f().mBirthTimer = (r as u32).wrapping_add(time);
-        result
     }
 
     /// `ResetGrazeTimes`: the animals graze at once (all, or the first `index` after an optional shuffle).
@@ -1365,25 +1347,22 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if !self.f().mIsActive {
             return 1000;
         }
-        for i in (0..self.unit_count()).rev() {
-            let u = self.unit_at(i);
-            let info = self.h.unit(u);
-            if !info.disabled
-                && info.tile_x != OFF_MAP
-                && (info.command == ACTION_IDLE || info.command == ACTION_CIRCLE)
-                && self.f().mState == 0
-                && info.initialized
-                && info.graze_time < time
-                && info.holder == 0
-            {
-                self.graze(u, time);
+        let mut walk = GrazingWalk { remaining: self.unit_count(), time, check: None, prefer_young: None };
+        while let Some(next) = self.h.next_grazing(&mut walk, self.f) {
+            match next {
+                Grazing::Sample { unit, area, tile, continent } => {
+                    let tile = self.graze_tile(unit, area, tile);
+                    walk.check = Some((unit, tile, continent));
+                }
+                Grazing::Move { unit, tile, side } => self.graze(&walk, unit, tile, side),
+                Grazing::ChooseMother => walk.prefer_young = Some(self.h.draw() <= 0.065),
+                Grazing::ResetBirthTimer => {
+                    let a = self.animal();
+                    let r = self.h.random_long(a.mMinBirthInterval, a.mMaxBirthInterval);
+                    self.f.mBirthTimer = time.wrapping_add(r as u32);
+                    break;
+                }
             }
-        }
-        if self.f().mBreeds
-            && (self.unit_count() as u64) < (self.f().mMaxUnits as i64 as u64)
-            && self.f().mBirthTimer < time
-        {
-            self.give_birth(time);
         }
         let a = self.animal();
         if self.f().mState == 0 && a.mAnimalID == 0xb && self.f().mChaseTime <= time {

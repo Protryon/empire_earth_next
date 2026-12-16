@@ -78,6 +78,45 @@ impl Selection for HerdMembers<'_> {
     }
 }
 
+/// Only the candidate handles and leader survive the release callback.
+struct PreySearch {
+    leader: u64,
+    herds: Vec<u64>,
+}
+
+impl PreySearch {
+    fn begin(
+        world: &crate::World,
+        hunter: u64,
+        fields: &super::herd::EeHerdFields,
+        data: &ee_data::tables::SimulationData,
+    ) -> Self {
+        let leader = SavedMember(fields.mLeader)
+            .select_in(world)
+            .or_else(|| fields.mLists.units.first().and_then(|&id| SavedMember(id).select_in(world)))
+            .unwrap_or(0);
+        let mut herds = Vec::new();
+        if let Some(owner) = super::Owner::Installed(fields.mPlayer).select_in(world) {
+            let p = crate::world::PlayerView::from_player(owner);
+            for i in (0..p.herds_len()).rev() {
+                let handle = p.herd_handle(i);
+                if handle == hunter {
+                    continue;
+                }
+                let herd = world.areas().herd_fields(handle).expect("live herd fields");
+                if herd.mAnimalID != fields.mAnimalID
+                    && herd.mAnimal != 0
+                    && !data.animal_fields(herd.mAnimal).unwrap_or_default().mIsPredator
+                    && herd.mContinent == fields.mContinent
+                {
+                    herds.push(handle);
+                }
+            }
+        }
+        Self { leader, herds }
+    }
+}
+
 /// Select only after release_target, measuring the surviving candidates
 /// and resolving the winner's roster from a single world generation.
 struct NearestPrey<'a> {
@@ -474,7 +513,7 @@ pub(crate) use game::*;
 #[cfg(not(test))]
 pub mod game {
 
-    use super::super::{herd::*, EditUnit, Owner, UnitKey};
+    use super::super::{herd::*, EditUnit, UnitKey};
     use super::*;
     use crate::astar::continent_grid::TilePoint;
     use crate::astar::hull::EeHullPoint;
@@ -822,21 +861,6 @@ pub mod game {
         fn game_time(&mut self) -> i32 {
             self.ctx.runtime.time.unwrap_or(-1)
         }
-        fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)> {
-            let (area, origin, continent, first) = self.with_unit(unit, |world, u| {
-                let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
-                let area = manager.map_or(0, |r| r.tables().area(area));
-                if world.units().handle_of_opt(u.complex.mHolder) != 0 {
-                    return None;
-                }
-                let (x, y) = (u.rts.mTileX, u.rts.mTileY);
-                let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
-                let first = (area != 0).then(|| AreaSample::at(area).read(world));
-                Some((area, EeHerdPoint::new(x, y), continent, first))
-            })??;
-            let start = first.map_or(origin, |draw| self.finish_sample(draw.draw()).expect("supplied grazing area"));
-            Some((area, start, continent))
-        }
         fn ship_targets(&mut self, search: ShipSearch, continent: u16, target: u32) -> Option<Vec<u64>> {
             use std::ops::ControlFlow::{Break, Continue};
             let mut released = None;
@@ -883,11 +907,41 @@ pub mod game {
         fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
             self.notify(HerdHull { herd: self.ctx.herd, territory })
         }
-        fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64> {
-            let (members, measurements) =
-                NearestPrey { hunter, herds }.read_for(self.owner, |_, result| result).expect("prey roster");
-            measurements.commit();
-            members
+        fn nearest_prey(&mut self, fields: &EeHerdFields) -> (u64, Vec<u64>) {
+            use std::ops::ControlFlow::{Break, Continue};
+            let hunter = self.ctx.herd;
+            let mut pending = None;
+            loop {
+                let next = Grid
+                    .read_for(self.owner, |w, _| {
+                        let search = if let Some(search) = pending.take() {
+                            search
+                        } else {
+                            let search = PreySearch::begin(w, hunter, fields, &self.ctx.data);
+                            if let Some(target) = SavedMember(fields.mTarget).select_in(w) {
+                                return Continue((target, search));
+                            }
+                            search
+                        };
+                        let (members, measurements) =
+                            NearestPrey { hunter, herds: &search.herds }.select_in(w).expect("prey roster");
+                        Break((search.leader, members, measurements))
+                    })
+                    .expect("terrain");
+                match next {
+                    Continue((target, search)) => {
+                        self.dereference(target);
+                        if search.herds.is_empty() {
+                            return (search.leader, Vec::new());
+                        }
+                        pending = Some(search);
+                    }
+                    Break((leader, members, measurements)) => {
+                        measurements.commit();
+                        return (leader, members);
+                    }
+                }
+            }
         }
         fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool {
             Self::stand(self, u, EeHerdPoint { mX: x, mY: y }, members)
@@ -946,30 +1000,6 @@ pub mod game {
             .flatten()
             .map_or(0., |(ma, mb)| crate::units::u12a_small::game::cu_distance_squared(&ma, &mb))
         }
-        fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32> {
-            Grid.read_for(self.owner, |w, _| destination(w, [x, y], continent)).flatten()
-        }
-        fn other_herds(&mut self, player: u64) -> Vec<Candidate> {
-            Owner::Installed(player)
-                .read_for(self.owner, |world, owner| {
-                    let p = crate::world::PlayerView::from_player(owner);
-                    (0..p.herds_len())
-                        .rev()
-                        .map(|i| p.herd_handle(i))
-                        .filter(|&h| h != self.ctx.herd)
-                        .map(|handle| {
-                            let herd = world.areas().herd_fields(handle).expect("live herd fields");
-                            Candidate {
-                                handle,
-                                animal_id: herd.mAnimalID,
-                                animal: herd.mAnimal,
-                                continent: herd.mContinent,
-                            }
-                        })
-                        .collect()
-                })
-                .unwrap_or_default()
-        }
         fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)> {
             // Scan in the current world until an animal needs a draw. Check
             // corners only after the draw, against the then-live terrain.
@@ -1020,6 +1050,60 @@ pub mod game {
         }
     }
 
+    enum GrazingWork {
+        Sample {
+            unit: u64,
+            area: u64,
+            origin: EeHerdPoint,
+            continent: u16,
+            first: Option<crate::astar::cm_inline::PointDraw>,
+        },
+        Move {
+            unit: u64,
+            tile: EeHerdPoint,
+            side: i32,
+        },
+        ChooseMother,
+        Birth(Option<(u64, BirthPlan)>),
+    }
+
+    fn grazing_member(world: &crate::World, id: u32) -> (u64, EeHerdUnit) {
+        let handle = SavedMember(id).select_in(world).unwrap_or_default();
+        let mut info = EeHerdUnit::default();
+        crate::cp::read_unit_in(world, handle, |w, u| unit_record(w, u, &mut info));
+        (handle, info)
+    }
+
+    impl GrazingWalk {
+        fn advance(&mut self, world: &crate::World, fields: &EeHerdFields) -> Option<GrazingWork> {
+            if let Some((unit, tile, continent)) = self.check.take() {
+                if let Some(side) = destination(world, [tile.mX, tile.mY], continent) {
+                    return Some(GrazingWork::Move { unit, tile, side });
+                }
+            }
+            while let Some(id) = self.next_id(fields) {
+                let (unit, u) = grazing_member(world, id);
+                if !self.due(fields, &u) {
+                    continue;
+                }
+                let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
+                let area = manager.map_or(0, |r| r.tables().area(fields.mGrazeAreaID));
+                let (x, y) = (u.tile_x, u.tile_y);
+                let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
+                let first = (area != 0).then(|| crate::astar::cm_inline::AreaSample::at(area).read(world));
+                return Some(GrazingWork::Sample { unit, area, origin: EeHerdPoint::new(x, y), continent, first });
+            }
+            if !self.birth_due(fields) {
+                return None;
+            }
+            let Some(prefer) = self.prefer_young else { return Some(GrazingWork::ChooseMother) };
+            let animals = fields.mLists.units.iter().rev().map(|&id| grazing_member(world, id));
+            let parent = find_mother(animals, prefer);
+            let plan = Birth { parent, animal: fields.mAnimal }.select_in(world).map(|p| (parent, p));
+            Some(GrazingWork::Birth(plan))
+        }
+    }
+
     impl HerdTickHost for Game<'_> {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
             self.finish_sample(std::ops::ControlFlow::Continue(AreaSample::at(area))).expect("supplied grazing area")
@@ -1050,9 +1134,28 @@ pub mod game {
                 self.dereference(holder)
             }
         }
-        fn birth(&mut self, parent: u64, animal: u64) {
+        fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing> {
+            let work = Grid.read_for(self.owner, |world, _| walk.advance(world, fields)).flatten()?;
+            Some(match work {
+                GrazingWork::Sample { unit, area, origin, continent, first } => {
+                    let tile =
+                        first.map_or(origin, |draw| self.finish_sample(draw.draw()).expect("supplied grazing area"));
+                    Grazing::Sample { unit, area, tile, continent }
+                }
+                GrazingWork::Move { unit, tile, side } => Grazing::Move { unit, tile, side },
+                GrazingWork::ChooseMother => Grazing::ChooseMother,
+                GrazingWork::Birth(plan) => {
+                    if let Some((parent, plan)) = plan {
+                        self.birth(parent, plan);
+                    }
+                    Grazing::ResetBirthTimer
+                }
+            })
+        }
+    }
+    impl Game<'_> {
+        fn birth(&mut self, parent: u64, plan: BirthPlan) {
             let now = self.ctx.runtime.time.unwrap_or(0) as u32;
-            let Some(plan) = (Birth { parent, animal }).read_for(self.owner, |_, plan| plan) else { return };
             let created =
                 crate::units::uck_dispatch::game::create_unit(self.owner, plan.class, 0, plan.tile, plan.player, false)
                     as u64;
@@ -1247,10 +1350,17 @@ mod tests {
         assert_eq!(RestoredMember(42).select_in(&w), None);
         let generations = [(42, prior), (42, current)];
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, false);
+        let mut fields = crate::cp::herd::EeHerdFields { mLeader: u32::MAX, ..Default::default() };
+        fields.mLists.units = vec![42, 7];
+        let search = PreySearch::begin(&w, 0, &fields, w.data());
+        assert_eq!(search.leader, current);
         let ids = [0xffff_ffff, 42, 7, 42];
         assert_eq!(HerdMembers(&ids).select_in(&w), Some(vec![0, current, 0, current]));
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, true);
         assert_eq!(HerdMembers(&ids).select_in(&w), Some(vec![0, prior, 0, prior]));
+        assert_eq!(search.leader, current);
+        assert!(search.herds.is_empty());
+        assert_eq!(PreySearch::begin(&w, 0, &fields, w.data()).leader, prior);
         let (_, hunter) = w.areas_mut().alloc_herd(9);
         let (_, prey) = w.areas_mut().alloc_herd(9);
         w.areas_mut().herd_fields_mut(prey).unwrap().mLists.units = ids.to_vec();
