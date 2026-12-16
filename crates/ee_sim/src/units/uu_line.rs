@@ -41,8 +41,6 @@ pub trait LfHost {
     fn box_top(&mut self, model: &Self::Model, animation: usize, frame: u32) -> [f32; 3];
     fn sound_frame(&mut self, unit: u64) -> u32;
     fn tag_chain(&mut self, model: &Self::Model, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain;
-    /// `EEIsTileTopAbove(x, y, height, &wall, bare)` (uu_world.rs, noted): above, the wall found
-    fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64);
     fn active_capture(&self, w: &crate::World) -> CombatCapture {
         CombatCapture::new(&w.shared.recording)
     }
@@ -189,7 +187,8 @@ fn target_top<H: LfHost + ?Sized>(h: &mut H, target: u64) -> EeCombatTargetTop {
 }
 
 /// The line of fire's world (the C++'s `EELineOfFireHost`): the shooter, the target, the blocker written.
-struct Line<'h, H: LfHost + ?Sized> {
+struct Line<'h, H: LfHost + ?Sized, F> {
+    tile_top: F,
     h: &'h mut H,
     capture: &'h CombatCapture,
     unit: u64,
@@ -197,7 +196,7 @@ struct Line<'h, H: LfHost + ?Sized> {
     blocker: Option<u64>,
 }
 
-impl<H: LfHost + ?Sized> LineHost for Line<'_, H> {
+impl<H: LfHost + ?Sized, F: FnMut(&mut H, i32, i32, f32, bool) -> (bool, u64)> LineHost for Line<'_, H, F> {
     fn start_height(&mut self, bare: bool) -> f32 {
         start_height(self.h, self.capture, self.unit, bare)
     }
@@ -208,7 +207,7 @@ impl<H: LfHost + ?Sized> LineHost for Line<'_, H> {
         target_top(self.h, self.target)
     }
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> bool {
-        let (above, wall) = self.h.tile_top_above(x, y, height, bare);
+        let (above, wall) = (self.tile_top)(self.h, x, y, height, bare);
         self.blocker = Some(wall);
         above
     }
@@ -216,7 +215,12 @@ impl<H: LfHost + ?Sized> LineHost for Line<'_, H> {
 
 /// `EEIsLineToUnitBlocked(unit, target, &blocker, &x, &y)`: whether a wall on the tile line blocks the unit's shot;
 /// the blocker (when one was asked), the last tile reached. CBLB records it.
-pub fn line_to_unit_blocked<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> (bool, Option<u64>, i32, i32) {
+fn line_to_unit_blocked<H: LfHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    tile_top: impl FnMut(&mut H, i32, i32, f32, bool) -> (bool, u64),
+) -> (bool, Option<u64>, i32, i32) {
     let (i, recording) = h.records(|w| {
         let from = unit_in(w, unit);
         let to = unit_in(w, target);
@@ -232,7 +236,7 @@ pub fn line_to_unit_blocked<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u6
         };
         (input, h.active_capture(w))
     });
-    let mut line = Line { h, capture: &recording, unit, target, blocker: None };
+    let mut line = Line { tile_top, h, capture: &recording, unit, target, blocker: None };
     let out = line_blocked(&i, &mut line);
     let blocker = line.blocker;
     let blocked = out.blocked != 0;
@@ -257,12 +261,8 @@ pub fn line_to_unit_blocked<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u6
 
 /// `EEIsLineToUnitBlocked(unit, target, ...)`'s answer for an explicit simulation owner.
 #[cfg(not(test))]
-pub(crate) fn line_blocked_for(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    unit: u64,
-    target: u64,
-) -> bool {
-    line_to_unit_blocked(&mut game::Game::for_owner(owner), unit, target).0
+pub(crate) fn line_blocked_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
+    game::line_blocked_with_blocker(owner, unit, target).0
 }
 
 /// The game's line of fire host (uu_fill.rs's bodies ask the same statements).
@@ -314,23 +314,19 @@ pub(crate) mod game {
         fn tag_chain(&mut self, model: &Self::Model, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain {
             model.assets.models.tag_chain(tag, frame)
         }
-        fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
-            match self.owner {
-                Some(owner) => crate::units::uu_ffi::tile_top_above_in(owner, [x, y], height, bare),
-                None => crate::units::uu_ffi::tile_top_above(x, y, height, bare),
-            }
-        }
         fn commit(&mut self, record: &Record) {
             record.commit();
         }
     }
 
     pub(crate) fn line_blocked_with_blocker(
-        owner: Option<&dyn GameWorld>,
+        owner: &dyn GameWorld,
         unit: u64,
         target: u64,
     ) -> (bool, Option<u64>, i32, i32) {
-        line_to_unit_blocked(&mut Game::for_owner(owner), unit, target)
+        line_to_unit_blocked(&mut Game::for_owner(Some(owner)), unit, target, |_, x, y, height, bare| {
+            crate::units::uu_ffi::tile_top_above_in(owner, [x, y], height, bare)
+        })
     }
 }
 

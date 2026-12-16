@@ -30,7 +30,7 @@ pub(crate) fn goal_view_in(
         let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
         match op {
             GoalOp::LineToUnitBlocked => {
-                return Some(i64::from(crate::units::uu_line::line_blocked_for(Some(owner), a, b)));
+                return Some(i64::from(crate::units::uu_line::line_blocked_for(owner, a, b)));
             }
             // units round 16 (fork C): the one-call statements
             GoalOp::Regrow => {

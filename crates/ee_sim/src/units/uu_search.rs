@@ -106,6 +106,8 @@ pub(super) fn search_stats(
 }
 
 pub trait SrHost {
+    #[cfg(not(test))]
+    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn stats(&mut self, unit: u64) -> EeCombatSearchIn;
     fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate;
     fn neighbors(&mut self, unit: u64) -> [u64; 2];
@@ -172,6 +174,10 @@ impl<H: SrHost + ?Sized> Search<'_, H> {
 }
 
 impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
+    #[cfg(not(test))]
+    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.h.world_owner()
+    }
     fn list_links(&mut self, unit: u64) -> [u64; 2] {
         self.h.neighbors(unit)
     }
@@ -421,6 +427,10 @@ struct NewTarget<'h, H: SrHost + ?Sized> {
 }
 
 impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
+    #[cfg(not(test))]
+    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.h.world_owner()
+    }
     fn screen(&mut self, unit: u64) -> bool {
         self.h.screen_unit(self.unit, self.screen, unit)
     }
@@ -533,6 +543,9 @@ pub mod game {
 
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uc_is, uck_dispatch, uu_body};
     impl SrHost for Game<'_> {
+        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            self.owner
+        }
         fn stats(&mut self, unit: u64) -> EeCombatSearchIn {
             let mut recording = None;
             let stats = self.owner.inspect(|world| {
@@ -637,7 +650,7 @@ pub mod game {
         }
         fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine) -> bool {
             let (blocked, blocker, x, y) =
-                crate::units::uu_line::game::line_blocked_with_blocker(Some(self.owner), unit, target);
+                crate::units::uu_line::game::line_blocked_with_blocker(self.owner, unit, target);
             if let Some(blocker) = blocker {
                 line.blocker = blocker;
             }
