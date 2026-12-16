@@ -400,9 +400,6 @@ impl UuWorld for Session<'_> {
     fn restart_idle(&mut self, unit: u64) {
         uu_world_ops::restart_idle(&mut super::uu_cases::OwnedOps(self.0), unit);
     }
-    fn tile_unit(&mut self, tile: u64, unit: u64, add: bool) {
-        uu_world_ops::tile_unit(&mut super::uu_cases::OwnedOps(self.0), tile, unit, add);
-    }
     fn clear_ambient(&mut self, unit: u64) {
         uu_world_ops::clear_ambient(&mut super::uu_cases::OwnedOps(self.0), unit);
     }

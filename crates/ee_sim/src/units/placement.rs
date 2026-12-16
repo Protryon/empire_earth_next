@@ -337,10 +337,9 @@ fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, creat
         return;
     };
     game::tile_membership(owner, class, unit, true);
-    let Some((tx, ty)) = owner.inspect(|w| w.units().get_by_handle(unit).map(|u| (u.rts.mTileX, u.rts.mTileY))) else {
-        return;
-    };
-    crate::app::minimap::live::move_unit(owner, unit, crate::app::minimap::live::Movement::Place([tx, ty]));
+    // Show resolves the current tile with the minimap item after membership
+    // callbacks. The x captured earlier is only for insertion into the list.
+    crate::app::minimap::live::move_unit(owner, unit, crate::app::minimap::live::Movement::Show);
     let Some(region) = owner.inspect(|w| {
         let u = w.units().get_by_handle(unit)?;
         let cls = u.unit.mUnitClass.and_then(|id| w.class(id));
