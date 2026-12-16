@@ -2627,11 +2627,11 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     fn start_only(&mut self, unit: u64, action: i64) {
         self.begin_action(unit, action);
     }
-    fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
-        crate::units::uu_direct::farm_drop_sites(self.owner, farm)
-    }
-    fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
-        crate::units::uu_direct::find_free_farm(self.owner, unit, true, ring)
+    fn choose_farm(&mut self, search: super::gather_world::FarmChoice) -> Option<u64> {
+        use super::goal_obj::GoalMutation;
+        let (target, notes) = search.commit_for(self.owner);
+        notes.publish();
+        target
     }
     #[allow(clippy::too_many_arguments)]
     fn resource_of_kind(

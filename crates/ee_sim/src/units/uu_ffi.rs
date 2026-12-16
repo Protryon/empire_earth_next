@@ -452,29 +452,13 @@ impl ResourceSearch {
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
 pub fn farm_drop_sites_in(owner: &dyn GameWorld, unit: u64) -> (bool, Vec<u64>) {
-    let mut units = Vec::new();
-    let (source, found, ids, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let (record, session) = recorded_actor(reader.0, unit);
-        let found = uu::farm_drop_sites(reader, record, &mut units);
-        (recorded_id(&record), found, session.unit_ids(reader.0, &units), session)
+    let (sites, notes) = super::uu_cases::read_records_in(owner, |reader| {
+        let mut notes = super::gather_world::FarmNotes::default();
+        let sites = notes.drop_sites(reader.0, unit);
+        (sites, notes)
     });
-    let n = Note::for_session(16, Some(session));
-    n.i(source).ids(std::iter::empty()).b(found).ids(ids.into_iter());
-    (found, units)
-}
-
-/// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
-pub fn find_free_farm_in(owner: &dyn GameWorld, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    let before = *ring;
-    let (source, complex, id, session) = owner.update(|world| {
-        let (record, session) = recorded_actor(world, unit);
-        let farm = uu::find_free_farm(world, record, free_only, ring);
-        let complex = UnitView::from_world_handle(world, farm).map_or(0, |u| u.complex_unit_handle_in(world));
-        (recorded_id(&record), complex, session.unit_id(world, complex), session)
-    });
-    let n = Note::for_session(17, Some(session));
-    n.i(source).i(i64::from(free_only)).i(before.into()).i(id).i((*ring).into());
-    complex
+    notes.publish();
+    (!sites.is_empty(), sites)
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.

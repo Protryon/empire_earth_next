@@ -140,7 +140,7 @@ pub trait UnitOrders {
     fn add_patrol_group(&mut self, player: u64, group: u64);
     fn delete_goal(&mut self, goal: u64);
     fn goal_clone(&mut self, goal: u64) -> u64;
-    fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64;
+    fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>);
 }
 
 pub trait PlacementServices {
@@ -384,17 +384,16 @@ pub(super) fn building_id<H: UhHost + ?Sized>(h: &mut H, building: u64) -> u32 {
 /// `ee_units_host_free_farms`: `EEFindFreeFarm` from ring 1 until it finds none (none for a unit no id resolves).
 pub fn free_farms<H: UhHost + ?Sized>(h: &mut H, unit: u32, out: &mut Vec<u32>) {
     out.clear();
-    let complex = h.read_orders(|mut records| records.resolve_unit(unit));
-    if complex == 0 {
+    h.free_farm_ids(unit, out);
+}
+
+pub(super) fn collect_farm_ids(site: u64, out: &mut Vec<u32>, mut next: impl FnMut(&mut i32) -> Option<u32>) {
+    if site == 0 {
         return;
     }
     let mut ring = 1;
-    loop {
-        let farm = h.find_free_farm(complex, &mut ring);
-        if farm == 0 {
-            break;
-        }
-        out.push(h.read_orders(|mut records| records.object_id(farm)));
+    while let Some(id) = next(&mut ring) {
+        out.push(id);
     }
 }
 
