@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use super::place_host::{
     corner_tiles_all, distance_squared, distance_to, shuffle, square_block_ring_all, within, CitizenTarget,
-    EeCpUnitInfo, PlaceHost, Rect, RectFilter, SiteShore, Tile, CP_NO_TILE,
+    EeCpUnitInfo, PlaceHost, Rect, RectFilter, SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
 
@@ -314,12 +314,6 @@ impl PlaceHost for Fake {
         let t = self.unit(unit).tile;
         self.tile_continent(t)
     }
-    fn choke_at(&mut self, _t: Tile) -> bool {
-        false
-    }
-    fn hill_at(&mut self, _t: Tile) -> bool {
-        false
-    }
     fn path_area_at(&mut self, t: Tile) -> u64 {
         self.tile_continent(t) as u64
     }
@@ -346,8 +340,14 @@ impl PlaceHost for Fake {
         self.tile_terrain(t)?;
         self.citizen_connected(center, CitizenTarget::Tile(t)).then_some(0)
     }
-    fn site_threat(&mut self, t: Tile) -> bool {
-        self.threats.contains(&t)
+    fn site_safety(&mut self, t: Tile, strict: bool) -> SiteSafety {
+        if self.threats.contains(&t) {
+            SiteSafety::Blocked
+        } else if strict {
+            strict_site(self.map_flags().unwrap_or_default(), |_| false)
+        } else {
+            SiteSafety::Clear
+        }
     }
     fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool {
         self.units.iter().any(|u| u.tile == t && u.unit_type == unit_type)
@@ -444,6 +444,41 @@ fn shuffle_draws_as_dinkum() {
 }
 
 #[test]
+fn strict_area_checks_preserve_order_and_map_exemptions() {
+    use crate::astar::cm_queries::CmArea::{ChokePoint, Hill};
+    let mut queried = Vec::new();
+    assert_eq!(
+        strict_site(0, |kind| {
+            queried.push(kind);
+            true
+        }),
+        SiteSafety::Blocked
+    );
+    assert_eq!(queried, [ChokePoint]);
+    queried.clear();
+    assert_eq!(
+        strict_site(0, |kind| {
+            queried.push(kind);
+            false
+        }),
+        SiteSafety::Clear
+    );
+    assert_eq!(queried, [ChokePoint, Hill]);
+    for flags in [CP_MAP_ISLANDS, CP_MAP_PLANETS] {
+        queried.clear();
+        assert_eq!(
+            strict_site(flags, |kind| {
+                queried.push(kind);
+                false
+            }),
+            SiteSafety::OpenMap
+        );
+        assert_eq!(queried, [Hill]);
+        assert_eq!(strict_site(flags, |kind| kind == Hill), SiteSafety::Blocked);
+    }
+}
+
+#[test]
 fn can_build_at_open_land_and_border() {
     let mut h = Fake::default();
     assert!(can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
@@ -451,6 +486,7 @@ fn can_build_at_open_land_and_border() {
     assert!(!can_build_at(&mut h, 2, CP_TYPE_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
     h.threats.insert([10, 10]);
     assert!(!can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
+    assert!(!can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [10, 10], 2, false, false, [-1, -1]));
     h.threats.clear();
     // one blocked run on the border is let through, two are not
     h.set([9, 10], WATER);
