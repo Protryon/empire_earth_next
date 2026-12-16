@@ -47877,3 +47877,20 @@ check `git diff --cached --shortstat` against `--ignore-cr-at-eol`) before commi
   `tr -cd '\r' < f | wc -c`.
 - The same tool can drop one backslash of `\\` inside a quoted heredoc. Write Python edit scripts to a file with
   the file tool, and pass them paths.
+
+## Typed handles for shells another crate deletes (r4-ge round 2, 2026-12-16)
+
+- A shell whose header another crate reads cannot lose `repr(C)`: ee_base's refcount `release` reads the kind word
+  and the count of `CppCounted` and `CppSurface` and deletes by kind. What can go is the per-call cast. A
+  `NonNull` newtype per kind (`cppobj::Shared`, `TextureShell`, `SurfaceShell`, `ScreenShell`) with one `unsafe fn
+  from_handle` and one audited dereference turns every host method into safe calls on the handle. A record nobody
+  outside Rust reads (`GameScreen`) drops `repr(C)` outright.
+- An operation the plug-in takes raw pointers for (`EeDx7Surface::copy_to`, `copy_with_filter`, `allocated_size`)
+  belongs on the handle too. Each caller then stops writing its own block, and the block count goes down
+  overall.
+- A "safe" helper that dereferences an integer (`records::ref_of(x as *const T)`) hides an `unsafe` block from the
+  census. Replacing it with an honest `from_handle` block can raise a crate's count by one even when the code is
+  safer. Say so in the report instead of reaching for the helper again.
+- Resolve a diff3 conflict completely. A merge-base marker (`||||||| <sha>`) left at the end of an appended
+  section compiles and passes every gate, and two of r4-ge's round-1 merges carried such markers into
+  `PORT_LEARNINGS.md` and the plan.
