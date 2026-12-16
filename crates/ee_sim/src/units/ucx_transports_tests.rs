@@ -16,6 +16,16 @@ pub(crate) struct Transport {
     fortress: Fortress,
     event: Option<(u64, [i32; 2])>,
 }
+impl HelicopterPath for Mock {
+    fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3] {
+        assert_eq!((unit, goal), (2, 5));
+        [1.0, 2.0, 0.0]
+    }
+    fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
+        self.transport.landing = Some((unit, *target));
+        target[2] = 9.0;
+    }
+}
 impl UcxRust for Mock {
     fn boarding(&self, _: u64) -> Boarding {
         self.transport.boarding
@@ -35,14 +45,6 @@ impl UcxRust for Mock {
     fn height_at(&mut self, class: u64, unit: u64, _: [f32; 3]) -> f32 {
         self.transport.resource_at_lift = self.edited(unit, UnitEdit::ResourceFrom(class));
         self.transport.height
-    }
-    fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3] {
-        assert_eq!((unit, goal), (2, 5));
-        [1.0, 2.0, 0.0]
-    }
-    fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
-        self.transport.landing = Some((unit, *target));
-        target[2] = 9.0;
     }
     fn total_population(&self, _: u64) -> i32 {
         self.transport.population

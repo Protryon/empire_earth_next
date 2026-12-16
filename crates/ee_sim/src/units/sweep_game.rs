@@ -42,7 +42,7 @@ impl PlacementHost for UnitSweepHost<'_> {
 impl UnitOrders for UnitSweepHost<'_> {
     fn produce(&mut self, producer: Producer, class: u64) -> bool {
         crate::units::uc_produce::produce_unit(
-            &mut crate::units::uc_body::game::Game::default(),
+            &mut crate::units::uc_body::game::Game::for_owner(self.0),
             producer.class,
             producer.unit,
             class,

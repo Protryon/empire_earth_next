@@ -323,15 +323,13 @@ pub(crate) mod game {
 
     use crate::units::{atc, rec};
     use crate::units::{goal_obj, rust_goal::GoalAction};
-    impl Production for Game {
+    impl Production for crate::units::uc_body::game::SessionGame<'_> {
         fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
             self.spawn_owner(unit).map_or(0, |id| self.spawn_at(class, Some(unit), m, id as i32))
         }
         fn align_yaw(&mut self, unit: u64, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
             use ee_base::math::{transform::RotationOrder, types::GeTransformation};
-            let Some(mut adj) =
-                rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| u.physical_model.location)
-            else {
+            let Some(mut adj) = rec::with_unit_in(self.records.owner, unit, |u| u.physical_model.location) else {
                 return;
             };
             let yaw = GeTransformation { m: placement }.orientation().yaw;
@@ -341,26 +339,22 @@ pub(crate) mod game {
         }
         fn container_of(&mut self, unit: u64) -> u64 {
             use crate::units::cu_records::RecordQuery;
-            crate::units::cu_records::Query::Container.live(unit) as u64
+            crate::units::cu_records::Query::Container.live_in(self.records.owner, unit) as u64
         }
         fn flies_over(&mut self, class: u64) -> bool {
             crate::units::cls_dispatch::class_flies_over(class)
         }
         fn cloak_at_spawn(&mut self, created: u64) {
-            let check = crate::units::unit_geom::geometry_for(
-                &crate::astar::world_view::RegisteredWorld,
-                created,
-                |world, unit| {
-                    let (x, y) = unit.tile_xy();
-                    let player = unit.player_in(world).map_or(0, |p| p.id());
-                    Some(world.shared.areas.spawn_cloak_in(
-                        world,
-                        created,
-                        player,
-                        ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-                    ))
-                },
-            );
+            let check = crate::units::unit_geom::geometry_for(self.records.owner, created, |world, unit| {
+                let (x, y) = unit.tile_xy();
+                let player = unit.player_in(world).map_or(0, |p| p.id());
+                Some(world.shared.areas.spawn_cloak_in(
+                    world,
+                    created,
+                    player,
+                    ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
+                ))
+            });
             if check.is_some_and(|check| check.covered()) {
                 crate::units::player_rest::game::CloakChange::Cloakable(true).apply(created);
             }
@@ -378,13 +372,14 @@ pub(crate) mod game {
                         .then(|| audio::UnitCue::Creation.resolve(world, self.0))
                 }
             }
-            if let Some(cue) = LocalCreation(created).live(producer).filter(|cue| cue.handle != 0) {
+            if let Some(cue) =
+                LocalCreation(created).live_in(self.records.owner, producer).filter(|cue| cue.handle != 0)
+            {
                 cue.play(Playback::DefaultVolume);
             }
         }
         fn inherit_build_target(&mut self, created: u64, goal: u64) {
-            let target =
-                goal_obj::invoke_in(&crate::astar::world_view::RegisteredWorld, goal, GoalAction::BuildFields, (0, 0));
+            let target = goal_obj::invoke_in(self.records.owner, goal, GoalAction::BuildFields, (0, 0));
             crate::units::cu_cargo::add_build_target(
                 &mut crate::units::cu_body::game::Game::default(),
                 created,
@@ -392,47 +387,33 @@ pub(crate) mod game {
             );
         }
         fn can_garrison(&mut self, created: u64) -> bool {
-            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, created, |_, _, c| {
-                c.is_some_and(|c| c.fields.mCanGarrison)
-            })
-            .unwrap_or_default()
+            rec::with_unit_and_class_in(self.records.owner, created, |_, _, c| c.is_some_and(|c| c.fields.mCanGarrison))
+                .unwrap_or_default()
         }
         fn load_container(&mut self, goal: u64) -> u64 {
             let goal = if self.goal_type(goal) == GOAL_LOAD_GARRISON { goal } else { 0 };
-            goal_obj::invoke_in(&crate::astar::world_view::RegisteredWorld, goal, GoalAction::LoadFields, (0, 0)) as u64
+            goal_obj::invoke_in(self.records.owner, goal, GoalAction::LoadFields, (0, 0)) as u64
         }
         fn add_to_load(&mut self, container: u64, created: u64) {
-            let active =
-                rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, container, |u| u.complex.mActiveGoal)
-                    .flatten();
+            let active = rec::with_unit_in(self.records.owner, container, |u| u.complex.mActiveGoal).flatten();
             if let Some(active) = active {
                 let raw = active.to_raw();
                 if self.goal_type(raw) == GOAL_LOAD_GARRISON {
-                    goal_obj::invoke_in(
-                        &crate::astar::world_view::RegisteredWorld,
-                        raw,
-                        GoalAction::LoadAddUnit,
-                        (created, 0),
-                    );
+                    goal_obj::invoke_in(self.records.owner, raw, GoalAction::LoadAddUnit, (created, 0));
                 }
             }
         }
         fn add_created(&mut self, goal: u64, created: u64) {
-            goal_obj::invoke_in(
-                &crate::astar::world_view::RegisteredWorld,
-                goal,
-                GoalAction::AddCreatedUnit,
-                (created, 0),
-            );
+            goal_obj::invoke_in(self.records.owner, goal, GoalAction::AddCreatedUnit, (created, 0));
         }
         fn collision_sphere(&mut self, unit: u64) -> f32 {
-            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, c| {
+            rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {
                 c.map_or(0.0, |c| c.fields.mOuterCollisionSphere)
             })
             .unwrap_or_default()
         }
         fn is_citizen(&mut self, unit: u64) -> bool {
-            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, c| {
+            rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {
                 c.is_some_and(|c| {
                     matches!(i64::from(c.fields.mCategory), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
                 })
@@ -440,7 +421,7 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64> {
-            let owner = &crate::astar::world_view::RegisteredWorld;
+            let owner = self.records.owner;
             let target = self.attack_unit_target(attack);
             let tile = rec::with_unit_in(owner, target, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))?;
             if !crate::units::eu_body::game::run_can_gather((created, target), tile, (false, true)) {
@@ -451,28 +432,38 @@ pub(crate) mod game {
             Some(gather)
         }
         fn goal_action(&mut self, goal: u64) -> u32 {
-            goal_obj::invoke_in(&crate::astar::world_view::RegisteredWorld, goal, GoalAction::StartAction, (0, 0))
-                as u32
+            goal_obj::invoke_in(self.records.owner, goal, GoalAction::StartAction, (0, 0)) as u32
         }
         fn production_population(&mut self, unit: u64) -> i32 {
             let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target(|t| rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer)));
+                .inspect_target_for(self.records.owner, |t| {
+                    rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
+                });
             crate::cp::player_world::total_population(player, true, false) as i32
         }
         fn is_aircraft(&mut self, class: u64) -> bool {
             crate::units::cu_fwd_view::is_aircraft(class) != 0
         }
         fn traffic_load(&mut self, unit: u64, traffic: i32) -> TrafficLoad {
-            crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, producer| TrafficLoad::read(world, producer, traffic))
+            self.records
+                .owner
+                .inspect(|world| {
+                    crate::units::player_units::UnitQuery::Unit(unit)
+                        .read_in(world, |world, producer| TrafficLoad::read(world, producer, traffic))
+                })
                 .unwrap_or_default()
         }
         fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32 {
-            control
-                .map_or(0, |id| atc::host_free_cargo_weight(id, std::ptr::with_exposed_provenance_mut(unit as usize)))
+            control.map_or(0, |id| {
+                atc::host_free_cargo_weight(
+                    self.records.owner,
+                    id,
+                    std::ptr::with_exposed_provenance_mut(unit as usize),
+                )
+            })
         }
         fn transport_capacity(&mut self, unit: u64) -> i32 {
-            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, c| {
+            rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {
                 c.map_or(0, |c| c.fields.mTransportCapacity)
             })
             .unwrap_or_default()
@@ -490,7 +481,7 @@ pub(crate) mod game {
             crate::units::uca_air::carrier_aircraft(self, carrier, -1);
         }
         fn production_line(&mut self, created: u64, [x, y]: [i32; 2]) -> Vec<(i32, i32)> {
-            let (from, capture) = crate::units::uu_cases::read_records(|view| {
+            let (from, capture) = crate::units::uu_cases::read_records_in(self.records.owner, |view| {
                 let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
                 (from, crate::units::uu_line::CombatCapture::new(&view.0.shared.recording))
             });
@@ -521,6 +512,31 @@ pub(crate) mod game {
         }
         fn can_stand_on(&mut self, x: i32, y: i32, unit: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, unit) != 0
+        }
+    }
+    impl UcRust for crate::units::uc_body::game::SessionGame<'_> {
+        fn find_placement(&mut self, p: &FindPlacement, m: &mut [[f32; 4]; 4]) -> bool {
+            crate::units::uu_ffi::find_placement_of_in(self.records.owner, p, m)
+        }
+        fn dock_ship_placement(
+            &mut self,
+            point: [f32; 3],
+            class: u64,
+            unit: u64,
+            face: bool,
+            facing_only: bool,
+            m: &mut [[f32; 4]; 4],
+        ) -> bool {
+            crate::units::uu_ffi::dock_ship_placement_in(
+                self.records.owner,
+                point,
+                (class, unit),
+                (face, facing_only),
+                m,
+            )
+        }
+        fn can_stand_on(&mut self, x: i32, y: i32, unit: u64) -> bool {
+            crate::units::uu_ffi::can_stand_on_in(self.records.owner, [x, y], unit)
         }
     }
 }

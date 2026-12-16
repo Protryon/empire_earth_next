@@ -666,20 +666,6 @@ pub trait UcHost {
     fn armed_tick(&mut self, _class: u64, _unit: u64) -> Option<(UnitTick, bool)> {
         None
     }
-    #[cfg(not(test))]
-    fn production_tick(&mut self, unit: u64) -> ProductionTick;
-    #[cfg(test)]
-    fn production_tick(&mut self, unit: u64) -> ProductionTick {
-        if self.building_disabled(unit) && self.living(unit) {
-            return ProductionTick::Disabled;
-        }
-        let time = self.production_time(unit);
-        if time > 0 && self.living(unit) && !self.cinematic() {
-            ProductionTick::Advance { time, tick: self.tick_ms(), instant: self.instant_build(unit) }
-        } else {
-            ProductionTick::Idle
-        }
-    }
     /// Save health and return the frame and physics eligibility in one turn.
     fn remember_tick(&mut self, _class: u64, _unit: u64) -> Option<(u32, bool)> {
         None
@@ -1070,14 +1056,6 @@ pub trait UcHost {
         }
         #[cfg(test)]
         panic!("unexpected production queue {unit}")
-    }
-    fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::units::uc_produce::produce_unit(&mut game::Game::default(), class, unit, made, true)
-        }
-        #[cfg(test)]
-        panic!("unexpected production {class} {unit} {made}")
     }
     fn is_land_building(&mut self, class: u64) -> bool {
         crate::units::cls_dispatch::class_is_land_building(class)
@@ -1682,10 +1660,29 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     }
 }
 
+/// Only building updates finish queued production.
+pub trait BuildingHost: UcHost {
+    #[cfg(not(test))]
+    fn production_tick(&mut self, unit: u64) -> ProductionTick;
+    #[cfg(test)]
+    fn production_tick(&mut self, unit: u64) -> ProductionTick {
+        if self.building_disabled(unit) && self.living(unit) {
+            return ProductionTick::Disabled;
+        }
+        let time = self.production_time(unit);
+        if time > 0 && self.living(unit) && !self.cinematic() {
+            ProductionTick::Advance { time, tick: self.tick_ms(), instant: self.instant_build(unit) }
+        } else {
+            ProductionTick::Idle
+        }
+    }
+    fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool;
+}
+
 /// `UpdateBuilding(unit)` (EEUCBuilding::Update): production counted down (a finished unit produced, a finished
 /// technology researched), the orbitals, camouflage, effects, the rotting parts, the production queue and the
 /// garrison's healing.
-pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn update_building<H: BuildingHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let production = h.production_tick(unit);
     if production == ProductionTick::Disabled {
         return;
@@ -1801,19 +1798,43 @@ pub(crate) mod game {
     use super::*;
 
     #[derive(Default)]
-    pub(crate) struct Game {
-        pub(crate) records: crate::units::eu_more::Game,
+    pub(crate) struct ClassGame<R> {
+        pub(crate) records: R,
         pub(crate) capture: crate::combat::cg_query::CaptureScope,
         pub(crate) tags: Vec<crate::geom::graphic::Tag>,
     }
 
-    impl UcHost for Game {
+    pub(crate) type Game = ClassGame<crate::units::eu_more::Game>;
+    pub(crate) type SessionGame<'a> = ClassGame<crate::units::eu_more::OwnedGame<'a>>;
+
+    impl Game {
+        pub(crate) fn for_owner(owner: &dyn crate::world::game_hooks::GameWorld) -> SessionGame<'_> {
+            ClassGame {
+                records: crate::units::eu_more::Game::for_owner(owner),
+                capture: Default::default(),
+                tags: Vec::new(),
+            }
+        }
+    }
+
+    impl BuildingHost for SessionGame<'_> {
+        fn production_tick(&mut self, unit: u64) -> ProductionTick {
+            crate::units::rec::with_world_unit_in(self.records.owner, unit, |world, _, u| {
+                ProductionTick::read(world, u)
+            })
+            .unwrap_or(ProductionTick::Idle)
+        }
+        fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
+            crate::units::uc_produce::produce_unit(self, class, unit, made, true)
+        }
+    }
+
+    impl<R: crate::units::eu_more::UnitRecords> UcHost for ClassGame<R> {
         fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
             event.apply(&mut self.records, class);
         }
 
         fn advance_trail(&mut self, unit: u64) -> bool {
-            use crate::units::eu_more::UnitRecords;
             self.records.records(|world| {
                 let Some(id) = world.units().id_of_handle(unit) else { return false };
                 let time = world.units().get(id).unwrap().complex.mTrailEffectTimer;
@@ -1848,9 +1869,7 @@ pub(crate) mod game {
             part.tag_count.map_or(0, |_| self.tags.len())
         }
         fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
-            crate::units::uc_create::UcCreateRust::tag_chain(self, unit, index)
-                .map(|point| point.offset())
-                .unwrap_or_default()
+            self.tag_chain_at(unit, index).map(|point| point.offset()).unwrap_or_default()
         }
         fn armed_tick(&mut self, class: u64, unit: u64) -> Option<(UnitTick, bool)> {
             crate::units::player_units::UnitQuery::Unit(unit)
@@ -1859,12 +1878,6 @@ pub(crate) mod game {
                     Some((t, t.physics(world, class)))
                 })
                 .flatten()
-        }
-        fn production_tick(&mut self, unit: u64) -> ProductionTick {
-            crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| world.units().get_by_handle(handle).map(|u| ProductionTick::read(world, u)))
-                .flatten()
-                .unwrap_or(ProductionTick::Idle)
         }
         fn remember_tick(&mut self, class: u64, unit: u64) -> Option<(u32, bool)> {
             crate::units::step::UnitStep::live(unit, |step| step.remember_frame(class))

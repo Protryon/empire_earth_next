@@ -327,7 +327,7 @@ pub fn landable_created<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
 }
 
 /// `AirAnimalUnitCreated(unit)`: on the ground (height 0).
-pub fn air_animal_created<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn air_animal_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     base_unit_created(&mut *h, class, unit);
     h.edit_unit(unit, UnitEdit::FlightHeight(0.));
 }
@@ -593,7 +593,7 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::uc_body::game::Game;
-    impl Carrier for Game {
+    impl<R> Carrier for crate::units::uc_body::game::ClassGame<R> {
         fn owner(&self, carrier: u64) -> i32 {
             crate::units::unit_queries::UnitQueries { unit: carrier, class: 0 }
                 .inspect_target(|target| target.owner().map_or(0, crate::world::Player::raw_id)) as i32
@@ -630,10 +630,12 @@ pub(crate) mod game {
     }
 
     /// Position and executable command come from the same live plane.
-    pub(crate) fn depart(class: u64, unit: u64) {
-        let flight = crate::units::player_units::UnitQuery::Unit(unit).read(DeparturePlan::read).flatten();
+    pub(crate) fn depart(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        let flight = owner
+            .inspect(|w| crate::units::player_units::UnitQuery::Unit(unit).read_in(w, DeparturePlan::read))
+            .flatten();
         if let Some(plan) = flight {
-            fly_off_map(&mut Game::default(), class, unit, plan);
+            fly_off_map(&mut Game::for_owner(owner), class, unit, plan);
         }
     }
 }

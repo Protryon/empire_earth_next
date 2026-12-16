@@ -332,7 +332,9 @@ pub mod game {
             Initializer::SpaceTransport => ucx_transports::space_created(&mut Game::default(), class, unit),
             Initializer::Building => ucb_release::unit_created(&mut Game::default(), class, unit),
             Initializer::Land => ucg_ground::land_created(&mut Game::default(), class, unit),
-            Initializer::Landable => uca_air::landable_created(&mut Game::default(), class, unit),
+            Initializer::Landable => {
+                uca_air::landable_created(&mut Game::for_owner(&crate::astar::world_view::RegisteredWorld), class, unit)
+            }
             Initializer::Missile => ucs_shots::missile_created(&mut Game::default(), class, unit),
             Initializer::Naval => ucg_ground::naval_created(&mut Game::default(), class, unit),
             Initializer::Projectile => ucs_shots::projectile_created(&mut Game::default(), class, unit),
