@@ -167,12 +167,7 @@ impl Tick {
                 }
             }
             Self::Regroup => {}
-            Self::Population => {
-                player.computer_mut().expect("computer player").fields.mNextPopulationTime =
-                    time.wrapping_add(60000) as _;
-                return Self::Engine;
-            }
-            Self::Engine | Self::Skip => unreachable!("completed strategy tick"),
+            Self::Population | Self::Engine | Self::Skip => unreachable!("completed strategy tick"),
         }
         if TickTimers::finish(player, time, self == Self::Regroup) {
             Self::Population
@@ -180,6 +175,12 @@ impl Tick {
             Self::Engine
         }
     }
+}
+
+/// The CPEV captures the old deadline. Advance it immediately after the
+/// population record closes, before the engine's first strategy scan.
+pub(super) fn finish_population(player: &mut crate::world::Player, time: u32) {
+    player.computer_mut().expect("computer player").fields.mNextPopulationTime = time.wrapping_add(60000) as i32;
 }
 
 /// Grant the lobby bonus exactly once before the first activity check.
@@ -209,8 +210,7 @@ pub(super) enum TurnCursor {
 pub(crate) enum TurnAction {
     Civilization(u32),
     Regroup,
-    Population,
-    Engine,
+    Engine { population: bool },
     Kill(u64),
     Release(u64),
 }
@@ -248,7 +248,7 @@ impl TurnCursor {
 
     pub fn next_in(&mut self, world: &mut crate::World, player: u64, time: u32) -> Option<TurnAction> {
         if matches!(self, Self::Engine) {
-            return Some(TurnAction::Engine);
+            return Some(TurnAction::Engine { population: false });
         }
         if matches!(self, Self::AfterRelease(0)) {
             return None;
@@ -260,13 +260,9 @@ impl TurnCursor {
                     *self = Self::Strategy(Tick::Regroup);
                     return Some(TurnAction::Regroup);
                 }
-                Tick::Population => {
-                    *self = Self::Strategy(Tick::Population);
-                    return Some(TurnAction::Population);
-                }
-                Tick::Engine => {
+                next @ (Tick::Population | Tick::Engine) => {
                     *self = Self::Engine;
-                    return Some(TurnAction::Engine);
+                    return Some(TurnAction::Engine { population: next == Tick::Population });
                 }
                 Tick::Skip => *self = Self::Kills,
                 Tick::Begin => unreachable!("strategy did not advance"),
@@ -685,7 +681,7 @@ mod tests {
         let fields = &player.computer().unwrap().fields;
         assert!(!fields.mRegroupPending);
         assert_eq!(fields.mNextPopulationTime, 7);
-        assert_eq!(Tick::Population.resume(&mut player, u32::MAX), Tick::Engine);
+        finish_population(&mut player, u32::MAX);
         assert_eq!(player.computer().unwrap().fields.mNextPopulationTime, 59_999);
     }
 
@@ -710,11 +706,11 @@ mod tests {
         fields.lists_mut().kill.push(2);
         w.unit_ids.register(2, 202);
         assert!(cursor.begin_in(&mut w, player, None).is_none());
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Population));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine { population: true }));
         // Movement and capture can resume the engine multiple times. A
         // later callback may append a kill before Lua completes.
         for _ in 0..3 {
-            assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine));
+            assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine { population: false }));
             assert!(cursor.begin_in(&mut w, player, None).is_none());
         }
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);

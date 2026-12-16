@@ -1482,7 +1482,7 @@ pub(crate) struct Strategy<'t> {
     view: View,
     inputs: Option<ViewInputs>,
     epoch_end: i32,
-    limit: i32,
+    limit: Option<i32>,
     fallback: Option<[i32; 2]>,
     priced: bool,
     next: Option<std::ops::ControlFlow<ViewPrices, Step<'t>>>,
@@ -1505,7 +1505,7 @@ impl<'t> Strategy<'t> {
             view: View::default(),
             inputs: None,
             epoch_end: 0,
-            limit: 0,
+            limit: None,
             fallback: None,
             priced: false,
             next: None,
@@ -1520,13 +1520,21 @@ impl<'t> Strategy<'t> {
         let me = g.me_ptr;
         let v = &mut self.view;
         debug_assert!(self.next.is_none());
+        // Resume immediately after the incident trace and pending-epoch
+        // capture. The first centre lookup follows both population records.
+        if self.inputs.is_some() && self.limit.is_none() {
+            (v.population, v.population_cap) = crate::cp::player_game::strategy_population(world, me);
+            self.limit = Some(g.mining_limit());
+        }
         let (_, state) = LiveNext::for_player(world, me);
         self.next = Some(state.apply(|s| {
             if let Some(facts) = &self.inputs {
                 // A placement query for an empty centre can capture a tile search.
                 // Resume that centre before inspecting any later hull or price.
                 if !self.priced {
-                    if let Some(index) = facts.sites_in(world, g, s, v, self.limit, self.fallback.take()) {
+                    if let Some(index) =
+                        facts.sites_in(world, g, s, v, self.limit.expect("population counted"), self.fallback.take())
+                    {
                         return Continue(Step::Center(index));
                     }
                     if let Some(prices) = facts.prices_in(world, me, v.epoch, self.epoch_end) {
@@ -1587,13 +1595,6 @@ impl<'t> Strategy<'t> {
                 v.advancing = i32::from(i64::from(pending) != TECH_NONE);
                 let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
                 v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
-                v.population = crate::cp::player_world::total_population(owner, me.0, true, false) as i32;
-                v.population_cap = crate::cp::player_game::population_limit_in(
-                    owner,
-                    crate::cp::player_game::PopulationSeat::Computer(me),
-                );
-
-                self.limit = g.mining_limit();
             }
             Continue(Step::Center(index)) => self.fallback = Some(next_host::rc_center(owner, me, index)),
             Break(prices) => {

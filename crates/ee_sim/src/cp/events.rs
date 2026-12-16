@@ -31,7 +31,9 @@ pub(crate) mod names {
     pub(crate) const CP_CHEAT_POP_BAND: i32 = 16;
     pub(crate) const CP_CHEAT_RETIRE: i32 = 64;
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
+    #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OTHER: i32 = 92;
+    #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OWN: i32 = 93;
     /// the epochs (`kTechEpoch*`)
     pub(crate) const CP_EPOCH_BRONZE: i32 = 3;
@@ -85,14 +87,9 @@ impl PopulationPolicy {
 pub trait PlayerHost: PlaceHost {
     /// the computer player's record
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R;
-    /// `gCPBehaviors[i].mFloatValue`
-    fn behavior_float(&mut self, i: i32) -> f32;
-    /// Read the base limit and roster together before querying any economy.
-    fn population_policy(&mut self) -> PopulationPolicy;
     fn cheat_on(&mut self, cheat: i32) -> bool;
     /// Visibility and obsolescence are determined before the first kill.
     fn retirement_targets(&mut self) -> Vec<u64>;
-    fn player_population(&mut self, player: u64) -> i32;
     /// The most frequent nonzero path area among all tiles.
     fn path_region(&mut self, tiles: &[Tile]) -> u16;
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
@@ -125,31 +122,27 @@ fn rec_mut<H: PlayerHost + ?Sized>(h: &mut H, f: impl FnOnce(&mut EeCpFields)) {
 
 /// `WorkOutPopulation`: the cap is the own limit when another team wins by wonders or in a deathmatch, else the
 /// weighted mean of the own limit and the largest human population (capped by the own limit), scaled by difficulty.
-pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
-    let other_weight = h.behavior_float(CP_BEHAVIOR_POP_OTHER);
-    let own_weight = h.behavior_float(CP_BEHAVIOR_POP_OWN);
-    let mut max = 0;
-    let cap = match h.population_policy() {
-        PopulationPolicy::KeepCap => return,
-        PopulationPolicy::OwnLimit(own) => own,
-        PopulationPolicy::Humans { own, players: humans } => {
-            for player in humans {
-                max = max.max(h.player_population(player).min(own));
-            }
-            if !h.cheat_on(CP_CHEAT_POP_BAND) {
-                max = own;
-            }
-            let mut cap =
-                float_to_long((own as f32 * own_weight + max as f32 * other_weight) / (own_weight + other_weight));
-            let adjustment = rec(h, |f| f.pop_limit_adjustment());
-            cap = float_to_long(adjustment * cap as f32);
-            if cap > own {
-                cap = own;
-            }
-            cap
-        }
+pub(super) fn population_cap(
+    policy: PopulationPolicy,
+    fields: &EeCpFields,
+    [other_weight, own_weight]: [f32; 2],
+    mut population: impl FnMut(u64) -> i32,
+    band: impl FnOnce() -> bool,
+) -> Option<i32> {
+    let (own, players) = match policy {
+        PopulationPolicy::KeepCap => return None,
+        PopulationPolicy::OwnLimit(limit) => return Some(limit),
+        PopulationPolicy::Humans { own, players } => (own, players),
     };
-    rec_mut(h, |f| f.mPopulationCap = cap as _);
+    let mut max = 0;
+    for player in players {
+        max = max.max(population(player).min(own));
+    }
+    if !band() {
+        max = own;
+    }
+    let cap = float_to_long((own as f32 * own_weight + max as f32 * other_weight) / (own_weight + other_weight));
+    Some(float_to_long(fields.pop_limit_adjustment() * cap as f32).min(own))
 }
 
 /// `GetObjectRegion`: the most frequent path area id round the unit (the lowest id of the most frequent; 0: none).

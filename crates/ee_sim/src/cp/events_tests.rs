@@ -24,17 +24,8 @@ impl PlayerHost for Fake {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         f(&mut self.rec)
     }
-    fn behavior_float(&mut self, _i: i32) -> f32 {
-        1.0
-    }
-    fn population_policy(&mut self) -> PopulationPolicy {
-        self.policy(false)
-    }
     fn cheat_on(&mut self, cheat: i32) -> bool {
         self.cheats & cheat != 0
-    }
-    fn player_population(&mut self, player: u64) -> i32 {
-        self.players[(player - 0x500) as usize].1
     }
     fn path_region(&mut self, tiles: &[Tile]) -> u16 {
         dominant_region(tiles.iter().map(|t| if t[0] < 10 { 1 } else { 2 }))
@@ -103,8 +94,44 @@ fn population_exemption_differs_from_an_empty_roster() {
     assert_eq!(h.human_seats(), vec![0x501]);
 }
 
+fn work_out_population(h: &mut Fake) {
+    let cap = population_cap(
+        h.policy(false),
+        &h.rec,
+        [1.0, 1.0],
+        |player| h.players[(player - 0x500) as usize].1,
+        || h.cheats & CP_CHEAT_POP_BAND != 0,
+    );
+    if let Some(cap) = cap {
+        h.rec.mPopulationCap = cap;
+    }
+}
+
 #[test]
-fn population_cap() {
+fn population_counts_all_humans_before_consulting_band_even_when_disabled() {
+    let fields = EeCpFields { mPopLimitAdjustmentEasy: 100, ..Default::default() };
+    let queries = std::cell::RefCell::new(Vec::new());
+    let policy = PopulationPolicy::Humans { own: 100, players: vec![8, 4, 2] };
+    assert_eq!(
+        population_cap(
+            policy,
+            &fields,
+            [1.0, 1.0],
+            |player| {
+                queries.borrow_mut().push(player);
+                85
+            },
+            || {
+                assert_eq!(*queries.borrow(), [8, 4, 2]);
+                false
+            }
+        ),
+        Some(100)
+    );
+}
+
+#[test]
+fn population_cap_scales_and_respects_exemptions() {
     let mut h = Fake::default();
     h.rec.mPopLimitAdjustmentEasy = 100;
     h.players = vec![(false, 0), (true, 60), (false, 500)];

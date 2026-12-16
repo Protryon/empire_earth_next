@@ -337,11 +337,55 @@ pub(crate) fn record_income(player: &crate::world::Player, index: i32, amount: i
     crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
 }
 
-/// `WorkOutPopulation` with its CPEV scope.
-fn work_out_population(cp: &Cp<'_>) {
-    let s = cp.scope(cpev::WORK_OUT_POPULATION);
-    pg::work_out_population_in(cp);
-    s.close_in(cp.owner);
+/// Resolve the complete census in the current world. Human economy queries
+/// record their PLECs inside this CPEV before the adjusted cap is stored.
+struct RecountPopulation<'a>(&'a EeCpPlaceCtx);
+impl PlayerMutation for RecountPopulation<'_> {
+    type Output = i32;
+    fn apply_in(self, world: &mut crate::World) -> i32 {
+        let ctx = self.0;
+        use super::events as ev;
+        use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
+        let scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::WORK_OUT_POPULATION);
+        let weights = [ev::CP_BEHAVIOR_POP_OTHER, ev::CP_BEHAVIOR_POP_OWN]
+            .map(|i| ctx.session.data().cp_behavior(i as usize).mFloatValue);
+        let player = world.player_by_handle(ctx.player).expect("registered player");
+        let fields = &player.computer().expect("computer player").fields;
+        let policy = ev::PopulationPolicy::resolve(
+            fields,
+            crate::units::player_econ::base_population_limit(world, player),
+            is_deathmatch(&ctx.game_options()),
+            || {
+                (0..count_in(world))
+                    .any(|team| !contains_in(world, team, ctx.player_id) && has_enough_wonders_in(world, team))
+            },
+            || super::place_world::human_players_in(world, player_count(world)),
+        );
+        let cap = ev::population_cap(
+            policy,
+            fields,
+            weights,
+            |human| crate::units::player_econ::game::population_in(world, human, true),
+            || {
+                ctx.session.switches().cheat_on(
+                    ctx.player_id as u64,
+                    ctx.lobby_options().mDifficulty,
+                    ev::CP_CHEAT_POP_BAND,
+                )
+            },
+        );
+        let result = if let Some(cap) = cap {
+            let player = world.player_by_handle_mut(ctx.player).expect("registered player");
+            player.computer_mut().expect("computer player").fields.mPopulationCap = cap;
+            cap
+        } else {
+            fields.mPopulationCap
+        };
+        if let Some(scope) = scope {
+            scope.finish_event(world);
+        }
+        result
+    }
 }
 
 fn regroup(cp: &Cp<'_>) {
@@ -369,26 +413,23 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
     }
 }
 
-/// Scripts address their computer seat directly. Ordinary player calls
-/// honor the live kind tag even during installation and teardown.
+/// Ordinary player calls honor the live kind tag even during installation and teardown.
 pub(crate) enum PopulationSeat {
     Slot(usize),
     Player(u64),
     Unit(u64),
-    Computer(crate::ai::CpHandle),
 }
 
 impl Selection for PopulationSeat {
-    type Matched<'w> = (&'w crate::world::Player, bool);
+    type Matched<'w> = &'w crate::world::Player;
 
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
-        let (handle, dispatch) = match self {
-            Self::Player(handle) => (handle, true),
+        let handle = match self {
+            Self::Player(handle) => handle,
             Self::Slot(index) => {
                 let handle = crate::units::player_units::Roster::Slot(index).resolve(world);
-                return Some((world.player_by_handle(handle)?, true));
+                return world.player_by_handle(handle);
             }
-            Self::Computer(cp) => (cp.0, false),
             Self::Unit(unit) => {
                 let id = crate::units::rec::unit_in(world, unit)?.rts.mPlayer?;
                 // During load this may still be a staged player.
@@ -396,40 +437,57 @@ impl Selection for PopulationSeat {
                 if handle == 0 {
                     return None;
                 }
-                (handle, true)
+                handle
             }
         };
-        Some((world.player_by_handle(handle).expect("live player"), dispatch))
+        Some(world.player_by_handle(handle).expect("live player"))
     }
+}
+
+/// Only an inactive computer without an initialized cap needs an edit.
+/// Ordinary checks remain reads, including calls from player accounting.
+fn computer_limit(world: &crate::World, player: &crate::world::Player) -> std::ops::ControlFlow<i32, EeCpPlaceCtx> {
+    use std::ops::ControlFlow::{Break, Continue};
+    let fields = &player.computer().expect("computer player").fields;
+    if fields.mIgnoreOthers {
+        return Break(crate::units::player_econ::base_population_limit(world, player));
+    }
+    if fields.mPopulationCap != 0 || fields.mActive {
+        return Break(fields.mPopulationCap);
+    }
+    Continue(context_in(world, player).expect("registered computer player"))
 }
 
 pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, seat: PopulationSeat) -> i32 {
     use std::ops::ControlFlow::{Break, Continue};
-    let decision = seat
-        .read_for(owner, |world, (p, dispatch)| {
-            let base = || crate::units::player_econ::base_population_limit(world, p);
-            if dispatch && !p.is_computer() {
-                return Break(base());
-            }
-            let f = &p.computer().expect("computer player").fields;
-            if f.mIgnoreOthers {
-                return Break(base());
-            }
-            if f.mPopulationCap != 0 || f.mActive {
-                return Break(f.mPopulationCap);
-            }
-            Continue(context_in(world, p).expect("registered computer player"))
-        })
-        .unwrap_or(Break(0));
-    let mut ctx = match decision {
-        Break(limit) => return limit,
-        Continue(ctx) => ctx,
+    let decision = seat.read_for(owner, |world, p| {
+        if p.is_computer() {
+            computer_limit(world, p)
+        } else {
+            Break(crate::units::player_econ::base_population_limit(world, p))
+        }
+    });
+    match decision {
+        None => 0,
+        Some(Break(limit)) => limit,
+        Some(Continue(ctx)) => {
+            let cp = Cp { owner, ctx };
+            cp.notify(RecountPopulation(&cp.ctx))
+        }
+    }
+}
+
+/// Script players already have their controller. Record pending production
+/// first and sample the same player's cap before scanning its centres.
+pub(crate) fn strategy_population(world: &mut crate::World, me: crate::ai::CpHandle) -> (i32, i32) {
+    use std::ops::ControlFlow::{Break, Continue};
+    let count = crate::units::player_econ::game::population_in(world, me.0, false);
+    let player = world.player_by_handle(me.0).expect("live player");
+    let cap = match computer_limit(world, player) {
+        Break(limit) => limit,
+        Continue(ctx) => RecountPopulation(&ctx).apply_in(world),
     };
-    // WorkOutPopulation can record a capture and enter the economy.
-    ctx.capture = ctx.session.shared.recording.active();
-    let cp = Cp { owner, ctx };
-    work_out_population(&cp);
-    cp.read_fields(|f| f.mPopulationCap)
+    (count, cap)
 }
 
 impl Cp<'_> {
@@ -1343,14 +1401,19 @@ impl<'t> Update<'t> {
             crate::ai::next_game::ensure_next_state(p);
         }
         let action = self.cursor.next_in(world, player, time);
-        if matches!(action, Some(ops::TurnAction::Engine)) {
+        if let Some(ops::TurnAction::Engine { population }) = action {
+            if population {
+                RecountPopulation(&self.cp.ctx).apply_in(world);
+                let p = world.player_by_handle_mut(player).expect("registered player");
+                ops::finish_population(p, time);
+            }
             if self.strategy.is_none() {
                 self.strategy = crate::ai::next_game::Strategy::new(scripts, self.cp.cp_handle());
             }
             if let Some(strategy) = &mut self.strategy {
                 strategy.advance_in(world, self.cp.session(), time);
             }
-        } else if !matches!(action, Some(ops::TurnAction::Regroup | ops::TurnAction::Population)) {
+        } else if !matches!(action, Some(ops::TurnAction::Regroup)) {
             // A missing placement or technology tree skips the engine entirely.
             if let Some(outer) = self.strategy_scope.take() {
                 trace_manager(&self.cp, outer);
@@ -1374,8 +1437,7 @@ impl<'t> Update<'t> {
                 scope.close_in(scripts.owner);
             }
             ops::TurnAction::Regroup => update_groups(cp),
-            ops::TurnAction::Population => work_out_population(cp),
-            ops::TurnAction::Engine => {
+            ops::TurnAction::Engine { .. } => {
                 if let Some(strategy) = &mut self.strategy {
                     if !strategy.issue(cp) {
                         return;
