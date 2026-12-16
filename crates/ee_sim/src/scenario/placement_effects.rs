@@ -705,16 +705,19 @@ mod tests {
                 Some(Preparation::FinishBuilding(h)) if h == handle));
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
             class.fields.mDomains = crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8;
-            assert!(matches!(prepare_created(world, handle, Creation::Completed), Some(Preparation::Orient(_))));
+            assert!(
+                matches!(prepare_created(world, handle, Creation::Completed), Some(Preparation::Orient(aircraft)) if aircraft.handle == handle)
+            );
             assert!(prepare_created(world, handle, Creation::Oriented).is_none());
 
             let object = world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects);
             let fields = &mut world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mFields;
             fields.mHasAttributeCheck = 2;
+            fields.mAttributeMin = 7;
             fields.mAttributeMax = 42;
             assert!(matches!(
                 placed_unit(world, handle, Some(object)),
-                Err(PendingChange { maximum: 42, random: true, .. })
+                Err(PendingChange { change, maximum: 42, random: true }) if change.amount == 7
             ));
             assert!(matches!(placed_unit(world, handle, None), Ok(CreatedUnit { id: 0x0100_0002, .. })));
             world.units_mut().remove(f.soldier_id);
