@@ -463,7 +463,7 @@ impl Driver {
         let current = w.current_player_index();
         for (i, epoch) in crate::game_log::player_epochs(owner, &w, count).into_iter().enumerate().skip(1) {
             let Some(player) = w.player(i) else { continue };
-            s.players.push(sample_player(owner, &*self.game, &player, i, current, epoch));
+            s.players.push(sample_player(owner, &*self.game, &player, i, i as i64 == current, epoch));
         }
         s
     }
@@ -1684,7 +1684,7 @@ fn sample_player(
     game: &dyn Game,
     player: &ee_sim::world::PlayerView,
     i: usize,
-    current: i64,
+    human: bool,
     epoch: i32,
 ) -> PlayerSample {
     use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
@@ -1693,7 +1693,7 @@ fn sample_player(
     let caps: [i32; 7] = saved.mResourceCaps;
     let mut p = PlayerSample {
         index: i as u32,
-        human: i as i64 == current,
+        human,
         epoch,
         population: saved.mPopulationCount,
         victory_units: saved.mEndOfGameCount,
