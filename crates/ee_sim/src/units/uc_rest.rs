@@ -920,17 +920,17 @@ pub mod game {
     pub(crate) fn erupt_volcano(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
         super::erupt_volcano(&mut Game::for_owner(owner), class, unit)
     }
-    pub fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
-        super::distance_3d(&mut Game::default(), unit, point)
+    pub fn distance_3d(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, point: [f32; 3]) -> f32 {
+        super::distance_3d(&mut Game::for_owner(owner), unit, point)
     }
-    pub fn last_linked(unit: u64) -> u64 {
-        super::last_linked(&mut Game::default(), unit)
+    pub fn last_linked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
+        super::last_linked(&mut Game::for_owner(owner), unit)
     }
-    pub fn second_part(gate: u64) -> u64 {
-        super::second_part(&mut Game::default(), gate)
+    pub fn second_part(owner: &dyn crate::world::game_hooks::GameWorld, gate: u64) -> u64 {
+        super::second_part(&mut Game::for_owner(owner), gate)
     }
-    pub fn fourth_part(gate: u64) -> u64 {
-        super::fourth_part(&mut Game::default(), gate)
+    pub fn fourth_part(owner: &dyn crate::world::game_hooks::GameWorld, gate: u64) -> u64 {
+        super::fourth_part(&mut Game::for_owner(owner), gate)
     }
     /// Clear pooled unit references and scripts before retiring class media.
     pub fn release_unit_database(world: &mut crate::World) {

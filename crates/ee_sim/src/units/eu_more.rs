@@ -434,13 +434,6 @@ impl Game {
     }
 }
 
-#[cfg(not(test))]
-impl UnitRecords for Game {
-    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
-        Self::for_owner(&crate::astar::world_view::RegisteredWorld).records(change)
-    }
-}
-
 #[cfg(test)]
 impl UnitRecords for Game {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {

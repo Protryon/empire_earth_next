@@ -1652,7 +1652,7 @@ pub mod game {
 
         fn add_unseen(&mut self, unit: u64) {
             use crate::units::dm_body;
-            dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_optional_owner(Some(self.owner)), unit);
+            dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_owner(self.owner), unit);
         }
 
         fn pay_placed_site(&mut self, unit: u64) {

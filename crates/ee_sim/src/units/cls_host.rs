@@ -746,7 +746,7 @@ impl CondHost for ClsGame<'_> {
         crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::default(), unit)
     }
     fn distance_3d(&mut self, unit: u64, point: [f32; 3]) -> f32 {
-        crate::units::uai_fwd_view::distance_3d(unit, point)
+        crate::units::uc_rest::game::distance_3d(self.owner, unit, point)
     }
     fn move_freely(&mut self, unit: u64) -> bool {
         crate::combat::cg_context::moves_freely_for(self.owner, unit).unwrap_or(false)

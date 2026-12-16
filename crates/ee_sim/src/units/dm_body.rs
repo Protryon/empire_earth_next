@@ -436,10 +436,6 @@ pub mod game {
         pub fn for_owner(owner: &'a dyn GameWorld) -> Self {
             Self { owner, saved: None }
         }
-
-        pub fn for_optional_owner(owner: Option<&'a dyn GameWorld>) -> Self {
-            Self { owner: owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), saved: None }
-        }
     }
 
     impl ImageManager for Game<'_> {

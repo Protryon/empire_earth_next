@@ -127,7 +127,6 @@ pub mod game {
         cu_view::UnitEdit,
         eu_more, host_fwd, rec,
     };
-    use std::ffi::c_void;
 
     fn gate_effect(
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -440,7 +439,7 @@ pub mod game {
             host_fwd::post_424(&panel);
         }
     }
-    pub(crate) fn run_take_hit(
+    pub fn run_take_hit(
         owner: &dyn crate::world::game_hooks::GameWorld,
         (unit, attacker): (u64, u64),
         damage: i64,
@@ -448,22 +447,6 @@ pub mod game {
         mode: i64,
     ) {
         take_hit(&mut OwnedLiveUnit { owner, unit }, Hit { attacker, damage: damage as i32, player, mode });
-    }
-    pub fn ee_units_eu_take_hit(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        unit: *mut c_void,
-        attacker: *mut c_void,
-        damage: i64,
-        player: u32,
-        mode: i64,
-    ) {
-        run_take_hit(
-            owner.unwrap_or(&crate::astar::world_view::RegisteredWorld),
-            (unit as usize as u64, attacker as usize as u64),
-            damage,
-            player,
-            mode,
-        );
     }
 }
 

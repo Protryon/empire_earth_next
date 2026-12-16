@@ -120,7 +120,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(c.h, [c.f[0], c.f[1], c.f[2]]);
+            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(owner, c.h, [c.f[0], c.f[1], c.f[2]]);
             0
         }
         Op::PatrolAction => rec::read_unit_in(owner, rec::UnitKey::Handle(c.h as usize), |world, unit| {

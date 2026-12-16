@@ -296,7 +296,7 @@ impl MoveHost for ClsGame<'_> {
         waypoints::advance_waypoint(unit);
     }
     fn distance_squared_3d(&mut self, unit: u64, p: Ge3DPoint) -> f32 {
-        crate::units::uc_rest::game::distance_3d(unit, [p.x, p.y, p.z])
+        crate::units::uc_rest::game::distance_3d(self.owner, unit, [p.x, p.y, p.z])
     }
     fn clear_bounded_tiles(&mut self, unit: u64) {
         self.edit_cx(unit, |cx| cx.mBoundedPathTiles.clear());

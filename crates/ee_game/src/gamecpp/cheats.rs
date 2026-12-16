@@ -175,7 +175,7 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
         CheatAction::Heal => each_unit(pl, |u| {
             if uf(u).mHitPoints > 0 {
                 // SAFETY: a live unit
-                ee_sim::units::eu_body::game::set_hit_points(u as u64, stats(u).mMaxHitPoints as i64);
+                ee_sim::units::eu_body::game::set_hit_points_in(owner, u as u64, stats(u).mMaxHitPoints as i64);
             }
         }),
         CheatAction::Refuel => each_unit(pl, |u| {

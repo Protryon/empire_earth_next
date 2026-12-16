@@ -1070,8 +1070,12 @@ pub(crate) fn mf_first_selected(call: &mut FormCallHead) -> bool {
 }
 
 pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32) -> f32 {
-    let cx = r::complex_of(r::unit_handle_opt(call.o.mFirst));
-    ee_sim::units::uc_rest::game::distance_3d(cx as u64, [x, y, z])
+    let owner = call.owner.or(call.scope.owner).expect("selected unit requires world owner");
+    let cx = owner.inspect(std::panic::Location::caller(), |w| {
+        let Some(first) = call.o.mFirst.and_then(|id| w.units().get(id)) else { return 0 };
+        w.units().handle_of_opt(first.unit.mComplexUnit)
+    });
+    ee_sim::units::uc_rest::game::distance_3d(owner, cx, [x, y, z])
 }
 
 pub(crate) fn player_add_event(x: i64, y: i64, kind: i32) {

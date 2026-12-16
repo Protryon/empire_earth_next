@@ -774,7 +774,7 @@ fn teleport_to(owner: &crate::sim_world::WorldCell, kl: P, caster_unit: P, x: i3
     }
     eff_unit(caster_unit, effect(kl, 2), None);
     let hit_points = lrintf(uf(cx).mHitPoints as f32 * klass(kl).mDamageShare);
-    crate::gamecpp::gameops_direct::cx_set_hit_points(cx, &[if 1 > hit_points { 1 } else { hit_points as i64 }], &[]);
+    ee_sim::units::eu_body::game::set_hit_points_in(owner, cx as u64, i64::from(hit_points.max(1)));
     set_disabled(cx, false, 0);
     true
 }
@@ -877,18 +877,11 @@ fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
         crate::gamecpp::gameops_direct::cx_halt(cx, &[], &[]);
     } else {
         start_action(cx, k::CAL_C_ACTION_OPEN);
-        let class = unit_class(target_unit);
         crate::gamecpp::gameops_direct::cx_set_open_fraction(cx, &[], &[1.0]);
-        crate::gamecpp::gameops_direct::cx_set_open_fraction(
-            crate::gamecpp::gameops_direct::uc_last_linked_carrier(class, &[pa(cx)], &[]) as usize,
-            &[],
-            &[1.0],
-        );
-        crate::gamecpp::gameops_direct::cx_set_open_fraction(
-            crate::gamecpp::gameops_direct::uc_last_linked(class, &[pa(cx)], &[]) as usize,
-            &[],
-            &[1.0],
-        );
+        let last = ee_sim::units::uc_rest::game::last_linked(owner, cx as u64);
+        let carrier = super::records::unit_handle_opt_in(owner, super::records::cx(last as P).mPreviousPart);
+        crate::gamecpp::gameops_direct::cx_set_open_fraction(carrier, &[], &[1.0]);
+        crate::gamecpp::gameops_direct::cx_set_open_fraction(last as P, &[], &[1.0]);
     }
 }
 
@@ -1293,11 +1286,12 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             let mode: i64 = if klass(kl).mIsBlockedByImmunity { 2 } else { 3 };
             let player = cal(c).mPlayerNumber;
             capture(cap::CAL_W_TAKE_HIT, rts(u).mUnitID as i64, call.value as i64, player as f32, mode as f32);
-            crate::gamecpp::gameops_direct::un_take_hit(
-                Some(r.owner),
-                u,
-                &[pa(attacker), call.value as i64, player as i64, mode],
-                &[],
+            ee_sim::units::eu_hit::game::run_take_hit(
+                r.owner,
+                (u as u64, attacker as u64),
+                call.value as i64,
+                player as u32,
+                mode,
             );
         }
         C::StormUnit => {
