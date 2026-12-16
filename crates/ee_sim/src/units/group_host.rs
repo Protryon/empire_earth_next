@@ -29,7 +29,6 @@ mod live {
     use super::GameGroups;
     use super::{GroupWorld, OwnedGroups};
     #[cfg(not(test))]
-    #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
     use crate::units::group_obj::{self as go, EeUnitsPlayerGroups, GroupHost, GroupUnit, G};
@@ -99,15 +98,6 @@ mod live {
                 crate::units::player::with_player_mut_in(world, player, |pl| pl.group_lists.as_mut().map(f)).flatten()
             })
             .expect("live player for group lists")
-    }
-
-    /// Runs `f` on a live path request.
-    fn with_request<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        path: u64,
-        f: impl FnOnce(&request::PathRequest) -> R,
-    ) -> R {
-        request::with_request(owner, path, f).expect("live path request")
     }
 
     impl go::GroupRecords for crate::World {
@@ -297,25 +287,6 @@ mod live {
         }
         fn path_cancel(&mut self, path: u64) {
             request::cancel(self.world_owner(), path);
-        }
-        fn path_reference(&mut self, path: u64) {
-            // SAFETY: the group's live request
-            request::reference(self.world_owner(), path);
-        }
-        fn path_dereference(&mut self, path: u64) {
-            // SAFETY: the group's reference
-            request::dereference(self.world_owner(), path);
-        }
-        fn path_done(&mut self, path: u64) -> bool {
-            with_request(self.world_owner(), path, |r| r.r.done)
-        }
-        fn path_id(&mut self, path: u64) -> i64 {
-            with_request(self.world_owner(), path, |r| i64::from(r.r.id))
-        }
-        fn path_tiles(&mut self, path: u64) -> Vec<(i64, i64)> {
-            with_request(self.world_owner(), path, |r| {
-                r.path.iter().map(|t| (i64::from(t[0]), i64::from(t[1]))).collect()
-            })
         }
         fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
             // `unit->SetGroupPathGoals(points)` (waypoints.rs)
@@ -579,11 +550,8 @@ mod live {
         }
 
         impl SavedPaths for SaveFile<'_> {
-            fn save_path(&mut self, path: u64) {
-                // `EESaveAutoPathRequest`: every field (save 0.277)
-                // SAFETY: the group's live request
-                let rr = { request::record(self.owner, path) };
-                rr.write(self);
+            fn save_path(&mut self, path: &RequestRecord) {
+                path.write(self);
             }
             fn load_path(&mut self) -> (i32, u64) {
                 // `EELoadAutoPathRequest`: a new request (one reference, the caller's), none on an error

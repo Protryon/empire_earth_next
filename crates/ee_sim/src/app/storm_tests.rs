@@ -15,12 +15,12 @@ struct Mock {
 }
 
 impl StormHost for Mock {
-    fn request(&mut self) -> Option<bool> {
-        self.request
-    }
-    fn take_path(&mut self) {
-        self.log.push("take".into());
-        self.path = vec![1, 2];
+    fn take_ready_path(&mut self) -> bool {
+        if self.request == Some(true) {
+            self.log.push("take".into());
+            self.path = vec![1, 2];
+        }
+        self.request != Some(false)
     }
     fn request_route(&mut self) {
         self.log.push("route".into());
