@@ -2,7 +2,7 @@
 use crate::combat::goals::CombatGoal;
 use crate::combat::world_views::{read_player_for, write_unit_for};
 use crate::units::goal_obj::GoalFile;
-use crate::units::rust_goal::{GoalHost as UnitGoalHost, GoalService, OpHost};
+use crate::units::rust_goal::{GoalHost as UnitGoalHost, OpHost};
 use crate::world::goal::GoalKind;
 use crate::world::UnitView;
 
@@ -286,7 +286,26 @@ pub trait GoalHost {
         panic!("expected a live unit host")
     }
     fn verify_target(&mut self, attacker: u64, target: u64) {
-        (self.unit_host().0.op)(GoalService::VerifyTarget { attacker, target });
+        #[cfg(not(test))]
+        {
+            let (valid, weapon) = self
+                .session()
+                .inspect(|world| {
+                    let class = UnitView::from_world_handle(world, target)?.class_in(world)?;
+                    let input = crate::units::uh_body::targetable_input(world, attacker, class);
+                    Some((crate::combat::leaves::targetable(&input), class.unit_class().fields.mWeapon))
+                })
+                .unwrap_or((false, -1));
+            if !valid {
+                ee_base::error::verify("EEUnitAI.cpp", 729, "ee_units_uu_targetable(inA, target->GetClass(), 0) != 0");
+            }
+            const WEAPON_TOTAL: i32 = 6;
+            if !(0..WEAPON_TOTAL).contains(&weapon) {
+                ee_base::error::verify("EEUnitAI.cpp", 730, "weapon >= 0 && weapon < keeucwTotal");
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected target check {attacker} {target}")
     }
     fn reference(&mut self, unit: u64) {
         self.unit_host().reference(unit, false);

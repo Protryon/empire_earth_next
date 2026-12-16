@@ -288,7 +288,7 @@ impl ContagionWorld for GameContagion<'_> {
         super::calamity_objects::functor_update(functor as P, elapsed, calamity as P);
     }
     fn can_infect(&mut self, functor: u64, unit: u64) -> bool {
-        super::calamity_objects::functor_can_infect(functor as P, unit as P)
+        super::calamity_objects::functor_can_infect(self.0, functor as P, unit as P)
     }
     fn immune(&mut self, unit: u64) -> bool {
         let record = self.unit(unit);

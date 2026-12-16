@@ -16,8 +16,8 @@ impl Class {
         }
     }
     #[cfg(not(test))]
-    fn resolve(handle: u64) -> Self {
-        super::host_fwd::class_fields_opt(handle).map_or_else(Self::default, |f| Self::from_fields(handle, &f))
+    fn resolve(world: &crate::World, handle: u64) -> Self {
+        super::host_fwd::class_fields_in(world, handle).map_or_else(Self::default, |f| Self::from_fields(handle, &f))
     }
 }
 
@@ -111,10 +111,13 @@ mod live {
             })
         }
         fn gate_class(&self, handle: u64) -> Class {
-            Class::resolve(host_fwd::class_of_kind(handle, crate::units::kinds::EE_CLASS_KIND_GATE))
+            self.owner.inspect(|w| {
+                Class::resolve(w, host_fwd::class_of_kind_in(w, handle, crate::units::kinds::EE_CLASS_KIND_GATE))
+            })
         }
         fn wall_class(&self, player: u64, tech: i64) -> Class {
-            Class::resolve(crate::units::tech_cases::wall_class(self.owner, player, tech))
+            let handle = crate::units::tech_cases::wall_class(self.owner,player, tech);
+            self.owner.inspect(|w| Class::resolve(w, handle))
         }
         fn farm_type(&self, player: u64) -> i64 {
             i64::from(crate::units::uc_host_fwd::farm_type(self.owner, player))

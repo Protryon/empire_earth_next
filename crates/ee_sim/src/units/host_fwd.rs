@@ -27,14 +27,6 @@ pub(crate) fn class_fields_in(
     crate::units::rec::ClassRef::Handle(class).resolve(world).map(|c| c.fields)
 }
 
-/// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class`, if present.
-pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
-    if class == 0 {
-        return None;
-    }
-    (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| class_fields_in(t.world, class))
-}
-
 /// Resolve an active-map tile before copying the unit list for a callback.
 pub(crate) fn active_tile_in(world: &crate::World, tile: u64) -> Option<&crate::world::Tile> {
     let map = crate::units::rec::MapSource::Active(0).select(world)?;
@@ -151,14 +143,6 @@ pub(crate) fn class_of_kind_in(world: &crate::World, class: u64, mask: u64) -> u
     }
 }
 
-/// `EEUnitClassOfKind<kind>(class)`: returns `class` if its category has bit `mask`, else 0.
-pub(crate) fn class_of_kind(class: u64, mask: u64) -> u64 {
-    if class == 0 {
-        return 0;
-    }
-    (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| class_of_kind_in(t.world, class, mask))
-}
-
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.
 pub(crate) fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
     with_unit(unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4])
@@ -219,7 +203,7 @@ pub(crate) fn player_id_of(owner: &dyn crate::world::game_hooks::GameWorld, play
 
 /// Charge the player for the class technology (shared by the UB and world statements).
 pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
-    let tech_id = (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| {
+    let tech_id = (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target_for(owner, |t| {
         crate::units::rec::ClassRef::Handle(class).resolve(t.world).map_or(0, |c| i64::from(c.fields.mTechnology))
     });
     pay_class_tech(owner, player, tech_id);
@@ -542,8 +526,13 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
 }
 
 /// Gather goals count only on the pursuer walk, which also excludes launchers.
-pub(crate) fn pursuing(candidate: u64, target: u64, include_gather: bool) -> bool {
-    super::unit_queries::UnitQueries { unit: candidate, class: 0 }.inspect_target(|query| {
+pub(crate) fn pursuing(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    candidate: u64,
+    target: u64,
+    include_gather: bool,
+) -> bool {
+    super::unit_queries::UnitQueries { unit: candidate, class: 0 }.inspect_target_for(owner, |query| {
         let Some(unit) = query.unit() else { return false };
         if include_gather && unit.complex.mLauncherClass.is_some() {
             return false;

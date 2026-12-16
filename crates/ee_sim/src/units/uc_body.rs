@@ -736,7 +736,7 @@ pub trait UcHost {
 
     /// Read turret stats and the owning simulation's step together.
     fn turret_motion(&mut self, unit: u64) -> (f32, f32, f32) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for_owner(self.session_owner(), |target| {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
             let (scale, rate) = target.stats().map_or((0., 0.), |u| (u.mScale, u.mTurretMaxAngularVelocity));
             let seconds = target.world.shared.clock.snapshot().map_or(0., |p| p.mTickSeconds);
             (scale, rate, seconds)
@@ -884,9 +884,9 @@ pub trait UcHost {
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
         #[cfg(not(test))]
         {
-            let trail = crate::units::uc_view::ClassEffect::trail(class)?;
+            let trail = crate::units::uc_view::ClassEffect::trail(self.action_owner(), class)?;
             crate::units::host_fwd::create_unit_effect(trail.provider, unit, trail.handle, false);
-            Some(crate::units::uc_view::ClassEffect::trail(class)?.fields().mTime1 as i32)
+            Some(crate::units::uc_view::ClassEffect::trail(self.action_owner(), class)?.fields().mTime1 as i32)
         }
         #[cfg(test)]
         panic!("unexpected trail for {class}, {unit}")
@@ -894,7 +894,7 @@ pub trait UcHost {
     fn ripple_step(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
         #[cfg(not(test))]
         {
-            crate::units::uc_anim::RippleStep::read(class, unit)
+            crate::units::uc_anim::RippleStep::read(self.action_owner(), class, unit)
         }
         #[cfg(test)]
         panic!("unexpected ripple timing for {class}, {unit}")
@@ -914,7 +914,7 @@ pub trait UcHost {
     fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
         #[cfg(not(test))]
         {
-            if let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(class) {
+            if let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(self.action_owner(), class) {
                 ripple
                     .provider
                     .create(&EffectRequest { graphic_effect: ripple.handle, place: EffectPlace::Transformation(*at) });
@@ -952,7 +952,7 @@ pub trait UcHost {
     }
     fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
         (crate::units::unit_queries::UnitQueries { class, unit })
-            .inspect_target_for_owner(self.session_owner(), |target| target.dispatch()?.spawn())
+            .inspect_target_for(self.action_owner(), |target| target.dispatch()?.spawn())
     }
     fn muzzle_flash(&mut self, unit: u64) -> Option<(Provider, u64)> {
         crate::units::rec::with_unit_and_class_in(self.action_owner(), unit, |world, _, class| {
@@ -966,7 +966,7 @@ pub trait UcHost {
     }
     fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
         (crate::units::unit_queries::UnitQueries { class, unit })
-            .inspect_target_for_owner(self.session_owner(), |target| target.dispatch()?.remains())
+            .inspect_target_for(self.action_owner(), |target| target.dispatch()?.remains())
     }
 
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
@@ -1198,7 +1198,7 @@ pub trait UcHost {
         }
     }
     fn human_owner(&mut self, unit: u64) -> bool {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for_owner(self.session_owner(), |target| {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
             target.owner().is_some_and(crate::world::Player::is_human)
         })
     }
@@ -1271,16 +1271,14 @@ pub trait UcHost {
     }
 
     fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
-        let (audio, clock, id) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for_owner(
-            self.session_owner(),
-            |target| {
+        let (audio, clock, id) =
+            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
                 let u = target.unit()?;
                 let shared = &target.world.shared;
                 let current = Some(u.complex.mSound?);
                 let audio = crate::units::audio::UnitAudio { catalog: shared.sounds.clone(), current };
                 Some((audio, shared.clock.clone(), u.rts.mUnitID))
-            },
-        )?;
+            })?;
         if audio.voice()?.instance() == u32::MAX {
             return None;
         }
@@ -1294,9 +1292,8 @@ pub trait UcHost {
 
     #[cfg(test)]
     fn instant_build(&self, unit: u64) -> bool {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for_owner(self.session_owner(), |target| {
-            target.owner().is_some_and(|p| p.fields.mInstantBuild)
-        })
+        super::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target_for(self.action_owner(), |target| target.owner().is_some_and(|p| p.fields.mInstantBuild))
     }
 
     fn play_animation(&mut self, unit: u64, animation: u32) {
@@ -1479,8 +1476,8 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             use crate::units::uc_create::ClassProfile;
-            crate::units::unit_queries::UnitQueries { class, unit: 0 }.inspect_target_for_owner(
-                self.session_owner(),
+            crate::units::unit_queries::UnitQueries { class, unit: 0 }.inspect_target_for(
+                self.action_owner(),
                 |target| {
                     let profile = target
                         .dispatch()

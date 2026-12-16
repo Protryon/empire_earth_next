@@ -17,16 +17,6 @@ use crate::gamecpp::{wstr, P};
 const IDS_HAS_STARTED_CONSTRUCTING_WONDER: i64 = 30478;
 /// `kFileAccessRead` (lle/FSFile.h).
 const FILE_ACCESS_READ: u32 = 1;
-/// `keeucwTotal` (ee/EEUnitClassKinds.h).
-#[allow(dead_code)]
-const WEAPON_TOTAL: i32 = 6;
-
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
-}
-
 #[derive(Default)]
 pub(super) struct UnitScript(Option<FoundFile>);
 impl ScriptFile for UnitScript {
@@ -126,26 +116,6 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
         }
         GoalService::WonderChat { unit: a, building: b } => {
             wonder_started_chat(a as usize, b as usize);
-            0
-        }
-        GoalService::VerifyTarget { attacker: a, target } => {
-            #[cfg(test)]
-            let _ = (a, target);
-            #[cfg(not(test))]
-            {
-                let class = rec::unit_class(target as usize) as u64;
-                if sys::ee_units_uu_targetable(a, class, 0) == 0 {
-                    ee_base::error::verify(
-                        "EEUnitAI.cpp",
-                        729,
-                        "ee_units_uu_targetable(inA, target->GetClass(), 0) != 0",
-                    );
-                }
-                let w = rec::uc(class as P).mWeapon;
-                if !(0..WEAPON_TOTAL).contains(&w) {
-                    ee_base::error::verify("EEUnitAI.cpp", 730, "weapon >= 0 && weapon < keeucwTotal");
-                }
-            }
             0
         }
     }

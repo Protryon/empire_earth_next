@@ -209,11 +209,11 @@ pub(crate) mod game {
             self.impact != 0
         }
         fn targetable(&mut self) -> bool {
-            crate::units::uu_ffi::ee_units_uu_targetable(
+            crate::units::uu_ffi::targetable_in(
+                self.owner,
                 self.unit,
                 class_of(self.owner, self.impact).unwrap_or_default(),
-                0,
-            ) != 0
+            )
         }
         fn ground_impact(&mut self) -> bool {
             crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, false)

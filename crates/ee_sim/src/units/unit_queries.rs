@@ -105,10 +105,6 @@ impl UnitMembership {
     pub fn read_for(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
         UnitQueries { unit: self.unit, class: 0 }.inspect_target_for(owner, |target| self.matches(target))
     }
-
-    pub fn read(self) -> bool {
-        UnitQueries { unit: self.unit, class: 0 }.inspect_target(|target| self.matches(target))
-    }
 }
 
 impl UnitQueries {
@@ -124,38 +120,12 @@ impl UnitQueries {
         owner.inspect(|world| read(self.resolve(world)))
     }
 
-    pub(crate) fn inspect_target_for_owner<R>(
-        &self,
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        read: impl FnOnce(Target<'_>) -> R,
-    ) -> R {
-        match owner {
-            Some(owner) => self.inspect_target_for(owner, read),
-            None => self.inspect_target(read),
-        }
-    }
-
     pub(crate) fn inspect_link_for<R>(
         &self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R,
     ) -> R {
         self.inspect_target_for(owner, |target| f(target.world, target.unit()))
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
-        self.inspect_bound(None, read).1
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn inspect_bound<'a, R>(
-        &self,
-        owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
-        read: impl FnOnce(Target<'_>) -> R,
-    ) -> (&'a dyn crate::world::game_hooks::GameWorld, R) {
-        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
-        (owner, self.inspect_target_for(owner, read))
     }
 
     #[cfg(test)]
@@ -495,7 +465,7 @@ mod tests {
         assert_eq!(FloatField::Growth.live_in(&owner_a, unit_a), 1.5);
         assert_eq!(FloatField::Growth.live_in(&owner_b, unit_b), 3.25);
 
-        // UnitQueries::{inspect_target_for, inspect_target_for_owner, inspect_link_for} and ClassProfile::read_for.
+        // UnitQueries::{inspect_target_for, inspect_link_for} and ClassProfile::read_for.
         let qa = UnitQueries { unit: unit_a, class: class_a };
         let qb = UnitQueries { unit: unit_b, class: class_b };
         assert_eq!(
@@ -506,7 +476,7 @@ mod tests {
             (60, 7),
         );
         assert!(qa.inspect_target_for(&owner_b, |t| t.unit().is_none() && t.dispatch().is_none()));
-        assert_eq!(qb.inspect_target_for_owner(Some(&owner_b), |t| t.view().unwrap().hit_points()), 80,);
+        assert_eq!(qb.inspect_target_for(&owner_b, |t| t.view().unwrap().hit_points()), 80,);
         assert_eq!(qa.inspect_link_for(&owner_a, |_, u| u.map(|u| u.unit.mHitPoints)), Some(60));
         assert_eq!(ClassProfile::read_for(&owner_a, ClassId::new(1)).unwrap().unit_type, 7);
         assert_eq!(ClassProfile::read_for(&owner_b, ClassId::new(1)).unwrap().unit_type, 9);

@@ -592,8 +592,7 @@ pub mod game {
             else {
                 return false;
             };
-            crate::units::cls_dispatch::class_is_land_building(class)
-                && uu_ffi::ee_units_uu_targetable(0, class, 0) != 0
+            crate::units::cls_dispatch::class_is_land_building(class) && uu_ffi::targetable_in(self.0, 0, class)
         }
         fn previous(&mut self, unit: u64) -> u64 {
             self.inspect_unit(unit, |_, u| u.previous_part_handle()).unwrap_or_default()

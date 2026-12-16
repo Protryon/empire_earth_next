@@ -142,7 +142,6 @@ pub enum GoalService<'a> {
     FinishBuilding { building: u64 },
     RefreshGroup,
     WonderChat { unit: u64, building: u64 },
-    VerifyTarget { attacker: u64, target: u64 },
 }
 
 pub struct EeUnitsGoalHost {
@@ -1711,7 +1710,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         crate::units::gather_world::GatherWorldHost::resource_of_kind(self, unit, fish, fish, range, kind, &[], true)
     }
     fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
             let computer = unit != 0
                 && target
                     .view()

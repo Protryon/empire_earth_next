@@ -314,12 +314,12 @@ pub(crate) mod game {
             })
         }
         fn place(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
-            crate::units::u12a_small::game::cu_set_location(unit, x, y, z, true);
+            crate::units::u12a_small::game::cu_set_location(self.records.owner, unit, x, y, z, true);
         }
 
         fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
             let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-            query.inspect_target_for_owner(self.session_owner(), |target| {
+            query.inspect_target_for(self.records.owner, |target| {
                 let depth = target.unit().map_or(0., |u| u.physical_model.location.m[2][3]);
                 (depth, target.world.shared.random.clone())
             })

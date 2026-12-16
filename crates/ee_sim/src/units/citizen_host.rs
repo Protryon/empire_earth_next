@@ -100,7 +100,7 @@ impl CzHost for Game<'_> {
     }
     fn build_target_is_wall(&mut self, goal: u64) -> bool {
         let class = crate::units::build::target_type_and_class(goal).1;
-        crate::units::host_fwd::class_fields_opt(class).expect("a build target's class").mIsWall
+        self.0.inspect(|w| crate::units::host_fwd::class_fields_in(w, class)).expect("a build target's class").mIsWall
     }
     fn build_target_type(&mut self, goal: u64) -> u32 {
         crate::units::build::target_type_and_class(goal).0 as u32

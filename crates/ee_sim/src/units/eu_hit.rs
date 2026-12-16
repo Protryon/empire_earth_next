@@ -255,7 +255,7 @@ pub mod game {
                 ))
             })??;
             let candidate = if owner == 0 { attacker } else { owner };
-            if crate::units::uu_ffi::ee_units_uu_targetable(self.unit, fwd::class_for(self.owner, candidate), 0) == 0 {
+            if !crate::units::uu_ffi::targetable_in(self.owner, self.unit, fwd::class_for(self.owner, candidate)) {
                 return None;
             }
             let target = if owner == 0 { self.owner.inspect(|w| rec::complex_handle_in(w, attacker)) } else { owner };
