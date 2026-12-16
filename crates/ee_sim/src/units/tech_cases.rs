@@ -4,7 +4,7 @@
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
 use crate::ids::{TechNodeId, TechTreeId, UnitId};
-use crate::tech::nodes::{ActiveTree, BoundTree, EeTechNodeDataFields};
+use crate::tech::nodes::{ActiveTree, BoundTree};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 #[cfg(not(test))]
@@ -25,7 +25,7 @@ fn h(n: Option<TechNodeId>) -> i64 {
 }
 
 #[cfg(not(test))]
-fn data(owner: &dyn GameWorld, node: u64) -> EeTechNodeDataFields {
+fn data(owner: &dyn GameWorld, node: u64) -> crate::tech::nodes::EeTechNodeDataFields {
     nd(node).and_then(|id| owner.inspect(|w| w.tech().node_data(id).map(|d| d.fields))).unwrap_or_default()
 }
 
@@ -487,9 +487,8 @@ pub(crate) fn research_building(owner: &dyn GameWorld, worker: u64, building: u6
     player
 }
 
-#[cfg(not(test))]
 pub(super) fn tech_available(owner: &dyn GameWorld, player: u64, technology: i64) -> bool {
-    owner.inspect(|w| PlayerTechAvailable(technology as i32).query_in(w, player))
+    owner.inspect(|w| technology_available(w, player, technology as i32))
 }
 
 /// Both the command's range and the goal's class come from the caster's
@@ -520,7 +519,7 @@ impl Caster {
 }
 
 pub(super) fn space_wall_available(owner: &dyn GameWorld, player: u64) -> bool {
-    owner.inspect(|w| PlayerTechAvailable(T::kTechWallSpace as i32).query_in(w, player))
+    tech_available(owner, player, T::kTechWallSpace as i64)
 }
 
 #[cfg(test)]
