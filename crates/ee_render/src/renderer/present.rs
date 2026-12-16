@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ee_base::plat_ui::window::{
-    PlatNativeWindow as NativeWindow, PLAT_NATIVE_APPKIT, PLAT_NATIVE_WAYLAND, PLAT_NATIVE_WIN32, PLAT_NATIVE_X11,
+    NativeWindow, PLAT_NATIVE_APPKIT, PLAT_NATIVE_WAYLAND, PLAT_NATIVE_WIN32, PLAT_NATIVE_X11,
 };
 use wgpu::{PresentMode, SurfaceTargetUnsafe, TextureFormat};
 
