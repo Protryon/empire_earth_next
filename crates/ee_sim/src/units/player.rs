@@ -541,34 +541,33 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// Computer players may initialize their population cap during a check.
     /// Keep the candidate, the cap and the nested economic traces together.
-    pub fn can_produce(
+    /// Return the accepted node's kind so a computer player can apply its
+    /// final restriction without a second lookup after recording the base result.
+    pub fn approved_production(
         &mut self,
         (tech, unit_class, count): (i32, i32, i32),
         check_cost: bool,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
-    ) -> bool {
+    ) -> Option<i32> {
         let price = check_cost.then_some((unit_class, count));
         #[cfg(not(test))]
         {
             let refs = self.h.live();
             PlayerEdit::run(refs.owner, refs.player as u64, |edit| {
                 let player = edit.player;
-                let Some(candidate) = Production(tech).read(edit.world, player) else { return false };
+                let candidate = Production(tech).read(edit.world, player)?;
                 candidate.check(edit, price, wonder_mode, reason)
             })
         }
         #[cfg(test)]
         {
             let candidate = match &self.backing {
-                PlayerBacking::World(_) => {
-                    let Some(candidate) = self.h.live().read(Production(tech)) else { return false };
-                    candidate
-                }
+                PlayerBacking::World(_) => self.h.live().read(Production(tech))?,
                 PlayerBacking::Test { saved, fields, .. } => {
                     let node = self.h.node(tech);
                     if node == 0 || !self.h.available(node) {
-                        return false;
+                        return None;
                     }
                     let info = self.h.node_info(node);
                     let class = info.makes_unit.then(|| self.h.class(info.unit_class)).flatten();
@@ -1289,7 +1288,7 @@ impl Candidate {
         price: Option<(i32, i32)>,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
-    ) -> bool {
+    ) -> Option<i32> {
         if let Some(class) = self.class {
             let need = class.population.wrapping_add(self.population);
             // Preserve every cap check, including the original one-slot retry.
@@ -1299,11 +1298,11 @@ impl Candidate {
                     || need > policy.extra(self.info.unit_class).wrapping_add(policy.limit()))
             {
                 *reason = Some(Rejection::Population);
-                return false;
+                return None;
             }
             if class.teleporter && self.teleporters >= 1 {
                 *reason = Some(Rejection::MaximumBuilt);
-                return false;
+                return None;
             }
             if class.hero
                 && !policy.scenario()
@@ -1311,14 +1310,14 @@ impl Candidate {
                 && policy.heroes(wonder_mode != 1, wonder_mode != 2) >= self.hero_limit
             {
                 *reason = Some(Rejection::HeroLimit);
-                return false;
+                return None;
             }
         }
         if price.is_some_and(|order| !policy.affordable(self.node, order)) {
             *reason = Some(if self.info.makes_unit { Rejection::Construction } else { Rejection::Research });
-            return false;
+            return None;
         }
-        self.info.has_producer
+        self.info.has_producer.then_some(self.info.kind)
     }
 }
 

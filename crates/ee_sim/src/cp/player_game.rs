@@ -489,19 +489,11 @@ pub fn avoids_enemies_in(owner: &dyn crate::world::game_hooks::GameWorld, player
     r
 }
 
-/// Affordability query parameters for [`can_afford_in`].
+/// Inputs to a player affordability check.
 pub struct AffordQuery {
     pub node: u64,
     pub unit_type: i32,
     pub count: i32,
-}
-
-pub fn can_afford_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, query: AffordQuery) -> bool {
-    super::Owner::Player(player)
-        .read_for(owner, |world, p| {
-            free_epoch(world, p, query.node) || crate::units::player_econ::game::affordable(world, player, query)
-        })
-        .expect("ee_sim::cp: null player handle")
 }
 
 pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, node: u64) -> bool {
@@ -538,16 +530,9 @@ pub(crate) fn can_produce(
     let (owner, player) = (cp.owner, cp.me());
     let s = cp.scope(cpev::CAN_PRODUCE);
     s.i(tech as i64).i(class as i64).i(count as i64).i(check_cost as i64).i(wonder_mode as i64);
-    let mut r = true;
-    if !(0..15).contains(&tech) {
-        r = pk::own_can_produce(owner, player, (tech, class, count), check_cost, wonder_mode, reason);
-        if r {
-            r = cp
-                .select(super::Owner::Player(player), |w, p| pw::tech_kind(w, p, tech))
-                .flatten()
-                .is_some_and(|kind| kind != 5);
-        }
-    }
+    let r = (0..15).contains(&tech)
+        || pk::approved_production(owner, player, (tech, class, count), check_cost, wonder_mode, reason)
+            .is_some_and(|kind| kind != 5);
     s.i(r as i64);
     r
 }
@@ -754,12 +739,6 @@ impl SwapNotifications {
             self.current = None;
         }
     }
-}
-
-pub(crate) fn unit_stranded_in(cp: Cp<'_>, unit: u64) {
-    let s = cp.scope(cpev::UNIT_STRANDED);
-    s.u(unit);
-    cp.notify(pk::Stranded { player: cp.me(), unit });
 }
 
 /// One defender's CPEV stays open across naval orders and citizen
