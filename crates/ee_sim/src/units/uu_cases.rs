@@ -314,35 +314,36 @@ impl UnitStep<'_> {
     }
 }
 
-/// Resolve the generation and its graphic library together. An effect
-/// callback may retire a unit and reuse its address before returning.
+/// Capture the generation and graphic library together. Delivering the effect
+/// can retire a unit and reuse its address before the handle is committed.
 pub struct Attachment {
     unit: u64,
     generation: Option<crate::ids::UnitId>,
-    provider: crate::world::effects::Provider,
     effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
 }
 
 impl Attachment {
     pub(super) fn capture(world: &World, unit: u64) -> Self {
-        Self {
-            unit,
-            generation: world.units().id_of_handle(unit),
-            provider: world.shared.effects,
-            effects: world.shared.graphic_effects.clone(),
-        }
+        Self { unit, generation: world.units().id_of_handle(unit), effects: world.shared.graphic_effects.clone() }
     }
+    #[cfg(not(test))]
+    pub(super) fn emit(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        id: crate::game_ids::EEGraphicEffectID,
+        keep: bool,
+    ) {
+        super::host_fwd::emit_unit_effect(owner, self.unit, self.effects.get(id as u32) as u64, keep);
+    }
+
     #[cfg(not(test))]
     pub(super) fn create(
         &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         id: crate::game_ids::EEGraphicEffectID,
         keep: bool,
     ) -> crate::world::effects::EffectCreated {
-        super::host_fwd::create_unit_effect(self.provider, self.unit, self.effects.get(id as u32) as u64, keep)
-    }
-
-    pub(super) fn destroy(&self, handle: u32) {
-        self.provider.destroy(crate::world::effects::EffectHandle(handle));
+        super::host_fwd::create_unit_effect(owner, self.unit, self.effects.get(id as u32) as u64, keep)
     }
 
     pub(super) fn commit(self, records: &mut impl super::eu_more::UnitRecords, change: super::uc_body::UnitEdit) {
@@ -630,7 +631,7 @@ mod tests {
     }
 
     #[test]
-    fn attachment_callback_cannot_write_into_a_reused_unit_address() {
+    fn attachment_result_cannot_write_into_a_reused_unit_address() {
         use crate::units::uc_body::UnitEdit;
         let mut world = World::new();
         let (first, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);

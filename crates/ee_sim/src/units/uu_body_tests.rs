@@ -347,9 +347,9 @@ impl UbHost for Mock {
     fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect> {
         let (source, target) = transfer.sources(|key| self.unit_class(key), |key| self.health(key).built)?;
         assert_eq!(source.raw(), 81);
-        Some(DamageEffect { provider: Default::default(), graphic: target, threshold: 0.5 })
+        Some(DamageEffect { graphic: target, threshold: 0.5 })
     }
-    fn create_damage_effect(&mut self, _: crate::world::effects::Provider, unit: u64, effect: GraphicEffectHandle) {
+    fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
         self.effects.push((unit, effect))
     }
     fn unit_class(&self, unit: u64) -> ClassSummary {

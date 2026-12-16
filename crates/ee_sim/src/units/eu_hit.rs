@@ -128,12 +128,7 @@ pub mod game {
         eu_more, host_fwd, rec,
     };
 
-    fn gate_effect(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        provider: crate::world::effects::Provider,
-        unit: u64,
-        carrier: bool,
-    ) {
+    fn gate_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, carrier: bool) {
         let (target, fx) = rec::with_unit_and_class_in(owner, unit, |w, u, cls| {
             let fx = cls.map_or(0, |c| c.links.mDamageEffect.raw() as u64);
             let target = u.unit.mComplexUnit.and_then(|id| w.units().get(id)).map_or(0, |head| {
@@ -147,7 +142,7 @@ pub mod game {
             (target, fx)
         })
         .unwrap_or_default();
-        host_fwd::create_unit_effect(provider, target, fx, false);
+        host_fwd::emit_unit_effect(owner, target, fx, false);
     }
 
     fn react_if_idle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
@@ -230,7 +225,7 @@ pub mod game {
                 .flatten();
                 match step {
                     None => return (defense, hit.damage),
-                    Some(Continue(graphic)) => graphic.show(),
+                    Some(Continue(graphic)) => graphic.show(self.owner),
                     Some(Break(morale)) => break morale,
                 }
             };
@@ -299,62 +294,55 @@ pub mod game {
             crate::units::player_events::UnitAlert::Attack(attacker).post_with_credit(self.owner, self.unit, credit);
         }
         fn damage_effect(&mut self, points: i32) {
-            let Some((provider, effect, gate, input, trace)) =
-                rec::with_unit_and_class_in(self.owner, self.unit, |w, u, c| {
-                    let class = c?;
-                    let effect = class.links.mDamageEffect.raw() as u64;
-                    if effect == 0
-                        || u.rts.mTileNode.is_some()
-                            && !u
-                                .unit
-                                .mComplexUnit
-                                .and_then(|id| w.units().get(id))
-                                .is_some_and(|cx| cx.complex.mIsBuilt)
-                    {
-                        return None;
-                    }
-                    let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                    let input = crate::combat::EeCombatDamageEffectIn {
-                        old_hit_points: u.unit.mHitPoints,
-                        hit_points: points,
-                        max_hit_points: w.upgrade(stats).map_or(0, |s| s.fields.mMaxHitPoints),
-                        threshold: w.shared.graphic_effects.active_fields(effect).unwrap_or_default().mParam2,
-                    };
-                    Some((
-                        w.shared.effects,
-                        effect,
-                        class.fields.mCategory == GATE,
-                        input,
-                        crate::combat::captured::FormulaTrace::for_session(&w.shared),
-                    ))
-                })
-                .flatten()
-            else {
+            let Some((effect, gate, input, trace)) = rec::with_unit_and_class_in(self.owner, self.unit, |w, u, c| {
+                let class = c?;
+                let effect = class.links.mDamageEffect.raw() as u64;
+                if effect == 0
+                    || u.rts.mTileNode.is_some()
+                        && !u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_some_and(|cx| cx.complex.mIsBuilt)
+                {
+                    return None;
+                }
+                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+                let input = crate::combat::EeCombatDamageEffectIn {
+                    old_hit_points: u.unit.mHitPoints,
+                    hit_points: points,
+                    max_hit_points: w.upgrade(stats).map_or(0, |s| s.fields.mMaxHitPoints),
+                    threshold: w.shared.graphic_effects.active_fields(effect).unwrap_or_default().mParam2,
+                };
+                Some((
+                    effect,
+                    class.fields.mCategory == GATE,
+                    input,
+                    crate::combat::captured::FormulaTrace::for_session(&w.shared),
+                ))
+            })
+            .flatten() else {
                 return;
             };
             if trace.damage_effect(&input) == 0 {
                 return;
             }
             if gate {
-                gate_effect(self.owner, provider, self.unit, false);
-                gate_effect(self.owner, provider, self.unit, true)
+                gate_effect(self.owner, self.unit, false);
+                gate_effect(self.owner, self.unit, true)
             } else {
-                host_fwd::create_unit_effect(provider, self.unit, effect, false);
+                host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);
             }
         }
         fn impact(&mut self, sparks: bool) {
-            if let Some((provider, effect)) = rec::with_unit_and_class_in(self.owner, self.unit, |w, _, c| {
+            if let Some(effect) = rec::with_unit_and_class_in(self.owner, self.unit, |_, _, c| {
                 let c = c?;
                 let effect = if sparks && !c.links.mImpactSparksEffect.is_null() {
                     c.links.mImpactSparksEffect
                 } else {
                     c.links.mImpactBloodEffect
                 };
-                (!effect.is_null()).then_some((w.shared.effects, effect))
+                (!effect.is_null()).then_some(effect)
             })
             .flatten()
             {
-                host_fwd::create_unit_effect(provider, self.unit, effect.raw() as u64, false);
+                host_fwd::emit_unit_effect(self.owner, self.unit, effect.raw() as u64, false);
             }
         }
         fn store_points(&mut self, points: i32, reset_timers: bool) {
@@ -408,7 +396,7 @@ pub mod game {
             })
         }
         fn explode(&mut self, target: Self::Explosion) {
-            target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectAircraftExplosion, false);
+            target.emit(self.owner, crate::game_ids::EEGraphicEffectID::kGraphicEffectAircraftExplosion, false);
         }
         fn current(&self) -> bool {
             OwnedLiveUnit::current(self)
