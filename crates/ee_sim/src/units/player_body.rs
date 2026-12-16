@@ -1364,13 +1364,13 @@ pub mod game {
                     });
                 }
                 fn atc_delete(&mut self, player: u64, index: usize) {
-                    crate::units::atc::delete(player, index);
+                    crate::units::atc::delete(self.world_owner(), player, index);
                 }
                 fn atc_repair(&mut self, player: u64, index: usize) -> i32 {
                     self.world_owner()
                         .inspect(|w| with_player_in(w, player, |p| p.objects.mAirTraffic[index]))
                         .flatten()
-                        .map_or(0, crate::units::atc::host_repair_pointers)
+                        .map_or(0, |id| crate::units::atc::host_repair_pointers(self.world_owner(), id))
                 }
                 fn world_long(&mut self, row: u32) -> i32 {
                     ee_data::tables::ee_data_world_entry(row).mLongValue
@@ -1612,7 +1612,7 @@ pub mod game {
                 }
                 fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
                     crate::units::cu_world::replace_units(
-                        &mut crate::units::cu_body::game::Game::default(),
+                        &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
                         unit,
                         swaps,
                     );
@@ -1624,7 +1624,7 @@ pub mod game {
                             .inspect(|w| with_player_in(w, player, |p| p.objects.mAirTraffic[i]))
                             .flatten();
                         if let Some(id) = id {
-                            crate::units::atc::ee_units_atc_replace(id, swaps);
+                            crate::units::atc::ee_units_atc_replace(self.world_owner(), id, swaps);
                         }
                     }
                 }

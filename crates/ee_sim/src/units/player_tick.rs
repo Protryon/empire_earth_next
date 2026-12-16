@@ -420,7 +420,7 @@ impl PlayerTickHost for LivePlayer<'_> {
         crate::units::player_rest::kill_herd_units(&mut crate::units::player_rest::game::Game, members, false);
     }
     fn update_air_traffic(&mut self) {
-        crate::units::player_rest::update_air_traffic(&mut crate::units::player_rest::game::Game, self.player);
+        crate::units::player_rest::update_air_traffic(self.owner, self.player);
     }
     fn tick_events(&mut self) {
         crate::units::player_events::tick(self.player, self.tick.elapsed);

@@ -445,14 +445,18 @@ impl PmHost for Game<'_> {
         self.owner.inspect(|w| is_swimming_in(w, obj))
     }
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint) {
-        crate::units::cu_more::place_on_ground(&mut crate::units::cu_body::game::Game::default(), obj, [p.x, p.y, p.z]);
+        crate::units::cu_more::place_on_ground(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            obj,
+            [p.x, p.y, p.z],
+        );
     }
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32 {
         crate::units::ucn_noted::ee_units_ucn_height_at_in(self.owner, class_of(self.owner, obj), obj, p.x, p.y, p.z)
     }
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool) {
         crate::units::cu_body::set_animation(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
             obj,
             a as i64,
             b as i64,
@@ -461,24 +465,28 @@ impl PmHost for Game<'_> {
     }
     fn set_blocking_unit(&mut self, obj: u64, blocker: u64) {
         crate::units::cu_world::set_blocking_unit(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
             obj,
             blocker as u64,
         );
     }
     fn clear_goal_queue(&mut self, obj: u64) {
-        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), obj, 0);
+        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::for_owner(self.owner), obj, 0);
     }
     fn start_action(&mut self, obj: u64, action: i32) {
-        crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), obj, action as i64);
+        crate::units::cu_body::start_action(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            obj,
+            action as i64,
+        );
     }
     fn action_changed(&mut self, obj: u64) {
         let class = class_of(self.owner, obj);
         // SAFETY: the live unit and its class
-        crate::units::uck_kinds::game::action_changed(class, obj);
+        crate::units::uck_kinds::game::action_changed_in(self.owner, class, obj);
     }
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool {
-        crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, obj) != 0
+        crate::units::uu_ffi::can_stand_on_in(self.owner, [x, y], obj)
     }
     fn push_inputs(&mut self, obj: u64, other: u64) -> crate::units::pm::PushInputs {
         with_unit_and_class(self.owner, obj, |world, unit, class| {

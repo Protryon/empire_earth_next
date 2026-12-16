@@ -18,6 +18,7 @@
 use super::{player::PlayerMutation, step::UnitStep};
 use crate::ids::AtcId;
 use crate::units::player_objects::UnitPtrHandle;
+use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::GeTransformation;
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -166,7 +167,9 @@ pub trait PlaneRecords {
 }
 
 /// Unit actions which may reenter the controller run between queue decisions.
-pub trait AtcHost: PlaneRecords {
+pub trait AtcHost<'a>: PlaneRecords {
+    /// The owner outlives the queue operation and can be borrowed separately from the host.
+    fn owner(&self) -> &'a dyn GameWorld;
     fn reference(&mut self, unit: Unit);
     fn dereference(&mut self, unit: Unit);
     fn kill(&mut self, unit: Unit);
@@ -201,13 +204,14 @@ impl AtcRef {
     /// and remove the item now occupying this index, in that order.
     fn revoke_and_remove(
         self,
+        owner: &dyn GameWorld,
         planes: &mut (impl PlaneRecords + ?Sized),
         unit: Unit,
         s: usize,
         takeoff: bool,
         i: usize,
     ) {
-        UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit as u64, |step| {
+        UnitStep::for_owner(owner, unit as u64, |step| {
             planes.set_clearance(step.world.units_mut(), step.handle as Unit, false);
             self.control_mut(step.world).remove_item(s, takeoff, i);
         })
@@ -216,11 +220,11 @@ impl AtcRef {
     fn slot_count(self) -> usize {
         self.with(|a| a.slots.len())
     }
-    fn airport(self, s: usize) -> Unit {
-        SlotAt(self, s).apply().expect("airport slot")
+    fn airport(self, owner: &dyn GameWorld, s: usize) -> Unit {
+        owner.update(|w| SlotAt(self, s).apply_in(w)).expect("airport slot")
     }
-    fn find(self, airport: Unit, require_capacity: bool) -> Option<usize> {
-        UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, airport as u64, |step| {
+    fn find(self, owner: &dyn GameWorld, airport: Unit, require_capacity: bool) -> Option<usize> {
+        UnitStep::for_owner(owner, airport as u64, |step| {
             let a = self.control(step.world);
             if require_capacity && a.used_cargo > a.max_cargo {
                 return None;
@@ -228,14 +232,14 @@ impl AtcRef {
             a.slots.iter().position(|slot| slot.airport_ptr() as u64 == step.handle)
         })
     }
-    fn item(self, s: usize, takeoff: bool, i: usize) -> Option<Item> {
-        QueueEntry { p: self, s, takeoff, i }.apply()
+    fn item(self, owner: &dyn GameWorld, s: usize, takeoff: bool, i: usize) -> Option<Item> {
+        owner.update(|w| QueueEntry { p: self, s, takeoff, i }.apply_in(w))
     }
-    fn remove_item(self, s: usize, takeoff: bool, i: usize) {
-        QueueEdit::Remove(QueueEntry { p: self, s, takeoff, i }).apply()
+    fn remove_item(self, owner: &dyn GameWorld, s: usize, takeoff: bool, i: usize) {
+        owner.update(|w| QueueEdit::Remove(QueueEntry { p: self, s, takeoff, i }).apply_in(w))
     }
-    fn set_item_unit(self, s: usize, takeoff: bool, i: usize, unit: Unit) {
-        QueueEdit::Replace(QueueEntry { p: self, s, takeoff, i }, unit).apply()
+    fn set_item_unit(self, owner: &dyn GameWorld, s: usize, takeoff: bool, i: usize, unit: Unit) {
+        owner.update(|w| QueueEdit::Replace(QueueEntry { p: self, s, takeoff, i }, unit).apply_in(w))
     }
 }
 
@@ -313,7 +317,7 @@ impl PlayerMutation for ReleaseQueues {
 
 /// The destructor (0x54e8d3): every queued plane and every airport dereferenced, the airports dropped.
 #[cfg(test)]
-pub fn destroy<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) {
+pub fn destroy<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H) {
     let mut s = 0;
     while s < p.slot_count() {
         release_slot(p, h, s);
@@ -322,15 +326,15 @@ pub fn destroy<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) {
     p.with(|a| a.slots.clear());
 }
 
-fn release_slot<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
+fn release_slot<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
     for takeoff in [true, false] {
         let mut i = 0;
-        while let Some(item) = p.item(s, takeoff, i) {
+        while let Some(item) = p.item(h.owner(), s, takeoff, i) {
             h.dereference(item.unit_ptr());
             i += 1;
         }
     }
-    let airport = ReleaseQueues(p, s).apply();
+    let airport = h.owner().update(|w| ReleaseQueues(p, s).apply_in(w));
     h.dereference(airport);
 }
 
@@ -342,8 +346,8 @@ pub fn add_cargo_weight(world: &mut crate::World, p: AtcRef, h: &(impl PlaneReco
 }
 
 /// `RemoveCargoWeight` (0x54fc39).
-pub fn remove_cargo_weight<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) {
-    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit as u64, |step| {
+pub fn remove_cargo_weight<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) {
+    UnitStep::for_owner(h.owner(), unit as u64, |step| {
         let weight = h.weight(step.world, step.handle as Unit);
         let a = p.control_mut(step.world);
         a.used_cargo = a.used_cargo.wrapping_sub(weight);
@@ -351,9 +355,9 @@ pub fn remove_cargo_weight<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit
 }
 
 /// `AddAirport` (0x54e9bb): a slot with empty queues, the airport referenced, its capacity added.
-pub fn add_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) {
+pub fn add_airport<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) {
     h.reference(airport);
-    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, airport as u64, |step| {
+    UnitStep::for_owner(h.owner(), airport as u64, |step| {
         p.control_mut(step.world).slots.push(Slot::new(step.handle as Unit));
         let capacity = h.capacity(step.world, step.handle as Unit);
         let a = p.control_mut(step.world);
@@ -362,13 +366,13 @@ pub fn add_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) {
 }
 
 /// `RemoveFromEntry` (0x54eed0): the plane (every plane when null) out of slot `s`'s queues, its clearance revoked.
-pub fn remove_from_entry<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize, unit: Unit) {
+pub fn remove_from_entry<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, s: usize, unit: Unit) {
     for takeoff in [false, true] {
         let mut i = 0;
-        while let Some(item) = p.item(s, takeoff, i) {
+        while let Some(item) = p.item(h.owner(), s, takeoff, i) {
             if unit.is_null() || item.unit_ptr() == unit {
                 h.dereference(item.unit_ptr());
-                p.revoke_and_remove(h, item.unit_ptr(), s, takeoff, i);
+                p.revoke_and_remove(h.owner(), h, item.unit_ptr(), s, takeoff, i);
             } else {
                 i += 1;
             }
@@ -393,12 +397,13 @@ impl<H: PlaneRecords + ?Sized> PlayerMutation for DeadPlane<'_, H> {
     }
 }
 
-pub fn drop_dead_planes<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
+pub fn drop_dead_planes<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
     for takeoff in [false, true] {
         let mut i = 0;
-        while let Some((idx, unit)) = DeadPlane(QueueEntry { p, s, takeoff, i }, &*h).apply() {
+        while let Some((idx, unit)) = h.owner().update(|w| DeadPlane(QueueEntry { p, s, takeoff, i }, &*h).apply_in(w))
+        {
             h.dereference(unit);
-            p.remove_item(s, takeoff, idx);
+            p.remove_item(h.owner(), s, takeoff, idx);
             i = idx;
         }
     }
@@ -406,12 +411,12 @@ pub fn drop_dead_planes<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
 
 /// `QueueRequest` (0x54ea34): 0 queued, 7 no landing room, 3 an unknown airport or the used cargo over the maximum
 /// (any kind but 0).
-pub fn queue_request<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, unit: Unit, kind: i32) -> i32 {
-    let Some(s) = p.find(airport, kind != 0) else {
+pub fn queue_request<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, unit: Unit, kind: i32) -> i32 {
+    let Some(s) = p.find(h.owner(), airport, kind != 0) else {
         return 3;
     };
     remove_from_entry(p, h, s, unit);
-    let queued = UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit as u64, |step| {
+    let queued = UnitStep::for_owner(h.owner(), unit as u64, |step| {
         let world = step.world;
         let unit = step.handle as Unit;
         if kind == 1 {
@@ -444,8 +449,8 @@ pub fn free_cargo_weight(world: &crate::World, p: AtcRef, h: &(impl PlaneRecords
 }
 
 /// `RemoveFromTakeoffQueues` (0x54ec8c): the plane out of the first takeoff queue holding it, its clearance revoked.
-pub fn remove_from_takeoff_queues<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) -> bool {
-    let found = UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit as u64, |step| {
+pub fn remove_from_takeoff_queues<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) -> bool {
+    let found = UnitStep::for_owner(h.owner(), unit as u64, |step| {
         let world = step.world;
         let unit = step.handle as Unit;
         let slots = &p.control(world).slots;
@@ -460,7 +465,7 @@ pub fn remove_from_takeoff_queues<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, uni
         return false;
     };
     h.dereference(unit);
-    p.remove_item(s, true, i);
+    p.remove_item(h.owner(), s, true, i);
     true
 }
 
@@ -511,15 +516,17 @@ impl<H: PlaneRecords + ?Sized> PlayerMutation for FinishDeparture<'_, H> {
 }
 
 /// Clear idle departures by family, preserving release order at each callback.
-pub fn clear_airport_queue<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, kind: i32) -> bool {
-    let Some(s) = p.find(airport, false) else {
+pub fn clear_airport_queue<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, kind: i32) -> bool {
+    let Some(s) = p.find(h.owner(), airport, false) else {
         return false;
     };
     let mut result = false;
     let mut start = 0;
-    while let Some((i, unit)) = (ClearIdle { p, s, start, kind, h }).apply() {
+    while let Some((i, unit)) = h.owner().update(|w| ClearIdle { p, s, start, kind, h }.apply_in(w)) {
         h.dereference(unit);
-        FinishDeparture { h, airport, plane: unit, entry: QueueEntry { p, s, takeoff: true, i } }.apply();
+        h.owner().update(|w| {
+            FinishDeparture { h, airport, plane: unit, entry: QueueEntry { p, s, takeoff: true, i } }.apply_in(w)
+        });
         result = true;
         start = i;
     }
@@ -553,16 +560,18 @@ impl<H: PlaneRecords + ?Sized> PlayerMutation for DumpRequest<'_, H> {
 }
 
 /// `Dump` (0x54f15d): the out-of-sync dump's lines.
-pub fn dump<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, mut line: impl FnMut(String)) {
-    let (max, used) = CargoTotals(p).apply();
+pub fn dump<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, mut line: impl FnMut(String)) {
+    let (max, used) = h.owner().update(|w| CargoTotals(p).apply_in(w));
     line(format!("EEAirTrafficControl::DumpOOSInformation - The max cargo weight is {max}\n"));
     line(format!("EEAirTrafficControl::DumpOOSInformation - The used cargo weight is {used}\n"));
     let mut s = 0;
-    while let Some(id) = DumpAirport(SlotAt(p, s), &*h).apply() {
+    while let Some(id) = h.owner().update(|w| DumpAirport(SlotAt(p, s), &*h).apply_in(w)) {
         line(format!("EEAirTrafficControl::DumpOOSInformation - The Airport {s} ID is #{id:08x}\n"));
         for (takeoff, name) in [(false, "Landing"), (true, "Takeoff")] {
             let mut i = 0;
-            while let Some((id, kind)) = DumpRequest(QueueEntry { p, s, takeoff, i }, &*h).apply() {
+            while let Some((id, kind)) =
+                h.owner().update(|w| DumpRequest(QueueEntry { p, s, takeoff, i }, &*h).apply_in(w))
+            {
                 let mut text = String::new();
                 let _ = writeln!(
                     text,
@@ -578,12 +587,10 @@ pub fn dump<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, mut line: impl FnMut(Stri
 }
 
 /// `GetCandidates` (0x54f32f): the other airports with free room, nearest (by squared tile distance) first.
-pub fn candidates<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) -> Vec<Candidate> {
-    UnitStep::for_owner(
-        &crate::astar::world_view::RegisteredWorld,
-        airport as u64,
-        |UnitStep { world, handle, .. }| p.control(world).candidates_in(world, h, handle as Unit),
-    )
+pub fn candidates<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) -> Vec<Candidate> {
+    UnitStep::for_owner(h.owner(), airport as u64, |UnitStep { world, handle, .. }| {
+        p.control(world).candidates_in(world, h, handle as Unit)
+    })
 }
 
 impl EeUnitsAtc {
@@ -698,32 +705,31 @@ fn takeoff_done(world: &crate::World, h: &(impl PlaneRecords + ?Sized), airport:
 
 /// `ReplaceUnits` (0x54f88d): each replaced aircraft's weight and queue entries to its replacement; a replacement
 /// that is no aircraft leaves every queue.
-pub fn replace_units<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, swaps: &[(u64, u64)]) {
+pub fn replace_units<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, swaps: &[(u64, u64)]) {
     for &(old, new) in swaps {
         let (old, new) = (old as Unit, new as Unit);
-        let (old_aircraft, new_aircraft) =
-            UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, old as u64, |step| {
-                let old = step.handle as Unit;
-                let world = step.world;
-                let was = h.is_aircraft(world, old);
-                let now = h.is_aircraft(world, new);
-                if was {
-                    let weight = h.weight(world, old);
-                    let a = p.control_mut(world);
-                    a.used_cargo = a.used_cargo.wrapping_sub(weight);
-                }
-                if now {
-                    let weight = h.weight(world, new);
-                    let a = p.control_mut(world);
-                    a.used_cargo = a.used_cargo.wrapping_add(weight);
-                }
-                (was, now)
-            });
+        let (old_aircraft, new_aircraft) = UnitStep::for_owner(h.owner(), old as u64, |step| {
+            let old = step.handle as Unit;
+            let world = step.world;
+            let was = h.is_aircraft(world, old);
+            let now = h.is_aircraft(world, new);
+            if was {
+                let weight = h.weight(world, old);
+                let a = p.control_mut(world);
+                a.used_cargo = a.used_cargo.wrapping_sub(weight);
+            }
+            if now {
+                let weight = h.weight(world, new);
+                let a = p.control_mut(world);
+                a.used_cargo = a.used_cargo.wrapping_add(weight);
+            }
+            (was, now)
+        });
         if !old_aircraft {
             continue;
         }
         let mut s = 0;
-        while SlotAt(p, s).apply().is_some() {
+        while h.owner().update(|w| SlotAt(p, s).apply_in(w)).is_some() {
             if !new_aircraft {
                 remove_from_entry(p, h, s, old);
                 s += 1;
@@ -731,10 +737,10 @@ pub fn replace_units<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, swaps: &[(u64, u
             }
             for takeoff in [false, true] {
                 let mut i = 0;
-                while let Some(item) = p.item(s, takeoff, i) {
+                while let Some(item) = p.item(h.owner(), s, takeoff, i) {
                     if item.unit_ptr() == old {
                         h.dereference(item.unit_ptr());
-                        p.set_item_unit(s, takeoff, i, new);
+                        p.set_item_unit(h.owner(), s, takeoff, i, new);
                         h.reference(new);
                     }
                     i += 1;
@@ -784,13 +790,14 @@ impl<H: PlaneRecords + ?Sized> PlayerMutation for Stranded<'_, H> {
 
 /// `SendPlanesAway` (0x54fa2b): for a lost airport, its departing planes still low outside it die; each landing one
 /// goes to the nearest airport with room, or dies.
-pub fn send_planes_away<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
-    let airport = p.airport(s);
+pub fn send_planes_away<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
+    let airport = p.airport(h.owner(), s);
     let found = candidates(p, h, airport);
     for takeoff in [true, false] {
         let mut i = 0;
-        while let Some((idx, unit, target)) =
-            (Stranded { entry: QueueEntry { p, s, takeoff, i }, planes: &*h, found: &found }).apply()
+        while let Some((idx, unit, target)) = h
+            .owner()
+            .update(|w| Stranded { entry: QueueEntry { p, s, takeoff, i }, planes: &*h, found: &found }.apply_in(w))
         {
             i = idx + 1;
             match target {
@@ -803,10 +810,10 @@ pub fn send_planes_away<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
 
 /// The lost airport's removal (`RemoveAirport`'s and `Update`'s): its dead planes dropped, its capacity taken off,
 /// its planes sent away and released, the airport dereferenced and its slot erased.
-fn drop_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
-    let airport = p.airport(s);
+fn drop_airport<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
+    let airport = p.airport(h.owner(), s);
     drop_dead_planes(p, h, s);
-    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, airport as u64, |step| {
+    UnitStep::for_owner(h.owner(), airport as u64, |step| {
         let capacity = h.capacity(step.world, step.handle as Unit);
         let a = p.control_mut(step.world);
         a.max_cargo = a.max_cargo.wrapping_sub(capacity);
@@ -814,13 +821,13 @@ fn drop_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
     send_planes_away(p, h, s);
     remove_from_entry(p, h, s, std::ptr::null_mut());
     h.dereference(airport);
-    QueueEdit::DropSlot(p, s).apply();
+    h.owner().update(|w| QueueEdit::DropSlot(p, s).apply_in(w));
 }
 
 /// `RemoveAirport` (0x54fc4c): every slot of the airport dropped.
-pub fn remove_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) {
+pub fn remove_airport<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) {
     let mut s = 0;
-    while let Some(current) = SlotAt(p, s).apply() {
+    while let Some(current) = h.owner().update(|w| SlotAt(p, s).apply_in(w)) {
         if current == airport {
             drop_airport(p, h, s);
         } else {
@@ -830,32 +837,32 @@ pub fn remove_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) 
 }
 
 /// `RemovePlane` (0x54fcc1): the plane out of the given airport's queues.
-pub fn remove_plane<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, unit: Unit) {
-    if let Some(s) = p.find(airport, false) {
+pub fn remove_plane<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, unit: Unit) {
+    if let Some(s) = p.find(h.owner(), airport, false) {
         remove_from_entry(p, h, s, unit);
     }
 }
 
 /// `RepairPointers` (0x54fcf4): the loaded ids back to units (each referenced), the planes and airports that no
 /// longer exist dropped.
-pub fn repair_pointers<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) -> i32 {
+pub fn repair_pointers<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H) -> i32 {
     let mut s = 0;
-    while let Some(raw) = SlotAt(p, s).apply() {
+    while let Some(raw) = h.owner().update(|w| SlotAt(p, s).apply_in(w)) {
         let airport = h.resolve(raw as usize as u32);
         if airport.is_null() {
-            QueueEdit::DropSlot(p, s).apply();
+            h.owner().update(|w| QueueEdit::DropSlot(p, s).apply_in(w));
             continue;
         }
-        QueueEdit::RestoreAirport(p, s, airport).apply();
+        h.owner().update(|w| QueueEdit::RestoreAirport(p, s, airport).apply_in(w));
         h.reference(airport);
         for takeoff in [false, true] {
             let mut i = 0;
-            while let Some(item) = p.item(s, takeoff, i) {
+            while let Some(item) = p.item(h.owner(), s, takeoff, i) {
                 let unit = h.resolve(item.unit_ptr() as usize as u32);
                 if unit.is_null() {
-                    p.remove_item(s, takeoff, i);
+                    p.remove_item(h.owner(), s, takeoff, i);
                 } else {
-                    p.set_item_unit(s, takeoff, i, unit);
+                    p.set_item_unit(h.owner(), s, takeoff, i, unit);
                     h.reference(unit);
                     i += 1;
                 }
@@ -887,9 +894,9 @@ impl<H: PlaneRecords + ?Sized> PlayerMutation for AirportAlive<'_, H> {
 }
 
 /// `Update` (0x5501d4): each airport's landings, then its takeoffs; a destroyed airport dropped.
-pub fn update<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) {
+pub fn update<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H) {
     let mut s = 0;
-    while let Some(alive) = AirportAlive(SlotAt(p, s), &*h).apply() {
+    while let Some(alive) = h.owner().update(|w| AirportAlive(SlotAt(p, s), &*h).apply_in(w)) {
         if alive {
             // UpdateLandings' flag: the original's always-false BlocksTakeoffs never sets it
             update_landings(p, h, s);
@@ -929,13 +936,13 @@ impl<H: PlaneRecords + ?Sized> PlayerMutation for NextLanding<'_, H> {
 }
 
 /// Grant clearance in order, stopping as soon as one landed or dead plane leaves.
-pub fn update_landings<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> bool {
+pub fn update_landings<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> bool {
     let mut i = 0;
-    while let Some(action) = NextLanding(p, s, i, h).apply() {
+    while let Some(action) = h.owner().update(|w| NextLanding(p, s, i, h).apply_in(w)) {
         match action {
             Landing::Remove(unit) => {
                 h.dereference(unit);
-                p.remove_item(s, false, i);
+                p.remove_item(h.owner(), s, false, i);
                 return true;
             }
             Landing::Continue => {}
@@ -962,20 +969,33 @@ impl<H: PlaneRecords + ?Sized> PlayerMutation for NextDeparture<'_, H> {
 
 /// `UpdateTakeoffs` (0x550487): the departing planes cleared in queue order, each that left or died dropped; false
 /// at the first still leaving.
-pub fn update_takeoffs<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> bool {
+pub fn update_takeoffs<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> bool {
     let mut result = false;
-    while let Some((unit, done)) = NextDeparture(p, s, h).apply() {
+    while let Some((unit, done)) = h.owner().update(|w| NextDeparture(p, s, h).apply_in(w)) {
         result = done;
         if !result {
             break;
         }
         h.dereference(unit);
-        p.revoke_and_remove(h, unit, s, true, 0);
+        p.revoke_and_remove(h.owner(), h, unit, s, true, 0);
     }
     result
 }
 
 use super::atc_views::Live;
+
+/// Older queue fixtures keep their records in the test World's arena.
+#[cfg(test)]
+pub(super) struct Fixture;
+#[cfg(test)]
+impl GameWorld for Fixture {
+    fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+        crate::world::game_hooks::with_world(f);
+    }
+    fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+        crate::world::game_hooks::with_world_mut(f);
+    }
+}
 
 /// Allocate all traffic types in index order. Nothing can reenter the player
 /// until its technology setup has finished installing the new controls.
@@ -1018,71 +1038,66 @@ impl super::player::PlayerMutation for &mut RetireControl {
     }
 }
 
-pub(super) fn delete(player: u64, index: usize) {
+pub(super) fn delete(owner: &dyn GameWorld, player: u64, index: usize) {
     let mut state = RetireControl { player, index, controller: None, slot: 0 };
-    while let Some(id) = state.apply() {
-        release_slot(AtcRef(id), &mut Live, state.slot);
+    while let Some(id) = owner.update(|w| state.apply_in(w)) {
+        release_slot(AtcRef(id), &mut Live(owner), state.slot);
         state.slot += 1;
     }
 }
 
 // ---- internal methods over the live units
 
-pub fn host_add_cargo_weight(owner: &dyn crate::world::game_hooks::GameWorld, p: AtcId, unit: Unit) {
-    owner.update(|world| add_cargo_weight(world, AtcRef(p), &Live, unit))
+pub fn host_add_cargo_weight(owner: &dyn GameWorld, p: AtcId, unit: Unit) {
+    owner.update(|world| add_cargo_weight(world, AtcRef(p), &Live(owner), unit))
 }
-pub fn host_remove_cargo_weight(p: AtcId, unit: Unit) {
-    remove_cargo_weight(AtcRef(p), &mut Live, unit);
+pub fn host_remove_cargo_weight(owner: &dyn GameWorld, p: AtcId, unit: Unit) {
+    remove_cargo_weight(AtcRef(p), &mut Live(owner), unit);
 }
-pub fn host_add_airport(p: AtcId, airport: Unit) {
-    add_airport(AtcRef(p), &mut Live, airport);
+pub fn host_add_airport(owner: &dyn GameWorld, p: AtcId, airport: Unit) {
+    add_airport(AtcRef(p), &mut Live(owner), airport);
 }
-pub fn host_queue_request(p: AtcId, airport: Unit, unit: Unit, kind: i32) -> i32 {
-    queue_request(AtcRef(p), &mut Live, airport, unit, kind) as i32
+pub fn host_queue_request(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: Unit, kind: i32) -> i32 {
+    queue_request(AtcRef(p), &mut Live(owner), airport, unit, kind) as i32
 }
-pub fn host_free_cargo_weight(owner: &dyn crate::world::game_hooks::GameWorld, p: AtcId, airport: Unit) -> i32 {
-    owner.inspect(|world| free_cargo_weight(world, AtcRef(p), &Live, airport))
+pub fn host_free_cargo_weight(owner: &dyn GameWorld, p: AtcId, airport: Unit) -> i32 {
+    owner.inspect(|world| free_cargo_weight(world, AtcRef(p), &Live(owner), airport))
 }
-pub fn host_remove_from_takeoff_queues(p: AtcId, unit: Unit) -> bool {
-    remove_from_takeoff_queues(AtcRef(p), &mut Live, unit)
+pub fn host_remove_from_takeoff_queues(owner: &dyn GameWorld, p: AtcId, unit: Unit) -> bool {
+    remove_from_takeoff_queues(AtcRef(p), &mut Live(owner), unit)
 }
-pub fn host_clear_airport_queue(p: AtcId, airport: Unit, kind: i32) -> bool {
-    clear_airport_queue(AtcRef(p), &mut Live, airport, kind)
+pub fn host_clear_airport_queue(owner: &dyn GameWorld, p: AtcId, airport: Unit, kind: i32) -> bool {
+    clear_airport_queue(AtcRef(p), &mut Live(owner), airport, kind)
 }
-pub fn host_queue_position(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    p: AtcId,
-    unit: Unit,
-    queue: AirportQueue,
-) -> i32 {
-    owner.inspect(|world| queue_position(world, AtcRef(p), &Live, unit, queue))
+pub fn host_queue_position(owner: &dyn GameWorld, p: AtcId, unit: Unit, queue: AirportQueue) -> i32 {
+    owner.inspect(|world| queue_position(world, AtcRef(p), &Live(owner), unit, queue))
 }
-pub fn host_remove_plane(p: AtcId, airport: Unit, unit: Unit) {
-    remove_plane(AtcRef(p), &mut Live, airport, unit);
+pub fn host_remove_plane(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: Unit) {
+    remove_plane(AtcRef(p), &mut Live(owner), airport, unit);
 }
-pub fn host_repair_pointers(p: AtcId) -> i32 {
-    repair_pointers(AtcRef(p), &mut Live) as i32
+pub fn host_repair_pointers(owner: &dyn GameWorld, p: AtcId) -> i32 {
+    repair_pointers(AtcRef(p), &mut Live(owner))
 }
-pub fn host_find_nearest_airport(owner: &dyn crate::world::game_hooks::GameWorld, p: AtcId, unit: Unit) -> Unit {
-    owner.inspect(|world| find_nearest_airport(world, AtcRef(p), &Live, unit))
+pub fn host_find_nearest_airport(owner: &dyn GameWorld, p: AtcId, unit: Unit) -> Unit {
+    owner.inspect(|world| find_nearest_airport(world, AtcRef(p), &Live(owner), unit))
 }
-pub fn host_update(p: AtcId) {
-    update(AtcRef(p), &mut Live);
+pub fn host_update(owner: &dyn GameWorld, p: AtcId) {
+    update(AtcRef(p), &mut Live(owner));
 }
 
 // ---- external C ABI entry points
 
 /// `RemoveAirport(airport)` (the airport is gone)
-pub fn ee_units_atc_remove_airport(p: AtcId, airport: Unit) {
-    remove_airport(AtcRef(p), &mut Live, airport);
+pub fn ee_units_atc_remove_airport(owner: &dyn GameWorld, p: AtcId, airport: Unit) {
+    remove_airport(AtcRef(p), &mut Live(owner), airport);
 }
 /// Stream each line to the caller's out-of-sync log.
-pub fn ee_units_atc_dump(p: AtcId, line: impl FnMut(String)) {
-    dump(AtcRef(p), &mut Live, line);
+pub fn ee_units_atc_dump(owner: &dyn GameWorld, p: AtcId, line: impl FnMut(String)) {
+    dump(AtcRef(p), &mut Live(owner), line);
 }
 /// `ReplaceUnits`: (old, new) pairs (the physics' `EEPUnitSwap`s)
-pub fn ee_units_atc_replace(p: AtcId, swaps: &[(u64, u64)]) {
-    replace_units(AtcRef(p), &mut Live, swaps);
+pub fn ee_units_atc_replace(owner: &dyn GameWorld, p: AtcId, swaps: &[(u64, u64)]) {
+    replace_units(AtcRef(p), &mut Live(owner), swaps);
 }
 
 impl EeUnitsAtc {

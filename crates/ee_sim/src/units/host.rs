@@ -985,7 +985,7 @@ pub mod game {
                 target.owner()?.objects.mAirTraffic[idx]
             });
             if let Some(atc) = atc {
-                crate::units::atc::host_clear_airport_queue(atc, p(object), 0);
+                crate::units::atc::host_clear_airport_queue(self.owner, atc, p(object), 0);
             }
         }
         fn unit_refresh_goals(&mut self, unit: u32) {

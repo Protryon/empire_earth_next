@@ -57,7 +57,7 @@ pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<crate::ids::AtcId> {
 }
 
 /// `player->mAirTraffic[kind - 1]` of a live player (its objects record; None for no control).
-pub(crate) fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
-    let atc = crate::units::uu_host::player_read(player, |p| p.player().objects.mAirTraffic);
+pub(crate) fn player_atc(world: &crate::World, player: u64, kind: i64) -> Option<crate::ids::AtcId> {
+    let atc = world.player_by_handle(player)?.objects.mAirTraffic;
     usize::try_from(kind - 1).ok().and_then(|i| atc.get(i).copied()).flatten()
 }

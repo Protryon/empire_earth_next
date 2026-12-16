@@ -369,7 +369,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn animal(&mut self) {
         self.note(39, 0, 0);
         crate::units::uc_body::update_animal(
-            &mut crate::units::uc_body::game::Game::default(),
+            &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
             self.queries.unit,
         );
@@ -393,7 +393,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn update_armed(&mut self) {
         self.note(54, 0, 0);
         ucb_release::update_armed(
-            &mut crate::units::uc_body::game::Game::default(),
+            &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
             self.queries.unit,
         );

@@ -273,9 +273,9 @@ mod live {
         if let Some((complex, atc)) = controller {
             let airport = core::ptr::with_exposed_provenance_mut(complex as usize);
             if add {
-                units::atc::host_add_airport(atc, airport);
+                units::atc::host_add_airport(scene.owner(), atc, airport);
             } else {
-                units::atc::ee_units_atc_remove_airport(atc, airport);
+                units::atc::ee_units_atc_remove_airport(scene.owner(), atc, airport);
             }
         }
     }

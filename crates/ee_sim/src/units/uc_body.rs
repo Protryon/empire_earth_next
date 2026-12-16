@@ -691,18 +691,7 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected placement for {unit}: {matrix:?}");
     }
-    fn step_physics(&mut self, class: u64, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::pm::step_of_class_in(
-                self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
-                class,
-                unit,
-            )
-        }
-        #[cfg(test)]
-        panic!("unexpected step_physics for {class}, {unit}")
-    }
+
     fn advance_orbitals(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
@@ -711,26 +700,7 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected advance_orbitals for {unit}")
     }
-    fn advance_camouflage(&mut self, class: u64, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::cls_status_host::ee_units_st_camouflage(class, unit)
-        }
-        #[cfg(test)]
-        panic!("unexpected advance_camouflage for {class}, {unit}")
-    }
-    fn advance_effects(&mut self, class: u64, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::uck_kinds::game::update_effects(
-                self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
-                class,
-                unit,
-            )
-        }
-        #[cfg(test)]
-        panic!("unexpected advance_effects for {class}, {unit}")
-    }
+
     fn advance_rot(&mut self, unit: u64) -> i32 {
         #[cfg(not(test))]
         {
@@ -877,7 +847,11 @@ pub trait UcHost {
     fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
         #[cfg(not(test))]
         {
-            crate::units::eu_body::game::move_to(unit, (i64::from(xy[0]), i64::from(xy[1])), true);
+            let to = (i64::from(xy[0]), i64::from(xy[1]));
+            match self.session_owner() {
+                Some(owner) => crate::units::eu_body::game::move_to_in(owner, unit, to, true),
+                None => crate::units::eu_body::game::move_to(unit, to, true),
+            }
         }
         #[cfg(test)]
         {
@@ -1295,7 +1269,10 @@ pub trait UcHost {
     /// Initiating class is explicit at creation, even when the unit record differs.
     fn class_action_changed(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
-        crate::units::uck_kinds::game::action_changed(class, unit);
+        match self.session_owner() {
+            Some(owner) => crate::units::uck_kinds::game::action_changed_in(owner, class, unit),
+            None => crate::units::uck_kinds::game::action_changed(class, unit),
+        }
         #[cfg(test)]
         panic!("unexpected action change for class {class} unit {unit}");
     }
@@ -1539,7 +1516,10 @@ pub trait UcHost {
     }
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         #[cfg(not(test))]
-        crate::units::eu_body::game::set_hit_points(unit, i64::from(hit_points));
+        match self.session_owner() {
+            Some(owner) => crate::units::eu_body::game::set_hit_points_in(owner, unit, i64::from(hit_points)),
+            None => crate::units::eu_body::game::set_hit_points(unit, i64::from(hit_points)),
+        }
         #[cfg(test)]
         panic!("unexpected hit point update on {unit}: {hit_points}");
     }
@@ -1675,8 +1655,15 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     }
 }
 
+/// Class updates borrow the same session for physics, effects and camouflage.
+pub trait TickHost: UcHost {
+    fn step_physics(&mut self, class: u64, unit: u64);
+    fn advance_camouflage(&mut self, class: u64, unit: u64);
+    fn advance_effects(&mut self, class: u64, unit: u64);
+}
+
 /// Only building updates finish queued production.
-pub trait BuildingHost: UcHost {
+pub trait BuildingHost: TickHost {
     #[cfg(not(test))]
     fn production_tick(&mut self, unit: u64) -> ProductionTick;
     #[cfg(test)]
@@ -1736,7 +1723,7 @@ pub fn update_building<H: BuildingHost + ?Sized>(h: &mut H, class: u64, unit: u6
 }
 
 /// `UpdateAnimal(unit)`: physics, effects, timers and animation; fires on attack frames and lets its carcass rot.
-pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let (frame, physics) = UnitTick::remember(h, class, unit);
     if physics {
         h.step_physics(class, unit);
@@ -1829,6 +1816,18 @@ pub(crate) mod game {
                 capture: Default::default(),
                 tags: Vec::new(),
             }
+        }
+    }
+
+    impl TickHost for SessionGame<'_> {
+        fn step_physics(&mut self, class: u64, unit: u64) {
+            crate::units::pm::step_of_class_in(self.records.owner, class, unit);
+        }
+        fn advance_camouflage(&mut self, class: u64, unit: u64) {
+            crate::units::cls_status_host::ee_units_st_camouflage_in(self.records.owner, class, unit);
+        }
+        fn advance_effects(&mut self, class: u64, unit: u64) {
+            crate::units::uck_kinds::game::update_effects(self.records.owner, class, unit);
         }
     }
 
