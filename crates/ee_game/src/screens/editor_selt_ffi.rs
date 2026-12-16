@@ -3,6 +3,13 @@
 use core::ffi::c_void;
 
 use crate::screens::editor_selt::*;
+use ee_sim::units::player_rest::EditorClassMedia;
+
+fn sync_class_media(owner: &crate::sim_world::WorldCell, mut media: EditorClassMedia) {
+    while let Some(work) = owner.update(std::panic::Location::caller(), |world| media.advance(world)) {
+        work.apply(owner);
+    }
+}
 
 /// `kFPPrecision53` (`_PC_53`).
 const FP_PRECISION53: u32 = 0x10000;
@@ -200,11 +207,9 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
         }
         EE_SCREENS_SELTX_LOAD_ALL_MEDIA => {
             let _world = WorldWriteIfUnlocked::acquire();
-            ee_sim::units::player_rest::load_all_class_media(
-                &mut ee_sim::units::player_rest::game::Game(
-                    owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
-                ),
-                player as u64,
+            sync_class_media(
+                owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
+                EditorClassMedia::load(player as u64),
             );
         }
 
@@ -317,10 +322,7 @@ pub(crate) fn run_worker(
                 0
             } else if op == EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA {
                 let _world = WorldWriteIfUnlocked::acquire();
-                ee_sim::units::player_rest::unload_all_class_media(
-                    &mut ee_sim::units::player_rest::game::Lists(owner),
-                    p[1] as u64,
-                );
+                sync_class_media(owner, EditorClassMedia::unload(p[1] as u64));
                 0
             } else if op == EE_SCREENS_SELTX_ADD_PENDING {
                 let _world = WorldWriteIfUnlocked::acquire();
