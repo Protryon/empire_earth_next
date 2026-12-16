@@ -656,7 +656,7 @@ impl PlayerHost for Game<'_> {
         ee_data::tables::cp_behavior(i as usize).mFloatValue
     }
     fn base_population_limit(&mut self) -> i32 {
-        super::player_world::base_population_limit(self.ctx.player)
+        super::player_world::base_population_limit(self.owner, self.ctx.player)
     }
     fn is_deathmatch(&mut self) -> bool {
         super::player_game::is_deathmatch(&self.ctx.game_options())

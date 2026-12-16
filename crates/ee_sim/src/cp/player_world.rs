@@ -18,8 +18,8 @@ pub(crate) fn total_population(player: u64, a: bool, b: bool) -> i64 {
     i64::from(refs(player).economy(|e| e.total_population(a, b)))
 }
 
-pub(crate) fn base_population_limit(player: u64) -> i32 {
-    refs(player).base_population_limit()
+pub(crate) fn base_population_limit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
+    refs(player).base_population_limit(owner)
 }
 pub(crate) fn clear_goals(unit: u64) {
     crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), unit, 0);

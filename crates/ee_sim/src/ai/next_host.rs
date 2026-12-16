@@ -103,7 +103,7 @@ pub(super) fn population(owner: &dyn crate::world::game_hooks::GameWorld, me: Cp
         PopQuery::TotalNoPending => pw::total_population(me.0, true, false),
         PopQuery::Limit => pl::population_limit_in(owner, me.0) as i64,
         PopQuery::TotalWithPending => pw::total_population(me.0, true, true),
-        PopQuery::BaseLimit => i64::from(pw::base_population_limit(me.0)),
+        PopQuery::BaseLimit => i64::from(pw::base_population_limit(owner, me.0)),
         PopQuery::Cap => ctx.read_fields_in(owner, |f| f.mPopulationCap as i64),
         PopQuery::DropOffDistance => ctx.read_fields_in(owner, |f| f.mDropOffDistance as i64),
     }

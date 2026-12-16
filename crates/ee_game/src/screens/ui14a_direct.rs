@@ -751,17 +751,23 @@ pub(crate) fn can_produce_research(
     research: super::status_button::Research,
     count: i64,
 ) -> bool {
-    let owner = rec.owner.expect("production query requires world");
+    let owner = rec.owner.or(rec.scope.owner).expect("production query requires world");
     rec.text
         .with_wide(|text| can_produce(owner, research.technology, research.unit_type as i32, count as i32, Some(text)))
 }
 pub(crate) fn can_produce_quiet(rec: &FormCallHead, r: super::status_button::Research) -> bool {
-    can_produce(rec.owner.expect("production query requires world"), r.technology, r.unit_type as i32, 1, None)
+    can_produce(
+        rec.owner.or(rec.scope.owner).expect("production query requires world"),
+        r.technology,
+        r.unit_type as i32,
+        1,
+        None,
+    )
 }
 pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64) -> i64 {
     let unit = r::unit_handle_opt(rec.o.mUnit);
     let class = r::uc(class_of(complex_of(unit))).mUnitType as i32;
-    let owner = rec.owner.expect("production query requires world");
+    let owner = rec.owner.or(rec.scope.owner).expect("production query requires world");
     rec.text.with_wide(|text| can_produce(owner, technology as i32, class, 1, Some(text))) as i64
 }
 /// `calamity->GetCost()` (an `EECalamityClass*`).

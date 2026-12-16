@@ -264,18 +264,6 @@ pub mod game {
     use crate::app::{capture, capture_record};
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
 
-    struct PopulationLimit;
-
-    impl crate::units::player::PlayerQuery for PopulationLimit {
-        type Output = i32;
-        fn read(self, world: &crate::World, player: u64) -> i32 {
-            let fields = &world.player_by_handle(player).expect("live player").fields;
-            let bonus = fields.mPopulationLimitBonus.wrapping_add(fields.mShareBonus);
-            let limit = crate::world::WorldView::from_world(world).map_or(0, |view| view.player_population_limit());
-            bonus.wrapping_add(limit as i32)
-        }
-    }
-
     pub struct GameEcon {
         refs: EeUnitsPlayerRefs,
         owner: Option<std::sync::Arc<capture::Recording>>,
@@ -372,10 +360,15 @@ pub mod game {
             if super::super::player_kind::computer_in(owner, p) {
                 return crate::cp::player_game::population_limit_in(owner, p);
             }
-            self.base_population_limit()
+            self.base_population_limit(owner)
         }
-        pub(crate) fn base_population_limit(&self) -> i32 {
-            self.read(PopulationLimit)
+        pub(crate) fn base_population_limit(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
+            owner.inspect(|world| {
+                let fields = &world.player_by_handle(self.player as u64).expect("live player").fields;
+                let bonus = fields.mPopulationLimitBonus.wrapping_add(fields.mShareBonus);
+                let limit = crate::world::WorldView::from_world(world).map_or(0, |view| view.player_population_limit());
+                bonus.wrapping_add(limit as i32)
+            })
         }
         pub fn can_afford(
             &self,
