@@ -17,7 +17,8 @@
 use crate::units::goal_obj::GoalOrder;
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalAction;
-use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
+use crate::units::rust_goal::TransportRepair;
+use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
 use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
 use std::sync::Arc;
@@ -198,7 +199,7 @@ pub struct LoadUnit {
 }
 
 /// The world calls of the load goals (the FFI adapter; the tests' mock).
-pub trait LoadHost: GoalHost {
+pub trait LoadHost: TransportRepair {
     /// the unit's class's fields; the unit's
     fn load_class(&mut self, unit: u64) -> LoadClass;
     fn load_unit(&mut self, unit: u64) -> LoadUnit;
@@ -243,10 +244,9 @@ pub trait LoadHost: GoalHost {
     /// Stop movement and sample the animation before the random draw.
     fn begin_waiting(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>);
     fn fires_over_walls(&mut self, unit: u64) -> bool;
-    /// whether the two units' players are one; `mHitPoints`; `mComplexUnit`
+    /// whether the two units' players are one; `mHitPoints`
     fn same_player(&mut self, unit: u64, other: u64) -> bool;
     fn hit_points(&mut self, unit: u64) -> i32;
-    fn complex_unit(&mut self, unit: u64) -> u64;
     /// the typed `float` file calls
     fn write_f32(&mut self, value: f32) -> i32;
     fn read_f32(&mut self, value: &mut f32) -> i32;
@@ -1030,22 +1030,16 @@ pub fn load(goal: u64, kind: u8, major: u32, minor: u32, host: &mut dyn LoadHost
 pub fn repair(goal: u64, kind: u8, host: &mut dyn LoadHost) -> i32 {
     let mut l = state_or(host, goal, kind);
     let ids = std::mem::take(&mut l.unit_ids);
-    let unit = host.find_unit(l.container.saved_id(), false);
-    if unit == 0 {
+    let Some(c) = host.saved_complex(l.container.saved_id()) else {
         l.container = Held::None;
         put_for(host, goal, l);
         return 3;
-    }
-    let c = host.complex_unit(unit);
+    };
     l.container = Held::of(c);
     put_for(host, goal, l);
     host.reference(c, false);
     for id in ids {
-        let u = host.find_unit(id, false);
-        if u == 0 {
-            continue;
-        }
-        let complex = host.complex_unit(u);
+        let Some(complex) = host.saved_complex(id) else { continue };
         if complex != 0 {
             add_unit(goal, kind, complex, host);
         }
@@ -1287,6 +1281,12 @@ mod tests {
         }
     }
 
+    impl TransportRepair for World {
+        fn saved_complex(&mut self, id: u32) -> Option<u64> {
+            let unit = self.find_unit(id, false);
+            (unit != 0).then_some(unit)
+        }
+    }
     impl LoadHost for World {
         fn load_class(&mut self, u: u64) -> LoadClass {
             self.classes.get(&u).copied().unwrap_or_default()
@@ -1385,9 +1385,6 @@ mod tests {
         }
         fn hit_points(&mut self, u: u64) -> i32 {
             self.units.get(&u).map_or(0, |x| x.hit_points)
-        }
-        fn complex_unit(&mut self, u: u64) -> u64 {
-            u
         }
         fn write_f32(&mut self, v: f32) -> i32 {
             self.file.push(format!("f{v}"));

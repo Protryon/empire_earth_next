@@ -18,7 +18,7 @@ use crate::units::gather::{GatherHost, GOAL_GATHER};
 use crate::units::load::{LoadClass, LoadHost, LoadUnit, GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
 use crate::units::location::GOAL_LOCATION;
 use crate::units::patrol::PatrolHost;
-use crate::units::unload::UnloadHost;
+use crate::units::unload::{Carrier, Departure, UnloadHost, UNIT_TYPE_TELEPORTER};
 
 /// What a unit or group field of a goal holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,20 +163,6 @@ pub enum GoalOp {
     UnitInSet,
     ContactRange,
     NoticeForeign,
-    CanUnloadAt,
-    /// `i[0..8]`: the destination, unload, first cargo and found tiles in and out
-    FindUnloadTiles,
-    /// `i[0..6]`: the unload, first cargo and destination tiles in and out
-    CanUnloadNear,
-    FireCargo,
-    UnloadAt,
-    /// `i[0]`: the space sound
-    UnloadSound,
-    CanLoad,
-    /// `f[0..3]`: the location, `f[3..6]` the result in and out
-    Boarding,
-    /// `list`: the units, `i[4]` the base class's rule; `i[0..4]` the tiles in and out
-    Rendezvous,
     QueuedGoalKind,
     ClearGoals,
     Deposit,
@@ -251,20 +237,6 @@ pub enum GoalOp {
     FindNearbyTarget,
     /// `a->mPlayer->NoticeForeignUnit(b)`
     NoticeForeignUnit,
-    /// `a`'s class is a transport (`EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>` not NULL)
-    IsTransport,
-    /// the transport class's `CanUnloadAt(a, i[0], i[1])`
-    TransportCanUnloadAt,
-    /// `EEIsTileFree(a, i[0], i[1])`
-    TileFree,
-    /// the transport class's `FindUnloadTiles(a, the four tiles of `text`)`
-    TransportUnloadTiles,
-    /// the airplane class's `FindUnloadTiles`
-    AirplaneUnloadTiles,
-    /// the transport class's `CanUnloadNear(a, a->GetCargo(0), the three tiles of `text`)`
-    CanUnloadAtPoint,
-    /// `gSpaceUnloadSoundID`
-    SpaceUnloadSound,
     /// `EESoundObject::Get(i[0])`
     #[cfg(test)]
     SoundGet,
@@ -277,10 +249,6 @@ pub enum GoalOp {
     /// sound `a`'s `Play()`
     #[cfg(test)]
     SoundPlayPlain,
-    /// the transport class's `CanLoad(a, b)`
-    TransportCanLoad,
-    /// the transport class's `FindRendezvousTiles(&` the shared complex unit list (goal_more.rs) `, a, the two tiles of `text`)`
-    FindRendezvous,
     /// `a->mPlayer`
     UnitPlayer,
     /// player `a`'s `CheckButtonsPreloaded(i[0])`
@@ -331,9 +299,6 @@ pub enum GoalOp {
     CreditGatherer,
     /// `a->SetWorkTimer(i[0])`
     SetWorkTimer,
-    /// container `b`'s transport class's `FindBoardingLocation(a, b, GE3DPoint(f[0..3]), ` the point at `f[3..6])`
-    /// (800 and 801, the shared point's store and read, are gone: the points travel in `f`, round 14)
-    BoardingFind,
     /// `a->mUnitClass->FindNextResource(a, b, i[0], &` the unit list `)`
     SelectNextResource,
     /// `a->mUnitClass->FindResourceOfKind(a, b, unit i[3], i[0], i[1], &` the unit list `, i[2] != 0)`
@@ -652,9 +617,9 @@ fn same_player_in(world: &crate::World, u: &crate::world::UnitView, other: u64) 
 }
 
 /// The unit's class's kinds: 1 a transport, 2 an airplane (`EEUnitClassOfKind`, by its category)
-fn transport_kind_in(world: &crate::World, u: &crate::world::UnitView) -> i64 {
+fn transport_kind(class: Option<&crate::world::view::ClassView>) -> i64 {
     use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_AIRPLANE, EE_CLASS_KIND_TRANSPORT};
-    let category = u.class_in(world).map_or(u64::MAX, |c| c.category());
+    let category = class.map_or(u64::MAX, |c| c.category());
     let kinds = u32::try_from(category).map_or(0, class_kinds_of);
     i64::from(kinds & EE_CLASS_KIND_TRANSPORT != 0) | i64::from(kinds & EE_CLASS_KIND_AIRPLANE != 0) << 1
 }
@@ -1363,56 +1328,115 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     }
 }
 
-fn tiles_in(io: &mut EeUnitsGoalIo, tiles: &[(i32, i32)]) {
-    for (k, t) in tiles.iter().enumerate() {
-        io.i[2 * k] = i64::from(t.0);
-        io.i[2 * k + 1] = i64::from(t.1);
+impl OpHost<'_> {
+    /// The class predicate for CanLoad and CanUnloadAt is distinct from
+    /// the kind mask used by the rendezvous and unload methods.
+    fn transport_class(&self, unit: u64) -> Option<u64> {
+        super::rec::with_unit_and_class_in(self.owner, unit, |_, _, class| {
+            class.filter(|c| c.fields.is_transport()).map(|c| c.as_handle())
+        })
+        .flatten()
     }
 }
 
-fn tiles_out(io: &EeUnitsGoalIo, tiles: &mut [(i32, i32)]) {
-    for (k, t) in tiles.iter_mut().enumerate() {
-        *t = (io.i[2 * k] as i32, io.i[2 * k + 1] as i32);
+/// Recover saved transport links. A held unit can exist without a complex
+/// unit, which the save format treats differently from a missing unit.
+pub trait TransportRepair: GoalHost {
+    fn saved_complex(&mut self, id: u32) -> Option<u64>;
+}
+
+impl TransportRepair for OpHost<'_> {
+    fn saved_complex(&mut self, id: u32) -> Option<u64> {
+        self.owner.inspect(|world| {
+            let unit = world.unit_ids.resolve(id, super::ffi::UnitLookup::Held) as u64;
+            if unit == 0 {
+                return None;
+            }
+            let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+            Some(view.complex_unit_handle_in(world))
+        })
     }
 }
 
 impl UnloadHost for OpHost<'_> {
-    fn unload_range(&mut self, unit: u64) -> f32 {
-        read_unit_for(self.owner, unit, |world, u| u.class_in(world).expect("a unit's class").unload_range())
-    }
-    fn class_type(&mut self, unit: u64) -> i64 {
-        read_unit_for(self.owner, unit, |world, u| u.class_in(world).expect("a unit's class").unit_type() as i64)
-    }
-    fn cargo_count(&mut self, unit: u64) -> u32 {
-        read_unit_for(self.owner, unit, |_, u| u.cargo_len() as u32)
-    }
-    fn cargo_category(&mut self, unit: u64) -> i64 {
+    fn carrier(&mut self, unit: u64) -> Carrier {
         read_unit_for(self.owner, unit, |world, u| {
-            let cargo = u.cargo_in(world, 0).expect("a transport's first cargo");
-            cargo.class_in(world).expect("a unit's class").category() as i64
+            let class = u.class_in(world);
+            let (x, y) = u.tile_xy();
+            Carrier {
+                unit,
+                class: class.as_ref().map_or(0, |c| c.handle()),
+                kind: transport_kind(class.as_ref()),
+                teleporter: class.as_ref().is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_TELEPORTER),
+                range: class.as_ref().map_or(0.0, |c| c.unload_range()),
+                tile: (x as i32, y as i32),
+                count: u.cargo_len() as u32,
+                first: world.units().handle_of_opt(u.cargo_id(0)),
+            }
         })
     }
-    fn transport_kind(&mut self, unit: u64) -> i64 {
-        read_unit_for(self.owner, unit, transport_kind_in)
+    fn departure(&mut self, unit: u64) -> Departure {
+        read_unit_for(self.owner, unit, |world, u| {
+            if u.cargo_len() == 0 {
+                return Departure::Empty;
+            }
+            Departure::loaded((!player_human_in(world, u)).then(|| {
+                let cargo = u.cargo_in(world, 0).expect("a transport's first cargo");
+                cargo.class_in(world).expect("a unit's class").category() as i64
+            }))
+        })
     }
     fn can_unload_at(&mut self, unit: u64, tile: (i32, i32)) -> bool {
-        self.op_ints(GoalOp::CanUnloadAt, unit, 0, &[i64::from(tile.0), i64::from(tile.1)]) != 0
+        #[cfg(not(test))]
+        return match self.transport_class(unit) {
+            Some(class) => super::ucn_noted::ee_units_ucn_can_unload_at(self.owner, class, unit, tile.0, tile.1),
+            None => super::uc_rest::tile_free(
+                &mut super::uc_body::game::Game::for_owner(self.owner),
+                tile.0 as u32,
+                tile.1 as u32,
+            ),
+        };
+        #[cfg(test)]
+        {
+            let _ = (unit, tile);
+            false
+        }
     }
     fn find_unload_tiles(&mut self, unit: u64, tiles: &mut [(i32, i32); 4]) {
-        let mut io = EeUnitsGoalIo::default();
-        tiles_in(&mut io, tiles);
-        self.call(GoalOp::FindUnloadTiles, unit, 0, &mut io);
-        tiles_out(&io, tiles);
+        #[cfg(not(test))]
+        {
+            let [destination, mut unload, mut first, mut stop] = tiles.map(<[i32; 2]>::from);
+            let class = super::cu_fwd_view::class_for(self.owner, unit);
+            super::ucn_noted::ee_units_ucn_unload_tiles(
+                self.owner,
+                class,
+                unit,
+                destination,
+                &mut unload,
+                &mut first,
+                &mut stop,
+            );
+            *tiles = [destination, unload, first, stop].map(Into::into);
+        }
+        #[cfg(test)]
+        let _ = (unit, tiles);
     }
-    fn can_unload_near(&mut self, unit: u64, tiles: &mut [(i32, i32); 3]) -> bool {
-        let mut io = EeUnitsGoalIo::default();
-        tiles_in(&mut io, tiles);
-        let near = self.call(GoalOp::CanUnloadNear, unit, 0, &mut io) != 0;
-        tiles_out(&io, tiles);
-        near
-    }
-    fn human(&mut self, unit: u64) -> bool {
-        read_unit_for(self.owner, unit, player_human_in)
+    fn can_unload_near(&mut self, carrier: Carrier, tiles: &mut [(i32, i32); 3]) -> bool {
+        #[cfg(not(test))]
+        return super::ucn_noted::ee_units_ucn_can_unload_near(
+            self.owner,
+            carrier.class,
+            carrier.unit,
+            carrier.first,
+            tiles[0].into(),
+            tiles[1].into(),
+            tiles[2].into(),
+        );
+        #[cfg(test)]
+        {
+            let _ = (carrier, tiles);
+            false
+        }
     }
     fn same_player(&mut self, unit: u64, other: u64) -> bool {
         read_unit_for(self.owner, unit, |w, u| same_player_in(w, u, other))
@@ -1423,17 +1447,26 @@ impl UnloadHost for OpHost<'_> {
     fn start_action_only(&mut self, unit: u64, action: i64) {
         self.op_ints(GoalOp::StartAction, unit, 0, &[action, 1]);
     }
-    fn fire_cargo(&mut self, unit: u64) {
-        self.op(GoalOp::FireCargo, unit, 0);
+    fn fire_cargo(&mut self, carrier: Carrier) {
+        #[cfg(not(test))]
+        super::ucn_noted::ee_units_ucn_fire_shot(self.owner, carrier.class, carrier.unit);
+        #[cfg(test)]
+        let _ = carrier;
     }
-    fn unload_at(&mut self, unit: u64, tile: (i32, i32)) {
-        self.op_ints(GoalOp::UnloadAt, unit, 0, &[i64::from(tile.0), i64::from(tile.1)]);
+    fn unload_at(&mut self, carrier: Carrier, tile: (i32, i32)) {
+        #[cfg(not(test))]
+        super::uck_dispatch::game::unload_at(
+            self.owner,
+            carrier.class,
+            carrier.unit,
+            i64::from(tile.0),
+            i64::from(tile.1),
+        );
+        #[cfg(test)]
+        let _ = (carrier, tile);
     }
     fn unload_sound(&mut self, unit: u64, space: bool) {
-        self.op_ints(GoalOp::UnloadSound, unit, 0, &[i64::from(space)]);
-    }
-    fn complex_unit(&mut self, unit: u64) -> u64 {
-        read_unit_for(self.owner, unit, |world, u| u.complex_unit_handle_in(world))
+        self.op_ints(GoalOp::PlaySound, unit, 0, &[super::unload::sound_id(space)]);
     }
 }
 
@@ -1488,28 +1521,60 @@ impl LoadHost for OpHost<'_> {
         crate::units::uu_direct::line_blocked(self.owner, from.0, from.1, to.0, to.1)
     }
     fn transport_kind(&mut self, unit: u64) -> i64 {
-        read_unit_for(self.owner, unit, transport_kind_in)
+        read_unit_for(self.owner, unit, |world, u| transport_kind(u.class_in(world).as_ref()))
     }
     fn can_load(&mut self, container: u64, unit: u64) -> bool {
-        self.op(GoalOp::CanLoad, container, unit) != 0
+        #[cfg(not(test))]
+        return self
+            .transport_class(container)
+            .is_some_and(|class| super::ucn_noted::ee_units_ucn_can_load(self.owner, class, container, unit));
+        #[cfg(test)]
+        {
+            let _ = (container, unit);
+            false
+        }
     }
     fn boarding_location(&mut self, unit: u64, container: u64, location: [f32; 3], out: &mut [f32; 3]) {
-        let mut io = EeUnitsGoalIo::default();
-        io.f[..3].copy_from_slice(&location);
-        io.f[3..6].copy_from_slice(out);
-        self.call(GoalOp::Boarding, unit, container, &mut io);
-        out.copy_from_slice(&io.f[3..6]);
+        #[cfg(not(test))]
+        {
+            let class = super::cu_fwd_view::class_for(self.owner, container);
+            super::ucn_noted::ee_units_ucn_boarding_location(self.owner, class, unit, container, &location, out);
+        }
+        #[cfg(test)]
+        let _ = (unit, container, location, out);
     }
     fn pick_tile_near(&mut self, unit: u64, container: u64, out: &mut [f32; 3]) -> bool {
         let tiles = crate::units::uu_direct::tiles_around(self.owner, unit, container, 1, 0, false);
         crate::units::uu_direct::pick_tile_near(self.owner, &tiles, unit, container, false, out)
     }
     fn rendezvous_tiles(&mut self, container: u64, units: &[u64], base: bool, tiles: &mut [(i32, i32); 2]) {
-        let mut io = EeUnitsGoalIo { list: units.to_vec(), ..Default::default() };
-        tiles_in(&mut io, tiles);
-        io.i[4] = i64::from(base);
-        self.call(GoalOp::Rendezvous, container, 0, &mut io);
-        tiles_out(&io, tiles);
+        if base {
+            let (x, y) = self.unit_tile(container);
+            *tiles = [(x as i32, y as i32); 2];
+            return;
+        }
+        #[cfg(not(test))]
+        {
+            use super::kinds::{class_kinds_of, EE_CLASS_KIND_TRANSPORT};
+            let class = super::rec::with_unit_and_class_in(self.owner, container, |_, _, class| {
+                class
+                    .filter(|c| class_kinds_of(c.fields.mCategory) & EE_CLASS_KIND_TRANSPORT != 0)
+                    .map_or(0, |c| c.as_handle())
+            })
+            .unwrap_or_default();
+            let [mut transport, mut passenger] = tiles.map(<[i32; 2]>::from);
+            super::ucn_noted::ee_units_ucn_rendezvous_tiles(
+                self.owner,
+                class,
+                units,
+                container,
+                &mut transport,
+                &mut passenger,
+            );
+            *tiles = [transport.into(), passenger.into()];
+        }
+        #[cfg(test)]
+        let _ = units;
     }
     fn center_offset(&mut self, container: u64, point: &mut [f32; 2]) {
         let (x, y) = crate::units::uu_direct::with_game(self.owner, |g| g.center_offset(container, point[0], point[1]));
@@ -1591,9 +1656,6 @@ impl LoadHost for OpHost<'_> {
     }
     fn hit_points(&mut self, unit: u64) -> i32 {
         read_unit_for(self.owner, unit, |_, u| u.hit_points() as i32)
-    }
-    fn complex_unit(&mut self, unit: u64) -> u64 {
-        read_unit_for(self.owner, unit, |world, u| u.complex_unit_handle_in(world))
     }
     fn write_f32(&mut self, value: f32) -> i32 {
         self.file().write_f32(value)
@@ -2423,6 +2485,59 @@ mod work_site_tests {
         assert_eq!(animation, 8);
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
         assert!(std::sync::Arc::ptr_eq(&random, &world.shared.random));
+    }
+
+    #[test]
+    fn carrier_reads_follow_the_first_passenger_and_live_class() {
+        use crate::ids::ClassId;
+        use crate::world::{Unit, UnitClass};
+        let mut world = crate::World::new();
+        let ship_id = ClassId::new(1);
+        let mut ship = UnitClass::new();
+        ship.fields.mCategory = 0x12;
+        ship.fields.mUnloadRange = 3.25;
+        let ship_class = world.unit_classes_mut().insert(ship_id, ship);
+        let citizen_id = ClassId::new(2);
+        let mut citizen = UnitClass::new();
+        citizen.fields.mCategory = 6;
+        world.unit_classes_mut().insert(citizen_id, citizen);
+        let mut passenger = Box::new(Unit::new(true));
+        passenger.unit.mUnitClass = Some(citizen_id);
+        let (first, passenger) = world.units_mut().insert(passenger, true);
+        let mut ship = Box::new(Unit::new(true));
+        ship.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        ship.rts.mTileX = -7;
+        ship.rts.mTileY = 31;
+        ship.unit.mUnitClass = Some(ship_id);
+        ship.complex.mCargo.push(Some(first));
+        let (key, unit) = world.units_mut().insert(ship, true);
+        world.units_mut().get_mut(first).unwrap().unit.mComplexUnit = Some(key);
+        world.unit_ids.register(11, passenger as usize);
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        assert_eq!(host.saved_complex(11), Some(unit));
+        assert_eq!(host.saved_complex(12), None);
+        assert_eq!(host.transport_class(unit), Some(ship_class));
+        let before = host.carrier(unit);
+        assert_eq!((before.unit, before.class, before.first, before.count), (unit, ship_class, passenger, 1));
+        assert_eq!(
+            (before.range, before.kind, before.teleporter),
+            (3.25, super::super::unload::TRANSPORT_CLASS, false)
+        );
+        assert_eq!(host.departure(unit), Departure::Recalculate);
+        let mut tiles = [(0, 0); 2];
+        host.rendezvous_tiles(unit, &[passenger], true, &mut tiles);
+        assert_eq!(tiles, [(-7, 31); 2]);
+        host.owner.update(|world| {
+            let ship = world.units_mut().get_mut(key).unwrap();
+            ship.complex.mCargo.clear();
+            ship.unit.mUnitClass = Some(citizen_id);
+        });
+        assert_eq!(host.transport_class(unit), None);
+        assert_eq!(host.departure(unit), Departure::Empty);
+        let after = host.carrier(unit);
+        assert_eq!((after.count, after.first, after.kind), (0, 0, 0));
     }
 
     #[test]
