@@ -367,20 +367,17 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
     let [x, y, _] = position.map(|v| v as i32);
     let mut direction = 0;
     let mut i = 0;
-    loop {
-        // The previous part may have invoked a placement callback.
-        let Some((count, g, initial, half)) = h.edit_ghosts(|r| {
-            let (count, [g]) = r.parts(i);
-            if i >= count {
-                return None;
-            }
-            r.edit(g, |o| o.tile(x, y));
-            let initial = r.placement(g);
-            let half = (initial.class.kind == UNIT_TYPE_AIRPORT).then(|| (r.class(UNIT_TYPE_AIRPORT).size / 2) as i32);
-            Some((count, g, initial, half))
-        }) else {
-            break;
-        };
+    // The previous part may have invoked a placement callback.
+    while let Some((count, g, initial, half)) = h.edit_ghosts(|r| {
+        let (count, [g]) = r.parts(i);
+        if i >= count {
+            return None;
+        }
+        r.edit(g, |o| o.tile(x, y));
+        let initial = r.placement(g);
+        let half = (initial.class.kind == UNIT_TYPE_AIRPORT).then(|| (r.class(UNIT_TYPE_AIRPORT).size / 2) as i32);
+        Some((count, g, initial, half))
+    }) {
         let slot = match initial.class.kind {
             UNIT_TYPE_AIRPORT => {
                 let half = half.expect("airport footprint");
