@@ -848,7 +848,10 @@ mod tests {
         let mut state = EeScenarioRunState::default();
         let mut stage = Departure::Begin;
         let mut removed = Vec::new();
-        while let Some(action) = owner.update(|world| stage.advance(world, handle, &mut state)) {
+        while let Some(step) =
+            owner.update(|world| PlacementPhase::Depart(stage).advance(world, None, handle, &mut state))
+        {
+            let PlacementAction::Depart(action) = step else { panic!("expected airport departure") };
             let Some(next) = action.resume(
                 |airport| removed.push(airport.control),
                 |unit| {
