@@ -55,9 +55,19 @@ impl crate::units::cu_records::RecordQuery for UnitRecipient {
     }
 }
 
+fn controller(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    recipient: super::player_roster::Recipient,
+) -> Option<(u64, EeUnitsPlayerKindTag)> {
+    owner.inspect(|world| {
+        let player = recipient.resolve(world)?;
+        Some((player, kind_of(world, player)))
+    })
+}
+
 /// Whether player `p` is a computer player.
 pub fn is_computer(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> bool {
-    owner.inspect(|w| kind_of(w, p)) == EeUnitsPlayerKindTag::Computer
+    matches!(controller(owner, super::player_roster::Recipient::Handle(p)), Some((_, EeUnitsPlayerKindTag::Computer)))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -305,15 +315,15 @@ pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, uni
     }
 }
 
-/// Convert the physics pairs once. AI, player, goal and air traffic updates
-/// all borrow the same ordered list, including pairs with a null handle.
+/// Resolve the recipient and its dispatch kind together after the previous
+/// notification. Every recipient gets the original ordered pairs.
 #[cfg(not(test))]
-pub fn units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, swaps: &[[usize; 2]]) {
-    let pairs: Vec<_> = swaps.iter().map(|&[old, new]| (old as u64, new as u64)).collect();
-    if is_computer(owner, player) {
-        cp::units_swapped_in(owner, player, &pairs);
+pub(crate) fn notify_swaps(owner: &dyn crate::world::game_hooks::GameWorld, slot: usize, pairs: &[(u64, u64)]) {
+    let Some((player, kind)) = controller(owner, super::player_roster::Recipient::Slot(slot)) else { return };
+    if kind == EeUnitsPlayerKindTag::Computer {
+        cp::units_swapped_in(owner, player, pairs);
     } else {
-        own_units_swapped(owner, player, &pairs);
+        own_units_swapped(owner, player, pairs);
     }
 }
 

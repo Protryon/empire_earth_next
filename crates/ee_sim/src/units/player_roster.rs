@@ -351,34 +351,69 @@ impl Action {
     }
 }
 
+/// Resolve each slot at the first edit. Keep that recipient for the rest of
+/// this walk, even if a sight callback installs a replacement player.
+#[derive(Clone, Copy)]
+pub(super) enum Recipient {
+    Slot(usize),
+    Handle(u64),
+}
+
+impl Recipient {
+    pub(super) fn resolve(self, world: &World) -> Option<u64> {
+        match self {
+            Self::Slot(index) => crate::app::active::player_at(world, index),
+            Self::Handle(handle) => Some(handle),
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn flush_pending(owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) {
+    let cursor = PendingCursor::new(PendingPass::Add { release: true }, false);
+    change_roster(owner, Recipient::Slot(slot), Action::Pending(cursor));
+}
+
+#[cfg(not(test))]
+pub(crate) fn flush_removals(owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) {
+    change_roster(owner, Recipient::Slot(slot), Action::Next(0));
+}
+
 #[cfg(not(test))]
 pub(super) fn pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, cursor: PendingCursor) {
-    change_roster(owner, player, Action::Pending(cursor));
+    change_roster(owner, Recipient::Handle(player), Action::Pending(cursor));
 }
 
 #[cfg(not(test))]
 pub(super) fn add_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64, keep_id: bool) {
-    change_roster(owner, player, Action::Register { unit, keep_id });
+    change_roster(owner, Recipient::Handle(player), Action::Register { unit, keep_id });
 }
 
 #[cfg(not(test))]
 pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    change_roster(owner, player, Action::BeginKills);
+    change_roster(owner, Recipient::Handle(player), Action::BeginKills);
     super::player_units::release_pending_units(owner, player);
 }
 
 #[cfg(not(test))]
 pub fn remove_killed_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    change_roster(owner, player, Action::Next(0));
+    change_roster(owner, Recipient::Handle(player), Action::Next(0));
 }
 
 #[cfg(not(test))]
-fn change_roster(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, mut action: Action) {
+fn change_roster(owner: &dyn crate::world::game_hooks::GameWorld, mut recipient: Recipient, mut action: Action) {
     use super::{player_rest, unit_calls::game};
     // Sight, kill and release callbacks can each change the same player list.
     // Reenter the arena with the previous action's handles, never its links.
     loop {
-        action = owner.update(|world| action.advance(world, player));
+        let Some((player, next)) = owner.update(|world| {
+            let player = recipient.resolve(world)?;
+            Some((player, action.advance(world, player)))
+        }) else {
+            return;
+        };
+        recipient = Recipient::Handle(player);
+        action = next;
         match action {
             Action::SightOn { unit, .. } | Action::PendingSight { unit, .. } => game::sight_here_in(owner, unit, true),
             Action::PendingAdded { unit, .. } => {
@@ -425,13 +460,28 @@ fn change_roster(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, m
 
 #[cfg(not(test))]
 pub(super) fn invalidate(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    change_roster(owner, 0, Action::Invalidate(unit));
+    change_roster(owner, Recipient::Handle(0), Action::Invalidate(unit));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use Action::*;
+
+    #[test]
+    fn pin_the_recipient_only_for_the_current_slot_walk() {
+        let mut world = World::new();
+        let slot = crate::ids::PlayerId::new(2).unwrap();
+        let next = Recipient::Slot(2);
+        assert_eq!(next.resolve(&world), None);
+        world.set_player(slot, Box::default());
+        let original = next.resolve(&world).unwrap();
+        let current = Recipient::Handle(original);
+        world.set_player(slot, Box::default());
+        assert_eq!(current.resolve(&world), Some(original));
+        assert_ne!(next.resolve(&world), Some(original));
+        assert_eq!(Recipient::Handle(0).resolve(&world), Some(0));
+    }
 
     #[test]
     fn pending_registration_observes_sight_changes_and_releases_the_retained_roster_together() {
