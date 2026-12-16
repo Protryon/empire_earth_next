@@ -957,17 +957,15 @@ pub fn remove_edge_tiles<H: UuHost + ?Sized>(h: &mut H, tiles: &mut Vec<Tile>) {
 }
 
 /// The sides then the open corners of ring `ring` around the `size` square at (`x`, `y`).
-fn ring_sides_and_corners<H: UuHost + ?Sized>(
-    h: &mut H,
-    x: i32,
-    y: i32,
-    size: i32,
+fn ring_sides_and_corners(
+    reader: &mut dyn PlacementReader,
+    [x, y, size]: [i32; 3],
     ring: i32,
     corners: i32,
 ) -> Vec<Tile> {
     let side = size + ring * 2 - 2;
     let mut tiles = square_ring(x - ring + 1, y - ring + 1, side, side);
-    tiles.extend(ring_corners(h, corners, x - ring + 1, y - ring + 1, side, side));
+    ring_corner_tiles(reader, corners, [x - ring + 1, y - ring + 1], [side; 2], &mut tiles);
     tiles
 }
 
@@ -977,7 +975,7 @@ fn ring_sides_and_corners<H: UuHost + ?Sized>(
 pub fn ring_tiles<H: UuHost + ?Sized>(h: &mut H, x: i32, y: i32, size: i32, ring: i32, corners: i32) -> Vec<Tile> {
     let mut out = Vec::new();
     if ring > 0 {
-        let mut tiles = ring_sides_and_corners(h, x, y, size, ring, corners);
+        let mut tiles = h.read_placement(|r| ring_sides_and_corners(r, [x, y, size], ring, corners));
         if tiles.len() == 12 {
             out.extend(RING_ORDER_12.iter().map(|&i| tiles[i]));
         } else if tiles.len() == 8 {
@@ -1008,7 +1006,20 @@ pub fn sorted_ring_tiles<H: UuHost + ?Sized>(
     if range <= 0 {
         return vec![[x, y]];
     }
-    let mut out = ring_sides_and_corners(h, x, y, size, range, corners);
+    h.read_placement(|r| sorted_ring_tiles_in(r, from, [x, y, size], range, corners))
+}
+
+pub(super) fn sorted_ring_tiles_in(
+    reader: &mut dyn PlacementReader,
+    from: [f32; 3],
+    square: [i32; 3],
+    range: i32,
+    corners: i32,
+) -> Vec<Tile> {
+    if range <= 0 {
+        return vec![[square[0], square[1]]];
+    }
+    let mut out = ring_sides_and_corners(reader, square, range, corners);
     let center = [crate::units::uu_tiles::trunc_long(from[0]), crate::units::uu_tiles::trunc_long(from[1])];
     let distance = |t: &Tile| {
         let dy = center[1].wrapping_sub(t[1]);
@@ -1017,6 +1028,14 @@ pub fn sorted_ring_tiles<H: UuHost + ?Sized>(
     };
     crate::units::msvc_sort::sort_by(&mut out, |a, b| distance(a) < distance(b));
     out
+}
+
+pub(super) fn combine_rings(origin: [f32; 3], inner: Vec<Tile>, mut outer: Vec<Tile>) -> Vec<Tile> {
+    // Equal distances depend on the original outer-before-inner input order.
+    outer.extend(inner);
+    let distance = |tile: &Tile| distance_squared_to_tile(origin, *tile);
+    crate::units::msvc_sort::sort_by(&mut outer, |a, b| distance(a) < distance(b));
+    outer
 }
 
 // ---- the units on tiles ----
