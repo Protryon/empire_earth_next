@@ -12,8 +12,8 @@ use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
-    load_plume, load_point, plume_new, plume_step, random, random_long, save_plume, save_point, EeGfxEffectRecord,
-    EeGfxPlumeTick, EffectFile, EE_GFX_EFFECT_KIND_SMOKE_PLUME, EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE, OK,
+    load_plume, load_point, plume_new, plume_step, save_plume, save_point, EeGfxEffectRecord, EeGfxPlumeTick,
+    EffectFile, EE_GFX_EFFECT_KIND_SMOKE_PLUME, EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE, OK,
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -94,7 +94,7 @@ pub fn parts<H: Effect2DHost>(
     match (kind, op) {
         // 0xdf6d0: a random spin direction
         (EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EeGfxEffect3DOp::Create) => {
-            let clockwise = random() < 0.5;
+            let clockwise = h.effect_random().random() < 0.5;
             let s = &mut r.sprite;
             s.angle = 0.0;
             s.draw_angle = 0.0;
@@ -112,11 +112,12 @@ pub fn parts<H: Effect2DHost>(
         (EE_GFX_EFFECT_KIND_FIRE, EeGfxEffect3DOp::SetUp) => {
             let offset = g.size * 0.5;
             let place = h.create_parts(0.0);
+            let rng = h.effect_random();
             for i in 0..h.part_count() {
                 let mut part = h.part(i);
                 part.position.z += offset;
                 let frames = h.part_frames(i);
-                part.frame = frames.start.wrapping_add(random_long(0, frames.count.wrapping_sub(1) as i32) as u32);
+                part.frame = frames.start.wrapping_add(rng.random_long(0, frames.count.wrapping_sub(1) as i32) as u32);
                 h.set_part(i, &part);
             }
             {
@@ -405,7 +406,7 @@ fn blast<H: Effect2DHost>(
                 set_position(r, start, h);
                 r.bounding_radius = g.size;
             }
-            let rotation = random() * 6.283_185_5;
+            let rotation = h.effect_random().random() * 6.283_185_5;
             let s = &mut r.sprite;
             s.age = 0.0;
             s.rotation = rotation;
@@ -509,7 +510,7 @@ fn plume<H: Effect2DHost>(
             r.sprite.start = Ge3DPoint::default();
             r.sprite.velocity = Ge3DPoint::default();
             let velocity = if op == EeGfxEffect3DOp::CreateLine { velocity } else { Ge3DPoint::default() };
-            plume_new(r, start, g.param1, g.param2, velocity);
+            plume_new(&h.effect_random(), r, start, g.param1, g.param2, velocity);
             0
         }
         // 0xe7049: the media; at the puff, the radius
