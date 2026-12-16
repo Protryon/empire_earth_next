@@ -320,6 +320,13 @@ mod imp {
                         });
                     }
                     rec::world(w).mEffectManager = ptr(mgr);
+                    if mgr != 0 {
+                        // SAFETY: the state transfers its unique, live manager slot here.
+                        let manager: *mut ee_render::gfx::ffi_manager::EeGfxEffectManager = *rec::at_head_mut(mgr, 0);
+                        if let Some(active) = manager.as_mut() {
+                            active.activate();
+                        }
+                    }
                     0
                 }
                 AppCmd::TechApplySaved(p) => {

@@ -504,11 +504,22 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
     let request = EffectRequest { graphic_effect: 17, place: EffectPlace::Placed { at: Default::default() } };
     let answer = owner.create_effect(request);
     assert_eq!(answer, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
-    owner.destroy_effect(EffectHandle(1));
+    assert!(first.update(World::take_outputs).is_none());
+    first.shared().graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
+        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() },
+        object: 0,
+        linked: [0; 3],
+    })]);
+    let request = EffectRequest { graphic_effect: first.shared().graphic_effects.get(0) as u64, ..request };
+    let answer = owner.create_effect(request);
+    assert_eq!(answer, EffectCreated { result: 0, handle: EffectHandle(1) });
+    owner.destroy_effect(answer.handle);
     assert!(second.update(World::take_outputs).is_none());
     let outputs = first.update(World::take_outputs).unwrap();
-    assert!(matches!(&outputs[0], Output::Effect { request: sent, reply: Some(_) } if *sent == request));
-    assert_eq!(outputs[1], Output::DestroyEffect(EffectHandle(1)));
+    assert_eq!(
+        outputs,
+        [Output::Effect { request, reserved: Some(answer.handle) }, Output::DestroyEffect(answer.handle)]
+    );
     assert!(first.update(World::take_outputs).is_none());
 }
 

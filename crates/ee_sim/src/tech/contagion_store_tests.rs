@@ -428,7 +428,7 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
                 graphic_effect: 77,
                 place: EffectPlace::Unit { unit: u[0], keeps_unit: false, tag_point: 0, goal_index: 0 }
             },
-            reply: None,
+            reserved: None,
         }]
     );
 }

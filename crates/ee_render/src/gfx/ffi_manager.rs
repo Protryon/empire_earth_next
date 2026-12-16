@@ -127,6 +127,12 @@ pub struct EeGfxEffectManager {
 }
 
 impl EeGfxEffectManager {
+    /// Publish the loaded counter only after retiring the old manager.
+    /// Loading and discarding a staged save leaves the live counter alone.
+    pub fn activate(&mut self) {
+        self.store.activate(&self.session.effect_handles);
+    }
+
     /// Save the area effects belonging to this manager's world.
     pub fn areas(&self) -> Arc<ee_sim::tech::area_records::AreaRecords> {
         Arc::clone(&self.session.areas)
@@ -265,7 +271,7 @@ impl crate::gfx::effect_state::DamagedHost for DamageChildren<'_> {
             ..EeGfxEffectArgs::default()
         };
         let mut handle = 0u32;
-        create(self.token, current(), &args, &mut handle);
+        create(self.token, current(), &args, &mut handle, None);
         handle
     }
     fn destroy(&mut self, handle: u32) {
@@ -309,7 +315,7 @@ pub(super) fn goal_create(token: EffectScope<'_>, kind: u32, player: u32) -> u32
         let g = token.session.graphic_effects.get(GOAL_EFFECTS[kind as usize]) as u64;
         let entry = if kind == 0 { EffectEntry::Between } else { EffectEntry::Placed };
         let args = EeGfxEffectArgs { entry, graphic_effect: g, ..EeGfxEffectArgs::default() };
-        create(token, current(), &args, &mut handle);
+        create(token, current(), &args, &mut handle, None);
     }
     let e = find(current(), handle);
     if !e.is_null() {
@@ -388,6 +394,7 @@ pub(crate) fn create(
     m: *mut EeGfxEffectManager,
     args: &EeGfxEffectArgs,
     out_handle: *mut u32,
+    reserved: Option<u32>,
 ) -> i32 {
     let g = token.graphic(args.graphic_effect as usize).fields();
     let detail_ok = g.mDetailLevel as u32 <= token.session.graphic_effects.detail();
@@ -422,8 +429,13 @@ pub(crate) fn create(
         return plan.result;
     }
     let e = effect_ctor::construct(manager_units(m), token, args, &g, geometry);
-    let (result, handle) =
-        effect_manager::create(&mut Store(m), &mut Objects::of(token, m), e as effect_store::EffectKey, plan.saved);
+    let (result, handle) = effect_manager::create(
+        &mut Store(m),
+        &mut Objects::of(token, m),
+        e as effect_store::EffectKey,
+        plan.saved,
+        reserved,
+    );
     if let Some(handle) = handle {
         if !out_handle.is_null() {
             // SAFETY: the caller's handle
@@ -448,7 +460,7 @@ pub unsafe fn ee_gfx_manager_create(
     let token = EffectScope { world, session: &session };
 
     // SAFETY: the function's contract
-    create(token, m, unsafe { &*args }, out_handle)
+    create(token, m, unsafe { &*args }, out_handle, None)
 }
 
 fn inspect<R>(m: *const EeGfxEffectManager, f: impl FnOnce(&EeGfxEffectManager) -> R) -> R {
@@ -705,12 +717,12 @@ pub fn target_marker(world: &WorldRead, unit: u64, at: Ge3DPoint, index: u32, ha
         transformation: GeTransformation { m: [[0.; 4]; 4] },
         ..Default::default()
     };
-    create(token, m, &args, handle);
+    create(token, m, &args, handle, None);
 }
 
 /// The game's manager's entry point (the effects' own creations: the linked effects); its result.
 pub(crate) fn create_current(token: EffectScope<'_>, args: &EeGfxEffectArgs) -> i32 {
-    create(token, current(), args, std::ptr::null_mut())
+    create(token, current(), args, std::ptr::null_mut(), None)
 }
 
 /// An entry point on `m` (the sweep's).
@@ -720,7 +732,7 @@ pub(crate) fn create_with(
     args: &EeGfxEffectArgs,
     out_handle: &mut u32,
 ) -> i32 {
-    create(token, m, args, out_handle)
+    create(token, m, args, out_handle, None)
 }
 
 #[cfg(test)]

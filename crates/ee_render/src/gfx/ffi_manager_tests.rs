@@ -74,13 +74,13 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     token.graphic(g.0).set_kind(0x50);
     let args = EeGfxEffectArgs { graphic_effect: g.0 as u64, ..EeGfxEffectArgs::default() };
     let mut handle = 0u32;
-    assert_eq!(create(token, m, &args, &mut handle), 10);
+    assert_eq!(create(token, m, &args, &mut handle, None), 10);
     assert_eq!((handle, ee_gfx_manager_count(m, false)), (0, 0));
     // the explosion (4) on no unit: made, set up and registered under handles 1 and 2, newest first
     token.graphic(g.0).set_kind(4);
-    assert_eq!(create(token, m, &args, &mut handle), 0);
+    assert_eq!(create(token, m, &args, &mut handle, None), 0);
     assert_eq!(handle, 1);
-    assert_eq!(create(token, m, &args, &mut handle), 0);
+    assert_eq!(create(token, m, &args, &mut handle, None), 0);
     assert_eq!(handle, 2);
     let (first, second) = (ee_gfx_manager_find(m, 1), ee_gfx_manager_find(m, 2));
     assert!(!first.is_null() && !second.is_null() && first != second);
@@ -93,7 +93,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     ee_gfx_manager_update(token.world, m);
     assert_eq!((ee_gfx_manager_count(m, false), ee_gfx_manager_count(m, true)), (0, 0));
     assert!(ee_gfx_manager_find(m, 1).is_null() && ee_gfx_manager_find(m, 2).is_null());
-    assert_eq!(create(token, m, &args, &mut handle), 0);
+    assert_eq!(create(token, m, &args, &mut handle, None), 0);
     assert_eq!((handle, ee_gfx_manager_count(m, false)), (3, 1));
     ee_gfx_manager_clear(token.world, m);
     assert_eq!(ee_gfx_manager_count(m, false), 0);

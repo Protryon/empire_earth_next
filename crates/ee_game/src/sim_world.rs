@@ -591,15 +591,12 @@ impl WorldCell {
                 #[cfg(test)]
                 Output::Llm(_) => {}
                 #[cfg(not(test))]
-                Output::Effect { request, reply } => {
+                Output::Effect { request, reserved } => {
                     use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
                     // A renderer setup may re-enter the game. Use this cell even
                     // when another session has a matching unit ID.
                     let world = ee_sim::world::WorldRead::from_publication(self, &self.publication());
-                    let created = RenderEffects::create(EffectScope { world: &world, session: &self.shared }, &request);
-                    if let Some(reply) = reply {
-                        reply.set(created).expect("one reply per effect creation");
-                    }
+                    RenderEffects::create(EffectScope { world: &world, session: &self.shared }, &request, reserved);
                 }
                 Output::Contagion(event) => {
                     use ee_sim::world::outputs::ContagionEvent;
