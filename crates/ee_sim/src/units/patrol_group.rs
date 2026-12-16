@@ -753,6 +753,16 @@ pub fn game_dereference(owner: &dyn crate::world::game_hooks::GameWorld, group: 
     dereference(owner, group, &mut Ffi::new(owner));
 }
 
+/// Register a finished patrol with the current leader's owner. Appending a
+/// patrol always takes a reference and never invokes the point callbacks.
+pub(crate) fn register_route(world: &mut crate::World, leader: u64, route: u64) {
+    use super::player_lists::PlayerList;
+    let player = super::player_units::Roster::OwnerOf(leader).resolve(world);
+    let owner = world.player_by_handle_mut(player).expect("live patrol owner");
+    owner.lists.as_deref_mut().expect("live player lists")[PlayerList::Patrols].push(route);
+    world.patrol_groups_mut().get_raw_mut(route).expect("live patrol group handle").retain();
+}
+
 /// A town owns the initial reference, and the owner's patrol list retains
 /// the second one. Neither reference is observable before both are installed.
 pub(crate) struct TownPatrol(pub u64);

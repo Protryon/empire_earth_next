@@ -140,30 +140,15 @@ mod live {
     use crate::units::{cu_body::game::Game, cu_misc};
 
     use crate::scenario::{
-        group_orders::{clear_group_goal, plan_group, GroupOrders},
+        group_orders::{assemble_group, clear_group_goal, plan_group, GroupOrders, Members},
         world_views,
     };
-    use crate::units::{group_host, group_obj, rec};
+    use crate::units::rec;
     use ee_base::math::types::Ge3DPoint;
 
     fn stance_group<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, id: u32) {
-        let owner = || {
-            host.scene.complex(PlayerBucket(id), |w, _, u| rec::player_handle_in(w, u.rts.mPlayer)).unwrap_or_default()
-        };
-        let group = group_obj::new(
-            &mut group_host::GameGroups::for_owner(host.scene.owner()),
-            crate::world::group::GroupKind::Active,
-            owner(),
-            0,
-        );
-        host.ctx.run_state_mut().expect("effect run").mGroup = group;
-        group_obj::add_member(
-            &mut group_host::GameGroups::for_owner(host.scene.owner()),
-            group,
-            host.scene.complex_unit(id),
-            true,
-        );
-        group_host::with_lists_in(host.scene.owner(), owner(), |lists| lists.pending.push(group as u64));
+        let state = host.ctx.run_state_mut().expect("effect run");
+        assemble_group(host.scene.owner(), state, Members::Stance(id));
         host.group_keep_mobile();
     }
 
