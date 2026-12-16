@@ -197,8 +197,10 @@ pub(super) fn launch_missile<H: FlightHost + ?Sized>(h: &mut H, obj: u64, time: 
 }
 
 /// Trample distance squared comes from row 79. Before the table loads the model uses 0.5.
-pub fn trample_min() -> f32 {
-    ee_data::tables::world_entry(ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32)
+pub(super) fn trample_min(world: &crate::World) -> f32 {
+    world
+        .data
+        .world_entry(ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32)
         .map_or(0.5, |entry| entry.mFloatValue)
 }
 
@@ -560,7 +562,7 @@ mod tests {
 
     #[test]
     fn the_trample_minimum_starts_at_a_half() {
-        assert_eq!(trample_min(), 0.5);
+        assert_eq!(trample_min(&crate::World::new()), 0.5);
     }
 
     #[test]

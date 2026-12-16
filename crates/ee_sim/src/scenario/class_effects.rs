@@ -292,13 +292,12 @@ mod live {
             }
             if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
                 let (ty, active) = updated.unwrap_or_default();
-                if let Some(animal) = ee_data::db_tables::find_animal_id(ty as i32) {
-                    owner.update(|w| {
-                        let Some(player) = w.player_by_handle(target.player) else { return };
-                        let herds = crate::units::player_lists::matching_herds(w, player, animal as u32);
-                        set_herd_activity(w, &herds, active);
-                    });
-                }
+                owner.update(|w| {
+                    let Some(animal) = w.data.find_animal_id(ty as i32) else { return };
+                    let Some(player) = w.player_by_handle(target.player) else { return };
+                    let herds = crate::units::player_lists::matching_herds(w, player, animal as u32);
+                    set_herd_activity(w, &herds, active);
+                });
             }
             true
         }

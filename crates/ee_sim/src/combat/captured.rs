@@ -499,7 +499,7 @@ fn attack_pair(
 }
 
 /// `EEToHitTable::GetAttackFactor` (0xdbe44). Read the pair, damage row and
-/// player kinds and difficulty together, then consult rules and emit CBAF after release.
+/// player kinds and difficulty rules together, then emit CBAF after release.
 #[cfg(not(test))]
 pub(crate) fn attack_factor_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -507,9 +507,8 @@ pub(crate) fn attack_factor_for(
     target: u64,
     ammo: Option<i32>,
 ) -> f32 {
-    let Some((mut input, difficulty, trace)) = owner.inspect(|w| {
+    let Some((input, trace)) = owner.inspect(|w| {
         let (kind, class, players) = attack_pair(w, source, target, ammo)?;
-        let mut difficulty = 0;
         let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
         if input.attackable != 0 {
             let view = crate::world::WorldView::from_world(w);
@@ -520,26 +519,22 @@ pub(crate) fn attack_factor_for(
                         && w.player_by_handle(handle)
                             .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
                 };
-                difficulty = view.map_or(0, |v| v.game_options().get().mDifficulty as usize);
+                let difficulty = view.map_or(0, |v| v.game_options().get().mDifficulty as usize);
+                if let Some(rule) = w.data.rules.game_options.difficulties.get(difficulty) {
+                    input.has_rule = 1;
+                    input.scale_human_target = w.data.rule_float(&rule.scale_human_target);
+                    input.scale_human_attacker = w.data.rule_float(&rule.scale_human_attacker);
+                }
                 input.players_present = 1;
                 input.attacker_human = i32::from(human(p, players[0]));
                 input.target_human = i32::from(human(q, players[1]));
                 input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
             }
         }
-        Some((input, difficulty, FormulaTrace::for_session(&w.shared)))
+        Some((input, FormulaTrace::for_session(&w.shared)))
     }) else {
         return 0.0;
     };
-    if input.players_present != 0 {
-        let rules = ee_data::ffi::game_rules();
-        let list = &rules.game_options.difficulties;
-        if let Some(rule) = list.get(difficulty) {
-            input.has_rule = 1;
-            input.scale_human_target = rule.scale_human_target.as_float();
-            input.scale_human_attacker = rule.scale_human_attacker.as_float();
-        }
-    }
     let output = attack_factor(&input);
     trace.record(b"CBAF", &input, &output);
     output

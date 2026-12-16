@@ -801,7 +801,7 @@ impl CondHost for ClsGame<'_> {
         uai_cond::obstacle(self, unit)
     }
     fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
-        ee_data::db_tables::animals().fields(animal).unwrap_or_default()
+        self.owner.inspect(|w| w.data.animal_fields(animal)).unwrap_or_default()
     }
     fn attack_nearby(&mut self, unit: u64, _class: u64, goal: u64) -> bool {
         uai_cond::attack_nearby(self, unit, goal)
