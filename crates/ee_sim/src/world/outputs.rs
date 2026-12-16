@@ -70,6 +70,10 @@ pub enum Output {
         load: bool,
     },
     ScenarioSound(std::num::NonZeroUsize),
+    GraphicMedia {
+        request: crate::geom::graphic_store::GraphicRequest,
+        reply: std::sync::Arc<std::sync::OnceLock<i32>>,
+    },
     #[cfg(test)]
     Researched(i32),
 }
@@ -77,6 +81,14 @@ pub enum Output {
 impl crate::World {
     pub(crate) fn request_audio(&mut self, request: crate::units::audio::Audio) {
         self.outputs.push(Output::Audio(request));
+    }
+
+    pub(crate) fn graphic_request(
+        &mut self,
+        request: crate::geom::graphic_store::GraphicRequest,
+        reply: std::sync::Arc<std::sync::OnceLock<i32>>,
+    ) {
+        self.outputs.push(Output::GraphicMedia { request, reply });
     }
 
     pub(crate) fn request_llm(

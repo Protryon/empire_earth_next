@@ -222,6 +222,7 @@ fn glow_rows(_: *mut c_void) -> u32 {
 
 fn world() -> EeGfxEffectWorld {
     EeGfxEffectWorld {
+        effect_graphic: crate::preload_media::effect_graphic,
         media_load,
         media_unload,
         sound_release: ee_gamecpp_fx_sound_release,

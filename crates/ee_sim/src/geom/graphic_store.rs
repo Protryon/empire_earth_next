@@ -6,6 +6,7 @@ use crate::world::unit_fields::EeUnitsWheel;
 use ee_base::render_ids::AnimatedTextureId;
 use ee_data::media::EeDataMediaUse;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const GRAPHIC_NAMES: usize = 32;
@@ -84,56 +85,62 @@ impl Default for EeGameGraphicObject {
 }
 
 pub struct GraphicRow {
+    /// The model registry belongs to the session that published this row.
+    pub collision: super::collision::CollisionStore,
     pub usage: EeDataMediaUse,
-    pub storage: Mutex<GraphicAllocation>,
+    pub storage: Box<Mutex<GraphicAllocation>>,
 }
 
-/// The owner loads and releases this row's resources synchronously.
-pub trait GraphicMedia: Send + Sync {
-    fn load_media(&self, load: bool) -> i32;
+/// Hold the exact row until the game replies, even if the catalog changes
+/// while the simulation is between the lookup and the output dispatch.
+pub struct GraphicRequest {
+    pub row: Arc<GraphicRow>,
+    pub load: bool,
 }
 
-/// The game supplies its media release guard once on construction. It owns
-/// a reference to the same row and runs only after the last lease ends.
-pub struct GraphicLease {
-    media: Box<dyn GraphicMedia>,
-    row: Arc<GraphicRow>,
-}
-
-impl GraphicLease {
-    pub fn load_media(&self, load: bool) -> i32 {
-        self.media.load_media(load)
+impl std::fmt::Debug for GraphicRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GraphicRequest").field("load", &self.load).field("row", &Arc::as_ptr(&self.row)).finish()
     }
 }
 
-impl std::ops::Deref for GraphicLease {
-    type Target = GraphicRow;
-    fn deref(&self) -> &GraphicRow {
-        &self.row
+impl PartialEq for GraphicRequest {
+    fn eq(&self, other: &Self) -> bool {
+        self.load == other.load && Arc::ptr_eq(&self.row, &other.row)
+    }
+}
+
+impl GraphicRow {
+    pub(crate) fn load_media(self: Arc<Self>, owner: &dyn crate::world::game_hooks::GameWorld, load: bool) -> i32 {
+        let reply = Arc::new(std::sync::OnceLock::new());
+        owner.update(|world| world.graphic_request(GraphicRequest { row: self, load }, reply.clone()));
+        // A headless owner cannot report a successful model load. Never wait
+        // for an asynchronous reply or use it to update another request.
+        reply.get().copied().unwrap_or(if load { 9 } else { 0 })
     }
 }
 
 #[derive(Default)]
 pub struct GraphicTable {
-    rows: Vec<Option<Arc<GraphicLease>>>,
+    rows: Vec<Option<Arc<GraphicRow>>>,
     indices: BTreeMap<usize, usize>,
 }
 
 impl GraphicTable {
-    pub fn push<T: GraphicMedia + 'static>(
-        &mut self,
-        owner: GraphicAllocation,
-        guard: impl FnOnce(Arc<GraphicRow>) -> T,
-    ) {
+    pub fn push(&mut self, owner: GraphicAllocation, collision: &super::collision::CollisionStore) -> usize {
         if owner.record.fields.mMediaIndex == 0 {
             self.rows.push(None);
-            return;
+            return 0;
         }
-        let row = Arc::new(GraphicRow { usage: EeDataMediaUse::default(), storage: Mutex::new(owner) });
+        let row = Arc::new(GraphicRow {
+            usage: EeDataMediaUse::default(),
+            storage: Box::new(Mutex::new(owner)),
+            collision: collision.shared(),
+        });
         let handle = std::ptr::from_ref(&row.storage.lock().unwrap().record).expose_provenance();
-        let lease = GraphicLease { media: Box::new(guard(Arc::clone(&row))), row };
         self.indices.insert(handle, self.rows.len());
-        self.rows.push(Some(Arc::new(lease)));
+        self.rows.push(Some(row));
+        handle
     }
 
     pub fn row_count(&self) -> usize {
@@ -143,13 +150,17 @@ impl GraphicTable {
         &self.indices
     }
 
-    pub fn lookup(&self, handle: usize) -> Option<Arc<GraphicLease>> {
+    pub fn lookup(&self, handle: usize) -> Option<Arc<GraphicRow>> {
         self.rows[*self.indices.get(&handle)?].clone()
     }
 }
 
 #[derive(Default)]
-pub struct GraphicLibrary(Mutex<GraphicTable>);
+pub struct GraphicLibrary {
+    active: Mutex<GraphicTable>,
+    retired: Mutex<Vec<Arc<GraphicRow>>>,
+    pending: AtomicBool,
+}
 
 impl std::fmt::Debug for GraphicLibrary {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -159,20 +170,49 @@ impl std::fmt::Debug for GraphicLibrary {
 
 impl GraphicLibrary {
     pub const fn new() -> Self {
-        Self(Mutex::new(GraphicTable { rows: Vec::new(), indices: BTreeMap::new() }))
+        Self {
+            active: Mutex::new(GraphicTable { rows: Vec::new(), indices: BTreeMap::new() }),
+            retired: Mutex::new(Vec::new()),
+            pending: AtomicBool::new(false),
+        }
     }
 
     /// Publish the renderer address view in the same transaction. The caller
     /// drops old media outside the lock so unloading can call sound services.
     #[must_use]
     pub fn replace(&self, next: GraphicTable, publish: impl FnOnce(&GraphicTable)) -> GraphicTable {
-        let mut current = self.0.lock().unwrap();
+        let mut current = self.active.lock().unwrap();
         publish(&next);
         std::mem::replace(&mut *current, next)
     }
 
-    pub fn lookup(&self, handle: usize) -> Option<Arc<GraphicLease>> {
-        self.0.lock().unwrap().lookup(handle)
+    pub fn lookup(&self, handle: usize) -> Option<Arc<GraphicRow>> {
+        self.active.lock().unwrap().lookup(handle)
+    }
+
+    /// An old table disappears from lookups immediately. The game releases
+    /// media only after all outstanding row readers and requests have finished.
+    pub fn retire(&self, old: GraphicTable) {
+        let mut retired = self.retired.lock().unwrap();
+        retired.extend(old.rows.into_iter().flatten());
+        self.pending.store(!retired.is_empty(), Ordering::Release);
+    }
+
+    /// Return sole ownership, in table order, outside both catalog locks.
+    pub fn take_retired(&self) -> Vec<GraphicRow> {
+        if !self.pending.load(Ordering::Acquire) {
+            return Vec::new();
+        }
+        let mut retired = self.retired.lock().unwrap();
+        let mut ready = Vec::new();
+        for row in std::mem::take(&mut *retired) {
+            match Arc::try_unwrap(row) {
+                Ok(row) => ready.push(row),
+                Err(reader) => retired.push(reader),
+            }
+        }
+        self.pending.store(!retired.is_empty(), Ordering::Release);
+        ready
     }
 
     pub fn fields(&self, handle: u64) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
@@ -259,5 +299,72 @@ pub fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags) 
             Vec::new()
         },
         points,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    use crate::world::outputs::Output;
+    use std::panic::Location;
+
+    fn row() -> Arc<GraphicRow> {
+        let mut table = GraphicTable::default();
+        let mut record = EeGameGraphicObject::default();
+        record.fields.mMediaIndex = 7;
+        let handle = table.push(
+            GraphicAllocation {
+                record,
+                names: Box::new(std::array::from_fn(|_| Box::default())),
+                parts: Default::default(),
+            },
+            &super::super::collision::CollisionStore::new(),
+        );
+        table.lookup(handle).unwrap()
+    }
+
+    #[test]
+    fn headless_requests_remain_ordered_and_do_not_use_late_replies() {
+        let owner: &dyn GameWorld = &TestOwner::default();
+        let graphic = row();
+        assert_eq!(graphic.clone().load_media(owner, true), 9);
+        assert_eq!(graphic.clone().load_media(owner, false), 0);
+        let batch = owner.update(crate::World::take_outputs).unwrap();
+        assert_eq!(batch.len(), 2);
+        for (event, loading) in batch.into_iter().zip([true, false]) {
+            let Output::GraphicMedia { request, reply } = event else { panic!() };
+            assert_eq!(request.load, loading);
+            assert!(Arc::ptr_eq(&graphic, &request.row));
+            reply.set(0).unwrap();
+        }
+        assert_eq!(graphic.load_media(owner, true), 9);
+    }
+
+    #[test]
+    fn nested_graphic_loads_keep_their_own_results() {
+        struct Immediate(TestOwner);
+        impl GameWorld for Immediate {
+            fn read(&self, at: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                self.0.read(at, f);
+            }
+            fn write(&self, at: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                let mut events = None;
+                self.0.write(at, &mut |world| {
+                    f(world);
+                    events = world.take_outputs();
+                });
+                for event in events.unwrap_or_default() {
+                    let Output::GraphicMedia { request, reply } = event else { panic!() };
+                    if request.load {
+                        assert_eq!(request.row.load_media(self, false), 0);
+                        reply.set(3).unwrap();
+                    } else {
+                        reply.set(0).unwrap();
+                    }
+                }
+            }
+        }
+        assert_eq!(row().load_media(&Immediate(TestOwner::default()), true), 3);
     }
 }
