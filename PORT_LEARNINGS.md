@@ -47877,5 +47877,3 @@ check `git diff --cached --shortstat` against `--ignore-cr-at-eol`) before commi
   `tr -cd '\r' < f | wc -c`.
 - The same tool can drop one backslash of `\\` inside a quoted heredoc. Write Python edit scripts to a file with
   the file tool, and pass them paths.
-||||||| 14dd6eec2c
-||||||| 5831782e76

@@ -2121,5 +2121,3 @@ Verification (base 14dd6eec2c; then merged with `origin/idiomatic-render` 763f5b
   run;
 - `gates.sh` GATES PASS: tour; ai-game PT 9858, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
   lan-game PT 3000/3002.
-||||||| 14dd6eec2c
-||||||| 5831782e76
