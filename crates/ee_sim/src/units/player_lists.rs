@@ -61,8 +61,8 @@ pub enum PlayerList {
 }
 const LISTS: usize = PlayerList::Killed as usize + 1;
 
-/// Retains and releases are replayed in order when an operation finishes
-/// mutating a player's lists. Both variants carry the live object handle.
+/// Retains and releases follow list edit order. Both variants carry
+/// the live object handle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListReference {
     Unit(u64),
@@ -365,12 +365,45 @@ impl ListReferences for OwnedGame<'_> {
     }
 }
 
+/// Commit the new links and their initial holders together. A release may
+/// invoke a destructor, so it and any subsequent retains must stay ordered
+/// and run only after the transaction ends.
+fn edit_lists_in<R>(
+    world: &mut crate::World,
+    key: super::player::PlayerLookup,
+    edit: impl FnOnce(&mut EeUnitsPlayerLists, &mut Vec<RefChange>) -> R,
+) -> Option<(R, std::vec::IntoIter<RefChange>)> {
+    let mut changes = Vec::new();
+    let result = super::player::with_player_mut_in(world, key, |pl| {
+        pl.lists.as_deref_mut().map(|lists| edit(lists, &mut changes))
+    })??;
+    let mut pending = changes.into_iter();
+    while let Some(&RefChange::Retain(link)) = pending.as_slice().first() {
+        match link {
+            ListReference::Unit(unit) => {
+                super::step::UnitStep::for_tick(world, unit).retain();
+            }
+            ListReference::Patrol(group) => {
+                world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle").retain()
+            }
+        }
+        pending.next();
+    }
+    Some((result, pending))
+}
+
 #[cfg(not(test))]
-fn flush_in(owner: &dyn crate::world::game_hooks::GameWorld, changes: Vec<RefChange>) {
+fn edit_lists<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    key: impl Into<super::player::PlayerLookup>,
+    edit: impl FnOnce(&mut EeUnitsPlayerLists, &mut Vec<RefChange>) -> R,
+) -> Option<R> {
+    let (result, pending) = owner.update(|world| edit_lists_in(world, key.into(), edit))?;
     let mut host = OwnedGame(owner);
-    for change in changes {
+    for change in pending {
         host.change(change);
     }
+    Some(result)
 }
 
 /// Runs `f` on player `p`'s owned lists in `world` (`None` if `p` has no live lists).
@@ -567,46 +600,26 @@ pub(super) fn repair_off_map(world: &mut crate::World, player: u64) -> Option<()
     Some(())
 }
 
-#[cfg(not(test))]
-pub(crate) fn with_lists_mut_in<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    p: impl Into<super::player::PlayerLookup>,
-    f: impl FnOnce(&mut EeUnitsPlayerLists) -> R,
-) -> R {
-    let key = p.into();
-    owner
-        .update(|w| super::player::with_player_mut_in(w, key, |pl| pl.lists.as_deref_mut().map(f)).flatten())
-        .expect("live player for mLists")
-}
-
-/// Runs an off-map operation on player `p`'s lists in `owner`, deferring reference/dereference calls outside the `World` borrow.
+/// Additions retain the unit with the new record. Missing lists during
+/// teardown are expected. Removal and clearing can reenter via unit releases.
 #[cfg(not(test))]
 pub fn player_off_map_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, op: OffMapOp) {
-    let mut host = Vec::new();
-    owner.update(|w| {
-        super::player::with_player_mut_in(w, p, |pl| {
-            let Some(l) = pl.lists.as_deref_mut() else { return };
-            match op {
-                OffMapOp::Add { unit, x, y, time } => l.off_map_add(&mut host, unit, x, y, time),
-                OffMapOp::Remove { unit } => l.off_map_remove(&mut host, unit),
-                OffMapOp::Clear => l.off_map_clear(&mut host),
-            }
-        });
+    edit_lists(owner, p, |lists, changes| match op {
+        OffMapOp::Add { unit, x, y, time } => lists.off_map_add(changes, unit, x, y, time),
+        OffMapOp::Remove { unit } => lists.off_map_remove(changes, unit),
+        OffMapOp::Clear => lists.off_map_clear(changes),
     });
-    flush_in(owner, host);
 }
 
 /// Register a construction site only once, even if multiple builders start on it.
-/// Apply the holder change after releasing the player's list.
 #[cfg(not(test))]
 pub(super) fn register_site(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    let mut changes = Vec::new();
-    with_lists_mut_in(owner, super::player_units::Roster::OwnerOf(unit), |lists| {
+    edit_lists(owner, super::player_units::Roster::OwnerOf(unit), |lists, changes| {
         if !lists.has(PlayerList::Sites, unit) {
-            lists.add(&mut changes, PlayerList::Sites, unit);
+            lists.add(changes, PlayerList::Sites, unit);
         }
-    });
-    flush_in(owner, changes);
+    })
+    .expect("live player for mLists");
 }
 
 /// One [`ListOp`] on player `p`'s list `list` in `owner`.
@@ -629,12 +642,7 @@ pub fn player_op_in(
                 })
             })
             .expect("live player for mLists"),
-        _ => {
-            let mut host = Vec::new();
-            let result = with_lists_mut_in(owner, key, |l| l.apply(&mut host, list, op));
-            flush_in(owner, host);
-            result
-        }
+        _ => edit_lists(owner, key, |lists, changes| lists.apply(changes, list, op)).expect("live player for mLists"),
     }
 }
 

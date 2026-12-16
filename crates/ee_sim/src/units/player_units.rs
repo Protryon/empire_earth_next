@@ -529,18 +529,28 @@ pub(crate) fn repair_pointers(owner: &dyn crate::world::game_hooks::GameWorld, p
 /// both records in one world so deletion cannot leave an orphan queue entry.
 #[cfg(not(test))]
 pub fn kill_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<Roster>, unit: u64, force: bool) {
-    owner.update(|w| queue_kill_in(w, player, unit, force));
+    super::step::UnitStep::for_owner(owner, unit, |step| queue_kill_key(step.world, player, step.key?, force));
 }
 
 pub(crate) fn queue_kill_in(world: &mut crate::World, player: impl Into<Roster>, unit: u64, force: bool) -> Option<()> {
-    use crate::units::player_lists::PlayerList;
+    let key = world.units().id_of_handle(unit)?;
+    queue_kill_key(world, player, key, force)
+}
+
+pub(super) fn queue_kill_key(
+    world: &mut crate::World,
+    player: impl Into<Roster>,
+    key: crate::ids::UnitId,
+    force: bool,
+) -> Option<()> {
+    use super::player_lists::PlayerList;
     let player = player.into().resolve(world);
-    let pl = world.player_by_handle(player)?;
-    pl.lists.as_deref()?;
-    let fields = &mut world.units_mut().get_by_handle_mut(unit)?.rts;
-    if !fields.mIsQueuedForDelete || force {
-        fields.mIsQueuedForDelete = true;
-        world.player_by_handle_mut(player)?.lists.as_deref_mut()?[PlayerList::Killed].push(unit);
+    world.player_by_handle(player)?.lists.as_deref()?;
+    let unit = world.units_mut().get_mut(key)?;
+    if !unit.rts.mIsQueuedForDelete || force {
+        unit.rts.mIsQueuedForDelete = true;
+        let handle = unit.as_handle();
+        world.player_by_handle_mut(player)?.lists.as_deref_mut()?[PlayerList::Killed].push(handle);
     }
     Some(())
 }

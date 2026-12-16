@@ -45,6 +45,30 @@ fn replacing_a_patrol_releases_before_retaining_outside_the_list_borrow() {
     );
 }
 
+#[test]
+fn list_holders_commit_through_the_first_possible_destructor() {
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let player = world.register_unplaced_player(player);
+    let (old_id, old) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (new_id, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let before = world.units().holders(old_id).unwrap();
+    let (_, pending) = edit_lists_in(&mut world, player.into(), |lists, changes| {
+        lists.off_map_add(changes, old, 2, 3, 10);
+        lists.add(changes, PlayerList::Wonders, old);
+        lists.apply(changes, PlayerList::Wonders, ListOp::Replace(old, new));
+    })
+    .unwrap();
+    assert_eq!(world.units().holders(old_id), Some(before + 2));
+    assert_eq!(world.units().holders(new_id), Some(before));
+    assert_eq!(
+        pending.collect::<Vec<_>>(),
+        [RefChange::Release(ListReference::Unit(old)), RefChange::Retain(ListReference::Unit(new)),]
+    );
+    assert_eq!(with_player_lists_in(&world, player, |l| l[PlayerList::Wonders].clone()), Some(vec![new]));
+}
+
 #[derive(Default)]
 struct File {
     words: VecDeque<i64>,
