@@ -136,8 +136,7 @@ pub(super) trait DamageHost: WorldHost {
     fn hit_class(&mut self, unit: u64) -> HitClass;
     fn occupant_complex(&mut self, unit: u64) -> u64;
     fn volcano_effect(&mut self, victim: u64) -> bool;
-    fn deliver(&mut self, hit: Hit, react: bool);
-    fn settle(&mut self, hit: Hit, hunt: Option<Hunt>);
+    fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>);
     fn capture_hit(&mut self, unit: u64, target: u64);
 }
 
@@ -168,15 +167,16 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         }
         true
     }
-    fn deliver(&mut self, hit: Hit, react: bool) {
+    fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>) {
         let owner = self.action_session();
         crate::units::eu_hit::game::run_take_hit(owner, (hit.target, hit.source), i64::from(hit.amount), hit.player, 1);
-        if react {
-            crate::units::cls_status::notify_damage(owner, hit.target);
-        }
-    }
-    fn settle(&mut self, hit: Hit, hunt: Option<Hunt>) {
-        crate::units::step::UnitStep::for_owner(self.action_session(), hit.source, |step| {
+        // Both the hit and draw observers may re-enter. Apply the resulting
+        // roll and settle the hit together only after both return.
+        let roll = if react { crate::units::cls_status::DamageRoll::draw(owner, hit.target) } else { None };
+        crate::units::step::UnitStep::for_owner(owner, hit.source, |step| {
+            if let Some(roll) = roll {
+                roll.apply_in(step.world);
+            }
             hit.settle_in(step.world, step.key, hunt);
         });
     }
@@ -349,8 +349,11 @@ impl<H: DamageHost> AreaHost for AreaWorld<'_, H> {
             amount: 0,
         };
         let Some(hit) = resolve(h, unit, victim, &call) else { return };
-        h.deliver(hit, false);
-        h.settle(hit, Some(Hunt { victim, category: c.splash_category, share: c.dead_food_share, splash: true }));
+        h.deliver(
+            hit,
+            false,
+            Some(Hunt { victim, category: c.splash_category, share: c.dead_food_share, splash: true }),
+        );
     }
 }
 
@@ -401,9 +404,9 @@ fn hit<H: DamageHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) {
         amount: 0,
     };
     let Some(hit) = resolve(h, unit, target, &call) else { return };
-    h.deliver(hit, complex != 0 && !class.shot_effect);
-    h.settle(
+    h.deliver(
         hit,
+        complex != 0 && !class.shot_effect,
         (hit.amount > 0).then_some(Hunt {
             victim: complex,
             category: class.category,
