@@ -202,8 +202,6 @@ pub struct PlatFontTarget {
     pub mScale: f32,
 }
 
-/// `GXTestSetPresentHook`'s hook (tools/harness/presentation_bridge.c).
-pub type PresentHook = extern "C" fn(*mut c_void, *mut c_void);
 /// cbindgen:ignore
 /// `PLAT_FONT_TARGET_PREMULTIPLIED`.
 pub const PLAT_FONT_TARGET_PREMULTIPLIED: u32 = 1;

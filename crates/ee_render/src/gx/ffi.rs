@@ -1,12 +1,13 @@
-//! The GX facade: safe internal Rust entry points for `dx7::gx` plus the C ABI symbols still imported by `ee_game`.
+//! GX's objects behind one lock: the display, its devices and vertex buffers by typed id, the surfaces by
+//! [`SurfaceId`], the display settings, the test present hook and its read-back. `dx7::gx` and ee_game call these
+//! safe functions; the graphics system that owns them is [`crate::renderer::system`].
 //! Compiled out of `cargo test` (it imports the platform layer, absent from a test binary).
-#![allow(clippy::missing_safety_doc)] // the C-ABI shims follow GX.h's contract
 
-use std::cell::RefCell;
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
+use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
 
-use parking_lot::{ReentrantMutex, ReentrantMutexGuard};
+use parking_lot::ReentrantMutexGuard;
 
 use crate::gx::abi::*;
 use crate::gx::device::{self, Device, VertexBuffer};
@@ -16,593 +17,456 @@ use crate::gx::gx::*;
 use crate::gx::modes;
 use crate::gx::plat::RealPlatform;
 use crate::gx::surface::SurfaceId;
+use crate::renderer::system::{self, System};
 
-type GxCore = Gx<WgpuBackend, RealPlatform>;
+pub use crate::gx::gx::{PresentHook, PresentedFrame};
+// The graphics system's entry points, here until their callers import them from `renderer::system`.
+pub use crate::renderer::system::{
+    draw_into_frame, draw_overlay, log_line, with_active_renderer, with_initialized_renderer, with_renderer,
+};
 
-struct Shared {
-    gx: RefCell<GxCore>,
-    dds: RefCell<Vec<Option<DirectDraw>>>,
-    devices: RefCell<Vec<Option<Device>>>,
-    vbs: RefCell<Vec<Option<VertexBuffer>>>,
-    /// the new renderer, beside GX's device until it takes the device over (R4)
-    renderer: RefCell<crate::renderer::Renderer>,
+pub(crate) type GxCore = Gx<WgpuBackend, RealPlatform>;
+
+macro_rules! slot_id {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct $name(NonZeroUsize);
+
+        impl $name {
+            fn index(self) -> usize {
+                self.0.get() - 1
+            }
+
+            fn of_index(index: usize) -> Self {
+                $name(NonZeroUsize::MIN.saturating_add(index))
+            }
+
+            /// The id as a number, for the DX7 layer's untyped object slots (`dx7::api::H`).
+            pub fn get(self) -> usize {
+                self.0.get()
+            }
+
+            /// The id a number from [`Self::get`] names; `None` for 0.
+            pub fn new(raw: usize) -> Option<Self> {
+                NonZeroUsize::new(raw).map($name)
+            }
+        }
+    };
 }
-// SAFETY: every access holds GX's lock (below); the wgpu objects themselves are Send, and the opaque handles inside
-// are only accessed under the lock.
-unsafe impl Send for Shared {}
 
-static GX: OnceLock<ReentrantMutex<Shared>> = OnceLock::new();
+slot_id!(
+    /// A display object (`GXDirectDraw`).
+    DirectDrawId
+);
+slot_id!(
+    /// A 3D device (`GXDevice`).
+    DeviceId
+);
+slot_id!(
+    /// A vertex buffer (`GXVertexBuffer`).
+    VertexBufferId
+);
+
+/// A table of reference-counted objects; a freed slot is reused.
+pub(crate) struct Slots<T>(Vec<Option<T>>);
+
+impl<T> Default for Slots<T> {
+    fn default() -> Self {
+        Slots(Vec::new())
+    }
+}
+
+impl<T> Slots<T> {
+    fn insert(&mut self, value: T) -> usize {
+        if let Some(index) = self.0.iter().position(Option::is_none) {
+            self.0[index] = Some(value);
+            index
+        } else {
+            self.0.push(Some(value));
+            self.0.len() - 1
+        }
+    }
+
+    fn get(&self, index: usize) -> &T {
+        self.0.get(index).and_then(Option::as_ref).expect("a live GX object")
+    }
+
+    fn get_mut(&mut self, index: usize) -> &mut T {
+        self.0.get_mut(index).and_then(Option::as_mut).expect("a live GX object")
+    }
+
+    fn remove(&mut self, index: usize) {
+        self.0[index] = None;
+    }
+
+    fn any(&self) -> bool {
+        self.0.iter().any(Option::is_some)
+    }
+}
+
+/// GX's state: the core over wgpu and its object tables.
+pub(crate) struct Display {
+    pub(crate) gx: GxCore,
+    displays: Slots<DirectDraw>,
+    devices: Slots<Device>,
+    buffers: Slots<VertexBuffer>,
+}
+
+impl Display {
+    pub(crate) fn new() -> Display {
+        Display {
+            gx: Gx::with_settings(WgpuBackend::default(), RealPlatform, settings().clone()),
+            displays: Slots::default(),
+            devices: Slots::default(),
+            buffers: Slots::default(),
+        }
+    }
+
+    /// Whether a display object is live (the game has a graphics device).
+    pub(crate) fn active(&self) -> bool {
+        self.displays.any()
+    }
+}
+
 static SETTINGS: OnceLock<Arc<DisplaySettings>> = OnceLock::new();
 
-fn settings() -> &'static Arc<DisplaySettings> {
+/// The display settings (render scale, frame limit, filtering, brightness). The game's settings code sets them
+/// without GX's lock.
+pub fn settings() -> &'static Arc<DisplaySettings> {
     SETTINGS.get_or_init(Arc::default)
 }
 
-fn lock() -> ReentrantMutexGuard<'static, Shared> {
-    GX.get_or_init(|| {
-        ReentrantMutex::new(Shared {
-            gx: RefCell::new(Gx::with_settings(WgpuBackend::default(), RealPlatform, settings().clone())),
-            dds: RefCell::new(Vec::new()),
-            devices: RefCell::new(Vec::new()),
-            vbs: RefCell::new(Vec::new()),
-            renderer: RefCell::new(crate::renderer::Renderer::default()),
-        })
-    })
-    .lock()
+fn with<R>(f: impl FnOnce(&mut Display) -> R) -> R {
+    let guard = system::lock();
+    let mut display = guard.display.borrow_mut();
+    f(&mut display)
 }
 
-fn with<R>(f: impl FnOnce(&mut GxCore) -> R) -> R {
-    let guard = lock();
-    let mut gx = guard.gx.borrow_mut();
-    f(&mut gx)
+fn with_gx<R>(f: impl FnOnce(&mut GxCore) -> R) -> R {
+    with(|display| f(&mut display.gx))
 }
 
-/// The UI overlay (iced, docs/progress/iced-migration-plan.md): `draw` gets the back buffer of the frame being built
-/// ([`Gx::draw_overlay`](crate::gx::gx::Gx::draw_overlay)); false when there is none yet. `draw` must not call GX.
-pub fn draw_overlay(draw: &mut dyn FnMut(&crate::gx::gx::OverlayTarget<'_>)) -> bool {
-    with(|gx| gx.draw_overlay(draw))
-}
-
-/// The new renderer (docs/progress/renderer-simplification-plan.md R2), on the graphics thread. `f` must not call
-/// GX's other entry points except through [`draw_into_frame`].
-pub fn with_renderer<R>(f: impl FnOnce(&mut crate::renderer::Renderer) -> R) -> R {
-    let guard = lock();
-    let mut renderer = guard.renderer.borrow_mut();
-    f(&mut renderer)
-}
-
-/// Runs `f` on the renderer only when GX has an active graphics device (skips headless `ee-sim`,
-/// which never initializes DirectDraw / GX).
-pub fn with_active_renderer<R>(f: impl FnOnce(&mut crate::renderer::Renderer) -> R) -> Option<R> {
-    let shared = GX.get()?;
-    let guard = shared.lock();
-    if !guard.dds.borrow().iter().any(Option::is_some) {
-        return None;
-    }
-    let mut renderer = guard.renderer.borrow_mut();
-    Some(f(&mut renderer))
-}
-
-/// Runs `f` on the renderer whenever GX has been initialized — even if DirectDraw is currently torn down
-/// (e.g. during a mode switch or shutdown). Returns `None` in headless `ee-sim`, which never initializes GX.
-pub fn with_initialized_renderer<R>(f: impl FnOnce(&mut crate::renderer::Renderer) -> R) -> Option<R> {
-    let shared = GX.get()?;
-    let guard = shared.lock();
-    let mut renderer = guard.renderer.borrow_mut();
-    Some(f(&mut renderer))
-}
-
-/// One of the new renderer's passes at its place in the frame: GX's work so far submitted, then `draw` gets the
-/// renderer and the scene's targets (GX's back buffer and z buffer). False when there is no scene yet.
-pub fn draw_into_frame(
-    draw: &mut dyn FnMut(&mut crate::renderer::Renderer, &crate::renderer::FrameTargets<'_>),
-) -> bool {
-    let guard = lock();
-    let mut renderer = guard.renderer.borrow_mut();
-    let mut gx = guard.gx.borrow_mut();
-    gx.draw_into_frame(&mut |targets| draw(&mut renderer, targets))
-}
-
-/// A line in GX's log (the debugger's output): the renderer's stats.
-pub fn log_line(line: &str) {
-    with(|gx| gx.log(line));
-}
-
-fn alloc_slot<T>(slots: &mut Vec<Option<T>>, value: T) -> *mut c_void {
-    if let Some((i, slot)) = slots.iter_mut().enumerate().find(|(_, s)| s.is_none()) {
-        *slot = Some(value);
-        (i + 1) as *mut c_void
-    } else {
-        slots.push(Some(value));
-        slots.len() as *mut c_void
-    }
-}
-
-fn slot_idx(handle: *mut c_void) -> usize {
-    (handle as usize).checked_sub(1).expect("a live GX handle")
-}
-
-fn id(surface: *mut c_void) -> SurfaceId {
-    surface_of_handle(surface)
-}
-
-/// Runs a present left for this layer: the hook first, outside the state borrow (it may call `test_read_frame`).
-fn run_present(guard: &ReentrantMutexGuard<'static, Shared>, outcome: Outcome) -> GxResult {
+/// Runs a present left for this layer: the hook first, outside the state borrow (it may read the frame back).
+fn run_present(guard: &ReentrantMutexGuard<'static, System>, outcome: Outcome) -> GxResult {
     if let Some(request) = outcome.present {
-        let arguments = guard.gx.borrow().hook_arguments(&request);
-        if let Some((hook, window, frame)) = arguments {
-            hook(window, frame);
+        let hook = guard.display.borrow().gx.hook_arguments(&request);
+        if let Some((hook, frame)) = hook {
+            hook(frame);
         }
-        guard.gx.borrow_mut().present(&request);
+        guard.display.borrow_mut().gx.present(&request);
     }
     outcome.result
 }
 
-// ---- Safe internal Rust API for dx7::gx ----
-
-pub(crate) fn dd_create() -> (GxResult, *mut c_void) {
-    let guard = lock();
-    let mut gx = guard.gx.borrow_mut();
-    if !gx.start() {
-        return (GXERR_GENERIC, std::ptr::null_mut());
-    }
-    let info = gx.plat.display_info();
-    let h = alloc_slot(&mut guard.dds.borrow_mut(), DirectDraw::new(&info));
-    (GX_OK, h)
+/// The window size the game plays at for a render percentage (windowed: 4/5 of the display).
+pub fn game_size(percent: u32, windowed: bool) -> (u32, u32) {
+    modes::game_size(&RealPlatform.display_info(), percent, windowed) // no lock: as the C++
 }
 
-pub(crate) fn dd_add_ref(dd: *mut c_void) -> u32 {
-    let guard = lock();
-    let mut dds = guard.dds.borrow_mut();
-    let object = dds[slot_idx(dd)].as_mut().expect("live DirectDraw");
-    object.references += 1;
-    object.references as u32
+// ---- the display object
+
+pub fn dd_create() -> Result<DirectDrawId, GxResult> {
+    with(|display| {
+        if !display.gx.start() {
+            return Err(GXERR_GENERIC);
+        }
+        let info = display.gx.plat.display_info();
+        Ok(DirectDrawId::of_index(display.displays.insert(DirectDraw::new(&info))))
+    })
 }
 
-pub(crate) fn dd_release(dd: *mut c_void) -> u32 {
-    let guard = lock();
-    let mut dds = guard.dds.borrow_mut();
-    let idx = slot_idx(dd);
-    let object = dds[idx].as_mut().expect("live DirectDraw");
-    object.references -= 1;
-    let count = object.references;
-    if count == 0 {
-        dds[idx] = None;
-    }
-    count as u32
+pub fn dd_add_ref(dd: DirectDrawId) -> u32 {
+    with(|display| {
+        let object = display.displays.get_mut(dd.index());
+        object.references += 1;
+        object.references
+    })
 }
 
-pub(crate) fn dd_query_interface(dd: *mut c_void, iid: u32) -> (GxResult, *mut c_void) {
+pub fn dd_release(dd: DirectDrawId) -> u32 {
+    with(|display| {
+        let object = display.displays.get_mut(dd.index());
+        object.references -= 1;
+        let count = object.references;
+        if count == 0 {
+            display.displays.remove(dd.index());
+        }
+        count
+    })
+}
+
+pub fn dd_query_interface(dd: DirectDrawId, iid: u32) -> Result<DirectDrawId, GxResult> {
     if iid != GXIID_DIRECT3D7 {
-        return (GXERR_UNSUPPORTED, std::ptr::null_mut());
+        return Err(GXERR_UNSUPPORTED);
     }
     dd_add_ref(dd);
-    (GX_OK, dd)
+    Ok(dd)
 }
 
-pub(crate) fn dd_get_caps() -> GxCaps {
+pub fn dd_get_caps() -> GxCaps {
     GxCaps {
         dwSize: std::mem::size_of::<GxCaps>() as u32,
-        dwCaps: GXCAPS_3D as u32,
-        dwFXCaps: (GXFXCAPS_BLTARITHSTRETCHY
+        dwCaps: GXCAPS_3D,
+        dwFXCaps: GXFXCAPS_BLTARITHSTRETCHY
             | GXFXCAPS_BLTSHRINKX
             | GXFXCAPS_BLTSHRINKY
             | GXFXCAPS_BLTSTRETCHX
-            | GXFXCAPS_BLTSTRETCHY) as u32,
+            | GXFXCAPS_BLTSTRETCHY,
     }
 }
 
-pub(crate) fn dd_enum_display_modes(mut f: impl FnMut(&GxSurfaceDesc)) -> GxResult {
+pub fn dd_enum_display_modes(mut f: impl FnMut(&GxSurfaceDesc)) {
     let info = RealPlatform.display_info(); // no lock: as the C++
     let sizes = modes::display_mode_sizes(&info);
     for bits in [16, 32] {
         for &(w, h) in &sizes {
-            let mode = directdraw::mode_description(w, h, bits);
-            f(&mode);
+            f(&directdraw::mode_description(w, h, bits));
         }
     }
-    GX_OK
 }
 
-pub(crate) fn dd_get_display_mode(dd: *mut c_void) -> GxSurfaceDesc {
-    let guard = lock();
-    let dds = guard.dds.borrow();
-    dds[slot_idx(dd)].as_ref().expect("live DirectDraw").display_mode()
+pub fn dd_get_display_mode(dd: DirectDrawId) -> GxSurfaceDesc {
+    with(|display| display.displays.get(dd.index()).display_mode())
 }
 
-pub(crate) fn dd_set_display_mode(dd: *mut c_void, width: u32, height: u32, bits: u32) -> GxResult {
-    let guard = lock();
-    let mut dds = guard.dds.borrow_mut();
-    let object = dds[slot_idx(dd)].as_mut().expect("live DirectDraw");
-    // no mode switch: the game renders at this size and the frame is scaled to the window
-    object.mode_width = width as u32;
-    object.mode_height = height as u32;
-    object.mode_bits = bits as u32;
-    GX_OK
-}
-
-pub(crate) fn dd_set_cooperative_level(dd: *mut c_void, window: *mut c_void, flags: u32) -> GxResult {
-    let guard = lock();
-    let mut dds = guard.dds.borrow_mut();
-    let object = dds[slot_idx(dd)].as_mut().expect("live DirectDraw");
-    object.window = window;
-    object.cooperative_flags = flags as u32;
-    GX_OK
-}
-
-pub(crate) fn dd_create_surface(dd: *mut c_void, desc: &GxSurfaceDesc) -> (GxResult, *mut c_void) {
-    let guard = lock();
-    let mut gx = guard.gx.borrow_mut();
-    let dds = guard.dds.borrow();
-    let dd_obj = dds[slot_idx(dd)].as_ref().expect("live DirectDraw");
-    match directdraw::create_surface(&mut gx, dd_obj, desc) {
-        Ok(sid) => (GX_OK, gx.s(sid).handle),
-        Err(error) => (error, std::ptr::null_mut()),
-    }
-}
-
-pub(crate) fn dd_get_available_vid_mem() -> (u32, u32) {
-    (512 << 20, 448 << 20)
-}
-
-pub(crate) fn dd_get_device_identifier() -> (String, u32, u32) {
-    with(|gx| (format!("wgpu {}", gx.adapter.name), gx.adapter.vendor_id, gx.adapter.device_id))
-}
-
-pub(crate) fn dd_enum_devices(mut f: impl FnMut(GxDeviceDesc) -> bool) -> GxResult {
-    let caps = GxDeviceDesc {
-        dwDevCaps: (GXDEVCAPS_HWRASTERIZATION | GXDEVCAPS_HWTRANSFORMANDLIGHT | GXDEVCAPS_FLOATTLVERTEX) as u32,
-        dwDeviceRenderBitDepth: (GXBD_16 | GXBD_32) as u32,
-    };
-    let _ = f(caps);
-    GX_OK
-}
-
-pub(crate) fn dd_create_vertex_buffer(fvf: u32, count: u32) -> (GxResult, *mut c_void) {
-    let guard = lock();
-    let h = alloc_slot(&mut guard.vbs.borrow_mut(), VertexBuffer::new(fvf as u32, count as u32));
-    (GX_OK, h)
-}
-
-pub(crate) fn dd_create_device(target: *mut c_void) -> (GxResult, *mut c_void) {
-    if target.is_null() {
-        return (GXERR_INVALIDPARAMS, std::ptr::null_mut());
-    }
-    let guard = lock();
-    let mut gx = guard.gx.borrow_mut();
-    let device = directdraw::create_device(&mut gx, id(target));
-    let h = alloc_slot(&mut guard.devices.borrow_mut(), device);
-    (GX_OK, h)
-}
-
-pub(crate) fn surface_release(surface: *mut c_void) -> u32 {
-    with(|gx| gx.release(id(surface)) as u32)
-}
-
-pub(crate) fn surface_add_attached(surface: *mut c_void, other: *mut c_void) -> GxResult {
-    if other.is_null() {
-        return GXERR_INVALIDPARAMS;
-    }
-    with(|gx| gx.add_attached(id(surface), id(other)))
-}
-
-pub(crate) fn surface_delete_attached(surface: *mut c_void, other: *mut c_void) -> GxResult {
-    if other.is_null() {
-        return GXERR_NOTFOUND;
-    }
-    with(|gx| gx.delete_attached(id(surface), id(other)))
-}
-
-pub(crate) fn surface_get_attached(surface: *mut c_void, caps: u32) -> (GxResult, *mut c_void) {
-    with(|gx| match gx.get_attached(id(surface), caps) {
-        Some(found) => (GX_OK, gx.s(found).handle),
-        None => (GXERR_NOTFOUND, std::ptr::null_mut()),
+/// No mode switch: the game renders at this size and the frame is scaled to the window.
+pub fn dd_set_display_mode(dd: DirectDrawId, width: u32, height: u32, bits: u32) {
+    with(|display| {
+        let object = display.displays.get_mut(dd.index());
+        object.mode_width = width;
+        object.mode_height = height;
+        object.mode_bits = bits;
     })
 }
 
-pub(crate) fn surface_blt(
-    surface: *mut c_void,
+pub fn dd_set_cooperative_level(dd: DirectDrawId, window: *mut c_void, flags: u32) {
+    with(|display| {
+        let object = display.displays.get_mut(dd.index());
+        object.window = window;
+        object.cooperative_flags = flags;
+    })
+}
+
+pub fn dd_create_surface(dd: DirectDrawId, desc: &GxSurfaceDesc) -> Result<SurfaceId, GxResult> {
+    with(|display| directdraw::create_surface(&mut display.gx, display.displays.get(dd.index()), desc))
+}
+
+/// `(total, free)` video memory, as the original reported it.
+pub fn dd_get_available_vid_mem() -> (u32, u32) {
+    (512 << 20, 448 << 20)
+}
+
+/// The adapter's description, vendor and device ids.
+pub fn dd_get_device_identifier() -> (String, u32, u32) {
+    with_gx(|gx| (format!("wgpu {}", gx.adapter.name), gx.adapter.vendor_id, gx.adapter.device_id))
+}
+
+pub fn device_caps() -> GxDeviceDesc {
+    GxDeviceDesc {
+        dwDevCaps: GXDEVCAPS_HWRASTERIZATION | GXDEVCAPS_HWTRANSFORMANDLIGHT | GXDEVCAPS_FLOATTLVERTEX,
+        dwDeviceRenderBitDepth: GXBD_16 | GXBD_32,
+    }
+}
+
+pub fn dd_create_vertex_buffer(fvf: u32, count: u32) -> VertexBufferId {
+    with(|display| VertexBufferId::of_index(display.buffers.insert(VertexBuffer::new(fvf, count))))
+}
+
+pub fn dd_create_device(target: SurfaceId) -> DeviceId {
+    with(|display| {
+        let device = directdraw::create_device(&mut display.gx, target);
+        DeviceId::of_index(display.devices.insert(device))
+    })
+}
+
+// ---- surfaces
+
+pub fn surface_release(surface: SurfaceId) -> u32 {
+    with_gx(|gx| gx.release(surface))
+}
+
+pub fn surface_add_attached(surface: SurfaceId, other: SurfaceId) -> GxResult {
+    with_gx(|gx| gx.add_attached(surface, other))
+}
+
+pub fn surface_delete_attached(surface: SurfaceId, other: SurfaceId) -> GxResult {
+    with_gx(|gx| gx.delete_attached(surface, other))
+}
+
+pub fn surface_get_attached(surface: SurfaceId, caps: u32) -> Option<SurfaceId> {
+    with_gx(|gx| gx.get_attached(surface, caps))
+}
+
+/// `Blt`: a copy from `source` (stretched, keyed by `flags`) or, with `GXBLT_COLORFILL`, a fill with `fill`.
+pub fn surface_blt(
+    surface: SurfaceId,
     destination: Option<Rect>,
-    source: *mut c_void,
+    source: Option<SurfaceId>,
     source_rect: Option<Rect>,
     flags: u32,
     fill: u32,
 ) -> GxResult {
-    let guard = lock();
-    let source = if source.is_null() { None } else { Some(id(source)) };
-    let outcome = guard.gx.borrow_mut().blt(id(surface), destination, source, source_rect, flags, fill);
+    let guard = system::lock();
+    let outcome = guard.display.borrow_mut().gx.blt(surface, destination, source, source_rect, flags, fill);
     run_present(&guard, outcome)
 }
 
-pub(crate) fn surface_flip(surface: *mut c_void, flags: u32) -> GxResult {
-    let guard = lock();
-    let outcome = guard.gx.borrow_mut().flip(id(surface), flags);
+pub fn surface_flip(surface: SurfaceId, flags: u32) -> GxResult {
+    let guard = system::lock();
+    let outcome = guard.display.borrow_mut().gx.flip(surface, flags);
     run_present(&guard, outcome)
 }
 
-pub(crate) fn surface_lock(surface: *mut c_void, rect: Option<Rect>, flags: u32) -> Result<GxSurfaceDesc, GxResult> {
-    with(|gx| {
-        let identifier = id(surface);
-        match gx.lock(identifier, rect, flags) {
-            Ok(memory) => {
-                let mut description = gx.surface_desc(identifier);
-                description.lpSurface = memory as *mut c_void;
-                Ok(description)
-            }
-            Err(error) => Err(error),
-        }
+/// `Lock`: the surface's description with its CPU memory (`lpSurface`) and pitch.
+pub fn surface_lock(surface: SurfaceId, rect: Option<Rect>, flags: u32) -> Result<GxSurfaceDesc, GxResult> {
+    with_gx(|gx| {
+        let memory = gx.lock(surface, rect, flags)?;
+        let mut description = gx.surface_desc(surface);
+        description.lpSurface = memory.cast();
+        Ok(description)
     })
 }
 
-/// Read the CPU storage while the caller has a live GX surface lock.
-pub(crate) fn with_surface_bytes<R>(surface: *mut c_void, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
-    if surface.is_null() {
-        return None;
-    }
-    with(|gx| read(gx.s(id(surface)).memory.as_deref()?))
+/// Reads the CPU storage while the caller has a live surface lock.
+pub fn with_surface_bytes<R>(surface: SurfaceId, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
+    with_gx(|gx| read(gx.s(surface).memory.as_deref()?))
 }
 
-pub(crate) fn surface_unlock(surface: *mut c_void) -> GxResult {
-    with(|gx| gx.unlock(id(surface)))
+pub fn surface_unlock(surface: SurfaceId) -> GxResult {
+    with_gx(|gx| gx.unlock(surface))
 }
 
-pub(crate) fn surface_set_color_key(surface: *mut c_void, color: Option<u32>) -> GxResult {
-    with(|gx| gx.set_color_key(id(surface), color))
+pub fn surface_set_color_key(surface: SurfaceId, color: Option<u32>) -> GxResult {
+    with_gx(|gx| gx.set_color_key(surface, color))
 }
 
-pub(crate) fn surface_render_scale(surface: *mut c_void) -> f32 {
-    with(|gx| gx.s(id(surface)).scale)
+/// The GPU copy's pixels per logical pixel.
+pub fn surface_render_scale(surface: SurfaceId) -> f32 {
+    with_gx(|gx| gx.s(surface).scale)
 }
 
-pub(crate) fn vb_release(buffer: *mut c_void) -> u32 {
-    let guard = lock();
-    let mut vbs = guard.vbs.borrow_mut();
-    let idx = slot_idx(buffer);
-    let object = vbs[idx].as_mut().expect("live VertexBuffer");
-    object.references -= 1;
-    let count = object.references;
-    if count == 0 {
-        vbs[idx] = None;
-    }
-    count as u32
+// ---- vertex buffers and devices
+
+pub fn vb_release(buffer: VertexBufferId) -> u32 {
+    with(|display| {
+        let object = display.buffers.get_mut(buffer.index());
+        object.references -= 1;
+        let count = object.references;
+        if count == 0 {
+            display.buffers.remove(buffer.index());
+        }
+        count
+    })
 }
 
-pub(crate) fn vb_lock(buffer: *mut c_void) -> (*mut c_void, u32) {
-    let guard = lock();
-    let mut vbs = guard.vbs.borrow_mut();
-    let vb = vbs[slot_idx(buffer)].as_mut().expect("live VertexBuffer");
-    (vb.vertices.as_mut_ptr() as *mut c_void, (vb.stride * vb.count) as u32)
+/// The buffer's vertices, for the caller to fill: valid until the buffer is released (its storage never moves).
+pub fn vb_lock(buffer: VertexBufferId) -> *mut c_void {
+    with(|display| display.buffers.get_mut(buffer.index()).vertices.as_mut_ptr().cast())
 }
 
-pub(crate) fn device_get_caps() -> GxDeviceDesc {
-    GxDeviceDesc {
-        dwDevCaps: (GXDEVCAPS_HWRASTERIZATION | GXDEVCAPS_HWTRANSFORMANDLIGHT | GXDEVCAPS_FLOATTLVERTEX) as u32,
-        dwDeviceRenderBitDepth: (GXBD_16 | GXBD_32) as u32,
-    }
-}
-
-pub(crate) fn device_enum_texture_formats(mut f: impl FnMut(&GxPixelFormat) -> bool) -> GxResult {
+pub fn device_enum_texture_formats(mut f: impl FnMut(&GxPixelFormat) -> bool) {
     for format in directdraw::texture_formats() {
         if f(&format) {
             break;
         }
     }
-    GX_OK
 }
 
-pub(crate) fn device_release(device: *mut c_void) -> u32 {
-    let guard = lock();
-    let mut gx = guard.gx.borrow_mut();
-    let mut devices = guard.devices.borrow_mut();
-    let idx = slot_idx(device);
-    let object = devices[idx].as_mut().expect("live Device");
-    object.references -= 1;
-    let count = object.references;
-    if count == 0 {
-        device::destroy_device(&mut gx, object);
-        devices[idx] = None;
-    }
-    count as u32
+pub fn device_release(device: DeviceId) -> u32 {
+    with(|display| {
+        let object = display.devices.get_mut(device.index());
+        object.references -= 1;
+        let count = object.references;
+        if count == 0 {
+            device::destroy_device(&mut display.gx, object);
+            display.devices.remove(device.index());
+        }
+        count
+    })
 }
 
 /// `BeginScene`; the renderer told whether the scene draws the 3D world (the null 3D device's key scenes).
-pub(crate) fn device_begin_scene() -> GxResult {
-    let guard = lock();
-    let mut gx = guard.gx.borrow_mut();
-    let result = device::begin_scene(&mut gx);
-    guard.renderer.borrow_mut().set_world_drawn(gx.draw_scene);
+pub fn device_begin_scene() -> GxResult {
+    let guard = system::lock();
+    let mut display = guard.display.borrow_mut();
+    let result = device::begin_scene(&mut display.gx);
+    guard.renderer.borrow_mut().set_world_drawn(display.gx.draw_scene);
     result
 }
 
-pub(crate) fn device_set_render_target(device: *mut c_void, target: *mut c_void) -> GxResult {
-    if target.is_null() {
-        return GXERR_INVALIDPARAMS;
-    }
-    let guard = lock();
-    let mut gx = guard.gx.borrow_mut();
-    let mut devices = guard.devices.borrow_mut();
-    let dev = devices[slot_idx(device)].as_mut().expect("live Device");
-    device::set_render_target(&mut gx, dev, id(target))
+pub fn device_set_render_target(device: DeviceId, target: SurfaceId) -> GxResult {
+    with(|display| device::set_render_target(&mut display.gx, display.devices.get_mut(device.index()), target))
 }
 
-pub(crate) fn device_set_viewport(device: *mut c_void, viewport: GxViewport) -> GxResult {
-    let guard = lock();
-    let mut devices = guard.devices.borrow_mut();
-    let object = devices[slot_idx(device)].as_mut().expect("live Device");
-    object.viewport = viewport;
-    object.uniform_dirty = true;
-    GX_OK
+pub fn device_set_viewport(device: DeviceId, viewport: GxViewport) {
+    with(|display| {
+        let object = display.devices.get_mut(device.index());
+        object.viewport = viewport;
+        object.uniform_dirty = true;
+    })
 }
 
-pub(crate) fn device_clear(device: *mut c_void, rects: Option<&[GxRect]>, flags: u32, color: u32, z: f32) -> GxResult {
-    let guard = lock();
-    let mut gx = guard.gx.borrow_mut();
-    let mut devices = guard.devices.borrow_mut();
-    let dev = devices[slot_idx(device)].as_mut().expect("live Device");
-    device::clear(&mut gx, dev, rects, flags, color, z)
+pub fn device_clear(device: DeviceId, rects: Option<&[GxRect]>, flags: u32, color: u32, z: f32) -> GxResult {
+    with(|display| device::clear(&mut display.gx, display.devices.get_mut(device.index()), rects, flags, color, z))
 }
 
-pub(crate) fn device_set_transform(device: *mut c_void, state: u32, matrix: &GxMatrix) -> GxResult {
-    let guard = lock();
-    let mut devices = guard.devices.borrow_mut();
-    devices[slot_idx(device)].as_mut().expect("live Device").set_transform(state, matrix)
+pub fn device_set_transform(device: DeviceId, state: u32, matrix: &GxMatrix) -> GxResult {
+    with(|display| display.devices.get_mut(device.index()).set_transform(state, matrix))
 }
 
-pub(crate) fn device_set_render_state(device: *mut c_void, state: u32, value: u64) -> GxResult {
-    let guard = lock();
-    let mut devices = guard.devices.borrow_mut();
-    devices[slot_idx(device)].as_mut().expect("live Device").set_render_state(state, value)
+pub fn device_set_render_state(device: DeviceId, state: u32, value: u64) -> GxResult {
+    with(|display| display.devices.get_mut(device.index()).set_render_state(state, value))
 }
 
-pub(crate) fn device_set_stage_state(device: *mut c_void, stage: u32, state: u32, value: u64) -> GxResult {
-    let guard = lock();
-    let mut devices = guard.devices.borrow_mut();
-    devices[slot_idx(device)].as_mut().expect("live Device").set_stage_state(stage, state, value)
+pub fn device_set_stage_state(device: DeviceId, stage: u32, state: u32, value: u64) -> GxResult {
+    with(|display| display.devices.get_mut(device.index()).set_stage_state(stage, state, value))
 }
 
-pub(crate) fn device_set_texture(device: *mut c_void, stage: u32, texture: *mut c_void) -> GxResult {
-    let guard = lock();
-    let mut gx = guard.gx.borrow_mut();
-    let mut devices = guard.devices.borrow_mut();
-    let dev = devices[slot_idx(device)].as_mut().expect("live Device");
-    let texture = if texture.is_null() { None } else { Some(id(texture)) };
-    device::set_texture(&mut gx, dev, stage, texture)
+pub fn device_set_texture(device: DeviceId, stage: u32, texture: Option<SurfaceId>) -> GxResult {
+    with(|display| device::set_texture(&mut display.gx, display.devices.get_mut(device.index()), stage, texture))
 }
 
-pub(crate) fn device_draw(
-    device: *mut c_void,
+pub fn device_draw(
+    device: DeviceId,
     primitive: u32,
-    buffer: *mut c_void,
+    buffer: Option<VertexBufferId>,
     start: u32,
     count: u32,
     indices: Option<&[u16]>,
 ) -> GxResult {
-    let guard = lock();
-    let mut gx = guard.gx.borrow_mut();
-    let mut devices = guard.devices.borrow_mut();
-    let vbs = guard.vbs.borrow();
-    let dev = devices[slot_idx(device)].as_mut().expect("live Device");
-    let vb = (!buffer.is_null()).then(|| vbs[slot_idx(buffer)].as_ref().expect("live VertexBuffer"));
-    device::draw(&mut gx, dev, primitive, vb, start, count, indices)
+    with(|display| {
+        let Display { gx, devices, buffers, .. } = display;
+        let vb = buffer.map(|b| buffers.get(b.index()));
+        device::draw(gx, devices.get_mut(device.index()), primitive, vb, start, count, indices)
+    })
 }
 
-pub(crate) unsafe fn dd_enumerate(
-    callback: unsafe extern "C" fn(*mut c_void, *mut c_char, *mut c_char, *mut c_void, *mut c_void) -> i32,
-    context: *mut c_void,
-) -> GxResult {
-    static PRIMARY_DISPLAY: u8 = 0;
-    let mut description = *b"wgpu display\0";
-    let mut name = *b"display\0";
-    callback(
-        std::ptr::null_mut(),
-        description.as_mut_ptr() as *mut c_char,
-        name.as_mut_ptr() as *mut c_char,
-        context,
-        &PRIMARY_DISPLAY as *const u8 as *mut c_void,
-    );
-    GX_OK
+// ---- test hooks
+
+/// TEST ONLY: a callback before every presented frame (ee_game's fixture writes `frame.bmp` from it).
+pub fn test_set_present_hook(hook: Option<PresentHook>) {
+    with_gx(|gx| gx.set_test_present_hook(hook));
 }
 
-// ---- C ABI exports still imported by ee_game ----
-
-pub unsafe fn gx_direct_draw_create(out: *mut *mut c_void) -> GxResult {
-    let (res, h) = dd_create();
-    *out = h;
-    res
+/// A frame read back from the GPU: 32-bit BGRA rows, top down.
+pub struct FrameImage {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
 }
 
-pub unsafe fn gx_direct_draw_release(dd: *mut c_void) -> u32 {
-    dd_release(dd)
-}
-
-pub unsafe fn gx_direct_draw_set_cooperative_level(dd: *mut c_void, window: *mut c_void, flags: u32) -> GxResult {
-    dd_set_cooperative_level(dd, window, flags)
-}
-
-pub unsafe fn gx_direct_draw_create_surface(
-    dd: *mut c_void,
-    desc: *mut GxSurfaceDesc,
-    out: *mut *mut c_void,
-) -> GxResult {
-    let (res, h) = dd_create_surface(dd, &*desc);
-    *out = h;
-    res
-}
-
-pub unsafe fn gx_surface_release(surface: *mut c_void) -> u32 {
-    surface_release(surface)
-}
-
-pub unsafe fn gx_surface_blt(
-    surface: *mut c_void,
-    destination: *const RECT,
-    source: *mut c_void,
-    source_rect: *const RECT,
-    flags: u32,
-    fx: *const GxBltFx,
-) -> GxResult {
-    let fill = fx.as_ref().map_or(0, |fx| fx.dwFillColor) as u32;
-    surface_blt(surface, destination.as_ref().copied(), source, source_rect.as_ref().copied(), flags as u32, fill)
-}
-
-pub unsafe fn gx_surface_lock(
-    surface: *mut c_void,
-    rect_pointer: *const RECT,
-    out: *mut GxSurfaceDesc,
-    flags: u32,
-) -> GxResult {
-    match surface_lock(surface, rect_pointer.as_ref().copied(), flags as u32) {
-        Ok(description) => {
-            *out = description;
-            GX_OK
-        }
-        Err(error) => error,
-    }
-}
-
-pub unsafe fn gx_surface_unlock(surface: *mut c_void) -> GxResult {
-    surface_unlock(surface)
-}
-
-pub fn gx_set_render_percent(percent: u32) {
-    settings().set_render_percent(percent as u32);
-}
-
-pub fn gx_set_frame_limit(frames_per_second: i32) {
-    settings().set_frame_limit(frames_per_second as i64);
-}
-
-pub fn gx_set_texture_filtering(mode: u32) {
-    settings().set_texture_filtering(mode as u32);
-}
-
-pub fn gx_set_brightness(gamma: f32) {
-    settings().set_brightness(gamma);
-}
-
-pub unsafe fn gx_game_size(percent: u32, windowed: bool, out_width: *mut u32, out_height: *mut u32) {
-    let info = RealPlatform.display_info(); // no lock: as the C++
-    let (width, height) = modes::game_size(&info, percent as u32, windowed);
-    *out_width = width as u32;
-    *out_height = height as u32;
-}
-
-/// TEST ONLY: a callback before every presented frame.
-pub fn test_set_present_hook(hook: Option<extern "C" fn(*mut c_void, *mut c_void)>) {
-    with(|gx| gx.set_test_present_hook(hook));
-}
-
-/// TEST ONLY: a read-back of a frame as 32-bit BGRA rows.
-pub fn test_read_frame(frame: *mut c_void) -> Option<(u32, u32, Vec<u8>)> {
-    with(|gx| {
-        let surface = id(frame);
+/// TEST ONLY: a read-back of the frame the present hook was handed.
+pub fn read_frame(frame: PresentedFrame) -> Option<FrameImage> {
+    with_gx(|gx| {
+        let surface = frame.0;
         let (width, height) = (gx.s(surface).width, gx.s(surface).height);
         if !(1..=16384).contains(&width) || !(1..=16384).contains(&height) {
             return None;
         }
         let size = width.checked_mul(height)?.checked_mul(4)?;
-        let mut pixels = vec![0; size as usize];
-        let (result, _, _) = gx.test_read_frame(surface, Some(&mut pixels), size);
-        (result == 0).then_some((width, height, pixels))
+        let mut bgra = vec![0; size as usize];
+        let (result, _, _) = gx.test_read_frame(surface, Some(&mut bgra), size);
+        (result == 0).then_some(FrameImage { width, height, bgra })
     })
 }

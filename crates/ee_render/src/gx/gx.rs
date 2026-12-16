@@ -307,10 +307,12 @@ impl DisplaySettings {
     }
 }
 
-/// The surface in slot `id` of the renderer's table, encoded as a 1-based opaque handle.
-pub fn surface_of_handle(handle: *mut c_void) -> SurfaceId {
-    (handle as usize).checked_sub(1).expect("a live GXSurface handle")
-}
+/// A frame about to be presented, as the test present hook sees it (`gx::ffi::read_frame` reads it back).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PresentedFrame(pub(crate) SurfaceId);
+
+/// The test hook run before every presented frame (`gx::ffi::test_set_present_hook`; ee_game's fixture).
+pub type PresentHook = fn(PresentedFrame);
 
 pub struct Gx<B: Backend, P: Platform> {
     pub backend: B,
@@ -404,16 +406,13 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     // ---- the object table
 
     pub fn add_surface(&mut self, surface: Surface) -> SurfaceId {
-        let id = if let Some(id) = self.free.pop() {
+        if let Some(id) = self.free.pop() {
             self.surfaces[id] = Some(surface);
             id
         } else {
             self.surfaces.push(Some(surface));
             self.surfaces.len() - 1
-        };
-        // the opaque `GXSurface*`: 1-based slot index (non-null)
-        self.m(id).handle = (id + 1) as *mut c_void;
-        id
+        }
     }
 
     fn remove_surface(&mut self, id: SurfaceId) {
@@ -995,10 +994,9 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         Some(PresentRequest { primary, source, wait })
     }
 
-    /// What the hook needs: `(window, frame)` of a present.
-    pub fn hook_arguments(&self, request: &PresentRequest) -> Option<(PresentHook, *mut c_void, *mut c_void)> {
-        let hook = self.hook?;
-        Some((hook, self.s(request.primary).native.window, self.s(request.source).handle))
+    /// The hook and the frame it sees for a present.
+    pub fn hook_arguments(&self, request: &PresentRequest) -> Option<(PresentHook, PresentedFrame)> {
+        Some((self.hook?, PresentedFrame(request.source)))
     }
 
     /// The UI overlay: `draw` gets the back buffer the last present showed (the frame being built, before the

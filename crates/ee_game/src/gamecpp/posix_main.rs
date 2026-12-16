@@ -37,14 +37,6 @@ mod sys {
     pub(crate) use ee_base::plat_winit::exports::PlatWindowSetAppName;
     pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStart;
     pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStop;
-    pub(crate) use ee_render::gx::ffi::gx_direct_draw_create;
-    pub(crate) use ee_render::gx::ffi::gx_direct_draw_create_surface;
-    pub(crate) use ee_render::gx::ffi::gx_direct_draw_release;
-    pub(crate) use ee_render::gx::ffi::gx_direct_draw_set_cooperative_level;
-    pub(crate) use ee_render::gx::ffi::gx_surface_blt;
-    pub(crate) use ee_render::gx::ffi::gx_surface_lock;
-    pub(crate) use ee_render::gx::ffi::gx_surface_release;
-    pub(crate) use ee_render::gx::ffi::gx_surface_unlock;
 }
 
 /// The tests' platform: no data root, no messages.
@@ -166,105 +158,85 @@ pub fn run(args: &[String]) -> i32 {
 #[cfg(not(test))]
 fn smoke_test() -> i32 {
     use ee_render::gx::abi::*;
-    use std::ffi::c_void;
-    use sys as gx;
+    use ee_render::gx::ffi as gx;
     use sys as plat;
 
     const GXSCAPS_OFFSCREENPLAIN: u32 = 0x40;
     const GXSCL_NORMAL: u32 = 0x08;
-    // SAFETY: the platform's window and renderer C entry points, in the order the C++ called them
-    unsafe {
-        let last_error = || plat::PlatWindowLastError().to_string_lossy().into_owned();
-        let (present, root) = data_present();
-        plat::PlatWindowSetAppName("Empire Earth Expansion", 0);
-        if plat::PlatWindowSystemStart() == 0 {
-            eprintln!("smoke test: no window system: {}", last_error());
-            return 2;
-        }
-        let window = plat::PlatWindowCreate("Empire Earth: The Art of Conquest (smoke test)", 640, 480, 0);
-        if window.is_null() {
-            eprintln!("smoke test: no window: {}", last_error());
-            return 2;
-        }
-        let mut dd: *mut c_void = std::ptr::null_mut();
-        if gx::gx_direct_draw_create(&mut dd) != GX_OK {
-            eprintln!("smoke test: no wgpu device (no GPU adapter)");
-            return 2;
-        }
-        gx::gx_direct_draw_set_cooperative_level(dd, window.cast(), GXSCL_NORMAL as _);
-        let surface = |caps: u32, width: u32, height: u32| {
-            let mut desc = GxSurfaceDesc {
-                dwSize: std::mem::size_of::<GxSurfaceDesc>() as _,
-                dwFlags: (GXSD_CAPS | GXSD_WIDTH | GXSD_HEIGHT | GXSD_PIXELFORMAT) as _,
-                dwWidth: width as _,
-                dwHeight: height as _,
-                ddpfPixelFormat: GxPixelFormat::rgb(32, 0xff_0000, 0xff00, 0xff),
-                ..GxSurfaceDesc::default()
-            };
-            desc.ddsCaps.dwCaps = caps as _;
-            let mut s: *mut c_void = std::ptr::null_mut();
-            if gx::gx_direct_draw_create_surface(dd, &mut desc, &mut s) != GX_OK {
-                std::ptr::null_mut()
-            } else {
-                s
-            }
-        };
-        let primary = surface(GXSCAPS_PRIMARYSURFACE, 0, 0);
-        let back = surface(GXSCAPS_OFFSCREENPLAIN | GXSCAPS_3DDEVICE, 640, 480);
-        if primary.is_null() || back.is_null() {
-            eprintln!("smoke test: FAIL surfaces");
-            return 1;
-        }
-        let mut failed = false;
-        for frame in 0..30u32 {
-            let fill = GxBltFx {
-                dwSize: std::mem::size_of::<GxBltFx>() as _,
-                dwFillColor: (0x0010_2030u32.wrapping_mul(frame % 8)) as _,
-            };
-            gx::gx_surface_blt(
-                back,
-                std::ptr::null(),
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                GXBLT_COLORFILL as _,
-                &fill,
-            );
-            let mut locked =
-                GxSurfaceDesc { dwSize: std::mem::size_of::<GxSurfaceDesc>() as _, ..GxSurfaceDesc::default() };
-            if gx::gx_surface_lock(back, std::ptr::null(), &mut locked, 0) == GX_OK {
-                let pixel = *((locked.lpSurface as *const u8).offset(10 * locked.lPitch as isize + 40) as *const u32);
-                gx::gx_surface_unlock(back);
-                if pixel & 0xff_ffff != fill.dwFillColor as u32 & 0xff_ffff {
-                    failed = true;
-                }
-            } else {
-                failed = true;
-            }
-            let all = Rect::whole(640, 480);
-            gx::gx_surface_blt(primary, &all, back, std::ptr::null(), 0, std::ptr::null()); // presents into the window
-            let mut event = std::mem::zeroed();
-            while plat::PlatWindowPollEvent(&mut event) != 0 {}
-            plat::PlatSleep(16);
-        }
-        gx::gx_surface_release(back);
-        gx::gx_surface_release(primary);
-        gx::gx_direct_draw_release(dd);
-        plat::PlatWindowDestroy(window);
-        println!(
-            "smoke test: window, wgpu device, 30 frames presented and read back{}",
-            if failed { ": FAIL" } else { "" }
-        );
-        if present {
-            println!("smoke test: the game's data is in {root}");
-        } else {
-            println!(
-                "smoke test: game data not found in {} (EE_DATA_ROOT; README.md 'Linux and macOS')",
-                if root.is_empty() { "the data root" } else { &root }
-            );
-        }
-        plat::PlatWindowSystemStop();
-        i32::from(failed)
+    let last_error = || plat::PlatWindowLastError().to_string_lossy().into_owned();
+    let (present, root) = data_present();
+    plat::PlatWindowSetAppName("Empire Earth Expansion", 0);
+    if plat::PlatWindowSystemStart() == 0 {
+        eprintln!("smoke test: no window system: {}", last_error());
+        return 2;
     }
+    let window = plat::PlatWindowCreate("Empire Earth: The Art of Conquest (smoke test)", 640, 480, 0);
+    if window.is_null() {
+        eprintln!("smoke test: no window: {}", last_error());
+        return 2;
+    }
+    let Ok(dd) = gx::dd_create() else {
+        eprintln!("smoke test: no wgpu device (no GPU adapter)");
+        return 2;
+    };
+    gx::dd_set_cooperative_level(dd, window.cast(), GXSCL_NORMAL);
+    let surface = |caps: u32, width: u32, height: u32| {
+        let mut desc = GxSurfaceDesc {
+            dwSize: std::mem::size_of::<GxSurfaceDesc>() as _,
+            dwFlags: (GXSD_CAPS | GXSD_WIDTH | GXSD_HEIGHT | GXSD_PIXELFORMAT) as _,
+            dwWidth: width as _,
+            dwHeight: height as _,
+            ddpfPixelFormat: GxPixelFormat::rgb(32, 0xff_0000, 0xff00, 0xff),
+            ..GxSurfaceDesc::default()
+        };
+        desc.ddsCaps.dwCaps = caps as _;
+        gx::dd_create_surface(dd, &desc).ok()
+    };
+    let (Some(primary), Some(back)) =
+        (surface(GXSCAPS_PRIMARYSURFACE, 0, 0), surface(GXSCAPS_OFFSCREENPLAIN | GXSCAPS_3DDEVICE, 640, 480))
+    else {
+        eprintln!("smoke test: FAIL surfaces");
+        return 1;
+    };
+    let mut failed = false;
+    for frame in 0..30u32 {
+        let fill = 0x0010_2030u32.wrapping_mul(frame % 8);
+        gx::surface_blt(back, None, None, None, GXBLT_COLORFILL as _, fill);
+        match gx::surface_lock(back, None, 0) {
+            Ok(locked) => {
+                let offset = 10 * locked.lPitch as usize + 40;
+                let pixel = gx::with_surface_bytes(back, |bytes| {
+                    Some(u32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?))
+                });
+                gx::surface_unlock(back);
+                failed |= pixel.is_none_or(|pixel| pixel & 0xff_ffff != fill & 0xff_ffff);
+            }
+            Err(_) => failed = true,
+        }
+        let all = Rect::whole(640, 480);
+        gx::surface_blt(primary, Some(all), Some(back), None, 0, 0); // presents into the window
+        let mut event = ee_base::plat_ui::event::PlatInputEvent::zeroed();
+        while plat::PlatWindowPollEvent(&mut event) != 0 {}
+        plat::PlatSleep(16);
+    }
+    gx::surface_release(back);
+    gx::surface_release(primary);
+    gx::dd_release(dd);
+    plat::PlatWindowDestroy(window);
+    println!(
+        "smoke test: window, wgpu device, 30 frames presented and read back{}",
+        if failed { ": FAIL" } else { "" }
+    );
+    if present {
+        println!("smoke test: the game's data is in {root}");
+    } else {
+        println!(
+            "smoke test: game data not found in {} (EE_DATA_ROOT; README.md 'Linux and macOS')",
+            if root.is_empty() { "the data root" } else { &root }
+        );
+    }
+    plat::PlatWindowSystemStop();
+    i32::from(failed)
 }
 
 /// EEMenuWidth: the menus' width at the window's size: the window's when it is at most 768 high, else the width of the

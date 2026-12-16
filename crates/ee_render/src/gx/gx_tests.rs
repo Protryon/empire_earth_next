@@ -777,15 +777,14 @@ fn test_read_frame_reads_back_a_gpu_frame() {
 }
 
 #[test]
-fn the_hook_gets_the_native_window_and_the_handle() {
+fn the_hook_gets_the_presented_frame() {
     let mut g = gx();
     let (p, frame) = setup_present(&mut g);
-    extern "C" fn hook(_: *mut std::ffi::c_void, _: *mut std::ffi::c_void) {}
+    fn hook(_: PresentedFrame) {}
     assert!(g.hook_arguments(&PresentRequest { primary: p, source: frame, wait: true }).is_none());
     g.set_test_present_hook(Some(hook));
-    let (_, window, handle) = g.hook_arguments(&PresentRequest { primary: p, source: frame, wait: true }).unwrap();
-    assert_eq!(window as usize, 2, "the fake's native window");
-    assert_eq!(handle, g.s(frame).handle);
+    let (_, presented) = g.hook_arguments(&PresentRequest { primary: p, source: frame, wait: true }).unwrap();
+    assert_eq!(presented, PresentedFrame(frame));
 }
 
 // ---- primary blits

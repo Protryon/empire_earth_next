@@ -223,7 +223,7 @@ impl EeDx7Surface {
         }
         let copy =
             |bytes: &[u8]| packed_pixels(bytes, self.bytes_per_row as usize, [self.desc.mWidth, self.desc.mHeight]);
-        crate::gx::ffi::with_surface_bytes(self.gx, copy)
+        crate::dx7::gx::with_surface_bytes(self.gx, copy)
     }
 }
 
