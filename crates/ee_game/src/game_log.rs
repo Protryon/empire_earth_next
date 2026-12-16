@@ -127,8 +127,8 @@ fn close(l: &mut Writer<'_>) {
     }
 }
 
-fn epoch_of(p: &PlayerView) -> i64 {
-    p.tech_tree().map_or(-1, |t| t.current_epoch())
+fn epoch_of(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView) -> i64 {
+    p.tech_tree().map_or(-1, |t| owner.inspect(|world| t.current_epoch_in(world)))
 }
 
 /// The player's civilization's name (`mCivilization.GetName()`).
@@ -284,7 +284,7 @@ pub fn count(
     }
 }
 
-fn sample(l: &mut Writer<'_>, world: &WorldView, time: u64) {
+fn sample(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer<'_>, world: &WorldView, time: u64) {
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
         let Some(p) = world.player(i) else { continue };
         let civ = civilization(&p);
@@ -315,7 +315,7 @@ fn sample(l: &mut Writer<'_>, world: &WorldView, time: u64) {
         l.write(&format!(
             "EE-GAME {time} p{i} sample epoch={} pop={population} citizens={} boats={} idle={} gather={}/{}/{}/{}/{} build={} army={} \
              buildings={} unfinished={} towers={} stock={}/{}/{}/{}/{} got={}/{}/{}/{}/{} lost={}/{}/{} lost_by={}/{}/{}\n",
-            epoch_of(&p),
+            epoch_of(owner, &p),
             c.citizens,
             c.boats,
             c.idle,
@@ -372,7 +372,7 @@ pub fn ee_game_log_tick(
         write_header(owner, &mut l, world);
     }
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
-        let e = world.player(i).map_or(-1, |p| epoch_of(&p));
+        let e = world.player(i).map_or(-1, |p| epoch_of(owner, &p));
         if e > l.state.epoch[i] {
             if l.state.epoch[i] >= 0 {
                 l.write(&format!("EE-GAME {time} p{i} epoch to={e}\n"));
@@ -382,7 +382,7 @@ pub fn ee_game_log_tick(
     }
     if physics().1 && !l.state.ended {
         // the game's result: a last sample and the end line
-        sample(&mut l, world, time);
+        sample(owner, &mut l, world, time);
         l.write(&format!("EE-GAME {time} p0 end result=over\n"));
         l.state.ended = true;
         return;
@@ -391,7 +391,7 @@ pub fn ee_game_log_tick(
         return;
     }
     if time >= l.state.next_sample {
-        sample(&mut l, world, time);
+        sample(owner, &mut l, world, time);
         l.state.next_sample = time - time % EE_GAME_LOG_SAMPLE_MS + EE_GAME_LOG_SAMPLE_MS;
     }
 }

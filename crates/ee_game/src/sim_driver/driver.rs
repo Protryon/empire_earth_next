@@ -428,16 +428,17 @@ impl Driver {
     // ------------------------------------------------------------------------------------------------ the samples
 
     /// The world's sample (under the world lock: the physics thread's, or the driver's read lock).
-    fn take_sample(&self, world: Option<ee_sim::world::WorldView<'_>>) -> Sample {
+    fn take_sample(&self, scope: &crate::sim_world::WorldScope) -> Sample {
         let p = self.game.physics();
         let wall = lock(&self.times).game.map_or(0.0, |g| g.elapsed().as_secs_f64());
         let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
-        let Some(w) = world else { return s };
+        let Some(w) = scope.view() else { return s };
+        let owner = scope.owner.expect("published world has an owner");
         let count = w.num_players() as usize;
         let current = w.current_player_index();
         for i in 1..count {
             let Some(player) = w.player(i) else { continue };
-            s.players.push(sample_player(&*self.game, &player, i, current));
+            s.players.push(sample_player(owner, &*self.game, &player, i, current));
         }
         s
     }
@@ -609,7 +610,8 @@ impl Driver {
             for i in 1..count {
                 let p = player(i);
                 let result: u32 = p.as_ref().map_or(0, |p| p.player().saved.mGameResult);
-                let epoch = p.as_ref().and_then(|p| p.tech_tree()).map_or(-1, |t| t.current_epoch());
+                let epoch =
+                    p.as_ref().and_then(|p| p.tech_tree()).map_or(-1, |t| owner.inspect(|w| t.current_epoch_in(w)));
                 if epoch >= 0 {
                     if run.epoch_ms.len() < count {
                         run.epoch_ms.resize(count, Vec::new());
@@ -691,7 +693,7 @@ impl Driver {
         }
         let due = time >= lock(&self.run).next_sample_ms;
         if due {
-            let s = self.take_sample(world);
+            let s = self.take_sample(&scope);
             let line = report::sample_line(&s);
             let pt = s.pt;
             {
@@ -1375,7 +1377,7 @@ impl Driver {
         sleep_ms(50);
         if self.game.physics().present {
             // the final state (the physics thread has stopped between two communications ticks)
-            let s = self.take_sample(crate::sim_world::WorldScope::read().view());
+            let s = self.take_sample(&crate::sim_world::WorldScope::read());
             let mut run = lock(&self.run);
             if run.samples.last().is_none_or(|l| l.game_ms != s.game_ms) {
                 run.samples.push(s);
@@ -1647,18 +1649,25 @@ pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: i32) -> bool {
     true
 }
 
-fn sample_player(game: &dyn Game, player: &ee_sim::world::PlayerView, i: usize, current: i64) -> PlayerSample {
+fn sample_player(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    game: &dyn Game,
+    player: &ee_sim::world::PlayerView,
+    i: usize,
+    current: i64,
+) -> PlayerSample {
+    use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
     let saved = &player.player().saved;
     let tree = player.tech_tree();
     let caps: [i32; 7] = saved.mResourceCaps;
     let mut p = PlayerSample {
         index: i as u32,
         human: i as i64 == current,
-        epoch: tree.as_ref().map_or(-1, |t| t.current_epoch() as i32),
+        epoch: tree.as_ref().map_or(-1, |t| owner.inspect(|w| t.current_epoch_in(w)) as i32),
         population: saved.mPopulationCount,
         victory_units: saved.mEndOfGameCount,
         result: saved.mGameResult,
-        wonders: game.wonders(player.handle()),
+        wonders: player_op_in(owner, player.handle(), PlayerList::Wonders, ListOp::Len) as i32,
         resources: [caps[2], caps[3], caps[4], caps[5], caps[6]],
         ..PlayerSample::default()
     };

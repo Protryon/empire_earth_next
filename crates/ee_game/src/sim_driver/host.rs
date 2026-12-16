@@ -112,7 +112,6 @@ pub trait Game: Send + Sync {
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
     fn tick_hook(&self);
     fn quit(&self, code: i32) -> !;
-    fn wonders(&self, player: u64) -> i32;
     fn unit_value(&self, player: u64, technology: i32, unit_type: u32) -> i32;
 }
 
@@ -296,9 +295,6 @@ impl Game for CppGame {
     }
     fn quit(&self, code: i32) -> ! {
         super::stdio::quit(code)
-    }
-    fn wonders(&self, player: u64) -> i32 {
-        super::sim_host::wonders(player)
     }
     fn unit_value(&self, player: u64, technology: i32, unit_type: u32) -> i32 {
         super::sim_host::unit_value(player, technology, unit_type)
