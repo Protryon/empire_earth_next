@@ -834,3 +834,18 @@ fn creation_uses_the_current_producers_gameplay_id() {
     world.set_player(slot, player);
     assert_eq!(spawn_owner_in(&world, handle), Some(7));
 }
+
+#[test]
+fn placement_reads_height_from_the_installed_map_before_publication() {
+    let mut world = crate::World::new();
+    assert!(placement_tile(&world, [1, 1]).is_none());
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (id, _) = map.take_next_tile(-2.5).unwrap();
+    map.set_grid_slot(1, 1, Some(id));
+    world.install_map(map);
+    assert_eq!(placement_tile(&world, [1, 1]).unwrap().1.height(), -2.5);
+    assert!(placement_tile(&world, [0, 0]).is_none());
+}

@@ -69,7 +69,7 @@ impl ContainerHost for Mock {
             tiles.into_iter().rev().map(|xy| {
                 self.rest.continents.push(xy);
                 let tile = self.tile_at(xy);
-                (7, tile != 0 && self.rest.land.pop_front().unwrap() && self.ground_type(tile) != TERRAIN_CLIFF)
+                (7, tile != 0 && self.rest.land.pop_front().unwrap() && self.rest.terrain != TERRAIN_CLIFF)
             }),
         )
     }
