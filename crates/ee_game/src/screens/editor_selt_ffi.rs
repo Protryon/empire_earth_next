@@ -136,7 +136,7 @@ fn statement(
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
             use crate::screens::editor_world::current_manager;
             let _world = WorldWriteIfUnlocked::acquire();
-            let file = ee_base::fs::FileHandle::from_raw(p[1] as usize).file_name();
+            let file = ee_base::fs::FileHandle::from_raw(p[1]).file_name();
             let file = file.as_slice();
             let mid = current_manager().expect("live manager");
             ee_sim::scenario::store::with_manager_mut(
@@ -231,7 +231,7 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
         }
         EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
             let _world = WorldWriteIfUnlocked::acquire();
-            let spec = ee_base::fs::FileHandle::from_raw(p[1] as usize);
+            let spec = ee_base::fs::FileHandle::from_raw(p[1]);
             let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
             return Some(crate::sim_world::WorldScope::with_current(|scope| {
                 spec.with(|file| {
