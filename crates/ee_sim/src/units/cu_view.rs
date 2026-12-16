@@ -69,20 +69,6 @@ fn goal_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, queue: us
     goals::with_queue(owner, unit, queue, |q| q.goal(index).unwrap_or(0))
 }
 
-fn traffic_for(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    traffic: Option<i64>,
-) -> Option<crate::ids::AtcId> {
-    owner.inspect(|world| {
-        let unit = world.units().get_by_handle(unit)?;
-        let kind = match traffic {
-            Some(kind) => kind,
-            None => i64::from(world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType),
-        };
-        atc::controller(world, unit, kind)
-    })
-}
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
         crate::units::rec::with_world_unit_in(self.owner, unit, |w, _, u| {
@@ -443,9 +429,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = traffic_for(self.world_owner(), unit, Some(traffic_type)) {
-            atc::ee_units_atc_remove_airport(self.world_owner(), c, p(unit));
-        }
+        atc::remove_airport(self.world_owner(), unit, traffic_type);
     }
     fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64) {
         crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
@@ -464,9 +448,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         });
     }
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64) {
-        if let Some(c) = traffic_for(self.world_owner(), unit, None) {
-            atc::host_clear_airport_queue(self.world_owner(), c, p(unit), queue as u32 as i32);
-        }
+        atc::clear_airport_queue(self.world_owner(), unit, queue as u32 as i32);
     }
     fn approach_attach(&mut self, unit: u64) {
         crate::units::uu_fill::approach_attach_point(

@@ -237,6 +237,7 @@ pub(crate) fn air_traffic(u: &crate::world::UnitView<'_>) -> Option<crate::ids::
 enum Controller {
     Known(AtcRef),
     Aircraft(u64),
+    Airport { unit: u64, traffic: Option<i64> },
 }
 
 impl From<AtcRef> for Controller {
@@ -249,15 +250,23 @@ impl Controller {
     /// Select once with the first queue edit. Releasing a plane may change
     /// its home before resuming, but the pending item belongs to this queue.
     fn resolve(&mut self, world: &crate::World) -> Option<AtcRef> {
-        match *self {
-            Self::Known(control) => Some(control),
+        let control = match *self {
+            Self::Known(control) => return Some(control),
             Self::Aircraft(plane) => {
                 let aircraft = crate::world::UnitView::from_world_handle(world, plane)?;
-                let control = AtcRef(air_traffic(&aircraft)?);
-                *self = Self::Known(control);
-                Some(control)
+                AtcRef(air_traffic(&aircraft)?)
             }
-        }
+            Self::Airport { unit, traffic } => {
+                let record = world.units().get_by_handle(unit)?;
+                let kind = match traffic {
+                    Some(kind) => kind,
+                    None => i64::from(world.class(record.unit.mUnitClass?)?.fields.mAirTrafficType),
+                };
+                AtcRef(controller(world, record, kind)?)
+            }
+        };
+        *self = Self::Known(control);
+        Some(control)
     }
 }
 
@@ -1148,6 +1157,26 @@ pub(super) fn cancel_takeoff(owner: &dyn GameWorld, aircraft: u64) {
     let unit = super::host_fwd::p(aircraft);
     run(owner, Controller::Aircraft(aircraft), Departures { mode: Cancel::First(unit), pending: None });
 }
+#[cfg(not(test))]
+pub(super) fn clear_airport_queue(owner: &dyn GameWorld, unit: u64, kind: i32) {
+    let airport = super::host_fwd::p(unit);
+    run(
+        owner,
+        Controller::Airport { unit, traffic: None },
+        Departures { mode: Cancel::Idle { airport, kind }, pending: None },
+    );
+}
+
+#[cfg(not(test))]
+pub(super) fn remove_airport(owner: &dyn GameWorld, unit: u64, traffic: i64) {
+    let airport = super::host_fwd::p(unit);
+    run(
+        owner,
+        Controller::Airport { unit, traffic: Some(traffic) },
+        Airports { remove: Some(airport), ..Default::default() },
+    );
+}
+
 pub fn host_clear_airport_queue(owner: &dyn GameWorld, p: AtcId, airport: Unit, kind: i32) -> bool {
     run(owner, AtcRef(p), Departures { mode: Cancel::Idle { airport, kind }, pending: None })
 }
