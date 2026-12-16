@@ -1296,11 +1296,11 @@ impl WorldHost for EeCombatWorldHost<'_> {
     }
     #[cfg(not(test))]
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
-        let map =
-            crate::combat::world_views::inspect_or_global(self.world_owner(), |w| w.map().map_or(0, |m| m.as_handle()));
-        let modifier = crate::astar::modifier_obj::new_attackable(unit, target);
+        let owner = self.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
+        let map = owner.inspect(|w| w.map().map_or(0, |m| m.as_handle()));
+        let modifier = crate::astar::modifier_obj::new_attackable(owner, unit, target);
         crate::astar::pm_entry::find_path_visited(
-            self.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
+            owner,
             unit,
             map,
             path.from,

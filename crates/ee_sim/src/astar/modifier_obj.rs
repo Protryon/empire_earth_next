@@ -42,6 +42,7 @@ pub(crate) fn mod_host_unit_reference(unit: u64, add: bool) {
     }
 }
 use crate::astar::world_view::view_hill_at;
+use crate::world::game_hooks::GameWorld;
 
 /// Reference accounting for one modifier. Tests retain the log after
 /// the last modifier handle is released, without keeping the modifier alive.
@@ -175,12 +176,12 @@ const TILE_LAND: i32 = 1;
 const TILE_WALL: i32 = 0xd;
 const TILE_GATE: i32 = 0xe;
 
-pub(crate) fn new(kind: Kind) -> Modifier {
-    new_with_references(kind, UnitReferences::default())
+pub(crate) fn new(owner: &dyn GameWorld, kind: Kind) -> Modifier {
+    new_with_references(owner, kind, UnitReferences::default())
 }
 
-fn new_with_references(kind: Kind, refs: UnitReferences) -> Modifier {
-    let (registry, storm_random) = world_view::read_world(|world| {
+fn new_with_references(owner: &dyn GameWorld, kind: Kind, refs: UnitReferences) -> Modifier {
+    let (registry, storm_random) = owner.inspect(|world| {
         (world.path_modifiers.0.clone(), matches!(kind, Kind::Storm(_)).then(|| world.shared.random.clone()))
     });
     let m = Arc::new(EeAStarModifier {
@@ -206,11 +207,11 @@ pub fn handle_of(m: Option<&Modifier>) -> u64 {
 }
 
 /// Clone a counted modifier by its handle. Null and stale handles have no owner.
-pub(crate) fn lookup(handle: u64) -> Option<Modifier> {
+pub(crate) fn lookup(owner: &dyn GameWorld, handle: u64) -> Option<Modifier> {
     if handle == 0 {
         return None;
     }
-    world_view::read_world(|world| lookup_in(world, handle))
+    owner.inspect(|world| lookup_in(world, handle))
 }
 
 fn lookup_in(world: &crate::World, handle: u64) -> Option<Modifier> {
@@ -219,14 +220,19 @@ fn lookup_in(world: &crate::World, handle: u64) -> Option<Modifier> {
 
 /// Route planners depend only on their immutable kind and influence weights.
 /// The search owns these values independently of the tile modifier's goal links.
-pub(crate) fn graph_planner(handle: u64) -> Option<Kind> {
-    lookup(handle).map(|m| m.kind)
+pub(crate) fn graph_planner(owner: &dyn GameWorld, handle: u64) -> Option<Kind> {
+    lookup(owner, handle).map(|m| m.kind)
 }
 
 // ---- the tile modifiers (the path searches: path_search.rs)
 
 /// The machine type's modifier over `goal`, none for a type without one.
-pub(crate) fn new_for_machine(machine_type: i64, bounded: bool, goal: &GoalRef) -> Option<Modifier> {
+pub(crate) fn new_for_machine(
+    owner: &dyn GameWorld,
+    machine_type: i64,
+    bounded: bool,
+    goal: &GoalRef,
+) -> Option<Modifier> {
     let kind = match (machine_type, bounded) {
         (MACHINE_WATER, false) => Kind::PlainSea,
         (MACHINE_WATER, true) => Kind::BoundedSea,
@@ -234,7 +240,7 @@ pub(crate) fn new_for_machine(machine_type: i64, bounded: bool, goal: &GoalRef) 
         (MACHINE_SPACE, true) => Kind::BoundedSpace,
         _ => return None,
     };
-    let m = new(kind);
+    let m = new(owner, kind);
     *m.goal.lock().unwrap() = Some(goal.clone());
     if bounded {
         *m.bounded_goal.lock().unwrap() = Some(goal.clone());
@@ -475,13 +481,14 @@ pub(super) fn has_passable_link(
 
 /// Resolve the destination, gate and link endpoints in one read. No path-manager callbacks run here.
 fn planner_can_enter(
+    owner: &dyn GameWorld,
     goal: &EeAStarGraphGoalRec,
     sector: u64,
     from: u64,
     check: GateCheck,
     player: Option<crate::ids::PlayerId>,
 ) -> bool {
-    world_view::read_world(|world| {
+    owner.inspect(|world| {
         let areas = world.areas();
         let Some(dest) = areas.sub_object(sector) else { return false };
         let kind = dest.rec.kind;
@@ -495,9 +502,16 @@ fn planner_can_enter(
 
 impl Kind {
     /// The route planner's `CanEnter(sector, from)` (slot +0x08).
-    pub(crate) fn graph_can_enter(&self, goal: &EeAStarGraphGoalRec, sector: u64, from: u64) -> bool {
+    pub(crate) fn graph_can_enter(
+        &self,
+        owner: &dyn GameWorld,
+        goal: &EeAStarGraphGoalRec,
+        sector: u64,
+        from: u64,
+    ) -> bool {
         match *self {
             Kind::EnemyAvoidance(i) => planner_can_enter(
+                owner,
                 goal,
                 sector,
                 from,
@@ -505,6 +519,7 @@ impl Kind {
                 crate::ids::PlayerId::from_index(i.player as usize),
             ),
             Kind::WallPlanner(i) => planner_can_enter(
+                owner,
                 goal,
                 sector,
                 from,
@@ -517,33 +532,35 @@ impl Kind {
     }
 
     /// The route planner's `GetCost(parent, to)` (slot +0x04; `from` the parent node's sub sector).
-    pub(crate) fn graph_cost(&self, from: u64, to: u64) -> i32 {
-        let step = || world_view::read_world(|world| SectorStep::read(world.areas(), from, to));
-        match *self {
-            Kind::EnemyAvoidance(i) => world_view::read_world(|world| {
-                // The influence table and diplomacy records are plain layout
-                // reads. Evaluate them against the step's own sector snapshot.
-                let route = SectorStep::read(world.areas(), from, to);
-                let Some(view) = WorldView::from_world(world) else { return route.cost() };
-                let Some((table, size)) = view.influence_table() else { return route.cost() };
-                route.avoidance_cost(&view, table, size, i.player)
-            }),
-            Kind::WallPlanner(_) => step().cost(),
-            Kind::StormRain | Kind::StormSnow => {
-                let snow = *self == Kind::StormSnow;
-                let SectorStep { other, straight, kind, location: loc } = step();
-                let hill = snow
-                    && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
-                    && view_hill_at(loc.x as i32, loc.y as i32) != 0;
-                let cost = if snow {
-                    crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
-                } else {
-                    crate::app::storm::rain_cost(other, straight, kind)
-                };
-                cost as i32
+    pub(crate) fn graph_cost(&self, owner: &dyn GameWorld, from: u64, to: u64) -> i32 {
+        owner.inspect(|world| {
+            let step = || SectorStep::read(world.areas(), from, to);
+            match *self {
+                Kind::EnemyAvoidance(i) => {
+                    // The influence table and diplomacy records are plain layout
+                    // reads. Evaluate them against the step's own sector snapshot.
+                    let route = step();
+                    let Some(view) = WorldView::from_world(world) else { return route.cost() };
+                    let Some((table, size)) = view.influence_table() else { return route.cost() };
+                    route.avoidance_cost(&view, table, size, i.player)
+                }
+                Kind::WallPlanner(_) => step().cost(),
+                Kind::StormRain | Kind::StormSnow => {
+                    let snow = *self == Kind::StormSnow;
+                    let SectorStep { other, straight, kind, location: loc } = step();
+                    let hill = snow
+                        && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
+                        && view_hill_at(world, loc.x as i32, loc.y as i32) != 0;
+                    let cost = if snow {
+                        crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
+                    } else {
+                        crate::app::storm::rain_cost(other, straight, kind)
+                    };
+                    cost as i32
+                }
+                _ => 1,
             }
-            _ => 1,
-        }
+        })
     }
 
     /// The route planner's kind in a saved game, with an influence planner's members into `out`; none for a kind
@@ -564,13 +581,13 @@ impl Kind {
 }
 
 /// A saved route planner back, none for a kind that cannot be made.
-pub(crate) fn from_saved(s: &EePathSavedGraph) -> Option<Modifier> {
+pub(crate) fn from_saved(owner: &dyn GameWorld, s: &EePathSavedGraph) -> Option<Modifier> {
     let i = Influence { weights: s.weights, player: s.modifier_player, enemy: s.modifier_enemy };
     match i64::from(s.modifier) {
-        SAVED_ENEMY_AVOIDANCE => Some(new(Kind::EnemyAvoidance(i))),
-        SAVED_WALL_PLANNER => Some(new(Kind::WallPlanner(i))),
-        SAVED_STORM_RAIN => Some(new(Kind::StormRain)),
-        SAVED_STORM_SNOW => Some(new(Kind::StormSnow)),
+        SAVED_ENEMY_AVOIDANCE => Some(new(owner, Kind::EnemyAvoidance(i))),
+        SAVED_WALL_PLANNER => Some(new(owner, Kind::WallPlanner(i))),
+        SAVED_STORM_RAIN => Some(new(owner, Kind::StormRain)),
+        SAVED_STORM_SNOW => Some(new(owner, Kind::StormSnow)),
         _ => None,
     }
 }
@@ -592,46 +609,54 @@ pub(crate) fn sub_sector_links_blocked(this: u64, other: u64, flags: &[bool; 17]
 
 /// `new EEAIBPGModifierEnemyIsAttackableByUnit(unit, target)`: both units referenced, the range the walker's
 /// stats' squared.
-pub fn new_attackable(unit: u64, target: u64) -> Modifier {
+pub fn new_attackable(owner: &dyn GameWorld, unit: u64, target: u64) -> Modifier {
     let refs = UnitReferences::default();
     refs.change(unit, true);
     refs.change(target, true);
-    let range = world_view::read_world(|world| {
-        let u = world.units().get_by_handle(unit)?;
-        Some(world.upgrade(u.unit.mStats?.raw_u64())?.fields.mRange)
-    })
-    .unwrap_or(0.0);
-    new_with_references(Kind::Attackable { unit, target, range_squared: range * range }, refs)
+    let range = owner
+        .inspect(|world| {
+            let u = world.units().get_by_handle(unit)?;
+            Some(world.upgrade(u.unit.mStats?.raw_u64())?.fields.mRange)
+        })
+        .unwrap_or(0.0);
+    new_with_references(owner, Kind::Attackable { unit, target, range_squared: range * range }, refs)
 }
 
 /// `new EEAIBPGModifierWallsDoNotBlock`.
-pub fn new_walls() -> Modifier {
-    new(Kind::WallsDoNotBlock)
+pub fn new_walls(owner: &dyn GameWorld) -> Modifier {
+    new(owner, Kind::WallsDoNotBlock)
 }
 
 /// `new EEAIGPGModifierComputerPlayerWallPather`.
-pub fn new_wall_pather() -> Modifier {
-    new(Kind::WallPather)
+pub fn new_wall_pather(owner: &dyn GameWorld) -> Modifier {
+    new(owner, Kind::WallPather)
 }
 
 /// `new EEAIBPGModifierStormShaper` with its rectangles, step limit and kind (no steps, a near radius of 8).
-pub fn new_storm_shaper(inner: AStarRect, outer: AStarRect, max_steps: i32, rain: bool, snow: bool) -> Modifier {
-    new(Kind::Storm(StormShaper { inner, outer, distance_squared: 0x40, steps: 0, max_steps, snow, rain }))
+pub fn new_storm_shaper(
+    owner: &dyn GameWorld,
+    inner: AStarRect,
+    outer: AStarRect,
+    max_steps: i32,
+    rain: bool,
+    snow: bool,
+) -> Modifier {
+    new(owner, Kind::Storm(StormShaper { inner, outer, distance_squared: 0x40, steps: 0, max_steps, snow, rain }))
 }
 
 /// `new EEAIGPModifierEnemyAvoidance(player)` (no weights, no enemy).
-pub fn new_enemy_avoidance(player: u32) -> Modifier {
-    new(Kind::EnemyAvoidance(Influence { player, ..Default::default() }))
+pub fn new_enemy_avoidance(owner: &dyn GameWorld, player: u32) -> Modifier {
+    new(owner, Kind::EnemyAvoidance(Influence { player, ..Default::default() }))
 }
 
 /// `new EEAIGPGModifierComputerPlayerWallPlanner(player, enemy)` (no weights).
-pub fn new_wall_planner(player: u32, enemy: u32) -> Modifier {
-    new(Kind::WallPlanner(Influence { player, enemy, ..Default::default() }))
+pub fn new_wall_planner(owner: &dyn GameWorld, player: u32, enemy: u32) -> Modifier {
+    new(owner, Kind::WallPlanner(Influence { player, enemy, ..Default::default() }))
 }
 
 /// `new EEAIGPGModifierStormRoutePlannerRain` (`rain`) or `Snow`.
-pub fn new_storm_planner(rain: bool) -> Modifier {
-    new(if rain { Kind::StormRain } else { Kind::StormSnow })
+pub fn new_storm_planner(owner: &dyn GameWorld, rain: bool) -> Modifier {
+    new(owner, if rain { Kind::StormRain } else { Kind::StormSnow })
 }
 
 #[cfg(test)]

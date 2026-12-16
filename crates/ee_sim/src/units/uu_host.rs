@@ -474,7 +474,7 @@ impl UuWorld for Session<'_> {
     ) -> Option<Tile> {
         // FindPath(unit, the map, from, to, (left, top, right, bottom), kind 0xb, the limit, the walls' modifier)
         let SearchWindow { map, bounds } = search;
-        let modifier = walls.then(crate::astar::modifier_obj::new_walls);
+        let modifier = walls.then(|| crate::astar::modifier_obj::new_walls(self.0));
         let window = crate::astar::pm_entry::EePathWindow {
             top: bounds[1],
             left: bounds[0],
