@@ -208,19 +208,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             },
         );
     }
-    fn capture_bordering(&mut self, unit: u64, target: u64, result: bool) {
-        capture_read_for(
-            self.world_owner(),
-            ReadCapture {
-                which: 1,
-                func: crate::combat::cg_query::EE_COMBAT_XR_BORDERING,
-                unit,
-                target,
-                result: i32::from(result),
-                extra: [0; 3],
-            },
-        );
-    }
+
     fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;
         sight(self.world_owner(), unit, Some((x as u32, y as u32)), true);

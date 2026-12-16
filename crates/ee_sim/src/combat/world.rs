@@ -398,27 +398,32 @@ impl AttackTiles {
 
 /// `EEComplexUnit::IsOnTileBorderingTarget(target)`: a unit of range 1 stands on the target's tile, on a tile along
 /// its sides (`EEGetSideTiles`) or on a corner the walls leave open (`EEGetCornerTiles(0, ...)`).
-pub fn on_tile_bordering<H: WorldHost>(
-    #[cfg(not(test))] h: &mut Stored<'_, H>,
-    #[cfg(test)] h: &mut H,
-    unit: EeCombatHandle,
-    target: EeCombatHandle,
-) -> bool {
-    #[cfg(not(test))]
-    {
-        h.read_records(|world| {
-            let source = super::store::unit_of_in(world, unit).unwrap_or_default();
-            let other = super::store::unit_of_in(world, target).unwrap_or_default();
-            bordering_tiles(AttackTiles::read(world, &source, &other), |[x, y, x2, y2]| {
-                crate::units::uu_ffi::is_corner_blocked_in(world, [x, y], [x2, y2])
-            })
-        })
+#[cfg(not(test))]
+pub(super) fn on_tile_bordering(world: &crate::World, unit: u64, target: u64) -> bool {
+    use super::capture_units::game::{ReadCapture, ReadSample};
+    let source = super::store::unit_of_in(world, unit).unwrap_or_default();
+    let other = super::store::unit_of_in(world, target).unwrap_or_default();
+    let result = bordering_tiles(AttackTiles::read(world, &source, &other), |[x, y, x2, y2]| {
+        crate::units::uu_ffi::is_corner_blocked_in(world, [x, y], [x2, y2])
+    });
+    if let Some(sample) = ReadSample::read(world, source.id, || ReadCapture {
+        which: 1,
+        func: super::cg_query::EE_COMBAT_XR_BORDERING,
+        unit,
+        target,
+        result: i32::from(result),
+        extra: [0; 3],
+    }) {
+        sample.commit();
     }
-    #[cfg(test)]
-    {
-        bordering_tiles(AttackTiles::recorded(h, unit, target), |edge| h.corner_blocked(edge))
-    }
+    result
 }
+
+#[cfg(test)]
+pub fn on_tile_bordering(h: &mut impl WorldHost, unit: u64, target: u64) -> bool {
+    bordering_tiles(AttackTiles::recorded(h, unit, target), |edge| h.corner_blocked(edge))
+}
+
 fn bordering_tiles(tiles: AttackTiles, mut corner_blocked: impl FnMut([i32; 4]) -> bool) -> bool {
     let AttackTiles { from: (x, y), to: (tx, ty), size, range } = tiles;
     if range != 1.0 {

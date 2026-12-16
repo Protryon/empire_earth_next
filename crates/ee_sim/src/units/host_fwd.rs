@@ -653,14 +653,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             |h| crate::combat::world::can_reach_unit(h, unit, target),
         )
     }
-    fn world_bordering(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_context::with_stored_query_for(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-            0,
-            |h| crate::combat::world::on_tile_bordering(h, unit, target),
-        )
-    }
 
     fn report_unload_failure(&mut self, unit: u64, transport: bool) {
         use super::eu_more::{Game, UnitRecords};

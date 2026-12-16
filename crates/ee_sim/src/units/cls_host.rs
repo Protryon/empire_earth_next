@@ -581,12 +581,7 @@ impl CondHost for ClsGame<'_> {
         )
     }
     fn can_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::units::cu_small::reach(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
-            target,
-            false,
-        )
+        crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit, target)
     }
     fn condition_target(&mut self, unit: u64) -> u64 {
         crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit)
