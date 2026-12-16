@@ -9,7 +9,6 @@ use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
 use crate::units::uc_body::*;
-use crate::units::uc_create::*;
 
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
@@ -282,6 +281,7 @@ enum ConversionQuery<'a> {
     Area(&'a mut ConversionArea),
 }
 
+#[cfg(not(test))]
 impl ConversionQuery<'_> {
     /// Snapshot the area once, but resolve each complex part and its visibility
     /// after all previous conversions. Missing parts must not emit formula records.
@@ -306,8 +306,19 @@ impl ConversionQuery<'_> {
                 area.near = crate::units::uu_ffi::units_near_in(world, location, radius);
             }
         }
-        let pid = player.as_ref().map_or(0, |p| p.id() as usize);
-        while let Some(other) = area.near.pop() {
+        area.next_visible(world, player.as_ref())
+    }
+}
+
+impl ConversionArea {
+    fn next_visible(
+        &mut self,
+        world: &crate::World,
+        player: Option<&crate::world::PlayerView<'_>>,
+    ) -> Option<(u64, u64)> {
+        use crate::units::rec;
+        let pid = player.map_or(0, |p| p.id() as usize);
+        while let Some(other) = self.near.pop() {
             let complex = rec::complex_handle_in(world, other);
             if complex == 0 {
                 continue;
@@ -315,7 +326,7 @@ impl ConversionQuery<'_> {
             let visible = crate::world::UnitView::from_world_handle(world, other)
                 .and_then(|u| u.tile_in(world))
                 .is_some_and(|tile| tile.visibility(pid) > 1)
-                || player.as_ref().is_some_and(|p| p.sees_all());
+                || player.is_some_and(|p| p.sees_all());
             if visible {
                 return Some((other, complex));
             }
@@ -350,7 +361,6 @@ enum ConversionStart {
 
 struct ConversionEffects {
     indicator: u32,
-    swirl: u32,
     effects: Arc<GraphicEffects>,
 }
 
@@ -358,7 +368,6 @@ impl ConversionEffects {
     fn read(world: &crate::World, priest: Option<&crate::world::Unit>) -> Self {
         Self {
             indicator: priest.map_or(0, |u| u.complex.mConversionEffect.mValue),
-            swirl: priest.map_or(0, |u| u.complex.mCloaked),
             effects: world.shared.graphic_effects.clone(),
         }
     }
@@ -436,6 +445,7 @@ impl ConversionStep {
     }
 }
 
+#[derive(Clone, Copy)]
 enum TowerEffect {
     Swirl,
     Smoke,
@@ -502,50 +512,106 @@ fn temple(world: &crate::World, class: u64) -> bool {
 }
 
 impl ConversionEffects {
-    /// Effects are queued, so publishing the logical handles cannot reenter
-    /// the world. The caller plays the tower sound before warning the player.
-    fn show(&self, world: &mut crate::World, class: u64, unit: u64, target: u64) -> Option<TowerSound> {
-        let create = |world: &mut crate::World, subject, effect, handle: &mut u32| {
-            use crate::world::effects::{EffectPlace, EffectRequest};
-            let created = world.create_effect(EffectRequest {
-                graphic_effect: self.effects.get(effect) as u64,
-                place: EffectPlace::Unit { unit: subject, keeps_unit: false, tag_point: 0, goal_index: 0 },
-            });
-            if !created.handle.is_none() {
-                *handle = created.handle.0;
-            }
-            created.result == 0
-        };
-        let mut indicator = 0;
-        let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
-        if create(world, target, effect, &mut indicator) && indicator != self.indicator {
-            UnitEdit::ConversionEffect(indicator).apply_in(world, unit);
+    fn create(&self, world: &mut crate::World, unit: u64, effect: u32, handle: &mut u32) -> bool {
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        let created = world.create_effect(EffectRequest {
+            graphic_effect: self.effects.get(effect) as u64,
+            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        });
+        if !created.handle.is_none() {
+            *handle = created.handle.0;
         }
-        if !temple(world, class) || self.swirl != 0 {
-            return None;
-        }
+        created.result == 0
+    }
+
+    fn indicator(&self, world: &mut crate::World, target: u64) -> Option<u32> {
         let mut handle = 0;
-        if create(world, unit, PRIEST_TOWER_EFFECTS[0], &mut handle) {
-            UnitEdit::Cloaked(handle).apply_in(world, unit);
+        let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
+        self.create(world, target, effect, &mut handle).then_some(handle)
+    }
+
+    /// A connected session delivers each effect before publishing its handle.
+    /// Apply the prior result and prepare the next effect in the same borrow.
+    fn show(
+        &self,
+        records: &mut impl crate::units::eu_more::UnitRecords,
+        class: u64,
+        unit: u64,
+        indicator: Option<u32>,
+    ) -> Option<TowerSound> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut handle = 0;
+        let mut pending = None;
+        let mut next = Some(TowerEffect::Swirl);
+        loop {
+            let result = records.records(|world| {
+                if let Some(edit) = pending.take() {
+                    UnitEdit::apply_in(edit, world, unit);
+                }
+                match next {
+                    Some(TowerEffect::Swirl) => {
+                        let current =
+                            world.units().get_by_handle(unit).map_or(0, |u| u.complex.mConversionEffect.mValue);
+                        if let Some(indicator) = indicator.filter(|&id| current != id) {
+                            UnitEdit::ConversionEffect(indicator).apply_in(world, unit);
+                        }
+                        if !temple(world, class)
+                            || world.units().get_by_handle(unit).is_some_and(|u| u.complex.mCloaked != 0)
+                        {
+                            return Break(None);
+                        }
+                        if self.create(world, unit, PRIEST_TOWER_EFFECTS[0], &mut handle) {
+                            pending = Some(UnitEdit::Cloaked(handle));
+                        }
+                        next = Some(TowerEffect::Smoke);
+                    }
+                    Some(TowerEffect::Smoke) => {
+                        if self.create(world, unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
+                            pending = Some(UnitEdit::GrowTime(handle));
+                        }
+                        next = None;
+                    }
+                    None => {
+                        return Break(Some((
+                            crate::units::unit_geom::position_of_in(world, unit),
+                            world.shared.sounds.clone(),
+                        )))
+                    }
+                }
+                Continue(())
+            });
+            if let Break(sound) = result {
+                return sound;
+            }
         }
-        if create(world, unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
-            UnitEdit::GrowTime(handle).apply_in(world, unit);
-        }
-        Some((crate::units::unit_geom::position_of_in(world, unit), world.shared.sounds.clone()))
     }
 }
 
-/// A signed swirl and unsigned smoke use different sentinels. Queue each
+/// A signed swirl and unsigned smoke use different sentinels. Finish each
 /// destruction before clearing its field and inspecting the next handle.
-fn hide_conversion(world: &mut crate::World, class: u64, unit: u64) {
-    if !temple(world, class) {
-        return;
-    }
-    for (slot, clear) in [(TowerEffect::Swirl, UnitEdit::Cloaked(0)), (TowerEffect::Smoke, UnitEdit::GrowTime(0))] {
-        let Some(u) = world.units().get_by_handle(unit) else { return };
-        if let Some(handle) = slot.handle(u.complex.mCloaked, u.complex.mGrowTime) {
-            world.destroy_effect(crate::world::effects::EffectHandle(handle));
-            clear.apply_in(world, unit);
+fn hide_conversion(records: &mut impl crate::units::eu_more::UnitRecords, class: u64, unit: u64) {
+    let mut slots =
+        [(TowerEffect::Swirl, UnitEdit::Cloaked(0)), (TowerEffect::Smoke, UnitEdit::GrowTime(0))].into_iter();
+    let mut pending = None;
+    loop {
+        let done = records.records(|world| {
+            if let Some(clear) = pending.take() {
+                UnitEdit::apply_in(clear, world, unit);
+            } else if !temple(world, class) {
+                return true;
+            }
+            for (slot, clear) in slots.by_ref() {
+                let Some(u) = world.units().get_by_handle(unit) else { return true };
+                if let Some(handle) = slot.handle(u.complex.mCloaked, u.complex.mGrowTime) {
+                    world.destroy_effect(crate::world::effects::EffectHandle(handle));
+                    pending = Some(clear);
+                    return false;
+                }
+            }
+            true
+        });
+        if done {
+            return;
         }
     }
 }
@@ -815,19 +881,21 @@ pub mod game {
 
     impl ConversionHost for crate::units::uc_body::game::SessionGame<'_> {
         fn begin_conversion(&mut self, class: u64, unit: u64) -> Option<ConversionStart> {
-            self.records.records(|world| {
+            let start = self.records.records(|world| {
                 let source = crate::units::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
                 let power = source.unit().map_or(0, |u| u.complex.mPower);
                 if power < crate::units::uc_host_fwd::conversion_cost_in(&source).0 {
                     return None;
                 }
-                let Some((target, state)) = ConversionEffects::enemy_target(source) else {
-                    return Some(ConversionStart::Stop);
-                };
-                let warn = state.indicator == u32::MAX;
-                let tower = if warn { state.show(world, class, unit, target) } else { None };
-                Some(ConversionStart::Work { target, warn, tower })
-            })
+                Some(ConversionEffects::enemy_target(source).map(|(target, state)| {
+                    let indicator = (state.indicator == u32::MAX).then(|| state.indicator(world, target));
+                    (target, state, indicator)
+                }))
+            })?;
+            let Some((target, state, indicator)) = start else { return Some(ConversionStart::Stop) };
+            let warn = indicator.is_some();
+            let tower = indicator.and_then(|result| state.show(&mut self.records, class, unit, result));
+            Some(ConversionStart::Work { target, warn, tower })
         }
         fn release(&mut self, unit: u64) {
             let mut host = cu_body::game::Game::for_owner(self.records.owner);
@@ -838,7 +906,7 @@ pub mod game {
             crate::units::cu_life::clear_goals(&mut host, unit, 0);
         }
         fn hide_conversion(&mut self, class: u64, unit: u64) {
-            self.records.records(|world| hide_conversion(world, class, unit));
+            hide_conversion(&mut self.records, class, unit);
         }
         fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionStep> {
             use crate::units::player_events::{EventBatch, UnitAlert};

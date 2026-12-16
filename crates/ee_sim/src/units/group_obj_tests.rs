@@ -24,6 +24,7 @@ struct World {
     refs: BTreeMap<u64, i32>,
     append_on_release: Option<(G, u64)>,
     append_on_delete: Option<(G, u64)>,
+    reverse_on_notice: Option<G>,
     flags: BTreeMap<u64, [u8; 17]>,
     remove_on_delivery: Option<(G, u64)>,
     next_path: i32,
@@ -181,6 +182,13 @@ impl GroupHost for World {
     fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
         f(&mut self.arena.borrow_mut())
     }
+    fn plan_removal(&mut self, group: G, source: RemovalSource) -> Option<(usize, Removal)> {
+        let plan = self.inspect(|world, records| source.prepare(world, records, group))?;
+        if let Some(unit) = plan.1.hold() {
+            self.reference_unit(unit);
+        }
+        Some(plan)
+    }
     fn finish_removal(&self, removal: RemoveMember) -> u64 {
         self.update_world(|world| {
             if removal.erase(world) {
@@ -285,6 +293,9 @@ impl GroupHost for World {
     }
     fn post_saved_group(&mut self, _: &crate::world::game_hooks::SharedWorld, index: i32) {
         self.log.push(format!("post saved {index}"));
+        if let Some(group) = self.reverse_on_notice.take() {
+            self.update_world(|world| world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units.reverse());
+        }
     }
     fn player_groups_clear(&mut self, player: u64, list: GroupList) {
         self.lists.remove(&(player, list));
@@ -314,7 +325,16 @@ impl GroupHost for World {
     fn goal_moves_together(_: &crate::World, goal: u64) -> bool {
         goal == 0xaa
     }
-    fn refresh_outlines(&mut self, group: G, changed: Option<u64>) {
+    fn refresh_outlines(
+        &mut self,
+        group: G,
+        update: SelectionRefresh,
+    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+        if let SelectionRefresh::Restore = update {
+            let saved = self.inspect(|world, records| saved_selection(world, records, group))?;
+            set_saved_group_in(self, raw_of(group), saved);
+        }
+        let changed = update.changed();
         match self.inspect(|world, records| selection_outlines(world, records, group, changed)) {
             Outlines::Keep => {}
             Outlines::Clear => {
@@ -327,6 +347,11 @@ impl GroupHost for World {
                 self.areas_shown = true;
             }
         }
+        self.update_world(|world| update.stamp(world, group));
+        if let SelectionRefresh::Removed { player, .. } = update {
+            return self.selection_owner(player);
+        }
+        None
     }
 }
 
@@ -370,6 +395,25 @@ fn identical_group_handles_use_their_hosts_reference_counts_and_formations() {
     assert_eq!(first.inspect(|w, _| references(w, a)), 1);
     dereference(&mut first, a);
     assert!(first.inspect(|w, _| w.formations.is_empty()));
+}
+
+#[test]
+fn filtering_a_hot_key_rechecks_the_slot_after_the_button_callback() {
+    let mut w = World::default();
+    let first = w.unit(0x10, 1, 7, 1);
+    let second = w.unit(0x20, 2, 8, 2);
+    let group = new(&mut w, GroupKind::Saved, PLAYER, 4);
+    add(&mut w, group, first);
+    add(&mut w, group, second);
+    w.log.clear();
+    w.reverse_on_notice = Some(group);
+    w.keeps.insert(1, false);
+    keep(&mut w, group, 0);
+    assert_eq!(w.log, ["post saved 4"]);
+    assert_eq!(w.inspect(|world, _| units(world, group)), [second]);
+    assert_eq!(w.inspect(|world, _| type_counts(world, group)), [(8, 1)]);
+    assert_eq!((w.refs(first), w.refs(second)), (0, 1));
+    dereference(&mut w, group);
 }
 
 #[test]
