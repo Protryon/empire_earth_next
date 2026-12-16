@@ -602,6 +602,17 @@ pub(super) fn placement_tile(
     Some((map, map.tile(x.into(), y.into())?))
 }
 
+/// Check the computed launch tile before consulting the published terrain.
+/// A valid tile from the installed map works even before publication.
+fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
+    if placement_tile(world, tile).is_some() {
+        return tile;
+    }
+    let map = super::rec::MapSource::Published.select(world).expect("terrain map");
+    let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
+    [x, y]
+}
+
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
     #[cfg(not(test))]
@@ -833,21 +844,8 @@ pub trait UcHost {
     fn initialize_loadout(&mut self, class: u64, unit: u64) {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.initialize_loadout(class))
     }
-    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
-        #[cfg(not(test))]
-        {
-            let (_, x, y) = self.map_records(|world| {
-                crate::terrain::ground::closest_tile_in(
-                    crate::units::rec::MapSource::Published.select(world).expect("terrain map"),
-                    point,
-                )
-            });
-            [x, y]
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected closest_launch_tile {point:?}")
-        }
+    fn launch_tile(&mut self, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
+        self.map_records(|world| launch_tile_in(world, tile, point))
     }
     #[cfg(not(test))]
     fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot;
@@ -1077,11 +1075,13 @@ pub trait UcHost {
     fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
         self.map_records(|world| placement_tile(world, xy).map_or(0., |(_, tile)| tile.height()))
     }
+    #[cfg(test)]
     fn unit_ground_height(&mut self, unit: u64) -> f32 {
-        self.map_records(|w| super::rec::TileSource::Unit(unit).in_world(w).map_or(0.0, |t| t.height()))
+        panic!("unexpected ground height query for {unit}")
     }
+    #[cfg(test)]
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
-        self.map_records(|world| placement_tile(world, xy).map_or(0, |(_, tile)| tile.as_handle()))
+        panic!("unexpected tile query at {xy:?}")
     }
 
     /// Set the complex unit's transformation, updating tile membership.
