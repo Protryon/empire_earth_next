@@ -373,25 +373,27 @@ pub mod game {
     }
 
     pub(crate) fn part_left_out(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
+        owner.inspect(|world| part_left_out_in(world, class, unit))
+    }
+
+    pub(in crate::units) fn part_left_out_in(world: &crate::World, class: u64, unit: u64) -> bool {
         use crate::world::UnitView;
         const ACTION_CLOSED: u32 = 15001;
-        owner.inspect(|world| {
-            if class_kinds(world, class) & EE_CLASS_KIND_GATE == 0 {
-                return false;
+        if class_kinds(world, class) & EE_CLASS_KIND_GATE == 0 {
+            return false;
+        }
+        let mut piece = UnitView::from_world_handle(world, unit);
+        if piece.as_ref().and_then(|u| crate::combat::cg_context::side_part_in(world, u)) == Some(true) {
+            return false;
+        }
+        while let Some(part) = piece {
+            let previous = part.previous_part_handle();
+            if previous == 0 {
+                return part.command_type() != ACTION_CLOSED;
             }
-            let mut piece = UnitView::from_world_handle(world, unit);
-            if piece.as_ref().and_then(|u| crate::combat::cg_context::side_part_in(world, u)) == Some(true) {
-                return false;
-            }
-            while let Some(part) = piece {
-                let previous = part.previous_part_handle();
-                if previous == 0 {
-                    return part.command_type() != ACTION_CLOSED;
-                }
-                piece = UnitView::from_world_handle(world, previous);
-            }
-            true
-        })
+            piece = UnitView::from_world_handle(world, previous);
+        }
+        true
     }
 
     pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {

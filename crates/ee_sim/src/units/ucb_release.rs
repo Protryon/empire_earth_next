@@ -98,8 +98,11 @@ pub trait UcbRust {
     fn airport_quarter(&mut self, unit: u64) -> i32;
     fn navy_yard_facing(&mut self, unit: u64) -> i32;
     fn space_dock_yaw(&mut self, unit: u64) -> f32;
+    #[cfg(test)]
     fn quarter(&mut self, at: [i32; 2]) -> i32;
+    #[cfg(test)]
     fn runway(&mut self, unit: u64) -> ([i32; 2], i32);
+    #[cfg(test)]
     fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool);
     fn disabled(&mut self, unit: u64) -> bool;
     fn moving(&mut self, unit: u64) -> bool;
@@ -109,6 +112,7 @@ pub trait UcbRust {
     fn end_conversion(&mut self, class: u64, unit: u64);
 
     /// `ee_units_uu_block_ring(corners, x, y, width, height, tiles, append, 0)`
+    #[cfg(test)]
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
 }
 
@@ -657,6 +661,7 @@ pub fn space_create_unit<H: PlacementHost + ?Sized>(
 
 /// `BuildingGetSurroundingTiles(unit, tiles, corners, append)`: the tiles around a building; an airport's include
 /// its runway (four times its size toward its facing).
+#[cfg(test)]
 pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
     h: &mut H,
     class: u64,
@@ -665,7 +670,6 @@ pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
     corners: i64,
     append: bool,
 ) {
-    let (mut top, mut left, mut bottom, mut right) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
     if !append {
         tiles.clear();
     }
@@ -674,7 +678,15 @@ pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
         return;
     }
     let ([x, y], size) = h.runway(unit);
-    match h.quarter([x, y]) {
+    let ring = runway_ring([x, y], size, h.quarter([x, y]));
+    h.block_ring(corners as i32, ring, tiles, append);
+}
+
+/// The runway is four class tiles long. Retain the original floating
+/// point bounds and floor order for each orientation.
+fn runway_ring([x, y]: [i32; 2], size: i32, quarter: i32) -> [i32; 4] {
+    let (mut top, mut left, mut bottom, mut right) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    match quarter {
         0 => {
             left = x as f32;
             right = x.wrapping_add(size) as f32;
@@ -701,8 +713,7 @@ pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
         }
         _ => {}
     }
-    let ring = [floor(left), floor(bottom), floor(right - left), floor(bottom - top).wrapping_neg()];
-    h.block_ring(corners as i32, ring, tiles, append);
+    [floor(left), floor(bottom), floor(right - left), floor(bottom - top).wrapping_neg()]
 }
 
 /// `EEGetWallPiecePart(index, flag)`: the model part of a wall piece kind (0..8) and whether it is a corner (0, 2,
@@ -723,7 +734,6 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::goals;
-    use crate::units::uc_body::game::Game;
     use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, uu_cloak};
     fn tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [i32; 2] {
         rec::with_unit_in(owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
@@ -855,8 +865,10 @@ pub(crate) mod game {
             cu_body::game::clear_built(self.records.owner, unit);
         }
         fn airport_quarter(&mut self, unit: u64) -> i32 {
-            let at = tile(self.records.owner, unit);
-            self.quarter(at)
+            self.map_records(|world| {
+                let [x, y] = rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+                ucn_noted::facing_quarter_in(world, x, y)
+            })
         }
         fn navy_yard_facing(&mut self, unit: u64) -> i32 {
             let owner = self.records.owner;
@@ -867,30 +879,6 @@ pub(crate) mod game {
             let owner = self.records.owner;
             let [x, y] = tile(owner, unit);
             uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(owner), x.wrapping_add(1), y.wrapping_add(1))
-        }
-        fn quarter(&mut self, at: [i32; 2]) -> i32 {
-            ucn_noted::facing_quarter(self.records.owner, at[0], at[1])
-        }
-        fn runway(&mut self, unit: u64) -> ([i32; 2], i32) {
-            self.records.owner.inspect(|world| {
-                let mut first = rec::complex_handle_in(world, unit);
-                while let Some(previous) = world
-                    .units()
-                    .get_by_handle(first)
-                    .and_then(|u| u.complex.mPreviousPart)
-                    .and_then(|id| world.units().get(id))
-                {
-                    first = previous.as_handle();
-                }
-                let Some(u) = crate::world::UnitView::from_world_handle(world, first) else {
-                    return Default::default();
-                };
-                let (x, y) = u.tile_xy();
-                ([x as i32, y as i32], u.class_in(world).map_or(0, |k| k.tile_size() as i32))
-            })
-        }
-        fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool) {
-            uc_rest::base_surrounding(self, objects.0, objects.1, tiles, corners as i32, append);
         }
         fn disabled(&mut self, unit: u64) -> bool {
             rec::with_unit_in(self.records.owner, unit, |u| u.complex.mIsDisabled).unwrap_or(false)
@@ -916,31 +904,34 @@ pub(crate) mod game {
             cu_world::release_conversion_effect(&mut cu_body::game::Game::for_owner(self.records.owner), unit);
             ucp_people::game::hide_effects(self, class, unit);
         }
-
-        fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
-            crate::units::uu_ffi::block_ring(
-                self.records.owner,
-                corners,
-                ring[0],
-                ring[1],
-                ring[2],
-                ring[3],
-                tiles,
-                append,
-                false,
-            );
-        }
     }
 
-    /// Give the body the caller's tile buffer, preserving append order across nested calls.
     pub(crate) fn collect_surrounding(
-        owner: &dyn crate::world::game_hooks::GameWorld,
+        world: &crate::World,
         objects: (u64, u64),
-        corners: i64,
+        corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
     ) {
-        surrounding_tiles(&mut Game::for_owner(owner), objects.0, objects.1, tiles, corners, append);
+        let airport = world
+            .unit_classes()
+            .by_handle(objects.0)
+            .is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_AIRPORT);
+        if !airport {
+            return uc_rest::game::base_ring(world, objects, corners, append, tiles);
+        }
+        if !append {
+            tiles.clear();
+        }
+        let ([x, y], size) = uc_rest::linked_parts(world, objects.1)
+            .next()
+            .map(|head| {
+                let size = head.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mTileSize);
+                ([head.rts.mTileX, head.rts.mTileY], size)
+            })
+            .unwrap_or_default();
+        let ring = runway_ring([x, y], size, ucn_noted::facing_quarter_in(world, x, y));
+        crate::units::uu_ffi::block_ring_in(world, corners, ring, tiles, append, false);
     }
 
     /// `EEGetWallPiecePart(index, flag)`.

@@ -3,15 +3,94 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::impact::*;
 use crate::units::uc_create::*;
-use crate::units::ucs_shots::{on_target_tiles, ShotHost};
+#[cfg(test)]
+use crate::units::ucs_shots::on_target_tiles;
+use crate::units::ucs_shots::ShotHost;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::floor;
+
+/// Resolve the attack order again for each lazy impact query. A location
+/// request between these reads may have changed the current goal.
+struct ImpactTarget<'a> {
+    world: &'a crate::World,
+    unit: u64,
+    target: u64,
+}
+
+impl<'a> ImpactTarget<'a> {
+    fn read(world: &'a crate::World, unit: u64) -> Self {
+        let goal = super::rec::unit_in(world, unit).and_then(|u| u.complex.mGoalState);
+        let target = match goal.and_then(|id| world.goals().kind_state(id.to_raw())) {
+            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            _ => 0,
+        };
+        Self { world, unit, target }
+    }
+
+    fn summary(&self) -> EeCombatImpactTarget {
+        let origin = |handle| super::rec::unit_in(self.world, handle).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let class = super::rec::unit_and_class_in(self.world, self.target).and_then(|(_, class)| class);
+        let building = class
+            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize) || c.fields.mIsWall);
+        EeCombatImpactTarget {
+            building: i32::from(building),
+            tile: origin(self.target),
+            size: class.map_or(0, |c| c.fields.mTileSize),
+            unit_tile: origin(self.unit),
+        }
+    }
+
+    fn contains_projectile(&self) -> bool {
+        use super::rec::{self, MapSource};
+        let tile = |id| rec::tile_handle_in(self.world, rec::unit_in(self.world, id).and_then(|u| u.rts.mTile));
+        let projectile = tile(self.unit);
+        if rec::complex_handle_in(self.world, self.target) == 0 {
+            return projectile == tile(self.target);
+        }
+        let handle = MapSource::Published.select(self.world).map_or(0, |m| m.as_handle());
+        let map = MapSource::Active(handle).select(self.world);
+        super::uc_rest::linked_parts(self.world, self.target).any(|part| {
+            let size = part.unit.mUnitClass.and_then(|id| self.world.class(id)).map_or(0, |c| c.fields.mTileSize);
+            if size == 1 {
+                return projectile == rec::tile_handle_in(self.world, part.rts.mTile);
+            }
+            // Preserve the unsigned bounds, including empty wrapped ranges.
+            let x = part.rts.mTileX as u32;
+            let y = part.rts.mTileY as u32;
+            (x..x.wrapping_add(size as u32)).any(|i| {
+                (y..y.wrapping_add(size as u32)).any(|j| {
+                    let at = map.and_then(|m| m.tile(i64::from(i as i32), i64::from(j as i32)));
+                    projectile == at.map_or(0, |t| t.as_handle())
+                })
+            })
+        })
+    }
+}
 
 pub(crate) trait ImpactReads: ShotHost {
     fn ground_z(&mut self, p: [f32; 3]) -> f32;
     fn tile_height(&mut self, unit: u64) -> f32;
+    #[cfg(test)]
     fn attack_target(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn building(&mut self, unit: u64) -> bool;
+    #[cfg(not(test))]
+    fn impact_target(&mut self, unit: u64) -> EeCombatImpactTarget;
+    #[cfg(not(test))]
+    fn on_target(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
+    fn impact_target(&mut self, unit: u64) -> EeCombatImpactTarget {
+        let target = self.attack_target(unit);
+        let building = i32::from(self.building(target));
+        let super::ucs_shots::Footprint { origin: tile, size, .. } = self.footprint(target);
+        let unit_tile = self.footprint(unit).origin;
+        EeCombatImpactTarget { building, tile, size, unit_tile }
+    }
+    #[cfg(test)]
+    fn on_target(&mut self, unit: u64) -> bool {
+        let target = self.attack_target(unit);
+        on_target_tiles(self, unit, target)
+    }
     fn goal_location(&mut self, unit: u64) -> [f32; 3];
     fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool;
     fn can_move(&mut self, class: u64, unit: u64) -> bool;
@@ -35,20 +114,13 @@ impl<H: ImpactReads + ?Sized> ImpactHost for Lazy<'_, '_, H> {
         self.0.h.tile_height(self.0.unit)
     }
     fn target(&mut self) -> EeCombatImpactTarget {
-        let s = &mut *self.0;
-        let target = s.h.attack_target(s.unit);
-        let building = i32::from(s.h.building(target));
-        let super::ucs_shots::Footprint { origin: tile, size, .. } = s.h.footprint(target);
-        let unit_tile = s.h.footprint(s.unit).origin;
-        EeCombatImpactTarget { building, tile, size, unit_tile }
+        self.0.h.impact_target(self.0.unit)
     }
     fn goal_location(&mut self) -> [f32; 3] {
         self.0.h.goal_location(self.0.unit)
     }
     fn on_target_tiles(&mut self) -> bool {
-        let s = &mut *self.0;
-        let target = s.h.attack_target(s.unit);
-        on_target_tiles(s.h, s.unit, target)
+        self.0.h.on_target(self.0.unit)
     }
     fn same_tile(&mut self, x: f32, y: f32) -> bool {
         self.0.h.same_tile(self.0.unit, x, y)
@@ -245,23 +317,11 @@ mod game {
             crate::world::RecordRead::scope_for(self.records.owner, |t| Some(rec::unit_view(t, unit)?.tile()?.height()))
                 .unwrap_or_default()
         }
-        fn attack_target(&mut self, unit: u64) -> u64 {
-            crate::combat::goal_attack::attack_of_for(self.records.owner, self.current_goal(unit)).target
+        fn impact_target(&mut self, unit: u64) -> EeCombatImpactTarget {
+            self.map_records(|world| ImpactTarget::read(world, unit).summary())
         }
-        fn building(&mut self, unit: u64) -> bool {
-            (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(
-                self.records.owner,
-                |target| {
-                    target
-                        .unit()
-                        .and_then(|u| u.unit.mUnitClass)
-                        .and_then(|id| crate::units::rec::ClassRef::Slot(id).resolve(target.world))
-                        .is_some_and(|c| {
-                            crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize)
-                                || c.fields.mIsWall
-                        })
-                },
-            )
+        fn on_target(&mut self, unit: u64) -> bool {
+            self.map_records(|world| ImpactTarget::read(world, unit).contains_projectile())
         }
         fn goal_location(&mut self, unit: u64) -> [f32; 3] {
             let goal = self.current_goal(unit);

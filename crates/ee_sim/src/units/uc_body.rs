@@ -1057,8 +1057,9 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected edge read at {x},{y}")
     }
+    #[cfg(test)]
     fn unit_tile(&mut self, unit: u64) -> u64 {
-        self.map_records(|w| super::rec::TileSource::Unit(unit).in_world(w).map_or(0, |t| t.as_handle()))
+        panic!("unexpected unit_tile query for {unit}")
     }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
@@ -1150,14 +1151,13 @@ pub trait UcHost {
     fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
         self.new_location([x, y, 0.0])
     }
+    #[cfg(test)]
     fn next_part(&mut self, unit: u64) -> u64 {
-        self.action_owner()
-            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.next_part_handle()))
+        panic!("unexpected next_part query for {unit}")
     }
+    #[cfg(test)]
     fn previous_part(&mut self, unit: u64) -> u64 {
-        self.action_owner().inspect(|world| {
-            crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.previous_part_handle())
-        })
+        panic!("unexpected previous_part query for {unit}")
     }
     fn unit_command(&mut self, unit: u64) -> u32 {
         self.action_owner()

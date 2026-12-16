@@ -273,21 +273,20 @@ pub mod game {
     use crate::units::{cls_host, uc_body::game::Game, ucb_release, ucs_shots, ucx_transports, upd_entry};
 
     pub(crate) fn collect_surrounding(
-        owner: &dyn crate::world::game_hooks::GameWorld,
+        world: &crate::World,
         objects: (u64, u64),
-        corners: i64,
+        corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
     ) {
-        let k = crate::units::uck_dispatch::game::kinds_in(owner, objects.0);
-        let collect = if k & EE_CLASS_KIND_GATE != 0 {
-            crate::units::ucb_gate::game::collect_surrounding
+        let k = world.unit_classes().by_handle(objects.0).map_or(0, |c| class_kinds_of(c.fields.mCategory));
+        if k & EE_CLASS_KIND_GATE != 0 {
+            crate::units::ucb_gate::game::collect_surrounding(world, objects, corners, append, tiles);
         } else if k & EE_CLASS_KIND_BUILDING != 0 {
-            ucb_release::game::collect_surrounding
+            ucb_release::game::collect_surrounding(world, objects, corners, append, tiles);
         } else {
-            crate::units::uc_rest::game::collect_surrounding
-        };
-        collect(owner, objects, corners as i32 as i64, append, tiles)
+            crate::units::uc_rest::game::base_ring(world, objects, corners, append, tiles);
+        }
     }
     pub fn action_changed_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
         action_in_scope_in(owner, CaptureScope::default(), class, unit);
@@ -399,39 +398,35 @@ pub mod game {
 
     /// Resolve arrival from the same class, path and goal as the capture inputs.
     pub(crate) fn has_arrived(
-        owner: &dyn crate::world::game_hooks::GameWorld,
+        world: &crate::World,
         unit: u64,
         value: f32,
         note: &mut crate::units::ucbd_note::Note,
     ) -> bool {
-        crate::units::rec::with_unit_and_class_in(owner, unit, |world, u, c| {
-            let class = c.map_or(0, |c| c.as_handle());
-            let kinds = c.map_or(0, |c| class_kinds_of(c.fields.mCategory));
-            note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
-            let check = arrival_for(
-                kinds,
-                |animal| crate::units::cls_air::Approach::read(world, class, u).arrived(value, animal),
-                || {
-                    crate::units::cls_move::base_has_arrived(
-                        world,
-                        u,
-                        c.map_or(0.0, |c| c.fields.mInnerCollisionSphere),
-                        value,
-                    )
-                },
-            );
-            match check {
-                Arrival::Decided(result) => result,
-                Arrival::Transport => cls_host::naval_transport_arrived(world, unit, value),
-                Arrival::OffshoreBuilding | Arrival::Naval | Arrival::Submerged => {
-                    water_arrival(world, u, check, value)
-                }
-            }
-        })
-        .unwrap_or_else(|| {
+        let Some((u, c)) = crate::units::rec::unit_and_class_in(world, unit) else {
             note.i(-2).i(if unit == 0 { -2 } else { 0 }).f(value);
-            false
-        })
+            return false;
+        };
+        let class = c.map_or(0, |c| c.as_handle());
+        let kinds = c.map_or(0, |c| class_kinds_of(c.fields.mCategory));
+        note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
+        let check = arrival_for(
+            kinds,
+            |animal| crate::units::cls_air::Approach::read(world, class, u).arrived(value, animal),
+            || {
+                crate::units::cls_move::base_has_arrived(
+                    world,
+                    u,
+                    c.map_or(0.0, |c| c.fields.mInnerCollisionSphere),
+                    value,
+                )
+            },
+        );
+        match check {
+            Arrival::Decided(result) => result,
+            Arrival::Transport => cls_host::naval_transport_arrived(world, unit, value),
+            Arrival::OffshoreBuilding | Arrival::Naval | Arrival::Submerged => water_arrival(world, u, check, value),
+        }
     }
     pub(crate) fn has_room(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
         room_for(crate::units::uck_dispatch::game::kinds_in(owner, class), || {

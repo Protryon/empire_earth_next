@@ -82,3 +82,62 @@ fn impact_distinguishes_missing_publication_from_two_off_map_tiles() {
     assert!(!site.same_tile(-1, -1));
     assert!(ImpactSite::new(&world, 0, published).is_none());
 }
+
+#[test]
+fn attack_checks_the_whole_chain_even_when_the_goal_points_to_the_last_piece() {
+    use crate::ids::{ClassId, TilePos};
+    use crate::world::{GoalKind, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 3;
+    map.reserve_tiles(9);
+    map.reset_grid(9);
+    for x in 0..3 {
+        for y in 0..3 {
+            let (slot, _) = map.take_next_tile(0.0).unwrap();
+            map.set_grid_slot(x, y, Some(slot));
+        }
+    }
+    world.install_map(map);
+    for (index, size) in [(1, 2), (2, 1)] {
+        let mut c = UnitClass::new();
+        c.fields.mTileSize = size;
+        c.fields.mIsWall = true;
+        world.unit_classes_mut().insert(ClassId::new(index), c);
+    }
+    let mut front = Box::new(Unit::new(true));
+    front.unit.mUnitClass = Some(ClassId::new(1));
+    front.rts.mTileX = 0;
+    front.rts.mTileY = 0;
+    let (front, _) = world.units_mut().insert(front, true);
+    let mut tail = Box::new(Unit::new(true));
+    tail.unit.mUnitClass = Some(ClassId::new(2));
+    tail.complex.mPreviousPart = Some(front);
+    tail.rts.mTileX = 2;
+    tail.rts.mTileY = 2;
+    tail.rts.mTile = Some(TilePos::new(2, 2));
+    let (tail, target) = world.units_mut().insert(tail, true);
+    world.units_mut().get_mut(tail).unwrap().unit.mComplexUnit = Some(tail);
+    world.units_mut().get_mut(front).unwrap().complex.mNextPart = Some(tail);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
+    world.goals_mut().set_kind_state(
+        goal.to_raw(),
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() }),
+    );
+    let mut shot = Box::new(Unit::new(true));
+    shot.complex.mGoalState = Some(goal);
+    shot.rts.mTileX = 1;
+    shot.rts.mTileY = 1;
+    shot.rts.mTile = Some(TilePos::new(1, 1));
+    let (id, shot) = world.units_mut().insert(shot, true);
+    let query = ImpactTarget::read(&world, shot);
+    let info = query.summary();
+    assert_eq!((info.building, info.tile, info.size, info.unit_tile), (1, [2, 2], 1, [1, 1]));
+    assert!(query.contains_projectile());
+    world.units_mut().get_mut(id).unwrap().rts.mTile = Some(TilePos::new(2, 0));
+    assert!(!ImpactTarget::read(&world, shot).contains_projectile());
+    world.units_mut().get_mut(id).unwrap().rts.mTile = Some(TilePos::new(2, 2));
+    assert!(ImpactTarget::read(&world, shot).contains_projectile());
+    world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;
+    assert!(!ImpactTarget::read(&world, shot).contains_projectile());
+}

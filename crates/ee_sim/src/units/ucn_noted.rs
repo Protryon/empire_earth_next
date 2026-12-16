@@ -187,22 +187,34 @@ pub fn ee_units_ucn_surrounding_tiles(
     corners: i32,
     append: bool,
 ) {
-    let mut n = begin(owner, CaptureTag::GetSurroundingTiles, |n, w| {
-        n.c(w, class).u(w, unit);
-    });
-    n.i(i64::from(corners)).i(i64::from(append)).ts(tiles);
-    k::game::collect_surrounding(owner, (class, unit), i64::from(corners), append, tiles);
+    owner.inspect(|world| surrounding_tiles_in(world, (class, unit), tiles, corners, append));
+}
+
+pub(super) fn surrounding_tiles_in(
+    world: &crate::World,
+    (class, unit): (u64, u64),
+    tiles: &mut Vec<[i32; 2]>,
+    corners: i32,
+    append: bool,
+) {
+    let mut n = note(world, CaptureTag::GetSurroundingTiles);
+    if n.is_on() {
+        n.c(world, class).u(world, unit).i(i64::from(corners)).i(i64::from(append)).ts(tiles);
+    }
+    k::game::collect_surrounding(world, (class, unit), corners, append, tiles);
     n.ts(tiles);
     n.commit();
 }
 
 /// `HasArrived` (note 7).
 pub fn ee_units_ucn_has_arrived(owner: &dyn GameWorld, unit: u64, value: f32) -> bool {
-    let mut n = owner.inspect(|world| note(world, CaptureTag::HasArrived));
-    let r = k::game::has_arrived(owner, unit, value, &mut n);
-    n.i(i64::from(r));
-    n.commit();
-    r
+    owner.inspect(|world| {
+        let mut n = note(world, CaptureTag::HasArrived);
+        let arrived = k::game::has_arrived(world, unit, value, &mut n);
+        n.i(i64::from(arrived));
+        n.commit();
+        arrived
+    })
 }
 
 /// `HasRoom` (note 10).
