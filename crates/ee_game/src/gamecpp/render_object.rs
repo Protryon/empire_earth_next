@@ -9,7 +9,7 @@
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
 use std::collections::BTreeSet;
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 
@@ -19,10 +19,7 @@ use ee_base::math::um;
 use ee_render::gfx::capture;
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::fill::{
-    fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillMorale, EeGfxFillObject, EeGfxFillPoint,
-    EeGfxFillUnit, FillHost,
-};
+use ee_render::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, FillHost};
 use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
@@ -64,12 +61,6 @@ fn scaffolding_model(owner: &crate::sim_world::WorldCell, class: P, player: usiz
     super::records::stats_links(upgrade).mModel.raw()
 }
 
-/// A render unit of the pool by its head (the fill's `out`).
-fn list_unit<'a>(out: *mut EeGfxFillUnit) -> &'a mut EeGfxListUnit {
-    // SAFETY: `out` points to the `head` field of a pooled `EeGfxListUnit`.
-    super::records::at_head_mut((out as usize).wrapping_sub(core::mem::offset_of!(EeGfxListUnit, head)), 0)
-}
-
 /// A render unit of the pool by its address (`unit_at`).
 fn list_unit_at<'a>(out: P) -> &'a mut EeGfxListUnit {
     // SAFETY: `out` is a live pooled `EeGfxListUnit`.
@@ -102,8 +93,6 @@ const RO_OBJECT_POOL: u32 = 0x600;
 /// FillRenderLists' yaw offset (pi / 4) and the music check's period (ms).
 const RO_YAW_OFFSET: f32 = 0.78539819;
 const RO_MUSIC_PERIOD: u32 = 0xfa;
-/// DrawGroundCircle's points (the 50 and the first again).
-const RO_RING_POINTS: usize = 0x33;
 
 /// the space-cliff and cliff-edge textures (`sCliffTextures`, 0x4be37c)
 const RO_CLIFF_TEXTURES: [&CStr; 13] = [
@@ -315,21 +304,6 @@ enum RoCmd<'a> {
     ),
     EffectQueuesClear(bool),
     EffectQueuesFill(&'a ee_sim::world::game_hooks::SharedWorld, &'a [[i32; 3]]),
-    CaptureGroundCircle(
-        &'a ee_render::gfx::ffi_effect::EeGfxParticleGround,
-        f32,
-        f32,
-        f32,
-        *mut Ge3DPoint,
-        &'a mut f32,
-    ),
-    FillUnitFields(
-        &'a ee_sim::World,
-        ee_sim::world::UnitView<'a>,
-        *mut ee_render::gfx::fill::EeGfxFillUnit,
-        &'a ee_render::gfx::fill::EeGfxFillFrame,
-        &'a mut ee_render::gfx::fill::EeGfxFillUnitResult,
-    ),
 }
 
 fn exec_ro(cmd: RoCmd<'_>) -> usize {
@@ -350,14 +324,6 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
                         rows,
                     )
                 });
-                0
-            }
-            RoCmd::CaptureGroundCircle(ground, x, y, r, pts, out_w) => {
-                *out_w = ee_render::gfx::ffi_scene::ee_gfx_capture_ground_circle(ground, x, y, r, pts);
-                0
-            }
-            RoCmd::FillUnitFields(world, view, head, frame, out) => {
-                *out = fill_unit_fields(world, view, head, frame, &mut GameFill(world));
                 0
             }
         }
@@ -855,8 +821,7 @@ impl FillHost for GameFill<'_> {
         let g = p.objects.mSelectedGroup.raw() as u64;
         self.0.groups().get_raw(g).is_some_and(|gr| gr.units.contains(&complex))
     }
-    fn parts(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
-        let ru = list_unit(out);
+    fn parts(&mut self, ru: &mut EeGfxListUnit, unit: u64) {
         let cx = &self.complex_rec(unit).complex;
         let object = Gobj(ru.head.source as usize);
         object.with_parts(&self.0.shared.graphics, |parts| {
@@ -882,42 +847,29 @@ impl FillHost for GameFill<'_> {
             ru.wheel_models[i] = w.model;
         }
     }
-    fn bars_resize(&mut self, out: *mut EeGfxFillUnit, count: usize) {
-        list_unit(out).health_bars.resize(count, 0.0);
-    }
-    fn bars_set(&mut self, out: *mut EeGfxFillUnit, index: usize, value: f32) {
-        list_unit(out).health_bars[index] = value;
-    }
-    fn bars_clear(&mut self, out: *mut EeGfxFillUnit) {
-        list_unit(out).health_bars.clear();
-    }
-    fn name_clear(&mut self, out: *mut EeGfxFillUnit) {
-        list_unit(out).set_name(&[]);
-    }
-    fn name_from_stats(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
+    fn stats_name(&mut self, unit: u64) -> Vec<u8> {
         let stats = ee_sim::ids::StatsHandle::opt_u64(self.unit_rec(unit).unit.mStats);
         // the held World's upgrade (no second World access from inside the fill)
-        let name = self.0.upgrade(stats).map_or(&[][..], |u| u.name().bytes());
-        list_unit(out).set_name(name);
+        self.0.upgrade(stats).map_or_else(Vec::new, |u| u.name().bytes().to_vec())
     }
-    fn select(&mut self, out: *mut EeGfxFillUnit) {
-        super::ro_lists::select_unit(std::ptr::from_mut(list_unit(out)) as usize);
+    fn select(&mut self, out: &EeGfxListUnit) {
+        super::ro_lists::select_unit(std::ptr::from_ref(out) as usize);
     }
-    fn point_at(&mut self, out: *mut EeGfxFillUnit) {
-        super::ro_lists::set_selected_unit(std::ptr::from_mut(list_unit(out)) as usize);
+    fn point_at(&mut self, out: &EeGfxListUnit) {
+        super::ro_lists::set_selected_unit(std::ptr::from_ref(out) as usize);
     }
-    fn label(&mut self, out: *mut EeGfxFillUnit, player: u64) {
+    fn label(&mut self, out: &EeGfxListUnit, player: u64) {
         let Some(p) = self.player_rec(player) else { return };
         let bytes = if !p.is_human() && !p.civilization.mUnchanged {
             p.civilization.mName.bytes_vec()
         } else {
             p.names.mName.bytes_vec()
         };
-        super::ro_lists::set_label(std::ptr::from_mut(list_unit(out)) as usize, &bytes);
+        super::ro_lists::set_label(std::ptr::from_ref(out) as usize, &bytes);
     }
     #[cfg_attr(test, allow(unused_mut, unused_variables))]
-    fn morale(&mut self, unit: u64) -> EeGfxFillMorale {
-        let mut morale = EeGfxFillMorale::default();
+    fn morale(&mut self, unit: u64) -> Option<u32> {
+        let mut morale = None;
         let list = &self.complex_rec(unit).complex.mAffectingAreaEffects;
         // the area effects' readers are game-only modules (screens civ_direct, area_effect_ffi)
         #[cfg(not(test))]
@@ -927,9 +879,7 @@ impl FillHost for GameFill<'_> {
             let template = crate::screens::civ_direct::ae_template(records, effect);
             let kind = crate::screens::area_effect_obj::tfields(records, template).mKind;
             if RO_AE_MORALE.contains(&(kind as i64)) {
-                morale.found = true;
-                morale.strength =
-                    crate::screens::area_effect_ffi::ee_screens_ae_strength(records, effect) as i32 as u32;
+                morale = Some(crate::screens::area_effect_ffi::ee_screens_ae_strength(records, effect) as i32 as u32);
                 break;
             }
         }
@@ -943,22 +893,16 @@ impl FillHost for GameFill<'_> {
         let upgrade = p.objects.upgrades.get(usize::from(scaffolding.raw())).copied().unwrap_or(0) as P;
         super::records::stats_links(upgrade).mModel.raw() as u64
     }
-    fn unit(&mut self, world: &ee_sim::World, id: i32) -> u64 {
+    fn unit(&mut self, world: &ee_sim::World, id: i32) -> Option<u64> {
         u32::try_from(id)
             .ok()
             .and_then(|raw| world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(raw)))
             .and_then(|uid| world.units().handle_of(uid))
-            .unwrap_or(0)
+            .filter(|&handle| handle != 0)
     }
-    fn waypoint(&mut self, world: &ee_sim::World, carrier: u64, x: i32, y: i32) -> EeGfxFillPoint {
-        let mut point = EeGfxFillPoint::default();
-        if let Some(uid) = world.units().id_of_handle(carrier) {
-            if let Some(waypoint) = ee_sim::units::waypoints::waypoint_at_tile_in(world, uid, x, y) {
-                point.found = true;
-                point.point = waypoint.location;
-            }
-        }
-        point
+    fn waypoint(&mut self, world: &ee_sim::World, carrier: u64, x: i32, y: i32) -> Option<[f32; 3]> {
+        let uid = world.units().id_of_handle(carrier)?;
+        ee_sim::units::waypoints::waypoint_at_tile_in(world, uid, x, y).map(|waypoint| waypoint.location)
     }
 }
 
@@ -970,7 +914,7 @@ fn ground_z(point: [f32; 3]) -> f32 {
 
 /// The fill's frame (EEFillFrame): the frame state and the render globals.
 fn fill_frame(camera: &ee_sim::world::camera_targets::CameraTargets, info: &FrameInfo) -> EeGfxFillFrame {
-    let (picked, picked_count) = with_pools(|p| (p.picked.as_ptr(), p.picked.len()));
+    let picked = with_pools(|p| p.picked.clone());
     let sea_level = with_env(|e| e.env.sea_level);
     EeGfxFillFrame {
         yaw: info.yaw,
@@ -978,8 +922,7 @@ fn fill_frame(camera: &ee_sim::world::camera_targets::CameraTargets, info: &Fram
         sway_clock: SWAY_CLOCK.load(Relaxed),
         player: crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64,
         map: crate::gamecpp::records::world_rts(world()).mMap as u64,
-        picked: if picked_count == 0 { std::ptr::null() } else { picked },
-        picked_count,
+        picked,
         world_player: crate::gamecpp::records::g_player(0) as u64,
         pointed: info.picked_unit as u64,
         music_follows_battle: music_follows_battle(),
@@ -1063,9 +1006,7 @@ fn fill_live(
         list_u.inner_collision_sphere = cls.inner_collision_sphere();
         list_u.class_scale = cls.unit_class().fields.mScale;
         list_u.air = cls.domains() & 1 != 0;
-        let head = core::ptr::from_mut(&mut list_u.head);
-        let mut r = ee_render::gfx::fill::EeGfxFillUnitResult::default();
-        exec_ro(RoCmd::FillUnitFields(sim_world, view, head, &frame, &mut r));
+        let r = fill_unit_fields(sim_world, view, list_u, &frame, &mut GameFill(sim_world));
         // A normal complex unit is its own physical model. Keep the
         // original draw target for circles even if a callback changed links.
         let circle_draw = r.circle.then(|| {
@@ -1499,7 +1440,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(
     let free_camera = camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let pick = |rectangle: &ee_base::math::types::GeRectangle, player: P| {
-        let ids = super::picker::pick_ids(rectangle, player == 0, player as *mut c_void, 0);
+        let ids = super::picker::pick_ids(rectangle, player == 0, (player != 0).then_some(player as u64), 0);
         with_pools(|p| p.picked = ids);
     };
     if !free_camera {
@@ -1633,11 +1574,8 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: i32) {
     }
     let texture = super::ro_views::area_effect_texture();
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
-    let mut points = [Ge3DPoint::default(); RO_RING_POINTS];
     let ground = ee_render::gfx::effect_obj::ee_gfx_particle_ground();
-    // SAFETY: the ground's answers and room for the ring's points
-    let mut width = 0.0f32;
-    exec_ro(RoCmd::CaptureGroundCircle(&ground, location.x(), location.y(), radius, points.as_mut_ptr(), &mut width));
+    let (points, width) = ee_render::gfx::ffi_scene::ground_circle(&ground, location.x(), location.y(), radius);
     with_pools(|p| {
         p.lines.push(EeGfxListLine {
             points: points.iter().map(|p| [p.x, p.y, p.z, width]).collect(),
@@ -1804,13 +1742,11 @@ mod tests {
     }
 
     #[test]
-    fn a_pooled_render_unit_and_its_head_lead_back_to_each_other() {
-        // the fills take the pool's render unit (`unit_at`), write its head and file the unit itself in the maps
-        // (units_lists.rs indexes them by the unit's stride); list_unit goes back from the head
+    fn pooled_render_units_are_a_strided_array() {
+        // the fills file the pool's render unit (`unit_at`) itself in the maps (units_lists.rs indexes them by the
+        // unit's stride)
         let (first, unit) = (unit_at(0), unit_at(3));
         assert_eq!(unit as usize - first as usize, 3 * size_of::<EeGfxListUnit>());
-        let head = unit.wrapping_byte_add(offset_of!(EeGfxListUnit, head)).cast::<EeGfxFillUnit>();
-        assert!(core::ptr::eq(list_unit(head), unit));
     }
 
     #[test]

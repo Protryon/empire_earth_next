@@ -47825,3 +47825,31 @@ bytes (`write_bytes(s.encode())`) or pass `newline='\n'` when editing sources fr
 
 Build a baseline exe in its own worktree (`git worktree add --detach ../<lane>-base <rev>`). A baseline started
 in the lane's worktree picks up the lane's edits as cargo reaches each crate.
+
+## R4 gfx lane: the pointer thread retired, the gfx hosts made safe (r4-gfx, 2026-12-16)
+
+The pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`) drew the pointer onto
+the GX primary surface with save-under blits. Since R4 the wgpu renderer's pointer pass (`renderer/pointer.rs`,
+`rts/frame.rs` `draw_pointer`) draws the pointer sprite every frame, and winit asks for a redraw every 4 ms, so the
+thread only kept a second copy alive: in windowed mode `primary_blt` composed a window image and asked for extra
+presents. Deleting it took the posts and waits around screen changes, rasterizer changes and focus with it
+(`ui_calls.rs`, `ui_game.rs`, `ui_thread.rs`). The golden replays of those screens filter the retired events and
+ops instead of being re-recorded, so every other line stays compared. One visible change remains: during a short
+graphics pause (quick load, cancelling a game, a screen change) no frame is drawn, so the pointer does not move
+until the next frame, where the thread used to keep moving it.
+
+Hosts as fn-pointer tables over an always-null `context` (`EeGfxFillHost`, `EeGfxOpacityHost`,
+`EeGfxVolcanoTerrain`, the terrain, shadow and units scenes) were left over from the C++ seam. With the C++ gone
+each became a trait implemented by a zero-sized type in ee_game or a `&dyn Fn` field; the tests log through a
+`RefCell` instead of casting the context back to a `Vec`. The fill writes the pooled `EeGfxListUnit` through
+`&mut` (name, bars) instead of asking the host to do it by pointer, so `fill_unit_fields` is safe.
+
+The render lists' view handed ee_gfx raw pointers into the pools after releasing their mutex. It is now
+`ro_lists::with_view(|frame| ...)`: the frame borrows the used entries as slices while both locks are held, the
+map and selection entries stay plain addresses (`usize`, 0 for none) and `unit_at`/`shadow_at` find their entry. The
+closure must not fill the lists (std's mutex is not reentrant); the units' draw and RFIL's record only read them.
+
+Two process notes. A scratch script in the shared scratchpad was overwritten by another lane's file of the same
+name: keep a lane's scripts in its own subfolder. Python's `write_text` on Windows writes CR LF; write bytes (or
+check `git diff --cached --shortstat` against `--ignore-cr-at-eol`) before committing. CLAUDE.md's
+`python -I build.py` is stale on this branch: the builds are `tools/build_game.py` and `--test-profile`.

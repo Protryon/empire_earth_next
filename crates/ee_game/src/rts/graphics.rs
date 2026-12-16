@@ -734,14 +734,12 @@ pub fn construct_direct(
     priority: i32,
 ) {
     construct(&mut Ffi, &mut Plat, (owner, shared), graphics, rasterizer, screen, mouse, priority);
-    crate::gamecpp::render_to::register_viewport(true);
 }
 
 /// `EEGraphics::~EEGraphics`: the game's teardown, then RTSGraphics'.
 #[cfg(not(test))]
 pub fn destruct_direct(graphics: usize) {
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).take_if(|s| s.address == graphics);
-    crate::gamecpp::render_to::register_viewport(false);
     crate::gamecpp::render_object::ee_gamecpp_ro_release_scene();
     destruct(&mut Ffi, graphics, |thread| {
         ee_base::ts::SCHEDULER.destroy_thread(&ee_base::ts::PlatHost, thread.cast());
