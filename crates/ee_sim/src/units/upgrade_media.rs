@@ -951,6 +951,8 @@ mod tests {
         assert_eq!(world.upgrade(key).unwrap().links.media_slot(MediaSlot::Model), 55);
         let release = UpgradeRequest(Order::Release(MediaSession::new(&world, 0, cursor.upgrade)));
         let mut job = release.prepare(&world).0.unwrap();
+        assert!(matches!(job.advance(&mut world).0, Work::Member { kind: Media::Model, object: 55, load: false }));
+        assert!(world.is_live_upgrade(key));
         assert!(matches!(job.advance(&mut world).0, Work::Removed(Some(_))));
         assert!(UpgradeRequest(Order::Destroy(cursor.upgrade)).prepare(&world).0.is_none());
     }
