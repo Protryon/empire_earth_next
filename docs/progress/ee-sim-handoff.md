@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 93, 2026-12-16. Code checkpoint `cdaf25f4a5`. Fetch `origin/rust`
+Round 94, 2026-12-16. Code checkpoint `8802618f22`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -95,6 +95,7 @@ removed from the count before measuring round 65.
 | 91 (`bb79562f70`) | 0 | 0 | 0 | 0 | 0 |
 | 92 (`18236a75c6`) | 0 | 0 | 0 | 0 | 0 |
 | 93 (`cdaf25f4a5`) | 0 | 0 | 0 | 0 | 0 |
+| 94 (`8802618f22`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -490,6 +491,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 91 | 553 | 317 | 870 | 1,535 |
 | 92 | 510 | 305 | 815 | 1,528 |
 | 93 | 478 | 296 | 774 | 1,528 |
+| 94 | 446 | 287 | 733 | 1,513 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -689,6 +691,15 @@ eligibility together. The pathfinder now scans a borrowed region grid.
 This removes additional regional calls outside the primary count.
 The separate queue behavior candidate remains outside this checkpoint.
 
+## Round 94
+
+The final birth transfer captures the swap list and roster bound
+together. Notification and destruction still look up live generations
+after each callback. Town saves register areas in one phase. Health
+upgrades resume at the next linked unit after each panel refresh.
+Computer-player saves retain their engine marker and the legacy reader.
+Scenario capture records now carry resolved area geometry and class IDs.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -749,6 +760,13 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 94 evidence.** The release build passed. Linux simulation
+and Windows x64 cross-target workspace Clippy passed. The focused run
+passed 4,010 tests with one ignored, including the corrected gate target
+fixture. Safety and globals checks passed. The editor matched all 9,358
+lines. Units, scenario, effects, groups and oracle on seed 2 matched
+221 golden digests and 106 additional round 80 digests.
 
 **Round 93 evidence.** The combined Linux Rust gate passed with 8,852
 tests and seven ignored. All 25 standalone, replay and contagion cases
