@@ -16,12 +16,14 @@ use crate::unit_ids::EEUnitMovementFlag::{kMovementAir, kMovementSea};
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
 /// Shared read access to the simulation [`crate::World`] at a `scenario` boundary.
+#[cfg(test)]
 #[track_caller]
 pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
     crate::world::game_hooks::with_world(f)
 }
 
 /// Exclusive write access to the simulation [`crate::World`] at a `scenario` boundary.
+#[cfg(test)]
 #[track_caller]
 pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     crate::world::game_hooks::with_world_mut(f)

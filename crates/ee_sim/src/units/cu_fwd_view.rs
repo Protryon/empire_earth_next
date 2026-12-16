@@ -31,10 +31,6 @@ pub fn unit_reference_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
     UnitStep::for_owner(owner, unit, |mut step| step.retain())
 }
 
-pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
-    unit_reference_in(&crate::astar::world_view::RegisteredWorld, unit)
-}
-
 /// Decrement the arena holder count. The final release dispatches to the unit's class.
 pub fn release_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     let _ = release_and_read_in(owner, unit, |_, _| ());
@@ -65,9 +61,6 @@ pub(crate) fn release_and_read_in<R>(
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
-pub fn unit_dereference(unit: u64) {
-    release_unit_ref_in(&crate::astar::world_view::RegisteredWorld, unit);
-}
 
 pub(crate) fn is_complex_in(w: &crate::World, unit: u64) -> bool {
     rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)

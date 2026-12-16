@@ -907,7 +907,7 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_sim::units::goal_calls::calamity_in(owner, b(a[4]), p as u64, a[0] as u64, [l(a[1]), l(a[2])], l(a[3]))
+            ee_sim::units::goal_calls::calamity_in(owner, b(a[4]), (p as u64, a[0] as u64), [l(a[1]), l(a[2])], l(a[3]))
                 as i64
         }
     }

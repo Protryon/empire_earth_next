@@ -338,10 +338,11 @@ impl CView<'_> {
     }
 }
 
-/// Fallback [`GameWorld`](crate::world::game_hooks::GameWorld) at the `astar` boundary
-/// for legacy entry points that have not yet received an explicit simulation owner.
+/// Adapter for legacy unit-test fixtures sharing this thread’s arena.
+#[cfg(test)]
 pub(crate) struct RegisteredWorld;
 
+#[cfg(test)]
 impl crate::world::game_hooks::GameWorld for RegisteredWorld {
     fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
         read_world(f);
@@ -353,12 +354,14 @@ impl crate::world::game_hooks::GameWorld for RegisteredWorld {
 }
 
 /// Shared read access to the simulation [`crate::World`] at an `astar` boundary.
+#[cfg(test)]
 #[track_caller]
 pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
     crate::scenario::world_views::read_world(f)
 }
 
 /// Exclusive write access to the simulation [`crate::World`] at an `astar` boundary.
+#[cfg(test)]
 #[track_caller]
 pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     crate::scenario::world_views::write_world(f)

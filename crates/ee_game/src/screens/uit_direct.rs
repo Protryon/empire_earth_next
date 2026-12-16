@@ -287,8 +287,8 @@ pub(crate) fn mg_player_jit_on(player: usize) -> bool {
 }
 
 pub(crate) fn select_default_scenario(name: super::game_cpp::EeScreensShimText) {
-    // The game's world hook publishes the address of the static WorldM object.
-    let published = ee_sim::world::game_hooks::is_installed();
+    // The session publishes the address of the static WorldM object.
+    let published = crate::sim_world::installed_cell().is_some();
     crate::gamecpp::global_objects::with_world_options(|options| {
         options.select_default_scenario(published, name.bytes())
     });

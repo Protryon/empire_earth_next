@@ -1,5 +1,7 @@
 //! Integration tests exercise ee_sim as a dependency, outside its unit-test cfg.
-use ee_sim::world::game_hooks::{self, WorldAccess};
+#[cfg(feature = "test-world")]
+use ee_sim::world::game_hooks;
+use ee_sim::world::game_hooks::WorldAccess;
 use ee_sim::World;
 
 #[test]
@@ -12,7 +14,6 @@ fn standalone_owners_keep_separate_state_on_the_same_thread() {
     });
     assert_eq!(first.inspect(World::tick_count), 1);
     assert_eq!(second.inspect(World::tick_count), 0);
-    assert!(!game_hooks::is_installed());
 }
 
 #[test]
@@ -29,20 +30,18 @@ fn reentrant_access_still_fails_and_releases_the_borrow() {
 #[cfg(not(feature = "test-world"))]
 #[test]
 fn optional_probes_do_not_create_an_implicit_world() {
-    assert_eq!(game_hooks::try_with_world(|_| unreachable!()), None::<()>);
     let read = ee_sim::world::WorldRead::unpublished();
     assert!(ee_sim::world::UnitView::of(&read, 1).is_none());
     assert!(ee_sim::world::UnitView::of(&read, ee_sim::ids::SavedUnitId::new(7)).is_none());
     assert!(ee_sim::world::GroupView::of(&read, 1).is_none());
     assert!(read.view().is_none());
-    assert!(!game_hooks::is_installed());
 }
 
 #[cfg(feature = "test-world")]
 #[test]
 fn dependent_test_fixture_is_shared_only_on_its_thread() {
     game_hooks::with_world_mut(World::note_tick);
-    assert_eq!(game_hooks::try_with_world(World::tick_count), Some(1));
+    assert_eq!(game_hooks::with_world(World::tick_count), 1);
     let other = std::thread::spawn(|| game_hooks::with_world(World::tick_count));
     assert_eq!(other.join().unwrap(), 0);
     assert_eq!(game_hooks::with_world(World::tick_count), 1);
@@ -50,11 +49,10 @@ fn dependent_test_fixture_is_shared_only_on_its_thread() {
 
 #[cfg(feature = "test-world")]
 #[test]
-fn optional_probe_propagates_nested_access_errors() {
-    let result =
-        std::panic::catch_unwind(|| game_hooks::with_world_mut(|_| game_hooks::try_with_world(World::tick_count)));
+fn fixture_propagates_nested_access_errors() {
+    let result = std::panic::catch_unwind(|| game_hooks::with_world_mut(|_| game_hooks::with_world(World::tick_count)));
     assert!(result.is_err());
-    assert_eq!(game_hooks::try_with_world(World::tick_count), Some(0));
+    assert_eq!(game_hooks::with_world(World::tick_count), 0);
 }
 
 #[test]
@@ -113,7 +111,6 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
         step(&other, elapsed * 2);
     }
     assert_eq!(other.shared().clock.saved().mGameTime, 1250);
-    assert!(!game_hooks::is_installed());
 }
 
 #[test]
@@ -143,7 +140,6 @@ fn map_attempts_resolve_includes_from_their_own_inputs() {
         });
         assert_eq!(map.sc.num_moons, moons);
     }
-    assert!(!game_hooks::is_installed());
 }
 
 #[test]
@@ -181,7 +177,6 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
         let _ = set_clearing_in(w, true);
         let _ = set_clearing_in(w, false);
     });
-    assert!(!game_hooks::is_installed());
 }
 
 #[test]
@@ -356,5 +351,4 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let dm_b = dm_body::game::Game::for_owner(&second);
     assert_eq!(dm_a.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
     assert_eq!(dm_b.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
-    assert!(!game_hooks::is_installed());
 }

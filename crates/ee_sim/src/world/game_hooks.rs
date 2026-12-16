@@ -1,12 +1,12 @@
-//! The game's Rust bodies ee_sim calls (ee_sim cannot depend on ee_game): ee_game registers them at start
-//! (`ee_rust_init`). Standalone simulations own a [`WorldAccess`] and pass its borrowed world
-//! to the explicit APIs. Optional queries can use [`try_with_world`] before registration.
+//! Session access for the simulation and its host. Every production caller
+//! supplies an owner or borrows the arena directly. The thread-local arena
+//! is compiled only for isolated tests and dependent test fixtures.
 
 use crate::app::capture::Recording;
 use crate::tech::area_records::AreaRecords;
 use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// Independently synchronized records shared with the presentation thread.
 /// Each World has its own allocation. Ordered teardown can access these
@@ -184,20 +184,6 @@ pub enum LoadPhase {
 mod load_queue;
 pub use load_queue::LoadQueue;
 
-/// The bodies ee_game registers.
-pub struct GameHooks {
-    /// The owner of this session's simulation and independent resources.
-    pub world: &'static dyn GameWorld,
-}
-
-// This registration still exposes the active game and is tracked as a
-// global service until its callers take the session explicitly.
-static HOOKS: OnceLock<GameHooks> = OnceLock::new();
-
-fn hooks() -> Option<&'static GameHooks> {
-    HOOKS.get()
-}
-
 /// Only the test fixture has an implicit resource owner. Live clients pass
 /// their own session or borrow the specific resource from their World.
 #[cfg(any(test, feature = "test-world"))]
@@ -277,68 +263,34 @@ impl WorldAccess {
     }
 }
 
-/// Probe the game world. Before registration, return `None` without constructing
-/// a world or invoking the callback. Unit tests supply their own fixture.
-#[track_caller]
-pub fn try_with_world<R>(f: impl FnOnce(&crate::World) -> R) -> Option<R> {
-    read(Location::caller(), f)
-}
+#[cfg(any(test, feature = "test-world"))]
+mod fixture {
+    use super::*;
 
-/// Runs `f` with shared read access to the registered game world.
-/// Standalone simulations use [`WorldAccess::inspect`].
-#[track_caller]
-pub fn with_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    read(Location::caller(), f).expect("game world unavailable, use WorldAccess::inspect for standalone simulations")
-}
-
-/// Runs `f` with exclusive mutable access to the registered game world.
-/// Standalone simulations use [`WorldAccess::update`].
-#[track_caller]
-pub fn with_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    write(Location::caller(), f)
-}
-
-/// [`with_world`] for `caller` (ee_game unit tests share the same fixture).
-pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
-    read(caller, f).expect("game world unavailable, use WorldAccess::inspect for standalone simulations")
-}
-
-/// [`with_world_mut`] for `caller`.
-pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
-    write(caller, f)
-}
-
-/// The read access of [`with_world`] and [`with_world_at`]: the registered game world or a test fixture.
-fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> Option<R> {
-    if let Some(h) = hooks() {
-        return Some(h.world.inspect_at(caller, f));
+    #[track_caller]
+    pub fn with_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+        with_world_at(Location::caller(), f)
     }
-    #[cfg(any(test, feature = "test-world"))]
-    {
-        Some(TEST_WORLD.with(|cell| cell.read(caller, f)))
-    }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        None
-    }
-}
 
-/// The write access of [`with_world_mut`] and [`with_world_mut_at`].
-fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
-    if let Some(h) = hooks() {
-        return h.world.update_at(caller, f);
+    #[track_caller]
+    pub fn with_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
+        with_world_mut_at(Location::caller(), f)
     }
-    #[cfg(any(test, feature = "test-world"))]
-    {
+
+    pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
+        TEST_WORLD.with(|cell| cell.read(caller, f))
+    }
+
+    pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
         TEST_WORLD.with(|cell| cell.write(caller, f))
     }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        panic!("game world unavailable, use WorldAccess::update for standalone simulations")
-    }
 }
 
+#[cfg(any(test, feature = "test-world"))]
+pub use fixture::{with_world, with_world_at, with_world_mut, with_world_mut_at};
+
 /// The session resources needed by the two phases of game startup.
+#[derive(Clone)]
 pub struct GameSession {
     pub ai: Arc<crate::ai::Session>,
     pub shared: Arc<SharedWorld>,
@@ -351,28 +303,13 @@ impl Default for GameSession {
     }
 }
 
-/// Registers the game's bodies once. Hand the world-owned AI session to the
-/// startup code while the world is available. The caller must not hold a
-/// world borrow during database compilation or network initialization.
-pub fn register(hooks: GameHooks, records: super::view::PublishedWorld) -> GameSession {
-    let mut session = None;
-    let registered = HOOKS.get_or_init(|| {
-        hooks.world.write(Location::caller(), &mut |world| {
-            world.published_rts = Some(records.clone());
-            session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
-        });
-        assert!(session.is_some(), "world_write hook must invoke callback once");
-        hooks
-    });
-    if session.is_none() {
-        registered.world.read(Location::caller(), &mut |world| {
-            session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
-        });
+impl GameSession {
+    /// Publish this session's stable RTS records before host initialization.
+    /// Release the arena before database compilation or network callbacks.
+    pub fn publish(owner: &dyn GameWorld, records: super::view::PublishedWorld) -> Self {
+        owner.update(|world| {
+            world.published_rts = Some(records);
+            Self { ai: world.ai_session.clone(), shared: world.shared.clone() }
+        })
     }
-    session.expect("world_read hook must invoke callback once")
-}
-
-/// Whether the game hooks have been registered (`false` in standalone unit tests).
-pub fn is_installed() -> bool {
-    hooks().is_some()
 }

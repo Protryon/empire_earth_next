@@ -143,6 +143,7 @@ impl RwGate {
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
     gate: RwGate,
+    session: OnceLock<ee_sim::world::game_hooks::GameSession>,
     #[cfg(not(test))]
     world: WorldStore,
     #[cfg(test)]
@@ -185,6 +186,11 @@ impl WorldCell {
         }
     }
 
+    #[cfg(not(test))]
+    pub(super) fn publish(&self) -> ee_sim::world::game_hooks::GameSession {
+        self.session.get_or_init(|| ee_sim::world::game_hooks::GameSession::publish(self, self.publication())).clone()
+    }
+
     fn new() -> Self {
         #[cfg(not(test))]
         let world = owned_world();
@@ -192,6 +198,7 @@ impl WorldCell {
         let shared = world.lock().shared();
         Self {
             gate: RwGate::new(),
+            session: OnceLock::new(),
             #[cfg(not(test))]
             shared,
             #[cfg(test)]
@@ -213,6 +220,7 @@ impl WorldCell {
         let shared = access.shared();
         Self {
             gate: RwGate::new(),
+            session: OnceLock::new(),
             world: Some(WorldStore::new(access)),
             shared: Some(shared),
             lock_ready: AtomicBool::new(false),
@@ -241,7 +249,7 @@ pub(crate) fn cell() -> &'static WorldCell {
 }
 
 pub(crate) fn installed_cell() -> Option<&'static WorldCell> {
-    ee_sim::world::game_hooks::is_installed().then(cell)
+    WORLD.get().filter(|cell| cell.session.get().is_some())
 }
 
 /// Records that remain available during drawing and reentrant teardown.
@@ -440,8 +448,7 @@ impl WorldScope {
     fn new(guard: Option<AccessMode>) -> Self {
         use ee_sim::world::WorldRead;
         #[cfg(not(test))]
-        let (token, owner) = if ee_sim::world::game_hooks::is_installed() {
-            let owner = cell();
+        let (token, owner) = if let Some(owner) = installed_cell() {
             (WorldRead::from_publication(owner, &owner.publication()), Some(owner))
         } else {
             (WorldRead::unpublished(), None)

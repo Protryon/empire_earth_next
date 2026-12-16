@@ -120,11 +120,9 @@ fn init_game(
     log: impl Fn(&str) + Send + Sync + 'static,
 ) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
     ee_base::panic::install(log);
-    // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     let owner = sim_world::cell();
     #[cfg(not(test))]
-    let session =
-        ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks { world: owner }, owner.publication());
+    let session = owner.publish();
     #[cfg(not(test))]
     session.ai.configure(ai_host::inputs());
     #[cfg(not(test))]

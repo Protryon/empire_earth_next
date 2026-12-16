@@ -259,14 +259,14 @@ pub fn cpf<'a>(cp: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
 }
 
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
-pub(crate) fn unit_reference(u: P) {
-    ee_sim::units::cu_fwd_view::unit_reference(u as u64);
+pub(crate) fn unit_reference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) {
+    ee_sim::units::cu_fwd_view::unit_reference_in(owner, u as u64);
 }
 
 /// `EEUnit::Dereference()` on a unit (the count down, or its `LastDereference`; were `CgUnitDereference`).
-pub(crate) fn unit_dereference(u: P) {
+pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) {
     // SAFETY: as `unit_reference`
-    ee_sim::units::cu_fwd_view::unit_dereference(u as u64)
+    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, u as u64)
 }
 
 enum HostCmd<'a> {
