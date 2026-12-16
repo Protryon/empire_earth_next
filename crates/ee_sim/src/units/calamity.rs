@@ -110,10 +110,8 @@ pub trait CalamityHost: GoalHost {
         tile: (i32, i32),
         unit: u64,
     ) -> bool;
-    /// the unit's player's saved group 6 reset (`mSavedGroups.Reset(6, 1)`)
-    fn reset_saved_group(&mut self, unit: u64);
-    /// `SetPower(GetPower() - cost)`
-    fn spend_power(&mut self, unit: u64, cost: i32);
+    /// Record every attempt, then charge power only for a successful cast.
+    fn finish_cast(&mut self, source: u64, unit: u64, cost: Option<i32>);
     /// the class's `EECalamityClass::CanCastAt(unit, location, x, y, true, NULL) == 0`
     fn can_cast_at(&mut self, unit: u64, technology: i32, tile: [i32; 2]) -> bool;
     /// the unit class's `FacesTarget(unit, target, false)`, `FacesPoint(unit, point, false)`
@@ -253,10 +251,7 @@ fn cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) {
         1..=3 => host.create_calamity(kind, calamity, c.source.object(), c.target.object(), (c.x, c.y), unit),
         _ => false,
     };
-    host.reset_saved_group(c.source.object());
-    if made {
-        host.spend_power(unit, cost);
-    }
+    host.finish_cast(c.source.object(), unit, made.then_some(cost));
 }
 
 /// `Step`: the pre-cast placement, the cast (animation 0xb) or facing the target (animation 0xd).
@@ -704,11 +699,11 @@ mod tests {
             self.log.push(format!("create {k} {c} {s:x} {t:x} {x} {y} {u:x}"));
             self.made
         }
-        fn reset_saved_group(&mut self, u: u64) {
-            self.log.push(format!("saved group {u:x}"));
-        }
-        fn spend_power(&mut self, u: u64, c: i32) {
-            self.log.push(format!("power {u:x} -{c}"));
+        fn finish_cast(&mut self, source: u64, u: u64, cost: Option<i32>) {
+            self.log.push(format!("saved group {source:x}"));
+            if let Some(c) = cost {
+                self.log.push(format!("power {u:x} -{c}"));
+            }
         }
         fn can_cast_at(&mut self, unit: u64, technology: i32, [x, _]: [i32; 2]) -> bool {
             self.calamity_class(unit, technology).is_some() && x > 0

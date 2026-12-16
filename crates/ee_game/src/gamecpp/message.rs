@@ -1223,11 +1223,7 @@ pub fn msg_player_act(
         PlayerCommand::ChatType { kind } => psaved(pl).mChatType = kind as u32,
         PlayerCommand::SendChat { target, enabled } => psaved(pl).mSendChatMessage[target as usize] = enabled,
         PlayerCommand::Report { first, second } => {
-            // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
-            {
-                ee_sim::units::player_stats::series(pl as u64, 0x14).set(owner, first as i32);
-                ee_sim::units::player_stats::series(pl as u64, 0x15).set(owner, second as i32);
-            }
+            owner.update(|world| ee_sim::units::player_stats::report(world, pl as u64, first as i32, second as i32));
         }
         PlayerCommand::ClearSaved { index } => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)

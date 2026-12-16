@@ -898,20 +898,13 @@ impl CalamityHost for OpHost<'_> {
             order.issue(step.world)
         })
     }
-    fn reset_saved_group(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            super::player_stats::series(super::player_units::Roster::OwnerOf(unit), 6).raise(self.owner, 1);
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-        }
-    }
-    fn spend_power(&mut self, unit: u64, cost: i32) {
+    fn finish_cast(&mut self, source: u64, unit: u64, cost: Option<i32>) {
         super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            if let Some(unit) = step.goal_unit() {
-                unit.complex.mPower = unit.complex.mPower.wrapping_sub(cost);
+            super::player_stats::series(super::player_units::Roster::OwnerOf(source), 6).raise_in(step.world, 1);
+            if let Some(cost) = cost {
+                if let Some(unit) = step.goal_unit() {
+                    unit.complex.mPower = unit.complex.mPower.wrapping_sub(cost);
+                }
             }
         });
     }

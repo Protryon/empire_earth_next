@@ -528,11 +528,26 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn part_sight_on(&mut self, unit: u64, part: u64) {
         self.record(Trace::PartSightOn, unit, part, 0, 0, &mut [0.0; 4]);
     }
-    fn add_dead_statistic(&mut self, unit: u64) -> i32 {
-        self.record(Trace::AddDeadStatistic, unit, 0, 0, 0, &mut [0.0; 4]) as i32
-    }
-    fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i32 {
-        self.record(Trace::UnitDeadStatistic, unit, cargo, 0, 0, &mut [0.0; 4]) as i32
+    fn record_death(&mut self, unit: u64, count: super::DeathCount) {
+        use super::DeathCount;
+        let dead = count.target(unit);
+        let cargo = matches!(count, DeathCount::Cargo { .. });
+        if let Some(index) =
+            count.loss(|q| if cargo { self.read_peer(unit, dead, q) } else { self.read_record(unit, q) })
+        {
+            let (op, u, p) = if cargo { (Trace::UnitStatsReset, 0, dead) } else { (Trace::ResetStatistics, unit, 0) };
+            self.record(op, u, p, index.into(), 0, &mut [0.; 4]);
+        }
+        let (op, other) = if matches!(count, DeathCount::Unit { .. }) {
+            (Trace::AddDeadStatistic, 0)
+        } else {
+            (Trace::UnitDeadStatistic, dead)
+        };
+        let lower = self.record(op, unit, other, 0, 0, &mut [0.; 4]) as i32;
+        if lower != 0 {
+            let (op, u, p) = if cargo { (Trace::UnitStatsLower, 0, dead) } else { (Trace::LowerStatistics, unit, 0) };
+            self.record(op, u, p, lower.into(), 0, &mut [0.; 4]);
+        }
     }
     fn dereference(&mut self, unit: u64, other: u64) {
         self.record(Trace::Dereference, unit, other, 0, 0, &mut [0.0; 4]);
@@ -577,12 +592,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
             self.record(Trace::AffectingRemovedFrom, unit, 0, index, 0, &mut [0.0; 4]);
             index += 1;
         }
-    }
-    fn unit_stats_reset(&mut self, other: u64, series: i64) {
-        self.record(Trace::UnitStatsReset, 0, other, series, 0, &mut [0.0; 4]);
-    }
-    fn unit_stats_lower(&mut self, other: u64, series: i32) {
-        self.record(Trace::UnitStatsLower, 0, other, i64::from(series), 0, &mut [0.0; 4]);
     }
     fn take_over_load(&mut self, unit: u64, other: u64) {
         self.record(Trace::TakeOverLoad, unit, other, 0, 0, &mut [0.0; 4]);
@@ -749,12 +758,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn has_paratroopers(&mut self, unit: u64) -> bool {
         self.record(Trace::HasParatroopers, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn reset_statistics(&mut self, unit: u64, series: i64) {
-        self.record(Trace::ResetStatistics, unit, 0, series, 0, &mut [0.0; 4]);
-    }
-    fn lower_statistics(&mut self, unit: u64, series: i32) {
-        self.record(Trace::LowerStatistics, unit, 0, i64::from(series), 0, &mut [0.0; 4]);
     }
     fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
         if self.unit_player(unit) != self.current_player_handle(unit) {

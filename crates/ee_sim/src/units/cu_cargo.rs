@@ -18,11 +18,9 @@ const AI_KIND_HERO: i64 = 0x1b;
 const UNIT_TYPE_FORTRESS: i64 = 0x2a0;
 const UNIT_TYPE_AIRPORT: i64 = 0x42;
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = 0x313;
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = 0x2f6;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
-const BUILDING_CATEGORIES: [i64; 5] = [2, 0x13, 0x19, 0x18, 0x1d];
 const MOVEMENT_AIR: i64 = 1;
 const ACTION_IDLE: i64 = 5000;
 
@@ -782,10 +780,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
     h.take_off_map(unit, cargo);
     Stow::Garrison.finish(h, unit, cargo);
     h.kill_unit(cargo);
-    let series = h.unit_dead_statistic(unit, cargo);
-    if series != 0 {
-        h.lower_statistics(unit, series);
-    }
+    h.record_death(unit, super::cu_body::DeathCount::Garrison { dead: cargo });
     true
 }
 
@@ -910,19 +905,6 @@ impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, u64) {
     }
 }
 
-/// The dead-unit statistics of a killed unit `dead` (KillCargo's; Kill's own are cu_body.rs's).
-fn count_dead<H: CuHost + ?Sized>(h: &mut H, unit: u64, dead: u64, kind: i32) {
-    if h.read_peer(unit, dead, Query::Class(ClassField::UnitType)) != UNIT_TYPE_PATH_POINT && !(5..=8).contains(&kind) {
-        let category = h.read_peer(unit, dead, Query::Class(ClassField::Category));
-        let series = if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 };
-        h.unit_stats_reset(dead, series);
-    }
-    let series = h.unit_dead_statistic(unit, dead);
-    if series != 0 {
-        h.unit_stats_lower(dead, series);
-    }
-}
-
 /// `KillCargo()`: every cargo unit killed (from the back) and counted in its player's statistics.
 pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     while h.read_record(unit, Query::CargoCount) != 0 {
@@ -933,7 +915,7 @@ pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         if kind == 1 {
             continue;
         }
-        count_dead(h, unit, cargo, kind);
+        h.record_death(unit, super::cu_body::DeathCount::Cargo { dead: cargo, special: (5..=8).contains(&kind) });
     }
 }
 

@@ -183,6 +183,33 @@ pub trait UnitProperties {
     fn refresh_goals(&mut self, unit: u64);
 }
 
+#[derive(Clone, Copy)]
+pub enum DeathCount {
+    Unit { special: bool },
+    Cargo { dead: u64, special: bool },
+    Garrison { dead: u64 },
+}
+
+impl DeathCount {
+    pub(super) fn target(self, unit: u64) -> u64 {
+        match self {
+            Self::Unit { .. } => unit,
+            Self::Cargo { dead, .. } | Self::Garrison { dead } => dead,
+        }
+    }
+    pub(super) fn loss(self, mut read: impl FnMut(Query) -> i64) -> Option<i32> {
+        let special = match self {
+            Self::Unit { special } | Self::Cargo { special, .. } => special,
+            Self::Garrison { .. } => return None,
+        };
+        if read(Query::Class(ClassField::UnitType)) == UNIT_TYPE_PATH_POINT || special {
+            return None;
+        }
+        let category = read(Query::Class(ClassField::Category));
+        Some(if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 })
+    }
+}
+
 pub trait UnitServices {
     #[cfg(test)]
     fn edit_unit(&mut self, unit: u64, edit: crate::units::uc_body::UnitEdit);
@@ -253,8 +280,7 @@ pub trait UnitServices {
     fn sight_on_here(&mut self, unit: u64);
     fn part_sight_off(&mut self, unit: u64, part: u64);
     fn part_sight_on(&mut self, unit: u64, part: u64);
-    fn add_dead_statistic(&mut self, unit: u64) -> i32;
-    fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i32;
+    fn record_death(&mut self, unit: u64, count: DeathCount);
     fn dereference(&mut self, unit: u64, other: u64);
     #[cfg(test)]
     fn unit_free_node(&mut self, unit: u64);
@@ -273,8 +299,6 @@ pub trait UnitActions {
     #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
     fn detach_affecting_effects(&mut self, unit: u64);
-    fn unit_stats_reset(&mut self, other: u64, series: i64);
-    fn unit_stats_lower(&mut self, other: u64, series: i32);
     fn take_over_load(&mut self, unit: u64, other: u64);
     fn create_remains_unit(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
@@ -321,8 +345,6 @@ pub trait UnitActions {
     fn model(&mut self, unit: u64) -> AnimationModel;
     fn has_insurance(&mut self, unit: u64) -> bool;
     fn has_paratroopers(&mut self, unit: u64) -> bool;
-    fn reset_statistics(&mut self, unit: u64, series: i64);
-    fn lower_statistics(&mut self, unit: u64, series: i32);
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
@@ -921,15 +943,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         let special = (5..=8).contains(&state);
         if state != 1 {
             if killed || special {
-                if h.read_record(unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_PATH_POINT && !special {
-                    let category = h.read_record(unit, Query::Class(ClassField::Category));
-                    let series = if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 };
-                    h.reset_statistics(unit, series);
-                }
-                let series = h.add_dead_statistic(unit);
-                if series != 0 {
-                    h.lower_statistics(unit, series);
-                }
+                h.record_death(unit, DeathCount::Unit { special });
             } else {
                 refund = false;
             }

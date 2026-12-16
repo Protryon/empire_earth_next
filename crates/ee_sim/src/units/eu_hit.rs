@@ -26,6 +26,20 @@ struct Loss {
     credited_player: u64,
 }
 
+impl Loss {
+    fn depleted(self) -> bool {
+        matches!(self.category, 0 | RESOURCE)
+    }
+
+    fn credit(self, attacker: u32, complex: bool) -> Option<(u64, i32)> {
+        if self.depleted() || !complex || self.owner == self.first || self.owner == attacker {
+            return None;
+        }
+        let building = matches!(self.complex_category, 2 | 0x13 | GATE | 0x18);
+        Some((self.credited_player, if building { 2 } else { 3 }))
+    }
+}
+
 const RESOURCE: u32 = 1;
 const GATE: u32 = 0x19;
 const CP_ICBM: u32 = 0x2ee;
@@ -109,8 +123,7 @@ trait Combatant {
     fn attack_event(&mut self, hit: Hit, damage: i32);
     fn damage_effect(&mut self, points: i32);
     fn impact(&mut self, sparks: bool);
-    fn loss(&self, attacker: u32) -> Loss;
-    fn record_loss(&mut self, handle: u64, series: i32);
+    fn record_loss(&mut self, attacker: u32, complex: bool) -> Loss;
     fn kill(&mut self);
     fn finish_damage(&mut self, damage: Damage, complex: bool);
 }
@@ -148,14 +161,9 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
         h.impact(!tracers);
         Damage::Survived(points)
     } else {
-        let loss = h.loss(hit.player);
-        if matches!(loss.category, 0 | RESOURCE) {
+        if h.record_loss(hit.player, complex).depleted() {
             Damage::Depleted
         } else {
-            if complex && loss.owner != loss.first && loss.owner != hit.player {
-                let buildings = matches!(loss.complex_category, 2 | 0x13 | GATE | 0x18);
-                h.record_loss(loss.credited_player, if buildings { 2 } else { 3 });
-            }
             h.kill();
             Damage::Killed(points)
         }
@@ -376,24 +384,25 @@ pub mod game {
                 host_fwd::emit_unit_effect(self.owner, self.unit, effect.raw() as u64, false);
             }
         }
-        fn loss(&self, attacker: u32) -> Loss {
-            rec::with_unit_and_class_in(self.owner, self.unit, |w, u, c| {
+        fn record_loss(&mut self, attacker: u32, complex: bool) -> Loss {
+            crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+                let w = step.world;
+                let Some(u) = w.units().get_by_handle(step.handle) else { return Loss::default() };
+                let c = u.unit.mUnitClass.and_then(|id| w.class(id));
                 let cx = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
                 let credited_player = u8::try_from(attacker).ok().and_then(crate::ids::PlayerId::new);
-                Loss {
+                let loss = Loss {
                     credited_player: rec::player_handle_in(w, credited_player),
                     category: c.map_or(0, |c| c.fields.mCategory),
                     complex_category: cx.and_then(|cx| w.class(cx.unit.mUnitClass?)).map_or(0, |c| c.fields.mCategory),
                     owner: u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.rts.mPlayerID),
                     first: crate::ids::PlayerId::new(0).and_then(|id| w.player(id)).map_or(0, |p| p.rts.mPlayerID),
+                };
+                if let Some((handle, index)) = loss.credit(attacker, complex) {
+                    crate::units::player_stats::series(handle, index).raise_in(w, 1);
                 }
+                loss
             })
-            .unwrap_or_default()
-        }
-        fn record_loss(&mut self, handle: u64, series: i32) {
-            if handle != 0 {
-                crate::units::player_stats::series(handle, series).raise(self.owner, 1);
-            }
         }
         fn kill(&mut self) {
             if fwd::mark_dying_for(self.owner, self.unit) {

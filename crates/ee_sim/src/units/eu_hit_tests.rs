@@ -80,11 +80,12 @@ impl Combatant for Mock {
     fn impact(&mut self, sparks: bool) {
         self.events.push(if sparks { Sparks } else { Blood })
     }
-    fn loss(&self, attacker: u32) -> super::Loss {
-        super::Loss { credited_player: u64::from(attacker), ..self.loss }
-    }
-    fn record_loss(&mut self, player: u64, series: i32) {
-        self.events.push(Event::Loss(player as u32, series))
+    fn record_loss(&mut self, attacker: u32, complex: bool) -> super::Loss {
+        let loss = super::Loss { credited_player: u64::from(attacker), ..self.loss };
+        if let Some((player, series)) = loss.credit(attacker, complex) {
+            self.events.push(Event::Loss(player as u32, series));
+        }
+        loss
     }
     fn kill(&mut self) {
         self.events.push(Kill)
@@ -231,4 +232,17 @@ fn depleted_resources_and_surviving_parts_do_not_trigger_kill_effects() {
     assert!(!Damage::Killed(-1).explodes(CP_ICBM));
     assert!(!Damage::Survived(2).resets_timers(false));
     assert!(!Damage::Depleted.resets_timers(true));
+}
+
+#[test]
+fn resource_and_friendly_losses_never_credit_an_attacker() {
+    let mut loss = super::Loss { category: super::RESOURCE, owner: 1, credited_player: 10, ..Default::default() };
+    assert_eq!(loss.credit(2, true), None);
+    loss.category = 2;
+    loss.complex_category = super::GATE;
+    assert_eq!(loss.credit(1, true), None);
+    assert_eq!(loss.credit(2, false), None);
+    assert_eq!(loss.credit(2, true), Some((10, 2)));
+    loss.first = 1;
+    assert_eq!(loss.credit(2, true), None);
 }
