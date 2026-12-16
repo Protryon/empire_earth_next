@@ -22,40 +22,50 @@ impl Answers {
     }
 }
 
-impl Triggers for Answers {
+impl LocalConditions for Answers {
+    type Aim = FacingCheck;
+    fn aim(&mut self, check: FacingCheck) -> Self::Aim {
+        check
+    }
     fn line_of_sight(&mut self) -> f32 {
         f32::from_bits(self.answer(Read::LineOfSight))
     }
+    fn seen(&mut self) -> bool {
+        self.answer(Read::Seen) != 0
+    }
+    fn distance_squared(&mut self) -> f32 {
+        f32::from_bits(self.answer(Read::DistanceSquared))
+    }
+    fn gate_closed(&mut self) -> bool {
+        self.answer(Read::GateClosed) != 0
+    }
+    fn heal_in_range(&mut self) -> bool {
+        self.answer(Read::HealInRange) != 0
+    }
+    fn repairable(&mut self) -> bool {
+        self.answer(Read::Repairable) != 0
+    }
+}
+impl Triggers for Answers {
+    type Aim = FacingCheck;
+    fn faces(&mut self, _: FacingCheck, aim: Self::Aim) -> bool {
+        self.answer(aim.tag()) != 0
+    }
+
     fn in_range_to_hit(&mut self) -> bool {
         self.answer(Read::InRangeToHit) != 0
     }
     fn in_reach(&mut self) -> bool {
         self.answer(Read::InReach) != 0
     }
-    fn seen(&mut self) -> bool {
-        self.answer(Read::Seen) != 0
-    }
-    fn faces_arch(&mut self) -> bool {
-        self.answer(Read::FacesArch) != 0
-    }
-    fn faces(&mut self) -> bool {
-        self.answer(Read::Faces) != 0
-    }
-    fn faces_moving(&mut self) -> bool {
-        self.answer(Read::FacesMoving) != 0
-    }
-    fn distance_squared(&mut self) -> f32 {
-        f32::from_bits(self.answer(Read::DistanceSquared))
-    }
+
     fn bordering(&mut self) -> bool {
         self.answer(Read::Bordering) != 0
     }
     fn line_blocked(&mut self) -> bool {
         self.answer(Read::LineBlocked) != 0
     }
-    fn gate_closed(&mut self) -> bool {
-        self.answer(Read::GateClosed) != 0
-    }
+
     fn still_reachable(&mut self) -> bool {
         self.answer(Read::StillReachable) != 0
     }
@@ -68,15 +78,7 @@ impl Triggers for Answers {
     fn can_reach_tile(&mut self) -> bool {
         self.answer(Read::CanReachTile) != 0
     }
-    fn faces_point(&mut self) -> bool {
-        self.answer(Read::FacesPoint) != 0
-    }
-    fn heal_in_range(&mut self) -> bool {
-        self.answer(Read::HealInRange) != 0
-    }
-    fn repairable(&mut self) -> bool {
-        self.answer(Read::Repairable) != 0
-    }
+
     fn impact_unit(&mut self) -> bool {
         self.answer(Read::ImpactUnit) != 0
     }
@@ -114,12 +116,33 @@ fn run(mut r: EeCombatConditionIn, answers: &[(Read, u32)]) -> (EeCombatConditio
         CombatGoal::Missile,
         CombatGoal::Torpedo,
     ];
-    let out = condition(kinds[r.kind as usize], &mut r, &mut host);
+    let kind = kinds[r.kind as usize];
+    let pending = prepare(kind, &mut r, &mut host);
+    let out = condition(kind, &mut r, &mut host, pending);
     (out, host.asked, r)
 }
 
 fn result(r: EeCombatConditionIn, answers: &[(Read, u32)]) -> i32 {
     run(r, answers).0.result
+}
+
+#[test]
+fn facing_logs_after_release_and_only_when_movement_is_positive() {
+    let mut rec = target(rec(CombatGoal::AttackUnit, T_ENEMY_UNIT_MOVING));
+    let mut host = Answers::with(&[(Read::FacesMoving, 1)]);
+    for speed in [0., -1., f32::NAN] {
+        rec.target_velocity = speed;
+        assert!(matches!(prepare(CombatGoal::AttackUnit, &mut rec, &mut host), Condition::Done(false)));
+    }
+    rec.target_velocity = 0.1;
+    let pending = prepare(CombatGoal::AttackUnit, &mut rec, &mut host);
+    assert!(host.asked.is_empty());
+    assert_eq!(rec.reads, 0);
+    let result = condition(CombatGoal::AttackUnit, &mut rec, &mut host, pending);
+    assert_eq!(result.result, 0);
+    assert_eq!(host.asked, [Read::FacesMoving]);
+    assert_eq!(rec.reads, 1);
+    assert_eq!(rec.log[0], EeCombatRead { code: Read::FacesMoving as i32, value: 1 });
 }
 
 #[test]
