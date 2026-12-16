@@ -312,19 +312,20 @@ impl Loader for Context<'_> {
         r
     }
     fn goal_queues(&mut self) -> i32 {
-        load_queues(self, |ctx, index| {
-            let file = ctx.file.file();
-            let Some(mut q) = TakeSavedQueue(index as usize).commit_in(ctx.owner, ctx.unit) else {
-                let q = ctx.spare.get_or_insert_with(|| crate::units::goals::EeUnitsGoalQueue {
-                    unit: ctx.unit,
-                    ..Default::default()
-                });
-                return crate::units::goals::load_queue_in(ctx.owner, q, file, (ctx.major, ctx.minor));
-            };
-            let r = crate::units::goals::load_queue_in(ctx.owner, &mut q, file, (ctx.major, ctx.minor));
-            crate::units::goals::QueueChange::Restore(index as usize, q).commit_in(ctx.owner, ctx.unit);
-            r
-        })
+        load_queues(
+            self,
+            |ctx, step| step.commit_in(ctx.owner, ctx.unit),
+            |ctx, queue| {
+                let q = match queue {
+                    Some(queue) => queue,
+                    None => ctx.spare.get_or_insert_with(|| crate::units::goals::EeUnitsGoalQueue {
+                        unit: ctx.unit,
+                        ..Default::default()
+                    }),
+                };
+                crate::units::goals::load_queue_in(ctx.owner, q, ctx.file.file(), (ctx.major, ctx.minor))
+            },
+        )
     }
     fn projectile_start(&mut self, pt: &mut Ge3DPoint) -> i32 {
         ee_data::value_codecs::point_3d_load(pt, &mut self.file.file())
