@@ -263,6 +263,7 @@ fn forget(host: &dyn GatherHost, goal: u64) -> Gather {
 }
 
 /// A gather point uses the resource footprint only during active gathering.
+#[cfg(not(test))]
 pub(super) fn active_resource_in(world: &crate::World, goal: u64) -> u64 {
     let state = state_in(world, goal);
     if state.gathering {
