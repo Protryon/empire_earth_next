@@ -248,11 +248,9 @@ mod game_host {
             unsafe { managers::write_dump(file, text) }
         }
         fn find_file(&self, path: usize, name: &[u8]) -> Result<usize, i32> {
-            match crate::openformats::find::find_texture_in_path(path, name) {
-                (OK, Some(file)) => Ok(Box::into_raw(Box::new(file)) as usize),
-                (OK, None) => Ok(0),
-                (status, _) => Err(status),
-            }
+            crate::openformats::find::find_texture_in_path(path, name)
+                .map(|file| Box::into_raw(Box::new(file)) as usize)
+                .map_err(|error| error.status())
         }
         fn free_file(&self, file: usize) {
             if file != 0 {
