@@ -4,6 +4,7 @@
 //! The frame is a texture the display hands over (GX's back buffer until `iced` Phase 3). The swap chain's choices
 //! are made by [`SwapState`] and [`FrameLimiter`], tested without a device; [`Presenter`] turns them into wgpu calls.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -313,7 +314,7 @@ impl Presenter {
         }
     }
 
-    /// The window is gone: its swap chain goes with it.
+    /// The window (its platform handle, [`NativeWindow::window`]) is gone: its swap chain goes with it.
     pub fn forget(&mut self, window: *mut core::ffi::c_void) {
         self.swaps.remove(&window.addr());
     }
@@ -321,14 +322,15 @@ impl Presenter {
     /// Shows `present.frame` in its window; false when nothing was shown (no surface for the window, or no image
     /// acquired).
     pub fn present(&mut self, gpu: &Gpu, present: &Present<'_>) -> bool {
-        let key = present.window.window.addr();
-        if !self.swaps.contains_key(&key) {
-            let Some(surface) = create_swap_surface(&gpu.instance, &present.window) else { return false };
-            self.swaps.insert(key, Swap { surface, state: SwapState::default() });
-        }
         let no_vsync = *self.no_vsync.get_or_insert_with(|| std::env::var_os("EE_GX_NOVSYNC").is_some());
         let unthrottled = !present.wait || present.frame_limit != 0 || no_vsync;
-        let swap = self.swaps.get_mut(&key).expect("just made");
+        let swap = match self.swaps.entry(present.window.window.addr()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let Some(surface) = create_swap_surface(&gpu.instance, &present.window) else { return false };
+                entry.insert(Swap { surface, state: SwapState::default() })
+            }
+        };
         let surface = &swap.surface;
         let mut caps = || {
             let caps = surface.get_capabilities(&gpu.adapter);
