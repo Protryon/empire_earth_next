@@ -884,10 +884,35 @@ mod tests {
     }
 
     #[test]
-    fn coverage_checks_the_unit_set_build_state_and_template_radius() {
-        use crate::app::unit_sets::{replace_records, DbUnitSet};
-        use crate::world::game_hooks::with_world_mut;
+    fn area_lookup_records_only_the_first_in_range_effect_in_its_world() {
+        use crate::app::capture::{record_bytes, tests::recorded_on};
+        use crate::astar::cm_capture::CNTQ;
         use ee_base::math::types::Ge2DPoint;
+
+        let mut world = crate::World::new();
+        crate::astar::world_view::install_manager(&mut world, |record| Box::leak(Box::new(record)));
+        let handle = AreaEffectHandle::from_raw(1).unwrap();
+        let candidate = |x| Candidate {
+            handle,
+            template: EeAreaEffectTemplateFields { mShape: 1, mRadius: 2., mUnitSet: 0, ..Default::default() },
+            location: Ge2DPoint { x, y: 6. },
+            scale: 1.,
+        };
+        let search = AreaSearch(vec![candidate(30.), candidate(4.), candidate(5.)]);
+        let bytes = recorded_on("area region", world.shared.recording.clone(), |_| {
+            assert_eq!(search.find_in(&world, Ge2DPoint { x: 5., y: 6. }), Some(handle));
+        });
+        // The first candidate is outside the square. The second queries the
+        // effect position and finds region zero on this empty map, ending the search.
+        let payload: Vec<_> = [17u32, 4, 6, 4, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+        assert_eq!(bytes, record_bytes(CNTQ, &payload));
+    }
+
+    #[test]
+    fn coverage_checks_the_unit_set_build_state_and_template_radius() {
+        use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
+        use ee_base::math::types::Ge2DPoint;
+        let mut world = crate::World::new();
         let records = AreaRecords::default();
         let template = AreaTemplateHandle::from_raw(records.templates.insert(AreaEffectTemplateHead {
             count: EeAreaEffectCount { mReferenceCount: 1 },
@@ -903,41 +928,36 @@ mod tests {
         }));
         records.manager.lock().unwrap().mTemplates.push(template);
         let effect = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
-        let (id, unit) = with_world_mut(|w| {
+        let (id, unit) = {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.complex.mIsBuilt = false;
             u.physical_model.location.m[0][3] = 5.;
             u.physical_model.location.m[1][3] = 6.;
-            w.units_mut().insert(u, false)
-        });
-        let covers = |x| {
-            crate::world::game_hooks::with_world(|w| {
-                records
-                    .coverage_in(w, effect.raw(), unit, Some((0, Ge2DPoint { x, y: 6. })))
-                    .is_some_and(|check| check.covers_in(w))
-            })
+            world.units_mut().insert(u, false)
         };
-        replace_records(&[]);
-        assert!(!covers(5.));
+        let covers = |w: &crate::World, x| {
+            records
+                .coverage_in(w, effect.raw(), unit, Some((0, Ge2DPoint { x, y: 6. })))
+                .is_some_and(|check| check.covers_in(w))
+        };
+        ReplaceSets(&[]).apply_in(&mut world);
+        assert!(!covers(&world, 5.));
         let mut rows = vec![DbUnitSet::default(); 5];
         rows[4].mID = 4;
-        replace_records(&rows);
-        assert!(!covers(5.));
-        with_world_mut(|w| w.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true);
-        assert!(covers(7.));
-        assert!(!covers(7.1));
-        replace_records(&[]);
-        assert!(!covers(5.));
-        with_world_mut(|w| {
-            w.units_mut().remove(id);
-        });
+        ReplaceSets(&rows).apply_in(&mut world);
+        assert!(!covers(&world, 5.));
+        world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
+        assert!(covers(&world, 7.));
+        assert!(!covers(&world, 7.1));
+        ReplaceSets(&[]).apply_in(&mut world);
+        assert!(!covers(&world, 5.));
     }
 
     #[test]
     fn lookup_respects_immunity_direction_exclusions_and_protected_owners() {
-        use crate::world::game_hooks::with_world_mut;
         use ee_base::math::types::Ge2DPoint;
+        let mut world = crate::World::new();
         let records = AreaRecords::default();
         let immunity = ae::EE_AREA_EFFECT_CONVERSION_IMMUNITY;
         let t = AreaTemplateHandle::from_raw(records.templates.insert(AreaEffectTemplateHead {
@@ -949,31 +969,28 @@ mod tests {
         let a = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
         let b = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
         records.manager.lock().unwrap().mEffects.items = vec![a, b];
-        let (id, unit) = with_world_mut(|w| {
+        let (id, unit) = {
             let mut owner = Box::new(crate::world::Unit::new(true));
             owner.complex.mAreaEffects.items.push(a);
-            w.units_mut().insert(owner, false)
-        });
+            world.units_mut().insert(owner, false)
+        };
         let owner = AreaOwnerHandle::from_raw(unit as usize);
         records.effects.update(a.raw(), |r| r.fields.mUnit = owner);
         let at = Ge2DPoint { x: 3., y: 4. };
         let player = records.fields(a.raw()).mPlayer as u32;
         let other = player.wrapping_add(1);
-        let find = |search, at, player, exclude| {
-            crate::world::game_hooks::with_world(|w| records.search_in(w, search, player, exclude).find_in(w, at))
+        let find = |w: &crate::World, search, at, player, exclude| {
+            records.search_in(w, search, player, exclude).find_in(w, at)
         };
-        assert_eq!(find(Search::Effect(immunity), at, player, None), Some(a));
-        assert_eq!(find(Search::Immunity(immunity), at, player, None), None);
-        assert_eq!(find(Search::Immunity(immunity), at, other, owner), Some(b));
-        with_world_mut(|w| {
-            let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
+        assert_eq!(find(&world, Search::Effect(immunity), at, player, None), Some(a));
+        assert_eq!(find(&world, Search::Immunity(immunity), at, player, None), None);
+        assert_eq!(find(&world, Search::Immunity(immunity), at, other, owner), Some(b));
+        {
+            let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
             cx.mIsDisabled = true;
             cx.mDisabledReason = 0x1a;
-        });
-        assert_eq!(find(Search::Effect(immunity), at, player, None), Some(b));
-        with_world_mut(|w| {
-            w.units_mut().remove(id);
-        });
+        }
+        assert_eq!(find(&world, Search::Effect(immunity), at, player, None), Some(b));
     }
 
     #[test]
