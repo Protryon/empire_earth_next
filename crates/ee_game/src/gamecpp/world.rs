@@ -617,8 +617,10 @@ pub fn ee_gamecpp_world_dump_media(
     leaks: bool,
 ) {
     let (w, file) = (w as P, file as P);
-    let players: Vec<_> = (0..num_players(w)).map(|i| player(w, i) as u64).collect();
-    let report = ee_sim::units::player_rest::MediaReport::capture(owner, &players, leaks);
+    let report = owner.inspect(|world| {
+        let players = (0..num_players(w)).map(|i| player(w, i) as u64);
+        ee_sim::units::player_rest::MediaReport::capture(world, players, leaks)
+    });
     for player in report.players {
         if let Some(row) = player {
             row.write(|bytes| crate::preload_media::print(file, bytes));

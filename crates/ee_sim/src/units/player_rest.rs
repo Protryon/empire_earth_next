@@ -625,6 +625,7 @@ trait ReloadHost {
     fn unload_player_class(&mut self, player: u64, class: i32);
 }
 
+#[derive(Clone, Copy)]
 enum ReloadStep {
     Capture,
     Reset,
@@ -633,7 +634,8 @@ enum ReloadStep {
     Restore,
 }
 
-enum ReloadWork {
+/// Work that can call back into the editor. Run it after releasing the arena.
+pub enum ReloadWork {
     Save(crate::ids::TechTreeId),
     Copy(crate::ids::TechTreeId),
     Refresh,
@@ -645,11 +647,31 @@ enum ReloadWork {
 /// callbacks. The player's installed tree can change at every boundary.
 pub struct TechTreeReload {
     player: u64,
+    skip_research: bool,
+    file: MemoryFile,
+    step: ReloadStep,
     epoch_range: (i32, i32),
     media: Vec<i32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReloadProgress {
+    Continue,
+    RefreshPurchased,
+    Finished,
+}
 impl TechTreeReload {
+    pub fn new(player: u64, skip_research: bool) -> Self {
+        Self {
+            player,
+            skip_research,
+            epoch_range: (0, 0),
+            media: Vec::new(),
+            file: MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1)),
+            step: ReloadStep::Capture,
+        }
+    }
+
     fn capture(&mut self, world: &crate::World) {
         // Media belongs to this allocation, even if a different player
         // currently occupies its slot and supplies the serialized tree.
@@ -665,7 +687,8 @@ impl TechTreeReload {
             .collect();
     }
 
-    fn advance(&mut self, world: &mut crate::World, mut step: ReloadStep) -> ReloadWork {
+    pub fn advance(&mut self, world: &mut crate::World) -> ReloadWork {
+        let mut step = self.step;
         use crate::tech::nodes::active_tree;
         loop {
             step = match step {
@@ -688,6 +711,7 @@ impl TechTreeReload {
                     return ReloadWork::Refresh;
                 }
                 ReloadStep::Load => {
+                    self.file.state_mut().set_position(0, 0);
                     if let Some(tree) = active_tree(world, self.player) {
                         return ReloadWork::Load(tree);
                     }
@@ -705,59 +729,46 @@ impl TechTreeReload {
     }
 
     #[cfg(not(test))]
-    pub fn run(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
-        skip_research: bool,
-        refresh: impl FnOnce(u64),
-    ) {
-        Self::run_with(owner, &mut game::Reload(owner), player, skip_research, refresh)
+    pub fn apply(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, work: ReloadWork) -> ReloadProgress {
+        self.apply_with(&mut game::Reload(owner), work)
     }
 
-    fn run_with(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        host: &mut impl ReloadHost,
-        player: u64,
-        skip_research: bool,
-        refresh: impl FnOnce(u64),
-    ) {
-        let mut reload = Self { player, epoch_range: (0, 0), media: Vec::new() };
-        let mut file = MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
-        let mut step = ReloadStep::Capture;
-        let mut refresh = Some(refresh);
-        loop {
-            step = match owner.update(|world| reload.advance(world, step)) {
-                ReloadWork::Save(tree) => {
-                    host.save_tree(tree, &mut file);
-                    ReloadStep::Reset
+    fn apply_with(&mut self, host: &mut impl ReloadHost, work: ReloadWork) -> ReloadProgress {
+        self.step = match work {
+            ReloadWork::Save(tree) => {
+                host.save_tree(tree, &mut self.file);
+                ReloadStep::Reset
+            }
+            ReloadWork::Copy(tree) => {
+                host.copy_database(tree);
+                ReloadStep::Bind
+            }
+            ReloadWork::Refresh => {
+                host.refresh_upgrades(self.player);
+                self.step = ReloadStep::Load;
+                return ReloadProgress::RefreshPurchased;
+            }
+            ReloadWork::Load(tree) => {
+                if host.load_tree(tree, &mut self.file) != 0 {
+                    return self.finish(host);
                 }
-                ReloadWork::Copy(tree) => {
-                    host.copy_database(tree);
-                    ReloadStep::Bind
+                ReloadStep::Restore
+            }
+            ReloadWork::Apply(tree) => {
+                if let Some(tree) = tree {
+                    host.apply_research(tree, !self.skip_research);
                 }
-                ReloadWork::Refresh => {
-                    host.refresh_upgrades(player);
-                    refresh.take().expect("single editor refresh")(player);
-                    file.state_mut().set_position(0, 0);
-                    ReloadStep::Load
-                }
-                ReloadWork::Load(tree) => {
-                    if host.load_tree(tree, &mut file) != 0 {
-                        break;
-                    }
-                    ReloadStep::Restore
-                }
-                ReloadWork::Apply(tree) => {
-                    if let Some(tree) = tree {
-                        host.apply_research(tree, !skip_research);
-                    }
-                    break;
-                }
-            };
+                return self.finish(host);
+            }
+        };
+        ReloadProgress::Continue
+    }
+
+    fn finish(&mut self, host: &mut impl ReloadHost) -> ReloadProgress {
+        for class in self.media.drain(..) {
+            host.unload_player_class(self.player, class);
         }
-        for class in reload.media {
-            host.unload_player_class(player, class);
-        }
+        ReloadProgress::Finished
     }
 }
 
@@ -933,17 +944,13 @@ impl PlayerMedia {
     }
 }
 
-struct CaptureMedia<'a> {
-    players: &'a [u64],
-    leaks: bool,
-}
-
-impl super::player::PlayerQuery for CaptureMedia<'_> {
-    type Output = MediaReport;
-    fn read(self, w: &crate::World, _: u64) -> MediaReport {
-        let players = self.players.iter().map(|&handle| PlayerMedia::capture(w, handle)).collect();
+impl MediaReport {
+    /// Read the roster in header order, including empty player slots, and
+    /// snapshot pooled units in the same world before the driver writes files.
+    pub fn capture(w: &crate::World, players: impl IntoIterator<Item = u64>, include_leaks: bool) -> Self {
+        let players = players.into_iter().map(|handle| PlayerMedia::capture(w, handle)).collect();
         let mut leaks = Vec::new();
-        if self.leaks {
+        if include_leaks {
             for (_, entry) in w.units().entries().filter(|(_, e)| e.pooled) {
                 let unit = &entry.unit;
                 let class_name = unit
@@ -964,13 +971,6 @@ impl super::player::PlayerQuery for CaptureMedia<'_> {
             leaks.reverse();
         }
         MediaReport { players, leaks }
-    }
-}
-
-impl MediaReport {
-    pub fn capture(owner: &dyn crate::world::game_hooks::GameWorld, players: &[u64], leaks: bool) -> Self {
-        use super::player::PlayerQuery;
-        owner.inspect(|w| CaptureMedia { players, leaks }.read(w, 0))
     }
 }
 
