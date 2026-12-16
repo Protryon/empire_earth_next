@@ -2278,13 +2278,15 @@ The crate ratchet rises in two forms:
 - ee_render `unsafe fn` +3: the four `from_handle` constructors and `RasterizerRecord::from_owner`, less the
   deleted `vertex_array_make`/`_free`.
 
-Verification (after the merge with 5237198e7d):
+Verification (after the merges with 5237198e7d (r4-geval) and cdfbbd1081 (r4-gx round 2)):
 - `rust_build.py gate` PASS. Both game builds (`tools/build_game.py`, release and `--test-profile`) have no warnings.
 - Oracle seed 2 is identical to 14dd6eec2c (7879 lines).
-- render_compare `core`: 0% against r4-geval's c01d612ff9 run, except one shot. In the first run, `stone-volcano`
-  differed by 1.43% (the lava's glow). A second `stone` run matched r4-geval's on every shot (0%), so the difference
-  varies from run to run.
+- render_compare `core` against r4-geval's c01d612ff9 run: 0% or the known row-814 strip (0.0202%) on every shot,
+  with two exceptions that were run-to-run:
+  - before the r4-gx merge, `stone-volcano` differed by 1.43% (the lava's glow); a second `stone` run matched on
+    every shot;
+  - after it, `industrial-home-far` captured the near zoom (81.9%); a second `industrial` run gave 0% on both shots.
 - `gates.sh` GATES PASS:
-  - tour;
-  - ai-game PT 10111, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
-  - lan-game PT 2946/2944.
+  - before the r4-gx merge: tour; ai-game PT 10111, units [5, 28, 28]; lan-game PT 2946/2944;
+  - after it: tour; ai-game PT 9945, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT
+    2956/2966.
