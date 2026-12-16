@@ -1387,23 +1387,6 @@ pub trait UcHost {
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.adjust_sound(params));
     }
-    fn stop_unit_sound(&mut self, unit: u64, audio: &crate::units::audio::UnitAudio) {
-        if let Some(id) = audio.current {
-            crate::world::outputs::MediaRequest::audio(super::audio::Audio::Voice {
-                id,
-                action: super::audio::VoiceAction::Stop { unless_looping: true },
-            })
-            .submit(self.action_owner());
-        }
-        #[cfg(not(test))]
-        super::audio::VoiceChange::Clear.apply(self.action_owner(), unit);
-        #[cfg(test)]
-        panic!("unexpected sound stop on {unit}");
-    }
-    fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3], catalog: &crate::units::audio::Sounds) {
-        super::audio::VoiceChange::Animation { catalog, handle: sound as usize, params }
-            .apply(self.action_owner(), unit);
-    }
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
         use crate::geom::visibility::{frame_visible, volumes_visible};
