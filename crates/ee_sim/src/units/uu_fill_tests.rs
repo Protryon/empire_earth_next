@@ -43,6 +43,9 @@ fn ballistic_high_arc_over_walls_needs_animation_8() {
     assert_eq!(m.records[0].tag, TAG_CBBP);
     assert_eq!(m.records[0].data.len(), 9 * 4 + 8);
     m.edit(a).complex.mAnimation = 7;
+    let arc = ArcParameters::read(&m.world, a, handle);
+    assert!(arc.clears_walls);
+    assert!(!arc.high);
     ballistic_pitch(&mut m, a, handle, [0.; 3], [3., 0., 0.]);
     assert_eq!(&m.records[1].data[32..36], &0_i32.to_le_bytes());
     m.world.class_mut(id).unwrap().fields.mShootsHigh = true;
