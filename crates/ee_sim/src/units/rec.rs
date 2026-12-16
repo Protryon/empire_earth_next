@@ -262,23 +262,9 @@ impl TileSource {
     }
 }
 
-/// Runs `f` on a live `PlayerView` (returns `None` when `player == 0`).
-pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
-    RecordRead::scope(|t| player_view(t, player).map(f))
-}
-
 /// Runs `f` on a live `ClassView` (returns `None` when `class_obj == 0`).
 pub(crate) fn with_class<R>(class_obj: u64, f: impl FnOnce(crate::world::view::ClassView<'_>) -> R) -> Option<R> {
     RecordRead::scope(|t| class_view(t, class_obj).map(f))
-}
-
-/// Runs `f` on a live `GroupView` (returns `None` when `group == 0`).
-pub(crate) fn with_group<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    group: u64,
-    f: impl FnOnce(crate::world::GroupView<'_>) -> R,
-) -> Option<R> {
-    RecordRead::scope_for(owner, |t| group_view(t, group).map(f))
 }
 
 /// Runs `f` on a live `StatsView` (returns `None` when `stats == 0`).
