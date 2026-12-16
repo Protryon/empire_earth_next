@@ -184,6 +184,16 @@ impl GroupHost for World {
         self.reference_unit(unit);
         self.update_world(|world| super::step::UnitStep::new(world, unit, false).append_member(group, &member, mode))
     }
+    fn install_selection(&mut self, target: G, source: G) {
+        // This fixture keeps synthetic unit handles in a separate table.
+        let copied = self.update_world(|world| {
+            install_selection(world, target, source);
+            units(world, target)
+        });
+        for unit in copied {
+            self.reference_unit(unit);
+        }
+    }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
     }
@@ -359,6 +369,29 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
         dereference(&mut w, g);
     }
     assert!(w.inspect(|world, _| world.formations.is_empty()), "the formation released with the group");
+}
+
+#[test]
+fn player_copy_keeps_the_viewed_handle_and_reads_the_source_after_releases() {
+    let mut w = World::default();
+    let old = w.unit(0x10, 1, 4, 1);
+    let more = w.unit(0x20, 3, 7, 2);
+    let active = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    let selected = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    w.selections = [active as u64, selected as u64];
+    w.viewed = old;
+    add(&mut w, active, old);
+    add(&mut w, selected, old);
+    w.append_on_release = Some((active, more));
+    assert_eq!(copy_player_selection(&mut w, PLAYER), old);
+    assert_eq!(w.inspect(|world, _| units(world, selected)), [old, more]);
+    assert_eq!((w.refs(old), w.refs(more)), (2, 2));
+    let mut bounds = [0.0; 4];
+    selected_bounds(&w, PLAYER, &mut bounds);
+    assert_eq!(bounds, [6., 1., 3., 2.]);
+    dereference(&mut w, selected);
+    dereference(&mut w, active);
+    assert_eq!((w.refs(old), w.refs(more)), (0, 0));
 }
 
 #[test]

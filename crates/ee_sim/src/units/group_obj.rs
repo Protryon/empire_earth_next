@@ -422,6 +422,11 @@ pub trait GroupHost {
         self.inspect(|_, records| records.snapshot(unit))
     }
     fn append_member(&mut self, group: u64, unit: u64, mode: Append) -> AddedMember;
+    /// Retaining is callback-free. Install the whole selection, including
+    /// its arena references, in the same edit that reads the source.
+    fn install_selection(&mut self, target: G, source: G) {
+        self.update_world(|world| install_selection(world, target, source));
+    }
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
     /// On removal, recalculate speeds and detach the member from its pending path.
@@ -995,10 +1000,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             if let Some(owner) = h.selection_owner(player) {
                 h.post_selection(&owner);
             }
-            apply_group_mutation(
-                h,
-                SelectionChange { group: raw_of(g), saved: Some(0), stamp: true, ..Default::default() },
-            );
+            apply_group_mutation(h, SelectionChange { group: raw_of(g), saved: Some(0), stamp: true });
         }
         GroupKind::Active => {
             h.reference_unit(unit);
@@ -1224,10 +1226,10 @@ impl PlayerMutation for GroupSetup<'_> {
 
 /// `GetBounds(out)`: `out` (bottom, left, right, top) set to the first unit on the map's point and extended by the
 /// others'; untouched when none is on the map.
-pub fn bounds<H: GroupHost>(h: &mut H, g: G, out: &mut [f32; 4]) {
+pub fn selected_bounds(h: &impl GroupHost, player: u64, out: &mut [f32; 4]) {
     h.inspect(|world, records| {
-        let groups = world.groups();
-        let Some(group) = groups.get_raw(raw_of(g)) else { return };
+        let selected = records.selection_pair(player).selected;
+        let Some(group) = world.groups().get_raw(selected) else { return };
         let mut first = false;
         for &handle in &group.units {
             let u = records.snapshot(handle);
@@ -1297,32 +1299,40 @@ pub fn count_units_of_kind<H: GroupHost>(h: &mut H, g: G, category: i64) -> i32 
     })
 }
 
-struct CopyMembers {
+pub(super) fn install_selection(world: &mut World, target: G, source: G) {
+    let source = group_in(world, source);
+    let (counts, units, flags) = (source.type_counts.clone(), source.units.clone(), source.kind_flags);
+    let (sort, saved) = (source.needs_sort, source.saved_group);
+    for &handle in &units {
+        super::step::UnitStep::for_tick(world, handle).retain();
+    }
+    let time = world.shared.clock.presentation_ms() as i32;
+    let group = live_group(world, target);
+    group.type_counts = counts;
+    group.units = units;
+    group.kind_flags = flags;
+    group.needs_sort = sort;
+    group.saved_group = saved;
+    group.change_time = time;
+}
+
+/// Only the previous selection is frozen. Releasing an old reference can
+/// reenter gameplay and change the source membership before the copy.
+struct SelectionCopy {
     target: G,
     source: G,
+    previous: Vec<u64>,
 }
 
-impl PlayerMutation for CopyMembers {
-    type Output = Vec<u64>;
-
-    fn apply_in(self, world: &mut World) -> Self::Output {
-        let source = world.groups().get_raw(raw_of(self.source)).expect("live source group");
-        let (counts, units, flags) = (source.type_counts.clone(), source.units.clone(), source.kind_flags);
-        let group = live_group(world, self.target);
-        group.type_counts = counts;
-        group.units = units;
-        group.kind_flags = flags;
-        group.units.clone()
+impl SelectionCopy {
+    fn prepare(world: &World, target: G, source: G) -> Self {
+        Self { target, source, previous: units(world, target) }
     }
-}
-
-/// `CopyGroup(other)`: the other group's units (references moved), type counts and kind flags.
-pub fn copy_group<H: GroupHost>(h: &mut H, g: G, other: G) {
-    for u in h.inspect(|world, _| units(world, g)) {
-        h.dereference_unit(u);
-    }
-    for u in apply_group_mutation(h, CopyMembers { target: g, source: other }) {
-        h.reference_unit(u);
+    fn finish(self, h: &mut impl GroupHost) {
+        for old in self.previous {
+            h.dereference_unit(old);
+        }
+        h.install_selection(self.target, self.source);
     }
 }
 
@@ -1797,7 +1807,6 @@ pub fn assign<H: GroupHost>(h: &mut H, g: G, selection: G) {
 #[derive(Default)]
 struct SelectionChange {
     group: u64,
-    sort: Option<bool>,
     saved: Option<u64>,
     stamp: bool,
 }
@@ -1807,9 +1816,6 @@ impl PlayerMutation for SelectionChange {
     fn apply_in(self, world: &mut World) {
         let time = self.stamp.then(|| world.shared.clock.presentation_ms() as i32);
         let Some(gr) = world.groups_mut().get_raw_mut(self.group) else { return };
-        if let Some(sort) = self.sort {
-            gr.needs_sort = sort;
-        }
         if let Some(saved) = self.saved {
             gr.saved_group = saved;
         }
@@ -1838,12 +1844,20 @@ impl PlayerMutation for SortedMembers {
 
 /// `CopySelection(other)`: its units, sort flag and saved group; the time stamped.
 pub fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
-    copy_group(h, g, other);
-    let (sort, saved) = h.inspect(|world, _| {
-        let gr = group_in(world, other);
-        (gr.needs_sort, gr.saved_group)
+    h.inspect(|world, _| SelectionCopy::prepare(world, g, other)).finish(h);
+}
+
+/// The viewed unit belongs to the player at the start of the copy. Keep
+/// its handle for the network selection even when releasing the old group
+/// changes the player's current view.
+pub fn copy_player_selection(h: &mut impl super::selection::SelectionHost, player: u64) -> u64 {
+    use super::selection::SelectionRecords;
+    let (copy, viewed) = h.inspect(|world, records| {
+        let groups = records.selection_pair(player);
+        (SelectionCopy::prepare(world, groups.selected as G, groups.active as G), records.viewed_unit(player))
     });
-    apply_group_mutation(h, SelectionChange { group: raw_of(g), sort: Some(sort), saved: Some(saved), stamp: true });
+    copy.finish(h);
+    viewed
 }
 
 /// `AddUnit(unit, sort)`: added (marked for sorting when asked); for the current player the user interface told
@@ -1873,10 +1887,7 @@ fn add_selected<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
 pub fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: bool) {
     copy_units(h, g, group);
     let saved = if remember { raw_of(group) } else { 0 };
-    apply_group_mutation(
-        h,
-        SelectionChange { group: raw_of(g), saved: Some(saved), stamp: true, ..Default::default() },
-    );
+    apply_group_mutation(h, SelectionChange { group: raw_of(g), saved: Some(saved), stamp: true });
 }
 
 /// `SortUnits()`: sorted by `EESGUnitSorter` (MSVC's `std::sort`) when a change asked for it.

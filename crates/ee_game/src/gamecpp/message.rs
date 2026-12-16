@@ -125,21 +125,6 @@ pub(crate) fn group_contains(owner: &dyn ee_sim::world::game_hooks::GameWorld, g
     with_members(owner, g, |members| members.contains(&(unit as u64)))
 }
 
-/// Selection and viewed unit are read together before copying the group.
-fn selected_group_and_viewed(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> (P, u64) {
-    owner
-        .inspect(|world| {
-            ee_sim::units::player::with_player_in(world, pl as u64, |p| {
-                (p.objects.mSelectedGroup.raw() as P, p.objects.mViewedUnit.raw() as u64)
-            })
-        })
-        .unwrap_or_default()
-}
-
-pub(crate) fn selected_group(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> P {
-    selected_group_and_viewed(owner, pl).0
-}
-
 /// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id(u: P) -> u32 {
@@ -1312,19 +1297,14 @@ fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTai
 }
 
 pub(super) fn copy_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    let (selection, viewed) = selected_group_and_viewed(owner, pl);
     let mut groups = gh::GameGroups::for_owner(owner);
-    group_obj::copy_selection(&mut groups, group(selection), group(crate::gamecpp::pobj(pl).mActiveGroup.raw()));
+    let viewed = group_obj::copy_player_selection(&mut groups, pl as u64);
     ee_sim::units::player_body::set_selected_viewed_unit(&mut groups, pl as u64, viewed);
 }
 
 pub(super) fn reset_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
     unselect_all(owner, pl);
-    group_obj::copy_selection(
-        &mut gh::GameGroups::for_owner(owner),
-        group(selected_group(owner, pl)),
-        group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
-    );
+    group_obj::copy_player_selection(&mut gh::GameGroups::for_owner(owner), pl as u64);
 }
 
 pub(super) fn disable_player_jit(pl: P) {
