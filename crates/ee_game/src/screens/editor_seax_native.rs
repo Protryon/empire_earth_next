@@ -238,14 +238,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_BUILT => {
-            ee_sim::units::cu_body::game::set_built_with_input(
-                cell,
-                u_complex(p) as u64,
-                true,
-                false,
-                true,
-                crate::gamecpp::unit_ai_host::replant,
-            );
+            ee_sim::units::cu_body::game::set_built(cell, u_complex(p) as u64, true, false, true);
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_ANIMATION => {

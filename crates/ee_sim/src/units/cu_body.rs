@@ -1262,37 +1262,6 @@ fn clear_built_parts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// The completion callback can replace a granary before its replant
-/// command. Read the ID and retain the session's input owner afterwards.
-#[derive(Clone, Copy)]
-struct Granary;
-
-struct Replant {
-    id: u32,
-    #[cfg(not(test))]
-    source: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
-}
-
-impl RecordQuery for Granary {
-    type Value = Replant;
-    fn resolve(self, world: &crate::World, part: u64) -> Replant {
-        Replant {
-            id: Query::UnitId.get(world, part) as u32,
-            #[cfg(not(test))]
-            source: world.shared.clone(),
-        }
-    }
-
-    #[cfg(test)]
-    fn recorded(
-        self,
-        peer: Option<u64>,
-        read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
-    ) -> Replant {
-        Replant { id: Query::UnitId.recorded(peer, read) as u32 }
-    }
-}
-
 // A fresh completion can send local input before the next part is visited.
 // Do not defer submission until the loop returns.
 fn set_built_with<H: CuHost + ?Sized>(
@@ -1300,7 +1269,7 @@ fn set_built_with<H: CuHost + ?Sized>(
     unit: u64,
     update_sight: bool,
     load_buttons: bool,
-    mut replant: impl FnMut(&mut H, Replant),
+    mut replant: impl FnMut(&mut H, u32),
 ) {
     let mut part = unit;
     loop {
@@ -1321,8 +1290,9 @@ fn set_built_with<H: CuHost + ?Sized>(
                 h.part_unit_completed(part, player);
                 let kind = h.read_peer(unit, part, Query::Class(ClassField::UnitType));
                 if kind == UNIT_TYPE_GRANARY_IMPROVED || kind == UNIT_TYPE_GRANARY {
-                    let order = h.read_record(part, Granary);
-                    replant(h, order);
+                    // Completion may replace the granary. Resolve the ID afterwards.
+                    let id = h.read_record(part, Query::UnitId) as u32;
+                    replant(h, id);
                 }
             }
             if load_buttons {
@@ -1721,22 +1691,20 @@ pub mod game {
         update_sight: bool,
         load_buttons: bool,
     ) {
-        set_built_with(&mut Game { owner }, unit, update_sight, load_buttons, |_, order| {
-            order.source.farms.replant(order.id)
+        set_built_with(&mut Game { owner }, unit, update_sight, load_buttons, |_, id| {
+            owner.update(|world| world.request_replant(id));
         });
     }
 
-    /// Complete the unit using the initiating command's synchronous local input.
-    pub fn set_built_with_input(
+    pub fn set_built(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         built: bool,
         update_sight: bool,
         load_buttons: bool,
-        mut input: impl FnMut(u32),
     ) {
         if built {
-            set_built_with(&mut Game { owner }, unit, update_sight, load_buttons, |_, order| input(order.id));
+            complete_building(owner, unit, update_sight, load_buttons);
         } else {
             clear_built(owner, unit);
         }

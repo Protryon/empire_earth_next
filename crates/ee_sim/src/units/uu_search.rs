@@ -642,7 +642,7 @@ pub mod game {
             host_fwd::pursuing(self.owner, t, unit, include_gather)
         }
         fn retarget(&mut self, unit: u64, goal: u64, t: u64) {
-            uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.owner, ()), unit, goal, t)
+            uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.owner), unit, goal, t)
         }
         fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32) -> f32 {
             crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, t, (x, y))

@@ -491,7 +491,7 @@ mod game {
         }
         fn space_energy_wall(&mut self, unit: u64) {
             crate::units::uu_body::space_energy_wall(
-                &mut crate::units::uu_body::game::Game::for_owner(self.0, ()),
+                &mut crate::units::uu_body::game::Game::for_owner(self.0),
                 unit,
                 false,
             );
