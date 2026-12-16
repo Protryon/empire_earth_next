@@ -285,7 +285,7 @@ mod tests {
     use crate::world::{unit::Unit, unit_class::UnitClass, WorldView};
 
     fn install(owner: &dyn GameWorld, header: &mut FakeWorld) -> u64 {
-        owner.update(|world| {
+        let handle = owner.update(|world| {
             let id = PlayerId::new(2).unwrap();
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = 2;
@@ -294,11 +294,11 @@ mod tests {
             player.civilization.mMaxPoints = 90;
             player.civilization.mAvailablePoints = 5;
             world.set_player(id, player);
-            let handle = world.player_handle(id);
-            header.rts.mPlayers[2] = handle as *mut _;
-            world.published_rts = Some(WorldView::fixture(header).fixture_records());
-            handle
-        })
+            header.rts.mPlayers[2] = std::ptr::from_ref(world.player(id).unwrap()).cast_mut().cast();
+            world.player_handle(id)
+        });
+        crate::world::game_hooks::GameSession::publish(owner, WorldView::fixture(header).fixture_records());
+        handle
     }
 
     #[test]
