@@ -277,9 +277,10 @@ pub(crate) fn sci_sound_null(m: usize) {
 
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
 
-/// `(uint64_t)ee_units_uu_lead_unit_id(player)`.
-pub(crate) fn lead_unit_id(player: u64) -> u64 {
-    ee_sim::units::uu_ffi::ee_units_uu_lead_unit_id(player) as u64
+/// Resolve the current player and selected unit against the same published session.
+pub(crate) fn current_lead_unit_id() -> u64 {
+    let world = crate::gamecpp::records::PublishedWorld::capture();
+    world.owner.map_or(u64::MAX, |owner| ee_sim::units::uu_ffi::lead_unit_id_in(owner, world.current() as u64) as u64)
 }
 
 // ---- the scenario intro manager's files, answered on its record (LLE/UI round 12: were EEScreens.cpp's shims)

@@ -369,7 +369,9 @@ impl<T: PlacementSource> UuHost for T {
         })
     }
     fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16 {
-        let tiles = crate::units::uu_direct::footprint_tiles(self.placement_owner(), complex);
+        let actor = self.manager(|w, _| super::uu_ffi::recorded_actor(w, complex));
+        let mut tiles = Vec::new();
+        super::uu_ffi::footprint_recorded(self, actor, &mut tiles);
         self.manager(|w, _| crate::astar::cm_unit::footprint_region_in(w, &tiles, kind))
     }
     fn in_same_area(&mut self, tiles: &[Tile], kind: i32) -> bool {

@@ -133,8 +133,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         EE_SCREENS_GAME_MG_FOLLOW_LEAD => {
-            let player = c.current_player();
-            let lead = c.lead_unit_id(player as u64);
+            let lead = c.current_lead_unit_id();
             let unit = c.world_unit(lead);
             c.camera_follow(unit, a != 0);
             if a == 0 {

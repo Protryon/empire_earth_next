@@ -70,12 +70,9 @@ fn the_main_game() {
         ]
     );
     let mut f = Fake::default();
-    f.answer("current_player", &[3]).answer("lead_unit_id", &[44]).answer("world_unit", &[55]);
+    f.answer("current_lead_unit_id", &[44]).answer("world_unit", &[55]);
     run(&mut f, EE_SCREENS_GAME_MG_FOLLOW_LEAD, 0, 0, 0, 0);
-    assert_eq!(
-        f.calls(),
-        "current_player()\nlead_unit_id(3)\nworld_unit(44)\ncamera_follow(55, false)\ncamera_set_changed()"
-    );
+    assert_eq!(f.calls(), "current_lead_unit_id()\nworld_unit(44)\ncamera_follow(55, false)\ncamera_set_changed()");
     let mut f = Fake::default();
     f.answer("main_group_selected_unit", &[5]).answer("unit_has_complex", &[1]).answer("unit_has_class", &[1]);
     f.answer("unit_class_command", &[12]);

@@ -735,7 +735,7 @@ shims! {
     fn preferences_save() -> bool = cpp_direct::preferences_save;
     fn send_save_to_all(name: EeScreensShimText) = es_direct::send_save_to_all;
     fn current_player() -> usize = es_direct::current_player;
-    fn lead_unit_id(player: u64) -> u64 = scr_rec::lead_unit_id;
+    fn current_lead_unit_id() -> u64 = scr_rec::current_lead_unit_id;
     fn world_unit(id: u64) -> usize = es_direct::world_unit;
     fn camera_follow(unit: usize, follow: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_follow;
     fn main_group_selected_unit() -> usize = ui15a_direct::main_group_selected_unit;

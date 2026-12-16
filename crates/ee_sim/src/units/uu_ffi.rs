@@ -331,22 +331,27 @@ pub fn player_units_of_type_in(owner: &dyn GameWorld, unit_type: i32, index: i32
 /// Use the utility's initial unit read for both its inputs and its replay id.
 /// The note can call into diagnostics, so open it after releasing the records.
 fn recorded_actor_in(owner: &dyn GameWorld, unit: u64) -> (uu::UuView, Session<'static>) {
-    super::uu_cases::read_records_in(owner, |reader| {
-        (uu::UuView(uu::unit_record(reader.0, unit)), Session::from_world(reader.0))
-    })
+    owner.inspect(|world| recorded_actor(world, unit))
+}
+
+pub(super) fn recorded_actor(world: &crate::World, unit: u64) -> (uu::UuView, Session<'static>) {
+    (uu::UuView(uu::unit_record(world, unit)), Session::from_world(world))
 }
 
 pub fn footprint_tiles_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
-    let (record, recording) = recorded_actor_in(owner, unit);
+    footprint_recorded(&mut Scoped(owner), recorded_actor_in(owner, unit), tiles)
+}
+
+pub(super) fn footprint_recorded(
+    host: &mut impl uu::UuHost,
+    (record, recording): (uu::UuView, Session<'static>),
+    tiles: &mut Vec<Tile>,
+) {
     let n = Note::for_session(36, Some(recording));
     n.i(recorded_id(&record));
     n.t(tiles);
-    uu::footprint_from(&mut Scoped(owner), record, tiles);
+    uu::footprint_from(host, record, tiles);
     n.t(tiles);
-}
-
-pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
-    footprint_tiles_in(&crate::astar::world_view::RegisteredWorld, unit, tiles);
 }
 
 pub fn resource_spots_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
@@ -1162,11 +1167,6 @@ pub fn lead_unit_id_in(owner: &dyn GameWorld, player: u64) -> i64 {
         let viewed = p.objects.mSelectedViewedUnit.raw() as u64;
         uu_reads::lead_unit_id(first, (viewed != 0).then(|| unit_id(viewed))).map_or(-1, i64::from)
     })
-}
-
-/// `EEGetLeadUnitID`: the id of the player's viewed unit, else its selected group's first unit, else -1.
-pub fn ee_units_uu_lead_unit_id(player: u64) -> i64 {
-    lead_unit_id_in(&crate::astar::world_view::RegisteredWorld, player)
 }
 
 /// `EEGetAimPoint` (63).
