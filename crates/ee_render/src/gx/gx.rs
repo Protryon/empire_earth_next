@@ -750,7 +750,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         u.misc[0] = depth;
         u.mode[1] = u32::from(opaque);
         u.misc[1] = if opaque { self.settings.brightness() } else { 0.0 };
-        self.ring(RingKind::Uniform, UNIFORM_RING_SIZE - UNIFORM_BINDING, uniform::as_bytes(&u), 256) as u32
+        self.ring(RingKind::Uniform, UNIFORM_RING_SIZE - UNIFORM_BINDING, &u.to_bytes(), 256) as u32
     }
 
     /// `GXBlit`: a quad from a source texture (or a fill colour) into a target surface.
@@ -1438,8 +1438,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         let (pitch, bytes) = (surface.pitch as usize, (surface.format.bits / 8) as usize);
         let memory = surface.memory.as_deref_mut().unwrap();
         let start = rect.map_or(0, |r| r.top as usize * pitch + r.left as usize * bytes);
-        // SAFETY: stays inside the allocation for any rectangle inside the surface, as the C++'s pointer arithmetic did
-        Ok(unsafe { memory.as_mut_ptr().add(start) })
+        // the caller's pointer arithmetic stays inside the allocation for a rectangle inside the surface
+        Ok(memory.as_mut_ptr().wrapping_add(start))
     }
 
     pub fn unlock(&mut self, id: SurfaceId) -> GxResult {

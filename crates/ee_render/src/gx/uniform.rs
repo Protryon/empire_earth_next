@@ -2,7 +2,6 @@
 
 use crate::gx::abi::*;
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FixedFunctionUniform {
     pub wvp: [f32; 16],
@@ -11,7 +10,6 @@ pub struct FixedFunctionUniform {
     pub stage2: [u32; 4],
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BlitUniform {
     pub destination: [f32; 4],
@@ -22,10 +20,30 @@ pub struct BlitUniform {
     pub misc: [f32; 4],
 }
 
-/// The bytes of a plain-data uniform.
-pub fn as_bytes<T: Copy>(value: &T) -> &[u8] {
-    // SAFETY: T is one of this module's repr(C) arrays of f32/u32, all of whose bytes are initialised
-    unsafe { std::slice::from_raw_parts(value as *const T as *const u8, std::mem::size_of::<T>()) }
+/// 32-bit words as the shader's bytes (native order, as the GPU reads a buffer written from this machine).
+fn word_bytes<const N: usize>(words: impl IntoIterator<Item = u32>) -> [u8; N] {
+    let mut out = [0; N];
+    for (bytes, word) in out.chunks_exact_mut(4).zip(words) {
+        bytes.copy_from_slice(&word.to_ne_bytes());
+    }
+    out
+}
+
+impl FixedFunctionUniform {
+    /// The uniform block's bytes, in the shader's field order.
+    pub fn to_bytes(&self) -> [u8; 112] {
+        let floats = self.wvp.iter().chain(&self.pixel).map(|f| f.to_bits());
+        word_bytes(floats.chain(self.stage).chain(self.stage2))
+    }
+}
+
+impl BlitUniform {
+    /// The uniform block's bytes, in the shader's field order.
+    pub fn to_bytes(&self) -> [u8; 96] {
+        let floats = |v: [f32; 4]| v.map(f32::to_bits);
+        let head = [self.destination, self.source, self.key, self.color].into_iter().flat_map(floats);
+        word_bytes(head.chain(self.mode).chain(floats(self.misc)))
+    }
 }
 
 /// Row-vector product (`a` then `b`).
@@ -142,9 +160,13 @@ mod tests {
     }
 
     #[test]
-    fn as_bytes_covers_the_whole_struct() {
-        assert_eq!(as_bytes(&BlitUniform::default()).len(), 96);
-        assert_eq!(as_bytes(&FixedFunctionUniform::default()).len(), 112);
+    fn the_bytes_follow_the_field_order() {
+        let blit = BlitUniform { destination: [1.0, 0.0, 0.0, 0.0], mode: [7, 0, 0, 0], ..BlitUniform::default() };
+        let bytes = blit.to_bytes();
+        assert_eq!(bytes[..4], 1.0f32.to_ne_bytes());
+        assert_eq!(bytes[64..68], 7u32.to_ne_bytes());
+        let fixed = FixedFunctionUniform { stage2: [0, 0, 0, 9], ..FixedFunctionUniform::default() };
+        assert_eq!(fixed.to_bytes()[108..], 9u32.to_ne_bytes());
     }
 
     #[test]

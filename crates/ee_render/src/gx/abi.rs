@@ -1,6 +1,5 @@
-//! The C ABI's data: C-layout mirrors of `include/gx/GX.h`'s structures and the DirectX 7 constants GX uses.
-//! `unsigned long` and `long` keep their C meaning (`c_ulong`/`c_long`, 32 bits on Windows and 64 on Unix); the rest of
-//! the crate works in `u32`/`i32`, which is what these values are.
+//! GX's descriptions (surfaces, pixel formats, caps, viewports, matrices; DirectDraw's shapes, no longer C layouts:
+//! nothing outside Rust reads them) and the DirectX 7 constants GX uses.
 
 #![allow(non_snake_case)]
 
@@ -13,7 +12,6 @@ pub use crate::gx::consts::*;
 
 /// cbindgen:ignore
 /// `RECT`: `LONG` is 32 bits everywhere (Windows' `long`, `platform/wintypes.h`'s `int32_t`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
     pub left: i32,
@@ -38,7 +36,6 @@ impl Rect {
     }
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GxPixelFormat {
     pub dwSize: u32,
@@ -74,21 +71,18 @@ impl GxPixelFormat {
     }
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GxSCaps {
     pub dwCaps: u32,
     pub dwCaps2: u32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GxColorKey {
     pub dwColorSpaceLowValue: u32,
     pub dwColorSpaceHighValue: u32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct GxSurfaceDesc {
     pub dwSize: u32,
@@ -107,12 +101,23 @@ pub struct GxSurfaceDesc {
 
 impl Default for GxSurfaceDesc {
     fn default() -> Self {
-        // SAFETY: all zeroes is a valid value of every field (integers, a null pointer)
-        unsafe { std::mem::zeroed() }
+        GxSurfaceDesc {
+            dwSize: 0,
+            dwFlags: 0,
+            dwHeight: 0,
+            dwWidth: 0,
+            lPitch: 0,
+            dwBackBufferCount: 0,
+            dwMipMapCount: 0,
+            dwRefreshRate: 0,
+            lpSurface: std::ptr::null_mut(),
+            ddckCKSrcBlt: GxColorKey::default(),
+            ddpfPixelFormat: GxPixelFormat::default(),
+            ddsCaps: GxSCaps::default(),
+        }
     }
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GxCaps {
     pub dwSize: u32,
@@ -120,37 +125,12 @@ pub struct GxCaps {
     pub dwFXCaps: u32,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct GxBltFx {
-    pub dwSize: u32,
-    pub dwFillColor: u32,
-}
-
-#[repr(C)]
-pub struct GxDeviceIdentifier {
-    pub szDescription: [std::ffi::c_char; 512],
-    pub dwVendorId: u32,
-    pub dwDeviceId: u32,
-}
-
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GxDeviceDesc {
     pub dwDevCaps: u32,
     pub dwDeviceRenderBitDepth: u32,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct GxVertexBufferDesc {
-    pub dwSize: u32,
-    pub dwCaps: u32,
-    pub dwFVF: u32,
-    pub dwNumVertices: u32,
-}
-
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GxViewport {
     pub dwX: u32,
@@ -161,7 +141,6 @@ pub struct GxViewport {
     pub dvMaxZ: f32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GxRect {
     pub x1: i32,
@@ -171,7 +150,6 @@ pub struct GxRect {
 }
 
 /// Row-major: `m[r * 4 + c]` is `_{r+1}{c+1}`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GxMatrix {
     pub m: [f32; 16],
@@ -191,7 +169,6 @@ impl GxMatrix {
 /// cbindgen:ignore
 #[cfg(test)]
 /// `platform/PlatFont.h`'s `PlatFontTarget`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct PlatFontTarget {
     pub mPixels: *mut c_void,
@@ -213,7 +190,7 @@ pub use ee_base::plat_ui::window::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::mem::{offset_of, size_of};
+    use std::mem::size_of;
 
     #[test]
     fn results_keep_their_c_bits() {
@@ -222,26 +199,6 @@ mod tests {
         assert_eq!(GXERR_NOTLOCKED as u32, 0x8876_0248);
         // fixed 32-bit `i32`: negative on every platform
         assert_eq!(GXERR_UNSUPPORTED.signum(), -1);
-    }
-
-    #[test]
-    fn structure_layouts_match_the_header() {
-        let ul = size_of::<u32>();
-        assert_eq!(size_of::<GxPixelFormat>(), 8 * ul);
-        assert_eq!(offset_of!(GxPixelFormat, dwRBitMask), 4 * ul);
-        assert_eq!(size_of::<GxCaps>(), 3 * ul);
-        assert_eq!(size_of::<GxBltFx>(), 2 * ul);
-        assert_eq!(size_of::<GxDeviceDesc>(), 2 * ul);
-        assert_eq!(size_of::<GxVertexBufferDesc>(), 4 * ul);
-        assert_eq!(size_of::<Rect>(), 16);
-        assert_eq!(size_of::<GxRect>(), 4 * size_of::<i32>());
-        assert_eq!(size_of::<GxMatrix>(), 64);
-        assert_eq!(offset_of!(GxSurfaceDesc, lPitch), 4 * ul);
-        assert_eq!(offset_of!(GxSurfaceDesc, lpSurface), if ul == 4 { 32 } else { 64 });
-        assert_eq!(offset_of!(GxSurfaceDesc, ddpfPixelFormat), offset_of!(GxSurfaceDesc, ddckCKSrcBlt) + 2 * ul);
-        assert_eq!(offset_of!(GxViewport, dvMinZ), 4 * ul);
-        assert_eq!(size_of::<PlatFontTarget>(), 32);
-        assert_eq!(size_of::<GxDeviceIdentifier>(), 512 + 2 * ul);
     }
 
     #[test]
