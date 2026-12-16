@@ -422,30 +422,27 @@ impl PathManager {
     }
 
     /// `HasAutoPath`
-    pub fn has_auto_path(&self, host: &mut dyn PathHost, unit: u64) -> bool {
+    fn has_auto_path(&self, unit: u64, id: u32) -> bool {
         if self.auto_paths.is_empty() {
             return false;
         }
-        let id = Self::unit_id(host, unit);
         self.find_in(&self.auto_paths, unit, id).is_some()
     }
 
     /// `IsPathDone`
-    pub fn is_path_done(&self, host: &mut dyn PathHost, unit: u64) -> bool {
+    fn is_path_done(&self, unit: u64, id: u32) -> bool {
         if self.paths.is_empty() || unit == 0 {
             return true;
         }
-        let id = Self::unit_id(host, unit);
         self.find_in(&self.paths, unit, id).is_none()
     }
 
     /// `GetPathGoal`: the goal tile of the unit's queued tile search (the C++ answered false and the tile with one
     /// queued, else true).
-    pub fn path_goal(&self, host: &mut dyn PathHost, unit: u64) -> Option<(i32, i32)> {
+    fn path_goal(&self, unit: u64, id: u32) -> Option<(i32, i32)> {
         if self.paths.is_empty() || unit == 0 {
             return None;
         }
-        let id = Self::unit_id(host, unit);
         self.find_in(&self.paths, unit, id).map(|i| self.node(self.paths[i]).tile)
     }
 
@@ -1764,7 +1761,7 @@ pub(crate) fn with_manager<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
 ) -> Option<R> {
-    let (mut host, mut running, ()) = prepare_path(owner, |_, _, _| ())?.into_manager()?;
+    let (mut host, mut running, ()) = prepare_path(owner, None, |_, _, _| ())?.into_manager()?;
     Some(body(&mut running.manager, &mut host))
 }
 
@@ -1910,28 +1907,40 @@ impl Resume {
 /// The driver supplies a fresh borrow here after each callback boundary.
 /// No session or capture writer is available to the scheduling phase.
 #[must_use]
-pub struct PathPhase<'a> {
+pub struct PathPhase<'a, 'owner> {
     manager: &'a mut PathManager,
     work: &'a mut Option<Work>,
-    resume: Resume,
+    scope: Option<&'a mut super::pm_capture::Scope<'owner>>,
+    resume: Option<Resume>,
 }
 
-impl PathPhase<'_> {
+impl PathPhase<'_, '_> {
     pub fn prepare(self, world: &crate::World) {
-        *self.work = self.resume.read(world, self.manager, PathClock::read(world));
+        *self.work = self.resume.and_then(|resume| resume.read(world, self.manager, PathClock::read(world)));
+        if self.work.is_none() {
+            if let Some(scope) = self.scope {
+                scope.finish(world, self.manager, None);
+            }
+        }
     }
 }
 
 impl<'a> PathUpdate<'a> {
     pub fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Option<Self> {
-        let (host, running, (scope, work)) = prepare_path(owner, |world, m, host| {
-            let scope = super::pm_capture::open_update(world, m, host);
+        let (host, running, (scope, work)) = prepare_path(owner, None, |world, m, host| {
+            let mut scope = super::pm_capture::open_update(world, m, host);
             let time = if m.auto_paths.is_empty() && (!m.paths.is_empty() || m.updating_regions) {
                 crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32)
             } else {
                 0
             };
-            (scope, Work::first(m, time))
+            let work = Work::first(m, time);
+            if work.is_none() {
+                if let Some(s) = scope.as_mut() {
+                    s.finish(world, m, None);
+                }
+            }
+            (scope, work)
         })?
         .into_manager()?;
         Some(Self { scope, running, host, work })
@@ -1939,12 +1948,18 @@ impl<'a> PathUpdate<'a> {
 
     /// Execute callbacks outside the borrow. A final PMRQ snapshot and
     /// writer run before the guard returns the queues to the manager slot.
-    pub fn run(&mut self) -> Option<PathPhase<'_>> {
-        if let Some(resume) = self.work.take().and_then(|work| work.run(&mut self.running.manager, &mut self.host)) {
-            return Some(PathPhase { manager: &mut self.running.manager, work: &mut self.work, resume });
+    pub fn run(&mut self) -> Option<PathPhase<'_, 'a>> {
+        let resume = self.work.take().and_then(|work| work.run(&mut self.running.manager, &mut self.host));
+        if resume.is_some() || self.scope.as_ref().is_some_and(|s| s.active()) {
+            return Some(PathPhase {
+                manager: &mut self.running.manager,
+                work: &mut self.work,
+                scope: self.scope.as_mut(),
+                resume,
+            });
         }
         if let Some(scope) = self.scope.take() {
-            super::pm_capture::close(scope, &self.running.manager, None);
+            scope.commit();
         }
         None
     }
@@ -1964,19 +1979,26 @@ impl<'a, T> Prepared<'a, T> {
     }
 }
 
-/// Take the queues, snapshot caller inputs and retain any recorded requests
-/// together. No slot lock or World borrow spans a search or a capture writer.
+/// Borrow a queue phase with its world. A callback can replace the
+/// installation, so resume the operation's own queues and recording when
+/// it returns. Neither the world nor the slot lock spans the callback.
 pub(super) fn prepare_path<'a, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    prepare: impl FnOnce(&mut crate::World, &PathManager, &PathServices<'a>) -> T,
+    retained: Option<(PathServices<'a>, Running)>,
+    prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>) -> T,
 ) -> Option<Prepared<'a, T>> {
     owner.update(|world| {
-        let Installed { slot, closest_tile, recording } = world.path_manager.clone()?;
-        let host = PathServices { owner, closest_tile, recording };
-        let manager = slot.lock().unwrap().take();
-        let queues = manager.map(|manager| {
-            let running = Running { slot, manager };
-            let inputs = prepare(world, &running.manager, &host);
+        let (host, running) = match retained {
+            Some((host, running)) => (host, Some(running)),
+            None => {
+                let Installed { slot, closest_tile, recording } = world.path_manager.clone()?;
+                let host = PathServices { owner, closest_tile, recording };
+                let manager = slot.lock().unwrap().take();
+                (host, manager.map(|manager| Running { slot, manager }))
+            }
+        };
+        let queues = running.map(|mut running| {
+            let inputs = prepare(world, &mut running.manager, &host);
             (running, inputs)
         });
         Some(Prepared { host, queues })
@@ -2074,22 +2096,51 @@ impl PathReply {
 }
 
 impl PathManager {
-    /// One call's body.
-    fn run(&mut self, host: &mut dyn PathHost, c: PathCall, clock: PathClock) -> PathReply {
+    /// Resolve a query against the queues and the unit table from the same
+    /// generation. Empty queues do not consume the missing-unit diagnostic.
+    fn immediate(&mut self, world: &mut crate::World, c: PathCall) -> Option<(PathReply, super::pm_host::MissingUnit)> {
+        use PathCall as C;
+        let mut missing = None;
+        let mut id_for = |unit, empty: bool| {
+            if empty || unit == 0 {
+                return EE_PATH_NO_UNIT;
+            }
+            let id = super::pm_host::unit_id_in(world, unit);
+            missing = (id == EE_PATH_NO_UNIT).then_some(unit);
+            id
+        };
+        let reply = match c {
+            C::HasAutoPath { unit } => {
+                PathReply::Flag(self.has_auto_path(unit, id_for(unit, self.auto_paths.is_empty())))
+            }
+            C::IsPathDone { unit } => PathReply::Flag(self.is_path_done(unit, id_for(unit, self.paths.is_empty()))),
+            C::PathGoal { unit } => PathReply::Goal(self.path_goal(unit, id_for(unit, self.paths.is_empty()))),
+            C::SetRegionUpdates { on, now } => {
+                let clock = if on && !self.updating_regions { PathClock::read(world) } else { PathClock::default() };
+                self.set_region_updates(clock, on, now);
+                PathReply::Done
+            }
+            C::AddPending { unit, tile } => {
+                self.pending.push(Pending { unit, x: tile.0, y: tile.1 });
+                PathReply::Done
+            }
+            _ => return None,
+        };
+        Some((reply, super::pm_host::MissingUnit::record(world, missing)))
+    }
+
+    /// Only calls that can leave the manager for callbacks reach this point.
+    fn run_callbacks(&mut self, host: &mut dyn PathHost, c: PathCall) -> PathReply {
         use PathCall as C;
         match c {
             C::Reset => self.reset(host),
             C::Clear => self.clear(host),
             C::FreePaths => self.free_paths(host),
             C::RequestPendingPaths => self.request_pending_paths(host),
-            C::SetRegionUpdates { on, now } => self.set_region_updates(clock, on, now),
             C::CancelPaths { unit, auto_paths } => self.cancel_paths(host, unit, auto_paths),
             C::CancelAutoPathRequest { request } => self.cancel_auto_path_request(host, request),
             C::CompletePath { unit } => self.complete_path(host, unit),
             C::CompleteAutoPath { request } => self.complete_auto_path(host, request),
-            C::HasAutoPath { unit } => return PathReply::Flag(self.has_auto_path(host, unit)),
-            C::IsPathDone { unit } => return PathReply::Flag(self.is_path_done(host, unit)),
-            C::PathGoal { unit } => return PathReply::Goal(self.path_goal(host, unit)),
             C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
                 return PathReply::Request(
                     self.request_path(host, player, from, to, flags, kind, revs, modifier, unlimited),
@@ -2098,7 +2149,11 @@ impl PathManager {
             C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } => {
                 self.request_unit_path(host, unit, from, to, unlimited, revs, graph, modifier, arg8)
             }
-            C::AddPending { unit, tile } => self.pending.push(Pending { unit, x: tile.0, y: tile.1 }),
+            C::AddPending { .. }
+            | C::HasAutoPath { .. }
+            | C::IsPathDone { .. }
+            | C::PathGoal { .. }
+            | C::SetRegionUpdates { .. } => unreachable!("borrowed path operation"),
         }
         PathReply::Done
     }
@@ -2123,19 +2178,34 @@ fn run_call<'a, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     inputs: impl FnOnce(&crate::World) -> (PathCall, T),
 ) -> Option<Completed<'a, T>> {
-    let (mut host, mut running, (c, data, scope, clock)) = prepare_path(owner, |world, m, host| {
+    let (mut host, mut running, (c, data, mut scope, immediate)) = prepare_path(owner, None, |world, m, host| {
         let (c, data) = inputs(world);
-        let scope = super::pm_capture::open_call(world, m, host, &c);
-        let clock = if matches!(c, PathCall::SetRegionUpdates { on: true, .. }) && !m.updating_regions {
-            PathClock::read(world)
-        } else {
-            PathClock::default()
-        };
-        (c, data, scope, clock)
+        let mut scope = super::pm_capture::open_call(world, m, host, &c);
+        let immediate = m.immediate(world, c);
+        if let (Some(s), Some((reply, _))) = (&mut scope, &immediate) {
+            s.finish(world, m, Some((&c, reply)));
+        }
+        (c, data, scope, immediate)
     })?
     .into_manager()?;
-    let reply = running.manager.run(&mut host, c, clock);
-    let scope = scope.map(|s| super::pm_capture::close(s, &running.manager, Some((&c, &reply))));
+    let reply = if let Some((reply, missing)) = immediate {
+        missing.emit();
+        reply
+    } else {
+        let reply = running.manager.run_callbacks(&mut host, c);
+        if let Some(s) = scope.as_mut() {
+            let (_, resumed, ()) = prepare_path(owner, Some((host, running)), |world, m, _| {
+                s.finish(world, m, Some((&c, &reply)));
+            })
+            .and_then(Prepared::into_manager)
+            .expect("retained path queues");
+            running = resumed;
+        }
+        reply
+    };
+    if let Some(s) = &scope {
+        s.commit();
+    }
     Some(Completed { scope, running, reply, data })
 }
 

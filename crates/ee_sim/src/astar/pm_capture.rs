@@ -63,6 +63,7 @@ impl Drop for ActivePath {
 pub(crate) struct Scope<'a> {
     owner: &'a dyn GameWorld,
     active: Option<ActivePath>,
+    emit: bool,
     kind: u32,
     rec: Record,
     before: Vec<Entry>,
@@ -174,20 +175,30 @@ fn open<'a>(
             request::reference_in(world, e.request);
         }
     }
-    Some(Scope { owner, active: Some(active), kind, rec, before })
+    Some(Scope { owner, active: Some(active), emit: false, kind, rec, before })
 }
 
 pub(super) fn open_update<'a>(world: &mut crate::World, m: &PathManager, host: &PathServices<'a>) -> Option<Scope<'a>> {
     open(world, host.owner, m, &host.recording, KIND_UPDATE, |_, _| {})
 }
 
-pub(super) fn close<'a>(mut s: Scope<'a>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) -> Scope<'a> {
-    drop(s.active.take());
-    let emit = s.owner.inspect(|world| close_in(world, &mut s, m, result));
-    if emit {
-        s.rec.commit();
+impl Scope<'_> {
+    pub(super) fn active(&self) -> bool {
+        self.active.is_some()
     }
-    s
+
+    /// Snapshot the final queue state under the operation's last borrow.
+    /// The scope retains the old requests until the writer returns.
+    pub(super) fn finish(&mut self, world: &crate::World, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {
+        drop(self.active.take());
+        self.emit = close_in(world, self, m, result);
+    }
+
+    pub(super) fn commit(&self) {
+        if self.emit {
+            self.rec.commit();
+        }
+    }
 }
 
 /// Serialize one queue generation while it is still borrowed. Only the
@@ -328,7 +339,7 @@ pub(super) fn bounded<R>(
     inputs: impl FnOnce(u32, &mut Record),
     search: impl FnOnce(&mut dyn PathHost, Option<&mut Record>) -> R,
 ) -> Option<R> {
-    let Prepared { mut host, queues } = prepare_path(owner, |world, m, host| {
+    let Prepared { mut host, queues } = prepare_path(owner, None, |world, m, host| {
         open(world, owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
     })?;
     let Some(mut scope) = queues.and_then(|(_, scope)| scope) else {
@@ -337,15 +348,10 @@ pub(super) fn bounded<R>(
     let result = search(&mut host, Some(&mut scope.rec));
     // Reacquiring the queue and taking its closing snapshot are one edit.
     // Keep it unavailable until the writer and release of retained requests finish.
-    if let Some((_, _running, emit)) = prepare_path(owner, |world, m, _| {
-        drop(scope.active.take());
-        close_in(world, &mut scope, m, None)
-    })
-    .and_then(Prepared::into_manager)
+    if let Some((_, _running, ())) =
+        prepare_path(owner, None, |world, m, _| scope.finish(world, m, None)).and_then(Prepared::into_manager)
     {
-        if emit {
-            scope.rec.commit();
-        }
+        scope.commit();
         drop(scope);
     }
     Some(result)
@@ -366,6 +372,12 @@ mod tests {
         let mut c = a;
         c.words[2] = 5;
         assert!(!a.same(&c));
+    }
+
+    fn close(mut scope: Scope<'_>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {
+        let owner = scope.owner;
+        owner.inspect(|world| scope.finish(world, m, result));
+        scope.commit();
     }
 
     #[test]
