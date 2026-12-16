@@ -1816,7 +1816,8 @@ pub mod game {
                 }
                 fn unregister_doppelgangers(&mut self, player: u64) {
                     use crate::units::dm_body;
-                    dm_body::unregister_player(&mut dm_body::game::Game::for_owner(self.world_owner()), player);
+                    let sweep = self.inspect(|world,_| dm_body::ImageSweep::prepare(world,player));
+                    sweep.apply(&mut dm_body::game::Game::for_owner(self.world_owner()));
                 }
                 fn clear_events(&mut self, player: u64, owned: bool) {
                     let mut batch = player_events::EventBatch::clear(player,owned);

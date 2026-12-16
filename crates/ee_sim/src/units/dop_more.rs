@@ -11,16 +11,27 @@ impl EeUnitsComplexDopFields {
     }
 }
 
+struct ResetReleased;
+impl RecordUpdate for ResetReleased {
+    type Output = (super::dm_dop::ImageMedia, bool);
+    fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
+        use super::dm_body::Records;
+        RecordEdit::Model(ModelView::Unloaded).apply(world, target);
+        let image = world.image(target);
+        (super::dm_dop::ImageMedia::read(world, image.unit, image.complex), image.complex)
+    }
+}
+
 pub(super) fn release_model_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     dop: u64,
     model: GraphicObjectHandle,
     unload: impl FnOnce(GraphicObjectHandle),
-) {
+) -> (super::dm_dop::ImageMedia, bool) {
     if !model.is_null() {
         unload(model);
     }
-    RecordEdit::Model(ModelView::Unloaded).commit_in(owner, dop);
+    ResetReleased.commit_in(owner, dop)
 }
 
 /// Read both serialized links while clearing the saved model index. A failed
