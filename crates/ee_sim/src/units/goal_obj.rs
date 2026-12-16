@@ -309,6 +309,9 @@ pub(crate) enum GoalSeed {
     Location(crate::units::location::EeUnitsLocationGoal),
     Explore,
     Patrol,
+    PatrolRoute { group: u64, target: u64 },
+    TownPatrol(u64),
+    CopyPatrol(super::patrol::Patrol),
     Saved(u8),
 }
 
@@ -319,6 +322,27 @@ impl GoalSeed {
         let loading = matches!(self, Self::Saved(_));
         let (kind, state) = match self {
             Self::Bare(kind) => (kind, GoalKind::Empty),
+            Self::TownPatrol(group) => {
+                let target = world.patrol_groups().get_raw(group).and_then(|r| r.points().last().copied()).unwrap_or(0);
+                return Self::PatrolRoute { group, target }.insert_in(world, arg);
+            }
+            Self::CopyPatrol(patrol) => {
+                let group = patrol.group_handle();
+                let target = world
+                    .patrol_groups()
+                    .get_raw(group)
+                    .map_or(0, |route| route.adjacent_to(world.units(), patrol.target_handle(), false));
+                return Self::PatrolRoute { group, target }.insert_in(world, arg);
+            }
+            Self::PatrolRoute { group, target } => {
+                let goal = Self::Bare(GOAL_PATROL).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                super::patrol::install_in(world, goal, group, target);
+                return Some(goal);
+            }
             Self::Gather { resource, storage } => {
                 let goal = Self::Bare(super::gather::GOAL_GATHER).insert_in(world, arg)?;
                 #[cfg(test)]
@@ -930,7 +954,7 @@ impl PendingDelete {
     }
 }
 
-/// Only orders with no external references can be copied directly during
+/// Orders that retain references without callbacks can be copied during
 /// allocation. Exploration starts a fresh search, whereas movement preserves
 /// all location flags (including formation and automatic waypoint).
 fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
@@ -938,6 +962,7 @@ fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
     match (record.kind, &record.state) {
         (GOAL_LOCATION, GoalKind::Location(l)) => Some(GoalSeed::Location(*l)),
         (crate::units::rust_goal::GOAL_EXPLORE, _) => Some(GoalSeed::Explore),
+        (crate::units::rust_goal::GOAL_PATROL, GoalKind::Patrol(p)) => Some(GoalSeed::CopyPatrol(*p)),
         (crate::combat::goal_dispatch::GOAL_ATTACK_GROUND, GoalKind::AttackGround(g)) => {
             Some(GoalSeed::Ground(g.target.map(f32::from_bits)))
         }
