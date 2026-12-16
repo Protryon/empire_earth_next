@@ -886,13 +886,27 @@ pub fn adjust_dive_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f
 }
 
 pub(crate) fn unit_tiles_in(owner: &dyn GameWorld, unit: u64, margin: f32) -> Vec<Tile> {
+    unit_tiles_matching(owner, unit, margin, None)
+}
+
+/// A filtered walker has no UUTL entry when its class does not match.
+/// Resolve the class and the footprint before handing the note to the writer.
+pub(crate) fn unit_tiles_matching(owner: &dyn GameWorld, unit: u64, margin: f32, domains: Option<u8>) -> Vec<Tile> {
     let mut tiles = Vec::new();
-    let (id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    let Some((id, session)) = super::uu_cases::read_records_in(owner, |reader| {
+        if let Some(domains) = domains {
+            let class = super::rec::unit_and_class_in(reader.0, unit)?.1?;
+            if class.fields.mDomains & domains == 0 {
+                return None;
+            }
+        }
         let session = Session::from_world(reader.0);
         let actor = reader.record(unit);
         uu_world::unit_tiles_from(reader, unit, actor, &mut tiles, margin);
-        (recorded_id(&actor), session)
-    });
+        Some((recorded_id(&actor), session))
+    }) else {
+        return tiles;
+    };
     let n = Note::for_session(53, Some(session));
     n.i(id).f(margin).t(&[]).t(&tiles);
     tiles

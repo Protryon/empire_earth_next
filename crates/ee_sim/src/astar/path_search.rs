@@ -100,8 +100,8 @@ pub trait TileWorld: SearchSession {
     }
     fn new_view(&mut self, map: u64) -> EeAStarWorldView;
     fn release_view(&mut self, _view: EeAStarWorldView) {}
-    fn reference(&mut self, unit: u64, add: bool);
-    fn goal_unit(&self, unit: u64) -> (u16, bool);
+    fn release_goal_unit(&mut self, unit: u64);
+    fn retain_goal_unit(&mut self, unit: u64) -> (u16, bool);
     fn unit_tiles(&self, unit: u64) -> Vec<TilePoint>;
     fn blocked_tiles(&self, unit: u64, goal: TilePoint, wide: bool) -> Vec<TilePoint>;
 }
@@ -299,15 +299,14 @@ impl PathSearch {
             return;
         }
         if old != 0 {
-            world.reference(old, false);
+            world.release_goal_unit(old);
         }
         self.goal_mut().unit = unit;
         if unit == 0 {
             return;
         }
-        world.reference(unit, true);
+        let (continent, avoid_units) = world.retain_goal_unit(unit);
         self.goal_mut().offset = [0.5, 0.5];
-        let (continent, avoid_units) = world.goal_unit(unit);
         let mut g = self.goal_mut();
         g.continent = continent;
         g.avoid_units = avoid_units;
@@ -1119,10 +1118,11 @@ mod tests {
         fn release_view(&mut self, _: EeAStarWorldView) {
             self.views -= 1;
         }
-        fn reference(&mut self, unit: u64, add: bool) {
-            self.refs.push((add, unit));
+        fn release_goal_unit(&mut self, unit: u64) {
+            self.refs.push((false, unit));
         }
-        fn goal_unit(&self, _: u64) -> (u16, bool) {
+        fn retain_goal_unit(&mut self, unit: u64) -> (u16, bool) {
+            self.refs.push((true, unit));
             (3, true)
         }
         fn unit_tiles(&self, _: u64) -> Vec<TilePoint> {
