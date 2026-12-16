@@ -7,7 +7,6 @@ use super::*;
 use crate::cp::player_game::ScheduledPlayer;
 use crate::units::player_native::PlayerMutation;
 use crate::units::world_save::SavedSchedule;
-use std::panic::Location;
 
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
 #[derive(Debug)]
@@ -92,9 +91,7 @@ impl Tick {
     /// A restored player may have a micro step before the first scheduled strategy update.
     /// Leave the game catalog unloaded when there is no computer player at all.
     pub fn begin(owner: &dyn crate::world::game_hooks::GameWorld, time: u32, log: bool, inputs: &i32) -> Option<Self> {
-        let mut sample = None;
-        owner.read(Location::caller(), &mut |world| sample = trace::tick_in(world, time, log, inputs));
-        let (tick, line) = sample?;
+        let (tick, line) = owner.inspect(|world| trace::tick_in(world, time, log, inputs))?;
         if let Some(line) = line {
             debug_out(&cstr(line.as_bytes()));
         }
@@ -131,7 +128,7 @@ impl Tick {
         let mut pending = None;
         let (player, seat) = loop {
             let mut work = None;
-            scripts.owner.write(Location::caller(), &mut |world| {
+            scripts.owner.update(|world| {
                 work = NextSeat { time, scan: &mut scan, pending: pending.take() }.apply_in(world);
             });
             pending = match work? {
@@ -189,7 +186,7 @@ impl<T: FnOnce() -> i64> Turn<'_, T> {
             let microseconds = elapsed_us();
             trace::ee_ai_trace_profile(&session, player_id(scripts.owner, player), time, microseconds);
         }
-        scripts.owner.write(Location::caller(), &mut |world| {
+        scripts.owner.update(|world| {
             FinishSeat { clear_kills: None, time }.apply_in(world);
         });
     }

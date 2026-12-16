@@ -770,7 +770,7 @@ pub mod game {
             crate::astar::cm_inline::sample_point(self.tick, area)
         }
         fn set_grow_time(&mut self, u: u64, t: u32) {
-            self.tick.write(std::panic::Location::caller(), &mut |world| {
+            self.tick.update(|world| {
                 if let Some(unit) = world.units_mut().get_by_handle_mut(u) {
                     unit.complex.mGrowTime = t;
                 }
@@ -781,7 +781,7 @@ pub mod game {
             loop {
                 let mut pending = Some(next);
                 let mut placement = None;
-                self.tick.write(std::panic::Location::caller(), &mut |world| {
+                self.tick.update(|world| {
                     placement = Some(pending.take().expect("one formation pass").apply_in(world));
                 });
                 match placement.expect("herd formation") {
@@ -795,7 +795,7 @@ pub mod game {
         }
         fn release_holder(&mut self, u: u64) {
             let mut holder = 0;
-            self.tick.read(std::panic::Location::caller(), &mut |world| {
+            self.tick.inspect(|world| {
                 let units = world.units();
                 holder = units.handle_of_opt(units.get_by_handle(u).and_then(|unit| unit.complex.mHolder));
             });
@@ -804,7 +804,7 @@ pub mod game {
                 holder,
                 u,
             );
-            self.tick.write(std::panic::Location::caller(), &mut |world| {
+            self.tick.update(|world| {
                 holder = UnitKey::Handle(u).edit_in(world, |u| u.complex.mHolder.take());
             });
             if holder != 0 {
@@ -834,7 +834,7 @@ pub mod game {
         };
         let new = crate::units::uck_dispatch::game::create_unit(owner, class, 0, [x, y], player, false) as u64;
         let mut young = 0;
-        owner.read(std::panic::Location::caller(), &mut |world| {
+        owner.inspect(|world| {
             if world.units().get_by_handle(new).is_some_and(|u| {
                 crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue)
                     & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
@@ -844,7 +844,7 @@ pub mod game {
             }
         });
         crate::units::cu_world::set_growth(&mut crate::units::cu_body::game::Game::for_owner(owner), young, growth);
-        owner.write(std::panic::Location::caller(), &mut |world| {
+        owner.update(|world| {
             let search = crate::world::ClassView::from_world_handle(world, class)
                 .map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
             if let Some(u) = world.units_mut().get_by_handle_mut(young) {

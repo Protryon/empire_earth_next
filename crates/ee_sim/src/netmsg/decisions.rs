@@ -273,7 +273,7 @@ pub fn capture_unit_sweeps(
     rates: &[f32; 7],
 ) -> Result<(), capture::Divergence> {
     let mut sweep = None;
-    arena.read(std::panic::Location::caller(), &mut |world| sweep = UnitSweep::read(world));
+    arena.inspect(|world| sweep = UnitSweep::read(world));
     let Some(UnitSweep { owner, players, selection, commands }) = sweep else {
         return Ok(());
     };

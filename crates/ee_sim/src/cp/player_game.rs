@@ -1337,7 +1337,7 @@ impl Update {
                     .clear()
             });
         } else {
-            scripts.owner.write(std::panic::Location::caller(), &mut |world| {
+            scripts.owner.update(|world| {
                 crate::ai::next_game::schedule::FinishSeat { clear_kills: Some(player), time }.apply_in(world);
             });
         }
@@ -1521,22 +1521,18 @@ impl save::Sections for SaveCtx<'_> {
 /// Reacquire the player from the chunk's owner before each file phase.
 /// The player callbacks between phases may have changed its fields.
 fn file_player<'a>(owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64) -> Cp<'a> {
-    let mut ctx = None;
-    owner.read(std::panic::Location::caller(), &mut |world| {
-        ctx = world.player_by_handle(player).and_then(|p| context_in(world, p));
-    });
-    let mut ctx = ctx.expect("registered computer player");
+    let mut ctx = owner
+        .inspect(|world| world.player_by_handle(player).and_then(|p| context_in(world, p)))
+        .expect("registered computer player");
     ctx.capture = ctx.session.shared.recording.active();
     Cp { owner, ctx }
 }
 
 fn file_snapshot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> (u32, EeCpFields) {
-    let mut snapshot = None;
-    owner.read(std::panic::Location::caller(), &mut |world| {
+    owner.inspect(|world| {
         let p = world.player_by_handle(player).expect("registered player");
-        snapshot = Some((clock(world), p.computer().expect("computer player").fields.clone()));
-    });
-    snapshot.expect("player file snapshot")
+        (clock(world), p.computer().expect("computer player").fields.clone())
+    })
 }
 
 /// `Save`: the player's, then ee_sim::cp::save's block.
@@ -1585,7 +1581,7 @@ pub fn ee_cp_pl_load(
     let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
     let mut change = Some(save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) });
     let mut pending = None;
-    owner.write(std::panic::Location::caller(), &mut |world| {
+    owner.update(|world| {
         pending = Some(change.take().expect("one player load").apply_in(world));
     });
     pending.expect("loaded player").enqueue();

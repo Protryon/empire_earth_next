@@ -1,6 +1,7 @@
 //! unit_sweep.rs: the sweep's pure choices.
 
 use super::*;
+use std::panic::Location;
 
 #[test]
 fn the_rings_go_row_sides_row() {

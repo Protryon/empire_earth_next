@@ -1597,7 +1597,7 @@ mod tests {
             let mut visited = false;
             with_host(script.ctx(), |host| {
                 assert_eq!(host.config.seed, 10);
-                binding_owner(script.ctx()).read(std::panic::Location::caller(), &mut |_| visited = true);
+                binding_owner(script.ctx()).inspect(|_| visited = true);
             });
             assert!(visited);
             assert!(token.view().is_none());

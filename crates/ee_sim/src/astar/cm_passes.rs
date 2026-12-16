@@ -72,17 +72,11 @@ pub(super) struct RegionOwner<'a>(pub(super) &'a dyn crate::world::game_hooks::G
 impl RegionOwner<'_> {
     #[track_caller]
     pub(super) fn inspect<R>(self, read: impl FnOnce(&crate::World) -> R) -> R {
-        let mut read = Some(read);
-        let mut value = None;
-        self.0.read(std::panic::Location::caller(), &mut |w| value = Some(read.take().expect("one region read")(w)));
-        value.expect("region owner read")
+        self.0.inspect(read)
     }
     #[track_caller]
     pub(super) fn update<R>(self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
-        let mut edit = Some(edit);
-        let mut value = None;
-        self.0.write(std::panic::Location::caller(), &mut |w| value = Some(edit.take().expect("one region write")(w)));
-        value.expect("region owner write")
+        self.0.update(edit)
     }
 }
 

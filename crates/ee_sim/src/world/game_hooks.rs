@@ -101,10 +101,56 @@ impl Default for SharedWorld {
     }
 }
 
-/// The game binds its owning cell once.
+/// Production owners select a concrete store. They cannot run, skip or
+/// repeat the caller's simulation edit.
 pub trait GameWorld: Sync {
-    fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World));
-    fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World));
+    #[cfg(not(any(test, feature = "test-world")))]
+    fn access(&self, caller: &'static Location<'static>) -> Access<'_>;
+
+    #[cfg(any(test, feature = "test-world"))]
+    fn access(&self, _: &'static Location<'static>) -> Access<'_> {
+        Access::Fixture
+    }
+    #[cfg(any(test, feature = "test-world"))]
+    fn read(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+        unreachable!("fixture does not support reading")
+    }
+    #[cfg(any(test, feature = "test-world"))]
+    fn write(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&mut crate::World)) {
+        unreachable!("fixture does not support writing")
+    }
+}
+
+pub enum Access<'a> {
+    Standalone(&'a WorldStore),
+    Connected {
+        store: &'a WorldStore,
+        has_teams: &'a std::sync::atomic::AtomicBool,
+        sink: &'a dyn OutputSink,
+    },
+    #[cfg(any(test, feature = "test-world"))]
+    Fixture,
+}
+
+/// Output delivery can reenter gameplay. Bind any network destination
+/// before releasing the store, then consume the records without its lock.
+pub trait OutputSink {
+    fn deliver(&self, batch: OutputBatch<'_>);
+}
+
+pub struct OutputBatch<'a> {
+    _guard: parking_lot::ReentrantMutexGuard<'a, WorldAccess>,
+    records: Vec<super::outputs::Output>,
+}
+
+impl OutputBatch<'_> {
+    pub fn records(&self) -> &[super::outputs::Output] {
+        &self.records
+    }
+
+    pub fn into_records(self) -> Vec<super::outputs::Output> {
+        self.records
+    }
 }
 
 #[cfg(test)]
@@ -130,14 +176,16 @@ impl dyn GameWorld + '_ {
     }
 
     fn inspect_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
-        let mut f = Some(f);
-        let mut out = None;
-        self.read(caller, &mut |w| {
-            if let Some(cb) = f.take() {
-                out = Some(cb(w));
+        match self.access(caller) {
+            Access::Standalone(store) | Access::Connected { store, .. } => store.read_at(caller, f),
+            #[cfg(any(test, feature = "test-world"))]
+            Access::Fixture => {
+                let mut f = Some(f);
+                let mut out = None;
+                self.read(caller, &mut |w| out = Some(f.take().expect("one fixture read")(w)));
+                out.expect("missing fixture read")
             }
-        });
-        out.expect("world_read hook must invoke callback once")
+        }
     }
 
     #[track_caller]
@@ -145,15 +193,29 @@ impl dyn GameWorld + '_ {
         self.update_at(Location::caller(), f)
     }
 
-    fn update_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        let mut f = Some(f);
-        let mut out = None;
-        self.write(caller, &mut |w| {
-            if let Some(cb) = f.take() {
-                out = Some(cb(w));
+    pub fn update_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        match self.access(caller) {
+            Access::Standalone(store) => store.write_at(caller, f),
+            Access::Connected { store, has_teams, sink } => {
+                let guard = store.0.lock();
+                let (result, outputs) = guard.write(caller, |world| {
+                    let result = f(world);
+                    has_teams.store(world.has_teams(), std::sync::atomic::Ordering::Release);
+                    (result, world.take_outputs())
+                });
+                if let Some(records) = outputs {
+                    sink.deliver(OutputBatch { _guard: guard, records });
+                }
+                result
             }
-        });
-        out.expect("world_write hook must invoke callback once")
+            #[cfg(any(test, feature = "test-world"))]
+            Access::Fixture => {
+                let mut f = Some(f);
+                let mut out = None;
+                self.write(caller, &mut |w| out = Some(f.take().expect("one fixture write")(w)));
+                out.expect("missing fixture write")
+            }
+        }
     }
 }
 
@@ -250,12 +312,8 @@ impl Default for WorldStore {
 }
 
 impl GameWorld for WorldStore {
-    fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-        self.read_at(caller, f);
-    }
-
-    fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-        self.write_at(caller, f);
+    fn access(&self, _: &'static Location<'static>) -> Access<'_> {
+        Access::Standalone(self)
     }
 }
 

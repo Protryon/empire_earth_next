@@ -335,22 +335,17 @@ impl super::player::PlayerQuery for HerdAt {
 impl LivePlayer<'_> {
     #[track_caller]
     fn observe<Q: super::player::PlayerQuery + Copy>(&self, query: Q) -> Q::Output {
-        let mut result = None;
-        self.owner.read(std::panic::Location::caller(), &mut |world| result = Some(query.read(world, self.player)));
-        result.expect("player tick observation")
+        self.owner.inspect(|world| query.read(world, self.player))
     }
 
     /// Timers and the build queue belong to the installed slot. Resolve it
     /// again after each improvement callback, even if the handle is staged.
     #[track_caller]
     fn edit_slot<R>(&self, edit: impl Fn(&mut crate::world::Player) -> R) -> Option<R> {
-        let mut result = None;
-        self.owner.write(std::panic::Location::caller(), &mut |world| {
-            if let Some(id) = world.player_id_of_addr(self.player as usize) {
-                result = world.player_mut(id).map(&edit);
-            }
-        });
-        result
+        self.owner.update(|world| {
+            let id = world.player_id_of_addr(self.player as usize)?;
+            world.player_mut(id).map(edit)
+        })
     }
 }
 
@@ -412,7 +407,7 @@ impl PlayerTickHost for LivePlayer<'_> {
     }
     fn herd_count(&self) -> i32 {
         let mut count = 0;
-        self.owner.read(std::panic::Location::caller(), &mut |world| {
+        self.owner.inspect(|world| {
             let lists =
                 world.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
             count = lists[super::player_lists::PlayerList::Herds].len() as i32;
@@ -501,14 +496,10 @@ impl PlayerTick {
         use super::player::PlayerQuery;
         let mut players = (0..view.num_players() as usize).filter_map(|i| view.player(i).map(|p| p.handle()));
         let begin = BeginTick { detection_unit, game_time: self.game_time, first: players.next() };
-        let mut first = None;
-        owner.write(std::panic::Location::caller(), &mut |world| first = begin.prepare(world));
+        let first = owner.update(|world| begin.prepare(world));
         let later = players.map(|player| {
-            let mut view = None;
-            owner.read(std::panic::Location::caller(), &mut |world| {
-                view = Some(ViewedUnits::Begin(self.game_time).read(world, player))
-            });
-            (player, view.expect("player view"))
+            let view = owner.inspect(|world| ViewedUnits::Begin(self.game_time).read(world, player));
+            (player, view)
         });
         super::tick::run_ordered_units(
             owner,

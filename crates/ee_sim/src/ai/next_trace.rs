@@ -706,7 +706,7 @@ pub(super) fn tick_in(
 /// Per-player checksum inputs for EE-SIM's state dump.
 pub fn out_of_synch_dump(owner: &dyn crate::world::game_hooks::GameWorld) -> Vec<u8> {
     let mut text = next_host::areas_line(owner);
-    owner.read(std::panic::Location::caller(), &mut |world| {
+    owner.inspect(|world| {
         if let Some(view) = WorldView::from_world(world) {
             let players = view.published_players().map(|player| player.handle());
             crate::ai::next_sync::sync_state_in(world, players, Some(&mut text));

@@ -2278,7 +2278,7 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
 /// memory could not be saved (logged; the rest of the block is written).
 pub fn next_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) -> bool {
     let mut snapshot = None;
-    owner.read(std::panic::Location::caller(), &mut |world| {
+    owner.inspect(|world| {
         snapshot = world
             .player_by_handle(me.0)
             .and_then(|p| Some((LiveNext::existing(&p.computer()?.objects)?, p.ai_session().clone())));

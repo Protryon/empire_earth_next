@@ -126,7 +126,7 @@ pub(super) fn run_ordered_units<T>(
     let mut remaining = None;
     loop {
         let mut target = None;
-        owner.read(std::panic::Location::caller(), &mut |world| {
+        owner.inspect(|world| {
             let count = remaining.unwrap_or_else(|| world.update_order.len());
             target = count.checked_sub(1).map(|index| (index, step_target(world, index)));
         });

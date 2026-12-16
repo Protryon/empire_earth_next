@@ -531,13 +531,8 @@ impl WorldCell {
     }
 
     #[cfg(not(test))]
-    fn update_locked<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
-        self.check_access(caller);
-        self.world.write_at(caller, |world| {
-            let out = f(world);
-            self.has_teams.store(world.has_teams(), Ordering::Release);
-            out
-        })
+    pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+        (self as &dyn ee_sim::world::game_hooks::GameWorld).update_at(caller, f)
     }
 
     #[cfg(test)]
@@ -556,6 +551,7 @@ struct PendingOutputs {
 }
 
 impl WorldCell {
+    #[cfg(test)]
     /// Capture the target of each replant while the producing update is
     /// current. Dispatch after unlock so callbacks can enter the same world,
     /// before advancing to the next operation (e.g. another building part).
@@ -564,7 +560,7 @@ impl WorldCell {
         let result = self.update_locked(caller, |world| {
             let result = f(world);
             if let Some(outputs) = world.take_outputs() {
-                pending = Some(self.capture_outputs(outputs));
+                pending = Some(PendingOutputs { transport: self.transport_for(&outputs), outputs });
             }
             result
         });
@@ -574,11 +570,16 @@ impl WorldCell {
         result
     }
 
-    fn capture_outputs(&self, outputs: Vec<ee_sim::world::outputs::Output>) -> PendingOutputs {
+    fn transport_for(
+        &self,
+        outputs: &[ee_sim::world::outputs::Output],
+    ) -> Option<crate::gamecpp::session_objs::FarmTransport> {
         use ee_sim::world::outputs::Output;
-        let transport =
-            if outputs.iter().any(|o| matches!(o, Output::Replant { .. })) { self.farms.capture() } else { None };
-        PendingOutputs { outputs, transport }
+        if outputs.iter().any(|o| matches!(o, Output::Replant { .. })) {
+            self.farms.capture()
+        } else {
+            None
+        }
     }
 
     fn dispatch_outputs(&self, batch: PendingOutputs) {
@@ -654,6 +655,23 @@ impl WorldCell {
     }
 }
 
+#[cfg(not(test))]
+impl ee_sim::world::game_hooks::OutputSink for WorldCell {
+    fn deliver(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>) {
+        let transport = self.transport_for(batch.records());
+        self.dispatch_outputs(PendingOutputs { outputs: batch.into_records(), transport });
+    }
+}
+
+#[cfg(not(test))]
+impl ee_sim::world::game_hooks::GameWorld for WorldCell {
+    fn access(&self, caller: &'static Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
+        self.check_access(caller);
+        ee_sim::world::game_hooks::Access::Connected { store: &self.world, has_teams: &self.has_teams, sink: self }
+    }
+}
+
+#[cfg(test)]
 impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&World)) {
         self.inspect(caller, f);

@@ -569,3 +569,51 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
     assert_eq!(run(&WorldStore::default()), (1, 2, 1));
     assert_eq!(run(&WorldStore::default()), (1, 2, 1));
 }
+
+#[test]
+fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_lock() {
+    use ee_sim::world::effects::EffectHandle;
+    use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
+    use ee_sim::world::outputs::Output;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Session {
+        store: WorldStore,
+        teams: AtomicBool,
+        seen: Mutex<Vec<(u32, u64)>>,
+    }
+
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+        }
+    }
+
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            assert_eq!(batch.records().len(), 1);
+            let records = batch.into_records();
+            let [Output::DestroyEffect(EffectHandle(id))] = records.as_slice() else { panic!("unexpected batch") };
+            let owner: &dyn GameWorld = self;
+            let tick = owner.inspect(World::tick_count);
+            self.seen.lock().unwrap().push((*id, tick));
+            if *id == 1 {
+                owner.update(World::note_tick);
+                owner.destroy_effect(EffectHandle(2));
+            }
+        }
+    }
+
+    let first = Session::default();
+    let second = Session::default();
+    let owner: &dyn GameWorld = &first;
+    owner.update(World::note_tick);
+    assert!(first.seen.lock().unwrap().is_empty());
+    owner.destroy_effect(EffectHandle(1));
+    assert_eq!(*first.seen.lock().unwrap(), [(1, 1), (2, 2)]);
+    assert!(first.store.update(World::take_outputs).is_none());
+    assert!(second.seen.lock().unwrap().is_empty());
+    assert_eq!(second.store.inspect(World::tick_count), 0);
+}

@@ -592,7 +592,7 @@ pub(crate) fn diplomacy_player(index: u32, human: impl FnOnce() -> bool) -> Opti
 /// Copy the requested fields before any action that can reenter the game.
 #[track_caller]
 pub(crate) fn unit_owner_in<R>(
-    owner: &(impl ee_sim::world::game_hooks::GameWorld + ?Sized),
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     key: crate::gamecpp::records::UnitKey,
     read: impl FnOnce(&ee_sim::World, &ee_sim::world::unit::Unit, PlayerView<'_>) -> Option<R>,
 ) -> Option<R> {

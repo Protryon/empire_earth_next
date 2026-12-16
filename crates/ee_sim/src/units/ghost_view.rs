@@ -142,7 +142,7 @@ mod live {
         fn edit(&mut self, g: impl Into<obj_fields::GhostEdit>, edit: impl FnOnce(&mut GhostObj)) {
             let target = g.into();
             let mut action = Some(edit);
-            self.owner.write(std::panic::Location::caller(), &mut |world| {
+            self.owner.update(|world| {
                 target.apply(world, action.take().expect("one placement edit"));
             });
         }
@@ -230,7 +230,7 @@ mod live {
         }
         fn locate(&mut self, g: u64, position: [f32; 3]) {
             let Some(id) = ghost_id(g) else { return };
-            self.owner.write(std::panic::Location::caller(), &mut |world| {
+            self.owner.update(|world| {
                 ghosts::locate(world, id, position);
             });
         }

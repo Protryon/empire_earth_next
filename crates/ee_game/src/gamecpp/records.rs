@@ -507,29 +507,21 @@ impl UnitKey {
 /// Return copied facts before any callback that might update the world.
 #[track_caller]
 pub(crate) fn read_unit_in<R>(
-    owner: &(impl ee_sim::world::game_hooks::GameWorld + ?Sized),
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     key: UnitKey,
     read: impl FnOnce(&ee_sim::World, &Unit) -> Option<R>,
 ) -> Option<R> {
     if matches!(key, UnitKey::Handle(0)) {
         return None;
     }
-    let caller = std::panic::Location::caller();
-    let mut read = Some((key, read));
-    let mut out = None;
-    owner.read(caller, &mut |world| {
-        if let Some((key, cb)) = read.take() {
-            out = key.resolve(world).and_then(|unit| cb(world, unit));
-        }
-    });
-    out
+    owner.inspect(|world| key.resolve(world).and_then(|unit| read(world, unit)))
 }
 
 /// Walk a player's current chain in `owner` under one arena borrow. Project owned
 /// facts here and invoke game callbacks only once the scan returns.
 #[track_caller]
 pub(crate) fn visit_player_units_in(
-    owner: &(impl ee_sim::world::game_hooks::GameWorld + ?Sized),
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: &ee_sim::world::PlayerView<'_>,
     mut visit: impl FnMut(&ee_sim::World, ee_sim::world::UnitView<'_>),
 ) {

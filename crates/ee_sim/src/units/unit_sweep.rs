@@ -21,7 +21,6 @@
 //! passes stable unit IDs across those boundaries and resolves them again.
 
 use crate::world::{game_hooks::GameWorld, PlayerView, UnitView, WorldView};
-use std::panic::Location;
 
 pub trait PlacementHost {
     fn create_unit(&mut self, class: u64, player_id: i32, tile: (i64, i64)) -> u64;
@@ -165,12 +164,11 @@ fn create(
     (x, y): (i64, i64),
     finish: &mut impl FnMut(u64),
 ) -> i64 {
-    let mut player_id = 0;
-    owner.read(Location::caller(), &mut |world| {
-        player_id = world
+    let player_id = owner.inspect(|world| {
+        world
             .player_id_of_addr(player as usize)
             .and_then(|slot| world.player(slot))
-            .map_or(0, |pl| pl.rts.mPlayerID as i32);
+            .map_or(0, |pl| pl.rts.mPlayerID as i32)
     });
     let unit = h.create_unit(class, player_id, (x, y));
     if unit == 0 {
@@ -180,30 +178,24 @@ fn create(
     h.flush_placements();
     // Placement and completion can both change the arena. Resolve the unit
     // after the flush, release the borrow, then finish it before grounding it.
-    let mut placed = None;
-    owner.read(Location::caller(), &mut |world| {
-        placed = UnitView::from_world_handle(world, unit)
+    let placed = owner.inspect(|world| {
+        UnitView::from_world_handle(world, unit)
             .filter(UnitView::has_tile_node)
-            .map(|u| u.complex_unit_handle_in(world));
+            .map(|u| u.complex_unit_handle_in(world))
     });
     if let Some(producer) = placed {
         finish(producer);
     }
     h.place_on_ground(unit);
-    let mut id = 0;
-    owner.read(Location::caller(), &mut |world| {
-        id = world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.mUnitID));
-    });
-    id
+    owner.inspect(|world| world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.mUnitID)))
 }
 
 /// Production can transfer or remove the producer before the pending list is flushed.
 fn produce(h: &mut dyn UnitOrders, owner: &dyn GameWorld, request: &Production) -> bool {
     let done = h.produce(request.producer, request.class);
-    let mut player = 0;
-    owner.read(Location::caller(), &mut |world| {
+    let player = owner.inspect(|world| {
         let id = world.units().get_by_handle(request.producer.unit).and_then(|u| u.rts.mPlayer);
-        player = crate::units::rec::player_handle_in(world, id);
+        crate::units::rec::player_handle_in(world, id)
     });
     h.add_pending(player);
     h.flush_placements();
@@ -293,7 +285,7 @@ fn make_producers(
     let mut pending = PRODUCER_TYPES.into_iter().enumerate();
     loop {
         let mut plan = None;
-        owner.read(Location::caller(), &mut |w| {
+        owner.inspect(|w| {
             let handle = *selected.get_or_insert_with(|| anchor(w, player));
             let Some(unit) = w.units().get_by_handle(handle) else { return };
             plan = pending.find_map(|(i, ty)| {
@@ -481,7 +473,7 @@ impl UnitSweep {
             let mut pending = None;
             loop {
                 let mut step = None;
-                owner.read(Location::caller(), &mut |w| {
+                owner.inspect(|w| {
                     let (candidates, targets) = scan.get_or_insert_with(|| {
                         let end = *class_count.get_or_insert_with(|| w.class_count());
                         let candidates = (((p + call as usize) & 1)..end).step_by(2);

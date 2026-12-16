@@ -97,12 +97,7 @@ struct StateRef {
 impl StateRef {
     fn enter(l: LuaCtx<'_>, entry: BindingEntry<'_>) -> (Self, usize) {
         let owner = crate::ai::lua_host::binding_owner(l);
-        let mut entry = Some(entry);
-        let mut result = None;
-        owner.write(std::panic::Location::caller(), &mut |world| {
-            result = Some(entry.take().expect("one binding entry").begin_in(world));
-        });
-        let (key, n) = result.expect("live script owner");
+        let (key, n) = owner.update(|world| entry.begin_in(world));
         (Self { key, owner }, n)
     }
 
@@ -124,22 +119,11 @@ impl StateRef {
     /// A scan can read its player state and the world in one consistent borrow.
     /// No Lua API or host calls are allowed in this scope.
     fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
-        let mut read = Some(f);
-        let mut out = None;
-        self.owner.read(std::panic::Location::caller(), &mut |world| {
-            let state = self.key.select_in(world).expect("live UnitsState");
-            out = Some(read.take().expect("one state read")(world, state));
-        });
-        out.expect("live script owner")
+        self.owner.inspect(|world| f(world, self.key.select_in(world).expect("live UnitsState")))
     }
 
     fn change<C: Change>(&self, change: C) -> C::Output {
-        let mut edit = Some(change);
-        let mut out = None;
-        self.owner.write(std::panic::Location::caller(), &mut |world| {
-            out = Some(edit.take().expect("one state change").apply_in(world));
-        });
-        out.expect("live script owner")
+        self.owner.update(|world| change.apply_in(world))
     }
 
     fn scan<R>(self, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
@@ -3099,7 +3083,7 @@ pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
 /// that encodes to the same bytes).
 pub fn units_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) {
     let mut snapshot = None;
-    owner.read(std::panic::Location::caller(), &mut |world| {
+    owner.inspect(|world| {
         snapshot = world.player_by_handle(me.0).and_then(|player| {
             let s = player.computer()?.objects.units_state(world)?;
             Some((

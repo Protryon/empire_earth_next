@@ -8,6 +8,7 @@ use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
 use crate::world::game_hooks::{GameWorld, SharedWorld};
+#[cfg(test)]
 use std::panic::Location;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -116,8 +117,7 @@ fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Opti
 }
 
 pub(crate) fn inspect<R>(owner: &dyn GameWorld, key: GhostKey, read: impl Fn(Window<'_>) -> R) -> R {
-    let mut result = None;
-    owner.read(Location::caller(), &mut |world| {
+    owner.inspect(|world| {
         let handle;
         let slots = match key {
             GhostKey::Index(start) => world.app_ghosts.get(start..).unwrap_or_default(),
@@ -126,9 +126,8 @@ pub(crate) fn inspect<R>(owner: &dyn GameWorld, key: GhostKey, read: impl Fn(Win
                 handle.as_slice()
             }
         };
-        result = Some(read(Window { world, count: count_in(world), slots }));
-    });
-    result.expect("placement world supplied a window")
+        read(Window { world, count: count_in(world), slots })
+    })
 }
 
 /// A gate needs three parts, ordinary placements need one.
@@ -204,9 +203,7 @@ impl MediaStep {
     }
 
     pub(crate) fn begin(self, world: &dyn GameWorld) -> Option<GhostMedia> {
-        let mut next = None;
-        world.write(Location::caller(), &mut |w| next = self.prepare(w));
-        next
+        world.update(|w| self.prepare(w))
     }
 }
 
@@ -214,13 +211,9 @@ impl MediaStep {
 /// recursive lock, and each removal releases its world borrow before callbacks.
 /// Borrowed fixture records leave the list without media callbacks or deletion.
 pub fn clear(world: &dyn GameWorld) {
-    let mut section = None;
-    world.read(Location::caller(), &mut |w| {
-        if count_in(w) != 0 {
-            section = Some(w.shared.ghost_units.section.clone());
-        }
-    });
-    let Some(section) = section else { return };
+    let Some(section) = world.inspect(|w| (count_in(w) != 0).then(|| w.shared.ghost_units.section.clone())) else {
+        return;
+    };
     let _guard = section.lock();
     let mut destroyed = None;
     while let Some(GhostMedia { id, placement, owner }) =
