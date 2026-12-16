@@ -770,7 +770,7 @@ impl CondHost for ClsGame<'_> {
         uai_cond::map_test(self, unit, test)
     }
     fn obstacle(&mut self, unit: u64) -> bool {
-        uai_cond::obstacle(self, unit)
+        uai_cond::obstacle(self.owner, unit)
     }
     fn attack_nearby(&mut self, unit: u64, _class: u64, goal: u64) -> bool {
         uai_cond::attack_nearby(self, unit, goal)
