@@ -299,7 +299,7 @@ fn receiving_a_ground_route_appends_in_reverse_without_the_starting_tile() {
     unit.waypoints = Some(Box::default());
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut path = vec![[5.5, 3.5, 0.], [4.5, 3.5, 0.], [3.1, 2.5, 0.]];
-    assert_eq!(UnitStep::for_tick(&mut world, handle).begin_route(&mut path, false), Adjustment::Appended);
+    assert_eq!(UnitStep::for_tick(&mut world, handle).begin_waypoint_route(&mut path, false), Adjustment::Appended);
     let list = world.units().get(id).unwrap().waypoints.as_deref().unwrap();
     assert_eq!(list.locations(), vec![path[1], path[0]]);
 }
@@ -354,7 +354,7 @@ fn naval_adjustment_and_route_installation_share_the_waypoint_edit() {
         ship.waypoints = Some(Box::default());
         let (key, unit) = world.units_mut().insert(ship, false);
         let mut path = vec![[7.5, 4.5, 0.], [4.5, 3.5, 0.], [3.5, 2.5, 0.]];
-        assert_eq!(UnitStep::for_tick(&mut world, unit).begin_route(&mut path, smooth), Adjustment::Appended);
+        assert_eq!(UnitStep::for_tick(&mut world, unit).begin_waypoint_route(&mut path, smooth), Adjustment::Appended);
         let list = world.units().get(key).unwrap().waypoints.as_deref().unwrap();
         assert_eq!(list.locations(), [path[1], path[0]]);
     }

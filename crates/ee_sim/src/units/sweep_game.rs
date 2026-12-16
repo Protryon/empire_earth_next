@@ -122,7 +122,7 @@ impl ActiveGroups for UnitSweepHost<'_> {
         impl GoalMutation for TownPatrol {
             type Pending = (u64, u64);
             fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
-                let last = super::patrol_group::last_in(world.patrol_groups(), self.0);
+                let last = world.patrol_groups().get_raw(self.0).and_then(|g| g.points().last().copied()).unwrap_or(0);
                 let goal = GoalSeed::Bare(GOAL_PATROL).insert_in(world, true).expect("a resolved patrol");
                 (goal, last)
             }

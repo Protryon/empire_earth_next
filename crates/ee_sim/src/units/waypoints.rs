@@ -518,7 +518,7 @@ enum Adjustment {
 impl UnitStep<'_> {
     /// Sea animals need a callback. Keep the original starting tile for
     /// that branch and publish every other route during this edit.
-    fn begin_route(mut self, path: &mut Vec<[f32; 3]>, smooth: bool) -> Adjustment {
+    fn begin_waypoint_route(mut self, path: &mut Vec<[f32; 3]>, smooth: bool) -> Adjustment {
         use crate::units::kinds::*;
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle);
         let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_xy()), path);
@@ -829,7 +829,7 @@ mod game {
         path: &mut Vec<[f32; 3]>,
         smooth: bool,
     ) {
-        let adjustment = UnitStep::for_owner(owner, unit, |step| step.begin_route(path, smooth));
+        let adjustment = UnitStep::for_owner(owner, unit, |step| step.begin_waypoint_route(path, smooth));
         let skip = match adjustment {
             Adjustment::Appended => return,
             Adjustment::SeaAnimal { class, skip } => {
