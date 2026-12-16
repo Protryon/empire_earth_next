@@ -1,6 +1,6 @@
 //! Citizen research, priest conversion decisions, and unit step timers.
-//! The live simulation reads owned records and releases borrows before
-//! queuing effects or commands. Formula captures include the inputs used.
+//! Effects are queued under the world borrow. Sound playback, player warnings
+//! and commands run after release. Captures include the formula inputs used.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -216,30 +216,21 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     unit: u64,
     convert: impl FnMut(&mut H, u64) -> u64,
 ) {
-    if h.power(unit) < h.cost(unit) {
-        return;
-    }
-    let Some((target, state)) = h.enemy_target(unit) else {
+    let Some(begin) = h.begin_conversion(class, unit) else { return };
+    let ConversionStart::Work { target, warn, tower } = begin else {
         h.release(unit);
         h.clear_goals(unit);
-        hide_conversion(h, class, unit);
+        h.hide_conversion(class, unit);
         if h.current_goal(unit) == 0 {
             h.start_unit_action(unit, ACTION_IDLE);
         }
         h.class_action_changed(class, unit);
         return;
     };
-    if state.indicator == u32::MAX {
-        let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
-        let mut handle = 0;
-        if h.create_effect(&state.effects, target, effect, &mut handle)
-            && h.conversion_effects(unit).indicator != handle
-        {
-            h.edit_unit(unit, UnitEdit::ConversionEffect(handle));
-        }
-        show_conversion(h, class, unit);
+    if let Some((at, catalog)) = tower {
+        h.play_tower(at, &catalog);
     }
-    let Some(step) = h.conversion_step(unit, class, target, state.indicator == u32::MAX) else { return };
+    let Some(step) = h.conversion_step(unit, class, target, warn) else { return };
     let o = step.trace.conversion(&step.input);
     let time = o.timer;
     if o.due != 0 {
@@ -265,7 +256,7 @@ fn convert_target<H: ConversionHost + ?Sized>(
     let s = UnitContext { h: &mut *h, class, unit };
     let old_player = s.h.owner(target);
     s.h.release(unit);
-    hide_conversion(s.h, class, unit);
+    s.h.hide_conversion(class, unit);
     let converted = convert(s.h, target);
     let (stats, near) = s.h.conversion_area(unit, converted);
     for other in near.into_iter().rev() {
@@ -275,12 +266,7 @@ fn convert_target<H: ConversionHost + ?Sized>(
             convert(s.h, other);
         }
     }
-    let cost = s.h.cost(unit);
-    s.h.edit_unit(unit, UnitEdit::SpendFaith(cost));
-    if s.h.started(unit) {
-        s.h.edit_unit(unit, UnitEdit::ClearConversionStart);
-    }
-    if let Some(sound) = s.h.conversion_sound(unit, ConversionSource { stats, old_player }) {
+    if let Some(sound) = s.h.finish_conversion(unit, ConversionSource { stats, old_player }) {
         s.h.play_full(sound);
     }
 }
@@ -289,6 +275,13 @@ fn convert_target<H: ConversionHost + ?Sized>(
 struct ConversionSource {
     stats: u64,
     old_player: u64,
+}
+
+type TowerSound = ([f32; 3], Arc<crate::units::audio::Sounds>);
+
+enum ConversionStart {
+    Stop,
+    Work { target: u64, warn: bool, tower: Option<TowerSound> },
 }
 
 struct ConversionEffects {
@@ -394,24 +387,17 @@ impl TowerEffect {
 }
 
 trait ConversionHost: UcHost {
-    fn power(&self, unit: u64) -> i32;
-    fn cost(&mut self, unit: u64) -> i32;
-    fn enemy_target(&self, unit: u64) -> Option<(u64, ConversionEffects)>;
+    fn begin_conversion(&mut self, class: u64, unit: u64) -> Option<ConversionStart>;
     fn release(&mut self, unit: u64);
     fn clear_goals(&mut self, unit: u64);
-    fn conversion_effects(&self, unit: u64) -> ConversionEffects;
-    fn create_effect(&mut self, effects: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool;
+    fn hide_conversion(&mut self, class: u64, unit: u64);
     fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionStep>;
     fn available(&self, target: u64) -> bool;
     fn owner(&self, unit: u64) -> u64;
     fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>);
     fn visible_complex(&mut self, priest: u64, other: u64) -> Option<u64>;
-    fn started(&self, unit: u64) -> bool;
-    fn conversion_sound(&self, unit: u64, source: ConversionSource) -> Option<crate::units::audio::Cue>;
+    fn finish_conversion(&mut self, unit: u64, source: ConversionSource) -> Option<crate::units::audio::Cue>;
     fn play_full(&mut self, sound: crate::units::audio::Cue);
-    fn temple(&self, class: u64) -> bool;
-    fn release_tower_effect(&mut self, unit: u64, slot: TowerEffect) -> bool;
-    fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>);
     fn play_tower(&mut self, at: [f32; 3], catalog: &crate::units::audio::Sounds);
     fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace);
 }
@@ -434,38 +420,57 @@ fn can_convert<H: ConversionHost + ?Sized>(h: &mut H, priest: u64, target: u64) 
     (o.result != 0, flag)
 }
 
-/// `BasicPriestShowConversionEffects(unit)`: a temple not already showing them starts the tower swirl and smoke
-/// effects and plays the tower convert sound.
-fn show_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if !h.temple(class) {
-        return;
-    }
-    let state = h.conversion_effects(unit);
-    if state.swirl != 0 {
-        return;
-    }
-    let mut handle = 0;
-    if h.create_effect(&state.effects, unit, PRIEST_TOWER_EFFECTS[0], &mut handle) {
-        h.edit_unit(unit, UnitEdit::Cloaked(handle));
-    }
-    if h.create_effect(&state.effects, unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
-        h.edit_unit(unit, UnitEdit::GrowTime(handle));
-    }
-    let (at, catalog) = h.tower_source(unit);
-    h.play_tower(at, &catalog);
+fn temple(world: &crate::World, class: u64) -> bool {
+    crate::world::ClassView::from_world_handle(world, class)
+        .is_some_and(|c| c.category() as i64 == CATEGORY_BUILDING_PRIEST)
 }
 
-/// The signed swirl handle and unsigned smoke handle have different sentinels.
-fn hide_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if !h.temple(class) {
+impl ConversionEffects {
+    /// Effects are queued, so publishing the logical handles cannot reenter
+    /// the world. The caller plays the tower sound before warning the player.
+    fn show(&self, world: &mut crate::World, class: u64, unit: u64, target: u64) -> Option<TowerSound> {
+        let create = |world: &mut crate::World, subject, effect, handle: &mut u32| {
+            use crate::world::effects::{EffectPlace, EffectRequest};
+            let created = world.create_effect(EffectRequest {
+                graphic_effect: self.effects.get(effect) as u64,
+                place: EffectPlace::Unit { unit: subject, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            });
+            if !created.handle.is_none() {
+                *handle = created.handle.0;
+            }
+            created.result == 0
+        };
+        let mut indicator = 0;
+        let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
+        if create(world, target, effect, &mut indicator) && indicator != self.indicator {
+            UnitEdit::ConversionEffect(indicator).apply_in(world, unit);
+        }
+        if !temple(world, class) || self.swirl != 0 {
+            return None;
+        }
+        let mut handle = 0;
+        if create(world, unit, PRIEST_TOWER_EFFECTS[0], &mut handle) {
+            UnitEdit::Cloaked(handle).apply_in(world, unit);
+        }
+        if create(world, unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
+            UnitEdit::GrowTime(handle).apply_in(world, unit);
+        }
+        Some((crate::units::unit_geom::position_of_in(world, unit), world.shared.sounds.clone()))
+    }
+}
+
+/// A signed swirl and unsigned smoke use different sentinels. Queue each
+/// destruction before clearing its field and inspecting the next handle.
+fn hide_conversion(world: &mut crate::World, class: u64, unit: u64) {
+    if !temple(world, class) {
         return;
     }
-    if h.release_tower_effect(unit, TowerEffect::Swirl) {
-        h.edit_unit(unit, UnitEdit::Cloaked(0));
-    }
-    // A destroy callback can replace the smoke handle.
-    if h.release_tower_effect(unit, TowerEffect::Smoke) {
-        h.edit_unit(unit, UnitEdit::GrowTime(0));
+    for (slot, clear) in [(TowerEffect::Swirl, UnitEdit::Cloaked(0)), (TowerEffect::Smoke, UnitEdit::GrowTime(0))] {
+        let Some(u) = world.units().get_by_handle(unit) else { return };
+        if let Some(handle) = slot.handle(u.complex.mCloaked, u.complex.mGrowTime) {
+            world.destroy_effect(crate::world::effects::EffectHandle(handle));
+            clear.apply_in(world, unit);
+        }
     }
 }
 
@@ -613,7 +618,7 @@ pub mod game {
 
     use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
-    use crate::units::{audio, cu_body, host_fwd, rec};
+    use crate::units::{audio, cu_body, rec};
 
     struct RemovalSource {
         epoch: Option<i32>,
@@ -733,17 +738,20 @@ pub mod game {
     }
 
     impl ConversionHost for crate::units::uc_body::game::SessionGame<'_> {
-        fn power(&self, unit: u64) -> i32 {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| t.unit().map(|u| u.complex.mPower))
-                .unwrap_or_default()
-        }
-        fn cost(&mut self, unit: u64) -> i32 {
-            crate::units::uc_host_fwd::conversion_cost_and_trace(self.records.owner, unit).0
-        }
-        fn enemy_target(&self, unit: u64) -> Option<(u64, ConversionEffects)> {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, ConversionEffects::enemy_target)
+        fn begin_conversion(&mut self, class: u64, unit: u64) -> Option<ConversionStart> {
+            self.records.records(|world| {
+                let source = crate::units::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+                let power = source.unit().map_or(0, |u| u.complex.mPower);
+                if power < crate::units::uc_host_fwd::conversion_cost_in(&source).0 {
+                    return None;
+                }
+                let Some((target, state)) = ConversionEffects::enemy_target(source) else {
+                    return Some(ConversionStart::Stop);
+                };
+                let warn = state.indicator == u32::MAX;
+                let tower = if warn { state.show(world, class, unit, target) } else { None };
+                Some(ConversionStart::Work { target, warn, tower })
+            })
         }
         fn release(&mut self, unit: u64) {
             let mut host = cu_body::game::Game::for_owner(self.records.owner);
@@ -753,34 +761,23 @@ pub mod game {
             let mut host = cu_body::game::Game::for_owner(self.records.owner);
             crate::units::cu_life::clear_goals(&mut host, unit, 0);
         }
-        fn conversion_effects(&self, unit: u64) -> ConversionEffects {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| ConversionEffects::read(t.world, t.unit()))
-        }
-        fn create_effect(&mut self, effects: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
-            let request = host_fwd::unit_request(unit, effects.get(effect) as u64, false);
-            let created = self.records.records(|world| world.create_effect(request));
-            if !created.handle.is_none() {
-                *handle = created.handle.0;
-            }
-            created.result == 0
+        fn hide_conversion(&mut self, class: u64, unit: u64) {
+            self.records.records(|world| hide_conversion(world, class, unit));
         }
         fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionStep> {
             use crate::units::player_events::{EventBatch, UnitAlert};
             use std::ops::ControlFlow::{Break, Continue};
             let queries = crate::units::unit_queries::UnitQueries { unit, class };
-            if !warn {
-                return queries
-                    .inspect_target_for(self.records.owner, |source| ConversionStep::prepare(source, target));
-            }
             // The final warning callback may change the timer or the priest.
             let mut events = None;
             loop {
                 let result = self.records.records(|world| {
-                    let batch =
-                        events.get_or_insert_with(|| EventBatch::unit(world, target, UnitAlert::Conversion(unit)));
-                    if let Some(boundary) = batch.advance(world) {
-                        return Continue(boundary);
+                    if warn {
+                        let batch =
+                            events.get_or_insert_with(|| EventBatch::unit(world, target, UnitAlert::Conversion(unit)));
+                        if let Some(boundary) = batch.advance(world) {
+                            return Continue(boundary);
+                        }
                     }
                     Break(ConversionStep::prepare(queries.resolve(world), target))
                 });
@@ -845,36 +842,20 @@ pub mod game {
                 },
             )
         }
-        fn started(&self, unit: u64) -> bool {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| t.unit().map(|u| u.complex.mConversionStartTime != 0))
-                .unwrap_or(false)
-        }
-        fn conversion_sound(&self, unit: u64, source: ConversionSource) -> Option<audio::Cue> {
+        fn finish_conversion(&mut self, unit: u64, source: ConversionSource) -> Option<audio::Cue> {
             use crate::units::cu_records::RecordQuery;
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| source.resolve(t.world, unit))
+            self.records.records(|world| {
+                let priest = crate::units::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+                let cost = crate::units::uc_host_fwd::conversion_cost_in(&priest).0;
+                UnitEdit::SpendFaith(cost).apply_in(world, unit);
+                if world.units().get_by_handle(unit).is_some_and(|u| u.complex.mConversionStartTime != 0) {
+                    UnitEdit::ClearConversionStart.apply_in(world, unit);
+                }
+                source.resolve(world, unit)
+            })
         }
         fn play_full(&mut self, sound: audio::Cue) {
             sound.play(self.records.owner, audio::Playback::Once([1., 0., 1.]));
-        }
-        fn temple(&self, class: u64) -> bool {
-            crate::units::unit_queries::UnitQueries { unit: 0, class }.inspect_target_for(self.records.owner, |t| {
-                crate::world::ClassView::from_world_handle(t.world, class)
-                    .is_some_and(|c| c.category() as i64 == CATEGORY_BUILDING_PRIEST)
-            })
-        }
-        fn release_tower_effect(&mut self, unit: u64, slot: TowerEffect) -> bool {
-            self.records.records(|world| {
-                let Some(u) = world.units().get_by_handle(unit) else { return false };
-                let Some(handle) = slot.handle(u.complex.mCloaked, u.complex.mGrowTime) else { return false };
-                world.destroy_effect(crate::world::effects::EffectHandle(handle));
-                true
-            })
-        }
-        fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<audio::Sounds>) {
-            self.records
-                .records(|world| (crate::units::unit_geom::position_of_in(world, unit), world.shared.sounds.clone()))
         }
         fn play_tower(&mut self, at: [f32; 3], catalog: &audio::Sounds) {
             let sound = catalog.handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32);
@@ -882,10 +863,12 @@ pub mod game {
             catalog.play(self.records.owner, sound, audio::Playback::Once(params));
         }
         fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
-            let (cost, trace) = crate::units::uc_host_fwd::conversion_cost_and_trace(self.records.owner, priest);
-            let mut i = EeCombatCanConvertIn { cost, same_category: 1, ..Default::default() };
+            let mut i = EeCombatCanConvertIn { same_category: 1, ..Default::default() };
             // Read both participants and their rules before the effect lookup reenters simulation code.
-            let present = self.records.records(|world| {
+            let (present, trace) = self.records.records(|world| {
+                let source = crate::units::unit_queries::UnitQueries { unit: priest, class: 0 }.resolve(world);
+                let (cost, trace) = crate::units::uc_host_fwd::conversion_cost_in(&source);
+                i.cost = cost;
                 let p = crate::world::UnitView::from_world_handle(world, priest);
                 let u = crate::world::UnitView::from_world_handle(world, target);
                 let pc = p.as_ref().and_then(|v| v.class_in(world));
@@ -902,7 +885,7 @@ pub mod game {
                 if let Some(u) = &u {
                     [i.target_x, i.target_y, i.target_z] = u.location();
                 }
-                let (Some(p), Some(u)) = (p, u) else { return false };
+                let (Some(p), Some(u)) = (p, u) else { return (false, trace) };
                 let category = pc.as_ref().map_or(0, |c| c.category() as i64);
                 i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
                 i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
@@ -943,7 +926,7 @@ pub mod game {
                         .is_some_and(|tree| tree.current_epoch() >= TECH_EPOCH_COPPER),
                 );
                 i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
-                true
+                (true, trace)
             });
             if present {
                 let mut host = cu_body::game::Game::for_owner(self.records.owner);
@@ -966,7 +949,7 @@ pub mod game {
         class: u64,
         unit: u64,
     ) {
-        hide_conversion(host, class, unit);
+        host.hide_conversion(class, unit);
     }
 
     pub(crate) fn heal_search(world: &mut crate::World, unit: u64) {
