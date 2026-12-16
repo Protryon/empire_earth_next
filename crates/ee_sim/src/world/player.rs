@@ -176,7 +176,7 @@ mod tests {
         cp.kind.mKind = EeUnitsPlayerKindTag::Computer;
         assert!(cp.is_computer());
         assert!(cp.computer().is_some());
-        assert_eq!(cp.computer().unwrap().objects.mEngine, 1);
+        assert!(cp.computer().unwrap().objects.mNextState.is_null());
     }
 
     #[test]

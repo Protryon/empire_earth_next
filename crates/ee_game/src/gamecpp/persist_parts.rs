@@ -225,7 +225,6 @@ fn load_player(
     if r == PF_OK && kind == 1 && cp != 0 && (major > 0 || minor >= 251) {
         let mut engine = PP_ENGINE_CLASSIC;
         r = file.read_u8(&mut engine);
-        ee_sim::ai::next_game::select_next_in(owner, ee_sim::ai::CpHandle::from(cp as u64));
         if r == PF_OK && engine == PP_ENGINE_NEXT {
             let mut ai: Vec<u8> = b"boom".to_vec();
             if major > 0 || minor >= 253 {
@@ -338,13 +337,11 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
             };
         }
         let cp = pobj(pl).mComputerPlayer.raw();
-        let engine = (r == PF_OK && kind == 1)
-            .then(|| ee_sim::ai::next_game::engine_kind_in(owner, ee_sim::ai::CpHandle::from(cp as u64)));
-        if let Some(engine) = engine {
-            // port: the computer player's engine (Load: from 0.251)
-            r = file.write_u8(engine);
+        if r == PF_OK && kind == 1 {
+            // Keep the 0.251 discriminator for readers that also support classic saves.
+            r = file.write_u8(PP_ENGINE_NEXT);
         }
-        if r == PF_OK && engine == Some(PP_ENGINE_NEXT) {
+        if r == PF_OK && kind == 1 {
             // port: the next engine's AI id (Load: from 0.253)
             let mut ai = ee_sim::ai::next_game::engine_ai_in(owner, ee_sim::ai::CpHandle::from(cp as u64));
             if ai.is_empty() {

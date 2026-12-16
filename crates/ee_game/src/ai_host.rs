@@ -40,7 +40,6 @@ pub fn set_ai(owner: &dyn ee_sim::world::game_hooks::GameWorld, cp: *mut c_void,
 /// `EECPEngineSet`: a computer player's AI from a resolved lobby choice (classic or 2 + k; none: the seat stands
 /// idle, ee_ai_next_prepare logs it).
 pub fn engine_set(owner: &dyn ee_sim::world::game_hooks::GameWorld, cp: *mut c_void, choice: u64) {
-    ee_sim::ai::next_game::select_next_in(owner, ee_sim::ai::CpHandle::from_ptr(cp));
     let ai = entry_by_choice(choice).map_or(b"none".as_slice(), |e| e.id.as_slice());
     set_ai(owner, cp, ai);
 }

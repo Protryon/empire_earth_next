@@ -223,19 +223,14 @@ pub(crate) enum Retirement {
     Destroy,
 }
 
-pub(super) const ENGINE_NEXT: u8 = 1;
-
 impl Retirement {
     pub(super) fn detach(self, me: super::CpHandle, world: &mut crate::World) -> crate::cp::objects::CpNextStateHandle {
         fn computer(world: &mut crate::World, me: super::CpHandle) -> &mut crate::world::ComputerPlayer {
             world.player_by_handle_mut(me.0).expect("registered player").computer_mut().expect("computer player")
         }
-        match self {
-            Self::Reset => computer(world, me).objects.mEngine = ENGINE_NEXT,
-            Self::Destroy => {
-                computer(world, me).fields.mLists = None;
-                me.remove_units(world);
-            }
+        if self == Self::Destroy {
+            computer(world, me).fields.mLists = None;
+            me.remove_units(world);
         }
         std::mem::replace(&mut computer(world, me).objects.mNextState, crate::cp::objects::CpNextStateHandle::NONE)
     }
@@ -1328,11 +1323,9 @@ mod tests {
         let key = me.ensure_units(&mut world);
         let cp = world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap();
         cp.fields.mLists = Some(Box::default());
-        cp.objects.mEngine = 0;
         assert!(Retirement::Reset.detach(me, &mut world).is_null());
         assert_eq!(me.units_key(&world), Some(key));
         let cp = world.player_by_handle(me.0).unwrap().computer().unwrap();
-        assert_eq!(cp.objects.mEngine, ENGINE_NEXT);
         assert!(cp.fields.mLists.is_some());
         assert!(Retirement::Destroy.detach(me, &mut world).is_null());
         assert!(me.units_key(&world).is_none());
