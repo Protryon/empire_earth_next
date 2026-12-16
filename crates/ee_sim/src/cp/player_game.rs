@@ -489,7 +489,7 @@ pub fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, play
         .expect("ee_sim::cp: null player handle");
     if ignore_others {
         let Some(refs) = crate::units::player::refs_of(player) else { return 0 };
-        return refs.base_population_limit();
+        return refs.base_population_limit(owner);
     }
     if pop_cap == 0 && !active {
         let cp = Cp::in_world(owner, player);
