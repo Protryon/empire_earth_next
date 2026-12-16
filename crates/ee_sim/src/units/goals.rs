@@ -868,6 +868,7 @@ pub(crate) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
     update_links_in(world, unit, LinkUpdate::Both)
 }
 
+#[cfg(not(test))]
 pub(crate) fn refresh_both_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     owner.update(|world| refresh_both_in(world, unit));
 }
