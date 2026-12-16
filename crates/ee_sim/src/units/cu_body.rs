@@ -1140,83 +1140,103 @@ impl RecordQuery for CitizenChoice {
     }
 }
 
+/// A random draw may run a trace observer. Resolve both the replacement
+/// citizen and its technology in a fresh borrow after that draw.
+#[derive(Clone, Copy)]
+struct FemaleCitizen;
+
+impl RecordQuery for FemaleCitizen {
+    type Value = Option<i64>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        use super::player::PlayerQuery;
+        let class = world.class(crate::ids::ClassId::new(UNIT_TYPE_FEMALE_CITIZEN as u16))?;
+        let technology = class.fields.mTechnology;
+        let node = crate::tech::nodes::PlayerTechnology(technology as i32)
+            .query_in(world, super::player_units::Roster::OwnerOf(unit))?;
+        world.tech().is_available(node).then_some(i64::from(technology))
+    }
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        use super::cu_records::Trace;
+        let other = Query::LookupClass(UNIT_TYPE_FEMALE_CITIZEN as i32).recorded(peer, &mut read) as u64;
+        if other == 0 {
+            return None;
+        }
+        let field = Query::SelectedClass(other, ClassField::Technology);
+        let technology = field.recorded(peer, &mut read);
+        if read(Trace::ResearchNode, 0, technology) == 0 {
+            return None;
+        }
+        let technology = field.recorded(peer, &mut read);
+        let available = read(Trace::ResearchNode, 0, technology) as u64;
+        (read(Trace::NodeAvailable, available, 0) != 0).then(|| field.recorded(peer, read))
+    }
+}
+
+/// Change the queue and test whether to post a notice under one borrow.
+/// The notification itself may re-enter and must precede any refund.
+fn edit_production(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64, edit: Field) {
+    #[cfg(not(test))]
+    let notice = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+        step.change(Change::Field(edit));
+        (super::tech_cases::node_class(step.world, node) <= 0).then(|| ProductionNotice::for_world(step.world))
+    });
+    #[cfg(test)]
+    let notice = {
+        let notice = h.production_edit(unit, edit);
+        (h.node_unit_class(unit, node) as i32 <= 0).then_some(notice)
+    };
+    if let Some(notice) = notice {
+        h.post_jit(notice);
+    }
+}
+
 /// `StartProduction()`: the build queue's first available entry started (its effect, the production time, the
 /// JIT notice); unavailable entries are dropped and refunded.
 pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut time_scale: f32 = 1.0;
+    use super::tech_cases::{ProductStats, ProductionFront, ProductionTime};
     loop {
-        if h.read_record(unit, Query::Built) == 0 {
-            return;
-        }
-        let mut technology = h.read_record(unit, Query::Technology(0));
-        let flags = h.read_record(unit, Query::FrontFlag);
-        let mut node = h.research_node(unit, technology);
-        if h.node_available(unit, node) {
-            let mut allowed = h.can_produce(unit, technology);
-            if !allowed {
+        let Some(front) = h.read_record(unit, ProductionFront::Start) else { return };
+        let mut technology = front.tech;
+        let mut node = front.node;
+        if front.available {
+            if !h.can_produce(unit, technology) {
                 return;
             }
-            if h.node_makes_unit(unit, node) {
-                let kind = h.node_unit_class(unit, node);
-                let class = h.read_record(unit, Query::LookupClass(kind as i32)) as u64;
-                time_scale = h.build_time_scale(unit, kind);
+            let mut scale = 1.0;
+            if let Some((kind, class, time_scale)) = h.read_record(unit, ProductStats(node)) {
+                scale = time_scale;
                 if h.class_is_aircraft(unit, std::num::NonZeroU64::new(class)) {
                     let weight = h.read_record(unit, Query::SelectedClass(class, ClassField::Weight)) as i32;
-                    allowed = weight <= h.read_record(unit, Query::AtcCargoRoom(class)) as i32;
+                    if weight > h.read_record(unit, Query::AtcCargoRoom(class)) as i32 {
+                        return;
+                    }
                 }
-            }
-            if !allowed {
-                return;
-            }
-            if h.node_makes_unit(unit, node) {
-                let kind = h.node_unit_class(unit, node);
-                if h.read_record(unit, CitizenChoice(kind as i32)).is_some_and(|draw| draw.generate() >= 0.5) {
-                    let other = h.read_record(unit, Query::LookupClass(UNIT_TYPE_FEMALE_CITIZEN as i32)) as u64;
-                    if other != 0 {
-                        let female = h.read_record(unit, Query::SelectedClass(other, ClassField::Technology));
-                        if h.research_node(unit, female) != 0 {
-                            let female = h.read_record(unit, Query::SelectedClass(other, ClassField::Technology));
-                            let available = h.research_node(unit, female);
-                            if h.node_available(unit, available) {
-                                technology = h.read_record(unit, Query::SelectedClass(other, ClassField::Technology));
-                            }
-                        }
+                if h.read_record(unit, CitizenChoice(kind)).is_some_and(|draw| draw.generate() >= 0.5) {
+                    if let Some(female) = h.read_record(unit, FemaleCitizen) {
+                        technology = female;
                     }
                 }
             }
             h.play_effect(unit, technology);
-            let time = if h.read_record(unit, Query::InstantBuild) == 0 {
-                if flags & 1 == 0 || !h.node_makes_unit(unit, node) {
-                    let build = h.node_build_time(unit, node);
-                    ee_base::math::um::lrintf(build as f32 * time_scale)
-                } else {
-                    2
-                }
-            } else {
-                1
-            };
-            let notice = h.production_edit(unit, Field::ProductionTime(time));
-            if h.node_unit_class(unit, node) as i32 <= 0 {
-                h.post_jit(notice);
-            }
+            let time = h.read_record(unit, ProductionTime { node, flags: front.flags, scale });
+            edit_production(h, unit, node, Field::ProductionTime(time));
             h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
             return;
         }
-        while !h.node_available(unit, node) {
+        loop {
             // every dropped entry is refunded, the last one too
-            let notice = h.production_edit(unit, Field::RemoveProduction(0));
-            if h.node_unit_class(unit, node) as i32 <= 0 {
-                h.post_jit(notice);
-            }
+            edit_production(h, unit, node, Field::RemoveProduction(0));
             h.refund_technology(unit, node, 1.0);
-            if h.read_record(unit, Query::QueueEmpty) != 0 {
+            let Some(next) = h.read_record(unit, ProductionFront::AfterRefund) else { return };
+            if next.available {
                 break;
             }
-            let front = h.read_record(unit, Query::Technology(0));
-            node = h.research_node(unit, front);
-        }
-        if h.read_record(unit, Query::QueueEmpty) != 0 {
-            return;
+            node = next.node;
         }
     }
 }
