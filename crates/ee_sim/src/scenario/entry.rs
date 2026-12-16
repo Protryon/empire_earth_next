@@ -602,20 +602,9 @@ pub mod game {
 
     /// The scheduler selected the ID and fields together. Execute outside
     /// its borrow and resolve the live element again during capture.
-    fn execute_effect<G: ScenarioGame>(
-        scene: v::ScenarioContext<'_>,
-        mut effect: mc::ScheduledEffect,
-        cinematic: bool,
-    ) {
+    fn execute_effect<G: ScenarioGame>(scene: v::ScenarioContext<'_>, effect: mc::ScheduledEffect, cinematic: bool) {
         let e = elem_ptr(effect.id);
-        let mut run = || {
-            with_run::<G>(e, scene, |h| {
-                if let Some(text) = effect.media_text.take() {
-                    h.ctx.run_mut().expect("effect run").text = text;
-                }
-                crate::scenario::effect::execute(h, &effect.fields, cinematic);
-            })
-        };
+        let mut run = || with_run::<G>(e, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic));
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
             cap::ee_scenario_cap_effect::<G>(scene, effect.id, cinematic, s, save_version())
         });
@@ -647,13 +636,13 @@ pub mod game {
         });
     }
 
-    /// The run owns the input across token expansion and nested evaluations.
+    /// The scheduled message remains valid across nested evaluations.
     pub(crate) fn expand_message<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
         run: &mut crate::scenario::run_state::EeScenarioRun,
+        kept: &[u8],
     ) {
         let effect = run.ctx.effect;
-        let kept = run.text.bytes();
         let capture = scene.capturing();
         let s = if capture { scene.seed() } else { 0 };
         let mut ctx = EeScenarioHostContext { effect, ..Default::default() };

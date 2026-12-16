@@ -121,7 +121,8 @@ fn pending_replay_reads_the_next_live_slot_and_arms_the_timer_once() {
     list.push(first);
     store.element_mut(replacement).unwrap().as_effect_mut().unwrap().mFields.mPlayer = 7;
     let effect = replay.resume(&mut store).unwrap();
-    assert_eq!((effect.id, effect.fields.mPlayer), (replacement, 7));
+    assert_eq!(effect.id, replacement);
+    assert!(matches!(effect.action, crate::scenario::effect::Action::Gameplay(f) if f.mPlayer == 7));
     assert!(replay.resume(&mut store).is_none());
     let fields = store.manager(id).unwrap().fields;
     assert_eq!((fields.mTriggerTimer, fields.mB234), (17., false));
@@ -181,7 +182,33 @@ fn pending_media_reads_only_the_text_needed_for_each_execution() {
     effect.mFields.mMediaAction = 1;
     effect.mMessage.assign_bytes(b"newer");
     let description = replay.resume(&mut store).unwrap();
-    assert_eq!(sound.media_text.unwrap().bytes(), b"alert.wav");
-    assert_eq!(dialogue.media_text.unwrap().bytes(), b"changed");
-    assert!(description.media_text.is_none());
+    use crate::scenario::{effect::Action::Media, media_effects::MediaAction};
+    assert_eq!(sound.action, Media(MediaAction::PlaySound(b"alert.wav".to_vec())));
+    assert!(matches!(dialogue.action, Media(MediaAction::Dialogue { message, .. }) if message == b"changed"));
+    assert!(matches!(description.action, Media(MediaAction::ChangeText { .. })));
+}
+
+#[test]
+fn chat_detaches_only_the_initial_message_and_routing_decision() {
+    use crate::scenario::{effect::Action, lists::ScenarioElementKind, media_effects::MediaAction};
+    let mut store = ScenarioStore::new();
+    let id = store.new_element(ScenarioElementKind::Effects);
+    let e = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+    e.mFields.mType = 4;
+    e.mFields.mMediaAction = 3;
+    e.mFields.mMessagePlayer = 6;
+    e.mFields.mDuration = 12;
+    e.mMessage.assign_bytes(b"first");
+    let selected = ScheduledEffect::read(&store, id);
+    let e = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+    e.mFields.mDuration = 0;
+    e.mMessage.assign_bytes(b"second");
+    assert_eq!(
+        selected.action,
+        Action::Media(MediaAction::Chat { recipients: 6, log: true, message: b"first".to_vec() })
+    );
+    assert_eq!(
+        ScheduledEffect::read(&store, id).action,
+        Action::Media(MediaAction::Chat { recipients: 6, log: false, message: b"second".to_vec() })
+    );
 }

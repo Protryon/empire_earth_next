@@ -37,27 +37,19 @@ impl MediaRelease {
     }
 }
 
-/// Detach the numbers and the one text consumed before the first callback.
-/// Dialogue speakers, sound files after evaluation and captures stay live.
+/// Detach only the active effect. A media action carries its own inputs
+/// instead of allocating a second payload alongside all gameplay fields.
 #[derive(Debug, PartialEq)]
 pub struct ScheduledEffect {
     pub(super) id: ScenarioElementId,
-    pub(super) fields: Box<super::fields::EeScenarioEffectFields>,
-    pub(super) media_text: Option<crate::wide_text::WideText>,
+    pub(super) action: super::effect::Action,
 }
 
 impl ScheduledEffect {
     pub(super) fn read(store: &ScenarioStore, id: ScenarioElementId) -> Self {
         let effect = store.element(id).and_then(|e| e.as_effect()).expect("live effect");
-        let fields = effect.mFields;
-        use super::media_effects::MediaAction;
-        let text = match MediaAction::read(&fields) {
-            Some(MediaAction::PlaySound) => Some(&effect.mFileName),
-            Some(MediaAction::Dialogue | MediaAction::Chat) => Some(&effect.mMessage),
-            Some(MediaAction::ChangeText) | None => None,
-        };
-        let media_text = text.filter(|s| !s.bytes().is_empty()).cloned();
-        Self { id, fields: Box::new(fields), media_text }
+        let action = super::effect::Action::read(&effect.mFields, effect.mFileName.bytes(), effect.mMessage.bytes());
+        Self { id, action }
     }
 }
 

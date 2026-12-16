@@ -1,25 +1,35 @@
 //! Presentation effects execute synchronously against the active scenario run.
 
-/// Decode the scenario action once per consumer so the scheduler and the
-/// executing host agree about which text is an immediate input.
+/// Only the first media input is detached. Dialogue evaluation still
+/// resolves its speaker and sound filename after callbacks.
+#[derive(Debug, PartialEq)]
 pub(super) enum MediaAction {
-    PlaySound,
-    ChangeText,
-    Dialogue,
-    Chat,
+    PlaySound(Vec<u8>),
+    ChangeText { section: u32, clear: bool },
+    Dialogue { recipients: u32, message: Vec<u8> },
+    Chat { recipients: u32, log: bool, message: Vec<u8> },
 }
 
 impl MediaAction {
-    pub(super) fn read(fields: &super::fields::EeScenarioEffectFields) -> Option<Self> {
+    pub(super) fn read(
+        fields: &super::fields::EeScenarioEffectFields,
+        filename: &[u8],
+        message: &[u8],
+    ) -> Option<Self> {
         use super::ids::*;
         if fields.mType != EE_SCENARIO_SM_EFFECT_MEDIA as u32 {
             return None;
         }
+        let recipients = fields.mMessagePlayer;
         match fields.mMediaAction as i32 {
-            EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND => Some(Self::PlaySound),
-            EE_SCENARIO_SM_MEDIA_ACTION_CHANGE_TEXT => Some(Self::ChangeText),
-            EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE => Some(Self::Dialogue),
-            EE_SCENARIO_SM_MEDIA_ACTION_SEND_CHAT_MESSAGE => Some(Self::Chat),
+            EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND => Some(Self::PlaySound(filename.to_vec())),
+            EE_SCENARIO_SM_MEDIA_ACTION_CHANGE_TEXT => {
+                Some(Self::ChangeText { section: fields.mTextObject, clear: fields.mIsClearText })
+            }
+            EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE => Some(Self::Dialogue { recipients, message: message.to_vec() }),
+            EE_SCENARIO_SM_MEDIA_ACTION_SEND_CHAT_MESSAGE => {
+                Some(Self::Chat { recipients, log: fields.mDuration > 0, message: message.to_vec() })
+            }
             _ => None,
         }
     }
@@ -27,9 +37,9 @@ impl MediaAction {
 
 pub trait MediaEffects {
     fn flare(&mut self, player: i32, tile: (i32, i32));
-    fn play_sound(&mut self);
+    fn play_sound(&mut self, filename: &[u8]);
     fn change_text(&mut self, section: u32, clear: bool);
-    fn expand_message(&mut self);
+    fn expand_message(&mut self, message: &[u8]);
     fn dialogue(&mut self, cinematic: bool);
     fn display_empty(&mut self);
     fn chat_log(&mut self);
@@ -55,13 +65,13 @@ impl<T: super::host::Host> MediaEffects for T {
     fn flare(&mut self, player: i32, tile: (i32, i32)) {
         self.record(Trace::Flare, &[i64::from(player), i64::from(tile.0), i64::from(tile.1)]);
     }
-    fn play_sound(&mut self) {
+    fn play_sound(&mut self, _: &[u8]) {
         self.record(Trace::PlaySound, &[]);
     }
     fn change_text(&mut self, section: u32, clear: bool) {
         self.record(Trace::ChangeText, &[i64::from(section), i64::from(clear)]);
     }
-    fn expand_message(&mut self) {
+    fn expand_message(&mut self, _: &[u8]) {
         self.record(Trace::ExpandMessage, &[]);
     }
     fn dialogue(&mut self, cinematic: bool) {
@@ -250,11 +260,10 @@ mod live {
             crate::units::player_events::player_add(self.scene.owner(), handle, tile, 3, handle, -1, true);
         }
 
-        fn play_sound(&mut self) {
-            let Some(run) = self.ctx.run_mut() else { return };
+        fn play_sound(&mut self, filename: &[u8]) {
             let mut path = b"Sounds\\".to_vec();
             path.extend_from_slice(&G::sound_path());
-            path.extend_from_slice(run.text.bytes());
+            path.extend_from_slice(filename);
             crate::scenario::effect_bindings::register_loaded_sound(G::load_sound(&path), G::register_sound);
         }
 
@@ -280,8 +289,8 @@ mod live {
             G::blink_scenario();
         }
 
-        fn expand_message(&mut self) {
-            entry::expand_message::<G>(self.scene, self.ctx.run_mut().expect("effect run"));
+        fn expand_message(&mut self, message: &[u8]) {
+            entry::expand_message::<G>(self.scene, self.ctx.run_mut().expect("effect run"), message);
         }
 
         fn dialogue(&mut self, cinematic: bool) {

@@ -435,7 +435,8 @@ mod tests {
         assert_eq!(selected.before.unwrap().mStart, 33);
         world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap().mFields.mPlayer = 7;
         let Work::Timed(snapshot, false) = update.resume(&mut world, view, id, 1., 1., true) else { panic!() };
-        assert_eq!((snapshot.id, snapshot.fields.mPlayer), (effect, 7));
+        assert_eq!(snapshot.id, effect);
+        assert!(matches!(snapshot.action, crate::scenario::effect::Action::Gameplay(f) if f.mPlayer == 7));
         assert_eq!(update.resume(&mut world, view, id, 1., 1., true), Work::CompletedRound);
     }
 
