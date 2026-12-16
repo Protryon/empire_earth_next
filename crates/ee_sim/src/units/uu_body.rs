@@ -54,7 +54,6 @@ const ACTION_CHECK_RANGE: i64 = 2013;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 
-#[cfg(not(test))]
 const MOVEMENT_AIR: i64 = 1;
 const TECH_WALL_SPACE: i64 = 15013;
 const TECH_GATE_SPACE: i64 = 15014;
@@ -1147,41 +1146,58 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, o
     }
 }
 
-trait TileHost {
-    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
-    fn tile_destination(&mut self, unit: u64, point: [f32; 3], requested: [i32; 2])
-        -> (UtilityInput, Option<[i32; 2]>);
-    fn move_to(&mut self, unit: u64, tile: [i32; 2]);
-    fn waypoint_height(&self, unit: u64) -> Option<f32>;
-    fn set_height(&mut self, unit: u64, height: f32);
-    fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool);
+/// An ordinary transform updates contacts before committing its model.
+/// A snapped move writes the model first and may need movement callbacks.
+enum TileMove {
+    Transform,
+    Snap(Option<super::eu_body::MoveOrigin>),
 }
 
-/// Move to the requested transform or snap an off-map position to its closest tile.
-/// The returned coordinates include the correction.
-fn update_unit_tile<H: TileHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], unit: u64) -> [i32; 2] {
-    let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
-    let requested = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
-    let (input, correction) = h.tile_destination(unit, point, requested);
-    let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile);
-    if note.on() {
-        note.m(matrix);
+struct TileUpdate {
+    note: Note<'static>,
+    tile: [i32; 2],
+}
+
+impl TileUpdate {
+    fn prepare(step: super::step::UnitStep<'_>, matrix: &[[f32; 4]; 4]) -> (Self, TileMove) {
+        use crate::units::rec::MapSource;
+        let world = step.world;
+        let unit = step.handle;
+        let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
+        let tile = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
+        let session = crate::units::uu_note::Session::from_world(world);
+        let input = UtilityInput { id: session.unit_id(world, unit), session };
+        let on_map = world.map().is_some_and(|m| m.tile(tile[0].into(), tile[1].into()).is_some());
+        let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile);
+        if note.on() {
+            note.m(matrix).i(source_id);
+        }
+        if on_map {
+            return (Self { note, tile }, TileMove::Transform);
+        }
+        let map = MapSource::terrain(0).select(world).expect("terrain map");
+        let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
+        let _ = super::uc_body::UnitEdit::Transform(*matrix).apply_in(world, unit);
+        let origin = super::eu_body::begin_move(world, unit, (x.into(), y.into()), true);
+        (Self { note, tile: [x, y] }, TileMove::Snap(origin))
     }
-    note.i(source_id);
-    let tile = correction.unwrap_or(requested);
-    if correction.is_none() {
-        h.set_transform(unit, matrix, true);
-    } else {
-        h.set_transform(unit, matrix, false);
-        h.move_to(unit, tile);
-        if let Some(height) = h.waypoint_height(unit) {
-            h.set_height(unit, height);
+
+    /// A move can change the unit's class and replace the waypoint list.
+    fn flight_waypoint(world: &crate::World, unit: u64) -> Option<(u64, [f32; 3])> {
+        let u = super::rec::unit_in(world, unit)?;
+        let c = world.class(u.unit.mUnitClass?)?;
+        if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
+            return None;
+        }
+        Some((c.as_handle(), u.waypoints.as_deref()?.path_start()?.0))
+    }
+
+    fn capture_result(&self, world: &crate::World, unit: u64) {
+        if self.note.on() {
+            let matrix = super::rec::unit_in(world, unit).map(|u| u.physical_model.location.m).unwrap_or_default();
+            self.note.i(self.tile[0].into()).i(self.tile[1].into()).m(&matrix);
         }
     }
-    if note.on() {
-        note.i(tile[0].into()).i(tile[1].into()).m(&h.location_matrix(unit));
-    }
-    tile
 }
 
 /// Check candidate commands and goals after the tile capture and random draw.
@@ -1515,64 +1531,36 @@ pub mod game {
         helicopter_priest_destination(&mut Game::for_owner(owner), unit, out);
     }
 
-    impl TileHost for crate::units::eu_more::OwnedGame<'_> {
-        fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
-            crate::units::rec::with_unit_in(self.owner, unit, |u| u.physical_model.location.m).unwrap_or_default()
-        }
-        fn tile_destination(
-            &mut self,
-            unit: u64,
-            point: [f32; 3],
-            [x, y]: [i32; 2],
-        ) -> (UtilityInput, Option<[i32; 2]>) {
-            use crate::units::rec::MapSource;
-            self.owner.inspect(|world| {
-                let session = crate::units::uu_note::Session::from_world(world);
-                let input = UtilityInput { id: session.unit_id(world, unit), session };
-                let on_map = MapSource::Active(0).select(world).is_some_and(|m| m.tile(x.into(), y.into()).is_some());
-                let correction = (!on_map).then(|| {
-                    let map = MapSource::terrain(0).select(world).expect("terrain map");
-                    let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
-                    [x, y]
-                });
-                (input, correction)
-            })
-        }
-        fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
-            let tile = (x.into(), y.into());
-            crate::units::eu_body::game::move_to_in(self.owner, unit, tile, true);
-        }
-        fn waypoint_height(&self, unit: u64) -> Option<f32> {
-            let (class, [x, y, z]) = self.owner.inspect(|w| {
-                let u = crate::units::rec::unit_in(w, unit)?;
-                let c = w.class(u.unit.mUnitClass?)?;
-                if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
-                    return None;
-                }
-                Some((c.as_handle(), u.waypoints.as_deref()?.path_start()?.0))
-            })?;
-            Some(crate::units::ucn_noted::ee_units_ucn_height_at_in(self.owner, class, unit, x, y, z))
-        }
-        fn set_height(&mut self, unit: u64, height: f32) {
-            self.owner.update(|world| crate::units::eu_more::record::UnitEdit::Height(height).apply_in(world, unit));
-        }
-        fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
-            if update_tiles {
+    pub fn update_tile(owner: &dyn GameWorld, unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
+        use crate::units::step::UnitStep;
+        let (update, movement) = UnitStep::for_owner(owner, unit, |step| TileUpdate::prepare(step, matrix));
+        match movement {
+            TileMove::Transform => {
                 crate::units::u12a_small::set_transformation(
-                    &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                    &mut crate::units::cu_body::game::Game::for_owner(owner),
                     unit,
                     matrix,
                     true,
                 );
-            } else {
-                use crate::units::uc_body::{EditTarget, UnitEdit};
-                EditTarget::Direct(unit).edit(self, UnitEdit::Transform(*matrix));
+                if update.note.on() {
+                    crate::units::uu_cases::read_records_in(owner, |reader| update.capture_result(reader.0, unit));
+                }
+            }
+            TileMove::Snap(origin) => {
+                if let Some(origin) = origin {
+                    let [x, y] = update.tile;
+                    crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()));
+                }
+                UnitStep::for_owner(owner, unit, |step| {
+                    if let Some((class, point)) = TileUpdate::flight_waypoint(step.world, unit) {
+                        let height = crate::units::ucn_noted::height_at_in(step.world, class, unit, point);
+                        crate::units::eu_more::record::UnitEdit::Height(height).apply_in(step.world, unit);
+                    }
+                    update.capture_result(step.world, unit);
+                });
             }
         }
-    }
-
-    pub fn update_tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
-        update_unit_tile(&mut crate::units::eu_more::Game::for_owner(owner), matrix, unit)
+        update.tile
     }
 
     impl ConstructionHost for Game<'_> {
