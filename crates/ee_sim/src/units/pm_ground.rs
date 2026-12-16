@@ -24,25 +24,17 @@ use crate::units::pm::*;
 /// complex unit: `with_tile`), the calamity's location (`calamity`: the helicopter's), the healed unit, else the
 /// goal's location; z 0. The second value: the attacked unit is a planet spaceship (the spaceship's test).
 pub(crate) fn step1_target(c: &mut Ctx, u: EeUnitsPmUnit, with_tile: bool, calamity: bool) -> (Ge3DPoint, bool) {
-    let mut target = Ge3DPoint::default();
-    let mut air = false;
-    let attack = c.h.attack_target(u.obj);
+    let goal = c.h.motion_goal(u.obj);
+    let attack = goal.attack;
     if attack.unit != 0 && (attack.complex || with_tile) {
-        target = attack.point;
-        air = attack.planet;
-    } else if calamity && c.h.is_cast_goal(u.obj) {
-        target = c.h.calamity_target_location(u.obj);
-    } else {
-        let heal = c.h.heal_target(u.obj);
-        if heal != 0 {
-            let l = c.h.location(heal);
-            target.x = l.x();
-            target.y = l.y();
-        } else {
-            target = c.h.goal_location(u.obj);
-        }
+        return (attack.point, attack.planet);
     }
-    (target, air)
+    let target = if calamity && goal.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8 {
+        c.h.calamity_target_location(u.obj)
+    } else {
+        goal.heal.unwrap_or_else(|| c.h.goal_location(u.obj))
+    };
+    (target, false)
 }
 
 /// The ground under the land unit's new point (its class's cruise altitude when it swims), the heading's
@@ -169,11 +161,8 @@ fn brake_speed(c: &mut Ctx, u: EeUnitsPmUnit, step: f32) -> f32 {
 /// a moving one brakes first; nothing without a location goal.
 pub(crate) fn land_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
-    let mut goal_yaw = 0.0f32;
-    if !c.h.goal_facing(u.obj, &mut goal_yaw) {
-        return;
-    }
-    if rd!(c, u, mVelocity) != 0.0 {
+    let Some((goal_yaw, velocity)) = c.h.motion_goal(u.obj).facing else { return };
+    if velocity != 0.0 {
         step4(c, k, u);
         return;
     }
@@ -729,11 +718,8 @@ pub(crate) fn spaceship_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// spaceship with its roll; both bobbed); a moving one brakes first; nothing without a location goal.
 fn ship_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
-    let mut goal_yaw = 0.0f32;
-    if !c.h.goal_facing(u.obj, &mut goal_yaw) {
-        return;
-    }
-    if rd!(c, u, mVelocity) != 0.0 {
+    let Some((goal_yaw, velocity)) = c.h.motion_goal(u.obj).facing else { return };
+    if velocity != 0.0 {
         step4(c, k, u);
         return;
     }
