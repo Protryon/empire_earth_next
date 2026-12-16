@@ -219,9 +219,6 @@ impl HerdHost for World {
     fn distance_squared(&mut self, _: u64, _: u64) -> f32 {
         0.
     }
-    fn movement(&mut self, _: [i32; 2], _: u16) -> (f32, bool) {
-        (if self.off_map { 0. } else { self.height }, false)
-    }
     fn destination_side(&mut self, _: i32, _: i32, _: u16) -> Option<i32> {
         None
     }
@@ -275,10 +272,9 @@ impl HerdTickHost for World {
         }
     }
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
-        let units =
-            if matches!(plan, Formation::MoveTo { place: false, .. }) { Vec::new() } else { self.resolve_members(ids) };
+        let units = if matches!(plan, Formation::MoveTo { .. }) { Vec::new() } else { self.resolve_members(ids) };
         let center = match plan {
-            Formation::MoveTo { center, .. } => center,
+            Formation::MoveTo { tile, .. } => movement_center(tile, if self.off_map { 0. } else { self.height }),
             Formation::Chase { target_id } => self.position(self.lookup(target_id)),
             Formation::Surround { target } => self.position(target),
         };
