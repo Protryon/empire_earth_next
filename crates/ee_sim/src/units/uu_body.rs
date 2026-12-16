@@ -1463,8 +1463,8 @@ pub mod game {
 
         fn rebuild(&mut self, complex: u64) {
             use crate::units::cu_body::game::{clear_built, set_built_with_input};
-            clear_built(Some(self.owner), complex);
-            set_built_with_input(Some(self.owner), complex, true, false, true, |unit_id| {
+            clear_built(self.owner, complex);
+            set_built_with_input(self.owner, complex, true, false, true, |unit_id| {
                 (self.commands)(UnitAction::Replant { unit_id });
             });
         }
@@ -1985,7 +1985,7 @@ pub mod game {
         const OFF_MAP: [[f32; 4]; 4] =
             [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
         let index = count.checked_sub(1)?;
-        Some(crate::units::cu_body::game::unload_cargo_at_matrix(Some(owner), container, i64::from(index), &OFF_MAP))
+        Some(crate::units::cu_body::game::unload_cargo_at_matrix(owner, container, i64::from(index), &OFF_MAP))
     }
 
     pub(crate) fn transfer_passengers(owner: &dyn GameWorld, unit: u64, container: u64) {

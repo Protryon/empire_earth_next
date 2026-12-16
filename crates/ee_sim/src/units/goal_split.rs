@@ -626,7 +626,11 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
         }
         let request = match op {
             GoalOp::ReplaceUnit => GoalService::ReplaceUnit { unit: a, class: b },
-            GoalOp::SetBuilt => GoalService::FinishBuilding { building: a },
+            #[cfg(not(test))]
+            GoalOp::SetBuilt => {
+                crate::units::cu_body::game::complete_building(self.owner, a, true, true);
+                return 0;
+            }
             GoalOp::RefreshGroup => GoalService::RefreshGroup,
             GoalOp::WonderChat => GoalService::WonderChat { unit: a, building: b },
             _ => return 0,

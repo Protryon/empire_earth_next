@@ -238,7 +238,7 @@ impl ResearchHost for crate::units::cu_body::game::Game<'_> {
     fn unload_research_media(&mut self, unit: u64) {
         // Only world teardown unloads synchronously. Invalidation retains the
         // session that is removing this unit, including during a saved-game swap.
-        let owner = self.owner.expect("world teardown requires the outgoing session");
+        let owner = self.world_owner();
         let Some((player, node)) = owner.inspect(|world| {
             let handle = UnitQuery::Unit(unit).resolve(world)?;
             let research_owner = ResearchOwner::read(world, handle)?;

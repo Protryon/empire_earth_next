@@ -293,7 +293,6 @@ pub trait MapGame {
     fn mesh_shorelines(&self, x: u32, y: u32);
     fn max_starting_citizens(&self, player: usize) -> i32;
     fn enemies(&self, player: usize, other: usize) -> bool;
-    fn set_built(&self, unit: usize);
     fn animation(&self, unit: usize) -> i32;
     /// Supply the same bytes for repeated requests during a map generation.
     fn script(&self, name: &[u8]) -> Option<Vec<u8>>;
@@ -321,6 +320,13 @@ pub struct World<'a> {
 }
 
 impl World<'_> {
+    fn complete_building(&self, unit: usize) {
+        #[cfg(not(test))]
+        crate::units::cu_body::game::complete_building(self.owner, unit as u64, false, false);
+        #[cfg(test)]
+        unreachable!("no live buildings in map tests: {unit}");
+    }
+
     fn player(&self, index: u32) -> usize {
         self.players[index as usize]
     }
@@ -406,7 +412,7 @@ impl GameHost for PassHost<'_> {
         let u = create_unit(self.world, class, self.world.player(owner), Site::Point(x, y), heading);
         let complex = u.complex;
         if complex != 0 {
-            self.world.game.set_built(complex);
+            self.world.complete_building(complex);
             // SetBuilt marks every part paid after completion callbacks,
             // including units already built when they were placed.
             return -1;
@@ -540,7 +546,7 @@ fn place_wall(world: World, recording: Option<&Recording>, class: u32, start: Po
             }
             let unit = create_unit(world, class, player, Site::Tile(x, y), 3.1415927);
             let complex = unit.complex;
-            world.game.set_built(complex);
+            world.complete_building(complex);
             placed.push([x, y]);
             let raised = world
                 .owner
@@ -1234,9 +1240,6 @@ mod tests {
         fn enemies(&self, player: usize, other: usize) -> bool {
             assert_eq!((player, other), (41, 52));
             self.hostile
-        }
-        fn set_built(&self, _unit: usize) {
-            unreachable!()
         }
         fn animation(&self, _unit: usize) -> i32 {
             unreachable!()

@@ -220,7 +220,7 @@ impl Game for CppGame {
     ) {
         sweep.run(owner, world, |unit| {
             ee_sim::units::cu_body::game::set_built_with_input(
-                Some(owner),
+                owner,
                 unit,
                 true,
                 false,

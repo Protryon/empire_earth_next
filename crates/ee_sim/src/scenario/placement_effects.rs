@@ -313,7 +313,7 @@ mod live {
             .unwrap_or((0, 0, Some(0)));
         if let Some(container) = container {
             units::cu_body::game::unload_cargo_by_id_matrix(
-                Some(scene.owner()),
+                scene.owner(),
                 container,
                 i64::from(unit_id),
                 &s.mTransformation.m,
@@ -374,7 +374,7 @@ mod live {
     }
 
     fn finish_building<G: ScenarioGame>(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        units::cu_body::game::set_built_with_input(Some(owner), unit, true, false, true, |unit_id| {
+        units::cu_body::game::set_built_with_input(owner, unit, true, false, true, |unit_id| {
             G::unit_action(units::uu_body::UnitAction::Replant { unit_id });
         });
     }

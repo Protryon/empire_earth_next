@@ -814,14 +814,14 @@ pub(crate) mod game {
             }
         }
         fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64 {
-            cu_body::game::unload_cargo_by_id_matrix(Some(self.records.owner), unit, i64::from(id), &location.m)
+            cu_body::game::unload_cargo_by_id_matrix(self.records.owner, unit, i64::from(id), &location.m)
         }
 
         fn set_home(&mut self, cargo: u64, base: u64) {
             cu_world::set_home_base(&mut cu_body::game::Game::for_owner(self.records.owner), cargo, base)
         }
         fn clear_built(&mut self, unit: u64) {
-            cu_body::game::clear_built(Some(self.records.owner), unit);
+            cu_body::game::clear_built(self.records.owner, unit);
         }
         fn airport_quarter(&mut self, unit: u64) -> i32 {
             let at = tile(self.records.owner, unit);
