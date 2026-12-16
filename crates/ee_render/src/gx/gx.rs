@@ -14,8 +14,6 @@ use crate::gx::stats::DrawStats;
 use crate::gx::surface::{cpu_blt, CpuView, Surface, SurfaceId};
 use crate::gx::uniform::{self, BlitUniform};
 
-pub const VERTEX_RING_SIZE: u64 = 16 << 20;
-pub const INDEX_RING_SIZE: u64 = 4 << 20;
 pub const UNIFORM_RING_SIZE: u64 = 8 << 20;
 pub const UNIFORM_BINDING: u64 = 2048;
 
@@ -29,13 +27,6 @@ pub fn mode_format(bits: u32) -> GxPixelFormat {
     } else {
         XRGB32
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RingKind {
-    Vertex,
-    Index,
-    Uniform,
 }
 
 /// What a read-back answered.
@@ -59,21 +50,6 @@ pub struct BlitDraw {
     pub uniform_offset: u32,
 }
 
-/// A 3D draw into the open pass.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DrawCall {
-    pub pipeline_key: u32,
-    pub viewport: [f32; 6],
-    pub scissor: (u32, u32),
-    pub texture: Option<SurfaceId>,
-    pub sampler_key: u32,
-    pub uniform_offset: u32,
-    pub vertex_offset: u64,
-    pub vertex_bytes: u64,
-    pub index: Option<(u64, u64, u32)>, // offset, bytes, count
-    pub vertex_count: u32,
-}
-
 pub use crate::renderer::gpu::{AdapterInfo, GpuConfig, GpuError};
 
 /// What the UI overlay draws into (docs/progress/iced-migration-plan.md): the device, and the back buffer's texture
@@ -94,14 +70,14 @@ pub trait Backend {
     fn start(&mut self, config: &GpuConfig) -> Result<AdapterInfo, GpuError>;
     fn create_texture(&mut self, id: SurfaceId, width: u32, height: u32, mip_levels: u32, is_z: bool) -> bool;
     fn release_surface(&mut self, id: SurfaceId);
-    fn write_ring(&mut self, ring: RingKind, offset: u64, data: &[u8]);
+    /// Copies `data` into the uniform ring at `offset`.
+    fn write_uniforms(&mut self, offset: u64, data: &[u8]);
     fn upload_level(&mut self, top: SurfaceId, mip: u32, width: u32, height: u32, bgra: &[u8]);
     fn read_texture(&mut self, id: SurfaceId, width: u32, height: u32) -> ReadBack;
     fn begin_pass(&mut self, target: SurfaceId, depth: Option<SurfaceId>);
     fn end_pass(&mut self);
     fn submit(&mut self);
     fn draw_blit(&mut self, draw: &BlitDraw);
-    fn draw(&mut self, draw: &DrawCall);
     /// Hands surface `target`'s texture to `draw` (the UI overlay, [`Gx::draw_overlay`]); a fake has none.
     fn overlay(&mut self, _target: SurfaceId, _logical: (u32, u32), _draw: &mut dyn FnMut(&OverlayTarget<'_>)) {}
     /// Hands the scene's colour target and its depth buffer to `draw` (the new renderer's passes,
@@ -293,7 +269,8 @@ pub struct Gx<B: Backend, P: Platform> {
     pub pass_target: Option<SurfaceId>,
     pub pass_depth: Option<SurfaceId>,
     pub serial: u64,
-    pub ring_offsets: [u64; 3],
+    /// the uniform ring's first free byte
+    pub uniform_offset: u64,
     // the display settings
     pub settings: Arc<DisplaySettings>,
     // diagnostics and caches of the environment
@@ -316,14 +293,6 @@ pub struct Gx<B: Backend, P: Platform> {
     pub acquire_failures: u64,
 }
 
-fn ring_index(ring: RingKind) -> usize {
-    match ring {
-        RingKind::Vertex => 0,
-        RingKind::Index => 1,
-        RingKind::Uniform => 2,
-    }
-}
-
 impl<B: Backend, P: Platform> Gx<B, P> {
     pub fn new(backend: B, plat: P) -> Self {
         Self::with_settings(backend, plat, Arc::default())
@@ -343,7 +312,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             pass_target: None,
             pass_depth: None,
             serial: 1,
-            ring_offsets: [0; 3],
+            uniform_offset: 0,
             settings,
             stats: DrawStats::default(),
             stats_every: -2,
@@ -502,32 +471,28 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     pub fn submit(&mut self) {
         self.end_pass();
         self.backend.submit();
-        self.ring_offsets = [0; 3];
+        self.uniform_offset = 0;
         self.serial += 1;
     }
 
-    /// `GXCore::Ring`: copies `data` into a ring (aligned), submitting first when it is full; returns the offset.
-    pub fn ring(&mut self, ring: RingKind, size: u64, data: &[u8], align: u64) -> u64 {
-        let index = ring_index(ring);
-        let mut offset = self.ring_offsets[index].div_ceil(align) * align;
+    /// `GXCore::Ring`: copies `data` into the uniform ring (aligned), submitting first when it is full; returns the
+    /// offset.
+    pub fn ring(&mut self, size: u64, data: &[u8], align: u64) -> u64 {
+        let mut offset = self.uniform_offset.div_ceil(align) * align;
         let padded = (data.len() as u64 + 3) & !3;
         if offset + padded > size {
             self.submit();
             offset = 0;
         }
         if padded == data.len() as u64 {
-            self.backend.write_ring(ring, offset, data);
+            self.backend.write_uniforms(offset, data);
         } else {
             let mut copy = vec![0u8; padded as usize];
             copy[..data.len()].copy_from_slice(data);
-            self.backend.write_ring(ring, offset, &copy);
+            self.backend.write_uniforms(offset, &copy);
         }
-        self.ring_offsets[index] = offset + padded;
+        self.uniform_offset = offset + padded;
         offset
-    }
-
-    pub fn ring_room(&self, ring: RingKind) -> u64 {
-        self.ring_offsets[ring_index(ring)]
     }
 
     pub fn sampler_key(&self, address: u32, min: u32, mag: u32, mip: u32) -> u32 {
@@ -735,7 +700,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         u.misc[0] = depth;
         u.mode[1] = u32::from(opaque);
         u.misc[1] = if opaque { self.settings.brightness() } else { 0.0 };
-        self.ring(RingKind::Uniform, UNIFORM_RING_SIZE - UNIFORM_BINDING, &u.to_bytes(), 256) as u32
+        self.ring(UNIFORM_RING_SIZE - UNIFORM_BINDING, &u.to_bytes(), 256) as u32
     }
 
     /// `GXBlit`: a quad from a source texture (or a fill colour) into a target surface.

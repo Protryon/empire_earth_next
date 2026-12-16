@@ -9,6 +9,7 @@
 //! [`EeDx7Surface::destroy`]), so each method works on the raw pointer and copies out what it needs first.
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
 
+use core::cell::Cell;
 use core::ffi::c_void;
 use ee_base::math::types::GeRectangle;
 
@@ -274,8 +275,37 @@ pub struct EeDx7Surface {
 /// # Safety
 /// `p` is live; the reference is not held across a host call.
 unsafe fn sf<'a>(p: *mut EeDx7Surface) -> &'a mut EeDx7Surface {
-    // SAFETY: the caller's contract
-    unsafe { &mut *p }
+    &mut *p
+}
+
+/// Pixel `index` of `WIDTH` bytes (2 or 4, little-endian) in `image`; 0 outside it.
+fn read_pixel<const WIDTH: usize>(image: &[Cell<u8>], index: i64) -> u32 {
+    let at = usize::try_from(index).ok().and_then(|i| i.checked_mul(WIDTH));
+    let pixel = at.and_then(|at| image.get(at..at.checked_add(WIDTH)?));
+    pixel.map_or(0, |bytes| bytes.iter().rev().fold(0, |v, c| v << 8 | u32::from(c.get())))
+}
+
+/// Stores pixel `index` of `WIDTH` bytes in `image`; dropped outside it.
+fn write_pixel<const WIDTH: usize>(image: &[Cell<u8>], index: u64, value: u32) {
+    let at = usize::try_from(index).ok().and_then(|i| i.checked_mul(WIDTH));
+    if let Some(pixel) = at.and_then(|at| image.get(at..at.checked_add(WIDTH)?)) {
+        for (n, c) in pixel.iter().enumerate() {
+            c.set((value >> (8 * n)) as u8);
+        }
+    }
+}
+
+#[test]
+fn pixels_read_and_write_little_endian_inside_the_image() {
+    let mut bytes = [0x11u8, 0x22, 0x33, 0x44, 0x55, 0x66];
+    let image = Cell::from_mut(&mut bytes[..]).as_slice_of_cells();
+    assert_eq!(read_pixel::<4>(image, 0), 0x4433_2211);
+    assert_eq!(read_pixel::<2>(image, 2), 0x6655);
+    assert_eq!((read_pixel::<2>(image, 3), read_pixel::<4>(image, 1), read_pixel::<2>(image, -1)), (0, 0, 0));
+    write_pixel::<2>(image, 1, 0xbeef);
+    write_pixel::<2>(image, 3, 0xffff); // outside: dropped
+    write_pixel::<4>(image, u64::MAX, 0xffff_ffff);
+    assert_eq!(bytes, [0x11, 0x22, 0xef, 0xbe, 0x55, 0x66]);
 }
 
 /// Copy a locked 32-bit image without including row padding or assuming alignment.
@@ -466,59 +496,67 @@ impl EeDx7Surface {
         let target_metrics = Self::metrics(p, target);
         let d = surface::pixel_rect(destination.into(), Some(&target_metrics));
         let t = Self::object_of(p, target);
-        Self::copy_filtered(p, gx, host, t, s, d, sf(p).desc.mPixelDepth == 32)
+        let wide = sf(p).desc.mPixelDepth == 32;
+        let other = if t == p { None } else { Some(sf(t)) };
+        Self::copy_filtered(sf(p), other, gx, host, s, d, wide)
     }
 
-    /// `Copy16BitWithFilter`/`Copy32BitWithFilter`: locks both, copies, unlocks; returns this surface's `Unlock`
-    /// result (a failed target lock is not reported).
-    ///
-    /// # Safety
-    /// `p` and `t` are live.
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn copy_filtered<G: Gx, O: Host>(
-        p: *mut Self,
+    /// `Copy16BitWithFilter`/`Copy32BitWithFilter` from `source` into `target` (`None`: the source itself, as a
+    /// copy within one surface): locks both, copies, unlocks; returns the source's `Unlock` result (a failed target
+    /// lock is not reported). Reads outside a locked image are 0 and writes outside it are dropped (out of bounds in
+    /// the original).
+    fn copy_filtered<G: Gx, O: Host>(
+        source: &mut Self,
+        mut target: Option<&mut Self>,
         gx: &mut G,
         host: &mut O,
-        t: *mut Self,
         s: Rect,
         d: Rect,
         wide: bool,
     ) -> i32 {
-        let result = sf(p).lock(gx, host);
+        let result = source.lock(gx, host);
         if result != K_OK {
             return result;
         }
-        if sf(t).lock(gx, host) == K_OK {
-            let ops = FormatOps(sf(p).desc.mPixelFormat);
-            let (source, target) = (sf(p).memory, sf(t).memory);
+        let target_locked = match target.as_deref_mut() {
+            Some(t) => t.lock(gx, host),
+            None => source.lock(gx, host), // locked again, as the original's second `Lock`
+        } == K_OK;
+        if target_locked {
+            let ops = FormatOps(source.desc.mPixelFormat);
+            let source_pitch = source.bytes_per_row;
+            let target_pitch = target.as_deref().map_or(source_pitch, |t| t.bytes_per_row);
+            let from = source.locked_cells();
+            let to = match target.as_deref_mut() {
+                Some(t) => t.locked_cells(),
+                None => from,
+            };
             if wide {
-                let (sp, tp) = (sf(p).bytes_per_row / 4, sf(t).bytes_per_row / 4);
-                let (source, target) = (source.cast::<u32>(), target.cast::<u32>());
-                copy_with_filter(
-                    &ops,
-                    s,
-                    d,
-                    sp,
-                    tp,
-                    |i| *source.offset(i as isize),
-                    |i, v| *target.add(i as usize) = v,
-                );
+                let (read, write) = (|i| read_pixel::<4>(from, i), |i, v| write_pixel::<4>(to, i, v));
+                copy_with_filter(&ops, s, d, source_pitch / 4, target_pitch / 4, read, write);
             } else {
-                let (sp, tp) = (sf(p).bytes_per_row / 2, sf(t).bytes_per_row / 2);
-                let (source, target) = (source.cast::<u16>(), target.cast::<u16>());
-                copy_with_filter(
-                    &ops,
-                    s,
-                    d,
-                    sp,
-                    tp,
-                    |i| u32::from(*source.offset(i as isize)),
-                    |i, v| *target.add(i as usize) = v as u16,
-                );
+                let (read, write) = (|i| read_pixel::<2>(from, i), |i, v| write_pixel::<2>(to, i, v));
+                copy_with_filter(&ops, s, d, source_pitch / 2, target_pitch / 2, read, write);
             }
-            sf(t).unlock(gx, host);
+            match target {
+                Some(t) => t.unlock(gx, host),
+                None => source.unlock(gx, host),
+            };
         }
-        sf(p).unlock(gx, host)
+        source.unlock(gx, host)
+    }
+
+    /// The locked image's bytes, as cells so that a copy within one surface may read and write it at once: the one
+    /// boundary where the lock's pointer becomes a slice. Empty when not locked.
+    fn locked_cells(&mut self) -> &[Cell<u8>] {
+        if !self.locked || self.memory.is_null() {
+            return &[];
+        }
+        let length = self.bytes_per_row as usize * self.desc.mHeight as usize;
+        // SAFETY: a locked surface's `memory` is the start of its GX pixel buffer of `bytes_per_row` x height bytes,
+        // which stays allocated and in place until `unlock`; `&mut self` keeps this the only view of it
+        let bytes = unsafe { std::slice::from_raw_parts_mut(self.memory.cast::<u8>(), length) };
+        Cell::from_mut(bytes).as_slice_of_cells()
     }
 
     /// `DetachSurface`: detaches the attached surface at `index` and drops its reference; native error on failure.

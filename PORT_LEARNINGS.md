@@ -47902,6 +47902,27 @@ release exe plays full display size: the window is 1728x1084 instead of 1382x867
 than 1226 wide, and the fixture times out "waiting for the main menu help banner". It looks like a regression and
 is not one. Check `"exe"` in a baseline run's `summary.json` and run the same profile.
 
+## Retiring a shared trait's untyped calls; a safe in-place pixel copy (r4-gx round 3, 2026-12-16)
+
+When a trait's untyped methods go and the recorders' traces must not change, do not rewrite the recorders' bodies:
+- move each recorder's untyped bodies, unchanged, into an inherent `impl` of the recorder;
+- have its typed trait methods convert (`s.h()`) and call them.
+
+The trace text and every result stay byte-for-byte the same, and the trait no longer mentions `H` for surfaces.
+
+A copy whose source and target can be the same locked image (GX lets a surface be locked twice) cannot hold
+`&[u8]` and `&mut [u8]` to it at once. View the bytes as `&[Cell<u8>]` (`Cell::from_mut(bytes).as_slice_of_cells()`)
+and share that one slice between the read and the write closures. Bounds-checked `get` replaces the raw pointer
+arithmetic: an index outside the image reads 0 and its write is dropped, where the original went out of bounds.
+
+The census's "untyped fns" counts any fn with three or more plain integer parameters. A pixel width passed as a
+value (`write_pixel(image, index, width, value)`) trips it; a const generic (`write_pixel::<4>(image, index, value)`)
+is the better type anyway.
+
+A worktree's `build/rust/debug` grew to 24 GB and filled the disk mid-clippy ("There is not enough space on the
+disk", os error 112). Deleting the `incremental` folders under `build/rust` and `build/cargo-test` freed 40 GB
+and loses nothing a rebuild doesn't recreate.
+
 ## R4 gfx lane: the pointer thread retired, the gfx hosts made safe (r4-gfx, 2026-12-16)
 
 The pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`) drew the pointer onto
