@@ -11,11 +11,6 @@ pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// `class->ActionChanged(unit)` (its inline body's one call)
-pub(crate) fn action_changed(class: u64, unit: u64) {
-    crate::units::uck_kinds::game::action_changed(class, unit);
-}
-
 /// `unit->StartAction(action)`
 pub(crate) fn start_action(unit: u64, action: i64) {
     crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, action as i32 as i64);

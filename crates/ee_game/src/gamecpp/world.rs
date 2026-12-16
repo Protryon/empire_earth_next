@@ -1344,11 +1344,11 @@ pub fn ee_gamecpp_world_move_to_slot(
     }
     let pl = player(world, index);
     let own_slot = prts(pl).mSlot;
-    if crate::gamecpp::records::player_is_human(pl) {
+    if crate::gamecpp::records::player_is_human(owner, pl) {
         super::human_get_name(pl, old_name);
     }
     prts(pl).mSlot = new_slot;
-    if crate::gamecpp::records::player_is_human(pl) {
+    if crate::gamecpp::records::player_is_human(owner, pl) {
         super::human_set_name(pl, name as P);
     }
     if prts(pl).mSlot == prts(super::records::world_current_player(world)).mSlot {
@@ -1376,7 +1376,7 @@ pub fn ee_gamecpp_world_move_to_slot(
     } else {
         super::session_objs::with_client_tail(comms, |t| t.mFastSelectionID = t.mFastSelection[id]);
     }
-    if crate::gamecpp::records::player_is_human(old) {
+    if crate::gamecpp::records::player_is_human(owner, old) {
         super::human_set_name(old, old_name);
     }
     super::str_free(old_name);

@@ -180,7 +180,7 @@ fn write_header(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
         let ai = pobj(pl).mComputerPlayer.raw();
-        let kind = if crate::gamecpp::records::player_is_human(pl) {
+        let kind = if crate::gamecpp::records::player_is_human(owner, pl) {
             "human"
         } else if ai != 0 {
             "computer"

@@ -127,9 +127,6 @@ fn location(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [f32;
 pub(crate) fn owner_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
     super::cu_view::LocalOwnership.live_in(owner, unit).owner
 }
-pub(crate) fn owner(unit: u64) -> u64 {
-    super::cu_view::LocalOwnership.live(unit).owner
-}
 
 /// Resolve the owner and producing type together. Player callbacks must
 /// run after the unit and class borrows end.

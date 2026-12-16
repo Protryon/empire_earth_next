@@ -343,7 +343,7 @@ fn find_archived_scenario(opt: P, file: &mut P) {
 }
 
 /// The saved game, scenario or campaign scenario of the options loaded (`inOptions.mLoadType` 1, 2, 4).
-fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
+fn create_loaded(owner: &crate::sim_world::WorldCell, st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     crate::screens::ui_objects::ui_set_load_progress(0.1);
     crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_GAME as i32);
     super::set_volume_startup(*file);
@@ -441,7 +441,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
             player_index = k + 1;
             let pl = player_at(st, player_index);
-            if crate::gamecpp::records::player_is_human(pl) {
+            if crate::gamecpp::records::player_is_human(owner, pl) {
                 set_player_name_from_slot(pl, l.slot.0);
             } else {
                 set_player_name_from_slot(pl, l.slot.0);
@@ -580,7 +580,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
         let pl = player_at(st, i);
         psaved(pl).mChatType = 0;
         for ally in player_list(owner, pl as u64, PlayerList::Allies) {
-            if crate::gamecpp::records::player_is_human(ally as P) {
+            if crate::gamecpp::records::player_is_human(owner, ally as P) {
                 psaved(pl).mChatType = 1;
                 break;
             }
@@ -746,7 +746,7 @@ pub fn ee_gamecpp_state_create(
     }
     let load_type = opts(opt).mLoadType;
     if load_type != 0 && load_type != 3 && load_type != 5 {
-        result = create_loaded(st, opt, err, &mut file, &l);
+        result = create_loaded(owner, st, opt, err, &mut file, &l);
     } else {
         create_new(owner, st, opt, &l);
     }

@@ -433,6 +433,7 @@ pub(crate) fn with_goal_kind_for<R>(
 }
 
 /// Runs `f` with the goal-kind state of `goal` under a single [`crate::World`] read lock.
+#[cfg(test)]
 pub(crate) fn with_goal_kind<R>(goal: u64, f: impl FnOnce(Option<&GoalKind>) -> R) -> R {
     with_goal_kind_for(None, goal, f)
 }

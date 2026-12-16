@@ -1270,7 +1270,7 @@ pub fn gt_player_civilization(player: usize, out: EeScreensShimOut) {
 /// `gWorld.GetPlayer(index)->IsHuman()`.
 pub fn player_is_human(index: u32) -> bool {
     let p = crate::gamecpp::records::world_player(crate::gamecpp::records::g_world(), index as usize) as u64;
-    p != 0 && crate::gamecpp::records::player_is_human(p as usize)
+    p != 0 && super::ui_objects::ui().is_some_and(|ui| crate::gamecpp::records::player_is_human(ui.owner, p as usize))
 }
 
 /// `EEGetPlayerColor(player)`'s channel `k`.

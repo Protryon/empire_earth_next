@@ -353,7 +353,7 @@ pub(crate) fn mg_unit_in_fanatic_set(unit: usize) -> bool {
     ee_sim::units::UnitMembership { unit: unit as u64, index: 0x2f }.read()
 }
 pub(crate) fn mg_player_human(player: usize) -> bool {
-    r::player_is_human(player)
+    super::ui_objects::ui().is_some_and(|ui| r::player_is_human(ui.owner, player))
 }
 
 // ---- the icon bar's (EEUICUnitIconBar.cpp)

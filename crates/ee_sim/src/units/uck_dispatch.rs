@@ -216,9 +216,6 @@ pub mod game {
                 .map_or(0, |c| crate::units::kinds::class_kinds_of(c.fields.mCategory))
         })
     }
-    pub(crate) fn kinds(class: u64) -> u64 {
-        crate::units::rec::with_class(class, |c| crate::units::kinds::class_kinds_of(c.category() as u32)).unwrap_or(0)
-    }
 
     pub(crate) fn tile_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
         use crate::units::{uc_body::game::Game, ucg_ground, ucg_sea, ucx_transports, uu_ffi};

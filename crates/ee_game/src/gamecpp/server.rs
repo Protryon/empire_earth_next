@@ -433,7 +433,7 @@ impl SessHost for session_objs::Frame {
     }
     fn human(&mut self, player: u64) -> bool {
         let _world = super::WorldReadGuard::acquire();
-        crate::gamecpp::records::player_is_human(player as P)
+        crate::gamecpp::records::player_is_human(crate::sim_world::cell(), player as P)
     }
     fn player_slot(&mut self, player: u64) -> u8 {
         prts(player as P).mSlot

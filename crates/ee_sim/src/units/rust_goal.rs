@@ -975,8 +975,6 @@ impl OpHost<'_> {
         self.owner.update(|world| edit.apply_in(world, unit));
     }
     pub(crate) fn call(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        #[cfg(not(test))]
-        let owner = Some(self.owner);
         if let Some(v) =
             crate::units::tech_cases::goal_in(self.owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
         {

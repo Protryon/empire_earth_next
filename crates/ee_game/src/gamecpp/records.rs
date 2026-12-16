@@ -649,9 +649,8 @@ pub fn unit_tile_next(u: P) -> P {
 }
 
 /// `player->IsHuman()` (its kind tag)
-pub fn player_is_human(p: P) -> bool {
-    crate::sim_world::cell()
-        .inspect(std::panic::Location::caller(), |w| ee_sim::units::player_kind::kind_of(w, p as u64))
+pub fn player_is_human(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P) -> bool {
+    owner.inspect(|w| ee_sim::units::player_kind::kind_of(w, p as u64))
         == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
 }
 

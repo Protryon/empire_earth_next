@@ -211,17 +211,6 @@ impl<'w> UnitStep<'w> {
         owner.update(|world| apply(UnitStep::for_tick(world, handle)))
     }
 
-    pub(crate) fn for_optional_owner<R>(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        handle: u64,
-        apply: impl FnOnce(UnitStep<'_>) -> R,
-    ) -> R {
-        match owner {
-            Some(owner) => Self::for_owner(owner, handle, apply),
-            None => Self::live(handle, apply),
-        }
-    }
-
     #[cfg(not(test))]
     pub(super) fn live<R>(handle: u64, apply: impl FnOnce(UnitStep<'_>) -> R) -> R {
         Self::bound(None, handle, apply).1
@@ -733,7 +722,7 @@ mod tests {
             step.world.units_mut().get_mut(uid_a).unwrap().complex.mPower = 111;
             step.id
         });
-        let seen_b = UnitStep::for_optional_owner(Some(&owner_b), handle_b, |step| {
+        let seen_b = UnitStep::for_owner(&owner_b, handle_b, |step| {
             assert_eq!(step.key, Some(uid_b));
             assert_eq!(step.id, 0x2002);
             step.world.units_mut().get_mut(uid_b).unwrap().complex.mPower = 222;

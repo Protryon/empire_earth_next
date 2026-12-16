@@ -165,13 +165,6 @@ impl UnitQueries {
 }
 
 #[cfg(not(test))]
-impl UnitQueries {
-    pub(crate) fn inspect_link<R>(&self, f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R) -> R {
-        self.inspect_link_for(&crate::astar::world_view::RegisteredWorld, f)
-    }
-}
-
-#[cfg(not(test))]
 #[derive(Clone, Copy)]
 pub(crate) struct ActionQueries<'a> {
     pub unit: u64,
