@@ -879,7 +879,8 @@ mod tests {
         assert!(other.fixups.tasks().next().is_none());
         let mut tasks = destination.fixups.tasks();
         let Some(ee_sim::world::game_hooks::RestoreTask::Edit(edit)) = tasks.next() else { panic!("schedule") };
-        assert!(store.update(|world| edit.apply(world)).is_none());
+        let warning = store.update(|world| edit.apply(world)).expect("empty roster has no player zero");
+        assert!(warning.run(&store).is_none());
         assert!(tasks.next().is_none());
         assert!(destination.fixups.tasks().next().is_none());
     }

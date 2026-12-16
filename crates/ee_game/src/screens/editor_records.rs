@@ -220,17 +220,23 @@ mod tests {
             Edit::Cinematic(true),
             Edit::Condition { index: 0, negate: true, value: 17 },
             Edit::Operator(TriggerList::Conditions, 0, 1),
-            Edit::Delete(TriggerList::Conditions, 1),
             Edit::Effect { index: 0, delay: 9, value: 11 },
         ] {
             edit.apply(&mut store, trigger).unwrap();
         }
         let t = store.element(trigger).unwrap().as_trigger().unwrap();
         assert!(t.mFields.mIsInCinematic);
-        assert_eq!(t.mConditions.items.len(), 1);
+        assert_eq!(t.mConditions.items.len(), 2);
         let c = store.cond_entry(t.mConditions.items[0]).unwrap();
         assert_eq!((c.mValue, c.mIsNot, c.mOperator), (17, true, 1));
         let e = store.eff_entry(t.mEffects.items[0]).unwrap();
         assert_eq!((e.mDelay, e.mEffectIndex), (9, 11));
+
+        Edit::Delete(TriggerList::Conditions, 1).apply(&mut store, trigger).unwrap();
+        let t = store.element(trigger).unwrap().as_trigger().unwrap();
+        assert_eq!(t.mConditions.items.len(), 1);
+        let c = store.cond_entry(t.mConditions.items[0]).unwrap();
+        assert_eq!((c.mValue, c.mIsNot), (17, true));
+        assert_eq!(c.mOperator, ee_sim::scenario::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END);
     }
 }
