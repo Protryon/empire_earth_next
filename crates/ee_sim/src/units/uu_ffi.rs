@@ -249,10 +249,6 @@ pub fn units_on_in(
     random
 }
 
-pub fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> std::sync::Arc<ee_base::random::RandomStream> {
-    units_on_in(&crate::astar::world_view::RegisteredWorld, tiles, units)
-}
-
 /// `EEGetUnitsOnTile` (41): the units on tile (x, y), and the count it answers.
 pub fn units_on_tile_in(owner: &dyn GameWorld, [x, y]: Tile) -> (i32, Vec<u64>) {
     let mut units = Vec::new();
@@ -367,10 +363,6 @@ pub fn resource_spots_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>
     owner.inspect(|world| ResourceSearch::read(world, unit)).append(tiles);
 }
 
-pub fn resource_spots(unit: u64, tiles: &mut Vec<Tile>) {
-    resource_spots_in(&crate::astar::world_view::RegisteredWorld, unit, tiles);
-}
-
 /// Snapshot the released resource during the worker update. Tile traversal
 /// can call back into the game, so it runs after releasing the world borrow.
 pub(super) struct ResourceSearch {
@@ -427,11 +419,6 @@ pub fn farm_drop_sites_in(owner: &dyn GameWorld, unit: u64) -> (bool, Vec<u64>) 
     (found, units)
 }
 
-/// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
-pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
-    farm_drop_sites_in(&crate::astar::world_view::RegisteredWorld, unit)
-}
-
 /// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
 pub fn find_free_farm_in(owner: &dyn GameWorld, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
     let (record, recording) = recorded_actor_in(owner, unit);
@@ -476,11 +463,6 @@ pub fn tile_unit_standing_in(
     r
 }
 
-/// `EEGetTileUnitStanding` (11).
-pub fn ee_units_uu_tile_unit_standing(unit: u64, player: u64, unit_type: i32, ignore_owner: u8) -> i32 {
-    tile_unit_standing_in(&crate::astar::world_view::RegisteredWorld, (unit, player), unit_type, ignore_owner != 0)
-}
-
 /// A tile handle can belong to the editor map even while an RTS map is active.
 /// Capture the chain before any host checks. Preserve null nodes in the list.
 fn standing_tile(world: &crate::World, handle: u64) -> (uu::TileOccupancy, Session<'static>) {
@@ -520,25 +502,6 @@ pub(crate) fn tile_units_standing_in(
     (any, units)
 }
 
-/// `EEGetBlockingUnits` (`standing` 2, 2) and `EEGetMovableTileUnits` (1, 3): `out` replaced.
-///
-/// # Safety
-/// `EEGetBlockingUnits` (`standing` 2, 2) and `EEGetMovableTileUnits` (1, 3): any, and the units.
-pub(crate) fn tile_units_standing(
-    player: u64,
-    unit_type: i32,
-    tile: u64,
-    ignore_owner: bool,
-    standing: i32,
-) -> (bool, Vec<u64>) {
-    tile_units_standing_in(
-        &crate::astar::world_view::RegisteredWorld,
-        (player, tile),
-        (unit_type, standing),
-        ignore_owner,
-    )
-}
-
 /// `EEIsTileUnblocked` (50).
 pub fn is_tile_unblocked_in(owner: &dyn GameWorld, (player, tile): (u64, u64), unit_class: i32) -> bool {
     let (occupancy, session) = super::uu_cases::read_records_in(owner, |reader| standing_tile(reader.0, tile));
@@ -555,11 +518,6 @@ pub fn can_stand_on_in(owner: &dyn GameWorld, [x, y]: Tile, unit: u64) -> bool {
         (uu::standing_input(reader, [x, y], unit, None), Session::from_world(reader.0))
     });
     stand_check(owner, recording, [x, y], unit, record, tile)
-}
-
-/// `EECanStandOn` (8).
-pub fn ee_units_uu_can_stand_on(x: i32, y: i32, unit: u64) -> u8 {
-    u8::from(can_stand_on_in(&crate::astar::world_view::RegisteredWorld, [x, y], unit))
 }
 
 fn recorded_id(record: &uu::UuView) -> i64 {
@@ -618,30 +576,6 @@ pub fn find_place_on_tile_in(
     found
 }
 
-/// `EEFindPlaceOnTile` (4): `io` (the location) gets the spot's x and y (its z stays).
-#[allow(clippy::too_many_arguments)]
-pub fn find_place_on_tile(
-    unit: u64,
-    unit_class: u64,
-    x: i32,
-    y: i32,
-    size: i32,
-    to_x: i32,
-    to_y: i32,
-    square: i32,
-    io: &mut [f32; 3],
-) -> bool {
-    find_place_on_tile_in(
-        &crate::astar::world_view::RegisteredWorld,
-        (unit, unit_class),
-        [x, y],
-        size,
-        [to_x, to_y],
-        square,
-        io,
-    )
-}
-
 pub(crate) fn tiles_around_in(
     owner: &dyn GameWorld,
     (unit, target): (u64, u64),
@@ -663,14 +597,6 @@ pub(crate) fn tiles_around_in(
         uu::tiles_around(&mut Scoped(owner), unit, target, x as i32, y as i32, size, range, corners, virtual_call);
     n.t(&tiles);
     tiles
-}
-
-/// `EEGetTilesAroundUnit` (5): the tiles around `target` (its tile and size) for `unit` (`out` replaced).
-///
-/// # Safety
-/// `EEGetTilesAroundUnit` (5): the tiles around `target` (its tile and size) for `unit`.
-pub(crate) fn tiles_around(unit: u64, target: u64, range: i32, corners: i32, virtual_call: bool) -> Vec<Tile> {
-    tiles_around_in(&crate::astar::world_view::RegisteredWorld, (unit, target), (range, corners), virtual_call)
 }
 
 pub(crate) fn pick_tile_near_in(
@@ -877,20 +803,12 @@ pub fn find_resource_spot_in(owner: &dyn GameWorld, unit: u64, target: u64, io: 
     found
 }
 
-pub fn find_resource_spot(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    find_resource_spot_in(&crate::astar::world_view::RegisteredWorld, unit, target, io)
-}
-
 pub fn find_next_free_tile_in(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
     let n = note_in(owner, 28);
     n.u_in(owner, unit).u_in(owner, target);
     let found = uu_spots::find_next_free_tile(&mut Scoped(owner), unit, target, io);
     n.b(found).p(*io);
     found
-}
-
-pub fn find_next_free_tile(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    find_next_free_tile_in(&crate::astar::world_view::RegisteredWorld, unit, target, io)
 }
 
 pub fn wall_spot_in(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
@@ -1067,7 +985,7 @@ pub fn step_aside_in(owner: &dyn GameWorld, unit: u64, class: u64, player: u64, 
     uu_world::step_aside_from_site(&mut Scoped(owner), unit, class, player, at, force);
 }
 
-pub(super) fn clear_site(owner: Option<&dyn GameWorld>, unit: u64) {
+pub(super) fn clear_site(owner: &dyn GameWorld, unit: u64) {
     let site = |w: &crate::World| {
         let u = UnitView::from_world_handle(w, unit).expect("a unit");
         let (x, y) = u.tile_xy();
@@ -1076,16 +994,8 @@ pub(super) fn clear_site(owner: Option<&dyn GameWorld>, unit: u64) {
         let player = u.player_in(w).map_or(0, |p| p.handle());
         (class, player, at, note_site(w, unit, class, player, at, false))
     };
-    match owner {
-        Some(owner) => {
-            let (class, player, at, _note) = owner.inspect(site);
-            uu_world::step_aside_from_site(&mut Scoped(owner), unit, class, player, at, false);
-        }
-        None => {
-            let (class, player, at, _note) = super::uu_cases::read_records(|reader| site(reader.0));
-            uu_world::step_aside_from_site(&mut Game, unit, class, player, at, false);
-        }
-    }
+    let (class, player, at, _note) = owner.inspect(site);
+    uu_world::step_aside_from_site(&mut Scoped(owner), unit, class, player, at, false);
 }
 
 /// `EEBuildWall` (73).
@@ -1186,11 +1096,6 @@ pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], 
     let r = uu_world::path_length_to(&mut Scoped(owner), unit, [record.tile_x(), record.tile_y()], tile, limit, walls);
     n.f(r).i(tile[0].into()).i(tile[1].into());
     r
-}
-
-/// `EEGetPathLengthTo` (80) (`tile` in and out).
-pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
-    path_length_to_in(&crate::astar::world_view::RegisteredWorld, unit, tile, limit, walls)
 }
 
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
@@ -1405,11 +1310,6 @@ pub fn units_in_radius_in(owner: &dyn GameWorld, [x, y]: [f32; 2], radius: f32) 
         collect_units_in(owner, rect, &mut units);
     }
     units
-}
-
-/// `EEGetUnitsInRadius`: the units around (x, y).
-pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
-    units_in_radius_in(&crate::astar::world_view::RegisteredWorld, [x, y], radius)
 }
 
 /// `EEUUGetIsUnitClassTargetable` (`can_target` 0) and `EECanTargetClass` (1): `attacker` may be 0, a null class is

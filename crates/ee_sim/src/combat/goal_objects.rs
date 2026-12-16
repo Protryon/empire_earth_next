@@ -317,7 +317,7 @@ pub type EeCombatGoalIo = crate::units::rust_goal::EeUnitsGoalIo;
 pub type EeCombatGoalTable = crate::units::rust_goal::EeUnitsGoalHost;
 
 /// The combat adapter borrows the goal's file and text context.
-pub struct TableHost<'a>(pub &'a EeCombatGoalTable, pub Option<&'a dyn crate::world::game_hooks::GameWorld>);
+pub struct TableHost<'a>(pub &'a EeCombatGoalTable, pub &'a dyn crate::world::game_hooks::GameWorld);
 
 /// The original checks for an open file before each float transfer.
 pub(crate) fn save_point(file: &mut impl GoalFile, point: [u32; 3]) -> i32 {
@@ -366,7 +366,7 @@ fn linked_parts(w: &crate::World, u: &UnitView<'_>) -> u8 {
 
 impl GoalHost for TableHost<'_> {
     fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
-        self.1
+        Some(self.1)
     }
     fn file(&mut self) -> impl GoalFile + '_ {
         ee_base::fs::CppFile(self.0.context.file)
@@ -375,7 +375,7 @@ impl GoalHost for TableHost<'_> {
         OpHost::with_owner(self.0, self.1)
     }
     fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64 {
-        crate::units::goal_obj::goal_new_for(self.1, kind, arg)
+        crate::units::goal_obj::goal_new_for(Some(self.1), kind, arg)
     }
     fn class_name(&mut self, unit: u64) -> String {
         inspect_or_global(self.world_owner(), |w| {

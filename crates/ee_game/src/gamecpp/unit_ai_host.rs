@@ -7,7 +7,7 @@ use core::ffi::CStr;
 use ee_base::fs::path_obj::FoundFile;
 use ee_base::ustring::EeUWideStringObj;
 
-use ee_sim::units::rust_goal::{run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, GoalService};
+use ee_sim::units::rust_goal::{EeUnitsGoalContext, EeUnitsGoalHost, GoalService};
 use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
 
 use crate::gamecpp::records::{self as rec};
@@ -151,19 +151,13 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
     }
 }
 
-fn run_goal_cmd(cmd: ee_sim::units::rust_goal::GoalAction, goal: u64, ctx: EeUnitsGoalContext) -> String {
-    let host = EeUnitsGoalHost { context: ctx, op: goal_host_op };
-    let mut io = EeUnitsGoalIo::default();
-    let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
-    run_goal((cmd, k), goal, (0, 0), &mut io, &host);
-    host.context.dump.into_inner()
-}
-
 pub(crate) fn goal_dump(goal: usize) -> String {
     if goal == 0 {
         return String::new();
     }
-    run_goal_cmd(ee_sim::units::rust_goal::GoalAction::Dump, goal as u64, EeUnitsGoalContext::default())
+    let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op: goal_host_op };
+    ee_sim::units::goal_obj::dump_goal(goal as u64, &host);
+    host.context.dump.into_inner()
 }
 
 /// Unused `CStr` import guard helper for clippy.

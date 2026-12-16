@@ -427,7 +427,7 @@ pub fn body<H: GoalHost>(
 
 /// Safe internal dispatch for combat goal kinds.
 pub(crate) fn run_combat_goal(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     dispatch: (GoalAction, u8),
     goal: u64,
     targets: (u64, u64),

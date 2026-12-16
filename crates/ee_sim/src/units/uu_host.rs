@@ -427,12 +427,6 @@ impl super::uu_world::StepAsideHost for Session<'_> {
         uu_world_ops::step_aside(&mut super::uu_cases::OwnedOps(self.0), complex, player, class, x, y, force);
     }
 }
-impl super::uu_world::StepAsideHost for Game {
-    fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
-        uu_world_ops::step_aside(&mut Ops, complex, player, class, x, y, force);
-    }
-}
-
 impl UuWorld for Session<'_> {
     fn group_len(&mut self, group: u64) -> i32 {
         self.0.inspect(|w| w.groups().get_raw(group).map_or(0, |g| g.units.len() as i32))

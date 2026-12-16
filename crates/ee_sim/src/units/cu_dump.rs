@@ -44,8 +44,13 @@ fn action_name(action: u32) -> String {
     String::from_utf8_lossy(name.strip_suffix(b"\0").unwrap_or(name)).into_owned()
 }
 
-fn write_location(text: &mut String, call: goal_obj::GoalCall, point: &mut [f32; 3]) {
-    *point = call.point(*point);
+fn write_location(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    text: &mut String,
+    call: goal_obj::GoalCall,
+    point: &mut [f32; 3],
+) {
+    *point = call.point_for_owner(owner, *point);
     for (axis, v) in ['x', 'y', 'z'].into_iter().zip(*point) {
         if v.is_finite() {
             text.push_str(&format!("OUT OF SYNCH DUMP:  Goal Location ({axis}): {:6.6}\n", f64::from(v)));
@@ -155,7 +160,7 @@ impl UnitDump {
                     let id = t.unit().and_then(queued).and_then(GoalId::from_raw);
                     goal_obj::GoalLink::read(t.world, id).prepare(GoalAction::Location)
                 });
-                write_location(&mut text, call, &mut point);
+                write_location(owner, &mut text, call, &mut point);
                 let (current, auto) = owner.inspect(|w| {
                     let t = query.resolve(w);
                     let raw = t.unit().and_then(queued).unwrap_or(0);
@@ -182,7 +187,7 @@ impl UnitDump {
                 )
             });
             text.push_str(&format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32));
-            write_location(&mut text, call, &mut point);
+            write_location(owner, &mut text, call, &mut point);
         }
         text.push_str(&tail);
         if owner

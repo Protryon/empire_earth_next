@@ -401,13 +401,13 @@ impl PmHost for Game<'_> {
     }
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
         let [x, y, z] = current_call(self.owner, obj, None, GoalAction::Location)
-            .map_or([0.; 3], |call| call.location_for_owner(Some(self.owner)));
+            .map_or([0.; 3], |call| call.location_for_owner(self.owner));
         Ge3DPoint::new(x, y, z)
     }
     fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint {
         let [x, y, z] =
             current_call(self.owner, obj, Some(EEUnitGoalKind::kGoalCastCalamity), GoalAction::CalamityTargetLocation)
-                .map_or([0.; 3], |call| call.location_for_owner(Some(self.owner)));
+                .map_or([0.; 3], |call| call.location_for_owner(self.owner));
         Ge3DPoint::new(x, y, z)
     }
     fn goal_facing(&mut self, unit: u64, yaw: &mut f32) -> bool {
