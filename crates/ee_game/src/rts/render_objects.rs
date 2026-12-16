@@ -77,7 +77,7 @@ pub fn pass(
             crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(ee_base::time::current_time())
         }
         (WATER, 2) => ro_views::ee_gamecpp_wa_render_scene(owner),
-        (USER_INTERFACE, 0) => ro_views::ee_gamecpp_gu_frame_starting(),
+        (USER_INTERFACE, 0) => ro_views::ee_gamecpp_gu_frame_starting(owner),
         (USER_INTERFACE, 1) => ro_views::ee_gamecpp_gu_scene_starting(&session.camera),
         _ => {}
     }

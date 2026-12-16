@@ -89,7 +89,7 @@ fn kill(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, all: bool) {
             return;
         }
         if cx != 0 {
-            if all || !super::message::group_contains(pobj(current).mActiveGroup.raw(), cx) {
+            if all || !super::message::group_contains(owner, pobj(current).mActiveGroup.raw(), cx) {
                 crate::gamecpp::gameops_direct::un_kill(cx, &[0, 0, 0], &[]);
             }
         } else {

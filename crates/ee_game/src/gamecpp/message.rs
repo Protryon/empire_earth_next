@@ -104,25 +104,25 @@ pub(crate) fn with_selected_members<R>(
     })
 }
 
-fn with_members<R>(g: P, read: impl FnOnce(&[u64]) -> R) -> R {
-    crate::sim_world::with_world(|world| read(group_obj::members(world, group(g))))
+fn with_members<R>(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, read: impl FnOnce(&[u64]) -> R) -> R {
+    owner.inspect(|world| read(group_obj::members(world, group(g))))
 }
 
-pub(crate) fn group_len(g: P) -> u32 {
-    with_members(g, |members| members.len() as u32)
+pub(crate) fn group_len(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P) -> u32 {
+    with_members(owner, g, |members| members.len() as u32)
 }
 
 /// Check the bound and read the handle in the same generation, including null members.
-fn group_member(g: P, i: usize) -> Option<P> {
-    with_members(g, |members| members.get(i).map(|&unit| unit as P))
+fn group_member(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, i: usize) -> Option<P> {
+    with_members(owner, g, |members| members.get(i).map(|&unit| unit as P))
 }
 
-pub(crate) fn group_unit(g: P, i: i32) -> P {
-    group_member(g, i as usize).unwrap_or(0)
+pub(crate) fn group_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, i: i32) -> P {
+    group_member(owner, g, i as usize).unwrap_or(0)
 }
 
-pub(crate) fn group_contains(g: P, unit: P) -> bool {
-    with_members(g, |members| members.contains(&(unit as u64)))
+pub(crate) fn group_contains(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, unit: P) -> bool {
+    with_members(owner, g, |members| members.contains(&(unit as u64)))
 }
 
 /// Selection and viewed unit are read together before copying the group.
@@ -1411,8 +1411,9 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     let mut ground;
     let mut index = goal_queue as u32;
     use ee_sim::units::group_obj::GroupHost;
-    let (mut formation, effects) =
-        gh::GameGroups::for_owner(arena).inspect(|world, _| group_obj::marker_assets(world, group as u64));
+    let ((mut formation, effects), count) = gh::GameGroups::for_owner(arena).inspect(|world, _| {
+        (group_obj::marker_assets(world, group as u64), group_obj::members(world, self::group(group)).len())
+    });
     let mut best_time: u32 = 0;
     let mut markers: i32 = 0;
     let mut done = false;
@@ -1423,7 +1424,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     let attack_effect = effects.get(EFFECT_ATTACK as u32);
     let move_effect = effects.get(EFFECT_MOVE as u32);
     let target_effect = effects.get(EFFECT_TARGET as u32);
-    let fraction = group_len(group) as f32 * 0.05f32;
+    let fraction = count as f32 * 0.05f32;
     let mut rounded = ee_base::math::um::lrintf(fraction) as i32;
     if (rounded as f32) < fraction {
         rounded += 1;
@@ -1446,7 +1447,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
         }
     };
     let mut i: u32 = 0;
-    while let Some(unit) = group_member(group, i as usize) {
+    while let Some(unit) = group_member(arena, group, i as usize) {
         let slot = cf(unit).mFormationSlot;
         if (formation != 0 || !(slot < 15))
             && (formation != 1 || !(slot < 20))
@@ -1579,7 +1580,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
         return;
     }
     let mut i: u32 = 0;
-    while let Some(unit) = group_member(group, i as usize) {
+    while let Some(unit) = group_member(arena, group, i as usize) {
         if !((index as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(unit, &[], &[])) {
             i += 1;
             continue;
