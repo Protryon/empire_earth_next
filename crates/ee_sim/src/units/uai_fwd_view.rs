@@ -20,21 +20,6 @@ pub(crate) fn start_action(owner: &dyn crate::world::game_hooks::GameWorld, unit
     );
 }
 
-/// `player->NoticeForeignUnit(unit)`: a player meets another when it first sees a unit of a non-gaia player.
-pub(crate) fn notice_foreign(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    let other = crate::units::cu_fwd_view::owner_in(owner, unit);
-    owner.update(|w| {
-        let non_gaia = w.player_by_handle(other).is_some_and(|p| p.raw_id() != 0);
-        if non_gaia {
-            crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
-                if p.saved.mCombatState == 0 {
-                    p.saved.mCombatState = 1;
-                }
-            });
-        }
-    });
-}
-
 /// The model lookup can reenter graphics services. Keep only the frame and pose
 /// from the same unit read as the optional naval classification.
 pub(super) struct SinkingModel {

@@ -128,6 +128,7 @@ pub(super) trait TickData {
     fn heal_search_timer(&mut self);
     fn resources_rotting(&mut self);
     fn set_open_fraction(&mut self, fraction: f32);
+    fn opacity_chain(&mut self, opacity: f32);
 }
 
 /// Operations which can reenter the simulation run between borrowed phases.
@@ -136,7 +137,6 @@ pub(super) trait UpdateSteps {
     type Data<'w>: TickData<Heal = Self::Heal>;
     fn phase<R>(&mut self, run: impl FnOnce(&mut Self::Data<'_>) -> R) -> R;
     fn calamity_camouflage(&self) -> bool;
-    fn opacity_chain(&mut self, opacity: f32);
     fn goal_queues(&mut self);
     fn hide_conversion_effects(&mut self);
     fn release_conversion_effect(&mut self);
@@ -575,24 +575,24 @@ fn landable(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.effects();
     u.timers();
     let steps = u.animate();
-    enum FlightAction {
-        Fire,
-        Fade(f32),
-        Done,
-    }
-    let action = u.phase(|t| match t.command() {
-        ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => FlightAction::Fire,
-        ACTION_UNIT_ROTTING => {
-            t.host.rotting();
-            FlightAction::Done
+    let fire = u.phase(|t| {
+        match t.command() {
+            ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => return true,
+            ACTION_UNIT_ROTTING => {
+                t.host.rotting();
+            }
+            ACTION_FADING_OUT_IN_SPACE => {
+                let z = t.host.position_z();
+                if z < 0.0 {
+                    t.host.opacity_chain(1.0f32 - z * -0.16666667f32);
+                }
+            }
+            _ => {}
         }
-        ACTION_FADING_OUT_IN_SPACE => FlightAction::Fade(t.host.position_z()),
-        _ => FlightAction::Done,
+        false
     });
-    match action {
-        FlightAction::Fire => u.host.fire_on_attack_frame(steps, frame),
-        FlightAction::Fade(z) if z < 0.0 => u.host.opacity_chain(1.0f32 - z * -0.16666667f32),
-        _ => {}
+    if fire {
+        u.host.fire_on_attack_frame(steps, frame);
     }
     u.host.done();
 }
@@ -1036,6 +1036,9 @@ mod tests {
         fn set_open_fraction(&mut self, fraction: f32) {
             self.log.push((TRACE_SET_OPEN_FRACTION, i64::from(fraction.to_bits()), 0));
         }
+        fn opacity_chain(&mut self, opacity: f32) {
+            self.log.push((TRACE_OPACITY_CHAIN, i64::from(opacity.to_bits()), 0));
+        }
     }
     impl UpdateSteps for Mock {
         type Heal = ();
@@ -1046,9 +1049,6 @@ mod tests {
         }
         fn calamity_camouflage(&self) -> bool {
             self.calamity_camouflage
-        }
-        fn opacity_chain(&mut self, opacity: f32) {
-            self.log.push((TRACE_OPACITY_CHAIN, i64::from(opacity.to_bits()), 0));
         }
         fn goal_queues(&mut self) {
             self.log.push((TRACE_GOAL_QUEUES, 0, 0));
@@ -1408,12 +1408,14 @@ mod tests {
             m.command = ACTION_FADING_OUT_IN_SPACE;
             m.position_z = z;
             run(UpdateSequence::Landable, &mut m);
-            m.log.iter().find(|l| l.0 == TRACE_OPACITY_CHAIN).map(|l| f32::from_bits(l.1 as u32))
+            let opacity = m.log.iter().find(|l| l.0 == TRACE_OPACITY_CHAIN).map(|l| f32::from_bits(l.1 as u32));
+            (opacity, m.phases)
         };
-        assert_eq!(fade(1.0), None);
-        assert_eq!(fade(0.0), None);
-        assert_eq!(fade(-3.0), Some(1.0f32 - -3.0f32 * -0.16666667f32));
-        assert_eq!(fade(-3.0).unwrap().to_bits(), 0.5f32.to_bits());
+        let (opacity, phases) = fade(-3.0);
+        assert_eq!(fade(1.0), (None, phases));
+        assert_eq!(fade(0.0), (None, phases));
+        assert_eq!(opacity, Some(1.0f32 - -3.0f32 * -0.16666667f32));
+        assert_eq!(opacity.unwrap().to_bits(), 0.5f32.to_bits());
     }
 
     fn building_mock() -> Mock {

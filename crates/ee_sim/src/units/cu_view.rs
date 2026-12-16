@@ -72,7 +72,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
     }
     fn notice_foreign(&mut self, unit: u64, target: u64) {
-        crate::units::uai_fwd_view::notice_foreign(self.owner, LocalOwnership.live_in(self.owner, unit).owner, target);
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.notice_foreign(target));
     }
     fn restart_search(&mut self, unit: u64) {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |mut step| {
