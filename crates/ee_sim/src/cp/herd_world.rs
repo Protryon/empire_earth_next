@@ -140,7 +140,7 @@ impl Selection for NearestPrey<'_> {
     }
 }
 
-use super::herd::{EeHerdRect, ShipSearch, TargetQuery, Targets};
+use super::herd::{EeHerdRect, GrazeTimers, ShipSearch, TargetQuery, Targets};
 
 fn bounds_in(w: &crate::World, area: u64) -> EeHerdRect {
     let b =
@@ -200,14 +200,18 @@ fn units_in_rect(
     units
 }
 
-enum Region {
+enum Region<'a> {
+    Grazers(&'a [u32]),
     Ships { search: ShipSearch, continent: u16, bounds: EeHerdRect },
     Prey { hunter: u64, search: PreySearch },
 }
 
-impl Region {
+impl Region<'_> {
     fn scan(self, w: &crate::World) -> (Targets, Measurements) {
         match self {
+            Self::Grazers(ids) => {
+                (Targets::Grazers(HerdMembers(ids).select_in(w).expect("herd roster")), Measurements::default())
+            }
             Self::Ships { search, continent, bounds } => {
                 let grid = crate::cp::place_world::Terrain::from_world(w);
                 (Targets::Ships(units_in_rect(w, grid, bounds, continent, search)), Measurements::default())
@@ -241,16 +245,18 @@ enum TargetSearch<'a> {
         data: &'a ee_data::tables::SimulationData,
         query: TargetQuery,
     },
-    Resume(Region),
+    Resume(Region<'a>),
 }
 
-impl PlayerMutation for TargetSearch<'_> {
-    type Output = std::ops::ControlFlow<(Targets, Measurements), (Box<crate::units::FinalRelease>, Region)>;
+impl<'a> PlayerMutation for TargetSearch<'a> {
+    type Output = std::ops::ControlFlow<(Targets, Measurements), (Box<crate::units::FinalRelease>, Region<'a>)>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         use std::ops::ControlFlow::{Break, Continue};
         let (region, pending) = match self {
             Self::Begin { hunter, fields, data, query } => {
                 let region = match query {
+                    TargetQuery::Rest => return Break(Region::Grazers(&fields.mLists.units).scan(world)),
+                    TargetQuery::Disengage => Region::Grazers(&fields.mLists.units),
                     TargetQuery::Ships(search) => {
                         const WATER: i64 = 2;
                         let Some((WATER, bounds)) = continent(world, fields.mContinent) else {
@@ -389,20 +395,26 @@ impl PlayerMutation for JoinHerd {
     }
 }
 
-struct Joined<'a> {
-    unit: u64,
-    time: u32,
-    ids: &'a [u32],
-}
-
-impl PlayerMutation for Joined<'_> {
-    type Output = (Vec<super::herd::EeHerdPoint>, super::herd::EeHerdUnit);
+impl PlayerMutation for GrazeTimers<'_> {
+    type Output = Option<(Vec<super::herd::EeHerdPoint>, super::herd::EeHerdUnit)>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        if let Some(u) = world.units_mut().get_by_handle_mut(self.unit) {
-            u.complex.mGrazeTime = self.time;
-        }
-        let tiles = self
-            .ids
+        let (unit, ids) = match self {
+            Self::Set { units, time } => {
+                for &handle in units.iter().rev() {
+                    if let Some(u) = world.units_mut().get_by_handle_mut(handle) {
+                        u.complex.mGrazeTime = time;
+                    }
+                }
+                return None;
+            }
+            Self::Joined { unit, time, ids } => {
+                if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
+                    u.complex.mGrazeTime = time;
+                }
+                (unit, ids)
+            }
+        };
+        let tiles = ids
             .iter()
             .rev()
             .map(|&id| {
@@ -414,7 +426,7 @@ impl PlayerMutation for Joined<'_> {
                 .unwrap_or_default()
             })
             .collect();
-        (tiles, member_record(world, self.unit))
+        Some((tiles, member_record(world, unit)))
     }
 }
 
@@ -1021,9 +1033,6 @@ pub mod game {
             self.read_unit(u, |w, u| unit_record(w, u, &mut r));
             r
         }
-        fn resolve_members(&mut self, ids: &[u32]) -> Vec<u64> {
-            HerdMembers(ids).read_for(self.owner, |_, handles| handles).expect("herd roster")
-        }
         fn resolve(&mut self, id: u32) -> u64 {
             SavedMember(id).read_for(self.owner, |_, handle| handle).unwrap_or(0)
         }
@@ -1036,11 +1045,8 @@ pub mod game {
         fn set_herd(&mut self, u: u64, herd: u64) {
             self.edit_unit(u, |u| u.complex.mHerd = crate::ids::HerdHandle::from_u64(herd))
         }
-        fn finish_join(&mut self, unit: u64, time: u32, ids: &[u32]) -> (Vec<EeHerdPoint>, EeHerdUnit) {
-            self.notify(Joined { unit, time, ids })
-        }
-        fn set_graze(&mut self, u: u64, t: u32) {
-            self.edit_unit(u, |u| u.complex.mGrazeTime = t)
+        fn set_graze(&mut self, timers: GrazeTimers<'_>) -> Option<(Vec<EeHerdPoint>, EeHerdUnit)> {
+            self.notify(timers)
         }
         fn draw(&mut self) -> f32 {
             self.ctx.assets.random.generate()
@@ -1280,6 +1286,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn disengage_resolves_after_release_but_applies_to_the_pre_shuffle_roster() {
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut world = crate::World::new();
+        let mut animal = || {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.complex.mGrazeTime = 51;
+            world.units_mut().insert(unit, false)
+        };
+        let (id, old) = animal();
+        let (a, first) = animal();
+        let (b, second) = animal();
+        world.units_mut().set_holders(id, 1);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, old), (8, first)], false);
+        let mut fields = crate::cp::herd::EeHerdFields { mTarget: 7, ..Default::default() };
+        fields.mLists.units = vec![8, 9];
+        let data = world.data().clone();
+        let start = |query| TargetSearch::Begin { hunter: 0, fields: &fields, data: &data, query };
+        let Break((Targets::Grazers(units), _)) = start(TargetQuery::Rest).apply_in(&mut world) else {
+            panic!("attack keeps target")
+        };
+        assert_eq!(units, [first, 0]);
+        let Continue((_, resume)) = start(TargetQuery::Disengage).apply_in(&mut world) else {
+            panic!("pursuit drops target")
+        };
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, second)], false);
+        let Break((Targets::Grazers(units), _)) = TargetSearch::Resume(resume).apply_in(&mut world) else {
+            panic!("resume")
+        };
+        assert_eq!(units, [second, 0]);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, first)], false);
+        assert!(GrazeTimers::Set { units: &units, time: 0 }.apply_in(&mut world).is_none());
+        assert_eq!(world.units().get(a).unwrap().complex.mGrazeTime, 51);
+        assert_eq!(world.units().get(b).unwrap().complex.mGrazeTime, 0);
+    }
+
+    #[test]
     fn prey_search_keeps_the_leader_but_rechecks_the_roster_after_final_release() {
         use crate::units::player_lists::PlayerList;
         use std::ops::ControlFlow::{Break, Continue};
@@ -1352,7 +1394,7 @@ mod tests {
         let (_, unit) = w.units_mut().insert(animal, false);
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
         let ids = &[7, 8];
-        let (tiles, mut member) = Joined { unit, time: 456, ids }.apply_in(&mut w);
+        let (tiles, mut member) = GrazeTimers::Joined { unit, time: 456, ids }.apply_in(&mut w).unwrap();
         assert_eq!((member.graze_time, member.last_attacker), (456, target));
         assert_eq!(tiles, [crate::cp::herd::EeHerdPoint::default(), crate::cp::herd::EeHerdPoint::new(4, 5)]);
         member.attack = 0;

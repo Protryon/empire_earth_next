@@ -130,9 +130,6 @@ impl HerdHost for World {
     fn unit(&mut self, u: u64) -> EeHerdUnit {
         self.units[&u]
     }
-    fn resolve_members(&mut self, ids: &[u32]) -> Vec<u64> {
-        ids.iter().map(|&id| self.lookup(id)).collect()
-    }
     fn resolve(&mut self, id: u32) -> u64 {
         self.lookup(id)
     }
@@ -148,9 +145,6 @@ impl HerdHost for World {
     fn set_herd(&mut self, u: u64, herd: u64) {
         self.units.get_mut(&u).unwrap().herd = herd
     }
-    fn set_graze(&mut self, u: u64, t: u32) {
-        self.units.get_mut(&u).unwrap().graze_time = t
-    }
     fn draw(&mut self) -> f32 {
         self.generate
     }
@@ -162,8 +156,11 @@ impl HerdHost for World {
             return Targets::Keep;
         }
         let target = self.lookup(fields.mTarget);
-        if target != 0 {
+        if target != 0 && !matches!(query, TargetQuery::Rest) {
             self.dereference(target);
+        }
+        if matches!(query, TargetQuery::Rest | TargetQuery::Disengage) {
+            return Targets::Grazers(fields.mLists.units.iter().map(|&id| self.lookup(id)).collect());
         }
         Targets::Prey(closest_prey(self.prey.iter().rev().map(|&id| (self.lookup(id), 0.))))
     }
@@ -173,8 +170,19 @@ impl HerdHost for World {
         self.tiles = tiles.len() as i64;
         self.hull_bounds()
     }
-    fn finish_join(&mut self, unit: u64, time: u32, ids: &[u32]) -> (Vec<EeHerdPoint>, EeHerdUnit) {
-        self.set_graze(unit, time);
+    fn set_graze(&mut self, timers: GrazeTimers<'_>) -> Option<(Vec<EeHerdPoint>, EeHerdUnit)> {
+        let (unit, ids) = match timers {
+            GrazeTimers::Set { units, time } => {
+                for &u in units.iter().rev() {
+                    self.units.get_mut(&u).unwrap().graze_time = time;
+                }
+                return None;
+            }
+            GrazeTimers::Joined { unit, time, ids } => {
+                self.units.get_mut(&unit).unwrap().graze_time = time;
+                (unit, ids)
+            }
+        };
         let tiles = ids
             .iter()
             .rev()
@@ -183,7 +191,7 @@ impl HerdHost for World {
                 EeHerdPoint::new(u.tile_x, u.tile_y)
             })
             .collect();
-        (tiles, self.units[&unit])
+        Some((tiles, self.units[&unit]))
     }
     fn stand(&mut self, _: u64, x: i32, _: i32, _: &[u32]) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
@@ -254,7 +262,11 @@ impl HerdTickHost for World {
         EeHerdPoint::new(10 + self.graze_retries, 10)
     }
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
-        let units = if matches!(plan, Formation::MoveTo { .. }) { Vec::new() } else { self.resolve_members(ids) };
+        let units = if matches!(plan, Formation::MoveTo { .. }) {
+            Vec::new()
+        } else {
+            ids.iter().map(|&id| self.lookup(id)).collect()
+        };
         let center = match plan {
             Formation::MoveTo { tile, .. } => movement_center(tile, if self.off_map { 0. } else { self.height }),
             Formation::Chase { target_id } => self.position(self.lookup(target_id)),
