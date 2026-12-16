@@ -111,7 +111,9 @@ pub(crate) fn ui_manager_delete(mgr: *mut c_void) {
     let Some(manager) = super::ui_objects::manager_for(mgr as usize) else { return };
     um_delete_editor(mgr as usize);
     super::ui_objects::forget_manager(&manager);
-    ee_audio::sound::menu_music::release(crate::gamecpp::globals::get!(gSoundManager) as usize);
+    if let Some(m) = crate::gamecpp::globals::sound_manager() {
+        ee_audio::sound::menu_music::release(m);
+    }
     drop_form(super::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME));
     super::world_stack::reset();
     // World forms release their private copies before the shared database bindings.

@@ -32,8 +32,8 @@ impl ViewHost for Fake {
         self.calls.push(format!("conductor {} {op:?} {value:#x}", c.raw()));
         7
     }
-    fn sound(&mut self, m: usize, op: Sound, value: u32) -> u32 {
-        self.calls.push(format!("sound {m} {op:?} {value:#x}"));
+    fn sound(&mut self, m: SoundManagerId, op: Sound, value: u32) -> u32 {
+        self.calls.push(format!("sound {} {op:?} {value:#x}", m.raw()));
         9
     }
     fn chat_log_count(&mut self) -> u32 {
