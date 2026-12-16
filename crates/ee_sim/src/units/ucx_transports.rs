@@ -42,17 +42,72 @@ impl Boarding {
     }
 }
 
-#[derive(Default, Clone, Copy)]
-pub struct Fortress {
-    unit_type: i64,
-    power: i32,
-    capacity: i32,
+/// Prepared as part of the unload goal's carrier read. A teleporter's
+/// occupied capacity is measured again after the unloading callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum UnloadPlan {
+    Unsupported,
+    InsufficientPower,
+    Transport { tower: bool },
+    Teleport { occupied: u32 },
+}
+
+impl UnloadPlan {
+    pub(super) fn read(unit: &crate::world::UnitView<'_>, class: Option<&crate::world::ClassView<'_>>) -> Self {
+        use super::kinds::{class_kinds_of, EE_CLASS_KIND_FORTRESS, EE_CLASS_KIND_TRANSPORT};
+        let Some(class) = class else { return Self::Unsupported };
+        let fields = &class.unit_class().fields;
+        let kinds = class_kinds_of(fields.mCategory);
+        let kind = i64::from(fields.mUnitType);
+        if kinds & EE_CLASS_KIND_FORTRESS != 0 && kind == UNIT_TYPE_TELEPORTER {
+            let motion = unit.complex_fields();
+            return if motion.mPower < i32::from(FORTRESS_UNLOAD_COST) {
+                Self::InsufficientPower
+            } else {
+                Self::Teleport { occupied: (fields.mTransportCapacity as u32).wrapping_sub(motion.mCargoRoom as u32) }
+            };
+        }
+        if kinds & (EE_CLASS_KIND_TRANSPORT | EE_CLASS_KIND_FORTRESS) == 0 {
+            return Self::Unsupported;
+        }
+        Self::Transport { tower: matches!(kind, UNIT_TYPE_SIEGE04_TOWER | UNIT_TYPE_SIEGE06_HEAVY_TOWER) }
+    }
+
+    pub(super) fn run(self, h: &mut impl TransportCargo, unit: u64, tile: [i32; 2]) -> Option<UnloadCharge> {
+        match self {
+            Self::Unsupported => {}
+            Self::InsufficientPower => h.unload_event(unit, tile),
+            Self::Transport { tower } => h.unload(unit, tile, tower),
+            Self::Teleport { occupied } => {
+                h.unload(unit, tile, false);
+                return Some(UnloadCharge { unit, occupied });
+            }
+        }
+        None
+    }
+}
+
+pub(super) struct UnloadCharge {
+    unit: u64,
+    occupied: u32,
+}
+
+impl UnloadCharge {
+    pub(super) fn apply_in(self, world: &mut crate::World) {
+        let Some((unit, class)) = super::rec::unit_and_class_in(world, self.unit) else { return };
+        let capacity = class.map_or(0, |c| c.fields.mTransportCapacity);
+        let after = (capacity as u32).wrapping_sub(unit.complex.mCargoRoom as u32);
+        if self.occupied != after {
+            let fraction = self.occupied.wrapping_sub(after) as f32 / capacity as f32;
+            let power = unit.complex.mPower.wrapping_sub(lrintf(fraction * f32::from(FORTRESS_UNLOAD_COST)) as i32);
+            UnitEdit::Power(power).apply_in(world, self.unit);
+        }
+    }
 }
 
 pub trait TransportCargo: UcRust {
     fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool;
     fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool);
-    fn fortress(&self, unit: u64) -> Fortress;
     fn unload_event(&mut self, unit: u64, tile: [i32; 2]);
 }
 pub trait UcxRust: UcHost {
@@ -99,12 +154,6 @@ pub(super) fn boarding_location<H: TransportCargo + ?Sized>(
 pub fn transport_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     base_unit_created(&mut *h, class, unit);
     h.edit_unit(unit, UnitEdit::ResourceFrom(class));
-}
-
-/// `TransportUnloadAt(transport, x, y)`: the cargo unloaded at a tile (siege towers with the tower flag set).
-pub fn unload_at<H: TransportCargo + ?Sized>(h: &mut H, class: u64, transport: u64, x: i64, y: i64) {
-    let tower = matches!(h.class_profile(class).signed_type(), UNIT_TYPE_SIEGE04_TOWER | UNIT_TYPE_SIEGE06_HEAVY_TOWER);
-    h.unload(transport, [x as i32, y as i32], tower);
 }
 
 /// The hit check and passenger list come from the same unit generation.
@@ -208,31 +257,6 @@ pub fn fortress_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.edit_unit(unit, UnitEdit::RegenerationTimer(1000));
 }
 
-/// `FortressUnloadAt(transport, x, y)`: a teleporter needs its unload cost in faith and spends it in proportion to
-/// the cargo unloaded (else warns its owner); other fortresses unload as transports.
-pub fn fortress_unload_at<H: TransportCargo + ?Sized>(h: &mut H, class: u64, transport: u64, x: i64, y: i64) {
-    let fortress = h.fortress(transport);
-    if fortress.unit_type != UNIT_TYPE_TELEPORTER {
-        unload_at(h, class, transport, x, y);
-        return;
-    }
-    let cost = FORTRESS_UNLOAD_COST;
-    if fortress.power < i32::from(cost) {
-        h.unload_event(transport, [x as i32, y as i32]);
-        return;
-    }
-    let before = (fortress.capacity as u32).wrapping_sub(h.cargo_room(transport) as u32);
-    unload_at(&mut *h, class, transport, x, y);
-    let fortress = h.fortress(transport);
-    let capacity = fortress.capacity;
-    let after = (capacity as u32).wrapping_sub(h.cargo_room(transport) as u32);
-    if before != after {
-        let fraction = before.wrapping_sub(after) as f32 / capacity as f32;
-        let power = fortress.power;
-        h.edit_unit(transport, UnitEdit::Power(power.wrapping_sub(lrintf(fraction * f32::from(cost)) as i32)));
-    }
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
@@ -264,14 +288,6 @@ pub(crate) mod game {
                 i64::from(y),
                 tower,
             );
-        }
-        fn fortress(&self, unit: u64) -> Fortress {
-            rec::with_unit_and_class_in(self.records.owner, unit, |_, u, class| Fortress {
-                unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
-                capacity: class.map_or(0, |c| c.fields.mTransportCapacity),
-                power: u.complex.mPower as i32,
-            })
-            .unwrap_or_default()
         }
         fn unload_event(&mut self, unit: u64, [x, y]: [i32; 2]) {
             use crate::units::{eu_more::UnitRecords, player_events::EventBatch};
