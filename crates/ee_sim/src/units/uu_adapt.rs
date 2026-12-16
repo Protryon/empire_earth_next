@@ -7,12 +7,15 @@
 
 /// The uu entry points the adapters call (uu_ffi.rs's, each with its note).
 pub trait UuCalls {
-    fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64;
     fn tile_in_direction(&mut self, x: i32, y: i32, direction: i32, distance: i32, out: &mut [i32; 2]);
     fn slot_tile(&mut self, x: i32, y: i32, direction: i32, out: &mut [i32; 2]);
     #[cfg(test)]
     fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32;
-    /// the wall written only when `written` is set
+}
+
+/// Placement involves the current world even when the free camera chooses the editor path.
+pub trait PlacementQueries {
+    fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64;
     fn line_blocked(
         &mut self,
         from: [i32; 2],
@@ -21,10 +24,6 @@ pub trait UuCalls {
         written: &mut u8,
         last: &mut [i32; 2],
     ) -> bool;
-}
-
-/// Placement involves the current world even when the free camera chooses the editor path.
-pub trait PlacementQueries {
     fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32;
     /// `flag` 2 until the tile's blockers were asked
     #[allow(clippy::too_many_arguments)]
@@ -43,7 +42,7 @@ pub trait PlacementQueries {
 }
 
 /// `EEFindFreeFarm(unit, freeOnly, ioRing)`: the ring through an `int32_t` both ways.
-pub fn find_free_farm<U: UuCalls + ?Sized>(u: &mut U, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
+pub fn find_free_farm<U: PlacementQueries + ?Sized>(u: &mut U, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
     let mut r = *ring as i32;
     let farm = u.find_free_farm(unit, free_only, &mut r);
     *ring = r as i32;
@@ -83,7 +82,7 @@ pub fn path_length<U: UuCalls + ?Sized>(
 
 /// `EEIsLineBlocked(x1, y1, x2, y2, outWall, outX, outY)`: the wall written when a tile was asked, the last free tile
 /// always.
-pub fn line_blocked<U: UuCalls + ?Sized>(
+pub fn line_blocked<U: PlacementQueries + ?Sized>(
     u: &mut U,
     from: [i32; 2],
     to: [i32; 2],
@@ -165,14 +164,18 @@ mod game {
     pub struct Game;
 
     impl UuCalls for Game {
-        fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-            f::find_free_farm(unit, free_only, ring)
-        }
         fn tile_in_direction(&mut self, x: i32, y: i32, direction: i32, distance: i32, out: &mut [i32; 2]) {
             *out = f::tile_in_direction(x, y, direction, distance);
         }
         fn slot_tile(&mut self, x: i32, y: i32, direction: i32, out: &mut [i32; 2]) {
             *out = f::slot_tile(x, y, direction);
+        }
+    }
+
+    pub struct Placement<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+    impl PlacementQueries for Placement<'_> {
+        fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
+            f::find_free_farm_in(self.0, unit, free_only, ring)
         }
         fn line_blocked(
             &mut self,
@@ -182,16 +185,12 @@ mod game {
             written: &mut u8,
             last: &mut [i32; 2],
         ) -> bool {
-            let (blocked, found, last_tile) = f::line_blocked(from[0], from[1], to[0], to[1]);
+            let (blocked, found, last_tile) = f::line_blocked_in(self.0, from, to);
             *written = u8::from(found.is_some());
             *wall = found.unwrap_or(0);
             *last = last_tile;
             blocked
         }
-    }
-
-    pub struct Placement<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-    impl PlacementQueries for Placement<'_> {
         fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
             let (d, at) = f::nearest_footprint_tile_in(self.0, unit, point);
             *out = at;
@@ -234,8 +233,13 @@ mod game {
 
 /// `EEFindFreeFarm`
 #[cfg(not(test))]
-pub fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    find_free_farm(&mut game::Game, unit, free_only, ring)
+pub(super) fn find_free_farm_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    free_only: bool,
+    ring: &mut i32,
+) -> u64 {
+    find_free_farm(&mut game::Placement(owner), unit, free_only, ring)
 }
 
 /// `EEGetFootprintDistance`
@@ -253,19 +257,11 @@ pub fn ee_units_uu_next_tile(x: i32, y: i32, direction: i32, distance: i32) -> [
     t
 }
 
-/// `EEIsLineBlocked` (`wall` an `EEUnit*` handle)
+/// Test a line for a unit without requesting its wall or final tile.
 #[cfg(not(test))]
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_uu_line_blocked_at(
-    x1: i32,
-    y1: i32,
-    x2: i32,
-    y2: i32,
-    wall: &mut u64,
-    out_x: &mut i32,
-    out_y: &mut i32,
-) -> bool {
-    line_blocked(&mut game::Game, [x1, y1], [x2, y2], wall, (out_x, out_y))
+pub(super) fn line_blocked_in(owner: &dyn crate::world::game_hooks::GameWorld, from: [i32; 2], to: [i32; 2]) -> bool {
+    let (mut wall, mut x, mut y) = (0, 0, 0);
+    line_blocked(&mut game::Placement(owner), from, to, &mut wall, (&mut x, &mut y))
 }
 
 /// Safe `EECanPlace` entry point for Rust callers.
@@ -294,17 +290,20 @@ mod tests {
     }
 
     impl UuCalls for Mock {
-        fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-            self.log.push(format!("farm {unit} {free_only} {ring}"));
-            *ring += 1;
-            0x40
-        }
         fn tile_in_direction(&mut self, _: i32, _: i32, _: i32, _: i32, _: &mut [i32; 2]) {}
         fn slot_tile(&mut self, _: i32, _: i32, _: i32, _: &mut [i32; 2]) {}
         fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
             self.log.push(format!("path {unit} {tile:?} {limit} {walls}"));
             *tile = [tile[0] + 1, tile[1] + 1];
             4.0
+        }
+    }
+
+    impl PlacementQueries for Mock {
+        fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
+            self.log.push(format!("farm {unit} {free_only} {ring}"));
+            *ring += 1;
+            0x40
         }
         fn line_blocked(
             &mut self,
@@ -320,9 +319,6 @@ mod tests {
             *last = [3, 4];
             true
         }
-    }
-
-    impl PlacementQueries for Mock {
         fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
             self.log.push(format!("footprint {unit} {point:?}"));
             *out = [7, 8];

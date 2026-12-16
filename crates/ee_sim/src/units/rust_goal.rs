@@ -975,16 +975,7 @@ impl OpHost<'_> {
         self.owner.update(|world| edit.apply_in(world, unit));
     }
     pub(crate) fn call(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        self.call_in(Some(self.owner), op, a, b, io)
-    }
-    pub(crate) fn call_in(
-        &mut self,
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        op: GoalOp,
-        a: u64,
-        b: u64,
-        io: &mut EeUnitsGoalIo,
-    ) -> i64 {
+        let owner = Some(self.owner);
         if let Some(v) =
             crate::units::tech_cases::goal_in(owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
         {
@@ -995,7 +986,7 @@ impl OpHost<'_> {
             return v;
         }
         use crate::units::goal_split::{split, GoalSplitHost, ScopedFfiSplit};
-        let mut h = ScopedFfiSplit { host: self.0, owner };
+        let mut h = ScopedFfiSplit { host: self.0, owner: self.owner };
         split(&mut h, op, a, b, io).unwrap_or_else(|| h.raw(op, a, b, io))
     }
     fn op(&mut self, op: GoalOp, a: u64, b: u64) -> i64 {
@@ -2283,7 +2274,7 @@ impl GatherHost for OpHost<'_> {
         crate::units::world::begin_gathering(self, unit, resource);
     }
     fn deposit_load(&mut self, unit: u64, storage: u64) {
-        crate::units::uu_direct::deposit_load(Some(self.owner), unit, storage);
+        crate::units::uu_direct::deposit_load(self.owner, unit, storage);
     }
     fn next_tree(&mut self, unit: u64, resource: u64) -> u64 {
         self.op(GoalOp::NextTree, unit, resource) as u64

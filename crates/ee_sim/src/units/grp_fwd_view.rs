@@ -199,7 +199,7 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         crate::units::load::load_unit_tile(goal)
     }
     fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
-        crate::units::uu_adapt::ee_units_uu_find_free_farm_at(unit, true, ring)
+        crate::units::uu_adapt::find_free_farm_in(self.0, unit, true, ring)
     }
     fn goal_patrol_group(&mut self, goal: u64) -> u64 {
         crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::PatrolGroup, (0, 0)) as u64

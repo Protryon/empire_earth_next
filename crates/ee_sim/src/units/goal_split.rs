@@ -520,52 +520,9 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
 }
 
 /// The game's: `GoalOp` (the wrapped table) and the world views.
-pub struct FfiSplit<'a>(pub &'a EeUnitsGoalHost);
-
 pub(super) struct ScopedFfiSplit<'a> {
     pub host: &'a EeUnitsGoalHost,
-    pub owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
-}
-
-impl GoalSplitHost for FfiSplit<'_> {
-    #[cfg(not(test))]
-    fn continent(&mut self, unit: u64) -> u64 {
-        ScopedFfiSplit { host: self.0, owner: None }.continent(unit)
-    }
-    #[cfg(not(test))]
-    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        ScopedFfiSplit { host: self.0, owner: None }.calamity_class(unit, io)
-    }
-    #[cfg(not(test))]
-    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
-        ScopedFfiSplit { host: self.0, owner: None }.beam_effect(unit, resource)
-    }
-    #[cfg(not(test))]
-    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
-        ScopedFfiSplit { host: self.0, owner: None }.goal_sound(unit, sound)
-    }
-    #[cfg(not(test))]
-    fn sound_parameters(&mut self, source: UnitSound) -> [f32; 3] {
-        ScopedFfiSplit { host: self.0, owner: None }.sound_parameters(source)
-    }
-    fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        ScopedFfiSplit { host: self.0, owner: None }.raw(op, a, b, io)
-    }
-    fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
-        ScopedFfiSplit { host: self.0, owner: None }.read(unit, what)
-    }
-    fn position(&mut self, unit: u64) -> [f32; 3] {
-        ScopedFfiSplit { host: self.0, owner: None }.position(unit)
-    }
-    fn deposit_load(&mut self, unit: u64, container: u64) {
-        ScopedFfiSplit { host: self.0, owner: None }.deposit_load(unit, container);
-    }
-    fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
-        ScopedFfiSplit { host: self.0, owner: None }.deposit(unit, container)
-    }
-    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
-        ScopedFfiSplit { host: self.0, owner: None }.gather_time(unit, resource)
-    }
+    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
 }
 
 impl GoalSplitHost for ScopedFfiSplit<'_> {
@@ -579,8 +536,10 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
             Local(u64),
             Random(Vec<u64>, std::sync::Arc<ee_base::random::RandomStream>),
         }
-        let select = |world: &crate::World, manager: crate::astar::world_view::RegisteredManager| {
-            let manager = manager.record().expect("registered continent manager");
+        let source = self.owner.inspect(|world| {
+            let manager = crate::astar::world_view::RegisteredManager::in_world(world)
+                .record()
+                .expect("registered continent manager");
             let value = |q: Query| q.resolve(world, unit).unwrap_or_default();
             let domains = value(Query::Domains);
             let blocked = domains & MOVEMENT_AIR != 0
@@ -596,11 +555,7 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
                     world.shared.random.clone(),
                 )
             }
-        };
-        let source = match self.owner {
-            Some(owner) => owner.inspect(|w| select(w, crate::astar::world_view::RegisteredManager::in_world(w))),
-            None => crate::astar::world_view::with_manager(select),
-        };
+        });
         match source {
             Source::Local(c) => c,
             Source::Random(candidates, random) => crate::astar::cm_query::random_of(&candidates, || random.generate()),
@@ -629,11 +584,10 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     #[cfg(not(test))]
     fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
         use crate::world::effects::{EffectPlace, EffectRequest};
-        let ([x, y, z], catalog, effects) =
-            super::unit_geom::geometry_for_owner(self.owner, resource, |world, source| {
-                Some((super::unit_geom::position(source), world.shared.graphic_effects.clone(), world.shared.effects))
-            })
-            .expect("a live unit");
+        let ([x, y, z], catalog, effects) = super::unit_geom::geometry_for(self.owner, resource, |world, source| {
+            Some((super::unit_geom::position(source), world.shared.graphic_effects.clone(), world.shared.effects))
+        })
+        .expect("a live unit");
         let graphic_effect =
             catalog.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32) as u64;
         effects.create(&EffectRequest {
@@ -646,7 +600,7 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     #[cfg(not(test))]
     fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
         use super::cu_records::RecordQuery;
-        sound.live(unit)
+        sound.live_in(self.owner, unit)
     }
     #[cfg(not(test))]
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
@@ -660,13 +614,14 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     }
 
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        if let Some(v) =
-            crate::units::tech_cases::goal_in(self.owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
-        {
+        if let Some(v) = crate::units::tech_cases::goal_in(
+            Some(self.owner),
+            crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] },
+        ) {
             return v;
         }
         #[cfg(not(test))]
-        if let Some(v) = crate::units::goal_view::goal_view_in(self.owner, op, a, b, io) {
+        if let Some(v) = crate::units::goal_view::goal_view_in(Some(self.owner), op, a, b, io) {
             return v;
         }
         let request = match op {
@@ -687,19 +642,13 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
             UnitRead::TileY => u.tile_xy().1,
             UnitRead::Id => i64::from(u.id()),
         };
-        match self.owner {
-            Some(owner) => owner.inspect(|w| {
-                let u = crate::world::UnitView::from_world_handle(w, unit).expect("a unit handle");
-                project(&u)
-            }),
-            None => crate::world::RecordRead::scope(|token| {
-                let u = crate::units::rec::unit_view(token, unit).expect("a unit handle");
-                project(&u)
-            }),
-        }
+        self.owner.inspect(|w| {
+            let u = crate::world::UnitView::from_world_handle(w, unit).expect("a unit handle");
+            project(&u)
+        })
     }
     fn position(&mut self, unit: u64) -> [f32; 3] {
-        crate::units::unit_geom::position_of_for_owner(self.owner, unit)
+        crate::units::unit_geom::position_of_for(self.owner, unit)
     }
     fn deposit_load(&mut self, unit: u64, container: u64) {
         #[cfg(not(test))]
@@ -710,20 +659,20 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     #[cfg(not(test))]
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
         use crate::units::cu_records::RecordQuery;
-        crate::units::goal_view::DepositAt(container).live(unit)
+        crate::units::goal_view::DepositAt(container).live_in(self.owner, unit)
     }
     #[cfg(test)]
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
-        crate::world::game_hooks::with_world(|world| Deposit::read(world, unit, container))
+        self.owner.inspect(|world| Deposit::read(world, unit, container))
     }
     #[cfg(not(test))]
     fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
         use crate::units::cu_records::RecordQuery;
-        crate::units::goal_view::GatherFrom(resource).live(unit).work_ticks()
+        crate::units::goal_view::GatherFrom(resource).live_in(self.owner, unit).work_ticks()
     }
     #[cfg(test)]
     fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
-        crate::world::game_hooks::with_world(|world| GatherTime::read(world, unit, resource)).work_ticks()
+        self.owner.inspect(|world| GatherTime::read(world, unit, resource)).work_ticks()
     }
 }
 

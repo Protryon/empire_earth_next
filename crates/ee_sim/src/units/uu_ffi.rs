@@ -428,11 +428,6 @@ pub fn find_free_farm_in(owner: &dyn GameWorld, unit: u64, free_only: bool, ring
     complex
 }
 
-/// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
-pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    find_free_farm_in(&crate::astar::world_view::RegisteredWorld, unit, free_only, ring)
-}
-
 /// `EEPickWallPieces`: one piece per tile into `out`.
 pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: &[Tile], out: &mut [i32]) {
     let pieces = uu::pick_wall_pieces(&mut Game, map, tiles);
@@ -1080,11 +1075,6 @@ pub fn line_blocked_in(owner: &dyn GameWorld, [x1, y1]: Tile, [x2, y2]: Tile) ->
     (blocked, found, [last_x, last_y])
 }
 
-/// `EEIsLineBlocked` (78) (`wall` Some when a tile was asked, `last`: the last free tile).
-pub fn line_blocked(x1: i32, y1: i32, x2: i32, y2: i32) -> (bool, Option<u64>, [i32; 2]) {
-    line_blocked_in(&crate::astar::world_view::RegisteredWorld, [x1, y1], [x2, y2])
-}
-
 /// `EEGetPathLengthTo` (80) (`tile` in and out).
 pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
     let (record, session) = recorded_actor_in(owner, unit);
@@ -1167,11 +1157,6 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64) {
     n.i(recorded_id(&load));
     n.u_in(owner, container).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
     uu_world::deposit_load(&mut Scoped(owner), unit, container, load);
-}
-
-/// `EEDepositLoad` (84).
-pub fn ee_units_uu_deposit_load(unit: u64, container: u64) {
-    deposit_load_in(&crate::astar::world_view::RegisteredWorld, unit, container);
 }
 
 // ---- round 3: the plain reads (uu_reads.rs) over the world views
