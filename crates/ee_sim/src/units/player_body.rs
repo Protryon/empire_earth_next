@@ -110,7 +110,7 @@ fn set_viewed<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) {
 
 /// `this->mViewedUnit` dereferenced and cleared (the destructor's, `Reset`'s, `Clear`'s).
 fn drop_viewed<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let v = h.viewed_unit(p);
+    let v = h.current_view(p).unit;
     if v != 0 {
         h.release_held_unit(v);
         set_viewed(h, p, 0);

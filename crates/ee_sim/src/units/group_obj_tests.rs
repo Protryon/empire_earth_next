@@ -1047,6 +1047,19 @@ impl crate::units::selection::SelectionRecords for World {
 }
 
 impl crate::units::selection::SelectionHost for World {
+    fn edit_member(&mut self, player: u64, request: crate::units::selection::SelectionMember) -> Option<u64> {
+        use crate::units::selection::MemberChange;
+        match self.inspect(|world, records| request.resolve(world, records, player))? {
+            MemberChange::Add(group, unit) => {
+                add(self, group, unit);
+                Some(unit)
+            }
+            MemberChange::Remove(group, unit) => {
+                remove_unit(self, group, unit);
+                None
+            }
+        }
+    }
     fn set_viewed_unit(&mut self, _player: u64, unit: u64) {
         self.viewed = unit;
         if unit != 0 {
@@ -1128,6 +1141,25 @@ fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     sel::acknowledge_group(&mut w, PLAYER, group as u64);
     sel::acknowledge_group(&mut w, PLAYER, group as u64);
     assert_eq!(w.log, ["sound Acknowledgement 0x10"]);
+}
+
+#[test]
+fn batch_selection_rechecks_duplicates_and_plays_only_the_last_addition() {
+    use crate::units::selection as sel;
+    let mut w = World::default();
+    let unit = w.unit(0x10, 1, 7, 0);
+    w.u(unit).built = true;
+    let path = w.unit(0x20, 2, 0xdf, 0);
+    w.u(path).built = true;
+    let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    w.selections[0] = group as u64;
+    sel::add_units(&mut w, PLAYER, &[1, 1, 2, 99], false);
+    assert_eq!(w.inspect(|world, _| units(world, group)), [unit]);
+    assert_eq!(w.log.last().unwrap(), "sound Selection 0x10");
+    sel::add_units(&mut w, PLAYER, &[1, 1, 1], true);
+    assert!(w.inspect(|world, _| units(world, group)).is_empty());
+    assert_eq!(w.refs(unit), 0);
+    assert_eq!(w.log.last().unwrap(), "sound Selection 0x10");
 }
 
 #[test]
