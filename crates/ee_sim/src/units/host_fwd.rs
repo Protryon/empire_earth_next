@@ -46,22 +46,6 @@ pub fn player_class_media(
 
 use crate::units::upgrade_media::game::unit_class_media;
 
-/// `ee_gamecpp_player_add_event(&player->mEvents, player, x, y, from, kind, text, false)`
-pub(crate) fn add_event(
-    session: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    x: i32,
-    y: i32,
-    from: (i32, i32),
-    kind: i32,
-    text: i32,
-) {
-    crate::units::player_events::player_add_from(session, player, (x, y), from, kind, text);
-}
-
-/// No source location (`AddEvent`'s -10000, -10000)
-pub(crate) const NO_SOURCE: (i32, i32) = (-10000, -10000);
-
 pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
@@ -788,9 +772,23 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
         UnitMedia::LoadTechnology(technology as i32).post(crate::units::cu_body::CuHost::world_owner(self), unit);
     }
-    fn add_event(&mut self, unit: u64, event: i32) {
-        crate::units::player_events::UnitAlert::Text(event)
-            .post(crate::units::cu_body::CuHost::world_owner(self), unit);
+    fn report_unload_failure(&mut self, unit: u64, transport: bool) {
+        use super::eu_more::{Game, UnitRecords};
+        use super::player_events::{EventBatch, UnitAlert};
+        let owner = CuHost::world_owner(self);
+        let mut records = Game::for_owner(owner);
+        let mut events = None;
+        while let Some(boundary) = records.records(|world| {
+            let batch = events.get_or_insert_with(|| {
+                let failure = super::cu_cargo::UnloadFailure { transport };
+                failure
+                    .resolve(world, unit)
+                    .map_or_else(EventBatch::default, |text| EventBatch::unit(world, unit, UnitAlert::Text(text)))
+            });
+            batch.advance(world)
+        }) {
+            boundary.deliver(owner);
+        }
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);

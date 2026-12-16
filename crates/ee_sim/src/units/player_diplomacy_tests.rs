@@ -41,11 +41,12 @@ impl Diplomacy for World {
         self.borrows += 1;
         body(self)
     }
-    fn sight(&mut self, _: &dyn GameWorld, p: u64, on: bool, land: bool) {
+    fn sight(&mut self, _: &dyn GameWorld, p: u64, on: bool, scope: SightScope) {
+        let land = scope == SightScope::Land;
         self.log.push(format!("sight {p} {on} {land}"));
-    }
-    fn events(&mut self, _: &dyn GameWorld, p: u64, show: bool) {
-        self.log.push(format!("events {p} {show}"));
+        if scope == SightScope::UnitsAndEvents {
+            self.log.push(format!("events {p} {on}"));
+        }
     }
     fn clear_view(&mut self) {
         self.log.push("clear selection".into());

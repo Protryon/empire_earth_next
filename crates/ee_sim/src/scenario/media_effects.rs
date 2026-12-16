@@ -289,8 +289,10 @@ mod live {
     };
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
         fn flare(&mut self, player: i32, tile: (i32, i32)) {
-            let handle = self.scene.player(player as usize).unwrap_or(0);
-            crate::units::player_events::player_add(self.scene.owner(), handle, tile, 3, handle, -1, true);
+            let mut events = None;
+            while let Some(boundary) = self.scene.edit(|edit| edit.flare(player as usize, tile, &mut events)) {
+                boundary.deliver(self.scene.owner());
+            }
         }
 
         fn play_sound(&mut self, filename: &[u8]) {

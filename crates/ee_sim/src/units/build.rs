@@ -132,6 +132,11 @@ fn state_in(world: &crate::World, goal: u64) -> Build {
     }
 }
 
+pub(super) fn site_events(world: &crate::World, goal: u64) -> super::player_events::EventBatch {
+    let b = state_in(world, goal);
+    super::player_events::EventBatch::site(world, b.player, b.target.object(), b.repair)
+}
+
 fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Build {
     use crate::units::rust_goal::BodySnapshot;
     match GoalOrder::read_for(owner, goal).body {
@@ -315,7 +320,7 @@ pub trait BuildHost: GoalHost {
     /// the gate class's `IsSidePart(target)`
     fn gate_side_part(&mut self, target: u64) -> bool;
     /// the player's event at the building's tile (the repair's text or the build's)
-    fn build_event(&mut self, player: u64, target: u64, repair: bool);
+    fn build_event(&mut self, goal: u64);
     /// the computer player's build manager: `BuildingAbandoned(target)`
     fn abandon_building(&mut self, unit: u64, target: u64);
     /// `SetCurrentPhysicsAction(action)`, `SetVelocity(0)`, no angular velocity
@@ -785,10 +790,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn BuildHost) {
     match host.unit_command(unit) {
         ACTION_MOVE_TO_REPAIR_SITE => host.set_physics_action(unit, 0),
         ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR => retarget_gate(goal, unit, host),
-        ACTION_INSUFFICIENT_RESOURCES => {
-            let b = state(host, goal);
-            host.build_event(b.player, b.target.object(), b.repair);
-        }
+        ACTION_INSUFFICIENT_RESOURCES => host.build_event(goal),
         ACTION_TASK_SMART_CITIZEN => {
             if host.build_unit(unit).human && !shift_queue_next(goal, unit, host) {
                 find_next_work(goal, unit, host);
@@ -1495,7 +1497,9 @@ pub(crate) mod tests {
         fn gate_side_part(&mut self, _t: u64) -> bool {
             false
         }
-        fn build_event(&mut self, p: u64, t: u64, r: bool) {
+        fn build_event(&mut self, goal: u64) {
+            let b = state(self, goal);
+            let (p, t, r) = (b.player, b.target.object(), b.repair);
             self.log.push(format!("event {p:x} {t:x} {r}"));
         }
         fn abandon_building(&mut self, u: u64, t: u64) {

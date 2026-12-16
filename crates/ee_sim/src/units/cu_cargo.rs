@@ -1225,8 +1225,8 @@ impl super::cu_records::RecordQuery for UnloadStart {
 /// Placement callbacks may have changed both the manifest and class.
 /// Only a carrier that began as a transport uses a class-specific message.
 #[derive(Clone, Copy)]
-struct UnloadFailure {
-    transport: bool,
+pub(super) struct UnloadFailure {
+    pub(super) transport: bool,
 }
 impl super::cu_records::RecordQuery for UnloadFailure {
     type Value = Option<i32>;
@@ -1341,9 +1341,7 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
         }
         i -= 1;
     }
-    if let Some(event) = h.read_record(unit, UnloadFailure { transport }) {
-        h.add_event(unit, event);
-    }
+    h.report_unload_failure(unit, transport);
 }
 
 /// `UnloadCargoNow(cargo)`: the cargo unloaded next to the transport (a dead one released): whether it was.

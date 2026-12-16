@@ -1896,8 +1896,15 @@ impl BuildHost for OpHost<'_> {
             false
         }
     }
-    fn build_event(&mut self, player: u64, target: u64, repair: bool) {
-        super::player_events::post_build(self.owner, player, target, repair);
+    fn build_event(&mut self, goal: u64) {
+        use super::eu_more::{Game, UnitRecords};
+        let mut records = Game::for_owner(self.owner);
+        let mut events = None;
+        while let Some(boundary) =
+            records.records(|world| events.get_or_insert_with(|| super::build::site_events(world, goal)).advance(world))
+        {
+            boundary.deliver(self.owner);
+        }
     }
     fn abandon_building(&mut self, _unit: u64, _target: u64) {
         // (main's stage 6: the C++ build manager is gone; the Lua verbs send builders to the foundations left
