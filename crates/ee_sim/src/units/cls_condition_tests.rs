@@ -194,10 +194,9 @@ impl CondHost for Mock {
             }
             Focus::Herd => {
                 self.log.push((Trace::Herd, 0));
-                state.herd = self.herd.map(|_| HerdTrigger {
-                    animal: 9,
-                    can_attack: self.classes[&self.units[&unit].class_obj].mAttack > 0,
-                });
+                state.herd = self
+                    .herd
+                    .map(|animal| HerdTrigger::new(animal, self.classes[&self.units[&unit].class_obj].mAttack > 0));
             }
             Focus::Unit => self.log.push((Trace::Goal, 1)),
             Focus::Terrain => {
@@ -348,10 +347,6 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
-        assert_eq!(animal, 9);
-        self.herd.expect("animal requested without a herd")
-    }
     fn attack_nearby(&mut self, unit: u64, class: u64, goal: u64) -> bool {
         let key = (Trace::AttackNearby, unit, class, goal as i64);
         self.log.push((key.0, key.3));
@@ -442,6 +437,8 @@ fn herd_triggers_require_membership_and_a_capable_parent() {
     assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_FLEE), 1);
     assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_ATTACK), 0);
     m.classes.get_mut(&CLASS).unwrap().mAttack = 0;
+    m.herd.as_mut().unwrap().mHasGroupAttack = true;
+    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_ATTACK), 1);
     assert_eq!(answer(&mut m, TRIGGER_HAS_PARENTAL_VENGANCE), 0);
     m.classes.get_mut(&CLASS).unwrap().mAttack = 1;
     assert_eq!(answer(&mut m, TRIGGER_HAS_PARENTAL_VENGANCE), 1);

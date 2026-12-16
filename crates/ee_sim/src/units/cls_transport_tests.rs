@@ -95,6 +95,10 @@ impl Mock {
 }
 
 impl TransportMap for Mock {
+    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
+        let t = Un(self.unit(unit)).tile();
+        ring_tiles(t[0], t[1]).to_vec()
+    }
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
         (self.unit(unit).tile, Default::default())
     }
@@ -236,10 +240,6 @@ impl TrHost for Mock {
     }
     fn set_location(&mut self, unit: u64, point: Ge3DPoint) {
         self.log.push(format!("set {unit:x} {} {}", point.x, point.y));
-    }
-    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
-        let t = Un(self.unit(unit)).tile();
-        ring_tiles(t[0], t[1]).to_vec()
     }
 }
 
