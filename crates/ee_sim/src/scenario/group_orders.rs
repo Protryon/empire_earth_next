@@ -22,7 +22,7 @@ impl GroupSlot {
 #[cfg(not(test))]
 use crate::{
     scenario::{unit_effects::UnitEffects, world_views as views},
-    units::{ag_host as ag, goal_calls as goals, group_host as go},
+    units::{ag_host as ag, group_host as go},
 };
 
 /// Task groups are pending before the first member joins. Stances instead
@@ -226,13 +226,19 @@ pub(super) enum GroupTask {
     Move { point: [f32; 2], forced: bool },
     Rejected([i32; 2]),
     Patrol,
-    Attack,
+    PatrolPoint(u32),
+    Attack(u32),
 }
 
 impl GroupTask {
-    /// Resolve saved IDs after the old goal is gone. Retaining targets and
-    /// installing the replacement do not call back into the simulation.
-    pub(super) fn install(self, world: &mut crate::World, state: &mut EeScenarioRunState) {
+    /// Resolve saved IDs and allocate together. A pending target constructor
+    /// runs before installation, outside this borrow.
+    pub(super) fn install(
+        self,
+        world: &mut crate::World,
+        state: &mut EeScenarioRunState,
+    ) -> Option<crate::units::goal_spec::PendingGoal> {
+        use crate::units::goal_spec::GoalPlan;
         use crate::units::{
             goal_obj::GoalSeed, group_host::GameGroups, location::EeUnitsLocationGoal, uu_cases::world_unit_in,
         };
@@ -254,12 +260,29 @@ impl GroupTask {
             Self::Move { point, forced } => (Some(location(point, forced)), Action::kActionPrepareToMove),
             Self::Rejected(tile) => (Some(location(tile.map(|v| v as f32), true)), Action::kActionPrepareToMove),
             Self::Patrol => (None, Action::kActionMoveToNextPatrolPoint),
-            Self::Attack => (None, Action::kActionAttackEnemyUnit),
+            Self::Attack(id) => {
+                let first = group_obj::unit_at(world, state.mGroup, 0);
+                let target = world_unit_in(world, id);
+                return Some(GoalPlan::attack(true, first, target, false).stage(world));
+            }
+            Self::PatrolPoint(id) => {
+                let (unit, route) = super::world_views::ScenarioUnit::PlayerBucket(id)
+                    .complex_in(world)
+                    .and_then(|(handle, key)| {
+                        Some((
+                            handle,
+                            world.units().get(key)?.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw),
+                        ))
+                    })
+                    .unwrap_or_default();
+                return Some(GoalPlan::patrol_route(true, route, unit).stage(world));
+            }
         };
         if let Some(seed) = seed {
             state.mGroupGoal = seed.insert_in(world, true).expect("a resolved scenario goal");
         }
         group_obj::install_goal::<GameGroups<'_>>(world, state.mGroup, state.mGroupGoal, false, Some(action as i32));
+        None
     }
 }
 
@@ -268,12 +291,22 @@ impl<G: crate::scenario::entry::ScenarioGame> crate::scenario::host::EeScenarioH
     pub(super) fn plan_group(&mut self, task: GroupTask) {
         let owner = self.scene.owner();
         let state = self.ctx.run_state_mut().expect("effect run");
-        // Attack already cleared the goal before its constructor. The rejected
-        // transport group has been finished and rebuilt without a current goal.
-        if !matches!(task, GroupTask::Attack | GroupTask::Rejected(_)) {
-            group_obj::clear_goal(&mut go::GameGroups::for_owner(owner), state.mGroup);
+        let mut groups = go::GameGroups::for_owner(owner);
+        // A patrol point is retained before the old goal is destroyed. The
+        // rejected transport group is already rebuilt without a current goal.
+        if !matches!(task, GroupTask::PatrolPoint(_) | GroupTask::Rejected(_)) {
+            group_obj::clear_goal(&mut groups, state.mGroup);
         }
-        self.scene.edit(|edit| edit.install_group_task(state, task));
+        if let Some(pending) = self.scene.edit(|edit| edit.install_group_task(state, task)) {
+            state.mGroupGoal = crate::units::goal_spec::finish(owner, pending);
+            let action = if matches!(task, GroupTask::PatrolPoint(_)) {
+                group_obj::clear_goal(&mut groups, state.mGroup);
+                Action::kActionMoveToNextPatrolPoint
+            } else {
+                Action::kActionAttackEnemyUnit
+            };
+            group_obj::order_goal(&mut groups, state.mGroup, state.mGroupGoal, false, Some(action as i32));
+        }
         ag::ee_units_ag_plan(owner, state.mGroup as u64);
     }
 }
@@ -324,10 +357,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let state = self.ctx.run_state_mut().expect("effect run");
         let (unit, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
         ag::ee_units_ag_spread_around_unit(self.scene.owner(), state.mGroup as u64, unit, x, y);
-        group_obj::clear_goal(&mut go::GameGroups::for_owner(self.scene.owner()), state.mGroup);
-        let (first, target) = self.scene.records(|records| records.saved(target).attack_pair(state.mGroup));
-        state.mGroupGoal = goals::attack_in(self.scene.owner(), true, first, target, false);
-        self.plan_group(GroupTask::Attack);
+        self.plan_group(GroupTask::Attack(target));
     }
     fn group_spread(&mut self, x: i32, y: i32) {
         let state = self.ctx.run_state_mut().expect("effect run");
@@ -357,15 +387,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     }
     fn group_patrol_point(&mut self, target: u32) {
         self.group_keep_mobile();
-        let state = self.ctx.run_state_mut().expect("effect run");
-        let (unit, patrol) = self.scene.records(|records| {
-            records
-                .complex(views::ScenarioUnit::PlayerBucket(target))
-                .map(|(handle, unit)| (handle, unit.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw)))
-                .unwrap_or_default()
-        });
-        state.mGroupGoal = goals::patrol_in(self.scene.owner(), true, patrol, unit);
-        self.plan_group(GroupTask::Patrol);
+        self.plan_group(GroupTask::PatrolPoint(target));
     }
     fn group_patrol_to(&mut self, player: u32, x: f32, y: f32, require_on_map: bool) {
         let state = self.ctx.run_state_mut().expect("effect run");
@@ -463,7 +485,9 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let before = world.units().holders(id).unwrap();
         let mut install = |task: GroupTask, action: Action, world: &mut crate::World| {
-            super::super::world_views::ScenarioEdit::new(world, None).install_group_task(&mut state, task);
+            assert!(super::super::world_views::ScenarioEdit::new(world, None)
+                .install_group_task(&mut state, task)
+                .is_none());
             let group = world.groups().get_raw(state.mGroup as u64).unwrap();
             assert_eq!(group.fields.mAction, action as i32);
             assert!(!group.fields.mIsQueued && !group.fields.mMovesTogether);
@@ -485,9 +509,20 @@ mod tests {
         assert_eq!(moved.location, [8., 9., 0.]);
         assert!(moved.forced_move);
         let existing = install(GroupTask::Explore, Action::kActionFindUnexploredArea, &mut world);
-        assert_eq!(install(GroupTask::Attack, Action::kActionAttackEnemyUnit, &mut world), existing);
         assert_eq!(install(GroupTask::Patrol, Action::kActionMoveToNextPatrolPoint, &mut world), existing);
 
+        world.groups_mut().get_raw_mut(task).unwrap().units.push(unit);
+        let (goal, attack) = GroupTask::Attack(saved).install(&mut world, &mut state).unwrap();
+        let attack = attack.unwrap();
+        assert_eq!((attack.a, attack.b), (unit, unit));
+        assert_eq!(attack.op, crate::units::rust_goal::GoalAction::NewAttack { convert: false });
+        assert_ne!(goal, existing);
+        assert_eq!(world.groups().get_raw(task).unwrap().goal, existing);
+        let (_, patrol) = GroupTask::PatrolPoint(saved).install(&mut world, &mut state).unwrap();
+        let patrol = patrol.unwrap();
+        assert_eq!((patrol.a, patrol.b), (0, unit));
+        assert_eq!(patrol.op, crate::units::rust_goal::GoalAction::NewPatrol);
+        assert_eq!(state.mGroupGoal, existing);
         let stance = Members::Stance(saved);
         assert_eq!(stance.next_member(&mut world, &mut state, 0), Some(unit));
         assert_eq!(world.player(a).unwrap().group_lists.as_ref().unwrap().pending, [task]);

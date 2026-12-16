@@ -103,9 +103,6 @@ impl SavedUnit<'_> {
         let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.world, (self.handle, other.handle));
         (x as i32, y as i32)
     }
-    pub(super) fn attack_pair(&self, group: crate::units::group_obj::G) -> (u64, u64) {
-        (crate::units::group_obj::unit_at(self.world, group, 0), self.handle)
-    }
     pub(super) fn town_patrol(&self, town: u64) -> Option<(crate::ids::PatrolGroupId, u64)> {
         let Self { world, handle } = *self;
         let patrol = world.towns().get(town)?.town.mPatrolGroup?;
