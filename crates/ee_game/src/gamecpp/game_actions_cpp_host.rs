@@ -406,10 +406,10 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_FD_FILL => {
             #[cfg(not(test))]
             {
-                let (_, v) = ee_sim::units::uu_direct::farm_drop_sites(
-                    owner.expect("farm drop sites require the action session"),
-                    p as u64,
-                );
+                let owner = owner.expect("farm drop sites require the action session");
+                let v = owner.inspect(std::panic::Location::caller(), |world| {
+                    ee_sim::units::uu_ffi::farm_drop_sites_in(world, p as u64)
+                });
                 GA_FARMERS.with(|s| s.borrow_mut().extend(v));
             }
             0

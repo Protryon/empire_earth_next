@@ -17,10 +17,6 @@ use crate::units::uu_world::{self, WorldSearch};
 use crate::world::game_hooks::GameWorld;
 use crate::world::UnitView;
 
-fn note_in(owner: &dyn GameWorld, tag: u32) -> Note<'static> {
-    Note::for_session(tag, Some(super::uu_cases::read_records_in(owner, |view| Session::from_world(view.0))))
-}
-
 pub(crate) use super::uu_direct::square_ring;
 
 /// `EEGetSquareRingTiles` (33).
@@ -48,12 +44,13 @@ pub fn tiles_in_radius(
 }
 
 /// `EEGetTilesNearPoint` (34): appended to `tiles`.
-pub fn tiles_near_point_in(owner: &dyn GameWorld, p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
-    super::uu_cases::read_records_in(owner, |reader| tiles_near_point_recorded(reader.0, p, distance, tiles));
-}
-
-pub(super) fn tiles_near_point_recorded(world: &crate::World, p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
-    let n = Note::for_session(34, Some(Session::from_world(world)));
+pub(crate) fn tiles_near_point_recorded(
+    recording: &crate::app::capture::Recording,
+    p: [f32; 3],
+    distance: f32,
+    tiles: &mut Vec<Tile>,
+) {
+    let n = Note::for_session(34, Some(Session::borrowed(recording)));
     n.p(p).f(distance).t(tiles);
     uu_tiles::tiles_near_point(p[0], p[1], distance, tiles);
     n.t(tiles);
@@ -99,8 +96,8 @@ pub fn tile_direction(recording: &crate::app::capture::Recording, (x1, y1): (i32
 }
 
 /// `EEGetSlotTile` (45).
-pub fn slot_tile(owner: &dyn GameWorld, x: i32, y: i32, direction: i32) -> [i32; 2] {
-    let n = note_in(owner, 45);
+pub fn slot_tile(recording: &crate::app::capture::Recording, [x, y]: Tile, direction: i32) -> Tile {
+    let n = Note::for_session(45, Some(Session::borrowed(recording)));
     n.i(x.into()).i(y.into()).i(direction.into());
     let t = uu_tiles::slot_tile([x, y], direction);
     n.i(t[0].into()).i(t[1].into());
@@ -124,24 +121,6 @@ pub(crate) fn is_corner_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     n.b(r);
     r
-}
-
-/// `EEGetBlockRing` (21; `square`: `EEGetSquareBlockRing`, 22) on `tiles` (cleared unless `append`).
-#[allow(clippy::too_many_arguments)]
-pub fn block_ring(
-    owner: &dyn GameWorld,
-    corners: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    tiles: &mut Vec<Tile>,
-    append: bool,
-    square: bool,
-) {
-    super::uu_cases::read_records_in(owner, |reader| {
-        block_ring_in(reader.0, corners, [x, y, width, height], tiles, append, square);
-    });
 }
 
 /// Record and evaluate the complete ring, including wall occlusion, in the
@@ -226,32 +205,27 @@ pub(super) fn units_on_tiles(reader: &mut super::uu_cases::View<'_>, tiles: &[Ti
     UnitsOn::collect(reader, tiles, units).record(tiles)
 }
 
-/// `EEGetUnitsOn` (42).
-pub fn units_on_in(owner: &dyn GameWorld, tiles: &[Tile], units: &mut Vec<u64>) {
-    super::uu_cases::read_records_in(owner, |reader| UnitsOn::collect(reader, tiles, units)).record(tiles);
-}
-
-/// `EEGetUnitsOnTile` (41): the units on tile (x, y), and the count it answers.
-pub fn units_on_tile_in(owner: &dyn GameWorld, [x, y]: Tile) -> (i32, Vec<u64>) {
+/// `EEGetUnitsOnTile` (41): record the count and return the ordered list.
+pub fn units_on_tile_in(world: &crate::World, [x, y]: Tile) -> Vec<u64> {
     let mut units = Vec::new();
-    let (count, ids, recording) = super::uu_cases::read_records_in(owner, |reader| {
-        let count = uu::units_on_in(reader, &[[x, y]], &mut units);
-        let session = Session::from_world(reader.0);
-        (count, session.unit_ids(reader.0, &units), session)
-    });
+    let count = uu::units_on_in(&mut super::uu_cases::View(world), &[[x, y]], &mut units);
+    let recording = Session::borrowed(&world.shared.recording);
+    let ids = recording.unit_ids(world, &units);
     let n = Note::for_session(41, Some(recording));
     n.i(x.into()).i(y.into()).i(count.into()).ids(ids.into_iter());
-    (count, units)
+    units
 }
 
 /// `EEGetUnitsInRectangle` (38) into a Rust list (appended).
-pub fn units_in_rectangle(
-    owner: &dyn GameWorld,
-    recording: &crate::app::capture::Recording,
-    bounds: [f32; 4],
-    units: &mut Vec<u64>,
-) -> i32 {
-    super::uu_cases::read_records_in(owner, |reader| units_in_rectangle_in(reader, recording, bounds, units))
+impl uu_reads::VolcanoSite {
+    pub fn collect_units(
+        &self,
+        world: &crate::World,
+        recording: &crate::app::capture::Recording,
+        units: &mut Vec<u64>,
+    ) {
+        units_in_rectangle_in(&mut super::uu_cases::View(world), recording, self.area, units);
+    }
 }
 
 pub(super) fn units_in_rectangle_in(
@@ -295,12 +269,10 @@ pub(super) fn units_of_type_on_tiles_in(
 }
 
 /// `EEGetTileUnitOfType` (39).
-pub fn tile_unit_of_type_in(owner: &dyn GameWorld, [x, y]: Tile, unit_type: u32) -> u64 {
-    let (r, id, recording) = super::uu_cases::read_records_in(owner, |reader| {
-        let r = uu::tile_unit_of_type_in(reader, [x, y], unit_type, None);
-        let session = Session::from_world(reader.0);
-        (r, session.unit_id(reader.0, r), session)
-    });
+pub(crate) fn tile_unit_of_type_in(world: &crate::World, [x, y]: Tile, unit_type: u32) -> u64 {
+    let r = uu::tile_unit_of_type_in(&mut super::uu_cases::View(world), [x, y], unit_type, None);
+    let recording = Session::borrowed(&world.shared.recording);
+    let id = recording.unit_id(world, r);
     let n = Note::for_session(39, Some(recording));
     n.i(x.into()).i(y.into()).i(unit_type.into()).i(id);
     r
@@ -373,10 +345,6 @@ pub(crate) fn footprint_note(world: &crate::World, unit: u64, tiles: &mut Vec<Ti
     note
 }
 
-pub fn footprint_tiles_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
-    drop(super::uu_cases::read_records_in(owner, |reader| footprint_note(reader.0, unit, tiles)));
-}
-
 struct ResourceSpots {
     source: i64,
     session: Session<'static>,
@@ -444,14 +412,11 @@ impl ResourceSearch {
 }
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
-pub fn farm_drop_sites_in(owner: &dyn GameWorld, unit: u64) -> (bool, Vec<u64>) {
-    let (sites, notes) = super::uu_cases::read_records_in(owner, |reader| {
-        let mut notes = super::gather_world::FarmNotes::default();
-        let sites = notes.drop_sites(reader.0, unit);
-        (sites, notes)
-    });
+pub fn farm_drop_sites_in(world: &crate::World, unit: u64) -> Vec<u64> {
+    let mut notes = super::gather_world::FarmNotes::default();
+    let sites = notes.drop_sites(world, unit);
     notes.publish();
-    (!sites.is_empty(), sites)
+    sites
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.
@@ -463,22 +428,19 @@ pub fn ee_units_uu_pick_wall_pieces(owner: &dyn GameWorld, map: u64, tiles: &[Ti
 }
 
 /// `EEGetTileUnitStanding` (11).
-pub fn tile_unit_standing_in(
-    owner: &dyn GameWorld,
+pub(super) fn tile_unit_standing_in(
+    reader: &mut super::uu_cases::View<'_>,
     (unit, player): (u64, u64),
     unit_type: i32,
-    ignore_owner: bool,
 ) -> i32 {
-    let (unit_id, player_id, result, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        let player_id = session.player_id(reader.0, player);
-        let (record, overlap) = reader.placed(unit, Some(uu::Overlap::Class(unit_type)));
-        let unit = uu::UuView(record);
-        let result = uu::standing_of(reader, unit, overlap, player, ignore_owner);
-        (recorded_id(&unit), player_id, result, session)
-    });
+    let session = Session::from_world(reader.0);
+    let player_id = session.player_id(reader.0, player);
+    let (record, overlap) = reader.placed(unit, Some(uu::Overlap::Class(unit_type)));
+    let unit = uu::UuView(record);
+    let result = uu::standing_of(reader, unit, overlap, player, false);
+    let unit_id = recorded_id(&unit);
     let n = Note::for_session(11, Some(session));
-    n.i(unit_id).i(player_id).i(unit_type.into()).i(u8::from(ignore_owner).into()).i(i64::from(result as i8));
+    n.i(unit_id).i(player_id).i(unit_type.into()).i(0).i(i64::from(result as i8));
     result
 }
 
@@ -498,15 +460,6 @@ fn standing_tile(
         .unwrap_or_default();
     let session = Session::from_world(world);
     (occupancy, session.player_id(world, player), session)
-}
-
-pub(super) fn tile_units_standing_in(
-    owner: &dyn GameWorld,
-    source: (u64, super::rec::TileSource),
-    filter: (i32, i32),
-    ignore_owner: bool,
-) -> (bool, Vec<u64>) {
-    super::uu_cases::read_records_in(owner, |reader| standing_units(reader, source, filter, ignore_owner)).finish()
 }
 
 pub(super) struct StandingUnits {
