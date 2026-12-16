@@ -2247,36 +2247,50 @@ Verification (base 14dd6eec2c; then merged with `origin/idiomatic-render` 763f5b
 - `gates.sh` GATES PASS: tour; ai-game PT 9858, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
   lan-game PT 3000/3002.
 
-### R4 lane r4-ge, round 2: GE's shells as typed handles, the start-up shim gone (2026-12-16)
+### R4 lane r4-ge, round 2: GE's shells as typed handles, the start-up shim gone, no `fn ee_` left in `ge` (2026-12-16)
 
-Base `origin/idiomatic-render` 2966a255b9, then merged with 5237198e7d (r4-geval).
+Base `origin/idiomatic-render` 2966a255b9, then merged with r4-geval (5237198e7d), r4-gx rounds 2 and 3, r4-dx7
+(46e4caab89) and r4-gfx round 2 (0b06b44c33).
 
 Done:
 - `ge::startup`: the `cpp_shims!` `GeStartCpp`, its `direct` module and `GeStartLists` are one plain trait, `GeStart`
   (`GameStart`, a test fake). The T&L rasterizer is a typed `rastobj::RasterizerRecord`, leaked for the program. The
-  rasterizer host's `activate` reads its plug-in through the record, not at `owner + 1`.
+  rasterizer host's `activate` reads its plug-in through the record, not at `owner + 1`. The record keeps
+  `repr(C)` because `gamecpp/rast.rs` (`GeRasterizerCxx`) reads the same two fields.
 - `cppobj`: `Shared` (the counted header), `TextureShell`, `SurfaceShell` and `ScreenShell` are `NonNull` handles,
   each with one `from_handle` and one audited dereference. `SurfaceShell` also carries `copy_to`, `copy_with_filter`
   and `allocated_size`. The texture, manager and rasterizer hosts and `rts/ge_direct.rs` use them in place of
   per-call casts. `CppCounted` and `CppSurface` keep `repr(C)` because ee_base's refcount `release` reads their
   header. The screen record is a plain `GameScreen` (`CppScreen` stays as an alias for other lanes' callers).
-  `CppArray` and its make/free are gone: the screen line holds its vertex pointer itself.
-- Deleted: `ee_ge_light_set_color`/`_intensity`/`_direction` and `ee_ge_win_size` (callers in `gfxops_direct.rs` use
-  `EeGeLight`'s and `GameWindow`'s methods). `ee_ge_surf_row_in` had no caller and is deleted with its tests. The
-  other `ee_ge_surf_*` rows are `surface_px::row_out`, `store_png` and `RowOrder`.
+  `CppArray`, `vertices` and the vertex-array make/free are gone.
+- Deleted wrappers, whose callers use methods now (caller edits committed apart):
+  - `ee_ge_light_set_*`, `ee_ge_win_size`;
+  - `ee_ge_win_origin`, `ee_ge_win_os`, `ee_ge_texman_set_screen`;
+  - `ee_ge_rast_set_active` (now `rastobj::set_active`).
+- Deleted, with no caller left after r4-dx7:
+  - the screen line (`prim.rs`) and its `GELine` reader pair;
+  - `ee_ge_rast_get`/`_set` with `EeGeRastVal`;
+  - the `ee_ge_tex_*` readers and setters with `EeGeTexVal` and `EeGeTexStageField`;
+  - `ee_ge_surf_row_in`.
+- The other `ee_ge_surf_*` rows are `surface_px::row_out`, `store_png` and `RowOrder`.
 
-Still waiting on r4-dx7: `ee_ge_tex_*`, `ee_ge_texman_set_screen`, `ee_ge_rast_get`/`_set`, `ee_ge_prim_*`,
-`ee_ge_win_origin`/`_os`, and cppobj's free `counted`/`plain`/`reference`/`release`/`surface_logical_size` (dx7,
-`gamecpp/rast.rs`, `gfxops_direct.rs`, `gamecpp/mod.rs`). The sim-data list above is unchanged.
+Left for other lanes: cppobj's free `counted`/`plain`/`reference`/`release`/`reference_count`/`surface_logical_size`
+(callers in dx7, `gamecpp/rast.rs`, `gamecpp/mod.rs`, `gfxops_direct.rs`) and the `CppScreen` alias. The sim-data
+list above is unchanged.
 
 Census over the lane's GE and glue files, from 2966a255b9:
-- `unsafe` blocks 75 -> 69, `unsafe fn` 64 -> 67, raw-pointer uses 288 -> 263, `fn ee_` 51 -> 44, `repr(C)` 13 -> 11.
 
-The crate ratchet rises in two forms:
-- ee_game `unsafe` blocks 49 -> 50: `rts/ge_direct.rs` replaced `records::ref_of(x as *const T)`, a safe call that
-  dereferences an integer, with an honest `SurfaceShell`/`ScreenShell::from_handle` block;
-- ee_render `unsafe fn` +3: the four `from_handle` constructors and `RasterizerRecord::from_owner`, less the
-  deleted `vertex_array_make`/`_free`.
+| Form | Before | After |
+|---|---|---|
+| `unsafe` blocks | 75 | 67 |
+| `unsafe fn` | 64 | 50 |
+| raw-pointer uses | 288 | 234 |
+| `fn ee_` | 51 | 29 (none left in `ge/`) |
+| `repr(C)` | 13 | 11 |
+
+Against the final base, ee_render's crate ratchet holds. ee_game's `unsafe` blocks rise by one:
+`rts/ge_direct.rs` had used `records::ref_of(x as *const T)`, a safe call that dereferences an integer. It now
+uses an honest `SurfaceShell`/`ScreenShell::from_handle` block.
 
 Verification (after the merges with 5237198e7d (r4-geval) and cdfbbd1081 (r4-gx round 2)):
 - `rust_build.py gate` PASS. Both game builds (`tools/build_game.py`, release and `--test-profile`) have no warnings.
