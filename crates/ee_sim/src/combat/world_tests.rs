@@ -31,6 +31,7 @@ pub(crate) struct World {
     reads: HashMap<(Field, u64), u32>,
     handles: HashMap<(Link, u64), u64>,
     shot: ShotClass,
+    tag_during_trail: Option<u32>,
     ammunition: u32,
     turret: bool,
     drop_target: u64,
@@ -414,7 +415,11 @@ impl ShotHost for World {
         }
     }
 
-    fn show(&mut self, _unit: u64, effect: ShotVisual) {
+    fn show(&mut self, unit: u64, effect: ShotVisual) {
+        if let (ShotVisual::Trail { .. }, Some(tag)) = (&effect, self.tag_during_trail) {
+            assert!(self.acts.is_empty(), "trail must precede weapon tag advance");
+            self.set(Field::WeaponTag, unit, tag);
+        }
         self.log.push(match effect {
             ShotVisual::Impact(Obstruction::Unit(unit)) if self.sparks == Some(unit) => Sparks(unit),
             ShotVisual::Impact(Obstruction::Unit(_)) => return,
@@ -424,15 +429,19 @@ impl ShotHost for World {
                 Special
             }
             ShotVisual::Muzzle => Flash,
+            ShotVisual::Trail { target, point } => {
+                assert_eq!(point, [1., 2., 3.]);
+                if target == 0 {
+                    At
+                } else {
+                    Between
+                }
+            }
         });
     }
 
     fn finish_shot(&mut self, unit: u64, end: ShotEnd) {
         use crate::combat::query_views::QueryReads;
-        if let Some((target, point)) = end.trail {
-            assert_eq!(point, [1., 2., 3.]);
-            self.log.push(if target == 0 { At } else { Between });
-        }
         let changes = end.changes(
             capital(self.unit_type(unit)),
             self.special_attack(unit),
@@ -469,7 +478,7 @@ fn after_effects_the_last_round_ends_flight_and_skips_the_special_tag() {
     unit.complex.mIsSpecialAttack = true;
     unit.complex.mAmmunition = 1;
     let (key, _) = world.units_mut().insert(unit, false);
-    let end = ShotEnd { tags: 3, uses_ammunition: true, trail: None };
+    let end = ShotEnd { tags: 3, uses_ammunition: true };
     end.commit(&mut world, key);
     let u = &world.units().get(key).unwrap().complex;
     assert_eq!((u.mAmmunition, u.mFlightTime, u.mWeaponTagPoint), (0, 0, 0));
@@ -618,6 +627,17 @@ fn the_effects_follow_the_tag_points_and_a_low_tech_citizen_plays_no_shot() {
     fire_shot(&mut w, UNIT);
     assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
     assert!(w.acts.is_empty());
+}
+
+#[test]
+fn trail_delivery_precedes_ammunition_and_tag_advance() {
+    let mut w = shot_world(ShotClass { ammunition: true, shot_effect: true, ..Default::default() });
+    w.ammunition = 2;
+    // Reentry can replace the tag. Finish the shot using the new live tag.
+    w.tag_during_trail = Some(1);
+    fire_shot(&mut w, UNIT);
+    assert!(w.log.ends_with(&[Between, Ammo(1)]));
+    assert_eq!(w.acts, [Effect::WeaponTag(UNIT, 2)]);
 }
 
 #[test]
