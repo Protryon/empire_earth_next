@@ -90,6 +90,9 @@ pub struct EeUnitsUuUnit {
     pub class_fields: Option<EeUnitsUnitClassFields>,
     pub class_obj: u64,
     pub complex: u64,
+    /// The linked complex unit answers IsFoundation. Plain units always answer false.
+    pub foundation: bool,
+    pub own_foundation: bool,
     pub player: u64,
     /// `mTile` (`EETile*`)
     pub tile: u64,
@@ -122,6 +125,8 @@ impl Default for EeUnitsUuUnit {
             class_fields: None,
             class_obj: 0,
             complex: 0,
+            foundation: false,
+            own_foundation: false,
             player: 0,
             tile: 0,
             active_group: 0,
@@ -162,6 +167,8 @@ pub(crate) fn unit_record(world: &crate::World, obj: u64) -> EeUnitsUuUnit {
         class_fields: class.as_ref().map(|c| c.unit_class().fields),
         class_obj: class.as_ref().map_or(0, |c| c.handle()),
         complex: complex.map_or(0, |c| c.handle()),
+        own_foundation: u.is_complex() && u.complex_fields().mIsFoundation,
+        foundation: complex.is_some_and(|c| c.is_complex() && c.complex_fields().mIsFoundation),
         player: player.as_ref().map_or(0, |p| p.handle()),
         tile: u.tile_in(world).map_or(0, |t| t.handle()),
         player_id: player.as_ref().map_or(-1, |p| p.id() as i32),
@@ -495,6 +502,18 @@ pub(super) trait PlacementRead: UuHost {
 }
 impl<H: UuHost + ?Sized> PlacementRead for H {}
 
+pub trait SearchHost: UuHost {
+    /// `obj->GetPosition(out)` (virtual)
+    fn position(&mut self, obj: u64) -> [f32; 3];
+    /// `EEIsLineBlocked(x1, y1, x2, y2, ...)` (its outputs dropped)
+    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool;
+    /// `container->GetClass()->GetContainerContinent(container, unit)` (0: none)
+    fn container_continent(&mut self, container: u64, unit: u64) -> u64;
+    fn continent_number(&mut self, continent: u64) -> u16;
+    /// Inspect a tile occupant and the farm it links to under the same owner.
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64>;
+}
+
 /// The world the utilities ask (the C++ in the game: `ee_units_uu_host_*`, EEFOFindNewTargetNearOldTarget.cpp).
 pub trait UuHost {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader));
@@ -529,32 +548,23 @@ pub trait UuHost {
     }
     /// a class object's record
     fn class(&mut self, class: u64) -> EeUnitsUuClass;
-    /// `obj->GetPosition(out)` (virtual)
-    fn position(&mut self, obj: u64) -> [f32; 3];
     /// `obj->IsPassableBy(by)` (virtual; `by` an `EEComplexUnit*` or 0)
     fn passable_by(&mut self, obj: u64, by: u64) -> bool;
-    /// `obj->IsFoundation()` (virtual)
-    fn is_foundation(&mut self, obj: u64) -> bool;
     /// `class->CanMoveOnTerrain(unit, terrain)`
     fn can_move_on_terrain(&mut self, class: u64, unit: u64, terrain: i32) -> bool;
     /// `class->GetPassableFlags(unit)`
     fn passable_flags(&mut self, class: u64, unit: u64) -> i32;
     /// `target->mUnitClass->GetSurroundingTiles(target, out, 1, false)`, through the vtable when `virtual_call`
     fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile>;
-    /// `container->GetClass()->GetContainerContinent(container, unit)` (0: none)
-    fn container_continent(&mut self, container: u64, unit: u64) -> u64;
     /// `gContinentManager`'s `GetContinentID(x, y)`, `GetContinentByID`, `GetContinentAt(x, y)`, the continent's
     /// `GetID()`, `AreConnected`, `AreConnectedForUnit`, `GetTileFlag`, `mTileFlags[row * mFlagsWidth + column]`
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
     fn continent_by_id(&mut self, id: u16) -> u64;
     fn continent_at(&mut self, x: i32, y: i32) -> u64;
-    fn continent_number(&mut self, continent: u64) -> u16;
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool;
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool;
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32;
     fn continent_link(&mut self, row: u16, column: u16) -> bool;
-    /// `EEIsLineBlocked(x1, y1, x2, y2, ...)` (its outputs dropped)
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, ends, thin)` (the C++ leaf with its CBTL record)
     fn tile_line(
         &mut self,
@@ -580,8 +590,6 @@ pub trait UuHost {
     fn part(&mut self, complex: u64, next: bool) -> u64;
     /// `EEGetFacingQuarter(x, y)`
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32;
-    /// Inspect a tile occupant and the farm it links to under the same owner.
-    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64>;
     /// a complex unit's `mPhysicalModel.GetLocation()`; `SetAnimation(animation, -1, 0)`; `SetTransformation(m,
     /// true)`
     fn location(&mut self, complex: u64) -> GeTransformation;
@@ -597,7 +605,7 @@ pub trait UuHost {
     fn citizen_passability(&mut self, player: u64) -> i32;
     fn saves_visibility(&mut self, player: u64) -> bool;
     /// a continent's `GetCategory()`; `gContinentManager.AreConnectedByID(a, b, flags)`
-    fn continent_category(&mut self, continent: u64) -> u8;
+    fn continent_category_by_id(&mut self, id: u16) -> Option<u8>;
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool;
     /// The center and four corners of the ship's clearance square.
     fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture);
@@ -1037,7 +1045,7 @@ pub fn resource_spots<H: UuHost + ?Sized>(h: &mut H, unit: UuView, map: u64, out
             let category = other.class().category();
             if category != UU_CATEGORY_LAND_CITIZEN
                 && category != UU_CATEGORY_NAVAL_CITIZEN
-                && !(h.passable_by(u, unit.0.complex) && !h.is_foundation(u))
+                && !(h.passable_by(u, unit.0.complex) && !other.0.own_foundation)
             {
                 free = false;
             }
@@ -1117,7 +1125,7 @@ impl super::step::UnitStep<'_> {
 /// `EEFindFreeFarm` (0x245a19): the unit's player's first farm (or robotic farm) on the slot tiles ring by ring from
 /// `ring` (free: a built farm nobody works or an unbuilt one nobody builds, with `free_only`); the units of every
 /// ring so far are read again each ring, as the C++'s list grows. The ring reached goes back.
-pub fn find_free_farm<H: UuHost + ?Sized>(h: &mut H, unit: UuView, free_only: bool, ring: &mut i32) -> u64 {
+pub fn find_free_farm<H: SearchHost + ?Sized>(h: &mut H, unit: UuView, free_only: bool, ring: &mut i32) -> u64 {
     let mut r = *ring;
     let last = town_center_last_ring(h);
     let from = [unit.tile_x(), unit.tile_y()];
@@ -1500,13 +1508,7 @@ pub(super) fn standing_of<H: UuHost + ?Sized>(
     if cls.can_fly() && complex && unit.0.location[2] > h.tile_height(unit.0.tile) {
         return 0;
     }
-    if unit.land_building()
-        && complex
-        && h.is_foundation(unit.0.complex)
-        && player != 0
-        && h.is_human(player)
-        && owner != player
-    {
+    if unit.land_building() && complex && unit.0.foundation && player != 0 && h.is_human(player) && owner != player {
         return 0;
     }
     if overlap {
@@ -1680,7 +1682,7 @@ impl PlacementActor {
 /// (but farms and buildings) by the two collision spheres, of the units that do not let it pass, and of the unit's
 /// active group's reserved spots. The spot found (or the last tried) goes to `out`'s x and y.
 #[allow(clippy::too_many_arguments)]
-pub fn find_place_on_tile<H: UuHost + ?Sized>(
+pub fn find_place_on_tile<H: SearchHost + ?Sized>(
     h: &mut H,
     obj: u64,
     class: u64,
@@ -1696,7 +1698,7 @@ pub fn find_place_on_tile<H: UuHost + ?Sized>(
     place_on_tile(h, actor, [x, y], size, [to_x, to_y], square, out)
 }
 
-pub(super) fn place_on_tile<H: UuHost + ?Sized>(
+pub(super) fn place_on_tile<H: SearchHost + ?Sized>(
     h: &mut H,
     actor: PlacementActor,
     [x, y]: Tile,
@@ -1752,7 +1754,7 @@ pub(super) fn place_on_tile<H: UuHost + ?Sized>(
                 found = !oc.is_tree()
                     && (obj == u
                         || (h.passable_by(u, obj)
-                            && (!other.on_map() || !h.is_foundation(other.0.complex))
+                            && (!other.on_map() || !other.0.foundation)
                             && oc.unit_type() != UU_TYPE_AIRPORT_RUNWAY));
             }
         }
@@ -1852,7 +1854,7 @@ pub fn distance_squared_to_tile(location: [f32; 3], t: Tile) -> f32 {
 /// `EEPickTileNear` (0x241504): of `tiles` (in order), the first the unit can stand on, on a continent connected to
 /// the container's (or linked for a sea unit), with a free spot entering from the container
 /// ([`find_place_on_tile`]) and, unless `ignore_blocked_line`, no wall on the tile line back to it.
-pub fn pick_tile_near<H: UuHost + ?Sized>(
+pub fn pick_tile_near<H: SearchHost + ?Sized>(
     h: &mut H,
     tiles: &[Tile],
     obj: u64,
@@ -1864,7 +1866,7 @@ pub fn pick_tile_near<H: UuHost + ?Sized>(
     pick_near(h, tiles, obj, container, actors, ignore_blocked_line, out)
 }
 
-pub(super) fn pick_near<H: UuHost + ?Sized>(
+pub(super) fn pick_near<H: SearchHost + ?Sized>(
     h: &mut H,
     tiles: &[Tile],
     obj: u64,
@@ -1967,7 +1969,11 @@ impl PlacementSearch {
 /// the start's continent (or linked for a sea unit or `linked`), with a clear line back to the target (or the centre)
 /// when the rings have no corners, and a free spot ([`find_place_on_tile`]). `m` faces it from `point` (`face_point`)
 /// or south, on the ground, pitched and rolled with the terrain as the class does. Whether a place was found.
-pub(super) fn find_placement<H: UuHost + ?Sized>(h: &mut H, search: PlacementSearch, m: &mut GeTransformation) -> bool {
+pub(super) fn find_placement<H: SearchHost + ?Sized>(
+    h: &mut H,
+    search: PlacementSearch,
+    m: &mut GeTransformation,
+) -> bool {
     let PlacementSearch { request, class: cls, map } = search;
     let crate::units::uc_produce::FindPlacement {
         point,

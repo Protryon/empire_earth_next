@@ -7,7 +7,7 @@
 use crate::units::uu::k::UU_CATEGORY_NAVAL_CITIZEN;
 use crate::units::uu::k::UU_MOVEMENT_SEA;
 use crate::units::uu::{
-    pick_tile_near, stand_with_reservation, tiles_around, units_on_tiles, PlacementRead, UuHost, UuView,
+    pick_tile_near, stand_with_reservation, tiles_around, units_on_tiles, PlacementRead, SearchHost, UuHost, UuView,
 };
 use crate::units::uu_tiles::{tiles_near_point, Tile};
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint};
@@ -87,7 +87,7 @@ pub fn attack_part<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> u64
 /// four corners), nearest the unit first (MSVC's `std::sort`: an insertion sort of eight), the first the unit can stand
 /// on clear of the trees on its tile and of the living blockers near the target; the target's own point when none is.
 /// `out` gets the spot's x and y (the target's point, all three).
-pub fn find_open_spot<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64, out: &mut [f32; 3]) -> bool {
+pub fn find_open_spot<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, out: &mut [f32; 3]) -> bool {
     let me = UuView(h.unit(unit));
     let other = UuView(h.unit(target));
     let target_radius = other.class().inner();
@@ -152,7 +152,7 @@ pub fn find_open_spot<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64, out
 /// `EEFindResourceSpot` (0x248709): a moving target's open spot; else of the tiles around it (its own first), those in
 /// the unit's path area first (a stable sort), the tiles of another continent dropped (kept apart when connected, and
 /// used when no other is left; not for a naval citizen), the first free one ([`pick_tile_near`]).
-pub fn find_resource_spot<H: UuHost + ?Sized>(
+pub fn find_resource_spot<H: SearchHost + ?Sized>(
     h: &mut H,
     unit: u64,
     target: u64,
@@ -201,7 +201,7 @@ pub fn find_resource_spot<H: UuHost + ?Sized>(
 
 /// `EEFindNextFreeTile` (0x24899b): a free tile around the target (the nearest piece of a linked target, its own ring
 /// through the vtable for the first piece).
-pub fn find_next_free_tile<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64, out: &mut [f32; 3]) -> bool {
+pub fn find_next_free_tile<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, out: &mut [f32; 3]) -> bool {
     let mut piece = target;
     let mut outer = true;
     if h.part(piece, true) != 0 {
@@ -216,7 +216,7 @@ pub fn find_next_free_tile<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64
 /// `EEGetWallSideTiles` (0x248a15): the tiles on the unit's side of the target's wall (or gate) line: the plane
 /// through the line's ends and a point 10 above the last (a wall's line from its tile, extended, when longer than
 /// three tiles).
-pub fn wall_side_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64, tiles: &mut Vec<Tile>) {
+pub fn wall_side_tiles<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, tiles: &mut Vec<Tile>) {
     let (t, endpoints) = h.read_placement(|view| {
         let t = view.record(target);
         let gate = t.class().category() == crate::units::uu::k::UU_CATEGORY_GATE;
@@ -246,7 +246,7 @@ pub fn wall_side_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64, ti
 
 /// `EEGetWallSpot` (0x248c7e): a still target's tiles on the unit's side of its wall, the first free one; a moving
 /// target's open spot.
-pub fn wall_spot<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64, t: UuView, out: &mut [f32; 3]) -> bool {
+pub fn wall_spot<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, t: UuView, out: &mut [f32; 3]) -> bool {
     if t.0.stats_max_velocity <= 0.0 {
         let mut tiles = tiles_around(h, unit, target, t.tile_x(), t.tile_y(), t.class().tile_size(), 1, 0, false);
         wall_side_tiles(h, unit, t.0.complex, &mut tiles);

@@ -192,6 +192,28 @@ fn tile_handle(x: i32, y: i32) -> u64 {
     0x1_0000_0000 | ((x as u32 as u64) << 16) | (y as u32 as u64)
 }
 
+impl SearchHost for Mock {
+    fn position(&mut self, obj: u64) -> [f32; 3] {
+        self.u(obj).position
+    }
+    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
+        false
+    }
+    fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
+        1
+    }
+    fn continent_number(&mut self, continent: u64) -> u16 {
+        continent as u16
+    }
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        let other = UuView(self.unit(unit));
+        if !other.on_map() {
+            return None;
+        }
+        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
+    }
+}
+
 impl UuHost for Mock {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
         read(self)
@@ -246,6 +268,8 @@ impl UuHost for Mock {
             player_id: u.player as i32,
             on_map: 1,
             location: u.position,
+            foundation: u.foundation,
+            own_foundation: u.foundation,
             ..Default::default()
         }
     }
@@ -261,14 +285,8 @@ impl UuHost for Mock {
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
         EeUnitsUuClass { obj: class_obj, fields: *self.u(class_obj - 1).class, ..Default::default() }
     }
-    fn position(&mut self, obj: u64) -> [f32; 3] {
-        self.u(obj).position
-    }
     fn passable_by(&mut self, obj: u64, _by: u64) -> bool {
         self.u(obj).passable
-    }
-    fn is_foundation(&mut self, obj: u64) -> bool {
-        self.u(obj).foundation
     }
     fn can_move_on_terrain(&mut self, _class: u64, _unit: u64, terrain: i32) -> bool {
         terrain == 0
@@ -280,9 +298,6 @@ impl UuHost for Mock {
         let u = self.u(target);
         square_ring(u.rts.mTileX as i32, u.rts.mTileY as i32, 1, 1)
     }
-    fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
-        1
-    }
     fn continent_id(&mut self, _x: i32, _y: i32) -> u16 {
         1
     }
@@ -291,9 +306,6 @@ impl UuHost for Mock {
     }
     fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
         1
-    }
-    fn continent_number(&mut self, continent: u64) -> u16 {
-        continent as u16
     }
     fn are_connected(&mut self, a: u64, b: u64, _flags: i32) -> bool {
         a == b
@@ -305,9 +317,6 @@ impl UuHost for Mock {
         0
     }
     fn continent_link(&mut self, _row: u16, _column: u16) -> bool {
-        false
-    }
-    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
         false
     }
     fn tile_line(
@@ -362,13 +371,6 @@ impl UuHost for Mock {
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
-        let other = UuView(self.unit(unit));
-        if !other.on_map() {
-            return None;
-        }
-        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
-    }
     fn location(&mut self, _complex: u64) -> GeTransformation {
         GeTransformation::IDENTITY
     }
@@ -395,8 +397,8 @@ impl UuHost for Mock {
     fn saves_visibility(&mut self, _player: u64) -> bool {
         false
     }
-    fn continent_category(&mut self, _continent: u64) -> u8 {
-        1
+    fn continent_category_by_id(&mut self, id: u16) -> Option<u8> {
+        (id != 0).then_some(1)
     }
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
@@ -995,4 +997,20 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
     assert_eq!(units, [second]);
     w.install_map(Box::new(Map::new(2.0)));
     assert!(crate::units::uu_cases::View(&w).occupants(map, [4, 5]).is_empty());
+}
+
+#[test]
+fn a_plain_piece_only_inherits_foundation_through_its_link() {
+    let mut world = crate::World::new();
+    let mut building = Box::new(crate::world::Unit::new(true));
+    building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    building.complex.mIsFoundation = true;
+    let (key, building) = world.units_mut().insert(building, true);
+    let mut piece = Box::new(crate::world::Unit::new(false));
+    piece.unit.mComplexUnit = Some(key);
+    let (_, piece) = world.units_mut().insert(piece, false);
+    let linked = unit_record(&world, piece);
+    assert!(linked.foundation);
+    assert!(!linked.own_foundation);
+    assert!(unit_record(&world, building).own_foundation);
 }
