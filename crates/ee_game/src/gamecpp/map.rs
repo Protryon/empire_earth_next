@@ -335,13 +335,12 @@ pub fn prepare_save() {
             Sight::PrepareSave,
             0,
             || {
-                ee_sim::units::tile_sight_host::prepare_save(scope.token());
+                let owner = scope.owner.expect("published save world");
+                ee_sim::units::tile_sight_host::prepare_save_in(owner, scope.token());
                 for i in 1..world.map().expect("save map").player_count() as usize {
                     let player = world.player(i).map_or(0, |p| p.handle());
                     ee_sim::units::dm_body::unregister_player(
-                        &mut ee_sim::units::dm_body::game::Game::for_owner(
-                            scope.owner.unwrap_or_else(crate::sim_world::cell),
-                        ),
+                        &mut ee_sim::units::dm_body::game::Game::for_owner(owner),
                         player,
                     );
                 }

@@ -110,12 +110,6 @@ mod live {
             .expect("live player for group lists")
     }
 
-    /// Runs `f` on a live player's group lists.
-    #[cfg(not(test))]
-    pub(crate) fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> R {
-        with_lists_in(&crate::astar::world_view::RegisteredWorld, player, f)
-    }
-
     /// Runs `f` on a live path request.
     fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
         request::with_request(path, |q| f(q)).expect("live path request")
@@ -576,7 +570,7 @@ mod live {
     /// `kGoalLocation`
     const GOAL_LOCATION: u8 = 1;
 
-    fn path_area_id_at_in(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> u16 {
+    pub(crate) fn path_area_id_at_in(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> u16 {
         owner.inspect(|w| {
             let area = crate::astar::world_view::RegisteredManager::in_world(w).record().map_or(0, |r| {
                 r.area_at_in(
@@ -792,24 +786,18 @@ mod live {
                 }
             }
         }
-
-        /// `gContinentManager.GetPathAreaIDAt(EETileLocation(x, y))`: the path area's id at the tile, 0 if none (was
-        /// EEGroup.cpp's C++; units round 20).
-        pub(crate) fn path_area_id_at(x: i32, y: i32) -> u16 {
-            path_area_id_at_in(&crate::astar::world_view::RegisteredWorld, x, y)
-        }
     }
 
     #[cfg(not(test))]
-    pub use entry_points::*;
+    pub(crate) use entry_points::notify_group;
     #[cfg(not(test))]
-    pub(crate) use entry_points::{notify_group, path_area_id_at};
+    pub use entry_points::*;
 }
 
 #[cfg(not(test))]
 pub use live::*;
 #[cfg(not(test))]
-pub(crate) use live::{notify_group, path_area_id_at, with_lists};
+pub(crate) use live::{notify_group, path_area_id_at_in};
 
 #[cfg(test)]
 mod tests {

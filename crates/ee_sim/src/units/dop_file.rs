@@ -220,9 +220,6 @@ pub(crate) mod game {
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
             i64::from(write_tail(&mut file, &fields, media))
         }
-        pub fn write(self, file: CppFile) -> i64 {
-            self.write_in(&crate::astar::world_view::RegisteredWorld, file)
-        }
     }
 
     #[cfg(not(test))]
@@ -230,11 +227,6 @@ pub(crate) mod game {
         if dm_dop::initialize_copy(&mut Game::for_owner(owner), dop, other, player) {
             RecordEdit::Model(ModelView::Copy(other)).commit_in(owner, dop);
         }
-    }
-
-    #[cfg(not(test))]
-    pub fn initialize_copy(dop: u64, other: u64, player: u64) {
-        initialize_copy_in(&crate::astar::world_view::RegisteredWorld, dop, (other, player));
     }
 
     pub(crate) fn initialize_in(

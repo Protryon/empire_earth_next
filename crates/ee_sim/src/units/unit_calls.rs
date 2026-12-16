@@ -117,13 +117,11 @@ pub mod game {
             eu_more::load_media(&mut eu_more::game::Game, unit, foundation)
         }
     }
-    pub(crate) fn finish_load(unit: u64, major: i32, minor: i32) {
-        if complex(unit) {
-            dop_more::game::finish_load(unit, major as u32, minor as u32);
+    pub(crate) fn finish_load(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, major: i32, minor: i32) {
+        if rec::with_unit_in(owner, unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false) {
+            dop_more::game::finish_load_in(owner, unit, (major as u32, minor as u32));
         }
-        crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
-            step.finish_load()
-        });
+        crate::units::step::UnitStep::for_owner(owner, unit, |step| step.finish_load());
     }
 }
 

@@ -1275,6 +1275,7 @@ pub fn msg_player_act(
         PlayerCommand::Cheat { code, arg } => {
             let cheats = super::records::ref_of(super::cheats::game_cheats());
             super::cheats::ee_gamecpp_cheats_apply(
+                owner,
                 cheats,
                 code as i32,
                 prts(pl).mPlayerID as i32,

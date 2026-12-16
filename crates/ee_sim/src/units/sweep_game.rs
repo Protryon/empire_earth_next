@@ -10,18 +10,17 @@ use crate::units::{
 };
 
 use crate::units::goal_calls as goals;
-pub(super) struct Game;
 pub(super) struct UnitSweepHost<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
 /// `EEUnit::GetPosition(out)`: a complex unit's location, else its tile's centre at the tile's height.
-fn position(unit: u64) -> [f32; 3] {
-    crate::world::RecordRead::scope(|t| {
-        let Some(u) = crate::units::rec::unit_view(t, unit) else { return [0.0; 3] };
+fn position(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [f32; 3] {
+    owner.inspect(|world| {
+        let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return [0.0; 3] };
         if u.is_complex() {
             return u.location();
         }
         let (x, y) = u.tile_xy();
-        [x as f32 + 0.5, y as f32 + 0.5, u.tile().map_or(0.0, |tile| tile.height())]
+        [x as f32 + 0.5, y as f32 + 0.5, u.tile_in(world).map_or(0.0, |tile| tile.height())]
     })
 }
 
@@ -51,68 +50,87 @@ impl UnitOrders for UnitSweepHost<'_> {
     }
     fn order(&mut self, unit: u64, order: Order) {
         let goal = match order {
-            Order::Attack(target) => goals::attack(true, unit, target, false),
-            Order::Move([x, y, z]) => goals::ee_units_goal_new_location(false, x, y, z, true, false, 0.0, false, 0),
+            Order::Attack(target) => goals::attack_in(self.0, true, unit, target, false),
+            Order::Move([x, y, z]) => goals::goal_new_location_in(
+                self.0,
+                false,
+                crate::units::location::EeUnitsLocationGoal {
+                    location: [x, y, z],
+                    forced_move: true,
+                    ..Default::default()
+                },
+            ),
         };
         crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     }
 }
 
-impl GroupCapture for Game {
+impl GroupCapture for UnitSweepHost<'_> {
     fn move_goal(&mut self, [x, y, z]: [f32; 3], yaw: f32) -> u64 {
-        goals::ee_units_goal_new_location(true, x, y, z, true, yaw != 0.0, yaw, false, 0)
+        goals::goal_new_location_in(
+            self.0,
+            true,
+            crate::units::location::EeUnitsLocationGoal {
+                location: [x, y, z],
+                forced_move: true,
+                should_face: yaw != 0.,
+                yaw,
+                ..Default::default()
+            },
+        )
     }
     fn move_together(&mut self, goal: u64, together: bool) {
-        goals::set_group_movement(goal, together);
+        goals::set_group_movement_for(self.0, goal, together);
     }
     fn goal_sample(&mut self, goal: u64) -> (u8, u32, [f32; 3]) {
         crate::units::goal_obj::capture_location(goal)
     }
 }
-impl ActiveGroups for Game {
+impl ActiveGroups for UnitSweepHost<'_> {
     fn create_group(&mut self, player: u64) -> u64 {
-        go::new(&mut GameGroups, crate::world::group::GroupKind::Active, player, 0) as u64
+        go::new(&mut GameGroups::for_owner(self.0), crate::world::group::GroupKind::Active, player, 0) as u64
     }
     fn add_member(&mut self, group: u64, unit: u64) {
-        go::add_member(&mut GameGroups, group as go::G, unit, true);
+        go::add_member(&mut GameGroups::for_owner(self.0), group as go::G, unit, true);
     }
     fn set_formation(&mut self, group: u64, source: crate::formations::units::FormationSource) {
         go::set_formation(group, source);
     }
     fn set_goal(&mut self, group: u64, goal: u64, queued: bool) {
-        go::set_goal(&mut GameGroups, group as go::G, goal, queued);
+        go::set_goal(&mut GameGroups::for_owner(self.0), group as go::G, goal, queued);
     }
     fn enqueue_and_plan(&mut self, group: u64, markers: super::ag::MarkerSender) {
         use super::group_obj::GroupHost;
-        let player = GameGroups.inspect(|w, _| go::player_of_in(w, group));
-        crate::units::group_host::with_lists(player, |groups| groups.pending.push(group));
+        let mut groups = GameGroups::for_owner(self.0);
+        let player = groups.inspect(|w, _| go::player_of_in(w, group));
+        groups.player_groups_push(player, go::GroupList::Pending, group);
         crate::units::ag_host::ee_units_ag_plan(markers, group);
     }
     fn tell(&mut self, group: u64, unit: u64) {
-        let at = position(unit);
-        go::tell_group(&mut GameGroups, group as go::G, unit, at);
+        let at = position(self.0, unit);
+        go::tell_group(&mut GameGroups::for_owner(self.0), group as go::G, unit, at);
     }
     fn attack_unit(&mut self, unit: u64, target: u64) -> u64 {
-        goals::attack(true, unit, target, false)
+        goals::attack_in(self.0, true, unit, target, false)
     }
     fn attack_ground(&mut self, point: [f32; 3]) -> u64 {
-        goals::attack_ground(true, point)
+        goals::attack_ground_in(self.0, true, point)
     }
     fn gather(&mut self, resource: u64, storage: u64) -> u64 {
-        goals::gather(true, resource, storage)
+        goals::gather_in(self.0, true, resource, storage)
     }
     fn heal(&mut self, target: u64) -> u64 {
-        goals::heal(true, target)
+        goals::heal_in(self.0, true, target)
     }
     fn explore(&mut self) -> u64 {
-        goals::explore(true)
+        goals::explore_in(self.0, true)
     }
     fn unload(&mut self, unit: u64, (x, y): (i64, i64)) -> u64 {
         // Retain the original point buffer's float conversion before encoding the tile.
-        goals::unload(true, unit, [x as f32 as i32, y as f32 as i32])
+        goals::unload_in(self.0, true, unit, [x as f32 as i32, y as f32 as i32])
     }
     fn patrol(&mut self, patrol: u64) -> u64 {
-        use super::goal_obj::{initialize, GoalMutation, GoalSeed};
+        use super::goal_obj::{initialize_for_owner, GoalMutation, GoalSeed};
         use super::rust_goal::{EeUnitsGoalIo, GoalAction, GOAL_PATROL};
         struct TownPatrol(u64);
         impl GoalMutation for TownPatrol {
@@ -123,8 +141,16 @@ impl ActiveGroups for Game {
                 (goal, last)
             }
         }
-        let (service, (goal, last)) = TownPatrol(patrol).commit();
-        initialize(service, goal, GOAL_PATROL, GoalAction::NewPatrol, (patrol, last), &mut EeUnitsGoalIo::default());
+        let (service, (goal, last)) = TownPatrol(patrol).commit_for(Some(self.0));
+        initialize_for_owner(
+            Some(self.0),
+            service,
+            goal,
+            GOAL_PATROL,
+            GoalAction::NewPatrol,
+            (patrol, last),
+            &mut EeUnitsGoalIo::default(),
+        );
         goal
     }
 }

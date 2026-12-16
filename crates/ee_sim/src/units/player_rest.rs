@@ -56,8 +56,6 @@ pub trait RestHost {
     fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
     fn goal_queues(&mut self, unit: u64) -> u32;
     fn clear_goal_queue(&mut self, unit: u64, queue: u32);
-    fn next_unit(&mut self, player: u64, previous: u64) -> u64;
-    fn finish_load(&mut self, unit: u64, version: (i32, i32));
     fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass>;
     fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>>;
     fn load_media(&mut self, player: u64, media: LoadedClass);
@@ -271,8 +269,27 @@ pub fn remove_patrol_group<H: RestHost + ?Sized>(h: &mut H, p: u64, group: u64) 
     h.pg_dereference(group);
 }
 
+/// Loading can unload media and re-enter the game. Re-read the list after each callback.
+pub trait UnitLoader {
+    fn next_unit(&mut self, player: u64, previous: u64) -> u64;
+    fn finish_load(&mut self, unit: u64, version: (i32, i32));
+}
+
+#[cfg(not(test))]
+pub struct LoadUnits<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+
+#[cfg(not(test))]
+impl UnitLoader for LoadUnits<'_> {
+    fn next_unit(&mut self, player: u64, previous: u64) -> u64 {
+        self.0.inspect(|world| crate::units::player_units::next_unit_in(world, player, previous).unwrap_or(0))
+    }
+    fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
+        crate::units::unit_calls::game::finish_load(self.0, unit, major, minor);
+    }
+}
+
 /// `FinishUnitsLoad(major, minor)`: each unit's `FinishLoad` in list order.
-pub fn finish_units_load<H: RestHost + ?Sized>(h: &mut H, p: u64, major: i32, minor: i32) {
+pub fn finish_units_load<H: UnitLoader + ?Sized>(h: &mut H, p: u64, major: i32, minor: i32) {
     let mut u = h.next_unit(p, 0);
     while u != 0 {
         h.finish_load(u, (major, minor));
@@ -965,13 +982,6 @@ pub mod game {
                 unit,
                 i64::from(queue),
             );
-        }
-        fn next_unit(&mut self, player: u64, previous: u64) -> u64 {
-            crate::units::player_units::next(player, previous)
-        }
-        fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
-            use crate::units::unit_calls as vc;
-            vc::game::finish_load(unit, major, minor);
         }
         fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass> {
             use crate::units::player::PlayerQuery;

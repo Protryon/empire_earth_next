@@ -1428,7 +1428,7 @@ impl Update {
                 crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
             }
             if cp.cheat_on(ops::CHEAT_REVEAL) {
-                crate::units::tile_sight_host::explore_unseen(player);
+                crate::units::tile_sight_host::explore_unseen_in(scripts.owner, player);
             }
             trace_start(&cp, scripts.owner, scripts.catalog);
             let regroup_islands =

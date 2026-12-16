@@ -412,13 +412,22 @@ fn queue_goals(_unit: u64, _index: usize) -> Vec<u64> {
 /// `EEActiveGroupCaptureSweep()` (EE-SIM's game end, with the capture's groups profile): the capture only takes AGPL
 /// records while it runs, and alone.
 #[cfg(not(test))]
-pub fn ee_units_ag_sweep(markers: super::ag::MarkerSender, owner: &Arc<Recording>) {
+pub fn ee_units_ag_sweep(
+    arena: &dyn crate::world::game_hooks::GameWorld,
+    markers: super::ag::MarkerSender,
+    owner: &Arc<Recording>,
+) {
     if !owner.active() {
         return;
     }
     owner.only(&[TAG]);
     owner.exclusive(true);
-    sweep(owner, markers, &crate::units::group_host::GameGroups, &mut crate::units::sweep_game::Game);
+    sweep(
+        owner,
+        markers,
+        &crate::units::group_host::GameGroups::for_owner(arena),
+        &mut crate::units::sweep_game::UnitSweepHost(arena),
+    );
     owner.exclusive(false);
     owner.only(&[]);
 }

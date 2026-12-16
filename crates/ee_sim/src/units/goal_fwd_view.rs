@@ -165,7 +165,7 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::FindStorage => {
-                crate::units::ucn_noted::ee_units_ucn_find_storage(class_of(a), a, io.i[0] != 0) as i64
+                crate::units::ucn_noted::ee_units_ucn_find_storage(world_owner, class_of(a), a, io.i[0] != 0) as i64
             }
             // units round 21 (fork B): GoalOp's one-call statements and record reads
             GoalOp::FindComplex | GoalOp::FindPlain => {
@@ -224,7 +224,7 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::CitizenFindStorage => {
-                crate::units::ucn_noted::ee_units_ucn_find_storage(class_of(a), a, io.i[0] != 0) as i64
+                crate::units::ucn_noted::ee_units_ucn_find_storage(world_owner, class_of(a), a, io.i[0] != 0) as i64
             }
             GoalOp::NextTree => crate::units::uu_gather_tree::game::ee_units_gather_next_tree(a, b) as i64,
             GoalOp::SetAttackGoal => {
@@ -341,6 +341,7 @@ pub(crate) fn goal_fwd(
                         a,
                         |center, range| {
                             crate::units::ucn_noted::ee_units_ucn_resource_of_kind(
+                                world_owner,
                                 class,
                                 category,
                                 a,
@@ -355,6 +356,7 @@ pub(crate) fn goal_fwd(
                     ) as i64
                 } else {
                     crate::units::ucn_noted::ee_units_ucn_resource_of_kind(
+                        world_owner,
                         class,
                         category,
                         a,

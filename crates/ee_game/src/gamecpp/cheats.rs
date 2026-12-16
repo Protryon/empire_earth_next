@@ -133,11 +133,11 @@ fn research_all(pl: P) {
 }
 
 /// One cheat's work for a player (below the player count).
-fn action(action: CheatAction, player: u32) {
+fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction, player: u32) {
     let pl = crate::gamecpp::records::g_player(player as usize);
     match action {
         CheatAction::Kill { all } => kill(pl, all),
-        CheatAction::Explore => ee_sim::units::tile_sight_host::explore_unseen(pl as u64),
+        CheatAction::Explore => ee_sim::units::tile_sight_host::explore_unseen_in(owner, pl as u64),
         CheatAction::MakeVisible => {
             // the message that makes the whole world visible, from the local player only
             if pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize {
@@ -219,7 +219,7 @@ fn camera_to(x: f32, y: f32) {
 }
 
 /// The host: each C++ fact one case.
-struct Host<'a>(Option<&'a Recording>);
+struct Host<'a>(Option<(&'a dyn ee_sim::world::game_hooks::GameWorld, &'a Recording)>);
 
 impl CheatHost for Host<'_> {
     fn string(&mut self, id: u32) -> Vec<u8> {
@@ -239,7 +239,7 @@ impl CheatHost for Host<'_> {
     fn chat(&mut self, line: &[u8]) {
         let line = c_line(line);
         super::wstr::add_chat_text(line.as_bytes());
-        if let Some(recording) = self.0 {
+        if let Some((_, recording)) = self.0 {
             crate::app::world_capture::ee_app_capture_cheat_list(recording, &line);
         }
     }
@@ -262,7 +262,8 @@ impl CheatHost for Host<'_> {
         }
     }
     fn action(&mut self, action: CheatAction, player: u32) {
-        self::action(action, player);
+        let (owner, _) = self.0.expect("applying a cheat requires the active session");
+        self::action(owner, action, player);
     }
 }
 
@@ -275,8 +276,15 @@ pub fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
 ///
 /// # Safety
 /// `cheats` came from [`ee_gamecpp_cheats_new`] and is live.
-pub fn ee_gamecpp_cheats_apply(cheats: &EeAppCheats, code: i32, player: i32, parameter: i32, recording: &Recording) {
-    cheats.apply(&mut Host(Some(recording)), code, player, parameter);
+pub fn ee_gamecpp_cheats_apply(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    cheats: &EeAppCheats,
+    code: i32,
+    player: i32,
+    parameter: i32,
+    recording: &Recording,
+) {
+    cheats.apply(&mut Host(Some((owner, recording))), code, player, parameter);
 }
 
 /// Parse the screen text up to the first terminator, preserving the original
@@ -294,7 +302,7 @@ pub(crate) fn game_cheats() -> *const EeAppCheats {
     *super::records::at_head_mut::<*const EeAppCheats>(super::globals::get!(gCheatCodes) as usize, 0)
 }
 
-struct SweepHost<'a>(&'a Recording);
+struct SweepHost<'a>(&'a Recording, &'a dyn ee_sim::world::game_hooks::GameWorld);
 
 impl CheatSweepHost for SweepHost<'_> {
     fn recording_active(&self) -> bool {
@@ -313,6 +321,7 @@ impl CheatSweepHost for SweepHost<'_> {
 
     fn apply(&mut self, cheat: CheatCall) {
         ee_gamecpp_cheats_apply(
+            self.1,
             super::records::ref_of(game_cheats()),
             cheat.code,
             cheat.player,
@@ -348,11 +357,15 @@ impl CheatSweepHost for SweepHost<'_> {
 }
 
 /// EE-SIM --app-sweep's cheats (TEST ONLY: CHET, CHEF), when there are cheat codes.
-pub fn ee_gamecpp_capture_cheat_sweep(world: Option<ee_sim::world::WorldView<'_>>, recording: &Recording) {
+pub fn ee_gamecpp_capture_cheat_sweep(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    world: Option<ee_sim::world::WorldView<'_>>,
+    recording: &Recording,
+) {
     if !recording.active() || !crate::gamecpp::globals::have!(gCheatCodes) {
         return;
     }
-    capture_cheat_sweep(&mut SweepHost(recording), world);
+    capture_cheat_sweep(&mut SweepHost(recording, owner), world);
 }
 
 #[cfg(test)]
