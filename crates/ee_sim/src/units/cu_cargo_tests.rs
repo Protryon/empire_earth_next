@@ -599,3 +599,20 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
     assert_eq!(prepare_unload(UnitStep::for_tick(&mut world, unit), 0), (cargo, true));
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
 }
+
+#[test]
+fn boarding_follows_the_created_objects_live_aircraft_link() {
+    let mut world = crate::World::new();
+    let (carrier, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.unit.mHitPoints = 1;
+    let (aircraft, cargo) = world.units_mut().insert(plane, true);
+    let mut base = Box::new(crate::world::Unit::new(false));
+    base.unit.mComplexUnit = Some(aircraft);
+    let (_, created) = world.units_mut().insert(base, false);
+    assert_eq!(admit_fighter(UnitStep::for_tick(&mut world, handle), created), Some(cargo));
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(aircraft)]);
+    world.units_mut().remove(aircraft);
+    assert_eq!(admit_fighter(UnitStep::for_tick(&mut world, handle), created), None);
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo.len(), 1);
+}
