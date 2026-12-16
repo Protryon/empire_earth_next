@@ -167,7 +167,6 @@ pub fn create_device<B: Backend, P: Platform>(gx: &mut Gx<B, P>, target: Surface
         dvMaxZ: 1.0,
         ..Default::default()
     };
-    device.uniform_dirty = true;
     device
 }
 

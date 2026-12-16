@@ -2290,3 +2290,56 @@ glue (`rast.rs`, `ro_models.rs`, `ro_views.rs`, `ro_lists.rs`, `render_to.rs`, `
   them); `gRasterizer`'s two-pointer record (`GeRasterizerCxx`, made by `ge/startup.rs`); `EeGeRasterizer::activate`
   over a raw self; the render target's surfaces as reference-counted addresses (`begin_scene` is `unsafe`);
   `game_viewport()`; the map handles (`terrain_of_mut`); `draw2d.rs` has no production caller left.
+
+### R4, lane r4-gx round 3: GX's fixed-function path and the untyped surface calls deleted (2026-12-16, branch `r4-gx`)
+
+Base `cdfbbd1081` (round 2 merged), then `origin/idiomatic-render` `46e4caab89` (r4-dx7) merged in.
+
+- **Fixed-function draw deleted.** `575d52d492` from `r4-gx-ffdel`, cherry-picked as `f075adbb11`. The prepared
+  branch also carried a local r4-dx7 merge, so only that commit was taken.
+  - Gone: `dx7/draw2d.rs` and its golden, GX's vertex buffers, transforms, render and stage states, textures,
+    fixed-function shaders, pipeline keys, vertex and index rings, `GxMatrix` and the dead D3D constants.
+  - GX's device keeps its render target, viewport, scenes and clears; `EE_GX_STATS` logs scenes and clears.
+- **The `Gx` trait (`dx7/api.rs`) lost its untyped surface calls.**
+  - Deleted: `surface_release`, `surface_add_attached`, `surface_delete_attached`, `surface_get_attached`,
+    `surface_blt`, `surface_flip`, `surface_lock`, `surface_unlock`, `surface_set_color_key`, `surface_restore`,
+    `dd_create_surface`.
+  - Also deleted, as they have no callers since r4-dx7: `vb_release`, `vb_lock`, `vb_unlock`,
+    `dd_create_vertex_buffer`, `device_set_transform`, `device_set_render_state`, `device_set_stage_state`,
+    `device_validate`.
+  - The typed surface calls are now required methods. `RawGx` calls GX by id. The tests' `Recorder` and the replays'
+    `ReplayGx` keep their untyped bodies as inherent methods behind the typed ones, so every golden trace is
+    unchanged.
+  - `dx7::state::Device`, which no longer had an impl, is deleted.
+- **The filtered surface copy (`EeDx7Surface::copy_filtered`) is safe.**
+  - It takes the source by `&mut` and the target as `Option<&mut>`. `None` means a copy within one surface, which
+    GX allows to be locked twice.
+  - Each lock's pixels are reached through one audited accessor (`locked_cells`) as `Cell` slices, so one image can
+    be read and written at once.
+  - Reads outside the image give 0 and writes outside it are dropped. In the original that was out-of-bounds memory
+    access, which neither the replay goldens nor the `core` scenes reach.
+- **Counts** (`ee_render`, `46e4caab89` -> tip):
+  - unsafe 446 -> 437; unsafe blocks 277 -> 270; `unsafe fn` 167 -> 165;
+  - raw-pointer fns 212 -> 207; untyped fns 137 -> 120;
+  - pointer-type lines 596 -> 578; `fn ee_` 98 -> 98.
+
+  The ratchet against `origin/idiomatic-render` passes.
+- **Checks** on tip `0795cdd9c1`:
+  - both builds;
+  - `rust_build.py gate` PASS (`build/r3-gate.log`);
+  - 243 tests in `dx7`, `gx`, `ge` and `renderer::present` pass, with the golden replays unchanged;
+  - oracle seed 2 identical, 7879 lines (`build/r3-oracle.log`);
+  - render_compare `core` against `20261216-040956-base-14dd6eec2c` (`build/render_compare/r4gx-r3-vs-base`): all six
+    sessions pass, and every shot is 0% except the known 0.0202% HUD strip at row 814. The safe filtered copy alone
+    (`build/render_compare/r4gx-r3copy-vs-base`) gave the same result.
+  - `gates.sh` GATES PASS on the tip's test exe (`build/r3-gates.log`):
+    - tour PASS;
+    - ai-game PT 10113, units [5, 28, 28], alive [2, 3], classic_lua x 2;
+    - lan-game PT 2893/2892.
+  - The adapter is WARP throughout.
+- **Remaining:**
+  - The other `EeDx7Surface` raw-pointer methods (`destroy`, `attach`, `detach`, `clear`, `copy_to`,
+    `copy_with_filter`, `allocated_size`, `object_of`) and the `Objects` methods. Their callers are in
+    `scrobj_replay.rs`, `rastobj.rs`, `ge/` and ee_game, and they take C++-owned objects by `H`.
+  - The `Gx` trait's DirectDraw and device calls still use status ints and `H` (`dd_*`, `device_*`).
+  - CLAUDE.md's `EE_GX_STATS` line still says "draw summaries"; it counts scenes and clears now.
