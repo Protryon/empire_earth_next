@@ -489,9 +489,6 @@ impl UuHost for Mock {
     fn gate_ends(&mut self, _gate: u64) -> [[f32; 3]; 2] {
         [[0.0; 3], [0.0, 10.0, 0.0]]
     }
-    fn set_launch_yaw(&mut self, unit: u64, yaw: f32) {
-        self.units[(unit / 0x100) as usize - 1].cx.mLaunchYaw = yaw;
-    }
 }
 
 #[test]
@@ -847,11 +844,34 @@ fn a_launch_from_a_free_dock_faces_its_first_yaw() {
     let site = crate::units::uu_place::DockSite::read(&mut m, class, dock);
     assert_eq!(site.class.unit_type(), 95);
     assert_eq!(site.actor.obj(), dock);
-    assert!(dock_ship_placement(&mut m, [0.0; 3], site, false, true, &mut t));
+    let launch = dock_ship_placement(&mut m, [0.0; 3], site, false, true, &mut t);
+    assert!(launch.found);
     // the step from the class's radius: half 1, inner 1, distance 2.5, step 0.2; the first yaw is the last launch
     // yaw (0) plus the step; the unit's next launch yaw one step on
-    assert!((m.u(dock).cx.mLaunchYaw - 0.4).abs() < 1e-6);
+    assert!((launch.yaw.unwrap() - 0.4).abs() < 1e-6);
     assert!(t.m[0][3] > 10.5);
+}
+
+#[test]
+fn launch_commit_writes_the_actor_but_captures_its_current_producer() {
+    use crate::units::{step::UnitStep, uu_place::DockLaunch};
+    let mut world = crate::World::new();
+    let mut producer = Box::new(crate::world::Unit::new(true));
+    producer.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    producer.complex.mLaunchYaw = 1.25;
+    let (parent, _) = world.units_mut().insert(producer, true);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.unit.mComplexUnit = Some(parent);
+    let (id, unit) = world.units_mut().insert(actor, true);
+    let launch = DockLaunch { found: true, yaw: Some(0.75) };
+    assert_eq!(launch.finish(UnitStep::new(&mut world, unit, false), true), Some(1.25));
+    assert_eq!(world.units().get(id).unwrap().complex.mLaunchYaw, 0.75);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let unchanged = DockLaunch { found: false, yaw: None };
+    assert_eq!(unchanged.finish(UnitStep::new(&mut world, unit, false), true), Some(0.75));
+    world.units_mut().remove(id);
+    assert_eq!(launch.finish(UnitStep::new(&mut world, unit, false), true), Some(0.));
 }
 
 // ---- the spot searches ----

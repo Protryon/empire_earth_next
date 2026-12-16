@@ -817,8 +817,6 @@ pub trait UuHost {
     /// a gate's two ends: the positions of its outermost carrier's last linked carrier and last linked piece
     #[cfg(test)]
     fn gate_ends(&mut self, gate: u64) -> [[f32; 3]; 2];
-    /// sets `mLaunchYaw` on a complex unit
-    fn set_launch_yaw(&mut self, _unit: u64, _yaw: f32) {}
 }
 
 fn units_of(h: &mut (impl UuHost + ?Sized), tile: u64) -> Vec<u64> {
