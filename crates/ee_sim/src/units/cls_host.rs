@@ -88,11 +88,15 @@ pub struct TransportView<'w> {
 
 impl<'w> TransportView<'w> {
     pub(super) fn new(world: &'w crate::World) -> Self {
+        Self::from_records(&mut super::uu_cases::View(world))
+    }
+    fn from_records(records: &mut super::uu_cases::View<'w>) -> Self {
         use super::uu::PlacementReader;
+        let world = records.0;
         Self {
             world,
             manager: crate::astar::world_view::RegisteredManager::in_world(world).record(),
-            map: super::uu_cases::View(world).map_handle(),
+            map: records.map_handle(),
         }
     }
     pub(super) fn class(&self, handle: u64) -> Cls {
@@ -251,9 +255,19 @@ impl tr::TransportMap for TransportView<'_> {
 }
 
 impl TrHost for ClsGame<'_> {
-    type Map<'w> = TransportView<'w>;
-    fn survey<R>(&mut self, read: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
-        self.owner.inspect(|world| read(&mut TransportView::new(world)))
+    fn retry_load(&mut self, plan: &tr::Boarding) -> tr::LoadCheck {
+        super::uu_cases::read_records_in(self.owner, |v| plan.recheck(&mut TransportView::from_records(v)))
+    }
+    fn next_open(&mut self, ring: &mut tr::LandingRing) -> Option<Tile> {
+        super::uu_cases::read_records_in(self.owner, |v| ring.next(&mut TransportView::from_records(v)))
+    }
+    fn finish_meeting(&mut self, cls: Cls, (transport, first): (u64, u64), a: &mut Tile, b: &mut Tile) {
+        super::uu_cases::read_records_in(self.owner, |v| {
+            tr::meeting_tiles(&mut TransportView::from_records(v), cls, transport, first, a, b)
+        })
+    }
+    fn cargo_trial(&mut self, route: &mut tr::Route, line: bool) -> Option<tr::Trial> {
+        super::uu_cases::read_records_in(self.owner, |v| route.trial(&mut TransportView::from_records(v), line))
     }
     fn line_blocked(&mut self, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
         self.queries.line_blocked(x1, y1, x2, y2)

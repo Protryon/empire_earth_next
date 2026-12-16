@@ -74,19 +74,22 @@ fn begin(owner: &dyn GameWorld, kind: CaptureTag, inputs: impl FnOnce(&mut Note,
     .0
 }
 
-/// The transport bodies may reenter. Copy the class only for
-/// those calls and release the borrow before pathfinding or moving units.
-fn class_input(
+/// Record the inputs and plan the first transport step in the same map view.
+/// Release it before pathfinding, moving cargo or checking a line.
+fn transport_input<R>(
     owner: &dyn GameWorld,
     kind: CaptureTag,
     class: u64,
     inputs: impl FnOnce(&mut Note, &crate::World),
-) -> (Note, Cls) {
+    body: impl FnOnce(&mut TransportView<'_>, Cls) -> R,
+) -> (Note, R) {
     prepare(owner, kind, |n, w| {
         if n.is_on() {
             inputs(n, w);
         }
-        Cls(super::host_fwd::class_fields_in(w, class).unwrap_or_default())
+        let mut map = TransportView::new(w);
+        let cls = map.class(class);
+        body(&mut map, cls)
     })
 }
 
@@ -202,10 +205,18 @@ pub fn ee_units_ucn_rendezvous_tiles(
     out_transport: &mut [i32; 2],
     out_unit: &mut [i32; 2],
 ) {
-    let (mut n, cls) = class_input(owner, CaptureTag::FindRendezvousTiles, class, |n, w| {
-        n.c(w, class).ul(w, units).u(w, transport);
-    });
-    tr::rendezvous_tiles(&mut ClsGame::new(owner), cls, units, transport, out_transport, out_unit);
+    let (mut n, meeting) = transport_input(
+        owner,
+        CaptureTag::FindRendezvousTiles,
+        class,
+        |n, w| {
+            n.c(w, class).ul(w, units).u(w, transport);
+        },
+        |map, cls| tr::rendezvous_tiles(map, cls, units, transport, out_transport, out_unit),
+    );
+    if let Some(meeting) = meeting {
+        meeting.finish(&mut ClsGame::new(owner), out_transport, out_unit);
+    }
     n.t(*out_transport).t(*out_unit);
     n.commit();
 }
@@ -220,11 +231,18 @@ pub fn ee_units_ucn_unload_tiles(
     out_first: &mut [i32; 2],
     out_tile: &mut [i32; 2],
 ) {
-    let (mut n, cls) = class_input(owner, CaptureTag::FindUnloadTiles, class, |n, w| {
-        n.c(w, class).u(w, transport).t(destination);
-    });
     let mut out = [*out_unload, *out_first, *out_tile];
-    if tr::unload_tiles(&mut ClsGame::new(owner), cls, transport, destination, &mut out) {
+    let (mut n, plan) = transport_input(
+        owner,
+        CaptureTag::FindUnloadTiles,
+        class,
+        |n, w| {
+            n.c(w, class).u(w, transport).t(destination);
+        },
+        |map, cls| tr::Unload::read(map, cls, transport, destination, &mut out),
+    );
+    if let Some(plan) = plan {
+        plan.finish(&mut ClsGame::new(owner), &mut out);
         [*out_unload, *out_first, *out_tile] = out;
     }
     n.t(*out_unload).t(*out_first).t(*out_tile);
@@ -541,10 +559,16 @@ pub fn ee_units_ucn_has_gather_point(owner: &dyn GameWorld, class: u64, unit: u6
 
 /// `CanLoad` (note 8).
 pub fn ee_units_ucn_can_load(owner: &dyn GameWorld, class: u64, transport: u64, unit: u64) -> bool {
-    let (mut n, cls) = class_input(owner, CaptureTag::CanLoad, class, |n, w| {
-        n.c(w, class).u(w, transport).u(w, unit);
-    });
-    let r = tr::can_load(&mut ClsGame::new(owner), cls, transport, unit);
+    let (mut n, boarding) = transport_input(
+        owner,
+        CaptureTag::CanLoad,
+        class,
+        |n, w| {
+            n.c(w, class).u(w, transport).u(w, unit);
+        },
+        |map, cls| tr::Boarding::read(map, cls, transport, unit),
+    );
+    let r = boarding.finish(&mut ClsGame::new(owner));
     n.i(i64::from(r));
     n.commit();
     r
@@ -560,10 +584,16 @@ pub fn ee_units_ucn_can_unload_near(
     first: [i32; 2],
     destination: [i32; 2],
 ) -> bool {
-    let (mut n, cls) = class_input(owner, CaptureTag::CanUnloadNear, class, |n, w| {
-        n.c(w, class).u(w, transport).u(w, cargo).t(unload).t(first).t(destination);
-    });
-    let r = tr::can_unload_near(&mut ClsGame::new(owner), cls, transport, cargo, unload, first, destination);
+    let (mut n, trial) = transport_input(
+        owner,
+        CaptureTag::CanUnloadNear,
+        class,
+        |n, w| {
+            n.c(w, class).u(w, transport).u(w, cargo).t(unload).t(first).t(destination);
+        },
+        |map, cls| tr::Trial::read(map, cls, transport, cargo, unload, first, destination),
+    );
+    let r = trial.is_some_and(|trial| trial.run(&mut ClsGame::new(owner)));
     n.i(i64::from(r));
     ResultNote::State(cargo).commit(owner, n);
     r
