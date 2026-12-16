@@ -1270,6 +1270,7 @@ name = "ee_lobby_client"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bytes",
  "ee_lobby_api",
  "ee_lobby_server",
  "futures-util",
@@ -1277,6 +1278,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
  "tokio",
  "tokio-rustls",

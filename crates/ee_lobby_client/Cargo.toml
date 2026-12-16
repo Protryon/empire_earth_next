@@ -26,9 +26,12 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 webpki-roots = "1.0.12"
 futures-util = { version = "0.3.31", default-features = false, features = ["std", "sink"] }
+# the client (src/client): file hashes, request bodies shared with the retry after a refresh
+sha2 = "0.10.9"
+bytes = "1.12.2"
 
 [dev-dependencies]
 ee_lobby_server = { path = "../ee_lobby_server" }
-# the in-process server of the relay tests (no database: the pool is never connected)
-axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1"] }
+# mock servers and the relay tests' in-process server (axum), the end-to-end tests' database (sqlx)
+axum = "0.8.9"
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres"] }
