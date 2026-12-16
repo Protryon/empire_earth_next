@@ -199,7 +199,7 @@ pub fn with_game_options<R>(f: impl FnOnce(&mut crate::app::game_options::EeAppO
 }
 
 fn effect_objects(owner: &crate::sim_world::WorldCell, e: usize) -> Vec<u32> {
-    (0..h(O::EffectObjectCount, e, &[])).map(|k| h(owner, O::EffectObjectAt, e, &[k]) as u32).collect()
+    (0..h(owner, O::EffectObjectCount, e, &[])).map(|k| h(owner, O::EffectObjectAt, e, &[k]) as u32).collect()
 }
 
 /// The trigger tab's lists, every element's name, id and index references, the trigger entries, the timed effects
@@ -285,7 +285,7 @@ pub fn scenario_list_state(owner: &crate::sim_world::WorldCell, out: &mut Vec<St
         out.push(format!("  area {i} {} id {}", ht(owner, O::AreaName, a, 0), num(id)));
     }
     let mut s = "  timed".to_string();
-    for i in 0..h(O::SmTimedCount, m, &[]) {
+    for i in 0..h(owner, O::SmTimedCount, m, &[]) {
         s += &format!(
             " {}@{}",
             num(h(owner, O::SmTimedEffect, m, &[i]) as u32),
@@ -320,7 +320,7 @@ pub fn scenario_list_state(owner: &crate::sim_world::WorldCell, out: &mut Vec<St
             mf.mShowDebugIDs = debug != 0;
             old
         });
-        let names = ee_sim::scenario::lists::NameList::ALL.map(x::sm_names);
+        let names = ee_sim::scenario::lists::NameList::ALL.map(|which| x::sm_names(owner, which));
         with_manager_fields(owner, m, |mf| mf.mShowDebugIDs = old);
         for (k, list) in names.iter().enumerate() {
             let mut s = format!("  {}", LABELS[k]);
@@ -482,7 +482,7 @@ pub fn scenario_text_step(owner: &crate::sim_world::WorldCell, w: &[String], out
     crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     gc::h(gc::O::FxFileSpecDelete, spec, &[]);
     out.push(format!("  import {} {} {} result {result}", w[2], w[3], w[4]));
-    for k in 0..h(O::SmImportErrorCount, m, &[]) {
+    for k in 0..h(owner, O::SmImportErrorCount, m, &[]) {
         out.push(format!("  error {}", ht(owner, O::SmImportError, m, k)));
     }
     text_elements(owner, out);
@@ -1850,8 +1850,9 @@ pub fn object_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>)
         out.push("  object none".into());
         return;
     }
-    let units: Vec<String> =
-        (0..h(O::ObjectUnitCount, o, &[])).map(|i| (h(owner, O::ObjectUnitAt, o, &[i]) as u32).to_string()).collect();
+    let units: Vec<String> = (0..h(owner, O::ObjectUnitCount, o, &[]))
+        .map(|i| (h(owner, O::ObjectUnitAt, o, &[i]) as u32).to_string())
+        .collect();
     let name = ht(owner, O::ObjectName, o, 0);
     with_object_fields(owner, o, |f| {
         out.push(format!(
