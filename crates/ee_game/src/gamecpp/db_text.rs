@@ -110,7 +110,7 @@ fn read_text_table(table: &str) -> Option<Vec<u8>> {
     let mut name = TEXT_DIRECTORY.with_borrow(Clone::clone);
     name.extend_from_slice(table);
     name.extend_from_slice(extension.as_bytes());
-    let name = ee_base::ustring::OwnedUString::from_bytes(c_text(&name).as_bytes());
+    let name = ee_base::ustring::UString::from_bytes(c_text(&name).as_bytes());
     let mut directory = ee_base::fs::spec::TempSpec::startup();
     let mut spec = std::ptr::null_mut();
     let status = super::startup::with_data_path(|path| path.find_file(&name, &mut spec, &mut directory.0))?;

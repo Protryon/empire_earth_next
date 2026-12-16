@@ -98,29 +98,29 @@ impl FsWrite for SpecFile<'_> {
 }
 
 /// A local `EeFsString`, freed on drop.
-struct Local(crate::ustring::OwnedUString);
+struct Local(crate::ustring::UString);
 
 impl Local {
     fn capacity(capacity: u32) -> Local {
-        Local(crate::ustring::OwnedUString::with_capacity(capacity))
+        Local(crate::ustring::UString::with_capacity(capacity))
     }
     fn concat(a: &EeFsString, b: &EeFsString) -> Local {
         let mut buf = Vec::with_capacity(a.bytes().len() + b.bytes().len());
         buf.extend_from_slice(a.bytes());
         buf.extend_from_slice(b.bytes());
-        Local(crate::ustring::OwnedUString::from_bytes(&buf))
+        Local(crate::ustring::UString::from_bytes(&buf))
     }
     fn concat_bytes(a: &EeFsString, b: &[u8]) -> Local {
         let mut buf = Vec::with_capacity(a.bytes().len() + b.len());
         buf.extend_from_slice(a.bytes());
         buf.extend_from_slice(b);
-        Local(crate::ustring::OwnedUString::from_bytes(&buf))
+        Local(crate::ustring::UString::from_bytes(&buf))
     }
     fn copy_of(a: &EeFsString) -> Local {
-        Local(crate::ustring::OwnedUString::from_bytes(a.bytes()))
+        Local(crate::ustring::UString::from_bytes(a.bytes()))
     }
     fn text(text: &[u8]) -> Local {
-        Local(crate::ustring::OwnedUString::from_bytes(text))
+        Local(crate::ustring::UString::from_bytes(text))
     }
 }
 
@@ -359,9 +359,7 @@ impl EeFsArchiveObj {
         let length = compressed_length(file, level);
         fat_name(root, file, &mut name.0);
         let mut key = Local::copy_of(&name.0);
-        if let Some(r) = key.0.as_record_mut() {
-            r.change_case(false);
-        }
+        key.0.change_case(false);
         verify(key.0.length() == name.0.length(), line, c"theKey.GetLength() == theFilename.GetLength()");
         self.table.fat_insert(key.0.bytes(), FatEntry { start: 0, end: 0, length: length as i32 });
     }
@@ -680,7 +678,7 @@ mod tests {
         assert_eq!(path.archive(0).unwrap().get_tag(b"Name"), Some(&b"value"[..]));
         let mut found = std::ptr::null_mut();
         let mut source = startup.spec();
-        let name = crate::ustring::OwnedUString::from_bytes(b"A.TXT");
+        let name = crate::ustring::UString::from_bytes(b"A.TXT");
         assert_eq!(path.find_file(&name, &mut found, &mut source.0), status::OK);
         assert_eq!(source.0.file.bytes(), b"t.ssa");
         let mut owned = path.find_owned(b"A.TXT").unwrap();

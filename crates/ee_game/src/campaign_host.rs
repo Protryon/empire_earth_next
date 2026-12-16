@@ -7,7 +7,7 @@ use core::ptr::addr_of;
 use crate::screens::file_archive;
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::fs::{status, CppFile};
-use ee_base::ustring::{startup_path, OwnedUString};
+use ee_base::ustring::{startup_path, UString};
 
 use crate::campaign::{path_find_file, EeCampaignCpp as O};
 use crate::gamecpp::global_objects as gobj;
@@ -186,7 +186,7 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             0
         }
         O::ArchiveStatus(name, archived) => {
-            let name = OwnedUString::from_bytes(name.to_bytes());
+            let name = UString::from_bytes(name.to_bytes());
             with_data_path(|path| path.archive_status(&name, archived));
             0
         }

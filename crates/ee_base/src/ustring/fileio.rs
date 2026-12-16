@@ -1,12 +1,12 @@
 //! `UString::Load`/`Save` and `UWideString::Load`/`Save` (the inline bodies of `include/lle/FSFile.h`): a 32-bit
 //! length and the text through [`FsFile`] and [`FsWrite`].
 
-use super::{EeUString, EeUWideString};
+use super::{Record, WideRecord};
 use crate::fs::status::{FAILED, OK};
 use crate::fs::{FsFile, FsWrite};
 
 /// `UString::Load(inFile)`: the stored length, then the text; on a failure the string is emptied.
-pub fn ustring_load(s: &mut EeUString, file: &mut dyn FsFile) -> i32 {
+pub(crate) fn ustring_load(s: &mut Record, file: &mut dyn FsFile) -> i32 {
     let mut stored: u32 = 0;
     let mut result = file.read_u32(&mut stored);
     let length = stored;
@@ -23,7 +23,7 @@ pub fn ustring_load(s: &mut EeUString, file: &mut dyn FsFile) -> i32 {
 }
 
 /// `UString::Save(inFile)`: the length with the terminator, then the text and its terminator.
-pub fn ustring_save(s: &EeUString, file: &mut dyn FsWrite) -> i32 {
+pub(crate) fn ustring_save(s: &Record, file: &mut dyn FsWrite) -> i32 {
     let length = s.length.wrapping_add(1);
     let result = file.write_u32(length);
     if result != OK {
@@ -38,7 +38,7 @@ pub fn ustring_save(s: &EeUString, file: &mut dyn FsWrite) -> i32 {
 }
 
 /// `UWideString::Load(inFile)`: the byte size, then the bytes; on a failure the string is cleared.
-pub fn uwstring_load(s: &mut EeUWideString, file: &mut dyn FsFile) -> i32 {
+pub(crate) fn uwstring_load(s: &mut WideRecord, file: &mut dyn FsFile) -> i32 {
     let mut stored: u32 = 0;
     let mut result = file.read_u32(&mut stored);
     let size = stored;
@@ -60,7 +60,7 @@ pub fn uwstring_load(s: &mut EeUWideString, file: &mut dyn FsFile) -> i32 {
 }
 
 /// `UWideString::Save(inFile)`: the byte size (without the terminator's), then the bytes.
-pub fn uwstring_save(s: &EeUWideString, file: &mut dyn FsWrite) -> i32 {
+pub(crate) fn uwstring_save(s: &WideRecord, file: &mut dyn FsWrite) -> i32 {
     let size = s.bytes_to_save().wrapping_sub(4);
     let result = file.write_u32(size);
     if result != OK {
@@ -100,7 +100,7 @@ mod tests {
         let mut new = make(TextDecoding::Auto);
         let mut old_file = unsafe { CppFile::from_raw(std::ptr::from_mut(&mut old).cast()) };
         let mut new_file = unsafe { CppFile::from_raw(std::ptr::from_mut(&mut new).cast()) };
-        let mut name = EeUString::new();
+        let mut name = Record::new();
         assert_eq!(ustring_load(&mut name, &mut old_file), OK);
         assert_eq!(name.as_bytes(), "\u{c3}\u{a9}".as_bytes());
         assert_eq!(ustring_load(&mut name, &mut new_file), OK);
@@ -110,7 +110,7 @@ mod tests {
         let mut new_chunk = EeFsChunk::new();
         assert_eq!(old_chunk.load_from_file(&mut old_file), OK);
         assert_eq!(new_chunk.load_from_file(&mut new_file), OK);
-        let mut text = EeUWideString::new();
+        let mut text = WideRecord::new();
         // A preview reads the payload directly even after the source goes away.
         drop(old);
         assert_eq!(uwstring_load(&mut text, new_chunk.payload_mut().unwrap()), OK);
@@ -122,12 +122,12 @@ mod tests {
     #[test]
     fn a_ustring_saves_and_loads_its_length_and_text() {
         let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut s = EeUString::from_str_bytes("abc");
+        let mut s = Record::from_str_bytes("abc");
         let (r, m) = with_file(&[], |mut f| ustring_save(&s, &mut f));
         assert_eq!(r, 0);
         assert_eq!(m.data, [4, 0, 0, 0, b'a', b'b', b'c', 0]);
         assert_eq!(m.log, ["write_u32 4", "write_text 4"]);
-        let mut t = EeUString::from_str_bytes("");
+        let mut t = Record::from_str_bytes("");
         let (r, m) = with_file(&m.data, |mut f| ustring_load(&mut t, &mut f));
         assert_eq!((r, t.length), (0, 3));
         assert_eq!(m.log, ["read_u32", "read_text 4"]);
@@ -144,12 +144,12 @@ mod tests {
     #[test]
     fn a_wide_string_saves_and_loads_its_bytes() {
         let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut s = EeUWideString::from_str_bytes("hello");
+        let mut s = WideRecord::from_str_bytes("hello");
         let (r, m) = with_file(&[], |mut f| uwstring_save(&s, &mut f));
         assert_eq!(r, 0);
         assert_eq!(&m.data[..4], &(m.data.len() as u32 - 4).to_le_bytes());
         assert_eq!(m.log.len(), 2);
-        let mut t = EeUWideString::from_str_bytes("");
+        let mut t = WideRecord::from_str_bytes("");
         let (r, _) = with_file(&m.data, |mut f| uwstring_load(&mut t, &mut f));
         assert_eq!((r, t.length), (0, 5));
         let (r, _) = with_file(&[9, 0, 0, 0, b'x'], |mut f| uwstring_load(&mut t, &mut f));

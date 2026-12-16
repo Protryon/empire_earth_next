@@ -12,7 +12,7 @@ use super::file_archive;
 use ee_base::fs::cppfile::CppFile;
 use ee_base::fs::path_obj::{self, FsPath};
 use ee_base::fs::spec::{EeFsSpec, TempSpec};
-use ee_base::ustring::{startup_path, OwnedUString};
+use ee_base::ustring::{startup_path, UString};
 
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText};
 use crate::screens::scratch::{values as slots, Object, SpecSlot as S};
@@ -42,7 +42,7 @@ pub(crate) fn spec_reset(s: *mut EeFsSpec) {
 
 /// `spec->SetVolume(gStartupVolume)`.
 pub(crate) fn set_volume_startup(s: *mut EeFsSpec) {
-    unsafe { CppFile::from_raw(s.cast()) }.as_file_mut().as_spec_mut().volume.assign(startup_path(false));
+    unsafe { CppFile::from_raw(s.cast()) }.as_file_mut().as_spec_mut().volume.assign(&startup_path(false));
 }
 
 /// `spec->SetDirectory(gStartupDirectory + tail)`.
@@ -190,7 +190,7 @@ pub(crate) fn tt_cs_progress_delete() {
 
 /// `gDataPath->FindFile(UString(file), *spec)`.
 pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimPtrOut) -> i32 {
-    let name = OwnedUString::from_bytes(file.bytes().split(|&b| b == 0).next().unwrap_or_default());
+    let name = UString::from_bytes(file.bytes().split(|&b| b == 0).next().unwrap_or_default());
     let mut directory = TempSpec::startup();
     let mut found = spec_of(*out.0);
     let status = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut found, &mut directory.0))
@@ -319,7 +319,7 @@ pub(crate) fn cem_file_checksum(t: EeScreensShimText) -> u64 {
     let mut pattern: Vec<u8> = c_text(t);
     pattern.pop();
     crate::screens::str_direct::scenario_extension(EeScreensShimOut::of(&mut pattern));
-    let pattern = OwnedUString::from_bytes(&pattern);
+    let pattern = UString::from_bytes(&pattern);
     let mut directory = unsafe { CppFile::from_raw(spec_slot(S::kScratchCampaignEditorDirectory).cast()) };
     u64::from(crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr()))
 }

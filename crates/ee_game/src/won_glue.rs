@@ -150,14 +150,14 @@ fn set(op: Op, a: isize, out: Out) -> Option<isize> {
 #[repr(C)]
 struct LobbyPlayer {
     fields: EeAppOptionsPlayerFields,
-    name: *mut ee_base::ustring::EeUWideString,
+    name: ee_base::ustring::UWideString,
 }
 
 #[cfg(not(test))]
 fn static_lobby_player(cell: &std::sync::OnceLock<usize>) -> isize {
     *cell.get_or_init(|| {
         let fields = crate::app::game_options::player_default();
-        let name = ee_base::ustring::ee_uwstring_new();
+        let name = ee_base::ustring::UWideString::new();
         Box::into_raw(Box::new(LobbyPlayer { fields, name })) as usize
     }) as isize
 }
@@ -174,10 +174,10 @@ fn lobby_host_me() -> isize {
     static_lobby_player(&HOST_ME)
 }
 
-/// Rust-owned `UWideString` (`EeUWideString*` wrapper) for `sEELocalAddress` / `NEProtocol::GetLocalAddress`.
+/// Rust-owned `UWideString` (`UWideString*` wrapper) for `sEELocalAddress` / `NEProtocol::GetLocalAddress`.
 #[cfg(not(test))]
 fn static_wide_string(cell: &std::sync::OnceLock<usize>) -> usize {
-    *cell.get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::ee_uwstring_new())) as usize)
+    *cell.get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::UWideString::new())) as usize)
 }
 
 /// `WonHooks::Core()`: the game's WON network core table (was `ee/wonapi/WONRouting.h`).
@@ -737,7 +737,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             let mut file = unsafe { ee_base::fs::CppFile::from_raw(a as *mut c_void) };
             let mut file = file.as_file_mut();
             let dir = &mut file.as_spec_mut().directory;
-            dir.assign(ee_base::ustring::startup_path(true));
+            dir.assign(&ee_base::ustring::startup_path(true));
             dir.append_str("Sierra Update\\");
             0
         }

@@ -18,8 +18,6 @@ use std::ffi::{c_char, c_void};
 use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
-use ee_base::ustring::EeUString;
-
 /// What a counted object is, and so how its Rust object is destroyed with its last reference.
 #[repr(usize)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,11 +198,11 @@ pub unsafe fn vertex_type(array: usize) -> u32 {
     )
 }
 
-/// A C++ `UString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
-pub type CppUString = ee_base::ustring::EeUStringObj;
+/// A `UString` (one pointer wide, ee_base ustring handle.rs).
+pub type CppUString = ee_base::ustring::UString;
 
-/// A C++ `UWideString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
-pub type CppUWideString = ee_base::ustring::EeUWideStringObj;
+/// A `UWideString` (one pointer wide, ee_base ustring handle.rs).
+pub type CppUWideString = ee_base::ustring::UWideString;
 
 /// `sizeof(UString)` (an element of a `new UString[n]` array).
 pub const USTRING_SIZE: usize = std::mem::size_of::<CppUString>();
@@ -241,7 +239,7 @@ pub unsafe fn str_set_bytes(target: usize, bytes: &[u8]) {
 /// # Safety
 /// `s` is a live `UString`.
 pub unsafe fn str_text(s: usize) -> *const c_char {
-    read_string(s, CppUString::string)
+    read_string(s, CppUString::as_ptr)
 }
 
 /// `*a == *b` (`UString::operator==`: `strcmp` of the texts is 0).
@@ -272,7 +270,7 @@ pub unsafe fn wstr_assign(target: usize, source: usize) {
 /// # Safety
 /// `s` is a live `UWideString`.
 pub unsafe fn wstr_text(s: usize) -> *const c_char {
-    read_wide(s, CppUWideString::string)
+    read_wide(s, CppUWideString::as_ptr)
 }
 
 /// `s->GetLength()` of a `UWideString` (characters).
@@ -300,7 +298,7 @@ pub mod owned {
     /// # Safety
     /// `source` is a live `UString`.
     pub unsafe fn str_new_copy(source: usize) -> usize {
-        Box::into_raw(Box::new(read_string(source, CppUString::clone_handle))) as usize
+        Box::into_raw(Box::new(read_string(source, CppUString::clone))) as usize
     }
 
     /// `delete s` of a string from [`str_new`] or [`str_new_copy`] (NULL: nothing).
@@ -311,8 +309,7 @@ pub mod owned {
         if s == 0 {
             return;
         }
-        let mut b = Box::from_raw(s as *mut CppUString);
-        b.free();
+        drop(Box::from_raw(s as *mut CppUString));
     }
 
     /// `new UWideString` (the default capacity).
@@ -333,21 +330,23 @@ pub mod owned {
         if s == 0 {
             return;
         }
-        let mut b = Box::from_raw(s as *mut CppUWideString);
-        b.free();
+        drop(Box::from_raw(s as *mut CppUWideString));
     }
 
     /// `new UString[n]`: `n` default strings in one allocation, after a word holding `n` (the C++ array cookie's
     /// part; `new UString[0]` is a distinct address too).
     pub fn str_array_new(n: usize) -> usize {
-        let mut v: Vec<usize> = Vec::with_capacity(n + 1);
-        v.push(n);
-        for _ in 0..n {
-            v.push(CppUString::new().rec as usize);
-        }
+        // the count, then `n` unallocated strings (all-zero words: a `UString` is one pointer wide)
+        let mut v: Vec<usize> = vec![0; n + 1];
+        v[0] = n;
         let p = Box::into_raw(v.into_boxed_slice()).cast::<usize>();
-        // SAFETY: the strings follow the count
-        unsafe { p.add(1) as usize }
+        // SAFETY: the strings follow the count, each a word that is written once here
+        unsafe {
+            for i in 1..=n {
+                p.add(i).cast::<CppUString>().write(CppUString::new());
+            }
+            p.add(1) as usize
+        }
     }
 
     /// `delete[] p` of an array from [`str_array_new`] (NULL: nothing).
@@ -360,12 +359,11 @@ pub mod owned {
         }
         let base = (p as *mut usize).sub(1);
         let n = *base;
-        let b = Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, n + 1));
         // the strings destroyed last to first, as `delete[]`
-        for &rec in b[1..].iter().rev() {
-            let mut s = CppUString { rec: rec as *mut EeUString };
-            s.free();
+        for i in (1..=n).rev() {
+            std::ptr::drop_in_place(base.add(i).cast::<CppUString>());
         }
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, n + 1)));
     }
 
     #[cfg(test)]
@@ -515,7 +513,7 @@ pub mod made {
             rasterizer_index: 0,
             dx7: None,
         }));
-        let mut u = CppUString::from_bytes(std::ffi::CStr::from_ptr(name).to_bytes());
+        let u = CppUString::from_bytes(std::ffi::CStr::from_ptr(name).to_bytes());
         use crate::dx7::gx::{RawGx, RawHost};
         use crate::dx7::scrobj::EeDx7Screen;
         let dx7 = EeDx7Screen::create(
@@ -529,7 +527,7 @@ pub mod made {
         );
         let dx7 = (*s).dx7.insert(Box::new(dx7));
         EeDx7Screen::start(dx7.as_mut(), &mut RawGx, &mut RawHost);
-        u.free();
+        drop(u);
         s.cast()
     }
 
@@ -589,10 +587,7 @@ pub mod testing {
             let at = a.iter().position(|e| e.0 == p).expect("a string array of new_ustring_array");
             a.remove(at).1
         });
-        let mut b = Box::from_raw(std::ptr::slice_from_raw_parts_mut(p as *mut CppUString, len));
-        for s in b.iter_mut() {
-            s.free();
-        }
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(p as *mut CppUString, len)));
     }
 
     /// The text of a C++-layout string.
@@ -600,7 +595,7 @@ pub mod testing {
     /// # Safety
     /// `s` is a live string.
     pub unsafe fn text(s: usize) -> String {
-        read_string(s, |handle| String::from_utf8_lossy(handle.as_record().unwrap().text_bytes()).into_owned())
+        read_string(s, |handle| String::from_utf8_lossy(handle.text_bytes()).into_owned())
     }
 
     /// `new UWideString(capacity)` as the tests' hosts make it.
@@ -668,7 +663,6 @@ mod tests {
         unsafe {
             assert_eq!(read_string(a, CppUString::length), 5);
             assert!(!str_equal(a, b));
-            update_string(a, |s| s.as_record_mut().unwrap().assign_self());
             assert_eq!(text(a), "alpha");
             read_string(b, |source| update_string(a, |target| target.assign(source)));
             assert!(str_equal(a, b));
@@ -678,7 +672,7 @@ mod tests {
             assert_eq!(read_string(a, CppUString::length), 9);
             assert_eq!(*str_text(a) as u8, b'g');
             // Ten bytes including the terminator, plus the three original 32-bit fields.
-            assert_eq!(read_string(a, |s| s.as_record().unwrap().size_of_record()), 10 + 3 * 4);
+            assert_eq!(read_string(a, |s| s.size_of_record()), 10 + 3 * 4);
             delete_ustring(a);
             delete_ustring(b);
         }

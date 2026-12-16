@@ -7,7 +7,7 @@
 use std::ffi::{c_int, c_void, CStr};
 use std::ptr;
 
-use crate::ustring::{find_backwards, OwnedUString};
+use crate::ustring::find_backwards;
 
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::status;
@@ -75,24 +75,24 @@ pub(crate) fn record_native() {
 }
 
 /// Process-lifetime startup volume string (`gStartupVolume`).
-pub(crate) fn startup_volume() -> &'static EeFsString {
+pub(crate) fn startup_volume() -> EeFsString {
     crate::ustring::startup_path(false)
 }
 
 /// Process-lifetime startup directory string (`gStartupDirectory`).
-pub(crate) fn startup_directory() -> &'static EeFsString {
+pub(crate) fn startup_directory() -> EeFsString {
     crate::ustring::startup_path(true)
 }
 
 // ------------------------------------------------------------------------------------------- the records
 
-/// A `UString` member as the C++ object lays it out: its Rust record's pointer (`EeUStringObj`, LLE/UI round 5).
-pub type EeFsString = crate::ustring::EeUStringObj;
+/// A `UString` member ([`crate::ustring::UString`]).
+pub type EeFsString = crate::ustring::UString;
 
 /// An `FSMemoryFile`'s own state: its contents and the temporary disk copy `FOpen` made of them.
 pub(super) struct MemoryState {
     pub(super) state: EeFsMemFile,
-    pub(super) temporary_file_name: OwnedUString,
+    pub(super) temporary_file_name: EeFsString,
 }
 
 /// An `FSMemoryFile`: a file spec whose contents are in memory. The same record as every other file (a
@@ -106,7 +106,7 @@ impl MemoryFile {
     }
 
     pub(super) fn with_spec(mut spec: TempSpec, state: EeFsMemFile) -> Self {
-        spec.0.memory = Some(Box::new(MemoryState { state, temporary_file_name: OwnedUString(EeFsString::new()) }));
+        spec.0.memory = Some(Box::new(MemoryState { state, temporary_file_name: EeFsString::new() }));
         Self(spec)
     }
 
@@ -328,7 +328,7 @@ impl EeFsSpec {
     pub fn init_path(&mut self, in_path: &EeFsString, startup_volume: &EeFsString, startup_directory: &EeFsString) {
         if in_path.length() > 2 {
             assign_substring(&mut self.volume, in_path, 0, 2);
-            let last_char = in_path.as_record().map_or(0, |r| r.at((in_path.length() as i32).wrapping_sub(1)));
+            let last_char = in_path.at((in_path.length() as i32).wrapping_sub(1));
             if last_char == b'\\' as i8 {
                 assign_substring(&mut self.directory, in_path, 2, in_path.length().wrapping_sub(2));
                 self.file.assign_bytes(b"");
@@ -581,7 +581,7 @@ impl EeFsSpec {
         p.extend_from_slice(pattern.to_bytes());
         p.push(0);
         // FSFileSpec theSpec(thePath): only its volume and directory are read
-        let whole = crate::ustring::OwnedUString::from_bytes(&p[..p.len() - 1]);
+        let whole = crate::ustring::UString::from_bytes(&p[..p.len() - 1]);
         let mut spec = TempSpec::new();
         spec.0.init_path(&whole, startup_volume, startup_directory);
         drop(whole);
@@ -900,7 +900,7 @@ impl TempSpec {
 
     /// A scoped stream for an already-resolved path, with no name allocations.
     pub(super) fn stream(path: &CStr, mode: &CStr) -> Option<Self> {
-        let mut spec = Self(Self::closed(EeFsString::null));
+        let mut spec = Self(Self::closed(EeFsString::unallocated));
         spec.0.open_stream(path, mode).then_some(spec)
     }
 
@@ -912,7 +912,7 @@ impl TempSpec {
     /// `FSFileSpec()` initialised with the process startup volume and directory.
     pub fn startup() -> Self {
         let mut s = Self::new();
-        s.0.init(startup_volume(), startup_directory());
+        s.0.init(&startup_volume(), &startup_directory());
         s
     }
 
@@ -926,7 +926,7 @@ impl TempSpec {
     /// The record, its strings no longer freed here (it becomes part of another record).
     pub fn into_inner(mut self) -> EeFsSpec {
         // Leave an inert, allocation-free spec for Drop.
-        std::mem::replace(&mut self.0, Self::closed(EeFsString::null))
+        std::mem::replace(&mut self.0, Self::closed(EeFsString::unallocated))
     }
 }
 
@@ -941,7 +941,7 @@ impl Drop for TempSpec {
         // ~FSFileSpec(): an open file or a search closed, then the strings freed
         self.0.finish();
         for name in [&mut self.0.volume, &mut self.0.directory, &mut self.0.file] {
-            drop(OwnedUString(std::mem::replace(name, EeFsString::null())));
+            *name = EeFsString::unallocated();
         }
     }
 }
@@ -997,9 +997,7 @@ fn found(out: &mut EeFsSpec, volume: &EeFsString, directory: &EeFsString, data: 
         let mut dir = directory.bytes().to_vec();
         dir.extend_from_slice(name_bytes);
         out.directory.assign_bytes(&dir);
-        if let Some(r) = out.directory.as_record_mut() {
-            r.append_bytes(b"\\");
-        }
+        out.directory.append_bytes(b"\\");
         out.file.assign_bytes(b"");
     } else {
         out.directory.assign_bytes(directory.bytes());
@@ -1037,8 +1035,8 @@ fn lock_file(s: &EeFsSpec, on: bool) -> i32 {
 /// A file of a directory read whole as `FOpen("r")` and `fread` read it (text mode: CR LF comes back as LF), or
 /// `None` when it does not open (the Error System's `Filter.txt`; its native error is not recorded, as before).
 pub(crate) fn read_text_file(volume: &EeFsString, directory: &EeFsString, file: &[u8]) -> Option<Vec<u8>> {
-    let name = OwnedUString::from_bytes(file);
-    let parts = [volume, directory, &*name];
+    let name = EeFsString::from_bytes(file);
+    let parts = [volume, directory, &name];
     if !fits(&parts) {
         return None;
     }
@@ -1051,8 +1049,8 @@ pub(crate) fn read_text_file(volume: &EeFsString, directory: &EeFsString, file: 
 /// `FSGetVolumeAndDirectory`: the path's volume (its first two bytes, or a UNC `\\server` up to the next
 /// backslash) and directory (the rest, with a backslash added) into `out`'s volume and directory.
 pub fn volume_and_directory(in_path: &EeFsString, out: &mut EeFsSpec) {
-    let mut volume = crate::ustring::OwnedUString::with_capacity(256);
-    let mut directory = crate::ustring::OwnedUString::with_capacity(256);
+    let mut volume = crate::ustring::UString::with_capacity(256);
+    let mut directory = crate::ustring::UString::with_capacity(256);
     assign_substring(&mut volume, in_path, 0, 2);
     if !equals(&volume, b"\\\\") {
         assign_substring(&mut directory, in_path, 2, in_path.length().wrapping_sub(2));
@@ -1061,9 +1059,7 @@ pub fn volume_and_directory(in_path: &EeFsString, out: &mut EeFsSpec) {
         assign_substring(&mut volume, in_path, 0, offset);
         assign_substring(&mut directory, in_path, offset, in_path.length().wrapping_sub(offset));
     }
-    if let Some(r) = directory.as_record_mut() {
-        r.append_bytes(b"\\");
-    }
+    directory.append_bytes(b"\\");
     out.volume.assign_bytes(volume.bytes());
     out.directory.assign_bytes(directory.bytes());
 }
@@ -1082,18 +1078,14 @@ pub fn ee_fs_initialize(in_path: &EeFsString, startup_volume: &mut EeFsString, s
     if !found {
         plat_file::get_current_directory(&mut current);
         let end = current.iter().position(|&b| b == 0).unwrap_or(current.len());
-        let mut p = crate::ustring::OwnedUString::with_capacity(MAX_PATH);
+        let mut p = crate::ustring::UString::with_capacity(MAX_PATH);
         p.assign_bytes(&current[..end]);
         volume_and_directory(&p, &mut spec.0);
     }
     startup_volume.assign_bytes(spec.0.volume.bytes());
     startup_directory.assign_bytes(spec.0.directory.bytes());
-    if let Some(r) = startup_volume.as_record_mut() {
-        r.change_case(true);
-    }
-    if let Some(r) = startup_directory.as_record_mut() {
-        r.change_case(true);
-    }
+    startup_volume.change_case(true);
+    startup_directory.change_case(true);
 }
 
 #[cfg(test)]

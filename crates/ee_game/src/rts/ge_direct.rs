@@ -328,12 +328,12 @@ pub(crate) fn save_capture(
     }
 }
 
-fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::EeUStringObj {
+fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::UString {
     crate::gamecpp::records::at_head_mut(raw as usize, 0)
 }
 /// `gGraphicsThreadName`.
 pub fn graphics_thread_name() -> *const c_char {
-    global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).string()
+    global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).as_ptr()
 }
 /// `gMousePointerThreadName` as a UTF-8 string slice.
 pub(crate) fn pointer_thread_name_str() -> &'static str {
