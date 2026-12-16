@@ -30,11 +30,6 @@ enum Step {
     ValidTile,
     SpaceTile,
     Stray,
-    HasBlocking,
-    Random,
-    ActiveGoal,
-    Motion,
-    ClearCollisionCount,
     GroundPoint,
     CitizenQueueSize,
     PopBuildTarget,
@@ -53,7 +48,6 @@ struct Mock {
     answers: BTreeMap<(Step, u64), i64>,
     floats: BTreeMap<(Step, u64), f32>,
     location: [f32; 3],
-    motion: Motion,
     point: [f32; 3],
     radius: Option<f32>,
     conversion: (bool, Option<bool>),
@@ -184,18 +178,6 @@ impl UaiHost for Mock {
     fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision {
         self.decide(unit, target)
     }
-    fn obstacle_state(&mut self, unit: u64) -> ObstacleState {
-        assert_eq!(unit, 7);
-        self.log.push((Step::HasBlocking, 0, 0, 0));
-        if self.answers.get(&(Step::HasBlocking, 0)).copied().unwrap_or(0) != 0 {
-            return ObstacleState::Blocked;
-        }
-        self.log.push((Step::ActiveGoal, 0, 0, 0));
-        let goal = self.answers.get(&(Step::ActiveGoal, 0)).copied().unwrap_or(0) as u64;
-        self.log.push((Step::Random, 0, 0, 0));
-        let random = self.floats.get(&(Step::Random, 0)).copied().unwrap_or_default();
-        ObstacleState::Waiting { goal, random }
-    }
     fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
         assert_eq!(unit, 7);
         self.log.push((Step::NewAttack, target, 0, 0));
@@ -250,16 +232,6 @@ impl UaiHost for Mock {
         assert_eq!(unit, 7);
         self.log.push((Step::Stray, 0, 0, 0));
         self.answers.get(&(Step::Stray, 0)).copied().unwrap_or(0) != 0
-    }
-    fn finish_obstacle_wait(&mut self, unit: u64, goal: u64, random: f32) -> bool {
-        assert_eq!(unit, 7);
-        self.log.push((Step::Motion, 0, 0, 0));
-        let kind = if goal == 0 { 0 } else { self.goal_kind(goal) };
-        if !self.motion.wait_expired(kind, random) {
-            return false;
-        }
-        self.log.push((Step::ClearCollisionCount, 0, 0, 0));
-        true
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         self.log.push((Step::GroundPoint, 0, 0, 0));
@@ -409,29 +381,47 @@ fn an_attack_on_a_defenceless_building_is_kept() {
 }
 
 #[test]
-fn the_obstacle_wait_rounds_as_the_original() {
-    // 1.0 * 4000 = 4000; melee attacking: 2000; count 2000.5 > 2000
-    let mut h = Mock {
-        motion: Motion { melee: true, velocity: 1.0, collisions: 2000.5, ..Default::default() },
-        ..Default::default()
-    }
-    .answer(Step::ActiveGoal, 0, 30)
-    .float(Step::Random, 0, 1.0)
-    .answer(Step::GoalKind, 30, 2);
-    assert!(obstacle(&mut h, 7));
-
-    assert_eq!(*h.ops().last().unwrap(), Step::ClearCollisionCount);
-    let mut h = Mock { motion: Motion { collisions: 4000.0, ..Default::default() }, ..Default::default() }.float(
-        Step::Random,
-        0,
-        1.0,
-    );
-    assert!(!obstacle(&mut h, 7));
-    let at = h.ops().iter().position(|o| *o == Step::Random).unwrap();
-    assert_eq!(h.log[at + 1].0, Step::Motion);
-    let mut h = Mock::default().answer(Step::HasBlocking, 0, 1);
-    assert!(obstacle(&mut h, 7));
-    assert_eq!(h.ops(), vec![Step::HasBlocking]);
+fn obstacle_wait_rounds_motion_and_keeps_the_original_goal() {
+    use super::super::step::UnitStep;
+    use crate::world::game_hooks::TestOwner;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut cls = crate::world::UnitClass::new();
+    cls.fields.mIsMelee = true;
+    world.unit_classes_mut().insert(class, cls);
+    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.unit.mUnitClass = Some(class);
+    u.complex.mVelocity = 1.;
+    u.complex.mCollisionResolutionCount = 2000.5;
+    u.complex.mActiveGoal = Some(goal);
+    u.complex.mBlockingUnit = Some(id);
+    let stream = world.shared.random.clone();
+    stream.set_seed(7);
+    assert!(ObstacleWait::read(&world, unit).is_none());
+    assert_eq!(stream.seed(), 7);
+    world.units_mut().get_mut(id).unwrap().complex.mBlockingUnit = None;
+    let wait = ObstacleWait::read(&world, unit).unwrap();
+    world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = None;
+    assert!(UnitStep::for_tick(&mut world, unit).finish_obstacle_wait(wait.goal, 1.0));
+    assert_eq!(world.units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
+    world.units_mut().get_mut(id).unwrap().complex.mCollisionResolutionCount = 4000.;
+    assert!(!UnitStep::for_tick(&mut world, unit).finish_obstacle_wait(None, 1.0));
+    world.units_mut().get_mut(id).unwrap().complex.mCollisionResolutionCount = 0.;
+    // The original melee attack expires below 2501. A fresh no-goal wait
+    // would require at least 3000, even on the lowest draw.
+    let owner = std::sync::Arc::new(TestOwner(std::sync::Mutex::new(world)));
+    let observer = owner.clone();
+    stream.set_trace(Some(std::sync::Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        let mut world = observer.0.try_lock().expect("draw outside the world borrow");
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.complex.mCollisionResolutionCount = 2600.;
+    })));
+    assert!(wait.finish(owner.as_ref(), unit));
+    assert_ne!(stream.seed(), 7);
+    assert_eq!(owner.0.lock().unwrap().units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
 }
 
 #[test]

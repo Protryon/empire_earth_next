@@ -20,7 +20,6 @@ fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
 
-use crate::ids::GoalId;
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
@@ -36,21 +35,6 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
 pub(super) struct Ownership {
     pub(super) viewer: Option<u64>,
     pub(super) owner: u64,
-}
-
-#[derive(Clone, Copy)]
-struct ObstacleWait;
-impl RecordQuery for ObstacleWait {
-    type Value = Option<(u64, std::sync::Arc<ee_base::random::RandomStream>)>;
-
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let record = rec::unit_in(world, unit);
-        if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
-            return None;
-        }
-        let goal = record.and_then(|u| u.complex.mActiveGoal).map_or(0, GoalId::to_raw);
-        Some((goal, world.shared.random.clone()))
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -101,12 +85,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn target_decision(&mut self, unit: u64, target: u64) -> crate::units::uai_cond::TargetDecision {
         crate::units::uai_cond::NearbyTarget(target).live_in(self.owner, unit)
     }
-    fn obstacle_state(&mut self, unit: u64) -> crate::units::uai_cond::ObstacleState {
-        use crate::units::uai_cond::ObstacleState;
-        let Some((goal, stream)) = ObstacleWait.live_in(self.owner, unit) else { return ObstacleState::Blocked };
-        let random = stream.generate() * (1.25 - 0.75) + 0.75;
-        ObstacleState::Waiting { goal, random }
-    }
     fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::goal_calls::attack_in(self.owner, false, unit, target, false)
     }
@@ -143,23 +121,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
             u.physical_model.location.distance_to_point(point) > crate::units::host_fwd::tile_stray_distance(world)
         })
         .unwrap_or(false)
-    }
-    fn finish_obstacle_wait(&mut self, unit: u64, goal: u64, random: f32) -> bool {
-        self.owner.update(|w| {
-            let Some((u, cls)) = rec::unit_and_class_in(w, unit) else { return false };
-            let motion = crate::units::uai_cond::Motion {
-                melee: cls.is_some_and(|c| c.fields.mIsMelee),
-                category: cls.map_or(0, |c| c.fields.mCategory),
-                velocity: u.complex.mVelocity,
-                collisions: u.complex.mCollisionResolutionCount,
-            };
-            let kind = crate::units::goal_obj::goal_kind_at_in(w, goal as usize);
-            if !motion.wait_expired(kind, random) {
-                return false;
-            }
-            UnitEdit::ClearCollisionCount.apply_in(w, unit);
-            true
-        })
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         rec::MapSource::Published
