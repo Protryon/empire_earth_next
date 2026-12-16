@@ -654,17 +654,7 @@ impl OwnedLiveUnit<'_> {
         &self,
         require_tile: bool,
     ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.owner.inspect(|world| {
-            let record = rec::unit_in(world, self.unit)?;
-            if require_tile && record.rts.mTileNode.is_none() {
-                return None;
-            }
-            let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
-            if rec::player_handle_in(world, record.rts.mPlayer) != local {
-                return None;
-            }
-            (crate::units::cu_records::Query::Selected.get(world, self.unit) != 0).then(|| world.shared.clone())
-        })
+        self.owner.inspect(|world| selected_owner_in(world, self.unit, require_tile))
     }
     fn cloaked_enemy(&self) -> bool {
         crate::units::uu_reads::cloaked_enemy(self.owner, self.unit)
@@ -680,20 +670,7 @@ impl OwnedLiveUnit<'_> {
 
 impl UnitLife for OwnedLiveUnit<'_> {
     fn set_points(&mut self, points: i64) {
-        let unit = self.unit;
-        self.owner.update(|w| {
-            if rec::unit_in(w, unit).is_some_and(|u| i64::from(u.unit.mHitPoints) != points) {
-                crate::units::cu_view::UnitEdit::HitPoints(points as i32).apply_in(w, unit);
-            }
-            let Some((u, class)) = rec::unit_and_class_in(w, unit) else { return };
-            if class.is_some_and(|c| c.fields.mIsInactive) && u.unit.mHitPoints <= 0 {
-                let handle = w.units().handle_of_opt(u.unit.mComplexUnit);
-                if handle != 0 {
-                    crate::app::active_ffi::queue_unit_in(w, handle, true);
-                }
-            }
-        });
-        if let Some(owner) = self.selected_owner(true) {
+        if let Some(owner) = self.owner.update(|world| set_points_in(world, self.unit, points)) {
             crate::units::host_fwd::post_424(&owner);
         }
     }
