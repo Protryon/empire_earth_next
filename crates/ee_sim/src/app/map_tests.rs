@@ -104,26 +104,22 @@ impl MapHost for Mock {
     }
 }
 impl map::SightMap for Mock {
-    fn valid_water_tile(&mut self, x: u32, y: u32) -> bool {
-        self.valid_tile(x, y) && self.water[Self::t(x as i32, y as i32)]
+    fn water_tile(&mut self, [x, y]: [i32; 2]) -> Option<u64> {
+        (self.valid_tile(x as u32, y as u32) && self.water[Self::t(x, y)]).then(|| Self::t(x, y) as u64)
     }
-    fn reference_tile(&mut self, x: u32, y: u32, on: bool) {
-        *self.references.entry((x, y)).or_default() += if on { 1 } else { -1 };
-    }
-    fn sight_enabled(&mut self) -> bool {
-        !self.disabled
-    }
-    fn local_sees(&mut self, _shared: bool) -> bool {
-        self.sees
+    fn local_visibility(&mut self, _shared: bool) -> Option<bool> {
+        (!self.disabled).then_some(self.sees)
     }
     fn tiles_near(&mut self, _x: f32, _y: f32, _radius: f32, out: &mut Vec<[i32; 2]>) {
         out.extend(self.near.iter().copied());
     }
-    fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool) {
+    fn sight_at(&mut self, tile: u64, [x, y]: [i32; 2], add: bool, shared: bool) {
+        assert_eq!(tile, Self::t(x, y) as u64);
         self.log.push(format!("sight {x} {y} {add} {shared}"));
     }
-    fn count_cell(&mut self, x: i32, y: i32, on: bool) {
+    fn show(&mut self, [x, y]: [i32; 2], on: bool) {
         self.log.push(format!("cell {x} {y} {on}"));
+        *self.references.entry((x as u32, y as u32)).or_default() += if on { 1 } else { -1 };
     }
 }
 

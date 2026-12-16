@@ -4,7 +4,8 @@
 
 use crate::app::sight_capture::{map_recording, Scope, Sight};
 use crate::units::dm_body;
-use crate::units::tile_sight::{self, SightWorld};
+use crate::units::rec::{MapSource, MapWrite};
+use crate::units::tile_sight::{self, Change, MapPass, Sweep};
 use crate::world::game_hooks::GameWorld;
 use crate::world::{PlayerView, WorldRead};
 
@@ -13,33 +14,29 @@ pub(crate) struct OwnedGame<'t> {
     pub(crate) token: &'t WorldRead<'t>,
 }
 
-pub(super) trait SightScope<'t> {
-    fn read_token(&self) -> &'t WorldRead<'t>;
-    fn world_owner(&self) -> &dyn GameWorld;
-
+impl OwnedGame<'_> {
     fn notify_minimap(&self, x: i32, y: i32, on: bool) {
         #[cfg(not(test))]
         {
-            let Some(map) = self.read_token().view().and_then(|w| w.map()) else { return };
+            let Some(map) = self.token.view().and_then(|w| w.map()) else { return };
             if let Some(display) = map.as_map().sight_display.as_ref() {
-                crate::app::minimap::live::count_cell(display, self.read_token().view(), x, y, on);
+                crate::app::minimap::live::count_cell(display, self.token.view(), x, y, on);
             }
         }
         #[cfg(test)]
         let _ = (x, y, on);
     }
 
-    fn show_scope_tile(&mut self, x: i32, y: i32, on: bool) {
+    pub(super) fn show_scope_tile(&self, x: i32, y: i32, on: bool) {
+        let source = if self.token.view().is_some() { MapSource::terrain(0) } else { MapSource::Active(0) };
+        self.show(source, x, y, on);
+    }
+
+    fn show(&self, source: MapSource, x: i32, y: i32, on: bool) {
         self.notify_minimap(x, y, on);
-        let published = self.read_token().view().is_some();
-        self.world_owner()
+        self.owner
             .update(|w| {
-                let source = if published {
-                    crate::units::rec::MapSource::terrain(0)
-                } else {
-                    crate::units::rec::MapSource::Active(0)
-                };
-                crate::units::rec::MapWrite::Plain(source).edit_in(w, |m| {
+                MapWrite::Plain(source).edit_in(w, |m| {
                     if on {
                         m.terrain.reference_tile(x as u32, y as u32);
                     } else {
@@ -49,133 +46,40 @@ pub(super) trait SightScope<'t> {
             })
             .expect("sight terrain");
     }
-}
 
-impl<'t> SightScope<'t> for OwnedGame<'t> {
-    fn read_token(&self) -> &'t WorldRead<'t> {
-        self.token
-    }
-    fn world_owner(&self) -> &dyn GameWorld {
-        self.owner
-    }
-}
-
-impl<'t, S: SightScope<'t>> SightWorld for S {
-    fn tile(&mut self, x: i64, y: i64) -> u64 {
-        if let Some(view) = self.read_token().view() {
-            return view.map().and_then(|m| m.tile(x, y)).map_or(0, |t| t.handle());
-        }
-        self.world_owner().inspect(|w| w.map().and_then(|m| m.tile(x, y)).map_or(0, crate::world::Tile::as_handle))
-    }
-    fn map_size(&mut self) -> i64 {
-        if let Some(view) = self.read_token().view() {
-            return view.map().map_or(0, |m| m.size());
-        }
-        self.world_owner().inspect(|w| w.map().map_or(0, crate::world::Map::size))
-    }
-    fn map_players(&mut self) -> u64 {
-        if let Some(view) = self.read_token().view() {
-            return view.map().map_or(0, |m| m.player_count());
-        }
-        self.world_owner().inspect(|w| w.map().map_or(0, crate::world::Map::player_count))
-    }
-    fn word(&mut self, tile: u64, w: usize) -> u32 {
-        if tile == 0 {
-            return 0;
-        }
-        self.world_owner()
-            .inspect(|world| {
-                let map = world.map_for_tile(tile)?;
-                let idx = map.array_index_of_handle(tile)?;
-                map.tile_by_array_index(idx as usize)?.visibility_word(w)
-            })
-            .unwrap_or(0)
-    }
-    fn set_word(&mut self, tile: u64, w: usize, value: u32) {
-        if tile == 0 {
-            return;
-        }
-        self.world_owner().update(|world| {
-            if let Some(map) = world.map_mut() {
-                if let Some(idx) = map.array_index_of_handle(tile) {
-                    if let Some(t) = map.tile_by_array_index_mut(idx as usize) {
-                        t.set_visibility_word(w, value);
-                    }
-                }
-            }
-        });
-    }
-    fn player_id(&mut self, player: u64) -> u32 {
-        self.world_owner().inspect(|w| w.player_by_handle(player).map_or(0, |p| PlayerView::from_player(p).id()))
-    }
-    fn shared_los(&mut self, player: u64) -> bool {
-        self.world_owner()
-            .inspect(|w| w.player_by_handle(player).is_some_and(|p| PlayerView::from_player(p).shared_los()))
-    }
-    fn enemy(&mut self, player: u64, id: u32) -> u64 {
-        self.world_owner()
-            .inspect(|w| w.player_by_handle(player).map_or(0, |p| PlayerView::from_player(p).enemy(id as usize)))
-    }
-    fn allies(&mut self, player: u64) -> usize {
-        self.world_owner()
-            .inspect(|w| w.player_by_handle(player).map_or(0, |p| PlayerView::from_player(p).allies_len()))
-    }
-    fn ally(&mut self, player: u64, i: usize) -> u64 {
-        self.world_owner()
-            .inspect(|w| w.player_by_handle(player).map_or(0, |p| PlayerView::from_player(p).ally_handle(i)))
-    }
-    fn current_player(&mut self) -> u64 {
-        if let Some(view) = self.read_token().view() {
-            return view.current_player().map_or(0, |p| p.handle());
-        }
-        self.world_owner().inspect(|w| {
-            crate::world::WorldView::from_world(w).and_then(|v| v.current_player()).map_or(0, |p| p.handle())
-        })
-    }
-    fn world_player(&mut self, i: usize) -> u64 {
-        if let Some(view) = self.read_token().view() {
-            return view.player(i).map_or(0, |p| p.handle());
-        }
-        self.world_owner()
-            .inspect(|w| u8::try_from(i).ok().and_then(crate::ids::PlayerId::new).map_or(0, |id| w.player_handle(id)))
-    }
-    fn tile_shown(&mut self, tile: u64, x: i64, y: i64, player: u64) {
-        dm_body::tile_shown(
-            &mut dm_body::game::Game::for_owner(self.world_owner()),
-            tile,
-            x as i32 as i64,
-            y as i32 as i64,
-            player,
-        );
-    }
-    fn tile_hidden(&mut self, tile: u64, player: u64) {
-        dm_body::tile_hidden(&mut dm_body::game::Game::for_owner(self.world_owner()), tile, player);
-    }
-    fn first_sighting(&mut self, player: u64) {
-        use crate::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
-        if player == 0 {
-            return;
-        }
-        self.world_owner().update(|world| {
-            let editor = world.shared.editor.in_editor();
-            let state = crate::world::WorldView::from_world(world);
-            let flags = if world.shared.shutting_down() {
-                EE_UNITS_STATS_SHUTDOWN
-            } else if state.as_ref().is_some_and(|v| v.loading_saved_game()) {
-                EE_UNITS_STATS_LOADING
-            } else if editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
-                EE_UNITS_STATS_EDITOR
+    /// Duplicates are intentional: the manager sees every contributing
+    /// player, even when the tile was already visible.
+    fn apply(&self, mut change: Change) -> bool {
+        let mut applied = false;
+        while let Some((tile, player)) = self.owner.update(|w| change.advance(w, self.token.view())) {
+            applied = true;
+            let mut manager = dm_body::game::Game::for_owner(self.owner);
+            if change.on {
+                let [x, y] = change.at;
+                dm_body::tile_shown(&mut manager, tile, i64::from(x), i64::from(y), player);
             } else {
-                0
-            };
-            let time = state.map_or(0, |v| v.game_time() as u32);
-            if let Some(pl) = world.player_by_handle_mut(player) {
-                pl.stats_store.raise(0x18, 1, time, flags);
+                dm_body::tile_hidden(&mut manager, tile, player);
             }
-        });
+            if change.done() {
+                break;
+            }
+        }
+        applied
     }
-    fn show(&mut self, on: bool, x: i64, y: i64) {
-        self.show_scope_tile(x as i32, y as i32, on);
+
+    fn sweep(&self, player: u64, sweep: Sweep) {
+        let visible = self
+            .owner
+            .inspect(|world| tile_sight::shows(world, tile_sight::local_player(world, self.token.view()), player));
+        for at in sweep.tiles() {
+            if self.apply(Change::player(sweep.on, true, player, None, at)) && visible {
+                self.show_scope_tile(at[0], at[1], sweep.on);
+            }
+        }
+    }
+
+    fn map_pass(&self, pass: MapPass) {
+        self.owner.update(|w| pass.run(w, self.token.view()));
     }
 }
 
@@ -190,34 +94,27 @@ pub(super) fn with_player_in(owner: &dyn GameWorld, player: u64, f: impl FnOnce(
     f(&mut OwnedGame { owner, token: &token });
 }
 
-pub(super) fn tile<'t>(g: &mut impl SightScope<'t>, on: bool, tile: u64, player: u64) {
+pub(super) fn tile(g: &mut OwnedGame<'_>, on: bool, tile: u64, player: u64) {
     let sight = if on { Sight::TileAdd } else { Sight::TileRemove };
-    let token = g.read_token();
-    Scope::tile(sight, player, tile, [-1, -1])
-        .run(token, map_recording(token.view()).as_deref(), || tile_sight::tile_sight(g, on, tile, player));
+    let token = g.token;
+    Scope::tile(sight, player, tile, [-1, -1]).run(token, map_recording(token.view()).as_deref(), || {
+        g.apply(Change::count_only(on, tile, player));
+    });
 }
 
-pub(super) fn player_change<'t>(
-    g: &mut impl SightScope<'t>,
-    player: u64,
-    tile: u64,
-    at: [i32; 2],
-    shared: bool,
-    add: bool,
-) {
+pub(super) fn player_change(g: &mut OwnedGame<'_>, player: u64, tile: u64, at: [i32; 2], shared: bool, add: bool) {
     let sight = match (shared, add) {
         (true, true) => Sight::SharedAdd,
         (true, false) => Sight::SharedRemove,
         (false, true) => Sight::OwnAdd,
         (false, false) => Sight::OwnRemove,
     };
-    let token = g.read_token();
+    let token = g.token;
     Scope::tile(sight, player, tile, if add { at } else { [-1, -1] }).run(
         token,
         map_recording(token.view()).as_deref(),
         || {
-            let [x, y] = if add { at } else { [0, 0] };
-            tile_sight::player_sight(g, add, shared, player, tile, x.into(), y.into());
+            g.apply(Change::player(add, shared, player, Some(tile), at));
         },
     );
 }
@@ -227,17 +124,23 @@ pub fn player_sight_in(owner: &dyn GameWorld, player: u64, tile: u64, at: [i32; 
 }
 
 /// A circle change and its capture share one set of arguments.
-pub(super) fn circle<'t>(g: &mut impl SightScope<'t>, sight: Sight, player: u64, [x0, y0, x1, y1, radius]: [f32; 5]) {
-    let token = g.read_token();
+pub(super) fn circle(g: &mut OwnedGame<'_>, sight: Sight, player: u64, [x0, y0, x1, y1, radius]: [f32; 5]) {
+    let token = g.token;
     Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(token, map_recording(token.view()).as_deref(), || {
+        let old = [x0, y0];
+        let new = [x1, y1];
         match sight {
             Sight::CircleAdd | Sight::CircleRemove => {
-                tile_sight::circle(g, sight == Sight::CircleAdd, x0, y0, radius, player)
+                g.sweep(player, Sweep::circle(sight == Sight::CircleAdd, old, radius))
             }
             Sight::RingAdd | Sight::RingRemove => {
-                tile_sight::ring_step(g, sight == Sight::RingAdd, x0, y0, x1, y1, radius, player)
+                g.sweep(player, Sweep::ring(sight == Sight::RingAdd, old, new, radius))
             }
-            Sight::CircleMove => tile_sight::move_circle(g, x0, y0, x1, y1, radius, player),
+            Sight::CircleMove => {
+                for sweep in Sweep::movement(old, new, radius) {
+                    g.sweep(player, sweep);
+                }
+            }
             _ => unreachable!("expected a sight circle operation"),
         }
     });
@@ -245,14 +148,14 @@ pub(super) fn circle<'t>(g: &mut impl SightScope<'t>, sight: Sight, player: u64,
 
 /// Clear the explored flags for every player on the save map.
 pub fn prepare_save_in(owner: &dyn GameWorld, token: &WorldRead) {
-    tile_sight::prepare_save(&mut OwnedGame { owner, token })
+    OwnedGame { owner, token }.map_pass(MapPass::PrepareSave)
 }
 
 pub fn fog_seen_in(owner: &dyn GameWorld, player: u64) {
     with_player_in(owner, player, |g| {
         let rec = map_recording(g.token.view());
         crate::app::sight_capture::whole(g.token, rec.as_deref(), Sight::FogSeen, player, || {
-            tile_sight::fog_or_explore(g, true, player)
+            g.map_pass(MapPass::Fog(player))
         })
     });
 }
@@ -261,7 +164,7 @@ pub fn explore_unseen_in(owner: &dyn GameWorld, player: u64) {
     with_player_in(owner, player, |g| {
         let rec = map_recording(g.token.view());
         crate::app::sight_capture::whole(g.token, rec.as_deref(), Sight::ExploreUnseen, player, || {
-            tile_sight::fog_or_explore(g, false, player)
+            g.map_pass(MapPass::Explore(player))
         })
     });
 }
@@ -275,19 +178,26 @@ struct Nearby<'a, 't> {
 }
 
 impl crate::app::map::SightMap for Nearby<'_, '_> {
-    fn sight_enabled(&mut self) -> bool {
-        crate::units::uu_cases::sight_updates_enabled_in(self.game.owner)
-    }
-
-    fn local_sees(&mut self, shared: bool) -> bool {
-        let local = self.game.current_player();
-        local == self.player
-            || (shared
-                && self.game.owner.inspect(|w| {
-                    w.player_by_handle(local)
-                        .zip(w.player_by_handle(self.player))
-                        .is_some_and(|(a, b)| a.is_allied_with(b) && a.saved.mSharedLOS && b.saved.mSharedLOS)
-                }))
+    fn local_visibility(&mut self, shared: bool) -> Option<bool> {
+        self.game.owner.inspect(|w| {
+            if !w.sight_updates_enabled {
+                return None;
+            }
+            let view = self.game.token.view();
+            let map = match view.and_then(|v| v.map()) {
+                Some(m) => m.handle(),
+                None => w.map().map_or(0, crate::world::Map::as_handle),
+            };
+            self.source = MapSource::Installed(map);
+            let local = tile_sight::local_player(w, view);
+            Some(
+                local == self.player
+                    || (shared
+                        && w.player_by_handle(local)
+                            .zip(w.player_by_handle(self.player))
+                            .is_some_and(|(a, b)| a.is_allied_with(b) && a.saved.mSharedLOS && b.saved.mSharedLOS)),
+            )
+        })
     }
 
     fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<[i32; 2]>) {
@@ -297,35 +207,19 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
         crate::units::uu_tiles::tiles_near_point(x, y, radius, out);
     }
 
-    fn valid_water_tile(&mut self, x: u32, y: u32) -> bool {
-        self.game
-            .owner
-            .inspect(|w| self.source.select(w).map(|m| m.terrain.is_valid_tile(x, y) && m.terrain.is_water_tile(x, y)))
-            .expect("sight terrain")
+    fn water_tile(&mut self, at: [i32; 2]) -> Option<u64> {
+        self.game.owner.inspect(|w| {
+            let terrain = &self.source.select(w).expect("sight terrain").terrain;
+            let [x, y] = at.map(|i| i as u32);
+            (terrain.is_valid_tile(x, y) && terrain.is_water_tile(x, y))
+                .then(|| tile_sight::tile_at(w, self.game.token.view(), at))
+        })
     }
-
-    fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool) {
-        let tile = self.game.tile(x.into(), y.into());
-        player_change(self.game, self.player, tile, [x, y], shared, add);
+    fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool) {
+        player_change(self.game, self.player, tile, at, shared, add);
     }
-
-    fn count_cell(&mut self, x: i32, y: i32, on: bool) {
-        self.game.notify_minimap(x, y, on);
-    }
-
-    fn reference_tile(&mut self, x: u32, y: u32, on: bool) {
-        self.game
-            .owner
-            .update(|w| {
-                crate::units::rec::MapWrite::Plain(self.source).edit_in(w, |m| {
-                    if on {
-                        m.terrain.reference_tile(x, y);
-                    } else {
-                        m.terrain.dereference_tile(x, y);
-                    }
-                })
-            })
-            .expect("sight terrain");
+    fn show(&mut self, [x, y]: [i32; 2], on: bool) {
+        self.game.show(self.source, x, y, on);
     }
 }
 
@@ -333,11 +227,7 @@ pub fn sight_near_in(owner: &dyn GameWorld, player: u64, [x, y]: [f32; 2], radiu
     with_player_in(owner, player, |game| {
         let rec = map_recording(game.token.view());
         Scope::near(player, [x, y], radius, shared, add).run(game.token, rec.as_deref(), || {
-            let map = game.token.view().and_then(|w| w.map()).map_or_else(
-                || game.owner.inspect(|w| w.map().map_or(0, crate::world::Map::as_handle)),
-                |m| m.handle(),
-            );
-            let mut near = Nearby { game, source: crate::units::rec::MapSource::Installed(map), player };
+            let mut near = Nearby { game, source: MapSource::Active(0), player };
             crate::app::map::sight(&mut near, x, y, radius, shared, add);
         })
     });
