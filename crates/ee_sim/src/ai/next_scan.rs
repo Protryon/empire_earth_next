@@ -71,6 +71,7 @@ fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
     let (id, citizen) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (_, prey) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
     world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = Some(goal);
