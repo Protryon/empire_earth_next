@@ -49,6 +49,7 @@ pub const EE_COMBAT_CLASS_MELEE: u32 = 8;
 // the constants the bodies compare with (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, EEUnitClass.cpp)
 const TYPE_FLAMING_ARROW: u32 = 0x2d5;
 const TYPE_SP15_CAPITAL_SHIP: i32 = 0x2da;
+#[cfg(test)]
 const TYPE_ROMAN_LEGIONNAIRE: u32 = 0x2dc;
 const TYPE_PILUM: u32 = 0x2e4;
 const TYPE_ICBM: u32 = 0x2ee;
@@ -56,6 +57,7 @@ const TYPE_METEOR: u32 = 0x325;
 const TYPE_CAPITAL_SHIP_YAMATO: i32 = 0x33c;
 const TYPE_RES_FISH: u32 = 0x13b;
 const CATEGORY_BUILDING: u32 = 2;
+#[cfg(test)]
 const CATEGORY_PROJECTILE: u32 = 9;
 const CATEGORY_BOMB: u32 = 0xb;
 const CATEGORY_BUILDING19: u32 = 0x13;
@@ -390,26 +392,41 @@ fn impact(h: &mut impl ImpactWalk, unit: u64, shot: Projectile) -> u64 {
 
 /// `EEComplexUnit::IsInReach(target)` of `unit`: melee contact, the range test, or a ballistic shot from any weapon
 /// tag point (it leaves the point that hit, or the first); a legionnaire's special attack uses its heal range.
-pub fn in_reach<H: QueryHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
-    let mut range = h.range(unit);
-    let mut special = false;
-    if h.unit_type(unit) == TYPE_ROMAN_LEGIONNAIRE && h.special_attack(unit) {
-        special = true;
-        range = h.heal_range(unit);
-    }
-    if range == 0.0 || h.hit_points(target) <= 0 {
-        return false;
-    }
-    if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE != 0 && !special {
-        let distance = h.hit_distance_squared(target);
-        return h.in_contact_range(target, distance);
-    }
-    let projectile = h.projectile_category(unit);
-    if projectile == u32::MAX || (projectile != CATEGORY_PROJECTILE && projectile != CATEGORY_BOMB) {
-        return h.in_range_to_hit(target);
-    }
-    let extra = h.collision_radius(unit);
-    if !(h.hit_distance_squared(target) <= (extra + range) * (extra + range)) {
+pub fn in_reach(
+    #[cfg(not(test))] h: &mut Stored<'_, impl super::world::WorldHost>,
+    #[cfg(test)] h: &mut impl QueryHost,
+    unit: EeCombatHandle,
+    target: EeCombatHandle,
+) -> bool {
+    use super::leaves::{ReachKind, ReachUse};
+    #[cfg(not(test))]
+    let kind = h.read_records(|w| ReachKind::read(w, unit, target, ReachUse::Check));
+    #[cfg(test)]
+    let kind = ReachKind::recorded(h, unit, target, ReachUse::Check);
+    let limit = match kind {
+        ReachKind::Unavailable => return false,
+        ReachKind::Melee => {
+            #[cfg(not(test))]
+            return super::leaves::in_contact_range(h, unit, target, -1.);
+            #[cfg(test)]
+            {
+                let distance = h.hit_distance_squared(target);
+                return h.in_contact_range(target, distance);
+            }
+        }
+        ReachKind::Direct => {
+            #[cfg(not(test))]
+            return super::leaves::in_range_to_hit(h, unit, target);
+            #[cfg(test)]
+            return h.in_range_to_hit(target);
+        }
+        ReachKind::Ballistic { radius, reach } => radius + reach,
+    };
+    #[cfg(not(test))]
+    let distance = super::leaves::ballistic_distance(h, unit, target);
+    #[cfg(test)]
+    let distance = h.hit_distance_squared(target);
+    if !(distance <= limit * limit) {
         return false;
     }
     let count = h.weapon_tag_count(unit);
@@ -936,11 +953,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
         let out = (self.footprint_tile)(self.ctx, object);
         (out[0], out[1])
     }
-}
-
-/// `IsInReach` of `unit` on `target`.
-pub fn host_in_reach(unit: u64, target: u64, host: &mut EeCombatQueryHost) -> bool {
-    in_reach(&mut Stored::new(host), unit, target)
 }
 
 /// `IsStillReachable` of `unit` (its attack goal is the host's).

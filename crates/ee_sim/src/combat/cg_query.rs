@@ -466,10 +466,7 @@ mod game {
             with(self.world, (0, 0), 0, |h| crate::combat::leaves::host_is_seen_by(unit, player, explored, h))
         }
         fn in_reach(&mut self, unit: u64, target: u64) -> bool {
-            with(self.world, (unit, 0), 0, |h| {
-                let mut q = h.query;
-                crate::combat::reads::host_in_reach(unit, target, &mut q)
-            })
+            with_stored_query_for(self.world, unit, 0, |h| crate::combat::reads::in_reach(h, unit, target))
         }
         fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32) {
             with(self.world, (unit, goal), 0, |h| {
