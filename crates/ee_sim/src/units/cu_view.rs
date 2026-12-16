@@ -29,12 +29,6 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     fn read_orders<R>(&mut self, read: impl FnOnce(Self::Records<'_>) -> R) -> R {
         self.0.inspect(read)
     }
-    fn set_shift_queued(&mut self, unit: u32) {
-        self.0.update(|w| {
-            let actor = w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64;
-            UnitEdit::QueueShiftBuild.apply_in(w, actor);
-        });
-    }
 }
 
 /// Keep the distinction between a missing viewer and an unowned unit.

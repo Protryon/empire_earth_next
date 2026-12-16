@@ -111,7 +111,6 @@ impl OrderRecords for &crate::World {
 pub trait UnitProperties {
     type Records<'a>: OrderRecords;
     fn read_orders<R>(&mut self, read: impl FnOnce(Self::Records<'_>) -> R) -> R;
-    fn set_shift_queued(&mut self, unit: u32);
 }
 
 pub struct Transport {
@@ -229,7 +228,6 @@ pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32, site: u64) ->
 /// `ee_units_host_unit_add_build_target`: the target to the unit's build targets; no smart task after it.
 pub fn unit_add_build_target<H: UhHost + ?Sized>(h: &mut H, unit: u32, target: u32) {
     h.add_build_target(unit, target);
-    h.set_shift_queued(unit);
 }
 
 /// `ee_units_host_unit_order_repair`: the repair ordered, the unit idle.

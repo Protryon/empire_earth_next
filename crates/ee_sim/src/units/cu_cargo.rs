@@ -1301,33 +1301,99 @@ impl crate::units::cu_records::RecordQuery for BuildTarget {
     }
 }
 
-/// `OrderRepair(target)`: the citizen's current build target kept first, its goals dropped, idle, `target` first in
-/// its build queue (referenced once).
-pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    if let Some(current) = h.read_record(unit, BuildTarget) {
-        h.reference_other(unit, current);
-        h.write_record(unit, Change::Link(Link::PrependTarget, current));
+/// Retain a new queue entry before storing the link. A repair moves an
+/// existing entry without taking another holder.
+trait BuildQueue {
+    fn query<Q: crate::units::cu_records::RecordQuery>(&mut self, query: Q) -> Q::Value;
+    fn hold(&mut self, target: u64);
+    fn edit(&mut self, change: Change);
+
+    fn save_current(&mut self) {
+        if let Some(current) = self.query(BuildTarget) {
+            self.hold(current);
+            self.edit(Change::Link(Link::PrependTarget, current));
+        }
     }
+
+    fn prioritize(&mut self, target: u64) {
+        let at = self.query(Query::BuildQueueIndex(target));
+        if at < 0 {
+            self.hold(target);
+        } else {
+            self.edit(Change::Field(Field::RemoveTarget(at as usize)));
+        }
+        self.edit(Change::Link(Link::PrependTarget, target));
+        self.edit(Change::Field(Field::ClearShiftQueued));
+    }
+
+    fn append(&mut self, target: u64) {
+        if self.query(Query::BuildQueueIndex(target)) < 0 {
+            self.hold(target);
+            self.edit(Change::Link(Link::AppendTarget, target));
+        }
+    }
+}
+
+impl BuildQueue for UnitStep<'_> {
+    fn query<Q: crate::units::cu_records::RecordQuery>(&mut self, query: Q) -> Q::Value {
+        query.resolve(self.world, self.handle)
+    }
+    fn hold(&mut self, target: u64) {
+        UnitStep::for_tick(self.world, target).retain();
+    }
+    fn edit(&mut self, change: Change) {
+        self.change(change);
+    }
+}
+
+#[cfg(test)]
+impl<H: CuHost + ?Sized> BuildQueue for (&mut H, u64) {
+    fn query<Q: crate::units::cu_records::RecordQuery>(&mut self, query: Q) -> Q::Value {
+        self.0.read_record(self.1, query)
+    }
+    fn hold(&mut self, target: u64) {
+        self.0.reference_other(self.1, target);
+    }
+    fn edit(&mut self, change: Change) {
+        self.0.write_record(self.1, change);
+    }
+}
+
+impl UnitStep<'_> {
+    pub(super) fn queue_build(&mut self, target: u32) {
+        if self.handle == 0 {
+            return;
+        }
+        let actor = crate::units::rec::complex_handle_in(self.world, self.handle);
+        let site = crate::units::ffi::UnitLookup::Live.resolve_in(self.world, target) as u64;
+        UnitStep::for_tick(self.world, actor).append(site);
+        crate::units::eu_more::record::UnitEdit::QueueShiftBuild.apply_in(self.world, self.handle);
+    }
+}
+
+/// `OrderRepair(target)`: save the current target before interrupting its goal.
+/// The callbacks may change the queue, so resolve the target's index afterwards.
+pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
+    #[cfg(test)]
+    (&mut *h, unit).save_current();
+    #[cfg(not(test))]
+    UnitStep::for_owner(h.world_owner(), unit, |mut step| step.save_current());
     h.drop_finished_goals(unit);
     h.clear_goals(unit);
     h.start_action(unit, ACTION_IDLE);
     h.action_changed(unit);
-    let at = h.read_record(unit, Query::BuildQueueIndex(target));
-    if at < 0 {
-        h.reference_other(unit, target);
-    } else {
-        h.write_record(unit, Change::Field(Field::RemoveTarget(at as usize)));
-    }
-    h.write_record(unit, Change::Link(Link::PrependTarget, target));
-    h.write_record(unit, Change::Field(Field::ClearShiftQueued));
+    #[cfg(test)]
+    (h, unit).prioritize(target);
+    #[cfg(not(test))]
+    UnitStep::for_owner(h.world_owner(), unit, |mut step| step.prioritize(target));
 }
 
-/// `AddBuildTarget(target)`: `target` appended to the build queue unless queued.
+/// `AddBuildTarget(target)`: append unless already queued.
 pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    if h.read_record(unit, Query::BuildQueueIndex(target)) < 0 {
-        h.reference_other(unit, target);
-        h.write_record(unit, Change::Link(Link::AppendTarget, target));
-    }
+    #[cfg(test)]
+    (h, unit).append(target);
+    #[cfg(not(test))]
+    UnitStep::for_owner(h.world_owner(), unit, |mut step| step.append(target));
 }
 
 /// `AddContact(other)`: `other` added to the contacts unless there.

@@ -409,9 +409,6 @@ impl UnitProperties for Mock {
         self.reads += 1;
         read(self)
     }
-    fn set_shift_queued(&mut self, unit: u32) {
-        self.record(Trace::SetShiftQueued, unit as u64, 0, 0, 0);
-    }
 }
 
 impl OrderRecords for &mut Mock {
@@ -473,6 +470,7 @@ impl UnitOrders for Mock {
     }
     fn add_build_target(&mut self, id: u32, target: u32) {
         self.record(Trace::AddBuildTarget, id as u64, target as u64, 0, 0);
+        self.record(Trace::SetShiftQueued, id as u64, 0, 0, 0);
     }
     fn order_repair(&mut self, id: u32, target: u32) {
         self.record(Trace::OrderRepair, id as u64, target as u64, 0, 0);
