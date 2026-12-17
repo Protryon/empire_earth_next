@@ -769,15 +769,21 @@ pub mod game {
         /// preparation finishes. Re-resolve the manager at that transition:
         /// a load can replace it, and each effect can replace a later slot.
         pub fn resume(&mut self, store: &mut crate::scenario::store::ScenarioStore) -> Option<StartupStep> {
-            if let Some(media) = &mut self.media {
-                if let Some(candidate) = media.cursor.resume(store, media.manager, media.loaded.take()) {
-                    return Some(StartupStep::Prepare(candidate));
-                }
-                self.media = None;
+            if let Some(step) = self.next_media(store) {
+                return Some(step);
             }
             let replay =
                 self.replay.get_or_insert_with(|| mc::PendingReplay::new(self.scene.manager().expect("live manager")));
             replay.resume(store).map(|effect| StartupStep::Apply(Box::new(effect)))
+        }
+
+        fn next_media(&mut self, store: &mut crate::scenario::store::ScenarioStore) -> Option<StartupStep> {
+            let media = self.media.as_mut()?;
+            if let Some(candidate) = media.cursor.resume(store, media.manager, media.loaded.take()) {
+                return Some(StartupStep::Prepare(candidate));
+            }
+            self.media = None;
+            None
         }
 
         /// Media resolution can draw a player. Loads and effects may reenter
@@ -786,16 +792,100 @@ pub mod game {
             match step {
                 StartupStep::Prepare(candidate) => {
                     let Some(media) = candidate.resolve(&mut host(&mut self.ctx, self.scene)) else { return };
-                    let player = self.scene.view.expect("startup publication").player(media.mPlayer as u32 as usize);
+                    let player = self.scene.player(media.mPlayer as u32 as usize);
                     crate::units::host_fwd::player_class_media(
                         self.scene.owner(),
-                        player.map_or(0, |p| p.handle()),
+                        player.unwrap_or(0),
                         media.mUnitClass,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                     );
                     self.media.as_mut().expect("active media preparation").loaded = Some(media);
                 }
                 StartupStep::Apply(effect) => execute_effect(self.scene, *effect, false),
+            }
+        }
+    }
+    impl round::OfflineRound {
+        /// Complete the native saved-game startup once, after installing the
+        /// roster and all effect inputs. A checkpoint of a running session
+        /// already includes those effects and must skip this load phase.
+        pub fn start_saved(
+            &mut self,
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            mut inputs: round::OfflineInputs<'_>,
+        ) -> Result<(), round::RoundError> {
+            use crate::scenario::{effect::TimedEffect, round::RoundError, trigger_members::OfflineTrigger};
+            let shared = owner.tick_session().ok_or(RoundError::MissingSession)?;
+            let manager = self.victory.manager;
+            let loading = owner
+                .inspect(|world| {
+                    inputs.population = inputs.population.or(world.population_rules);
+                    world.scenario().manager(manager).map(|m| m.fields.mB234)
+                })
+                .ok_or(RoundError::MissingManager)?;
+            if !loading {
+                return Ok(());
+            }
+            // Even with no renderer, creation media can select a random
+            // player. Preserve the live cursor and release before each draw.
+            let scene = v::ScenarioContext {
+                inputs,
+                offline: Some(OfflineTrigger {
+                    manager,
+                    difficulty: self.difficulty,
+                    time_of_day: self.time_of_day,
+                    cinematic: self.victory.cinematic,
+                }),
+                offline_speed: Some(self.speed),
+                offline_local: self.victory.local,
+                owner: Some(owner),
+                shared: Some(shared),
+                recording: Some(&shared.recording),
+                ..Default::default()
+            };
+            let mut startup = Startup { scene, ctx: Default::default(), media: None, replay: None };
+            let mut release = startup.prepare_media();
+            while let Some(media) = owner.update(|world| release.resume(world.scenario_mut())) {
+                crate::units::host_fwd::player_class_media(
+                    owner,
+                    scene.player(media.mPlayer as u32 as usize).unwrap_or(0),
+                    media.mUnitClass,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                );
+            }
+            while let Some(step) = owner.update(|world| startup.next_media(world.scenario_mut())) {
+                startup.apply(step);
+            }
+
+            let mut replay = mc::PendingReplay::new(manager);
+            let mut pending = None;
+            loop {
+                let call = owner.update(|world| -> Result<_, RoundError> {
+                    world.scenario().manager(manager).ok_or(RoundError::MissingManager)?;
+                    loop {
+                        world.bind_offline_round(Some(self.victory));
+                        let effect =
+                            pending.take().or_else(|| replay.next_id(world.scenario_mut()).map(TimedEffect::pending));
+                        let Some(effect) = effect else { return Ok(Break(())) };
+                        let next = effect
+                            .advance(
+                                world,
+                                &mut self.victory,
+                                &mut self.time_of_day,
+                                inputs,
+                                Some((self.difficulty, &mut self.speed)),
+                            )
+                            .map_err(RoundError::Effect)?;
+                        if next.is_some() || world.has_outputs() {
+                            return Ok(Continue(next));
+                        }
+                    }
+                })?;
+                match call {
+                    Break(()) => return Ok(()),
+                    Continue(None) => {}
+                    Continue(Some(boundary)) => pending = boundary.run(owner, shared, inputs),
+                }
             }
         }
     }
