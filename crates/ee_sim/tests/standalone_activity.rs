@@ -229,3 +229,109 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
     }
     assert_eq!(save(&source), save(&restored));
 }
+
+#[test]
+fn saved_and_network_selections_resume_shared_formation_orders() {
+    use ee_sim::{
+        formations::units::{formation_fields_in, formation_fields_mut_in},
+        ids::TileNodeHandle,
+        message_ids::EEMessageID,
+        netmsg::{
+            batch::FastSelection,
+            bodies::{AcceptedCommand, AcceptedSelection, Record},
+            records::{record_member, EE_NETMSG_RECORD_BYTES},
+        },
+        units::placement::{link_in, HEAD},
+    };
+    const SELECT: u8 = EEMessageID::kMessageSelectTheseUnits as u8;
+    const SAVE: u8 = EEMessageID::kMessageSavedGroupCreate as u8;
+    const RECALL: u8 = EEMessageID::kMessageSavedGroupSelect as u8;
+    const FORM: u8 = 0x78;
+    fn select(store: &WorldStore, kind: u8, id: u32) {
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        if kind != SELECT {
+            fields[record_member(kind, 1).offset as usize] = 3;
+        }
+        AcceptedSelection::decode(1, kind, &mut fields, &id.to_le_bytes(), false).unwrap().apply(store);
+    }
+    fn formation(store: &WorldStore, kind: i32) {
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        Record::new(FORM, &mut fields).set_i32(1, kind);
+        let order = AcceptedCommand::decode(1, FORM, &mut fields).unwrap();
+        store.update(|w| order.apply_in(w));
+    }
+    let source = registered();
+    update_active_units(&source);
+    let sender = source.update(|w| {
+        let mut after = HEAD;
+        for id in [A, B] {
+            let key = w.units().id_by_saved(SavedUnitId::new(id)).unwrap();
+            let row = w.units_mut().get_mut(key).unwrap();
+            row.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+            row.tile_node = Some(Default::default());
+            let handle = row.as_handle();
+            link_in(w, handle, after);
+            after = handle as usize;
+        }
+        w.player_handle(slot())
+    });
+    let pristine = UnitArchive::decode(&save(&source)).unwrap();
+    select(&source, SELECT, A);
+    select(&source, SAVE, 0);
+    select(&source, SELECT, B);
+    select(&source, RECALL, 0);
+    FastSelection::copy_local(&source, sender);
+    formation(&source, 6);
+    source.update(|w| {
+        let active = w.player(slot()).unwrap().objects.mActiveGroup.raw() as u64;
+        let handle = w.groups().get_raw(active).unwrap().formation;
+        let f = formation_fields_mut_in(w, handle);
+        f.mCenter = [5., 7., 11.];
+        f.mMinRadius = 2.5;
+    });
+    let bytes = save(&source);
+    assert!(bytes.starts_with(b"EEU9"));
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut wrong = empty();
+    wrong.unit_classes_mut().get_mut(CLASS).unwrap().fields.mKindFlags = 0x55;
+    assert_eq!(archive.install(&mut wrong), Err("changed selection flags"));
+    assert_eq!(wrong.player(slot()).unwrap().rts.mUnitCount, 0);
+    let mut dest = empty();
+    archive.install(&mut dest).unwrap();
+    let restored = WorldStore::new(dest);
+    for store in [&source, &restored] {
+        store.update(|w| {
+            archive.restore(w).unwrap();
+            let p = &w.player(slot()).unwrap().objects;
+            let hot = p.mGroups[3].raw() as u64;
+            let saved = w.groups().get_raw(hot).unwrap();
+            let member = w.units().get_by_saved(SavedUnitId::new(A)).unwrap();
+            assert_eq!(saved.units, [member.as_handle()]);
+            for key in [p.mActiveGroup, p.mSelectedGroup] {
+                let g = w.groups().get_raw(key.raw() as u64).unwrap();
+                assert_eq!(g.saved_group, hot);
+                assert_eq!(g.units, saved.units);
+                assert_eq!(g.type_counts.get(&91), Some(&1));
+            }
+            let active = w.groups().get_raw(p.mActiveGroup.raw() as u64).unwrap();
+            assert_eq!(active.formation, saved.formation);
+            let f = formation_fields_in(w, active.formation);
+            assert_eq!((f.mType, f.mCenter, f.mMinRadius), (6, [5., 7., 11.], 2.5));
+        });
+        assert_eq!(save(store), bytes);
+        check(store, [vec![A, B], vec![], vec![]], [6, 3]);
+        formation(store, 3);
+        select(store, SELECT, B);
+        select(store, RECALL, 0);
+        store.inspect(|w| {
+            let p = &w.player(slot()).unwrap().objects;
+            let active = w.groups().get_raw(p.mActiveGroup.raw() as u64).unwrap();
+            assert_eq!(formation_fields_in(w, active.formation).mType, 3);
+            assert_eq!(active.units, [w.units().get_by_saved(SavedUnitId::new(A)).unwrap().as_handle()]);
+        });
+    }
+    assert_eq!(save(&source), save(&restored));
+    restored.update(|w| pristine.restore(w)).unwrap();
+    check(&restored, [vec![A, B], vec![], vec![]], [3, 3]);
+    assert_eq!(save(&restored), pristine.encode().unwrap());
+}

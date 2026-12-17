@@ -122,7 +122,7 @@ fn place_into_in(
 
 /// `EEFormation`'s members (the original's from `mOrientation` on; ee/EEFormation.h until units round 21: the groups'
 /// and the herds' formation statements read and write them here).
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[allow(non_snake_case)]
 pub struct EeFormationFields {
     /// `mOrientation` (a `GETransformation`: its `mMatrix`)
@@ -134,6 +134,19 @@ pub struct EeFormationFields {
     pub mB5C: bool,
     /// a circle's lower bound of the radius
     pub mMinRadius: f32,
+}
+
+impl Default for EeFormationFields {
+    fn default() -> Self {
+        Self {
+            mOrientation: GeTransformation::IDENTITY.m,
+            mCenter: [0.0; 3],
+            mHeading: 0.0,
+            mType: 0,
+            mB5C: true,
+            mMinRadius: 0.5,
+        }
+    }
 }
 
 /// A group formation (RTTI EEFormation > UReferenceCounter, vtable 0x43f838; units round 21: Rust's): its members and
@@ -152,6 +165,12 @@ pub(crate) struct FormationStore {
 }
 
 impl FormationStore {
+    /// A portable group may share a formation with other saved slots.
+    /// A reference outside those slots cannot be recreated independently.
+    pub(crate) fn snapshot(&self, id: u64) -> Option<(EeFormationFields, u32)> {
+        self.entries.get(&id).map(|f| (f.fields, f.references))
+    }
+
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -169,14 +188,7 @@ impl Formation {
         if !(0..8).contains(&kind) {
             return None;
         }
-        let fields = EeFormationFields {
-            mOrientation: GeTransformation::IDENTITY.m,
-            mCenter: [0.0; 3],
-            mHeading: 0.0,
-            mType: kind,
-            mB5C: true,
-            mMinRadius: 0.5,
-        };
+        let fields = EeFormationFields { mType: kind, ..Default::default() };
         Some(Self { fields, references: 1 })
     }
 
