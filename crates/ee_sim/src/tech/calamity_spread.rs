@@ -26,7 +26,7 @@ pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
     );
     #[cfg(test)]
     crate::units::uu_tiles::tiles_in_radius(floor(at.x), floor(at.y), radius, true, &mut tiles);
-    let Some(map) = MapSource::Published.select(world) else { return Vec::new() };
+    let Some(map) = MapSource::Order.select(world) else { return Vec::new() };
     tiles.retain(|&[x, y]| map.tile(i64::from(x as u32), i64::from(y as u32)).is_some());
     if step.class.kind != kind::LEPROSY && step.class.cast.blocked_by_immunity {
         let search = world.shared.areas.search_in(

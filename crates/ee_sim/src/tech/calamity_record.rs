@@ -235,9 +235,18 @@ pub struct ResolvedCast {
     pub target: Destination,
 }
 
+/// Target checks and admission must resolve the same player bucket. An
+/// installed map alone can also be a staged load, before header publication.
+pub(crate) fn cast_unit(world: &crate::World, id: u32) -> u64 {
+    if crate::units::rec::standalone_orders(world) {
+        crate::units::uu_cases::scenario_unit_in(world, id)
+    } else {
+        crate::units::uu_cases::world_unit_in(world, id)
+    }
+}
+
 impl CastOrder {
     fn resolve(self, world: &crate::World, class: ClassSnapshot) -> Option<ResolvedCast> {
-        use crate::units::uu_cases::world_unit_in;
         if class.handle == 0 {
             return None;
         }
@@ -248,12 +257,12 @@ impl CastOrder {
                 Destination::Location(Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, z))
             }
             (CastTarget::Unit(id), cc::EE_CALAMITY_TARGET_UNIT) => {
-                let unit = world_unit_in(world, id);
+                let unit = cast_unit(world, id);
                 Destination::Unit(world.units().id_of_handle(unit)?)
             }
             _ => return None,
         };
-        let caster = world.units().id_of_handle(world_unit_in(world, self.caster));
+        let caster = world.units().id_of_handle(cast_unit(world, self.caster));
         // Scenario and projectile casts can omit the caster, except for global casts.
         if caster.is_none() && (self.caster != u32::MAX || matches!(target, Destination::Global)) {
             return None;
