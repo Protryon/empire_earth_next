@@ -21,6 +21,10 @@ use crate::ids::{SavedUnitId, UnitId};
 use crate::records::EeAreaEffectList;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
+#[cfg(not(test))]
+#[path = "unit_pool.rs"]
+pub(crate) mod pool_checkpoint;
+
 /// A portable checkpoint cannot resolve a transient or ambiguous unit identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SavedUnitError {
