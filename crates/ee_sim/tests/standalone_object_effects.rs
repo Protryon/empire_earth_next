@@ -514,7 +514,7 @@ fn install_task_map(world: &mut World) {
     world.install_map(map);
 }
 
-fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: PlayerId) {
+fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: PlayerId, action: u32) {
     use ee_sim::{
         ids::ClassId,
         unit_ids::{EEUnitCategory, EEUnitTypeID},
@@ -524,7 +524,7 @@ fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: Playe
     let rejected = |s: &mut Session| {
         assert_eq!(
             apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
-            Err(EffectError::Unsupported { kind: 1, action: 6 })
+            Err(EffectError::Unsupported { kind: 1, action })
         );
         s.owner.inspect(|world| {
             assert_eq!(world.shared.random.seed(), 37);
@@ -605,6 +605,8 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         unit.rts.mTileY = 4;
         unit.rts.mTile = Some(TilePos::new(3, 4));
         unit.unit.mHitPoints = 1;
+        unit.unit.mUnitClass = Some(class);
+        unit.unit.mStats = ee_sim::ids::StatsHandle::from_u64(stats);
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
@@ -655,6 +657,87 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         ee_sim::units::goals::grow_unit_goal_queues(source, 1);
     });
     (s, effect, second)
+}
+
+#[test]
+fn location_spell_on_object_prepares_group_without_casting() {
+    use ee_sim::tech::calamity_class::ClassSnapshot;
+    let (mut s, effect, _) = prepare_task(5, 26);
+    let mut classes = vec![None; 21];
+    for kind in [None, Some(17)] {
+        classes[20] = kind.map(|kind| ClassSnapshot { handle: 117, kind, ..Default::default() });
+        s.owner.shared().environment.calamities.replace_classes(classes.clone());
+        let result = apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+        if kind.is_some() {
+            result.unwrap();
+        } else {
+            assert_eq!(result, Err(EffectError::Unsupported { kind: 1, action: 5 }));
+            assert_eq!(s.owner.shared().random.seed(), 37);
+        }
+        s.owner.inspect(|world| {
+            let source = world.units().get(s.key).unwrap();
+            assert_eq!(source.complex.mIsDetachedFromAI, kind.is_some());
+            assert!(source.owned_goal_queue(0).unwrap().goal(0).is_none());
+        });
+    }
+}
+
+#[test]
+fn load_object_validates_carrier_before_issuing_both_goals() {
+    use ee_sim::{
+        astar::{cm::EeAStarCmRecord, pm},
+        ids::{ClassId, StatsHandle, TilePos},
+        unit_ids::EEUnitCategory,
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    let (mut s, effect, carrier) = prepare_task(5, 3);
+    s.owner.shared().clock.set_standalone_rate(2, 1.);
+    s.owner.update(|world| {
+        let mover = world.units_mut().get_mut(s.key).unwrap();
+        mover.rts.mTile = Some(TilePos::new(3, 2));
+        mover.rts.mTileX = 3;
+        mover.rts.mTileY = 2;
+        let class = mover.unit.mUnitClass.unwrap();
+        world.unit_classes_mut().get_mut(class).unwrap().fields.mCanEnterLandTransports = true;
+        let id = ClassId::new(4);
+        let mut transport = UnitClass::new();
+        transport.fields.mUnitType = 4;
+        transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
+        transport.fields.mMaxVelocity = 1.;
+        transport.fields.mTransportCapacity = 8;
+        transport.fields.mDomains = 2;
+        transport.fields.mLoadRange = 2.25;
+        world.unit_classes_mut().insert(id, transport);
+        let mut upgrade = UnitClassUpgrade::new(Some(id));
+        upgrade.fields.mMaxVelocity = 1.;
+        upgrade.fields.mMaxHitPoints = 1;
+        let stats = world.register_upgrade(upgrade);
+        let unit = world.units_mut().get_mut(carrier).unwrap();
+        unit.unit.mUnitClass = Some(id);
+        unit.unit.mStats = StatsHandle::from_u64(stats);
+        unit.rts.mIsValid = true;
+        let mut terrain = EeAStarCmRecord::new();
+        terrain.width = 8;
+        terrain.height = 8;
+        terrain.continent_ids = Some(vec![1; 64].into());
+        pm::install_standalone(world, terrain);
+    });
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 1, action: 5 })
+    );
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), 37);
+        assert!(!world.units().get(s.key).unwrap().complex.mIsDetachedFromAI);
+        ee_sim::units::goals::grow_unit_goal_queues(world.units_mut().get_mut(carrier).unwrap(), 1);
+    });
+    apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+    s.owner.inspect(|world| {
+        for id in [s.key, carrier] {
+            let goal = world.units().get(id).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("load order");
+            assert_eq!(world.goals().get_raw(goal).unwrap().kind, ee_sim::units::boarding::GOAL_LOAD_TRANSPORT);
+        }
+    });
 }
 
 #[test]
@@ -716,10 +799,10 @@ fn unload_orders_distinguish_connected_land_from_forced_movement() {
 fn task_orders_validate_before_drawing_then_move_the_installed_group() {
     use ee_sim::world::GoalKind;
     let slot = PlayerId::new(1).unwrap();
-    for (action, task) in [(5, 2), (6, 0), (6, 1), (6, 2), (7, 0)] {
+    for (action, task) in [(5, 0), (5, 1), (5, 2), (5, 3), (6, 0), (6, 1), (6, 2), (7, 0)] {
         let (mut s, effect, _) = prepare_task(action, task);
         if task == 1 {
-            prepare_patrol_points(&mut s, effect, slot);
+            prepare_patrol_points(&mut s, effect, slot, action);
         }
         apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
         s.owner.inspect(|world| {

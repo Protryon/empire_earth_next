@@ -171,7 +171,17 @@ fn check_object(
     match e.mObjectAction {
         0..=4 | 9 | 10 => {}
         11 if !e.mUsesPercent => {}
-        5 if e.mTaskAction == 2 => {}
+        5 if e.mTaskAction <= 3 => {}
+        5 if e.mTaskAction > 6 => {
+            use crate::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION};
+            // A location spell aimed at an object still prepares the group.
+            // object_order then skips the cast. Unit casts require the caster's tech nodes.
+            let key = ClassKey::Index(e.mTaskAction - 6);
+            let class = world.shared.environment.calamities.class(key).ok_or(unsupported)?;
+            if class.handle == 0 || target_kind(class.kind) != EE_CALAMITY_TARGET_LOCATION {
+                return Err(unsupported);
+            }
+        }
         6 if matches!(e.mTaskAction, 0..=2 | 4) => {}
         7 => match e.mStance {
             0..=4 => {}
@@ -238,10 +248,48 @@ fn check_object(
     }
     let stance_order = e.mObjectAction == 7 && matches!(e.mStance, 0 | 1 | 4);
     if stance_order || matches!(e.mObjectAction, 5 | 6 | 11) {
+        let mut land_speed: Option<f32> = None;
         if e.mObjectAction == 5 {
             lists.object(e.mTaskObject as usize).ok_or(EffectError::MissingObject(e.mTaskObject))?;
             if !supported_object(&lists, &geography, e.mTaskObject) {
                 return Err(EffectError::UnsupportedObject(e.mTaskObject));
+            }
+            // Check all possible targets before selecting or shuffling either object.
+            if matches!(e.mTaskAction, 0 | 1 | 3) {
+                let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
+                let targets = records.rebuild_candidates(e.mTaskObject, &mut geography).ok_or(unsupported)?;
+                for id in targets.members {
+                    let saved = records.saved(id);
+                    let Some(target) = saved.effect() else { continue };
+                    if e.mTaskAction == 1 {
+                        let (x, y) = target.tile;
+                        if target.on_tile
+                            && !world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
+                        {
+                            return Err(unsupported);
+                        }
+                        continue;
+                    }
+                    let unit = world.units().get_by_handle(saved.handle).ok_or(unsupported)?;
+                    let class = unit.unit.mUnitClass.and_then(|key| world.class(key)).ok_or(unsupported)?;
+                    if e.mTaskAction == 3 && target.transport && target.complex() {
+                        let carrier = world.units().get_by_handle(target.complex_handle).ok_or(unsupported)?;
+                        if target.category == crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32 {
+                            let speed = class.fields.mMaxVelocity;
+                            if !speed.is_finite() || speed < 0. {
+                                return Err(unsupported);
+                            }
+                            land_speed = Some(land_speed.unwrap_or_default().max(speed));
+                        }
+                        if carrier.owned_goal_queue(0).is_none()
+                            || world.upgrade(crate::ids::StatsHandle::opt_u64(carrier.unit.mStats)).is_none()
+                            || !crate::units::rec::standalone_orders(world)
+                            || crate::astar::world_view::search_terrain(world).is_none()
+                        {
+                            return Err(unsupported);
+                        }
+                    }
+                }
             }
         } else if e.mObjectAction == 6 {
             let destination = lists.area(e.mTaskArea as usize).ok_or(unsupported)?;
@@ -288,7 +336,7 @@ fn check_object(
             let slot = if stance_order { root.rts.mPlayer } else { PlayerId::from_index(unit.player_index as usize) };
             let slot = slot.ok_or(unsupported)?;
             let owner = world.player(slot).ok_or(unsupported)?;
-            if e.mObjectAction == 6
+            if matches!(e.mObjectAction, 5 | 6)
                 && e.mTaskAction == 1
                 && !crate::scenario::create::installed_patrol(world, slot, root)
             {
@@ -299,6 +347,14 @@ fn check_object(
             }
             // Formation layout reads the complex root's class and stats.
             let class = root.unit.mUnitClass.and_then(|id| world.class(id)).ok_or(unsupported)?;
+            // The land rendezvous indexes a line by the carrier's share of
+            // the combined speed. A share of one would index past the end.
+            if let Some(speed) = land_speed {
+                let passenger = class.fields.mMaxVelocity;
+                if class.fields.mCanEnterLandTransports && (!passenger.is_finite() || speed + passenger <= speed) {
+                    return Err(unsupported);
+                }
+            }
             // A loaded transport builds and tests the unload goal before
             // clearing any old orders. Land carriers compare continent IDs.
             // A missing terrain table would make two unknown regions equal.
