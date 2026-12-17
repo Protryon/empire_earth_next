@@ -378,20 +378,105 @@ fn stranded_report_uses_the_controller_installed_after_cancellation() {
     let (id, unit) = w.units_mut().insert(obj, false);
     let mut manager = PathManager::default();
     let mut pending = None;
-    let report = PathReport {
-        unit,
+    let slot = Mutex::new(None);
+    let report = PathMutation::Schedule(PathBatch {
+        slot: &slot,
+        report: Some(unit),
         schedule: PathSchedule {
             manager: &mut manager,
             work: &mut pending,
             scope: None,
             resume: Some(Resume::AfterStranded(vec![76].into_iter())),
         },
-    };
+    });
     w.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(player);
-    report.prepare(&mut w);
+    assert!(report.advance(&mut w).is_none());
     assert_eq!(w.units().holders(id), Some(2));
     assert_eq!(w.player(player).unwrap().computer().unwrap().fields.lists().kill, [56]);
     assert!(pending.is_none());
+}
+
+#[test]
+fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
+    use crate::astar::pm_record::TileKey;
+    use crate::ids::{PlayerId, SavedUnitId};
+    use crate::units::player_kind::EeUnitsPlayerKindTag;
+    let fixture = install_for_test();
+    let owner: &dyn GameWorld = fixture.as_ref();
+    let player = PlayerId::new(1).unwrap();
+    let ids = [17, 23].map(|n| SavedUnitId::from_parts(player, n).raw());
+    let keys = owner.update(|world| {
+        world.install_map(Box::new(crate::world::Map::new(1.)));
+        let mut ai = Box::new(crate::world::Player::new_computer());
+        ai.kind.mKind = EeUnitsPlayerKindTag::Computer;
+        ai.computer_mut().unwrap().fields.mLists = Some(Box::default());
+        let keys = ids.map(|id| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mPlayer = Some(player);
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.mUnitID = id;
+            let (key, handle) = world.units_mut().insert(u, false);
+            let bucket = &mut ai.buckets[id as usize & 127];
+            bucket.first = handle as usize;
+            bucket.count = 1;
+            key
+        });
+        world.set_player(player, ai);
+        assert_eq!(crate::astar::pm_host::stranded_unit(world, ids[0]), 0);
+        world.shared.clock.set_standalone_rate(2, 1.);
+        keys
+    });
+    let mut tick = PathUpdate::begin(owner).unwrap();
+    let manager = &mut tick.running.manager;
+    // A queued machine can release or reassign this unit on cancellation.
+    // The same scheduling logic must pause before notifying its controller.
+    manager.nodes.push(Node { unit: ids[0], ..Default::default() });
+    manager.paths.push_back(0);
+    let mut pending = None;
+    let edit = PathMutation::Schedule(PathBatch {
+        slot: &tick.running.slot,
+        schedule: PathSchedule {
+            manager,
+            work: &mut pending,
+            scope: None,
+            resume: Some(Resume::AfterStranded(vec![ids[0] as i32].into_iter())),
+        },
+        report: None,
+    });
+    owner.update(|world| {
+        assert!(edit.advance(world).is_none());
+        assert_eq!(world.units().holders(keys[0]), Some(1));
+    });
+    assert!(matches!(pending, Some(Work::Stranded { .. })));
+    manager.paths.clear();
+    manager.nodes.clear();
+    manager.updating_regions = true;
+    manager.next_region_time = 0;
+    for id in ids {
+        manager.record.regions.entry(id as i32).or_default().insert(TileKey::new(1, 4), 8);
+    }
+    // A queue with no entries left after its search normally resumes here.
+    // Both notices and the first repair must fit in this one World borrow.
+    tick.work = Some(Work::Tiles(0));
+    let Some(PathPhase::Edit(batch)) = tick.run() else { panic!("pruning due") };
+    let output = owner.update(|world| {
+        let output = batch.advance(world).expect("repair started without another phase");
+        assert_eq!(world.player(player).unwrap().computer().unwrap().fields.lists().kill, [ids[1], ids[0]]);
+        for key in keys {
+            assert_eq!(world.units().holders(key), Some(2));
+        }
+        output
+    });
+    with_manager(owner, |nested, _| {
+        assert!(nested.record.regions.is_empty());
+        assert!(nested.updating_regions);
+        nested.next_region_time = 88;
+    })
+    .expect("published while the writer can reenter");
+    assert!(output.commit().is_none());
+    assert!(tick.run().is_none());
+    assert_eq!(tick.running.manager.next_region_time, 88);
+    assert!(!tick.running.manager.updating_regions);
 }
 
 #[test]
@@ -416,8 +501,8 @@ fn sector_repair_publishes_queues_through_output_and_restores_nested_edits() {
     })
     .unwrap();
     let mut tick = PathUpdate::begin(owner).unwrap();
-    let Some(PathPhase::Repair(repair)) = tick.run() else { panic!("region repair due") };
-    let output = owner.update(|world| repair.advance(world));
+    let Some(PathPhase::Edit(repair)) = tick.run() else { panic!("region repair due") };
+    let output = owner.update(|world| repair.advance(world)).expect("repair output");
     with_manager(owner, |m, _| {
         assert!(m.updating_regions);
         m.next_region_time = 777;
@@ -931,7 +1016,14 @@ fn bounded_searches_use_the_manager_session_recording() {
     let Prepared { host, queues } = prepare_path(owner, None, |_, _, _| ()).unwrap();
     assert!(std::sync::Arc::ptr_eq(&recording, &host.recording));
     assert!(!std::sync::Arc::ptr_eq(&unrelated.shared.recording, &host.recording));
-    let busy = prepare_path(owner, None, |_, _, _| panic!("busy queues have no opening snapshot")).unwrap();
+    let (sample, busy) = prepare_path_with_input(
+        owner,
+        None,
+        |world| world.shared.recording.clone(),
+        |_, _, _| panic!("busy queues have no opening snapshot"),
+    );
+    assert!(Arc::ptr_eq(&sample, &host.recording));
+    let busy = busy.unwrap();
     assert!(busy.queues.is_none());
     assert!(Arc::ptr_eq(&busy.host.recording, &host.recording));
     drop(queues);

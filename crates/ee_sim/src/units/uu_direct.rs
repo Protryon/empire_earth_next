@@ -79,10 +79,19 @@ pub fn path_length_to(owner: &dyn GameWorld, unit: u64, tile: Tile, limit: u32, 
 /// Geometry and occupants for construction decisions. Each utility note
 /// closes before the next one starts, including skipped and empty tiles.
 pub(crate) fn footprint_in(world: &crate::World, unit: u64) -> Vec<Tile> {
-    let mut tiles = Vec::new();
     #[cfg(not(test))]
-    drop(ffi::footprint_note(world, unit, &mut tiles));
+    {
+        let mut tiles = Vec::new();
+        drop(ffi::footprint_note(world, unit, &mut tiles));
+        tiles
+    }
     #[cfg(test)]
+    footprint_unrecorded(world, unit)
+}
+
+/// Read the same footprint without emitting a utility record during scenario validation.
+pub(crate) fn footprint_unrecorded(world: &crate::World, unit: u64) -> Vec<Tile> {
+    let mut tiles = Vec::new();
     super::uu::footprint_from(
         &mut super::uu_cases::View(world),
         super::uu::UuView(super::uu::unit_record(world, unit)),

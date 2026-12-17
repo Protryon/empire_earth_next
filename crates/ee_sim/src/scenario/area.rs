@@ -21,6 +21,7 @@ pub(super) trait AreaMap {
 pub(super) struct Geography<'a, 'view> {
     world: &'a crate::World,
     view: Option<crate::world::WorldView<'view>>,
+    pub(super) capture: crate::astar::area_ops::GeometryCapture,
     pub(super) continents: Option<&'a crate::astar::cm::EeAStarCmRecord>,
 }
 
@@ -38,7 +39,7 @@ pub(super) fn area_id(world: &crate::World, index: u32) -> Option<crate::ids::Sc
 
 impl<'a, 'view> Geography<'a, 'view> {
     pub(super) fn new(world: &'a crate::World, view: Option<crate::world::WorldView<'view>>) -> Self {
-        Self { world, view, continents: None }
+        Self { world, view, continents: None, capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
 
     fn manager(&self) -> Option<&crate::astar::cm::EeAStarCmRecord> {
@@ -131,16 +132,17 @@ impl AreaMap for Geography<'_, '_> {
     }
     fn contains(&self, player: i32, town: i32, (x, y): (i32, i32)) -> bool {
         self.town(player, town).is_some_and(|area| {
-            crate::astar::area_ops::hull_contains(
+            crate::astar::area_ops::hull_contains_with_capture(
                 &self.world.shared.recording,
                 area,
                 crate::astar::hull::EeHullPoint { x, y },
+                self.capture,
             )
         })
     }
     fn continent(&mut self, x: i32, y: i32) -> i32 {
         let manager = self.manager().expect("live continent manager");
-        i32::from(manager.continent_id_at_in(self.world, ee_base::sparse::TilePoint { x, y }))
+        i32::from(manager.continent_id_with_capture(self.world, ee_base::sparse::TilePoint { x, y }, self.capture))
     }
     fn continent_center(&self, id: i32) -> Point {
         let center = self.manager().expect("live continent manager").continent_center_in(self.world, id as u16);

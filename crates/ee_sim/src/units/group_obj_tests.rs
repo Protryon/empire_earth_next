@@ -332,9 +332,14 @@ impl GroupHost for World {
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
     }
-    fn publish_finished(&mut self, group: G) {
-        let player = self.update_world(|world| finish_in(world, group));
-        self.player_groups_push(player, GroupList::Finished, raw_of(group));
+    fn end_order(&mut self, group: u64, end: OrderEnd) {
+        let goal = self.inspect(|world, _| end.goal(world, group));
+        if goal != 0 {
+            self.delete_goal(goal);
+        }
+        if let Some(player) = self.update_world(|world| end.publish(world, group)) {
+            self.player_groups_push(player, GroupList::Finished, group);
+        }
     }
     fn prepare_path(&self, g: G, work: PathWork, batch: Option<&mut ClusterBatch>) -> Option<PathDelivery> {
         self.update_world(|world| {
@@ -1883,7 +1888,7 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     let mut repair = begin_repair(PLAYER, (0, 0x100));
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Groups));
     set_saved_group_in(&w, active as u64, 2);
-    assert_eq!(repair.repair_groups(&mut w, None), 7);
+    assert_eq!(repair.repair_groups(&mut w), 7);
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Done));
     assert_eq!(
         w.inspect(|world, _| saved_group_of(world, active as u64)),
@@ -1920,7 +1925,7 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
     w.body_answers.insert("events_repair", [9].into());
     set_saved_group_in(&w, active as u64, 2);
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Groups));
-    assert_eq!(repair.repair_groups(&mut w, Some(0)), 9);
+    assert_eq!(repair.repair_groups(&mut w), 9);
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Done));
     assert_eq!(
         w.inspect(|world, _| saved_group_of(world, active as u64)),

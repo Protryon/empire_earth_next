@@ -859,10 +859,7 @@ fn reserved_by(group: &crate::world::Group, p: [f32; 3], sphere: impl Fn(u32) ->
 
 /// `IsCellTaken`: a reserved destination at the point or in its unit region cell.
 pub(super) fn is_cell_taken(world: &crate::World, group: &crate::world::Group, p: [f32; 3]) -> bool {
-    let size = crate::world::WorldView::from_world(world)
-        .and_then(|w| w.map())
-        .and_then(|m| m.unit_regions_ref())
-        .map_or(0, |r| r.size());
+    let size = super::rec::order_map(world).and_then(|m| m.unit_regions_ref()).map_or(0, |r| r.size());
     cell_taken_by(group, p, size)
 }
 
@@ -874,7 +871,7 @@ fn cell_taken_by(group: &crate::world::Group, p: [f32; 3], size: i32) -> bool {
         }
         let (x, y) = (d[0] as i32, d[1] as i32);
         let (px, py) = (p[0] as i32, p[1] as i32);
-        if (x.wrapping_div(size), y.wrapping_div(size)) == (px.wrapping_div(size), py.wrapping_div(size)) {
+        if size > 0 && (x.wrapping_div(size), y.wrapping_div(size)) == (px.wrapping_div(size), py.wrapping_div(size)) {
             result = true;
         }
     }

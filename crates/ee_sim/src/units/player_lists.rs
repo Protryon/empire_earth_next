@@ -783,15 +783,15 @@ pub fn transfer_allies(world: &mut crate::World, players: &[u64], old: u64, new:
 pub struct StormTowns(Vec<u64>);
 
 impl StormTowns {
-    pub fn read(world: &crate::World, player: u64) -> Self {
-        with_player_lists_in(world, player, |lists| Self(lists[PlayerList::Towns].clone()))
-            .expect("live player for mLists")
+    pub fn read(world: &crate::World, player: u64) -> Option<Self> {
+        with_player_lists_in(world, player, |lists| {
+            let towns = &lists[PlayerList::Towns];
+            (!towns.is_empty()).then(|| Self(towns.clone()))
+        })
+        .expect("live player for mLists")
     }
 
     pub fn draw(self, random: &ee_base::random::RandomStream) -> u64 {
-        if self.0.is_empty() {
-            return 0;
-        }
         let slot = random.generate_int(0, self.0.len() as i32 - 1) as u32 as usize;
         self.0.get(slot).copied().unwrap_or(0)
     }

@@ -44,8 +44,7 @@ pub(super) struct Forests<'w> {
 
 impl<'w> Forests<'w> {
     pub(super) fn new(world: &'w crate::World) -> Self {
-        let handles = crate::astar::world_view::RegisteredManager::in_world(world)
-            .record()
+        let handles = crate::astar::world_view::search_terrain(world)
             .map_or(&[][..], |r| &r.tables().tables[EeAStarCmTable::Forests as usize][..]);
         Self { world, handles }
     }
@@ -136,7 +135,7 @@ pub(super) fn order_move(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
 
 /// EE-SIM's AREAS line: the continent manager's areas (serial/kind), its serial counter and its lists' sizes.
 pub(super) fn areas_line(w: &crate::World) -> Vec<u8> {
-    let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() else {
+    let Some(r) = crate::astar::world_view::search_terrain(w) else {
         return b"\n".to_vec();
     };
     let n = |t: EeAStarCmTable| r.tables().tables[t as usize].len();

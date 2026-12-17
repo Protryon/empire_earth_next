@@ -251,7 +251,7 @@ impl Target<'_> {
         } else {
             // The editor's published terrain may differ from the active grid.
             // Project onto the former and only read occupants from the latter.
-            let terrain = super::rec::MapSource::Published.select(world).expect("terrain map");
+            let terrain = super::rec::MapSource::Order.select(world).expect("terrain map");
             let (handle, x, y) =
                 crate::terrain::ground::closest_tile_in(terrain, [tx as f32 + 0.5, ty as f32 + 0.5, 0.0]);
             let tile = map.and_then(|m| m.tile_by_array_index(m.array_index_of_handle(handle)? as usize));
@@ -550,7 +550,7 @@ pub(crate) mod game {
         }
 
         fn mesh_height(&mut self, [x, y]: [f32; 2]) -> f32 {
-            crate::units::rec::MapSource::Published.read(self.0, |_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
+            crate::units::rec::MapSource::Order.read(self.0, |_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
         }
         fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2]) -> u64 {
             let class =

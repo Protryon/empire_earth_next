@@ -145,6 +145,7 @@ pub trait GoalHost {
         0
     }
 
+    #[cfg(test)]
     fn location(&mut self, unit: u64) -> [u32; 3] {
         rec::with_unit_in(self.session(), unit, |u| {
             let at = &u.physical_model.location;
@@ -196,10 +197,8 @@ pub trait GoalHost {
     fn set_hit_points(&mut self, unit: u64, hp: i32) {
         crate::units::build::BuildHost::set_hit_points(&mut self.unit_host(), unit, hp);
     }
+    #[cfg(test)]
     fn tell_group(&mut self, unit: u64, point: [u32; 3]) {
-        #[cfg(not(test))]
-        crate::units::group_host::notify_group(self.session(), unit, point.map(f32::from_bits));
-        #[cfg(test)]
         panic!("unexpected notification for unit {unit} at {point:?}");
     }
     /// Collect the class and health facts printed on the same debug line.
@@ -483,9 +482,32 @@ pub fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> [u32;
     let target = ground_of_for(h.session(), goal).target;
     let y = ee_base::math::um::floor(f32::from_bits(target[1]));
     let x = ee_base::math::um::floor(f32::from_bits(target[0]));
-    let out = if h.can_reach(unit, [x as i32, y as i32]) { h.location(unit) } else { target };
-    h.tell_group(unit, out);
-    out
+    let reachable = h.can_reach(unit, [x as i32, y as i32]);
+    #[cfg(not(test))]
+    {
+        // The reachability query can reenter. Resolve the attacker only
+        // after it returns, then reserve the point in that same generation.
+        crate::units::step::UnitStep::for_owner(h.session(), unit, |step| {
+            let out = if reachable {
+                rec::unit_in(step.world, unit)
+                    .map(|u| {
+                        let at = &u.physical_model.location;
+                        [at.x(), at.y(), at.z()].map(f32::to_bits)
+                    })
+                    .unwrap_or_default()
+            } else {
+                target
+            };
+            step.reserve_destination(out.map(f32::from_bits));
+            out
+        })
+    }
+    #[cfg(test)]
+    {
+        let out = if reachable { h.location(unit) } else { target };
+        h.tell_group(unit, out);
+        out
+    }
 }
 
 /// `Save`'s own part after the base goal's: the target point (`GE3DPoint::Save`: x, y, z as floats, the first error).

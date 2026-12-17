@@ -74,12 +74,9 @@ pub enum Output {
     GroupMarker(GroupMarker),
     ImprovementRejected(Vec<u8>),
     ShowEpochName,
-    TechMedia {
-        kind: crate::tech::node_media::Media,
-        id: i32,
-        load: bool,
-    },
+    TechMedia(crate::tech::node_media::Media),
     ScenarioSound(std::num::NonZeroUsize),
+    #[cfg(test)]
     UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
     SoundMedia {
@@ -115,6 +112,7 @@ impl Output {
 pub(crate) struct MediaRequest(Output);
 
 impl MediaRequest {
+    #[cfg(test)]
     pub(crate) fn upgrade(request: crate::units::upgrade_media::UpgradeRequest) -> Self {
         Self(Output::UpgradeMedia(request))
     }
@@ -137,30 +135,14 @@ impl MediaRequest {
 
     #[track_caller]
     pub(crate) fn submit(self, owner: &dyn super::game_hooks::GameWorld) {
-        // A standalone store retains ordinary output records, but has no
-        // consumer to complete an upgrade transaction before the next call.
-        #[cfg(not(test))]
-        let request = if let Output::UpgradeMedia(request) = self.0 {
-            use super::game_hooks::Access;
-            match owner.access(std::panic::Location::caller()) {
-                Access::Standalone(store) => return store.apply_upgrade(request),
-                Access::StandaloneVm(store) => {
-                    return store.upgrade().expect("closed Lua session").apply_upgrade(request)
-                }
-                Access::Connected { .. } => {}
-                #[cfg(feature = "test-world")]
-                Access::Fixture => {}
-            }
-            Self::upgrade(request)
-        } else {
-            self
-        };
-        #[cfg(test)]
-        let request = self;
-        owner.update(|world| request.queue(world));
+        owner.update(|world| self.queue(world));
     }
 
     pub(crate) fn queue(self, world: &mut crate::World) {
+        #[cfg(not(test))]
+        if let Output::Effect { request, reserved } = self.0 {
+            world.launch_offline(request, reserved);
+        }
         world.outputs.push(self.0);
     }
 }
@@ -217,8 +199,8 @@ impl crate::World {
         self.outputs.push(Output::ObserveCalamity(cast));
     }
 
-    pub(crate) fn tech_media(&mut self, kind: crate::tech::node_media::Media, id: i32, load: bool) {
-        self.outputs.push(Output::TechMedia { kind, id, load });
+    pub(crate) fn tech_media(&mut self, request: crate::tech::node_media::Media) {
+        self.outputs.push(Output::TechMedia(request));
     }
 
     pub(crate) fn scenario_sound(&mut self, sound: std::num::NonZeroUsize) {
@@ -288,6 +270,8 @@ impl crate::World {
             let new = self.units().get(pair.new).expect("held replacement unit").rts.mUnitID;
             self.scenario_mut().replace_unit(manager, old, new);
         }
+        #[cfg(not(test))]
+        self.swap_projectiles(pair);
         self.outputs.push(Output::SwapEffects(pair));
     }
 

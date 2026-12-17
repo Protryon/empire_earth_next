@@ -12,12 +12,12 @@ use ee_sim::{
     records::{EeRtsWorldFields, EeWorldFields},
     units::{
         player_body::game::PlayerRetirement,
-        player_objects::{ComputerPlayerHandle, GroupHandle, SelectedGroupHandle},
+        player_econ::PopulationRules,
+        player_objects::ComputerPlayerHandle,
         tick_driver::{ai::AiTick, CivilizationInputs, TickCompletion, TickDriver},
     },
     world::{
         game_hooks::{GameSession, WorldStore},
-        group::{Group, GroupKind},
         outputs::Output,
         view::{PublishedWorld, WorldRecords},
         Player,
@@ -51,6 +51,10 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 memory.turns = (memory.turns or 0) + 1
                 memory.observed = view.time
                 memory.end_epoch = view.last_epoch
+                local tuning = ai.tuning()
+                memory.limit = tuning.population_limit
+                memory.dm = tuning.deathmatch
+                memory.tuning_epoch = tuning.epoch_end
                 ai.reflex({danger = view.stock.food > 20, memory_ms = view.population_cap * 1000})
                 ai.mark(view.player, memory.turns, 2, view.stock.food, 5000)
                 if memory.turns == 1 then ai.trade("wood", "buy", 5) end
@@ -66,8 +70,42 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                     ai.tribute(3, {food=11})
                     ai.diplomacy(3, "enemy")
                 end
+                if seats[2] and seats[2].id == 4 then
+                    local report = ai.wonders()
+                    memory.victory = report.victory
+                    memory.goal = report.to_win
+                    memory.holder = report.players[1].player
+                    memory.count = report.players[1].count
+                    memory.built = report.list[1].built
+                    memory.wx = report.list[1].x or -1
+                end
+                if seats[2] and seats[2].id == 5 then
+                    local n, hp, attack = ai.enemy_force(5, 0, 0, 5)
+                    local file = ai.player_file(5)
+                    memory.force = n or -1
+                    memory.hp = hp or -1
+                    memory.attack = attack or -1
+                    memory.strength = file and file.strength.land or -1
+                    memory.gap = ai.player_file(3) == nil and ai.enemy_force(3, 0, 0, 5) == nil
+                end
                 local ids = ai.units({})
                 memory.units = #ids
+                if #ids == 1 then
+                    local class = ai.class(1)
+                    if class and class.tech == 120 then
+                        local epoch = ai.epoch(0)
+                        local tech = ai.techs({id=class.tech})[1]
+                        local upgrade = ai.improve_cost(1, "hit_points")
+                        local numeric = ai.improve_cost(1, 9)
+                        if ai.improve_cost(1, 16) == nil and numeric and upgrade
+                            and numeric.level == upgrade.level and numeric.wood == upgrade.wood
+                            and epoch.required_sol == 4 and tech.available and tech.affordable
+                            and tech.cost.wood == class.cost.wood and upgrade.wood == tech.data_cost.wood
+                            and upgrade.level == 1 and upgrade.max == 3 then
+                            ai.improve(ids[1], 9)
+                        end
+                    end
+                end
                 if #ids == 2 then
                     if info.time == 500 then
                         memory.handled = ai.take({ids[1], ids[1], 1234})
@@ -80,6 +118,43 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 10 then
+                    local x, y = ai.find_site(33, 3, 3, {max=0})
+                    memory.site = x == 3 and y == 3
+                    local _, build = ai.build(ids, 33, 3, 3)
+                    memory.build = build
+                    local _, invalid = ai.wall(ids, 32, 2, 3, 10, 3)
+                    memory.invalid = invalid
+                    local _, gate = ai.gate(34, 2, 3)
+                    memory.gate = gate
+                    local blocked = ai.wall_stretches(2, 3, 5, 3)
+                    memory.blocked = blocked
+                    memory.no_path = #ai.wall_path(ids[1], 2, 3, 5, 3) == 0
+                        and ai.wall_route(2, 2, 3, 5, 3) == nil
+                    local result, reason, n = ai.wall(ids, 32, 2, 3, 5, 3)
+                    memory.wall = result == "ok" and reason == "none" and n == 1
+                end
+                if memory.width == 8 then
+                    memory.threat = ai.danger(0, 0)
+                    memory.lost = ai.danger(0, 0, "lost")
+                    memory.influence = ai.danger(0, 0, "influence")
+                end
+                if memory.width == 9 then
+                    memory.near = ai.enemy_near(2, 2)
+                    local _, reason = ai.attack({0x01000001}, 0x02000007)
+                    memory.attack_reason = reason
+                end
+                if memory.width == 1 then
+                    local resources = ai.resources({has_room=true})
+                    local patch = ai.unit(7)
+                    local columns = ai.get({7,8}, {"amount"})
+                    memory.blocked = ai.site_blocked(7)
+                    memory.unsafe = ai.build_unsafe(0,0)
+                    memory.patches = #resources
+                    memory.stock = patch and patch.amount or 0
+                    memory.column = columns.amount[1] or 0
+                    memory.power = ai.strength({7,8})
+                end
                 if memory.seq then
                     local answer, seq = ai.llm(memory.seq)
                     if seq <= memory.seq then
@@ -101,11 +176,6 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
     let mut seat = Box::new(Player::new_computer());
     let player = seat.as_handle();
     seat.computer_mut().unwrap().fields.mActive = true;
-    let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
-    seat.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    seat.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    seat.objects.mGroups = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
-    seat.group_lists = Some(Default::default());
     seat.lists = Some(Box::default());
     seat.rts.mPlayerID = 1;
     let publication = header.map(|header| {
@@ -126,6 +196,7 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
         publication
     });
     world.set_player(PlayerId::new(1).unwrap(), seat);
+    world.initialize_player_groups(PlayerId::new(1).unwrap());
     let cp = CpHandle::from(player);
     let units = units_save::UnitsSave {
         // An unseen unit survives the first post-restore scan, then expires.
@@ -151,6 +222,10 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
 }
 
 fn turn(store: &WorldStore, start: u32) -> (TickCompletion<'_>, AiTick<'_>) {
+    turn_with_log(store, start, false)
+}
+
+fn turn_with_log(store: &WorldStore, start: u32, log_open: bool) -> (TickCompletion<'_>, AiTick<'_>) {
     store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
     let (tick, capture) = TickDriver::begin(store, start)
         .unwrap()
@@ -165,7 +240,7 @@ fn turn(store: &WorldStore, start: u32) -> (TickCompletion<'_>, AiTick<'_>) {
         .after_area()
         .update_units(None);
     capture.unwrap();
-    let (end, ai) = tick.after_effects().after_calamities().after_log(false, &0);
+    let (end, ai) = tick.after_effects().after_calamities().after_log(log_open, &0);
     (end, ai.unwrap())
 }
 
@@ -300,21 +375,34 @@ fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<Ll
 
 #[test]
 fn installed_lua_delivers_help_and_tribute_in_order_across_an_empty_slot() {
-    check_diplomacy(true, true);
-    check_diplomacy(false, true);
+    check_diplomacy(true, true, None);
+    check_diplomacy(false, true, None);
 }
 
 #[test]
 fn installed_diplomacy_leaves_the_stance_unchanged_without_ally_lists() {
-    check_diplomacy(false, false);
+    check_diplomacy(false, false, None);
 }
 
-fn check_diplomacy(published: bool, ready: bool) {
+const POPULATION: PopulationRules =
+    PopulationRules { player_limit: 30, deathmatch: true, lobby_difficulty: 0, wonders_to_win: 1 };
+
+#[test]
+fn diplomacy_with_a_population_wonder_requires_match_rules_or_a_live_header() {
+    check_diplomacy(true, true, Some(false));
+    check_diplomacy(false, true, Some(true));
+    check_diplomacy(false, true, Some(false));
+}
+
+fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>) {
     let mut header = Box::<Header>::default();
     let (store, player, _) = session(published.then_some(header.as_mut()));
     let sender = PlayerId::new(1).unwrap();
     let receiver = PlayerId::new(3).unwrap();
     let target = store.update(|world| {
+        if wonder_with_rules == Some(true) {
+            world.population_rules = Some(POPULATION);
+        }
         let origin = world.player_mut(sender).unwrap();
         origin.saved.mResourceCaps[2] = 20;
         origin.saved.mEnemies[3] = 0;
@@ -323,6 +411,9 @@ fn check_diplomacy(published: bool, ready: bool) {
         p.rts.mPlayerID = 3;
         p.rts.mSaveVisMap = true;
         p.lists = Some(Box::default());
+        if wonder_with_rules.is_some() {
+            p.fields.mWonderState.powers.push(4);
+        }
         p.saved.mEnemies[1] = 1;
         p.saved.mResourceCaps[2] = 0;
         let handle = p.as_handle();
@@ -356,7 +447,7 @@ fn check_diplomacy(published: bool, ready: bool) {
     let enemy = store.inspect(|world| world.player(sender).unwrap().saved.mEnemies[3]);
     retire(&store, player);
     retire(&store, target);
-    assert_eq!(enemy, u32::from(ready));
+    assert_eq!(enemy, u32::from(ready && (published || wonder_with_rules != Some(false))));
     assert_eq!(stock, [9, 11]);
     assert_eq!(events.iter().map(|e| (e.kind, e.unit_type, e.count)).collect::<Vec<_>>(), [(6, 1, 20), (5, 1, 11)]);
 }
@@ -476,8 +567,19 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     };
     let mut header = Box::<Header>::default();
     header.options.mEpochEnd = 1;
+    header.options.mResources = 4;
+    header.rts.mPlayerPopulationLimit = 30;
     let (live, player, _) = session(Some(&mut header));
     let (restored, other, _) = session(None);
+    restored.update(|world| {
+        world.population_rules = Some(POPULATION);
+        world.standalone_options = Some(header.options);
+    });
+    // A published match must not read staged options.
+    live.update(|world| {
+        world.population_rules = Some(PopulationRules { player_limit: 1, deathmatch: false, ..POPULATION });
+        world.standalone_options = Some(EeAppOptionsFields::default());
+    });
     let slot = PlayerId::new(1).unwrap();
     for store in [&live, &restored] {
         store.update(|world| {
@@ -493,7 +595,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
                 world.tech_mut().prepare_epoch(tree, i);
             }
             world.tech_mut().finish_database(tree, 3);
-            world.tech_mut().tree_mut(tree).unwrap().mEndEpoch = 1;
+            world.tech_mut().tree_mut(tree).unwrap().mEndEpoch = 2;
             let mut unit = Box::new(Unit::new(false));
             unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_UNIT;
             unit.rts.mPlayer = Some(slot);
@@ -506,12 +608,13 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             p.saved.mResourceCaps[3] = 0;
             p.saved.mResourceTrade[1] = 0;
             p.rts.mSlot = 7;
+            p.fields.mPopulationLimitBonus = 1;
             let handle = p.as_handle();
             let cp = p.computer_mut().unwrap();
             cp.fields.mIsStarted = true;
             cp.fields.mLists = Some(Box::default());
-            cp.fields.mPopulationCap = 31;
-            cp.fields.mNextPopulationTime = 60_000;
+            cp.fields.mPopulationCap = 0;
+            cp.fields.mNextPopulationTime = 0;
             cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(handle)));
         });
     }
@@ -525,7 +628,19 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
         for store in [&live, &restored] {
             store.update(|world| world.player_mut(slot).unwrap().saved.mResourceCaps[2] = food);
         }
-        assert_eq!(play(&live, tick, &mut ReplyReplay::default()), play(&restored, tick, &mut ReplyReplay::default()));
+        // The traced seat pauses twice during its initial view. It must
+        // advance its income ring and dispatch each Lua order exactly once.
+        let (end, ai) = turn_with_log(&restored, 0, true);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&restored, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(0);
+        let requests: Vec<_> = restored
+            .update(World::take_outputs)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|o| if let Output::Llm(r) = o { Some(r) } else { None })
+            .collect();
+        assert_eq!(play(&live, tick, &mut ReplyReplay::default()), requests);
         for store in [&live, &restored] {
             store.inspect(|world| {
                 let player = world.player(slot).unwrap();
@@ -552,13 +667,508 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
         let expected = [(1, 1, 11, 5500), (1, 2, 33, 6500)];
         assert_eq!(marks, &expected[..if tick == 3 { 2 } else { 1 }]);
         let state = next_save::decode(&saved.strategy, 0).unwrap();
+        assert_eq!(state.income_steps, if tick == 3 { 2 } else { 1 });
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else {
             panic!("missing strategy memory")
         };
         assert!(values.contains(&(OwnedKey::Str(b"end_epoch".to_vec()), Value::Int(1))));
+        assert!(values.contains(&(OwnedKey::Str(b"limit".to_vec()), Value::Int(31))));
+        assert!(values.contains(&(OwnedKey::Str(b"dm".to_vec()), Value::Bool(true))));
+        assert!(values.contains(&(OwnedKey::Str(b"tuning_epoch".to_vec()), Value::Int(1))));
         assert!(values.contains(&(OwnedKey::Str(b"observed".to_vec()), Value::Int(if tick == 3 { 1500 } else { 500 }))));
     }
+    retire(&live, player);
+    retire(&restored, other);
+}
+
+#[test]
+fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero() {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        units::{kinds::EE_OBJECT_UNIT, player_objects::UnitPtrHandle},
+        world::{Map, Unit, UnitClass},
+    };
+    let (store, player, _) = session(None);
+    store.update(|world| {
+        let me = world.player_mut(PlayerId::new(1).unwrap()).unwrap().computer_mut().unwrap();
+        me.fields.mLists = Some(Box::default());
+        me.fields.lists_mut().zones.push(Default::default());
+        let gaia = PlayerId::new(0).unwrap();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (tile, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(0, 0, Some(tile));
+        world.install_map(map);
+        let class = ClassId::new(3);
+        let mut row = UnitClass::new();
+        row.fields.mUnitType = 3;
+        world.unit_classes_mut().insert(class, row);
+        let mut resource = Box::new(Unit::new(false));
+        resource.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+        resource.rts.mUnitID = 7;
+        resource.rts.mPlayer = Some(gaia);
+        resource.rts.mIsValid = true;
+        resource.rts.mTile = Some(TilePos::new(0, 0));
+        resource.rts.mTileX = 0;
+        resource.rts.mTileY = 0;
+        resource.unit.mUnitClass = Some(class);
+        resource.unit.mHitPoints = 1;
+        resource.unit.mResourceType = 3;
+        resource.unit.mResourceAmount = 275;
+        let (_, handle) = world.units_mut().insert(resource, false);
+        let mut neutral = Box::new(Player::new());
+        neutral.lists = Some(Box::default());
+        neutral.buckets[7].first = handle as usize;
+        neutral.buckets[7].count = 1;
+        neutral.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+        neutral.objects.mLastUnit = neutral.objects.mFirstUnit;
+        world.set_player(gaia, neutral);
+        world.initialize_player_groups(gaia);
+    });
+    for tick in 1..=2 {
+        store.update(|w| w.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSeesAll = tick == 2);
+        play(&store, tick, &mut ReplyReplay::default());
+        let saved = script_save(&store, player);
+        let state = next_save::decode(&saved.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        let stock = if tick == 1 { 0 } else { 275 };
+        let blocked = if tick == 1 { "unexplored" } else { "danger" };
+        for (name, reason) in [("blocked", blocked), ("unsafe", "danger")] {
+            assert!(values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Str(reason.as_bytes().to_vec()))));
+        }
+        for (name, value) in [("patches", i64::from(tick == 2)), ("stock", stock), ("column", stock), ("power", 0)] {
+            assert!(
+                values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Int(value))),
+                "{name} tick {tick}"
+            );
+        }
+    }
+    retire(&store, player);
+}
+
+#[test]
+fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
+    use ee_sim::{
+        ai::units_bind::checkpoint,
+        ids::ClassId,
+        world::{Map, UnitClass, UnitClassUpgrade},
+    };
+    fn match_with_attack(attack: f32) -> (Arc<WorldStore>, u64) {
+        let (store, player, _) = session(None);
+        store.update(|world| {
+            let mut map = Box::new(Map::new(1.));
+            map.rts.mSize = 8;
+            map.reset_grid(64);
+            world.install_map(map);
+            let class = ClassId::new(0);
+            world.unit_classes_mut().insert(class, UnitClass::new());
+            let mut upgrade = UnitClassUpgrade::new(Some(class));
+            upgrade.fields.mAttack = attack;
+            let mut opponent = Box::new(Player::new());
+            opponent.lists = Some(Box::default());
+            opponent.rts.mPlayerID = 2;
+            opponent.objects.upgrades = vec![world.register_upgrade(upgrade)];
+            world.set_player(PlayerId::new(2).unwrap(), opponent);
+            world.initialize_player_groups(PlayerId::new(2).unwrap());
+            let initial = units_save::UnitsSave {
+                memory: vec![units_save::EeAiUnitsRemembered {
+                    id: 42,
+                    player: 2,
+                    hit_points: 10,
+                    ..Default::default()
+                }],
+                trades: vec![[0, 0, 130, 10]],
+                memory_ms: 2000,
+                ..Default::default()
+            };
+            assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&initial)));
+        });
+        (store, player)
+    }
+
+    fn assert_layers(store: &WorldStore, player: u64, threat: i64) {
+        let saved = script_save(store, player);
+        let state = next_save::decode(&saved.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        for (name, value) in [("threat", threat), ("influence", -10 * threat), ("lost", 12)] {
+            assert!(
+                values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Int(value))),
+                "{name} expected {value}: {values:?}"
+            );
+        }
+    }
+
+    let slot = PlayerId::new(1).unwrap();
+    let (original, player) = match_with_attack(8.);
+    let (parallel, other) = match_with_attack(16.);
+    play(&original, 1, &mut ReplyReplay::default());
+    play(&parallel, 1, &mut ReplyReplay::default());
+    assert_layers(&original, player, 6);
+    assert_layers(&parallel, other, 12);
+    let bytes = original.inspect(|w| checkpoint::save(w, slot)).unwrap();
+    let saved = script_save(&original, player);
+    let replies = original.inspect(ReplyCheckpoint::save).unwrap();
+    let (resumed, restored) = match_with_attack(8.);
+    let cp = CpHandle::from(restored);
+    assert!(next_game::next_load(resumed.as_ref(), cp, &saved.strategy));
+    resumed.shared().clock.update(|clock| *clock = original.shared().clock.saved());
+    resumed.shared().random.set_seed(original.shared().random.seed());
+    resumed.update(|world| {
+        let before = checkpoint::save(world, slot).unwrap();
+        for end in [0, 5, 13, bytes.len() - 1] {
+            assert!(!checkpoint::restore(world, slot, &bytes[..end]));
+            assert_eq!(checkpoint::save(world, slot).unwrap(), before);
+        }
+        assert!(checkpoint::restore(world, slot, &bytes));
+        replies.restore(world, config(true)).unwrap();
+        assert_eq!(checkpoint::save(world, slot).unwrap(), bytes);
+    });
+    // Tick 2 reuses the previous sample. Tick 3 ages the remembered enemy.
+    for (tick, threat) in [(2, 6), (3, 2), (4, 2), (5, 0)] {
+        play(&resumed, tick, &mut ReplyReplay::default());
+        play(&parallel, tick, &mut ReplyReplay::default());
+        play(&original, tick, &mut ReplyReplay::default());
+        assert_layers(&parallel, other, 2 * threat);
+        assert_layers(&resumed, restored, threat);
+        assert_eq!(script_save(&resumed, restored), script_save(&original, player));
+        assert_eq!(resumed.inspect(|w| checkpoint::save(w, slot)), original.inspect(|w| checkpoint::save(w, slot)));
+    }
+    retire(&original, player);
+    retire(&parallel, other);
+    retire(&resumed, restored);
+}
+
+#[test]
+fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
+        units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        world::{Map, Unit, UnitClass, UnitClassUpgrade},
+    };
+    for sees_all in [false, true] {
+        let (store, player, _) = session(None);
+        let me = PlayerId::new(1).unwrap();
+        let key = store.update(|world| {
+            let other = PlayerId::new(2).unwrap();
+            let mut enemy = Box::new(Player::new());
+            enemy.rts.mPlayerID = 2;
+            enemy.lists = Some(Box::default());
+            world.set_player(other, enemy);
+            world.initialize_player_groups(other);
+            let class = ClassId::new(3);
+            let mut row = UnitClass::new();
+            row.fields.mUnitType = 3;
+            row.fields.mCategory = 5;
+            row.fields.mInfluence = 7;
+            world.unit_classes_mut().insert(class, row);
+            let mut stats = UnitClassUpgrade::new(Some(class));
+            stats.fields.mAttack = 2.;
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mUnitID = 0x0200_0007;
+            unit.rts.mPlayer = Some(other);
+            unit.rts.mIsValid = true;
+            unit.rts.mTile = Some(TilePos::new(2, 2));
+            unit.rts.mTileX = 2;
+            unit.rts.mTileY = 2;
+            unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+            unit.unit.mUnitClass = Some(class);
+            let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+            unit.unit.mStats = stats;
+            unit.unit.mHitPoints = 25;
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            let bucket = &mut world.player_mut(other).unwrap().buckets[7];
+            bucket.first = handle as usize;
+            bucket.count = 1;
+            let mut attacker = Box::new(Unit::new(true));
+            attacker.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            attacker.rts.mUnitID = 0x0100_0001;
+            attacker.rts.mPlayer = Some(me);
+            attacker.rts.mIsValid = true;
+            attacker.rts.mTileX = 2;
+            attacker.rts.mTileY = 2;
+            attacker.unit.mUnitClass = Some(class);
+            attacker.unit.mStats = stats;
+            attacker.unit.mHitPoints = 20;
+            let (soldier, own) = world.units_mut().insert(attacker, false);
+            world.units_mut().get_mut(soldier).unwrap().unit.mComplexUnit = Some(soldier);
+            let bucket = &mut world.player_mut(me).unwrap().buckets[1];
+            bucket.first = own as usize;
+            bucket.count = 1;
+            let mut map = Box::new(Map::new(1.));
+            map.rts.mSize = 9;
+            map.reserve_tiles(1);
+            map.reset_grid(81);
+            let (tile, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(2, 2, Some(tile));
+            map.init_unit_regions(3, 3);
+            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            world.install_map(map);
+            key
+        });
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), sees_all, ..Default::default() }];
+        for (ms, war, timer, near) in [(1000, 1, 60000, sees_all), (2000, 1, 60001, false), (3000, 0, 0, false)] {
+            store.update(|world| {
+                world.player_mut(me).unwrap().saved.mEnemies[2] = war;
+                world.player_mut(me).unwrap().rts.mSeesAll = ms == 2000;
+                world.units_mut().get_mut(key).unwrap().complex.mTargetSearchTimer = timer;
+            });
+            let (end, ai) = turn(&store, ms);
+            ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+            end.finish(ms + 1);
+            let saved = script_save(&store, player);
+            let state = next_save::decode(&saved.strategy, 0).unwrap();
+            let mut at = 13;
+            let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else {
+                panic!("missing memory")
+            };
+            // The through-fog influence permission never authorizes an attack.
+            // Visible but unregistered targets and allies also refuse the order.
+            let reason = if ms == 1000 { "not_seen" } else { "bad_argument" };
+            assert!(
+                values.contains(&(OwnedKey::Str(b"attack_reason".to_vec()), Value::Str(reason.as_bytes().to_vec()))),
+                "{values:?}"
+            );
+            assert!(
+                values.contains(&(OwnedKey::Str(b"near".to_vec()), Value::Bool(near))),
+                "sees_all {sees_all} ms {ms}: {values:?}"
+            );
+        }
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
+    check_wall_order(false);
+}
+
+#[test]
+fn installed_citizen_places_and_pays_for_one_wall_foundation() {
+    check_wall_order(true);
+}
+
+fn check_wall_order(funded: bool) {
+    use ee_sim::{
+        ids::ClassId,
+        units::{
+            kinds::EE_OBJECT_COMPLEX_UNIT,
+            player::{refs_of, with_ref},
+        },
+        world::{Map, Unit, UnitClass, UnitClassUpgrade},
+    };
+    let (store, player, _) = session(None);
+    let me = PlayerId::new(1).unwrap();
+    let worker = store.update(|world| {
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 10;
+        map.terrain.create_flat_mesh(5, 5);
+        map.reserve_tiles(100);
+        map.reset_grid(100);
+        for y in 0..10 {
+            for x in 0..10 {
+                let (tile, _) = map.take_next_tile(2.).unwrap();
+                map.set_grid_slot(x, y, Some(tile));
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+            }
+        }
+        world.install_map(map);
+        let citizen = ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        let tree = world.tech_mut().new_tree();
+        let epoch = world.tech_mut().prepare_epoch(tree, 0);
+        // The generic building lacks its technology. Only the funded wall
+        // can occupy the terrain and has enough wood for exactly one tile.
+        for (tech, class) in [(citizen, 17), (1130, 32), (1132, 34)] {
+            let node = world.tech_mut().prepare_node(epoch);
+            let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
+            fields.mID = tech;
+            fields.mUnitClass = class;
+            if funded && class == 32 {
+                fields.mMakesUnit = true;
+                fields.mCosts[3] = 7;
+                world.tech_mut().node_data_mut(node).unwrap().classes.classes.push(32);
+                world.tech_mut().fields_mut(node).mIsAvailable = true;
+            }
+            world.tech_mut().index_database_node(epoch, 0, node);
+        }
+        world.tech_mut().finish_database(tree, 1);
+        let mut stats = UnitClassUpgrade::new(Some(ClassId::new(32)));
+        stats.fields.mMaxHitPoints = 100;
+        stats.fields.mScale = 1.;
+        stats.fields.mCostScale = 1.;
+        let upgrade = world.register_upgrade(stats);
+        let owner = world.player_mut(me).unwrap();
+        owner.objects.upgrades.resize(35, 0);
+        owner.objects.upgrades[32] = upgrade;
+        owner.rts.mNextUniqueID = 2;
+        owner.saved.mResourceCaps[3] = 7;
+        owner.objects.mTechnologies = Some(tree);
+        owner.computer_mut().unwrap().fields.mLists = Some(Box::default());
+        owner.rts.mSeesAll = true;
+        owner.rts.mSlot = 8;
+        let category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        for (class, kind, tech) in [(17, category, citizen), (32, 2, 1130), (33, 2, 1131), (34, 0x19, 1132)] {
+            let mut row = UnitClass::new();
+            row.fields.mCategory = kind;
+            row.fields.mUnitType = class;
+            row.fields.mTechnology = tech;
+            row.fields.mIsWall = class == 32;
+            row.fields.mTileSize = 1;
+            row.fields.mBuildsOnElevation = true;
+            row.fields.mTerrainTypes[0] = class == 33 || (funded && class == 32);
+            if class == 32 {
+                row.fields.mIsComplex = 1;
+                row.fields.mIsLandBuildingClass = true;
+                row.fields.mHitPoints = 100;
+            }
+            world.unit_classes_mut().insert(ClassId::new(class as u16), row);
+        }
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(me);
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = 0x0100_0001;
+        unit.rts.mIsValid = true;
+        unit.rts.mTileX = 2;
+        unit.rts.mTileY = 2;
+        unit.unit.mHitPoints = 50;
+        unit.unit.mUnitClass = Some(ClassId::new(17));
+        unit.complex.mIsCommandable = true;
+        let (key, worker) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        worker
+    });
+    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), worker, true));
+    play(&store, 1, &mut ReplyReplay::default());
+    let saved = script_save(&store, player);
+    let state = next_save::decode(&saved.strategy, 0).unwrap();
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    for (key, expected) in [
+        ("site", Value::Bool(true)),
+        ("blocked", Value::Bool(false)),
+        ("no_path", Value::Bool(true)),
+        ("wall", Value::Bool(true)),
+        ("build", Value::Str(b"cannot_afford".to_vec())),
+        ("gate", Value::Str(b"cannot_place".to_vec())),
+        ("invalid", Value::Str(b"bad_argument".to_vec())),
+    ] {
+        assert!(values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), expected)), "{key}: {values:?}");
+    }
+    store.inspect(|world| {
+        let p = world.player(me).unwrap();
+        assert_eq!(p.rts.mSlot, 8);
+        assert!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units.is_empty());
+        // The active phase promotes the pending group before the tick returns.
+        let groups = p.group_lists.as_ref().unwrap();
+        assert!(groups.pending.is_empty());
+        assert_eq!(groups.running.len(), 1);
+        let wall = world.groups().get_raw(groups.running[0]).unwrap();
+        assert_eq!(wall.units, [worker]);
+        assert_eq!(wall.player, player);
+        let mut pieces = world.units().iter().filter(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32)));
+        if funded {
+            let (key, piece) = pieces.next().expect("first wall foundation");
+            assert_eq!(piece.rts.mPlayer, Some(me));
+            assert_eq!([piece.rts.mTileX, piece.rts.mTileY], [2, 3]);
+            assert_eq!(piece.unit.mComplexUnit, Some(key));
+            assert_eq!(piece.unit.mHitPoints, 1);
+            assert!(piece.complex.mIsPaidFor);
+            assert!(!piece.complex.mIsBuilt);
+            assert_eq!(p.saved.mResourceCaps[3], 0);
+        } else {
+            assert_eq!(p.saved.mResourceCaps[3], 7);
+        }
+        assert!(pieces.next().is_none());
+    });
+    retire(&store, player);
+}
+
+#[test]
+fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
+    use ee_data::tables::{upgrade_default, EeDataGameVariantFields, SimulationData};
+    use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
+    use ee_sim::{
+        ids::ClassId,
+        units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+        world::{unit_class_fields::UpgradeDataHandle, Unit, UnitClass, UnitClassUpgrade},
+    };
+    let mut header = Box::<Header>::default();
+    let (live, player, _) = session(Some(&mut header));
+    let (restored, other, _) = session(None);
+    let slot = PlayerId::new(1).unwrap();
+    for store in [&live, &restored] {
+        store.update(|world| {
+            let mut data = SimulationData::default();
+            data.variants.push(EeDataGameVariantFields { mFirstEpochCostFactor: 1., ..Default::default() });
+            let limit = kWorldUnitImprovementPointsMax as usize;
+            data.world_entries.resize(limit + 1, Default::default());
+            data.world_entries[limit].mLongValue = 10;
+            let mut row = upgrade_default();
+            row.mMaxLevel = 3;
+            row.mFactors[9].mOffset = 0.1;
+            data.upgrades.push(Some((1, row)));
+            world.install_data(data.into());
+
+            let tech = world.tech_mut();
+            let tree = tech.new_tree();
+            let epoch = tech.prepare_epoch(tree, 0);
+            tech.fields_mut(epoch).mRequiredSOL = 4;
+            tech.node_data_mut(epoch).unwrap().fields.mID = 0;
+            let node = tech.prepare_node(epoch);
+            let fields = &mut tech.node_data_mut(node).unwrap().fields;
+            fields.mID = 120;
+            fields.mCosts[3] = 7;
+            tech.node_data_mut(node).unwrap().classes.classes.push(1);
+            tech.fields_mut(node).mIsAvailable = true;
+            tech.index_database_node(epoch, 0, node);
+            tech.finish_database(tree, 1);
+
+            let class = ClassId::new(1);
+            let mut kind = UnitClass::new();
+            kind.fields.mUnitType = 1;
+            kind.fields.mCategory = 5;
+            kind.fields.mTechnology = 120;
+            kind.fields.mHitPoints = 50;
+            kind.links.mImprovements = UpgradeDataHandle::from_raw(1);
+            world.unit_classes_mut().insert(class, kind);
+            let mut stats = UnitClassUpgrade::new(Some(class));
+            stats.fields.mCostScale = 1.;
+            let upgrade = world.register_upgrade(stats);
+
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mPlayer = Some(slot);
+            unit.rts.mUnitID = 0x0100_0001;
+            unit.rts.mIsValid = true;
+            unit.unit.mHitPoints = 50;
+            unit.unit.mUnitClass = Some(class);
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            let p = world.player_mut(slot).unwrap();
+            p.rts.mSlot = 8;
+            p.buckets[1].first = handle as usize;
+            p.buckets[1].count = 1;
+            p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            p.objects.mLastUnit = p.objects.mFirstUnit;
+            p.objects.mTechnologies = Some(tree);
+            p.objects.upgrades = vec![0, upgrade];
+            p.saved.mResourceCaps[3] = 40;
+        });
+        play(store, 1, &mut ReplyReplay::default());
+        store.inspect(|world| {
+            let buyer = world.player(slot).unwrap();
+            assert_eq!(buyer.rts.mSlot, 8);
+            assert_eq!(buyer.saved.mResourceCaps[3], 33);
+            assert_eq!(buyer.fields.mQueued.map[&1].1, [9]);
+        });
+    }
+    assert_eq!(script_save(&restored, other), script_save(&live, player));
     retire(&live, player);
     retire(&restored, other);
 }
@@ -636,21 +1246,29 @@ mod opponent;
 
 #[test]
 fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
-    use ee_sim::units::{player_kind::EeUnitsPlayerKindTag, tick_driver::offline};
+    use ee_sim::units::tick_driver::offline::{self, ComputerSeat, Roster, Seat};
     use opponent::Opponent;
 
-    fn roster() -> Arc<WorldStore> {
+    fn roster(saved: Option<&[u8]>) -> Arc<WorldStore> {
         let mut world = World::new();
-        for index in [1u8, 2] {
-            let slot = PlayerId::new(index).unwrap();
-            let mut p = Box::new(if index == 2 { Player::new_computer() } else { Player::new() });
-            p.rts.mPlayerID = u32::from(index);
-            p.rts.mSlot = index;
-            p.kind.mKind = if index == 2 { EeUnitsPlayerKindTag::Computer } else { EeUnitsPlayerKindTag::Human };
-            p.lists = Some(Box::default());
-            world.set_player(slot, p);
-            world.initialize_player_groups(slot);
-        }
+        let roster = if let Some(bytes) = saved {
+            Roster::decode(bytes).unwrap()
+        } else {
+            let human = Seat::human(PlayerId::new(1).unwrap());
+            let mut ai = Seat::computer(
+                PlayerId::new(2).unwrap(),
+                ComputerSeat {
+                    active: true,
+                    started: true,
+                    population_cap: 31,
+                    next_population_time: i32::MAX,
+                    ..Default::default()
+                },
+            );
+            ai.saved.mResourceCaps[5] = 1_000_000;
+            Roster { seats: vec![human, ai], teams: vec![] }
+        };
+        roster.install(&mut world).unwrap();
         world.shared.clock.set_standalone_rate(1, 1.);
         world.shared.clock.publish();
         Arc::new(WorldStore::new(world))
@@ -671,19 +1289,267 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
         words
     }
 
-    let live = roster();
+    let live = roster(None);
     let mut original = Opponent::install(&live, None).unwrap();
     for tick in 1..=24 {
         step(&live, &mut original, tick);
     }
     let bytes = original.save().unwrap();
-    assert!(Opponent::install(&roster(), Some(&bytes[..bytes.len() - 1])).is_err());
-    let resumed = roster();
+    let seats = live.inspect(Roster::capture).unwrap().encode().unwrap();
+    assert!(Opponent::install(&roster(Some(&seats)), Some(&bytes[..bytes.len() - 1])).is_err());
+    let resumed = roster(Some(&seats));
     resumed.shared().clock.update(|clock| *clock = live.shared().clock.saved());
     resumed.shared().random.set_seed(live.shared().random.seed());
-    resumed.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mResourceCaps[3] = 17);
     let mut restored = Opponent::install(&resumed, Some(&bytes)).unwrap();
     for tick in 25..=275 {
         assert_eq!(step(&live, &mut original, tick), step(&resumed, &mut restored, tick), "opponent on tick {tick}");
+    }
+}
+
+#[test]
+fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        scenario::round::OfflineRound,
+        units::{
+            game_over::OfflineVictory,
+            kinds::EE_OBJECT_COMPLEX_UNIT,
+            player_lists::PlayerList,
+            player_objects::UnitPtrHandle,
+            tick_driver::offline::{advance, Inputs as TickInputs, Scripts},
+        },
+        world::{Map, Unit, UnitClass},
+    };
+    for published in [true, false] {
+        let mut header = Box::<Header>::default();
+        header.fields.mVictoryEnabled = true;
+        header.fields.mNumberOfWondersToWin = 5;
+        let (store, player, _) = session(published.then_some(header.as_mut()));
+        let manager = store.update(|world| {
+            world.standalone_options =
+                Some(EeAppOptionsFields { mVictory: true, mWondersForVictory: 4, ..Default::default() });
+            let mut map = Box::new(Map::new(1.));
+            map.rts.mSize = 2;
+            map.reserve_tiles(1);
+            map.reset_grid(4);
+            let (tile, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(1, 0, Some(tile));
+            world.install_map(map);
+            let slot = PlayerId::new(4).unwrap();
+            world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.mEnemies[4] = 1;
+            let tech = world.tech_mut();
+            let tree = tech.new_tree();
+            let epoch = tech.prepare_epoch(tree, 0);
+            let node = tech.prepare_node(epoch);
+            let fields = &mut tech.node_data_mut(node).unwrap().fields;
+            fields.mID = 120;
+            fields.mKind = 4;
+            tech.index_database_node(epoch, 0, node);
+            tech.finish_database(tree, 1);
+            let class = ClassId::new(2);
+            let mut kind = UnitClass::new();
+            kind.fields.mUnitType = 2;
+            kind.fields.mCategory = 2;
+            kind.fields.mTechnology = 120;
+            world.unit_classes_mut().insert(class, kind);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mPlayer = Some(slot);
+            unit.rts.mUnitID = 0x0400_0001;
+            unit.rts.mIsValid = true;
+            unit.rts.mTile = Some(TilePos::new(1, 0));
+            unit.rts.mTileX = 1;
+            unit.rts.mTileY = 0;
+            unit.unit.mHitPoints = 10;
+            unit.unit.mUnitClass = Some(class);
+            unit.complex.mIsBuilt = true;
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            let mut owner = Box::new(Player::new());
+            owner.rts.mPlayerID = 4;
+            // An offline round ends the match when no active human remains.
+            owner.kind.mKind = ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
+            owner.lists = Some(Box::default());
+            owner.lists.as_deref_mut().unwrap()[PlayerList::Wonders].push(handle);
+            owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            owner.objects.mLastUnit = owner.objects.mFirstUnit;
+            owner.objects.mTechnologies = Some(tree);
+            if published {
+                header.rts.mNumPlayers = 5;
+                header.rts.mPlayers[4] = std::ptr::from_mut(owner.as_mut()).cast();
+            }
+            world.set_player(slot, owner);
+            world.initialize_player_groups(slot);
+            world.scenario_mut().new_manager()
+        });
+        let victory =
+            OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: None, wonders: 3 };
+        let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        let scripts =
+            Scripts { catalog: &catalog, civilizations: &Default::default(), replies: &mut ReplyReplay::default() };
+        store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        let input = TickInputs { scripts: Some(scripts), round: Some(&mut round), ..Default::default() };
+        assert_eq!(advance(&store, input).unwrap().unwrap().result, Some(0));
+        for explored in [false, true] {
+            if explored {
+                store.update(|world| {
+                    let tile = world.map_mut().unwrap().tile_mut(1, 0).unwrap();
+                    tile.resize_visibility(1);
+                    tile.set_visibility_word(0, 1 << 16);
+                });
+                play(&store, 2, &mut ReplyReplay::default());
+            }
+            let saved = script_save(&store, player);
+            let state = next_save::decode(&saved.strategy, 0).unwrap();
+            let mut at = 13;
+            let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else {
+                panic!("missing memory")
+            };
+            let goal = if published {
+                5
+            } else if explored {
+                4
+            } else {
+                3
+            };
+            for (name, value) in [
+                ("goal", Value::Int(goal)),
+                ("victory", Value::Bool(published || explored)),
+                ("holder", Value::Int(4)),
+                ("count", Value::Int(1)),
+                ("built", Value::Bool(true)),
+                ("wx", Value::Int(if explored { 1 } else { -1 })),
+            ] {
+                assert!(
+                    values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), value)),
+                    "{name} published={published} explored={explored} values={values:?}"
+                );
+            }
+        }
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_roster() {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle},
+        units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+        world::{Unit, UnitClass, UnitClassUpgrade},
+    };
+    for sees_all in [false, true] {
+        let (store, player, _) = session(None);
+        let (end, ai) = turn(&store, 0);
+        store.update(|world| {
+            let slot = PlayerId::new(5).unwrap();
+            world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.mEnemies[5] = 1;
+            let class = ClassId::new(1);
+            let mut kind = UnitClass::new();
+            kind.fields.mUnitType = 1;
+            kind.fields.mCategory = 5;
+            kind.fields.mAttack = 4;
+            kind.fields.mInfluence = 11;
+            world.unit_classes_mut().insert(class, kind);
+            let mut stats = UnitClassUpgrade::new(Some(class));
+            stats.fields.mAttack = 7.;
+            let mut unit = Box::new(Unit::new(true));
+            unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mPlayer = Some(slot);
+            unit.rts.mUnitID = 0x0500_0001;
+            unit.rts.mIsValid = true;
+            unit.rts.mTileX = 3;
+            unit.rts.mTileY = 4;
+            unit.unit.mHitPoints = 42;
+            unit.unit.mUnitClass = Some(class);
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            let mut enemy = Box::new(Player::new());
+            enemy.rts.mPlayerID = 5;
+            enemy.lists = Some(Box::default());
+            enemy.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            enemy.objects.mLastUnit = enemy.objects.mFirstUnit;
+            world.set_player(slot, enemy);
+            world.initialize_player_groups(slot);
+        });
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), sees_all, ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(0);
+        let saved = script_save(&store, player);
+        let state = next_save::decode(&saved.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        assert!(values.contains(&(OwnedKey::Str(b"gap".to_vec()), Value::Bool(true))));
+        for (name, value) in [("force", 1), ("hp", 42), ("attack", 7), ("strength", 11)] {
+            let expected = Value::Int(if sees_all { value } else { -1 });
+            assert!(
+                values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), expected)),
+                "{name} sees_all={sees_all} values={values:?}"
+            );
+        }
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
+    use ee_sim::units::{
+        player_body::game::{LoadedPlayerRepair, RepairProgress},
+        player_lists::PlayerList,
+    };
+
+    for points in [0, 1] {
+        let mut world = World::new();
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 1;
+        player.civilization.mAvailablePoints = points;
+        player.civilization.mNoPointsAdded = false;
+        player.saved.mPopulationCount = 8;
+        player.fields.mNumHeroes = 3;
+        player.lists = Some(Box::default());
+        let lists = player.lists.as_deref_mut().unwrap();
+        lists[PlayerList::LoadedIds].push(9);
+        lists[PlayerList::SiteIds].push(10);
+        let handle = player.as_handle();
+        let slot = PlayerId::new(1).unwrap();
+        world.set_player(slot, player);
+        world.initialize_player_groups(slot);
+        let player = world.player(slot).unwrap();
+        let active = player.objects.mActiveGroup.raw() as u64;
+        let saved = player.objects.mGroups[2].raw() as u64;
+        world.groups_mut().get_raw_mut(active).unwrap().saved_group = 2;
+        let store = WorldStore::new(world);
+        let mut roster = store.inspect(|w| ee_sim::units::player_body::RosterRepair::new(w, (0, 260), &[handle]));
+        let mut load = LoadedPlayerRepair::new(&store, handle, &mut roster);
+        let mut blinks = 0;
+        loop {
+            let step = store.update(|world| load.advance(world));
+            match step.resume() {
+                RepairProgress::Blink => {
+                    blinks += 1;
+                    store.inspect(|world| {
+                        let p = world.player_by_handle(handle).unwrap();
+                        let lists = p.lists.as_deref().unwrap();
+                        assert!(lists[PlayerList::LoadedIds].is_empty());
+                        assert_eq!(lists[PlayerList::SiteIds], [10]);
+                        assert_eq!(p.saved.mPopulationCount, 8);
+                        assert_eq!(world.groups().get_raw(active).unwrap().saved_group, 2);
+                    });
+                }
+                RepairProgress::Diagnostic(text) => panic!("{text}"),
+                RepairProgress::Continue => {}
+                RepairProgress::Done => break,
+            }
+        }
+        roster.finish(&store);
+        assert_eq!(blinks, points);
+        store.inspect(|world| {
+            let p = world.player_by_handle(handle).unwrap();
+            assert!(p.lists.as_deref().unwrap()[PlayerList::SiteIds].is_empty());
+            assert_eq!(p.saved.mPopulationCount, 0);
+            assert_eq!(p.fields.mNumHeroes, 0);
+            assert_eq!(world.groups().get_raw(active).unwrap().saved_group, saved);
+        });
     }
 }

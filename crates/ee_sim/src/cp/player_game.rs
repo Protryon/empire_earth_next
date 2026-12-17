@@ -133,7 +133,7 @@ impl<'a> Cp<'a> {
 }
 
 /// Pointer repair needs a context only for a player using the computer overrides.
-pub fn computer_context(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<EeCpPlaceCtx> {
+pub(crate) fn computer_context(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<EeCpPlaceCtx> {
     Cp::controller(owner, player).map(|cp| cp.ctx)
 }
 
@@ -236,9 +236,16 @@ fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids:
 // ---------------------------------------------------------------------------------------------------------------
 // The construction and destruction
 
+fn lobby_difficulty(world: &crate::World) -> u32 {
+    WorldView::from_world(world).map_or_else(
+        || world.population_rules.map_or(0, |rules| rules.lobby_difficulty),
+        |view| view.lobby_options().get().mDifficulty,
+    )
+}
+
 /// Install the controller in the same edit as its reset and technology-tree binding.
 pub(crate) fn construct_in(world: &mut crate::World, player: u64, warnings: &mut crate::ai::personality::Warnings) {
-    let difficulty = WorldView::from_world(world).map_or(0, |v| v.lobby_options().get().mDifficulty);
+    let difficulty = lobby_difficulty(world);
     let pl = world.player_by_handle_mut(player).expect("registered player");
     let player_id = pl.raw_id();
     let session = pl.ai_session();
@@ -328,6 +335,16 @@ impl PlayerMutation for RecountPopulation<'_> {
     type Output = i32;
     fn apply_in(self, world: &mut crate::World) -> i32 {
         let Self(ctx, rules) = self;
+        let rules = rules.or_else(|| {
+            if WorldView::from_world(world).is_some() {
+                return None;
+            }
+            let mut inputs = world.population_rules?;
+            if let Some(options) = &world.standalone_options {
+                inputs.deathmatch = is_deathmatch(options);
+            }
+            Some(inputs)
+        });
         use super::events as ev;
         let scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::WORK_OUT_POPULATION);
         let weights = population_weights(&ctx.session.data());
@@ -407,7 +424,6 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
 #[derive(Clone, Copy)]
 pub(crate) enum PopulationSeat {
     Installed { slot: crate::ids::PlayerId, rules: PopulationRules },
-    Slot(usize),
     Player(u64),
 }
 
@@ -418,10 +434,6 @@ impl Selection for PopulationSeat {
         let handle = match self {
             Self::Player(handle) => handle,
             Self::Installed { slot, .. } => return world.player(slot),
-            Self::Slot(index) => {
-                let handle = crate::units::player_units::Roster::Slot(index).resolve(world);
-                return world.player_by_handle(handle);
-            }
         };
         Some(world.player_by_handle(handle).expect("live player"))
     }
@@ -449,7 +461,7 @@ fn computer_limit(
     Continue(context_in(world, player).expect("registered computer player"))
 }
 
-/// A production decision already has exclusive access. An inactive computer
+/// A production or civilization edit already has exclusive access. An inactive computer
 /// can initialize its cap here without leaving the decision or rereading its slot.
 pub(crate) fn production_limit(world: &mut crate::World, player: u64) -> i32 {
     use std::ops::ControlFlow::{Break, Continue};
@@ -530,7 +542,7 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
     if player.objects.mTechnologies.is_none() || !is_node_epoch(world, node) {
         return false;
     }
-    let difficulty = crate::world::WorldView::from_world(world).map_or(0, |w| w.lobby_options().get().mDifficulty);
+    let difficulty = lobby_difficulty(world);
     player.ai_session().switches().cheat_on(player.raw_id() as u64, difficulty, ops::CHEAT_EPOCHS as i32)
 }
 
@@ -1558,37 +1570,6 @@ pub(crate) fn clear_in(cp: Cp<'_>) {
 // ---------------------------------------------------------------------------------------------------------------
 // RepairPointers and the deferred restores
 
-/// A load's pending computer managers. The pass owns the queue and consumes
-/// it before any of the corresponding players can be released.
-#[derive(Default)]
-pub struct DeferredManagers(Vec<(u64, i32)>);
-
-impl DeferredManagers {
-    pub fn restore_in(self, owner: &dyn crate::world::game_hooks::GameWorld, version: (u32, u32)) {
-        for (player, result) in self.0 {
-            restore_managers(&Cp::in_world(owner, player), version, result);
-        }
-    }
-}
-
-/// A deferred restore resolves the player again once all towns are available.
-pub fn repair_managers_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    ctx: EeCpPlaceCtx,
-    version: (u32, u32),
-    result: i32,
-    deferred: Option<&mut DeferredManagers>,
-) -> i32 {
-    let player = ctx.player;
-    let cp = Cp { owner, ctx };
-    if let Some(queue) = deferred {
-        queue.0.push((player, result));
-        result
-    } else {
-        restore_managers(&cp, version, result)
-    }
-}
-
 /// Publish the restored placement before rebasing the attack timer. Each
 /// centre's restore record then precedes any favourite selection.
 fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, version: (u32, u32)) -> i32 {
@@ -1695,7 +1676,7 @@ fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>) -> i32 {
     pass.result
 }
 
-fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32 {
+pub(crate) fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32 {
     let s = cp.scope(cpev::RESTORE_MANAGERS);
     s.i(major as i64).i(minor as i64).i(result as i64);
     let roster = RestoreRoster { player: cp.me(), seed: cp.ctx.player_id % 10, version: (major, minor) };

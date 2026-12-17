@@ -206,14 +206,25 @@ impl dyn GameWorld + '_ {
         }
     }
 
-    /// A cast used to be a synchronous output. Preserve delivery of its
-    /// preceding notifications even when the cast itself stays in simulation.
-    pub(crate) fn flush_before_cast(&self) {
+    /// Cast and upgrade transactions consume live records. Publish earlier
+    /// deferred events before resolving their first player or asset.
+    pub(crate) fn flush_before_transaction(&self) {
         if let Access::Connected { store, sink } = self.access(Location::caller()) {
             let guard = store.arena.lock();
             if let Some(records) = guard.pending_for(std::thread::current().id()) {
                 sink.deliver(OutputBatch { _guard: guard, records });
             }
+        }
+    }
+
+    /// Only the session, never a borrow of the arena, survives into a tick.
+    #[track_caller]
+    pub(crate) fn tick_session(&self) -> Arc<SharedWorld> {
+        match self.access(Location::caller()) {
+            Access::Standalone(store) | Access::Connected { store, .. } => store.shared(),
+            Access::StandaloneVm(store) => store.upgrade().expect("closed Lua session").shared(),
+            #[cfg(any(test, feature = "test-world"))]
+            Access::Fixture => self.inspect(|world| world.shared.clone()),
         }
     }
 
@@ -289,6 +300,9 @@ thread_local! {
 /// Standalone drivers should consume [`crate::World::take_outputs`] between
 /// operations. No renderer answers are supplied by this store.
 pub struct WorldStore {
+    // Session identity is fixed at installation, just as it is for WorldAccess.
+    // Reading it must not wait for an arena edit or output delivery.
+    session: Arc<SharedWorld>,
     arena: parking_lot::ReentrantMutex<WorldAccess>,
     has_teams: std::sync::atomic::AtomicBool,
 }
@@ -296,6 +310,7 @@ pub struct WorldStore {
 impl WorldStore {
     pub fn new(world: crate::World) -> Self {
         Self {
+            session: world.shared.clone(),
             has_teams: std::sync::atomic::AtomicBool::new(world.has_teams()),
             arena: parking_lot::ReentrantMutex::new(WorldAccess::new(world)),
         }
@@ -308,7 +323,7 @@ impl WorldStore {
     }
 
     pub fn shared(&self) -> Arc<SharedWorld> {
-        self.arena.lock().shared()
+        Arc::clone(&self.session)
     }
 
     /// Collect owned notifications from connected edits until the host
@@ -368,29 +383,6 @@ impl WorldStore {
         let (result, outputs) = self.edit(&guard, caller, |world| (f(world), world.take_outputs()));
         let ready = outputs.and_then(|records| guard.ready_outputs(records));
         (result, ready.map(|records| OutputBatch { _guard: guard, records }))
-    }
-}
-
-/// A standalone store has no output consumer to complete synchronous
-/// upgrades. Execute the same cursor locally and retain any resulting
-/// sound and graphic records for the caller, as for other standalone edits.
-#[cfg(not(test))]
-impl WorldStore {
-    pub(crate) fn apply_upgrade(&self, request: crate::units::upgrade_media::UpgradeRequest) {
-        use crate::units::upgrade_media::{MediaPhase, UpgradeDriver};
-        let mut driver = UpgradeDriver::new(request);
-        while let Some(phase) = driver.phase() {
-            match phase {
-                MediaPhase::Prepare | MediaPhase::Wait => {
-                    self.read_at(Location::caller(), |world| driver.read(world));
-                    driver.resume();
-                }
-                MediaPhase::Advance => {
-                    let delivery = self.write_at(Location::caller(), |world| driver.advance(world));
-                    driver.deliver(self, delivery);
-                }
-            }
-        }
     }
 }
 
@@ -609,6 +601,26 @@ impl GameSession {
 }
 
 #[test]
+fn tick_inputs_do_not_wait_for_world_edits_and_follow_the_installed_table() {
+    use std::{sync::mpsc, time::Duration};
+    let store = WorldStore::default();
+    let other = WorldStore::default();
+    let data = Arc::new(ee_data::tables::SimulationData::default());
+    store.update(|world| world.install_data(data.clone()));
+    let owner: &dyn GameWorld = &store;
+    std::thread::scope(|scope| {
+        let (send, receive) = mpsc::channel();
+        let guard = store.arena.lock();
+        scope.spawn(move || send.send(owner.tick_session()).unwrap());
+        let session = receive.recv_timeout(Duration::from_secs(5));
+        drop(guard);
+        let session = session.expect("session lookup blocked on the world");
+        assert!(Arc::ptr_eq(&data, &session.data()));
+        assert!(!Arc::ptr_eq(&session, &other.shared()));
+    });
+}
+
+#[test]
 fn commit_publishes_team_presence_before_delivery_and_retains_the_store_lock() {
     let mut world = crate::World::new();
     world.teams = Arc::new(vec![vec![1, 2]]);
@@ -706,8 +718,8 @@ mod phase_tests {
         let owner: &dyn GameWorld = &session;
         let phase = session.store.defer_outputs().unwrap();
         notify(owner, 1);
-        owner.flush_before_cast();
-        owner.flush_before_cast();
+        owner.flush_before_transaction();
+        owner.flush_before_transaction();
         notify(owner, 2);
         OrderObservation::SpecialLocation.emit(owner);
         assert_eq!(

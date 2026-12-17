@@ -10,8 +10,6 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it (the position, the radius) during
 //! the host calls, so no Rust reference to it lives across one.
 
-use std::ffi::c_void;
-
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
@@ -43,7 +41,6 @@ use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 pub struct EeGfxEffect2DHost<'a> {
     pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk,
     pub(super) is_confirm: bool,
-    pub context: *mut c_void,
     /// The effect's unit, or zero if absent or awaiting pointer repair.
     pub unit: crate::gfx::effect_reads::EffectUnit<'a>,
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
@@ -52,27 +49,22 @@ pub struct EeGfxEffect2DHost<'a> {
     /// the goal the confirmation shows (`EeGfxConfirmGoal`) for the unit's goal queue at the tile
     pub confirm_goal:
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal,
-    /// the terrain mesh's height at a point (`GetMeshZ`)
-    pub terrain_z: fn(context: *mut c_void, x: f32, y: f32) -> f32,
     /// the kept graphic object's (`part0`: the first part's) animation 0 sound for `frame` at `location`
     /// (`PlayAnimationSound`), kept as the effect's (`SetSound`) and dereferenced
     pub animation_sound:
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, location: Ge3DPoint, frame: u32, changed: bool, part0: bool),
-    /// `gDrawBlood`
-    pub draw_blood: fn(context: *mut c_void) -> bool,
     /// `gWorld.IsTileBlocked`
-    pub tile_blocked: fn(context: *mut c_void, x: i32, y: i32) -> bool,
+    pub tile_blocked: fn(x: i32, y: i32) -> bool,
     /// Current number of effects on the unit.
     pub area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> i32,
     pub set_area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, count: i32),
     /// the unit's type is in its player's active group (a town centre or capitol also with 0x23 or 0x29 there)
     pub icons_selected: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> bool,
     /// the ground under a point on a map tile (`GetGroundPoint`; `has` false off the map)
-    pub ground_point: fn(context: *mut c_void, at: Ge3DPoint) -> EeGfx2DPoint,
+    pub ground_point: fn(at: Ge3DPoint) -> EeGfx2DPoint,
     /// the visible terrain and the unit's tile; its visible rows
     pub glow_area: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> EeGfxGlowArea,
-    pub glow_rows: fn(context: *mut c_void) -> u32,
-    pub particle_ground: fn(context: *mut c_void) -> EeGfxParticleGround,
+    pub glow_rows: fn() -> u32,
 }
 
 fn no_tile(_x: u32, _y: u32) -> bool {
@@ -129,7 +121,7 @@ pub trait Effect2DHost {
     fn tag_point(&mut self, _kind: u32, _index: u32) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
     }
-    fn weapon_point(&mut self, _site: i32) -> Ge3DPoint {
+    fn weapon_point(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
     fn animation_sound(&mut self, _location: Ge3DPoint, _frame: u32, _changed: bool, _part0: bool) {}
@@ -246,7 +238,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         self.unit.token.session.effect_random.clone()
     }
     fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
-        crate::gfx::effect_obj::ee_gfx_effect_base_queue(self.unit.token, self.call, r, !self.is_confirm)
+        r.base_queue(self.unit.token, self.call, !self.is_confirm)
     }
     fn queue(&mut self, index: u32) {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
@@ -279,7 +271,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         self.unit.with_views(|v| effect_views::unit_location(v.world, v.source()))
     }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
-        (self.terrain_z)(self.context, x, y)
+        crate::gfx::effect_obj::a_terrain_z(x, y)
     }
     fn command_texture(&mut self, index: u32) -> EeGfxTexture {
         crate::gfx::ro_units::command_texture(index)
@@ -299,14 +291,16 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn tag_point(&mut self, kind: u32, index: u32) -> EeGfx2DPoint {
         self.ask().tag_point(kind, index)
     }
-    fn weapon_point(&mut self, site: i32) -> Ge3DPoint {
-        crate::gfx::effect_obj::a_weapon_point(self.call, site)
+    fn weapon_point(&mut self) -> Ge3DPoint {
+        use ee_sim::world::effect_store::launch::{weapon_point, WeaponSite};
+        self.unit.read(|world, unit| weapon_point(world, &unit, WeaponSite::MuzzleFlash).0)
     }
     fn animation_sound(&mut self, location: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
         (self.animation_sound)(self.call, location, frame, changed, part0)
     }
     fn draw_blood(&mut self) -> bool {
-        (self.draw_blood)(self.context)
+        // `gDrawBlood`
+        (crate::gfx::effect_obj::world().answers2d.effect_visibility)().blood
     }
     fn has_complex(&mut self) -> bool {
         self.unit.with_views(|v| effect_views::has_complex(v.world, v.source()))
@@ -318,7 +312,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         self.unit.with_views(|v| effect_views::unit_scale(v.source()))
     }
     fn tile_blocked(&mut self, x: i32, y: i32) -> bool {
-        (self.tile_blocked)(self.context, x, y)
+        (self.tile_blocked)(x, y)
     }
     fn wind(&mut self) -> Ge3DPoint {
         crate::gfx::effect_obj::a_wind(self.call)
@@ -396,35 +390,31 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         })
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {
-        (self.ground_point)(self.context, at)
+        (self.ground_point)(at)
     }
     fn glow_set_up(&mut self) -> EeGfxGlowSetUp {
-        let (z, context) = (self.terrain_z, self.context);
-        self.ask().glow_set_up(&|x, y| z(context, x, y))
+        self.ask().glow_set_up(&crate::gfx::effect_obj::a_terrain_z)
     }
     fn glow_tag_name(&mut self, index: u32) -> Vec<u8> {
-        let (z, context) = (self.terrain_z, self.context);
-        self.ask().glow_tag_name(index, &|x, y| z(context, x, y))
+        self.ask().glow_tag_name(index, &crate::gfx::effect_obj::a_terrain_z)
     }
     fn glow_place(&mut self) -> EeGfxGlowPlace {
-        let (z, context) = (self.terrain_z, self.context);
-        self.ask().glow_place(&|x, y| z(context, x, y)).0
+        self.ask().glow_place(&crate::gfx::effect_obj::a_terrain_z).0
     }
     fn glow_point(&mut self, index: u32) -> Ge3DPoint {
-        let (z, context) = (self.terrain_z, self.context);
-        self.ask().glow_place(&|x, y| z(context, x, y)).1.point(index)
+        self.ask().glow_place(&crate::gfx::effect_obj::a_terrain_z).1.point(index)
     }
     fn glow_area(&mut self) -> EeGfxGlowArea {
         (self.glow_area)(self.call)
     }
     fn glow_rows(&mut self) -> u32 {
-        (self.glow_rows)(self.context)
+        (self.glow_rows)()
     }
     fn particle_tick(&mut self, at: Ge3DPoint) -> EeGfxParticleTick {
         crate::gfx::effect_obj::particle_tick(self.unit.token, self.call, at)
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
-        (self.particle_ground)(self.context)
+        EeGfxParticleGround::terrain()
     }
 }
 

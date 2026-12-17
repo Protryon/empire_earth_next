@@ -295,7 +295,7 @@ mod game_host {
             surface(s).shared().release();
         }
         fn surface_screen(&self, s: usize) -> usize {
-            surface(s).surface().parent as usize
+            surface(s).surface().parent.handle()
         }
         fn surface_allocated_size(&self, s: usize) -> u32 {
             surface(s).allocated_size()
@@ -321,7 +321,7 @@ mod game_host {
             surface(s).surface().desc.into()
         }
         fn surface_attached(&self, s: usize) -> Option<usize> {
-            surface(s).surface().attached.first().map(|&a| a as usize)
+            surface(s).surface().first_attached().map(SurfaceShell::handle)
         }
         fn surface_size(&self, s: usize) -> (u32, u32) {
             let s = surface(s);
@@ -337,11 +337,11 @@ mod game_host {
             let shell = screen(screen_handle);
             let screen = shell.get().dx7.as_deref().expect("screen initialized");
             let mut desc = SurfaceDescription::from(*description);
-            let mut out = std::ptr::null_mut();
+            let mut out = None;
             let result = screen.create_surface(&mut RawGx, &mut RawHost, &mut desc, &mut out);
             *description = desc.into();
             if result == OK {
-                Ok(out as usize)
+                Ok(out.map_or(0, SurfaceShell::handle))
             } else {
                 Err(result)
             }
@@ -353,7 +353,7 @@ mod game_host {
             EeOfTextureFrame::of(file(f), frame)
         }
         fn texture_new(&self, manager: usize) -> usize {
-            cppobj::made::texture_make(manager as *mut c_void) as usize
+            cppobj::made::texture_make(manager).shared().handle()
         }
         fn texture(&self, texture: usize) -> *mut EeGeTexture {
             texture_shell(texture).object()

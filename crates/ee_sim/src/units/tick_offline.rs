@@ -69,6 +69,11 @@ pub enum Error {
 /// replay at the failing phase. Earlier edits remain committed, so recover
 /// from a checkpoint instead of retrying the input on this session.
 pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
+    store.update(crate::World::start_offline_projectiles);
+    advance_started(store, input)
+}
+
+fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
     // Profiling is disabled during deterministic replay.
     let Some(tick) = TickDriver::begin(store.as_ref(), 0) else { return Ok(None) };
     let (resources, civilization) = store.inspect(|world| {
@@ -89,11 +94,13 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
     let shift_due = players.shift_due;
     let (units, capture) = players.update_units(None);
     capture.map_err(Error::Capture)?;
+    crate::world::effect_store::offline::update(store.as_ref(), units.0.timing.elapsed());
     let log = units.after_effects().after_calamities();
     let (completion, ai) = log.after_log(false, &input.processed);
     if let Some(ai) = ai {
         let scripts = input.scripts.ok_or(Error::MissingScripts)?;
-        ai.replay(store, scripts.catalog, scripts.civilizations, scripts.replies).map_err(Error::Ai)?;
+        let victory = input.round.as_ref().map(|round| round.victory);
+        ai.replay_round(store, scripts.catalog, scripts.civilizations, scripts.replies, victory).map_err(Error::Ai)?;
     }
     let mut time_of_day = weather.daylight.unwrap_or(input.time_of_day);
     let result = if let Some(round) = input.round {
@@ -107,3 +114,27 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
     completion.finish(0);
     Ok(Some(Outcome { civilization, resources_due, weather, time_of_day, storms, area_due, shift_due, result }))
 }
+
+#[path = "offline_server.rs"]
+mod server;
+pub use server::{Batch, Server, ServerError, Step, Turn};
+
+#[path = "offline_batch.rs"]
+mod batch;
+pub use batch::RestoredBatch;
+
+#[path = "offline_checkpoint.rs"]
+mod checkpoint;
+#[path = "offline_sections.rs"]
+mod sections;
+
+#[path = "offline_roster.rs"]
+mod roster;
+pub use roster::{ComputerSeat, Roster, Seat};
+
+#[path = "offline_ai_checkpoint.rs"]
+mod ai_checkpoint;
+pub use ai_checkpoint::AiCheckpoint;
+#[path = "offline_units.rs"]
+mod ordinary;
+pub use ordinary::UnitArchive;

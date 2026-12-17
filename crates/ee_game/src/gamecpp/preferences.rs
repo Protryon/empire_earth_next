@@ -207,7 +207,7 @@ fn write_settings(game_options: bool) -> i32 {
 }
 
 /// `IsNotKorean`: neither the game resources' language nor the system's is Korean.
-pub fn ee_gamecpp_prefs_is_not_korean() -> bool {
+pub fn is_not_korean() -> bool {
     // gResource->GetLanguage(): the strings' language, else the system's (lle/UResourceFile.h)
     let os = i64::from(ee_base::util::system::os_language());
     let strings = i64::from(ee_base::util::strings::resource_strings_language());
@@ -226,7 +226,7 @@ pub fn texture_pack(resolution: i32) -> (Option<&'static CStr>, i32, i32) {
 }
 
 /// `EESetTextureResolution`.
-pub fn ee_gamecpp_prefs_texture_resolution(resolution: i32) {
+pub fn apply_texture_resolution(resolution: i32) {
     let (directory, shift, drop) = texture_pack(resolution);
     let directory = directory.map_or(&[][..], CStr::to_bytes);
     ee_render::renderer::texture_files::with_pack(|pack| pack.set(directory, shift, drop));
@@ -274,7 +274,7 @@ pub fn load_g_prefs(
     let defaults = default_settings_object();
     let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
     read_settings(epochs, false);
-    let korean = !ee_gamecpp_prefs_is_not_korean();
+    let korean = !is_not_korean();
     let d = *super::records::at_head_mut::<EeAppSettingsFields>(defaults, 0);
     let (loaded, rewrite) = gobj::with_settings_mut(|loaded| {
         let rewrite = settings::after_load(loaded, &d, korean);
@@ -301,7 +301,7 @@ pub fn load_g_prefs(
         narrow::upper(m);
     }
     apply_port_g_prefs();
-    ee_gamecpp_prefs_texture_resolution(gobj::with_settings(|live| live.mTextureResolution));
+    apply_texture_resolution(gobj::with_settings(|live| live.mTextureResolution));
     read_settings(epochs, true);
     0
 }
@@ -331,7 +331,7 @@ pub fn set_last_lobby_options() {
 }
 
 /// `EEInitializeDefaultSettings`: the default player, host and Sierra names the "unknown" string, the WON password "".
-pub fn ee_gamecpp_prefs_init_defaults() {
+pub fn init_defaults() {
     let d = default_settings_object();
     for off in [gobj::SET_HOST_GAME_NAME, gobj::SET_PLAYER_NAME, gobj::SET_SIERRA_USER_ID, gobj::SET_SIERRA_GAME_NAME] {
         wstr::resource(d + off, IDS_GAME_UNKNOWN);

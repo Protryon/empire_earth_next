@@ -795,12 +795,18 @@ fn published_variant_zero_overrides_an_installed_nonzero_selection() {
     let mut world = crate::World::new();
     world.set_game_variant(2);
     assert_eq!(super::view::game_variant_id(&world), 2);
+    world.standalone_options =
+        Some(crate::app::options_fields::EeAppOptionsFields { mVariant: 4, ..Default::default() });
+    assert_eq!(super::view::game_variant_id(&world), 4);
     world.published_rts = Some(WorldView::fixture(&record).fixture_records());
     assert_eq!(super::view::game_variant_id(&world), 0);
     world.set_game_variant(3);
     assert_eq!(super::view::game_variant_id(&world), 0);
     world.published_rts = None;
     assert_eq!(super::view::game_variant_id(&world), 3);
+    world.clear();
+    assert!(world.standalone_options.is_none());
+    assert_eq!(super::view::game_variant_id(&world), 0);
 }
 
 #[test]

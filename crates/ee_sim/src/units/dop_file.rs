@@ -18,7 +18,9 @@ pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo
     let Some(mut fields) = linked.complex else {
         return;
     };
-    let _ = ee_data::value_codecs::transform_io(&mut fields.mTransformation, file, false);
+    if let Ok(t) = ee_data::value_codecs::transform_read(file) {
+        fields.mTransformation = t;
+    }
     let _ = read_tail(file, &mut fields, major, minor);
     RecordEdit::Model(super::dop_records::ModelView::Decoded(fields)).apply(world, image);
 }
@@ -176,10 +178,10 @@ pub(crate) mod game {
                 return Err(ee_base::fs::Error::Failed);
             }
             let mut file = FileFieldIo(file);
-            let Some((mut fields, graphics)) = dm_dop::save(self.0, &mut file)? else {
+            let Some((fields, graphics)) = dm_dop::save(self.0, &mut file)? else {
                 return Ok(());
             };
-            let _ = ee_data::value_codecs::transform_io(&mut fields.mTransformation, &mut file, true);
+            let _ = ee_data::value_codecs::transform_write(&fields.mTransformation, &mut file);
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
             write_tail(&mut file, &fields, media)
         }

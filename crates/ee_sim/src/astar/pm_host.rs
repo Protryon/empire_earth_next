@@ -406,6 +406,15 @@ fn complex_handle(world: &crate::World, handle: u64) -> u64 {
     UnitView::from_world_handle(world, handle).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
 }
 
+/// Region pruning must follow the current owner bucket, not an older
+/// generation still retained by the path it is about to cancel.
+pub(super) fn stranded_unit(world: &crate::World, id: u32) -> u64 {
+    if rec::standalone_orders(world) {
+        return complex_handle(world, crate::units::uu_cases::scenario_unit_in(world, id));
+    }
+    saved_unit(world, id)
+}
+
 pub(super) fn saved_unit(world: &crate::World, id: u32) -> u64 {
     complex_handle(world, crate::units::uu_cases::world_unit_in(world, id))
 }

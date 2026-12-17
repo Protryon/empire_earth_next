@@ -191,6 +191,52 @@ pub(super) enum TechnologyAction {
     Obsolete(BoundTree, i32),
 }
 
+/// Validate all possible recipients before the live selector draws a player.
+/// Do not run the media query here, since it records a capture row.
+#[cfg(not(test))]
+pub(super) fn installed_technology(world: &crate::World, effect: &super::fields::EeScenarioEffectFields) -> bool {
+    let technology = effect.mTechnology;
+    let store = world.tech();
+    let index = store.epoch_of(technology);
+    if technology < 0 || index < 0 {
+        return false;
+    }
+    super::condition::PlayerChoice::installed_players(world, (effect.mPlayer as i32).into()).all(|player| {
+        let Some(id) = player.objects.mTechnologies else { return false };
+        let Some(tree) = store.tree(id) else { return false };
+        let Some(epoch) = tree.epoch(i64::from(index)) else { return false };
+        let Some(node) = store.tree_get(id, technology) else { return false };
+        let Some(data) = store.node_data(node) else { return false };
+        if tree.mPlayer.raw() as u64 != player.as_handle()
+            || store.node_data(epoch).is_none_or(|d| d.fields.mID != index)
+            || store.fields(epoch).mTree != Some(id)
+            || store.fields(node).mTree != Some(id)
+            || data.fields.mID != technology
+        {
+            return false;
+        }
+        let class = data.fields.mUnitClass;
+        let record =
+            u16::try_from(class).ok().filter(|&id| id != 0).and_then(|id| world.class(crate::ids::ClassId::new(id)));
+        let loads_media = effect.mIsAddTechnology
+            && !store.fields(node).mIsUnitMediaLoaded
+            && record.is_some_and(|c| {
+                crate::tech::tree::needs_unit_media(
+                    true,
+                    c.fields.mFamily as i32,
+                    false,
+                    store.epoch_count(),
+                    tree.mStartEpoch,
+                )
+            });
+        if data.fields.mMakesUnit || loads_media {
+            return record.is_some()
+                && player.objects.upgrades.get(class as usize).and_then(|&h| world.upgrade(h)).is_some();
+        }
+        true
+    })
+}
+
 /// Re-read the effect and player after every epoch, media or queue callback.
 /// A queued replacement can detach the entire tree before obsolescence.
 pub(super) fn advance_technology(

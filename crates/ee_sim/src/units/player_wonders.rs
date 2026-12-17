@@ -333,6 +333,36 @@ mod tests {
     use crate::world::{Player, Unit};
 
     #[test]
+    fn population_wonder_uses_the_installed_limit_across_empty_slots_and_resets_with_the_match() {
+        use crate::ids::PlayerId;
+        use crate::units::player_econ::PopulationRules;
+        let mut world = crate::World::new();
+        let mut data = ee_data::tables::SimulationData::default();
+        let row = ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as usize;
+        data.world_entries.resize_with(row + 1, Default::default);
+        data.world_entries[row].mFloatValue = 0.25;
+        data.world_entries[row].mFloatValue2 = 0.5;
+        world.install_data(data.into());
+        world.population_rules =
+            Some(PopulationRules { player_limit: 80, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
+        let slots = [1, 4, 7].map(|id| PlayerId::new(id).unwrap());
+        for slot in slots {
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = u32::from(slot.raw());
+            player.fields.mShareBonus = 3;
+            player.saved.mEnemies[4] = u32::from(slot.index() == 7);
+            world.set_player(slot, player);
+        }
+        let holder = world.player_handle(slots[1]);
+        for (add, expected) in [(true, [23, 23, -37]), (false, [3, 3, 3])] {
+            Power { kind: 4, set: 0, add }.apply_in(&mut world, holder);
+            assert_eq!(slots.map(|id| world.player(id).unwrap().fields.mShareBonus), expected);
+        }
+        world.clear();
+        assert!(world.population_rules.is_none());
+    }
+
+    #[test]
     fn healing_wonder_updates_the_owners_set_timer_and_powers_together() {
         use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
         use crate::world::game_hooks::WorldStore;

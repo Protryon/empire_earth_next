@@ -43,7 +43,7 @@ pub(super) fn activate(owner: &dyn GameWorld, caster: u64, area: AreaEffectHandl
             .is_some_and(|c| c.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32);
         if capitol {
             if let Some(player) = player.and_then(|id| step.world.player(id)) {
-                return Some(super::cloak_group::Capitol { caster, player: player.raw_id(), area });
+                return Some(super::cloak_group::Capitol::collect(step.world, caster, player.raw_id(), area));
             }
         }
         step.world.emit_effect(visual);

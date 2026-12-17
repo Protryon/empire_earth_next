@@ -125,15 +125,17 @@ impl ParticleGround for Ground<'_> {
     }
 }
 
-/// `EEE2DBattlefieldAmbient`'s constructor at a point (its draws and the terrain's corners).
-pub fn ee_gfx_effect_ambient_new(
-    rng: &effect_state::EffectRandom,
-    r: &mut EeGfxEffectRecord,
-    at: Ge3DPoint,
-    n: &EeGfxAmbientNew,
-    ground: &EeGfxParticleGround,
-) {
-    effect_state::ambient_new(rng, r, at, n, &mut Ground(ground));
+impl EeGfxEffectRecord {
+    /// `EEE2DBattlefieldAmbient`'s constructor at a point (its draws and the terrain's corners).
+    pub fn init_ambient(
+        &mut self,
+        rng: &effect_state::EffectRandom,
+        at: Ge3DPoint,
+        n: &EeGfxAmbientNew,
+        ground: &EeGfxParticleGround,
+    ) {
+        effect_state::ambient_new(rng, self, at, n, &mut Ground(ground));
+    }
 }
 
 /// `EEEDamagedEffect::Step`: 7 when it ends. The lists are out of the record while the host creates and destroys.
@@ -185,44 +187,46 @@ fn storm_lists(r: &EeGfxEffectRecord) -> Option<&EeGfxStormLists> {
     r.storm.lists.as_deref()
 }
 
-/// `EEE3DStorm`'s constructor: the storm over `tiles`.
-pub fn ee_gfx_storm_new(r: &mut EeGfxEffectRecord, tiles: &[[i32; 2]]) {
-    with_storm(r, |_, l| effect_storm::storm_new(l, tiles))
-}
+impl EeGfxEffectRecord {
+    /// `EEE3DStorm`'s constructor: the storm over `tiles`.
+    pub fn init_storm(&mut self, tiles: &[[i32; 2]]) {
+        with_storm(self, |_, l| effect_storm::storm_new(l, tiles))
+    }
 
-/// `EEE3DRain`'s constructor: the first thunder's delay.
-pub fn ee_gfx_rain_new(rng: &effect_state::EffectRandom, r: &mut EeGfxEffectRecord) {
-    effect_storm::rain_new(rng, r);
-}
+    /// `EEE3DRain`'s constructor: the first thunder's delay.
+    pub fn init_rain(&mut self, rng: &effect_state::EffectRandom) {
+        effect_storm::rain_new(rng, self);
+    }
 
-/// The legacy effect archive carries the weather manager's ordered tiles.
-/// Borrow them only while reconnecting the saved storm.
-pub fn storm_tiles(r: &EeGfxEffectRecord) -> &[[i32; 2]] {
-    storm_lists(r).map_or(&[], |l| l.tiles.as_slice())
-}
+    /// The legacy effect archive carries the weather manager's ordered tiles.
+    /// Borrow them only while reconnecting the saved storm.
+    pub fn storm_tiles(&self) -> &[[i32; 2]] {
+        storm_lists(self).map_or(&[], |l| l.tiles.as_slice())
+    }
 
-/// The storm's number of tiles (`mTiles.size()`).
-pub fn ee_gfx_storm_tile_count(r: &EeGfxEffectRecord) -> u32 {
-    storm_lists(r).map_or(0, |l| l.tiles.len() as u32)
-}
+    /// The storm's number of tiles (`mTiles.size()`).
+    pub fn storm_tile_count(&self) -> u32 {
+        storm_lists(self).map_or(0, |l| l.tiles.len() as u32)
+    }
 
-/// The storm's number of drops or flakes (`mDrops.size()`, `mFlakes.size()`).
-pub fn ee_gfx_storm_drop_count(r: &EeGfxEffectRecord) -> u32 {
-    storm_lists(r).map_or(0, |l| l.drops.len() as u32)
-}
+    /// The storm's number of drops or flakes (`mDrops.size()`, `mFlakes.size()`).
+    pub fn storm_drop_count(&self) -> u32 {
+        storm_lists(self).map_or(0, |l| l.drops.len() as u32)
+    }
 
-/// `Queue`'s copy of the drops into `out`.
-pub fn ee_gfx_storm_draws(r: &EeGfxEffectRecord, out: &mut [EeGfxStormDraw]) {
-    if let Some(l) = storm_lists(r) {
-        if !out.is_empty() {
-            effect_storm::storm_draws(l, out);
+    /// `Queue`'s copy of the drops into `out`.
+    pub fn storm_draws(&self, out: &mut [EeGfxStormDraw]) {
+        if let Some(l) = storm_lists(self) {
+            if !out.is_empty() {
+                effect_storm::storm_draws(l, out);
+            }
         }
     }
-}
 
-/// The rain's thunder timer: 0, or the rumble sound (1 or 2) to play.
-pub fn ee_gfx_rain_rumble(rng: &effect_state::EffectRandom, r: &mut EeGfxEffectRecord, tick_time: f32) -> i32 {
-    effect_storm::rain_rumble(rng, r, tick_time)
+    /// The rain's thunder timer: 0, or the rumble sound (1 or 2) to play.
+    pub fn rain_rumble(&mut self, rng: &effect_state::EffectRandom, tick_time: f32) -> i32 {
+        effect_storm::rain_rumble(rng, self, tick_time)
+    }
 }
 
 #[cfg(test)]
@@ -232,16 +236,16 @@ mod tests {
     #[test]
     fn storms_own_their_tiles_through_the_interface() {
         let mut r = EeGfxEffectRecord::new(effect_storm::EE_GFX_EFFECT_KIND_SNOW);
-        assert_eq!(ee_gfx_storm_tile_count(&r), 0);
-        assert!(storm_tiles(&r).is_empty());
+        assert_eq!(r.storm_tile_count(), 0);
+        assert!(r.storm_tiles().is_empty());
         let tiles = [[1, 2], [3, 4]];
-        ee_gfx_storm_new(&mut r, &tiles);
-        assert_eq!(ee_gfx_storm_tile_count(&r), 2);
-        assert_eq!(storm_tiles(&r), tiles);
-        ee_gfx_storm_new(&mut r, &[[2, 2], [4, 4]]);
-        assert_eq!(storm_tiles(&r), [[2, 2], [4, 4]]);
-        assert_eq!(ee_gfx_storm_drop_count(&r), 0);
-        ee_gfx_storm_draws(&r, &mut []);
+        r.init_storm(&tiles);
+        assert_eq!(r.storm_tile_count(), 2);
+        assert_eq!(r.storm_tiles(), tiles);
+        r.init_storm(&[[2, 2], [4, 4]]);
+        assert_eq!(r.storm_tiles(), [[2, 2], [4, 4]]);
+        assert_eq!(r.storm_drop_count(), 0);
+        r.storm_draws(&mut []);
     }
 
     #[test]

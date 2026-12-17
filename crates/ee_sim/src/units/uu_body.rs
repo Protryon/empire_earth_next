@@ -1217,7 +1217,7 @@ impl TileUpdate {
         if on_map {
             return (Self { note, tile }, TileMove::Transform);
         }
-        let map = MapSource::terrain(0).select(world).expect("terrain map");
+        let map = MapSource::Order.select(world).expect("terrain map");
         let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
         let _ = super::uc_body::UnitEdit::Transform(*matrix).apply_in(world, unit);
         let origin = super::eu_body::begin_move(world, unit, (x.into(), y.into()), true);
@@ -1526,7 +1526,7 @@ pub fn foundation_graphic(
 
 /// Model attachment and sound follow the complex link, but use the source
 /// unit's class and player even when the linked foundation is another unit.
-pub(super) fn linked_graphic(
+pub(crate) fn linked_graphic(
     world: &crate::World,
     unit: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,

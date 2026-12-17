@@ -5,6 +5,10 @@
 //! allocations with plain Rust `Map` and `Tile` structs owned by `World`.
 
 use crate::ids::TilePos;
+
+/// A map's effect region table, kept by the renderer's effects (`ee_render` `effect_obj::EffectRegions`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EffectRegionsId(pub std::num::NonZeroU32);
 use crate::world::map_fields::{EeMapColoredRectangle, EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
 
 /// Visibility words per tile for `players` (two players per 32-bit word).
@@ -229,8 +233,10 @@ pub struct Map {
     words_per_tile: usize,
     /// Owned unit spatial regions (`EEMap::mUnitRegions`).
     unit_regions: Option<Box<crate::combat::regions::EeCombatUnitRegions>>,
-    /// Effect spatial regions handle (`*mut c_void` stored as `usize`; 0 = null).
-    effect_regions: usize,
+    /// Derived from placed units on first use after standalone setup or restore.
+    pub(crate) standalone_influence: Option<Box<crate::cp::influence::EeCpInfluence>>,
+    /// The effects' spatial regions (`EEMap::mEffectRegions`).
+    effect_regions: Option<EffectRegionsId>,
     /// The terrain height field, tiles and colours used by the simulation.
     pub terrain: crate::terrain::TerrainField,
     /// Shared by terrain updates and the graphics snapshot.
@@ -264,7 +270,8 @@ impl Map {
             grid: Vec::new(),
             words_per_tile: 0,
             unit_regions: None,
-            effect_regions: 0,
+            standalone_influence: None,
+            effect_regions: None,
             terrain: crate::terrain::TerrainField::default(),
             colored_rectangles: std::sync::Mutex::default(),
             tile_runs: Vec::new(),
@@ -373,6 +380,7 @@ impl Map {
 
     /// Clears all tile unit lists and drops the tile array and grid.
     pub fn clear_tiles(&mut self) {
+        self.standalone_influence = None;
         debug_assert!(self.tiles.iter().all(Tile::is_units_empty), "release tile holders before clearing the grid");
         self.tiles.clear();
         self.grid.clear();
@@ -392,6 +400,7 @@ impl Map {
 
     /// Allocates a cleared `size * size` tile grid (`None` everywhere).
     pub fn reset_grid(&mut self, count: usize) {
+        self.standalone_influence = None;
         self.grid = vec![None; count];
     }
 
@@ -456,12 +465,14 @@ impl Map {
     /// Allocates a fresh unit regions table of `side * side` regions of `size` tiles, dropping any previous table.
     #[inline]
     pub fn init_unit_regions(&mut self, side: u32, size: i32) {
+        self.standalone_influence = None;
         self.unit_regions = Some(Box::new(crate::combat::regions::EeCombatUnitRegions::new(side, size)));
     }
 
     /// Drops the owned unit spatial regions table, if any.
     #[inline]
     pub fn clear_unit_regions(&mut self) {
+        self.standalone_influence = None;
         self.unit_regions = None;
     }
 
@@ -471,14 +482,15 @@ impl Map {
         self.unit_regions.as_deref().map_or(0, |r| std::ptr::from_ref(r) as usize)
     }
 
+    /// The renderer's effect region table for this map (none before the map's regions are made).
     #[inline]
-    pub fn effect_regions_handle(&self) -> usize {
+    pub fn effect_regions(&self) -> Option<EffectRegionsId> {
         self.effect_regions
     }
 
     #[inline]
-    pub fn set_effect_regions_handle(&mut self, handle: usize) {
-        self.effect_regions = handle;
+    pub fn set_effect_regions(&mut self, regions: Option<EffectRegionsId>) {
+        self.effect_regions = regions;
     }
 
     /// Remove expired highlights and copy the live ones in drawing order.

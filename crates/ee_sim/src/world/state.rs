@@ -41,6 +41,8 @@ pub struct World {
     /// Whether the current selection message may update the local UI and play sounds.
     pub executing_local_selection: bool,
     pub(super) outputs: Vec<super::outputs::Output>,
+    #[cfg(not(test))]
+    pub(super) offline_projectiles: Option<Box<super::effect_store::offline::Projectiles>>,
     /// A player may be constructed before receiving a slot. Keep identities
     /// unique across game resets for the lifetime of this session.
     pub(super) last_alert_channel: u64,
@@ -93,7 +95,10 @@ pub struct World {
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Immutable inputs for this session. Replace only through [`World::install_data`].
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
-    /// Match option used while no RTS options record is published.
+    /// Game options for an installed match without published records.
+    /// Lobby difficulty and per-seat population remain separate lobby inputs.
+    pub standalone_options: Option<crate::app::options_fields::EeAppOptionsFields>,
+    /// Variant-only installations may not know the rest of the match options.
     pub(super) standalone_variant: u32,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
@@ -133,6 +138,9 @@ pub struct World {
     pub(crate) update_order: crate::units::order::UpdateOrder,
     /// Pending edict proposal. The server tallies votes separately.
     pub voting: crate::app::voting::EeAppVoting,
+    /// Per-match inputs for sessions without published population and lobby records.
+    /// Set after loading the roster. Published records always take priority.
+    pub population_rules: Option<crate::units::player_econ::PopulationRules>,
     /// Debug collision commands affect only this simulation session.
     pub collision_settings: crate::units::tick::CollisionSettings,
     /// Collision interval sampled from the update order before players run.
@@ -214,6 +222,9 @@ impl World {
     /// this is a row index, resolved against the data installed at use time.
     /// Published options take precedence. Clearing the match resets it to zero.
     pub fn set_game_variant(&mut self, index: u32) {
+        if let Some(options) = &mut self.standalone_options {
+            options.mVariant = index;
+        }
         self.standalone_variant = index;
     }
 
@@ -226,6 +237,8 @@ impl World {
             upgrade_locks: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
+            #[cfg(not(test))]
+            offline_projectiles: None,
             last_alert_channel: 0,
             voices: Default::default(),
             sound_turns: Default::default(),
@@ -246,6 +259,7 @@ impl World {
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
             data: shared.data(),
+            standalone_options: None,
             standalone_variant: 0,
             shared,
             published_rts: None,
@@ -267,6 +281,7 @@ impl World {
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
             voting: Default::default(),
+            population_rules: None,
             collision_settings: Default::default(),
             collision_period: 1,
             path_requests: Arena::new(),
@@ -325,6 +340,7 @@ impl World {
         self.cp_timers = crate::cp::timers::State::new();
         self.ai_inbox = Default::default();
         self.ai_game_seed = 0;
+        self.standalone_options = None;
         self.standalone_variant = 0;
         self.llm.clear();
         self.goals.clear();
@@ -335,6 +351,10 @@ impl World {
         self.pending_towns = None;
         self.contagions = Default::default();
         self.shared.environment.calamities.discard_orders();
+        #[cfg(not(test))]
+        {
+            self.offline_projectiles = None;
+        }
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
@@ -345,6 +365,7 @@ impl World {
         self.shared.log.last_selection.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.tick_count = 0;
         self.voting = Default::default();
+        self.population_rules = None;
         self.collision_settings = Default::default();
         self.collision_period = 1;
     }
@@ -679,6 +700,11 @@ impl World {
     /// Installs an owned [`Map`] in this world, returning its stable transitional handle. The maps installed before
     /// it stay alive (their owners still hold their handles) until each is removed.
     pub fn install_map(&mut self, mut map: Box<Map>) -> u64 {
+        // Only the active map receives unit movement deltas.
+        if let Some(previous) = self.maps.last_mut() {
+            previous.standalone_influence = None;
+        }
+        map.standalone_influence = None;
         map.sight_display = Some(crate::app::minimap::SightDisplay::new(self));
         let handle = map.as_handle();
         self.maps.push(map);
@@ -772,6 +798,13 @@ impl World {
     ) -> R {
         let roster = crate::app::active::Roster { units: &mut self.units, classes: &self.unit_classes };
         f(&mut self.active_lists, &mut self.update_order, Some(roster))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn swap_projectiles(&mut self, pair: super::outputs::UnitSwap) {
+        if let Some(session) = self.offline_projectiles.as_mut() {
+            session.swap(&mut self.units, pair);
+        }
     }
 
     pub(super) fn swap_contagions(&mut self, pair: super::outputs::UnitSwap) {

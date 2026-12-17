@@ -314,6 +314,15 @@ pub enum RemoveError {
     InUse,
 }
 
+/// Why [`ModelCache::load`] has no model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoadError {
+    /// No file of the name, or one that does not decode.
+    Find(crate::openformats::find::FindError),
+    /// The reader refused the model.
+    Model(ee_sim::geom::model_store::ModelError),
+}
+
 /// The loaded models' cache.
 pub struct ModelCache {
     /// Serializes the loads (the original's critical section around `LoadModel`).
@@ -353,41 +362,38 @@ impl ModelCache {
     }
 
     /// `LoadModel(name, shared)`: the cached root named `name`, else the model found on `path` (the data path's
-    /// `FSPath`) with the frames it shares (frame -> offset to the frame whose vertices it uses), stored and cached;
-    /// None when no file is found or the stored model is refused.
+    /// `FSPath`) with the frames it shares (frame -> offset to the frame whose vertices it uses), stored and cached.
     pub fn load(
         &self,
         collision: &CollisionStore,
         path: Option<&std::sync::Mutex<ee_base::fs::path_obj::FsPath>>,
         name: &[u8],
         shared: &[(u32, i32)],
-    ) -> Option<ModelHandle> {
+    ) -> Result<ModelHandle, LoadError> {
         let _loading = self.loading.lock();
         if let Some(&h) = self.table.read().by_name.get(name) {
-            return Some(h);
+            return Ok(h);
         }
-        let model = crate::openformats::find::find_model_in_path(path, name, shared).ok()?;
-        self.store(collision, name, &model, shared)
+        let model = crate::openformats::find::find_model_in_path(path, name, shared).map_err(LoadError::Find)?;
+        self.store(collision, name, &model, shared).map_err(LoadError::Model)
     }
 
     /// A decoded model stored and cached as `name` (its nodes, their collision geometry, its record and, with the
-    /// graphics device up, its renderer entry); None (nothing kept) when the model is refused.
+    /// graphics device up, its renderer entry); nothing is kept when the model is refused.
     pub fn store(
         &self,
         collision: &CollisionStore,
         name: &[u8],
         model: &CemModel,
         shared: &[(u32, i32)],
-    ) -> Option<ModelHandle> {
+    ) -> Result<ModelHandle, ee_sim::geom::model_store::ModelError> {
         let mut built = Vec::new();
         if model.counts.is_some() {
             store_collision(collision, model, shared, false, &mut built);
         } else {
             built.push(BuiltNode::refused());
         }
-        if model.result.is_err() {
-            return None;
-        }
+        model.result?;
         self.release_retired();
         let info = ModelInfo::from_cem(model, shared);
         // a loaded root's static renderer entry when the device is up (else its first static draw registers it; the
@@ -405,7 +411,7 @@ impl ModelCache {
         node.render.static_id = static_id;
         node.loaded = model.counts.is_some();
         table.by_name.insert(name.to_vec(), root);
-        Some(root)
+        Ok(root)
     }
 
     /// `obj->Reference()`.

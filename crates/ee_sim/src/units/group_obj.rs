@@ -606,16 +606,9 @@ pub trait GroupHost {
         })
     }
 
+    #[cfg(test)]
     fn fill_candidates(&self, fill: Fill) -> crate::units::ffi::SelectedMembers {
-        self.update_world(|world| {
-            fill.begin(world);
-            if fill.sort {
-                let order = MemberOrder::Selection;
-                let sorted = order.prepare(world, world, fill.selection);
-                order.publish(world, fill.selection, sorted);
-            }
-            fill.candidates(world, world)
-        })
+        self.update_world(|world| fill.prepare_in(world))
     }
 
     /// Retaining is callback-free. Install the whole selection, including
@@ -647,7 +640,7 @@ pub trait GroupHost {
     fn release_groups(&mut self, player: u64, which: GroupTeardown);
     /// Append to the end of the specified list.
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
-    fn publish_finished(&mut self, group: G);
+    fn end_order(&mut self, group: u64, end: OrderEnd);
     /// the goal's `GetGoalLocation`
     fn goal_location(&mut self, target: PathTarget) -> [f32; 3];
     /// Detach only the next ready path and compute all its deliveries before
@@ -2171,12 +2164,7 @@ impl GroupAction {
         match self {
             Self::Remove { group, unit } => remove_unit(host, group as G, unit),
             Self::Move(group) => move_along_found_paths(host, group as G),
-            Self::Finish { group, goal } => {
-                if goal != 0 {
-                    host.delete_goal(goal);
-                }
-                host.publish_finished(group as G);
-            }
+            Self::Finish { group, goal } => host.end_order(group, OrderEnd::Validated(goal)),
             Self::Button(owner, index) => host.post_saved_group(&owner, index),
         }
     }
@@ -2645,22 +2633,37 @@ pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
     finish_admission(h, group, unit, pending);
 }
 
-/// `ClearGoal()`.
-pub fn clear_goal<H: GroupHost>(h: &mut H, g: G) {
-    delete_current_goal(h, g, None);
-    apply_group_mutation(h, GroupOrder { group: raw_of(g), goal: Some(0), ..Default::default() })
-        .expect("live group handle");
+/// Validation freezes the goal before returning an action. Other callers
+/// end the group's current order at the start of the edit.
+#[derive(Clone, Copy)]
+pub enum OrderEnd {
+    Clear,
+    Finish,
+    Validated(u64),
 }
 
-/// A fill freezes the selection count before the goal destructor. The
-/// destructor may mutate selection order, so only retain the bound.
-fn delete_current_goal(h: &mut impl GroupHost, g: G, selection: Option<G>) -> usize {
-    let (count, goal) =
-        h.inspect(|world, _| (selection.map_or(0, |source| len(world, source)), group_in(world, g).goal));
-    if goal != 0 {
-        h.delete_goal(goal);
+impl OrderEnd {
+    pub(super) fn goal(self, world: &World, group: u64) -> u64 {
+        match self {
+            Self::Validated(goal) => goal,
+            Self::Clear | Self::Finish => group_in(world, group as G).goal,
+        }
     }
-    count
+
+    pub(super) fn publish(self, world: &mut World, group: u64) -> Option<u64> {
+        let group = group as G;
+        if matches!(self, Self::Clear) {
+            live_group(world, group).goal = 0;
+            None
+        } else {
+            Some(finish_in(world, group))
+        }
+    }
+}
+
+/// `ClearGoal()`.
+pub fn clear_goal<H: GroupHost>(h: &mut H, g: G) {
+    h.end_order(raw_of(g), OrderEnd::Clear);
 }
 
 /// `SetGoal(goal, queued)`: the group moves together for a location goal asking for it.
@@ -2688,8 +2691,7 @@ pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool,
 
 /// `Finish()`: the goal dropped, the group (referenced) into the player's finished groups.
 pub fn finish<H: GroupHost>(h: &mut H, g: G) {
-    delete_current_goal(h, g, None);
-    h.publish_finished(g);
+    h.end_order(raw_of(g), OrderEnd::Finish);
 }
 
 /// Publish only after goal destruction returns. Clearing the link, taking
@@ -2704,6 +2706,7 @@ pub(super) fn finish_in(world: &mut World, group: G) -> u64 {
 
 /// Freeze the bound before the old goal is deleted, but resolve members
 /// only after the group has been cleared and the formation transferred.
+#[derive(Clone, Copy)]
 pub struct Fill {
     group: G,
     pub(super) selection: G,
@@ -2713,6 +2716,23 @@ pub struct Fill {
 }
 
 impl Fill {
+    fn prepare_in(&self, world: &mut World) -> crate::units::ffi::SelectedMembers {
+        self.begin(world);
+        if self.sort {
+            let order = MemberOrder::Selection;
+            let sorted = order.prepare(world, world, self.selection);
+            order.publish(world, self.selection, sorted);
+        }
+        self.candidates(world, world)
+    }
+
+    fn admit(&self, h: &mut impl GroupHost, taken: crate::units::ffi::SelectedMembers) {
+        for k in taken.finish() {
+            h.add_from(self.group, MemberSource::Selected { source: self.selection, index: k as usize })
+                .finish(h, self.group);
+        }
+    }
+
     pub(super) fn begin(&self, world: &mut World) {
         GroupSetup::Fill { group: raw_of(self.group), selection: raw_of(self.selection) }.apply_in(world);
     }
@@ -2726,8 +2746,12 @@ impl Fill {
 /// `Fill(selection, sort, slot)`: emptied, idle, the selection's formation; the selection's valid living units of the
 /// formation slot taken in its order (sorted first for sort 0), each out of its old active group; the speeds; for
 /// sort 1 sorted slowest first.
+#[cfg(test)]
 pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
-    let count = delete_current_goal(h, g, Some(selection));
+    let (count, goal) = h.inspect(|world, _| (len(world, selection), group_in(world, g).goal));
+    if goal != 0 {
+        h.delete_goal(goal);
+    }
     let clear = h.update_world(|world| {
         GroupOrder { group: raw_of(g), goal: Some(0), reset_offsets: true, ..Default::default() }
             .apply_in(world)
@@ -2735,11 +2759,64 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
         ClearGroup::begin(world, g)
     });
     clear.finish(h);
-    let taken = h.fill_candidates(Fill { group: g, selection, count, sort: sort == 0, slot });
-    for k in taken.finish() {
-        h.add_from(g, MemberSource::Selected { source: selection, index: k as usize }).finish(h, g);
-    }
+    let fill = Fill { group: g, selection, count, sort: sort == 0, slot };
+    let taken = h.fill_candidates(fill);
+    fill.admit(h, taken);
     h.order_members(g, MemberOrder::Active { by_speed: sort == 1 });
+}
+
+/// A freshly allocated active group has no old goal or members to release.
+/// Prepare the selection in the allocation borrow and leave it before the
+/// fill capture or any member's previous group can call back.
+pub(super) fn form_group(
+    h: &mut super::group_host::GameGroups<'_>,
+    player: u64,
+    selection: G,
+    formation: super::host::Formation,
+) -> Option<(G, Option<u64>)> {
+    use super::host::{Formation, GroupTransfer};
+    let (fill, taken) = h.update_world(|world| {
+        let group = new_in(world, GroupKind::Active, player, 0);
+        let fill = Fill {
+            group,
+            selection,
+            count: len(world, selection),
+            sort: !formation.by_speed(),
+            slot: formation.slot().into(),
+        };
+        (fill, fill.prepare_in(world))
+    });
+    fill.admit(h, taken);
+    let group = fill.group;
+    let kept = h.update_world(|world| {
+        let order = MemberOrder::Active { by_speed: formation.by_speed() };
+        let sorted = order.prepare(world, world, group);
+        order.publish(world, group, sorted);
+        if let Formation::Attack { queued, .. } = formation {
+            live_group(world, group).fields.mIsQueued = queued;
+        }
+        match formation.transfer(members(world, group).is_empty()) {
+            GroupTransfer::Keep => (),
+            GroupTransfer::Pending => group_lists_mut(world, player).pending.push(raw_of(group)),
+            GroupTransfer::Release => return Err(ReleaseGroup(group).apply_in(world)),
+        }
+        let resource = if let Formation::Resource { queued, target } = formation {
+            live_group(world, group).fields.mIsQueued = queued;
+            Some(super::unit_queries::UnitQueries::order(target).resolve(world).handle)
+        } else {
+            None
+        };
+        Ok(resource)
+    });
+    match kept {
+        Ok(resource) => Some((group, resource)),
+        Err(clear) => {
+            if let Some(clear) = clear {
+                destroy(h, clear);
+            }
+            None
+        }
+    }
 }
 
 /// Prepare the goal and, for RequestAllPaths, the original group order
