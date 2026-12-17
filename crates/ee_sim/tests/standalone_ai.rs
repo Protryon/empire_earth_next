@@ -219,6 +219,7 @@ fn session_with_micro(
                     local actor = ai.unit(0x01000001)
                     local reports = ai.get({0x01000001, 0x02000007}, {"attacker", "player", "stance"})
                     memory.identifies = actor.attacker == 0x02000007 and reports.attacker[1] == actor.attacker
+                    memory.crosses = actor.crosses_forest and not actor.crosses_cliff
                     memory.recognizes = reports.player[2] == 2
                     memory.shares = reports.stance[2] ~= nil
                     local _, reason = ai.attack({0x01000001}, 0x02000007)
@@ -1100,9 +1101,13 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             let mut row = UnitClass::new();
             row.fields.mUnitType = 3;
             row.fields.mCategory = 5;
+            row.fields.mMaxVelocity = 1.;
+            row.fields.mTerrainTypes[9] = true;
             row.fields.mInfluence = 7;
             world.unit_classes_mut().insert(class, row);
             let mut stats = UnitClassUpgrade::new(Some(class));
+            // The upgrade overrides the class. It crosses forest, not cliff.
+            stats.fields.mTerrainMask = 1 << 14;
             stats.fields.mAttack = 2.;
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
@@ -1168,7 +1173,9 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             };
             // Ordinary visibility reveals the attacker but only an alliance
             // grants access to the other unit's stance, even through fog.
-            for (field, visible) in [("identifies", ms != 1000), ("recognizes", ms != 1000), ("shares", war == 0)] {
+            for (field, visible) in
+                [("crosses", true), ("identifies", ms != 1000), ("recognizes", ms != 1000), ("shares", war == 0)]
+            {
                 assert!(
                     values.contains(&(OwnedKey::Str(field.as_bytes().to_vec()), Value::Bool(visible))),
                     "field {field} ms {ms}: {values:?}"

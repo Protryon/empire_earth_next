@@ -1858,27 +1858,16 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     }
     let enemy = int_at(l, 1);
-    let citizen = input.command_seat(l).and_then(|_| {
-        if enemy <= 0 {
-            return None;
-        }
-        s.read(|world, _| {
-            if let Some(view) = input.world {
-                view.map()?;
-            } else {
-                world.path_manager.as_ref()?;
-                crate::units::rec::MapSource::Order.select(world)?;
-            }
-            input.slot_in(world, enemy as usize)?;
-            world.unit_classes().handle_at(TYPE_CITIZEN as usize)
-        })
-    });
-    let Some(citizen) = citizen else {
+    if input.command_seat(l).is_none() || enemy <= 0 {
+        l.push_nil();
+        return 1;
+    }
+    let Some(flags) = s.notify(PrepareRoute { key: s.ctx, input, enemy: enemy as usize }) else {
         l.push_nil();
         return 1;
     };
     let (from, to) = ([int_at(l, 2), int_at(l, 3)], [int_at(l, 4), int_at(l, 5)]);
-    let handle = route_request(s, enemy as i64, citizen, from, to);
+    let handle = route_request(s, enemy as i64, flags, from, to);
     if handle == 0 {
         l.push_nil();
         return 1;
@@ -1944,18 +1933,42 @@ fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> 
     0
 }
 
-/// `ai.wall_route`'s request (one at a time: a new one drops the old): the path manager's request for the enemy
-/// from `from` to `to` on the citizen class's terrain (`RequestPath(enemy, from, to, flags, 2, -1, the wall
-/// planner, 1)`) -> its handle (0: none).
-#[cfg(not(test))]
-fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32; 2]) -> i64 {
+/// Only an admitted route may discard the previous request. Derive the
+/// citizen's terrain mask after releasing it, before pathfinding reenters.
+struct PrepareRoute<'t> {
+    key: UnitsStateId,
+    input: BindingWorld<'t>,
+    enemy: usize,
+}
+impl PlayerMutation for PrepareRoute<'_> {
+    type Output = Option<crate::astar::request::EePathAsgFlags>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        if let Some(view) = self.input.world {
+            view.map()?;
+        } else {
+            world.path_manager.as_ref()?;
+            crate::units::rec::MapSource::Order.select(world)?;
+        }
+        self.input.slot_in(world, self.enemy)?;
+        let citizen = world.unit_classes().handle_at(TYPE_CITIZEN as usize)?;
+        self.key.clear_routes(world);
+        Some(crate::astar::request::EePathAsgFlags {
+            player: 0,
+            flags: crate::units::gather_spot::class_terrain_flags_in(world, citizen, 0),
+        })
+    }
+}
+
+/// Submit the wall planner request, returning zero when rejected.
+fn route_request(
+    s: StateRef,
+    enemy: i64,
+    flags: crate::astar::request::EePathAsgFlags,
+    from: [i32; 2],
+    to: [i32; 2],
+) -> i64 {
     use crate::astar::modifier_obj::GraphPlanner;
     use crate::astar::request;
-    s.notify(RouteChange::Clear(s.ctx));
-    let flags = request::EePathAsgFlags {
-        player: 0,
-        flags: crate::units::gather_spot::class_terrain_flags(s.owner, citizen, 0),
-    };
     let r = request::request_path(
         s.owner,
         enemy as i32 as i64,
@@ -1978,11 +1991,6 @@ fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32
     })
 }
 
-#[cfg(test)]
-fn route_request(_s: StateRef, _enemy: i64, _citizen: u64, _from: [i32; 2], _to: [i32; 2]) -> i64 {
-    0
-}
-
 /// The route `handle`: -2 not held, -1 running, else its path's length.
 fn route_state(s: StateRef, handle: i64) -> i64 {
     s.read(|world, st| st.route_length(world, handle))
@@ -1990,5 +1998,5 @@ fn route_state(s: StateRef, handle: i64) -> i64 {
 
 /// The route `handle`'s path into `s.tiles`; then the route is dropped.
 fn route_take(s: StateRef, handle: i64) {
-    s.notify(RouteChange::Take(s.ctx, handle));
+    s.notify(TakeRoute(s.ctx, handle));
 }

@@ -174,9 +174,9 @@ pub fn accessible(
 // ------------------------------------------------------------------------------------------------ the game's world
 
 #[cfg(not(test))]
-pub(crate) use game::unit_terrain_flags_in;
+pub(crate) use game::{class_terrain_flags_in, unit_terrain_flags_in};
 #[cfg(not(test))]
-pub use game::{class_terrain_flags, game_accessible, game_find_spot};
+pub use game::{game_accessible, game_find_spot};
 
 #[cfg(not(test))]
 mod game {
@@ -275,14 +275,11 @@ mod game {
     }
 
     /// Class, optional unit-specific terrain mask and gate set share one owner.
-    pub fn class_terrain_flags(owner: &dyn GameWorld, class: u64, unit: u64) -> [bool; 17] {
-        (crate::units::unit_queries::UnitQueries { class, unit })
-            .inspect_target_for(owner, |target| {
-                let site = target.dispatch()?;
-                let stats = site.unit.and_then(|u| site.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
-                Some(movement_flags(site.world, unit, site.class, stats))
-            })
-            .expect("a live class")
+    pub(crate) fn class_terrain_flags_in(world: &crate::World, class: u64, unit: u64) -> [bool; 17] {
+        let site =
+            (crate::units::unit_queries::UnitQueries { class, unit }).resolve(world).dispatch().expect("a live class");
+        let stats = site.unit.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        movement_flags(world, unit, site.class, stats)
     }
 
     /// The goal host's `GATHER_SPOT`.

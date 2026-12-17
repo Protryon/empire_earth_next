@@ -1251,7 +1251,7 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, report: UnitReport<'_>)
     }
     set_str(l, c"action", act);
     let mut f = EeAiUnitsFacts::default();
-    host_ops::facts(s, own.then(|| u.id() as i32), &c, &mut f);
+    let attacker = host_ops::facts(s, g, report.record.gaia, own.then(|| u.id() as i32), &c, &mut f);
     if f.has_goal {
         set_int(l, c"tx", f.tx);
         set_int(l, c"ty", f.ty);
@@ -1303,9 +1303,7 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, report: UnitReport<'_>)
     set_int(l, c"stance", f.stance);
     if own {
         set_str(l, c"held", if f.held { c"lua" } else { c"engine" });
-        if let Some(attacker) =
-            c.last_attacker_id().and_then(|id| s.read(|world, _| g.visible_attacker_in(world, id, report.record.gaia)))
-        {
+        if let Some(attacker) = attacker {
             set_int(l, c"attacker", attacker);
         }
     }
