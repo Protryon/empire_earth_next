@@ -26,7 +26,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 #[path = "player_wonders.rs"]
-pub(super) mod wonders;
+pub(crate) mod wonders;
 
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
@@ -1139,41 +1139,6 @@ fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, 
         count_placed(&mut step.world.player_by_handle_mut(player).expect("placement owner").fields, u);
     }
     Some((u.complex, foundation))
-}
-
-/// Logic bomb removal examines the disabled complex part. Restoration
-/// uses the original target's player and its current complex link.
-#[derive(Clone, Copy)]
-pub enum WonderEffect {
-    Disable(u64),
-    Restore(u64),
-}
-
-impl WonderEffect {
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        use super::player::PlayerQuery;
-        let (Self::Disable(unit) | Self::Restore(unit)) = self;
-        let mut pending: Option<wonders::Pending> = None;
-        loop {
-            let call = super::step::UnitStep::for_owner(owner, unit, |step| {
-                let world = step.world;
-                let change = pending.take().or_else(|| {
-                    let player = Roster::OwnerOf(unit).resolve(world);
-                    match self {
-                        Self::Disable(part) => (player != 0 && super::player::RemovedWonder(part).read(world, player))
-                            .then(|| wonders::Pending::removed(player, part)),
-                        Self::Restore(target) => {
-                            let part = super::rec::complex_handle_in(world, target);
-                            Some(wonders::Pending::added(player, part, false))
-                        }
-                    }
-                })?;
-                change.advance(world)
-            });
-            let Some(call) = call else { return };
-            pending = Some(call.resume(owner));
-        }
-    }
 }
 
 /// Placement skips a foundation. Completion updates gates immediately.
