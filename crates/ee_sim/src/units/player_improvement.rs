@@ -52,7 +52,7 @@ impl PlayerQuery for Progress {
     }
 }
 
-pub(super) struct Offer {
+pub(crate) struct Offer {
     pub class: u64,
     pub tech: i32,
     pub improvement: Improvement,
