@@ -475,7 +475,11 @@ fn installed_building(
 }
 
 #[cfg(not(test))]
-fn installed_class(world: &crate::World, player: &crate::world::Player, class: &crate::world::UnitClass) -> bool {
+pub(crate) fn installed_class(
+    world: &crate::World,
+    player: &crate::world::Player,
+    class: &crate::world::UnitClass,
+) -> bool {
     if super::placement_effects::CreationView::new(world).is_wall(player.as_handle(), class.as_handle()) {
         return false;
     }
@@ -488,7 +492,12 @@ fn installed_class(world: &crate::World, player: &crate::world::Player, class: &
 }
 
 #[cfg(not(test))]
-fn installed_roster(world: &crate::World, id: crate::ids::PlayerId, player: &crate::world::Player, count: u32) -> bool {
+pub(crate) fn installed_roster(
+    world: &crate::World,
+    id: crate::ids::PlayerId,
+    player: &crate::world::Player,
+    count: u32,
+) -> bool {
     use crate::units::player_lists::PlayerList;
     let Some(pending) = player.lists.as_deref() else { return false };
     if player.rts.mPlayerID != id.index() as u32
