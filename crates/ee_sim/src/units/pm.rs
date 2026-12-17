@@ -433,7 +433,17 @@ impl MotionGoal {
             goal.wood = crate::world::UnitView::from_world_handle(target.world, goal.work_target)
                 .is_some_and(|u| u.resource_type() as u32 == RESOURCE_WOOD);
         }
-        let call = goal.location_action(aim).filter(|_| link.handle != 0).map(|action| link.prepare(action));
+        let call = match goal.location_action(aim).filter(|_| link.handle != 0) {
+            Some(super::rust_goal::GoalAction::Location) => match link.stored_location() {
+                Some([x, y, z]) => {
+                    goal.location = Ge3DPoint::new(x, y, z);
+                    None
+                }
+                None => Some(link.prepare(super::rust_goal::GoalAction::Location)),
+            },
+            Some(action) => Some(link.prepare(action)),
+            None => None,
+        };
         (goal, call)
     }
     fn linked(target: &super::unit_queries::Target<'_>, goal: &super::goal_obj::GoalLink<'_>) -> Self {
