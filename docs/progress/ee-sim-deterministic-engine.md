@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 183
+## Current implementation through round 186
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -28,6 +28,9 @@ first save has a temporarily inactive unit. The opponent gains wood on tick
 16 and buys food on tick 17, then every 256 ticks. The scenario awards the
 human victory on tick 4,096. Check these outcomes independently in addition
 to comparing the selected state and saved bytes with uninterrupted play.
+Each child saves its own match. Compare every archive byte before handing
+that child's checkpoint to the next process. Supplying the reference save
+at every boundary could conceal accumulated restore errors.
 
 [Server::step](../../crates/ee_sim/src/units/offline_server.rs) drains first-tick
 repairs, reports skipped diagnostic dumps, delivers previously queued daylight
@@ -50,6 +53,8 @@ supplemental command fields. A batch may still have ticks to run. The
 [turn section](../../crates/ee_sim/src/units/offline_checkpoint.rs)
 stores the cursor, delayed daylight, clock and random streams, flight state,
 active casts, area effects, land requests and installed weather routes.
+Version 2 also saves the collision flags, selected unit and sampled period.
+A version 1 turn leaves the destination collision configuration in place.
 The installed weather section owns the shared path queue. Saving that queue
 again would duplicate pending requests. External graph requests require
 the keyed weather API.
@@ -63,7 +68,8 @@ restore error because an earlier section may already have committed.
 
 The turn section alone cannot restore a match. The caller still supplies
 player state, unit archives, scripts, strategy, scenario state and future
-inputs. The fixture reconstructs its unreferenced opponent unit separately.
+inputs. A full match groups these sections under one archive header except
+for the external script catalog and future commands.
 Use the same input order for connected play and the standalone driver.
 
 The [output audit](ee-sim-output-audit.md) records where game delivery can
@@ -76,15 +82,18 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 183
+### Standalone restoration through round 186
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
 The [child process](../../crates/ee_sim/examples/support/process.rs)
 installs identities before restoring casts and shots. The archive carries
-the opponent's ordinary unit. The child still constructs the human fixture
-and installs compatible content. Keep future commands and credentials out
-of checkpoint bytes.
+both players' registered units, active order, pending activation and removal
+queues, and their references. The child installs compatible definitions and
+builds only the detached fire and passenger objects outside the roster.
+Their health, retirement flags and fire data still travel separately, along
+with a fixture deadline and outstanding purchase count. Keep future
+commands and credentials out of checkpoint bytes.
 
 A [two-seat occupied map test](../../crates/ee_sim/tests/standalone_occupied.rs)
 restores the terrain and full unit archive together. The terrain owns the
@@ -97,7 +106,10 @@ Active goal bodies and arbitrary orders remain outside these checks.
 The match saver reads turn, weather, route, roster and controller information
 under one borrow. It releases the borrow before calling the Lua interpreters
 to save their memory. The installed AI tests issue formation and movement
-orders without a game. They check admission and the chosen destination.
+orders without a game. They check admission, deferred routes and physical
+movement across a tile boundary. Without a region table, moving between
+tiles must skip the region shortcut. Use the installed clock and update
+both the old and new tile lists even without a published map header.
 Arrival and longer routes still need independent verification.
 
 ### Remaining feature work in the live tick
