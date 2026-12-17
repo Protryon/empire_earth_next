@@ -274,3 +274,23 @@ fn a_matching_off_map_seat_requires_its_saved_ledger_and_units_before_time_advan
     archive.restore_turn(&target, None).unwrap();
     assert_eq!(shared.random.seed(), 741);
 }
+
+#[test]
+fn resume_recreates_the_scenario_after_binding_the_turn_without_a_script_controller() {
+    let (source, server, round) = source();
+    let sections = || MatchSections { terrain: false, units: MatchUnits::All, round: Some(&round), ai: false };
+    let bytes = MatchArchive::save(&source, &server, sections()).unwrap();
+    let saved = MatchArchive::decode(&bytes).unwrap();
+    let target = WorldStore::default();
+    target.update(|world| {
+        saved.roster.install(world).unwrap();
+        saved.units.as_ref().unwrap().install(world).unwrap();
+    });
+    let (server, restored) = saved.resume(&target, None, None).unwrap();
+    let restored = restored.unwrap();
+    assert_eq!(restored.victory.local, Some(human()));
+    assert_eq!(restored.difficulty, 4);
+    assert_eq!(server.cursor.selection[1], 9);
+    let sections = MatchSections { round: Some(&restored), ..sections() };
+    assert_eq!(MatchArchive::save(&target, &server, sections).unwrap(), bytes);
+}

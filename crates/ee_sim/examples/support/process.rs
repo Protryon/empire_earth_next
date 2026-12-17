@@ -88,9 +88,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
         // Install every target identity before restoring live casts and shots.
         let driver = Driver::build(0, 0, Some(&mut state)).map_err(io::Error::other)?;
         let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
-        let server = state.restore_turn(&driver.store, Some(weather)).map_err(io::Error::other)?;
-        let driver = driver.restore_state(archive, Some(&server));
-        let round = match_replay::setup(&driver, Some((state, server)))?;
+        let (driver, round) = match_replay::resume(driver, state, archive, weather)?;
         (driver, Some(round))
     };
     if driver.store.shared().clock.saved().mNumTicksDone != start {
@@ -148,7 +146,7 @@ pub(super) fn resume() -> io::Result<()> {
 
 pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Result<()> {
     let mut reference = Driver::with_ticks(123, ticks);
-    let mut round = if scenario { Some(match_replay::setup(&reference, None)?) } else { None };
+    let mut round = if scenario { Some(match_replay::setup(&reference)?) } else { None };
     let mut stream;
     let mut remaining: &[u8] = &[];
     for tick in 1..=ticks {
@@ -217,7 +215,7 @@ fn truncated_input_and_unknown_version_are_rejected() {
 #[test]
 fn fresh_rosters_resume_at_the_tick_nine_reactivation() {
     let mut reference = Driver::with_ticks(123, match_replay::END);
-    let mut state = match_replay::setup(&reference, None).unwrap();
+    let mut state = match_replay::setup(&reference).unwrap();
     for tick in 1..8 {
         reference.step_round(false, inputs(tick), Some(state.inputs()), None);
     }

@@ -144,25 +144,24 @@ fn check_walk(world: &ee_sim::World, tick: u32) {
     }
 }
 
-pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) -> io::Result<Match> {
-    let (saved, restored) = if let Some((archive, server)) = saved {
-        if driver.time_of_day.to_bits() != server.time_of_day.to_bits() || driver.yaw.to_bits() != server.yaw.to_bits()
-        {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        (Some(archive), Some(server))
-    } else {
-        driver.store.shared().clock.retire();
-        (None, None)
-    };
+pub(super) fn resume(
+    driver: Driver,
+    saved: MatchArchive<'_>,
+    fixture: super::Archive,
+    weather: (usize, i32),
+) -> io::Result<(Driver, Match)> {
+    let ai = saved.ai.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+    let opponent = Opponent::install(&driver.store, Some(ai))?;
+    let (server, round) = saved.resume(&driver.store, Some(weather), None).map_err(io::Error::other)?;
+    let round = round.ok_or(io::ErrorKind::InvalidData)?;
+    let driver = driver.restore_state(fixture, Some(&server));
+    let climate = Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? };
+    Ok((driver, Match { round, opponent, climate, cursor: server.cursor }))
+}
+
+pub(super) fn setup(driver: &Driver) -> io::Result<Match> {
+    driver.store.shared().clock.retire();
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
-        if let Some(archive) = &saved {
-            let units = UnitArchive::capture_roster(world).map_err(io::Error::other)?;
-            if archive.units.as_ref() != Some(&units) {
-                return Err(io::Error::other("unit state changed on fresh installation"));
-            }
-            return archive.restore_round(world).map_err(io::Error::other)?.ok_or(io::ErrorKind::InvalidData.into());
-        }
         // The arena allocation and player roster each held a reference.
         // Leave only the roster and any live step-list references, exactly
         // as the child gets from fresh installation.
@@ -242,16 +241,10 @@ pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) 
         Ok(OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. })
     })?;
     // The opponent validates restored danger layers against this terrain.
-    let (climate, cursor) = if let Some(server) = restored {
-        (Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? }, server.cursor)
-    } else {
-        let climate = Climate::install(&driver.store, None)?;
-        start_walk(driver);
-        (climate, Cursor::default())
-    };
-    let ai = saved.map(|archive| archive.ai.ok_or(io::ErrorKind::InvalidData)).transpose()?;
-    let opponent = Opponent::install(&driver.store, ai)?;
-    Ok(Match { round, opponent, climate, cursor })
+    let climate = Climate::install(&driver.store, None)?;
+    start_walk(driver);
+    let opponent = Opponent::install(&driver.store, None)?;
+    Ok(Match { round, opponent, climate, cursor: Cursor::default() })
 }
 
 pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {

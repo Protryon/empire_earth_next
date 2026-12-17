@@ -148,6 +148,21 @@ impl<'a> MatchArchive<'a> {
         units.install(world)
     }
 
+    /// Resume all supplied gameplay sections after installing the roster,
+    /// definitions, terrain, units and script modules. Rebind weather to
+    /// the destination manager. No client settings are read from the save.
+    /// Discard the destination on failure, as earlier sections can commit.
+    pub fn resume(
+        self,
+        store: &WorldStore,
+        weather: Option<(usize, i32)>,
+        client: Option<crate::ai::llm::ClientConfig>,
+    ) -> Result<(Server, Option<OfflineRound>), &'static str> {
+        let server = self.restore_turn(store, weather)?;
+        let round = super::ai_checkpoint::restore_controllers(store, self.round, self.ai, client)?;
+        Ok((server, round))
+    }
+
     pub fn restore_turn(&self, store: &WorldStore, weather: Option<(usize, i32)>) -> Result<Server, &'static str> {
         if self.terrain.is_some() {
             return Err("install terrain before restoring the server turn");
