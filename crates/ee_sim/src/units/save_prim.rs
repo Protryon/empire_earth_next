@@ -52,6 +52,43 @@ pub trait SaveIo {
         self.transfer(Primitive::WriteU16(v))
     }
 }
+/// Strict reader for standalone imports of current little-endian saves.
+/// Only commit the resulting values once the enclosing record is complete.
+pub(crate) struct NativeFields<'a>(pub &'a [u8]);
+
+impl NativeFields<'_> {
+    pub(crate) fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (field, rest) = self.0.split_first_chunk()?;
+        self.0 = rest;
+        Some(*field)
+    }
+
+    fn read(&mut self, field: Primitive<'_>) -> Option<()> {
+        use Primitive::*;
+        match field {
+            ReadU16(v) => *v = u16::from_le_bytes(self.take()?),
+            ReadU32(v) => *v = u32::from_le_bytes(self.take()?),
+            ReadI32(v) => *v = i32::from_le_bytes(self.take()?),
+            ReadF32(v) => *v = f32::from_le_bytes(self.take()?),
+            ReadBool(v) => {
+                *v = match self.take()? {
+                    [0] => false,
+                    [1] => true,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+}
+
+impl SaveIo for NativeFields<'_> {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        i32::from(self.read(field).is_none())
+    }
+}
+
 impl SaveIo for crate::units::player_save::SaveCtx {
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
         use ee_base::fs::{FsFile, FsWrite};
