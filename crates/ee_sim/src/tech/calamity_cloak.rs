@@ -47,25 +47,9 @@ pub(super) fn activate(owner: &dyn GameWorld, caster: u64, area: AreaEffectHandl
         graphic_effect: class.effects[0],
         place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
     };
-    let group = UnitStep::for_owner(owner, caster, |step| {
-        let unit = step.world.units_mut().get_mut(step.key?)?;
-        unit.complex.mCloaked = 1;
-        let player = unit.rts.mPlayer;
-        let capitol = unit
-            .unit
-            .mUnitClass
-            .and_then(|id| step.world.class(id))
-            .is_some_and(|c| c.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32);
-        if capitol {
-            if let Some(player) = player.and_then(|id| step.world.player(id)) {
-                return Some(super::cloak_group::Capitol::collect(step.world, caster, player.raw_id(), area));
-            }
-        }
-        step.world.emit_effect(visual);
-        None
-    });
-    if let Some(group) = group {
-        group.apply(owner, class, visual);
+    let mut wave = super::cloak_group::Propagation::Start;
+    while let Some(event) = UnitStep::for_owner(owner, caster, |step| wave.advance(step, area, class.cost, visual)) {
+        event.deliver(owner);
     }
 }
 
