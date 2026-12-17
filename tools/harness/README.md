@@ -245,7 +245,10 @@ build/rust/debug/ee-lobby-bot --help                     # the bot (also against
     `game-file`: the host picks it in the staging room (Game Type -> Saved Game, its row, Load), both ends then hold
     it (`file 1`) and the server counts both (`files 2`) with nobody ready across the change; the saved file is
     deleted before the launch, which writes it again from the lobby's bytes (checked), and the second game plays on
-    from the save (its PTs start past the first game's). It passes (2026-12-17, Linux under `xvfb-run`). A retail
+    from the save (its PTs start past the first game's). The joiner runs from its own stage
+    (`build/fixture_game/<stage>-joiner`, `fixture_game.second_stage`): every player writes a multiplayer save, and
+    two in one folder collide ("Error Creating File"). Its copy is deleted before the share, and after the launch
+    it must equal the host's file. It passes (2026-12-17, Linux under `xvfb-run`). A retail
     scenario cannot be the shared file here: every Art of Conquest scenario has one player for people (the start
     refuses the room's two, `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY`).
 

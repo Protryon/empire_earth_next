@@ -31,7 +31,9 @@ Stages, each a `STAGE <name> PASS|FAIL ...` line; the last line is `RESULT PASS 
               so each keeps their seat with their saved team and colour. The joiner may not ready until its service
               has fetched the file (its Ready stays disabled, the server refuses it); both then hold it and the
               server counts both. The save is deleted before the launch: the launch writes it again from the
-              lobby's bytes (checked), so the second game loads what the lobby carried
+              lobby's bytes (checked), so the second game loads what the lobby carried. The joiner runs from its own
+              stage (<stage>-joiner): its copy of the save is deleted before the share, and after the launch its
+              file must equal the host's (fetched from the lobby, not saved)
 
 Evidence: --out (default build/internet_game/<time>[-s<K>]): lobby-server.log, files/, bot-a.log, bot-b.log,
 host/ and joiner/ (with --with-game), summary.json. Exit 0 on PASS.
@@ -221,7 +223,7 @@ def run_game(a, server, out, stages, summary):
             time.sleep(0.25)
 
     stage = 'game-signin'
-    shared = None
+    shared = joiner_shared = joiner_stage = None
     try:
         summary['config'] = fixture_game.stage(a, fixture_game.data_tree(a))
         if a.share_file == 'saved':
@@ -229,10 +231,13 @@ def run_game(a, server, out, stages, summary):
             saves = pathlib.Path(fixture_game.STAGE) / 'Data' / 'Saved Games'
             shared = saves / (SHARED_SAVE + '.ees')
             shared.unlink(missing_ok=True)
+            # the joiner on its own install: every player writes the multiplayer save, and it must fetch the share
+            joiner_stage = fixture_game.second_stage('joiner')
+            joiner_shared = joiner_stage / 'Data' / 'Saved Games' / shared.name
         host = lan_game.End(a, out, 'host')
         ends.append(host)
         time.sleep(3)   # the game log's name is the start second
-        joiner = lan_game.End(a, out, 'joiner')
+        joiner = lan_game.End(a, out, 'joiner', joiner_stage)
         ends.append(joiner)
         for g, name in zip(ends, GAME_PLAYERS):
             lan_game.open_lobby(g)
@@ -327,8 +332,11 @@ def run_game(a, server, out, stages, summary):
             while True:
                 g.check_alive()
                 st = g.state()
-                if 'ok' in lan_game.iced_keys(g.raw()):
-                    g.iclick('ok', 'the save\'s message')
+                raw = g.raw()
+                if 'ok' in lan_game.iced_keys(raw):
+                    text = [line[len('modal_dialog text '):] for line in raw.splitlines()
+                            if line.startswith('modal_dialog text ')]
+                    g.iclick('ok', f'the save\'s message {text}')
                 elif st['form'] in (fixture_game.GAME, fixture_game.PAUSE) and shared.is_file():
                     if shared.stat().st_size == size and size > 0:
                         break
@@ -392,13 +400,20 @@ def run_game(a, server, out, stages, summary):
             join_game()
             if shared is not None:
                 stage = 'game-file'
+                # the joiner's own copy of the save gone: it holds the file only by fetching the share
+                joiner_shared.unlink(missing_ok=True)
                 summary['file'] = share_saved_game()
                 stages.record(stage, True, f'{shared.name} ({shared.stat().st_size} bytes) at both ends')
                 stage = 'game-again'
                 shared.unlink()   # the launch writes it again from the lobby's bytes
             tel2 = launch(2)
-            if shared is not None and not shared.is_file():
-                raise RuntimeError(f'the launch did not write {shared} from the lobby\'s file')
+            if shared is not None:
+                # both ends write the lobby's bytes at the launch: the joiner's copy only from the share
+                for path in (shared, joiner_shared):
+                    if not path.is_file():
+                        raise RuntimeError(f'the launch did not write {path} from the lobby\'s file')
+                if joiner_shared.read_bytes() != shared.read_bytes():
+                    raise RuntimeError(f'{joiner_shared} is not the host\'s {shared.name}')
             final2 = play(a.again_seconds, tel2, 'samples-again.json')
             summary['again'] = dict(start=tel2, final=final2)
             stages.record(stage, True, ' '.join(f'{k} PT {v.get("ticks")}' for k, v in final2.items()))
@@ -411,6 +426,8 @@ def run_game(a, server, out, stages, summary):
             g.stop()
         try:
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
+            if joiner_stage is not None:
+                fixture_driver.copy_game_logs(joiner_stage, out)
         except OSError as error:
             summary['game_log_error'] = str(error)
         summary['log'] = sum((g.log_lines for g in ends), [])

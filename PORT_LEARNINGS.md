@@ -48118,6 +48118,11 @@ Art of Conquest scenario (each has one) crashed both ends in `set_player_name_fr
 scenario's count from its header when sharing and again at Start (an observer can join after the share).
 
 A multiplayer saved game for a harness run is the first game itself: the pause menu's Save Game from the host
-(`internet_game.py --share-file saved`). The save screen sometimes shows a message before it closes; answer its
-`ok` and wait for the file's size to settle. The fixture stage is shared by both ends, so delete the shared file
-before the launch to check that the launch writes it from the lobby's bytes.
+(`internet_game.py --share-file saved`). Every player of a multiplayer game writes the save, and the save deletes
+then creates its file exclusively (`open_save_file`). With both ends on the one fixture stage, the slower end's
+create met the other's file: "Error Creating File" on the host (the save missing, 2 runs in 3 of the full check)
+or on the joiner (its message left over the game, `game-return` timed out). The joiner now runs from its own stage
+(`fixture_game.second_stage`, hard links): its copy of the save is deleted before the share, so it holds the file
+only by fetching it, and the joiner keeps the fetched bytes until the launch writes them (the check compares both
+ends' files after the launch). The fixture's `modal_dialog text` line names a message box's text; the run notes it
+when it answers one.
