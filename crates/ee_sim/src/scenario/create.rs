@@ -95,7 +95,7 @@ pub(super) fn installed_area_creation(
     use crate::unit_ids::{
         EEUnitCategory as Category,
         EEUnitFamily::kUnitFamilyAmbient,
-        EEUnitMovementFlag::{kMovementAir, kMovementLand, kMovementSea},
+        EEUnitMovementFlag::{kMovementAir, kMovementLand, kMovementSea, kMovementSpace},
     };
 
     let f = &object.mFields;
@@ -145,7 +145,14 @@ pub(super) fn installed_area_creation(
         && (plane
             || c.mCategory == Category::kUnitCategoryHelicopter as u32
             || c.mCategory == Category::kUnitCategoryHelicopterTransport as u32);
-    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker || ship || air) {
+    // Spacecraft use the base tile constructor even on a space map. Only
+    // the planet fighter runs the landable initializer and charges ATC.
+    let fighter = c.mCategory == Category::kUnitCategoryPlanetSpaceship as u32;
+    let space = c.mDomains == kMovementSpace as u8
+        && (fighter
+            || c.mCategory == Category::kUnitCategorySpaceship as u32
+            || c.mCategory == Category::kUnitCategorySpaceTransport as u32);
+    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker || ship || air || space) {
         return false;
     }
     let super::condition::PlayerSelector::Seat(slot) = (f.mOwner as i32).into() else { return false };
@@ -153,7 +160,7 @@ pub(super) fn installed_area_creation(
     let Some(player) = world.player(id) else { return false };
     // Landable aircraft debit their owner's matching air traffic controller
     // during initialization. Reject missing or stale controllers before RNG.
-    if plane {
+    if plane || fighter {
         let Some(index) = usize::try_from(c.mAirTrafficType).ok().and_then(|n| n.checked_sub(1)) else { return false };
         let Some(&Some(control)) = player.objects.mAirTraffic.get(index) else { return false };
         if world.atcs().get(control).is_none() {

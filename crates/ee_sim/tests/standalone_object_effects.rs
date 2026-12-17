@@ -1028,6 +1028,16 @@ fn aircraft_face_the_installed_map_center_and_register_with_their_controller() {
     }
 }
 
+#[test]
+fn space_placement_registers_campaign_ships_transports_and_planet_fighters() {
+    use ee_sim::unit_ids::EEUnitCategory::*;
+    for id in [730, 757, 828] {
+        assert_created_unit(id, kUnitCategorySpaceship);
+    }
+    assert_created_unit(756, kUnitCategorySpaceTransport);
+    assert_created_unit(758, kUnitCategoryPlanetSpaceship);
+}
+
 fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> Session {
     use ee_sim::{
         ids::{ClassId, TilePos},
@@ -1047,8 +1057,30 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
             category,
             EEUnitCategory::kUnitCategoryHelicopter | EEUnitCategory::kUnitCategoryHelicopterTransport
         );
-    let controller = usize::from(id == 680);
-    let terrain = if ship { ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize } else { 0 };
+    let fighter = category == EEUnitCategory::kUnitCategoryPlanetSpaceship;
+    let space = fighter
+        || matches!(category, EEUnitCategory::kUnitCategorySpaceship | EEUnitCategory::kUnitCategorySpaceTransport);
+    let controller = match id {
+        680 => 1,
+        758 => 3,
+        _ => 0,
+    };
+    let terrain = if ship {
+        ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize
+    } else if space {
+        ee_sim::game_ids::EETerrainType::kTerrainSpace as usize
+    } else {
+        0
+    };
+    let domain = if space {
+        EEUnitMovementFlag::kMovementSpace
+    } else if air {
+        EEUnitMovementFlag::kMovementAir
+    } else if ship {
+        EEUnitMovementFlag::kMovementSea
+    } else {
+        EEUnitMovementFlag::kMovementLand
+    };
     s.owner.shared().clock.set_standalone_rate(2, 1.);
     let area = s.owner.update(|world| {
         install_task_map(world);
@@ -1063,10 +1095,15 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
             c.mFamily = ee_sim::unit_ids::EEUnitFamily::kUnitFamilyAmbient as u32;
             c.mIsDecoration = matches!(id, 476 | 477);
             c.mBlocksTile = id == 237;
-        } else if air {
-            c.mDomains = EEUnitMovementFlag::kMovementAir as u8;
-            c.mCruiseAltitude = 2.;
-            if plane {
+        } else if air || space {
+            c.mDomains = domain as u8;
+            c.mCruiseAltitude = if space && !fighter { 0.4 } else { 2. };
+            if space {
+                let map = world.map_mut().unwrap();
+                map.tile_mut(3, 4).unwrap().set_terrain_type(terrain as i32);
+                map.terrain.set_is_space(3, 4, true);
+            }
+            if plane || fighter {
                 c.mAirTrafficType = controller as i32 + 1;
                 c.mWeight = 3;
                 c.mAmmunition = if matches!(id, 83 | 130 | 380) { 4 } else { 0 };
@@ -1095,6 +1132,7 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
             111 => 12,
             113 => 14,
             215 => 4,
+            756 => 30,
             _ => 0,
         };
         c.mTerrainTypes[terrain] = true;
@@ -1136,10 +1174,10 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
         assert_eq!(world.unit_count(), 1);
         let mut stats = UnitClassUpgrade::new(Some(class_id));
         stats.fields.mMaxHitPoints = 70;
-        if plane {
+        if plane || fighter {
             stats.fields.mFlightTime = 125;
         }
-        if ship || air {
+        if ship || air || space {
             stats.fields.mTerrainMask = 1 << terrain;
         }
         stats.fields.mScale = 1.;
@@ -1171,7 +1209,7 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
         assert_eq!(world.shared.random.seed(), 37);
         world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mRect.mLeft = 3.;
     });
-    if plane {
+    if plane || fighter {
         assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
         s.owner.update(|world| {
             let atc = world.atcs_mut().insert(Default::default());
@@ -1183,7 +1221,7 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
         assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
         s.owner.update(|world| world.map_mut().unwrap().terrain.set_is_space(3, 4, false));
     }
-    if ship || air {
+    if ship || air || space {
         s.owner.update(|world| {
             world.class_mut(class_id).unwrap().fields.mDomains = EEUnitMovementFlag::kMovementLand as u8;
         });
@@ -1192,7 +1230,6 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
             assert_eq!(world.shared.random.seed(), 37);
             assert_eq!(world.unit_count(), 1);
             assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 6);
-            let domain = if air { EEUnitMovementFlag::kMovementAir } else { EEUnitMovementFlag::kMovementSea };
             world.class_mut(class_id).unwrap().fields.mDomains = domain as u8;
         });
     }
@@ -1214,6 +1251,7 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
             EEUnitCategory::kUnitCategoryLandTransport
                 | EEUnitCategory::kUnitCategoryNavalTransport
                 | EEUnitCategory::kUnitCategoryHelicopterTransport
+                | EEUnitCategory::kUnitCategorySpaceTransport
         ) {
             assert!(unit.complex.mCargo.is_empty());
             assert_eq!(unit.complex.mCargoRoom, world.class(class_id).unwrap().fields.mTransportCapacity);
@@ -1224,11 +1262,16 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
             // From (3, 4) toward the center (4, 4), local +Y points east.
             assert!(pose[0][1] > 0.99 && pose[1][1].abs() < 0.001);
             if plane {
-                let atc = player.objects.mAirTraffic[controller].unwrap();
-                assert_eq!(world.atcs().get(atc).unwrap().used_cargo, 3);
                 assert_eq!(unit.complex.mFlightTime, 125);
                 assert_eq!(unit.complex.mAmmunition, if matches!(id, 83 | 130 | 380) { 4 } else { 0 });
             }
+        }
+        if plane || fighter {
+            let atc = player.objects.mAirTraffic[controller].unwrap();
+            assert_eq!(world.atcs().get(atc).unwrap().used_cargo, 3);
+        }
+        if space {
+            assert_eq!(world.map().unwrap().tile(3, 4).unwrap().terrain_type(), terrain as i32);
         }
         if ship {
             let pose = &unit.physical_model.location.m;
