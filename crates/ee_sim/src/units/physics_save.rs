@@ -128,6 +128,15 @@ impl ClockState {
         self.saved.configure_rate(ticks_per_second, speed);
     }
 
+    fn change_cinematic_speed(&mut self, admitted: Option<u32>, previous: f32, next: f32) -> Result<(), ()> {
+        let rate = admitted.unwrap_or_else(|| self.saved.restored_tick_rate(previous));
+        if rate == 0 {
+            return Err(());
+        }
+        self.configure_rate(rate, next, false);
+        Ok(())
+    }
+
     fn simulation_snapshot(&self, published: bool) -> Option<EeUnitsPhysicsSaved> {
         (published || self.standalone_speed.is_some()).then_some(self.saved)
     }
@@ -190,6 +199,20 @@ impl SessionClock {
     pub(crate) fn simulation_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.simulation_snapshot(self.published_time.game_ms().is_some())
+    }
+
+    /// The scenario changes the public multiplier even if the base rate
+    /// is not yet known. A missing rate leaves saved timing untouched.
+    pub(crate) fn set_scenario_speed(
+        &self,
+        header: &mut crate::records::EeRtsWorldFields,
+        admitted: Option<u32>,
+        speed: f32,
+    ) {
+        let previous = std::mem::replace(&mut header.mGameSpeed, speed);
+        if admitted != Some(0) {
+            let _ = self.try_update_state(|state| state.change_cinematic_speed(admitted, previous, speed));
+        }
     }
 
     pub(crate) fn set_time_of_day_running(&self, enabled: bool) {
@@ -295,12 +318,7 @@ impl crate::World {
     /// Derive the base frequency and change the multiplier on the same
     /// clock state. An incomplete load can have no usable frequency yet.
     pub(crate) fn change_cinematic_speed(&mut self, previous: f32, next: f32) {
-        self.shared.clock.update_state(|state| {
-            let rate = state.saved.restored_tick_rate(previous);
-            if rate != 0 {
-                state.configure_rate(rate, next, false);
-            }
-        });
+        let _ = self.shared.clock.update_state(|state| state.change_cinematic_speed(None, previous, next));
     }
 
     /// Arm only after a complete multiplayer record. Starting a replacement

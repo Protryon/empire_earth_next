@@ -84,29 +84,27 @@ fn daylight_keeps_opposite_directions_across_the_full_day() {
     }
 }
 
-fn base_tick_rate(admitted: Option<u32>, clock: &crate::units::physics_save::SessionClock, previous_speed: f32) -> u32 {
-    admitted.unwrap_or_else(|| clock.restored_tick_rate(previous_speed))
-}
-
 #[test]
 fn speed_changes_use_the_admitted_frequency_even_when_the_previous_clock_differs() {
     let clock = crate::units::physics_save::SessionClock::default();
+    let mut header = crate::records::EeRtsWorldFields { mGameSpeed: 1.5, ..Default::default() };
     clock.set_rate(16, 1.5);
-    assert_eq!(base_tick_rate(None, &clock, 1.5), 16);
-    assert_eq!(base_tick_rate(Some(20), &clock, 1.5), 20);
-    assert_eq!(base_tick_rate(Some(0), &clock, 1.5), 0);
+    clock.set_scenario_speed(&mut header, None, 0.5);
+    assert_eq!((header.mGameSpeed, clock.saved().mTicksPerGameSecond), (0.5, 32.));
+    clock.set_scenario_speed(&mut header, Some(20), 1.25);
+    assert_eq!((header.mGameSpeed, clock.saved().mTicksPerGameSecond), (1.25, 16.));
+    let previous = clock.saved();
+    clock.set_scenario_speed(&mut header, Some(0), 1.);
+    assert_eq!(header.mGameSpeed, 1.);
+    assert_eq!(clock.saved(), previous);
 }
 
 #[cfg(not(test))]
 impl super::world_views::ScenarioContext<'_> {
     pub(super) fn change_speed(self, speed: f32) {
         let view = self.view.expect("active scenario");
-        let clock = &self.session().shared.clock;
-        let rate = base_tick_rate(self.physics.map(|p| p.ticks_per_second), clock, view.game_speed());
-        super::world_views::put_rec(view.rts(), |rts| rts.mGameSpeed = speed);
-        if rate != 0 {
-            clock.set_rate(rate, speed);
-        }
+        let rate = self.physics.map(|p| p.ticks_per_second);
+        super::world_views::put_rec(view.rts(), |rts| self.session().shared.clock.set_scenario_speed(rts, rate, speed));
     }
 }
 
