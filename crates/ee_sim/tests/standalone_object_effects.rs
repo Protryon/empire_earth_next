@@ -2842,6 +2842,10 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         ..Default::default()
     });
     apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+    // Patrol creation queues both point units. Finish the player pass to
+    // assign saved IDs and release the pending holds before checkpointing.
+    let player = s.owner.inspect(|w| w.player_handle(slot));
+    ee_sim::units::player_units::add_pending_units(&s.owner, player, false, true);
     let inspect = |w: &World| {
         let unit = w.units().get_by_saved(mover).unwrap();
         let member = unit.owned_goal_queue(0).unwrap().goal(0).unwrap();
