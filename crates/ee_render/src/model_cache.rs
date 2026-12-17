@@ -465,6 +465,15 @@ impl ModelCache {
     }
 
     /// Shared read access to the exact immutable nodes used by this cache.
+    /// `GEPhysicalModel::SetModel` (and its constructor's and destructor's): the model in `slot` given back
+    /// (`Dereference`), `model` kept and referenced (none for none). The new model's collision geometry (NULL for
+    /// none).
+    pub fn set_placed_model(&self, slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
+        let result = self.table.owner().set_placed_model(slot, model);
+        self.release_retired();
+        result
+    }
+
     pub fn model_reader(&self) -> ModelReader {
         self.table.reader()
     }
@@ -705,9 +714,14 @@ impl PlacedModel {
     /// `GEPhysicalModel::Intersects(viewport, orthographic)`: whether the placed model can be visible in the viewport
     /// (`ee_sim::geom::visibility::model_visible`: its bounding sphere against the planes, or its box against the orthographic
     /// rectangle), at its frame's internal transform, bounding radius and box (the model's record). None without a
-    /// live model.
-    pub fn visible(&self, viewport: &crate::geval::viewport::GeViewport, orthographic: bool) -> Option<bool> {
-        let info = cache().info(self.model?)?;
+    /// live model in `models`.
+    pub fn visible(
+        &self,
+        models: &ModelCache,
+        viewport: &crate::geval::viewport::GeViewport,
+        orthographic: bool,
+    ) -> Option<bool> {
+        let info = models.info(self.model?)?;
         Some(ee_sim::geom::visibility::frame_visible(
             &self.location,
             self.scale,
@@ -717,15 +731,6 @@ impl PlacedModel {
             orthographic,
         ))
     }
-}
-
-/// `GEPhysicalModel::SetModel` (and its constructor's and destructor's): the model in `slot` given back
-/// (`Dereference`), `model` kept and referenced (none for none). The new model's collision geometry (NULL for none).
-pub fn set_placed_model(slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
-    let cache = cache();
-    let result = cache.table.owner().set_placed_model(slot, model);
-    cache.release_retired();
-    result
 }
 
 /// The game's model cache (was `gModelManager`: the one manager the game made at its start-up). The tests' threads

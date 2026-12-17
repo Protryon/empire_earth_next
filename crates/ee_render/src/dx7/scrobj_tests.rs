@@ -2,7 +2,6 @@
 //! numbered test records with a reference count, windows as numbers).
 
 use core::cell::RefCell;
-use core::ffi::c_void;
 use std::collections::BTreeMap;
 
 use crate::dx7::api::test_recorder::*;
@@ -29,15 +28,12 @@ thread_local! {
     static PROBE_FAILS: RefCell<bool> = const { RefCell::new(false) };
     static SURFACES: RefCell<BTreeMap<usize, TestSurface>> = const { RefCell::new(BTreeMap::new()) };
     static NEXT: RefCell<usize> = const { RefCell::new(0) };
+    /// `sScreens`: the test screens' owners in creation order.
+    static SCREENS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The screen tests share the screen list and the capture statics: one at a time.
-pub(crate) static SCREEN_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn screen_tests() -> std::sync::MutexGuard<'static, ()> {
-    let guard = SCREEN_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-    scrobj::reset_capture_state();
-    guard
+fn listed_screens() -> Vec<usize> {
+    SCREENS.with(|s| s.borrow().clone())
 }
 
 fn event(s: String) {
@@ -78,6 +74,7 @@ impl DxObjects for TestObjects {
     type Surface = usize;
     type Screen = usize;
     type Window = usize;
+    type Probe = usize;
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: usize) -> usize {
         let id = NEXT.with(|n| {
             *n.borrow_mut() += 1;
@@ -116,24 +113,34 @@ impl DxObjects for TestObjects {
     fn push_attached(&self, parent: usize, child: usize) {
         with(parent, |o| o.attached.push(child));
     }
-    fn probe_window(&self) -> (i32, Option<usize>) {
+    fn probe_window(&self) -> Option<usize> {
         if PROBE_FAILS.with(|f| *f.borrow()) {
-            return (K_NATIVE, None);
+            return None;
         }
         event("probe window".into());
-        (K_OK, Some(77))
+        Some(77)
     }
     fn window_os(&self, window: usize) -> Option<GameWindow> {
         GameWindow::from_raw(window + 1000)
     }
-    fn window_delete(&self, window: usize) {
+    fn probe_os(&self, &probe: &usize) -> Option<GameWindow> {
+        self.window_os(probe)
+    }
+    fn probe_delete(&self, window: usize) {
         event(format!("delete window {}", window));
     }
     fn dispatch_events(&self) {
         event("dispatch".into());
     }
     fn list_screen(&self, screen: usize, listed: bool) {
-        scrobj::list_screen(screen, listed);
+        SCREENS.with(|s| {
+            let mut screens = s.borrow_mut();
+            if listed {
+                screens.push(screen);
+            } else if let Some(i) = screens.iter().position(|s| *s == screen) {
+                screens.remove(i);
+            }
+        });
     }
 }
 
@@ -322,14 +329,13 @@ fn mode_desc(w: u32, h: u32, bits: u32) -> SurfaceDesc {
 
 #[test]
 fn a_screen_lists_its_modes_finds_the_current_one_and_registers() {
-    let _serial = screen_tests();
     let (mut gx, mut h) = Recorder::pair();
     gx.modes = vec![mode_desc(640, 480, 16), mode_desc(800, 600, 16), mode_desc(1024, 768, 32)];
     gx.display_mode = mode_desc(1024, 768, 32);
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
     let owner = 0x5150;
     let mut state = EeDx7Screen::create(&TestObjects, owner, GxDisplay::new(3).unwrap(), "primary", true, false);
-    let before = scrobj::screen_count();
+    let before = listed_screens().len();
     state.start(&mut gx, &mut h);
     let s = &state;
     assert_eq!(s.mode_count(), 3);
@@ -340,7 +346,7 @@ fn a_screen_lists_its_modes_finds_the_current_one_and_registers() {
     assert_eq!(s.name, "primary");
     // the probe window failed: no 32-bit support, nothing else asked
     assert!(!s.device32 && !s.texture32 && s.attached_to_desktop && !s.shares_primary);
-    assert!(scrobj::screen_count() > before);
+    assert!(listed_screens().len() > before);
     let screen = &mut state;
     assert_eq!(screen.desktop_rectangle()[0], 768.0);
     assert_eq!(screen.desktop_rectangle()[2], 1024.0);
@@ -355,7 +361,7 @@ fn a_screen_lists_its_modes_finds_the_current_one_and_registers() {
     assert_eq!(screen.set_mode(&mut gx, &mut h, 1), K_NATIVE);
     assert_eq!(screen.current_mode, 1);
     state.destroy(&mut gx);
-    assert!(!(0..scrobj::screen_count()).any(|i| scrobj::screen_at(i) == owner));
+    assert!(!listed_screens().contains(&owner));
     assert_eq!(gx.log.borrow().last().map(String::as_str), Some("dd_release 3"));
     PROBE_FAILS.with(|f| *f.borrow_mut() = false);
     events();
@@ -363,22 +369,21 @@ fn a_screen_lists_its_modes_finds_the_current_one_and_registers() {
 
 #[test]
 fn capture_and_release_count_and_track_full_screen() {
-    let _serial = screen_tests();
     let (mut gx, mut h) = Recorder::pair();
     gx.modes = vec![mode_desc(800, 600, 16)];
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
     let mut state = EeDx7Screen::create(&TestObjects, 0x6160, GxDisplay::new(4).unwrap(), "s", true, true);
     state.start(&mut gx, &mut h);
-    let before = scrobj::capture_state().captured;
+    let before = gx.capture.captured;
     // SAFETY: the test host's windows are numbers
     assert_eq!(state.capture(&mut gx, &mut h, 5, true), K_OK);
-    let after = scrobj::capture_state();
+    let after = gx.capture;
     assert_eq!(after.captured, before.wrapping_add(1));
     assert!(state.full_screen);
     // SAFETY: as above
     assert_eq!(state.release(&mut gx, &mut h, 5), K_OK);
     assert!(!state.full_screen);
-    assert_eq!(scrobj::capture_state().captured, before);
+    assert_eq!(gx.capture.captured, before);
     // the window's platform window (the test host's WindowOs: + 1000) goes to the cooperative level
     assert!(gx.log.borrow().iter().any(|l| l.contains("1005")));
     state.destroy(&mut gx);
@@ -388,7 +393,6 @@ fn capture_and_release_count_and_track_full_screen() {
 
 #[test]
 fn create_surface_builds_the_flip_chain_on_the_screen() {
-    let _serial = screen_tests();
     let (mut gx, mut h) = Recorder::pair();
     gx.modes = vec![mode_desc(800, 600, 16)];
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
@@ -417,7 +421,6 @@ fn create_surface_builds_the_flip_chain_on_the_screen() {
 
 #[test]
 fn the_probe_window_is_captured_released_and_deleted() {
-    let _serial = screen_tests();
     let (mut gx, mut h) = Recorder::pair();
     gx.modes = vec![mode_desc(800, 600, 16)];
     let mut state = EeDx7Screen::create(&TestObjects, 0x8180, GxDisplay::new(4).unwrap(), "s", true, true);
@@ -434,8 +437,6 @@ fn the_probe_window_is_captured_released_and_deleted() {
 
 #[test]
 fn the_golden_driver_replays_bit_for_bit() {
-    let _serial = screen_tests();
-    scrobj::reset_capture_state();
     let golden: Vec<&str> = include_str!("golden_scrobj.txt").lines().collect();
     let got = super::replay::digests(golden.len() as u64);
     for (i, (g, r)) in golden.iter().zip(&got).enumerate() {
@@ -469,23 +470,20 @@ impl scrobj::WindowCalls for WindowLog {
     fn shown(&mut self) {
         self.log.push("shown".into());
     }
-    fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> *mut c_void {
+    type Window = u32;
+    fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> u32 {
         self.log.push(format!("new {} {width}x{height} {style}", window.to_raw()));
-        9 as *mut c_void
+        9
     }
 }
 
 #[test]
 fn a_window_is_created_then_shown_and_wrapped() {
     let mut calls = WindowLog::default();
-    let mut window = core::ptr::null_mut();
-    assert_eq!(scrobj::create_window(&mut calls, false, 10.0, 20.0, 640, 480, 0, &mut window), 0);
-    assert_eq!(window as usize, 9);
+    assert_eq!(scrobj::create_window(&mut calls, false, 10.0, 20.0, 640, 480, 0), Some(9));
     assert_eq!(calls.log, ["display", "create at=true 640x480 WindowOptions { resizable: false, fullscreen: false, hidden: false, borderless: true, topmost: true }", "shown", "new 7 640x480 0"]);
     // the probe window (style 2) and a refused one
     let mut calls = WindowLog { refuse: true, ..Default::default() };
-    let mut window = core::ptr::null_mut();
-    assert_eq!(scrobj::create_window(&mut calls, false, 0.0, 0.0, 16, 16, 2, &mut window), 1);
-    assert!(window.is_null());
+    assert_eq!(scrobj::create_window(&mut calls, false, 0.0, 0.0, 16, 16, 2), None);
     assert_eq!(calls.log, ["display", "create at=false 16x16 WindowOptions { resizable: false, fullscreen: false, hidden: true, borderless: true, topmost: false }", "failed"]);
 }

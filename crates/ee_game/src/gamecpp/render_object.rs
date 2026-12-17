@@ -319,7 +319,7 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
 
 /// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
 fn placed_visible(placed: &ee_render::model_cache::PlacedModel) -> bool {
-    placed.visible(&super::rast::game_viewport(), orthographic()).unwrap_or(false)
+    placed.visible(ee_render::model_cache::cache(), &super::rast::game_viewport(), orthographic()).unwrap_or(false)
 }
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.

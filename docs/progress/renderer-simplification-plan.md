@@ -3066,6 +3066,7 @@ graphics thread, so they get `&mut Graphics` from `render`. They are not blocker
   handles.
 
 ### R4 idiomatic gfx lane, round 5 (typed parameters): gfx's untyped and code-dispatch signatures (`r4-gfx`, 2026-12-17)
+### Plan: the model cache as owned state, not a process global (lane r4-dx7, 2026-12-17)
 
 - The slices below avoid raster_direct, ro_raster and the replay path (the coming `&mut System` slice).
 - Goal markers:
@@ -3099,3 +3100,31 @@ graphics thread, so they get `&mut Graphics` from `render`. They are not blocker
     - The original's tests are comparisons: `major > 0 || minor >= n` is `version >= SaveVersion::minor(n)`.
     - ee_game's `fx_world` and `persistent` build it at the boundary.
   - ee_render, round 5 in all: untyped_fns 89 to 69, int_dispatch 62 to 24.
+Today `model_cache::cache()` is a process `static ModelCache` (a thread-local leaked one under `cargo test`). It holds:
+- the model table (`ModelLibrary`, shared with the sim through `ModelReader`);
+- the draw nodes (meshes, renderer entries);
+- the released renderer entries.
+
+It is `Sync` (internal locks) because three parties use it:
+- the UI/sim thread loads models (`gfx/gobj_media.rs`) and places them (`picker.rs`, `cu_small` through the reader);
+- the sim `World` reads the table through the `ModelReader` it is built with (`sim_world.rs`);
+- the graphics thread draws (`ro_models`, `gfx/raster_direct.rs`) and releases renderer entries at `frame::begin`.
+
+**Owner.** The game session owns one `Arc<ModelCache>`:
+- it is made at start-up (`gamecpp/startup.rs`, where `remove_all` already runs at shutdown);
+- it is kept with the session's other top-level state, not in a static;
+- headless ee-sim makes its own, or only a `ModelLibrary`, since it never draws.
+
+**How each user reaches it.**
+- The sim, unchanged: `World::with_models(cache.model_reader())`. Placements and the table reads (`info`, `reference`, `dereference`, `frame`, `tag_chain`) are already `ModelReader` methods, so sim-side callers use the World's reader.
+- The graphics thread: the frame driver that will own the `Graphics` (design note step (d)) is also handed the `Arc<ModelCache>`.
+  - `frame::begin(g, models)` calls `models.release_retired()` and `models.release_entries(g.renderer())`.
+  - The render-object draws (`ro_models`, `raster_direct`'s `with_root_draw`, `mesh`, `render_entries`) get `&ModelCache` with the `&mut Renderer` the frame passes down.
+- The loaders: `gobj_media`'s load and release get the cache from their caller's context, the graphic-object media load the session runs. `effect_reads` and `raster_direct`'s `info` and `sub_model(s)` read the table, so they can take the `ModelReader` they already reach through the World.
+- The dump (`app_direct.rs`) and the shutdown (`startup.rs`) use the session's handle.
+
+**Order.**
+1. Done (48efa28459): model_cache.rs no longer calls its own global. `ModelCache::set_placed_model` is a method, `PlacedModel::visible` takes the cache, and the callers (picker.rs, render_object.rs) name `cache()`.
+2. After r4-gx's step (d), the frame driver takes the `Arc<ModelCache>` with the `Graphics`. `frame::begin` and the draw path stop calling `cache()`. This is r4-gx's frame code with my model_cache side, done together.
+3. gfx (r4-gfx's files): `effect_reads` and the `raster_direct` table reads move to the World's `ModelReader`. `gobj_media`'s load and release and `effect_obj`'s dereference take the cache from their context.
+4. The session makes the cache. `sim_world.rs`, `app_direct.rs` and `startup.rs` use its handle, and `cache()` is deleted. The tests already build their own `ModelCache::new()`.

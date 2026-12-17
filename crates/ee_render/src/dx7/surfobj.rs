@@ -4,7 +4,7 @@
 //! (the game calls it through `GESurface`), the `GESurface` base (the reference count, the logical-size members) and
 //! one member, the object; every call on another object is a typed call on its [`DxObjects`] (shared with
 //! [`crate::dx7::scrobj`]): the surfaces it holds are its objects' typed surfaces, never pointers it follows.
-#![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
+#![allow(clippy::unnecessary_cast)] // c_ulong differs per target
 
 use core::cell::Cell;
 use ee_base::math::types::GeRectangle;
@@ -30,6 +30,8 @@ pub trait DxObjects: 'static {
     type Screen: Copy;
     /// A `GEWindow` (live while the caller holds it).
     type Window: Copy;
+    /// The screen's own probe window, owned (deleted by [`DxObjects::probe_delete`]).
+    type Probe;
     /// `new DX7Surface(gx, desc, parent)` as its `GESurface` (one reference).
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: Self::Screen) -> Self::Surface;
     /// `surface->Reference()`.
@@ -46,12 +48,14 @@ pub trait DxObjects: 'static {
     /// `parent->mAttachedSurfaces.push_back(child)` (the attachment chain a screen builds; `parent` not borrowed).
     fn push_attached(&self, parent: Self::Surface, child: Self::Surface);
     /// The 16 x 16 probe window (`CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", &window, 2, NULL)`): its
-    /// result and the window (none when the platform refused).
-    fn probe_window(&self) -> (i32, Option<Self::Window>);
+    /// window (none when the platform refused).
+    fn probe_window(&self) -> Option<Self::Probe>;
     /// A `GEWindow`'s platform window (`GetOSRepresentation()`; none: a window without one).
     fn window_os(&self, window: Self::Window) -> Option<GameWindow>;
-    /// `delete window`: the probe window, not used again.
-    fn window_delete(&self, window: Self::Window);
+    /// The probe window's platform window.
+    fn probe_os(&self, probe: &Self::Probe) -> Option<GameWindow>;
+    /// `delete window`: the probe window.
+    fn probe_delete(&self, probe: Self::Probe);
     /// `TSThread::DispatchWindowEvents()`.
     fn dispatch_events(&self);
     /// A screen joins `sScreens` (its constructor) or leaves it (its destructor). Nothing in the game reads the list:
@@ -68,6 +72,10 @@ impl DxObjects for GameObjects {
     type Surface = SurfaceShell;
     type Screen = ScreenShell;
     type Window = WindowShell;
+    #[cfg(not(test))]
+    type Probe = Box<crate::ge::smallobj::GameWindow>;
+    #[cfg(test)]
+    type Probe = core::convert::Infallible;
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: ScreenShell) -> SurfaceShell {
         #[cfg(not(test))]
         return crate::ge::cppobj::made::surface_make(gx, desc, parent);
@@ -102,29 +110,23 @@ impl DxObjects for GameObjects {
     fn push_attached(&self, parent: SurfaceShell, child: SurfaceShell) {
         parent.surface().attached.push(child);
     }
-    fn probe_window(&self) -> (i32, Option<WindowShell>) {
+    fn probe_window(&self) -> Option<Self::Probe> {
         #[cfg(not(test))]
-        {
-            let mut window = NULL;
-            let result = crate::ge::game_hosts::create_game_window(0.0, 0.0, 16, 16, "", 2, &mut window);
-            // SAFETY: `window` is null or the new window's slot, live until `window_delete`
-            (result, unsafe { WindowShell::from_handle(window.expose_provenance()) })
-        }
+        return crate::ge::game_hosts::create_probe_window();
         #[cfg(test)]
         unreachable!("no game window under cargo test")
     }
     fn window_os(&self, window: WindowShell) -> Option<GameWindow> {
         GameWindow::from_raw(window.get().os_window().addr())
     }
-    fn window_delete(&self, window: WindowShell) {
-        // SAFETY: the probe window, made by `probe_window` and not used again
+    fn probe_os(&self, probe: &Self::Probe) -> Option<GameWindow> {
         #[cfg(not(test))]
-        unsafe {
-            crate::ge::game_hosts::delete_game_window(core::ptr::with_exposed_provenance_mut(window.handle()))
-        };
+        return GameWindow::from_raw(probe.os_window().addr());
         #[cfg(test)]
-        let _ = window;
+        match *probe {}
     }
+    /// The box's drop deletes the window.
+    fn probe_delete(&self, _probe: Self::Probe) {}
     fn dispatch_events(&self) {
         ee_base::ts::dispatch_window_events();
     }

@@ -8,7 +8,6 @@ use ee_base::ts::ReentrantMutex;
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
-use ee_render::model_cache::set_placed_model;
 use ee_sim::geom::collision::{CollisionModelId, WeakCollisionStore};
 use ee_sim::geom::model_handle::ModelHandle;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -74,7 +73,7 @@ pub(crate) fn pick_default_at(
 }
 
 fn set_entry_model(slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
-    set_placed_model(slot, model)
+    ee_render::model_cache::cache().set_placed_model(slot, model)
 }
 
 /// Release the previous frame's models and adopt the current frame's view.

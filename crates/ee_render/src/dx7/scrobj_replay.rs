@@ -64,6 +64,10 @@ struct World {
     next_plat: i32,
     /// Every trace line, when `EE_REPLAY_DUMP` names a file (the C++ driver's `-v`).
     lines: Option<Vec<String>>,
+    /// `sScreens`: the screens' serials in creation order (kept across sequences, as the driver's run).
+    screens: Vec<Serial>,
+    /// The display's capture count (kept across sequences).
+    capture: CaptureState,
 }
 
 thread_local! {
@@ -114,20 +118,23 @@ fn busy() -> i32 {
     }
 }
 
-/// A new GX object: its id (1 + its index) as the handle.
-fn new_gx() -> H {
+/// A GX object's id: 1 + its index in the world's GX objects.
+type GxNumber = core::num::NonZeroUsize;
+
+/// A new GX object: its id.
+fn new_gx() -> GxNumber {
     let scale = if r() % 4 == 0 { 2.0 } else { 1.0 };
     w(|w| {
         w.gx.push(GxObj { scale, ..Default::default() });
-        w.gx.len() as H
+        GxNumber::new(w.gx.len()).expect("one object at least")
     })
 }
 
-fn g(h: H) -> usize {
-    h as usize
+fn g(h: GxNumber) -> usize {
+    h.get()
 }
 
-fn set_pixels(h: H, width: u32, height: u32, bits: u32) {
+fn set_pixels(h: GxNumber, width: u32, height: u32, bits: u32) {
     let n = (width as usize * 4 + 64) * (height as usize + 8);
     let mut pixels = Vec::with_capacity(n);
     for _ in 0..n {
@@ -164,7 +171,7 @@ fn mode(width: u32, height: u32, bits: u32, rate: u32, r555: bool) -> SurfaceDes
     }
 }
 
-fn new_direct_draw() -> H {
+fn new_direct_draw() -> GxNumber {
     const SIZES: [[u32; 2]; 4] = [[640, 480], [1024, 768], [1280, 1024], [1600, 1200]];
     let dd = new_gx();
     let n = r() % 5;
@@ -219,7 +226,7 @@ impl Gx for ReplayGx {
         let res = result(6);
         let out = (res == GX_OK).then(new_gx);
         trace(format!("gx dd query {} {IID_DIRECT3D7} -> {:08x} {}", dd.get(), res as u32, out.map_or(0, g)));
-        GxError::check(res).map(|()| GxDisplay::of(out.expect("an interface")).expect("an interface"))
+        GxError::check(res).map(|()| GxDisplay::of_nonzero(out.expect("an interface")))
     }
     fn display_caps(&mut self, _dd: GxDisplay) -> Result<Caps, GxError> {
         let fx = w(|w| if w.current_dd != 0 { w.gx[w.current_dd - 1].fx } else { 0 });
@@ -239,10 +246,16 @@ impl Gx for ReplayGx {
         let res = result(6);
         let out = (res == GX_OK).then(new_gx);
         trace(format!("gx dd device {} -> {:08x} {}", target.get(), res as u32, out.map_or(0, g)));
-        GxError::check(res).map(|()| GxDevice::of(out.expect("a device")).expect("a device"))
+        GxError::check(res).map(|()| GxDevice::of_nonzero(out.expect("a device")))
     }
     fn release_device(&mut self, d: GxDevice) {
         trace(format!("gx device release {}", d.get()));
+    }
+    fn capture_state(&mut self) -> CaptureState {
+        w(|w| w.capture)
+    }
+    fn set_capture_state(&mut self, state: CaptureState) {
+        w(|w| w.capture = state);
     }
     fn remove_all_lights(&mut self, _d: GxDevice) {
         unreachable!()
@@ -360,7 +373,7 @@ impl Gx for ReplayGx {
         let half = |v: u32| if v > 1 { v / 2 } else { 1 };
         set_pixels(o, if mip { half(width) } else { width }, if mip { half(height) } else { height }, bits);
         trace(format!("gx surface get attached {s} {caps:08x} -> {}", g(o)));
-        GxSurface::of(o)
+        GxSurface::new(g(o))
     }
     /// A colour fill of `rect` (None: the whole surface).
     fn fill_surface(&mut self, s: GxSurface, rect: Option<IRect>, color: u32) -> Result<(), GxError> {
@@ -440,7 +453,7 @@ impl Gx for ReplayGx {
         let bits = if p.dwRGBBitCount != 0 { p.dwRGBBitCount } else { 16 };
         set_pixels(o, if d.dwWidth != 0 { d.dwWidth } else { 64 }, if d.dwHeight != 0 { d.dwHeight } else { 48 }, bits);
         trace(format!("  -> {}", g(o)));
-        Ok(GxSurface::of(o))
+        Ok(GxSurface::new(g(o)))
     }
 }
 
@@ -625,6 +638,7 @@ impl DxObjects for ReplayObjects {
     type Surface = Serial;
     type Screen = Serial;
     type Window = Serial;
+    type Probe = Serial;
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: Serial) -> Serial {
         let serial = w(|w| {
             w.next_surface += 1;
@@ -653,23 +667,32 @@ impl DxObjects for ReplayObjects {
     fn push_attached(&self, parent: Serial, child: Serial) {
         with_object(parent, |o| o.attached.push(child));
     }
-    fn probe_window(&self) -> (i32, Option<Serial>) {
+    fn probe_window(&self) -> Option<Serial> {
         let (res, window) = create_window(0.0, 0.0, 16, 16, "", 2);
         trace("UString dtor ".into());
         trace("UString dtor TestWindowClass".into());
-        (res, (!window.is_none()).then_some(window))
+        (res == K_OK && !window.is_none()).then_some(window)
     }
     fn window_os(&self, window: Serial) -> Option<GameWindow> {
         GameWindow::from_raw(w(|w| w.windows[&number(window)]) as usize)
     }
-    fn window_delete(&self, window: Serial) {
-        delete_window(window);
+    fn probe_os(&self, &probe: &Serial) -> Option<GameWindow> {
+        self.window_os(probe)
+    }
+    fn probe_delete(&self, probe: Serial) {
+        delete_window(probe);
     }
     fn dispatch_events(&self) {
         trace("dispatch events".into());
     }
     fn list_screen(&self, screen: Serial, listed: bool) {
-        scrobj::list_screen(screen.0 as usize, listed);
+        w(|w| {
+            if listed {
+                w.screens.push(screen);
+            } else if let Some(i) = w.screens.iter().position(|s| *s == screen) {
+                w.screens.remove(i);
+            }
+        });
     }
 }
 
@@ -782,10 +805,10 @@ fn dump_surface(h: Serial) {
 type Screens = Vec<(EeDx7Screen, Serial)>;
 
 fn dump(screens: &mut Screens) {
-    let n = scrobj::screen_count();
-    trace(format!("screens {n}"));
-    for i in 0..n {
-        trace(format!("  list {i}: {}", screen_serial(Serial(scrobj::screen_at(i) as i32))));
+    let listed = w(|w| w.screens.clone());
+    trace(format!("screens {}", listed.len()));
+    for (i, &screen) in listed.iter().enumerate() {
+        trace(format!("  list {i}: {}", screen_serial(screen)));
     }
     for (p, owner) in screens {
         dump_screen(p, *owner);
@@ -1043,7 +1066,7 @@ fn sequence(seed: u64) -> u64 {
             trace(format!("new screen dd {} {name} {} {}", g(dd), i32::from(attached), i32::from(shares)));
             let owner = handle(serial);
             trace(format!("UString copy {name}"));
-            let display = GxDisplay::of(dd).expect("a display");
+            let display = GxDisplay::of_nonzero(dd);
             let mut p = EeDx7Screen::create(&ReplayObjects, owner, display, &name, attached, shares);
             p.start(&mut ReplayGx, &mut ReplayHost);
             trace(format!("UString dtor {name}"));
