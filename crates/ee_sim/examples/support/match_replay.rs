@@ -132,8 +132,9 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> 
         };
         Ok(OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. })
     })?;
-    let opponent = Opponent::install(&driver.store, ai)?;
+    // The opponent validates restored danger layers against this terrain.
     let climate = Climate::install(&driver.store, weather)?;
+    let opponent = Opponent::install(&driver.store, ai)?;
     Ok(Match { round, opponent, climate, cursor })
 }
 
