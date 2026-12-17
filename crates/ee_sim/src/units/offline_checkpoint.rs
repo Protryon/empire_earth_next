@@ -3,7 +3,7 @@
 //! Store no object addresses or runtime manager keys in this section.
 use super::{
     sections::{put_bytes, Reader},
-    Server, WeatherManager, WorldStore,
+    Server, UnitArchive, WeatherManager, WorldStore,
 };
 use crate::{
     app::storm::StormSchedule,
@@ -65,6 +65,15 @@ impl Server {
     /// installed weather, pass the destination manager key and map storm cap.
     /// Discard the destination if any subsystem rejects its saved state.
     pub fn restore_turn(store: &WorldStore, bytes: &[u8], weather: Option<(usize, i32)>) -> Result<Self, &'static str> {
+        Self::restore_turn_with_placement(store, bytes, weather, None)
+    }
+
+    pub(super) fn restore_turn_with_placement(
+        store: &WorldStore,
+        bytes: &[u8],
+        weather: Option<(usize, i32)>,
+        placed: Option<&UnitArchive>,
+    ) -> Result<Self, &'static str> {
         let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown turn checkpoint")?);
         let time_of_day = f32::from_le_bytes(input.read()?);
         let yaw = f32::from_le_bytes(input.read()?);
@@ -82,8 +91,19 @@ impl Server {
         if !input.0.is_empty() || kind > 2 || (kind == 2) != weather.is_some() {
             return Err("invalid weather configuration");
         }
-        store.shared().restore_clock(clock)?;
         store.update(|world| {
+            // A map can already be installed while still missing its unit
+            // identities. Reject it before replacing clock or RNG state.
+            if let Some(units) = placed {
+                let installed = match units.player() {
+                    Some(id) => UnitArchive::capture_player(world, id)?,
+                    None => UnitArchive::capture(world)?,
+                };
+                if &installed != units {
+                    return Err("restore placed units before the server turn");
+                }
+            }
+            world.shared.restore_clock(clock)?;
             if kind != 2 && !routes.is_empty() {
                 pm::land::restore(world, routes).map_err(|_| "invalid land queue")?;
             }

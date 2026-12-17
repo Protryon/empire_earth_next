@@ -1,5 +1,5 @@
 //! Mutable properties of ordinary and idle complex units in an installed match.
-//! Empty seats can rebuild off-map rosters. The destination supplies classes and upgrades. Validate
+//! Empty seats can rebuild rosters after terrain installation. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
 //! classed and idle, without queued orders, paths or attached effects.
 
@@ -92,6 +92,19 @@ impl UnitArchive {
 
     pub fn player(&self) -> Option<PlayerId> {
         self.player
+    }
+
+    pub(super) fn check_roster(&self, roster: &super::Roster) -> Result<(), &'static str> {
+        let mut seats = [false; PlayerId::MAX_SLOTS];
+        for seat in &roster.seats {
+            seats[seat.id.index()] = true;
+        }
+        if self.player.is_some_and(|id| !seats[id.index()])
+            || self.rows.values().any(|r| !seats[r.binding.owner.index()])
+        {
+            return Err("ordinary unit seat missing from roster");
+        }
+        Ok(())
     }
 
     fn capture_scope(world: &World, player: Option<PlayerId>, ids: &UnitsById) -> Result<Self, &'static str> {
