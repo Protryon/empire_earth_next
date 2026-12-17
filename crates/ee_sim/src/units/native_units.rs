@@ -126,6 +126,7 @@ impl NativeSetup {
         // First-tick references name generated slots, which do not exist
         // until the owner's repair tail runs in stage_links.
         world.fixups.restore_areas(roster.areas.clone());
+        self.stage_placement(roster)?;
         self.install_images()?;
         self.unit_order.take().ok_or("missing native unit order")?.stage_unit_order(&mut self.world)?;
         self.phase = Phase::Units;

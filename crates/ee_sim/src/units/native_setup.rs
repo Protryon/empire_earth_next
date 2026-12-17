@@ -29,6 +29,8 @@ mod native_images;
 mod native_paths;
 #[path = "native_technologies.rs"]
 mod native_technologies;
+#[path = "native_placement.rs"]
+mod native_placement;
 #[path = "native_terrain.rs"]
 mod native_terrain;
 pub use native_terrain::NativeTerrain;

@@ -623,12 +623,16 @@ pub(super) struct BuildingClearance {
 }
 
 impl BuildingClearance {
-    pub(super) fn begin(world: &mut crate::World, u: UuView, add: bool) -> Option<Self> {
+    pub(super) fn register(world: &mut crate::World, u: UuView, add: bool) -> bool {
         use super::uu_cases::Updates;
-        let class = u.class();
-        if !u.on_map() || !world.change_footprint([u.tile_x(), u.tile_y()], class.tile_size(), u.0.complex, add) {
+        u.on_map() && world.change_footprint([u.tile_x(), u.tile_y()], u.class().tile_size(), u.0.complex, add)
+    }
+
+    pub(super) fn begin(world: &mut crate::World, u: UuView, add: bool) -> Option<Self> {
+        if !Self::register(world, u, add) {
             return None;
         }
+        let class = u.class();
         if matches!(class.category(), UU_CATEGORY_NAVAL_BUILDING | UU_CATEGORY_SPACE_BUILDING)
             && class.air_traffic_type() != 0
         {
