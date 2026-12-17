@@ -73,7 +73,7 @@ at a time):
 |---|---|
 | the single-instance mutex `MadDocSoftwarePresentsEmpireEarthExpansion` | `EE_TEST_INSTANCE=s<K>` (`lan_game.py`: `s<K>-host`, `s<K>-joiner`) |
 | the TCP protocol's ports 33334/33335 (bound by the local server in single player too) | + 16 (K + 1) (`EE_TEST_PORT_OFFSET` -> `gPlatSimPortOffset`) |
-| the WON lobby's LAN broadcast port 8585 (bound with address reuse: every lobby on it sees every LAN game) and lobby port 8888 (the host's listen socket) | + 16 (K + 1) (`LobbyTestPortOffset`), so a slot's LAN list shows only its own games; the default game name is `lantest<K>`, checked at the join |
+| the LAN discovery port 8585 (bound with address reuse: every game on it sees every LAN game) and the host's pocket lobby port 8888 (the WON lobby's listen socket with `--won`) | + 16 (K + 1) (`lan_port`; WON's `LobbyTestPortOffset`), so a slot's LAN list shows only its own games; the default game name is `lantest<K>` |
 | the stage (exe, data links, `config.yaml`, `Logs/`, `_wonlobbypersistent.dat`) | `build/fixture_game/stage-s<K>` |
 | the evidence directories (named by the start second) | `build/fixture_game/<time>-s<K>`, `build/lan_game/<time>-s<K>` |
 | legacy `game_session.py` | `--instance K+1` (its stage `windowed_f_<K+1>`, the debugger's mutex bypass and port offset, the same 16 (K + 1)) |
@@ -174,6 +174,38 @@ directory) with the same ui-state.txt / test.command formats plus game telemetry
 menu|random-game|ai-game` reuses ai_game.py's lobby options and dismiss table, plays in real time (no time shim; the
 lobby's Very Fast speed), writes the game's settings to its own config.yaml (`EE_CONFIG`) and, on macOS, captures the
 game window (`macos_window.swift` + `screencapture -l`). See its docstring.
+
+## The LAN game gate (`lan_game.py`)
+
+Two game instances in one slot play a LAN game through the game's LAN page, which runs on the lobby protocol
+(`lan.protocol: lobby`, the default since docs/progress/lan-on-lobby-protocol-plan.md L5): the host's pocket lobby,
+the discovery browser, the Internet's staging room, and the launch over the LAN sockets (33334/33335 plus the slot's
+offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>[-s<K>]/`.
+
+```
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join]
+```
+
+- The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the WON lobby's name,
+  port and adapter dialogs, Help), both set their LAN names, the host hosts, the joiner finds the game in the LAN
+  list (or, `--direct-join`, adds `127.0.0.1` on the Direct Connect tab and joins by it) and joins, the joiner
+  readies, the host starts, both play `--play-seconds` (physics advancing, the same players, multiplayer).
+  `--return-via-summary`: the joiner quits through the pause menu and the post-game summary and is back on the LAN
+  page, out of the game (its LAN session ended). `--chat-smoke`: a staging chat line each way.
+  `--password-join`: a wrong password first (the refusal's message box), then the right one.
+- The fixture's line, from the LAN page's lobby service (`lan_protocol_live::lannet_line`; parsed by
+  `parse_lannet`): `lannet protocol lobby page <0/1> ingame <0/1> hosting <0/1> found <n> direct <n> staging <n>
+  ready <n> chat <n> file <0/1> dialog <0/1> launched <n>`: the LAN page shown on the lobby protocol, in a LAN game,
+  hosting its pocket lobby, the games the discovery browser found, the saved Direct Connect entries, the humans in
+  the staging room and how many are ready, the staging chat lines, the room's saved game held, a dialog of the LAN
+  page's (the Direct Connect form, a refusal, the saved-game list) open, the launches handed to the game. Only
+  `protocol won` with `--won`.
+- The page's tabs, Options, Help and the LAN name are still the WON lobby's (its `lobby` and `wonstate` lines);
+  the screens' keys are the LAN screen's (`lan_*`), the dialogs' (`won_dc_*`, `won_error_back`, `won_file_*`) and the
+  staging screen's (`ws_*`).
+- `--won`: the WON LAN lobby (`lan.protocol: won`) with its own fixture lines and commands (`wonhold`,
+  `wongametype`), for `iced_compare.py --exercise won` (`--lobby-only`, `--launch-holds`, `--browser-filters` need
+  it) until L6 deletes it.
 
 ## The Internet game gate (`internet_game.py`)
 

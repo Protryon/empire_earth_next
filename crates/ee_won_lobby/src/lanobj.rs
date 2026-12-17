@@ -12,6 +12,7 @@
 use std::ffi::c_void;
 use std::ops::Deref;
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use ee_won_core::handles::SyncCell;
@@ -20,6 +21,10 @@ use crate::lan::{self, GameMsg};
 use crate::lanlogic::{self, EeWonLanJoinStep, EeWonLanRoute};
 use crate::lanown::LanOwned;
 use crate::lobbyhost::{EeWonLobbyHostFn, EeWonLobbyOp as Op, EeWonLobbyText, Host, Msg};
+
+/// Whether the LAN screen runs the WON LAN discovery (off while the game's LAN page runs on the lobby protocol,
+/// whose own discovery browser listens on the port: `lanview::set_lan_discovery`).
+pub(crate) static DISCOVERY: AtomicBool = AtomicBool::new(true);
 
 const DIALOG_OK: isize = 0x186a1;
 
@@ -957,9 +962,13 @@ impl EeWonLan {
         }
     }
 
-    /// Opens the broadcast discovery socket, queries for LAN games and advertises the hosted game.
+    /// Opens the broadcast discovery socket, queries for LAN games and advertises the hosted game (nothing while
+    /// [`DISCOVERY`] is off).
     fn start_discovery(&self) {
         self.get(Op::LanStopDiscovery);
+        if !DISCOVERY.load(Ordering::Acquire) {
+            return;
+        }
         if self.get(Op::LanOpenDiscovery) != 0 {
             self.get(Op::LanStopDiscovery);
             return;

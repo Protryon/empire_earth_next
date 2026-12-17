@@ -156,10 +156,10 @@ pub const DIRECT: &str = "direct";
 /// Which LAN stack the game's LAN and Direct Connect screens use (`lan.protocol`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum LanProtocol {
-    /// The ported WON LAN lobby (the default until L5 switches over).
-    #[default]
+    /// The ported WON LAN lobby (until L6 deletes it).
     Won,
-    /// The lobby protocol: the pocket lobby, discovery and the lobby service.
+    /// The lobby protocol: the pocket lobby, discovery and the lobby service (the default since L5).
+    #[default]
     Lobby,
 }
 
@@ -198,7 +198,7 @@ pub fn read_protocol() -> LanProtocol {
         return LanProtocol::default();
     };
     LanProtocol::parse(&text).unwrap_or_else(|error| {
-        eprintln!("config.yaml: {error}: the WON LAN lobby is used");
+        eprintln!("config.yaml: {error}: the LAN lobby on the lobby protocol is used");
         LanProtocol::default()
     })
 }
@@ -274,11 +274,11 @@ mod tests {
 
     #[test]
     fn the_protocol_switch() {
-        assert_eq!(LanProtocol::parse(""), Ok(LanProtocol::Won));
+        assert_eq!(LanProtocol::parse(""), Ok(LanProtocol::Lobby));
         assert_eq!(LanProtocol::parse("won"), Ok(LanProtocol::Won));
         assert_eq!(LanProtocol::parse(" lobby "), Ok(LanProtocol::Lobby));
         assert!(LanProtocol::parse("pocket").unwrap_err().starts_with("lan.protocol"));
-        assert_eq!(LanProtocol::default().as_str(), "won");
+        assert_eq!(LanProtocol::default().as_str(), "lobby");
     }
 
     #[test]

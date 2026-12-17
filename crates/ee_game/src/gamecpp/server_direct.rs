@@ -230,9 +230,9 @@ pub(crate) fn push_form(id: i64) {
 
 /// `EELobbyPostConnectStatus(connected)`.
 pub(crate) fn lobby_connect_status(connected: bool) {
-    // an Internet game's launch waits for it too
+    // a lobby game's launch (Internet or LAN) waits for it too
     #[cfg(not(test))]
-    crate::iced_ui::internet_connect_status(connected);
+    crate::iced_ui::lobby_connect_status(connected);
     ee_won_lobby::eeglue::post_connect_status(connected);
 }
 
