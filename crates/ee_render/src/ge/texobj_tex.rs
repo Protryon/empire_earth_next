@@ -353,7 +353,7 @@ mod game_host {
             EeOfTextureFrame::of(file(f), frame)
         }
         fn texture_new(&self, manager: usize) -> usize {
-            cppobj::made::texture_make(manager as *mut c_void) as usize
+            cppobj::made::texture_make(manager).shared().handle()
         }
         fn texture(&self, texture: usize) -> *mut EeGeTexture {
             texture_shell(texture).object()
