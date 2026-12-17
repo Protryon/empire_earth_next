@@ -4,8 +4,8 @@
 use ee_data::tables::{EeDataWorldEntry, SimulationData};
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::app::{
-    active::{update_active_units, StepList},
-    active_ffi::{active_list_in, active_set_list_in, queue_unit_in},
+    active::StepList,
+    active_ffi::{active_list_in, queue_unit_in},
 };
 use ee_sim::ids::{ActionHandle, ClassId, PlayerId, TechNodeId};
 use ee_sim::tech::calamity_class::EE_CALAMITY_FUNCTOR_FIRE;
@@ -19,7 +19,7 @@ use ee_sim::units::save_prim::{Primitive, SaveIo};
 use ee_sim::units::sync_checksum::ChecksumParts;
 use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
 use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
-use ee_sim::units::{player, script};
+use ee_sim::units::{player, script, world_save::OrderSection};
 use ee_sim::world::effect_store::EffectStore;
 use ee_sim::world::effects::{EffectHandle, EffectPlace};
 use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
@@ -456,10 +456,8 @@ impl Driver {
         archive.write_ulong(frame.collision.unit());
         archive.write_ulong(frame.collision.flags());
         archive.write_ulong(frame.period);
-        assert_eq!(frame.order.len(), self.ambient.len());
-        for &id in &frame.order {
-            archive.write_ulong(id);
-        }
+        let order = self.store.inspect(|world| OrderSection::Units.capture(world));
+        assert_eq!(order.write(&mut archive), 0);
         for timer in frame.timers {
             archive.write_long(timer);
         }
@@ -493,15 +491,11 @@ impl Driver {
         archive.read_ulong(&mut period);
         let settings = CollisionSettings::from_saved(budget, flags).expect("four collision flags");
         let period = std::num::NonZeroU32::new(period).expect("positive collision period");
-        // Both ambient units are active at this checkpoint. Transfer
-        // their registration references before restoring the saved order.
-        update_active_units(&driver.store);
+        // Restore all three step lists through the same first-tick
+        // repairs as a loaded match, including temporarily inactive units.
+        let order = OrderSection::Units.read(&mut archive).unwrap();
+        driver.store.shared().fixups.restore_world(order);
         driver.store.update(|world| {
-            let mut ids = [0; 2];
-            for id in &mut ids {
-                archive.read_ulong(id);
-            }
-            active_set_list_in(world, StepList::Update, &ids);
             world.restore_collision(settings, period);
             for handle in driver.ambient {
                 archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
