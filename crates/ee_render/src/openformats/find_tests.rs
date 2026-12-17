@@ -117,7 +117,7 @@ fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
         result: Ok(()),
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 1, frame: 2, sub_model: 0, lod: 2 }),
         name: b"quad".to_vec(),
-        center: vec![0.0, 0.0, 0.0],
+        center: Ge3DPoint::new(0.0, 0.0, 0.0),
         lods: vec![
             CemPolygons { created: None, indices: vec![0, 1, 2, 0, 2, 3] },
             CemPolygons { created: Some(1), indices: vec![0, 1, 2] },
@@ -125,13 +125,16 @@ fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
         materials: vec![CemMaterial {
             name: b"m0".to_vec(),
             // texture=0, lod0=(0,2), lod1=(0,1), vertex_start=0, vertex_len=4
-            values: vec![0, 0, 2, 0, 1, 0, 4],
+            texture_index: 0,
+            lod_ranges: vec![(0, 2), (0, 1)],
+            vertex_start: 0,
+            vertex_count: 4,
             texture_filename: vec![],
         }],
         tag_point_names: vec![],
         frames: vec![
             CemFrame {
-                radius: Some(2.0),
+                radius: 2.0,
                 target: 0,
                 points: vec![
                     Ge3DPoint::new(-1.0, -1.0, 0.0),
@@ -142,19 +145,23 @@ fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
                 normals: vec![],
                 uvs: vec![],
                 tag_points: vec![],
-                transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(-1.0, -1.0, -1.0), Ge3DPoint::new(1.0, 1.0, 1.0)],
             },
             // Frame 1 shares vertex array with frame 0 via offset -1, shifted +4 along X.
             CemFrame {
-                radius: Some(2.0),
+                radius: 2.0,
                 target: 0,
                 points: vec![],
                 normals: vec![],
                 uvs: vec![],
                 tag_points: vec![],
-                transform: vec![1.0, 0.0, 0.0, 4.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 4.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(-1.0, -1.0, -1.0), Ge3DPoint::new(1.0, 1.0, 1.0)],
             },
         ],
         sub_models: vec![],
@@ -464,16 +471,11 @@ impl ee_sim::geom::physical_walk::Models for CemReferenceModels {
     }
 
     fn center(&self, h: usize) -> ee_base::math::types::Ge3DPoint {
-        let Some((m, _, _)) = self.node(h) else { return ee_base::math::types::Ge3DPoint::default() };
-        if m.center.len() >= 3 {
-            ee_base::math::types::Ge3DPoint::new(m.center[0], m.center[1], m.center[2])
-        } else {
-            ee_base::math::types::Ge3DPoint::default()
-        }
+        self.node(h).map(|(m, _, _)| m.center).unwrap_or_default()
     }
 
     fn radius(&self, h: usize, frame: u32) -> f32 {
-        self.node(h).and_then(|(m, _, _)| m.frames.get(frame as usize)).and_then(|f| f.radius).unwrap_or(0.0)
+        self.node(h).and_then(|(m, _, _)| m.frames.get(frame as usize)).map_or(0.0, |f| f.radius)
     }
 
     fn bbox(&self, h: usize, frame: u32) -> ee_base::math::types::GeBoundingBox {
@@ -484,46 +486,24 @@ impl ee_sim::geom::physical_walk::Models for CemReferenceModels {
             height: 1.0,
             depth: 1.0,
         };
-        let Some((m, _, _)) = self.node(h) else { return unit() };
-        let Some(f) = m.frames.get(frame as usize) else { return unit() };
-        if f.bbox.len() == 6 {
-            ee_base::math::types::GeBoundingBox {
-                bottom_left_front: ee_base::math::types::Ge3DPoint::new(f.bbox[0], f.bbox[1], f.bbox[2]),
-                top_right_back: ee_base::math::types::Ge3DPoint::new(f.bbox[3], f.bbox[4], f.bbox[5]),
-                width: f.bbox[3] - f.bbox[0],
-                height: f.bbox[5] - f.bbox[2],
-                depth: f.bbox[4] - f.bbox[1],
-            }
-        } else {
-            unit()
-        }
+        self.node(h).and_then(|(m, _, _)| m.frames.get(frame as usize)).map_or_else(unit, |f| f.bounding_box())
     }
 
     fn internal_transform(&self, h: usize, frame: u32) -> ee_base::math::types::GeTransformation {
-        let Some((m, _, _)) = self.node(h) else { return ee_base::math::types::GeTransformation::IDENTITY };
-        let Some(f) = m.frames.get(frame as usize) else { return ee_base::math::types::GeTransformation::IDENTITY };
-        if f.transform.len() == 16 {
-            let mut mat = [[0.0f32; 4]; 4];
-            for (r, row) in mat.iter_mut().enumerate() {
-                for (c, cell) in row.iter_mut().enumerate() {
-                    *cell = f.transform[r * 4 + c];
-                }
-            }
-            ee_base::math::types::GeTransformation { m: mat }
-        } else {
-            ee_base::math::types::GeTransformation::IDENTITY
-        }
+        self.node(h)
+            .and_then(|(m, _, _)| m.frames.get(frame as usize))
+            .map_or(ee_base::math::types::GeTransformation::IDENTITY, |f| f.transform)
     }
 
     fn lod_count(&self, h: usize) -> u32 {
-        self.node(h).and_then(|(m, _, _)| m.counts.as_ref()).map_or(0, |c| c.lod)
+        self.node(h).and_then(|(m, _, _)| m.counts.as_ref()).map_or(0, |c| c.lod as u32)
     }
 
     fn polygon_count(&self, h: usize, lod: u32) -> u32 {
         let Some((m, _, _)) = self.node(h) else { return 0 };
         let Some(counts) = m.counts.as_ref() else { return 0 };
         let Some(l) = m.lods.get(lod as usize) else { return 0 };
-        l.created.unwrap_or(counts.polygon)
+        l.created.unwrap_or(counts.polygon) as u32
     }
 
     fn material_count(&self, h: usize) -> u32 {
@@ -538,7 +518,6 @@ impl ee_sim::geom::physical_walk::Models for CemReferenceModels {
                 vertex_start: 0,
             };
         };
-        let lods = m.counts.as_ref().map_or(0, |c| c.lod) as usize;
         let Some(mat) = m.materials.get(index as usize) else {
             return ee_sim::geom::physical_walk::GePhysicalMaterial {
                 polygon_start: 0,
@@ -546,11 +525,12 @@ impl ee_sim::geom::physical_walk::Models for CemReferenceModels {
                 vertex_start: 0,
             };
         };
-        let l = lod as usize;
-        let polygon_start = mat.values.get(1 + 2 * l).copied().unwrap_or(0);
-        let polygon_length = mat.values.get(2 + 2 * l).copied().unwrap_or(0);
-        let vertex_start = mat.values.get(1 + 2 * lods).copied().unwrap_or(0);
-        ee_sim::geom::physical_walk::GePhysicalMaterial { polygon_start, polygon_length, vertex_start }
+        let (polygon_start, polygon_length) = mat.lod_ranges.get(lod as usize).copied().unwrap_or((0, 0));
+        ee_sim::geom::physical_walk::GePhysicalMaterial {
+            polygon_start,
+            polygon_length,
+            vertex_start: mat.vertex_start,
+        }
     }
 
     fn triangle(
@@ -753,7 +733,7 @@ fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize
         cid,
         &reference,
         rid,
-        |r, h| r.node(h).and_then(|(m, _, _)| m.counts.as_ref()).map_or(1, |c| c.frame),
+        |r, h| r.node(h).and_then(|(m, _, _)| m.counts.as_ref()).map_or(1, |c| c.frame as u32),
         label,
     )
 }

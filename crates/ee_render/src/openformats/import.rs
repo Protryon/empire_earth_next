@@ -10,7 +10,7 @@ use crate::openformats::document::{
     self, Accessor, AttributeKind, ComponentType, Data, Interpolation, Node, PrimitiveKind, Ref, TargetPath, ValueType,
 };
 use crate::openformats::json::{self, JsonNumber, Value};
-use ee_base::math::types::{Ge3DPoint, GeVector};
+use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::png::{fail, Failure};
 use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts, SharedFrames};
 
@@ -841,15 +841,15 @@ pub fn gltf_to_model(input: &[u8], resolve: Option<&mut Resolver>, shared: Share
 /// started, every model after it in the file read the same bytes and failed the same way (`poisoned`). A later LOD
 /// stores whole triangles (the reader read its count, then three indices per triangle).
 fn to_cem_model(m: &Model, shared: SharedFrames, poisoned: &mut bool) -> CemModel {
-    let fc = m.vertices.len() as u32;
+    let fc = m.vertices.len();
     let counts = Counts {
-        polygon: m.polygon_count,
-        vertex: (m.vertices[0].len() / 8) as u32,
-        tag_point: m.tag_names.len() as u32,
-        material: m.materials.len() as u32,
+        polygon: m.polygon_count as usize,
+        vertex: m.vertices[0].len() / 8,
+        tag_point: m.tag_names.len(),
+        material: m.materials.len(),
         frame: fc,
-        sub_model: m.children.len() as u32,
-        lod: m.lods.len() as u32,
+        sub_model: m.children.len(),
+        lod: m.lods.len(),
     };
     if *poisoned || counts.polygon == 0 || counts.vertex == 0 || counts.material == 0 || counts.frame == 0 {
         *poisoned = true;
@@ -861,36 +861,36 @@ fn to_cem_model(m: &Model, shared: SharedFrames, poisoned: &mut bool) -> CemMode
         .iter()
         .enumerate()
         .map(|(i, lod)| {
-            let count = (lod.len() / 3) as u32;
-            CemPolygons { created: if i > 0 { Some(count) } else { None }, indices: lod[..3 * count as usize].to_vec() }
+            let count = lod.len() / 3;
+            CemPolygons { created: (i > 0).then_some(count), indices: lod[..3 * count].to_vec() }
         })
         .collect();
     let materials = m
         .materials
         .iter()
-        .map(|mat| {
-            let mut values = vec![mat.texture_index];
-            for &(first, count) in &mat.ranges {
-                values.push(first);
-                values.push(count);
-            }
-            values.push(mat.vertex_start);
-            values.push(mat.vertex_count);
-            CemMaterial { name: up_to_nul(&mat.name), values, texture_filename: up_to_nul(&mat.texture) }
+        .map(|mat| CemMaterial {
+            name: up_to_nul(&mat.name),
+            texture_index: mat.texture_index,
+            lod_ranges: mat.ranges.clone(),
+            vertex_start: mat.vertex_start,
+            vertex_count: mat.vertex_count,
+            texture_filename: up_to_nul(&mat.texture),
         })
         .collect();
-    let frames = (0..fc as usize)
+    let frames = (0..fc)
         .map(|f| {
             let v = m.vertices[f].as_chunks::<8>().0;
             CemFrame {
-                radius: Some(m.radii[f]),
-                target: if shared.get(f as u32).is_some() { fc - 1 } else { f as u32 },
+                radius: m.radii[f],
+                target: if shared.get(f as u32).is_some() { fc - 1 } else { f },
                 points: v.iter().map(|c| to_point(&c[0..3])).collect(),
                 normals: v.iter().map(|c| GeVector { x: c[3], y: c[4], z: c[5] }).collect(),
                 uvs: v.iter().map(|c| [c[6], c[7]]).collect(),
                 tag_points: m.tags[f].as_chunks::<3>().0.iter().map(|c| to_point(c)).collect(),
-                transform: m.transforms[f].to_vec(),
-                bbox: m.boxes[f].to_vec(),
+                transform: GeTransformation {
+                    m: std::array::from_fn(|r| std::array::from_fn(|c| m.transforms[f][r * 4 + c])),
+                },
+                bbox: [to_point(&m.boxes[f][0..3]), to_point(&m.boxes[f][3..6])],
             }
         })
         .collect();
@@ -898,7 +898,7 @@ fn to_cem_model(m: &Model, shared: SharedFrames, poisoned: &mut bool) -> CemMode
         result: Ok(()),
         counts: Some(counts),
         name: up_to_nul(&m.name),
-        center: m.center.to_vec(),
+        center: to_point(&m.center),
         lods,
         materials,
         tag_point_names: m.tag_names.iter().map(|t| up_to_nul(t)).collect(),
@@ -1068,12 +1068,15 @@ mod tests {
         let c = m.counts.unwrap();
         assert_eq!((c.polygon, c.vertex, c.tag_point, c.material, c.frame, c.sub_model, c.lod), (1, 3, 1, 1, 2, 0, 1));
         assert_eq!(m.name, b"box".to_vec());
-        assert_eq!(m.center[0], 0.5);
+        assert_eq!(m.center.x, 0.5);
         assert_eq!(m.lods.len(), 1);
         assert_eq!(m.lods[0].created, None);
         assert_eq!(m.lods[0].indices, vec![0, 1, 2]);
-        // texture index, (start, length) of LOD 0, vertex start, vertex length
-        assert_eq!(m.materials[0].values, vec![7, 0, 1, 0, 3]);
+        let material = &m.materials[0];
+        assert_eq!(
+            (material.texture_index, &material.lod_ranges, material.vertex_start, material.vertex_count),
+            (7, &vec![(0, 1)], 0, 3)
+        );
         assert_eq!(m.materials[0].name, "m\u{e9}".as_bytes(), "UTF-8 (decision D6)");
         assert_eq!(m.materials[0].texture_filename, b"tex a".to_vec());
         assert_eq!(m.tag_point_names, vec![b"tag".to_vec()]);
@@ -1082,9 +1085,6 @@ mod tests {
         assert_eq!(m.frames[1].points[0].x, 0.1);
         assert_eq!(m.frames[0].normals[0].z, 1.0);
         assert_eq!(m.frames[0].uvs[1], [1.0, 0.0]);
-        assert_eq!(m.frames[0].transform.len(), 16);
-        assert_eq!(m.frames[0].bbox.len(), 6);
-        assert!(m.frames[0].radius.is_some());
         assert_eq!(m.frames[0].tag_points.len(), 1);
     }
 
@@ -1141,6 +1141,6 @@ mod tests {
         assert_eq!(c.name, b"ab".to_vec());
         assert_eq!(c.lods[1].created, Some(1));
         assert_eq!(c.lods[1].indices, vec![2, 1, 0]);
-        assert_eq!(c.materials[0].values, vec![0, 0, 1, 0, 1, 0, 0]);
+        assert_eq!(c.materials[0].lod_ranges, vec![(0, 1), (0, 1)]);
     }
 }
