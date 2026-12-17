@@ -791,34 +791,57 @@ fn quiet_short_search_releases_the_walker_and_the_implicit_node_after_delivery()
     });
 }
 
+struct TileWriter {
+    owner: Weak<TestOwner>,
+    replace: bool,
+}
+impl std::io::Write for TileWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        use crate::astar::path_search::{tile_info_in, PathSearch};
+        use crate::astar::search_note::TAG_TILE_RUN;
+        assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), TAG_TILE_RUN);
+        let owner = self.owner.upgrade().unwrap();
+        let mut world = owner.0.try_lock().expect("ASRN outside World");
+        assert!(world.path_manager.as_ref().unwrap().queues().is_some());
+        assert_eq!(tile_info_in(&world, 1, false).machine_type, 0);
+        if self.replace {
+            world.path_manager = None;
+            install(&mut world);
+            world.tile_searches = Default::default();
+            assert_eq!(world.tile_searches.insert(PathSearch::new(false, 77, 0)), 1);
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn bounded_readers_skip_a_replacement_after_asrn() {
+    use crate::astar::{path_search::tile_info_in, pm_bounded};
+    for with_margin in [true, false] {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let map = owner.update(movement_map);
+        let recording = owner.inspect(|world| world.shared.recording.clone());
+        recording.attach(TileWriter { owner: Arc::downgrade(&cell), replace: true }, &[]).unwrap();
+        let mut host = test_services(owner);
+        if with_margin {
+            let result = pm_bounded::find_bounded_path(&mut host, 0, map, 1, (1, 3), (6, 3), 6);
+            assert_eq!(result, (false, Vec::new()));
+        } else {
+            let mut path = Vec::new();
+            pm_bounded::find_path(&mut host, 0, map, (1, 3), (6, 3), [0; 4], &mut path, 1, 6, None, None);
+            assert!(path.is_empty());
+        }
+        assert_eq!(owner.inspect(|world| tile_info_in(world, 1, false).machine_type), 77);
+    }
+}
+
 #[test]
 fn first_tile_run_matches_capture_and_keeps_a_replacement_machine() {
-    use crate::astar::path_search::{tile_info_in, PathSearch, TileMachines};
-    use crate::astar::search_note::TAG_TILE_RUN;
-    struct Writer {
-        owner: Weak<TestOwner>,
-        replace: bool,
-    }
-    impl std::io::Write for Writer {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), TAG_TILE_RUN);
-            let owner = self.owner.upgrade().unwrap();
-            let mut world = owner.0.try_lock().expect("ASRN outside World");
-            assert!(world.path_manager.as_ref().unwrap().queues().is_some());
-            assert_eq!(tile_info_in(&world, 1, false).machine_type, 0);
-            if self.replace {
-                world.path_manager = None;
-                install(&mut world);
-                world.tile_searches = Default::default();
-                assert_eq!(world.tile_searches.insert(PathSearch::new(false, 77, 0)), 1);
-            }
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
+    use crate::astar::path_search::{tile_info_in, TileMachines};
     let mut quiet = None;
     for (capture, replace) in [(false, false), (true, false), (true, true)] {
         let cell = install_for_test();
@@ -826,7 +849,7 @@ fn first_tile_run_matches_capture_and_keeps_a_replacement_machine() {
         let map = owner.update(movement_map);
         if capture {
             let recording = owner.inspect(|w| w.shared.recording.clone());
-            recording.attach(Writer { owner: Arc::downgrade(&cell), replace }, &[]).unwrap();
+            recording.attach(TileWriter { owner: Arc::downgrade(&cell), replace }, &[]).unwrap();
         }
         let result = with_manager(owner, |m, host| {
             let machine = host.new_tile(TileSpec { map, kind: 1 });
