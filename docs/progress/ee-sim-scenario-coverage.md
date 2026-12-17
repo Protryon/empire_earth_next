@@ -23,8 +23,10 @@ triggers see the right units.
 ## Creation since the audit
 
 The [standalone executor](../../crates/ee_sim/src/scenario/create.rs) now
-recognizes creation selectors for **582 of 598** linked effects across
-the 26 scenarios. The recount below checks scenario records and class
+recognizes the selector shapes of **598 linked effects** across the
+26 scenarios. Of these, 591 can request a spawn, six select the built-in
+None object and one searches an empty set of tiles. The recount below
+checks scenario records and class
 definitions. Whether a spawn succeeds depends on the installed world.
 
 | Search and owner | Linked effects | Required inputs |
@@ -33,10 +35,15 @@ definitions. Whether a spawn succeeds depends on the installed world.
 | Fixed seat in a rectangle, blocking buildings | 17 | Supported class, footprint, technology, terrain and path state |
 | Fixed seat in a rectangle, exact Range+ | 4 | Catapults in Crossing the Rubicon |
 | Nature in a rectangle | 2 | Tigers with a registered seat 0 |
+| Nature resources in a rectangle | 6 | Three stone mines, one gold mine and two forage bush effects |
+| Stored selection in a rectangle | 2 | Single-owner land units in A New Dynasty |
 | Random human in a rectangle | 1 | A flare with all potential human owners ready |
 | Fixed seat on a continent | 25 | Installed or supplied continent grid and sparse area |
 | Fixed seat within sight of an object | 7 | Saved selection with a live source and sight radius |
 | Fixed seat adjacent to an object | 9 | Four saved selections and five rebuilt selections |
+| Fixed seat in Off Map | 1 | Five howitzers in Operation Watchtower |
+| No area or proximity filter | 1 | Horde Flare in Soldiers for Rome, no placement candidates |
+| Built-in None object | 6 | Empty selection, no count draw |
 
 Registration checks the player, upgrades, citizen technology, pending list
 and saved IDs before the count draw. A random owner must have capacity
@@ -59,10 +66,22 @@ count. A rebuilt selection can anchor a single spawn. Multiple spawns
 require a fixed selection so the first creation cannot expand the search.
 Missing or dead members retain the previous source's tile list.
 
-The remaining **16** comprise six missing object references, six Nature
-resource placements (including three with an attribute), two missing
-areas and two 68-member copy selections. The script counts those reasons
-once per effect.
+Mines and bushes use the simple unit constructor. All three stone
+placements set an exact amount of 2,000 after the initial resource copy.
+Trees and other resources remain outside this path.
+
+Both copy selections list the same 68 saved IDs for player 2. Static
+counts check the owner and rectangle. At execution, each live member
+must be a single-tile land unit with its class and owner installed.
+The executor skips dead members and retired IDs, rejects unissued IDs
+that a spawn might allocate mid-loop and requires at least one live
+member. Copies leave the original selection intact.
+
+The [manager reset](../../crates/ee_sim/src/scenario/lists.rs) restores
+object 0 (None) and area 0 (Off Map) before loading file entries. An
+off-map land spawn receives a saved ID without a tile link. The flare
+with neither search filter still makes the normal count and class
+choices. Missing records remain errors.
 
 ## Ownership transfer
 
@@ -359,11 +378,19 @@ with open("data/db/dbgfxeffects.csv") as table:
     graphic_kinds = {int(r["row"]): int(r["mKind"]) for r in csv.DictReader(line for line in table if not line.startswith("#"))}
 
 def creation_candidate(sm, index):
+    if index == 0:
+        return "none"
     if not 1 <= index <= len(sm["objects"]):
         return "missing object"
     obj = sm["objects"][index - 1]
     if obj["mIsSelectOnMap"] or (obj["mUnits"] and not obj["mIsDynamic"]):
-        return "copy"
+        owners = {unit >> 24 for unit in obj["mUnits"]}
+        area = obj["mArea"] - 2
+        if (obj["mIsSelectOnMap"] and not obj["mParent"] and not obj["mHasAttributeCheck"]
+                and obj["mInAreaCheck"] == 1 and not obj["mNearCheck"] and len(owners) == 1
+                and 0 <= area < len(sm["areas"]) and not sm["areas"][area]["mSelectMode"]):
+            return "rectangle copies"
+        return "other copy"
     if not obj["mClass"] or obj["mParent"] or obj["mMinCount"] > obj["mMaxCount"]:
         return "other selector"
     row = classes[obj["mClass"]]
@@ -372,12 +399,15 @@ def creation_candidate(sm, index):
     owner = obj["mOwner"]
     nature = owner == 0 and land and row["mFamily"] == "animal"
     human = owner == 1 and category == 2 and row["mFamily"] == "ambient" and size == 1
-    if owner < 7 and not (nature or human):
-        return "nature resource" if not owner and category == 1 else "other owner"
-    exact_range = (obj["mHasAttributeCheck"] == 1 and obj["mAttribute"] == 36
-                   and not obj["mIsAttributePercent"]
-                   and obj["mAttributeMin"] == obj["mAttributeMax"] <= 0x7fffffff)
-    if obj["mHasAttributeCheck"] and not exact_range:
+    resource = (owner == 0 and category == 1 and size == 1 and row["mFamily"] == "resource"
+                and obj["mClass"] in (38, 50, 55))
+    if owner < 7 and not (nature or human or resource):
+        return "other owner"
+    exact = (obj["mHasAttributeCheck"] == 1 and not obj["mIsAttributePercent"]
+             and obj["mAttributeMin"] == obj["mAttributeMax"] <= 0x7fffffff)
+    exact_range = exact and obj["mAttribute"] == 36 and not resource
+    exact_stone = exact and obj["mAttribute"] == 2 and resource and obj["mClass"] == 38
+    if obj["mHasAttributeCheck"] and not (exact_range or exact_stone):
         return "attribute"
     if obj["mNearCheck"]:
         near = obj["mNearObject"]
@@ -386,6 +416,11 @@ def creation_candidate(sm, index):
             if not (anchor["mParent"] or anchor["mNearCheck"]) and (anchor["mIsSelectOnMap"] or obj["mMaxCount"] <= 1):
                 return {0: "near sight", 2: "near adjacent"}.get(obj["mNearMode"], "other near")
         return "other near"
+    if obj["mArea"] == 0:
+        if obj["mInAreaCheck"] == 1 and land:
+            return "off-map land"
+        if not obj["mInAreaCheck"] and category == 2 and row["mFamily"] == "ambient":
+            return "empty search"
     area = obj["mArea"] - 2
     if obj["mInAreaCheck"] != 1 or not 0 <= area < len(sm["areas"]):
         return "missing area"
@@ -394,6 +429,8 @@ def creation_candidate(sm, index):
         return "off map"
     if region["mSelectMode"]:
         return "continent" if land and region["mSelectMode"] == 1 else "other area"
+    if resource:
+        return "rectangle resource"
     if category == 2 and row["mFamily"] != "ambient":
         footprints = {34: 2, 35: 2, 36: 2, 54: 2, 62: 2, 63: 2, 64: 2, 69: 2, 245: 4, 462: 1, 830: 1}
         return "rectangle building" if footprints.get(obj["mClass"]) == size else "other building"
@@ -449,10 +486,14 @@ def candidates(sm, linked):
         if action == "create":
             shape = creation_candidate(sm, e["mObject"])
             yield "creation " + shape
-            if shape.startswith("rectangle") or shape in ("continent", "near sight", "near adjacent"):
-                yield "create"
+            if shape in ("none", "empty search"):
+                yield "no spawn"
+            if shape.startswith("rectangle") or shape in ("continent", "near sight", "near adjacent", "off-map land"):
+                yield "spawn candidate"
                 if shape.startswith("rectangle"):
                     yield "rectangle"
+                    if shape == "rectangle copies":
+                        continue
                     row = classes[sm["objects"][e["mObject"] - 1]["mClass"]]
                     yield "category " + row["mCategory"]
 
