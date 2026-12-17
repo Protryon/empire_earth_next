@@ -1112,7 +1112,7 @@ impl TileSpec {
 
 pub enum TileClaim<'a> {
     Fresh(TileSpec),
-    Saved(&'a SavedSearch),
+    Saved(&'a SavedSearch, Option<super::request::NodeRequests>),
     #[cfg(test)]
     Fixture(TileSpec, TileLoad<'a>),
 }
@@ -1127,7 +1127,7 @@ impl<'a> TileClaim<'a> {
     fn resolve(self, world: &crate::World) -> Option<(TileSpec, Option<TileLoad<'a>>)> {
         match self {
             Self::Fresh(spec) => Some((spec, None)),
-            Self::Saved(s) => {
+            Self::Saved(s, _) => {
                 let unit = super::pm_host::saved_unit(world, s.unit);
                 if unit == 0 {
                     return None;
@@ -1157,8 +1157,13 @@ pub trait TileMachines {
 impl<T: TileWorld> TileMachines for T {
     fn claim_tile(&mut self, spares: &mut std::collections::VecDeque<u64>, source: TileClaim<'_>) -> ClaimedSearch {
         let mut stale_view = None;
+        let binding = match &source {
+            TileClaim::Saved(_, binding) => *binding,
+            _ => None,
+        };
         let mut unit = 0;
         let mut ready = false;
+        let mut bound_unit = None;
         let machine = PathSearch::phase(
             self.session(),
             |world| {
@@ -1191,6 +1196,9 @@ impl<T: TileWorld> TileMachines for T {
                     machine.load_goal(input.saved, input.lists);
                     true
                 });
+                if ready && stale_view.is_none() {
+                    bound_unit = binding.and_then(|requests| requests.bind_saved(world, unit));
+                }
                 Some((h, machine))
             },
             |_, h, machine| (Some(machine), h),
@@ -1199,7 +1207,7 @@ impl<T: TileWorld> TileMachines for T {
         if let Some(view) = stale_view {
             self.release_view(view);
         }
-        ClaimedSearch { unit, machine, ready }
+        ClaimedSearch { unit, machine, ready, bound_unit }
     }
     fn delete_tile(&mut self, h: u64) {
         if let Some((_, s, _)) = take_search(self.session(), Some(h)) {
