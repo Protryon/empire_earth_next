@@ -1,0 +1,129 @@
+//! A version-one native CMRG graph for a square with two rectangular
+//! sub-sectors. The column-major grid is independent for corruption tests.
+use ee_sim::{
+    astar::{cm::EeAStarCmTable as Table, cm_host, cm_io, continent_grid::TilePoint},
+    World,
+};
+
+pub fn words(out: &mut Vec<u8>, values: &[i32]) {
+    out.extend(values.iter().flat_map(|n| n.to_le_bytes()));
+}
+
+// Use the game's sparse set and hull writer for the area body. The manager
+// assigns the serial separately from allocating a world-local area.
+pub fn area(out: &mut Vec<u8>, table: Table, serial: u32, points: &[TilePoint]) {
+    let mut world = World::new();
+    let (_, handle) = world.areas_mut().alloc(table);
+    cm_host::area_create_in(&mut world, handle, points);
+    let mut bytes = cm_io::area_bytes(&world, handle);
+    bytes[..4].copy_from_slice(&serial.to_le_bytes());
+    // BuildRegions assigns area types independently of the manager table.
+    let kind: i32 = match table {
+        Table::Continents => 1,
+        Table::PathAreas => 10,
+        _ => unreachable!(),
+    };
+    bytes[4..8].copy_from_slice(&kind.to_le_bytes());
+    out.push(1);
+    out.extend(bytes);
+}
+
+#[derive(Clone, Copy)]
+pub struct Block {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub kind: i32,
+}
+
+impl Block {
+    fn points(self) -> Vec<TilePoint> {
+        (self.x..self.x + self.width)
+            .flat_map(|x| (self.y..self.y + self.height).map(move |y| TilePoint { x, y }))
+            .collect()
+    }
+}
+
+pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool) -> Vec<u8> {
+    let count = side * side;
+    assert_eq!(grid_ids.len(), count as usize);
+    let mut out = b"CMRG".to_vec();
+    words(&mut out, &[1, side, side]); // version, width, height
+    let last_sub = if recycled { 3 } else { 2 };
+    let next_path = if recycled { 5 } else { 3 };
+    words(&mut out, &[0, 3, 0, next_path, last_sub, 0]); // state, serial, spare, next path, last sub, checksum
+    words(&mut out, &[2, 1, 1, 2, 0, count, 0, 0]); // region counters, tile counts, flag width
+    out.push(0); // clearing
+    words(&mut out, &[0; 7]);
+    words(&mut out, &[side, count, 1, 1, 5]); // sector side and area, columns, rows, region size
+    out.push(0); // no transient tile values
+    for grid in [&vec![1u16; count as usize][..], grid_ids] {
+        out.push(1);
+        words(&mut out, &[count * 2]);
+        out.extend(grid.iter().copied().flat_map(u16::to_ne_bytes));
+    }
+    out.push(0); // no flags
+    out.extend(vec![0; count as usize]); // AI values
+
+    words(&mut out, &[2]);
+    out.push(0); // continent slot zero
+    area(&mut out, Table::Continents, 1, &Block { x: 0, y: 0, width: side, height: side, kind: 1 }.points());
+    words(&mut out, &[0, 0, 0, 2, 1, 2]); // shore, chokes, forests, path IDs
+    words(&mut out, &[0; 6]); // remaining five ID lists and neighbors
+    words(&mut out, &[0; 7]); // counts
+    words(&mut out, &[1, 1]); // category and ID
+
+    words(&mut out, &[0, next_path]); // no hills, then paths including the sentinel
+    out.push(0);
+    let paths = [(1, blocks[0]), (2, blocks[1])];
+    for (id, block) in paths {
+        let kind = block.kind;
+        area(&mut out, Table::PathAreas, id as u32 + 1, &block.points());
+        words(&mut out, &[1, 1, 1, id, kind, -1]); // sector list, continent, ID, kind, no wall
+        words(&mut out, &[1, 0, 1, 0]); // surface, water, land, space
+    }
+    if recycled {
+        out.extend([0, 0]); // retired paths 3 and 4
+    }
+    words(&mut out, &[0, 0, 0]); // forests, chokes, rectangles
+    words(&mut out, &[2]);
+    out.extend([0, 1]); // sector slots
+    words(&mut out, &[1, side - 1, 0, side - 1, 0, 0, 0]); // ID, bounds, center
+    words(&mut out, &[1, 1, 2, 1, 2]); // neighboring continent, path IDs
+    words(&mut out, &[2, 1, 1, 2, 2]); // two held sub-sectors by ID and number
+
+    words(&mut out, &[2]);
+    for (id, block) in paths {
+        let kind = block.kind;
+        let other = 3 - id;
+        let Block { x, y, width, height, .. } = block;
+        let tiles = width * height;
+        words(&mut out, &[1, x, tiles, width]); // parent, offset, tile and column counts
+        for _ in 0..width {
+            out.push(1);
+            words(&mut out, &[height, 1, y, y + height - 1]);
+        }
+        words(&mut out, &[1, other, 1, other, 0, 0]); // reciprocal neighbor and straight link
+        let center = [x + (width - 1) / 2, y + (height - 1) / 2];
+        words(&mut out, &[center[0], center[1], tiles, 1, id, id, kind, -1]);
+        out.push(0); // current
+    }
+    if recycled {
+        words(&mut out, &[4, 0, 1, 2, 0]); // empty slot at ID 3
+    } else {
+        words(&mut out, &[3, 0, 1, 2]); // sub-sector numbers by ID
+    }
+    words(&mut out, &[0, 0]); // both shores
+    if recycled {
+        words(&mut out, &[1, 3, 2, 3, 4]); // one sub-sector and two paths, most recent last
+    } else {
+        words(&mut out, &[0, 0]);
+    }
+    words(&mut out, &[0]); // queued sector tiles
+    words(&mut out, &[3]); // serial table entries
+    for (serial, owner, index) in [(1, 1, 1), (2, 3, 1), (3, 3, 2)] {
+        words(&mut out, &[serial, owner, index, -1, serial]);
+    }
+    out
+}

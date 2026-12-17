@@ -3,7 +3,7 @@
 use ee_sim::{
     astar::{
         cm::{EeAStarCmRecord, EeAStarCmTable as Table},
-        cm_host, cm_io, cm_query,
+        cm_io, cm_query,
         continent_grid::TilePoint,
         pm,
     },
@@ -12,111 +12,19 @@ use ee_sim::{
     World,
 };
 
-fn words(out: &mut Vec<u8>, values: &[i32]) {
-    out.extend(values.iter().flat_map(|n| n.to_le_bytes()));
-}
+#[path = "support/graph.rs"]
+mod graph;
+use graph::{area, words, Block};
 
 fn column(x: i32) -> [TilePoint; 2] {
     [TilePoint { x, y: 0 }, TilePoint { x, y: 1 }]
 }
 
-// Use the game's sparse set and hull writer for the area body. The manager
-// assigns the serial separately from allocating a world-local area.
-fn area(out: &mut Vec<u8>, table: Table, serial: u32, points: &[TilePoint]) {
-    let mut world = World::new();
-    let (_, handle) = world.areas_mut().alloc(table);
-    cm_host::area_create_in(&mut world, handle, points);
-    let mut bytes = cm_io::area_bytes(&world, handle);
-    bytes[..4].copy_from_slice(&serial.to_le_bytes());
-    // BuildRegions assigns area types independently of the manager table.
-    let kind: i32 = match table {
-        Table::Continents => 1,
-        Table::PathAreas => 10,
-        _ => unreachable!(),
-    };
-    bytes[4..8].copy_from_slice(&kind.to_le_bytes());
-    out.push(1);
-    out.extend(bytes);
-}
-
 const COLUMNS: [u16; 4] = [1, 1, 2, 2];
 
-/// A version-one CMRG save for one land continent. The left column is
-/// land, the right shore. Each column owns one path area and sub-sector.
-/// Keep the fixture independent of the private manager mutation APIs.
 fn regions(grid_ids: [u16; 4], recycled: bool) -> Vec<u8> {
-    let mut out = b"CMRG".to_vec();
-    words(&mut out, &[1, 2, 2]); // version, width, height
-    let last_sub = if recycled { 3 } else { 2 };
-    let next_path = if recycled { 5 } else { 3 };
-    words(&mut out, &[0, 3, 0, next_path, last_sub, 0]); // state, serial, spare, next path, last sub, checksum
-    words(&mut out, &[2, 1, 1, 2, 0, 4, 0, 0]); // region counters, tile counts, flag width
-    out.push(0); // clearing
-    words(&mut out, &[0; 7]);
-    words(&mut out, &[2, 4, 1, 1, 5]); // sector side and area, columns, rows, region size
-    out.push(0); // no transient tile values
-    for grid in [[1u16; 4], grid_ids] {
-        out.push(1);
-        words(&mut out, &[8]);
-        out.extend(grid.into_iter().flat_map(u16::to_ne_bytes));
-    }
-    out.push(0); // no flags
-    out.extend([0; 4]); // AI values
-
-    words(&mut out, &[2]);
-    out.push(0); // continent slot zero
-    area(&mut out, Table::Continents, 1, &[column(0), column(1)].concat());
-    words(&mut out, &[0, 0, 0, 2, 1, 2]); // shore, chokes, forests, path IDs
-    words(&mut out, &[0; 6]); // remaining five ID lists and neighbors
-    words(&mut out, &[0; 7]); // counts
-    words(&mut out, &[1, 1]); // category and ID
-
-    words(&mut out, &[0, next_path]); // no hills, then paths including the sentinel
-    out.push(0);
-    let paths = [(1, 1), (2, 10)];
-    for (id, kind) in paths {
-        area(&mut out, Table::PathAreas, id as u32 + 1, &column(id - 1));
-        words(&mut out, &[1, 1, 1, id, kind, -1]); // sector list, continent, ID, kind, no wall
-        words(&mut out, &[1, 0, 1, 0]); // surface, water, land, space
-    }
-    if recycled {
-        out.extend([0, 0]); // retired paths 3 and 4
-    }
-    words(&mut out, &[0, 0, 0]); // forests, chokes, rectangles
-    words(&mut out, &[2]);
-    out.extend([0, 1]); // sector slots
-    words(&mut out, &[1, 1, 0, 1, 0, 0, 0]); // ID, bounds, center
-    words(&mut out, &[1, 1, 2, 1, 2]); // neighboring continent, path IDs
-    words(&mut out, &[2, 1, 1, 2, 2]); // two held sub-sectors by ID and number
-
-    words(&mut out, &[2]);
-    for (id, kind) in paths {
-        let x = id - 1;
-        let other = 3 - id;
-        words(&mut out, &[1, x, 2, 1]); // parent sector, sparse offset, tiles, columns
-        out.push(1);
-        words(&mut out, &[2, 1, 0, 1]); // column of two tiles in a single inclusive run
-        words(&mut out, &[1, other, 1, other, 0, 0]); // reciprocal neighbor and straight link
-        words(&mut out, &[x, 0, 2, 1, id, id, kind, -1]); // location, count, continent, path, ID, kind, player
-        out.push(0); // current
-    }
-    if recycled {
-        words(&mut out, &[4, 0, 1, 2, 0]); // empty slot at ID 3
-    } else {
-        words(&mut out, &[3, 0, 1, 2]); // sub-sector numbers by ID
-    }
-    words(&mut out, &[0, 0]); // both shores
-    if recycled {
-        words(&mut out, &[1, 3, 2, 3, 4]); // one sub-sector and two paths, most recent last
-    } else {
-        words(&mut out, &[0, 0]);
-    }
-    words(&mut out, &[0]); // queued sector tiles
-    words(&mut out, &[3]); // serial table entries
-    for (serial, owner, index) in [(1, 1, 1), (2, 3, 1), (3, 3, 2)] {
-        words(&mut out, &[serial, owner, index, -1, serial]);
-    }
-    out
+    let left = Block { x: 0, y: 0, width: 1, height: 2, kind: 1 };
+    graph::regions(2, [left, Block { x: 1, kind: 10, ..left }], &grid_ids, recycled)
 }
 
 fn check_queries(world: &World, terrain: &EeAStarCmRecord) {
