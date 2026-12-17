@@ -837,14 +837,6 @@ fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, stat
     crate::gamecpp::world::set_result_in(owner, pl as u64, state as i32);
 }
 
-/// EEPlayer::UnselectAllUnits.
-fn unselect_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    ee_sim::units::player_body::unselect_all_units(
-        &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-        pl as u64,
-    );
-}
-
 /// a player's one action.
 pub fn msg_player_act(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -892,26 +884,6 @@ pub fn msg_player_act(
 /// The host's server's plain tail (`gCommunications`).
 fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTail) -> R) -> R {
     with_server_tail(super::globals::get!(gCommunications) as P, f)
-}
-
-pub(super) fn copy_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    let mut groups = gh::GameGroups::for_owner(owner);
-    let viewed = group_obj::copy_player_selection(&mut groups, pl as u64);
-    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups, pl as u64, viewed);
-}
-
-pub(super) fn reset_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    unselect_all(owner, pl);
-    group_obj::copy_player_selection(&mut gh::GameGroups::for_owner(owner), pl as u64);
-}
-
-pub(super) fn disable_player_jit(pl: P) {
-    if pfields(pl).mJITManufacturing {
-        pfields(pl).mJITManufacturing = false;
-        if pl == current() {
-            md::ui_update_jit();
-        }
-    }
 }
 
 /// The command captured the queue and destination. Only effect attachments

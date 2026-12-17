@@ -177,9 +177,15 @@ impl Network<'_> {
                         self.apply(frame);
                     }
                 }
-                SelectionStep::Copy => copy_local_selection(self.owner, sender as P),
-                SelectionStep::Reset => reset_local_selection(self.owner, sender as P),
-                SelectionStep::DisableJit => disable_player_jit(sender as P),
+                SelectionStep::Copy => FastSelection::copy_local(self.owner, sender),
+                SelectionStep::Reset => FastSelection::reset(self.owner, sender),
+                SelectionStep::DisableJit => {
+                    if let Some(notice) =
+                        self.owner.update(Location::caller(), |world| FastSelection::disable_jit(world, sender))
+                    {
+                        notice.deliver(self);
+                    }
+                }
             }
         }
     }

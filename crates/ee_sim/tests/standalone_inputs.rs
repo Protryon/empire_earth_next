@@ -82,6 +82,7 @@ impl Session {
     // One remote sender, no client-side preview or competing network thread.
     fn execute(&mut self, frame: Framing, kind: u8, fast: u8, mut fields: Fields, list: &[u8]) {
         use SelectionStep::*;
+        let sender = self.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().as_handle());
         let mut sequence = FastSelection::new(frame, kind, fast, true, false);
         let mut locked = false;
         while let Some(step) = sequence.next_step() {
@@ -109,18 +110,10 @@ impl Session {
                 }
                 Remember(id) => self.last_selection = id,
                 Copy => panic!("remote selection copied to the local preview"),
-                Reset => {
-                    let mut groups = ee_sim::units::group_host::GameGroups::for_owner(&self.store);
-                    let player =
-                        self.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().as_handle());
-                    ee_sim::units::player_body::unselect_all_units(&mut groups, player);
-                    ee_sim::units::group_obj::copy_player_selection(&mut groups, player);
-                }
+                Reset => FastSelection::reset(&self.store, sender),
                 DisableJit => {
                     assert!(!locked);
-                    self.store.update(|world| {
-                        world.player_mut(PlayerId::new(1).unwrap()).unwrap().fields.mJITManufacturing = false
-                    });
+                    let _ = self.store.update(|world| FastSelection::disable_jit(world, sender));
                 }
             }
         }

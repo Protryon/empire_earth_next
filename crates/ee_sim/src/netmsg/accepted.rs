@@ -1,6 +1,6 @@
 //! Commands with no host callbacks. The live queue and standalone playback
 //! resolve the same wire positions against the roster at the point of execution.
-use super::{t, Record, SelectionEdit};
+use super::{t, PlayerNotice, Record, SelectionEdit};
 use crate::ai::command_trade::{exchange_in, Exchange};
 use crate::ids::PlayerId;
 use crate::netmsg::decisions::DecisionKind;
@@ -48,6 +48,9 @@ pub struct AcceptedCommand {
 enum Order {
     Local(LocalOrder),
     ProposeEdict(u16),
+    ShiftMode(bool),
+    Visibility,
+    Report { first: i32, second: i32 },
     Stock { index: usize, amount: u32, resource: i32, add: u8 },
     Attack { slot: usize, defend: bool },
 }
@@ -61,6 +64,9 @@ impl AcceptedCommand {
 
     pub(super) fn from_record(slot: u8, record: &Record<'_>) -> Option<Self> {
         let order = match record.message_type {
+            t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => Order::ShiftMode(record.message_type == t::ENTER_SHIFT_MODE),
+            t::MAKE_WORLD_VISIBLE => Order::Visibility,
+            t::REPORT_STATISTICS => Order::Report { first: record.i32(1), second: record.i32(2) },
             t::EDICT_PROPOSAL => Order::ProposeEdict(record.u16(1)),
             t::ADD_REMOVE_RESOURCES => Order::Stock {
                 index: record.i32(2) as usize,
@@ -74,8 +80,28 @@ impl AcceptedCommand {
         Some(Self { slot, order })
     }
 
+    /// Standalone playback commits the same edits without a local viewer.
     pub fn apply_in(self, world: &mut World) {
+        let _ = self.apply_with_notice(world);
+    }
+
+    pub(super) fn apply_with_notice(self, world: &mut World) -> Option<PlayerNotice> {
         match self.order {
+            Order::ShiftMode(enabled) => {
+                let sender = sender(world, self.slot)?.as_handle();
+                world.player_by_handle_mut(sender)?.fields.mShiftMode = enabled;
+                return Some(PlayerNotice::ShiftMode { sender, enabled });
+            }
+            Order::Visibility => {
+                let sender = sender(world, self.slot)?.as_handle();
+                let player = world.player_by_handle_mut(sender)?;
+                player.rts.mSeesAll = !player.rts.mSeesAll;
+                return Some(PlayerNotice::Visibility { sender });
+            }
+            Order::Report { first, second } => {
+                let sender = sender(world, self.slot)?.as_handle();
+                crate::units::player_stats::report(world, sender, first, second);
+            }
             Order::ProposeEdict(edict) => {
                 crate::app::voting::propose(&mut world.voting, edict, 15);
                 // The original handler resets the clock even when the vote is busy.
@@ -117,6 +143,7 @@ impl AcceptedCommand {
                 }
             }
         }
+        None
     }
 }
 
