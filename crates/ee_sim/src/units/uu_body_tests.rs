@@ -759,7 +759,7 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     // Re-resolve the tail after the notification, without walking live links again.
     let post = HealthUpgrade {
         walk: HealthWalk { player, unit_type: 3, ratio: 2., previous: head, pending: Some(4) },
-        ui: world.shared.clone(),
+        ui: world.shared.ui.icon_refresh(),
     };
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
     post.apply(&owner);
