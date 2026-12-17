@@ -122,7 +122,7 @@ impl StormSchedule {
         sequence: Option<u32>,
     ) -> Result<Vec<u8>> {
         let environment = world.shared.environment.clone();
-        let (enabled, records) = environment.checkpoint_storms(manager).ok_or(Error::Failed)?;
+        let (enabled, records) = world.storms.checkpoint_storms(manager).ok_or(Error::Failed)?;
         self.validate(world, &records)?;
         let land = if include_land { pm::land::capture(world, true)? } else { None };
         let pending = Continuation::capture(world, &records, requests, land.is_some())?;
@@ -268,10 +268,10 @@ fn restore_routes(
     owners: RequestOwners,
 ) -> Result<BTreeMap<u32, u64>> {
     let shared = store.shared();
-    let publish = |records: &mut Vec<StormRecord>| {
+    let publish = |world: &mut crate::World, records: &mut Vec<StormRecord>| {
         let Some(weather) = &weather else { return Ok(()) };
-        shared
-            .environment
+        world
+            .storms
             .install_checkpoint(
                 weather.manager,
                 weather.enabled,
@@ -321,7 +321,7 @@ fn restore_routes(
             // Resolve stable unit IDs in the same borrow as publication.
             // Only a graph reissue requires a fresh borrow and a second read.
             let queue = land.map(|bytes| pm::land::Prepared::read(world, bytes, true)).transpose()?;
-            publish(&mut records)?;
+            publish(world, &mut records)?;
             if let Some(queue) = queue {
                 queue.install(world);
             }
@@ -341,8 +341,8 @@ fn restore_routes(
                 if let Err(error) = rebuild_routes(store, &mut records, searches, &mut restored) {
                     break Err(error);
                 }
-                if land.is_none() && !needs_world {
-                    break publish(&mut records);
+                if weather.is_none() && land.is_none() && !needs_world {
+                    break Ok(());
                 }
                 phase = Routes::Publish;
             }

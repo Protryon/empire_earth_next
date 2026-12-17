@@ -119,7 +119,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let view = read.view().unwrap();
     let shared = owner.shared();
 
-    shared.environment.install_manager(1);
+    owner.update(|world| world.storms.install_manager(1));
     let mut startup = Startup::new(view, &owner, &shared);
     let mut release = startup.prepare_media();
     let first = owner.update(|world| {
@@ -130,7 +130,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         step
     });
     startup.apply(first);
-    assert_eq!(shared.environment.enabled_manager(), Some(1));
+    assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), Some(1));
     // New slots belong to the next replay, even if the first action
     // changed the list before the second slot was read.
     owner.update(|world| {
@@ -145,7 +145,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     while let Some(step) = owner.update(|world| startup.resume(world.scenario_mut())) {
         startup.apply(step);
     }
-    assert_eq!(shared.environment.enabled_manager(), None);
+    assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), None);
     assert_eq!(view.fields().get().mTimeOfDay, 0.75);
     owner.inspect(|world| {
         let manager = world.scenario().manager(id).unwrap();
