@@ -1,5 +1,5 @@
 //! Independent land movement between waypoint deliveries. The installed
-//! class owns the physics model and linked script. Live goals, group links
+//! class owns the physics model and linked script. Linked goals, group links
 //! and pending path operations still fail the complex-field round trip.
 use crate::{
     ids::ActionHandle,
