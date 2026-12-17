@@ -13,7 +13,7 @@ use crate::world::{
 };
 use ee_base::random::RandomStream;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct StormState {
     pub fields: EeAppStormFields,
     /// Last tile first.
@@ -23,24 +23,6 @@ pub struct StormState {
     pub request: u64,
     pub tiles: Vec<[i32; 2]>,
     pub center: [i32; 2],
-}
-
-// A snapshot must retain its own bounds after the live storm moves.
-// Cloning StormArea directly would keep sharing the published rectangle.
-impl Clone for StormState {
-    fn clone(&self) -> Self {
-        let area = StormArea::default();
-        area.set(self.area.bounds());
-        Self {
-            fields: self.fields,
-            path: self.path.clone(),
-            route: self.route,
-            area,
-            request: self.request,
-            tiles: self.tiles.clone(),
-            center: self.center,
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -264,7 +246,7 @@ mod tests {
 
     #[test]
     fn capture_keeps_legacy_field_order_and_distinguishes_the_first_tick_from_creation() {
-        let storm = StormState {
+        let mut storm = StormState {
             fields: EeAppStormFields {
                 mTargetIntensity: 0.25,
                 mIntensity: 0.5,
