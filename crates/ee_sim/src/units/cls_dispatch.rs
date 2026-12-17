@@ -15,11 +15,7 @@ pub fn selectable(category: usize, unit_type: u32, flare: bool) -> bool {
     }
 }
 
-pub fn unload_failed_text(class: u64) -> i32 {
-    crate::units::rec::with_class(class, |c| unload_message(c.category() as u32)).unwrap_or(0)
-}
-
-pub(super) fn unload_message(category: u32) -> i32 {
+pub(crate) fn unload_message(category: u32) -> i32 {
     let kinds = class_kinds_of(category);
     if kinds & EE_CLASS_KIND_FORTRESS != 0 {
         0x7c39

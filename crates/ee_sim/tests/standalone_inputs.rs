@@ -350,3 +350,43 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
         assert_eq!(world.units().holders(second), Some(3));
     });
 }
+
+#[test]
+fn immediate_unload_releases_a_dead_passenger_only_once_from_a_live_enabled_carrier() {
+    use ee_sim::netmsg::bodies::AcceptedUnload;
+    let session = Session::new();
+    let [carrier, cargo] = session.gates();
+    session.store.update(|world| {
+        let passenger = world.units_mut().get_mut(cargo).unwrap();
+        passenger.unit.mHitPoints = 0;
+        passenger.complex.mContainer = Some(carrier);
+        let hold = &mut world.units_mut().get_mut(carrier).unwrap().complex;
+        hold.mCargo.push(Some(cargo));
+        assert_eq!(world.units_mut().add_holder(cargo), Some(2));
+        assert_eq!(world.units_mut().add_holder(carrier), Some(2));
+    });
+    let unload = || {
+        let kind = EEMessageID::kMessageImmediateCargoUnload as u8;
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(kind, &mut fields);
+        record.set_u32(1, FIRST);
+        record.set_u32(2, SECOND);
+        fields[record_member(kind, 3).offset as usize] = 1;
+        AcceptedUnload::decode(kind, &mut fields).unwrap().apply(&session.store);
+    };
+    for (hp, disabled, aboard) in [(0, false, true), (1, true, true), (1, false, false), (1, false, false)] {
+        session.store.update(|world| {
+            let unit = world.units_mut().get_mut(carrier).unwrap();
+            unit.unit.mHitPoints = hp;
+            unit.complex.mIsDisabled = disabled;
+        });
+        unload();
+        session.store.inspect(|world| {
+            assert_eq!(world.units().get(carrier).unwrap().complex.mCargo.len(), usize::from(aboard));
+            assert_eq!(world.units().get(cargo).unwrap().complex.mContainer, aboard.then_some(carrier));
+            for unit in [carrier, cargo] {
+                assert_eq!(world.units().holders(unit), Some(1 + u32::from(aboard)));
+            }
+        });
+    }
+}

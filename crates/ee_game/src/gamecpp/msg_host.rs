@@ -236,6 +236,7 @@ impl Network<'_> {
                     notice.deliver(self);
                 }
             }
+            Some(AcceptedEdit::Unload(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
             None => {}

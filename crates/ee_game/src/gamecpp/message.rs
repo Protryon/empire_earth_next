@@ -33,7 +33,6 @@ use super::{cptr, pa, ptr, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 
-use super::records::UnitKey;
 use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::{group_host as gh, group_obj, selection};
 
@@ -114,47 +113,6 @@ pub(crate) fn group_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P,
 
 pub(crate) fn group_contains(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, unit: P) -> bool {
     with_members(owner, g, |members| members.contains(&(unit as u64)))
-}
-
-/// Validate both identities and the cargo link in one arena read. Copy just the
-/// two handles needed by the unload action, which can re-enter the simulation.
-fn unload_pair(units: &ee_sim::world::unit::Units, transport: P, cargo: P) -> Option<(P, P)> {
-    let carrier = units.get_by_handle(transport as u64)?;
-    if carrier.unit.mHitPoints <= 0 {
-        return None;
-    }
-    let transport_id = carrier.unit.mComplexUnit?;
-    let hold = &units.get(transport_id)?.complex;
-    if hold.mIsDisabled {
-        return None;
-    }
-    let cargo_id = units.get_by_handle(cargo as u64)?.unit.mComplexUnit?;
-    if !hold.mCargo.contains(&Some(cargo_id)) {
-        return None;
-    }
-    Some((units.handle_of(transport_id)? as P, units.handle_of(cargo_id)? as P))
-}
-
-#[test]
-fn unload_requires_a_live_enabled_carrier_and_matching_complex_cargo() {
-    use ee_sim::world::unit::{Unit, Units};
-    let mut units = Units::new();
-    let (carrier_id, carrier) = units.insert(Box::new(Unit::new(true)), false);
-    let (cargo_id, cargo) = units.insert(Box::new(Unit::new(true)), false);
-    let (carrier, cargo) = (carrier as P, cargo as P);
-    units.get_mut(cargo_id).unwrap().unit.mComplexUnit = Some(cargo_id);
-    let unit = units.get_mut(carrier_id).unwrap();
-    unit.unit.mComplexUnit = Some(carrier_id);
-    unit.unit.mHitPoints = 1;
-    unit.complex.mCargo = vec![None, Some(carrier_id)];
-    assert_eq!(unload_pair(&units, carrier, cargo), None);
-    units.get_mut(carrier_id).unwrap().complex.mCargo.push(Some(cargo_id));
-    assert_eq!(unload_pair(&units, carrier, cargo), Some((carrier, cargo)));
-    units.get_mut(carrier_id).unwrap().complex.mIsDisabled = true;
-    assert_eq!(unload_pair(&units, carrier, cargo), None);
-    units.get_mut(carrier_id).unwrap().complex.mIsDisabled = false;
-    units.get_mut(carrier_id).unwrap().unit.mHitPoints = 0;
-    assert_eq!(unload_pair(&units, carrier, cargo), None);
 }
 
 /// `EEEffect::SetLocalTo(player)` on effect `e` (`EffGet`'s).
@@ -411,34 +369,6 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
         Ffi.civf_chat_type();
         Ffi.civf_chat();
         refusal.random.generate_int(0, 1);
-    }
-}
-
-/// One cargo unit unloaded from a living, enabled transport at once; if that fails, the transport class's
-/// unload-failed event posted to its owner.
-fn immediate_cargo_unload(owner: &crate::sim_world::WorldCell, m: P) {
-    let Some(transport) = UnitKey::message(get_i32(m, 1) as u32) else { return };
-    let Some(cargo) = UnitKey::message(get_i32(m, 2) as u32) else { return };
-    let Some((transport, (carrier, passenger))) = super::records::read_unit_in(owner, transport, |world, unit| {
-        let handle = unit.as_handle() as P;
-        let cargo = cargo.resolve(world)?.as_handle() as P;
-        Some((handle, unload_pair(world.units(), handle, cargo)?))
-    }) else {
-        return;
-    };
-    if !ee_sim::units::cu_cargo::unload_cargo_now(
-        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-        carrier as u64,
-        passenger as u64,
-    ) {
-        let mut text: i32 = 0;
-        if ee_sim::units::uc_is::is_transport(unit_class(transport) as u64) {
-            text = ee_sim::units::cls_dispatch::unload_failed_text(unit_class(transport) as u64);
-        }
-        let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
-        let player = crate::gamecpp::gameops_direct::un_player(transport, &[], &[]) as usize;
-        let batch = ee_sim::units::player_events::EventBatch::message(player as u64, (x, y), text);
-        super::player_hosts::deliver_events(owner, batch);
     }
 }
 
@@ -707,7 +637,6 @@ pub fn msg_body(
     match index {
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(owner, m),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m),
-        GameMessage::ImmediateCargoUnload => immediate_cargo_unload(owner, m),
         GameMessage::ImproveUnit(order) => {
             if let Some(reason) = ee_sim::ai::command_improve::improve_unit(owner, order) {
                 improvement_feedback(&reason);
