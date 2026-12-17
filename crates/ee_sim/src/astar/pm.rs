@@ -2326,23 +2326,19 @@ impl<'a> Detached<'a> {
                 match after {
                     Some(AfterCallback::Grow(action)) => action.grow_after_run(world, &mut manager),
                     Some(AfterCallback::Graph { machine, search }) => world.graph_searches.restore(machine, *search),
-                    Some(AfterCallback::Spare { pool, machine, search }) => {
-                        // Reset clears the old pool even without a new installation.
-                        if manager.pool == pool {
-                            match search {
-                                ReleasedSearch::Graph(mut graph) => {
-                                    graph.reset_spare();
-                                    world.graph_searches.restore(machine, *graph);
-                                    manager.spare_graphs.push_back(machine);
-                                }
-                                ReleasedSearch::Tile(tile) => {
-                                    world.tile_searches.restore_spare(machine, *tile);
-                                    manager.spare_paths.push_back(machine);
-                                }
-                            }
+                    // Reset clears the old pool even without a new installation.
+                    Some(AfterCallback::Spare { pool, machine, search }) if manager.pool == pool => match search {
+                        ReleasedSearch::Graph(mut graph) => {
+                            graph.reset_spare();
+                            world.graph_searches.restore(machine, *graph);
+                            manager.spare_graphs.push_back(machine);
                         }
-                    }
-                    None => {}
+                        ReleasedSearch::Tile(tile) => {
+                            world.tile_searches.restore_spare(machine, *tile);
+                            manager.spare_paths.push_back(machine);
+                        }
+                    },
+                    Some(AfterCallback::Spare { .. }) | None => {}
                 }
                 Some(manager)
             },
