@@ -59,6 +59,9 @@ mod worker;
 #[path = "offline_units/orders.rs"]
 mod orders;
 
+#[path = "offline_units/production.rs"]
+mod production;
+
 #[path = "offline_idle.rs"]
 mod idle;
 use idle::Idle;
@@ -409,6 +412,13 @@ impl UnitArchive {
                 return Err("incomplete live unit registration");
             }
             if let Some(cx) = &row.idle {
+                if cx.jobs.is_some()
+                    && b.class
+                        .as_ref()
+                        .is_none_or(|c| c.category != crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32)
+                {
+                    return Err("production on a non-building unit");
+                }
                 if let Some(flight) = &cx.flight {
                     if cx.ambient.is_some() || b.class.as_ref().is_none_or(|c| !flight.valid(c.category)) {
                         return Err("invalid aircraft record");
@@ -490,7 +500,10 @@ impl UnitArchive {
                     !row.resources.accepts(other.resources)
                         || other.binding != row.binding
                         || match (&row.idle, &other.idle) {
-                            (Some(saved), Some(current)) => !saved.orders.accepts(&current.orders),
+                            (Some(saved), Some(current)) => {
+                                !saved.orders.accepts(&current.orders)
+                                    || (current.jobs.is_some() && current.jobs != saved.jobs)
+                            }
                             (None, None) => false,
                             _ => true,
                         }
@@ -503,6 +516,7 @@ impl UnitArchive {
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;
         self.flight_controls(world, false)?;
+        let locks = self.production_locks(world)?;
         let placement = self.new_placement(world, &current)?;
         let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
         for ((&id, row), command) in self.rows.iter().zip(commands) {
@@ -519,6 +533,9 @@ impl UnitArchive {
             self.restore_resources(world, &ids, Some(&current));
             self.queued.apply(world, &ids);
             self.pool.restore(world.units_mut());
+        }
+        for node in locks {
+            world.tech_mut().fields_mut(node).mIsAllowed = false;
         }
         self.publish_units(world);
         if self.activity != current.activity {

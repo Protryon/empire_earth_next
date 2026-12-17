@@ -8,7 +8,7 @@ use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
 // Both a zero-initialized record and the explicitly cleared research slot
 // occur in running sessions. Preserve the distinction without admitting a job.
-const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
+pub(super) const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Idle {
@@ -34,6 +34,7 @@ pub(super) struct Idle {
     paid: bool,
     research_cleared: bool,
     pub(super) roll_bits: u32,
+    pub(super) jobs: Option<Box<super::production::Production>>,
     production: i32,
     foundation: bool,
     shift: bool,
@@ -66,6 +67,7 @@ impl Idle {
             paid: cx.mIsPaidFor,
             research_cleared: cx.mCurrentResearch == TECH_NONE,
             roll_bits: cx.mRoll.to_bits(),
+            jobs: super::production::Production::capture(world, unit)?,
             production: cx.mProductionTime,
             foundation: cx.mIsFoundation,
             shift: cx.mHasShiftQueuedBuild,
@@ -125,6 +127,9 @@ impl Idle {
             mCurrentResearch: if self.research_cleared { TECH_NONE } else { 0 },
             ..Default::default()
         };
+        if let Some(jobs) = &self.jobs {
+            jobs.apply(&mut fields);
+        }
         if let Some(worker) = &self.worker {
             worker.apply(&mut fields);
         }
@@ -174,13 +179,16 @@ impl Idle {
         }
         if self.has_construction() {
             file.write_i32(self.production)?;
-            file.write_u8(u8::from(self.foundation) | u8::from(self.shift) << 1)?;
+            file.write_u8(u8::from(self.foundation) | u8::from(self.shift) << 1 | u8::from(self.jobs.is_some()) << 2)?;
+            if let Some(jobs) = &self.jobs {
+                jobs.write(file)?;
+            }
         }
         Ok(())
     }
 
     pub(super) fn has_construction(&self) -> bool {
-        self.production != 0 || self.foundation || self.shift
+        self.production != 0 || self.foundation || self.shift || self.jobs.is_some()
     }
     pub(super) fn read(file: &mut MemoryBuffer, kind: u8) -> Result<Self> {
         let has_roll = kind & super::WITH_ROLL != 0;
@@ -202,6 +210,7 @@ impl Idle {
             return Err(Error::Failed);
         }
         let mut state = Self {
+            jobs: None,
             production: 0,
             foundation: false,
             shift: false,
@@ -241,7 +250,10 @@ impl Idle {
             let bits = file.read_u8()?;
             state.foundation = bits & 1 != 0;
             state.shift = bits & 2 != 0;
-            if bits > 3 || !state.has_construction() {
+            if bits & 4 != 0 {
+                state.jobs = Some(Box::new(super::production::Production::read(file, state.research_cleared)?));
+            }
+            if bits > 7 || !state.has_construction() {
                 return Err(Error::Failed);
             }
         }
