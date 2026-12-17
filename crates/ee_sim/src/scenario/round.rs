@@ -125,6 +125,7 @@ pub(crate) fn end_cinematic(
 impl OfflineRound {
     /// Immediate effects receive the victory state and clock, while a
     /// scheduled effect can also update this round's speed directly.
+    #[cfg(not(test))]
     pub(crate) fn current_speed(&self, world: &crate::World) -> f32 {
         if self.victory.cinematic
             && world.scenario().manager(self.victory.manager).is_some_and(|m| m.speed_before_cinematic.is_some())
