@@ -313,10 +313,6 @@ pub fn contagion_create(owner: &dyn ee_sim::world::game_hooks::GameWorld, functo
 use ee_sim::tech::calamity_record::{Calamities, CalamityStart};
 use std::sync::Arc;
 
-fn active_push(index: &Calamities, c: P) {
-    index.add_active(c, klass(class_of(c)).mClassEnum);
-}
-
 /// Unique owner of the boxed record at its stable legacy address. Simulation
 /// reads use its ClassSnapshot rather than borrowing the native allocation.
 #[derive(Debug)]
@@ -510,10 +506,7 @@ pub fn calamity_restore(
     calamity_destroy_all(owner, env);
     for &c in list {
         if c != 0 {
-            let e = klass(class_of(c)).mClassEnum;
-            if (e != 7 && e != 8 && e != 10) || major != 0 || minor >= 30 {
-                active_push(index, c);
-            }
+            index.restore(c, klass(class_of(c)).mClassEnum, (major, minor));
         }
     }
 }
@@ -536,6 +529,8 @@ pub fn calamity_update_all(
     elapsed: f32,
 ) {
     let index = &env.calamities;
+    // Camera shake is local presentation. Clear its per-viewer latch before
+    // the first update can deliver a shake.
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     // SAFETY: the world's mNumPlayers
     let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
@@ -544,31 +539,21 @@ pub fn calamity_update_all(
         // SAFETY: the live player's record
         crate::gamecpp::records::pl_fields_mut(pl).mEarthquakeShaken = false;
     }
-    let mut i = 0;
-    while let Some(c) = index.active_handle(i) {
+    let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(index, elapsed);
+    while let Some(cast) = tick.current() {
+        let c = cast.handle;
+        let slot = cast.slot();
         let before = cal(c).mTimeAlive;
         let update =
-            cap::ee_gamecpp_capture_calamity_update(owner, env, class_of(c) as *mut c_void, c as *mut c_void, elapsed); // CALW (TEST ONLY)
-        if index.recording.active() {
-            // TEST ONLY (ee/EETechCapture.h)
-            let mut r = cap::Record::default();
-            r.i32(klass(class_of(c)).mClassEnum as i32);
-            r.u32(cal(c).mPlayerNumber as u32);
-            r.f32(before);
-            r.f32(elapsed);
-            r.f32(cal(c).mTimeAlive);
-            r.f32(klass(class_of(c)).mLifeTime);
-            r.i32(update as i32);
-            r.commit_to(&index.recording, u32::from_le_bytes(*b"CALU"));
-        }
-        cap::ee_gamecpp_capture_calamity_aged(owner, index, c as *mut c_void, i as u32, before); // CALK (TEST ONLY)
-        if update == 7 {
-            let c = index.active_handle(i).expect("active calamity");
-            cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true); // CALT (TEST ONLY): Stop
+            cap::ee_gamecpp_capture_calamity_update(owner, env, class_of(c) as *mut c_void, c as *mut c_void, elapsed);
+        let lifetime = klass(class_of(c)).mLifeTime;
+        let retire = cast.updated(before, cal(c), lifetime, update);
+        cap::ee_gamecpp_capture_calamity_aged(owner, index, c as *mut c_void, slot, before);
+        if let Some(retire) = retire {
+            let c = retire.handle();
+            cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true);
             calamity_delete(owner, c);
-            index.remove_active(i);
-        } else {
-            i += 1;
+            retire.finish();
         }
     }
 }

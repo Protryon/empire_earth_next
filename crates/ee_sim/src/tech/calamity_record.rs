@@ -311,7 +311,84 @@ pub struct Calamities {
     active: RwLock<Vec<(usize, i32)>>,
 }
 
+/// Walk the live list in insertion order. A class update can add another
+/// instance and retiring one shifts the next instance into the same slot.
+pub struct CalamityTick {
+    db: Arc<Calamities>,
+    slot: usize,
+    elapsed: f32,
+}
+
+pub struct ActiveCast<'a> {
+    tick: &'a mut CalamityTick,
+    kind: i32,
+    pub handle: usize,
+}
+
+#[must_use]
+pub struct Retirement<'a> {
+    tick: &'a mut CalamityTick,
+}
+
+impl CalamityTick {
+    pub fn begin(db: &Arc<Calamities>, elapsed: f32) -> Self {
+        Self { db: db.clone(), slot: 0, elapsed }
+    }
+
+    pub fn current(&mut self) -> Option<ActiveCast<'_>> {
+        let (handle, kind) = self.db.active.read().unwrap().get(self.slot).copied()?;
+        Some(ActiveCast { tick: self, kind, handle })
+    }
+}
+
+impl<'a> ActiveCast<'a> {
+    pub fn slot(&self) -> u32 {
+        self.tick.slot as u32
+    }
+
+    /// Record the same post-update fields used by save capture. The stop
+    /// callback must still see the active entry until destruction finishes.
+    pub fn updated(self, before: f32, fields: &EeCalamityFields, lifetime: f32, status: i32) -> Option<Retirement<'a>> {
+        let recording = &self.tick.db.recording;
+        if recording.active() {
+            let mut r = super::capture_rec::Bytes::default();
+            r.i32(self.kind.into())
+                .u32(fields.mPlayerNumber)
+                .f32(before)
+                .f32(self.tick.elapsed)
+                .f32(fields.mTimeAlive)
+                .f32(lifetime)
+                .i32(status.into());
+            recording.commit(super::capture_rec::tag(b"CALU"), &r.0);
+        }
+        if status == 7 {
+            Some(Retirement { tick: self.tick })
+        } else {
+            self.tick.slot += 1;
+            None
+        }
+    }
+}
+
+impl Retirement<'_> {
+    pub fn handle(&self) -> usize {
+        self.tick.db.active_handle(self.tick.slot).expect("active calamity")
+    }
+
+    pub fn finish(self) {
+        self.tick.db.remove_active(self.tick.slot);
+    }
+}
+
 impl Calamities {
+    /// Save formats before 0.30 did not restore contagion helpers.
+    pub fn restore(&self, handle: usize, kind: i32, version: (u32, u32)) {
+        use super::calamity_update::kind::{FIRE, LEPROSY, PLAGUE};
+        if version >= (0, 30) || !matches!(kind, PLAGUE | LEPROSY | FIRE) {
+            self.add_active(handle, kind);
+        }
+    }
+
     pub fn loaded(&self) -> bool {
         self.classes.read().unwrap().is_some()
     }
