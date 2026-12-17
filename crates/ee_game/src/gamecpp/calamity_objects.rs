@@ -1,11 +1,5 @@
-//! The calamity objects' own bodies (game core lane, round 7): EECalamity (its construction, release, reset, sounds,
-//! units and out-of-sync dump; EECalamity.cpp 0xacb75..0xadcd9), EECalamityManager (the classes' load, the casts'
-//! creation, the active list's start, update and stop; EECalamityManager.cpp 0xadf97..0xaebb7), EECalamityClass
-//! (media lists, initialization, run parameters, reset, audio and cast tests).
-//! Contagion gameplay runs in ee_sim. This module owns class media and copies the
-//! live cast inputs before the simulation can reenter the game.
-//!
-//! The capture records (CALT, CALW, CALS, CALU, CALK, CCAS, CONT) are written by the calls the C++ made, in its order.
+//! Calamity class media, camera and audio presentation, save restoration,
+//! and diagnostic output. Simulation owns cast admission and active orders.
 
 // the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64), literals, products and
 // loops, kept as written
@@ -246,7 +240,7 @@ pub fn calamity_set_sound(c: P, node: P, secondary: bool) {
 
 // ---- EECalamityManager
 
-use ee_sim::tech::calamity_record::{Calamities, CalamityStart};
+use ee_sim::tech::calamity_record::Calamities;
 use std::sync::Arc;
 
 /// Unique owner of the boxed record at its stable legacy address. Simulation
@@ -283,29 +277,9 @@ pub fn calamity_class_fields(index: &Calamities, kl: u64) -> Option<EeCalamityCl
     Some(*klass(row.handle as P))
 }
 
-/// `DestroyCalamities`: every active calamity stopped (CALT) and deleted (asserting that all were).
+/// Stop every active order before releasing the unit references and media.
 pub fn calamity_destroy_all(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::environment::Environment) {
-    let index = &env.calamities;
-    let n = index.active_count();
-    for i in 0..n {
-        if index.stop_order(owner, i) {
-            continue;
-        }
-        let c = index.active_handle(i).expect("active calamity");
-        cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true);
-        // CALT (TEST ONLY): Stop
-    }
-    // DeleteVectorContents: each deleted, the list emptied (its storage freed: a std::vector's clear kept it)
-    let list = index.active_handles();
-    for (slot, &c) in list.iter().enumerate() {
-        if !index.release_order(owner, slot) {
-            calamity_delete(owner, c);
-        }
-    }
-    index.clear_active();
-    if list.len() != n {
-        crate::gamecpp::gameops_direct::verify(0, &[0, 77], &[]);
-    }
+    env.calamities.destroy_orders(owner);
 }
 
 /// `LoadCalamityClasses`: the class records read, each record's class (when its kind has one) created and
@@ -440,30 +414,6 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
     }
 }
 
-/// The output pins its class table through Start, including nested effects.
-/// No arena or resource lock spans the game calls.
-pub(crate) fn start_cast(owner: &crate::sim_world::WorldCell, start: CalamityStart) {
-    let shared = owner.shared();
-    let env = &shared.environment;
-    if let Some(media) = owner.update(std::panic::Location::caller(), |w| start.begin(w)) {
-        let class = owner.calamity_classes.0.lock().unwrap()[media.row as usize]
-            .as_ref()
-            .expect("leased calamity class")
-            .handle;
-        assert_eq!(class as u64, media.class);
-        load_class_media(owner, class, media.player as P, true);
-        let cast = owner.update(std::panic::Location::caller(), |w| media.bind_target(w)).publish();
-        let c = cast.handle();
-        let started = cap::ee_gamecpp_capture_calamity_start(owner, env, class as *mut c_void, c as *mut c_void, false);
-        if let Some(slot) = cast.register(&env.calamities, cal(c), started) {
-            cap::ee_gamecpp_capture_calamity_save(owner, &env.calamities, c, slot);
-        } else {
-            calamity_delete(owner, c);
-        }
-    }
-    start.finish(&env.calamities);
-}
-
 /// `DumpOutOfSynch`: every active calamity in the out-of-sync dump.
 pub fn calamity_dump_all(index: &Calamities, file: ee_base::fs::FileHandle) {
     puts(file, "OUT OF SYNCH DUMP:  ************************** CALAMITY MANAGER DUMP **************************\n\n");
@@ -504,13 +454,8 @@ pub fn calamity_restore(
             continue;
         }
         let class = index.class(cc::ClassKey::Handle(class_of(c) as u64)).expect("repaired calamity class");
-        if class.is_simulation_order() {
-            // The repaired record already owns both references. Transfer the
-            // box without moving the address used by restored links.
-            index.activate_order(super::take_boxed(c), &class);
-        } else {
-            index.add_active(c, class.kind);
-        }
+        // Preserve the box address used by restored contagion links.
+        index.activate_order(super::take_boxed(c), &class);
     }
 }
 
@@ -524,61 +469,22 @@ pub fn calamity_destroy_classes(owner: &crate::sim_world::WorldCell, env: &ee_si
     crate::gamecpp::gameops_direct::verify(0, &[(released == n) as i64, 690], &[]);
 }
 
-/// `Update`: every player's earthquake-shaken flag cleared, each active calamity updated (CALW, CALU, CALK) and the
-/// ones that report 7 (done) stopped (CALT) and deleted.
+/// Clear each viewer's single-shake latch before the simulation advances
+/// the orders. Nature's slot is excluded as in the original player loop.
 pub fn calamity_update_all<'a>(
     owner: &crate::sim_world::WorldCell,
-    mut tick: ee_sim::units::tick_driver::CalamityPhase<'a>,
+    tick: ee_sim::units::tick_driver::CalamityPhase<'a>,
 ) -> ee_sim::units::tick_driver::TickLog<'a> {
-    // Camera shake is local presentation. Clear its per-viewer latch before
-    // the first update can deliver a shake.
-    let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
-    // SAFETY: the world's mNumPlayers
-    let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
-    for i in 1..n {
-        let pl = crate::gamecpp::records::world_player(world, i as usize);
-        // SAFETY: the live player's record
-        crate::gamecpp::records::pl_fields_mut(pl).mEarthquakeShaken = false;
-    }
-    while let Some((cast, env, elapsed)) = tick.current() {
-        let index = &env.calamities;
-        let c = cast.handle;
-        let slot = cast.slot();
-        let before = cal(c).mTimeAlive;
-        let update =
-            cap::ee_gamecpp_capture_calamity_update(owner, env, class_of(c) as *mut c_void, c as *mut c_void, elapsed);
-        let lifetime = klass(class_of(c)).mLifeTime;
-        let retire = cast.updated(before, cal(c), lifetime, update);
-        cap::ee_gamecpp_capture_calamity_aged(owner, index, c, slot, before);
-        if let Some(retire) = retire {
-            let c = retire.handle();
-            cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true);
-            calamity_delete(owner, c);
-            retire.finish();
+    owner.update(std::panic::Location::caller(), |world| {
+        let Some(view) = ee_sim::world::WorldView::from_world(world) else { return };
+        let count = view.rts().get().mNumPlayers as usize;
+        for slot in 1..count {
+            if let Some(player) = ee_sim::ids::PlayerId::from_index(slot).and_then(|id| world.player_mut(id)) {
+                player.fields.mEarthquakeShaken = false;
+            }
         }
-    }
+    });
     tick.after_calamities()
-}
-
-/// `EECreateCalamityUnit`: a unit of the class at the transformation for the player (-1: the calamity's); NULL if
-/// the class does not exist.
-/// (was the C++ function's body, called back through EEGameOps.cpp's `CalCreateUnit`)
-pub(crate) fn create_unit(
-    owner: &crate::sim_world::WorldCell,
-    c: P,
-    unit_class_index: i32,
-    t: [[f32; 4]; 4],
-    player: i32,
-) -> P {
-    let mut number = cal(c).mPlayerNumber as i32;
-    if player != -1 {
-        number = player;
-    }
-    let class = super::records::uc_at_in(owner, unit_class_index as usize);
-    if class == 0 {
-        return 0;
-    }
-    ee_sim::units::uck_dispatch::game::create_unit_at(owner, class as u64, 0, Some(t), number as i64, 0) as usize
 }
 
 // ---- EECalamityClass
@@ -745,36 +651,6 @@ fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffe
     if kind != cc::EE_CALAMITY_FUNCTOR_NONE {
         klass(kl).mFunctor = functor_new(table, kl, kind) as *mut _;
     }
-}
-
-/// Build the class parameters and sounds for this phase.
-pub fn run_class(
-    owner: &crate::sim_world::WorldCell,
-    env: &ee_sim::world::environment::Environment,
-    kl: P,
-    c: P,
-    phase: cc::Phase,
-) -> i32 {
-    let table = env.graphic_effects();
-    let mut m = media(table, kl);
-    if matches!(phase, cc::Phase::Update { .. }) {
-        let variant = options_variant();
-        m.quake_damage_factor = crate::gamecpp::gameops_direct::variant_quake_factor_f(0, &[variant], &[]) as f32;
-    }
-    let run = cc::run(klass(kl), &m, phase);
-    if !run.runs {
-        return 0;
-    }
-    let sound = if run.sounds & cc::EE_CALAMITY_RUN_SOUND != 0 { klass(kl).mSound as P } else { 0 };
-    let secondary =
-        if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { klass(kl).mSecondarySound as P } else { 0 };
-    super::calamity_io::class_run(owner, env, phase, kl, c, &run.params, [sound, secondary])
-}
-
-/// The world's game variant (`mGameOptions.mVariant`).
-fn options_variant() -> i64 {
-    let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
-    crate::gamecpp::records::world_options_mut(world).mVariant as i64
 }
 
 /// The Windows `max(a, b)`: `(a > b) ? a : b`.
@@ -992,6 +868,33 @@ mod tests {
         let handle = std::ptr::from_mut(&mut record).expose_provenance();
         present_order(&owner, OrderMedia::StopPrimary { handle });
         assert_eq!(record.links.mSecondarySound, 42);
+    }
+
+    #[test]
+    fn restored_disasters_transfer_the_same_boxes_to_the_session() {
+        let owner = crate::sim_world::WorldCell::isolated();
+        let shared = owner.shared();
+        let env = &shared.environment;
+        let db = &env.calamities;
+        let mut rows = Vec::new();
+        let mut list = Vec::new();
+        for kind in [3, 4, 9, 24] {
+            let mut class = Box::<EeCalamityClassFields>::default();
+            class.mClassEnum = kind;
+            let handle = Box::into_raw(class).expose_provenance();
+            rows.push(Some(GameClass { handle, table: env.graphic_effects().clone() }));
+            let mut record = ee_sim::world::heads::CalamityHead::empty();
+            record.links.mClass = handle;
+            list.push(record.publish());
+        }
+        owner.calamity_classes.install(db, rows);
+        let expected = list.clone();
+        calamity_restore(&owner, env, &mut list);
+        assert_eq!(list, [0; 4]);
+        assert_eq!(db.active_handles(), expected);
+        calamity_destroy_all(&owner, env);
+        assert_eq!(db.active_count(), 0);
+        assert_eq!(owner.calamity_classes.unload(db), 4);
     }
 
     #[test]

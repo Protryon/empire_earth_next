@@ -699,7 +699,6 @@ impl WorldCell {
                 Output::OrderMedia(request) => crate::gamecpp::calamity_objects::present_order(self, request),
                 Output::ObserveOrder(observation) => crate::gamecpp::calamity_capture::observe_order(self, observation),
                 Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast),
-                Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
                 Output::UpgradeMedia(request) => self.apply_upgrade(request),
                 Output::GraphicMedia(request) => {
                     crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);

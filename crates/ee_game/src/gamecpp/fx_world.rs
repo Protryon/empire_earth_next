@@ -502,18 +502,6 @@ pub fn ee_gamecpp_fw_placed(
     create(m, &a, handle)
 }
 
-/// CreateEffectBetween: between two points.
-pub fn ee_gamecpp_fw_between(
-    m: *mut EeGfxEffectManager,
-    from: *const Ge3DPoint,
-    to: *const Ge3DPoint,
-    effect: *mut c_void,
-    handle: *mut u32,
-) -> i32 {
-    let a = EeGfxEffectArgs { at: point(from), to: point(to), ..args(EffectEntry::Between, effect) };
-    create(m, &a, handle)
-}
-
 /// Weather creation copies the tile pairs synchronously.
 pub fn ee_gamecpp_fw_weather(
     m: *mut EeGfxEffectManager,

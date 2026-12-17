@@ -69,10 +69,6 @@ mod stubs {
         unreachable!("CxNumGoalQueues: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_built(_: &crate::sim_world::WorldCell, _: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetBuilt: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set_launcher_class(_: P, _: P) {
         unreachable!("CxSetLauncherClass: no C++ in the tests")
     }
@@ -83,10 +79,6 @@ mod stubs {
 
     pub(crate) fn cx_set_flight_time(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetFlightTime: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_set_is_deletable(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetIsDeletable: no C++ in the tests")
     }
 
     pub(crate) fn new_attack_ground(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
@@ -103,10 +95,6 @@ mod stubs {
 
     pub(crate) fn uc_is_land_building(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UcIsLandBuilding: no C++ in the tests")
-    }
-
-    pub(crate) fn pl_deselect(_: &crate::sim_world::WorldCell, _: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("PlDeselect: no C++ in the tests")
     }
 
     pub(crate) fn world_addr(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -133,10 +121,6 @@ mod stubs {
         unreachable!("MeshIsSpaceMap: no C++ in the tests")
     }
 
-    pub(crate) fn viewport_inverse_apply(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("ViewportInverseApply: no C++ in the tests")
-    }
-
     pub(crate) fn verify(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("Verify: no C++ in the tests")
     }
@@ -145,16 +129,8 @@ mod stubs {
         unreachable!("EffUnit: no C++ in the tests")
     }
 
-    pub(crate) fn eff_between_units(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffBetweenUnits: no C++ in the tests")
-    }
-
     pub(crate) fn eff_at(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("EffAt: no C++ in the tests")
-    }
-
-    pub(crate) fn eff_between(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffBetween: no C++ in the tests")
     }
 
     pub(crate) fn eff_get(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -212,10 +188,6 @@ mod stubs {
     pub(crate) fn so_volume_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("SoVolume: no C++ in the tests")
     }
-
-    pub(crate) fn variant_quake_factor_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("VariantQuakeFactor: no C++ in the tests")
-    }
 }
 
 /// cbindgen:ignore
@@ -227,7 +199,7 @@ mod imp {
     use ee_render::gfx::manager_obj::{ee_gfx_manager_find, EeGfxEffectManager};
 
     use super::super::records as rec;
-    use super::super::{map, rast, P};
+    use super::super::{map, P};
 
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
 
@@ -424,14 +396,6 @@ mod imp {
         .unwrap_or(0)
     }
 
-    /// `CxSetBuilt`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_built(owner: &crate::sim_world::WorldCell, p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, _) = pad(a, f);
-        ee_sim::units::cu_body::game::set_built(owner, p as u64, l(a[0]) != 0, l(a[1]) != 0, l(a[2]) == 1);
-        0
-    }
-
     pub(crate) fn cx_set_launcher_class(unit: P, class: P) {
         let id = rec::try_with_class(class, ee_sim::world::UnitClass::id);
         rec::cx(unit).mLauncherClass = id;
@@ -454,19 +418,6 @@ mod imp {
         {
             {
                 cx().mFlightTime = l(a[0]);
-                0
-            }
-        }
-    }
-
-    /// `CxSetIsDeletable`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_is_deletable(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mIsDeletable = b(a[0]);
                 0
             }
         }
@@ -517,18 +468,6 @@ mod imp {
         ee_sim::units::cls_dispatch::class_is_land_building(p as u64) as i64
     }
 
-    /// `PlDeselect`.
-    #[allow(unused_variables)]
-    pub(crate) fn pl_deselect(owner: &crate::sim_world::WorldCell, p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_sim::units::selection::deselect_unit(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-            p as u64,
-            a[0] as u64,
-        );
-        0
-    }
-
     /// `WorldAddr`.
     #[allow(unused_variables)]
     pub(crate) fn world_addr(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -571,15 +510,6 @@ mod imp {
         crate::gamecpp::map::world_terrain().is_space_map() as i64
     }
 
-    /// `ViewportInverseApply`.
-    #[allow(unused_variables)]
-    pub(crate) fn viewport_inverse_apply(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let inverse = rast::game_viewport().camera_inverse;
-        *at::<Ge3DPoint>(a[1]) = inverse.apply_point(*at::<Ge3DPoint>(a[0]));
-        0
-    }
-
     /// `Verify`.
     #[allow(unused_variables)]
     pub(crate) fn verify(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -609,21 +539,6 @@ mod imp {
         }
     }
 
-    /// `EffBetweenUnits`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_between_units(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            super::super::fx_world::ee_gamecpp_fw_between_units(
-                effects(),
-                v(p),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                core::ptr::with_exposed_provenance_mut::<u32>(a[2] as usize),
-            ) as i64
-        }
-    }
-
     /// `EffAt`.
     #[allow(unused_variables)]
     pub(crate) fn eff_at(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -636,21 +551,6 @@ mod imp {
                 core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
                 core::ptr::with_exposed_provenance_mut::<u32>(a[2] as usize),
                 a[3] as i32,
-            ) as i64
-        }
-    }
-
-    /// `EffBetween`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_between(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            super::super::fx_world::ee_gamecpp_fw_between(
-                effects(),
-                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize),
-                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[1] as usize),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[2] as usize),
-                core::ptr::with_exposed_provenance_mut::<u32>(a[3] as usize),
             ) as i64
         }
     }
@@ -765,13 +665,5 @@ mod imp {
     pub(crate) fn so_volume_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(crate::preload_media::sound_fields(p).mVolume)
-    }
-
-    /// `VariantQuakeFactor`.
-    #[allow(unused_variables)]
-    pub(crate) fn variant_quake_factor_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        let variant = ee_data::tables::game_variant(l(a[0]) as usize).expect("a game variant");
-        f64::from(variant.mEarthquakeDamageFactor)
     }
 }

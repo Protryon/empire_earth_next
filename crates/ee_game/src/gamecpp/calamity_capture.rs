@@ -593,24 +593,6 @@ pub fn ee_gamecpp_capture_calamity_event(op: i32, a: i32, b: i32, c: f32, d: f32
     e.push(op, a, b, c, d);
 }
 
-/// EECalamityCaptureUpdate: the class's Update of the calamity and, capturing, its CALW record.
-pub fn ee_gamecpp_capture_calamity_update(
-    owner: &crate::sim_world::WorldCell,
-    env: &ee_sim::world::environment::Environment,
-    kl: *mut c_void,
-    k: *mut c_void,
-    elapsed: f32,
-) -> i32 {
-    let (kl, k) = (kl as P, k as P);
-    if !env.calamities.recording.active() {
-        return super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Update { elapsed });
-    }
-    let record = begin_update(kl, k, elapsed);
-    let result = super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Update { elapsed });
-    finish_update(env, k, record, result);
-    result
-}
-
 fn begin_update(kl: P, k: P, elapsed: f32) -> Record {
     let mut r = Record::default();
     r.i32(klass(kl).mClassEnum as i32);
@@ -887,30 +869,6 @@ pub(crate) fn observe_cast(owner: &crate::sim_world::WorldCell, cast: ee_sim::te
         ee_gamecpp_capture_calamity_save(owner, db, k, slot);
     }
     cast.finish(db);
-}
-
-/// EECalamityCaptureStart (`stop` false) and EECalamityCaptureStop: the class's Start or Stop and, capturing (and
-/// not inside another one's record), its CALT record.
-pub fn ee_gamecpp_capture_calamity_start(
-    owner: &crate::sim_world::WorldCell,
-    env: &ee_sim::world::environment::Environment,
-    kl: *mut c_void,
-    k: *mut c_void,
-    stop: bool,
-) -> bool {
-    let (kl, k) = (kl as P, k as P);
-    let run = |kl: P, k: P| -> bool {
-        if stop {
-            super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Stop);
-            false
-        } else {
-            super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Start) != 0
-        }
-    };
-    let record = begin_start(owner, env, kl, k, stop);
-    let result = run(kl, k);
-    finish_start(owner, env, k, record, result);
-    result
 }
 
 /// The helper is detached during the update. Read its ordered unit handles
