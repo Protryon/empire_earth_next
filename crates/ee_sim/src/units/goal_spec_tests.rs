@@ -180,7 +180,7 @@ fn location_is_seeded_with_movement_flags_and_no_deferred_callback() {
     p.i[2] = 1;
     p.i[3] = 0x1ff;
     let (_, deferred) = Order::Plan(&p).prepare_in(&mut world).unwrap();
-    assert_eq!(deferred.as_ref(), Some(&p));
+    assert_eq!(deferred, Some(Constructor::Plan(p.clone())));
     world.goals_mut().enable_fixture_orders();
     let (id, deferred) = Order::Plan(&p).prepare_in(&mut world).unwrap();
     assert!(deferred.is_none());
@@ -191,6 +191,42 @@ fn location_is_seeded_with_movement_flags_and_no_deferred_callback() {
     assert_eq!(l.yaw, 1.5);
     assert!(l.forced_move && l.should_face && l.auto_waypoint && l.group_movement);
     assert_eq!(l.group_path_state, 255);
+}
+
+#[test]
+fn loaded_transport_holds_its_original_carrier_until_tile_search_publishes_the_body() {
+    use crate::world::{GoalKind, Unit, UnitClass};
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 0x12;
+    class.fields.mUnloadRange = 3.25;
+    world.unit_classes_mut().insert(class_id, class);
+    let (passenger, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut ship = Box::new(Unit::new(true));
+    ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.unit.mUnitClass = Some(class_id);
+    ship.complex.mCargo.push(Some(passenger));
+    let (carrier, handle) = world.units_mut().insert(ship, true);
+    world.units_mut().get_mut(carrier).unwrap().unit.mComplexUnit = Some(carrier);
+    world.unit_ids.register(7, handle as usize);
+    let holders = world.units().holders(carrier).unwrap();
+    let spec = EeGoalSpec::Unload { first: 7, tile: [8.0, 11.0], b1c: true };
+    let pending = Order::Spec(&spec).prepare_in(&mut world).unwrap();
+    let goal = pending.0;
+    assert!(matches!(&pending.1, Some(Constructor::Unload(_))));
+    assert!(matches!(&world.goals().get_raw(goal).unwrap().state, GoalKind::Empty));
+    assert_eq!(world.units().holders(carrier), Some(holders + 1));
+    world.unit_ids.register(7, 0);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    assert_eq!(finish(&owner, pending), goal);
+    let owner: &dyn crate::world::game_hooks::GameWorld = &owner;
+    owner.inspect(|world| {
+        let GoalKind::Unload(u) = &world.goals().get_raw(goal).unwrap().state else { panic!("completed unload order") };
+        assert_eq!((u.transport(), u.destination()), (handle, (8, 11)));
+        assert_eq!(world.units().holders(carrier), Some(holders + 1));
+    });
 }
 
 #[test]

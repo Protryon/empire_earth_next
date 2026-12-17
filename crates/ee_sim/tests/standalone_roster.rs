@@ -179,3 +179,45 @@ fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
         assert_eq!(world.player(id(1)).unwrap().stats_store.last(0xc), stat);
     }
 }
+
+#[test]
+fn restore_keeps_scenario_and_civilization_modifiers_without_reapplying_tech() {
+    let mut roster = scenario();
+    assert!(roster.encode().unwrap().starts_with(b"EERS\x01"));
+    roster.seats[1].next_unit = 37;
+    let v2 = roster.encode().unwrap();
+    assert!(v2.starts_with(b"EERS\x02"));
+    let mut source = World::new();
+    Roster::decode(&v2).unwrap().install(&mut source).unwrap();
+    let f = &mut source.player_mut(id(1)).unwrap().fields;
+    f.mConversionFactor = 1.25;
+    f.mTributeFee = 0.125;
+    f.mPopulationLimitBonus = -3;
+    f.mShareBonus = 7;
+    f.mHeroLimit = 4;
+    f.mMiningLimit = 12;
+    f.mAreaConversion = true;
+    f.mBB44 = true;
+    f.mInstantBuild = true;
+    f.mJITManufacturing = true;
+    let bytes = Roster::capture(&source).unwrap().encode().unwrap();
+    assert!(bytes.starts_with(b"EERS\x03"));
+    for end in 0..bytes.len() {
+        assert!(Roster::decode(&bytes[..end]).is_err());
+    }
+    let mut restored = World::new();
+    Roster::decode(&bytes).unwrap().install(&mut restored).unwrap();
+    let f = &restored.player(id(1)).unwrap().fields;
+    assert_eq!((f.mConversionFactor, f.mTributeFee), (1.25, 0.125));
+    assert_eq!((f.mPopulationLimitBonus, f.mShareBonus, f.mHeroLimit, f.mMiningLimit), (-3, 7, 4, 12));
+    assert!(f.mAreaConversion && f.mBB44 && f.mInstantBuild && f.mJITManufacturing);
+    let ai = restored.player(id(2)).unwrap();
+    assert_eq!(ai.rts.mNextUniqueID, 37);
+    assert!(!ai.fields.mInstantBuild);
+    assert_eq!(Roster::capture(&restored).unwrap().encode().unwrap(), bytes);
+    roster.seats[0].modifiers.tribute_fee = -0.0;
+    let copy = Roster::decode(&roster.encode().unwrap()).unwrap();
+    assert!(copy.seats[0].modifiers.tribute_fee.is_sign_negative());
+    roster.seats[0].modifiers.conversion_factor = f32::NAN;
+    assert!(roster.encode().is_err());
+}

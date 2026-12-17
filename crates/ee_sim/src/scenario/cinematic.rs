@@ -168,6 +168,53 @@ pub(super) fn end_offline(world: &mut crate::World, manager: ScenarioManagerId) 
     }
     state.letterbox(false);
     state.manager().fields.mIsEndingCinematic = true;
+    #[cfg(not(test))]
+    if state.manager().speed_before_cinematic.is_some() {
+        use crate::world::outputs::{MediaRequest, ScenarioCamera};
+        MediaRequest::scenario_camera(ScenarioCamera::Restore(manager)).queue(state.world);
+    }
+}
+
+/// Starting a cinematic can release the final references to selected
+/// units. The round resumes the manager edit only after those releases.
+#[cfg(not(test))]
+pub(super) fn enter_offline(world: &mut crate::World, id: ScenarioManagerId, previous: f32) {
+    use crate::world::outputs::{MediaRequest, ScenarioCamera};
+    world.cinematic_cue(CinematicCue::AudioLatency(300));
+    let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
+    manager.fields.mCinematicStartTime = manager.fields.mTime;
+    manager.speed_before_cinematic = Some(previous);
+    world.cinematic_cue(CinematicCue::CloseMainForm);
+    world.cinematic_cue(CinematicCue::StopOneShots);
+    MediaRequest::scenario_camera(ScenarioCamera::Save(id)).queue(world);
+    world.cinematic_cue(CinematicCue::EnterControls);
+}
+
+#[cfg(not(test))]
+pub(super) fn finish_entry(world: &mut crate::World, manager: ScenarioManagerId) {
+    let mut state = Transition::new(world, manager, None);
+    state.world.cinematic_cue(CinematicCue::HideMessages);
+    drop_messages(&mut state.manager().messages, false);
+    state.letterbox(true);
+}
+
+#[cfg(not(test))]
+pub(super) fn change_speed(world: &crate::World, previous: f32, next: f32) {
+    let clock = &world.shared.clock;
+    let rate = clock.restored_tick_rate(previous);
+    if rate != 0 {
+        clock.set_rate(rate, next);
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn exit_offline(world: &mut crate::World, id: ScenarioManagerId, speed: &mut f32) {
+    if let Some(previous) = world.scenario_mut().manager_mut(id).expect("checked manager").speed_before_cinematic.take()
+    {
+        change_speed(world, *speed, previous);
+        *speed = previous;
+    }
+    present_exit(world);
 }
 
 /// `EEScenarioManager::ExitCinematic`: after processing the request, the game speed, the main game form and the

@@ -144,20 +144,20 @@ impl CastScan {
         world: &mut crate::World,
         state: &EeScenarioRunState,
         kind: CalamityIndex,
+        offline: Option<super::trigger_members::OfflineTrigger>,
     ) -> Option<CastStep> {
         match self {
             Self::At { tile, destination } => {
                 Some(issue_checked(world, state, kind, tile.map(|v| v as u32), 0, *destination))
             }
             Self::Object { object, index, mode } => {
-                let id = *super::store::ScenarioLists::current(world)
-                    .object(*object as usize)
-                    .expect("live object")
-                    .mUnits
-                    .items
-                    .get(*index)?;
+                let lists = match offline {
+                    Some(trigger) => super::store::ScenarioLists::new(world.scenario(), Some(trigger.manager)),
+                    None => super::store::ScenarioLists::current(world),
+                };
+                let id = *lists.object(*object as usize)?.mUnits.items.get(*index)?;
                 *index += 1;
-                let handle = crate::units::uu_cases::world_unit_in(world, id);
+                let handle = crate::tech::calamity_record::cast_unit(world, id);
                 let Some(unit) = world.units().get_by_handle(handle) else { return Some(CastStep::Skip) };
                 let tile = [unit.rts.mTileX, unit.rts.mTileY];
                 Some(issue_checked(world, state, kind, tile.map(|v| v as u32), handle, mode.destination(id, tile)))

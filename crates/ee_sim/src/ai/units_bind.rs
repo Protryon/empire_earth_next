@@ -332,11 +332,6 @@ impl<'t> Seat<'t> {
         u.tile().is_some_and(|t| self.tile_seen(&t))
     }
 
-    /// `EECPUnitsExplored`
-    fn explored(&self, u: &UnitView<'_>) -> bool {
-        Self::on_map(u) && u.tile().is_some_and(|t| self.tile_explored(&t))
-    }
-
     /// `EECPUnitsIsResource`
     fn is_resource(&self, u: &UnitView<'_>, owner: Option<PlayerView<'_>>, gaia: u64) -> bool {
         let r = u.resource_type() as i64 - RESOURCE_FOOD as i64;
@@ -913,22 +908,6 @@ fn passes(
     Some(0)
 }
 
-// Bindings with a known charge or an ID list publish their state at
-// the budget check. Preserve the uncharged Open on a missing game.
-macro_rules! game {
-    ($l:expr, $input:ident, $g:ident) => {
-        let Some($g) = $input.game() else {
-            StateRef::of($l, $input.player);
-            $l.push_nil();
-            return 1;
-        };
-    };
-    ($l:expr, $input:ident, $g:ident, $s:ident) => {
-        game!($l, $input, $g);
-        let $s = StateRef::of($l, $input.player);
-    };
-}
-
 // Preserve the original uncharged Open when a binding has no player.
 macro_rules! actor {
     ($l:expr, $input:ident, $me:ident) => {
@@ -1439,30 +1418,40 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.tile(x, y)`
 fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g);
+    actor!(l, input, me);
     let s = StateRef::charged(l, input.player, COST_TILE);
-    let map = g.world.map();
-    if !is_int(l, 1) || !is_int(l, 2) || map.is_none() {
+    if !is_int(l, 1) || !is_int(l, 2) {
         l.push_nil();
         return 1;
     }
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let tile = if x >= 0 && y >= 0 { map.and_then(|m| m.tile(x as i64, y as i64)) } else { None };
-    let Some(tile) = tile else {
+    // The tile and its path regions must describe the same grid. Release
+    // it before allocating the Lua table, even on an unexplored tile.
+    let snapshot = s.read(|world, _| {
+        let map = match input.world {
+            Some(view) => view.map()?,
+            None => crate::world::MapView::from_world(world)?,
+        };
+        let tile = map.tile(i64::from(x), i64::from(y))?;
+        let explored = tile.visibility(me.id() as usize) > 0 || me.sees_all();
+        let details = explored.then(|| {
+            let regions =
+                Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))));
+            (regions, tile.terrain_type() as i32)
+        });
+        Some((tile_seen(&me, &tile), details))
+    });
+    let Some((visible, details)) = snapshot else {
         l.push_nil();
         return 1;
     };
-    let explored = g.tile_explored(&tile);
     l.create_table(0, 6);
-    set_bool(l, c"explored", explored);
-    set_bool(l, c"visible", g.tile_seen(&tile));
-    if explored {
-        let [land, sea] = s.read(|w, _| {
-            Areas::in_world(w).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))))
-        });
+    set_bool(l, c"explored", details.is_some());
+    set_bool(l, c"visible", visible);
+    if let Some(([land, sea], terrain)) = details {
         set_int(l, c"continent", land);
         set_int(l, c"sea", sea);
-        set_int(l, c"terrain", tile.terrain_type() as i32);
+        set_int(l, c"terrain", terrain);
     }
     1
 }
@@ -1796,11 +1785,12 @@ fn lua_path_len(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.gatherers()` -> {[resource id] = n}: the own living citizens and boats whose gather goal is that resource
 fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    let mut counts: std::collections::BTreeMap<i32, i32> = std::collections::BTreeMap::new();
-    let mut tested: i64 = 0;
-    s.read(|world, _| {
-        for u in g.me.units_in(world) {
+    actor!(l, input, me);
+    let s = StateRef::of(l, input.player);
+    let (tested, len) = s.scan(|world, st| {
+        let mut counts: std::collections::BTreeMap<i32, i32> = std::collections::BTreeMap::new();
+        let mut tested: i64 = 0;
+        for u in me.units_in(world) {
             tested += 1;
             let Some(c) = u.complex_unit_in(world) else { continue };
             let k = c.class_in(world).map_or(u64::MAX, |class| class.category());
@@ -1818,16 +1808,12 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 *counts.entry(id).or_insert(0) += 1;
             }
         }
-    });
-    // (the map is a local: a charge over the budget leaks its nodes once, as no Lua error is expected here)
-    let len = counts.len();
-    let pairs: Vec<(i32, i32)> = counts.into_iter().collect();
-    s.with_mut(|st| {
         st.sorted.clear();
-        st.sorted.extend(pairs.iter().map(|&(id, n)| EeAiUnitsSortEntry { key: n as i64, id }));
+        st.sorted.extend(counts.into_iter().map(|(id, n)| EeAiUnitsSortEntry { key: i64::from(n), id }));
+        st.used = true;
+        (tested, st.sorted.len())
     });
-    drop(pairs);
-    charge(l, s, COST_CALL + tested * COST_SCAN + len as i64 * COST_ID);
+    l.charge(scan_cost(tested, len));
     l.create_table(0, len as c_int);
     for k in 0..len {
         let e = s.with(|st| st.sorted[k]);
@@ -1887,7 +1873,6 @@ enum Test {
     Mobile,
     CanAttack,
     Citizen,
-    Builder,
     Building,
     Gate,
 }
@@ -1908,9 +1893,7 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
                         .is_some_and(|k| k.family() == FAMILY_ICBM)
                 })
         }
-        Test::Citizen | Test::Builder => {
-            class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN))
-        }
+        Test::Citizen => class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN)),
         Test::Building => class.is_some_and(|k| is_building(&k)) && c.is_built(),
         Test::Gate => {
             use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
@@ -1935,7 +1918,7 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
                 }
                 continue;
             };
-            if (matches!(test, Test::Builder | Test::Mobile)
+            if (matches!(test, Test::Citizen | Test::Mobile)
                 && g.t.view().is_none()
                 && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
                 || c.complex_fields().mIsDisabled
@@ -2178,17 +2161,41 @@ fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     done(l, &g, s, "attack_ground", x, y)
 }
 
+/// Both ends of the harvest order use a gather goal. The group resolves
+/// its target by saved ID and samples the height at its tile centre. A
+/// synthetic map may have grid slots outside the playable mesh.
+fn harvest_target(world: &crate::World, id: i32, target: UnitView<'_>) -> bool {
+    let (x, y) = target.tile_xy();
+    world.unit_store.object_of(id as u32) == Some(target.handle())
+        && target.class_in(world).is_some()
+        && target.tile_in(world).is_some()
+        && world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
+}
+
 /// `ai.gather(ids, resource, {queue})`: a resource on an explored tile with some left
 fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Citizen, "gather");
-    let id = if is_int(l, 2) { int_at(l, 2) } else { 0 };
-    let target = if id > 0 { UnitView::of(g.t, crate::world::unit::UnitKey::PlayerBucket(id as u32)) } else { None };
-    let Some(target) = target.filter(|t| t.valid() && t.resource_amount() > 0) else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+    let (g, s) = match begin_selection(l, input, Test::Citizen, "gather") {
+        Ok(pair) => pair,
+        Err(n) => return n,
     };
-    if !g.explored(&target) {
-        trace_cmd(&g, s, "gather", UNEXPLORED, 0, id, 0);
-        return result(l, UNEXPLORED, 0, 0);
+    let id = if is_int(l, 2) { int_at(l, 2) } else { 0 };
+    let reason = s.read(|world, _| {
+        let Some(target) = g.lookup_in(world, id).filter(|u| u.valid() && u.resource_amount() > 0) else {
+            return BAD_ARGUMENT;
+        };
+        if target.tile_xy().0 == NO_TILE || !target.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)) {
+            return UNEXPLORED;
+        }
+        if input.world.is_none() && !harvest_target(world, id, target) {
+            return BAD_ARGUMENT;
+        }
+        OK
+    });
+    if reason != OK {
+        if reason == UNEXPLORED {
+            trace_cmd(&g, s, "gather", reason, 0, id, 0);
+        }
+        return result(l, reason, 0, 0);
     }
     let queue = opt_bool(l, 3, c"queue", false);
     run(
@@ -2238,7 +2245,7 @@ fn class_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
 
 /// `ai.build(ids, type, x, y, {queue})` -> ..., the foundation's id: the citizens build it (it is the script's)
 fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match begin_selection(l, input, Test::Builder, "build") {
+    let (g, s) = match begin_selection(l, input, Test::Citizen, "build") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
@@ -2588,19 +2595,27 @@ fn lua_lock(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.dropoff(ids, building)` and `ai.farm(ids, granary or farm, {queue})`
 fn to_building(l: LuaCtx<'_>, input: BindingWorld<'_>, farm: bool) -> i32 {
     let verb = if farm { "farm" } else { "dropoff" };
-    command!(l, input, g, s, false, Test::Citizen, verb);
-    let id = forwarded_arg(l, s, 2);
-    let to = g.own(s, id);
+    // Smart farming still resolves its free fields through the game.
+    if farm && input.world.is_none() {
+        StateRef::of(l, input.player);
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let (g, s) = match begin_selection(l, input, Test::Citizen, verb) {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let raw = is_int(l, 2).then(|| int_at(l, 2));
+    let Some(id) = s.read(|world, state| {
+        let id = raw.map_or(0, |id| state.forward_id(id));
+        let target = g.own_in(world, state, id)?;
+        (farm || (target.is_built() && (input.world.is_some() || harvest_target(world, id, target)))).then_some(id)
+    }) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
     let m = if farm {
-        if to.is_none() {
-            return result(l, BAD_ARGUMENT, 0, 0);
-        }
         let queue = opt_bool(l, 3, c"queue", false);
         message(EEMessageID::kMessageSmartFarmers, Execution::Selection, &[V::I(id as i64), V::I(queue as i64)])
     } else {
-        if !to.is_some_and(|c| c.is_built()) {
-            return result(l, BAD_ARGUMENT, 0, 0);
-        }
         message(EEMessageID::kMessageDropoffResource, Execution::Selection, &[V::I(id as i64)])
     };
     run(&g, s, &m, true);
@@ -2714,7 +2729,7 @@ const NOT_IN_EPOCH: i32 = 10;
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
 fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match begin_selection(l, input, Test::Builder, "wall") {
+    let (g, s) = match begin_selection(l, input, Test::Citizen, "wall") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
@@ -2782,12 +2797,12 @@ fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
-    let Some(g) = input.game() else { return 0 };
+    let Some(me) = input.actor(l) else { return 0 };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
     let food = l.type_of(3) == LUA_TSTRING && l.str_eq(3, c"food");
     let mut best = None;
     s.read(|world, _| {
-        for u in g.me.units_in(world) {
+        for u in me.units_in(world) {
             let Some(class) = u.class_in(world) else { continue };
             let k = class.unit_type();
             if k != TYPE_TOWN_CENTER && k != TYPE_CAPITOL && k != TYPE_SETTLEMENT && !(food && k == TYPE_GRANARY) {
@@ -3050,8 +3065,8 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
-    let Some(g) = input.game() else { return 0 };
-    let Some(map) = g.world.map() else { return 0 };
+    let Some(me) = input.actor(l) else { return 0 };
+    let Some(map) = input.order_map_handle(l, s) else { return 0 };
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
@@ -3062,9 +3077,8 @@ fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 3, c"max", &mut max);
     let max = max.clamp(0, 40);
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * 6);
-    let published = map.handle();
-    let visibility = (g.me.id() as usize, g.me.sees_all());
-    let Some(found) = s.read(|world, _| Areas::in_world(world)?.shore(published, visibility, [x, y], [sea, land], max))
+    let visibility = (me.id() as usize, me.sees_all());
+    let Some(found) = s.read(|world, _| Areas::in_world(world)?.shore(map, visibility, [x, y], [sea, land], max))
     else {
         return 0;
     };

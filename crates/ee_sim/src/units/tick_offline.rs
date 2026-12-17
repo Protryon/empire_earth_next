@@ -122,12 +122,13 @@ pub use batch::RestoredBatch;
 mod checkpoint;
 #[path = "offline_group_routes.rs"]
 mod group_routes;
+pub(crate) use group_routes::GroupRoutes;
 #[path = "offline_sections.rs"]
 mod sections;
 
 #[path = "offline_roster.rs"]
 mod roster;
-pub use roster::{ComputerSeat, Roster, Seat};
+pub use roster::{ComputerSeat, PlayerModifiers, Roster, Seat};
 
 #[path = "offline_ai_checkpoint.rs"]
 mod ai_checkpoint;

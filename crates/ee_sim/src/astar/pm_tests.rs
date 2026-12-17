@@ -221,11 +221,11 @@ fn reusing_a_node_releases_its_last_held_request_before_retaining_the_next() {
     let mut host = Fake::default();
     let a = request::new(host.session(), 1, 1, [0, 0], [1, 1], &[false; 17]);
     let b = request::new(host.session(), 2, 1, [0, 0], [2, 2], &[false; 17]);
-    let n = m.new_node(&mut host, a);
+    let n = m.new_node(&mut host, a, 0);
     request::dereference(host.session(), a);
     m.release_node(&mut host, n);
     assert_eq!(request::references(host.session(), a), Some(1));
-    assert_eq!(m.new_node(&mut host, b), n);
+    assert_eq!(m.new_node(&mut host, b, 0), n);
     assert_eq!(request::references(host.session(), a), None);
     assert_eq!(request::references(host.session(), b), Some(2));
     assert_eq!(m.node(n).request, b);
@@ -921,6 +921,49 @@ fn equal_search_and_request_handles_are_isolated_by_session() {
 }
 
 #[test]
+fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe {
+        owner: Arc<TestOwner>,
+        writes: AtomicUsize,
+    }
+    impl GameWorld for Probe {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            self.owner.write(caller, edit);
+        }
+    }
+
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let unit = owner.update(|world| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mUnitID = 17;
+        world.units_mut().insert(u, false).1
+    });
+    let request = request::new(owner, 1, 1, [0, 0], [1, 1], &[false; 17]);
+    let probe = Probe { owner: cell.clone(), writes: AtomicUsize::new(0) };
+    with_manager(&probe, |manager, host| {
+        probe.writes.store(0, Ordering::Relaxed);
+        let n = manager.new_node(host, request, unit);
+        assert_eq!(manager.node(n).unit, 17);
+        assert_eq!(request::references(owner, request), Some(2));
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        manager.release_node(host, n);
+        for _ in 0..3 {
+            manager.new_node(host, request, 0);
+        }
+        assert_eq!(request::references(owner, request), Some(4));
+        probe.writes.store(0, Ordering::Relaxed);
+        manager.free_nodes(host);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(request::references(owner, request), Some(1));
+    })
+    .unwrap();
+    request::dereference(owner, request);
+}
+
+#[test]
 fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
@@ -943,11 +986,11 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
         world.units_mut().insert(u, false).1
     });
     with_manager(owner, |m, host| {
-        let n = m.new_node(host, 0);
+        let n = m.new_node(host, 0, 0);
         m.node_mut(n).unit = 17;
         m.node_mut(n).tile = (9, 4);
         m.paths.push_back(n);
-        let graph = m.new_node(host, 0);
+        let graph = m.new_node(host, 0, 0);
         m.auto_paths.push_back(graph);
     })
     .unwrap();
@@ -989,7 +1032,7 @@ fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
     let owner: &dyn GameWorld = cell.as_ref();
     let handle = request::new(owner, 4, 1, [1, 2], [2, 1], &[false; 17]);
     with_manager(owner, |m, host| {
-        let n = m.new_node(host, handle);
+        let n = m.new_node(host, handle, 0);
         m.auto_paths.push_back(n);
     })
     .unwrap();
@@ -1268,8 +1311,12 @@ impl crate::astar::path_search::Bounded for Fake {
 }
 
 impl crate::astar::pm_host::PathUnits for Fake {
-    fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32 {
-        if retain {
+    fn path_unit_id(&mut self, unit: u64, binding: Option<request::NodeRequests>) -> u32 {
+        if let Some(requests) = binding {
+            self.session().update(|world| requests.apply(world));
+            if unit == 0 {
+                return EE_PATH_NO_UNIT;
+            }
             self.unit_reference(unit, true);
         }
         self.calls += 1;
@@ -1376,7 +1423,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
             if attempt != GraphAttempt::Skipped && waypoint_count != 0 {
                 return None;
             }
-            let id = if unit == 0 { EE_PATH_NO_UNIT } else { self.path_unit_id(unit, false) };
+            let id = if unit == 0 { EE_PATH_NO_UNIT } else { self.path_unit_id(unit, None) };
             UnitSearch::Tile(TileRequest {
                 to,
                 kind: 1,

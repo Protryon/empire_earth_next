@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 type LiveRequests = Vec<(u32, u64)>;
 
 #[derive(Default)]
-pub(super) struct GroupRoutes {
+pub(crate) struct GroupRoutes {
     next: i32,
     owners: BTreeMap<u32, Vec<i32>>,
 }
@@ -116,6 +116,12 @@ impl GroupRoutes {
             return Err("empty group route archive");
         }
         Ok(Self { next, owners })
+    }
+
+    /// Reject stale holders or a mismatched graph before spending any
+    /// request IDs. Re-resolve members during installation after callbacks.
+    pub(crate) fn accepts(&self, world: &World, keys: &BTreeSet<u32>) -> bool {
+        self.owners.keys().eq(keys) && self.bindings(world, true).is_ok()
     }
 
     pub fn install(self, w: &mut World, handles: &BTreeMap<u32, u64>) -> Result<(), &'static str> {
