@@ -48065,3 +48065,23 @@ found and the caller, which already holds `&mut self`, applies it.
 A global behind a lock that callers update through a closure (`update_game_viewport`) must not take the
 lock again inside the closure, directly or through a helper that reads the global: `parking_lot` locks
 are not re-entrant. Read what the update needs before the call, or pass it in.
+
+## Borrowing players and gWorld's records from their owners (p0-gamecpp, 2026-12-16)
+
+`at_head_mut<'a, T>(handle, offset)` let every caller pick the type and the lifetime. Rewriting
+its callers into closures over the owner (`with_player_mut(pl, |p| ..)`) raised three problems:
+
+- A closure argument that itself borrows the World (`p.x = other_player_value(..)`) panics on the
+  `RefCell`. Hoist every value that contains a call out of the closure first; the rewriter did this
+  for any value with `(`, `[` or a record name.
+- A method on a moved non-`Copy` field after the closure (`.len()`, `.iter()`, `.clone_from(..)`)
+  no longer compiles: move the method into the closure.
+- Presentation code (minimap, picker, render views) runs inside World borrows or draw passes where a
+  second `inspect` would panic. Give it one audited by-value read (`presented_player`), not a
+  reference.
+
+A lock with a per-thread held count (-1 writer, n readers) turns a nested access inside a writer into
+a panic instead of aliasing; one such `RecordLock` per record keeps unrelated records independent.
+
+Before counting a merge's diff against `origin/rust`, check that `origin/rust` has not moved since
+the merge: a later fetch makes the other lanes' new work look like reverts in your diff.

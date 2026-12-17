@@ -114,6 +114,49 @@ isolate it and document how the caller proves validity and exclusivity. Verify t
 cannot hold two mutable borrows of the same record or retain one after the owner is dropped.
 Include nested callbacks in the review.
 
+#### P0 progress, 2026-12-16 (lane p0-gamecpp, slice 1: players, gWorld's records, units)
+
+Owners chosen, per record family:
+
+- Players (`RTSPlayer`/`EEPlayer` fields, saved fields): the World, through the game's
+  `WorldCell`. `records::with_player(pl, |p| ..)` / `with_player_mut` (and `try_` forms
+  returning `Option`) borrow `World::player_by_handle(_mut)` inside `cell().inspect/update`.
+  Copies for reads: `player_rts`, `player_saved`, `player_id`. A nested World access on the
+  same thread panics (the cell's `RefCell`), so two `&mut` to one player cannot coexist.
+  `pl_rts_mut`, `pl_saved_mut`, `pl_fields_mut`, `cp_fields_mut` and their read forms are gone.
+- Presentation reads of a player (map sight, minimap, picker, render views) can run in a draw
+  pass or inside a World borrow, so they go through one audited copy,
+  `records::presented_player(pl)`, which reads the fields by value without making a reference.
+- gWorld's two plain records (`RTSWorld` rts, `EEWorld` fields): their owner stays
+  global_objects. The settings lock was generalised to `RecordLock` (an `RwLock` plus a
+  per-thread mark: a nested access inside a writer panics), one per record:
+  `with_world_rts(_mut)`, `with_world_fields(_mut)`, copies `world_rts()`/`world_fields()`.
+  The two `unsafe` dereferences are `read_member`/`edit_member`. ee_sim's `WorldView` still
+  reads them by address outside the lock (documented there). **Into World later**: these are
+  sim state.
+- Units, classes, upgrades: the World's arenas, `with_unit(_mut)`, `with_class(_mut)`,
+  `with_upgrade`.
+- Handle parameters that only located gWorld were dropped (`num_players()`, `current()`,
+  `set_game_speed(speed)`, `ee_gamecpp_world_set_time_of_day(t)`, the influence and effect
+  manager `AppCmd`s, ...).
+
+Scan (the patterns of "Reproducing the review"; ee_game, in brackets its gamecpp):
+
+| revision | lifetimes | raw | blocks | `fn ee_` |
+| --- | --- | --- | --- | --- |
+| e3ca04faf5 (lane start) | 120 (110) | 962 (653) | 51 (29) | 498 (267) |
+| origin/rust bcb3b103fa | 120 (110) | 859 (583) | 50 (28) | 497 (267) |
+| p0-gamecpp slice 1 | 86 (76) | 849 (575) | 55 (33) | 497 (267) |
+
+The unsafe census now counts the explicit World accesses (`world_hook`, `world_wrapped`): they
+were hidden behind `at_head_mut` before, not new. Passing `&World` down to them is world work.
+The added `unsafe` blocks are the two gWorld record accessors, the two option-member
+projections (which borrowed all of `WorldM` before) and `presented_player`.
+
+Left in gamecpp: `at_head`/`at_head_mut` themselves and their callers in calamity, environment,
+state, options, physics, terrain, persist helpers, weather, `rts/world.rs` through `WorldCpp`, and
+the render lanes' `uc`/`stats` readers.
+
 ### P1 — Carry typed IDs through simulation callers
 
 [Group access](../crates/ee_sim/src/units/group_obj.rs#L65) exposes a packed generational key
