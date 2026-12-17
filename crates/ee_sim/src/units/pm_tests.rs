@@ -266,7 +266,7 @@ impl PmHost for World {
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
     }
-    fn motion_goal(&mut self, obj: u64) -> MotionGoal {
+    fn sample_goal(&mut self, obj: u64, aim: MotionAim) -> MotionGoal {
         let mut goal = MotionGoal { kind: self.u(obj).goal_kind, ..Default::default() };
         let unit = self.u(obj).attack;
         if unit != 0 {
@@ -278,16 +278,10 @@ impl PmHost for World {
                 planet: u.class.category == CATEGORY_PLANET_SPACESHIP,
             };
         }
+        if goal.location_action(aim) == Some(crate::units::rust_goal::GoalAction::Location) {
+            goal.location = self.u(obj).goal_location;
+        }
         goal
-    }
-    fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
-        self.u(obj).goal_location
-    }
-    fn calamity_target_location(&mut self, _obj: u64) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn resource_type(&mut self, _unit: u64) -> u32 {
-        0
     }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate> {
         let u = self.u(unit);
@@ -613,6 +607,24 @@ fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
 }
 
 #[test]
+fn only_fallback_turns_and_melee_attacks_require_a_goal_callback() {
+    use crate::units::rust_goal::GoalAction;
+    let mut goal = MotionGoal { kind: GOAL_ATTACK_UNIT, ..Default::default() };
+    goal.attack.unit = 17;
+    let turn = |with_tile| MotionAim::Turn { with_tile, calamity: true };
+    assert_eq!(goal.location_action(turn(true)), None);
+    assert_eq!(goal.location_action(turn(false)), Some(GoalAction::Location));
+    assert_eq!(goal.location_action(MotionAim::Melee), Some(GoalAction::Location));
+    goal.kind = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
+    goal.attack.unit = 0;
+    assert_eq!(goal.location_action(MotionAim::Melee), None);
+    assert_eq!(goal.location_action(turn(true)), Some(GoalAction::CalamityTargetLocation));
+    goal.kind = crate::combat::goal_heal::GOAL_HEAL_UNIT;
+    goal.heal = Some(Ge3DPoint::default());
+    assert_eq!(goal.location_action(turn(true)), None);
+}
+
+#[test]
 fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation() {
     use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
     use crate::units::unit_queries::UnitQueries;
@@ -630,12 +642,13 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     actor.complex.mVelocity = 2.25;
     let (_, unit) = world.units_mut().insert(actor, false);
     let query = UnitQueries { unit, class: 0 };
-    let goal = MotionGoal::read(query.resolve(&world));
+    let (goal, call) = MotionGoal::read(query.resolve(&world), MotionAim::Turn { with_tile: false, calamity: false });
+    assert!(call.is_none());
     world.units_mut().get_mut(patient).unwrap().physical_model.location.m[0][3] = 9.;
     let point = goal.heal.unwrap();
     assert_eq!((goal.kind, point.x, point.y, point.z), (GOAL_HEAL_UNIT, 7.5, 4.25, 0.));
     assert_eq!(goal.facing, Some((0., 2.25)));
-    assert_eq!(MotionGoal::read(query.resolve(&world)).heal.unwrap().x, 9.);
+    assert_eq!(MotionGoal::read(query.resolve(&world), MotionAim::Inspect).0.heal.unwrap().x, 9.);
 }
 
 #[test]
