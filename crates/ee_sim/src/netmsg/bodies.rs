@@ -46,7 +46,6 @@ pub enum UnitCommand {
     Jit,
     JitToggle,
     RemoveResearch { technology: i64 },
-    RallyTime { queue: i64 },
     Replant { player: u64 },
     HomeBase { base: u64 },
     Land,
@@ -58,14 +57,10 @@ pub enum UnitCommand {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerCommand {
-    ShiftMode { enabled: bool },
-    SeesAll,
+    ShowShiftMode { enabled: bool },
+    RedrawMinimap,
     IncrementEpic,
-    Jit,
     Cheat { code: i64, arg: i64 },
-    ChatType { kind: i64 },
-    SendChat { target: i64, enabled: bool },
-    Report { first: i64, second: i64 },
     ClearSaved { index: i64 },
     AssignSaved { index: i64 },
     Acknowledge { unit: u64 },
@@ -540,7 +535,7 @@ pub fn execute<'r>(
         return None;
     }
     let order = players(&mut b, message_type)?;
-    Some(PlayerEdit { order, record: b.m, message })
+    Some(PlayerEdit { order, record: b.m })
 }
 
 /// The selection's messages.
@@ -810,38 +805,6 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let g = b.group(p);
             b.each_unit(g, false, |b, u| b.h.unit_command(u, UnitCommand::Halt));
         }
-        // EEMIncrementRallyTimer (0x4c0170): 60 s more on the queue of every selected airport that holds goals
-        t::INCREMENT_RALLY_TIMER => {
-            let p = b.sender();
-            let g = b.group(p);
-            let queue = b.m.u8(1) as i64;
-            b.each_selected(
-                g,
-                true,
-                |v, u| u != 0 && v.unit_type(u) == UNIT_TYPE_AIRPORT,
-                |b, u, airport| {
-                    if airport {
-                        b.h.unit_command(u, UnitCommand::RallyTime { queue });
-                    }
-                },
-            );
-        }
-        // EEMJITManufacturing (0x4c036f): JIT toggled on the living units and on the player
-        t::JIT_MANUFACTURING => {
-            let p = b.sender();
-            let g = b.group(p);
-            b.each_selected(
-                g,
-                false,
-                |v, u| (v.complex(u), v.hp(u)),
-                |b, _, (c, hp)| {
-                    if hp > 0 && c != 0 {
-                        b.h.unit_command(c, UnitCommand::Jit);
-                    }
-                },
-            );
-            b.h.player_command(p, PlayerCommand::Jit);
-        }
         // EEMRemoveImprovement (0x4c45b8): the improvement out of the queue of every living selected building of
         // the clicked unit's type
         t::REMOVE_IMPROVEMENT => {
@@ -987,10 +950,11 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
     true
 }
 
-/// These two orders only change fields. Neither can change selection
+/// These orders only change fields. Neither can change selection
 /// membership or call back into the game. AI and network orders share this walk.
 #[derive(Clone, Copy)]
 enum SelectionEdit {
+    RallyTimer { queue: usize },
     Gate { locked: bool },
     Behavior { index: i64 },
 }
@@ -998,6 +962,7 @@ enum SelectionEdit {
 impl SelectionEdit {
     fn decode(record: &Record<'_>) -> Option<Self> {
         match record.message_type {
+            t::INCREMENT_RALLY_TIMER => Some(Self::RallyTimer { queue: usize::from(record.u8(1)) }),
             t::LOCK_UNLOCK => Some(Self::Gate { locked: record.bool(1) }),
             t::SET_UNIT_BEHAVIOR => Some(Self::Behavior { index: i64::from(record.i32(1)) }),
             _ => None,
@@ -1012,6 +977,11 @@ impl SelectionEdit {
         for i in 0..count {
             let unit = View(world).group_unit(group, i);
             match self {
+                Self::RallyTimer { queue } => {
+                    if unit != 0 && View(world).unit_type(unit) == UNIT_TYPE_AIRPORT {
+                        crate::units::goals::extend_rally_timer(world, unit, queue);
+                    }
+                }
                 Self::Gate { locked } => crate::units::uc_rest::set_gate_lock(world, unit, locked),
                 Self::Behavior { index } => {
                     let changeable = world
@@ -1034,18 +1004,20 @@ impl Record<'_> {
     /// restoring its borrowed slot, before any selection cleanup runs.
     pub(crate) fn apply_local(&self, world: &mut crate::World, sender: Option<crate::world::PlayerView<'_>>) -> bool {
         let player = sender.map_or(0, |p| p.handle());
-        match self.message_type {
-            t::TOGGLE_COLLISION_DETECTION => PlayerOrder::Collision.apply_in(world, self),
-            t::EXCHANGE_RESOURCES => PlayerOrder::Exchange { sender: player }.apply_in(world, self),
-            t::CHANGE_FORMATION => PlayerOrder::Formation { sender: player }.apply_in(world, self),
+        let order = match self.message_type {
+            t::TOGGLE_COLLISION_DETECTION => PlayerOrder::Collision,
+            t::EXCHANGE_RESOURCES => PlayerOrder::Exchange { sender: player },
+            t::CHANGE_FORMATION => PlayerOrder::Formation { sender: player },
             _ => {
                 let Some(edit) = SelectionEdit::decode(self) else {
                     return false;
                 };
                 let group = sender.map_or(0, |p| p.player().objects.mActiveGroup.raw() as u64);
-                edit.apply_in(world, group);
+                PlayerOrder::Selection { group, edit }
             }
-        }
+        };
+        let notice = order.apply_in(world, self);
+        debug_assert!(notice.is_none());
         true
     }
 
@@ -1367,19 +1339,44 @@ fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, player: u64, check: 
 /// Orders which finish without callbacks. Resolve message routing outside
 /// the edit and release the world before looking up a local chat recipient.
 enum PlayerOrder {
+    ShiftMode { sender: u64, enabled: bool },
+    Visibility { sender: u64 },
+    Jit { sender: u64 },
+    ChatType { sender: u64 },
+    ChatTarget { sender: u64 },
+    Report { sender: u64 },
     Collision,
     Exchange { sender: u64 },
     Formation { sender: u64 },
     Selection { group: u64, edit: SelectionEdit },
     Attack { slot: usize, defend: bool },
     Stock { player: u64 },
-    Tribute { from: u64, to: u64, amounts: [u32; 7], order: Vec<u8> },
+    Tribute { message: u64, from: u64, to: u64, amounts: [u32; 7], order: Vec<u8> },
 }
 
 impl PlayerOrder {
-    fn apply_in(&self, world: &mut crate::World, record: &Record<'_>) {
+    fn apply_in(self, world: &mut crate::World, record: &Record<'_>) -> Option<PlayerNotice> {
         use crate::units::player_kind::{add_resource_in, take_resource_in};
-        match *self {
+        match self {
+            Self::ShiftMode { sender, enabled } => {
+                world.player_by_handle_mut(sender)?.fields.mShiftMode = enabled;
+                return Some(PlayerNotice::ShiftMode { sender, enabled });
+            }
+            Self::Visibility { sender } => {
+                let player = world.player_by_handle_mut(sender)?;
+                player.rts.mSeesAll = !player.rts.mSeesAll;
+                return Some(PlayerNotice::Visibility { sender });
+            }
+            Self::Jit { sender } => {
+                let player = world.player_by_handle_mut(sender)?;
+                player.fields.mJITManufacturing = !player.fields.mJITManufacturing;
+                return Some(PlayerNotice::Jit { sender });
+            }
+            Self::ChatType { sender } => world.player_by_handle_mut(sender)?.saved.mChatType = record.u32(1),
+            Self::ChatTarget { sender } => {
+                world.player_by_handle_mut(sender)?.saved.mSendChatMessage[record.i32(1) as usize] = record.bool(2);
+            }
+            Self::Report { sender } => crate::units::player_stats::report(world, sender, record.i32(1), record.i32(2)),
             // EEMToggleCollisionDetection (0x4c840a). Only a negative mode
             // changes the budget or steps the four collision bits.
             Self::Collision => {
@@ -1421,7 +1418,7 @@ impl PlayerOrder {
                     AddRemove::Nothing => {}
                 }
             }
-            Self::Tribute { from, to, amounts, ref order } => {
+            Self::Tribute { message, from, to, amounts, ref order } => {
                 for &r in order {
                     let transfer = crate::units::player_stats::Tribute {
                         resource: i32::from(r),
@@ -1429,8 +1426,10 @@ impl PlayerOrder {
                     };
                     transfer.transfer_in(world, from, to);
                 }
+                return Some(PlayerNotice::Tribute { message, from, to, amounts });
             }
         }
+        None
     }
 }
 
@@ -1438,6 +1437,37 @@ impl PlayerOrder {
 fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Option<PlayerOrder> {
     let order = match message_type {
         t::TOGGLE_COLLISION_DETECTION => PlayerOrder::Collision,
+        // EEMJITManufacturing (0x4c036f): JIT toggled on the living units and on the player
+        t::JIT_MANUFACTURING => {
+            let p = b.sender();
+            let g = b.group(p);
+            b.each_selected(
+                g,
+                false,
+                |v, u| (v.complex(u), v.hp(u)),
+                |b, _, (c, hp)| {
+                    if hp > 0 && c != 0 {
+                        b.h.unit_command(c, UnitCommand::Jit);
+                    }
+                },
+            );
+            PlayerOrder::Jit { sender: p }
+        }
+        t::MAKE_WORLD_VISIBLE => PlayerOrder::Visibility { sender: b.sender() },
+        t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => {
+            PlayerOrder::ShiftMode { sender: b.sender(), enabled: message_type == t::ENTER_SHIFT_MODE }
+        }
+        t::REPORT_STATISTICS | t::SELECT_CUSTOM_PLAYER_FOR_CHAT | t::SELECT_PLAYER_CHAT_TYPE => {
+            let sender = b.sender();
+            if sender == 0 {
+                return None;
+            }
+            match message_type {
+                t::REPORT_STATISTICS => PlayerOrder::Report { sender },
+                t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
+                _ => PlayerOrder::ChatType { sender },
+            }
+        }
         t::ADD_REMOVE_RESOURCES => PlayerOrder::Stock { player: b.player(b.m.i32(2) as i64) },
         t::EXCHANGE_RESOURCES => PlayerOrder::Exchange { sender: b.sender() },
         t::CHANGE_FORMATION => PlayerOrder::Formation { sender: b.sender() },
@@ -1448,7 +1478,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
             let m = &b.m;
             let amounts = [0, 0, m.u32(1), m.u32(5), m.u32(4), m.u32(2), m.u32(3)];
             let order = tribute_order(b.h, &amounts, false);
-            PlayerOrder::Tribute { from, to, amounts, order }
+            PlayerOrder::Tribute { message: b.message, from, to, amounts, order }
         }
         _ => {
             let Some(edit) = SelectionEdit::decode(&b.m) else {
@@ -1465,29 +1495,33 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
 pub struct PlayerEdit<'r> {
     order: PlayerOrder,
     record: Record<'r>,
-    message: u64,
 }
 
-pub struct TributeNotice {
-    message: u64,
-    from: u64,
-    to: u64,
-    amounts: [u32; 7],
+pub enum PlayerNotice {
+    ShiftMode { sender: u64, enabled: bool },
+    Visibility { sender: u64 },
+    Jit { sender: u64 },
+    Tribute { message: u64, from: u64, to: u64, amounts: [u32; 7] },
 }
 
 impl PlayerEdit<'_> {
-    #[must_use = "deliver tribute text after releasing the world"]
-    pub fn apply_in(self, world: &mut crate::World) -> Option<TributeNotice> {
-        self.order.apply_in(world, &self.record);
-        let PlayerOrder::Tribute { from, to, amounts, .. } = self.order else { return None };
-        Some(TributeNotice { message: self.message, from, to, amounts })
+    #[must_use = "deliver player notifications after releasing the world"]
+    pub fn apply_in(self, world: &mut crate::World) -> Option<PlayerNotice> {
+        self.order.apply_in(world, &self.record)
     }
 }
 
-impl TributeNotice {
-    /// Resolve the local chat recipient after the transfer and its notifications.
+impl PlayerNotice {
+    /// Resolve the local viewer only after the simulation edit completes.
     pub fn deliver(self, h: &mut impl MsgHost) {
-        let Self { message, from, to, amounts } = self;
+        let (message, from, to, amounts) = match self {
+            Self::ShiftMode { sender, enabled } => {
+                return h.player_command(sender, PlayerCommand::ShowShiftMode { enabled })
+            }
+            Self::Visibility { sender } => return h.player_command(sender, PlayerCommand::RedrawMinimap),
+            Self::Jit { sender } => return h.player_command(sender, PlayerCommand::UpdateJit),
+            Self::Tribute { message, from, to, amounts } => (message, from, to, amounts),
+        };
         let local = h.current();
         let viewer = decide::ee_netmsg_tribute_viewer((local == from) as u8, (local == to) as u8);
         h.decision(DecisionKind::TributeViewer, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
@@ -1503,8 +1537,7 @@ impl TributeNotice {
 
 fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
     match message_type {
-        // EEMCheatCode (0x4bced6), EEMIncrementEpic (0x4c0150), EEMMakeWorldVisible (0x4c212b), the shift mode
-        // (0x4be076, 0x4be185)
+        // EEMCheatCode (0x4bced6), EEMIncrementEpic (0x4c0150)
         t::CHEAT_CODE => {
             let p = b.sender();
             b.h.player_command(p, PlayerCommand::Cheat { code: b.m.i32(1) as i64, arg: b.m.i32(2) as i64 });
@@ -1512,30 +1545,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::INCREMENT_EPIC => {
             let p = b.sender();
             b.h.player_command(p, PlayerCommand::IncrementEpic);
-        }
-        t::MAKE_WORLD_VISIBLE => {
-            let p = b.sender();
-            b.h.player_command(p, PlayerCommand::SeesAll);
-        }
-        t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => {
-            let p = b.sender();
-            b.h.player_command(p, PlayerCommand::ShiftMode { enabled: message_type == t::ENTER_SHIFT_MODE });
-        }
-        // EEMReportStatistics (0x4c42c8), the chat settings (0x4c5755, 0x4c59ac): a sender that is a player
-        t::REPORT_STATISTICS | t::SELECT_CUSTOM_PLAYER_FOR_CHAT | t::SELECT_PLAYER_CHAT_TYPE => {
-            let p = b.sender();
-            if p != 0 {
-                let action = match message_type {
-                    t::REPORT_STATISTICS => {
-                        PlayerCommand::Report { first: b.m.i32(1) as i64, second: b.m.i32(2) as i64 }
-                    }
-                    t::SELECT_CUSTOM_PLAYER_FOR_CHAT => {
-                        PlayerCommand::SendChat { target: b.m.i32(1) as i64, enabled: b.m.bool(2) }
-                    }
-                    _ => PlayerCommand::ChatType { kind: b.m.i32(1) as i64 },
-                };
-                b.h.player_command(p, action);
-            }
         }
         // EEMResign (0x4c44bb): the sender out as resigned (observers excepted); the others see it in the chat
         t::RESIGN => {
@@ -2100,6 +2109,7 @@ mod tests {
         owner: Box<crate::world::game_hooks::TestOwner>,
         inspections: usize,
         commands: Vec<(u64, UnitCommand)>,
+        player_commands: Vec<(u64, PlayerCommand)>,
         killed: Vec<u64>,
         quote: Option<DeleteRefund>,
         refunds: Vec<(u64, usize)>,
@@ -2332,7 +2342,11 @@ mod tests {
         fn unit_command(&mut self, unit: u64, command: UnitCommand) {
             self.commands.push((unit, command));
         }
-        fn player_command(&mut self, _player: u64, _command: PlayerCommand) {}
+        fn player_command(&mut self, player: u64, command: PlayerCommand) {
+            // Feedback may synchronously reenter simulation code.
+            assert!(self.owner.0.try_lock().is_ok());
+            self.player_commands.push((player, command));
+        }
         fn world_command(&mut self, _message: u64, command: WorldCommand) {
             self.world.push(command);
         }
@@ -2733,6 +2747,108 @@ mod tests {
         assert!(matches!(orders.next(&mut h), Some(SelectedAction::Delete(0x33, None))));
         assert!(!orders.pending());
         assert!(orders.next(&mut h).is_none());
+    }
+
+    #[test]
+    fn player_edits_commit_before_feedback_and_jit_visits_units_first() {
+        let mut h = Script::default();
+        let sender = h.simulation_owner().update(|world| {
+            let id = crate::ids::PlayerId::new(1).unwrap();
+            let mut player = Box::new(crate::world::Player::new());
+            player.fields.mJITManufacturing = false;
+            player.rts.mSeesAll = false;
+            player.saved.mSendChatMessage[2] = false;
+            assert!(world.set_player(id, player).is_none());
+            world.player_handle(id)
+        });
+        h = h
+            .on(Question::Sender, sender as i64)
+            .on(Question::Group, 1)
+            .on(Question::Count, 1)
+            .on(Question::At(0), 12)
+            .on(Question::Unit(UnitField::Complex), 13)
+            .on(Question::Unit(UnitField::HitPoints), 20);
+        for kind in [t::ENTER_SHIFT_MODE, t::MAKE_WORLD_VISIBLE] {
+            run(&mut h, kind, &mut record(kind, &[]), &[]);
+        }
+        let mut jit = record(t::JIT_MANUFACTURING, &[]);
+        let edit = execute(&mut h, 0x1000, t::JIT_MANUFACTURING, 3, &mut jit, &[]).unwrap();
+        assert_eq!(h.commands, [(13, UnitCommand::Jit)]);
+        let notice = h.simulation_owner().update(|world| {
+            let player = world.player_by_handle(sender).unwrap();
+            assert!(player.fields.mShiftMode && player.rts.mSeesAll);
+            assert!(!player.fields.mJITManufacturing);
+            let notice = edit.apply_in(world).unwrap();
+            assert!(world.player_by_handle(sender).unwrap().fields.mJITManufacturing);
+            notice
+        });
+        assert_eq!(h.player_commands.len(), 2);
+        notice.deliver(&mut h);
+        let kind = t::EXIT_SHIFT_MODE;
+        run(&mut h, kind, &mut record(kind, &[]), &[]);
+        let kind = t::SELECT_CUSTOM_PLAYER_FOR_CHAT;
+        run(&mut h, kind, &mut record(kind, &[(1, &2_i32.to_le_bytes()), (2, &[1])]), &[]);
+        let kind = t::SELECT_PLAYER_CHAT_TYPE;
+        run(&mut h, kind, &mut record(kind, &[(1, &4_i32.to_le_bytes())]), &[]);
+        let kind = t::REPORT_STATISTICS;
+        run(&mut h, kind, &mut record(kind, &[(1, &5_i32.to_le_bytes()), (2, &6_i32.to_le_bytes())]), &[]);
+        h.simulation_owner().inspect(|world| {
+            let player = world.player_by_handle(sender).unwrap();
+            assert!(!player.fields.mShiftMode);
+            assert_eq!(player.saved.mChatType, 4);
+            assert!(player.saved.mSendChatMessage[2]);
+            assert_eq!((player.stats_store.last(0x14), player.stats_store.last(0x15)), (5, 6));
+        });
+        assert_eq!(
+            h.player_commands,
+            [
+                (sender, PlayerCommand::ShowShiftMode { enabled: true }),
+                (sender, PlayerCommand::RedrawMinimap),
+                (sender, PlayerCommand::UpdateJit),
+                (sender, PlayerCommand::ShowShiftMode { enabled: false }),
+            ]
+        );
+    }
+
+    #[test]
+    fn rally_timers_only_extend_occupied_airport_queues_and_keep_the_first_start() {
+        let mut h = Script::default();
+        let (group, airport, empty) = h.simulation_owner().update(|world| {
+            let id = crate::ids::ClassId::new(1);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mUnitType = UNIT_TYPE_AIRPORT;
+            world.unit_classes_mut().insert(id, class);
+            let mut airport = Box::new(crate::world::Unit::new(true));
+            airport.unit.mUnitClass = Some(id);
+            crate::units::goals::grow_unit_goal_queues(&mut airport, 2);
+            let mut empty = Box::new(crate::world::Unit::new(true));
+            empty.unit.mUnitClass = Some(id);
+            crate::units::goals::grow_unit_goal_queues(&mut empty, 2);
+            airport.owned_goal_queue_mut(1).unwrap().goals.push(11);
+            let (a, first) = world.units_mut().insert(airport, false);
+            let (b, second) = world.units_mut().insert(empty, false);
+            let (_, third) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let group = world
+                .groups_mut()
+                .alloc(crate::world::Group { units: vec![first, second, third], ..Default::default() });
+            (group.to_raw(), a, b)
+        });
+        h = h.on(Question::Sender, 1).on(Question::Group, group as i64);
+        let kind = t::INCREMENT_RALLY_TIMER;
+        for now in [17, 27] {
+            h.simulation_owner().update(|world| {
+                world.shared.clock.update(|clock| clock.mGameTime = now);
+                world.shared.clock.publish();
+            });
+            run(&mut h, kind, &mut record(kind, &[(1, &[1])]), &[]);
+        }
+        assert!(h.commands.is_empty());
+        h.simulation_owner().inspect(|world| {
+            let timer = |id, index| world.units().get(id).unwrap().owned_goal_queue(index).unwrap().timer;
+            assert_eq!(timer(airport, 1), crate::units::goals::GoalTimer { start: 17, time: 120_000, started: true });
+            assert!(!timer(airport, 0).started);
+            assert!(!timer(empty, 1).started);
+        });
     }
 
     #[test]
