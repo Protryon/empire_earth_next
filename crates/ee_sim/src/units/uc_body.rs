@@ -690,6 +690,40 @@ fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32
     [x, y]
 }
 
+/// Capture the physical frame with the active voice. Camera and model
+/// lookups run after the unit borrow and only on ticks requiring visibility.
+struct SoundView {
+    location: ee_base::math::types::GeTransformation,
+    scale: f32,
+    model: Option<crate::geom::model_handle::ModelHandle>,
+    frame: u32,
+    built: Option<crate::world::unit::ModelVolumes>,
+}
+
+impl SoundView {
+    fn read(model: &crate::world::UnitPhysicalModel) -> Self {
+        Self {
+            location: model.location,
+            scale: model.scale,
+            model: model.model,
+            frame: model.frame,
+            built: model.built_volumes,
+        }
+    }
+
+    fn visible(&self, shared: &crate::world::game_hooks::SharedWorld) -> bool {
+        use crate::geom::visibility::{frame_visible, volumes_visible};
+        let (viewport, ortho) = shared.camera.projection();
+        match &self.built {
+            Some(volumes) => volumes_visible(&self.location, self.scale, volumes, &viewport, ortho),
+            None => self
+                .model
+                .and_then(|id| shared.models.info(id))
+                .is_some_and(|info| frame_visible(&self.location, self.scale, &info, self.frame, &viewport, ortho)),
+        }
+    }
+}
+
 /// The current animation and voice for a scheduled spatial sound refresh.
 pub struct SoundSchedule {
     pub tick: u32,
@@ -697,6 +731,8 @@ pub struct SoundSchedule {
     pub audio: crate::units::audio::UnitAudio,
     #[cfg(not(test))]
     model: super::host_fwd::UnitModel,
+    #[cfg(not(test))]
+    view: SoundView,
 }
 
 /// Data and operations consumed by unit-class behavior.
@@ -1247,6 +1283,8 @@ pub trait UcHost {
                 audio,
                 #[cfg(not(test))]
                 model: super::host_fwd::UnitModel::linked(target.world, Some(u)),
+                #[cfg(not(test))]
+                view: SoundView::read(&u.physical_model),
             })
         })
     }
@@ -1322,22 +1360,9 @@ pub trait UcHost {
             step.adjust_sound(params);
         });
     }
+    #[cfg(test)]
     fn sound_in_view(&mut self, unit: u64) -> bool {
-        // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
-        use crate::geom::visibility::{frame_visible, volumes_visible};
-        let (location, scale, model, frame, built, shared) =
-            crate::units::rec::with_unit_and_class_in(self.action_owner(), unit, |world, u, _| {
-                let m = &u.physical_model;
-                (m.location, m.scale, m.model, m.frame, m.built_volumes, world.shared.clone())
-            })
-            .expect("live sound unit");
-        let (viewport, ortho) = shared.camera.projection();
-        match built {
-            Some(volumes) => volumes_visible(&location, scale, &volumes, &viewport, ortho),
-            None => model
-                .and_then(|id| shared.models.info(id))
-                .is_some_and(|info| frame_visible(&location, scale, &info, frame, &viewport, ortho)),
-        }
+        panic!("unexpected visibility check on {unit}")
     }
     fn drop_unit_path(&mut self, unit: u64) {
         #[cfg(not(test))]
@@ -1791,12 +1816,23 @@ pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u6
         audio,
         #[cfg(not(test))]
         model,
+        #[cfg(not(test))]
+        view,
     }) = h.sound_schedule(unit)
     else {
         return;
     };
-    if id % 3 != tick % 3 || (id % 21 != tick % 21 && !h.sound_in_view(unit)) {
+    if id % 3 != tick % 3 {
         return;
+    }
+    if id % 21 != tick % 21 {
+        #[cfg(not(test))]
+        let visible = view.visible(&model.assets);
+        #[cfg(test)]
+        let visible = h.sound_in_view(unit);
+        if !visible {
+            return;
+        }
     }
     let sample = h.playing_sample(&audio);
     #[cfg(not(test))]
