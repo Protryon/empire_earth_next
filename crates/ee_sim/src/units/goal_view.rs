@@ -128,7 +128,7 @@ fn announce_wonder(world: &mut crate::World, outer: u64, target: u64, node: u64)
 /// starts in the same borrow that raised the foundation's hit points.
 pub(super) enum FoundationEffect {
     Wonder(u64),
-    Selected(u64, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    Selected(u64, crate::world::ui_posts::IconRefresh),
     Load { unit: u64, child: bool },
     Finished,
 }
@@ -168,7 +168,7 @@ impl FoundationEffect {
         match self {
             Self::Wonder(target) => Some(Foundation::AfterWonder(target)),
             Self::Selected(unit, ui) => {
-                super::host_fwd::post_424(&ui);
+                ui.deliver();
                 Some(Foundation::AfterSelection(unit))
             }
             Self::Load { unit, child } => {

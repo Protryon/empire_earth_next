@@ -292,7 +292,7 @@ impl PlayerEdit<'_> {
 /// snapshots membership, since earlier notifications may change health.
 enum LevelNotice {
     Sight(Vec<u64>, bool),
-    Selected(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    Selected(crate::world::ui_posts::IconRefresh),
 }
 
 struct HealthChange {
@@ -389,9 +389,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                     }
                 }
                 Some(LevelNotice::Selected(ui)) => {
-                    if let Some(posts) = ui.ui.current() {
-                        posts.icon_bar_once();
-                    }
+                    ui.deliver();
                 }
             }
         }

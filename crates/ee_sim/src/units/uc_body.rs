@@ -879,7 +879,7 @@ pub trait UcHost {
             UnitEdit::HealDelayFrom(class).apply_in(step.world, step.handle);
             restore_health_in(step.world, step.handle)
         }) {
-            super::host_fwd::post_424(&panel);
+            panel.deliver();
         }
         #[cfg(test)]
         panic!("unexpected health restoration for {class} {unit}");
@@ -1658,10 +1658,7 @@ impl super::step::UnitStep<'_> {
 
 /// Resolve maximum health and the resulting activation and selection in
 /// one edit. The caller notifies the selected panel after this borrow.
-fn restore_health_in(
-    world: &mut crate::World,
-    unit: u64,
-) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+fn restore_health_in(world: &mut crate::World, unit: u64) -> Option<crate::world::ui_posts::IconRefresh> {
     let maximum = crate::world::UnitView::from_world_handle(world, unit)?.stats()?.max_hit_points();
     super::eu_body::set_points_in(world, unit, maximum)
 }
@@ -2117,7 +2114,7 @@ pub(crate) mod game {
                 // sets an atomic flag and never invokes a UI callback.
                 if healed {
                     if let Some(panel) = crate::units::player_units::selected_panel_in(world, unit, 0) {
-                        panel.ui.reset_panel();
+                        panel.reset_panel();
                     }
                 }
                 UnitEdit::RegenerationTimer(timer).apply_in(world, unit);

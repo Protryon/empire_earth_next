@@ -194,13 +194,6 @@ pub(crate) fn restore_cloaks(
     }
 }
 
-/// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
-pub(crate) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
-    if let Some(ui) = owner.ui.current() {
-        ui.icon_bar_once();
-    }
-}
-
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls;
 

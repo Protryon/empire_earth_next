@@ -50,7 +50,7 @@ pub fn heal_amount(amount: i32, epoch: i32, step: i32, factor: f32) -> i32 {
 enum TimerAction {
     Apply { key: u32, improvement: u32 },
     Advance(u32),
-    Refresh { owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>, unit: crate::ids::UnitId, heal: i32 },
+    Refresh { notice: crate::world::ui_posts::IconRefresh, unit: crate::ids::UnitId, heal: i32 },
 }
 
 enum Resume {
@@ -158,8 +158,8 @@ fn heal_units(
             let max = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0, |s| s.fields.mMaxHitPoints);
             let value = points.wrapping_add(heal).min(max);
             let handle = u.as_handle();
-            if let Some(owner) = super::eu_body::set_points_in(w, handle, i64::from(value)) {
-                return Some(TimerAction::Refresh { owner, unit: id, heal });
+            if let Some(notice) = super::eu_body::set_points_in(w, handle, i64::from(value)) {
+                return Some(TimerAction::Refresh { notice, unit: id, heal });
             }
         }
     }
@@ -442,8 +442,8 @@ impl PlayerTick {
                             super::player::refs_of(owner, player).is_some_and(|refs| refs.economy(|e| e.advance(key)));
                         Resume::Advanced { key, remove }
                     }
-                    TimerAction::Refresh { owner, unit, heal } => {
-                        super::host_fwd::post_424(&owner);
+                    TimerAction::Refresh { notice, unit, heal } => {
+                        notice.deliver();
                         Resume::Refreshed { unit, heal }
                     }
                 },

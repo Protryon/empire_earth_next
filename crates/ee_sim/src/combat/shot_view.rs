@@ -61,7 +61,7 @@ enum PostFire {
 enum Resume {
     #[cfg(not(test))]
     Sight(crate::units::sight_host::PreparedSight, [u32; 2], bool),
-    Notify(std::sync::Arc<crate::world::game_hooks::SharedWorld>, bool),
+    Notify(crate::world::ui_posts::IconRefresh, bool),
     Draw(std::sync::Arc<ee_base::random::RandomStream>),
     Cast(crate::tech::calamity_record::CastAdmission),
     Done(i32),
@@ -92,8 +92,8 @@ impl PostFire {
         };
         let w = step.world;
         if matches!(self, Self::Fired | Self::Clear) {
-            if let Some(shared) = crate::units::eu_body::set_points_in(w, unit, 0) {
-                return Resume::Notify(shared, sight);
+            if let Some(notice) = crate::units::eu_body::set_points_in(w, unit, 0) {
+                return Resume::Notify(notice, sight);
             }
         }
         #[cfg(not(test))]
@@ -265,11 +265,8 @@ impl Shot<'_> {
                         PostFire::Clear
                     }
                 }
-                Resume::Notify(shared, sight) => {
-                    #[cfg(not(test))]
-                    crate::units::host_fwd::post_424(&shared);
-                    #[cfg(test)]
-                    drop(shared);
+                Resume::Notify(notice, sight) => {
+                    notice.deliver();
                     if sight {
                         PostFire::Restore
                     } else {
