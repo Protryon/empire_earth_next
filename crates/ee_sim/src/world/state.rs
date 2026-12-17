@@ -585,6 +585,16 @@ impl World {
             .filter_map(|(i, slot)| Some((PlayerId::from_index(i)?, slot.as_deref_mut()?)))
     }
 
+    /// Time used by gameplay records. A live header owns its clock even
+    /// while another world is staged. Only an explicitly configured
+    /// standalone session may read an unpublished physics record.
+    pub(crate) fn game_time_ms(&self) -> u32 {
+        match crate::world::WorldView::from_world(self) {
+            Some(view) => view.game_time() as u32,
+            None => self.shared.clock.standalone_time_and_speed().map_or(0, |(time, _)| time),
+        }
+    }
+
     /// Returns the number of simulation ticks processed on this `World`.
     pub fn tick_count(&self) -> u64 {
         self.tick_count
