@@ -2260,8 +2260,8 @@ Done:
 - `cppobj`: `Shared` (the counted header), `TextureShell`, `SurfaceShell` and `ScreenShell` are `NonNull` handles,
   each with one `from_handle` and one audited dereference. `SurfaceShell` also carries `copy_to`, `copy_with_filter`
   and `allocated_size`. The texture, manager and rasterizer hosts and `rts/ge_direct.rs` use them in place of
-  per-call casts. `CppCounted` and `CppSurface` keep `repr(C)` because ee_base's refcount `release` reads their
-  header. The screen record is a plain `GameScreen` (`CppScreen` stays as an alias for other lanes' callers).
+  per-call casts. (At 2966a255b9, `CppCounted` and `CppSurface` kept `repr(C)` because ee_base's refcount
+  `release` read their header; on rust the header is an `Arc`, and round 3 dropped both.) The screen record is a plain `GameScreen` (`CppScreen` stays as an alias for other lanes' callers).
   `CppArray`, `vertices` and the vertex-array make/free are gone.
 - Deleted wrappers, whose callers use methods now (caller edits committed apart):
   - `ee_ge_light_set_*`, `ee_ge_win_size`;
@@ -2650,3 +2650,45 @@ Base: round 2's tip `ce013e50ad` merged with `origin/rust` (`e3ca04faf5`, then `
   manager by `&self`, typed manager slot, goal markers by value, `FarmTerrain` object, typed `Gobj` records and the
   recorder's own test scene state are re-applied on top. The effects area stays with this lane (the other machine
   left render).
+
+
+### R4 lane r4-ge, round 3: the sim's geometry by its own name, one counted type, typed slots (2026-12-16)
+
+Base: origin/rust, merged as it moved, last at bcb3b103fa.
+
+Done:
+- `ge::physical` and `ge::model_store` were re-exports of `ee_sim::geom::{visibility, model_store}`. Their callers
+  name ee_sim directly and both re-exports are deleted. The callers are render_object, eemodel_gate, model_cache,
+  openformats find/import, and renderer gltf_mesh/model_tests.
+- The visible-terrain golden (`ge/golden_visible.{rs,txt}`) is now `renderer/terrain_visible_golden.{rs,txt}`, with
+  the CRLF golden byte-identical. It stays in ee_render because most of its cases test `renderer::terrain_visible`,
+  and ee_sim cannot reach that.
+- `placed_pixel_size`/`volumes_pixel_size` (and their projection helpers) moved from `ge/rastobj.rs` to
+  `ee_sim::geom::visibility`. They are pure geometry over ee_sim's `ModelInfo` and viewport, and siblings of
+  `frame_visible`/`model_visible`/`volumes_visible`. The move is small and self-contained. The picker calls them
+  there.
+- `cppobj`: `CppCounted` is one `Arc`-held object, without `repr(C)`. It holds a kind (borrowed, texture, surface),
+  the Rust object and the surface's logical shift, and drops by kind. `CppSurface` is gone, and so are the free
+  `counted`/`kind_of`/`reference`/`release`/`reference_count`. Their callers use `Shared`, `TextureShell` and
+  `SurfaceShell` methods.
+- `cppobj::plain` is gone. A generic `Slot<T>` reads a `T*` slot; `WindowShell` (the GE window) and `ManagerShell`
+  (the texture manager) are aliases of it. The callers are dx7 rastobj/surfobj, gfxops_direct, app_direct_ops,
+  scenario_host and texobj_tex. `gamecpp` reads `gGameWindow` through one `game_window()`.
+- Merged with r4-dx7 round 3 (f134e28225): its `DxObjects` trait and typed shells sit on the one counted type.
+  `SurfaceShell::handle` is the `Shared` handle; `logical_members` is `(0, 0, shift)` (nothing sets a logical width or
+  height); `surface_make` stays safe, adopting the new surface into the counted object; dx7's `window_os`,
+  `join_texture_manager` and `window_origin` read the `WindowShell`/`ManagerShell` slots.
+- Paths: the texture manager host takes rust's `SharedPath` (304ceff780). This round's own path handle was dropped
+  in the merge.
+
+Census over the lane's files, origin/rust bcb3b103fa -> this round:
+
+| Form | Before | After |
+|---|---|---|
+| `unsafe` blocks | 63 | 62 |
+| `unsafe fn` | 39 | 34 |
+| raw-pointer uses | 188 | 182 |
+| `fn ee_` | 29 | 29 |
+| `repr(C)` | 10 | 8 |
+
+`unsafe_census.py --ratchet origin/rust`: PASS.

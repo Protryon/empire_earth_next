@@ -170,18 +170,3 @@ fn the_rasterizer_list_appends_answers_and_clears() {
     list::clear();
     assert_eq!(list::count(), 0);
 }
-
-#[test]
-fn the_pixel_size_of_a_sphere_scales_by_the_half_width_and_a_negative_width_is_the_whole_view() {
-    let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    let v = GeViewport { perspective_scale: 2.0, orthographic_scale: 0.5, half_width: 100.0, ..GeViewport::default() };
-    let camera = Ge3DPoint { x: 0.0, y: 10.0, z: 0.0 };
-    // perspective: (x+r)*2/10 - (x-r)*2/10 = 0.4 r
-    assert_eq!(pixel_width(&v, camera, 5.0, false), 0.4 * 5.0 * 100.0);
-    // a camera point at y 0 has no width
-    assert_eq!(pixel_width(&v, Ge3DPoint { y: 0.0, ..camera }, 5.0, false), 0.0);
-    // orthographic: 2r * 0.5
-    assert_eq!(pixel_width(&v, camera, 5.0, true), 5.0 * 100.0);
-    // a negative radius gives a negative width: the whole view
-    assert_eq!(pixel_width(&v, camera, -5.0, true), 200.0);
-}
