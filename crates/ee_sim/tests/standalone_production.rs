@@ -426,14 +426,15 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     let mut host = Game::for_owner(store.as_ref());
     queue_research(&mut host, handle, 1130, false);
     start_production(&mut host, handle);
-    store.update(|world| {
+    let block_exits = |world: &mut World| {
         let map = world.map_mut().unwrap();
         for y in 5..=8 {
             for x in 6..=9 {
                 map.tile_mut(x, y).unwrap().set_terrain_type(1);
             }
         }
-    });
+    };
+    store.update(block_exits);
     production_step(&store);
     let bytes = store.inspect(|world| {
         let cx = &world.units().get_by_handle(handle).unwrap().complex;
@@ -450,19 +451,112 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
         // Opening a tile must not bypass the five-second production retry.
         world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(0);
     });
-    for remaining in [4000, 3000, 2000, 1000] {
-        production_step(&store);
-        store.inspect(|world| {
-            assert_eq!(world.units().get_by_handle(handle).unwrap().complex.mProductionTime, remaining);
-            assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 8);
-        });
-    }
-    production_step(&store);
-    store.inspect(|world| {
-        let child = world.units().get_by_saved(SavedUnitId::from_parts(slot, 8)).unwrap();
-        assert_eq!((child.rts.mTileX, child.rts.mTileY), (7, 5));
+    let producer = SavedUnitId::from_parts(slot, 7);
+    let waiting = |world: &World, remaining| {
+        let building = &world.units().get_by_saved(producer).unwrap().complex;
+        assert_eq!((building.mCurrentResearch, building.mProductionTime), (1130, remaining));
         let seat = world.player(slot).unwrap();
+        assert_eq!(seat.rts.mNextUniqueID, 8);
         assert_eq!(seat.saved.mResourceCaps[3], 13);
-        assert_eq!(seat.rts.mNextUniqueID, 9);
+    };
+    for remaining in [4000, 3000] {
+        production_step(&store);
+        store.inspect(|world| waiting(world, remaining));
+    }
+    // A fresh session with the tile already open must honor only the
+    // remaining delay, without charging again or resetting the timer.
+    let (stock, units, clock) = store.inspect(|world| {
+        (
+            Roster::capture(world).unwrap(),
+            UnitArchive::capture(world).unwrap().encode().unwrap(),
+            world.checkpoint_clock().unwrap(),
+        )
     });
+    let (mut world, _) = definitions(&stock);
+    training_ground(&mut world);
+    block_exits(&mut world);
+    world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(0);
+    UnitArchive::decode(&units).unwrap().install(&mut world).unwrap();
+    world.restore_clock(&clock).unwrap();
+    waiting(&world, 3000);
+    let restored = std::sync::Arc::new(WorldStore::new(world));
+    let results = [store, restored].map(|session| {
+        for remaining in [2000, 1000] {
+            production_step(&session);
+            session.inspect(|world| waiting(world, remaining));
+        }
+        production_step(&session);
+        session.inspect(|world| {
+            let child = world.units().get_by_saved(SavedUnitId::from_parts(slot, 8)).unwrap();
+            assert_eq!((child.rts.mTileX, child.rts.mTileY), (7, 5));
+            let seat = world.player(slot).unwrap();
+            assert_eq!(seat.saved.mResourceCaps[3], 13);
+            assert_eq!(seat.rts.mNextUniqueID, 9);
+            world.checkpoint_clock().unwrap()
+        })
+    });
+    assert_eq!(results[0], results[1]);
+}
+
+#[test]
+fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
+    use std::sync::Arc;
+    let slot = PlayerId::new(1).unwrap();
+    let producer = SavedUnitId::from_parts(slot, 7);
+    let configure = |world: &mut World| {
+        let tree = world.player(slot).unwrap().objects.mTechnologies.unwrap();
+        let node = world.tech().tree_get(tree, 1130).unwrap();
+        // Both installations know how to train this class. Creating a
+        // unit must not be the operation that unlocks its technology.
+        world.tech_mut().fields_mut(node).mIsResearched = true;
+        world.tech_mut().node_data_mut(node).unwrap().fields.mBuildTime = 200;
+    };
+    let (live, handle) = training_session();
+    live.update(configure);
+    let mut host = Game::for_owner(live.as_ref());
+    queue_research(&mut host, handle, 1130, false);
+    start_production(&mut host, handle);
+    queue_research(&mut host, handle, 1130, false);
+    production_step(&live);
+    production_step(&live);
+    let snapshot = |world: &World| {
+        (
+            Roster::capture(world).unwrap().encode().unwrap(),
+            UnitArchive::capture(world).unwrap().encode().unwrap(),
+            world.checkpoint_clock().unwrap(),
+        )
+    };
+    let check = |world: &World, remaining, next| {
+        let seat = world.player(slot).unwrap();
+        assert_eq!(seat.saved.mResourceCaps[3], 6);
+        assert_eq!(seat.rts.mNextUniqueID, next);
+        let cx = &world.units().get_by_saved(producer).unwrap().complex;
+        assert_eq!(cx.mProductionTime, remaining);
+        assert_eq!(cx.mCurrentResearch, if remaining == 0 { 100000 } else { 1130 });
+        assert!(cx.mBuildQueue.is_empty());
+        for number in 8..next {
+            let child = world.units().get_by_saved(SavedUnitId::from_parts(slot, number)).unwrap();
+            assert_eq!(child.rts.mPlayer, Some(slot));
+            assert_eq!(child.unit.mUnitClass, Some(ClassId::new(31)));
+            assert_eq!(child.unit.mHitPoints, 70);
+            let tile = world.map().unwrap().tile_at_pos(child.rts.mTile.unwrap()).unwrap();
+            assert_eq!(tile.unit_snapshot().iter().filter(|&&h| h == child.as_handle()).count(), 1);
+        }
+    };
+    live.inspect(|w| check(w, 200, 9));
+    let (roster, units, clock) = live.inspect(snapshot);
+    let (mut world, _) = definitions(&Roster::decode(&roster).unwrap());
+    training_ground(&mut world);
+    configure(&mut world);
+    UnitArchive::decode(&units).unwrap().install(&mut world).unwrap();
+    world.restore_clock(&clock).unwrap();
+    assert_eq!(snapshot(&world), (roster, units, clock));
+    let restored = Arc::new(WorldStore::new(world));
+    for (remaining, next) in [(100, 9), (0, 10), (0, 10)] {
+        for session in [&live, &restored] {
+            production_step(session);
+            session.inspect(|w| check(w, remaining, next));
+        }
+        assert_eq!(live.inspect(snapshot), restored.inspect(snapshot));
+    }
 }

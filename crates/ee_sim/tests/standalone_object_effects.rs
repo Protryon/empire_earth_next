@@ -2791,6 +2791,15 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
 
 #[test]
 fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster() {
+    patrol_checkpoint(ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand);
+}
+
+#[test]
+fn ship_replays_outbound_and_return_patrol_legs_after_mid_motion_restore() {
+    patrol_checkpoint(ee_sim::unit_ids::EEUnitCategory::kUnitCategoryNaval);
+}
+
+fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     use ee_sim::{
         ids::ClassId,
         scenario::lists::ScenarioElementKind::Areas,
@@ -2810,7 +2819,35 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         },
         world::{UnitClass, UnitClassUpgrade},
     };
-    fn install_script(w: &mut World, class: ClassId) {
+    let naval = category == EEUnitCategory::kUnitCategoryNaval;
+    let slot = PlayerId::new(1).unwrap();
+    let mover = SavedUnitId::from_parts(slot, 6);
+    let install_course = |w: &mut World| {
+        if naval {
+            let ship = w.units().get_by_saved(mover).map(|unit| unit.as_handle());
+            let map = w.map_mut().unwrap();
+            // The ship was placed before the course was installed. During
+            // restore the archive itself will populate the region index.
+            map.init_unit_regions(2, 4);
+            if let Some(ship) = ship {
+                map.unit_regions_mut().unwrap().add(0, 1, ship);
+            }
+            for x in 0..8 {
+                for y in 0..8 {
+                    let tile = map.tile_mut(x.into(), y.into()).unwrap();
+                    tile.set_terrain_type(ee_sim::game_ids::EETerrainType::kTerrainDeepWater as i32);
+                    tile.set_height(-2.);
+                    if map.terrain.is_valid_tile(x, y) {
+                        map.terrain.set_is_water(x, y, true);
+                    }
+                    if map.terrain.is_valid_point(x, y) {
+                        map.terrain.set_z(x, y, -2.);
+                    }
+                }
+            }
+        }
+    };
+    let install_script = |w: &mut World, class: ClassId| {
         use ee_sim::world::unit_class_fields::PhysicsModelHandle;
         let mut movement = Box::<script::Script>::default();
         for (name, event, next, otherwise) in [
@@ -2835,22 +2872,26 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         let installed = movement.install(w, b"scenario patrol");
         let links = &mut w.class_mut(class).unwrap().links;
         links.mAIScript = installed;
-        links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
-    }
-    let slot = PlayerId::new(1).unwrap();
-    let mover = SavedUnitId::from_parts(slot, 6);
-    let class = ClassId::new(31);
-    let mut s = assert_created_unit(31, EEUnitCategory::kUnitCategoryLand);
+        let kind = if naval { pm::Kind::Naval } else { pm::Kind::Land };
+        links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(kind as i32).cast());
+    };
+    let class = ClassId::new(if naval { 123 } else { 31 });
+    let mut s = assert_created_unit(class.raw(), category);
     let (model, stats) = s.owner.update(|w| {
         // Drop the creation fixture's unregistered ID collision sentinel.
         w.player_mut(slot).unwrap().buckets[5] = Default::default();
         w.units_mut().remove(s.key).unwrap();
+        install_course(w);
         install_path_point(w, slot);
         install_script(w, class);
         let fields = &mut w.class_mut(class).unwrap().fields;
         fields.mCanPatrol = true;
         fields.mInnerCollisionSphere = 0.25;
         fields.mMaxVelocity = 1.;
+        if naval {
+            fields.mBobHeight = 0.12;
+            fields.mBobPitch = 0.05;
+        }
         let model = *fields;
         let key = w.units().id_by_saved(mover).unwrap();
         let unit = w.units_mut().get_mut(key).unwrap();
@@ -2867,7 +2908,7 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         stats.mMaxAngularVelocity = 8.;
         stats.mAngularAcceleration = 8.;
         stats.mInverseAngularAcceleration = 0.125;
-        stats.mTerrainMask = 1;
+        stats.mTerrainMask = if naval { 2 } else { 1 };
         let stats = *stats;
         let store = w.scenario_mut();
         // The creation area caches its tiles until the next refresh.
@@ -2968,6 +3009,7 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         Roster { seats: vec![seat], teams: vec![] }.install(&mut dest).unwrap();
         dest.set_standalone_rate(2, 1.);
         install_task_map(&mut dest);
+        install_course(&mut dest);
         install_path_point(&mut dest, slot);
         let mut unit_class = UnitClass::new();
         unit_class.fields = model;
@@ -2994,7 +3036,7 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         store.update(|world| {
             world.set_standalone_rate(10, 1.);
             world.shared.random.set_seed(37);
-            install_patrol_graph(world);
+            install_patrol_graph(world, naval);
         });
         let (member, actor, [_, second, _]) = store.inspect(inspect);
         assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
@@ -3002,21 +3044,32 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         assert_eq!(invoke_in(store, member, GoalAction::PatrolTarget, (0, 0)) as u64, second);
         assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
     }
-    walk_patrol(s.owner, restored, mover, reload);
+    assert_eq!(s.owner.shared().random.seed(), restored.shared().random.seed());
+    walk_patrol(s.owner, restored, mover, naval, reload);
 }
 
 #[path = "support/graph.rs"]
 mod graph;
 
-fn install_patrol_graph(w: &mut World) {
+fn install_patrol_graph(w: &mut World, naval: bool) {
     let map = w.map_mut().unwrap();
     map.configure_dimensions(4, 4, map.rts.mU19561C);
-    graph::install(w, 8);
+    if naval {
+        graph::install_surface(w, 8, true);
+    } else {
+        graph::install(w, 8);
+    }
 }
 
 /// Run the return and outbound legs through the path manager, command
-/// triggers and land physics, reloading in motion in both directions.
-fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, reload: impl Fn(&[u8]) -> WorldStore) {
+/// triggers and land or naval physics, reloading in motion in both directions.
+fn walk_patrol(
+    source: WorldStore,
+    resumed: WorldStore,
+    mover: SavedUnitId,
+    naval: bool,
+    reload: impl Fn(&[u8]) -> WorldStore,
+) {
     use ee_sim::units::{
         goal_obj::invoke_in,
         rust_goal::GoalAction,
@@ -3029,7 +3082,9 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
     #[derive(Debug, PartialEq)]
     struct Sample {
         tile: (i32, i32),
-        pose: [[f32; 4]; 4],
+        pose: [[u32; 4]; 4],
+        bob_phase: u32,
+        water_state: i32,
         speed: f32,
         command: Option<u32>,
         updates: u32,
@@ -3053,7 +3108,9 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
             assert!(w.map().unwrap().tile(tile.0.into(), tile.1.into()).unwrap().has_unit(unit.as_handle()));
             Sample {
                 tile,
-                pose: unit.physical_model.location.m,
+                pose: unit.physical_model.location.m.map(|row| row.map(f32::to_bits)),
+                bob_phase: unit.complex.mF220.to_bits(),
+                water_state: unit.complex.mWaterState,
                 speed: unit.complex.mVelocity,
                 command: script::registered_command(w, unit.complex.mCommand),
                 updates: unit.complex.mTimesUpdated,
@@ -3070,15 +3127,18 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
     let markers = [(3, 4), (3, 2), (5, 3)];
     for [from, to, next] in [[0, 1, 2], [1, 2, 1], [2, 1, 0], [1, 0, 1]] {
         let mut reloaded = false;
+        let mut bobbed = false;
         for n in 1..=90 {
             let sample = tick(&source);
             assert_eq!(sample, tick(&resumed), "leg {from}->{to}, tick {n}");
             assert_eq!(source.shared().random.seed(), resumed.shared().random.seed());
+            bobbed |= sample.speed > 0. && f32::from_bits(sample.pose[2][3]) < 0.;
             let marker = mover.raw() + 1;
             if sample.target != marker + to as u32 {
                 assert_eq!(sample.target, marker + next as u32);
                 assert_eq!(sample.tile, markers[to]);
                 assert!(reloaded, "no movement checkpoint on leg {from}->{to}");
+                assert!(!naval || bobbed, "no ship bob on leg {from}->{to}");
                 break;
             }
             assert!(n < 90, "patrol stalled on leg {from}->{to}: {sample:?}");
@@ -3090,7 +3150,7 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
             assert_eq!(source.inspect(capture), image);
             let turn = Server::default().checkpoint_turn(&resumed).unwrap();
             let fresh = reload(&image);
-            fresh.update(install_patrol_graph);
+            fresh.update(|w| install_patrol_graph(w, naval));
             let server = Server::restore_turn(&fresh, &turn, None).unwrap();
             assert_eq!(server.checkpoint_turn(&fresh).unwrap(), turn);
             assert_eq!(fresh.inspect(capture), image);

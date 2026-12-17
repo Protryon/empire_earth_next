@@ -367,6 +367,9 @@ impl GroupHost for World {
         self.lists.entry((player, list)).or_default().push(group);
     }
     fn end_order(&mut self, group: u64, end: OrderEnd) {
+        if let OrderEnd::FinishPending(player) = end {
+            self.player_groups_push(player, GroupList::Pending, group);
+        }
         let goal = self.inspect(|world, _| end.goal(world, group));
         if goal != 0 {
             self.delete_goal(goal);

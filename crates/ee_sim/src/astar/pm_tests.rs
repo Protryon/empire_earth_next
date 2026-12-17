@@ -158,18 +158,28 @@ impl SearchSession for Fake {
         self.owner.as_ref()
     }
 }
+impl PathManager {
+    // Replay fixtures keep their machines and walkers outside World.
+    pub(super) fn free_fixture_nodes(&mut self, host: &mut dyn PathHost) {
+        for h in self.spare_paths.drain(..).rev() {
+            host.delete_tile(h);
+        }
+        for h in self.spare_graphs.drain(..).rev() {
+            host.delete_graph(h);
+        }
+        for i in (0..self.nodes.len()).rev() {
+            self.release_unit(host, i as u32);
+            request::dereference(host.session(), self.nodes[i].request);
+        }
+        self.pool = self.pool.wrapping_add(1);
+        self.nodes.clear();
+        self.free.clear();
+    }
+}
+
 impl PathHost for Fake {
     fn uses_fixture_units(&self) -> bool {
         true
-    }
-    fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]) {
-        for h in spares.tiles.drain(..).rev() {
-            self.machines.get_mut(&h).unwrap().deleted = true;
-        }
-        for h in spares.graphs.drain(..).rev() {
-            self.machines.get_mut(&h).unwrap().deleted = true;
-        }
-        request::release_many(self.session(), retire_requests(nodes));
     }
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
         Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }
@@ -1268,6 +1278,49 @@ fn dump_lines() {
     );
 }
 
+#[test]
+fn search_snapshot_keeps_queue_order_and_reserves_only_until_output_returns() {
+    struct Output<'a> {
+        owner: &'a dyn GameWorld,
+        items: Vec<Item>,
+    }
+    impl FileOut for Output<'_> {
+        fn put(&mut self, item: Item) {
+            if self.items.is_empty() {
+                assert!(self.owner.update(|world| SavedPart::Running.capture(world)).is_none());
+            }
+            self.items.push(item);
+        }
+    }
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let snapshot = owner.update(|world| {
+        for id in [17, 3, 6] {
+            let mut row = Box::new(crate::world::Unit::new(true));
+            row.rts.mUnitID = id;
+            let (_, unit) = world.units_mut().insert(row, false);
+            world.unit_ids.register(id, unit as usize);
+            let machine = crate::astar::path_search::PathSearch::new(id == 3, if id == 3 { 4 } else { 1 }, 0);
+            let path = world.tile_searches.insert(machine);
+            let m = world.path_manager.as_mut().unwrap().queues_mut().unwrap();
+            let n = m.take_node();
+            m.node_mut(n).unit = id;
+            m.node_mut(n).path_machine = path;
+            m.paths.push_back(n);
+        }
+        SavedPart::Searches.capture(world).unwrap()
+    });
+    let mut output = Output { owner, items: Vec::new() };
+    snapshot.write(&mut output);
+    let mut items = VecDeque::from(output.items);
+    let LoadedPaths::Searches(rows) = LoadedPaths::decode(SavedPart::Searches, &mut items).unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(rows.iter().map(|r| r.unit).collect::<Vec<_>>(), [17, 6]);
+    assert!(items.is_empty());
+    assert!(owner.update(|world| SavedPart::Running.capture(world)).is_some());
+}
+
 /// The saved layouts: the typed values in the C++ writers' order, read back.
 #[test]
 fn saved_layouts() {
@@ -1922,6 +1975,65 @@ fn final_machine_release_exposes_no_spare_and_reclaims_only_the_original_pool() 
 }
 
 #[test]
+fn pool_destructor_observes_its_request_and_cannot_retire_reused_nodes() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Probe {
+        cell: Arc<TestOwner>,
+        armed: AtomicBool,
+        request: u64,
+        reset: bool,
+    }
+    impl GameWorld for Probe {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.cell.write(caller, edit);
+            if !self.armed.swap(false, Ordering::Relaxed) {
+                return;
+            }
+            let owner: &dyn GameWorld = self.cell.as_ref();
+            // Reverse traversal released the later request. The walker's
+            // own reference and the earlier one survive until it returns.
+            assert_eq!(request::references(owner, self.request), Some(3));
+            with_manager(owner, |manager, host| {
+                assert_eq!(manager.node(1).unit, EE_PATH_NO_UNIT);
+                assert_eq!(manager.node(1).request, self.request);
+                assert_eq!(manager.node(2).request, 0);
+                if self.reset {
+                    manager.reset(host);
+                    assert_eq!(manager.new_node(host, self.request, 0), 0);
+                }
+            })
+            .unwrap();
+        }
+    }
+    for reset in [false, true] {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let request = request::new(owner, 7, 1, [1, 2], [3, 4], &[false; 17]);
+        let (id, unit) = owner.update(|world| {
+            let mut row = Box::new(crate::world::Unit::new(false));
+            row.rts.mUnitID = 17;
+            let (id, handle) = world.units_mut().insert(row, false);
+            world.unit_ids.register(17, handle as usize);
+            (id, handle)
+        });
+        let probe = Probe { cell: cell.clone(), armed: AtomicBool::new(false), request, reset };
+        with_manager(&probe, |manager, host| {
+            for walker in [0, unit, 0] {
+                manager.new_node(host, request, walker);
+            }
+            assert_eq!(owner.update(|w| w.units_mut().release_holder(id)), Some(1));
+            probe.armed.store(true, Ordering::Relaxed);
+            manager.free_nodes(host);
+            assert!(!probe.armed.load(Ordering::Relaxed));
+            assert_eq!(manager.nodes.len(), usize::from(reset));
+            assert_eq!(manager.pool, 1);
+            assert_eq!(request::references(owner, request), Some(if reset { 2 } else { 1 }));
+        })
+        .unwrap();
+    }
+}
+
+#[test]
 fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
@@ -1995,13 +2107,15 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
         assert_eq!(manager.spare_paths.back(), Some(&tile));
         assert_eq!(manager.free.last(), Some(&tile_node));
 
-        for _ in 0..3 {
-            manager.new_node(host, request, 0);
+        for walker in [unit, 0, unit] {
+            manager.new_node(host, request, walker);
         }
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(3));
         assert_eq!(request::references(owner, request), Some(4));
         probe.writes.store(0, Ordering::Relaxed);
         manager.free_nodes(host);
         assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
         assert_eq!(request::references(owner, request), Some(1));
     })
     .unwrap();
@@ -2651,10 +2765,6 @@ impl crate::astar::path_search::TileMachines for Fake {
         m.max_revs = max_revs.unwrap_or_else(|| crate::astar::path_splice::path_revs(10, true, true)).into();
         self.run_tile(h, false).0
     }
-    fn save_tile(&mut self, _: &Node, _: &mut EePathSavedMachine, _: &mut EePathSavedLists) -> bool {
-        self.calls += 1;
-        false
-    }
 }
 impl crate::astar::graph_search::GraphMachines for Fake {
     fn claim_graph(&mut self, spares: &mut VecDeque<u64>, spec: GraphSpec, load: Option<GraphLoad<'_>>) -> (u64, bool) {
@@ -2720,10 +2830,6 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         self.calls += 1;
         self.note(Event::ApplyGraph);
         false
-    }
-    fn save_graph(&mut self, _: &Node) -> Option<SavedGraph> {
-        self.calls += 1;
-        None
     }
 }
 

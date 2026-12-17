@@ -382,8 +382,7 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
         }
         host.acknowledge_group(player, group);
     }
-    host.pending_push(player, group);
-    host.group_finish(group);
+    host.finish_pending_group(player, group);
 }
 
 /// A new cast goal for the unit (`new EEUGCastCalamity(unit, target, x, y, technology, true)`).

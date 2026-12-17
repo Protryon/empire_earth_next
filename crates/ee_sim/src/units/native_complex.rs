@@ -1,14 +1,17 @@
-//! Complex unit staging for saved movement and attack goals. Read through
+//! Complex unit staging for saved unit goals. Read through
 //! the live section without publishing a unit, starting its action, or
 //! looking up another unit before all of the saved IDs have been decoded.
 use crate::{
     combat::{goal_attack::EeCombatAttackGoal, goal_dispatch::GOAL_ATTACK_UNIT},
     units::{
+        build::{Build, GOAL_BUILD_REPAIR},
         dop_load::{self, EeUnitsLiveState, Restore},
         dop_records::UnitEdit,
+        explore::Explore,
+        gather::{Gather, GOAL_GATHER},
         goals::GoalTimer,
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        rust_goal::GoalBase,
+        rust_goal::{GoalBase, Held, GOAL_EXPLORE},
         save_prim::{NativeFields, Primitive, SaveIo},
         unit_load::{self, Loader, SavedPose},
         unit_save::EeUnitsUnitSaveIn,
@@ -27,12 +30,19 @@ pub enum NativeOrder {
     Location(EeUnitsLocationGoal),
     /// The two links are still saved IDs, as in the live loader before pointer repair.
     Attack(EeCombatAttackGoal),
+    Build(Build),
+    Gather(Gather),
+    Explore(Explore),
 }
 
 #[derive(Debug, PartialEq)]
 pub struct NativeQueue {
     pub goals: Vec<(GoalBase, NativeOrder)>,
     pub timer: GoalTimer,
+}
+
+fn point(file: &mut NativeFields<'_>) -> Result<[f32; 3], &'static str> {
+    Ok([file.number()?, file.number()?, file.number()?].map(f32::from_bits))
 }
 
 impl NativeQueue {
@@ -42,9 +52,7 @@ impl NativeQueue {
         let mut goals = Vec::new();
         for _ in 0..file.number()? {
             let [kind] = file.take().ok_or("missing native goal type")?;
-            if !matches!(kind, GOAL_LOCATION | GOAL_ATTACK_UNIT) {
-                return Err("unsupported active native goal");
-            }
+
             let base = GoalBase {
                 action: file.number()?,
                 b1c: file.flag()?,
@@ -58,25 +66,46 @@ impl NativeQueue {
                     0
                 },
             };
-            let order = if kind == GOAL_LOCATION {
-                NativeOrder::Location(EeUnitsLocationGoal {
-                    location: [file.number()?, file.number()?, file.number()?].map(f32::from_bits),
+            let order = match kind {
+                GOAL_LOCATION => NativeOrder::Location(EeUnitsLocationGoal {
+                    location: point(file)?,
                     forced_move: file.flag()?,
                     yaw: f32::from_bits(file.number()?),
                     should_face: file.flag()?,
                     auto_waypoint: file.flag()?,
                     group_movement: file.flag()?,
                     group_path_state: file.number()?.try_into().map_err(|_| "invalid group path state")?,
-                })
-            } else {
-                NativeOrder::Attack(EeCombatAttackGoal {
+                }),
+                GOAL_ATTACK_UNIT => NativeOrder::Attack(EeCombatAttackGoal {
                     target: file.number()?.into(),
                     attacker: file.number()?.into(),
                     tile: [file.number()? as i32, file.number()? as i32],
                     convert: file.flag()?.into(),
                     location: [file.number()?, file.number()?, file.number()?],
                     sidestep: file.number()?,
-                })
+                }),
+                GOAL_GATHER => NativeOrder::Gather(Gather {
+                    resource: Held::Saved(file.number()?),
+                    storage: Held::Saved(file.number()?),
+                    gathering: file.flag()?,
+                    waiting_area: point(file)?,
+                    waiting: file.flag()?,
+                    destination: point(file)?,
+                }),
+                // All supported save versions carry the saved construction
+                // site. The target's class and technology need pointer repair.
+                GOAL_BUILD_REPAIR => NativeOrder::Build(Build {
+                    target: Held::Saved(file.number()?),
+                    worker_counted: file.flag()?,
+                    first_tick_adjusted: file.flag()?,
+                    first_tick_amount: file.number()? as i32,
+                    repair: file.flag()?,
+                    location: point(file)?,
+                    center: point(file)?,
+                    ..Build::empty()
+                }),
+                GOAL_EXPLORE => NativeOrder::Explore(Explore::read_native(file)?),
+                _ => return Err("unsupported active native goal"),
             };
             goals.push((base, order));
         }
@@ -345,6 +374,49 @@ mod tests {
             bytes[4] = 255;
             assert_eq!(NativeQueue::read(&mut NativeFields(&bytes), (0, minor)), Err("unsupported active native goal"));
         }
+    }
+
+    #[test]
+    fn staged_ai_goals_keep_ghost_ids_construction_flags_and_search_tiles() {
+        let mut bytes = 3u32.to_le_bytes().to_vec();
+        for kind in [GOAL_GATHER, GOAL_BUILD_REPAIR, GOAL_EXPLORE] {
+            bytes.push(kind);
+            bytes.extend([0; 22]);
+            match kind {
+                GOAL_GATHER => {
+                    words(&mut bytes, &[42, u32::MAX]);
+                    bytes.push(1);
+                    words(&mut bytes, &[1f32.to_bits(), 0, 0]);
+                    bytes.push(0);
+                    words(&mut bytes, &[2f32.to_bits(), 0, 0]);
+                }
+                GOAL_BUILD_REPAIR => {
+                    words(&mut bytes, &[9]);
+                    bytes.extend([1, 0]);
+                    words(&mut bytes, &[(-7i32) as u32]);
+                    bytes.push(1);
+                    words(&mut bytes, &[0, 0, 0, 0, 3f32.to_bits(), 0]);
+                }
+                _ => {
+                    words(&mut bytes, &[1, 8, 9, 3, 4]);
+                    bytes.extend([0, 1]);
+                    words(&mut bytes, &[u32::MAX]);
+                }
+            }
+        }
+        bytes.extend([0; 9]);
+        let mut file = NativeFields(&bytes);
+        let queue = NativeQueue::read(&mut file, (0, 285)).unwrap();
+        assert!(file.0.is_empty());
+        let NativeOrder::Gather(g) = &queue.goals[0].1 else { panic!() };
+        assert_eq!((g.resource, g.storage), (Held::Saved(42), Held::Saved(u32::MAX)));
+        assert!(g.gathering && !g.waiting);
+        assert_eq!((g.waiting_area[0], g.destination[0]), (1., 2.));
+        let NativeOrder::Build(b) = &queue.goals[1].1 else { panic!() };
+        assert_eq!((b.target, b.first_tick_amount, b.center[1]), (Held::Saved(9), -7, 3.));
+        assert!(b.worker_counted && !b.first_tick_adjusted && b.repair);
+        let NativeOrder::Explore(e) = &queue.goals[2].1 else { panic!() };
+        assert_eq!(e.tile(), (3, 4));
     }
 
     #[test]

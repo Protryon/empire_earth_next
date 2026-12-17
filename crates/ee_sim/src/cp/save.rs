@@ -29,7 +29,7 @@ use super::file::{SaveFile, FAILED, OK};
 use super::legacy_load;
 /// The file transfers x before y, stopping on error. Keep a partially
 /// loaded town, including the value returned by the failing transfer.
-pub(super) fn town_section(file: &mut SaveFile, tile: &mut [i32; 2], load: bool) -> i32 {
+pub(crate) fn town_section(file: &mut SaveFile, tile: &mut [i32; 2], load: bool) -> i32 {
     for axis in tile {
         let result = if load {
             let (result, value) = file.read_long(*axis);
@@ -384,6 +384,9 @@ pub fn load(
     if r == OK {
         (r, count) = f.read_ulong(count);
         if r == OK {
+            if f.remaining_bytes().is_some_and(|remaining| count as usize > remaining / 8) {
+                return FAILED;
+            }
             let history = &mut p.lists_mut().history;
             history.resize(count as usize, (0, 0));
             for entry in history.iter_mut() {

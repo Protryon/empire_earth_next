@@ -1130,8 +1130,6 @@ pub trait TileMachines {
     fn grow_tile_limit(&mut self, h: u64);
     fn release_tile(&mut self, h: u64, keep: bool);
     fn start_tile(&mut self, h: u64, args: TileStart) -> bool;
-    fn save_tile(&mut self, node: &super::pm::Node, out: &mut EePathSavedMachine, lists: &mut EePathSavedLists)
-        -> bool;
 }
 impl<T: TileWorld> TileMachines for T {
     fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec, load: Option<TileLoad<'_>>) -> (u64, bool) {
@@ -1216,15 +1214,21 @@ impl<T: TileWorld> TileMachines for T {
         )
         .running
     }
-    fn save_tile(
-        &mut self,
-        node: &super::pm::Node,
-        out: &mut EePathSavedMachine,
-        lists: &mut EePathSavedLists,
-    ) -> bool {
-        configure(self.session(), Some(node.path_machine), |world, s| {
-            super::pm_host::resolve(world, node.unit) != 0 && s.save(out, lists)
-        })
+}
+
+impl SavedSearch {
+    /// The legacy save skips requests and bounded machines, and only
+    /// records walkers whose held ID still resolves.
+    pub(super) fn capture(world: &crate::World, node: &Node) -> Option<Self> {
+        if node.unit == EE_PATH_NO_UNIT || node.request != 0 || node.path_machine == 0 {
+            return None;
+        }
+        let search = world.tile_searches.machines.get(node.path_machine).expect("live path search handle");
+        if super::pm_host::resolve(world, node.unit) == 0 {
+            return None;
+        }
+        let mut saved = Self::from_node(node);
+        search.save(&mut saved.m, &mut saved.lists).then_some(saved)
     }
 }
 

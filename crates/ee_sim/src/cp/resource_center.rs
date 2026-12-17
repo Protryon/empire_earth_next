@@ -458,6 +458,9 @@ pub fn load_into(f: &mut SaveFile, minor: u32, c: &mut super::lists::CpCenter) -
     if r != OK {
         return r;
     }
+    if f.remaining_bytes().is_some_and(|remaining| count as usize > remaining / 4) {
+        return super::file::FAILED;
+    }
     c.units.clear();
     let mut id = 0u32;
     for _ in 0..count {

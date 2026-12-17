@@ -3,10 +3,11 @@
 //! This isolates the native mesh and graph from a running match. The graph
 //! request uses all saved terrain kinds. Texture rules, building images,
 //! unit publication and town installation are outside this fixture.
-//! With EE_SIM_DATA_ROOT pointing at Data, also compile the real dbobjects
-//! table and stage the first player's upgrades and unit bases.
+//! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
+//! and stage all players and computer controller records from the oracle saves.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
 use ee_sim::{
+    ai::{json, manifest},
     app::storm::StormSchedule,
     astar::{
         cm::EeAStarCmRecord,
@@ -56,6 +57,7 @@ struct Native {
 struct Catalog {
     objects: world_save::NativeCatalog,
     tech: world_save::NativeTechnologies,
+    engines: Vec<manifest::Entry>,
 }
 
 fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
@@ -68,7 +70,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
     let mut world = None;
     let mut physics = None;
     let mut weather = None;
-    let mut remaining = directory.tags;
+    let mut remaining = directory.tags.clone();
     while !remaining.is_empty() {
         let mut chunk = Chunk::new();
         chunk.load_from_file(&mut file).unwrap();
@@ -99,38 +101,99 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
     assert!(!tail.is_empty());
     if let Some(database) = catalog {
         let catalog = &database.objects;
-        let before = players;
-        let owner = ee_sim::ids::PlayerId::new(0).unwrap();
-        let staged =
-            world_save::StagedPlayer::read(&mut players, directory.version, catalog, owner, &roster.players[0])
-                .unwrap();
-        let unit_end = players.len();
-        assert!(staged.has_tech_tree);
-        let research = world_save::NativeResearch::read(&mut players, &database.tech).unwrap();
-        assert_eq!(research.saved.sols.len(), database.tech.epochs() as usize);
-        let player = &staged.player;
-        assert_eq!(player.upgrades.len(), catalog.class_count());
-        assert_eq!(staged.units.len(), player.unit_count as usize);
-        let mut complex = 0;
-        for (base, record) in &staged.units {
-            assert!(player.upgrades.contains_key(&base.class));
-            assert!(base.hit_fraction.is_finite());
-            assert_eq!(base.complex, record.is_some());
-            if let Some(record) = record {
-                assert!(record.scale.is_finite());
-                complex += 1;
+        let load = |data: &[u8], engines: &[manifest::Entry]| {
+            world_save::NativePlayers::read(data, &directory, catalog, &database.tech, &roster, engines)
+        };
+        let chunk = player_chunk.contents();
+        let all = load(chunk, &database.engines).unwrap();
+        assert_eq!(all.seats, seats);
+        assert_eq!(all.players.len(), seats.count);
+        assert_eq!(load(chunk, &[]).err(), Some("unlisted saved AI"));
+        let mut trailing = chunk.to_vec();
+        trailing.push(0);
+        assert_eq!(load(&trailing, &database.engines).err(), Some("trailing native player data"));
+        let first_computer = seats.local.index() + 1;
+        assert!(first_computer < seats.count);
+        for (index, (state, computer)) in all.players.iter().enumerate() {
+            let before = players;
+            let owner = ee_sim::ids::PlayerId::from_index(index).unwrap();
+            let decoded = world_save::NativePlayerState::read(
+                &mut players,
+                directory.version,
+                catalog,
+                &database.tech,
+                owner,
+                &roster,
+            )
+            .unwrap();
+            assert_eq!(state.staged.player.player, decoded.staged.player.player);
+            let staged = &state.staged;
+            let research = state.research.as_ref().unwrap();
+            assert_eq!(research.saved.sols.len(), database.tech.epochs() as usize);
+            let player = &staged.player;
+            assert_eq!(player.computer, index >= first_computer);
+            if index == first_computer {
+                assert!(staged
+                    .units
+                    .iter()
+                    .filter_map(|(_, unit)| unit.as_ref())
+                    .flat_map(|unit| &unit.queues)
+                    .flat_map(|queue| &queue.goals)
+                    .any(|(_, order)| matches!(order, world_save::NativeOrder::Gather(_))));
+            }
+            assert_eq!(player.upgrades.len(), catalog.class_count());
+            assert_eq!(staged.units.len(), player.unit_count as usize);
+            let mut complex = 0;
+            for (base, record) in &staged.units {
+                assert!(player.upgrades.contains_key(&base.class));
+                assert!(base.hit_fraction.is_finite());
+                assert_eq!(base.complex, record.is_some());
+                if let Some(record) = record {
+                    assert!(record.scale.is_finite());
+                    complex += 1;
+                }
+            }
+            eprintln!(
+                "Player {index} staged {} upgrades, {} units ({complex} complex), {} herds",
+                player.upgrades.len(),
+                staged.units.len(),
+                state.herds.len()
+            );
+            assert!(complex > 0);
+            if index == 0 {
+                assert!(!state.herds.is_empty());
+            }
+            for group in &state.groups {
+                assert!(group.members.iter().all(|id| id.player() == Some(owner)));
+            }
+            let mut short = &before[..before.len() - players.len() - 1];
+            let len = short.len();
+            assert!(world_save::NativePlayerState::read(
+                &mut short,
+                directory.version,
+                catalog,
+                &database.tech,
+                owner,
+                &roster
+            )
+            .is_err());
+            assert_eq!(short.len(), len);
+            if player.computer {
+                let before = players;
+                let ai = computer.as_ref().unwrap();
+                let decoded = world_save::NativeComputer::read(&mut players, directory.version).unwrap();
+                assert_eq!(decoded.engine, ai.engine);
+                assert!(ai.resolve_engine(&database.engines).unwrap().is_some());
+                assert!(ai.running.running && ai.running.favorites_ok);
+                assert!(ai.engine.is_some() && ai.strategy.is_some() && ai.units.is_some());
+                assert!(!ai.centers.is_empty());
+                let mut short = &before[..before.len() - players.len() - 1];
+                let len = short.len();
+                assert!(world_save::NativeComputer::read(&mut short, directory.version).is_err());
+                assert_eq!(short.len(), len);
             }
         }
-        eprintln!("Staged {} upgrades and {} units ({complex} complex)", player.upgrades.len(), staged.units.len());
-        assert!(complex > 0);
-        // The observer, goal counter and technology flag follow all units.
-        // Truncating the final unit must retain the entire player's cursor.
-        let mut short = &before[..before.len() - unit_end - 7];
-        let len = short.len();
-        assert!(
-            world_save::StagedPlayer::read(&mut short, directory.version, catalog, owner, &roster.players[0]).is_err()
-        );
-        assert_eq!(short.len(), len);
+        assert!(players.is_empty());
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
@@ -186,7 +249,16 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             content::{text_extension, Content},
             spec::find_table,
         };
-        let db = std::path::PathBuf::from(root).join("db");
+        let root = std::path::PathBuf::from(root);
+        let ai = root.join("ai");
+        let document = std::fs::read(ai.join("ais.json")).unwrap();
+        let manifest =
+            manifest::read(json::parse(&document, serde_json::from_slice), b"Data/ai/ais.json", &mut |module| {
+                let module = std::str::from_utf8(module).unwrap().replace('.', "/");
+                ai.join(module).with_extension("lua").is_file()
+            });
+        assert!(manifest.listed && !manifest.entries.is_empty());
+        let db = root.join("db");
         let mut content = Content::new(Box::new(move |name| {
             let extension = text_extension(name.as_bytes())?;
             std::fs::read(db.join(format!("{name}{extension}"))).ok()
@@ -196,6 +268,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
         Catalog {
             objects: world_save::NativeCatalog::decode(&objects).unwrap(),
             tech: world_save::NativeTechnologies::decode(&tech).unwrap(),
+            engines: manifest.entries,
         }
     });
     for path in std::env::split_paths(&paths) {

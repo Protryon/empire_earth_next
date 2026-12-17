@@ -755,6 +755,7 @@ impl Machine for GraphSearch {
     }
 }
 
+#[cfg(test)]
 fn configure<R>(
     owner: &dyn GameWorld,
     h: u64,
@@ -1000,7 +1001,6 @@ pub trait GraphMachines {
     #[cfg(test)]
     fn start_graph(&mut self, h: u64, args: GraphStart, requested: i64) -> ([Tile; 2], GraphBudget);
     fn apply_graph(&mut self, h: u64, target: GraphTarget) -> bool;
-    fn save_graph(&mut self, node: &Node) -> Option<SavedGraph>;
 }
 impl<T: GraphWorld> GraphMachines for T {
     fn claim_graph(
@@ -1087,28 +1087,29 @@ impl<T: GraphWorld> GraphMachines for T {
             None => false,
         }
     }
-    fn save_graph(&mut self, node: &Node) -> Option<SavedGraph> {
-        // Resolve the held unit and copy the request from the same generation
-        // as the saved search. File output and diagnostics run after the read.
-        let (saved, missing) = configure(self.session(), node.graph_machine, |world, search| {
-            let mut saved = SavedGraph::default();
-            if !search.save(world, &mut saved.g, &mut saved.storage) {
-                return None;
-            }
-            saved.unit = if node.unit != EE_PATH_NO_UNIT && super::pm_host::resolve(world, node.unit) != 0 {
-                node.unit as i32
-            } else {
-                -1
-            };
-            if node.request != 0 {
-                let request = super::request::get_in(world, node.request).expect("live path request handle");
-                saved.request = Some(request.record());
-            }
-            let missing =
-                super::pm_host::MissingUnit::record(world, (saved.g.goal[14] == -1).then_some(search.goal.unit));
-            Some((saved, missing))
-        })??;
-        missing.emit();
+}
+
+impl SavedGraph {
+    pub(super) fn capture(world: &crate::World, node: &Node, missing: &mut Option<u64>) -> Option<Self> {
+        let search = world.graph_searches.get(node.graph_machine)?;
+        let mut saved = Self::default();
+        if !search.save(world, &mut saved.g, &mut saved.storage) {
+            return None;
+        }
+        saved.unit = if node.unit != EE_PATH_NO_UNIT && super::pm_host::resolve(world, node.unit) != 0 {
+            node.unit as i32
+        } else {
+            -1
+        };
+        if node.request != 0 {
+            let request = super::request::get_in(world, node.request).expect("live path request handle");
+            saved.request = Some(request.record());
+        }
+        if missing.is_none() && saved.g.goal[14] == -1 && search.goal.unit != 0 {
+            *missing = Some(search.goal.unit);
+        }
+        saved.node =
+            [node.l04, node.tile.0, node.tile.1, node.l20, node.l24, node.l28, node.l2c, node.passes, node.l34];
         Some(saved)
     }
 }
@@ -1520,7 +1521,7 @@ pub(super) mod tests {
         assert_eq!(result.path, [[10, 0], [20, 0], [30, 0], [40, 0], [50, 0]]);
         assert_eq!(result.r.length, 100);
         let node = Node { graph_machine: machine, unit: EE_PATH_NO_UNIT, request, ..Default::default() };
-        let saved = row.save_graph(&node).unwrap();
+        let saved = row.session().inspect(|world| SavedGraph::capture(world, &node, &mut None)).unwrap();
         row.delete_graph(machine);
         request::dereference(row.session(), request);
         assert_eq!(saved.unit, -1);

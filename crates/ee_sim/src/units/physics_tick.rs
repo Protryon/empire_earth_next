@@ -2,7 +2,7 @@
 //! The caller supplies wall times for diagnostics. Only simulation time
 //! and the owning session's random stream determine weather and tick draws.
 
-use super::physics_save::{EeUnitsPhysicsSaved, SessionClock};
+use super::physics_save::EeUnitsPhysicsSaved;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
@@ -13,14 +13,6 @@ use std::sync::Arc;
 pub(crate) struct TickStart {
     pub clock_ms: f32,
     pub game_over: bool,
-}
-
-impl SessionClock {
-    /// Legacy saves divide the base frequency by the current game speed.
-    /// Use the saved speed before applying the next cinematic speed change.
-    pub fn restored_tick_rate(&self, previous_speed: f32) -> u32 {
-        self.saved().restored_tick_rate(previous_speed)
-    }
 }
 
 /// Host inputs sampled after the game-start notification has returned.
@@ -120,7 +112,9 @@ impl EeUnitsPhysicsSaved {
         self.mTickTimeMs = lrintf(self.mTickTime);
     }
 
-    pub(super) fn restored_tick_rate(&self, previous_speed: f32) -> u32 {
+    /// Legacy saves divide the base frequency by the current game speed.
+    /// Recover it from this record before applying a new cinematic speed.
+    pub fn restored_tick_rate(&self, previous_speed: f32) -> u32 {
         (self.mTicksPerGameSecond * previous_speed).round() as u32
     }
 

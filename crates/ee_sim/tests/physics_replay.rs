@@ -751,6 +751,8 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     use ee_sim::netmsg::bodies::replay::{Error, Supplement};
     let stray = || Turn { message_fields: &[Supplement::Chat(b"orphan")], ..Default::default() };
     assert!(batch(0).checkpoint(&stray()).is_err());
+    // Debt takes precedence even when the incoming fields are malformed.
+    assert!(matches!(server.step(store, Some(batch(1)), stray()).tick, Err(ServerError::OutstandingTicks)));
     assert!(matches!(server.step(store, None, stray()).tick, Err(ServerError::Input(Error::Count))));
     assert_eq!(shared.clock.saved(), before);
     assert_eq!(server.cursor.pending_daylight, [DaylightCommand::Snap]);

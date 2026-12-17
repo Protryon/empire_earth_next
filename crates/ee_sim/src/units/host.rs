@@ -331,8 +331,8 @@ pub trait Host {
     fn work_farm(&mut self, farm: u32, unit: u32);
     /// `unit->SetGoal(goal, false, 0)`: the unit takes the goal
     fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle);
-    /// `EEActiveGroup::Finish`
-    fn group_finish(&mut self, group: HostRef);
+    /// Queue the group before retiring its goal and publishing completion.
+    fn finish_pending_group(&mut self, player: HostRef, group: HostRef);
     /// the calamity class of the technology's node (`EECalamityManager::GetCalamityClass(node->mData->mCalamity)`):
     /// the class, its `mClassEnum`, its `mIsCastByAllSelected` (None: no node, or no class)
     fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)>;
@@ -902,8 +902,8 @@ pub mod game {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
             crate::units::goals::set_order_goal(self.owner, unit, goal.as_ptr() as usize as u64);
         }
-        fn group_finish(&mut self, group: HostRef) {
-            go::finish(&mut GameGroups::for_owner(self.owner), grp(group))
+        fn finish_pending_group(&mut self, player: HostRef, group: HostRef) {
+            GameGroups::for_owner(self.owner).end_order(group.0 as u64, go::OrderEnd::FinishPending(player.0 as u64));
         }
         fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)> {
             let (class, class_enum, all) =
@@ -1746,7 +1746,8 @@ pub(crate) mod tests {
             self.goal_release(goal);
             self.calls.push(Call::UnitSetGoal(unit, kind));
         }
-        fn group_finish(&mut self, group: HostRef) {
+        fn finish_pending_group(&mut self, player: HostRef, group: HostRef) {
+            self.pending_push(player, group);
             self.calls.push(Call::Finish(group));
         }
         fn calamity_of(&mut self, _player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)> {

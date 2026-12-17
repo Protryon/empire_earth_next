@@ -73,12 +73,17 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
         world.bind_offline_round(input.round.as_ref().map(|round| round.victory));
         world.start_offline_projectiles();
     });
-    advance_started(store, input)
+    let admitted = TickDriver::admit(store.as_ref(), 0, input.local, None);
+    advance_started(store, input, admitted)
 }
 
-fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
+fn advance_started(
+    store: &Arc<WorldStore>,
+    input: Inputs<'_>,
+    admitted: Option<(TickDriver<'_>, bool)>,
+) -> Result<Option<Outcome>, Error> {
     // Profiling is disabled during deterministic replay.
-    let Some((tick, pending)) = TickDriver::admit(store.as_ref(), 0, input.local) else { return Ok(None) };
+    let Some((tick, pending)) = admitted else { return Ok(None) };
     let (resources, civilization) = tick.civilization_timer(input.authority, !input.scenario_game, pending);
     let step = resources.after_civilization();
     let resources_due = step.resources_due;
@@ -114,6 +119,7 @@ fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<
 
 #[path = "offline_server.rs"]
 mod server;
+pub(crate) use server::Admission;
 pub use server::{Batch, Server, ServerError, Step, Turn};
 
 #[path = "offline_batch.rs"]

@@ -163,30 +163,6 @@ pub trait PathHost:
         false
     }
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
-    fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]);
-}
-/// Machines that have already released their walkers and modifiers.
-/// No unit destructor can run while these handles are retired.
-pub struct SpareSearches<'a> {
-    tiles: &'a mut VecDeque<u64>,
-    graphs: &'a mut VecDeque<u64>,
-}
-
-impl SpareSearches<'_> {
-    pub(super) fn retire(self, world: &mut crate::World) {
-        for h in self.tiles.drain(..).rev() {
-            world.tile_searches.retire_spare(h);
-        }
-        for h in self.graphs.drain(..).rev() {
-            if let Some((_, machine)) = world.graph_searches.take(h) {
-                debug_assert_eq!(machine.goal().unit, 0);
-            }
-        }
-    }
-}
-
-fn retire_requests(nodes: &mut [Node]) -> impl Iterator<Item = u64> + '_ {
-    nodes.iter_mut().rev().map(|node| std::mem::take(&mut node.request))
 }
 
 /// `EEPathManagerNode`: a search in progress.
@@ -639,28 +615,59 @@ impl PathManager {
         }
     }
 
-    /// The pool freed (`mNodePool.Release()`): every node's unit and request released.
+    /// Release the original spares before walking the nodes. Any machines
+    /// cached by a reentrant destructor belong to the next pool.
+    fn retire_spares(&mut self, world: &mut crate::World) {
+        for h in self.spare_paths.drain(..).rev() {
+            world.tile_searches.retire_spare(h);
+        }
+        for h in self.spare_graphs.drain(..).rev() {
+            if let Some((_, machine)) = world.graph_searches.take(h) {
+                debug_assert_eq!(machine.goal().unit, 0);
+            }
+        }
+    }
+
+    /// `mNodePool.Release()`: each walker precedes its own request. Keep
+    /// that request visible through a final release, then resume backwards
+    /// only if the callback left both the installation and pool intact.
     fn free_nodes(&mut self, host: &mut dyn PathHost) {
-        // Drain each run of requests in reverse order before the next unit
-        // destructor can observe or change the remaining nodes.
-        // Only the original spares belong to this reset. Reentrant releases
-        // from a walker destructor belong to the new pool.
-        let mut retire_spares = !self.spare_paths.is_empty() || !self.spare_graphs.is_empty();
-        let mut end = self.nodes.len();
-        for start in (0..=end).rev() {
-            if start != 0 && self.nodes[start - 1].unit == EE_PATH_NO_UNIT {
-                continue;
+        #[cfg(test)]
+        if self.live_generation(host).is_none() {
+            self.free_fixture_nodes(host);
+            return;
+        }
+        let pool = self.pool;
+        let mut end =
+            self.nodes.iter().rposition(|node| node.unit != EE_PATH_NO_UNIT || node.request != 0).map_or(0, |i| i + 1);
+        let mut spares = !self.spare_paths.is_empty() || !self.spare_graphs.is_empty();
+        while spares || end != 0 {
+            let generation = self.installation.clone().expect("installed path manager");
+            let mut saved = Weak::new();
+            let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+            let release = self.publish(host.session(), destination, |world, manager| {
+                if std::mem::take(&mut spares) {
+                    manager.retire_spares(world);
+                }
+                while end != 0 {
+                    let node = &mut manager.nodes[end - 1];
+                    let id = std::mem::replace(&mut node.unit, EE_PATH_NO_UNIT);
+                    if id != EE_PATH_NO_UNIT {
+                        let unit = super::pm_host::resolve(world, id);
+                        if let Some(last) = crate::units::FinalRelease::take(world, unit) {
+                            return Some(last);
+                        }
+                    }
+                    request::release_in(world, std::mem::take(&mut node.request));
+                    end -= 1;
+                }
+                None
+            });
+            let Some(last) = release else { break };
+            self.resume_after(host, generation, saved, |host| finish_walker(last, host));
+            if self.pool != pool || self.retired() {
+                return;
             }
-            let nodes = &mut self.nodes[start..end];
-            if std::mem::take(&mut retire_spares) {
-                host.retire_pool(SpareSearches { tiles: &mut self.spare_paths, graphs: &mut self.spare_graphs }, nodes);
-            } else {
-                request::release_many(host.session(), retire_requests(nodes));
-            }
-            if start != 0 {
-                self.release_unit(host, (start - 1) as u32);
-            }
-            end = start;
         }
         self.pool = self.pool.wrapping_add(1);
         self.nodes.clear();
@@ -1337,7 +1344,7 @@ impl PathManager {
     }
 
     /// `Reset`
-    pub fn reset(&mut self, host: &mut dyn PathHost) {
+    fn reset(&mut self, host: &mut dyn PathHost) {
         self.retire_searches(host);
         self.record = PathRecord::default();
         self.free_nodes(host);
@@ -1348,7 +1355,7 @@ impl PathManager {
     }
 
     /// `Clear` (keeps the prune timers)
-    pub fn clear(&mut self, host: &mut dyn PathHost) {
+    fn clear(&mut self, host: &mut dyn PathHost) {
         self.retire_searches(host);
         let (h, r) = (self.record.next_history_prune, self.record.next_region_prune);
         self.record = PathRecord { next_history_prune: h, next_region_prune: r, ..PathRecord::default() };
@@ -1911,7 +1918,7 @@ impl SavedGraph {
 
 impl PathManager {
     /// `SaveRunningState`
-    pub fn save_running(&self, w: &mut dyn FileOut) {
+    fn running_state(&self) -> RunningState {
         RunningState {
             record: self.record.clone(),
             lcc: self.lcc,
@@ -1919,7 +1926,10 @@ impl PathManager {
             next_region_time: self.next_region_time,
             updating_regions: self.updating_regions,
         }
-        .write(w);
+    }
+
+    pub fn save_running(&self, w: &mut dyn FileOut) {
+        self.running_state().write(w);
     }
 
     /// The loaded running state put back (the first tick).
@@ -1930,25 +1940,6 @@ impl PathManager {
             self.next_request_id = s.next_request_id;
             self.next_region_time = s.next_region_time;
             self.updating_regions = s.updating_regions;
-        }
-    }
-
-    /// `SaveSearches`: the units' own tile searches (no request, not the bounded machine) that the host can save.
-    pub fn save_searches(&self, host: &mut dyn PathHost, w: &mut dyn FileOut) {
-        let mut out = Vec::new();
-        for &n in &self.paths {
-            let node = *self.node(n);
-            if node.unit == EE_PATH_NO_UNIT || node.request != 0 || node.path_machine == 0 {
-                continue;
-            }
-            let mut s = SavedSearch::from_node(&node);
-            if host.save_tile(&node, &mut s.m, &mut s.lists) {
-                out.push(s);
-            }
-        }
-        w.put(Item::U32(out.len() as u32));
-        for s in &out {
-            s.write(w);
         }
     }
 
@@ -1988,25 +1979,6 @@ impl PathManager {
         }
         for n in restored.into_iter().rev() {
             self.paths.push_front(n);
-        }
-    }
-
-    /// `SaveGraphSearches`: the graph searches the host can rebuild.
-    pub fn save_graph_searches(&self, host: &mut dyn PathHost, w: &mut dyn FileOut) {
-        let mut out = Vec::new();
-        for &n in &self.auto_paths {
-            let node = *self.node(n);
-            if node.graph_machine == 0 {
-                continue;
-            }
-            let Some(mut s) = host.save_graph(&node) else { continue };
-            s.node =
-                [node.l04, node.tile.0, node.tile.1, node.l20, node.l24, node.l28, node.l2c, node.passes, node.l34];
-            out.push(s);
-        }
-        w.put(Item::U32(out.len() as u32));
-        for s in &out {
-            s.write(w);
         }
     }
 
@@ -2123,9 +2095,6 @@ impl Endpoints {
 }
 
 impl PathHost for PathServices<'_> {
-    fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]) {
-        request::release_then(self.owner, Some(spares), retire_requests(nodes), |_| ());
-    }
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
         use crate::units::rec::MapSource;
         let source = if map == 0 { MapSource::Active(0) } else { MapSource::Installed(map) };
@@ -3438,7 +3407,7 @@ fn retire_call<T, R>(
 ) -> R {
     result = result.filter(|c| c.running.as_ref().is_none_or(|r| r.generation.strong_count() != 0));
     let held = result.as_mut().and_then(|c| c.scope.as_mut()).map(|scope| scope.take_requests());
-    request::release_then(owner, None, held.into_iter().flatten(), |world| {
+    request::release_then(owner, held.into_iter().flatten(), |world| {
         let reply = result.map(|completed| {
             drop(completed.scope);
             drop(completed.running);
@@ -3459,14 +3428,60 @@ pub enum SavedPart {
     GraphSearches,
 }
 
-/// Writes the game's manager's part `part` into the saved game's file.
-pub fn save_part(owner: &dyn crate::world::game_hooks::GameWorld, part: SavedPart, file: FileHandle) {
-    let mut file = CFile(file);
-    with_manager(owner, |m, host| match part {
-        SavedPart::Running => m.save_running(&mut file),
-        SavedPart::Searches => m.save_searches(host, &mut file),
-        SavedPart::GraphSearches => m.save_graph_searches(host, &mut file),
-    });
+/// The file writer sees the queues as busy until the entire part has
+/// been written. The snapshot contains no borrowed machines or requests.
+pub struct PathSave {
+    reservation: Running,
+    records: LoadedPaths,
+    missing: super::pm_host::MissingUnit,
+}
+
+impl SavedPart {
+    /// Resolve every held walker, machine and request against the same
+    /// installation, leaving the world available during file I/O.
+    pub fn capture(self, world: &mut crate::World) -> Option<PathSave> {
+        let installed = world.path_manager.as_mut()?;
+        let reservation = installed.reserve()?;
+        let manager = world.path_manager.as_ref()?.manager.as_ref()?;
+        let mut missing = None;
+        let records = match self {
+            Self::Running => LoadedPaths::Running(manager.running_state()),
+            Self::Searches => LoadedPaths::Searches(
+                manager.paths.iter().filter_map(|&n| SavedSearch::capture(world, manager.node(n))).collect(),
+            ),
+            Self::GraphSearches => LoadedPaths::Graphs(
+                manager
+                    .auto_paths
+                    .iter()
+                    .filter_map(|&n| SavedGraph::capture(world, manager.node(n), &mut missing))
+                    .collect(),
+            ),
+        };
+        let missing = super::pm_host::MissingUnit::record(world, missing);
+        Some(PathSave { reservation, records, missing })
+    }
+}
+
+impl PathSave {
+    pub fn write(self, file: &mut dyn FileOut) {
+        self.missing.emit();
+        match self.records {
+            LoadedPaths::Running(state) => state.write(file),
+            LoadedPaths::Searches(rows) => {
+                file.put(Item::U32(rows.len() as u32));
+                for search in rows {
+                    search.write(file);
+                }
+            }
+            LoadedPaths::Graphs(rows) => {
+                file.put(Item::U32(rows.len() as u32));
+                for graph in rows {
+                    graph.write(file);
+                }
+            }
+        }
+        drop(self.reservation);
+    }
 }
 
 /// Only complete path records reach the destination. A short read must

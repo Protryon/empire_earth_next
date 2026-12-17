@@ -89,13 +89,12 @@ impl ClassProfile {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Placement {
-    Tile([i32; 2]),
+    Tile { tile: [i32; 2], initialize: bool },
     Complex { matrix: [[f32; 4]; 4], queues: u32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CreationEvent {
-    SimpleCreated(u64),
     ComplexCreated(u64),
     Publish(Publication),
     ClassMedia {
@@ -186,14 +185,8 @@ fn add_pending(world: &mut crate::World, player: u64, unit: u64, place_after: Op
 impl CreationEvent {
     pub(super) fn apply(self, host: &mut crate::units::uc_body::game::SessionGame<'_>, class: u64) {
         let records = &mut host.records;
-        use crate::units::{
-            cu_fwd_view,
-            uck_dispatch::game::{simple_unit_created, unit_created},
-        };
+        use crate::units::{cu_fwd_view, uck_dispatch::game::unit_created};
         match self {
-            Self::SimpleCreated(unit) => {
-                simple_unit_created(host, class, unit);
-            }
             Self::ComplexCreated(unit) => {
                 unit_created(host, class, unit);
             }
@@ -365,10 +358,7 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
 ) -> u64 {
     let unit;
     if !kind.needs_transform() {
-        unit = h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
-        if map != 0 {
-            h.created(class, CreationEvent::SimpleCreated(unit));
-        }
+        unit = h.allocate_unit(class, player, Placement::Tile { tile: [x as i32, y as i32], initialize: map != 0 });
     } else {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, point);
@@ -466,8 +456,7 @@ pub(super) fn create_placed<H: PlacementHost + ?Sized>(
     if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
-        unit = h.allocate_unit(class, player, Placement::Tile([x, y]));
-        h.created(class, CreationEvent::SimpleCreated(unit));
+        unit = h.allocate_unit(class, player, Placement::Tile { tile: [x, y], initialize: true });
     } else {
         let id = kind.goal_queues;
         let x = floor(t.m[0][3]);
@@ -512,8 +501,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
     let unit;
     let kind = placement.profile;
     if !kind.needs_transform() {
-        unit = h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
-        h.created(class, CreationEvent::SimpleCreated(unit));
+        unit = h.allocate_unit(class, player, Placement::Tile { tile: [x as i32, y as i32], initialize: true });
     } else {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, point);

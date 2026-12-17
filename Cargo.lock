@@ -1468,6 +1468,7 @@ dependencies = [
  "mlua-sys",
  "parking_lot",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

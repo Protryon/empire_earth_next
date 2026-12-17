@@ -82,7 +82,7 @@ impl TimerRestart {
     }
 }
 
-/// The RTS fields remain the prefix. The worker shares its saved record with its own session.
+/// The RTS fields remain the prefix. The worker observes the timing published by its own World.
 #[repr(C)]
 pub struct EePhysicsObject {
     pub rts: crate::rts::physics::EeRtsPhysicsFields,
@@ -883,16 +883,12 @@ fn write_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>, file: ee_base::
         put(file, &text);
         next = read_unit_in(owner, UnitKey::Id(id), UnitDump::following);
     }
-    let r = p;
-    put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", get!(r, mNumTicksDone) as i32));
-    put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", get!(r, mCurrentTick) as i32));
-    put(
-        file,
-        &format!(
-            "OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n",
-            frame.owner.inspect(std::panic::Location::caller(), ee_sim::astar::world_view::continent_checksum) as i32
-        ),
-    );
+    let (timing, continents) = frame.owner.inspect(std::panic::Location::caller(), |world| {
+        (world.saved_physics(), ee_sim::astar::world_view::continent_checksum(world))
+    });
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", timing.mNumTicksDone as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", timing.mCurrentTick as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n", continents as i32));
     put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0));
     put(
         file,
@@ -919,7 +915,7 @@ fn write_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>, file: ee_base::
         file,
         &format!(
             "OUT OF SYNCH DUMP: ******* Number of CT Physics Ticks To Process: {} *******\n",
-            get!(r, mTicksToProcess) as i32
+            timing.mTicksToProcess as i32
         ),
     );
 }

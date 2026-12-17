@@ -477,6 +477,7 @@ enum Phase<'a> {
         session: &'a crate::world::game_hooks::SharedWorld,
         start_ms: u32,
         timing: &'a mut Option<PhysicsTick>,
+        round_speed: Option<&'a mut f32>,
         local: Option<&'a mut LocalChoice>,
         resumed: Option<(TickStart, f32)>,
     },
@@ -544,11 +545,16 @@ impl Phase<'_> {
                     DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
                     action => return action,
                 },
-                Self::Start { session, start_ms, timing, local, resumed } => {
+                Self::Start { session, start_ms, timing, round_speed, local, resumed } => {
                     if !std::ptr::eq(*session, world.shared.as_ref()) {
                         return DrainStep::Done;
                     }
                     let Some((start, draw)) = resumed.take() else {
+                        // A zero-tick batch can still set the scenario rate. Read it
+                        // after the last command and before a draw can reenter.
+                        if let (Some(target), Some(speed)) = (round_speed.take(), world.standalone_speed()) {
+                            *target = speed;
+                        }
                         return world.start_physics_tick().map_or(DrainStep::Done, DrainStep::Draw);
                     };
                     **timing = world.consume_physics_tick(start, *start_ms, draw);
@@ -651,10 +657,11 @@ pub(crate) fn activate_for_turn(
     session: &crate::world::game_hooks::SharedWorld,
     start_ms: u32,
     local: Option<crate::ids::PlayerId>,
+    round_speed: Option<&mut f32>,
 ) -> Option<(PhysicsTick, bool)> {
     let mut choice = local.map(|id| LocalChoice { id, pending: false });
     let mut timing = None;
-    Phase::Start { session, start_ms, timing: &mut timing, local: choice.as_mut(), resumed: None }
+    Phase::Start { session, start_ms, round_speed, timing: &mut timing, local: choice.as_mut(), resumed: None }
         .run(owner, None, None);
     Some((timing?, choice.is_some_and(|choice| choice.pending)))
 }
