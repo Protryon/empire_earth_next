@@ -48089,3 +48089,35 @@ the original did. Say so in the commit; check that no screenshot set covers it b
 A trait whose implementations differ in what a handle is (the tests' numbers, the game's `ScreenShell`) takes an
 associated type (`EnumerationHost::Screen`) instead of a raw pointer: the algorithm only passes it back, the game
 side needs no unchecked conversion, and the fakes keep their numbers.
+
+## The staging room's file picker and a saved game's seats (lobby-file-picker, 2026-12-17)
+
+`docs/lobby/openapi.yaml` is laid out by hand and `tests/openapi_spec.rs` compares it with the generated document by
+value. Regenerating it from the example rewrites the whole file (a 3,000-line diff of order and quoting): add a new
+enum value, field or problem code to the YAML by hand.
+
+The staging screen's Game Type combo cycles on click (no drop-down), and choosing a file type now opens its list
+first. Showing the room's type in the combo would never reach Scenario: Random Map -> Saved Game (list, cancelled)
+-> the room's Random Map again -> Saved Game again. The combo shows the type being picked (`ProtocolLobby::picking`)
+until a file is shared or another type is chosen, so it cycles on from it.
+
+Ready needs the room's file is a rule of `ee_lobby_rooms` (`files_missing`), so the server and the pocket lobby
+agree; a test that readied a player before the upload now has the player join as an observer until it holds the
+file (`ee_lobby_server/tests/files.rs`).
+
+Slot patches computed from a stale view are refused: the LAN loopback test shared a saved game before the host's
+service had seen the joiner, and the patch that made the joiner's slot (still Open in the host's view) a reserved
+seat was refused as `a player's slot changes by kicking`. The test now waits until the host sees the joiner; a
+player who joins between the host's view and the share gets the same message.
+
+The original's two readings of a saved player's `mType`: the lobby's `EELobbySetSlot` takes 0 a computer, 1 a
+human, 2 an observer, 3 open, 4 closed (what the seats map), while `EECheckSavedGameOptions` counts a scenario's
+type-0 players that are not kept for the computer (`mB36`) as its open players. `EEGameState::Create` gives every
+human and observer of the launch one of those, in order, and reads a null player past the end: two people on an
+Art of Conquest scenario (each has one) crashed both ends in `set_player_name_from_slot`. The lobby now checks the
+scenario's count from its header when sharing and again at Start (an observer can join after the share).
+
+A multiplayer saved game for a harness run is the first game itself: the pause menu's Save Game from the host
+(`internet_game.py --share-file saved`). The save screen sometimes shows a message before it closes; answer its
+`ok` and wait for the file's size to settle. The fixture stage is shared by both ends, so delete the shared file
+before the launch to check that the launch writes it from the lobby's bytes.
