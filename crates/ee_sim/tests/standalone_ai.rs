@@ -3301,7 +3301,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         if not memory.load then
             memory.load = ai.load({0x01000001},0x01000002)
         elseif not memory.unload and ai.unit(0x01000002).cargo == 1 then
-            memory.unload = ai.unload({0x01000002},6,7)
+            memory.unload = ai.unload({0x01000002},7,8)
         end
     "#,
         false,
@@ -3367,7 +3367,20 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
             return;
         }
     }
-    panic!("passenger failed to complete trip, loaded at {loaded:?}, commands {commands:?}");
+    let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+    let mut at = 13;
+    let memory = lua_value::decode(&state.memory, &mut at);
+    let goals = store.inspect(|world| {
+        let actor = world.units().get_by_handle(carrier).unwrap();
+        actor
+            .owned_goal_queue(0)
+            .unwrap()
+            .goals
+            .iter()
+            .map(|&goal| format!("{:?}", world.goals().kind_state(goal)))
+            .collect::<Vec<_>>()
+    });
+    panic!("passenger failed to complete trip, loaded at {loaded:?}, commands {commands:?}, goals {goals:?}, script {memory:?}");
 }
 
 #[test]
