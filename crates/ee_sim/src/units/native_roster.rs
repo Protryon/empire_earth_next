@@ -17,10 +17,6 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
-fn word(input: &mut NativeFields<'_>) -> Result<u32, &'static str> {
-    input.take().map(u32::from_le_bytes).ok_or("truncated native roster")
-}
-
 /// The three words before the first player in the native players chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeSeats {
@@ -32,9 +28,9 @@ pub struct NativeSeats {
 impl NativeSeats {
     pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
         let mut file = NativeFields(*bytes);
-        let count = word(&mut file)? as usize;
-        let maximum = word(&mut file)? as usize;
-        let local = PlayerId::from_index(word(&mut file)? as usize).ok_or("invalid local player")?;
+        let count = file.number()? as usize;
+        let maximum = file.number()? as usize;
+        let local = PlayerId::from_index(file.number()? as usize).ok_or("invalid local player")?;
         if maximum > PlayerId::MAX_SLOTS || count > maximum || local.index() >= count {
             return Err("invalid native player slots");
         }
@@ -73,7 +69,7 @@ impl NativeRoster {
         let towns = town_save::load(&mut input, true).1.ok_or("invalid saved towns")?;
         let scale = save_versions::EESaveHasGhostScale(version.0, version.1);
         let ghosts = read_ghosts(&mut input, true, true, scale).map_err(|_| "invalid ghost list")?;
-        let length = word(&mut input)? as usize;
+        let length = input.number()? as usize;
         let (continents, tail) = input.0.split_at_checked(length).ok_or("truncated continent regions")?;
         if !continents.is_empty() && !continents.starts_with(b"CMRG") {
             return Err("invalid continent regions");

@@ -50,7 +50,7 @@ trait PlayerRecordIo {
 
 const OK: i32 = 0;
 /// The id buckets the save walks (`RTSPlayer::mUnitBuckets`).
-const BUCKETS: u32 = 0x80;
+pub(super) const BUCKETS: u32 = 0x80;
 
 /// Scalar reads update the live field even on a short read. Stop before
 /// touching any later member, including shade when the colour read fails.

@@ -310,7 +310,6 @@ pub fn rts_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields) -> i32 {
 
 /// The saved fraction occupies the hit-point word until FinishLoad. A
 /// truncated float still replaces that word with the bytes read so far.
-#[cfg(test)]
 pub fn unit_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields, unit: &mut EeUnitsUnitFields) -> i32 {
     chain!(rts_load(host, rts), unit_load_rest(host, unit))
 }
