@@ -13,7 +13,6 @@
 //! No reference made here is held across a call into C++.
 
 use std::cell::Cell;
-#[cfg(not(test))]
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
