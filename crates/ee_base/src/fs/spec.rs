@@ -8,6 +8,8 @@ use std::ffi::CStr;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
+use bytemuck::TransparentWrapper;
+
 use crate::ustring::find_backwards;
 
 use crate::fs::memfile::EeFsMemFile;
@@ -155,6 +157,7 @@ pub(super) struct MemoryState {
 /// An `FSMemoryFile`: a file spec whose contents are in memory. The same record as every other file (a
 /// [`TempSpec`] whose [`EeFsSpec::memory`] is set), so a file handle is always an `EeFsSpec`.
 #[repr(transparent)]
+#[derive(bytemuck::TransparentWrapper)]
 pub struct MemoryFile(TempSpec);
 
 impl MemoryFile {
@@ -219,14 +222,12 @@ impl MemoryFile {
 
     fn from_spec(spec: &EeFsSpec) -> &Self {
         debug_assert!(spec.memory.is_some());
-        // SAFETY: `MemoryFile` and `TempSpec` are `repr(transparent)` over `EeFsSpec`
-        unsafe { &*std::ptr::from_ref(spec).cast::<Self>() }
+        Self::wrap_ref(TempSpec::wrap_ref(spec))
     }
 
     fn from_spec_mut(spec: &mut EeFsSpec) -> &mut Self {
         debug_assert!(spec.memory.is_some());
-        // SAFETY: `MemoryFile` and `TempSpec` are `repr(transparent)` over `EeFsSpec`
-        unsafe { &mut *std::ptr::from_mut(spec).cast::<Self>() }
+        Self::wrap_mut(TempSpec::wrap_mut(spec))
     }
 }
 
@@ -1021,6 +1022,7 @@ pub fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
 
 /// A temporary `FSFileSpec`. Drop closes an open file or search before freeing the names.
 #[repr(transparent)]
+#[derive(bytemuck::TransparentWrapper)]
 pub struct TempSpec(pub EeFsSpec);
 
 impl EeFsSpec {
