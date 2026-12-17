@@ -633,7 +633,7 @@ impl PathManager {
     /// only if the callback left both the installation and pool intact.
     fn free_nodes(&mut self, host: &mut dyn PathHost) {
         #[cfg(test)]
-        if self.installation.is_none() {
+        if self.live_generation(host).is_none() {
             self.free_fixture_nodes(host);
             return;
         }
