@@ -1026,7 +1026,10 @@ pub(crate) fn mem_file_rewind(file: FileHandle) {
 
 /// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).
 pub(crate) fn opt_player_assign(dst: P, src: P) {
-    *records::opt_player_mut(dst) = *records::opt_player_mut(src);
+    {
+        let value = crate::gamecpp::records::options_player(src);
+        crate::gamecpp::records::edit_options_player(dst, |r| *r = value);
+    }
     wstr::assign_from(global_objects::opt_player_name(dst), global_objects::opt_player_name(src));
 }
 

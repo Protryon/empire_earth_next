@@ -240,7 +240,7 @@ pub(crate) mod session {
     use super::{join_load, JoinLoad, Options, Plan, Player};
     use crate::gamecpp::global_objects as gobj;
     use crate::gamecpp::globals::have;
-    use crate::gamecpp::records::{lobby_options, lobby_options_ptr, opt_player_mut};
+    use crate::gamecpp::records::{edit_options_player, lobby_options_ptr, options_player};
     use crate::screens::game_cpp::{Cpp, Ffi};
     use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
 
@@ -279,19 +279,21 @@ pub(crate) mod session {
             lobby_options_ptr() as *mut std::ffi::c_void,
             defaults as *const std::ffi::c_void,
         );
-        let options = lobby_options();
-        options.mIsMultiplayer = true;
-        options.mCheatCodes = false;
+        crate::gamecpp::records::edit_lobby_options(|options| {
+            options.mIsMultiplayer = true;
+            options.mCheatCodes = false;
+        });
         fill();
         lock.write_unlock();
     }
 
     fn fill_options(o: &Options) {
-        let options = lobby_options();
-        options.mLoadType = o.load_type;
-        if let Some(size) = o.map_size {
-            options.mMapSize = size;
-        }
+        crate::gamecpp::records::edit_lobby_options(|options| {
+            options.mLoadType = o.load_type;
+            if let Some(size) = o.map_size {
+                options.mMapSize = size;
+            }
+        });
         // a game file's name is the map type, else a random map generator's
         let map_type = lobby_options_ptr() + gobj::OPT_MAP_TYPE;
         match &o.file_name {
@@ -301,21 +303,23 @@ pub(crate) mod session {
                 crate::gamecpp::preferences::set_text(map_type, true, name.as_bytes());
             }
         }
-        options.mResources = o.resources;
-        options.mEpochStart = o.epoch_start;
-        options.mEpochEnd = o.epoch_end;
-        options.mVariant = o.variant;
-        options.mDifficulty = o.difficulty;
-        if let Some(speed) = o.speed {
-            options.mGameSpeed = speed;
-        }
-        options.mUnitLimit = o.unit_limit;
-        options.mWondersForVictory = o.wonders;
-        options.mRevealMap = o.reveal_map;
-        options.mAllowCustomCivs = o.custom_civs;
-        options.mLockTeams = o.lock_teams;
-        options.mLockSpeed = o.lock_speed;
-        options.mVictory = o.victory;
+        crate::gamecpp::records::edit_lobby_options(|options| {
+            options.mResources = o.resources;
+            options.mEpochStart = o.epoch_start;
+            options.mEpochEnd = o.epoch_end;
+            options.mVariant = o.variant;
+            options.mDifficulty = o.difficulty;
+            if let Some(speed) = o.speed {
+                options.mGameSpeed = speed;
+            }
+            options.mUnitLimit = o.unit_limit;
+            options.mWondersForVictory = o.wonders;
+            options.mRevealMap = o.reveal_map;
+            options.mAllowCustomCivs = o.custom_civs;
+            options.mLockTeams = o.lock_teams;
+            options.mLockSpeed = o.lock_speed;
+            options.mVictory = o.victory;
+        });
     }
 
     /// Each player written to its slot of the options. With a game file each player's loaded type is its type.
@@ -323,25 +327,26 @@ pub(crate) mod session {
         let citizens = crate::gamecpp::session_objs::citizens_default();
         for (index, player) in players.iter().enumerate() {
             let slot = gobj::opt_slot(lobby_options_ptr(), index as u32);
-            let fields = opt_player_mut(slot);
-            *fields = crate::app::game_options::player_default();
-            fields.mType = player.kind;
-            if player.kind != 4 {
-                fields.mIsReady = false;
-                fields.mB36 = false;
-                if let Some(color) = player.color {
-                    fields.mColor = color;
+            edit_options_player(slot, |fields| {
+                *fields = crate::app::game_options::player_default();
+                fields.mType = player.kind;
+                if player.kind != 4 {
+                    fields.mIsReady = false;
+                    fields.mB36 = false;
+                    if let Some(color) = player.color {
+                        fields.mColor = color;
+                    }
+                    if let Some(team) = player.team {
+                        fields.mTeam = team;
+                        fields.mStartingCitizens = citizens;
+                    }
                 }
-                if let Some(team) = player.team {
-                    fields.mTeam = team;
-                    fields.mStartingCitizens = citizens;
+                fields.mSlot = index as u32;
+                fields.mIsLocal = player.is_local;
+                if file {
+                    fields.mLoadedType = player.kind as i32;
                 }
-            }
-            fields.mSlot = index as u32;
-            fields.mIsLocal = player.is_local;
-            if file {
-                fields.mLoadedType = player.kind as i32;
-            }
+            });
             crate::gamecpp::wstr::assign(gobj::opt_player_name(slot), player.name.as_bytes());
         }
     }
@@ -430,7 +435,7 @@ pub(crate) mod session {
         let lock = options_lock();
         lock.read_lock();
         let all = (0..super::GAME_PLAYERS as u32).all(|index| {
-            let player = opt_player_mut(gobj::opt_slot(lobby_options_ptr(), index));
+            let player = options_player(gobj::opt_slot(lobby_options_ptr(), index));
             !matches!(player.mType, 1 | 2) || player.mIsReady
         });
         lock.read_unlock();
@@ -454,7 +459,7 @@ pub(crate) mod session {
         net.sv_set(EeNetSvSet::GameState, 2);
         crate::screens::es_direct::server_set_load_responses(false);
         let humans = (0..super::GAME_PLAYERS as u32)
-            .filter(|&index| matches!(opt_player_mut(gobj::opt_slot(lobby_options_ptr(), index)).mType, 1 | 2))
+            .filter(|&index| matches!(options_player(gobj::opt_slot(lobby_options_ptr(), index)).mType, 1 | 2))
             .count() as u8;
         net.sv_set(EeNetSvSet::Ping, 0);
         if let Some(server) = net.server {

@@ -96,11 +96,11 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
     match key {
         EE_SCREENS_GA_OP_MOUSE_FROZEN => return Some(crate::rts::mouse::with(|m| m.frozen()).unwrap_or(false) as i64),
         EE_SCREENS_GAH_N_OPT_MULTI => {
-            crate::gamecpp::records::lobby_options().mIsMultiplayer = true;
+            crate::gamecpp::records::edit_lobby_options(|r| r.mIsMultiplayer = true);
             return Some(0);
         }
         EE_SCREENS_GAH_N_OPT_NO_CHEATS => {
-            crate::gamecpp::records::lobby_options().mCheatCodes = false;
+            crate::gamecpp::records::edit_lobby_options(|r| r.mCheatCodes = false);
             return Some(0);
         }
         EE_SCREENS_GAH_E_NO_OWED => {

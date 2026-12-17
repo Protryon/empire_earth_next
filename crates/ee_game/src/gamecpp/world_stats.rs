@@ -56,7 +56,7 @@ fn roster(w: P, count: usize) -> Vec<u64> {
 pub fn ee_gamecpp_world_record_statistics(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
     let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied
-    let fields = *super::records::opt_mut(options);
+    let fields = crate::gamecpp::records::options(options);
     let campaign = !super::wstr::bytes(options + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0;
     let scenario = fields.mIsScenarioGame || campaign;
     let world = crate::gamecpp::records::world_fields();
@@ -92,7 +92,9 @@ pub fn ee_gamecpp_world_record_statistics(owner: &dyn ee_sim::world::game_hooks:
     let scores = sheet.calculate();
     let players = roster(w, count);
     let archive = ArchiveSettings {
-        teams: std::array::from_fn(|i| super::records::opt_player_mut(gobj::opt_slot(options, i as u32)).mTeam),
+        teams: std::array::from_fn(|i| {
+            crate::gamecpp::records::options_player(gobj::opt_slot(options, i as u32)).mTeam
+        }),
         recording: record_context(),
     };
     let result = owner.update(|arena| scores.publish(arena, &players, archive));

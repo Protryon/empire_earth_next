@@ -31,12 +31,6 @@ pub const SS_IDS_MSG_GAME: i64 = 31813;
 pub const SS_IDS_HOST_IS_NOT_RESPONDING: i64 = 30621;
 pub const SS_IDS_SECONDS: i64 = 30379;
 
-/// The lobby's game options' plain members (`gWorld.mLobbyOptions`).
-fn lobby_options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
-    // SAFETY: the world's lobby options record, read before the next C++ call
-    super::records::lobby_options()
-}
-
 /// An action posted to the UI thread, then the poster's reference dropped (EESessionPost).
 fn post(action: P) {
     super::post_action(action);
@@ -64,7 +58,7 @@ fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64) {
         let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
         let loaded = super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file) == 0;
-        if loaded && !lobby_options().mIsMultiplayer {
+        if loaded && !crate::gamecpp::records::lobby_options().mIsMultiplayer {
             let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
             // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
             let checksum = super::records::ref_of(super::persist_parts::hdr(header.0)).mChecksum as u32;
@@ -208,10 +202,10 @@ impl SessHost for session_objs::Frame {
     }
 
     fn multiplayer_game(&self) -> bool {
-        lobby_options().mIsMultiplayer
+        crate::gamecpp::records::lobby_options().mIsMultiplayer
     }
     fn load_type(&self) -> u32 {
-        lobby_options().mLoadType
+        crate::gamecpp::records::lobby_options().mLoadType
     }
     fn game_state(&self) -> u8 {
         n(self).sv_get(EeNetSvGet::GameState) as u8

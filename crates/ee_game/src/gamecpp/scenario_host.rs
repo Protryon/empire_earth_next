@@ -336,7 +336,7 @@ pub(crate) fn prepare_and_apply_pending(
 /// The campaign's sound folder ("" outside a campaign).
 fn sme_sound_path() -> Vec<u8> {
     let opts = crate::gamecpp::records::world_options_ptr(g_world());
-    let fields = crate::gamecpp::records::world_options_mut(g_world());
+    let fields = crate::gamecpp::records::world_options(g_world());
     if !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0 {
         wstr::narrow::bytes(addr_of!(gobj::gU52A280) as usize)
     } else {

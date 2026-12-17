@@ -74,19 +74,16 @@ pub fn state_mut<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
     at_head_mut(st, core::mem::offset_of!(GameStateHead, fields))
 }
 
-/// Game options' plain members (`EeAppOptionsFields`).
-pub fn opt_mut<'a>(opt: P) -> &'a mut EeAppOptionsFields {
-    at_head_mut(opt, core::mem::offset_of!(GameOptionsHead, fields))
+pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
+
+/// A copy of the world's game options' plain members.
+pub fn world_options(w: P) -> EeAppOptionsFields {
+    options(world_options_ptr(w))
 }
 
-/// A game options slot's plain members (`EeAppOptionsPlayerFields`).
-pub fn opt_player_mut<'a>(slot: P) -> &'a mut EeAppOptionsPlayerFields {
-    at_head_mut(slot, core::mem::offset_of!(GameOptionsPlayerHead, fields))
-}
-
-/// The world's game options' plain members.
-pub fn world_options_mut<'a>(w: P) -> &'a mut EeAppOptionsFields {
-    opt_mut(world_options_ptr(w))
+/// Change the world's game options' plain members.
+pub fn edit_world_options<R>(w: P, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    edit_options(world_options_ptr(w), f)
 }
 
 /// A unit's `RTSUnit` record.
@@ -270,14 +267,19 @@ pub fn state_options_ptr(st: P) -> P {
     st + super::global_objects::STATE_OPTIONS
 }
 
-/// A game state's options' plain members.
-pub fn state_options<'a>(st: P) -> &'a mut EeAppOptionsFields {
-    opt_mut(state_options_ptr(st))
+/// A copy of a game state's options' plain members.
+pub fn state_options(st: P) -> EeAppOptionsFields {
+    options(state_options_ptr(st))
 }
 
-/// `gGameState.mGameOptions`' plain members.
-pub fn g_state_options<'a>() -> &'a mut EeAppOptionsFields {
-    state_options(super::global_objects::state())
+/// Change a game state's options' plain members.
+pub fn edit_state_options<R>(st: P, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    edit_options(state_options_ptr(st), f)
+}
+
+/// Change `gGameState.mGameOptions`' plain members.
+pub fn edit_g_state_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    edit_state_options(super::global_objects::state(), f)
 }
 
 /// A unit's `RTSUnit` record.
@@ -425,11 +427,6 @@ pub fn uc_at(k: usize) -> P {
 /// An `EEUnitClass`'s record.
 pub fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
     at_head(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
-}
-
-/// `gWorld.mGameOptions` (an `EEGameOptions`: the record at its address).
-pub fn world_options() -> *mut crate::app::game_options::EeAppOptionsFields {
-    opt_fields(world_options_ptr(g_world()))
 }
 
 // ---- round 18, fork B: the records as references, for readers that hold the object live across the read (no C++
@@ -806,9 +803,14 @@ pub fn with_main_form<R>(
     crate::screens::main_form_fields::with_fields(crate::screens::ui_objects::main_game_form() as usize, f)
 }
 
-/// `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).
-pub fn lobby_options<'a>() -> &'a mut crate::app::game_options::EeAppOptionsFields {
-    opt_mut(lobby_options_ptr())
+/// A copy of `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).
+pub fn lobby_options() -> crate::app::game_options::EeAppOptionsFields {
+    options(lobby_options_ptr())
+}
+
+/// Change `gWorld.mLobbyOptions`' record.
+pub fn edit_lobby_options<R>(f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R) -> R {
+    edit_options(lobby_options_ptr(), f)
 }
 
 /// `&gWorld.mLobbyOptions` (the `EEGameOptions` whose record [`lobby_options`] is).

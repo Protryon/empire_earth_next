@@ -16,8 +16,6 @@ use ee_base::math::types::Ge3DPoint;
 use ee_sim::units::player_body::StartingResources;
 use ee_sim::units::player_lists::has_human_ally;
 
-use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
-
 use super::global_objects as gobj;
 use super::wstr;
 use super::P;
@@ -111,16 +109,6 @@ const WORLD_CIVILIZATION_BUILDER_POINTS: i64 = 76;
 fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
     // SAFETY: the state's members from mMap on, used before the next C++ call that changes them
     crate::gamecpp::records::state_mut(st)
-}
-
-fn opts<'a>(opt: P) -> &'a mut EeAppOptionsFields {
-    // SAFETY: an EEGameOptions' plain members
-    crate::gamecpp::records::opt_mut(opt)
-}
-
-fn slot_fields<'a>(slot: P) -> &'a mut EeAppOptionsPlayerFields {
-    // SAFETY: an EEGameOptionsPlayer's plain members
-    crate::gamecpp::records::opt_player_mut(slot)
 }
 
 /// The options' slot `i` (an `EEGameOptionsPlayer*`).
@@ -354,10 +342,10 @@ fn create_loaded(
     crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_GAME as i32);
     super::set_volume_startup(*file);
     let map_type = opt + gobj::OPT_MAP_TYPE;
-    if opts(opt).mLoadType == 2 {
+    if crate::gamecpp::records::options(opt).mLoadType == 2 {
         super::set_directory_startup(*file, b"data\\Saved Games\\");
         spec_set_file_w(*file, map_type);
-    } else if opts(opt).mLoadType == 4 {
+    } else if crate::gamecpp::records::options(opt).mLoadType == 4 {
         super::file_spec_delete(*file);
         *file = FileHandle::NULL;
         let error = super::app_direct_ops::data_path_find_file(map_type, file);
@@ -404,8 +392,9 @@ fn create_loaded(
         return result;
     }
     let mine = crate::gamecpp::records::state_options_ptr(st);
-    if opts(opt).mLoadType == 2 {
-        if wstr::len(mine + gobj::OPT_CAMPAIGN_NAME) > 0 && opts(mine).mCampaignChecksum > 0 {
+    if crate::gamecpp::records::options(opt).mLoadType == 2 {
+        if wstr::len(mine + gobj::OPT_CAMPAIGN_NAME) > 0 && crate::gamecpp::records::options(mine).mCampaignChecksum > 0
+        {
             campaign_file_name(l.campaign_file.0, mine);
             if campaign_load(l, err) {
                 super::file_spec_delete(*file);
@@ -421,27 +410,33 @@ fn create_loaded(
                 result = false;
             }
         }
-    } else if opts(opt).mLoadType == 4 {
+    } else if crate::gamecpp::records::options(opt).mLoadType == 4 {
         if !super::options::ee_gamecpp_options_campaign_map_name(opt as *mut c_void, l.map_name.0 as *mut c_void) {
             wstr::assign(l.map_name.0, b"");
         }
-        opts(mine).mCampaignChecksum = opts(opt).mCampaignChecksum;
+        {
+            let value = crate::gamecpp::records::options(opt).mCampaignChecksum;
+            crate::gamecpp::records::edit_options(mine, |r| r.mCampaignChecksum = value)
+        };
         wstr::assign_from(mine + gobj::OPT_CAMPAIGN_NAME, opt + gobj::OPT_CAMPAIGN_NAME);
         wstr::assign_from(mine + gobj::OPT_SCENARIO_NAME, opt + gobj::OPT_SCENARIO_NAME);
         wstr::assign_from(mine + gobj::OPT_MAP_NAME, l.map_name.0);
-        opts(mine).mIsScenarioGame = true;
-        opts(mine).mDifficulty = opts(opt).mDifficulty;
+        crate::gamecpp::records::edit_options(mine, |r| r.mIsScenarioGame = true);
+        {
+            let value = crate::gamecpp::records::options(opt).mDifficulty;
+            crate::gamecpp::records::edit_options(mine, |r| r.mDifficulty = value)
+        };
     } else {
-        opts(mine).mIsScenarioGame = true;
+        crate::gamecpp::records::edit_options(mine, |r| r.mIsScenarioGame = true);
         let mut player_index: u32 = 1;
         for i in 0..16 as u32 {
             copy_slot(l.slot.0, opt_slot(opt, i));
-            let kind = slot_fields(l.slot.0).mType;
+            let kind = crate::gamecpp::records::options_player(l.slot.0).mType;
             if kind != 1 && kind != 2 {
                 continue;
             }
             let mut k = player_index - 1;
-            while k < 16 && k != 0 && slot_fields(opt_slot(mine, k)).mB36 {
+            while k < 16 && k != 0 && crate::gamecpp::records::options_player(opt_slot(mine, k)).mB36 {
                 k += 1;
             }
             player_index = k + 1;
@@ -456,7 +451,10 @@ fn create_loaded(
                 );
             }
             copy_slot(l.other.0, opt_slot(mine, i));
-            slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;
+            {
+                let value = crate::gamecpp::records::options_player(l.slot.0).mType;
+                crate::gamecpp::records::edit_options_player(l.other.0, |r| r.mType = value)
+            };
             super::server_direct::player_name_copy(l.other.0, l.slot.0);
             copy_slot(opt_slot(mine, i), l.other.0);
             player_index += 1;
@@ -472,8 +470,8 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     let mut used = [false; 16];
     for i in 0..16 as u32 {
         copy_slot(l.slot.0, opt_slot(opt, i));
-        if slot_fields(l.slot.0).mType == 1 {
-            if let Some(u) = used.get_mut(slot_fields(l.slot.0).mColor as usize) {
+        if crate::gamecpp::records::options_player(l.slot.0).mType == 1 {
+            if let Some(u) = used.get_mut(crate::gamecpp::records::options_player(l.slot.0).mColor as usize) {
                 *u = true;
             }
         }
@@ -490,7 +488,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     let mut engines = [-1 as i32; 16];
     for i in 0..16 as u32 {
         copy_slot(l.slot.0, opt_slot(opt, i));
-        let kind = slot_fields(l.slot.0).mType;
+        let kind = crate::gamecpp::records::options_player(l.slot.0).mType;
         if kind != 1 && kind != 0 && kind != 2 {
             continue;
         }
@@ -499,7 +497,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             while used.get(color as usize).copied().unwrap_or(false) {
                 color += 1;
             }
-            slot_fields(l.slot.0).mColor = color;
+            crate::gamecpp::records::edit_options_player(l.slot.0, |r| r.mColor = color);
             color += 1;
             super::wstr::resource(l.computer_name.0, IDS_COMPUTER as i32 as i64);
             let computer = super::player_alloc::new(
@@ -511,7 +509,8 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             let seed = super::records::user_interface().seed() as i64;
             // (the C++'s `unsigned long` arguments and result)
             let [engine, seed, slot, id] =
-                [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as u32 as u64);
+                [crate::gamecpp::records::options_player(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64]
+                    .map(|v| v as u32 as u64);
             let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as u32 as i64;
             crate::ai_host::engine_set(
                 owner,
@@ -525,7 +524,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
                 while used.get(color as usize).copied().unwrap_or(false) {
                     color += 1;
                 }
-                slot_fields(l.slot.0).mColor = color;
+                crate::gamecpp::records::edit_options_player(l.slot.0, |r| r.mColor = color);
                 color += 1;
             }
             pl = super::player_alloc::new(
@@ -534,21 +533,22 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
                 super::global_objects::opt_player_name(l.slot.0),
                 player_id as u32,
             );
-            if slot_fields(l.slot.0).mIsLocal {
+            if crate::gamecpp::records::options_player(l.slot.0).mIsLocal {
                 tail(st).mLocalPlayer = player_id as i32;
             }
             if kind == 2 {
                 super::records::with_player_mut(pl, |p| p.rts.mObserverMode = true);
                 super::records::with_player_mut(pl, |p| p.rts.mSeesAll = true);
-                slot_fields(l.slot.0).mTeam = 0;
+                crate::gamecpp::records::edit_options_player(l.slot.0, |r| r.mTeam = 0);
             }
         }
-        super::set_player_color(pl, slot_fields(l.slot.0).mColor as usize);
-        let civ_points = (opts(opt).mLoadType == 0 && !super::records::player_rts(pl).mObserverMode)
+        super::set_player_color(pl, crate::gamecpp::records::options_player(l.slot.0).mColor as usize);
+        let civ_points = (crate::gamecpp::records::options(opt).mLoadType == 0
+            && !super::records::player_rts(pl).mObserverMode)
             .then(|| ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32);
-        let level = opts(opt).mResources as i64 as i32 as usize;
+        let level = crate::gamecpp::records::options(opt).mResources as i64 as i32 as usize;
         let initial = StartingResources {
-            citizens: slot_fields(l.slot.0).mStartingCitizens as i32,
+            citizens: crate::gamecpp::records::options_player(l.slot.0).mStartingCitizens as i32,
             civ_points,
             caps: std::array::from_fn(|index| super::app_direct::resource_level_amount(level, index) as i32),
         };
@@ -560,21 +560,22 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     let mut player_id: u32 = 1;
     for i in 0..16 as u32 {
         copy_slot(l.slot.0, opt_slot(opt, i));
-        let kind = slot_fields(l.slot.0).mType;
+        let kind = crate::gamecpp::records::options_player(l.slot.0).mType;
         if kind != 1 && kind != 0 && kind != 2 {
             continue;
         }
-        if slot_fields(l.slot.0).mTeam > 0 && kind != 2 {
+        if crate::gamecpp::records::options_player(l.slot.0).mTeam > 0 && kind != 2 {
             let mut other_id: u32 = 1;
             for j in 0..16 as u32 {
                 copy_slot(l.other.0, opt_slot(opt, j));
-                let other_kind = slot_fields(l.other.0).mType;
+                let other_kind = crate::gamecpp::records::options_player(l.other.0).mType;
                 if other_kind != 1 && other_kind != 0 && other_kind != 2 {
                     continue;
                 }
                 if other_kind != 2
                     && j != i
-                    && slot_fields(l.other.0).mTeam == slot_fields(l.slot.0).mTeam
+                    && crate::gamecpp::records::options_player(l.other.0).mTeam
+                        == crate::gamecpp::records::options_player(l.slot.0).mTeam
                     && player_at(st, player_id) != player_at(st, other_id)
                 {
                     super::app_direct::set_stance(owner, player_at(st, player_id), player_at(st, other_id), 0, false);
@@ -594,7 +595,11 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     // the speed option's factor (gameoptions.yaml speeds; an unknown option: the default speed's)
     let rules = super::options::option_rules();
     let speeds = rules.speeds.len() as u32;
-    let speed = if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { rules.speed_default as u32 };
+    let speed = if crate::gamecpp::records::options(opt).mGameSpeed < speeds {
+        crate::gamecpp::records::options(opt).mGameSpeed
+    } else {
+        rules.speed_default as u32
+    };
     tail(st).mGameSpeed = {
         let n = ee_data::ffi::game_rules().game_options.speeds[speed as usize].factor;
         if n.world_row < 0 {
@@ -630,7 +635,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         }
         i += 1;
     }
-    if opts(opt).mLoadType == 0 {
+    if crate::gamecpp::records::options(opt).mLoadType == 0 {
         let mut rmap_players = Vec::new();
         let mut local_index: u32 = 0;
         let mut i: u32 = 0;
@@ -653,7 +658,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         drop(interface);
         super::rmap_host::create_random_map(
             owner,
-            opts(opt).mEpochStart,
+            crate::gamecpp::records::options(opt).mEpochStart,
             &rmap_players,
             local_index as u32,
             catalog.script(generator.as_ref().map_or(&[][..], |name| name.as_bytes())),
@@ -662,7 +667,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         );
         *center(st) = Ge3DPoint { x: place[0], y: place[1], z: place[2] };
     }
-    if opts(opt).mLoadType == 3 {
+    if crate::gamecpp::records::options(opt).mLoadType == 3 {
         tail(st).mNumPlayersMade = 3;
     }
     let mine = crate::gamecpp::records::state_options_ptr(st);
@@ -670,10 +675,13 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     for i in 0..16 {
         // the game's options hold the engines played (a saved game shows them)
         if engines[i] >= 0 {
-            slot_fields(opt_slot(mine, i as u32)).mEngine = engines[i] as u32;
+            {
+                let value = engines[i] as u32;
+                crate::gamecpp::records::edit_options_player(opt_slot(mine, i as u32), |r| r.mEngine = value)
+            };
         }
     }
-    if opts(opt).mEpochStart == ee_sim::tech::tech_ids::epoch_count_in(owner) {
+    if crate::gamecpp::records::options(opt).mEpochStart == ee_sim::tech::tech_ids::epoch_count_in(owner) {
         // random
         // a URandomIntegers (its constructor's constants) seeded with the interface's seed (its low 32 bits)
         let mut random = ee_base::random::LcgRandom {
@@ -683,12 +691,15 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             increment: 0x269ec3,
         };
         // SAFETY: our own generator
-        opts(mine).mEpochStart = super::urandom_int(&mut random, 0, opts(opt).mEpochEnd as i32);
+        {
+            let value = super::urandom_int(&mut random, 0, crate::gamecpp::records::options(opt).mEpochEnd as i32);
+            crate::gamecpp::records::edit_options(mine, |r| r.mEpochStart = value)
+        };
     }
-    if opts(opt).mRevealMap {
+    if crate::gamecpp::records::options(opt).mRevealMap {
         tail(st).mRevealMap = true;
     }
-    if opts(opt).mLoadType == 3 {
+    if crate::gamecpp::records::options(opt).mLoadType == 3 {
         let (reads, writes) = crate::sim_world::held_depths();
         let suspend_write = writes > 0 && reads == 0;
         if suspend_write {
@@ -696,8 +707,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         }
         super::entry_options_write_lock(true);
         // SAFETY: the lobby's options
-        let lobby = super::records::lobby_options();
-        lobby.mLoadType = 1;
+        super::records::edit_lobby_options(|lobby| lobby.mLoadType = 1);
         let mut full = b"ScenDefault".to_vec();
         full.extend_from_slice(&wstr::narrow::bytes(core::ptr::addr_of!(gobj::gScenarioExtension) as usize));
         let map_type =
@@ -745,10 +755,10 @@ pub fn ee_gamecpp_state_create(
     if crate::gamecpp::globals::have!(gPhysics) {
         owner.update(std::panic::Location::caller(), |world| world.units_mut().set_pool_size(500, 40));
     }
-    if opts(opt).mLoadType == 5 {
-        opts(opt).mLoadType = 3;
+    if crate::gamecpp::records::options(opt).mLoadType == 5 {
+        crate::gamecpp::records::edit_options(opt, |r| r.mLoadType = 3);
     }
-    let load_type = opts(opt).mLoadType;
+    let load_type = crate::gamecpp::records::options(opt).mLoadType;
     if load_type != 0 && load_type != 3 && load_type != 5 {
         result = create_loaded(owner, st, opt, err, &mut file, &l);
     } else {

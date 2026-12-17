@@ -25,8 +25,6 @@ use std::ffi::c_void;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
-use crate::app::game_options::EeAppOptionsFields;
-
 use ee_sim::units::player_body as pb;
 
 use super::P;
@@ -49,20 +47,6 @@ const PROGRESS: [f32; 14] = [
 ];
 
 // ---- the records
-
-/// The world's game options (`mGameOptions`), or the lobby's (`gGameOptions`).
-fn options<'a>(w: P) -> &'a mut EeAppOptionsFields {
-    // SAFETY: the world's member
-    crate::gamecpp::records::world_options_mut(w)
-}
-
-fn lobby_options<'a>() -> &'a mut EeAppOptionsFields {
-    super::records::lobby_options()
-}
-
-fn state_options<'a>(st: P) -> &'a mut EeAppOptionsFields {
-    super::records::state_options(st)
-}
 
 /// The game state's record (`EEGameState`'s plain members).
 fn sf<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
@@ -330,7 +314,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
         w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
             + super::global_objects::OPT_CAMPAIGN_NAME,
     ) > 0
-        && options(w).mCampaignChecksum > 0
+        && crate::gamecpp::records::world_options(w).mCampaignChecksum > 0
         && !crate::gamecpp::records::world_fields().mLoadingSavedGame
     {
         super::startup::ee_gamecpp_startup_data_paths();
@@ -709,7 +693,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
 /// the slot when it asks for Random. A saved game keeps the AI of its own loaded state; every other seat starts its
 /// AI fresh (a scenario file can carry the state of the editor's previous test).
 pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P, seed: u32) {
-    let load_type = options(w).mLoadType;
+    let load_type = crate::gamecpp::records::world_options(w).mLoadType;
     if load_type != 1 && load_type != 3 && load_type != 4 {
         return;
     }
@@ -730,7 +714,7 @@ pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P, seed: u32
         }
         let slot = super::global_objects::opt_slot(opt, (id - 1) as u32);
         // SAFETY: a live game options slot
-        let choice = super::records::opt_player_mut(slot).mEngine;
+        let choice = crate::gamecpp::records::options_player(slot).mEngine;
         let picked = crate::cp_engine::ee_cp_engine_resolve(choice as u64, u64::from(seed), id - 1, id);
         crate::ai_host::engine_set_fresh(owner, cp as *mut c_void, picked);
     }
@@ -822,7 +806,12 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     }
     crate::gamecpp::records::with_world_fields_mut(|r| r.mCurrentPlayer = local as i32);
     crate::gamecpp::net::global().set(ee_net::net::ffi_comms::EeNetCommsField::PlayerNumber, local as u32);
-    ee_gamecpp_world_set_count(owner, w as *mut std::ffi::c_void, true, state_options(st).mUnitLimit as u32);
+    ee_gamecpp_world_set_count(
+        owner,
+        w as *mut std::ffi::c_void,
+        true,
+        crate::gamecpp::records::state_options(st).mUnitLimit as u32,
+    );
     progress(18);
     super::app_direct::continents_clear(owner, map());
     progress(19);
@@ -846,8 +835,8 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     progress(22);
     start_teams(owner, w);
     crate::gamecpp::records::with_world_fields_mut(|r| {
-        r.mNumberOfWondersToWin = state_options(st).mWondersForVictory;
-        r.mVictoryEnabled = state_options(st).mVictory;
+        r.mNumberOfWondersToWin = crate::gamecpp::records::state_options(st).mWondersForVictory;
+        r.mVictoryEnabled = crate::gamecpp::records::state_options(st).mVictory;
     });
     ee_gamecpp_world_set_time_of_day(sf(st).mTimeOfDay);
     super::app_direct::set_game_speed(sf(st).mGameSpeed);
@@ -860,9 +849,9 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     crate::gamecpp::records::with_world_fields_mut(|r| r.mEnvironmentManager = sf(st).mEnvironmentManager as *mut _);
     super::weather::install_manager(crate::gamecpp::records::world_fields().mEnvironmentManager as P);
     crate::gamecpp::records::with_world_fields_mut(|r| {
-        r.mTeamsLocked = state_options(st).mLockTeams;
+        r.mTeamsLocked = crate::gamecpp::records::state_options(st).mLockTeams;
         r.mUnitImprovementsAllowed = sf(st).mUnitImprovementsAllowed;
-        r.mCheatsEnabled = state_options(st).mCheatCodes;
+        r.mCheatsEnabled = crate::gamecpp::records::state_options(st).mCheatCodes;
     });
     let mut camera = super::camera_io::CameraIoHost::new(owner, &session.camera);
     camera.reset_for_start();
@@ -999,7 +988,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
             + core::mem::offset_of!(super::global_objects::WorldM, mLobbyOptions)
             + super::global_objects::OPT_CAMPAIGN_NAME,
     ) > 0
-        && lobby_options().mCampaignChecksum > 0
+        && crate::gamecpp::records::lobby_options().mCampaignChecksum > 0
     {
         // Snapshot the state's names before restoration can reenter the world.
         #[cfg(not(test))]
@@ -1007,7 +996,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
             let opts = super::records::state_options_ptr(st);
             let campaign = super::wstr::bytes(opts + super::global_objects::OPT_CAMPAIGN_NAME);
             let scenario = super::wstr::bytes(opts + super::global_objects::OPT_SCENARIO_NAME);
-            let checksum = state_options(st).mCampaignChecksum;
+            let checksum = crate::gamecpp::records::state_options(st).mCampaignChecksum;
             crate::campaign::EeCampaignProgress::default()
                 .restore_civilization(owner, b"default", &campaign, &scenario, checksum);
         }
@@ -1017,7 +1006,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     if super::options::ee_gamecpp_options_campaign_map_name(lobby, civ_name as *mut std::ffi::c_void) {
         super::pl_civ_set_name(super::records::world_current_player(w), civ_name);
     }
-    let load_type = state_options(st).mLoadType;
+    let load_type = crate::gamecpp::records::state_options(st).mLoadType;
     if load_type == 0 || load_type == 3 {
         #[cfg(not(test))]
         crate::screens::chat_log_ffi::ee_screens_chat_log_clear();
@@ -1082,7 +1071,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         let pl = super::state::player(i as usize);
         let tree = set_player(owner, w, i as i32, pl, pb::TreeBinding::Bind);
         if !crate::tech_tree::objects::is_loaded(tree) {
-            let o = state_options(st);
+            let o = crate::gamecpp::records::state_options(st);
             let (start, end) = (o.mEpochStart as i64, o.mEpochEnd as i64);
             crate::tech_tree::host::tree(tree).reset_epoch_range(start as i32, end as i32);
         }
@@ -1281,7 +1270,7 @@ fn depart_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P, id: u32
         let pl = player(w, id);
         if let Some(won) = won {
             world_mark_out(arena, w, id);
-            let reveal = !options(w).mIsScenarioGame || won;
+            let reveal = !crate::gamecpp::records::world_options(w).mIsScenarioGame || won;
             let time = if super::globals::get!(gPhysics).is_null() {
                 0
             } else {
@@ -1355,7 +1344,7 @@ fn mark_options_out(id: u32) {
         let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);
         super::opt_player_assign(entry, src);
     }
-    super::records::opt_player_mut(entry).mType = 2;
+    crate::gamecpp::records::edit_options_player(entry, |r| r.mType = 2);
     let dst = super::global_objects::opt_slot(super::records::world_options_ptr(world), id.wrapping_sub(1));
     super::opt_player_assign(dst, entry);
     super::options_player_delete(entry);

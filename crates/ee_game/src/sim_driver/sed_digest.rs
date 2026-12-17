@@ -161,8 +161,7 @@ pub fn sm_list(owner: &crate::sim_world::WorldCell, list: ScenarioElementKind) -
 
 /// `gWorld.mGameOptions`.
 pub fn with_game_options<R>(f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R) -> R {
-    // SAFETY: the world's options under the world's write lock (a step)
-    f(gc::records::world_options_mut(gc::records::g_world()))
+    gc::records::edit_world_options(gc::records::g_world(), f)
 }
 
 fn effect_objects(owner: &crate::sim_world::WorldCell, e: usize) -> Vec<u32> {

@@ -130,7 +130,7 @@ fn open(l: &mut Writer<'_>) {
 
 fn write_header(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer<'_>, world: &WorldView) {
     let lobby = crate::gamecpp::records::lobby_options_ptr();
-    let o = *crate::gamecpp::records::lobby_options();
+    let o = crate::gamecpp::records::lobby_options();
     l.write(&format!(
         "EE-GAME 0 p0 start map={} size={} difficulty={} players={}\n",
         narrow(&wide_text(lobby + gobj::OPT_MAP_TYPE)),

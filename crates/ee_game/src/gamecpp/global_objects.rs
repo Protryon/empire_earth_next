@@ -212,14 +212,11 @@ impl GameOptionsM {
 /// Access one options record while its owner is live. The callback must
 /// finish the local edit before calling back into the world.
 pub(crate) fn with_world_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {
-    // SAFETY: gWorld's member, initialized as a `GameOptionsM` by init_globals; only this member is borrowed (not
-    // the whole `WorldM`), for the closure's local edit.
-    apply(unsafe { &mut *world_member(offset_of!(WorldM, mGameOptions)) })
+    edit_options_record(world_member::<u8>(offset_of!(WorldM, mGameOptions)) as usize, 0, apply)
 }
 
 pub(crate) fn with_lobby_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {
-    // SAFETY: as in with_world_options, for the lobby's options.
-    apply(unsafe { &mut *world_member(offset_of!(WorldM, mLobbyOptions)) })
+    edit_options_record(world_member::<u8>(offset_of!(WorldM, mLobbyOptions)) as usize, 0, apply)
 }
 
 /// `EEGameSettings` (ee/EEGamePreferences.h): the plain members' base, the options, the strings.
@@ -423,6 +420,7 @@ thread_local! {
     static SETTINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static WORLD_RTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static WORLD_FIELDS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static OPTIONS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
 }
 
 /// gGamePreferences.mSettings' plain members.
@@ -431,6 +429,9 @@ static SETTINGS: RecordLock = RecordLock::new("the settings", &SETTINGS_HELD);
 static WORLD_RTS: RecordLock = RecordLock::new("gWorld's RTSWorld record", &WORLD_RTS_HELD);
 /// gWorld's `EEWorld` record.
 static WORLD_FIELDS: RecordLock = RecordLock::new("gWorld's EEWorld record", &WORLD_FIELDS_HELD);
+/// Every `EEGameOptions` record: gWorld's game and lobby options, each game state's, the settings' last options and
+/// the screens' copies (one lock: an edit of one inside an access to another panics as well).
+static OPTIONS: RecordLock = RecordLock::new("the game options records", &OPTIONS_HELD);
 
 /// The plain members' place in gGamePreferences' storage (the storage's own provenance; offset 0 of the
 /// object at PREFS_SETTINGS, so as aligned as the storage).
@@ -528,7 +529,64 @@ pub fn world_fields() -> ee_sim::records::EeWorldFields {
 /// The settings allocation is fixed at startup. Limit this access to the
 /// options' scalar base, leaving strings and player slots untouched.
 fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    f(super::records::at_head_mut(settings_addr(), SET_OPTIONS))
+    edit_options(settings_addr() + SET_OPTIONS, f)
+}
+
+// ---- the `EEGameOptions` records (the plain members at an options record's address, a slot's at a slot's). Their
+// owners are gWorld (game and lobby options), the game states, the settings and the screens' copies, each live
+// while its address is handed out; the OPTIONS lock separates the accesses. Later: gWorld's two are sim state
+// (ee_sim reads them through its WorldView), a candidate for World.
+
+/// A part of the options record (or slot) at `o`: `offset` into it.
+fn options_place<T>(o: usize, offset: usize) -> *mut T {
+    assert!(o != 0, "no game options record");
+    (o + offset) as *mut T
+}
+
+/// Read a part of the options record at `o` under the OPTIONS lock.
+fn read_options_record<T, R>(o: usize, offset: usize, f: impl FnOnce(&T) -> R) -> R {
+    let _access = OPTIONS.shared();
+    // SAFETY: validity: `o` is a live `EEGameOptions` (or slot) handed out by its owner: gWorld's members (static),
+    // a game state's member, the settings' member or a screen's copy, each initialized when made, and `offset`/`T`
+    // name one of its parts (the callers below pair them), so aligned. Exclusivity: in ee_game only
+    // read_options_record and edit_options_record make references to these parts, each under the OPTIONS lock, and
+    // a writer holds the write lock and marks its thread, so no `&mut` is live while this `&` is. The closure keeps
+    // the reference inside the access. Outside the lock: ee_sim's WorldView reads gWorld's two by address, and the
+    // options copy and default calls (app::game_options) take the records by address; neither runs inside a writer.
+    f(unsafe { &*options_place(o, offset) })
+}
+
+/// Change a part of the options record at `o` under the OPTIONS lock (no options access inside `f`).
+fn edit_options_record<T, R>(o: usize, offset: usize, f: impl FnOnce(&mut T) -> R) -> R {
+    let _access = OPTIONS.exclusive();
+    // SAFETY: as in read_options_record; the write lock excludes every other thread's access, and the thread's
+    // mark (-1) panics any nested one on this thread, so this is the only reference while it lives.
+    f(unsafe { &mut *options_place(o, offset) })
+}
+
+/// Read the plain members of the options record at `o`.
+pub fn with_options<R>(o: usize, f: impl FnOnce(&EeAppOptionsFields) -> R) -> R {
+    read_options_record(o, offset_of!(ee_sim::world::heads::GameOptionsHead, fields), f)
+}
+
+/// Change the plain members of the options record at `o`.
+pub fn edit_options<R>(o: usize, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    edit_options_record(o, offset_of!(ee_sim::world::heads::GameOptionsHead, fields), f)
+}
+
+/// A copy of the plain members of the options record at `o`.
+pub fn options(o: usize) -> EeAppOptionsFields {
+    with_options(o, |r| *r)
+}
+
+/// Change the plain members of the options slot at `slot`.
+pub fn edit_options_player<R>(slot: usize, f: impl FnOnce(&mut EeAppOptionsPlayerFields) -> R) -> R {
+    edit_options_record(slot, offset_of!(ee_sim::world::heads::GameOptionsPlayerHead, fields), f)
+}
+
+/// A copy of the plain members of the options slot at `slot`.
+pub fn options_player(slot: usize) -> EeAppOptionsPlayerFields {
+    read_options_record(slot, offset_of!(ee_sim::world::heads::GameOptionsPlayerHead, fields), |r| *r)
 }
 
 /// Snapshot the scalar parts before config or string callbacks. The last
@@ -884,6 +942,24 @@ mod tests {
         assert_eq!(world_fields().mCurrentPlayer, current);
         WORLD_RTS_HELD.with(|held| assert_eq!(held.get(), 0));
         WORLD_FIELDS_HELD.with(|held| assert_eq!(held.get(), 0));
+    }
+
+    #[test]
+    fn options_records_are_borrowed_one_writer_at_a_time() {
+        let record = Box::new(GameOptionsM::default());
+        let o = &*record as *const GameOptionsM as usize;
+        let slot = opt_slot(o, 3);
+        edit_options(o, |r| r.mUnitLimit = 75);
+        edit_options_player(slot, |r| r.mTeam = 2);
+        assert_eq!(options(o).mUnitLimit, 75);
+        assert_eq!(options_player(slot).mTeam, 2);
+        assert!(with_options(o, |a| with_options(o, |b| a.mUnitLimit == b.mUnitLimit)));
+        // one lock for every options record: any access nested in a writer panics, a writer inside a reader too
+        assert!(std::panic::catch_unwind(|| edit_options(o, |_| options_player(slot))).is_err());
+        assert!(std::panic::catch_unwind(|| with_options(o, |_| edit_options_player(slot, |_| ()))).is_err());
+        assert!(std::panic::catch_unwind(|| options(0)).is_err());
+        OPTIONS_HELD.with(|held| assert_eq!(held.get(), 0));
+        assert_eq!(record.mPlayers[3].base.mTeam, 2);
     }
 
     #[test]

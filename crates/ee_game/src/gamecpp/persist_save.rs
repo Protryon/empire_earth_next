@@ -619,7 +619,7 @@ pub fn ee_gamecpp_ps_check_saved_options(
     let n_computers = computers.len() as u32;
     let n_lobby = lobby.len() as u32;
     // SAFETY: the current options' plain members
-    let load_type = crate::gamecpp::records::opt_mut(current).mLoadType;
+    let load_type = crate::gamecpp::records::options(current).mLoadType;
     if load_type == 1 {
         if n_humans != 1 || open != 15 {
             out.push(string(PS_IDS_NOT_VALID_MULTIPLAYER_SCENARIO));
@@ -649,9 +649,8 @@ pub fn ee_gamecpp_ps_check_saved_options(
     none
 }
 
-fn slot<'a>(options: P, i: i64) -> &'a EeAppOptionsPlayerFields {
-    // SAFETY: an options' player slot's plain members
-    &*crate::gamecpp::records::opt_player_mut(super::global_objects::opt_slot(options, i as u32))
+fn slot(options: P, i: i64) -> EeAppOptionsPlayerFields {
+    crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, i as u32))
 }
 
 /// `EEValidateSaveGameFile`: whether a file holds a save this build can load; on failure the error message set (the
@@ -966,8 +965,10 @@ fn restore_players(owner: &crate::sim_world::WorldCell, st: P, helper: P) -> i64
                         ee_sim::units::player_rest::remove_ally(world, &retained, pl as u64);
                     });
                     let options = crate::gamecpp::records::state_options_ptr(st);
-                    crate::gamecpp::records::opt_player_mut(super::global_objects::opt_slot(options, i as u32 - 1))
-                        .mType = 4;
+                    crate::gamecpp::records::edit_options_player(
+                        super::global_objects::opt_slot(options, i as u32 - 1),
+                        |r| r.mType = 4,
+                    );
                 } else {
                     super::state::player_set(owner, i, pl);
                 }

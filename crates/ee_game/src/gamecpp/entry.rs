@@ -381,18 +381,18 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
             owner,
             super::records::lobby_options_ptr() as *mut std::ffi::c_void,
         );
-        super::records::lobby_options().mLoadType = 2;
+        crate::gamecpp::records::edit_lobby_options(|r| r.mLoadType = 2);
         let map_type =
             super::records::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
         super::entry_options_write_lock(false);
-        super::records::g_state_options().mIsMultiplayer = false;
+        crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
         super::entry_new_server();
         if let Some(s) = super::net::global().server {
             s.start_threads().ok();
         }
         super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mNumLoadResponses = 0);
-        super::records::g_state_options().mLoadType = 2;
+        crate::gamecpp::records::edit_g_state_options(|r| r.mLoadType = 2);
         super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
         super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mLoadState = 1);
         if let Some(manager) = crate::screens::ui_objects::manager() {

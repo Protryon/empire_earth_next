@@ -165,7 +165,7 @@ impl MsgHost for Network<'_> {
             let map_type = super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE;
             super::wstr::assign(map_type, &super::mrecord::string(message as P));
         } else {
-            option(super::records::lobby_options(), key, value);
+            super::records::edit_lobby_options(|o| option(o, key, value));
         }
     }
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool {

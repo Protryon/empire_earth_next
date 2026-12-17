@@ -397,11 +397,6 @@ impl<'t> PhysicsFrame<'t> {
     }
 }
 
-/// `gWorld.mGameOptions`' plain members (the world's options record).
-fn options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
-    crate::gamecpp::records::world_options_mut(world())
-}
-
 /// The client's `mHasLeftGame` (gCommunications an `EEClient`).
 fn client_has_left() -> bool {
     gc::session_objs::with_client_tail(gc::globals::get!(gCommunications) as P, |t| t.mHasLeftGame)
@@ -522,7 +517,7 @@ fn campaign_name_length() -> i64 {
 /// EndGame's won campaign scenario: the user's progress loaded, the scenario saved as completed.
 fn campaign_win() {
     let (user, campaign, scenario) = (campaign_text(0), campaign_text(1), campaign_text(2));
-    let checksum = options().mCampaignChecksum;
+    let checksum = crate::gamecpp::records::world_options(world()).mCampaignChecksum;
     let mut progress = crate::campaign::EeCampaignProgress::default();
     if progress.load(&user, &campaign, checksum, true) == 0 {
         progress.save_completed_scenario(&user, &campaign, &scenario, checksum);
@@ -718,7 +713,10 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck) {
 }
 
 fn show_local_result(frame: PhysicsFrame<'_>) {
-    if campaign_name_length() > 0 && options().mCampaignChecksum > 0 && frame.current_result() == 1 {
+    if campaign_name_length() > 0
+        && crate::gamecpp::records::world_options(world()).mCampaignChecksum > 0
+        && frame.current_result() == 1
+    {
         campaign_win();
     }
     if frame.current_result() != 0 {
@@ -1041,7 +1039,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
         CivilizationInputs {
             server: gc::net::present() && gc::net::global().is_server(),
             scenario_editor: crate::screens::ui_objects::in_scenario_editor(),
-            scenario_game: options().mIsScenarioGame,
+            scenario_game: crate::gamecpp::records::world_options(world()).mIsScenarioGame,
             local: view.current_player().map(|p| p.player()),
         }
     } else {
@@ -1051,7 +1049,10 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     deliver_civ_timer(timer);
     let weather = resources.after_civilization();
     if weather.resources_due
-        && weather.manufacturing_notice(options().mResources, view.current_player().map(|p| p.player()))
+        && weather.manufacturing_notice(
+            crate::gamecpp::records::world_options(world()).mResources,
+            view.current_player().map(|p| p.player()),
+        )
     {
         chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
@@ -1127,7 +1128,9 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     completion.finish(end_ms);
     if get!(r, mGameStarted) {
         set!(r, mGameStarted, false);
-        if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
+        if (campaign_name_length() > 0 && crate::gamecpp::records::world_options(world()).mCampaignChecksum > 0)
+            || crate::gamecpp::records::world_options(world()).mIsScenarioGame
+        {
             if view.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0) {
                 sys::ee_screens_cb_set_blinking(true);
             }

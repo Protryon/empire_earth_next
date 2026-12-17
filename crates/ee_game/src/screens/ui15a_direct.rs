@@ -487,7 +487,7 @@ pub(crate) fn lobby_copy_from_options() {
 }
 
 pub(crate) fn lobby_copy_clear_load_type() {
-    r::opt_mut(es_direct::lobby_copy()).mLoadType = 0;
+    crate::gamecpp::records::edit_options(es_direct::lobby_copy(), |r| r.mLoadType = 0);
 }
 
 pub(crate) fn options_from_lobby_copy() {
@@ -546,7 +546,7 @@ pub(crate) fn ll_current_from_game() {
 }
 
 pub(crate) fn ll_current_load_type(load_type: u32) {
-    r::opt_mut(options_slot(&CURRENT_OPTIONS) as usize).mLoadType = load_type;
+    crate::gamecpp::records::edit_options(options_slot(&CURRENT_OPTIONS) as usize, |r| r.mLoadType = load_type);
 }
 
 pub(crate) fn ll_check_load(header: usize) -> bool {
@@ -1667,7 +1667,7 @@ pub(crate) fn um_player_name(id: u32, out: EeScreensShimOut) {
 /// `gWorld.GetLobbyOptions().mPlayers[slot] = EEGameOptionsPlayer()`.
 pub(crate) fn lobby_player_reset(slot: u32) {
     let player = crate::gamecpp::global_objects::opt_slot(r::lobby_options_ptr(), slot);
-    *r::opt_player_mut(player) = crate::app::game_options::player_default();
+    crate::gamecpp::records::edit_options_player(player, |r| *r = crate::app::game_options::player_default());
     es_direct::lp_set_name(player, EeScreensShimText::of(&[]));
 }
 

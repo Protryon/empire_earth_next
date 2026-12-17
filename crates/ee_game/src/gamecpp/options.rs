@@ -103,13 +103,18 @@ fn limits(epochs: i32, load: bool) -> EeAppOptionsLimits {
 
 /// `o->mPlayers[i] = EEGameOptionsPlayer()`: an empty, closed slot with no name.
 fn slot_empty(o: P, i: u32) {
-    *super::records::opt_player_mut(gobj::opt_slot(o, i)) = crate::app::game_options::player_default();
+    crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, i), |r| {
+        *r = crate::app::game_options::player_default()
+    });
     wstr::assign(gobj::opt_slot_name(o, i), b"");
 }
 
 /// `o->mPlayers[i] = src->mPlayers[i]` (every member).
 fn slot_copy(o: P, src: P, i: u32) {
-    *super::records::opt_player_mut(gobj::opt_slot(o, i)) = *super::records::opt_player_mut(gobj::opt_slot(src, i));
+    {
+        let value = crate::gamecpp::records::options_player(gobj::opt_slot(src, i));
+        crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, i), |r| *r = value);
+    }
     wstr::assign_from(gobj::opt_slot_name(o, i), gobj::opt_slot_name(src, i));
 }
 
@@ -329,7 +334,7 @@ impl SaveHost for OptionsFile {
     }
 }
 fn slots_in(o: P) -> Vec<EeAppOptionsPlayerFields> {
-    (0..EE_APP_OPTIONS_SLOTS).map(|i| *super::records::opt_player_mut(gobj::opt_slot(o, i))).collect()
+    (0..EE_APP_OPTIONS_SLOTS).map(|i| crate::gamecpp::records::options_player(gobj::opt_slot(o, i))).collect()
 }
 
 /// `Load`: the options and the sixteen slots from a saved game (game_options.rs load) -> the first read error.
@@ -347,7 +352,7 @@ pub fn ee_gamecpp_options_load(
     let r = game_options::load(&mut OptionsFile { o, file }, &mut f, &mut p, major as u32, minor as u32, &l);
     *fields(o) = f;
     for (i, v) in p.iter().enumerate() {
-        *super::records::opt_player_mut(gobj::opt_slot(o, i as u32)) = *v;
+        crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, i as u32), |r| *r = *v);
     }
     r as i32
 }

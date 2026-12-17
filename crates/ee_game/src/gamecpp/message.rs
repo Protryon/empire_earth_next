@@ -798,9 +798,7 @@ pub fn msg_world_act(
             let value = raw as u32;
             super::entry_options_write_lock(true);
             super::opt_player_assign(slot.0, md::lobby_slot(slot_index));
-            // SAFETY: the slot's plain members
-            let s = crate::gamecpp::records::opt_player_mut(slot.0);
-            match field {
+            crate::gamecpp::records::edit_options_player(slot.0, |s| match field {
                 6 => {
                     s.mEngine = if (value as i64) < crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64 {
                         value as u32
@@ -815,7 +813,7 @@ pub fn msg_world_act(
                 1 => s.mPing = ping,
                 0 => s.mType = value as u32,
                 _ => {}
-            }
+            });
             super::opt_player_assign(md::lobby_slot(slot_index), slot.0);
             super::entry_options_write_lock(false);
             md::ui_lobby_update_player(slot_index, field);
