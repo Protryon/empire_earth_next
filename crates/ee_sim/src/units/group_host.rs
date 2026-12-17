@@ -657,8 +657,12 @@ mod tests {
         owner.inspect(|w| assert_eq!(w.groups().len(), 1));
         let attack = Formation::Attack { slot: 1, queued: true };
         assert_eq!(group_obj::form_group(&mut host, player, selection, attack), None);
+        let accesses = || cell.1.load(std::sync::atomic::Ordering::Relaxed);
+        let start = accesses();
         let (detached, _) = group_obj::form_group(&mut host, player, selection, Formation::Whole).unwrap();
+        assert_eq!(accesses() - start, 1);
         let (pending, _) = group_obj::form_group(&mut host, player, selection, Formation::Pending).unwrap();
+        assert_eq!(accesses() - start, 2, "membership and publication share the allocation borrow");
         owner.inspect(|w| {
             let lists = w.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
             assert_eq!(lists.pending, [pending as u64]);
