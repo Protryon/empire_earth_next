@@ -513,26 +513,3 @@ impl<D: DxObjects> EeDx7Surface<D> {
         }
     }
 }
-
-#[cfg(not(test))]
-pub use ffi::*;
-
-#[cfg(not(test))]
-mod ffi {
-    use super::*;
-    use crate::dx7::gx::RawGx;
-
-    /// The game's `DX7Surface` of `GESurface` `owner`.
-    pub fn ee_dx7sf_new(
-        owner: SurfaceShell,
-        gx: Option<GxSurface>,
-        description: &SurfaceDescription,
-        parent: ScreenShell,
-    ) -> *mut EeDx7Surface {
-        Box::into_raw(Box::new(EeDx7Surface::create(&GameObjects, owner, surface_h(gx), *description, parent)))
-    }
-
-    pub unsafe fn ee_dx7sf_destroy(p: *mut EeDx7Surface) {
-        (*Box::from_raw(p)).delete(&mut RawGx)
-    }
-}

@@ -49,7 +49,7 @@ pub fn create_game_window(
     out_window: &mut *mut c_void,
 ) -> i32 {
     let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
-    crate::dx7::scrobj::ee_dx7sc_create_window(
+    crate::dx7::scrobj::create_platform_window(
         sim,
         x,
         y,

@@ -63,7 +63,8 @@ impl Drop for CppCounted {
                 CountedKind::Borrowed => {}
                 CountedKind::Texture => Box::from_raw(rust.cast::<crate::ge::texobj_tex::EeGeTexture>()).destroy(),
                 #[cfg(not(test))]
-                CountedKind::Surface => crate::dx7::surfobj::ee_dx7sf_destroy(rust.cast()),
+                CountedKind::Surface => (*Box::from_raw(rust.cast::<crate::dx7::surfobj::EeDx7Surface>()))
+                    .delete(&mut crate::dx7::gx::RawGx),
                 #[cfg(test)]
                 CountedKind::Surface => {}
             }
@@ -393,7 +394,10 @@ pub mod made {
     ) -> SurfaceShell {
         let surface = CppCounted::make(CountedKind::Surface, |owner| {
             let owner = NonNull::new(std::ptr::with_exposed_provenance_mut(owner)).expect("an Arc");
-            crate::dx7::surfobj::ee_dx7sf_new(SurfaceShell(Shared(owner)), gx_surface, desc, parent).cast()
+            use crate::dx7::surfobj::{EeDx7Surface, GameObjects};
+            let gx = crate::dx7::api::surface_h(gx_surface);
+            let surface = EeDx7Surface::create(&GameObjects, SurfaceShell(Shared(owner)), gx, *desc, parent);
+            Box::into_raw(Box::new(surface)).cast()
         });
         SurfaceShell(surface)
     }
