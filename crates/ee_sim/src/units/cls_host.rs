@@ -415,61 +415,25 @@ use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, Me
 use crate::units::uai_cond;
 
 impl CondHost for ClsGame<'_> {
-    type Threats<'w> = &'w crate::World;
-    fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::Threats<'_>) -> R) -> R {
+    type TriggerRecords<'w> = &'w crate::World;
+    fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R) -> R {
         super::uu_cases::read_records_in(self.owner, |view| decision(&mut view.0))
     }
 
-    fn unit_snap(&mut self, obj: u64) -> cond::CondUnit {
-        rec::with_unit_and_class_in(self.owner, obj, |_, u, c| {
-            cond::CondUnit::read(&u.complex, &u.unit, c.map(|c| &c.fields))
-        })
-        .unwrap_or_else(|| cond::CondUnit::read(&Default::default(), &Default::default(), None))
-    }
-    fn goal_info(&mut self, unit: u64, state: bool) -> Option<cond::Goal> {
-        let focus = if state { cond::Focus::CurrentGoal } else { cond::Focus::ActiveGoal };
-        self.trigger_state(unit, focus).goal
-    }
-    fn evaluate_active(&mut self, unit: u64, event: u32, flags: bool) -> cond::GoalAnswer {
-        let snapshot = self.trigger_state(unit, cond::Focus::Evaluate);
-        // Dispatch only after releasing the world. A callback can replace the
-        // current goal or attacker, but the fallback flags belong to this goal.
-        if let (Some(info), Some(call)) = (snapshot.goal, snapshot.evaluation) {
-            if call.invoke_in(self.owner, (unit, u64::from(event))) != 0 {
-                return cond::GoalAnswer::Matched(info.obj);
-            }
-            return cond::GoalAnswer::Fallback(flags.then_some(info));
-        }
-        cond::GoalAnswer::Inactive { last_attacker: snapshot.last_attacker, cargo: snapshot.cargo }
+    fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::TriggerState) -> bool {
+        active.evaluation.expect("prepared active goal").invoke_in(self.owner, (unit, u64::from(event))) != 0
     }
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
         UnitQueries { unit: 0, class }.inspect_target_for(self.owner, |t| {
             crate::units::host_fwd::class_fields_in(t.world, class).unwrap_or_default()
         })
     }
-    fn location(&mut self, unit: u64) -> [f32; 3] {
-        let m = self.queries.location(unit);
-        [m.m[0][3], m.m[1][3], m.m[2][3]]
-    }
-    fn trigger_state(&mut self, unit: u64, focus: cond::Focus) -> cond::TriggerState {
-        UnitQueries { unit, class: 0 }
-            .inspect_link_for(self.owner, |world, source| cond::TriggerState::read(world, source, focus))
-    }
-    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
-        self.trigger_state(unit, cond::Focus::GoalClock(goal)).elapsed >= ms
-    }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
-        self.trigger_state(unit, cond::Focus::AutoWaypoint).auto_waypoint_queued
+        self.assess(|r| cond::TriggerRecords::state(r, unit, cond::Focus::AutoWaypoint).auto_waypoint_queued)
             && crate::units::waypoints::can_advance_auto_path(self.owner, unit)
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         crate::units::waypoints::waypoint_step(self.owner, unit, check)
-    }
-    fn path_ready(&mut self, unit: u64, require_done: bool) -> bool {
-        rec::with_unit_in(self.owner, unit, |u| {
-            (!require_done || u.complex.mIsPathDone) && u.waypoints.as_ref().is_some_and(|p| !p.is_empty())
-        })
-        .unwrap_or(false)
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::units::u12a_small::is_in_reach(
