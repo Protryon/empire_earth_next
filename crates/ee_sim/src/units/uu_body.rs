@@ -287,6 +287,24 @@ impl TargetProfile {
             anti_air: class.is_some_and(|c| i64::from(c.fields.mAmmoType) == AMMO_ANTI_AIR),
         }
     }
+    /// Only regional searches demand an influence table. As in the game,
+    /// any other player's influence warrants a walk. Candidate checks below
+    /// decide which of those units are enemies.
+    fn search_in(self, world: &mut crate::World, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
+        self.search(tile, scale, |player, area| {
+            let table = if world.standalone_match() {
+                crate::cp::influence::EeCpInfluence::ensure_installed(world)
+                    .and_then(|()| world.map()?.standalone_influence.as_deref())
+                    .map(|table| (table, table.region_size()))
+            } else {
+                crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
+            };
+            table.is_some_and(|(table, size)| {
+                influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
+            })
+        })
+    }
+
     fn search(
         self,
         tile: Option<[i32; 2]>,
@@ -2014,30 +2032,30 @@ pub mod game {
         Explore,
     }
 
-    impl crate::units::cu_records::RecordQuery for Search {
-        type Value = Option<crate::units::uu_search::game::PreparedSearch>;
-        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    impl Search {
+        pub(in crate::units) fn prepare(
+            self,
+            step: crate::units::step::UnitStep<'_>,
+        ) -> Option<crate::units::uu_search::game::PreparedSearch> {
+            let world = step.world;
             let (tile, scale) = match self {
                 Self::Explore if world.units().len() <= 1 => return None,
                 Self::Explore | Self::Nearby => (None, 1.),
                 Self::Near(tile, scale) => (Some(tile), scale),
             };
-            let (u, class) = crate::units::rec::unit_and_class_in(world, unit)?;
-            let plan = TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
-                let Some((table, size)) = crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
-                else {
-                    return false;
-                };
-                influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
-            })?;
+            let key = step.key?;
+            let u = world.units().get(key)?;
+            let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+            let profile = TargetProfile::read(world, u, class);
+            let plan = profile.search_in(world, tile, scale)?;
+            let u = world.units().get(key)?;
+            let class = u.unit.mUnitClass.and_then(|id| world.class(id));
             Some(crate::units::uu_search::game::PreparedSearch::read(world, u, class, plan))
         }
-    }
 
-    impl Search {
         pub(in crate::units) fn run(self, owner: &dyn GameWorld, unit: u64) -> u64 {
-            use crate::units::cu_records::RecordQuery;
-            self.live_in(owner, unit).map_or(0, |search| search.run(owner, unit))
+            crate::units::step::UnitStep::for_owner(owner, unit, |step| self.prepare(step))
+                .map_or(0, |search| search.run(owner, unit))
         }
     }
 
