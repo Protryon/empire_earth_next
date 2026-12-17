@@ -567,7 +567,7 @@ pub(crate) mod test_recorder {
         }
         /// A colour fill of `rect` (None: the whole surface).
         fn fill_surface(&mut self, s: GxSurface, rect: Option<IRect>, color: u32) -> Result<(), GxError> {
-            GxError::check(self.surface_blt(s.get(), rect, 0, None, GXBLT_COLORFILL, Some(color)))
+            GxError::check(self.surface_blt(s, rect, None, None, GXBLT_COLORFILL, Some(color)))
         }
         /// A copy of `source`'s `source_rect` onto `destination` of `target` (`GXBLT_*` flags: keyed, no wait).
         fn copy_surface(
@@ -578,14 +578,7 @@ pub(crate) mod test_recorder {
             source_rect: IRect,
             flags: u32,
         ) -> Result<(), GxError> {
-            GxError::check(self.surface_blt(
-                target.get(),
-                Some(destination),
-                source.get(),
-                Some(source_rect),
-                flags,
-                None,
-            ))
+            GxError::check(self.surface_blt(target, Some(destination), Some(source), Some(source_rect), flags, None))
         }
         fn flip_surface(&mut self, s: GxSurface, flags: u32) -> Result<(), GxError> {
             GxError::check(self.surface_flip(s.get(), flags))
@@ -666,15 +659,21 @@ pub(crate) mod test_recorder {
         }
         fn surface_blt(
             &mut self,
-            s: usize,
+            s: GxSurface,
             d: Option<IRect>,
-            src: usize,
+            src: Option<GxSurface>,
             sr: Option<IRect>,
             flags: u32,
             fill: Option<u32>,
         ) -> i32 {
             let f = fill.map_or("-".to_string(), |f| format!("{f:x}"));
-            self.line(format!("surface_blt {} dst={} src={} srcr={} flags={flags:x} fill={f}", s, rc(d), src, rc(sr)));
+            self.line(format!(
+                "surface_blt {} dst={} src={} srcr={} flags={flags:x} fill={f}",
+                s.get(),
+                rc(d),
+                src.map_or(0, GxSurface::get),
+                rc(sr)
+            ));
             self.result("blt")
         }
         fn surface_flip(&mut self, s: usize, flags: u32) -> i32 {
