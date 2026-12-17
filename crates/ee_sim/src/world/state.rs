@@ -93,7 +93,10 @@ pub struct World {
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Immutable inputs for this session. Replace only through [`World::install_data`].
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
-    /// Match option used while no RTS options record is published.
+    /// Game options for an installed match without published records.
+    /// Lobby difficulty and per-seat population remain separate lobby inputs.
+    pub standalone_options: Option<crate::app::options_fields::EeAppOptionsFields>,
+    /// Variant-only installations may not know the rest of the match options.
     pub(super) standalone_variant: u32,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
@@ -133,6 +136,9 @@ pub struct World {
     pub(crate) update_order: crate::units::order::UpdateOrder,
     /// Pending edict proposal. The server tallies votes separately.
     pub voting: crate::app::voting::EeAppVoting,
+    /// Per-match inputs for sessions without published population and lobby records.
+    /// Set after loading the roster. Published records always take priority.
+    pub population_rules: Option<crate::units::player_econ::PopulationRules>,
     /// Debug collision commands affect only this simulation session.
     pub collision_settings: crate::units::tick::CollisionSettings,
     /// Collision interval sampled from the update order before players run.
@@ -214,6 +220,9 @@ impl World {
     /// this is a row index, resolved against the data installed at use time.
     /// Published options take precedence. Clearing the match resets it to zero.
     pub fn set_game_variant(&mut self, index: u32) {
+        if let Some(options) = &mut self.standalone_options {
+            options.mVariant = index;
+        }
         self.standalone_variant = index;
     }
 
@@ -246,6 +255,7 @@ impl World {
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
             data: shared.data(),
+            standalone_options: None,
             standalone_variant: 0,
             shared,
             published_rts: None,
@@ -267,6 +277,7 @@ impl World {
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
             voting: Default::default(),
+            population_rules: None,
             collision_settings: Default::default(),
             collision_period: 1,
             path_requests: Arena::new(),
@@ -325,6 +336,7 @@ impl World {
         self.cp_timers = crate::cp::timers::State::new();
         self.ai_inbox = Default::default();
         self.ai_game_seed = 0;
+        self.standalone_options = None;
         self.standalone_variant = 0;
         self.llm.clear();
         self.goals.clear();
@@ -345,6 +357,7 @@ impl World {
         self.shared.log.last_selection.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.tick_count = 0;
         self.voting = Default::default();
+        self.population_rules = None;
         self.collision_settings = Default::default();
         self.collision_period = 1;
     }

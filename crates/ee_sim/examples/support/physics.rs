@@ -58,6 +58,12 @@ fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, com
     if tick == 7 {
         messages.push(empty);
     }
+    // The server posts these to the next physics boundary. Tick eight
+    // saves while the snap is pending.
+    if tick == 8 || tick == 9 {
+        let kind = if tick == 8 { EEMessageID::kMessageSnapToDaylight } else { EEMessageID::kMessageToggleDayNight };
+        messages.push(Message { kind: kind as u8, ..empty });
+    }
     for command in commands {
         let mut msg = Message {
             kind: EEMessageID::kMessageToggleCollisionDetection as u8,
@@ -69,11 +75,10 @@ fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, com
         record.set_i32(2, command.mode);
         messages.push(msg);
     }
-    cursor.processed = processed as i32;
+    assert_eq!(cursor.processed as u32, processed);
     let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
     let header = TickHeader { inputs: messages.len() as u32, ticks: 1, speed_divisor: 1 };
-    cursor.play(store, rules, header, &messages).expect("accepted input batch");
-    assert!(cursor.pending_daylight.is_empty());
+    cursor.play(store, rules, header, &mut messages).expect("accepted input batch");
     cursor.processed as u32
 }
 
@@ -289,6 +294,11 @@ impl Driver {
         // Account for it in the same order as the game's server queue.
         let n = shared.clock.saved().mNumTicksDone + 1;
         if let Some((_, _, cursor)) = round.as_mut() {
+            for command in cursor.pending_daylight.drain(..) {
+                if let Some(hour) = command.apply(&shared.clock) {
+                    self.time_of_day = hour;
+                }
+            }
             self.processed = admit(&self.store, cursor, n, self.processed, commands);
         } else if !commands.is_empty() {
             self.store.update(|world| {
@@ -337,7 +347,10 @@ impl Driver {
         // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
         let manager = (n > 1).then_some(WeatherManager::ClockOnly { deadline: self.next_environment });
-        let round = round.map(|(inputs, climate, _)| (inputs, climate));
+        let round = round.map(|(inputs, climate, cursor)| {
+            cursor.processed = self.processed as i32;
+            (inputs, climate)
+        });
         let (civ, weather, time_of_day, resources_due, area_due, shift_due) = if let Some((mut inputs, climate)) = round
         {
             assert!(!connected);

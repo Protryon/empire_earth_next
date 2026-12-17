@@ -663,7 +663,8 @@ fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer
         Err(TriggerError::UnsupportedCondition { index: 0, kind: EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE })
     );
     assert_eq!(test(PopulationRules { player_limit: 99, ..rules }), Ok(false));
-    assert_eq!(test(rules), Ok(true));
+    session.update(|world| world.population_rules = Some(rules));
+    assert_eq!(input.evaluate(&session, 0), Ok(true));
     assert_eq!(cap(), 0);
     session.update(|w| {
         let store = w.scenario_mut();
@@ -767,7 +768,7 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
 #[test]
 fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     use ee_sim::scenario::{
-        effect::{apply_offline, EffectError},
+        effect::{apply_offline, apply_offline_with_inputs, EffectError},
         round::{OfflineInputs, OfflineRound},
     };
     use ee_sim::units::game_over::OfflineVictory;
@@ -849,9 +850,17 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
         mEpochEnd: 5,
         ..Default::default()
     };
-    let inputs = OfflineInputs { game_options: Some(&options), ..Default::default() };
+    owner.update(|world| world.standalone_options = Some(options));
+    // Explicit effect inputs still take precedence over the installed rules.
+    let invalid = EeAppOptionsFields { mEpochStart: 7, ..options };
+    let inputs = OfflineInputs { game_options: Some(&invalid), ..Default::default() };
+    assert_eq!(
+        apply_offline_with_inputs(owner.as_ref(), &mut victory, attack, false, &mut 0., inputs),
+        Err(EffectError::Unsupported { kind: 6, action: 5 })
+    );
+    assert_eq!(owner.shared().random.seed(), 17);
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
-    assert_eq!(round.run_with_inputs(owner.as_ref(), inputs), Ok(0));
+    assert_eq!(round.run(owner.as_ref()), Ok(0));
     owner.shared().random.set_trace(None);
     let mut expected = ee_base::random::URandom::new(17);
     owner.inspect(|w| {
@@ -870,4 +879,57 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
             queue.iter().map(|&id| store.element(id).unwrap().as_effect().unwrap().mFields.mPlayer).collect();
         assert_eq!(choices, [8, 11]);
     });
+}
+
+#[test]
+fn scenario_diplomacy_resolves_seats_and_reconciles_reciprocal_teams_without_a_header() {
+    use ee_sim::{
+        app::teams_ffi,
+        scenario::effect::{apply_offline, EffectError},
+        units::game_over::OfflineVictory,
+    };
+    let mut world = World::new();
+    for (slot, id, other) in [(7, 1, 2), (5, 2, 1)] {
+        let mut p = Box::new(Player::new());
+        p.rts.mPlayerID = id;
+        p.rts.mSlot = slot;
+        p.rts.mSaveVisMap = false;
+        p.saved.mEnemies[other] = 1;
+        world.set_player(PlayerId::from_index(id as usize).unwrap(), p);
+        teams_ffi::set_team_in(&mut world, id as usize - 1, &[id]);
+    }
+    let manager = world.scenario_mut().new_manager();
+    let id = world.scenario_mut().new_element(Effects);
+    world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Effects).push(id);
+    let mut victory = OfflineVictory {
+        manager,
+        enabled: false,
+        cinematic: false,
+        scenario: true,
+        local: PlayerId::new(1),
+        wonders: 0,
+    };
+    let owner = WorldStore::new(world);
+    let issue = |v: &mut OfflineVictory, source, target, stance| {
+        owner.update(|w| {
+            let e = &mut w.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields;
+            e.mType = 2;
+            e.mPlayerAction = 3;
+            e.mPlayer = source;
+            e.mDiplomacyPlayer = target;
+            e.mDiplomacy = stance;
+        });
+        apply_offline(&owner, v, id, false, &mut 0.)
+    };
+    let seed = owner.shared().random.seed();
+    assert_eq!(issue(&mut victory, 6, 6, 3), Err(EffectError::Unsupported { kind: 2, action: 3 }));
+    assert_eq!(owner.shared().random.seed(), seed);
+    for (source, target, stance, teams) in [(7, 8, 0, 2), (8, 7, 0, 1), (7, 8, 2, 2)] {
+        issue(&mut victory, source, target, stance).unwrap();
+        owner.inspect(|w| {
+            let p = w.player(PlayerId::new((source - 6) as u8).unwrap()).unwrap();
+            assert_eq!(p.saved.mEnemies[(target - 6) as usize], stance);
+            assert_eq!(teams_ffi::count_in(w), teams);
+        });
+    }
 }

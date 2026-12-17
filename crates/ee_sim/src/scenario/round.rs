@@ -142,7 +142,7 @@ impl OfflineRound {
     pub fn run_with_inputs(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        inputs: OfflineInputs<'_>,
+        mut inputs: OfflineInputs<'_>,
     ) -> Result<i64, RoundError> {
         use super::trigger_members::{OfflineCheck, OfflineTrigger, TriggerCall};
         use std::ops::ControlFlow::{Break, Continue};
@@ -158,6 +158,7 @@ impl OfflineRound {
             // Conditions, random draws and effects can reenter. Keep the
             // cursor, never a reference to a manager, across those calls.
             let work = owner.update(|world| {
+                inputs.population = inputs.population.or(world.population_rules);
                 if check.is_none() {
                     world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
                 }

@@ -53,8 +53,8 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> 
     }
     let mut cursor = Cursor::default();
     let saved = if let Some(bytes) = saved {
-        let (ids, rest) = bytes.split_first_chunk::<16>().ok_or(io::ErrorKind::InvalidData)?;
-        cursor.selection = *ids;
+        let (input, rest) = section(bytes)?;
+        cursor = Cursor::restore(input).map_err(|_| io::ErrorKind::InvalidData)?;
         Some(rest)
     } else {
         None
@@ -144,7 +144,9 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
         bytes.extend(manager_save_bytes(world.scenario_mut(), round.victory.manager).unwrap());
         bytes
     });
-    let mut payload = state.cursor.selection.to_vec();
+    let input = state.cursor.checkpoint().map_err(io::Error::other)?;
+    let mut payload = (input.len() as u32).to_le_bytes().to_vec();
+    payload.extend(input);
     payload.extend((scenario.len() as u32).to_le_bytes());
     payload.extend(scenario);
     let ai = state.opponent.save()?;
@@ -157,6 +159,7 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
 pub(super) fn observe(driver: &Driver, state: &Match, mut emit: impl FnMut(u32)) {
     let round = &state.round;
     emit(state.cursor.selection[1].into());
+    emit(state.cursor.pending_daylight.len() as u32);
     state.opponent.observe(&mut emit);
     state.climate.observe(&driver.store, &mut emit);
     driver.store.inspect(|world| {
@@ -188,6 +191,11 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
     let clock = &driver.store.shared().clock;
     assert!(clock.snapshot().is_none());
     assert_eq!(clock.saved().mCurrentTick, tick);
+    assert_eq!(state.cursor.pending_daylight.len(), usize::from(matches!(tick, 8 | 9)));
+    assert_eq!(clock.saved().mTimeOfDayRuns, tick != 9);
+    if tick == 9 {
+        assert_eq!(state.round.time_of_day, 0.35);
+    }
     state.opponent.check_tick(tick);
     driver.store.inspect(|world| {
         let terminal = tick == END;

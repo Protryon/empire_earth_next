@@ -224,7 +224,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     /// Effects target the manager currently installed in the World. It can
     /// differ from the manager of the round that initiated this operation.
     pub(super) fn current(self) -> Option<(&'a mut super::store::ScenarioStore, crate::ids::ScenarioManagerId)> {
-        let id = super::entry::current_manager_in(self.world)?;
+        let id = self.offline.map(|input| input.manager).or_else(|| super::entry::current_manager_in(self.world))?;
         Some((self.world.scenario_mut(), id))
     }
 
@@ -718,6 +718,21 @@ impl<'a> ScenarioRecords<'a> {
     #[cfg(not(test))]
     pub(super) fn installed(world: &'a crate::World, trigger: super::trigger_members::OfflineTrigger) -> Self {
         Self { world, offline: Some(trigger), view: None }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn installed_stance(
+        &self,
+        ids: [u32; 2],
+        stance: u32,
+    ) -> Option<crate::units::player_diplomacy::WorldStance> {
+        let player = |id: u32| self.world.player(crate::ids::PlayerId::from_index(id as usize)?).map(|p| p.as_handle());
+        Some(crate::units::player_diplomacy::WorldStance {
+            ids,
+            players: [player(ids[0])?, player(ids[1])?],
+            stance,
+            map: self.world.map().is_some(),
+        })
     }
 
     pub(super) fn current_lists(&self) -> super::store::ScenarioLists<'a> {

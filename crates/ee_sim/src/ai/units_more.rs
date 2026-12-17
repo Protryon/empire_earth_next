@@ -588,17 +588,16 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let state = StateRef::charged(l, me_ptr, COST_CALL + 40 * COST_RECORD / 10);
-    let Some(g) = input.game() else { return 0 };
+    let Some(g) = input.command_seat(l) else { return 0 };
     let Some(cp) = g.me.player().computer().map(|c| &c.fields) else { return 0 };
     let mut tu = EeAiUnitsTuning::default();
-    state.read(|w, _| host_ops::tuning(w, g.world, g.me, &mut tu));
+    let Some(kind) = state.read(|w, _| host_ops::tuning(w, input.world, g.me, &mut tu)) else { return 0 };
     l.create_table(0, 16);
     set_int(l, c"difficulty", cp.mDifficulty as i32);
     set_bool(l, c"deathmatch", tu.deathmatch);
     set_bool(l, c"all_managers", tu.all_managers);
     set_int(l, c"epoch_start", tu.epoch_start);
     set_int(l, c"epoch_end", tu.epoch_end);
-    let kind: u32 = g.world.map().map_or(0, |m| m.as_map().fields.mMapCharacteristics);
     set_bool(l, c"island", (kind & 0x1) != 0);
     set_bool(l, c"planets", (kind & 0x4) != 0);
     set_bool(l, c"waterless", (kind & 0x2) != 0);
@@ -672,7 +671,7 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 /// The behaviour record's values (EEComputerPlayer::Init's copies, `EeCpFields`), in the C++'s order
-fn tuning_behavior(l: LuaCtx<'_>, g: &Game<'_>, cp: &crate::cp::fields::EeCpFields) {
+fn tuning_behavior(l: LuaCtx<'_>, g: &Seat<'_>, cp: &crate::cp::fields::EeCpFields) {
     set_int(l, c"assist_allies_delay_easy", cp.mAssistAlliesDelayEasy as i32);
     set_int(l, c"assist_allies_delay_medium", cp.mAssistAlliesDelayMedium as i32);
     set_int(l, c"assist_allies_delay_hard", cp.mAssistAlliesDelayHard as i32);
@@ -1187,14 +1186,16 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         view.map().is_some()
     } else {
         // A stance may change allied sight and the population bonus.
-        // The latter still requires the published population limit.
+        // A power 4 holder requires a configured per-player limit.
         let ready = s.read(|world, _| {
             let a = world.player_by_handle(me_ptr.0)?;
             let b = world.player_by_handle(target.handle())?;
             if a.rts.mSaveVisMap && b.rts.mSaveVisMap && (a.lists.is_none() || b.lists.is_none()) {
                 return None;
             }
-            if world.players().any(|(_, p)| p.fields.mWonderState.powers.contains(&4)) {
+            if world.population_rules.is_none()
+                && world.players().any(|(_, p)| p.fields.mWonderState.powers.contains(&4))
+            {
                 return None;
             }
             Some(world.map().is_some())
