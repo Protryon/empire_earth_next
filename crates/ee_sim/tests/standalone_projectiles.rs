@@ -473,4 +473,25 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     assert_ne!(expected.1, 0);
     assert_eq!(finish(&resumed, &mut restored), expected);
     assert_eq!(resumed.inspect(holds), [1, 1]);
+
+    // Recoil is simulation state. The next checkpoint must retain it
+    // after both projectiles and all their endpoint holds have retired.
+    let after = save(&live, &server, MatchUnits::All).unwrap();
+    assert_eq!(save(&resumed, &restored, MatchUnits::All).unwrap(), after);
+    let second = MatchArchive::decode(&after).unwrap();
+    let (mut rebuilt, stale) = content(false, &second.roster);
+    for (key, _) in stale {
+        let rebuilt_key = rebuilt.units().id_by_saved(ids[1]).unwrap();
+        rebuilt.units_mut().remove(key).unwrap();
+    }
+    second.units.unwrap().install(&mut rebuilt).unwrap();
+    assert_eq!(rebuilt.units().get_by_saved(ids[1]).unwrap().complex.mRoll.to_bits(), expected.1);
+    let mut damaged = UnitArchive::capture(&rebuilt).unwrap().encode().unwrap();
+    let tail = damaged.last_chunk_mut::<4>().unwrap();
+    assert_eq!(*tail, expected.1.to_le_bytes());
+    *tail = f32::INFINITY.to_le_bytes();
+    assert!(UnitArchive::decode(&damaged).is_err());
+    let rebuilt_key = rebuilt.units().id_by_saved(ids[1]).unwrap();
+    rebuilt.units_mut().get_mut(rebuilt_key).unwrap().complex.mRoll = f32::NAN;
+    assert!(UnitArchive::capture(&rebuilt).is_err());
 }
