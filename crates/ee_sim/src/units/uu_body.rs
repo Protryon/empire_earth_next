@@ -1716,13 +1716,15 @@ pub mod game {
         }
 
         fn begin_conversion(&mut self, unit: u64, player_index: i64, conversion: bool) -> Conversion {
-            let (plan, random) = self.read_site(|world| {
+            let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+            let (plan, pinned) = self.read_site(|world| {
                 let plan = ConversionPlan::read(world, unit, player_index);
-                let random = plan.needs_draw().then(|| world.shared.random.clone());
-                (plan, random)
+                let pinned = (plan.needs_draw() && installed.is_none()).then(|| world.shared.random.clone());
+                (plan, pinned)
             });
             plan.begin(player_index, conversion, |upgrades| {
-                if let Some(random) = random {
+                if upgrades.len() > 1 {
+                    let random = installed.or(pinned.as_deref()).expect("adaptation stream");
                     crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high));
                 }
             })

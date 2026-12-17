@@ -1365,13 +1365,16 @@ impl Product {
 
     #[cfg(not(test))]
     fn start(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> Option<(f32, bool)> {
-        let (scale, random) =
-            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |t| {
-                let world = t.world;
-                let item = Self::admit(t, node)?;
-                Some((item.scale, item.citizen.then(|| world.shared.random.clone())))
-            })?;
-        Some((scale, random.is_some_and(|rng| rng.generate() >= 0.5)))
+        let owner = h.world_owner();
+        let installed = owner.tick_session().map(|s| s.random.as_ref());
+        let (item, pinned) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |t| {
+            let world = t.world;
+            let item = Self::admit(t, node)?;
+            let pinned = (item.citizen && installed.is_none()).then(|| world.shared.random.clone());
+            Some((item, pinned))
+        })?;
+        let alternate = item.citizen && installed.or(pinned.as_deref()).expect("citizen stream").generate() >= 0.5;
+        Some((item.scale, alternate))
     }
 
     #[cfg(test)]

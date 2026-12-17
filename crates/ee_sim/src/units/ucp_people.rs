@@ -1010,6 +1010,7 @@ pub mod game {
             use std::ops::ControlFlow::{Break, Continue};
             let queries = crate::units::unit_queries::UnitQueries { unit, class };
             // The final warning callback may change the timer or the priest.
+            let installed = self.records.owner.tick_session().map(|s| s.random.as_ref());
             let mut events = None;
             loop {
                 let result = self.records.records(|world| {
@@ -1022,12 +1023,17 @@ pub mod game {
                     }
                     Break(
                         ConversionStep::prepare(queries.resolve(world), target)
-                            .map(|step| (step, world.shared.random.clone())),
+                            .map(|step| (step, installed.is_none().then(|| world.shared.random.clone()))),
                     )
                 });
                 match result {
                     Continue(boundary) => boundary.deliver(self.records.owner),
-                    Break(step) => return step.map(|(step, random)| step.resolve(|| random.generate())),
+                    Break(step) => {
+                        return step.map(|(step, pinned)| {
+                            let random = installed.or(pinned.as_deref()).expect("conversion stream");
+                            step.resolve(|| random.generate())
+                        })
+                    }
                 }
             }
         }
