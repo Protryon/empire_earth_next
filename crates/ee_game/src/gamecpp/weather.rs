@@ -306,16 +306,8 @@ pub(crate) fn delete_manager(m: P) {
 
 /// Consume visual changes only after the simulation has advanced the
 /// whole manager. Render calls hold no storm state or environment lock.
-pub fn ee_gamecpp_env_step(
-    world: &dyn ee_sim::world::game_hooks::GameWorld,
-    manager: *mut c_void,
-    time: u32,
-    recording: &Recording,
-) {
-    let m = manager as P;
-    let env = owner(m).expect("live weather manager");
-    let mut schedule = StormSchedule::from(&*ef(m));
-    let changes = env.advance_storms(world, m, time, recording, &mut schedule);
+pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate) {
+    let ee_sim::units::tick_driver::StormUpdate { manager: m, schedule, changes } = update;
     schedule.publish(ef(m));
     for change in changes {
         let output = change.output;

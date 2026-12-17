@@ -22,7 +22,7 @@ use std::sync::Mutex;
 
 use ee_sim::units::game_over::{BeforeScenario, VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
-use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherStep};
+use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherManager, WeatherStep};
 
 #[cfg(test)]
 use ee_base::math::transform::RotationOrder;
@@ -1055,7 +1055,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     {
         chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
-    let area = update_weather(p, weather).after_weather();
+    let area = update_weather(weather).after_weather();
     if area.area_due {
         sys::record_area_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }
@@ -1430,23 +1430,26 @@ fn check_shift_mode(p: P, view: WorldView<'_>) {
 }
 
 /// Publish the weather before the environment manager advances its storms.
-fn update_weather(p: P, step: WeatherStep<'_>) -> PathStep<'_> {
+fn update_weather(step: WeatherStep<'_>) -> PathStep<'_> {
     let manager = crate::gamecpp::records::g_fields().mEnvironmentManager as P;
-    let deadline = {
+    let input = if manager == 0 {
+        None
+    } else {
         let env = crate::gamecpp::records::env_mut(manager);
-        env.mIsEnabled.then_some(env.mNextStep)
+        env.mIsEnabled
+            .then(|| WeatherManager::Enabled { manager, schedule: ee_sim::app::storm::StormSchedule::from(&*env) })
     };
     let time_of_day = crate::gamecpp::records::g_fields().mTimeOfDay;
     let yaw = crate::gamecpp::records::world(world()).mWindYaw;
-    let (paths, weather) = step.weather(time_of_day, yaw, deadline);
+    let (storms, weather) = step.weather(time_of_day, yaw, input);
     if let Some(next) = weather.daylight {
         crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, next);
     }
     crate::gamecpp::records::world(world()).mWindYaw = weather.yaw;
     crate::gamecpp::records::g_fields().mWindDirection = weather.wind;
-    if let Some(time) = weather.environment_ms {
-        let recording = object(p).shared.recording.clone();
-        crate::gamecpp::weather::ee_gamecpp_env_step(object(p).owner, manager as *mut c_void, time, &recording);
+    let (paths, update) = storms.advance_storms();
+    if let Some(update) = update {
+        crate::gamecpp::weather::publish_storms(update);
     }
     paths
 }
