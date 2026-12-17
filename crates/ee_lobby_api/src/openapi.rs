@@ -29,7 +29,10 @@ Pushed changes arrive on the event stream (`GET /v1/events`, server-sent events)
 through the relay (`GET /v1/games/{gameId}/relay`, a WebSocket upgrade); its binary frames are
 `[u8 channel][u16 peer, big-endian][payload]`, channel 0 = game stream, 1 = transfer stream, 2 = control.
 
-Errors are RFC 9457 problem details with a stable `code` (see the Problem schema).";
+Errors are RFC 9457 problem details with a stable `code` (see the Problem schema). Besides the responses listed
+for each operation, any request may be refused 429 (`rate_limited`, with `Retry-After`: the per-address ceiling) and
+any request body over the server's limit 413 (`too_large`); an operation that needs the bearer token answers 401
+(`unauthorized`) without a valid one.";
 
 /// The OpenAPI document of the lobby service.
 pub fn document() -> utoipa::openapi::OpenApi {
@@ -210,7 +213,8 @@ mod operations {
             (status = 401, response = Problem),
             (status = 403, response = Problem),
             (status = 409, response = Problem),
-            (status = 422, response = Problem)))]
+            (status = 422, response = Problem),
+            (status = 429, response = Problem)))]
     fn update_me() {}
 
     #[utoipa::path(delete, path = "/v1/accounts/me", tag = "accounts", operation_id = "deleteMe",
@@ -219,7 +223,8 @@ mod operations {
         responses(
             (status = 204, description = "Deleted."),
             (status = 401, response = Problem),
-            (status = 403, response = Problem)))]
+            (status = 403, response = Problem),
+            (status = 422, response = Problem)))]
     fn delete_me() {}
 
     #[utoipa::path(post, path = "/v1/accounts/me/verification-mail", tag = "accounts",
@@ -237,6 +242,7 @@ mod operations {
         responses(
             (status = 204, description = "Verified."),
             (status = 422, response = Problem),
+            (status = 429, response = Problem),
             (status = 501, response = Problem)))]
     fn verify_email() {}
 
@@ -247,6 +253,7 @@ mod operations {
         responses(
             (status = 202, description = "Accepted."),
             (status = 422, response = Problem),
+            (status = 429, response = Problem),
             (status = 501, response = Problem)))]
     fn request_password_reset() {}
 
@@ -256,6 +263,7 @@ mod operations {
         responses(
             (status = 204, description = "Reset."),
             (status = 422, response = Problem),
+            (status = 429, response = Problem),
             (status = 501, response = Problem)))]
     fn reset_password() {}
 
@@ -265,6 +273,7 @@ mod operations {
         responses(
             (status = 200, description = "Signed in.", body = Session),
             (status = 401, response = Problem),
+            (status = 422, response = Problem),
             (status = 426, response = Problem),
             (status = 429, response = Problem)))]
     fn sign_in() {}
@@ -283,12 +292,15 @@ mod operations {
         responses(
             (status = 201, description = "Created and joined.", body = Room),
             (status = 409, response = Problem),
-            (status = 422, response = Problem)))]
+            (status = 422, response = Problem),
+            (status = 429, response = Problem)))]
     fn create_room() {}
 
     #[utoipa::path(get, path = "/v1/rooms/{roomId}/members", tag = "rooms", operation_id = "listRoomMembers",
         params(("roomId" = Id, Path)),
-        responses((status = 200, description = "The members.", body = Vec<UserSummary>)))]
+        responses(
+            (status = 200, description = "The members.", body = Vec<UserSummary>),
+            (status = 404, response = Problem)))]
     fn list_room_members() {}
 
     #[utoipa::path(post, path = "/v1/rooms/{roomId}/members", tag = "rooms", operation_id = "joinRoom",
@@ -298,7 +310,8 @@ mod operations {
         responses(
             (status = 204, description = "Joined."),
             (status = 403, response = Problem),
-            (status = 404, response = Problem)))]
+            (status = 404, response = Problem),
+            (status = 422, response = Problem)))]
     fn join_room() {}
 
     #[utoipa::path(delete, path = "/v1/rooms/{roomId}/members/me", tag = "rooms", operation_id = "leaveRoom",
@@ -312,6 +325,8 @@ mod operations {
         responses(
             (status = 202, description = "Sent; delivered as a chat event."),
             (status = 403, response = Problem),
+            (status = 404, response = Problem),
+            (status = 422, response = Problem),
             (status = 429, response = Problem)))]
     fn send_room_message() {}
 
@@ -322,12 +337,15 @@ mod operations {
             (status = 202, description = "Sent."),
             (status = 403, response = Problem),
             (status = 404, response = Problem),
+            (status = 422, response = Problem),
             (status = 429, response = Problem)))]
     fn whisper() {}
 
     #[utoipa::path(get, path = "/v1/users", tag = "users", operation_id = "findUsers",
         params(UserQuery),
-        responses((status = 200, description = "Matching users.", body = Vec<UserSummary>)))]
+        responses(
+            (status = 200, description = "Matching users.", body = Vec<UserSummary>),
+            (status = 422, response = Problem)))]
     fn find_users() {}
 
     #[utoipa::path(get, path = "/v1/friends", tag = "users", operation_id = "listFriends",
@@ -336,7 +354,7 @@ mod operations {
 
     #[utoipa::path(put, path = "/v1/friends/{userId}", tag = "users", operation_id = "addFriend",
         params(("userId" = Id, Path)),
-        responses((status = 204, description = "Added."), (status = 404, response = Problem)))]
+        responses((status = 204, description = "Added."), (status = 404, response = Problem), (status = 422, response = Problem)))]
     fn add_friend() {}
 
     #[utoipa::path(delete, path = "/v1/friends/{userId}", tag = "users", operation_id = "removeFriend",
@@ -346,7 +364,10 @@ mod operations {
 
     #[utoipa::path(put, path = "/v1/ignored/{userId}", tag = "users", operation_id = "ignoreUser",
         params(("userId" = Id, Path)),
-        responses((status = 204, description = "Ignored (no chat or invites from them).")))]
+        responses(
+            (status = 204, description = "Ignored (no chat or invites from them)."),
+            (status = 404, response = Problem),
+            (status = 422, response = Problem)))]
     fn ignore_user() {}
 
     #[utoipa::path(delete, path = "/v1/ignored/{userId}", tag = "users", operation_id = "unignoreUser",
@@ -356,12 +377,18 @@ mod operations {
 
     #[utoipa::path(post, path = "/v1/reports", tag = "users", operation_id = "reportUser",
         request_body = Report,
-        responses((status = 202, description = "Recorded.")))]
+        responses(
+            (status = 202, description = "Recorded."),
+            (status = 404, response = Problem),
+            (status = 422, response = Problem),
+            (status = 429, response = Problem)))]
     fn report_user() {}
 
     #[utoipa::path(get, path = "/v1/games", tag = "games", operation_id = "listGames",
         params(GameListQuery),
-        responses((status = 200, description = "The game list.", body = Vec<GameSummary>)))]
+        responses(
+            (status = 200, description = "The game list.", body = Vec<GameSummary>),
+            (status = 422, response = Problem)))]
     fn list_games() {}
 
     #[utoipa::path(post, path = "/v1/games", tag = "games", operation_id = "hostGame",
@@ -369,7 +396,6 @@ mod operations {
         request_body = CreateGame,
         responses(
             (status = 201, description = "Created.", body = Staging),
-            (status = 409, response = Problem),
             (status = 422, response = Problem)))]
     fn host_game() {}
 
@@ -385,7 +411,10 @@ mod operations {
     #[utoipa::path(delete, path = "/v1/games/{gameId}", tag = "staging", operation_id = "dissolveGame",
         summary = "The host dissolves the game.",
         params(("gameId" = Id, Path)),
-        responses((status = 204, description = "Dissolved."), (status = 403, response = Problem)))]
+        responses(
+            (status = 204, description = "Dissolved."),
+            (status = 403, response = Problem),
+            (status = 404, response = Problem)))]
     fn dissolve_game() {}
 
     #[utoipa::path(post, path = "/v1/games/{gameId}/players", tag = "games", operation_id = "joinGame",
@@ -396,18 +425,23 @@ mod operations {
             (status = 200, description = "Joined.", body = Staging),
             (status = 403, response = Problem),
             (status = 404, response = Problem),
-            (status = 409, response = Problem)))]
+            (status = 409, response = Problem),
+            (status = 422, response = Problem)))]
     fn join_game() {}
 
     #[utoipa::path(delete, path = "/v1/games/{gameId}/players/me", tag = "games", operation_id = "leaveGame",
         params(("gameId" = Id, Path)),
-        responses((status = 204, description = "Left.")))]
+        responses((status = 204, description = "Left."), (status = 404, response = Problem)))]
     fn leave_game() {}
 
     #[utoipa::path(delete, path = "/v1/games/{gameId}/players/{userId}", tag = "staging", operation_id = "kickPlayer",
         summary = "The host removes a player (optionally banning them from this game).",
         params(("gameId" = Id, Path), ("userId" = Id, Path), KickQuery),
-        responses((status = 204, description = "Removed."), (status = 403, response = Problem)))]
+        responses(
+            (status = 204, description = "Removed."),
+            (status = 403, response = Problem),
+            (status = 404, response = Problem),
+            (status = 422, response = Problem)))]
     fn kick_player() {}
 
     #[utoipa::path(patch, path = "/v1/games/{gameId}/settings", tag = "staging", operation_id = "updateSettings",
@@ -417,6 +451,8 @@ mod operations {
         responses(
             (status = 200, description = "The new state.", body = Staging),
             (status = 403, response = Problem),
+            (status = 404, response = Problem),
+            (status = 409, response = Problem),
             (status = 422, response = Problem)))]
     fn update_settings() {}
 
@@ -427,20 +463,32 @@ mod operations {
         responses(
             (status = 200, description = "The new state.", body = Staging),
             (status = 403, response = Problem),
-            (status = 409, response = Problem)))]
+            (status = 404, response = Problem),
+            (status = 409, response = Problem),
+            (status = 422, response = Problem)))]
     fn update_slot() {}
 
     #[utoipa::path(put, path = "/v1/games/{gameId}/ready", tag = "staging", operation_id = "setReady",
         params(("gameId" = Id, Path)),
         request_body = SetReady,
-        responses((status = 204, description = "Set.")))]
+        responses(
+            (status = 204, description = "Set."),
+            (status = 403, response = Problem),
+            (status = 404, response = Problem),
+            (status = 409, response = Problem),
+            (status = 422, response = Problem)))]
     fn set_ready() {}
 
     #[utoipa::path(post, path = "/v1/games/{gameId}/messages", tag = "chat", operation_id = "sendGameMessage",
         summary = "Staging chat (to everyone, or to the sender's team).",
         params(("gameId" = Id, Path)),
         request_body = GameChatText,
-        responses((status = 202, description = "Sent."), (status = 429, response = Problem)))]
+        responses(
+            (status = 202, description = "Sent."),
+            (status = 403, response = Problem),
+            (status = 404, response = Problem),
+            (status = 422, response = Problem),
+            (status = 429, response = Problem)))]
     fn send_game_message() {}
 
     #[utoipa::path(post, path = "/v1/games/{gameId}/launch", tag = "staging", operation_id = "launchGame",
@@ -449,6 +497,7 @@ mod operations {
         responses(
             (status = 202, description = "Launching."),
             (status = 403, response = Problem),
+            (status = 404, response = Problem),
             (status = 409, response = Problem)))]
     fn launch_game() {}
 
@@ -465,13 +514,17 @@ most 65536 bytes.",
             ("Upgrade" = inline(WebSocketUpgrade), Header)),
         responses(
             (status = 101, description = "Switching protocols (WebSocket)."),
+            (status = 400, description = "Not a WebSocket upgrade (the ticket stays unused)."),
             (status = 401, response = Problem),
             (status = 410, response = Problem)))]
     fn open_relay() {}
 
     #[utoipa::path(head, path = "/v1/files/{sha256}", tag = "files", operation_id = "hasFile",
         params(("sha256" = Sha256, Path)),
-        responses((status = 200, description = "The server has it."), (status = 404, description = "Not stored.")))]
+        responses(
+            (status = 200, description = "The server has it."),
+            (status = 404, description = "Not stored."),
+            (status = 422, description = "Not a SHA-256.")))]
     fn has_file() {}
 
     #[utoipa::path(put, path = "/v1/files/{sha256}", tag = "files", operation_id = "uploadFile",
@@ -483,8 +536,11 @@ most 65536 bytes.",
         request_body(content = inline(FileBytes), content_type = "application/octet-stream"),
         responses(
             (status = 201, description = "Stored."),
+            (status = 403, response = Problem),
+            (status = 404, response = Problem),
             (status = 413, response = Problem),
-            (status = 422, response = Problem)))]
+            (status = 422, response = Problem),
+            (status = 429, response = Problem)))]
     fn upload_file() {}
 
     #[utoipa::path(get, path = "/v1/files/{sha256}", tag = "files", operation_id = "downloadFile",
@@ -492,7 +548,11 @@ most 65536 bytes.",
         responses(
             (status = 200, description = "The file (supports Range).", body = inline(FileBytes),
                 content_type = "application/octet-stream"),
-            (status = 404, response = Problem)))]
+            (status = 206, description = "The requested range.", body = inline(FileBytes),
+                content_type = "application/octet-stream"),
+            (status = 404, response = Problem),
+            (status = 416, description = "The range is outside the file."),
+            (status = 422, response = Problem)))]
     fn download_file() {}
 
     #[utoipa::path(get, path = "/v1/events", tag = "events", operation_id = "events",
