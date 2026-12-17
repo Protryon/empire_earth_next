@@ -726,9 +726,12 @@ pub enum GraphRun {
 }
 
 pub trait GraphMachines {
-    fn new_graph(&mut self, kind: i32, count: i32) -> u64;
+    fn claim_graph(&mut self, spares: &mut std::collections::VecDeque<u64>, spec: GraphSpec) -> u64;
+    #[cfg(test)]
+    fn new_graph(&mut self, kind: i32, count: i32) -> u64 {
+        self.claim_graph(&mut Default::default(), GraphSpec { kind, count })
+    }
     fn delete_graph(&mut self, h: u64);
-    fn reuse_graph(&mut self, h: u64, spec: GraphSpec) -> bool;
     fn run_graph(&mut self, h: u64, run: GraphRun) -> (bool, i64);
     fn grow_graph_limit(&mut self, h: u64);
     fn reset_graph(&mut self, h: u64);
@@ -746,8 +749,25 @@ pub trait GraphMachines {
     ) -> bool;
 }
 impl<T: GraphWorld> GraphMachines for T {
-    fn new_graph(&mut self, kind: i32, count: i32) -> u64 {
-        GraphSearch::new(kind, count).publish(self.session(), None, |_, _| ()).0
+    fn claim_graph(&mut self, spares: &mut std::collections::VecDeque<u64>, spec: GraphSpec) -> u64 {
+        GraphSearch::phase(
+            self.session(),
+            |world| {
+                while let Some(h) = spares.pop_back() {
+                    let Some((h, mut machine)) = world.graph_searches.take(h) else { continue };
+                    // Only unbound machines enter the spare pool.
+                    debug_assert_eq!(machine.goal.unit, 0);
+                    if machine.st.count == spec.count {
+                        machine.machine_type = spec.kind;
+                        return Some((h, machine));
+                    }
+                }
+                let mut machine = GraphSearch::new(spec.kind, spec.count);
+                Some((machine.reserve_handle(world), machine))
+            },
+            |_, h, machine| (Some(machine), h),
+        )
+        .expect("fresh or pooled graph search")
     }
     fn delete_graph(&mut self, h: u64) {
         let last = GraphSearch::phase(
@@ -758,16 +778,6 @@ impl<T: GraphWorld> GraphMachines for T {
         if let Some(Some(unit)) = last {
             self.release_graph_unit(unit);
         }
-    }
-    fn reuse_graph(&mut self, h: u64, spec: GraphSpec) -> bool {
-        configure(self.session(), h, |_, s| {
-            if s.st.count != spec.count {
-                return false;
-            }
-            s.machine_type = spec.kind;
-            true
-        })
-        .unwrap_or(false)
     }
     fn run_graph(&mut self, h: u64, run: GraphRun) -> (bool, i64) {
         GraphSearch::run_phase(
@@ -925,14 +935,17 @@ mod tests {
         }
     }
     #[test]
-    fn a_stale_spare_keeps_its_kind_and_a_compatible_one_takes_the_new_budget() {
+    fn discard_stale_graph_storage_before_reusing_the_newest_compatible_machine() {
         let mut row = Row { owner: Default::default(), n: 5 };
         let machine = row.new_graph(1, 6);
         // Storage gets its count on the first expansion.
         configure(row.session(), machine, |_, search| search.st.init(6));
-        assert!(!row.reuse_graph(machine, GraphSpec { kind: 3, count: 7 }));
-        assert_eq!(graph_search_info(row.session(), machine).machine_type, 1);
-        assert!(row.reuse_graph(machine, GraphSpec { kind: 3, count: 6 }));
+        let stale = row.new_graph(2, 7);
+        configure(row.session(), stale, |_, s| s.st.init(7));
+        let mut spares = [machine, stale].into();
+        assert_eq!(row.claim_graph(&mut spares, GraphSpec { kind: 3, count: 6 }), machine);
+        assert!(spares.is_empty());
+        assert!(row.session().inspect(|world| world.graph_searches.get(stale).is_none()));
         row.session().update(|world| install_row(world, 5));
         let args = GraphStart {
             target: GraphTarget { unit: 0, request: 0 },
