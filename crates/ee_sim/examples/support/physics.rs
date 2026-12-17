@@ -458,6 +458,7 @@ impl Driver {
         }
         // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
+        let has_round = round.is_some();
         let manager = (n > 1).then_some(WeatherManager::ClockOnly { deadline: self.next_environment });
         let mut delivered = None;
         let (civ, weather, time_of_day, resources_due, area_due, shift_due) =
@@ -496,6 +497,8 @@ impl Driver {
                     offline::advance(&self.store, inputs).expect("offline replay").expect("admitted tick")
                 };
                 climate.advance(&result);
+                let WeatherManager::Installed { schedule, .. } = climate.manager() else { unreachable!() };
+                self.next_environment = schedule.next_step;
                 (
                     result.civilization,
                     result.weather,
@@ -577,7 +580,7 @@ impl Driver {
             };
         self.time_of_day = time_of_day;
         self.yaw = weather.yaw;
-        if let Some(time) = weather.environment_ms {
+        if let Some(time) = weather.environment_ms.filter(|_| !has_round) {
             self.next_environment = time + 7000;
         }
 
@@ -660,37 +663,24 @@ impl Driver {
     }
 
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
-        self.checkpoint_state(frame, Some(Archive::clock(frame)))
-    }
-
-    /// Only the physics-only stream needs a private copy of the lists,
-    /// actor timers, player ledger and server state.
-    pub(super) fn checkpoint_state(&self, frame: &Frame, clock: Option<Archive>) -> Archive {
-        let standalone = clock.is_some();
-        let mut archive = clock.unwrap_or_else(|| Archive { words: VecDeque::new(), seed: 0 });
+        let mut archive = Archive::clock(frame);
         assert_eq!(self.store.shared().clock.saved().mNumTicksDone, frame.clock.mNumTicksDone);
-        if standalone {
-            archive.write_ulong(frame.processed);
-            archive.write_ulong(frame.collision.unit());
-            archive.write_ulong(frame.collision.flags());
-            archive.write_ulong(frame.period);
-            let order = self.store.inspect(|world| OrderSection::Units.capture(world));
-            assert_eq!(order.write(&mut archive), 0);
-            for timer in frame.timers {
-                archive.write_long(timer);
-            }
-            archive.write_float(frame.time_of_day);
-            archive.write_float(frame.weather.yaw);
+        archive.write_ulong(frame.processed);
+        archive.write_ulong(frame.collision.unit());
+        archive.write_ulong(frame.collision.flags());
+        archive.write_ulong(frame.period);
+        let order = self.store.inspect(|world| OrderSection::Units.capture(world));
+        assert_eq!(order.write(&mut archive), 0);
+        for timer in frame.timers {
+            archive.write_long(timer);
         }
+        archive.write_float(frame.time_of_day);
+        archive.write_float(frame.weather.yaw);
         archive.write_ulong(frame.next_environment);
-        if standalone {
-            archive.write_float(frame.heal_ms);
-            archive.write_long(frame.stock);
-        }
+        archive.write_float(frame.heal_ms);
+        archive.write_long(frame.stock);
         archive.write_ulong(frame.reservations);
-        if standalone {
-            archive.write_ulong(frame.last_effect);
-        }
+        archive.write_ulong(frame.last_effect);
         for (hp, deletable, handle) in frame.passengers {
             archive.write_long(hp);
             archive.write_bool(deletable);
@@ -707,49 +697,55 @@ impl Driver {
         archive.read_long(&mut clock.mTickRandom);
         driver.store.shared().clock.update(|s| *s = clock);
         driver.store.shared().fixups.restore_tick(clock.mCurrentTick, archive.seed);
-        driver.restore_state(archive, None)
+        driver.restore_state(archive)
     }
 
-    pub(super) fn restore_state(self, mut archive: Archive, server: Option<&offline::Server>) -> Self {
-        let mut driver = self;
-        if let Some(server) = server {
-            driver.processed = server.cursor.processed as u32;
-            driver.time_of_day = server.time_of_day;
-            driver.yaw = server.yaw;
-        } else {
-            archive.read_ulong(&mut driver.processed);
-            let (mut budget, mut flags, mut period) = (0, 0, 0);
-            archive.read_ulong(&mut budget);
-            archive.read_ulong(&mut flags);
-            archive.read_ulong(&mut period);
-            let settings = CollisionSettings::from_saved(budget, flags).expect("four collision flags");
-            let period = std::num::NonZeroU32::new(period).expect("positive collision period");
-            driver.store.update(|world| world.restore_collision(settings, period));
-            // The legacy physics stream defers the three step lists to the
-            // first tick. The match archive already installed those holds.
-            let order = OrderSection::Units.read(&mut archive).unwrap();
-            driver.store.shared().fixups.restore_world(order);
-            driver.store.update(|world| {
-                for handle in driver.ambient {
-                    archive
-                        .read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
-                }
-            });
-            archive.read_float(&mut driver.time_of_day);
-            archive.read_float(&mut driver.yaw);
+    /// Purchases are scripted outside the match. Fire targets belong
+    /// only to the separate physics fixture and stay dormant here.
+    pub(super) fn restore_match(mut self, reservations: u32, server: &offline::Server) -> std::io::Result<Self> {
+        let Some(WeatherManager::Installed { schedule, .. }) = server.weather else {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        };
+        if reservations > 2 {
+            return Err(std::io::ErrorKind::InvalidData.into());
         }
+        self.reservations = reservations;
+        self.next_environment = schedule.next_step;
+        self.processed = server.cursor.processed as u32;
+        self.time_of_day = server.time_of_day;
+        self.yaw = server.yaw;
+        Ok(self)
+    }
+
+    fn restore_state(self, mut archive: Archive) -> Self {
+        let mut driver = self;
+        archive.read_ulong(&mut driver.processed);
+        let (mut budget, mut flags, mut period) = (0, 0, 0);
+        archive.read_ulong(&mut budget);
+        archive.read_ulong(&mut flags);
+        archive.read_ulong(&mut period);
+        let settings = CollisionSettings::from_saved(budget, flags).expect("four collision flags");
+        let period = std::num::NonZeroU32::new(period).expect("positive collision period");
+        driver.store.update(|world| world.restore_collision(settings, period));
+        // The legacy physics stream defers the three step lists to the
+        // first tick. The match archive already installed those holds.
+        let order = OrderSection::Units.read(&mut archive).unwrap();
+        driver.store.shared().fixups.restore_world(order);
+        driver.store.update(|world| {
+            for handle in driver.ambient {
+                archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
+            }
+        });
+        archive.read_float(&mut driver.time_of_day);
+        archive.read_float(&mut driver.yaw);
         archive.read_ulong(&mut driver.next_environment);
         let mut last = 0;
         driver.store.update(|world| {
-            if server.is_none() {
-                let saved = &mut world.player_by_handle_mut(driver.player).unwrap().saved;
-                archive.read_float(&mut saved.mHealTimer);
-                archive.read_long(&mut saved.mResourceCaps[2]);
-            }
+            let saved = &mut world.player_by_handle_mut(driver.player).unwrap().saved;
+            archive.read_float(&mut saved.mHealTimer);
+            archive.read_long(&mut saved.mResourceCaps[2]);
             archive.read_ulong(&mut driver.reservations);
-            if server.is_none() {
-                archive.read_ulong(&mut last);
-            }
+            archive.read_ulong(&mut last);
             for passenger in driver.passengers {
                 let u = world.units_mut().get_by_handle_mut(passenger).unwrap();
                 archive.read_long(&mut u.unit.mHitPoints);
@@ -757,9 +753,7 @@ impl Driver {
                 archive.read_ulong(&mut u.complex.mFireEffect.mValue);
             }
         });
-        if server.is_none() {
-            driver.effects.set_last_handle(last);
-        }
+        driver.effects.set_last_handle(last);
         assert!(archive.words.is_empty());
         driver
     }

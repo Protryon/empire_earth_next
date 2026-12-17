@@ -5,7 +5,7 @@ use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x0d";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x0e";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -22,7 +22,7 @@ fn invalid() -> io::Error {
 /// a child becomes the source for the next restoration.
 fn checkpoint(driver: &Driver, frame: &super::Frame, state: Option<&match_replay::Match>) -> io::Result<Vec<u8>> {
     let (archive, scenario) = if let Some(state) = state {
-        (driver.checkpoint_state(frame, None), match_replay::save(driver, state)?)
+        (Archive { words: [frame.reservations].into(), seed: 0 }, match_replay::save(driver, state)?)
     } else {
         (driver.checkpoint(frame), Vec::new())
     };
@@ -80,15 +80,14 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     } else {
         let mut state =
             ee_sim::units::tick_driver::offline::MatchArchive::decode(&snapshot).map_err(io::Error::other)?;
-        // Only fixture deadlines, reservations and
-        // fire presentation remain in the auxiliary stream.
-        if length != 8 || state.units.as_ref().is_none_or(|units| units.player().is_some()) {
+        // Only the script's outstanding refund count lives outside the match.
+        if length != 1 || state.units.as_ref().is_none_or(|units| units.player().is_some()) {
             return Err(invalid());
         }
         // Install every target identity before restoring live casts and shots.
         let driver = Driver::build(0, 0, Some(&mut state)).map_err(io::Error::other)?;
         let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
-        let (driver, round) = match_replay::resume(driver, state, archive, weather)?;
+        let (driver, round) = match_replay::resume(driver, state, archive.words[0], weather)?;
         (driver, Some(round))
     };
     if driver.store.shared().clock.saved().mNumTicksDone != start {

@@ -156,14 +156,14 @@ fn check_walk(world: &ee_sim::World, tick: u32) {
 pub(super) fn resume(
     driver: Driver,
     saved: MatchArchive<'_>,
-    fixture: super::Archive,
+    reservations: u32,
     weather: (usize, i32),
 ) -> io::Result<(Driver, Match)> {
     let ai = saved.ai.as_ref().ok_or(io::ErrorKind::InvalidData)?;
     let opponent = Opponent::install(&driver.store, Some(ai))?;
     let (server, round) = saved.resume(&driver.store, Some(weather), None).map_err(io::Error::other)?;
     let round = round.ok_or(io::ErrorKind::InvalidData)?;
-    let driver = driver.restore_state(fixture, Some(&server));
+    let driver = driver.restore_match(reservations, &server)?;
     let climate = Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? };
     Ok((driver, Match { round, opponent, climate, cursor: server.cursor }))
 }
