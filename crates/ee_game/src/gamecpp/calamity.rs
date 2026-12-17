@@ -48,7 +48,6 @@ mod kind {
     pub(crate) const CAL_K_LEPROSY: i32 = 8;
     pub(crate) const CAL_K_VOLCANO: i32 = 9;
     pub(crate) const CAL_K_FIRE: i32 = 10;
-    pub(crate) const CAL_K_MORALE: i32 = 13;
     pub(crate) const CAL_K_TIME_WARP: i32 = 14;
     pub(crate) const CAL_K_TELEPORT: i32 = 15;
     pub(crate) const CAL_K_AREA_EFFECT: i32 = 16;
@@ -210,6 +209,10 @@ fn mesh_z(x: f32, y: f32) -> f32 {
 
 fn capture(op: i64, a: i64, b: i64, c: f32, d: f32) {
     crate::gamecpp::calamity_capture::ee_gamecpp_capture_calamity_event(op as i32, a as i32, b as i32, c, d);
+}
+
+pub(crate) fn capture_morale() {
+    capture(cap::CAL_W_MORALE, 0, 0, 0., 0.);
 }
 
 pub(super) fn capture_order(order: ee_sim::tech::calamity_orders::Observation) {
@@ -1006,16 +1009,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         out.x = volcano_maximum_height(&at);
     } else if is(kind::CAL_K_FIRE, 1) {
         eff_unit(target_unit, effect(kl, 1), None);
-    } else if is(kind::CAL_K_MORALE, 1) {
-        let mut handle = 0u32;
-        eff_between_units(caster_unit, complex(target_unit), effect(kl, 1), Some(&mut handle));
-        out.id = handle;
-    } else if is(kind::CAL_K_MORALE, 2) {
-        let f = cf(complex(target_unit));
-        f.mPositiveMorale = f.mPositiveMorale.wrapping_sub(1);
-    } else if is(kind::CAL_K_MORALE, 3) {
-        let f = cf(complex(target_unit));
-        f.mNegativeMorale = f.mNegativeMorale.wrapping_sub(1);
     } else if is(kind::CAL_K_TIME_WARP, 1) {
         let cx = complex(target_unit);
         set_disabled(r.owner, cx, true, 0xf);
@@ -1488,29 +1481,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             eff_placed(&at, effect(kl, 2), Some(&mut handle));
             capture(cap::CAL_W_PLACED_EFFECT, handle as i32 as i64, 0, at.x, at.z);
             out.id = handle;
-        }
-        C::Morale => {
-            capture(cap::CAL_W_MORALE, 0, 0, 0.0, 0.0);
-            let t = target(c);
-            let e = crate::gamecpp::records::uc_links(unit_class(t)).mMoraleEffect.raw();
-            if e != 0 {
-                let mut handle = 0u32;
-                eff_unit(t, e, Some(&mut handle));
-                if *effect_handle(c) != 0 {
-                    crate::gamecpp::gameops_direct::eff_destroy(0, &[*effect_handle(c) as i64], &[]);
-                }
-                *effect_handle(c) = handle;
-            }
-            let f = cf(complex(t));
-            if klass(kl).mPositive {
-                f.mPositiveMorale = f.mPositiveMorale.wrapping_add(1);
-            } else {
-                f.mNegativeMorale = f.mNegativeMorale.wrapping_add(1);
-            }
-            let sound = klass(kl).mSecondarySound as P;
-            if sound != 0 {
-                crate::gamecpp::gameops_direct::so_play(sound, &[], &[volume(sound), 0.0, 1.0]);
-            }
         }
         _ => return false,
     }

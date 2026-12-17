@@ -227,16 +227,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             start_sound(h, s, Some(at));
             true
         }
-        kind::MORALE => {
-            if !call(h, s, EeCalamityOp::TargetExists).ok {
-                return false;
-            }
-            if has(EE_CALAMITY_EFFECT1) && call(h, s, EeCalamityOp::CasterExists).ok {
-                s.effect_handle = step(h, s, 1).id;
-            }
-            start_sound(h, s, None);
-            true
-        }
         kind::TELEPORT => {
             if !(call(h, s, EeCalamityOp::CasterExists).ok && call(h, s, EeCalamityOp::CasterHitPoints).value > 0) {
                 return false;
@@ -266,7 +256,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
 
 /// One calamity's stop: the class's `Stop(calamity)` (before the calamity is deleted).
 pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityParams) {
-    let has = |f: u32| p.flags & f != 0;
     match p.class_enum {
         kind::EARTHQUAKE => stop_sounds(h, s, true),
         kind::HURRICANE => {
@@ -324,16 +313,6 @@ pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityP
                 }
             }
             destroy_effect(h, s);
-            stop_sounds(h, s, true);
-        }
-        kind::MORALE => {
-            if call(h, s, EeCalamityOp::TargetExists).ok {
-                // only a count the update took is given back
-                if s.bool1 {
-                    step(h, s, if has(EE_CALAMITY_POSITIVE) { 2 } else { 3 });
-                }
-                destroy_effect(h, s);
-            }
             stop_sounds(h, s, true);
         }
         kind::TELEPORT => {
@@ -517,21 +496,6 @@ mod tests {
         h.answer(Op::TargetExists, 0, ok());
         stop(&mut h, &mut EeCalamityState::default(), &params(kind::VOLCANO, 0));
         assert_eq!(h.ops(), vec![(Op::StopSound, 0), (Op::TargetExists, 0), (Op::KillTarget, 0)]);
-        // the morale gives back only a count it took
-        let mut h = Host::default();
-        h.answer(Op::TargetExists, 0, ok());
-        let mut s = EeCalamityState { bool1: true, ..Default::default() };
-        stop(&mut h, &mut s, &params(kind::MORALE, EE_CALAMITY_POSITIVE));
-        assert_eq!(h.log[1].1, 2);
-        let mut h = Host::default();
-        h.answer(Op::TargetExists, 0, ok());
-        stop(&mut h, &mut s, &params(kind::MORALE, 0));
-        assert_eq!(h.log[1].1, 3);
-        s.bool1 = false;
-        let mut h = Host::default();
-        h.answer(Op::TargetExists, 0, ok());
-        stop(&mut h, &mut s, &params(kind::MORALE, 0));
-        assert!(!h.ops().contains(&(Op::ClassStep, 3)));
     }
 
     #[test]

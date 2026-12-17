@@ -131,8 +131,6 @@ pub enum EeCalamityOp {
     MeshZ = 40,
     /// The class's second graphic effect placed at (x, y, z): id its handle.
     PlacedEffect = 41,
-    /// The morale's start on its target (effect, counter, sound).
-    Morale = 42,
     // the casts' (calamity_cast.rs): a tile is (index, index2)
     /// The caster's player index (`EEWorld::GetPlayerIndex`): value.
     CasterPlayerIndex = 46,
@@ -433,21 +431,6 @@ pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamit
                 sound(h, s, 0, -1.0, 15.0, true);
             }
             time_alive(h, s, p, elapsed, helper)
-        }
-        kind::MORALE => {
-            let result = time_alive(h, s, p, elapsed, -1);
-            if s.time_alive >= p.morale_delay as f32 {
-                if has(EE_CALAMITY_SECONDARY_SOUND) {
-                    sound(h, s, 1, -1.0, 15.0, true);
-                }
-                if !s.bool1 {
-                    s.bool1 = true;
-                    call(h, s, EeCalamityOp::Morale);
-                }
-            } else {
-                sound(h, s, 0, -1.0, 15.0, true);
-            }
-            result
         }
         kind::TIME_WARP => time_warp(h, s, p, elapsed),
         kind::TELEPORT => {
