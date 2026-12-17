@@ -1984,10 +1984,6 @@ fn ids_len(s: StateRef) -> i32 {
     s.with(|st| st.ids2.len() as i32)
 }
 
-fn first_id(s: StateRef) -> i64 {
-    s.with(|st| st.ids2[0] as i64)
-}
-
 /// The forwarded id at `i` (0: not an integer)
 fn forwarded_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
     if is_int(l, i) {
@@ -2514,28 +2510,63 @@ fn lua_delete(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     plain(l, input, "delete")
 }
 
-/// A target argument at `i`: (x, y) at i, i + 1, or a unit the player may know of -> (target, x, y); Err: the
-/// refusal (bad_argument, not_seen)
-fn place_or_unit(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, i: i32, check_tile: bool) -> Result<(i32, i32, i32), i32> {
-    if is_int(l, i) && is_int(l, i + 1) {
-        let (x, y) = (int_at(l, i), int_at(l, i + 1));
-        if check_tile && (x < 0 || y < 0 || s.read(|world, _| order_tiles(world, g, &[(x, y)])).is_none()) {
-            return Err(BAD_ARGUMENT);
-        }
-        return Ok((-1, x, y));
+enum TargetCommand {
+    Rally,
+    Cast(i32),
+}
+
+struct OrderTarget {
+    first: i64,
+    count: i32,
+    target: i32,
+    x: i32,
+    y: i32,
+}
+
+/// Read plain Lua arguments first, then resolve the spell, selected actor
+/// and destination together. Technology refusal precedes visibility refusal.
+fn place_or_unit(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, order: TargetCommand) -> Result<OrderTarget, i32> {
+    let index = match order {
+        TargetCommand::Rally => 2,
+        TargetCommand::Cast(_) => 3,
+    };
+    if !is_int(l, index) {
+        return Err(BAD_ARGUMENT);
     }
-    if is_int(l, i) {
-        let raw = int_at(l, i);
-        return s.read(|world, state| {
+    let raw = int_at(l, index);
+    let second = is_int(l, index + 1).then(|| int_at(l, index + 1));
+    s.read(|world, state| {
+        let installed = g.t.view().is_none();
+        if let TargetCommand::Cast(tech) = order {
+            if tech < 0 {
+                return Err(BAD_ARGUMENT);
+            }
+            let node = tech_ops::player_node_in(world, &g.me, tech).ok_or(BAD_ARGUMENT)?;
+            if installed {
+                let data = world.tech().node_data(node).ok_or(BAD_ARGUMENT)?;
+                let class = crate::tech::calamity_class::ClassKey::Index(data.fields.mCalamity);
+                if world.shared.environment.calamities.class(class).is_none_or(|c| c.handle == 0) {
+                    return Err(BAD_ARGUMENT);
+                }
+            }
+        }
+        let (target, x, y) = if let Some(y) = second {
+            if (installed || matches!(order, TargetCommand::Rally))
+                && (raw < 0 || y < 0 || order_tiles(world, g, &[(raw, y)]).is_none())
+            {
+                return Err(BAD_ARGUMENT);
+            }
+            (-1, raw, y)
+        } else {
             let u = g.known_in(world, state, raw).ok_or(NOT_SEEN)?.unit;
-            if g.t.view().is_none() && world.unit_store.object_of(u.id()) != Some(u.handle()) {
+            if installed && world.unit_store.object_of(u.id()) != Some(u.handle()) {
                 return Err(BAD_ARGUMENT);
             }
             let (x, y) = u.tile_xy();
-            Ok((u.id() as i32, x as i32, y as i32))
-        });
-    }
-    Err(BAD_ARGUMENT)
+            (u.id() as i32, x as i32, y as i32)
+        };
+        Ok(OrderTarget { first: i64::from(state.ids2[0]), count: state.ids2.len() as i32, target, x, y })
+    })
 }
 
 /// `ai.rally(buildings, x, y)` or `ai.rally(buildings, target)`
@@ -2544,16 +2575,15 @@ fn lua_rally(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Ok(pair) => pair,
         Err(n) => return n,
     };
-    let (target, x, y) = match place_or_unit(l, &g, s, 2, true) {
+    let OrderTarget { first, count: n, target, x, y } = match place_or_unit(l, &g, s, TargetCommand::Rally) {
         Ok(v) => v,
         Err(r) => return result(l, r, 0, 0),
     };
-    // the message sets the rally of the selected buildings of the named one's type
-    let n = ids_len(s);
+    // The named building selects the type within the group.
     let m = message(
         EEMessageID::kMessageSetRallyGoal,
         Execution::Selection,
-        &[V::P(x as f32 + 0.5, y as f32 + 0.5), V::I(target as i64), V::I(first_id(s)), V::I(0)],
+        &[V::P(x as f32 + 0.5, y as f32 + 0.5), V::I(target as i64), V::I(first), V::I(0)],
     );
     run(&g, s, &m, false);
     trace_cmd(&g, s, "rally", OK, n, x, y);
@@ -2566,20 +2596,25 @@ fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Ok(pair) => pair,
         Err(n) => return n,
     };
-    let mut tech: i32 = -1;
-    if l.type_of(2) == LUA_TSTRING {
-        let ty = class_arg(l, s, 2);
-        tech = s.read(|w, _| class_at(w, ty).map(|c| c.technology() as i32)).unwrap_or_else(|| tech_by_name(l, 2));
+    let class = (l.type_of(2) == LUA_TSTRING).then(|| class_arg(l, s, 2));
+    let (first, selected) = s.read(|world, state| {
+        let tech = class.and_then(|ty| class_at(world, ty)).map(|c| c.technology() as i32);
+        (i64::from(state.ids2[0]), tech)
+    });
+    let tech = if class.is_some() {
+        selected.unwrap_or_else(|| tech_by_name(l, 2))
     } else if is_int(l, 2) {
-        tech = int_at(l, 2);
-    }
+        int_at(l, 2)
+    } else {
+        -1
+    };
     if tech < 0 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let m = message(
         EEMessageID::kMessageRemoveTechnology,
         Execution::Selection,
-        &[V::I(first_id(s)), V::I(tech as i64), V::I(0), V::I(0)],
+        &[V::I(first), V::I(tech as i64), V::I(0), V::I(0)],
     );
     run(&g, s, &m, false);
     done(l, &g, s, "cancel", tech, 0)
@@ -2770,27 +2805,14 @@ fn lua_cast(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     } else {
         -1
     };
-    if tech < 0
-        || !s.read(|world, _| {
-            let Some(node) = tech_ops::player_node_in(world, &g.me, tech) else { return false };
-            if input.world.is_some() {
-                return true;
-            }
-            let Some(data) = world.tech().node_data(node) else { return false };
-            let class = crate::tech::calamity_class::ClassKey::Index(data.fields.mCalamity);
-            world.shared.environment.calamities.class(class).is_some_and(|c| c.handle != 0)
-        })
-    {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    let (target, x, y) = match place_or_unit(l, &g, s, 3, input.world.is_none()) {
+    let OrderTarget { first, target, x, y, .. } = match place_or_unit(l, &g, s, TargetCommand::Cast(tech)) {
         Ok(v) => v,
         Err(r) => return result(l, r, 0, 0),
     };
     let m = message(
         EEMessageID::kMessageCastCalamity,
         Execution::Selection,
-        &[V::I(first_id(s)), V::I(target as i64), V::I(x as i64), V::I(y as i64), V::I(tech as i64)],
+        &[V::I(first), V::I(target as i64), V::I(x as i64), V::I(y as i64), V::I(tech as i64)],
     );
     run(&g, s, &m, true);
     done(l, &g, s, "cast", tech, target)
