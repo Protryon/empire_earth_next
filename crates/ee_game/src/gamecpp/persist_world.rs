@@ -20,7 +20,7 @@ use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
 use ee_sim::save_versions::*;
-use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
+use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
 #[cfg(test)]
 use ee_sim::world::game_hooks::LoadQueue;
@@ -324,10 +324,8 @@ fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: World
     {
         let mut io = ee_base::fs::field_io::FileFieldIo(file);
         if load {
-            return Some(i64::from(ee_sim::tech::area_effect_save::EeAreaEffectRunning::load_queued(
-                &mut io,
-                ctx.owner(),
-            )));
+            let decoded = ee_sim::tech::area_effect_save::EeAreaEffectRunning::load_from(&mut io);
+            return Some(i64::from(decoded.map_or_else(|code| code, |state| WorldBlock::Areas(state).transfer(ctx))));
         }
         // The active list, effects and owner units all belong to the world
         // being serialized, independent of the current graphics manager.
@@ -340,18 +338,36 @@ fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: World
 }
 
 /// Blocks staged in the destination world while restoring a running game.
-/// Ghosts and regions are decoded before acquiring the destination. Timers
+/// Groups, areas, ghosts and regions decode before borrowing. Timers
 /// and claims use the live computer-player state for their stream format.
 enum WorldBlock {
+    Groups(Vec<Vec<ee_sim::units::group_obj::SavedGroup>>),
+    #[cfg(not(test))]
+    Areas(ee_sim::tech::area_effect_save::EeAreaEffectRunning),
     Ghosts(Vec<EeUnitsWorldGhost>),
     Regions(Vec<u8>),
-    Timers { file: ee_base::fs::FileHandle, load: bool },
-    Resources { file: ee_base::fs::FileHandle, load: bool },
+    Timers {
+        file: ee_base::fs::FileHandle,
+        load: bool,
+    },
+    Resources {
+        file: ee_base::fs::FileHandle,
+        load: bool,
+    },
 }
 impl WorldBlock {
     fn transfer(self, ctx: &PwCtx<'_>) -> i32 {
         ctx.owner().update(std::panic::Location::caller(), |world| {
             let (status, loaded) = match self {
+                Self::Groups(lists) => {
+                    world.fixups.restore_groups(lists);
+                    return 0;
+                }
+                #[cfg(not(test))]
+                Self::Areas(state) => {
+                    world.fixups.restore_areas(state);
+                    return 0;
+                }
                 Self::Ghosts(records) => {
                     install_ghost_records(world, records);
                     world.fixups.release_ghosts();
@@ -415,7 +431,9 @@ fn rust_part(ctx: &PwCtx<'_>, mut file: FileHandle, load: bool, which: WorldPart
                 0
             }
         }
-        WorldPart::ActiveGroups if load => i64::from(ee_units_groups_load_active(file, ctx.owner())),
+        WorldPart::ActiveGroups if load => i64::from(
+            read_active_groups(file).map_or_else(|code| code, |lists| WorldBlock::Groups(lists).transfer(ctx)),
+        ),
         WorldPart::ActiveGroups => {
             ee_units_groups_save_active(ctx.owner(), file);
             0

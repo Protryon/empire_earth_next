@@ -256,17 +256,6 @@ pub fn load<H: CalamityIo>(h: &mut H) -> (i32, EeAreaEffectRunning) {
 // ---- the running state as the game builds and reads it (`EEAEManager.cpp`) -------------------------------------
 
 impl EeAreaEffectRunning {
-    /// Reject a short read before registering any first-tick work.
-    pub fn load_queued(file: &mut impl CalamityIo, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
-        match Self::load_from(file) {
-            Ok(state) => {
-                owner.update(|world| world.fixups.restore_areas(state));
-                0
-            }
-            Err(code) => code,
-        }
-    }
-
     /// A unit appended (its effects follow).
     pub fn add_unit(&mut self, id: u32) {
         self.units.push(SavedUnit { id, ..SavedUnit::default() });

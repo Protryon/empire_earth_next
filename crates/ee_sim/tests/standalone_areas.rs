@@ -17,6 +17,16 @@ use ee_sim::{
     World,
 };
 
+fn load_areas(file: &mut impl ee_sim::tech::calamity_record::CalamityIo, target: &WorldStore) -> i32 {
+    match EeAreaEffectRunning::load_from(file) {
+        Ok(state) => {
+            target.update(|world| world.fixups.restore_areas(state));
+            0
+        }
+        Err(code) => code,
+    }
+}
+
 fn replace_healing_template(
     world: &mut World,
     heal: AreaEffectHandle,
@@ -153,14 +163,12 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
     let areas = &shared.areas;
     let bytes = file.state().contents();
     let short = MemoryBuffer::over((&bytes[..bytes.len() - 1]).into(), 64, true);
-    assert_ne!(EeAreaEffectRunning::load_queued(&mut FileFieldIo(short), &target), 0);
+    assert_ne!(load_areas(&mut FileFieldIo(short), &target), 0);
     assert!(target.inspect(|world| world.fixups.is_empty()));
 
     for _ in 0..2 {
         file.state_mut().rewind();
-        let status = FileHandle::lend_memory(&mut file, |handle| {
-            EeAreaEffectRunning::load_queued(&mut FileFieldIo(handle), &target)
-        });
+        let status = FileHandle::lend_memory(&mut file, |handle| load_areas(&mut FileFieldIo(handle), &target));
         assert_eq!(status, 0);
         assert!(LoadQueue::records_for(&target).next().is_none());
         assert_eq!(encode(&target).state().contents(), file.state().contents());
@@ -301,10 +309,7 @@ fn restored_global_and_local_healing_follow_the_same_placement_and_retirement_ti
         shared.random.set_seed(live.store.shared().random.seed());
         file.state_mut().rewind();
         assert_eq!(
-            FileHandle::lend_memory(&mut file, |file| EeAreaEffectRunning::load_queued(
-                &mut FileFieldIo(file),
-                replay.store.as_ref()
-            )),
+            FileHandle::lend_memory(&mut file, |file| load_areas(&mut FileFieldIo(file), replay.store.as_ref())),
             0
         );
         assert!(LoadQueue::records_for(replay.store.as_ref()).next().is_none());
