@@ -129,37 +129,57 @@ impl crate::World {
     }
 }
 
-pub(crate) fn update(owner: &dyn GameWorld, elapsed: f32) {
-    let mut update = EffectUpdate::new(EffectTick { tick_time: elapsed, ..Default::default() });
-    while let Some(action) = owner.update(|w| update.advance(&mut w.offline_projectiles.as_mut()?.store)) {
-        match action {
+enum Pending {
+    DamageCheck,
+    Release { target: Option<(u64, UnitId)>, graphic: Graphic, attachment: Option<(u64, UnitId)> },
+}
+
+/// Keep the queue and the target transform in one snapshot. Only damage
+/// notification and last-holder teardown can reenter the simulation.
+fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pending> {
+    loop {
+        let projectiles = world.offline_projectiles.as_mut()?;
+        match update.advance(&mut projectiles.store)? {
             EffectAction::UpdateGoals => {}
             EffectAction::Step(_, tick) => {
                 if let Some(child) = tick.linked_impact {
-                    if let Some(at) = child.position(owner) {
-                        owner.update(|w| {
-                            w.emit_effect(EffectRequest {
-                                graphic_effect: child.graphic,
-                                place: EffectPlace::Placed { at },
-                            })
+                    if let Some(at) = child.position_in(world) {
+                        world.emit_effect(EffectRequest {
+                            graphic_effect: child.graphic,
+                            place: EffectPlace::Placed { at },
                         });
                     }
                 }
-                update.finish_step(owner, None);
+                return Some(Pending::DamageCheck);
             }
             EffectAction::Release(key) => {
-                let Some(held) = owner.update(|w| w.offline_projectiles.as_mut()?.release(key)) else { continue };
-                let release = |id| {
-                    if let Some(handle) = owner.inspect(|w| w.units().handle_of(id)) {
-                        owner.release_effect_unit(handle, Some(id));
-                    }
-                };
-                // Derived beam destructor, then base graphic and attachment.
-                if let Some(id) = held.target {
-                    release(id);
+                let Some(held) = projectiles.release(key) else { continue };
+                let resolve = |id| world.units().handle_of(id).map(|handle| (handle, id));
+                return Some(Pending::Release {
+                    target: held.target.and_then(resolve),
+                    graphic: held.graphic,
+                    attachment: resolve(held.attachment),
+                });
+            }
+        }
+    }
+}
+
+pub(crate) fn update(owner: &dyn GameWorld, elapsed: f32) {
+    let mut update = EffectUpdate::new(EffectTick { tick_time: elapsed, ..Default::default() });
+    while let Some(action) = owner.update(|world| prepare(world, &mut update)) {
+        match action {
+            Pending::DamageCheck => update.finish_step(owner, None),
+            Pending::Release { target, graphic, attachment } => {
+                // The target destructor may retire or replace the attachment.
+                // Revalidate each generation when releasing its holder.
+                if let Some((handle, id)) = target {
+                    owner.release_generation(handle, id);
                 }
-                drop(held.graphic);
-                release(held.attachment);
+                drop(graphic);
+                if let Some((handle, id)) = attachment {
+                    owner.release_generation(handle, id);
+                }
             }
         }
     }

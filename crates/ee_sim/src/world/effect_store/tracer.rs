@@ -295,11 +295,16 @@ pub struct LinkedImpact {
 
 impl LinkedImpact {
     pub fn position(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<Ge3DPoint> {
+        if self.target.is_none() {
+            return Some(self.point);
+        }
+        owner.inspect(|world| self.position_in(world))
+    }
+
+    pub(super) fn position_in(self, world: &crate::World) -> Option<Ge3DPoint> {
         let Some(id) = self.target else { return Some(self.point) };
-        owner.inspect(|world| {
-            let target = crate::world::UnitView::from_world_id(world, id)?.complex_unit_in(world)?;
-            Some(GeTransformation { m: target.transform() }.apply_point(self.point))
-        })
+        let target = crate::world::UnitView::from_world_id(world, id)?.complex_unit_in(world)?;
+        Some(GeTransformation { m: target.transform() }.apply_point(self.point))
     }
 }
 
