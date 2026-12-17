@@ -820,11 +820,25 @@ pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::ReadWriteLock {
     records::at_head_mut::<ee_base::ts::ReadWriteLock>(lock, 0)
 }
 
+/// The game window's owner: None before the window is made and after it is deleted. `gGameWindow` publishes its
+/// address to the readers that still take one.
+static GAME_WINDOW: std::sync::Mutex<Option<ee_render::ge::game_hosts::OwnedWindow>> = std::sync::Mutex::new(None);
+
 /// `gGameWindow`: the game window, or None before the window is made and after it is deleted.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
-    // SAFETY: `gGameWindow` is null or the live window, which the game frees only after clearing it
-    unsafe { ee_render::ge::cppobj::WindowShell::from_handle(globals::get!(gGameWindow) as usize) }
+    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|window| window.shell())
+}
+
+/// Installs the game window (None: none), with its address in `gGameWindow`; the previous owner is returned.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn set_game_window(
+    window: Option<ee_render::ge::game_hosts::OwnedWindow>,
+) -> Option<ee_render::ge::game_hosts::OwnedWindow> {
+    let address = window.as_ref().map_or(core::ptr::null_mut(), |window| window.shell().as_ptr().cast());
+    let mut owner = GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+    globals::set!(gGameWindow, address);
+    std::mem::replace(&mut *owner, window)
 }
 
 /// Reclaims a `Box<T>` previously leaked with `Box::into_raw`.

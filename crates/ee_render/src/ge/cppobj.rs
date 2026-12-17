@@ -279,19 +279,23 @@ impl SurfaceShell {
     }
 }
 
-/// A `GEWindow*`: the address of its boxed [`GameWindow`] (`game_hosts::create_game_window`).
+/// A `GEWindow*`: the address of its boxed [`GameWindow`], owned by its
+/// [`OwnedWindow`](crate::ge::game_hosts::OwnedWindow) (`game_hosts::create_game_window`).
 ///
 /// [`GameWindow`]: crate::ge::smallobj::GameWindow
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowShell(NonNull<crate::ge::smallobj::GameWindow>);
 
 impl WindowShell {
-    /// The window at `handle` (None for 0).
-    ///
-    /// # Safety
-    /// `handle` is 0 or a live window, live while the value is used.
-    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
-        NonNull::new(std::ptr::with_exposed_provenance_mut(handle)).map(Self)
+    /// The shell of the window `owned` holds (its owner's box).
+    #[cfg(not(test))]
+    pub(crate) fn of(owned: NonNull<crate::ge::smallobj::GameWindow>) -> Self {
+        Self(owned)
+    }
+
+    /// The window's `GEWindow*`, for the game's `gGameWindow` and its owner's `delete`.
+    pub fn as_ptr(self) -> *mut crate::ge::smallobj::GameWindow {
+        self.0.as_ptr()
     }
 
     /// The window's address (the `GEWindow*`).
@@ -301,7 +305,7 @@ impl WindowShell {
 
     /// The window, borrowed for the caller's statement.
     pub fn get<'a>(self) -> &'a mut crate::ge::smallobj::GameWindow {
-        // SAFETY: live by `from_handle`'s contract
+        // SAFETY: live while its owner is (the shell's contract)
         unsafe { &mut *self.0.as_ptr() }
     }
 }
