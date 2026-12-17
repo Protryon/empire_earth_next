@@ -319,7 +319,6 @@ pub struct EeGfxEffectAnswers2D {
     pub effect_visibility: fn() -> EffectVisibility,
     pub tile_blocked: fn(x: i32, y: i32) -> bool,
 
-    pub icons_visible: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> bool,
     pub ground_point: fn(at: Ge3DPoint) -> EeGfx2DPoint,
     pub glow_area: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> crate::gfx::effect_glow::EeGfxGlowArea,
     pub glow_rows: fn() -> u32,
@@ -1343,7 +1342,7 @@ fn facts_at(
 ) -> EeGfxGraphicFacts {
     let mut f = EeGfxGraphicFacts {
         projectile: tick.projectile,
-        retire_icon: tick.retire_icon,
+        icon: tick.icon,
         tick_seconds: tick.tick_seconds,
         tick_time: tick.tick_time,
         game_time_bits: tick.game_time_bits,
@@ -1751,7 +1750,6 @@ fn host2d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_confirm: bool) -
         confirm_goal: c.confirm_goal,
         animation_sound: c.animation_sound,
         tile_blocked: c.tile_blocked,
-        icons_visible: c.icons_visible,
         ground_point: c.ground_point,
         glow_area: c.glow_area,
         glow_rows: c.glow_rows,

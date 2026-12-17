@@ -357,8 +357,8 @@ impl EffectStore {
 /// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EffectTick {
-    /// The authoritative icon step has retired this attachment.
-    pub retire_icon: bool,
+    /// Projection of the current area icon, after settling its lifetime.
+    pub icon: IconFrame,
     /// Set by EffectUpdate for the current projectile only.
     pub projectile: Option<tracer::ProjectileFrame>,
     pub linked_impact: Option<tracer::LinkedImpact>,
@@ -447,6 +447,51 @@ impl GraphicKind {
     }
 }
 
+/// Only the connected projection uses the viewer, selection and placement
+/// ghosts. They cannot affect the simulation's retirement decision.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IconFrame {
+    #[default]
+    Hidden,
+    Visible,
+    Retire,
+}
+
+impl IconFrame {
+    pub fn owned_by(world: &crate::World, complex: super::UnitView<'_>, viewer: Option<super::PlayerView<'_>>) -> bool {
+        complex.player_in(world).map(|p| p.handle()) == viewer.map(|p| p.handle()) && complex.is_built()
+    }
+
+    fn project(world: &crate::World, id: crate::ids::UnitId) -> Self {
+        fn selected(world: &crate::World, id: crate::ids::UnitId) -> Option<bool> {
+            let complex = world.units().get(id)?;
+            let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
+            let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup.raw();
+            let group = world.groups().get_raw(group as u64)?;
+            let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
+            // Town centers and capitols share a selection.
+            const TOWN: u32 = 0x23;
+            const CAPITOL: u32 = 0x29;
+            Some(has(kind) || (matches!(kind, TOWN | CAPITOL) && (has(TOWN) || has(CAPITOL))))
+        }
+
+        let Some(complex) = super::UnitView::from_world_id(world, id) else { return Self::Hidden };
+        let viewer = super::WorldView::from_world(world).and_then(|view| view.current_player_in(world));
+        if Self::owned_by(world, complex, viewer)
+            && (selected(world, id).unwrap_or(false) || crate::app::ghosts::count_in(world) != 0)
+        {
+            Self::Visible
+        } else {
+            Self::Hidden
+        }
+    }
+}
+
+enum IconResolution {
+    Survives(crate::ids::UnitId),
+    Retires(Option<crate::units::cu_world::PendingAreaIcon>),
+}
+
 #[derive(Clone, Copy, Debug)]
 struct IconBinding {
     handle: u32,
@@ -525,7 +570,7 @@ impl EffectUpdate {
     /// Resolve this icon after prior effects and both their releases, but
     /// before any presentation work. A dead part retires without consuming
     /// the complex unit's counter. Duplicates consume newest first.
-    fn resolve_icon(&mut self, world: &crate::World) -> Option<crate::units::cu_world::PendingAreaIcon> {
+    fn resolve_icon(&mut self, world: &crate::World) -> IconResolution {
         let Phase::AreaIcon { effect, next, icon } = self.phase else { panic!("unexpected icon step") };
         let alive = icon
             .attachment
@@ -534,21 +579,26 @@ impl EffectUpdate {
             .and_then(|unit| unit.unit.mComplexUnit)
             .filter(|&id| world.units().get(id).is_some());
         let pending = alive.and_then(|id| crate::units::cu_world::PendingAreaIcon::read(world, id));
-        self.phase = if alive.is_none() || pending.is_some() {
-            Phase::Finished { effect, handle: icon.handle, next }
+        if let (Some(id), None) = (alive, &pending) {
+            self.phase = Phase::Walk(next);
+            IconResolution::Survives(id)
         } else {
-            Phase::Walk(next)
-        };
-        pending
+            self.phase = Phase::Finished { effect, handle: icon.handle, next };
+            IconResolution::Retires(pending)
+        }
     }
 
     /// No store borrow spans world access. A surviving icon is projected
     /// only after the simulation has advanced the cursor.
     pub fn step_icon(&mut self, owner: &dyn super::game_hooks::GameWorld) -> EffectTick {
-        if let Some(pending) = owner.inspect(|world| self.resolve_icon(world)) {
+        let (icon, pending) = owner.inspect(|world| match self.resolve_icon(world) {
+            IconResolution::Survives(id) => (IconFrame::project(world, id), None),
+            IconResolution::Retires(pending) => (IconFrame::Retire, pending),
+        });
+        if let Some(pending) = pending {
             owner.update(|world| pending.consume(world));
         }
-        EffectTick { retire_icon: matches!(self.phase, Phase::Finished { .. }), ..self.tick }
+        EffectTick { icon, ..self.tick }
     }
 
     /// Complete any linked placement before settlement. A disconnected
@@ -829,6 +879,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut insert = |points| {
             let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mHitPoints = points;
             world.units_mut().insert(unit, false).0
         };
@@ -854,18 +905,57 @@ mod tests {
         for key in [4, 3, 2] {
             if key != 4 {
                 assert_eq!(update.advance(&mut store), Some(AreaIcon(key)));
-                assert!(update.step_icon(&owner).retire_icon);
+                assert_eq!(update.step_icon(&owner).icon, IconFrame::Retire);
             }
             assert_eq!(update.advance(&mut store), Some(Release(key)));
             assert_eq!(update.advance(&mut store), Some(Release(key)));
         }
         assert_eq!(update.advance(&mut store), Some(AreaIcon(1)));
-        assert!(!update.step_icon(&owner).retire_icon);
+        assert_eq!(update.step_icon(&owner).icon, IconFrame::Hidden);
         assert_eq!(update.advance(&mut store), None);
         assert_eq!(store.count(), 1);
         let world = owner.0.lock().unwrap();
         assert_eq!(world.units().get(base).unwrap().complex.mNumAreaEffects, 0);
         assert_eq!(world.units().get(old).unwrap().complex.mNumAreaEffects, 1);
+    }
+
+    #[test]
+    fn surviving_icon_projection_reads_the_current_selection_and_ghosts_without_advancing_counts() {
+        use crate::ids::{ClassId, GhostId, PlayerId};
+        use crate::units::player_objects::SelectedGroupHandle;
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit, UnitClass, WorldView};
+        let mut world = crate::World::new();
+        let mut header = FakeWorld::default();
+        header.rts.mNumPlayers = 2;
+        header.fields.mCurrentPlayer = 1;
+        let slot = PlayerId::new(1).unwrap();
+        let mut player = Box::new(Player::new());
+        let group = world.groups_mut().alloc(Default::default());
+        player.objects.mActiveGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        header.rts.mPlayers[1] = std::ptr::from_ref(player.as_ref()).cast_mut().cast();
+        world.set_player(slot, player);
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        let class = ClassId::new(1);
+        let mut town = UnitClass::new();
+        town.fields.mUnitType = 0x23;
+        world.unit_classes_mut().insert(class, town);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(class);
+        unit.rts.mPlayer = Some(slot);
+        unit.complex.mIsBuilt = true;
+        let (id, _) = world.units_mut().insert(unit, false);
+        assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
+        world.groups_mut().get_mut(group).unwrap().type_counts.insert(0x29, 1);
+        assert_eq!(IconFrame::project(&world, id), IconFrame::Visible);
+        world.groups_mut().get_mut(group).unwrap().type_counts.clear();
+        crate::app::ghosts::push_in(&mut world, GhostId::from_parts(1, 1));
+        assert_eq!(IconFrame::project(&world, id), IconFrame::Visible);
+        world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = false;
+        assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
+        world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
+        world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
+        assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
     }
 
     #[test]

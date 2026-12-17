@@ -226,7 +226,7 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
         match update.advance(&mut projectiles.store)? {
             EffectAction::UpdateGoals => {}
             EffectAction::AreaIcon(_) => {
-                if let Some(pending) = update.resolve_icon(world) {
+                if let super::IconResolution::Retires(Some(pending)) = update.resolve_icon(world) {
                     pending.consume(world);
                 }
             }

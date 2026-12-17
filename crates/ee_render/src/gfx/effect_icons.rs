@@ -10,6 +10,7 @@
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::world::effect_store::IconFrame;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
@@ -215,11 +216,11 @@ pub fn marching<H: Effect2DHost>(
         // 0xe41ef: the simulation settles death and pending effects
         // before asking us to hide a retiring icon or lay out a survivor.
         EeGfxEffect3DOp::Step => {
-            if g.retire_icon {
+            if g.icon == IconFrame::Retire {
                 r.marching.visible = false;
                 return 7;
             }
-            if h.icons_visible() {
+            if g.icon == IconFrame::Visible {
                 lay_out(r, g, h);
                 r.marching.visible = true;
             } else {

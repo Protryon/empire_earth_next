@@ -22,9 +22,6 @@ pub struct Host {
     pub unit: EeGfxIconUnit,
     /// the points under an area effect
     pub covered: Vec<(f32, f32)>,
-    pub selected: bool,
-    pub owner: bool,
-    pub ghosts: u32,
     pub set_up: EeGfxGlowSetUp,
     pub names: Vec<&'static str>,
     pub place: EeGfxGlowPlace,
@@ -87,9 +84,6 @@ impl Effect2DHost for Host {
     fn area_effect(&mut self, kind: i32, x: f32, y: f32, player: u32) -> bool {
         self.calls.push(format!("area {kind} {x} {y} {player}"));
         self.covered.iter().any(|&(a, b)| (a - x).abs() < 1e-4 && (b - y).abs() < 1e-4)
-    }
-    fn icons_visible(&mut self) -> bool {
-        self.owner && (self.selected || self.ghosts > 0)
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {
         EeGfx2DPoint { has: at.x >= 0.0, point: Ge3DPoint { z: at.z - 1.0, ..at } }

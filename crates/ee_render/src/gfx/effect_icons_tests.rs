@@ -14,7 +14,7 @@ fn facts() -> EeGfxGraphicFacts {
         param1: 2.0,
         size: 0.0,
         tick_time: 1000.0,
-        unit_hit_points: 5,
+        icon: IconFrame::Visible,
         ..Default::default()
     }
 }
@@ -22,8 +22,6 @@ fn facts() -> EeGfxGraphicFacts {
 fn owner() -> Host {
     let mut h = Host {
         unit: EeGfxIconUnit { has_unit: true, has_player: true, player: 3, x: 10.0, y: 20.0, ..Default::default() },
-        owner: true,
-        selected: true,
         ..Default::default()
     };
     h.location.m[0][3] = 10.0;
@@ -53,7 +51,7 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
     let mut h = owner();
     let mut x = LogRaster::default();
-    let g = facts();
+    let mut g = facts();
     // the icon at angle 0 (offset (2, 0)) is under the owner's area effect
     h.covered.push((12.0, 20.0));
     // SAFETY (each call): as above
@@ -71,7 +69,7 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
         assert_eq!(r.position, Ge3DPoint::default());
         assert_eq!(r.display_position(r.position), Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
         // not selected and no ghosts: hidden, the queue skips it
-        h.selected = false;
+        g.icon = IconFrame::Hidden;
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
             0
@@ -82,7 +80,7 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
             10
         );
         // ghost units show it again
-        h.ghosts = 1;
+        g.icon = IconFrame::Visible;
         x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
@@ -120,7 +118,7 @@ fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
         x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, l));
         x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
         assert_eq!(h.calls.iter().find(|c| c.starts_with("area")).unwrap(), "area 7 13.5 21.5 3");
-        let g = EeGfxGraphicFacts { retire_icon: true, ..g };
+        let g = EeGfxGraphicFacts { icon: IconFrame::Retire, ..g };
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
             7
