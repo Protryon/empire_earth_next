@@ -279,7 +279,7 @@ impl CastOrder {
             if matches!(class.kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION) {
                 debug_assert!(class.assets().next().is_none());
                 let prepared = start.begin(world).expect("resolved special order").bind_target(world);
-                let active = prepared.activate_special(&db);
+                let active = prepared.activate_special(&db, start.order.player);
                 if db.recording.active() {
                     world.observe_calamity(CastObservation { start, active: Some(active) });
                 }
@@ -314,15 +314,8 @@ impl CastAdmission {
         let Some(start) = self.pending else { return self.accepted };
         owner.flush_before_cast();
         use super::calamity_update::kind;
-        let Some((shared, media)) = owner.update(|world| Some((world.shared.clone(), start.begin(world)?))) else {
-            return false;
-        };
-        // A media load may reenter the game. Hold the caster but sample the
-        // target only after the load, exactly as for the remaining classes.
-        let class = start.classes[media.row as usize].as_ref().unwrap();
-        let db = shared.environment.calamities.clone();
-        class.change_assets(owner, &shared, media.player, AssetPhase::Cast);
-        let mut prepared = owner.update(|world| media.bind_target(world));
+        let Some((db, mut prepared)) = CastBinding::New(&start).acquire(owner) else { return false };
+        let class = prepared.class;
         let handle = std::ptr::from_mut(&mut *prepared.head).expose_provenance();
         let capture = db.recording.active();
         // Fire and plague infect the initial target during Reset. Their
@@ -332,7 +325,7 @@ impl CastAdmission {
             let id = super::calamity_infection::create(&step, step.links.mTargetUnit as u64);
             prepared.head.fields.mIntPlaceHolder1 = id;
         }
-        prepared.assign_player();
+        prepared.head.fields.mPlayerNumber = start.order.player;
         if capture {
             OrderObservation::Begin { handle }.emit(owner);
         }
@@ -518,13 +511,11 @@ impl ClassSnapshot {
         }
     }
 
-    /// The save loader has repaired the caster but not the target.
-    fn restore_assets(&self, owner: &dyn GameWorld, shared: &crate::world::game_hooks::SharedWorld, player: u64) {
-        self.change_assets(owner, shared, player, AssetPhase::Restore);
-    }
-
     /// The caster can change owners between the cast and destruction.
     pub fn unload_assets(&self, owner: &dyn GameWorld, caster: u64) {
+        if self.assets().next().is_none() {
+            return;
+        }
         let (shared, player) = owner.inspect(|world| (world.shared.clone(), media_player(world, caster)));
         self.change_assets(owner, &shared, player, AssetPhase::Unload);
     }
@@ -700,25 +691,88 @@ impl CalamityStart {
     }
 }
 
-/// The caster is held before loading media. A media load can touch unit
-/// records, so bind the target and sample its tile only after it returns.
+/// Fresh and restored casts both acquire the caster before the target.
+/// Only a class with actual assets needs to leave the world in between.
+enum CastBinding<'a> {
+    New(&'a CalamityStart),
+    Saved { db: &'a Calamities, class: &'a ClassSnapshot, head: Box<CalamityHead> },
+}
+
+enum TargetBinding<'a> {
+    New(&'a CalamityStart, Destination),
+    Saved,
+}
+
 #[must_use]
 struct CastMedia<'a> {
-    start: &'a CalamityStart,
-    destination: Destination,
-    pub row: u32,
-    pub player: u64,
+    target: TargetBinding<'a>,
+    class: &'a ClassSnapshot,
+    player: Option<u64>,
     head: Box<CalamityHead>,
 }
 
-/// Plain state for the new instance, including the units it now owns.
-/// A contagion helper is constructed before assigning the casting player.
 #[must_use]
 struct PreparedCast<'a> {
-    start: &'a CalamityStart,
     class: &'a ClassSnapshot,
     head: Box<CalamityHead>,
-    pub create_helper: bool,
+    create_helper: bool,
+    missing_link: bool,
+}
+
+impl<'a> CastBinding<'a> {
+    fn begin(self, world: &mut crate::World) -> Option<CastMedia<'a>> {
+        match self {
+            Self::New(start) => start.begin(world),
+            Self::Saved { db, class, mut head } => {
+                if !std::ptr::eq(db, world.shared.environment.calamities.as_ref()) {
+                    return None;
+                }
+                let caster_id = head.fields.mOriginatingUnitID;
+                let caster = RepairedCasts::retain_saved(world, caster_id);
+                head.links.mCasterUnit = caster as usize;
+                let player = if caster != 0 {
+                    Some(media_player(world, caster))
+                } else if caster_id == u32::MAX {
+                    // Published Gaia may precede installation of the saved players.
+                    Some(crate::world::WorldView::from_world(world).map_or_else(
+                        || media_player(world, 0),
+                        |view| view.player(0).map_or(0, |player| player.handle()),
+                    ))
+                } else {
+                    None
+                };
+                Some(CastMedia { target: TargetBinding::Saved, class, player, head })
+            }
+        }
+    }
+
+    fn acquire(self, owner: &dyn GameWorld) -> Option<(Arc<Calamities>, PreparedCast<'a>)> {
+        use std::ops::ControlFlow;
+        let (shared, next) = owner.update(|world| {
+            let media = self.begin(world)?;
+            let next = match media.player {
+                Some(player) if media.class.assets().next().is_some() => ControlFlow::Continue((media, player)),
+                _ => ControlFlow::Break(media.bind_target(world)),
+            };
+            Some((world.shared.clone(), next))
+        })?;
+        let prepared = match next {
+            ControlFlow::Break(ready) => ready,
+            ControlFlow::Continue((media, player)) => {
+                let phase = match media.target {
+                    TargetBinding::New(..) => AssetPhase::Cast,
+                    TargetBinding::Saved => AssetPhase::Restore,
+                };
+                media.class.change_assets(owner, &shared, player, phase);
+                if phase == AssetPhase::Restore && !media.head.fields.mHasTargetUnit {
+                    PreparedCast { class: media.class, head: media.head, create_helper: false, missing_link: false }
+                } else {
+                    owner.update(|world| media.bind_target(world))
+                }
+            }
+        };
+        Some((shared.environment.calamities.clone(), prepared))
+    }
 }
 
 impl CalamityStart {
@@ -740,19 +794,30 @@ impl CalamityStart {
         let player = media_player(world, caster);
         head.links.mClass = class as usize;
         head.links.mCasterUnit = caster as usize;
-        Some(CastMedia { start: self, destination: request.target, row, player, head })
+        let class = self.classes[row as usize].as_ref().expect("admitted class");
+        Some(CastMedia { target: TargetBinding::New(self, request.target), class, player: Some(player), head })
     }
 }
 
 impl<'a> CastMedia<'a> {
     pub fn bind_target(self, world: &mut crate::World) -> PreparedCast<'a> {
-        let (row, _, _) =
-            self.start.request(&world.shared.environment.calamities).expect("cast resumed in its issuing session");
-        let class = self.start.classes[row as usize].as_ref().unwrap();
-        let mut head = self.head;
+        let Self { target, class, player, mut head } = self;
+        let TargetBinding::New(start, destination) = target else {
+            // Keep saved timers and geometry intact. A rejected caster must
+            // still acquire and release any saved target in the usual order.
+            let mut missing_link = player.is_none();
+            if head.fields.mHasTargetUnit {
+                let target = RepairedCasts::retain_saved(world, head.fields.mTargetUnitID);
+                head.links.mTargetUnit = target as usize;
+                head.fields.mHasTargetUnit = target != 0;
+                missing_link |= target == 0;
+            }
+            return PreparedCast { class, head, create_helper: false, missing_link };
+        };
+        start.request(&world.shared.environment.calamities).expect("cast resumed in its issuing session");
         let fields = &mut head.fields;
         let mut state = cc::EeCalamityReset::default();
-        let (target, at) = match self.destination {
+        let (target, at) = match destination {
             Destination::Global => (0, Ge3DPoint::default()),
             Destination::Location(at) => (0, at),
             Destination::Unit(id) => {
@@ -778,18 +843,14 @@ impl<'a> CastMedia<'a> {
         head.links.mTargetUnit = target as usize;
         head.links.mTargetLocation = at;
         head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: state.tile_x as u32, mY: state.tile_y as u32 };
-        PreparedCast { start: self.start, class, head, create_helper: state.create_helper }
+        PreparedCast { class, head, create_helper: state.create_helper, missing_link: false }
     }
 }
 
-impl<'a> PreparedCast<'a> {
-    fn assign_player(&mut self) {
-        self.head.fields.mPlayerNumber = self.start.order.player;
-    }
-
-    fn activate_special(mut self, db: &Calamities) -> (usize, u32) {
+impl PreparedCast<'_> {
+    fn activate_special(mut self, db: &Calamities, player: u32) -> (usize, u32) {
         debug_assert!(!self.create_helper);
-        self.assign_player();
+        self.head.fields.mPlayerNumber = player;
         db.activate_order(self.head, self.class)
     }
 }
@@ -1555,37 +1616,10 @@ impl RepairedCasts {
     ) -> Option<Box<CalamityHead>> {
         let db = &shared.environment.calamities;
         let class = db.class(ClassKey::Handle(record.links.mClass as u64))?;
-        let mut head = Box::new(record);
-        let caster_id = head.fields.mOriginatingUnitID;
-        let player =
-            owner.update(|world| {
-                let caster = Self::retain_saved(world, caster_id);
-                head.links.mCasterUnit = caster as usize;
-                if caster != 0 {
-                    Some(media_player(world, caster))
-                } else if caster_id == u32::MAX {
-                    // During setup the published Gaia slot can precede installation.
-                    Some(crate::world::WorldView::from_world(world).map_or_else(
-                        || media_player(world, 0),
-                        |view| view.player(0).map_or(0, |player| player.handle()),
-                    ))
-                } else {
-                    None
-                }
-            });
-        if let Some(player) = player {
-            class.restore_assets(owner, shared, player);
-        }
-        // Media can replace the target. Even a missing caster must process
-        // the saved target before the normal destruction sequence runs.
-        let needs_target = head.fields.mHasTargetUnit;
-        if needs_target {
-            let target = owner.update(|world| Self::retain_saved(world, head.fields.mTargetUnitID));
-            head.links.mTargetUnit = target as usize;
-            head.fields.mHasTargetUnit = target != 0;
-        }
+        let request = CastBinding::Saved { db, class: &class, head: Box::new(record) };
+        let (_, PreparedCast { mut head, missing_link, .. }) = request.acquire(owner)?;
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
-        if player.is_none() || (needs_target && !head.fields.mHasTargetUnit) {
+        if missing_link {
             let mut destruction = Destruction::default();
             while let Some(action) = destruction.advance(&head.fields, &mut head.links) {
                 action.perform(owner, db, handle, true);
