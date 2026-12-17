@@ -43,6 +43,22 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
 }
 
 #[test]
+fn placement_reads_the_current_class_and_only_reorients_tile_creations() {
+    let mut world = crate::World::new();
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(id).unwrap().complex.mPlanetID = 9;
+    let orientation = GeOrientation { yaw: 1.5, pitch: 0.25, roll: -0.5 };
+    settle_complex(&mut world, class, unit, Some(orientation));
+    assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 9);
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mDomains = MOVEMENT_AIR as u8;
+    settle_complex(&mut world, class, unit, None);
+    let placed = &world.units().get(id).unwrap().complex;
+    assert_eq!(placed.mPlanetID, 1);
+    assert_eq!(placed.mOrientation, orientation);
+}
+
+#[test]
 fn base_create_unit_faces_pi_and_lists_the_shot() {
     let mut h = Mock::default().complex(1).allocating(80).unit_type(UNIT_TYPE_AIRPORT).domains(1);
     let made = base_create_unit(&mut h, 1, 3, 4, 2, false, 0);
@@ -50,6 +66,12 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
     assert_eq!(h.projections[0][..2], [3.5, 4.5]);
     assert_eq!(h.orientation(80).yaw, YAW_PI);
     assert_eq!(h.planet_units, [80]);
+    assert!(h.notices.windows(3).any(|events| events
+        == [
+            CreationEvent::ComplexCreated(80),
+            CreationEvent::ClassMedia { player: 0, buttons: false },
+            CreationEvent::UnitMedia { unit: 80, foundation: false },
+        ]));
     assert!(h.notices.contains(&CreationEvent::Publish(Publication::Place {
         unit: 80,
         complex: 80,
