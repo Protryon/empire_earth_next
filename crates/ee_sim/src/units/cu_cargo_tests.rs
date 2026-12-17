@@ -184,6 +184,7 @@ fn passenger_deaths_count_the_previous_owner_and_follow_the_live_tail() {
         world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     }
     world.units_mut().get_mut(first).unwrap().rts.mPlayer = Some(slot);
+    assert_eq!(CargoLoss::Passengers { killed: None }.advance(UnitStep::for_tick(&mut world, unit)), None);
     world.units_mut().get_mut(key).unwrap().complex.mCargo.push(Some(first));
     let start = CargoLoss::Passengers { killed: None };
     assert_eq!(start.advance(UnitStep::for_tick(&mut world, unit)), Some(passenger));
@@ -571,6 +572,20 @@ fn research_queue() -> (crate::World, crate::ids::UnitId, u64, crate::ids::TechN
 }
 
 #[test]
+fn paid_research_only_closes_the_node_for_a_non_upgrade_without_a_live_class() {
+    let (mut world, _, _, node, _) = research_queue();
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(3), crate::world::UnitClass::new());
+    for (class, kind, closes) in [(3, 1, false), (-1, 3, false), (4, 1, true), (-1, 1, true)] {
+        world.tech_mut().fields_mut(node).mIsAllowed = true;
+        let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
+        fields.mUnitClass = class;
+        fields.mKind = kind;
+        assert_eq!(finish_paid_research(&mut world, node), closes);
+        assert_eq!(world.tech().fields(node).mIsAllowed, !closes);
+    }
+}
+
+#[test]
 fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
     let (mut world, _, unit, epoch, slot) = research_queue();
     let mut class = crate::world::UnitClass::new();
@@ -715,6 +730,8 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
     let (carrier, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.unit.mHitPoints = 1;
+    plane.complex.mCollisionState = 8;
+    plane.physical_model.location.m[0][3] = 27.;
     let (aircraft, cargo) = world.units_mut().insert(plane, true);
     let mut base = Box::new(crate::world::Unit::new(false));
     base.unit.mComplexUnit = Some(aircraft);
@@ -723,7 +740,10 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
         AdmissionRequest::Fighter(created).begin(UnitStep::for_tick(&mut world, handle)),
         Some(AdmissionResult::Loaded(cargo))
     );
-    assert_eq!(world.units().get(aircraft).unwrap().complex.mContainer, Some(carrier));
+    let passenger = &world.units().get(aircraft).unwrap().complex;
+    assert_eq!(passenger.mContainer, Some(carrier));
+    assert_eq!(passenger.mLastMapPosition.x, 27.);
+    assert_eq!(passenger.mCollisionState, 0);
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(aircraft)]);
     world.units_mut().remove(aircraft);
     assert_eq!(AdmissionRequest::Fighter(created).begin(UnitStep::for_tick(&mut world, handle)), None);
@@ -865,4 +885,61 @@ fn aircraft_lift_uses_the_class_after_first_placement_and_retains_the_passenger(
         matches!(lifted.advance(UnitStep::for_tick(&mut world, unit), None), ControlFlow::Break(Some(handle)) if handle == cargo)
     );
     assert_eq!(world.units().holders(id), Some(1));
+}
+
+#[test]
+fn tile_manifest_rescans_the_next_slot_but_keeps_the_initial_transport_check() {
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut item = UnitClass::new();
+    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    world.unit_classes_mut().insert(class, item);
+    let (a, first) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (c, third) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut carrier = Box::new(Unit::new(true));
+    carrier.unit.mUnitClass = Some(class);
+    carrier.complex.mCargo = vec![Some(a), Some(b)];
+    let (id, unit) = world.units_mut().insert(carrier, true);
+    let mut tile =
+        Manifest::Tile { walk: UnloadWalk { index: None, arrival: None }, at: (10, 21, true), transport: None };
+    let UnloadAction::Passenger(p) = tile.next(&world, unit) else { panic!("tail passenger") };
+    assert_eq!((p.index, p.cargo), (1, second));
+    assert!(p.check.is_some());
+    let current = world.units_mut().get_mut(id).unwrap();
+    current.unit.mUnitClass = None;
+    current.complex.mCargo = vec![Some(c), Some(a)];
+    let UnloadAction::Passenger(p) = tile.next(&world, unit) else { panic!("new first passenger") };
+    assert_eq!((p.index, p.cargo, p.check), (0, third, None));
+    assert!(matches!(tile.next(&world, unit), UnloadAction::Done));
+    assert!(matches!(tile, Manifest::Tile { transport: Some(true), at: (10, 21, true), .. }));
+    assert_ne!(first, third);
+}
+
+#[test]
+fn evacuation_and_stored_missiles_match_the_last_slot_for_the_original_handle() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let (a, first) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (c, third) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut carrier = Box::new(Unit::new(true));
+    carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    carrier.complex.mCargo = vec![Some(a), Some(b), Some(a), Some(c)];
+    let (id, unit) = world.units_mut().insert(carrier, true);
+    let mut stored = Manifest::Stored { first: None };
+    let mut emergency = Manifest::Evacuate(vec![first, second, third].into_iter());
+    for source in [&mut stored, &mut emergency] {
+        let UnloadAction::Passenger(p) = source.next(&world, unit) else { panic!("first passenger") };
+        assert_eq!((p.index, p.cargo), (2, first));
+    }
+    // A placement callback removed the second passenger. A missile launch
+    // never substitutes a new first slot. Evacuation skips the missing one.
+    world.units_mut().get_mut(id).unwrap().complex.mCargo = vec![Some(c)];
+    assert!(matches!(stored.next(&world, unit), UnloadAction::Done));
+    assert!(matches!(stored,Manifest::Stored{first:Some(handle)} if handle==first));
+    let UnloadAction::Passenger(p) = emergency.next(&world, unit) else { panic!("third passenger") };
+    assert_eq!((p.index, p.cargo), (0, third));
+    assert!(matches!(emergency.next(&world, unit), UnloadAction::Done));
 }

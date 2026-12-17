@@ -141,11 +141,14 @@ pub trait UuWorld: SearchHost {
         placement: &mut WallPlacement<'_>,
     ) -> u64;
 
+    #[cfg(test)]
     type DepositTarget;
     /// the deposit's bonus effect on the unit (`kGraphicEffectDisbandUnitEmitter`); the container's player's
     /// `AddResource(kind, amount)` (the trace of a computer player's deposit with it); its statistics'
     /// `Reset(series, amount)`
+    #[cfg(test)]
     fn deposit_effect(&mut self, target: Self::DepositTarget);
+    #[cfg(test)]
     fn credit_deposit(&mut self, container: u64, unit: u64, credit: DepositCredit);
 }
 
@@ -540,7 +543,7 @@ pub(super) fn link_footprint(
     map: u64,
     tiles: &mut impl Iterator<Item = Tile>,
     add: bool,
-) -> bool {
+) -> Option<super::cu_records::FinalRelease> {
     for [x, y] in tiles {
         let Some(active) = step.world.map_mut().filter(|m| map == 0 || m.as_handle() == map) else { break };
         let Some(tile) = active.tile_mut(x.into(), y.into()) else { continue };
@@ -548,14 +551,12 @@ pub(super) fn link_footprint(
             tile.add_unit_raw(step.handle);
             step.retain();
         } else if tile.remove_unit_raw(step.handle) {
-            // A count of zero leaves the final holder in place for
-            // release_unit_ref_in to dispatch after this borrow.
-            if step.key.and_then(|id| step.world.units_mut().release_holder(id)) == Some(0) {
-                return true;
+            if let Some(last) = super::cu_records::FinalRelease::take(step.world, step.handle) {
+                return Some(last);
             }
         }
     }
-    false
+    None
 }
 
 /// Keep a snapshot of the current tile only. Moving or killing an occupant
@@ -1347,11 +1348,19 @@ pub trait DepositReader: PlacementReader {
     fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32;
 }
 
-/// No actor or world borrow survives into effect emission or the resource update.
+/// A bonus effect can run before credit without retaining an actor or world borrow.
 pub struct Deposit<T> {
-    effect: Option<T>,
+    pub(super) effect: Option<T>,
     credit: DepositCredit,
     stream: Option<super::notes::NoteStream<128>>,
+}
+
+impl<T> Deposit<T> {
+    /// Record the credit after the bonus effect, before changing player stock.
+    pub(super) fn record(self) -> DepositCredit {
+        super::uu_note::event(self.stream, [self.credit.amount, i32::from(self.credit.near), 3]);
+        self.credit
+    }
 }
 
 pub struct DepositSite {
@@ -1472,11 +1481,11 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
     Deposit { credit: DepositCredit { amount, carried, near, bonus, series }, effect, stream }
 }
 
+#[cfg(test)]
 pub fn apply_deposit<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, deposit: Deposit<H::DepositTarget>) {
-    let Deposit { credit, effect, stream } = deposit;
-    if let Some(target) = effect {
+    let mut deposit = deposit;
+    if let Some(target) = deposit.effect.take() {
         h.deposit_effect(target);
     }
-    super::uu_note::event(stream, [credit.amount, i32::from(credit.near), 3]);
-    h.credit_deposit(container, unit, credit);
+    h.credit_deposit(container, unit, deposit.record());
 }

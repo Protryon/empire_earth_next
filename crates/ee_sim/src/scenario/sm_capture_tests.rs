@@ -17,8 +17,7 @@ struct Table {
     players: usize,
     files: Files,
     clock: CaptureClock,
-    last: u32,
-    checksums: Vec<u32>,
+    physics: Option<super::super::entry::ScenarioPhysics>,
 }
 
 #[derive(Default)]
@@ -77,7 +76,11 @@ impl CaptureWorld for Table {
 
     type Files = Files;
     fn source(&mut self) -> (crate::scenario::world_views::ScenarioContext<'_>, &mut Files) {
-        (crate::scenario::world_views::fixture_scene(None), &mut self.files)
+        {
+            let mut scene = crate::scenario::world_views::fixture_scene(None);
+            scene.physics = self.physics;
+            (scene, &mut self.files)
+        }
     }
 
     fn seed(&mut self) -> u32 {
@@ -88,18 +91,6 @@ impl CaptureWorld for Table {
     }
     fn player(&mut self, _: usize) -> u64 {
         0
-    }
-    fn last_checksum(&mut self) -> u32 {
-        self.last
-    }
-    fn checksum(&mut self, flags: u32) -> u32 {
-        self.checksums.push(flags);
-        self.last = 0;
-        0
-    }
-    fn restore_checksum(&mut self, sum: u32) {
-        self.checksums.push(sum);
-        self.last = sum;
     }
     fn clock(&mut self) -> CaptureClock {
         self.clock
@@ -330,7 +321,7 @@ fn record_checksum_follows_live_kind_and_missing_unit_fallbacks() {
 }
 
 #[test]
-fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
+fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
     let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
     let eid = write_world(|world| {
@@ -342,7 +333,7 @@ fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
     });
     w.manager = 0x200;
 
-    w.last = 1234;
+    w.physics = Some(super::super::entry::ScenarioPhysics { ticks_per_second: 16, processed: 1234 });
     let f = crate::world::view_tests::fixture();
     owner.update(|world| {
         world.units_mut().chain_first = Some(f.soldier_id);
@@ -354,8 +345,9 @@ fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMEW"));
 
-    assert_eq!(w.checksums, [0x153, 1234]);
-    assert_eq!(w.last, 1234);
+    let sum =
+        owner.inspect(|world| crate::units::sync_checksum::ChecksumParts::read(world, 0x153, 0).finish_in(world, 0));
+    assert_eq!(words(&r[0])[4], sum.wrapping_add(1234));
     let v = words(&r[0]);
     // id, save result, hash (2 words), the sum, the count and the units' sum
     // The tree is not a complex unit and contributes zero.

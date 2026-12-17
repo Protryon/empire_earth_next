@@ -382,6 +382,16 @@ impl AttackTarget {
     }
 }
 
+/// A location callback is needed only for turns without a direct target
+/// and for melee pushes against another attacker.
+#[derive(Clone, Copy)]
+pub enum MotionAim {
+    Inspect,
+    Turn { with_tile: bool, calamity: bool },
+    Melee,
+    AfterClear,
+}
+
 /// One goal generation supplies both the kind and its linked target.
 /// Location handlers that can reenter still run after the read.
 #[derive(Clone, Copy, Default)]
@@ -391,13 +401,54 @@ pub struct MotionGoal {
     pub heal: Option<Ge3DPoint>,
     pub facing: Option<(f32, f32)>,
     pub work_target: u64,
+    pub location: Ge3DPoint,
+    pub wood: bool,
 }
 
 impl MotionGoal {
-    pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
+    pub(super) fn location_action(&self, aim: MotionAim) -> Option<super::rust_goal::GoalAction> {
+        use super::rust_goal::GoalAction;
+        match aim {
+            MotionAim::Turn { with_tile, calamity } => {
+                if self.attack.unit != 0 && (self.attack.complex || with_tile) {
+                    None
+                } else if calamity && self.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8 {
+                    Some(GoalAction::CalamityTargetLocation)
+                } else {
+                    self.heal.is_none().then_some(GoalAction::Location)
+                }
+            }
+            MotionAim::Melee if self.kind == GOAL_ATTACK_UNIT => Some(GoalAction::Location),
+            _ => None,
+        }
+    }
+
+    pub(super) fn read(
+        target: super::unit_queries::Target<'_>,
+        aim: MotionAim,
+    ) -> (Self, Option<super::goal_obj::GoalCall>) {
+        let link = target.current_goal();
+        let mut goal = Self::linked(&target, &link);
+        if matches!(aim, MotionAim::AfterClear) && goal.kind == GOAL_GATHER && goal.work_target != 0 {
+            goal.wood = crate::world::UnitView::from_world_handle(target.world, goal.work_target)
+                .is_some_and(|u| u.resource_type() as u32 == RESOURCE_WOOD);
+        }
+        let call = match goal.location_action(aim).filter(|_| link.handle != 0) {
+            Some(super::rust_goal::GoalAction::Location) => match link.stored_location() {
+                Some([x, y, z]) => {
+                    goal.location = Ge3DPoint::new(x, y, z);
+                    None
+                }
+                None => Some(link.prepare(super::rust_goal::GoalAction::Location)),
+            },
+            Some(action) => Some(link.prepare(action)),
+            None => None,
+        };
+        (goal, call)
+    }
+    fn linked(target: &super::unit_queries::Target<'_>, goal: &super::goal_obj::GoalLink<'_>) -> Self {
         use crate::unit_ids::EEUnitGoalKind;
         use crate::world::GoalKind;
-        let goal = target.current_goal();
         let Some(record) = goal.record else { return Self::default() };
         let mut out = Self { kind: record.kind, ..Self::default() };
         match &record.state {
@@ -602,14 +653,13 @@ pub trait PmHost {
     fn set_location(&mut self, obj: u64, t: &GeTransformation);
     /// `SetLocation(point, true)`
     fn set_location_point(&mut self, obj: u64, p: Ge3DPoint);
-    /// `SetLocationXY(x, y, true)`
-    fn set_location_xy(&mut self, obj: u64, x: f32, y: f32);
+    /// Move past tile/contact callbacks, then update the pose and collision state together.
+    fn push_to(&mut self, obj: u64, push: PushMove) -> PushResult;
     /// `EEUpdateUnitTile(&t, unit, ...)`
     fn update_tile(&mut self, obj: u64, t: &GeTransformation);
     /// `mPhysicalModel.SetScale(s)`
     fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool);
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation;
-    fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>);
     fn orientation(&mut self, obj: u64) -> GeOrientation;
     fn motion(&mut self, obj: u64) -> MotionSample;
     fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
@@ -666,15 +716,11 @@ pub trait PmHost {
     fn waypoint_leg(&mut self, obj: u64) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
-    /// Recheck the selected graphic after a shuffle callback before advancing collision time.
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint>;
     fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint) -> u64;
-    fn motion_goal(&mut self, obj: u64) -> MotionGoal;
-    /// `mGoalState->GetGoalLocation(out)`, the cast goal's `GetCalamityTargetLocation(out)` (out from zeros)
-    fn goal_location(&mut self, obj: u64) -> Ge3DPoint;
-    fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint;
-    /// an `EEUnit*`'s `mResourceType`, `mComplexUnit`, tile, class category, class `FliesOver()`
-    fn resource_type(&mut self, unit: u64) -> u32;
+    fn sample_goal(&mut self, obj: u64, aim: MotionAim) -> MotionGoal;
+    fn motion_goal(&mut self, obj: u64) -> MotionGoal {
+        self.sample_goal(obj, MotionAim::Inspect)
+    }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32;
@@ -717,7 +763,7 @@ pub trait PmHost {
     fn push_motion(
         &mut self,
         unit: u64,
-        speed: f32,
+        limit: PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush);
     /// A roll note may reenter before we inspect contact and rest state.
@@ -785,14 +831,6 @@ macro_rules! rb {
     };
 }
 pub(crate) use {rb, rd, wr};
-
-pub(crate) fn tile_x(c: &mut Ctx, u: EeUnitsPmUnit) -> i32 {
-    c.h.rts_summary(u.obj).1
-}
-
-pub(crate) fn tile_y(c: &mut Ctx, u: EeUnitsPmUnit) -> i32 {
-    c.h.rts_summary(u.obj).2
-}
 
 pub(crate) fn unit_id(c: &mut Ctx, u: EeUnitsPmUnit) -> u32 {
     c.h.rts_summary(u.obj).0
@@ -982,57 +1020,79 @@ impl Ctx<'_> {
     }
 
     pub(crate) fn set_angular(&mut self, u: EeUnitsPmUnit, yaw: f32, pitch: f32, roll: f32) {
-        self.h.steer(u.obj, GeOrientation { yaw, pitch, roll }, None);
+        write_cx(self, u, |cx| cx.mAngularVelocity = GeOrientation { yaw, pitch, roll });
     }
 
     pub(crate) fn set_heading(&mut self, u: EeUnitsPmUnit, yaw_rate: f32, pitch_rate: f32, yaw: f32, pitch: f32) {
-        self.h.steer(
-            u.obj,
-            GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. },
-            Some(GeOrientation { yaw, pitch, roll: 0. }),
-        );
+        write_cx(self, u, |cx| {
+            cx.mAngularVelocity = GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. };
+            cx.mOrientation = GeOrientation { yaw, pitch, roll: 0. };
+        });
     }
 }
 
-impl super::step::UnitStep<'_> {
-    pub(super) fn steer(self, rate: GeOrientation, facing: Option<GeOrientation>) {
-        let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
-        u.complex.mAngularVelocity = rate;
-        if let Some(facing) = facing {
-            u.complex.mOrientation = facing;
-        }
-    }
+/// A collision stops both velocities while leaving the model facing intact.
+pub(super) fn stop_motion(cx: &mut EeUnitsComplexUnitFields) {
+    apply_velocity(cx, 0.);
+    cx.mAngularVelocity = GeOrientation::default();
 }
 
 // ---- the dispatch (each kind's vtable)
 
-/// `EEPhysicsModel::Step`: the step of the unit's physics action, then the after-step work (not after action 2,
-/// nor for a dead unit in another action).
-pub(super) fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, input: StepInputs) {
-    match input.action {
-        0 => step0(c, k, u),
-        1 => step1(c, k, u),
-        2 => {
-            step2(c, k, u);
-            return;
-        }
-        // Step3 re-bobs a stopped ship. Other stopped kinds have no
-        // callback here, so the initial collision predicate is still valid.
-        3 if input.stationary && k != Kind::Helicopter => {
-            if matches!(k, Kind::Naval | Kind::Spaceship) {
-                remove_bob(c, k, u);
-                apply_bob(c, k, u);
-            } else if !input.after_step_pending {
-                return;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ModelWork {
+    Advance,
+    Turn,
+    Fall,
+    Bob,
+    Brake,
+    Face,
+    Contacts,
+    Stop,
+    Done,
+}
+
+impl StepInputs {
+    /// A stationary ship still needs its bob callbacks, and a helicopter
+    /// brakes even when stationary. Neither may skip the live contact check.
+    pub(super) fn work(self, kind: Kind) -> ModelWork {
+        match self.action {
+            0 => ModelWork::Advance,
+            1 => ModelWork::Turn,
+            2 if matches!(kind, Kind::Land | Kind::Hovercraft) => ModelWork::Stop,
+            2 => ModelWork::Fall,
+            3 if self.stationary && kind != Kind::Helicopter => {
+                if matches!(kind, Kind::Naval | Kind::Spaceship) {
+                    ModelWork::Bob
+                } else if self.after_step_pending {
+                    ModelWork::Contacts
+                } else {
+                    ModelWork::Done
+                }
             }
+            3 | 4 => ModelWork::Brake,
+            5 => ModelWork::Face,
+            _ if self.alive && self.after_step_pending => ModelWork::Contacts,
+            _ => ModelWork::Done,
         }
-        3 | 4 => step4(c, k, u),
-        5 => step5(c, k, u),
-        _ => {
-            if !input.alive || !input.after_step_pending {
-                return;
-            }
+    }
+}
+
+/// `EEPhysicsModel::Step`: work that can run callbacks. A fall never
+/// performs the after-step collision pass.
+pub(super) fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, work: ModelWork) {
+    match work {
+        ModelWork::Advance => step0(c, k, u),
+        ModelWork::Turn => step1(c, k, u),
+        ModelWork::Fall => return step2(c, k, u),
+        ModelWork::Bob => {
+            remove_bob(c, k, u);
+            apply_bob(c, k, u);
         }
+        ModelWork::Brake => step4(c, k, u),
+        ModelWork::Face => step5(c, k, u),
+        ModelWork::Contacts => {}
+        ModelWork::Stop | ModelWork::Done => unreachable!("finished in the opening borrow"),
     }
     after_step(c, k, u);
 }
@@ -1066,10 +1126,7 @@ pub(crate) fn step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 
 fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     match k {
-        Kind::Land | Kind::Hovercraft => {
-            set_velocity(c, u, 0.0);
-            c.set_angular(u, 0.0, 0.0, 0.0);
-        }
+        Kind::Land | Kind::Hovercraft => unreachable!("already stopped in the opening borrow"),
         Kind::Naval => crate::units::pm_ground::naval_step2(c, k, u),
         Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step2(c, k, u),
         Kind::Building => crate::units::pm_ground::building_step2(c, u),
@@ -1541,19 +1598,29 @@ fn speed_mode_for(
     mode
 }
 
+/// A helicopter caps a push by current speed, other models use group-adjusted top speed.
+#[derive(Clone, Copy)]
+pub enum PushLimit {
+    Current,
+    Maximum,
+}
+
 impl crate::units::step::UnitStep<'_> {
     pub(super) fn push_motion(
         self,
-        speed: f32,
+        limit: PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
         let mut input = crate::units::motion::EeUnitsPushIn {
             period: tick.collision_period,
-            max_velocity: speed,
             tick_seconds: tick.tick_seconds,
             ..Default::default()
         };
         if let Some(u) = self.key.and_then(|k| self.world.units().get(k)) {
+            input.max_velocity = match limit {
+                PushLimit::Current => u.complex.mVelocity,
+                PushLimit::Maximum => crate::units::pm_flight::rates_in(self.world, u).linear.max,
+            };
             input.loc_x = u.physical_model.location.x();
             input.loc_y = u.physical_model.location.y();
             input.push_x = u.complex.mPushVelocityX;
@@ -1578,14 +1645,14 @@ impl crate::units::step::UnitStep<'_> {
 }
 
 /// `EEPMPush`: the collision push's arithmetic (motion.rs over the store) with its USST note.
-pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, speed: f32) -> crate::units::motion::EeUnitsPush {
-    let (input, p) = c.h.push_motion(u.obj, speed, &c.t);
+pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, limit: PushLimit) -> crate::units::motion::EeUnitsPush {
+    let (input, p) = c.h.push_motion(u.obj, limit, &c.t);
     if c.h.noting() {
         let mut words = [
             bits(input.push_x),
             bits(input.push_y),
             input.period,
-            bits(speed),
+            bits(input.max_velocity),
             bits(input.tick_seconds),
             bits(input.loc_x),
             bits(input.loc_y),
@@ -1611,6 +1678,62 @@ pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, speed: f32) -> crate::uni
 
 // ---- the base model's bodies
 
+#[derive(Clone, Copy)]
+pub enum PushKind {
+    Base { time: f32, past_move: bool, on_ground: bool },
+    Helicopter,
+    Submerged,
+}
+
+#[derive(Clone, Copy)]
+pub struct PushMove {
+    pub xy: [f32; 2],
+    pub elapsed: f32,
+    pub kind: PushKind,
+}
+
+#[derive(Default)]
+pub struct PushResult {
+    pub point: Option<Ge3DPoint>,
+    pub stopped: bool,
+}
+
+#[derive(PartialEq, Debug)]
+pub(super) enum PushAnimation {
+    StartShuffle,
+    Stopped,
+    Continue,
+}
+
+impl PushMove {
+    pub(super) fn apply(self, cx: &mut EeUnitsComplexUnitFields, idle: bool, inner_sphere: f32) -> PushAnimation {
+        let radius = match self.kind {
+            PushKind::Helicopter => inner_sphere,
+            _ => cx.mCollisionRadius,
+        };
+        if cx.mCurrentPhysicsAction == 5 && radius >= MINIMUM_SPEED {
+            cx.mAngularVelocity = GeOrientation::default();
+        }
+        let PushKind::Base { time, past_move, .. } = self.kind else {
+            cx.mCollisionResolutionCount += self.elapsed;
+            return PushAnimation::Continue;
+        };
+        cx.mCollisionResolutionCount = time;
+        if !matches!(cx.mCurrentPhysicsAction, 0 | 5) {
+            if !past_move {
+                return PushAnimation::Stopped;
+            }
+            if idle && matches!(cx.mAnimation, 0 | 7 | 8) {
+                return PushAnimation::StartShuffle;
+            }
+            if cx.mAnimation == 0xd && cx.mIsAnimationPaused {
+                cx.mIsAnimationPaused = false;
+            }
+        }
+        PushAnimation::Continue
+    }
+}
+
 pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>, elapsed: f32) {
     if let Some(time) = frame {
         cx.mIsAnimationPaused = false;
@@ -1620,6 +1743,39 @@ pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>,
 }
 
 impl super::step::UnitStep<'_> {
+    /// Return None only when an animation change is needed. After that
+    /// callback, resume from the new model without resetting the timer.
+    #[cfg(not(test))]
+    pub(super) fn apply_push(&mut self, push: PushMove, shuffled: bool) -> Option<PushResult> {
+        let mut stopped = false;
+        if !shuffled {
+            if let Some((row, class)) = super::rec::unit_and_class_in(self.world, self.handle) {
+                let action = row.complex.mCurrentPhysicsAction;
+                let idle = matches!(push.kind, PushKind::Base { past_move: true, .. })
+                    && !matches!(action, 0 | 5)
+                    && crate::world::UnitView::from_world_handle(self.world, self.handle)
+                        .is_some_and(|v| v.command_type() == ACTION_IDLE);
+                let sphere = class.map_or(0., |c| c.fields.mInnerCollisionSphere);
+                let row = self.world.units_mut().get_by_handle_mut(self.handle).expect("resolved pushed unit");
+                match push.apply(&mut row.complex, idle, sphere) {
+                    PushAnimation::StartShuffle => return None,
+                    PushAnimation::Stopped => stopped = true,
+                    PushAnimation::Continue => {}
+                }
+            }
+        }
+        let point = match push.kind {
+            PushKind::Base { on_ground, .. } => self
+                .finish_push(shuffled, push.elapsed, on_ground)
+                .filter(|_| !super::pm_host::is_swimming_in(self.world, self.handle)),
+            PushKind::Submerged => {
+                self.key.and_then(|id| self.world.units().get(id)).map(|row| position(&row.physical_model.location))
+            }
+            PushKind::Helicopter => None,
+        };
+        Some(PushResult { point, stopped })
+    }
+
     pub(super) fn finish_push(&mut self, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
         let Some(key) = self.key else { return on_ground.then(|| position(&GeTransformation::default())) };
         let frame = started_shuffle.then(|| {
@@ -1639,9 +1795,8 @@ impl super::step::UnitStep<'_> {
 /// `EEPhysicsModel::Move` (`on_ground`; `MoveByPush(unit, false)` is EEPMNaval's and EEPMSpaceship's copy): the
 /// collision push applied onto a tile the unit can stand on, the idle shuffle started or stopped, the push cleared.
 pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
-    let mut stopped = false;
-    let max = c.h.motion(u.obj).linear.max;
-    let p = push_step(c, u, max);
+    let stopped;
+    let p = push_step(c, u, PushLimit::Maximum);
     if p.moving != 0 {
         let ty = floor(p.y);
         let tx = floor(p.x);
@@ -1661,28 +1816,16 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
             if (tx != tile_x || ty != tile_y) && time == 0.0 && delay != 0.0 {
                 time = c.t.tick_time + delay;
             }
-            c.h.set_location_xy(u.obj, p.x, p.y);
-            wr!(c, u, mCollisionResolutionCount, time);
-            let (mut action, radius) = read_cx(c, u, |cx| (cx.mCurrentPhysicsAction, cx.mCollisionRadius));
-            if action == 5 && radius >= MINIMUM_SPEED {
-                c.set_angular(u, 0.0, 0.0, 0.0);
-                action = rd!(c, u, mCurrentPhysicsAction);
-            }
-            let mut started_shuffle = false;
-            if action != 5 && action != 0 {
-                if p.past_move != 0 {
-                    let animation = rd!(c, u, mAnimation);
-                    if c.h.command_type(u.obj) == ACTION_IDLE && (animation == 0 || animation == 7 || animation == 8) {
-                        c.h.set_animation(u.obj, 0xd, -1, true);
-                        started_shuffle = true;
-                    } else if rd!(c, u, mAnimation) == 0xd && rb!(c, u, mIsAnimationPaused) {
-                        wr!(c, u, mIsAnimationPaused, false);
-                    }
-                } else {
-                    stopped = true;
-                }
-            }
-            if let Some(at) = c.h.finish_push(u.obj, started_shuffle, c.t.tick_time, on_ground) {
+            let result = c.h.push_to(
+                u.obj,
+                PushMove {
+                    xy: [p.x, p.y],
+                    elapsed: c.t.tick_time,
+                    kind: PushKind::Base { time, past_move: p.past_move != 0, on_ground },
+                },
+            );
+            stopped = result.stopped;
+            if let Some(at) = result.point {
                 c.h.place_on_ground(u.obj, at);
             }
             c.h.refresh_transformation(u.obj);
@@ -1965,12 +2108,7 @@ pub(crate) fn give_up(c: &mut Ctx, u: EeUnitsPmUnit) {
     if rd!(c, u, mCollisionState) != 0 {
         wr!(c, u, mCollisionState, 0);
     }
-    let mut wood = false;
-    let goal = c.h.motion_goal(u.obj);
-    if goal.kind == GOAL_GATHER {
-        let resource = goal.work_target;
-        wood = resource != 0 && c.h.resource_type(resource) == RESOURCE_WOOD;
-    }
+    let wood = c.h.sample_goal(u.obj, MotionAim::AfterClear).wood;
     c.h.start_action(u.obj, if wood { ACTION_FIND_NEW_RESOURCE } else { ACTION_IDLE as i32 });
     c.h.action_changed(u.obj);
 }
@@ -2018,15 +2156,16 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
         }
     }
     if !(other_radius > radius) && other.max_velocity > 0.0 {
-        if other_radius == radius
+        let melee = other_radius == radius
             && own.melee
             && friendly
             && rd!(c, u, mVelocity) > 0.0
             && rd!(c, o, mReloadTimer) != 0
-            && c.h.motion_goal(o.obj).kind == GOAL_ATTACK_UNIT
-            && c.h.motion_goal(u.obj).kind == GOAL_ATTACK_UNIT
+            && c.h.motion_goal(o.obj).kind == GOAL_ATTACK_UNIT;
+        if let Some(goal) =
+            melee.then(|| c.h.sample_goal(u.obj, MotionAim::Melee)).filter(|g| g.kind == GOAL_ATTACK_UNIT)
         {
-            let goal = c.h.goal_location(u.obj);
+            let goal = goal.location;
             let location = c.h.location(u.obj);
             let here = position(&location);
             if here.distance_to_squared(goal) < radius + radius + 4.0 {
@@ -2171,13 +2310,15 @@ impl EeUnitsPmTick {
     /// and clock are shared records, independent of the unit arena.
     pub(super) fn from_world(world: &crate::World) -> Self {
         let mut out = EeUnitsPmTick::default();
-        if let Some(view) = crate::world::WorldView::from_world(world) {
-            if let Some(p) = view.physics() {
-                out.tick_seconds = p.mTickSeconds;
-                out.ticks_per_second = p.mTicksPerGameSecond;
-                out.tick_time = p.mTickTime;
-                out.game_time = p.mGameTime;
-            }
+        let clock = match crate::world::WorldView::from_world(world) {
+            Some(view) => view.physics(),
+            None => world.shared.clock.standalone_snapshot(),
+        };
+        if let Some(p) = clock {
+            out.tick_seconds = p.mTickSeconds;
+            out.ticks_per_second = p.mTicksPerGameSecond;
+            out.tick_time = p.mTickTime;
+            out.game_time = p.mGameTime;
         }
         out.detection_flags = world.collision_settings.flags();
         out.collision_period = world.collision_period;
@@ -2190,17 +2331,31 @@ impl EeUnitsPmTick {
 /// Launches store the initial contact before any combat or tile callbacks.
 /// The other models use the simulation clock from this same unit step.
 pub(super) enum StepStart {
-    Projectile(crate::combat::EeCombatArcIn),
+    Query(super::pm_flight::FlightQuery),
     ProjectileMotion(crate::combat::flight::EeCombatFlightIn),
-    Missile(i32),
+    Flight(super::pm_flight::FlightRecord),
     Movement(EeUnitsPmTick),
 }
 
 impl StepStart {
     pub(super) fn prepare(mut step: super::step::UnitStep<'_>, kind: Kind, action: u32) -> Self {
+        use super::pm_flight::{FlightQuery, FlightRecord, FlightResume};
         match (kind, action) {
-            (Kind::Projectile, 0) => Self::Projectile(step.launch_arc()),
-            (Kind::Missile, 0) => Self::Missile(step.begin_flight()),
+            (Kind::Projectile, 0) => {
+                let input = step.launch_arc();
+                if step.capture {
+                    Self::Query(FlightQuery::Arc(input))
+                } else {
+                    Self::Flight(FlightResume::Launch(crate::combat::arc(&input)).finish(step))
+                }
+            }
+            (Kind::Missile, 0) => {
+                if step.begin_flight() > 0 {
+                    Self::Flight(FlightRecord::missile(step, None))
+                } else {
+                    Self::Query(FlightQuery::Drop)
+                }
+            }
             (Kind::Projectile, 2) => Self::ProjectileMotion(step.projectile_motion()),
             _ => Self::Movement(EeUnitsPmTick::from_world(step.world)),
         }
@@ -2212,15 +2367,15 @@ impl StepStart {
         owner: &dyn crate::world::game_hooks::GameWorld,
         obj: u64,
         kind: Kind,
-        full_step: Option<StepInputs>,
+        full_step: Option<ModelWork>,
         recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
-    ) {
+    ) -> Option<super::pm_flight::FlightResume> {
         let mut host = super::pm_host::Game { owner, recording };
         match self {
             // Neither flight model has an AfterStep operation.
-            Self::Projectile(arc) => super::pm_flight::launch_projectile(&mut host, obj, arc),
+            Self::Query(query) => return Some(query.resolve(&mut host, obj)),
             Self::ProjectileMotion(input) => super::pm_flight::projectile_step2(&mut host, obj, input),
-            Self::Missile(time) => super::pm_flight::launch_missile(&mut host, obj, time),
+            Self::Flight(record) => record.publish(&mut host, obj),
             Self::Movement(t) => {
                 let unit = host.view(obj);
                 let mut context = Ctx { h: &mut host, t };
@@ -2230,18 +2385,112 @@ impl StepStart {
                 }
             }
         }
+        None
+    }
+}
+
+impl ModelWork {
+    /// Complete a stop before folding the post-step state, in the same
+    /// generation that selected the model and action.
+    pub(super) fn finish_in(self, step: &mut super::step::UnitStep<'_>) -> bool {
+        match self {
+            Self::Done => true,
+            Self::Stop => {
+                if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                    stop_motion(&mut unit.complex);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(not(test))]
+enum PhysicsStep {
+    First(Kind),
+    Class(u64),
+    Flight {
+        resume: super::pm_flight::FlightResume,
+        key: Option<crate::ids::UnitId>,
+        kind: Kind,
+        work: Option<ModelWork>,
+    },
+    Record {
+        key: Option<crate::ids::UnitId>,
+        kind: Kind,
+        action: u32,
+    },
+}
+
+#[cfg(not(test))]
+impl PhysicsStep {
+    /// Share launch preparation with the missile sweep. Full steps record
+    /// only the unit generation that began the operation. Quiet steps never
+    /// leave the arena before sampling PMST, active steps return after callbacks.
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::step::UnitStep;
+        use std::ops::ControlFlow;
+        let mut recording = None;
+        loop {
+            let next = UnitStep::for_owner(owner, unit, |mut step| {
+                let (kind, input) = match self {
+                    Self::First(kind) => (kind, None),
+                    Self::Class(class) => {
+                        let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
+                        (kind, Some(input))
+                    }
+                    Self::Flight { resume, key, kind, work } => {
+                        // Flight callbacks see the stored initial contact. Resume
+                        // from the live pose, retaining the original PMST key.
+                        let start = StepStart::Flight(resume.finish(step));
+                        return Some(ControlFlow::Continue((start, kind, work, key, 0)));
+                    }
+                    Self::Record { key, kind, action } => {
+                        if step.key != key {
+                            return None;
+                        }
+                        return step.note_physics(kind as u32, action).map(ControlFlow::Break);
+                    }
+                };
+                recording = step.capture.then(|| step.world.shared.recording.clone());
+                let work = input.map(|i| i.work(kind));
+                let action = input.map_or(0, |i| i.action);
+                if work.is_some_and(|w| w.finish_in(&mut step)) {
+                    recording.as_ref()?;
+                    return step.note_physics(kind as u32, action).map(ControlFlow::Break);
+                }
+                let key = step.key;
+                let start = StepStart::prepare(step, kind, action);
+                Some(ControlFlow::Continue((start, kind, work, key, action)))
+            });
+            match next {
+                None => return,
+                Some(ControlFlow::Break(note)) => {
+                    super::pm_note::publish(note, recording.expect("captured step"));
+                    return;
+                }
+                Some(ControlFlow::Continue((start, kind, work, key, action))) => {
+                    if let Some(resume) = start.run(owner, unit, kind, work, recording.as_ref()) {
+                        self = Self::Flight { resume, key, kind, work };
+                        continue;
+                    }
+                    if work.is_none() || recording.is_none() {
+                        return;
+                    }
+                    self = Self::Record { key, kind, action };
+                }
+            }
+        }
     }
 }
 
 /// The kind's `Step0(unit)` alone (EE-SIM's missile sweep).
 #[cfg(not(test))]
 pub fn ee_units_pm_step0(owner: &dyn crate::world::game_hooks::GameWorld, kind: i32, obj: *mut std::ffi::c_void) {
-    let Some(k) = Kind::from_index(kind) else { return };
-    let (recording, start) = super::step::UnitStep::for_owner(owner, obj as u64, |step| {
-        let recording = step.capture.then(|| step.world.shared.recording.clone());
-        (recording, StepStart::prepare(step, k, 0))
-    });
-    start.run(owner, obj as u64, k, None, recording.as_ref());
+    if let Some(kind) = Kind::from_index(kind) {
+        PhysicsStep::First(kind).run(owner, obj as u64);
+    }
 }
 
 /// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:
@@ -2281,23 +2530,5 @@ pub fn model_kind_of_raw(raw: usize) -> Option<i32> {
 /// `class->mPhysicsModel->Step(unit)`: the step of the class's model (its kind, the singleton's member).
 #[cfg(not(test))]
 pub(crate) fn step_of_class_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-    use super::step::UnitStep;
-    let Some((key, kind, input, recording, start)) = UnitStep::for_owner(owner, unit, |step| {
-        let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
-        let recording = step.capture.then(|| step.world.shared.recording.clone());
-        Some((step.key, kind, input, recording, StepStart::prepare(step, kind, input.action)))
-    }) else {
-        return;
-    };
-    start.run(owner, unit, kind, Some(input), recording.as_ref());
-    if let Some(recording_owner) = recording {
-        if let Some(out) = UnitStep::for_owner(owner, unit, |step| {
-            if step.key != key {
-                return None;
-            }
-            step.note_physics(kind as u32, input.action)
-        }) {
-            crate::units::pm_note::publish(out, recording_owner);
-        }
-    }
+    PhysicsStep::Class(class).run(owner, unit);
 }

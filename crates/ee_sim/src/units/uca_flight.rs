@@ -220,15 +220,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         );
     }
     fn update_flight_height(&mut self, class: u64, unit: u64) {
-        crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| {
-            let Some((point, _)) =
-                crate::units::waypoints::list_in(step.world, unit).and_then(|path| path.path_start())
-            else {
-                return;
-            };
-            let height = ucn_noted::height_at_in(step.world, class, unit, point);
-            UnitEdit::FlightHeight(height).apply_in(step.world, unit);
-        });
+        crate::units::cls_carrier_host::RouteHeight::Flight.apply(self.records.owner, class, unit);
     }
     fn queue_landing(&mut self, field: Airfield, unit: u64) -> i32 {
         field.control.map_or(0, |id| atc::host_queue_request(self.records.owner, id, p(field.home), p(unit), 1))
@@ -265,7 +257,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             let points = return_points(t, ground, cruise);
             for [x, y, z] in points {
                 RouteEdit::Flight { from: None, to: Ge3DPoint::new(x, y, z), snap: true }
-                    .install(UnitStep::for_tick(world, unit));
+                    .install(&mut UnitStep::for_tick(world, unit));
             }
             UnitEdit::Orientation(t.orientation()).apply_in(world, unit);
             points[1]

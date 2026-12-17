@@ -2,7 +2,7 @@
 
 #![cfg(not(test))]
 
-use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
+use ee_base::math::types::Ge3DPoint;
 use ee_base::random::RandomStream;
 use std::sync::Arc;
 
@@ -25,24 +25,8 @@ impl CarrierHost for ClsGame<'_> {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, home_in)
     }
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint> {
-        // The carrier supplies the animation and scaled transform, the plane supplies its frame.
-        let (model, location, scale, frame) = super::unit_queries::UnitQueries { unit: carrier, class: 0 }
-            .inspect_target_for(self.owner, |target| {
-                let model = super::host_fwd::UnitModel::linked(target.world, target.unit());
-                let location = target.unit().map(|u| u.physical_model.location);
-                let scale = target.stats().map_or(0., |s| s.mScale);
-                let frame = super::rec::unit_in(target.world, plane).map_or(0, |u| u.physical_model.frame);
-                (model, location, scale, frame)
-            });
-        let mounts = model.assets.graphics.weapons(model.handle, model.animation);
-        let tag = mounts.chain(usize::try_from(index).ok()?, frame)?;
-        let mut location = location.expect("a live carrier");
-        crate::geom::graphic::scale(&mut location, scale);
-        let offset = tag.offset();
-        Some(location.apply_point(offset))
-    }
-    fn set_orientation(&mut self, unit: u64, o: GeOrientation) {
-        crate::units::cls_move::MoveHost::edit_cx(self, unit, |cx| cx.mOrientation = o);
+        super::unit_queries::UnitQueries { unit: carrier, class: 0 }
+            .inspect_target_for(self.owner, |target| carrier_tag(target, plane, index))
     }
     fn flight_command(&mut self, class: u64, unit: u64) -> cr::FlightCommand {
         crate::units::unit_queries::UnitQueries { unit, class }.inspect_link_for(self.owner, |world, u| {
@@ -66,7 +50,7 @@ impl CarrierHost for ClsGame<'_> {
         crate::units::uc_body::game::Game::for_owner(self.owner).edit_unit(unit, UnitEdit::ModelScale(s));
     }
     fn route_dock_waypoint(&mut self, class: u64, unit: u64) {
-        crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(self.owner, class, unit);
+        super::cls_move_host::RoutePlan::Dock(class).apply(self.owner, unit);
     }
     fn fly_to_goal(&mut self, class: u64, p: Ge3DPoint, unit: u64) {
         #[cfg(not(test))]
@@ -79,18 +63,8 @@ impl CarrierHost for ClsGame<'_> {
         #[cfg(test)]
         let _ = (class, unit, p);
     }
-    fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)> {
-        super::rec::with_unit_and_class_in(self.owner, unit, |world, u, class| {
-            super::cls_air::air_control_in(world, u, class)?;
-            let height = u.rts.mTile.and_then(|at| world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
-            Some((u.physical_model.location, height))
-        })
-        .flatten()
-    }
-    fn deck_goal(&mut self, unit: u64, deck: Ge3DPoint) {
-        if !super::step::UnitStep::for_owner(self.owner, unit, |step| step.move_deck_goal(deck)) {
-            cls_host::set_flight_goal(self.owner, unit, deck, false);
-        }
+    fn land(&mut self, unit: u64, landing: cr::Landing) {
+        super::cls_move_host::RoutePlan::Land(landing).apply(self.owner, unit);
     }
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint {
         cls_host::movement_goal(self.owner, unit).map(|(_, point)| point).unwrap_or_default()
@@ -138,20 +112,12 @@ impl CarrierHost for ClsGame<'_> {
             let cruise = step.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
             let to = Ge3DPoint::new(base.rts.mTileX as f32 + 1.5, base.rts.mTileY as f32 + 1.5, cruise);
             let random = step.world.shared.random.clone();
-            RouteEdit::Flight { from: Some(from), to, snap: true }.install(step);
+            RouteEdit::Flight { from: Some(from), to, snap: true }.install(&mut step);
             Some(random)
         })
     }
-    fn finish_holding(&mut self, class: u64, unit: u64) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            let Some(plane) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else { return };
-            plane.complex.mIsCommandable = false;
-            let Some(point) = plane.waypoints.as_deref().and_then(|path| path.front()).map(|wp| wp.location) else {
-                return;
-            };
-            let value = super::ucn_noted::height_at_in(step.world, class, unit, point);
-            super::uc_body::UnitEdit::Height(value).apply_in(step.world, unit);
-        });
+    fn finish_holding(&mut self, class: u64, unit: u64, side: cr::CircleSide) {
+        RouteHeight::Holding(side).apply(self.owner, class, unit);
     }
     fn circling_map(&mut self, unit: u64) -> cr::CircleInput {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
@@ -167,14 +133,64 @@ impl CarrierHost for ClsGame<'_> {
     }
 }
 
-/// `EEUnitClass::LandableReturnToAirport(unit)`.
-pub fn ee_units_cr_return_to_airport(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> u8 {
-    u8::from(cr::return_to_airport(&mut ClsGame::new(owner), class, unit))
+/// Both flight transitions sample the first surviving waypoint. A holding
+/// pattern also takes control of the plane after the random draw, even
+/// when the route has since been cleared.
+pub(super) enum RouteHeight {
+    Flight,
+    Holding(cr::CircleSide),
 }
 
-/// `EEUnitClass::RouteDockWaypoint(unit)`.
-pub fn ee_units_cr_route_dock_waypoint(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    cr::route_dock_waypoint(&mut ClsGame::new(owner), unit);
+impl RouteHeight {
+    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        use super::uc_body::UnitEdit;
+        super::step::UnitStep::for_owner(owner, unit, |step| {
+            let Some(plane) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else { return };
+            if let Self::Holding(side) = self {
+                side.apply(&mut plane.complex);
+                plane.complex.mIsCommandable = false;
+            }
+            let Some(point) = plane.waypoints.as_deref().and_then(|path| path.front()).map(|wp| wp.location) else {
+                return;
+            };
+            let value = super::ucn_noted::height_at_in(step.world, class, unit, point);
+            let edit = match self {
+                Self::Flight => UnitEdit::FlightHeight(value),
+                Self::Holding(_) => UnitEdit::Height(value),
+            };
+            edit.apply_in(step.world, unit);
+        });
+    }
+}
+
+/// `EEUnitClass::LandableReturnToAirport(unit)`.
+pub fn ee_units_cr_return_to_airport(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> u8 {
+    super::cls_move_host::RoutePlan::ReturnToAirport(class).apply(owner, unit);
+    1
+}
+
+// The carrier supplies the animation and scaled transform, the plane supplies its frame.
+fn carrier_tag(target: super::unit_queries::Target<'_>, plane: u64, index: i32) -> Option<Ge3DPoint> {
+    let model = super::host_fwd::UnitModel::linked(target.world, target.unit());
+    let location = target.unit().map(|u| u.physical_model.location);
+    let scale = target.stats().map_or(0., |s| s.mScale);
+    let frame = super::rec::unit_in(target.world, plane).map_or(0, |u| u.physical_model.frame);
+    let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+    let tag = mounts.chain(usize::try_from(index).ok()?, frame)?;
+    let mut location = location.expect("a live carrier");
+    crate::geom::graphic::scale(&mut location, scale);
+    let offset = tag.offset();
+    Some(location.apply_point(offset))
+}
+
+/// Read the carrier position before dropping the path, then resolve the deck tag.
+pub(super) fn dock_target(step: &mut super::step::UnitStep<'_>) -> Ge3DPoint {
+    use super::uu::PlacementReader;
+    let carrier = home_in(step.world, super::rec::unit_in(step.world, step.handle));
+    let at = super::uu_cases::View(step.world).transform(carrier);
+    step.drop_path();
+    let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(step.world);
+    cr::dock_point(&at, carrier_tag(target, step.handle, 2))
 }
 
 /// `EEUnitClass::ApproachCarrier(unit, steep)`.

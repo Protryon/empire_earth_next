@@ -9,8 +9,7 @@ use crate::combat::captured::FormulaTrace;
 use crate::unit_ids::EEUnitGoalKind as K;
 
 pub(super) fn erupt_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, position: [f32; 3]) {
-    let goal = crate::units::goal_calls::attack_ground_in(owner, false, position);
-    crate::units::goals::unit_set_goal_in(owner, unit, crate::units::goals::QueueEntry { index: 0, goal }, false);
+    crate::units::goals::CombatOrder::Ground { point: position, flag: false }.assign(owner, unit);
 }
 
 /// `EEUGRust::NewUnloadTransport(transport, x, y, false)`

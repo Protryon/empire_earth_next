@@ -72,16 +72,14 @@ mod imp {
     use std::ffi::{c_void, CStr};
 
     use super::super::global_objects as gobj;
-    use super::super::globals;
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
     use ee_base::math::types::GeRectangle;
-    use ee_render::ge::cppobj::Slot;
     use ee_render::ge::light::EeGeLight;
     use ee_render::gfx::effect_reads::Gobj;
 
     fn rasterizer() -> usize {
-        globals::get!(gRasterizer) as usize
+        crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address)
     }
 
     /// The scene's one light (made on first use) and its slot in the renderer's scene lights (`LIGHT_SLOTS`: none).
@@ -175,7 +173,7 @@ mod imp {
     }
 
     pub(crate) fn window_size(height: bool) -> u32 {
-        crate::gamecpp::game_window().and_then(Slot::get).map_or(0, |window| window.size(height))
+        crate::gamecpp::game_window().map_or(0, |window| window.get().size(height))
     }
     pub(crate) fn surface_lock(p: P, lock: bool) {
         ge::surface_lock(p, lock);

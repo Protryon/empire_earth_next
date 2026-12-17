@@ -59,6 +59,44 @@ impl GoalHandle {
     }
 }
 
+/// Patrol setup, build-queue cleanup and unload checks can run between
+/// constructing the goal and installing it. Other goals are created in
+/// the same edit that publishes the group order.
+pub enum GroupGoal {
+    Create(EeGoalSpec),
+    Prepared(Option<GoalHandle>),
+    /// Select the attacker only after the old goal has been destroyed.
+    Attack {
+        selection: HostRef,
+        target: u32,
+        convert: bool,
+    },
+}
+
+/// A newly allocated boarding group has no old order to retire. Movement
+/// clears each member's queued builds before retiring the old order.
+#[derive(Clone, Copy)]
+pub enum GroupStart {
+    Replace,
+    ResetPaths,
+    Publish(HostRef),
+}
+
+impl GroupGoal {
+    pub(super) fn record(self, host: &mut impl Host) -> Option<GoalHandle> {
+        match self {
+            Self::Create(spec) => host.goal_new(&spec),
+            Self::Prepared(goal) => goal,
+            Self::Attack { selection, target, convert } => {
+                let mut ids = Vec::new();
+                host.group_ids(selection, &mut ids);
+                let attacker = ids.first().copied().unwrap_or(EE_UNIT_ID_NONE);
+                host.goal_new(&EeGoalSpec::AttackUnit { attacker, target, convert, b1c: true })
+            }
+        }
+    }
+}
+
 /// A whole selection always produces a group. Formation slots normally
 /// publish only when populated. Attack orders first write the queue flag.
 #[derive(Clone, Copy)]
@@ -152,13 +190,11 @@ pub trait Host {
     fn pending_push(&mut self, player: HostRef, group: HostRef);
     /// `EEActiveGroup::KeepMobileUnits`
     fn group_keep_mobile(&mut self, group: HostRef);
-    /// `EEActiveGroup::ClearGoal`
-    fn group_clear_goal(&mut self, group: HostRef);
     /// Set the action even when allocation failed. Only a successful
     /// goal assignment changes the group's queue and movement flags.
-    fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32);
-    /// `EEActiveGroup::Plan`
-    fn group_plan(&mut self, group: HostRef);
+    /// Publish to the pending list when requested, then plan the first
+    /// member before returning control to the caller.
+    fn group_order(&mut self, group: HostRef, goal: GroupGoal, queued: bool, action: i32, start: GroupStart);
     /// `gPhysics->GetRandom(low, high)` (the simulation's draw)
     fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32;
     /// Draw exactly once for a nonempty group, using the original member order.
@@ -212,8 +248,6 @@ pub trait Host {
     /// EEMPathTo's point before its loop (the map's closest tile, a building the unit cannot pass): (x, y) in, the
     /// point the body uses and its height out
     fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32);
-    /// `EEActiveGroup::ResetUnitsPaths`
-    fn group_reset_paths(&mut self, group: HostRef);
     /// `EEActiveGroup::KeepCitizens` (its test is `group::keeps_citizen` over the store)
     fn group_keep_citizens(&mut self, group: HostRef);
     /// Plan the foundations in build order. The resulting list belongs to the calling order.
@@ -437,7 +471,6 @@ pub mod game {
     use crate::units::ag_host::AgGame;
     use crate::units::group_host::GameGroups;
     use crate::units::group_obj::{self as go, GroupHost};
-    use crate::units::player::PlayerMutation;
     use crate::units::unit_queries::UnitQueries;
 
     /// A group the host handed out (its handle is the group object's address).
@@ -496,13 +529,7 @@ pub mod game {
     /// Freeze IDs before an order can change membership, preserving holes.
     fn member_ids(world: &crate::World, group: HostRef, out: &mut Vec<u32>) {
         out.clear();
-        out.extend(go::members(world, grp(group)).iter().map(|&member| {
-            if member == 0 {
-                u32::MAX
-            } else {
-                world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
-            }
-        }));
+        out.extend(go::members(world, grp(group)).iter().map(|&member| go::command_id(world, member)));
     }
 
     impl Host for GameHost<&dyn GameWorld> {
@@ -586,21 +613,9 @@ pub mod game {
         fn group_keep_mobile(&mut self, group: HostRef) {
             crate::units::ag::keep_mobile(&mut AgGame { owner: self.owner, markers: self.markers }, group.0 as u64)
         }
-        fn group_clear_goal(&mut self, group: HostRef) {
-            go::clear_goal(&mut GameGroups::for_owner(self.owner), grp(group))
-        }
-        fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32) {
-            let mut groups = GameGroups::for_owner(self.owner);
-            if let Some(goal) = goal {
-                go::order_goal(&mut groups, grp(group), goal.as_ptr() as usize as u64, queued, Some(action));
-            } else {
-                groups.update_world(|world| {
-                    go::GroupOrder { group: group.0 as u64, action: Some(action), ..Default::default() }.apply_in(world)
-                });
-            }
-        }
-        fn group_plan(&mut self, group: HostRef) {
-            crate::units::ag::plan(&mut AgGame { owner: self.owner, markers: self.markers }, group.0 as u64)
+        fn group_order(&mut self, group: HostRef, goal: GroupGoal, queued: bool, action: i32, start: GroupStart) {
+            let mut game = AgGame { owner: self.owner, markers: self.markers };
+            game.issue(group.0 as u64, goal, queued, action, start);
         }
         fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32 {
             draw.generate_int(low, high)
@@ -707,9 +722,6 @@ pub mod game {
         }
         fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32) {
             UnitQueries::order(first).inspect_target_for(self.owner, |order| order.path_to_point(x, y))
-        }
-        fn group_reset_paths(&mut self, group: HostRef) {
-            go::reset_units_paths(&mut GameGroups::for_owner(self.owner), grp(group))
         }
         fn group_keep_citizens(&mut self, group: HostRef) {
             go::keep(&mut GameGroups::for_owner(self.owner), grp(group), 2)
@@ -834,9 +846,10 @@ pub mod game {
             UhGame(self.owner).can_deliver(unit, target, true)
         }
         fn unit_drop_gathered(&mut self, unit: u32) {
-            crate::units::cu_misc::release_resource(
+            crate::units::cu_misc::replace_resource(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 crate::units::step::StepUnit::Live(unit),
+                0,
             );
         }
         fn work_farm(&mut self, farm: u32, unit: u32) {
@@ -1013,7 +1026,13 @@ pub mod game {
             href(UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.load_goal(kind)))
         }
         fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]) {
-            crate::units::goal_calls::add_load_order(self.owner, goal.0 as u64, units)
+            if units.is_empty() {
+                return;
+            }
+            crate::units::goal_calls::append_load_order(
+                self.owner,
+                crate::units::load::AddPassengers::Registered(goal.0 as u64, units),
+            );
         }
         fn load_goal_new(&mut self, kind: u8, carrier: u32, units: &[u32], flag: bool) -> HostRef {
             href(crate::units::goal_calls::load_order(self.owner, kind, flag, carrier, units))
@@ -1467,18 +1486,23 @@ pub(crate) mod tests {
             }
             self.calls.push(Call::KeepMobile(group));
         }
-        fn group_clear_goal(&mut self, group: HostRef) {
-            self.calls.push(Call::ClearGoal(group));
-        }
-        fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32) {
+        fn group_order(&mut self, group: HostRef, goal: GroupGoal, queued: bool, action: i32, start: GroupStart) {
+            if matches!(start, GroupStart::ResetPaths) {
+                self.calls.push(Call::ResetPaths(group));
+            }
+            if !matches!(start, GroupStart::Publish(_)) {
+                self.calls.push(Call::ClearGoal(group));
+            }
+            let goal = goal.record(self);
             if let Some(goal) = goal {
                 let kind = self.goal_kind(&goal);
                 self.goal_release(goal);
                 self.calls.push(Call::SetGoal(group, kind, queued));
             }
             self.calls.push(Call::SetAction(group, action));
-        }
-        fn group_plan(&mut self, group: HostRef) {
+            if let GroupStart::Publish(player) = start {
+                self.pending_push(player, group);
+            }
             self.calls.push(Call::Plan(group));
         }
         fn random(&mut self, _: Self::Draw, low: i32, high: i32) -> i32 {
@@ -1585,9 +1609,6 @@ pub(crate) mod tests {
         fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32) {
             self.calls.push(Call::PathPoint(first, x.to_bits(), y.to_bits()));
             self.path_point.unwrap_or((x, y, 0.0))
-        }
-        fn group_reset_paths(&mut self, group: HostRef) {
-            self.calls.push(Call::ResetPaths(group));
         }
         fn group_keep_citizens(&mut self, group: HostRef) {
             let keep = self.citizens.clone();

@@ -2,7 +2,7 @@
 
 use super::events::*;
 use super::fields::EeCpFields;
-use super::place_host::{PlaceHost, Tile};
+use super::place_host::Tile;
 use super::placement_tests::Fake;
 
 impl Fake {
@@ -24,9 +24,6 @@ impl PlayerHost for Fake {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         f(&mut self.rec)
     }
-    fn cheat_on(&mut self, cheat: i32) -> bool {
-        self.cheats & cheat != 0
-    }
     fn path_region(&mut self, tiles: &[Tile]) -> u16 {
         dominant_region(tiles.iter().map(|t| if t[0] < 10 { 1 } else { 2 }))
     }
@@ -46,24 +43,6 @@ impl PlayerHost for Fake {
     fn center_get_center(&mut self, _center: u64, _tile: &mut Tile) {}
     fn center_set_active(&mut self, _center: u64, _active: bool) {}
     fn centers_sort(&mut self, _from: Tile) {}
-    fn retirement_targets(&mut self) -> Vec<u64> {
-        if !self.cheat_on(CP_CHEAT_RETIRE) || self.epoch < CP_EPOCH_WW1 {
-            return Vec::new();
-        }
-        let humans = self.human_seats();
-        let candidates = self.own_units().into_iter().filter_map(|unit| {
-            let c = self.unit(unit).complex;
-            if c == 0 {
-                return None;
-            }
-            let ci = self.unit(c);
-            (ci.hit_points > 0).then_some((c, ci.unit_type))
-        });
-        unseen_retirements(&humans, candidates, |_, _| false)
-    }
-    fn kill(&mut self, unit: u64) {
-        self.units[unit as usize - 1].hit_points = 0;
-    }
 }
 
 #[test]
@@ -233,17 +212,65 @@ fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings()
 }
 
 #[test]
-fn retire_kills_the_unseen_obsolete() {
-    let mut h = Fake { epoch: CP_EPOCH_WW1, ..Default::default() };
-    let knight = h.add(0x8b, [1, 1], true);
-    let other = h.add(0x30, [2, 2], true);
-    h.players = vec![(false, 0), (true, 10)];
-    retire_obsolete_units(&mut h);
-    assert_eq!(h.units[knight as usize - 1].hit_points, 10);
-    h.cheats = CP_CHEAT_RETIRE;
-    retire_obsolete_units(&mut h);
-    assert_eq!(h.units[knight as usize - 1].hit_points, 0);
-    assert_eq!(h.units[other as usize - 1].hit_points, 10);
+fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::units::{
+        player_econ::PopulationRules, player_kind::EeUnitsPlayerKindTag, player_objects::UnitPtrHandle,
+    };
+    use crate::world::{Map, Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mut data = ee_data::tables::SimulationData::default();
+    data.rules.game_options.difficulties.resize(2, Default::default());
+    data.rules.game_options.difficulties[0].ai_cheats = 0;
+    data.rules.game_options.difficulties[1].ai_cheats = CP_CHEAT_RETIRE;
+    world.install_data(data.into());
+    world.install_map(Box::new(Map::new(1.)));
+    let slot = PlayerId::new(1).unwrap();
+    let observer = PlayerId::new(7).unwrap();
+    let store = world.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.prepare_epoch(tree, 0);
+    let node = store.prepare_node(epoch);
+    store.node_data_mut(node).unwrap().fields.mID = 120;
+    store.index_database_node(epoch, 0, node);
+    store.finish_database(tree, 1);
+    store.tree_fields_mut(tree).mCurrentEpoch = CP_EPOCH_WW1;
+    store.fields_mut(node).mIsObsolete = true;
+    let class = ClassId::new(1);
+    let mut row = UnitClass::new();
+    row.fields.mUnitType = 0x8b;
+    row.fields.mTechnology = 120;
+    world.unit_classes_mut().insert(class, row);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mPlayer = Some(slot);
+    unit.unit.mHitPoints = 10;
+    unit.unit.mUnitClass = Some(class);
+    let (key, handle) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let mut player = Box::new(Player::new_computer());
+    player.kind.mKind = EeUnitsPlayerKindTag::Computer;
+    player.rts.mPlayerID = 1;
+    player.objects.mTechnologies = Some(tree);
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    let owner = player.as_handle();
+    world.set_player(slot, player);
+    let mut human = Box::new(Player::new());
+    human.kind.mKind = EeUnitsPlayerKindTag::Human;
+    human.rts.mPlayerID = 7;
+    human.rts.mSaveVisMap = true;
+    world.set_player(observer, human);
+
+    assert!(retirement_targets(&world, owner, 1).is_empty());
+    world.population_rules =
+        Some(PopulationRules { player_limit: 100, deathmatch: false, lobby_difficulty: 1, wonders_to_win: 1 });
+    assert_eq!(retirement_targets(&world, owner, 1), [handle]);
+    world.player_mut(observer).unwrap().rts.mSaveVisMap = false;
+    assert!(retirement_targets(&world, owner, 1).is_empty());
+    world.player_mut(observer).unwrap().rts.mSaveVisMap = true;
+    world.tech_mut().fields_mut(node).mIsObsolete = false;
+    world.tech_mut().fields_mut(node).mObsoleteEpoch = CP_EPOCH_WW1 + 1;
+    assert!(retirement_targets(&world, owner, 1).is_empty());
 }
 
 #[test]

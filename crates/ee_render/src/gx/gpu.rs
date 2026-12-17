@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use wgpu::*;
 
-use crate::gx::gx::{self, BlitDraw, ReadBack};
+use crate::gx::gx::{self, BlitDraw, ReadBack, TexSize, TextureDesc, TextureKind};
 use crate::gx::gx::{UNIFORM_BINDING, UNIFORM_RING_SIZE};
-use crate::gx::keys::{self, BlitMode, SamplerDesc};
+use crate::gx::keys::{self, BlitFilter, BlitMode};
 use crate::gx::plat::gx_log;
 use crate::gx::shaders;
 use crate::gx::surface::SurfaceId;
@@ -66,7 +66,7 @@ struct GpuSurface {
     texture: Option<Texture>,
     view: Option<TextureView>,
     target_view: Option<TextureView>,
-    groups: HashMap<u32, BindGroup>,
+    groups: HashMap<BlitFilter, BindGroup>,
 }
 
 struct Core {
@@ -76,9 +76,9 @@ struct Core {
     pipeline_layout: PipelineLayout,
     blit_shader: ShaderModule,
     pipelines: HashMap<PipelineId, RenderPipeline>,
-    samplers: HashMap<u32, Sampler>,
+    samplers: HashMap<BlitFilter, Sampler>,
     white_view: TextureView,
-    white_groups: HashMap<u32, BindGroup>,
+    white_groups: HashMap<BlitFilter, BindGroup>,
 }
 
 #[derive(Default)]
@@ -130,17 +130,17 @@ impl WgpuBackend {
         self.encoder.as_mut().unwrap()
     }
 
-    fn group(&mut self, texture: Option<SurfaceId>, sampler_key: u32) -> BindGroup {
+    fn group(&mut self, texture: Option<SurfaceId>, filter: BlitFilter) -> BindGroup {
         let mut view = None;
         if let Some(id) = texture {
-            if let Some(found) = self.slot(id).groups.get(&sampler_key) {
+            if let Some(found) = self.slot(id).groups.get(&filter) {
                 return found.clone();
             }
             view = self.slot(id).view.clone();
-        } else if let Some(found) = self.core().white_groups.get(&sampler_key) {
+        } else if let Some(found) = self.core().white_groups.get(&filter) {
             return found.clone();
         }
-        let sampler = self.sampler(sampler_key);
+        let sampler = self.sampler(filter);
         let core = self.core();
         let view = view.unwrap_or_else(|| core.white_view.clone());
         let group = core.gpu.device.create_bind_group(&BindGroupDescriptor {
@@ -161,10 +161,10 @@ impl WgpuBackend {
         });
         match texture {
             Some(id) => {
-                self.slot(id).groups.insert(sampler_key, group.clone());
+                self.slot(id).groups.insert(filter, group.clone());
             }
             None => {
-                self.core.as_mut().unwrap().white_groups.insert(sampler_key, group.clone());
+                self.core.as_mut().unwrap().white_groups.insert(filter, group.clone());
             }
         }
         group
@@ -190,27 +190,12 @@ impl WgpuBackend {
         self.retire();
     }
 
-    fn sampler(&mut self, key: u32) -> Sampler {
-        if let Some(found) = self.core().samplers.get(&key) {
+    fn sampler(&mut self, filter: BlitFilter) -> Sampler {
+        if let Some(found) = self.core().samplers.get(&filter) {
             return found.clone();
         }
-        let SamplerDesc { address, min_filter, mag_filter, mip_filter, lod_min, lod_max, anisotropy } =
-            keys::sampler_desc(key);
-        let sampler = self.core().gpu.device.create_sampler(&SamplerDescriptor {
-            label: None,
-            address_mode_u: address,
-            address_mode_v: address,
-            address_mode_w: address,
-            mag_filter,
-            min_filter,
-            mipmap_filter: mip_filter,
-            lod_min_clamp: lod_min,
-            lod_max_clamp: lod_max,
-            compare: None,
-            anisotropy_clamp: anisotropy,
-            border_color: None,
-        });
-        self.core.as_mut().unwrap().samplers.insert(key, sampler.clone());
+        let sampler = self.core().gpu.device.create_sampler(&filter.sampler());
+        self.core.as_mut().unwrap().samplers.insert(filter, sampler.clone());
         sampler
     }
 
@@ -355,21 +340,21 @@ impl crate::gx::gx::Backend for WgpuBackend {
         Ok(info)
     }
 
-    fn create_texture(&mut self, id: SurfaceId, width: u32, height: u32, mip_levels: u32, is_z: bool) -> bool {
-        let (format, usage) = if is_z {
-            (TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT)
-        } else {
-            (
+    fn create_texture(&mut self, id: SurfaceId, desc: TextureDesc) -> bool {
+        let (format, usage, mip_levels) = match desc.kind {
+            TextureKind::Depth => (TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT, 1),
+            TextureKind::Color { mip_levels } => (
                 TextureFormat::Bgra8Unorm,
                 TextureUsages::TEXTURE_BINDING
                     | TextureUsages::COPY_DST
                     | TextureUsages::COPY_SRC
                     | TextureUsages::RENDER_ATTACHMENT,
-            )
+                mip_levels,
+            ),
         };
         let texture = self.core().gpu.device.create_texture(&TextureDescriptor {
             label: None,
-            size: Extent3d { width, height, depth_or_array_layers: 1 },
+            size: desc.size.extent(),
             mip_level_count: mip_levels,
             sample_count: 1,
             dimension: TextureDimension::D2,
@@ -407,7 +392,7 @@ impl crate::gx::gx::Backend for WgpuBackend {
         core.gpu.queue.write_buffer(&core.uniform_ring, offset, data);
     }
 
-    fn upload_level(&mut self, top: SurfaceId, mip: u32, width: u32, height: u32, bgra: &[u8]) {
+    fn upload_level(&mut self, top: SurfaceId, mip: u32, size: TexSize, bgra: &[u8]) {
         let Some(texture) = self.slot(top).texture.clone() else { return };
         self.core().gpu.queue.write_texture(
             TexelCopyTextureInfo {
@@ -417,12 +402,13 @@ impl crate::gx::gx::Backend for WgpuBackend {
                 aspect: TextureAspect::All,
             },
             bgra,
-            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
-            Extent3d { width, height, depth_or_array_layers: 1 },
+            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.width * 4), rows_per_image: Some(size.height) },
+            size.extent(),
         );
     }
 
-    fn read_texture(&mut self, id: SurfaceId, width: u32, height: u32) -> ReadBack {
+    fn read_texture(&mut self, id: SurfaceId, size: TexSize) -> ReadBack {
+        let TexSize { width, height } = size;
         let Some(texture) = self.slot(id).texture.clone() else { return ReadBack::Failed };
         let core = self.core();
         let row = (width * 4 + 255) & !255;
@@ -527,11 +513,11 @@ impl crate::gx::gx::Backend for WgpuBackend {
 
     fn draw_blit(&mut self, draw: &BlitDraw) {
         let format = TextureFormat::Bgra8Unorm;
-        let group = self.group(draw.source, draw.sampler_key);
+        let group = self.group(draw.source, draw.filter);
         self.set_pipeline(PipelineId::Blit(draw.mode, format, draw.depth));
         let pass = self.pass.as_mut().expect("an open pass");
-        pass.set_viewport(0.0, 0.0, draw.width as f32, draw.height as f32, 0.0, 1.0);
-        pass.set_scissor_rect(0, 0, draw.width, draw.height);
+        pass.set_viewport(0.0, 0.0, draw.size.width as f32, draw.size.height as f32, 0.0, 1.0);
+        pass.set_scissor_rect(0, 0, draw.size.width, draw.size.height);
         pass.set_bind_group(0, &group, &[draw.uniform_offset]);
         pass.draw(0..6, 0..1);
     }
@@ -602,7 +588,7 @@ pub(crate) fn device_lock() -> std::sync::MutexGuard<'static, ()> {
 mod tests {
     use super::*;
     use crate::gx::abi::*;
-    use crate::gx::directdraw::{self, DirectDraw};
+    use crate::gx::directdraw::{self, DirectDraw, DisplayMode};
     use crate::gx::fake::{FakePlatform, PlatformBase};
     use crate::gx::gx::{Backend as _, Gx};
     use crate::gx::keys::BlitMode;
@@ -690,7 +676,10 @@ mod tests {
         let _device = device_lock();
         let Some(mut gx) = try_start() else { return };
         gx.plat.pixels = Some((16, 16));
-        let dd = DirectDraw { mode_width: 8, mode_height: 8, ..DirectDraw::new(&DisplayInfo::default()) };
+        let dd = DirectDraw {
+            mode: DisplayMode { width: 8, height: 8, bits: 32 },
+            ..DirectDraw::new(&DisplayInfo::default())
+        };
         let id = target(&mut gx, &dd, 8, 8);
         assert_eq!(gx.s(id).scale, 2.0);
         assert_eq!(gx.s(id).tex_width(), 16);

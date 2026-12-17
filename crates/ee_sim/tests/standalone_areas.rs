@@ -13,6 +13,20 @@ use ee_sim::{
     World,
 };
 
+fn replace_healing_template(
+    world: &mut World,
+    heal: AreaEffectHandle,
+    modify: impl FnOnce(&mut ee_sim::tech::area_effect::EeAreaEffectTemplateFields),
+) {
+    let areas = &world.shared.areas;
+    let t = world.area_template(1).unwrap();
+    let mut fields = t.fields;
+    modify(&mut fields);
+    let replacement = areas.template_from_parts(fields, t.links);
+    world.area_templates[1] = Some(replacement.clone());
+    areas.effects.update(heal.raw(), |e| e.template = Some(replacement.into()));
+}
+
 const ID: u32 = 0x0200_0007;
 
 fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle; 2]) {
@@ -43,14 +57,17 @@ fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle
     }
     let areas = &store.shared().areas;
     let effects = [EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, EE_AREA_EFFECT_HEALING].map(|kind| {
-        let index = areas.manager.lock().unwrap().mTemplates.len() as u32;
         let graphic = i32::from(kind == EE_AREA_EFFECT_HEALING);
-        areas.append_template(
+        let template = areas.make_template(
             &EeAreaEffectData { mID: 1, mKind: kind, mGraphicEffect: graphic, ..Default::default() },
             None,
         );
-        let variant = store.inspect(AreaVariant::capture);
-        areas.install_generated(&store, index, handle, variant).unwrap()
+        let variant = store.update(|world| {
+            let index = world.area_templates.len() as u32;
+            world.area_templates.push(template);
+            AreaVariant::capture(world, index)
+        });
+        areas.install_generated(&store, handle, variant).unwrap()
     });
     // A repeated generated effect must resolve to its last index.
     areas.effects.retain(effects[1].raw());
@@ -79,7 +96,7 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         for effect in [morale, heal, morale, heal, morale] {
             areas.effects.retain(effect.raw());
         }
-        areas.manager.lock().unwrap().mEffects.items.extend([morale, heal, morale]);
+        world.active_area_effects.items.extend([morale, heal, morale]);
         world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects.items.extend([heal, morale]);
         let saved = world.shared.areas.running(world);
         assert_eq!(saved.units.len(), 1);
@@ -107,7 +124,7 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         assert_eq!(encode(&target).state().contents(), file.state().contents());
         let record = areas.fields(new_morale.raw());
         assert_eq!((record.mDirty, record.mCount, record.mLocation.x, record.mLocation.y), (true, 4, 1.5, -2.));
-        assert_eq!(areas.manager.lock().unwrap().mEffects.items, [new_morale, new_heal, new_morale]);
+        target.inspect(|w| assert_eq!(w.active_area_effects.items, [new_morale, new_heal, new_morale]));
         for effect in [new_morale, new_heal] {
             assert_eq!(areas.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
         }
@@ -153,14 +170,12 @@ impl Match {
             sets[4].mID = 4;
             sets[5].mID = 5;
             unit_sets::ReplaceSets(&sets).apply_in(world);
-            let areas = &world.shared.areas;
-            let template = areas.fields(heal.raw()).mTemplate.unwrap();
-            areas.templates.update(template.raw(), |t| {
-                t.fields.mUnitSet = 4;
-                t.fields.mShape = 1;
-                t.fields.mMode = 2;
-                t.fields.mRadius = radius;
-                t.fields.mLevel = 3;
+            replace_healing_template(world, heal, |t| {
+                t.mUnitSet = 4;
+                t.mShape = 1;
+                t.mMode = 2;
+                t.mRadius = radius;
+                t.mLevel = 3;
             });
             let mut stats = UnitClassUpgrade::new(None);
             stats.fields.mMaxHitPoints = 100;
@@ -287,9 +302,7 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
         game.store.update(|world| {
             // Unlike set four, this set requires a surface region query.
             let heal = world.units().get(game.generator).unwrap().complex.mAreaEffects.items[1];
-            let areas = &world.shared.areas;
-            let template = areas.fields(heal.raw()).mTemplate.unwrap();
-            areas.templates.update(template.raw(), |t| t.fields.mUnitSet = 5);
+            replace_healing_template(world, heal, |t| t.mUnitSet = 5);
             let map = world.map_mut().unwrap();
             map.reserve_tiles(1);
             map.reset_grid(1);
@@ -358,9 +371,12 @@ fn checkpoint_preserves_the_area_clock_and_retiring_aliases_without_replaying_he
         assert!(AreaCheckpoint::decode(&bytes[..end]).is_err());
     }
     let checkpoint = AreaCheckpoint::decode(&bytes).unwrap();
-    assert_eq!(checkpoint.restore(&live.store), Err(AreaCheckpointError::DestinationOccupied));
+    assert_eq!(
+        live.store.update(|world| checkpoint.restore(world)).unwrap_err(),
+        AreaCheckpointError::DestinationOccupied
+    );
     let mut replay = empty(16);
-    checkpoint.restore(&replay.store).unwrap();
+    replay.store.update(|world| checkpoint.restore(world)).unwrap().deliver(&replay.store);
     assert_eq!(capture(&replay).encode().unwrap(), bytes);
     for game in [&mut live, &mut replay] {
         game.store.inspect(|world| {
@@ -379,7 +395,8 @@ fn checkpoint_preserves_the_area_clock_and_retiring_aliases_without_replaying_he
     let retired = capture(&live);
     assert_eq!(capture(&replay), retired);
     let mut late = empty(22);
-    AreaCheckpoint::decode(&retired.encode().unwrap()).unwrap().restore(&late.store).unwrap();
+    let restored = AreaCheckpoint::decode(&retired.encode().unwrap()).unwrap();
+    late.store.update(|world| restored.restore(world)).unwrap().deliver(&late.store);
     assert_eq!(capture(&late), retired);
     for game in [&mut live, &mut replay, &mut late] {
         assert_eq!(game.store.inspect(|w| w.units().holders(game.generator)), Some(3));
@@ -397,12 +414,41 @@ fn area_restore_checks_all_templates_before_taking_holders() {
     target.retire();
     let shared = target.store.shared();
     shared.clock.update(|clock| clock.mAreaEffectsClock = 875.);
-    let second = shared.areas.manager.lock().unwrap().mTemplates[1].unwrap();
-    shared.areas.templates.update(second.raw(), |t| t.fields.mID += 1);
-    assert_eq!(checkpoint.restore(&target.store), Err(AreaCheckpointError::InvalidTemplate));
+    let second = target.store.update(|world| {
+        let t = world.area_template(1).unwrap();
+        let mut fields = t.fields;
+        fields.mID += 1;
+        let bad = world.shared.areas.template_from_parts(fields, t.links);
+        world.area_templates[1].replace(bad).unwrap()
+    });
+    assert_eq!(
+        target.store.update(|world| checkpoint.restore(world)).unwrap_err(),
+        AreaCheckpointError::InvalidTemplate
+    );
     assert_eq!(shared.clock.saved().mAreaEffectsClock, 875.);
     assert_eq!(target.store.inspect(|w| w.units().holders(target.generator)), Some(1));
-    shared.areas.templates.update(second.raw(), |t| t.fields.mID -= 1);
-    checkpoint.restore(&target.store).unwrap();
+    target.store.update(|w| w.area_templates[1] = Some(second));
+    target.store.update(|world| checkpoint.restore(world)).unwrap().deliver(&target.store);
     assert_eq!(target.store.inspect(AreaCheckpoint::capture).unwrap(), checkpoint);
+}
+
+#[test]
+fn restored_effect_graph_is_complete_before_template_loads() {
+    use ee_sim::tech::area_records::AreaCheckpoint;
+    let source = Match::new(2., None);
+    let checkpoint = source.store.inspect(AreaCheckpoint::capture).unwrap();
+    let target = Match::new(2., Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }));
+    target.retire();
+    let loads = target.store.update(|world| {
+        let loads = checkpoint.restore(world).unwrap();
+        let generated = world.units().get(target.generator).unwrap().complex.mAreaEffects.items();
+        assert_eq!(generated[1], generated[2]);
+        assert_eq!(world.units().holders(target.generator), Some(3));
+        assert_eq!(AreaCheckpoint::capture(world).unwrap(), checkpoint);
+        loads
+    });
+    loads.deliver(&target.store);
+    assert_eq!(target.store.inspect(AreaCheckpoint::capture).unwrap(), checkpoint);
+    target.retire();
+    assert_eq!(target.store.inspect(|world| world.units().holders(target.generator)), Some(1));
 }

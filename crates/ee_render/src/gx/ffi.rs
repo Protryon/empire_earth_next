@@ -4,11 +4,8 @@
 //! Compiled out of `cargo test` (it imports the platform layer, absent from a test binary).
 
 use crate::dx7::screen::CaptureState;
-use std::ffi::c_void;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
-
-use parking_lot::ReentrantMutexGuard;
 
 use crate::gx::abi::*;
 use crate::gx::device::{self, Device};
@@ -20,7 +17,7 @@ use crate::gx::plat::RealPlatform;
 use crate::gx::surface::SurfaceId;
 use crate::renderer::system::{self, System};
 
-pub use crate::gx::gx::{PresentHook, PresentedFrame};
+pub use crate::gx::gx::{FrameImage, PresentHook, PresentedFrame};
 // The graphics system's entry points, here until their callers import them from `renderer::system`.
 pub use crate::renderer::system::{
     draw_into_frame, draw_overlay, log_line, with_active_renderer, with_initialized_renderer, with_renderer,
@@ -135,76 +132,14 @@ pub fn settings() -> &'static Arc<DisplaySettings> {
     SETTINGS.get_or_init(Arc::default)
 }
 
-fn with<R>(f: impl FnOnce(&mut Display) -> R) -> R {
-    let guard = system::lock();
-    let mut display = guard.display.borrow_mut();
-    f(&mut display)
-}
-
-fn with_gx<R>(f: impl FnOnce(&mut GxCore) -> R) -> R {
-    with(|display| f(&mut display.gx))
-}
-
-/// Runs a present left for this layer (the system's presenter).
-fn run_present(guard: &ReentrantMutexGuard<'static, System>, outcome: Outcome) -> GxResult {
-    if let Some(request) = outcome.present {
-        system::present(guard, &request);
-    }
-    outcome.result
-}
-
-/// The screens' capture count.
-pub fn capture_state() -> CaptureState {
-    with(|display| display.capture)
-}
-
-pub fn set_capture_state(state: CaptureState) {
-    with(|display| display.capture = state);
+/// `f` on the graphics system, locked (`dx7::gx::RawGx`'s way in until the system is handed down).
+pub(crate) fn with<R>(f: impl FnOnce(&mut System) -> R) -> R {
+    f(&mut system::lock())
 }
 
 /// The window size the game plays at for a render percentage (windowed: 4/5 of the display).
 pub fn game_size(percent: u32, windowed: bool) -> (u32, u32) {
     modes::game_size(&RealPlatform.display_info(), percent, windowed) // no lock: as the C++
-}
-
-// ---- the display object
-
-pub fn dd_create() -> Result<DirectDrawId, GxResult> {
-    with(|display| {
-        if !display.gx.start() {
-            return Err(GXERR_GENERIC);
-        }
-        let info = display.gx.plat.display_info();
-        Ok(DirectDrawId::of_index(display.displays.insert(DirectDraw::new(&info))))
-    })
-}
-
-pub fn dd_add_ref(dd: DirectDrawId) -> u32 {
-    with(|display| {
-        let object = display.displays.get_mut(dd.index());
-        object.references += 1;
-        object.references
-    })
-}
-
-pub fn dd_release(dd: DirectDrawId) -> u32 {
-    with(|display| {
-        let object = display.displays.get_mut(dd.index());
-        object.references -= 1;
-        let count = object.references;
-        if count == 0 {
-            display.displays.remove(dd.index());
-        }
-        count
-    })
-}
-
-pub fn dd_query_interface(dd: DirectDrawId, iid: u32) -> Result<DirectDrawId, GxResult> {
-    if iid != GXIID_DIRECT3D7 {
-        return Err(GXERR_UNSUPPORTED);
-    }
-    dd_add_ref(dd);
-    Ok(dd)
 }
 
 pub fn dd_get_caps() -> GxCaps {
@@ -224,45 +159,14 @@ pub fn dd_enum_display_modes(mut f: impl FnMut(&GxSurfaceDesc)) {
     let sizes = modes::display_mode_sizes(&info);
     for bits in [16, 32] {
         for &(w, h) in &sizes {
-            f(&directdraw::mode_description(w, h, bits));
+            f(&directdraw::DisplayMode { width: w, height: h, bits }.description());
         }
     }
-}
-
-pub fn dd_get_display_mode(dd: DirectDrawId) -> GxSurfaceDesc {
-    with(|display| display.displays.get(dd.index()).display_mode())
-}
-
-/// No mode switch: the game renders at this size and the frame is scaled to the window.
-pub fn dd_set_display_mode(dd: DirectDrawId, width: u32, height: u32, bits: u32) {
-    with(|display| {
-        let object = display.displays.get_mut(dd.index());
-        object.mode_width = width;
-        object.mode_height = height;
-        object.mode_bits = bits;
-    })
-}
-
-pub fn dd_set_cooperative_level(dd: DirectDrawId, window: *mut c_void, flags: u32) {
-    with(|display| {
-        let object = display.displays.get_mut(dd.index());
-        object.window = window;
-        object.cooperative_flags = flags;
-    })
-}
-
-pub fn dd_create_surface(dd: DirectDrawId, desc: &GxSurfaceDesc) -> Result<SurfaceId, GxResult> {
-    with(|display| directdraw::create_surface(&mut display.gx, display.displays.get(dd.index()), desc))
 }
 
 /// `(total, free)` video memory, as the original reported it.
 pub fn dd_get_available_vid_mem() -> (u32, u32) {
     (512 << 20, 448 << 20)
-}
-
-/// The adapter's description, vendor and device ids.
-pub fn dd_get_device_identifier() -> (String, u32, u32) {
-    with_gx(|gx| (format!("wgpu {}", gx.adapter.name), gx.adapter.vendor_id, gx.adapter.device_id))
 }
 
 pub fn device_caps() -> GxDeviceDesc {
@@ -272,84 +176,6 @@ pub fn device_caps() -> GxDeviceDesc {
     }
 }
 
-pub fn dd_create_device(target: SurfaceId) -> DeviceId {
-    with(|display| {
-        let device = directdraw::create_device(&mut display.gx, target);
-        DeviceId::of_index(display.devices.insert(device))
-    })
-}
-
-// ---- surfaces
-
-/// `Release`; a primary's last release also drops its window's swap chain.
-pub fn surface_release(surface: SurfaceId) -> u32 {
-    let guard = system::lock();
-    let mut display = guard.display.borrow_mut();
-    let window = display.gx.s(surface).is_primary.then_some(display.gx.s(surface).native);
-    let left = display.gx.release(surface);
-    if let Some(window) = window.filter(|w| left == 0 && w.id() != 0) {
-        guard.presenter.borrow_mut().forget(&window);
-    }
-    left
-}
-
-pub fn surface_add_attached(surface: SurfaceId, other: SurfaceId) -> GxResult {
-    with_gx(|gx| gx.add_attached(surface, other))
-}
-
-pub fn surface_delete_attached(surface: SurfaceId, other: SurfaceId) -> GxResult {
-    with_gx(|gx| gx.delete_attached(surface, other))
-}
-
-pub fn surface_get_attached(surface: SurfaceId, caps: u32) -> Option<SurfaceId> {
-    with_gx(|gx| gx.get_attached(surface, caps))
-}
-
-/// `Blt`: a copy from `source` (stretched, keyed by `flags`) or, with `GXBLT_COLORFILL`, a fill with `fill`.
-pub fn surface_blt(
-    surface: SurfaceId,
-    destination: Option<Rect>,
-    source: Option<SurfaceId>,
-    source_rect: Option<Rect>,
-    flags: u32,
-    fill: u32,
-) -> GxResult {
-    let guard = system::lock();
-    let outcome = guard.display.borrow_mut().gx.blt(surface, destination, source, source_rect, flags, fill);
-    run_present(&guard, outcome)
-}
-
-pub fn surface_flip(surface: SurfaceId, flags: u32) -> GxResult {
-    let guard = system::lock();
-    let outcome = guard.display.borrow_mut().gx.flip(surface, flags);
-    run_present(&guard, outcome)
-}
-
-/// `Lock`: the surface's description with its CPU memory (`lpSurface`) and pitch.
-pub fn surface_lock(surface: SurfaceId, rect: Option<Rect>, flags: u32) -> Result<GxSurfaceDesc, GxResult> {
-    with_gx(|gx| {
-        let memory = gx.lock(surface, rect, flags)?;
-        let mut description = gx.surface_desc(surface);
-        description.lpSurface = memory.cast();
-        Ok(description)
-    })
-}
-
-/// Reads the CPU storage while the caller has a live surface lock.
-pub fn with_surface_bytes<R>(surface: SurfaceId, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
-    with_gx(|gx| read(gx.s(surface).memory.as_deref()?))
-}
-
-pub fn surface_unlock(surface: SurfaceId) -> GxResult {
-    with_gx(|gx| gx.unlock(surface))
-}
-
-pub fn surface_set_color_key(surface: SurfaceId, color: Option<u32>) -> GxResult {
-    with_gx(|gx| gx.set_color_key(surface, color))
-}
-
-// ---- devices
-
 pub fn device_enum_texture_formats(mut f: impl FnMut(&GxPixelFormat) -> bool) {
     for format in directdraw::texture_formats() {
         if f(&format) {
@@ -358,40 +184,209 @@ pub fn device_enum_texture_formats(mut f: impl FnMut(&GxPixelFormat) -> bool) {
     }
 }
 
-pub fn device_release(device: DeviceId) -> u32 {
-    with(|display| {
-        let object = display.devices.get_mut(device.index());
+/// A locked surface: the first pixel of the locked rectangle in its CPU memory and the row pitch in bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct LockedMemory {
+    pub memory: *mut u8,
+    pub pitch: i32,
+}
+
+impl Display {
+    /// The screens' capture count.
+    pub(crate) fn capture_state(&self) -> CaptureState {
+        self.capture
+    }
+
+    pub(crate) fn set_capture_state(&mut self, state: CaptureState) {
+        self.capture = state;
+    }
+
+    // ---- the display object
+
+    pub(crate) fn dd_create(&mut self) -> Result<DirectDrawId, GxResult> {
+        if !self.gx.start() {
+            return Err(GXERR_GENERIC);
+        }
+        let info = self.gx.plat.display_info();
+        Ok(DirectDrawId::of_index(self.displays.insert(DirectDraw::new(&info))))
+    }
+
+    pub(crate) fn dd_add_ref(&mut self, dd: DirectDrawId) -> u32 {
+        let object = self.displays.get_mut(dd.index());
+        object.references += 1;
+        object.references
+    }
+
+    pub(crate) fn dd_release(&mut self, dd: DirectDrawId) -> u32 {
+        let object = self.displays.get_mut(dd.index());
         object.references -= 1;
         let count = object.references;
         if count == 0 {
-            device::destroy_device(&mut display.gx, object);
-            display.devices.remove(device.index());
+            self.displays.remove(dd.index());
         }
         count
-    })
+    }
+
+    pub(crate) fn dd_query_interface(&mut self, dd: DirectDrawId, iid: u32) -> Result<DirectDrawId, GxResult> {
+        if iid != GXIID_DIRECT3D7 {
+            return Err(GXERR_UNSUPPORTED);
+        }
+        self.dd_add_ref(dd);
+        Ok(dd)
+    }
+
+    pub(crate) fn dd_get_display_mode(&self, dd: DirectDrawId) -> GxSurfaceDesc {
+        self.displays.get(dd.index()).display_mode()
+    }
+
+    /// No mode switch: the game renders at this size and the frame is scaled to the window.
+    pub(crate) fn dd_set_display_mode(&mut self, dd: DirectDrawId, mode: directdraw::DisplayMode) {
+        self.displays.get_mut(dd.index()).mode = mode;
+    }
+
+    pub(crate) fn dd_set_cooperative_level(
+        &mut self,
+        dd: DirectDrawId,
+        window: Option<ee_base::plat_winit::GameWindow>,
+        flags: u32,
+    ) {
+        let object = self.displays.get_mut(dd.index());
+        object.window = window;
+        object.cooperative_flags = flags;
+    }
+
+    pub(crate) fn dd_create_surface(&mut self, dd: DirectDrawId, desc: &GxSurfaceDesc) -> Result<SurfaceId, GxResult> {
+        directdraw::create_surface(&mut self.gx, self.displays.get(dd.index()), desc)
+    }
+
+    /// The adapter's description, vendor and device ids.
+    pub(crate) fn dd_get_device_identifier(&self) -> (String, u32, u32) {
+        (format!("wgpu {}", self.gx.adapter.name), self.gx.adapter.vendor_id, self.gx.adapter.device_id)
+    }
+
+    pub(crate) fn dd_create_device(&mut self, target: SurfaceId) -> DeviceId {
+        let device = directdraw::create_device(&mut self.gx, target);
+        DeviceId::of_index(self.devices.insert(device))
+    }
+
+    // ---- surfaces
+
+    pub(crate) fn surface_add_attached(&mut self, surface: SurfaceId, other: SurfaceId) -> GxResult {
+        self.gx.add_attached(surface, other)
+    }
+
+    pub(crate) fn surface_delete_attached(&mut self, surface: SurfaceId, other: SurfaceId) -> GxResult {
+        self.gx.delete_attached(surface, other)
+    }
+
+    pub(crate) fn surface_get_attached(&mut self, surface: SurfaceId, caps: u32) -> Option<SurfaceId> {
+        self.gx.get_attached(surface, caps)
+    }
+
+    /// `Lock`: the surface's CPU memory and pitch.
+    pub(crate) fn surface_lock(
+        &mut self,
+        surface: SurfaceId,
+        rect: Option<Rect>,
+        flags: u32,
+    ) -> Result<LockedMemory, GxResult> {
+        let memory = self.gx.lock(surface, rect, flags)?;
+        Ok(LockedMemory { memory, pitch: self.gx.surface_desc(surface).lPitch })
+    }
+
+    /// The CPU storage, read while the caller has a live surface lock.
+    pub(crate) fn surface_bytes(&self, surface: SurfaceId) -> Option<&[u8]> {
+        self.gx.s(surface).memory.as_deref()
+    }
+
+    pub(crate) fn surface_unlock(&mut self, surface: SurfaceId) -> GxResult {
+        self.gx.unlock(surface)
+    }
+
+    pub(crate) fn surface_set_color_key(&mut self, surface: SurfaceId, color: Option<u32>) -> GxResult {
+        self.gx.set_color_key(surface, color)
+    }
+
+    // ---- devices
+
+    pub(crate) fn device_release(&mut self, device: DeviceId) -> u32 {
+        let object = self.devices.get_mut(device.index());
+        object.references -= 1;
+        let count = object.references;
+        if count == 0 {
+            device::destroy_device(&mut self.gx, object);
+            self.devices.remove(device.index());
+        }
+        count
+    }
+
+    pub(crate) fn device_set_render_target(&mut self, device: DeviceId, target: SurfaceId) -> GxResult {
+        device::set_render_target(&mut self.gx, self.devices.get_mut(device.index()), target)
+    }
+
+    pub(crate) fn device_set_viewport(&mut self, device: DeviceId, viewport: GxViewport) {
+        self.devices.get_mut(device.index()).viewport = viewport;
+    }
+
+    pub(crate) fn device_clear(
+        &mut self,
+        device: DeviceId,
+        rects: Option<&[GxRect]>,
+        flags: u32,
+        color: u32,
+        z: f32,
+    ) -> GxResult {
+        device::clear(&mut self.gx, self.devices.get_mut(device.index()), rects, flags, color, z)
+    }
 }
 
-/// `BeginScene`; the renderer told whether the scene draws the 3D world (the null 3D device's key scenes).
-pub fn device_begin_scene() -> GxResult {
-    let guard = system::lock();
-    let mut display = guard.display.borrow_mut();
-    let result = device::begin_scene(&mut display.gx);
-    guard.renderer.borrow_mut().set_world_drawn(display.gx.draw_scene);
-    result
-}
+/// The calls that reach past the display: the presenter (a blit or flip that presents, a primary's release) and the
+/// renderer (a scene's begin).
+impl System {
+    /// Runs a present the display left for the presenter.
+    fn run_present(&mut self, outcome: Outcome) -> GxResult {
+        if let Some(request) = outcome.present {
+            system::present(self, &request);
+        }
+        outcome.result
+    }
 
-pub fn device_set_render_target(device: DeviceId, target: SurfaceId) -> GxResult {
-    with(|display| device::set_render_target(&mut display.gx, display.devices.get_mut(device.index()), target))
-}
+    /// `Release`; a primary's last release also drops its window's swap chain.
+    pub(crate) fn surface_release(&mut self, surface: SurfaceId) -> u32 {
+        let display = &mut self.display;
+        let window = display.gx.s(surface).window.filter(|_| display.gx.s(surface).is_primary);
+        let left = display.gx.release(surface);
+        if let Some(window) = window.filter(|_| left == 0) {
+            self.presenter.forget(window);
+        }
+        left
+    }
 
-pub fn device_set_viewport(device: DeviceId, viewport: GxViewport) {
-    with(|display| {
-        display.devices.get_mut(device.index()).viewport = viewport;
-    })
-}
+    /// `Blt`: a copy from `source` (stretched, keyed by `flags`) or, with `GXBLT_COLORFILL`, a fill with `fill`.
+    pub(crate) fn surface_blt(
+        &mut self,
+        surface: SurfaceId,
+        destination: Option<Rect>,
+        source: Option<SurfaceId>,
+        source_rect: Option<Rect>,
+        flags: u32,
+        fill: u32,
+    ) -> GxResult {
+        let outcome = self.display.gx.blt(surface, destination, source, source_rect, flags, fill);
+        self.run_present(outcome)
+    }
 
-pub fn device_clear(device: DeviceId, rects: Option<&[GxRect]>, flags: u32, color: u32, z: f32) -> GxResult {
-    with(|display| device::clear(&mut display.gx, display.devices.get_mut(device.index()), rects, flags, color, z))
+    pub(crate) fn surface_flip(&mut self, surface: SurfaceId, flags: u32) -> GxResult {
+        let outcome = self.display.gx.flip(surface, flags);
+        self.run_present(outcome)
+    }
+
+    /// `BeginScene`; the renderer told whether the scene draws the 3D world (the null 3D device's key scenes).
+    pub(crate) fn device_begin_scene(&mut self) -> GxResult {
+        let result = device::begin_scene(&mut self.display.gx);
+        self.renderer.set_world_drawn(self.display.gx.draw_scene);
+        result
+    }
 }
 
 // ---- test hooks
@@ -399,26 +394,4 @@ pub fn device_clear(device: DeviceId, rects: Option<&[GxRect]>, flags: u32, colo
 /// TEST ONLY: a callback before every presented frame (ee_game's fixture writes `frame.bmp` from it).
 pub fn test_set_present_hook(hook: Option<PresentHook>) {
     system::set_capture_hook(hook);
-}
-
-/// A frame read back from the GPU: 32-bit BGRA rows, top down.
-pub struct FrameImage {
-    pub width: u32,
-    pub height: u32,
-    pub bgra: Vec<u8>,
-}
-
-/// TEST ONLY: a read-back of the frame the present hook was handed.
-pub fn read_frame(frame: PresentedFrame) -> Option<FrameImage> {
-    with_gx(|gx| {
-        let surface = frame.0;
-        let (width, height) = (gx.s(surface).width, gx.s(surface).height);
-        if !(1..=16384).contains(&width) || !(1..=16384).contains(&height) {
-            return None;
-        }
-        let size = width.checked_mul(height)?.checked_mul(4)?;
-        let mut bgra = vec![0; size as usize];
-        let (result, _, _) = gx.test_read_frame(surface, Some(&mut bgra), size);
-        (result == 0).then_some(FrameImage { width, height, bgra })
-    })
 }

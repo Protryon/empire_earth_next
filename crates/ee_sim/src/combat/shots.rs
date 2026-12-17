@@ -101,59 +101,63 @@ pub(super) struct ShotStart {
     pub target: AttackTarget,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ShotAnimation {
+    Impact,
+    Rotting,
+}
+
+impl ShotAnimation {
+    pub(super) fn index(self) -> i32 {
+        match self {
+            Self::Impact => 4,
+            Self::Rotting => 5,
+        }
+    }
+}
+
+pub(super) enum ImpactEffect {
+    Splash { graphic: u64, at: [f32; 3] },
+    Death { graphic: u64, at: [f32; 3], project: bool },
+}
+
 /// Read the impact position before effects or animations run. A parachute
 /// releases cargo at this original point even if it was projected onto land.
 fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) -> Flight {
     let z = flight.location[2];
-    if z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT && impact.splash != 0 {
+    let effect = if z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT && impact.splash != 0 {
         let [x, y, _] = impact.position;
-        shot.splash(impact.splash, [x, y, 0.0]);
+        Some(ImpactEffect::Splash { graphic: impact.splash, at: [x, y, 0.] })
     } else if impact.death != 0 {
-        shot.place_for_death(impact.position, z < impact.tile_height);
-        shot.death_effect(impact.death);
-    }
-    shot.begin_impact();
-    shot.set_animation(4);
-    shot.drop_path()
+        Some(ImpactEffect::Death { graphic: impact.death, at: impact.position, project: z < impact.tile_height })
+    } else {
+        None
+    };
+    shot.begin_impact(effect);
+    shot.animate(ShotAnimation::Impact)
 }
 
 fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
     let initial = start.flight;
     match initial.command {
         A_UNIT_ROTTING => {
-            shot.set_animation(5);
-            shot.begin_rotting();
+            shot.animate(ShotAnimation::Rotting);
         }
         A_HIT_TARGET => {
             let current = hit(shot, initial, start.impact);
             if current.unit_type == TYPE_PARACHUTE_BOMB {
                 let [x, y, _] = initial.location;
                 shot.unload(x as i32, y as i32);
-                if shot.has_cargo() {
-                    shot.kill_cargo();
-                }
+                // CargoLoss reads the live tail after unloading and stops on an empty hold.
+                shot.kill_cargo();
             } else {
                 shot.fire();
             }
-            let sight = shot.after_fire() > 0.;
-            if sight {
-                shot.sight_here(false);
-            }
-            shot.clear_health();
-            if sight {
-                shot.sight_here(true);
-            }
-            let (mut goal, roll) = shot.ignition();
-            if let Some(roll) = roll {
-                shot.try_fire(roll);
-                goal = shot.flight().goal;
-            }
+            let goal = shot.settle_projectile();
             let action = if goal == GOAL_ATTACK_UNIT { A_DEAD } else { A_DYING };
             shot.start_action(action);
             shot.action_changed();
-            if shot.leaves_remains() {
-                shot.create_remains();
-            }
+            shot.create_remains();
         }
         A_SELECT_NEW_TARGET => {
             let target = start.target;
@@ -187,8 +191,7 @@ fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
             {
                 shot.start_action(A_DEAD);
                 shot.action_changed();
-                shot.release_population();
-                shot.hide_minimap();
+                shot.retire_missile();
             }
         }
         A_SELECT_NEW_TARGET => {

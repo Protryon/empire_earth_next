@@ -78,18 +78,40 @@ pub enum GraphAttempt {
 }
 
 pub struct TileRequest {
+    pub waypoint_count: usize,
+    /// Available even when the unit is omitted from path history.
+    pub walker: Option<u32>,
     pub to: (i32, i32),
     pub kind: i64,
     /// Accepted request's unit id and time, sampled before cancellation.
     pub history: Option<(u32, u32)>,
 }
 
+/// Saved requests name the walker in the player bucket. A live route can
+/// retain a different generation with the same unit number.
+#[derive(Clone, Copy)]
+pub enum PathWalker {
+    Handle(u64),
+    Saved(u32),
+}
+
 /// Pending requests recover their origin and graph policy after dropping the old path.
 #[derive(Clone, Copy, Debug)]
 pub enum PathOrigin {
-    Pending { to: (i32, i32) },
+    Pending {
+        to: (i32, i32),
+    },
     AutoWaypoint,
-    Explicit { from: (i32, i32), to: (i32, i32), graph: bool },
+    /// Keep the map and clamped tiles chosen before the graph callback.
+    AfterGraph {
+        endpoints: Endpoints,
+        attempt: GraphAttempt,
+    },
+    Explicit {
+        from: (i32, i32),
+        to: (i32, i32),
+        graph: bool,
+    },
 }
 
 struct PathOptions {
@@ -100,6 +122,7 @@ struct PathOptions {
 }
 
 pub struct UnitStart {
+    pub unit: u64,
     pub from: (i32, i32),
     pub raw_to: (i32, i32),
     pub endpoints: Endpoints,
@@ -351,9 +374,8 @@ impl PathManager {
 
     /// `ReleaseGraphMachine`
     fn release_graph_machine(&mut self, host: &mut dyn PathHost, machine: u64) {
-        let keep = self.spare_graphs.len() < SPARE_GRAPH_MACHINES;
-        self.during_callback(|| host.release_graph(machine, keep));
-        if keep {
+        if self.spare_graphs.len() < SPARE_GRAPH_MACHINES {
+            self.during_callback(|| host.release_graph(machine));
             self.spare_graphs.push_back(machine);
         } else {
             self.during_callback(|| host.delete_graph(machine));
@@ -499,13 +521,17 @@ impl PathManager {
         if auto_paths {
             self.cancel_auto_paths(host, unit);
         }
+        self.cancel_tile(host, unit, None);
+    }
+
+    fn cancel_tile(&mut self, host: &mut dyn PathHost, unit: u64, walker: Option<u32>) -> bool {
         if self.paths.is_empty() {
-            return;
+            return false;
         }
-        let id = Self::unit_id(host, unit);
-        if let Some(i) = self.find_in(&self.paths, unit, id) {
-            self.dequeue(host, Queue::Tile, i);
-        }
+        let id = walker.unwrap_or_else(|| Self::unit_id(host, unit));
+        let Some(i) = self.find_in(&self.paths, unit, id) else { return false };
+        self.dequeue(host, Queue::Tile, i);
+        true
     }
 
     /// `CancelAutoPath`: the unit's graph search finished at once, applied and dropped.
@@ -545,8 +571,8 @@ impl PathManager {
     /// `FinishPath` on the node's machine and unit (pm_bounded.rs).
     fn finish_path(&mut self, host: &mut dyn PathHost, n: u32) {
         let m = self.node(n).path_machine;
-        let unit = self.unit_of(host, n);
-        self.during_callback(|| crate::astar::pm_bounded::finish_path(host, m, unit));
+        let walker = super::path_search::TileWalker::Held(self.node(n).unit);
+        self.during_callback(|| crate::astar::pm_bounded::finish_path(host, m, walker));
     }
 
     /// `StartGraphPath`: queued while it runs (true), else applied and freed at once (false).
@@ -591,13 +617,16 @@ impl PathManager {
         if from.0 == -10000 || from.1 == -10000 {
             return;
         }
-        let Some(input) = host.begin_unit_path(unit, PathOrigin::Explicit { from, to, graph: use_graph }) else {
+        let Some(input) =
+            host.begin_unit_path(PathWalker::Handle(unit), PathOrigin::Explicit { from, to, graph: use_graph })
+        else {
             return;
         };
-        self.start_unit_path(host, unit, input, PathOptions { unlimited, revs, modifier, arg8 });
+        self.start_unit_path(host, input, PathOptions { unlimited, revs, modifier, arg8 });
     }
 
-    fn start_unit_path(&mut self, host: &mut dyn PathHost, unit: u64, input: UnitStart, options: PathOptions) {
+    fn start_unit_path(&mut self, host: &mut dyn PathHost, input: UnitStart, options: PathOptions) {
+        let unit = input.unit;
         let PathOptions { unlimited, revs, modifier, arg8 } = options;
         let Endpoints { map, tiles: [mut from, to] } = input.endpoints;
         let (request, graph) = match input.search {
@@ -614,7 +643,12 @@ impl PathManager {
                 let started = self.start_graph_path(host, start, GraphSpec { kind: 1, count }, -1);
                 let attempt = if started { GraphAttempt::Started } else { GraphAttempt::Failed };
                 // Graph callbacks can replace both the unit's goal and its path.
-                let Some(request) = host.prepare_tile_request(unit, to, attempt) else { return };
+                let origin = PathOrigin::AfterGraph { endpoints: input.endpoints, attempt };
+                let Some(UnitStart { search: UnitSearch::Tile(request), .. }) =
+                    host.begin_unit_path(PathWalker::Handle(unit), origin)
+                else {
+                    return;
+                };
                 (request, attempt)
             }
         };
@@ -623,8 +657,13 @@ impl PathManager {
         if let Some((id, time)) = request.history {
             self.record.add_history(id as i32, input.raw_to.0, input.raw_to.1, time);
         }
-        self.cancel_paths(host, unit, false);
-        if !unlimited && (!arg8 || unit == 0 || host.path_position(unit, None).count < 7) {
+        // Only a dequeue can release the walker and change the route since admission.
+        let cancelled = self.cancel_tile(host, unit, request.walker);
+        if !unlimited
+            && (!arg8
+                || unit == 0
+                || if cancelled { host.path_position(unit, None).count < 7 } else { request.waypoint_count < 7 })
+        {
             let queued = self.paths.len() as i32;
             let mut short = to;
             let done = self.during_callback(|| {
@@ -665,34 +704,26 @@ impl PathManager {
         let result =
             self.during_callback(|| host.apply_graph(node.graph_machine, GraphTarget { unit, request: node.request }));
         if unit != 0 && self.auto_paths.contains(&n) {
-            self.resume_unit_path(host, unit, PathOrigin::AutoWaypoint);
+            self.resume_unit_path(host, PathWalker::Handle(unit), PathOrigin::AutoWaypoint);
         }
         result
     }
 
     /// `RequestPendingPath`: one unit's path asked again.
     pub fn request_pending_path(&mut self, host: &mut dyn PathHost, unit: u64, tile: (i32, i32)) {
-        self.resume_unit_path(host, unit, PathOrigin::Pending { to: tile });
+        self.resume_unit_path(host, PathWalker::Handle(unit), PathOrigin::Pending { to: tile });
     }
 
-    fn resume_unit_path(&mut self, host: &mut dyn PathHost, unit: u64, origin: PathOrigin) {
-        let Some(input) = host.begin_unit_path(unit, origin) else { return };
-        self.start_unit_path(
-            host,
-            unit,
-            input,
-            PathOptions { unlimited: false, revs: -1, modifier: None, arg8: false },
-        );
+    fn resume_unit_path(&mut self, host: &mut dyn PathHost, walker: PathWalker, origin: PathOrigin) {
+        let Some(input) = host.begin_unit_path(walker, origin) else { return };
+        self.start_unit_path(host, input, PathOptions { unlimited: false, revs: -1, modifier: None, arg8: false });
     }
 
     /// `RequestPendingPaths`: last first, then none is pending.
     pub fn request_pending_paths(&mut self, host: &mut dyn PathHost) {
         for i in (0..self.pending.len()).rev() {
             let p = self.pending[i];
-            let unit = host.saved_path(Some(p.unit), None).unit;
-            if unit != 0 {
-                self.request_pending_path(host, unit, (p.x, p.y));
-            }
+            self.resume_unit_path(host, PathWalker::Saved(p.unit), PathOrigin::Pending { to: (p.x, p.y) });
         }
         self.pending.clear();
     }
@@ -1267,8 +1298,6 @@ pub struct SavedGraph {
     /// -1 none
     pub unit: i32,
     pub request: Option<RequestRecord>,
-    /// the loaded request (one reference, the load's), 0 none
-    pub request_object: u64,
     /// `mL04`, tile x, y, `mL20`, `mL24`, `mL28`, `mL2C`, `mPasses`, `mL34`
     pub node: [i32; 9],
     pub g: EePathSavedGraph,
@@ -1398,12 +1427,11 @@ impl PathManager {
         let mut out = Vec::new();
         for &n in &self.paths {
             let node = *self.node(n);
-            let unit = self.unit_of(host, n);
-            if unit == 0 || node.request != 0 || node.path_machine == 0 {
+            if node.unit == EE_PATH_NO_UNIT || node.request != 0 || node.path_machine == 0 {
                 continue;
             }
             let mut s = SavedSearch::from_node(&node);
-            if host.save_tile(node.path_machine, &mut s.m, &mut s.lists) {
+            if host.save_tile(&node, &mut s.m, &mut s.lists) {
                 out.push(s);
             }
         }
@@ -1488,55 +1516,32 @@ impl PathManager {
         }
     }
 
-    /// `LoadGraphSearches`: read now (each request made), resolved at the first tick ([`Self::resolve_graphs`]).
-    pub fn load_graph_searches(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, r: &mut dyn FileIn) -> i32 {
-        let mut searches: Vec<SavedGraph> = Vec::new();
-        let mut result = 0;
-        match r.u32() {
-            Ok(count) => {
-                for _ in 0..count {
-                    match SavedGraph::read(r) {
-                        Ok(mut s) => {
-                            if let Some(rr) = &s.request {
-                                s.request_object = request::from_record(owner, rr);
-                            }
-                            searches.push(s);
-                        }
-                        Err(e) => {
-                            result = e;
-                            break;
-                        }
-                    }
-                }
+    /// Stage plain records only. A truncated file leaves the previous
+    /// generation intact, with no transient handles or queue changes.
+    pub fn load_graph_searches(&mut self, r: &mut dyn FileIn) -> i32 {
+        let count = match r.u32() {
+            Ok(n) => n,
+            Err(e) => return e,
+        };
+        let mut searches = Vec::new();
+        for _ in 0..count {
+            match SavedGraph::read(r) {
+                Ok(s) => searches.push(s),
+                Err(e) => return e,
             }
-            Err(e) => result = e,
         }
-        if result != 0 {
-            request::release_many(owner, searches.iter().map(|s| s.request_object));
-            return result;
-        }
-        self.drop_pending(
-            searches.iter().filter(|s| s.unit != -1).map(|s| s.unit as u32).collect::<Vec<_>>().into_iter(),
-        );
-        // A previous load may never have reached its first tick. Retire
-        // those requests when scheduling the new generation's resolution.
-        let previous = std::mem::replace(&mut self.loaded_graphs, searches);
-        self.during_callback(|| request::queue_resolve(owner, previous.iter().map(|s| s.request_object), None));
+        self.drop_pending(searches.iter().filter(|s| s.unit != -1).map(|s| s.unit as u32));
+        self.loaded_graphs = searches;
         0
     }
 
     /// The loaded game's first tick (after the owners' own fix-ups): each loaded graph search back at the queue's
     /// front, its request given to the owner that waited for it; the owners whose search could not be rebuilt ask
     /// again.
-    fn resolve_graphs(
-        &mut self,
-        host: &mut dyn PathHost,
-        mut waiting: std::collections::BTreeMap<i64, request::Attach>,
-    ) {
-        let searches = std::mem::take(&mut self.loaded_graphs);
+    fn resolve_graphs(&mut self, host: &mut dyn PathHost, batch: GraphRestore) {
+        let GraphRestore { searches, mut waiting } = batch;
         let mut restored = Vec::new();
-        for s in &searches {
-            let request = s.request_object;
+        for (s, request) in searches {
             let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
             let walker = (s.unit != -1).then_some(s.unit as u32);
             let PathBindings { unit, goal_unit, graph_size, endpoints_present, .. } =
@@ -1656,6 +1661,27 @@ pub(crate) struct Installed {
 }
 
 impl Installed {
+    /// Future group replies use the manager's next ID as their map key.
+    /// Restored handles may be different, but they must never reuse an
+    /// outstanding saved key.
+    #[cfg(not(test))]
+    pub(crate) fn request_cursor(&self) -> Option<i32> {
+        Some(self.slot.lock().unwrap().as_ref()?.next_request_id)
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn restore_request_cursor(&self, next: i32) -> bool {
+        let mut slot = self.slot.lock().unwrap();
+        let Some(manager) = slot.as_mut() else {
+            return false;
+        };
+        if manager.next_request_id > next {
+            return false;
+        }
+        manager.next_request_id = next;
+        true
+    }
+
     /// Queue order is part of the next update's shared expansion budget.
     pub(crate) fn checkpoint_graphs(
         &self,
@@ -1691,6 +1717,21 @@ impl Installed {
             })
             .collect()
     }
+}
+
+/// Restore an unconsumed result without advancing any graph queue. Allocate
+/// its new request ID and arena handle against the same installed manager.
+pub(crate) fn restore_completed(
+    owner: &crate::world::game_hooks::WorldStore,
+    mut record: RequestRecord,
+) -> Option<u64> {
+    let (_, _, handle) = prepare_path(owner, None, |world, manager, _| {
+        record.r.id = manager.next_request_id;
+        manager.next_request_id = manager.next_request_id.wrapping_add(1);
+        request::from_record_in(world, record)
+    })?
+    .into_manager()?;
+    Some(handle)
 }
 
 /// Rebuild one freshly issued standalone request without spending another
@@ -1803,7 +1844,7 @@ pub(crate) struct SavedSearches {
     running: Running,
     closest_tile: Option<ClosestTile>,
     recording: Arc<crate::app::capture::Recording>,
-    graphs: Option<std::collections::BTreeMap<i64, request::Attach>>,
+    graphs: Option<GraphRestore>,
 }
 
 pub(crate) fn apply_saved_running(world: &crate::World) {
@@ -1831,10 +1872,33 @@ impl SavedSearches {
     }
 }
 
+/// The manager and waiting owners are taken from one generation.
+/// Allocate the load's request references only now, in file order, before
+/// the first search can release a unit or notify an owner.
+struct GraphRestore {
+    searches: Vec<(SavedGraph, u64)>,
+    waiting: std::collections::BTreeMap<i64, request::Attach>,
+}
+
+impl GraphRestore {
+    fn take(world: &mut crate::World, manager: &mut PathManager) -> Self {
+        let searches = std::mem::take(&mut manager.loaded_graphs)
+            .into_iter()
+            .map(|mut search| {
+                let request = search.request.as_mut().map_or(0, |r| {
+                    request::from_record_in(world, RequestRecord { r: r.r, path: std::mem::take(&mut r.path) })
+                });
+                (search, request)
+            })
+            .collect();
+        Self { searches, waiting: request::begin_resolve(world) }
+    }
+}
+
 /// Leave waiting owners in place if the manager is absent or busy.
-pub(super) fn prepare_graph_restore(world: &mut crate::World) -> Option<Box<SavedSearches>> {
+pub(crate) fn prepare_graph_restore(world: &mut crate::World) -> Option<Box<SavedSearches>> {
     let mut searches = SavedSearches::take(world)?;
-    searches.graphs = Some(request::begin_resolve(world));
+    searches.graphs = Some(GraphRestore::take(world, &mut searches.running.manager));
     Some(searches)
 }
 
@@ -2154,20 +2218,20 @@ pub(super) fn prepare_path<'a, T>(
     retained: Option<(PathServices<'a>, Running)>,
     prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>) -> T,
 ) -> Option<Prepared<'a, T>> {
-    prepare_path_with_input(owner, retained, |_| (), prepare).1
+    prepare_path_with_input(owner, retained, |_| (), |world, manager, host, _| prepare(world, manager, host)).1
 }
 
-/// Resolve bounded search inputs in the same world as the opening queue
-/// snapshot. The caller still needs the inputs if the manager is absent or
-/// its queues are in use by an outer operation.
+/// Resolve search inputs and apply order edits before checking availability.
+/// A unit attempts its path even when an outer call owns the queues, and
+/// bounded callers still need the selected map when there is no manager.
 pub(super) fn prepare_path_with_input<'a, I, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     retained: Option<(PathServices<'a>, Running)>,
-    read: impl FnOnce(&crate::World) -> I,
-    prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>) -> T,
+    begin: impl FnOnce(&mut crate::World) -> I,
+    prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>, &I) -> T,
 ) -> (I, Option<Prepared<'a, T>>) {
     owner.update(|world| {
-        let input = read(world);
+        let input = begin(world);
         let (host, running) = match retained {
             Some((host, running)) => (host, Some(running)),
             None => {
@@ -2180,7 +2244,7 @@ pub(super) fn prepare_path_with_input<'a, I, T>(
             }
         };
         let queues = running.map(|mut running| {
-            let inputs = prepare(world, &mut running.manager, &host);
+            let inputs = prepare(world, &mut running.manager, &host, &input);
             (running, inputs)
         });
         (input, Some(Prepared { host, queues }))
@@ -2372,15 +2436,28 @@ impl PathManager {
 
 /// The game's manager's call `c` in its PMRQ scope; [`PathReply::Done`] before the manager is made.
 pub fn call(owner: &dyn crate::world::game_hooks::GameWorld, c: PathCall) -> PathReply {
-    run_call(owner, |_| (c, ())).map_or(PathReply::Done, |completed| completed.reply)
+    run_call(owner, |_| (), |_, _| (c, ())).map_or(PathReply::Done, |completed| completed.reply)
+}
+
+/// Apply the unit's order and take the opening queue snapshot in one edit.
+/// The order is already committed if the manager cannot accept the call.
+pub(crate) fn issue_order(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    order: impl FnOnce(&mut crate::World) -> PathCall,
+) {
+    drop(run_call(owner, order, |_, call| (*call, ())));
 }
 
 /// Load a pending path by resolving the unit ID when taking its path queues.
 pub(crate) fn restore_pending(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64, tile: (i32, i32)) {
-    drop(run_call(owner, |world| {
-        let unit = crate::units::rec::unit_in(world, handle).map_or(0, |u| u.rts.mUnitID);
-        (PathCall::AddPending { unit, tile }, ())
-    }));
+    drop(run_call(
+        owner,
+        |_| (),
+        |world, _| {
+            let unit = crate::units::rec::unit_in(world, handle).map_or(0, |u| u.rts.mUnitID);
+            (PathCall::AddPending { unit, tile }, ())
+        },
+    ));
 }
 
 /// Drop the capture's request references before returning the queues.
@@ -2393,20 +2470,21 @@ struct Completed<'a, T> {
 
 /// Read the caller's inputs alongside the queues. Keep the queues unavailable
 /// to reentrant calls through the final PMRQ write and reference releases.
-fn run_call<'a, T>(
+fn run_call<'a, I, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    inputs: impl FnOnce(&crate::World) -> (PathCall, T),
+    begin: impl FnOnce(&mut crate::World) -> I,
+    inputs: impl FnOnce(&crate::World, &I) -> (PathCall, T),
 ) -> Option<Completed<'a, T>> {
-    let (mut host, mut running, (c, data, mut scope, plan)) = prepare_path(owner, None, |world, m, host| {
-        let (c, data) = inputs(world);
+    let (_, prepared) = prepare_path_with_input(owner, None, begin, |world, m, host, input| {
+        let (c, data) = inputs(world, input);
         let mut scope = super::pm_capture::open_call(world, m, host, &c);
         let plan = m.prepare_call(world, c);
         if let (Some(s), CallPlan::Answer(reply, _)) = (&mut scope, &plan) {
             s.finish(world, m, Some((&c, reply)));
         }
         (c, data, scope, plan)
-    })?
-    .into_manager()?;
+    });
+    let (mut host, mut running, (c, data, mut scope, plan)) = prepared?.into_manager()?;
     let reply = running.manager.run_plan(&mut host, plan);
     if let Some(s) = scope.as_mut().filter(|s| s.active()) {
         let (_, resumed, ()) = prepare_path(owner, Some((host, running)), |world, m, _| {
@@ -2430,7 +2508,7 @@ pub(crate) fn call_then<T, R>(
     inputs: impl FnOnce(&crate::World) -> (PathCall, T),
     consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>) -> R,
 ) -> R {
-    let mut result = run_call(owner, inputs);
+    let mut result = run_call(owner, |_| (), |world, _| inputs(world));
     let held = result.as_mut().and_then(|c| c.scope.as_mut()).map(|scope| scope.take_requests());
     request::release_then(owner, held.into_iter().flatten(), |world| {
         let reply = result.map(|completed| {
@@ -2475,7 +2553,7 @@ pub fn load_part(
     let r = with_manager(owner, |m, _| match part {
         SavedPart::Running => m.load_running(&mut file),
         SavedPart::Searches => m.load_searches(&mut file),
-        SavedPart::GraphSearches => m.load_graph_searches(owner, &mut file),
+        SavedPart::GraphSearches => m.load_graph_searches(&mut file),
     })
     .unwrap_or(-1);
     if r != 0 {
@@ -2485,7 +2563,10 @@ pub fn load_part(
     let restore = match part {
         SavedPart::Running => WorldFixup::PathRunning,
         SavedPart::Searches => WorldFixup::PathSearches,
-        SavedPart::GraphSearches => return Ok(()),
+        SavedPart::GraphSearches => {
+            fixups.queue_graphs();
+            return Ok(());
+        }
     };
     fixups.queue(restore);
     Ok(())

@@ -10,7 +10,8 @@
 
 use std::ffi::{c_void, CStr};
 
-use ee_base::math::types::Ge3DPoint;
+use ee_base::error::checksum::ErrorChecksum;
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
 use super::{ptr, P};
 
@@ -31,7 +32,7 @@ pub struct EeGamecppVideoMode {
     pub height: u32,
     pub refresh_rate: u32,
     pub bit_count: u32,
-    pub pixel_format: u32,
+    pub pixel_format: ee_render::gestate::PixelFormatId,
 }
 
 impl From<ee_render::dx7::screen::VideoMode> for EeGamecppVideoMode {
@@ -52,17 +53,16 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
     std::ffi::CString::new(&bytes[..end]).unwrap_or_default()
 }
 
-/// Populates `checksum_handle` (a `*mut *mut ErrorChecksum`) with `gWorld.Checksum` + UI random seed.
-pub(crate) fn world_checksum(checksum_handle: P) {
+/// Adds `gWorld.Checksum` and the UI's random seed to `checksum`.
+pub(crate) fn world_checksum(checksum: &mut ErrorChecksum) {
     #[cfg(not(test))]
     {
-        crate::rts::world::ffi::checksum_direct(super::global_objects::gWorld.as_mut_ptr() as usize, checksum_handle);
+        crate::rts::world::ffi::checksum_direct(super::global_objects::gWorld.as_mut_ptr() as usize, checksum);
         let seed = super::records::user_interface().seed();
-        let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(checksum_handle, 0);
-        super::records::ref_mut(c).add(b"EEWorld", seed);
+        checksum.add(b"EEWorld", seed);
     }
     #[cfg(test)]
-    let _ = checksum_handle;
+    let _ = checksum;
 }
 
 /// The text a report appends after the checksum: `ok`, else whether the errors are listed (verbose) or not.
@@ -77,29 +77,22 @@ pub fn checksum_verdict(ok: bool, verbose: bool) -> &'static [u8] {
 }
 
 /// `EEReportLoadFailure`: the message in the main game form; with a checksum, the game state's checksum (under the
-/// world's read lock when asked) and whether it matches, its differences logged in verbose mode.
-pub fn report_load_failure(message: &CStr, lock: bool, checksum: *mut c_void) {
+/// world's read lock when asked) and whether it matches `expected`, its differences logged in verbose mode.
+pub fn report_load_failure(message: &CStr, lock: bool, expected: Option<&ErrorChecksum>) {
     let mut text = message.to_bytes().to_vec();
-    let expected = checksum as P;
-    if expected != 0 {
-        // SAFETY: live expected checksum (`*mut *mut ErrorChecksum`)
-        let expected_ref = super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(
-            *super::records::at_head_mut::<usize>(expected as usize, 0),
-            0,
-        );
-        let verbose = expected_ref.verbose;
-        let mut state = ee_base::error::checksum::ErrorChecksum::new(verbose);
-        let mut state_ptr: *mut ee_base::error::checksum::ErrorChecksum = &mut state;
+    if let Some(expected) = expected {
+        let verbose = expected.verbose;
+        let mut state = ErrorChecksum::new(verbose);
         if lock {
             super::world_read_lock(true);
         }
-        world_checksum(&mut state_ptr as *mut *mut ee_base::error::checksum::ErrorChecksum as P);
+        world_checksum(&mut state);
         if lock {
             super::world_read_lock(false);
         }
         let total = state.total();
         text.extend_from_slice(format!(" Game state checksum: {total} ").as_bytes());
-        let (ok, errors) = expected_ref.compare(&state);
+        let (ok, errors) = expected.compare(&state);
         text.extend_from_slice(checksum_verdict(ok, verbose));
         if !ok {
             let mut debug = text.clone();
@@ -190,16 +183,16 @@ pub fn display_clear() {
 /// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
 pub fn enumerate_display_devices() {
     let mut last = EeGamecppVideoMode {
-        pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8 as u32,
+        pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8,
         ..EeGamecppVideoMode::default()
     };
     use ee_render::ge::rastobj::{active, list};
-    if !active().is_null() {
+    if active().is_some() {
         return;
     }
     display_clear();
     for i in 0..list::count() as i64 {
-        let rasterizer = list::rasterizer(i as usize);
+        let rasterizer = list::get(i as usize);
         if super::rast::rast_of(rasterizer, 0).activate() != 0 {
             continue;
         }
@@ -320,29 +313,24 @@ pub fn play_animation_sound(
 pub fn order_at_cursor(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
-    screen: *const c_void,
+    screen: &Ge2DPoint,
     unit: *mut c_void,
 ) {
     let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
-    let mut tile: P = 0;
-    point_unit_or_tile(
-        screen,
-        &mut tile as *mut P as *mut *mut c_void,
-        core::ptr::from_mut(&mut point).cast::<c_void>(),
-        true,
-    );
-    make_click_effect(owner, session, core::ptr::from_ref(&point).cast::<c_void>(), unit);
+    let mut tile = core::ptr::null_mut();
+    point_unit_or_tile(screen, &mut tile, &mut point, true);
+    make_click_effect(owner, session, &point, unit);
 }
 
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.
 pub fn make_click_effect(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
-    location: *const c_void,
+    location: &Ge3DPoint,
     unit: *mut c_void,
 ) {
     let u = unit as P;
-    let mut at = *super::records::at_head_mut::<Ge3DPoint>(location as P, 0);
+    let mut at = *location;
     let graphic = if u == 0 {
         let graphic = session.graphic_effects.get(EFFECT_CLICK_NO_UNIT as u32);
         at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
@@ -387,35 +375,27 @@ pub fn first_selected_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, out
 
 /// `EEPointUnitOrTileXY`: the tile under a screen point (the visible tile picked first); false when only the plain
 /// map lookup hit.
-pub fn point_tile_xy(screen: *const c_void, tile: *mut *mut c_void, x: *mut i32, y: *mut i32, flag: bool) -> bool {
-    let picked = super::map_more::ee_gamecpp_mx_pick_tile(world_map(), screen.cast(), x, y, flag) as P;
-    let found = picked != 0;
-    let out_tile = if found {
-        picked as *mut c_void
-    } else {
-        super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), x, y)
-    };
-    // SAFETY: the caller's out pointer
-    *super::records::at_head_mut(tile as usize, 0) = out_tile;
+pub fn point_tile_xy(screen: &Ge2DPoint, tile: &mut *mut c_void, x: &mut i32, y: &mut i32, flag: bool) -> bool {
+    let picked = super::map_more::ee_gamecpp_mx_pick_tile(world_map(), screen, x, y, flag);
+    let found = !picked.is_null();
+    *tile = if found { picked } else { super::map::ee_gamecpp_map_tile_at(world_map(), screen, x, y) };
     found
 }
 
 /// `EEPointUnitOrTile`: the ground point under a screen point; without a pick the tile centre at terrain height,
 /// and false.
-pub fn point_unit_or_tile(screen: *const c_void, tile: *mut *mut c_void, out: *mut c_void, flag: bool) -> bool {
-    let at = super::map_more::ee_gamecpp_mx_location_at(world_map(), screen.cast(), out.cast(), flag) as P;
-    if at != 0 {
-        // SAFETY: the caller's out pointer
-        *super::records::at_head_mut(tile as usize, 0) = at as *mut c_void;
+pub fn point_unit_or_tile(screen: &Ge2DPoint, tile: &mut *mut c_void, out: &mut Ge3DPoint, flag: bool) -> bool {
+    let at = super::map_more::ee_gamecpp_mx_location_at(world_map(), screen, out, flag);
+    if !at.is_null() {
+        *tile = at;
         return true;
     }
     let (mut x, mut y): (i32, i32) = (0, 0);
-    let t = super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), &mut x, &mut y) as P;
+    *tile = super::map::ee_gamecpp_map_tile_at(world_map(), screen, &mut x, &mut y);
     let px = x as f32 + 0.5;
     let py = y as f32 + 0.5;
     let pz = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[px, py]) as f32;
-    *super::records::ref_mut(tile) = t as *mut c_void;
-    *super::records::at_head_mut::<Ge3DPoint>(out as P, 0) = Ge3DPoint::new(px, py, pz);
+    *out = Ge3DPoint::new(px, py, pz);
     false
 }
 

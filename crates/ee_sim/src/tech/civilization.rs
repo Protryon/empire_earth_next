@@ -1,8 +1,4 @@
-//! A player's civilization's purchases (`EECivilization`, `Empire Earth/EECivilization.cpp`): the costs, whether a
-//! list of upgrades is affordable, and the order a loaded civilization's upgrades are applied in. The C++ class keeps
-//! its members (the purchased and deferred upgrade vectors, the points, the name) and its save format; the upgrades
-//! apply through `EECivilizationManager::ApplyUpgrade` (the callback), which is Rust's `civ_apply` behind the C++'s
-//! capture hooks.
+//! Civilization pricing and purchase budgets. Replay and save repair are in civ_session.
 use super::civ::{CivTables, EeTechCivLevel, EeTechCivUpgrade, LEVEL_BITS, LEVEL_MASK};
 
 /// The attribute index of the upgrades a loaded civilization applies last (`ApplyDeferred`) and the world takes from
@@ -43,29 +39,6 @@ pub fn can_afford_all(
         list.push(u);
     }
     true
-}
-
-/// `Reapply`: applies the purchased upgrades in order until one fails, deferring those of the deferred index;
-/// returns whether every applied one succeeded and the deferred ones.
-pub fn reapply(purchased: &[EeTechCivUpgrade], mut apply: impl FnMut(EeTechCivUpgrade) -> bool) -> (bool, Vec<u32>) {
-    let mut deferred = Vec::new();
-    let mut applied = true;
-    for &u in purchased {
-        if !applied {
-            break;
-        }
-        if u & LEVEL_MASK == EE_TECH_CIV_DEFERRED_INDEX {
-            deferred.push(u);
-        } else {
-            applied = apply(u);
-        }
-    }
-    (applied, deferred)
-}
-
-/// `ApplyDeferred`: applies the upgrades in order until one fails; whether all did.
-pub fn apply_all(upgrades: &[EeTechCivUpgrade], mut apply: impl FnMut(EeTechCivUpgrade) -> bool) -> bool {
-    upgrades.iter().all(|&u| apply(u))
 }
 
 /// Pricing and purchases belong to the same World, including staged players.
@@ -174,26 +147,5 @@ mod tests {
         assert!(!can_afford_all(&[up(1, 5)], &[up(1, 1)], 19, true, cost));
         assert!(can_afford_all(&[up(1, 5)], &[up(1, 1)], 0, false, cost));
         assert!(can_afford_all(&[], &[], 0, true, cost));
-    }
-
-    #[test]
-    fn reapply_defers_the_population_limit_and_stops_at_a_failure() {
-        let list = [up(1, 1), up(2, 0x15), up(3, 2), up(4, 0x15), up(5, 3)];
-        let mut seen = Vec::new();
-        let (ok, deferred) = reapply(&list, |u| {
-            seen.push(u);
-            u != up(3, 2)
-        });
-        assert!(!ok);
-        assert_eq!(seen, vec![up(1, 1), up(3, 2)]);
-        assert_eq!(deferred, vec![up(2, 0x15)]);
-        let (ok, deferred) = reapply(&list, |_| true);
-        assert!(ok && deferred == vec![up(2, 0x15), up(4, 0x15)]);
-        let mut n = 0;
-        assert!(!apply_all(&[1, 2, 3], |u| {
-            n += 1;
-            u != 2
-        }));
-        assert_eq!(n, 2);
     }
 }

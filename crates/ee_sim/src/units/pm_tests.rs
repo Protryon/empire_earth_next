@@ -20,8 +20,6 @@ struct MockUnit {
     unit: EeUnitsUnitFields,
     cx: EeUnitsComplexUnitFields,
     location: GeTransformation,
-    angular: GeOrientation,
-    orientation: GeOrientation,
     class: EeUnitsPmClass,
     air_traffic_type: i32,
     stats: EeUnitsPmStats,
@@ -204,26 +202,36 @@ impl PmHost for World {
         u.location.m[1][3] = p.y;
         u.location.m[2][3] = p.z;
     }
-    fn set_location_xy(&mut self, obj: u64, x: f32, y: f32) {
+    fn push_to(&mut self, obj: u64, push: PushMove) -> PushResult {
         let u = self.u(obj);
-        u.location.m[0][3] = x;
-        u.location.m[1][3] = y;
+        u.location.m[0][3] = push.xy[0];
+        u.location.m[1][3] = push.xy[1];
+        let action = push.apply(&mut u.cx, u.command == ACTION_IDLE, u.class.inner_collision_sphere);
+        let point = match push.kind {
+            PushKind::Base { on_ground, .. } => {
+                let frame = if action == PushAnimation::StartShuffle {
+                    u.cx.mAnimation = 0xd;
+                    Some(400)
+                } else {
+                    None
+                };
+                finish_push(&mut u.cx, frame, push.elapsed);
+                on_ground.then(|| position(&u.location))
+            }
+            PushKind::Helicopter => None,
+            PushKind::Submerged => Some(position(&u.location)),
+        };
+        PushResult { point, stopped: action == PushAnimation::Stopped }
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         self.u(obj).location = *t;
     }
     fn carrier_scale(&mut self, _obj: u64, _z: f32, _animal: bool) {}
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        self.u(obj).angular
-    }
-    fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>) {
-        self.u(obj).angular = rate;
-        if let Some(o) = facing {
-            self.u(obj).orientation = o;
-        }
+        self.u(obj).cx.mAngularVelocity
     }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
-        self.u(obj).orientation
+        self.u(obj).cx.mOrientation
     }
     fn motion(&mut self, obj: u64) -> MotionSample {
         let u = self.u(obj);
@@ -258,12 +266,7 @@ impl PmHost for World {
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
     }
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
-        finish_push(&mut self.u(obj).cx, started_shuffle.then_some(400), elapsed);
-        on_ground.then(|| position(&self.u(obj).location))
-    }
-
-    fn motion_goal(&mut self, obj: u64) -> MotionGoal {
+    fn sample_goal(&mut self, obj: u64, aim: MotionAim) -> MotionGoal {
         let mut goal = MotionGoal { kind: self.u(obj).goal_kind, ..Default::default() };
         let unit = self.u(obj).attack;
         if unit != 0 {
@@ -275,16 +278,10 @@ impl PmHost for World {
                 planet: u.class.category == CATEGORY_PLANET_SPACESHIP,
             };
         }
+        if goal.location_action(aim) == Some(crate::units::rust_goal::GoalAction::Location) {
+            goal.location = self.u(obj).goal_location;
+        }
         goal
-    }
-    fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
-        self.u(obj).goal_location
-    }
-    fn calamity_target_location(&mut self, _obj: u64) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn resource_type(&mut self, _unit: u64) -> u32 {
-        0
     }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate> {
         let u = self.u(unit);
@@ -330,14 +327,17 @@ impl PmHost for World {
     fn push_motion(
         &mut self,
         obj: u64,
-        speed: f32,
+        limit: crate::units::pm::PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
         let unit = self.u(obj);
         let id = unit.rts.mUnitID;
         let input = crate::units::motion::EeUnitsPushIn {
             period: tick.collision_period,
-            max_velocity: speed,
+            max_velocity: match limit {
+                PushLimit::Current => unit.cx.mVelocity,
+                PushLimit::Maximum => unit.stats.max_velocity,
+            },
             tick_seconds: tick.tick_seconds,
             loc_x: unit.location.x(),
             loc_y: unit.location.y(),
@@ -364,7 +364,7 @@ impl PmHost for World {
             &u.cx,
             !u.contacts.is_empty(),
             u.class.max_velocity,
-            u.angular.yaw,
+            u.cx.mAngularVelocity.yaw,
             || u.class.is_melee != 0 && u.goal_kind == GOAL_ATTACK_UNIT,
             || u.command == ACTION_IDLE,
         );
@@ -457,7 +457,7 @@ impl PmHost for World {
         Some(CarrierDeck { deck: tags.get(2).copied().unwrap_or_default(), start: tags.first().copied() })
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
-        self.u(obj).orientation = orientation;
+        self.u(obj).cx.mOrientation = orientation;
         self.routed.push(obj);
     }
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, _gate: bool) -> Option<[u64; 2]> {
@@ -499,18 +499,24 @@ fn live_motion_reads_the_owner_and_records_unmirrored_members() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mUnitID = 13;
     unit.physical_model.location = at(9., 7., 1., 0.);
+    unit.complex.mVelocity = 2.;
     unit.complex.mPushVelocityX = 3.;
     unit.complex.mPushVelocityY = -1.;
     unit.complex.mRoll = 0.25;
     let (id, handle) = world.units_mut().insert(unit, true);
     let tick = EeUnitsPmTick { tick_seconds: 0.025, collision_period: 2, ..Default::default() };
-    let (input, push) = UnitStep::new(&mut world, handle, false).push_motion(2., &tick);
+    let (input, push) = UnitStep::new(&mut world, handle, false).push_motion(PushLimit::Current, &tick);
+    assert_eq!(input.max_velocity, 2.);
     assert_eq!([input.push_x, input.push_y, input.loc_x, input.loc_y], [3., -1., 9., 7.]);
     assert_eq!(push, crate::units::motion::push(3., -1., 2, 2., 0.025, 9., 7.));
     let roll = UnitStep::new(&mut world, handle, false).level_roll(0.25, tick.tick_seconds);
     assert_eq!(roll, crate::units::motion::roll_decay(0.25, tick.tick_seconds));
     assert_eq!(world.units().get(id).unwrap().complex.mRoll, roll);
     assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 2);
+    let seed = world.shared.random.seed();
+    let (input, _) = UnitStep::new(&mut world, handle, false).push_motion(PushLimit::Maximum, &tick);
+    assert_eq!(input.max_velocity, 0.);
+    assert_eq!(world.shared.random.seed(), seed);
 }
 
 #[test]
@@ -536,6 +542,35 @@ fn idle_dispatch_keeps_pending_contacts_roll_and_collision_time() {
 }
 
 #[test]
+fn motionless_steps_finish_in_place_unless_a_bob_or_contact_can_move_them() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mVelocity = 2.;
+    unit.complex.mAngularVelocity.yaw = 1.;
+    unit.complex.mOrientation.yaw = 0.2;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut step = UnitStep::new(&mut world, handle, false);
+    let falling = StepInputs { action: 2, ..Default::default() };
+    assert!(!falling.work(Kind::Building).finish_in(&mut step));
+    assert_eq!(step.world.units().get(id).unwrap().complex.mVelocity, 2.);
+    assert!(falling.work(Kind::Hovercraft).finish_in(&mut step));
+    let cx = &step.world.units().get(id).unwrap().complex;
+    assert_eq!((cx.mVelocity, cx.mAngularVelocity.yaw, cx.mOrientation.yaw), (0., 0., 0.2));
+    let mut idle = StepInputs { action: 3, stationary: true, ..Default::default() };
+    assert!(idle.work(Kind::Land).finish_in(&mut step));
+    assert_eq!(idle.work(Kind::Naval), ModelWork::Bob);
+    assert_eq!(idle.work(Kind::Spaceship), ModelWork::Bob);
+    assert_eq!(idle.work(Kind::Helicopter), ModelWork::Brake);
+    idle.after_step_pending = true;
+    assert_eq!(idle.work(Kind::Land), ModelWork::Contacts);
+    idle.action = 6;
+    assert_eq!(idle.work(Kind::Land), ModelWork::Done);
+    idle.alive = true;
+    assert_eq!(idle.work(Kind::Land), ModelWork::Contacts);
+}
+
+#[test]
 fn only_step_zero_captures_flight_contact_before_dispatch() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
@@ -550,13 +585,13 @@ fn only_step_zero_captures_flight_contact_before_dispatch() {
     assert_eq!(tick.detection_flags, 15);
     assert_eq!(tick.trample_min, 0.5);
     assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 0.);
-    let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Projectile, 0);
-    let StepStart::Projectile(arc) = start else { panic!("expected launch") };
+    let start = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Projectile, 0);
+    let StepStart::Query(crate::units::pm_flight::FlightQuery::Arc(arc)) = start else { panic!("expected launch") };
     assert_eq!(arc.flight_time_ms, 123);
     assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 4.);
     world.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = 5.;
     let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Missile, 0);
-    assert!(matches!(start, StepStart::Missile(123)));
+    assert!(matches!(start, StepStart::Flight(_)));
     assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 5.);
 }
 
@@ -601,6 +636,24 @@ fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
 }
 
 #[test]
+fn only_fallback_turns_and_melee_attacks_require_a_goal_callback() {
+    use crate::units::rust_goal::GoalAction;
+    let mut goal = MotionGoal { kind: GOAL_ATTACK_UNIT, ..Default::default() };
+    goal.attack.unit = 17;
+    let turn = |with_tile| MotionAim::Turn { with_tile, calamity: true };
+    assert_eq!(goal.location_action(turn(true)), None);
+    assert_eq!(goal.location_action(turn(false)), Some(GoalAction::Location));
+    assert_eq!(goal.location_action(MotionAim::Melee), Some(GoalAction::Location));
+    goal.kind = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
+    goal.attack.unit = 0;
+    assert_eq!(goal.location_action(MotionAim::Melee), None);
+    assert_eq!(goal.location_action(turn(true)), Some(GoalAction::CalamityTargetLocation));
+    goal.kind = crate::combat::goal_heal::GOAL_HEAL_UNIT;
+    goal.heal = Some(Ge3DPoint::default());
+    assert_eq!(goal.location_action(turn(true)), None);
+}
+
+#[test]
 fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation() {
     use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
     use crate::units::unit_queries::UnitQueries;
@@ -618,12 +671,13 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     actor.complex.mVelocity = 2.25;
     let (_, unit) = world.units_mut().insert(actor, false);
     let query = UnitQueries { unit, class: 0 };
-    let goal = MotionGoal::read(query.resolve(&world));
+    let (goal, call) = MotionGoal::read(query.resolve(&world), MotionAim::Turn { with_tile: false, calamity: false });
+    assert!(call.is_none());
     world.units_mut().get_mut(patient).unwrap().physical_model.location.m[0][3] = 9.;
     let point = goal.heal.unwrap();
     assert_eq!((goal.kind, point.x, point.y, point.z), (GOAL_HEAL_UNIT, 7.5, 4.25, 0.));
     assert_eq!(goal.facing, Some((0., 2.25)));
-    assert_eq!(MotionGoal::read(query.resolve(&world)).heal.unwrap().x, 9.);
+    assert_eq!(MotionGoal::read(query.resolve(&world), MotionAim::Inspect).0.heal.unwrap().x, 9.);
 }
 
 #[test]
@@ -816,7 +870,12 @@ fn a_collapsing_building_draws_twice_and_sinks() {
     w.randoms = vec![0.25, 0.75];
     w.u(b).cx.mCurrentPhysicsAction = 2;
     let view = w.view_of(b);
-    step_action(&mut w.ctx(), Kind::Building, view, StepInputs { action: 2, ..Default::default() });
+    step_action(
+        &mut w.ctx(),
+        Kind::Building,
+        view,
+        StepInputs { action: 2, ..Default::default() }.work(Kind::Building),
+    );
     assert_eq!(w.draws, 2);
     let l = w.u(b).location;
     assert_eq!(l.x().to_bits(), (7.5f32 + (0.5 - 0.25) * 0.01).to_bits());
@@ -863,7 +922,7 @@ fn sea_animal_dives_emit_once_at_the_surface_after_arrival() {
 fn the_sea_animal_circles_until_order_five() {
     let mut w = World::new();
     let a = w.add(at(3.0, 3.0, -0.5, 0.0), 1.0);
-    w.u(a).angular.yaw = 0.5;
+    w.u(a).cx.mAngularVelocity.yaw = 0.5;
     w.u(a).cx.mCurrentPhysicsOrder = 0;
     let view = w.view_of(a);
     let from = Ge3DPoint::default();
@@ -987,7 +1046,7 @@ fn follow_carrier_places_the_plane_along_the_deck() {
     let p = t.apply_point(Ge3DPoint { x: 0.0, y: distance, z: 0.0 });
     let placed = w.u(plane).location;
     assert_eq!((placed.x(), placed.y(), placed.z()), (p.x, p.y, p.z));
-    assert_eq!(w.u(plane).orientation, at(0.0, 0.0, 0.0, 0.5).orientation());
+    assert_eq!(w.u(plane).cx.mOrientation, at(0.0, 0.0, 0.0, 0.5).orientation());
     assert_eq!(w.routed, vec![plane]);
     // an empty or missing list: nothing
     w.u(carrier).tags = Some(Vec::new());
@@ -1144,6 +1203,7 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.complex.mHomeBase = Some(id);
+    plane.waypoints = Some(Box::default());
     plane.complex.mIsClearanceGranted = true;
     plane.physical_model.location.m[1][3] = 17.;
     let class = crate::ids::ClassId::new(4);
@@ -1160,12 +1220,27 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
         0
     );
     let orientation = GeOrientation { yaw: 0.5, pitch: 0., roll: 0. };
-    assert_eq!(UnitStep::new(&mut world, object, false).orient_on_deck(orientation), receiver);
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 8;
+    map.reserve_tiles(1);
+    map.reset_grid(64);
+    let (tile, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(5, 0, Some(tile));
+    world.install_map(map);
+    let seed = world.shared.random.seed();
+    let mut step = UnitStep::new(&mut world, object, false);
+    assert_eq!(step.orient_on_deck(orientation), receiver);
+    step.drop_path();
+    let to = crate::units::cls_carrier::dock_point(&base.carrier_pose, None);
+    crate::units::cls_move::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
+    let plane = world.units().get(pid).unwrap();
+    assert_eq!(plane.waypoints.as_deref().unwrap().locations()[0][0], 5.);
+    assert_eq!(world.shared.random.seed(), seed);
     assert_eq!(world.units().get(pid).unwrap().complex.mOrientation.yaw, 0.5);
 }
 
 #[test]
-fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_steers_without_resetting_bank() {
+fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_stopping_preserves_bank() {
     use crate::units::step::UnitStep;
     let mut w = crate::World::new();
     let class = crate::ids::ClassId::new(3);
@@ -1185,10 +1260,13 @@ fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_steers_without_rese
         assert_eq!(w.units().get(id).unwrap().physical_model.scale, expected);
     }
     let facing = GeOrientation { yaw: 1., pitch: 2., roll: 3. };
-    UnitStep::new(&mut w, obj, false).steer(GeOrientation::default(), Some(facing));
-    UnitStep::new(&mut w, obj, false).steer(facing, None);
-    let cx = &w.units().get(id).unwrap().complex;
-    assert_eq!((cx.mOrientation.roll, cx.mAngularVelocity.pitch), (3., 2.));
+    let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
+    cx.mOrientation = facing;
+    cx.mAngularVelocity = facing;
+    cx.mVelocity = -0.;
+    stop_motion(cx);
+    assert_eq!(cx.mVelocity.to_bits(), (-0_f32).to_bits());
+    assert_eq!((cx.mOrientation.roll, cx.mAngularVelocity.pitch), (3., 0.));
 }
 
 #[test]
@@ -1224,6 +1302,32 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
 }
 
 #[test]
+fn pushes_sample_the_post_move_radius_and_pause_for_shuffle_only_on_idle() {
+    let mut cx = EeUnitsComplexUnitFields {
+        mCurrentPhysicsAction: 5,
+        mAngularVelocity: GeOrientation { yaw: 3., ..Default::default() },
+        mCollisionRadius: 0.5,
+        ..Default::default()
+    };
+    let mut movement = PushMove { xy: [4., 5.], elapsed: 0.5, kind: PushKind::Submerged };
+    movement.apply(&mut cx, false, 2.);
+    assert_eq!((cx.mAngularVelocity.yaw, cx.mCollisionResolutionCount), (3., 0.5));
+    movement.kind = PushKind::Helicopter;
+    movement.apply(&mut cx, false, 2.);
+    assert_eq!((cx.mAngularVelocity.yaw, cx.mCollisionResolutionCount), (0., 1.));
+    movement.kind = PushKind::Base { time: 2., past_move: true, on_ground: true };
+    cx.mCurrentPhysicsAction = 1;
+    cx.mAnimation = 7;
+    assert_eq!(movement.apply(&mut cx, false, 0.), PushAnimation::Continue);
+    assert_eq!(movement.apply(&mut cx, true, 0.), PushAnimation::StartShuffle);
+    assert_eq!(cx.mCollisionResolutionCount, 2.);
+    cx.mAnimation = 0xd;
+    cx.mIsAnimationPaused = true;
+    assert_eq!(movement.apply(&mut cx, true, 0.), PushAnimation::Continue);
+    assert!(!cx.mIsAnimationPaused);
+}
+
+#[test]
 fn collision_time_uses_post_animation_state_only_when_shuffle_started() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
@@ -1255,6 +1359,8 @@ fn aircraft_checks_the_live_surface_after_a_splash_and_planes_ignore_space() {
     contact.splash = false;
     assert_eq!(contact.resolve(water), SurfaceHit::Stop { death: false, decal: false });
     assert_eq!(contact.resolve(EeUnitsPmTile::default()), SurfaceHit::Stop { death: true, decal: true });
+    let decal_only = AircraftContact { death: false, ..contact };
+    assert_eq!(decal_only.resolve(EeUnitsPmTile::default()), SurfaceHit::Stop { death: false, decal: true });
     let space = EeUnitsPmTile { height: 0., terrain_type: TERRAIN_SPACE };
     assert_eq!(contact.resolve(space), SurfaceHit::Clear);
     contact.plane = false;
@@ -1311,4 +1417,28 @@ fn falling_aircraft_keep_their_own_fallback_tile_and_descent_off_map() {
         assert_eq!(tile, expected);
         assert_eq!((at.x, at.y, at.z), (0.25, 0.5, -0.2));
     }
+}
+
+#[test]
+fn changing_rates_after_steering_preserves_heading() {
+    let mut w = World::new();
+    let obj = w.add(ident(), 0.5);
+    let u = w.view_of(obj);
+    w.ctx().set_heading(u, 2., 3., 4., 5.);
+    w.ctx().set_angular(u, 6., 7., 8.);
+    let cx = &w.u(obj).cx;
+    assert_eq!((cx.mOrientation.yaw, cx.mOrientation.pitch, cx.mAngularVelocity.roll), (4., 5., 8.));
+}
+
+#[test]
+fn movement_uses_the_installed_sessions_tick_without_a_published_game() {
+    let world = crate::World::new();
+    world.shared.clock.update(|clock| clock.mGameTime = 1234);
+    assert_eq!(EeUnitsPmTick::from_world(&world).game_time, 0);
+    world.shared.clock.set_standalone_rate(4, 2.);
+    let tick = EeUnitsPmTick::from_world(&world);
+    assert_eq!(tick.game_time, 1234);
+    assert_eq!(tick.tick_seconds, 0.5);
+    assert_eq!(tick.ticks_per_second, 2.);
+    assert_eq!(tick.tick_time, 500.);
 }

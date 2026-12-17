@@ -267,7 +267,10 @@ impl GameWorld for AddingOwner {
                 for tile in [(80, 80), (120, 120)] {
                     drive(
                         owner,
-                        addition(player, DeferredAdd { tile, from: NONE, kind: 3, player, text: -1, force: false }),
+                        addition(
+                            player,
+                            DeferredAdd { local: None, tile, from: NONE, kind: 3, player, text: -1, force: false },
+                        ),
                     )
                     .expect("a live player");
                 }
@@ -297,7 +300,8 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     });
     // Unpublished worlds have no current viewer. Use a null owner to deliver
     // the outer alert locally. Its nested add still targets the actual player.
-    let local = |tile| addition(p, DeferredAdd { tile, from: NONE, kind: 3, player: 0, text: -1, force: false });
+    let local =
+        |tile| addition(p, DeferredAdd { local: None, tile, from: NONE, kind: 3, player: 0, text: -1, force: false });
     drive(owner, local((1, 1))).unwrap();
     let tiles = || {
         owner.inspect(|world| {
@@ -351,7 +355,7 @@ fn alert_outputs_release_individually_and_cannot_replace_a_new_channel() {
     let channel = player.events.channel.unwrap();
     let owner = world.register_unplaced_player(player);
     assert!(world.take_outputs().is_some());
-    let add = DeferredAdd { tile: (1, 2), from: NONE, kind: 3, player: 0, text: -1, force: true };
+    let add = DeferredAdd { local: None, tile: (1, 2), from: NONE, kind: 3, player: 0, text: -1, force: true };
     let mut batch = EventBatch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..EventBatch::default() };
     for alert in [
         PlayerAlert::StopPing,
@@ -519,8 +523,12 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let store = WorldStore::new(world);
 
-    let attack =
-        || addition(ally, DeferredAdd { tile: (1, 1), from: (4, 3), kind: 1, player: ally, text: -1, force: false });
+    let attack = || {
+        addition(
+            ally,
+            DeferredAdd { local: None, tile: (1, 1), from: (4, 3), kind: 1, player: ally, text: -1, force: false },
+        )
+    };
     let counts = || {
         store.inspect(|world| {
             (
@@ -613,10 +621,12 @@ fn a_scenario_flare_and_a_unit_message_stay_in_their_original_order_during_reent
     u.rts.mTileX = 8;
     u.rts.mTileY = 9;
     let (_, unit) = world.units_mut().insert(u, false);
-    assert!(EventBatch::scenario_flare(handle, (5, 7)).advance(&mut world).is_none());
+    assert!(EventBatch::scenario_flare(handle, (5, 7), Some(true)).advance(&mut world).is_none());
     assert!(EventBatch::unit(&mut world, unit, UnitAlert::Text(11)).advance(&mut world).is_none());
     let messages = world.player(slot).unwrap().events.deferred.as_ref().unwrap();
     assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].local, Some(true));
+    assert_eq!(messages[1].local, None);
     assert_eq!((messages[0].kind, messages[0].tile, messages[0].force), (3, (5, 7), true));
     assert_eq!((messages[1].kind, messages[1].tile, messages[1].text), (2, (8, 9), 11));
 }

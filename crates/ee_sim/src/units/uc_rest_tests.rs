@@ -216,17 +216,18 @@ fn a_new_helicopter_priest_takes_its_height() {
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
     let origin = ResourceOrigin { storage: 30, range: lrintf(2.5 * 5.), ..Default::default() };
+    let (first, retry) = origin.centers(2, true);
     let mut calls = Vec::new();
-    let found = origin.search(2, true, |center, range| {
-        calls.push((center, range));
+    let found = std::iter::once(first).chain(retry).find_map(|center| {
+        calls.push((center, origin.range));
         if center == 30 {
-            assert_eq!(ResourceOrigin::default().search(9, false, |u, _| u), 9);
-            0
+            assert_eq!(ResourceOrigin::default().centers(9, false), (9, None));
+            None
         } else {
-            44
+            Some(44)
         }
     });
-    assert_eq!(found, 44);
+    assert_eq!(found, Some(44));
     assert_eq!(calls, [(30, 12), (2, 12)]);
 }
 
@@ -267,7 +268,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let origin = ResourceOrigin::read(&world, actor, class);
     assert_eq!((origin.class, origin.category, origin.storage, origin.range), (handle, 17, 0, 0));
-    assert_eq!(origin.search(unit, false, |center, _| center), unit);
+    assert_eq!(origin.centers(unit, false), (unit, None));
 
     use crate::units::{gather::Edit, rust_goal::Held};
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, false, 0);
@@ -276,8 +277,8 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.mGoalState = Some(goal);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let read = || ResourceOrigin::read(&world, actor, class);
-    assert_eq!(read().search(unit, true, |center, _| center), 30);
-    assert_eq!(read().search(unit, false, |center, _| center), unit);
+    assert_eq!(read().centers(unit, true), (30, Some(unit)));
+    assert_eq!(read().centers(unit, false), (unit, None));
 }
 
 #[test]
@@ -529,16 +530,17 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         u.total_cost = 79;
         u.fields.mMaxHitPoints = 42;
     });
-    let mut cursor = UpgradeCursor::default();
-    let next = owner.update(|world| PreparedUpgrade::next(world, player, &mut cursor)).unwrap();
-    assert_eq!(next.before.hit_points, 42);
-    for (slot, value) in next.media.unwrap() {
-        assert!(owner.inspect(|w| w.is_live_upgrade(next.handle.raw_u64())));
-        media.push((next.handle.raw_u64(), slot as i64, value as u64));
+    use crate::units::selection::{UpgradeAction, UpgradeRefresh};
+    let mut refresh = UpgradeRefresh::default();
+    let Some(UpgradeAction::Media(handle, slots)) = owner.update(|world| refresh.advance(world, player)) else {
+        panic!("media must be delivered before resetting stats");
+    };
+    assert_eq!(owner.inspect(|w| w.upgrade(upgrade).unwrap().fields.mMaxHitPoints), 42);
+    for (slot, value) in slots {
+        assert!(owner.inspect(|w| w.is_live_upgrade(handle.raw_u64())));
+        media.push((handle.raw_u64(), slot as i64, value as u64));
     }
-    let after = owner.update(|world| next.finish(world));
-    assert_eq!(after.hit_points, initial.mMaxHitPoints);
-    assert!(owner.update(|world| PreparedUpgrade::next(world, player, &mut cursor)).is_none());
+    assert!(owner.update(|world| refresh.advance(world, player)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player as usize)));
     assert_eq!(
         media,

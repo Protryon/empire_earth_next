@@ -50,6 +50,8 @@ pub struct SceneState {
     /// the water's ripple (`SetWaterRippleEffect`) and its clock (`TransformToCamera`'s `sWaterTime`)
     pub ripple: Ripple,
     water_time: f32,
+    /// the terrains' water animation clock (`sWaterLastTime`), shared by every map's terrain
+    pub terrain_water: crate::renderer::terrain_state::WaterClock,
 }
 
 impl Default for SceneState {
@@ -77,6 +79,7 @@ impl Default for SceneState {
             depth_range: (0.0, 1.0),
             ripple: Ripple::default(),
             water_time: 0.0,
+            terrain_water: Default::default(),
         }
     }
 }
@@ -194,6 +197,13 @@ impl SceneState {
     /// The water clock back at 0 (a new map).
     pub fn restart_water_time(&mut self) {
         self.water_time = 0.0;
+    }
+
+    /// TEST ONLY (the renderer's reference scenes: `ee_game` fixture/scene.rs's freeze): the terrains' water
+    /// animation restarted: the next step runs from time 0 and frame 0, so its frame is the frozen clock's own (its
+    /// whole periods since 0), whatever maps and frames ran before.
+    pub fn restart_terrain_water(&mut self) {
+        self.terrain_water = crate::renderer::terrain_state::WaterClock::Restarted;
     }
 }
 

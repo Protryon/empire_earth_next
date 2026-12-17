@@ -63,8 +63,6 @@ pub trait PlayerBodyHost: SelectionHost {
     type MediaOwner;
     fn delete_town(&mut self, town: u64);
     fn delete_herd(&mut self, herd: u64);
-    fn release_held_unit(&mut self, unit: u64);
-    fn set_viewed(&mut self, player: u64, unit: u64);
     fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64;
     fn swap_player_lists(&mut self, player: u64, old: u64, new: u64);
     fn unregister_doppelgangers(&mut self, player: u64);
@@ -73,13 +71,10 @@ pub trait PlayerBodyHost: SelectionHost {
     fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64);
     fn herd_repair(&mut self, herd: u64, version: (u32, u32));
     fn register_herds(&mut self, player: u64);
-    fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32;
-    fn requeue(&mut self, player: u64);
+    fn repair_events_and_selection(&mut self, player: u64, version: (u32, u32)) -> i32;
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
-    fn kill_stranded(&mut self, unit: u64);
-    fn kill_unit(&mut self, player: u64, unit: u64);
     fn apply_camouflage(&mut self, player: u64, on: bool);
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
@@ -99,19 +94,6 @@ pub trait PlayerBodyHost: SelectionHost {
     }
     /// Release off-map units before detaching patrol groups.
     fn clear_routes(&mut self, player: u64);
-}
-
-fn set_viewed<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) {
-    h.set_viewed(p, unit);
-}
-
-/// `this->mViewedUnit` dereferenced and cleared (the destructor's, `Reset`'s, `Clear`'s).
-fn drop_viewed<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let v = h.current_view(p).unit;
-    if v != 0 {
-        h.release_held_unit(v);
-        set_viewed(h, p, 0);
-    }
 }
 
 /// Server messages transfer the network view and then restore the saved
@@ -361,17 +343,17 @@ pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
 
 /// `KillStrandedUnits()`: each stranded unit (the last first) killed, taken from the player and released; the list
 /// emptied.
-pub fn kill_stranded_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let mut walk = ListWalk::Backward(None);
-    while let Some(unit) = h.next_entry(p, PlayerList::Stranded, &mut walk) {
-        if unit == 0 {
-            continue;
+#[cfg(not(test))]
+pub fn kill_stranded_units(h: &mut super::group_host::GameGroups<'_>, p: u64) {
+    use super::group_host::GroupWorld;
+    use super::player_units::{StrandedAction, StrandedCleanup};
+    let mut cleanup = StrandedCleanup::new(p);
+    while let Some(next) = h.update_world(|world| cleanup.advance(world)) {
+        match next {
+            StrandedAction::Kill(unit) => unit.kill(h.world_owner(), false, false, false),
+            StrandedAction::Release(last) => last.finish(h.world_owner()),
         }
-        h.kill_stranded(unit);
-        h.kill_unit(p, unit);
-        h.release_held_unit(unit);
     }
-    h.list_clear(p, PlayerList::Stranded, false);
 }
 
 /// The point can have its own patrol, distinct from the town's route.
@@ -514,7 +496,7 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
 pub(super) fn clear_reset_groups<H: PlayerBodyHost>(h: &mut H, p: u64) {
     go::release_running(h, p);
     go::clear_selections(h, p);
-    drop_viewed(h, p);
+    h.replace_view(p, 0);
 }
 
 pub(crate) struct CreateTechTree(pub u64);
@@ -584,7 +566,7 @@ fn release_before_tree<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
     h.clear_events(p, false);
     go::release_others(h, p);
     h.list_clear(p, PlayerList::Sites, true);
-    drop_viewed(h, p);
+    h.replace_view(p, 0);
     set_selected_viewed_unit(h, p, 0);
     h.unregister_doppelgangers(p);
     unload_all_media(h, p)
@@ -604,7 +586,7 @@ pub fn clear<H: PlayerBodyHost>(h: &mut H, p: u64) {
     h.unregister_doppelgangers(p);
     go::release_running(h, p);
     go::clear_selections(h, p);
-    drop_viewed(h, p);
+    h.replace_view(p, 0);
     h.clear_events(p, true);
     drop_areas(h, p, false);
 }
@@ -973,10 +955,7 @@ impl PlayerRepair {
             h.herd_repair(herd, version);
         }
         h.register_herds(p);
-        let result = h.events_repair(p, version);
-        h.requeue(p);
-        go::copy_player_selection(h, p);
-        result
+        h.repair_events_and_selection(p, version)
     }
 }
 
@@ -1383,8 +1362,16 @@ pub(crate) fn record_damage(world: &mut crate::World, player: u64, from: usize, 
     if from == 0 {
         return;
     }
-    let Some(view) = crate::world::WorldView::from_world(world) else { return };
-    let attacker = view.player_in(world, from);
+    use crate::ai::MatchRoster;
+    let attacker = match MatchRoster::current(world) {
+        Some(MatchRoster::Published(view)) => view.player_in(world, from),
+        Some(MatchRoster::Installed(world)) => {
+            let Some(slot) = crate::ids::PlayerId::from_index(from) else { return };
+            let Some(attacker) = crate::world::PlayerView::from_world(world, slot) else { return };
+            Some(attacker)
+        }
+        None => return,
+    };
     if attacker.as_ref().is_some_and(|other| other.handle() == player) {
         return;
     }
@@ -1663,8 +1650,7 @@ pub mod game {
     use crate::units::player_native::PlayerMutation;
     use crate::units::{
         player::{self, PlayerQuery},
-        player_events, player_lists, player_native as native, player_rest, player_units, unit_calls as vc,
-        upgrade_media,
+        player_events, player_lists, player_native as native, player_rest, player_units, upgrade_media,
     };
 
     use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
@@ -1700,11 +1686,16 @@ pub mod game {
             player: u64,
             roster: &'a mut RosterRepair,
         ) -> Self {
-            let computer = crate::cp::player_game::computer_context(owner, player);
-            Self { owner, links: begin_repair(player, roster.version), computer, roster, events: None }
+            Self { owner, links: begin_repair(player, roster.version), computer: None, roster, events: None }
         }
 
         pub fn advance(&mut self, world: &mut crate::World) -> RepairStep<'_, 'a> {
+            if matches!(self.links.phase, LinkPhase::Units(0)) {
+                self.computer = crate::cp::player_game::computer_context(world, self.links.player);
+                if let Some(ctx) = &mut self.computer {
+                    ctx.capture = ctx.session.shared.recording.active();
+                }
+            }
             let callback = self.links.advance(world);
             RepairStep { callback, load: self }
         }
@@ -2030,12 +2021,6 @@ pub mod game {
                 fn delete_herd(&mut self, herd: u64) {
                     crate::cp::herd_game::delete_herd_in(self.world_owner(), herd);
                 }
-                fn release_held_unit(&mut self, unit: u64) {
-                    self.dereference_unit(unit);
-                }
-                fn set_viewed(&mut self, player: u64, unit: u64) {
-                    self.set_viewed_unit(player, unit);
-                }
                 fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64 {
                     self.inspect(|world, records| {
                         if walk.previous == 0 {
@@ -2056,7 +2041,7 @@ pub mod game {
                     sweep.apply(&mut dm_body::game::Game::for_owner(self.world_owner()));
                 }
                 fn clear_events(&mut self, player: u64, owned: bool) {
-                    self.deliver_events(player_events::EventBatch::clear(player,owned));
+                    self.deliver_events(player_events::EventBatch::clear(player,owned), None);
                 }
                 fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64 {
                     assets.graphic_effects.get(id as u32) as u64
@@ -2071,15 +2056,9 @@ pub mod game {
                     use crate::units::player_areas::{Areas,AreaKind};
                     native::OwnedPlayerAreas{owner:self.world_owner(),player}.register_areas(AreaKind::Herd);
                 }
-                fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32 {
-                    let _ = version;
-                    self.deliver_events(player_events::EventBatch::repair(player));
+                fn repair_events_and_selection(&mut self, player: u64, _version: (u32, u32)) -> i32 {
+                    self.deliver_events(player_events::EventBatch::repair(player), Some(player));
                     0
-                }
-                fn requeue(&mut self, player: u64) {
-                    if let Some(refs) = player::refs_of(self.world_owner(),player) {
-                        player::requeue(&refs);
-                    }
                 }
                 fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
                     self.inspect(|world, _| {
@@ -2102,12 +2081,6 @@ pub mod game {
                 fn plan_patrol(&mut self, group: u64) {
                     // Restoring a patrol enqueues patrol goals, never local order markers.
                     crate::units::ag::plan(&mut crate::units::ag_host::AgGame{owner:self.world_owner(),markers:false}, group);
-                }
-                fn kill_stranded(&mut self, unit: u64) {
-                    vc::game::kill_for(self.world_owner(),unit, false, false, false);
-                }
-                fn kill_unit(&mut self, player: u64, unit: u64) {
-                    player_units::kill_unit(self.world_owner(), player, unit, false);
                 }
                 fn apply_camouflage(&mut self,player:u64,on:bool) {
                     self.update_world(|world| {
@@ -2141,9 +2114,27 @@ pub mod game {
     }
 
     impl OwnedGroups<'_> {
-        fn deliver_events(&self, mut batch: player_events::EventBatch) {
-            while let Some(boundary) = self.update_world(|world| batch.advance(world)) {
-                boundary.deliver(self.world_owner());
+        fn deliver_events(&self, mut batch: player_events::EventBatch, repair: Option<u64>) {
+            enum Pause {
+                Event(player_events::EventBoundary),
+                Release(crate::units::cu_records::FinalRelease),
+            }
+            let mut selection = None;
+            while let Some(pause) = self.update_world(|world| {
+                if selection.is_none() {
+                    if let Some(event) = batch.advance(world) {
+                        return Some(Pause::Event(event));
+                    }
+                    // Requeue only once after event callbacks. A last holder can
+                    // change the active group before we install its selection.
+                    selection = Some(player::PlayerEdit { world, player: repair? }.repair_selection());
+                }
+                selection.as_mut()?.advance(world).map(Pause::Release)
+            }) {
+                match pause {
+                    Pause::Event(boundary) => boundary.deliver(self.world_owner()),
+                    Pause::Release(last) => last.finish(self.world_owner()),
+                }
             }
         }
 

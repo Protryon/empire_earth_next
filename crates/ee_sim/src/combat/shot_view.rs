@@ -1,7 +1,7 @@
 //! Live shot operations. World reads produce owned values before any call that can
 //! change the current order, class, physics model or visibility.
 
-use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact};
+use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact, ImpactEffect, ShotAnimation};
 use crate::combat::world_views::stats_in;
 use crate::units::{
     audio::{self, Playback},
@@ -11,7 +11,6 @@ use crate::units::{
 };
 #[cfg(not(test))]
 use crate::units::{cu_body, rust_goal::GoalAction, uc_body};
-#[cfg(not(test))]
 use crate::world::effects::{EffectPlace, EffectRequest};
 use crate::world::{
     game_hooks::GameWorld,
@@ -34,6 +33,89 @@ fn attack_target(world: &crate::World, goal: u64) -> u64 {
     }
 }
 
+impl ImpactEffect {
+    fn queue(self, world: &mut crate::World, unit: u64) {
+        use ee_base::math::types::Ge3DPoint;
+        let request = match self {
+            Self::Splash { graphic, at: [x, y, z] } => {
+                EffectRequest { graphic_effect: graphic, place: EffectPlace::Placed { at: Ge3DPoint { x, y, z } } }
+            }
+            Self::Death { graphic, at: [x, y, z], project } => {
+                // Project against the published map, which can differ from the map under construction.
+                let height = if project { crate::terrain::ground::project_in(world, 0, [x, y, z])[2] } else { z };
+                UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
+                EffectRequest {
+                    graphic_effect: graphic,
+                    place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+                }
+            }
+        };
+        world.emit_effect(request);
+    }
+}
+
+enum PostFire {
+    Fired,
+    Clear,
+    Restore,
+    Ignite,
+    Roll(IgnitionRoll),
+}
+
+enum Resume {
+    #[cfg(not(test))]
+    Sight(crate::units::sight_host::PreparedSight, [u32; 2], bool),
+    Notify(std::sync::Arc<crate::world::game_hooks::SharedWorld>, bool),
+    Draw(std::sync::Arc<ee_base::random::RandomStream>),
+    Cast(crate::tech::calamity_record::CastAdmission),
+    Done(i32),
+}
+
+impl PostFire {
+    fn advance(self, mut step: UnitStep<'_>) -> Resume {
+        let unit = step.handle;
+        let sight = match self {
+            Self::Fired => {
+                let sight = Shot::after_fire(&mut step) > 0.;
+                #[cfg(not(test))]
+                if sight {
+                    if let Some((prepared, point)) =
+                        crate::units::sight_host::PreparedSight::complex(step.world, unit, None)
+                    {
+                        return Resume::Sight(prepared, point, false);
+                    }
+                }
+                sight
+            }
+            Self::Clear | Self::Restore => true,
+            Self::Ignite => false,
+            Self::Roll(roll) => {
+                let goal = Flight::read(step.world, unit).goal;
+                return Shot::try_fire(step, roll).map_or(Resume::Done(goal), Resume::Cast);
+            }
+        };
+        let w = step.world;
+        if matches!(self, Self::Fired | Self::Clear) {
+            if let Some(shared) = crate::units::eu_body::set_points_in(w, unit, 0) {
+                return Resume::Notify(shared, sight);
+            }
+        }
+        #[cfg(not(test))]
+        if sight {
+            if let Some((prepared, point)) = crate::units::sight_host::PreparedSight::complex(w, unit, None) {
+                return Resume::Sight(prepared, point, true);
+            }
+        }
+        let flight = Flight::read(w, unit);
+        if flight.unit_type == super::shots::TYPE_FLAMING_ARROW {
+            if let Some(stream) = Shot::ignition_stream(w, unit) {
+                return Resume::Draw(stream);
+            }
+        }
+        Resume::Done(flight.goal)
+    }
+}
+
 impl Shot<'_> {
     pub(super) fn source(&self) -> UnitQueries {
         UnitQueries { unit: self.unit, class: self.class }
@@ -53,89 +135,91 @@ impl Shot<'_> {
             death: links.map_or(0, |l| l.mDeathEffect.raw() as u64),
         }
     }
-    pub(super) fn place_for_death(&self, [x, y, z]: [f32; 3], ground: bool) {
-        use ee_base::math::types::Ge3DPoint;
+    /// Placement and its effect form a single edit. Delivery may replace
+    /// the unit or its sound, so resume physics with a fresh unit step.
+    pub(super) fn begin_impact(&self, effect: Option<ImpactEffect>) {
+        enum Stage {
+            Effect(ImpactEffect),
+            Physics,
+        }
+        for stage in effect.into_iter().map(Stage::Effect).chain([Stage::Physics]) {
+            UnitStep::for_owner(self.owner, self.unit, |step| {
+                let world = &mut *step.world;
+                if let Stage::Effect(effect) = stage {
+                    effect.queue(world, self.unit);
+                    return;
+                }
+                let sound = UnitView::from_world_handle(world, self.unit)
+                    .and_then(|view| stats_in(world, &view))
+                    .map_or(0, |stats| stats.links().mDeathSound.raw() as u64);
+                if sound != 0 {
+                    let at = crate::units::uck_dispatch::SpatialSound::read(world, self.unit, Some(self.class))
+                        .parameters(world, sound);
+                    audio::Cue::new(world, sound).queue(world, Playback::Spatial(at));
+                }
+                if let Some(u) = step.combat_unit() {
+                    u.complex.mCurrentPhysicsAction = 2;
+                }
+            });
+        }
+    }
+    pub(super) fn animate(&self, animation: ShotAnimation) -> Flight {
+        #[cfg(not(test))]
+        cu_body::set_animation(
+            &mut cu_body::game::Game::for_owner(self.owner),
+            self.unit,
+            i64::from(animation.index()),
+            -1,
+            false,
+        );
+        // Animation can reenter and replace the shot. Use the new record for
+        // both the transition and the decision to fire or unload.
         UnitStep::for_owner(self.owner, self.unit, |step| {
             let w = step.world;
-            // Project against the published map, which can differ from the map
-            // under construction. No callback separates projection from placement.
-            let height = if ground {
-                let map = WorldView::from_world(w)
-                    .and_then(|world| w.map_by_handle(world.rts().get().mMap as usize as u64))
-                    .expect("terrain map");
-                crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
-            } else {
-                z
-            };
-            UnitEdit::Position(x, y, Some(height)).apply_in(w, self.unit);
-        });
-    }
-    pub(super) fn begin_impact(&self) {
-        UnitStep::for_owner(self.owner, self.unit, |step| {
-            let world = &mut *step.world;
-            let sound = UnitView::from_world_handle(world, self.unit)
-                .and_then(|view| stats_in(world, &view))
-                .map_or(0, |stats| stats.links().mDeathSound.raw() as u64);
-            if sound != 0 {
-                let at = crate::units::uck_dispatch::SpatialSound::read(world, self.unit, Some(self.class))
-                    .parameters(world, sound);
-                audio::Cue::new(world, sound).queue(world, Playback::Spatial(at));
-            }
-            if let Some(u) = step.combat_unit() {
-                u.complex.mCurrentPhysicsAction = 2;
-            }
-        });
-    }
-    pub(super) fn begin_rotting(&self) {
-        UnitStep::for_owner(self.owner, self.unit, |step| {
-            let time = step.world.unit_classes().by_handle(self.class).map_or(0, |c| c.fields.mRottingTime);
-            if let Some(u) = step.combat_unit() {
-                u.complex.mRottingAwayTime = time;
-            }
-        });
-    }
-    pub(super) fn has_cargo(&self) -> bool {
-        self.source().inspect_target_for(self.owner, |s| s.view().is_some_and(|u| u.cargo_len() != 0))
-    }
-
-    /// Firing can retarget or replace the projectile. Resolve its current attack
-    /// and sight together, before changing visibility or hit points.
-    pub(super) fn after_fire(&self) -> f32 {
-        UnitStep::for_owner(self.owner, self.unit, |step| {
-            let Some(key) = step.key else { return 0. };
-            let w = step.world;
-            let flight = Flight::read(w, step.handle);
-            if flight.untints_target() {
-                let goal = UnitView::from_world_id(w, key).map_or(0, |u| u.goal_handle());
-                let target = attack_target(w, goal);
-                if UnitView::from_world_handle(w, target).is_some_and(|u| u.is_complex()) {
-                    UnitEdit::Tinted(false).apply_in(w, target);
+            let Some(key) = step.key else { return Flight::default() };
+            match animation {
+                ShotAnimation::Impact => {
+                    let Some(u) = w.units_mut().get_mut(key) else { return Flight::default() };
+                    u.complex.mCollisionResolutionCount = 0.;
+                    if let Some(list) = u.waypoints.as_deref_mut() {
+                        list.clear();
+                    }
+                    Flight::read(w, self.unit)
+                }
+                ShotAnimation::Rotting => {
+                    let time = w.unit_classes().by_handle(self.class).map_or(0, |c| c.fields.mRottingTime);
+                    if let Some(u) = w.units_mut().get_mut(key) {
+                        u.complex.mRottingAwayTime = time;
+                    }
+                    Flight::default()
                 }
             }
-            let Some(u) = UnitView::from_world_id(w, key) else { return 0. };
-            stats_in(w, &u).map_or(0., |stats| stats.upgrade().fields.mLineOfSight + u.sight())
         })
     }
-    pub(super) fn ignition(&self) -> (i32, Option<IgnitionRoll>) {
-        let (goal, stream) = self.source().inspect_target_for(self.owner, |source| {
-            let flight = Flight::read(source.world, self.unit);
-            let stream = (flight.unit_type == super::shots::TYPE_FLAMING_ARROW)
-                .then(|| Self::ignition_stream(&source))
-                .flatten();
-            (flight.goal, stream)
-        });
-        // Draw after releasing the arena. A trace callback may change the goal.
-        (goal, stream.map(|stream| IgnitionRoll::from_draw(stream.generate())))
+    /// Firing can retarget or replace the projectile. Resolve its current attack
+    /// and sight together, before changing visibility or hit points.
+    fn after_fire(step: &mut UnitStep<'_>) -> f32 {
+        let Some(key) = step.key else { return 0. };
+        let w = &mut *step.world;
+        let flight = Flight::read(w, step.handle);
+        if flight.untints_target() {
+            let goal = UnitView::from_world_id(w, key).map_or(0, |u| u.goal_handle());
+            let target = attack_target(w, goal);
+            if UnitView::from_world_handle(w, target).is_some_and(|u| u.is_complex()) {
+                UnitEdit::Tinted(false).apply_in(w, target);
+            }
+        }
+        let Some(u) = UnitView::from_world_id(w, key) else { return 0. };
+        stats_in(w, &u).map_or(0., |stats| stats.upgrade().fields.mLineOfSight + u.sight())
     }
-    fn ignition_stream(source: &Target<'_>) -> Option<std::sync::Arc<ee_base::random::RandomStream>> {
-        let w = source.world;
+    fn ignition_stream(w: &crate::World, unit: u64) -> Option<std::sync::Arc<ee_base::random::RandomStream>> {
         let set = w
             .shared
             .environment
             .calamities
             .class(crate::tech::calamity_class::ClassKey::Index(0x17))
             .map_or(0, |c| c.unit_set as usize);
-        let cx = source.view()?.complex_unit_in(w)?;
+        let cx = UnitView::from_world_handle(w, unit)?.complex_unit_in(w)?;
         let goal = cx.goal_id()?;
         if i32::from(w.goals().get(goal)?.kind) != super::shots::GOAL_ATTACK_UNIT {
             return None;
@@ -146,41 +230,67 @@ impl Shot<'_> {
             .map_or(0, |class| class.unit_type() as u32);
         crate::app::unit_sets::contains_in(w, set, target_type).then(|| w.shared.random.clone())
     }
-    pub(super) fn try_fire(&self, roll: IgnitionRoll) {
+    fn try_fire(step: UnitStep<'_>, roll: IgnitionRoll) -> Option<crate::tech::calamity_record::CastAdmission> {
         use crate::tech::calamity_record::{CastOrder, CastTarget};
-        let pending = UnitStep::for_owner(self.owner, self.unit, |step| {
-            let w = step.world;
-            if !w.shared.environment.calamities.loaded() {
-                return None;
-            }
-            let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            let chance = w.tech().civ.power(power).map_or(0., |p| p.mChance as f32);
-            if !roll.succeeds(chance) {
-                return None;
-            }
-            let source = step.key.and_then(|id| w.units().get(id));
-            let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
-            let goal = source
-                .and_then(|u| u.unit.mComplexUnit)
-                .and_then(|id| w.units().get(id))
-                .and_then(|cx| cx.complex.mGoalState);
-            let target = attack_target(w, goal.map_or(0, crate::ids::GoalId::to_raw));
-            let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID);
-            Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w))
-        });
-        if let Some(admission) = pending {
-            let _ = admission.finish(self.owner);
+
+        let w = step.world;
+        if !w.shared.environment.calamities.loaded() {
+            return None;
+        }
+        let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
+        let chance = w.tech().civ.power(power).map_or(0., |p| p.mChance as f32);
+        if !roll.succeeds(chance) {
+            return None;
+        }
+        let source = step.key.and_then(|id| w.units().get(id));
+        let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
+        let goal = source
+            .and_then(|u| u.unit.mComplexUnit)
+            .and_then(|id| w.units().get(id))
+            .and_then(|cx| cx.complex.mGoalState);
+        let target = attack_target(w, goal.map_or(0, crate::ids::GoalId::to_raw));
+        let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID);
+        Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w))
+    }
+
+    /// Run local edits together up to the next sight, UI, RNG or cast callback.
+    /// Each callback may replace the shot or its goal before we continue.
+    pub(super) fn settle_projectile(&self) -> i32 {
+        let mut phase = PostFire::Fired;
+        loop {
+            let next = UnitStep::for_owner(self.owner, self.unit, |step| phase.advance(step));
+            phase = match next {
+                #[cfg(not(test))]
+                Resume::Sight(prepared, point, on) => {
+                    prepared.run(self.owner, point, on);
+                    if on {
+                        PostFire::Ignite
+                    } else {
+                        PostFire::Clear
+                    }
+                }
+                Resume::Notify(shared, sight) => {
+                    #[cfg(not(test))]
+                    crate::units::host_fwd::post_424(&shared);
+                    #[cfg(test)]
+                    drop(shared);
+                    if sight {
+                        PostFire::Restore
+                    } else {
+                        PostFire::Ignite
+                    }
+                }
+                Resume::Draw(stream) => PostFire::Roll(IgnitionRoll::from_draw(stream.generate())),
+                Resume::Cast(admission) => {
+                    let _ = admission.finish(self.owner);
+                    return self.flight().goal;
+                }
+                Resume::Done(goal) => return goal,
+            };
         }
     }
-    pub(super) fn leaves_remains(&self) -> bool {
-        self.source().inspect_target_for(self.owner, |source| {
-            let w = source.world;
-            w.unit_classes()
-                .by_handle(self.class)
-                .is_some_and(|c| c.links.mRemainsClass.is_some() && c.fields.mIsProjectile)
-                && !WorldView::from_world(w).is_some_and(|world| world.clearing())
-                && !w.shared.camera.free()
-        })
+    fn remains_site(&self) -> Option<crate::units::uc_create::RemainsSite> {
+        self.source().inspect_target_for(self.owner, |source| source.projectile_remains())
     }
     pub(super) fn target(source: &Target<'_>) -> AttackTarget {
         let w = source.world;
@@ -201,18 +311,29 @@ impl Shot<'_> {
         }
         out
     }
-    pub(super) fn release_population(&self) {
+    pub(super) fn retire_missile(&self) {
+        #[cfg(not(test))]
+        let mut dot = None;
         UnitStep::for_owner(self.owner, self.unit, |step| {
             let w = step.world;
-            let Some(u) = step.key.and_then(|id| w.units().get(id)) else { return };
+            let Some(id) = step.key else { return };
+            let Some(u) = w.units().get(id) else { return };
             let cost = u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mWeight);
             if cost > 0 {
-                let Some(id) = u.rts.mPlayer else { return };
-                if let Some(pl) = w.player_mut(id) {
+                let owner = u.rts.mPlayer;
+                if let Some(pl) = owner.and_then(|player| w.player_mut(player)) {
                     pl.saved.mPopulationCount -= cost;
                 }
             }
-        })
+            #[cfg(not(test))]
+            {
+                dot = w.units().get(id).and_then(|record| crate::app::minimap::live::UnitDot::read(w, record));
+            }
+        });
+        #[cfg(not(test))]
+        if let Some(dot) = dot {
+            dot.apply(crate::app::minimap::live::Movement::Hide);
+        }
     }
     /// Rotting, opacity and both flight clocks are record-only work. Return
     /// a torpedo transform for the model callback after releasing the arena.
@@ -235,10 +356,11 @@ impl Shot<'_> {
             }) {
                 crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(w.units_mut(), self.unit);
             }
-            let elapsed = match WorldView::from_world(w).map_or(0, |world| world.tick_ms() as i32) {
-                0 => 1,
-                t => t,
+            let clock = match WorldView::from_world(w) {
+                Some(view) => view.physics(),
+                None => w.shared.clock.standalone_snapshot(),
             };
+            let elapsed = clock.map_or(1, |p| if p.mTickTimeMs == 0 { 1 } else { p.mTickTimeMs });
             let (time, cloak) = timer.changes(flight, elapsed);
             let unit = w.units_mut().get_mut(id)?;
             if let Some(time) = time {
@@ -259,28 +381,6 @@ impl Shot<'_> {
 
 #[cfg(not(test))]
 impl Shot<'_> {
-    pub(super) fn splash(&self, effect: u64, [x, y, z]: [f32; 3]) {
-        let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } };
-        crate::world::outputs::MediaRequest::effect(EffectRequest { graphic_effect: effect, place }).submit(self.owner);
-    }
-    pub(super) fn death_effect(&self, effect: u64) {
-        crate::units::host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);
-    }
-    pub(super) fn set_animation(&self, index: i32) {
-        cu_body::set_animation(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(index), -1, false);
-    }
-    pub(super) fn drop_path(&self) -> Flight {
-        UnitStep::for_owner(self.owner, self.unit, |step| {
-            let Some(u) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) else {
-                return Flight::default();
-            };
-            u.complex.mCollisionResolutionCount = 0.;
-            if let Some(list) = u.waypoints.as_deref_mut() {
-                list.clear();
-            }
-            Flight::read(step.world, self.unit)
-        })
-    }
     pub(super) fn unload(&self, x: i32, y: i32) {
         crate::units::cu_cargo::unload_cargo_at_tile(
             &mut cu_body::game::Game::for_owner(self.owner),
@@ -296,12 +396,6 @@ impl Shot<'_> {
     pub(super) fn fire(&self) {
         crate::units::ucn_noted::ee_units_ucn_fire_shot(self.owner, self.class, self.unit);
     }
-    pub(super) fn sight_here(&self, add: bool) {
-        crate::units::unit_calls::game::sight_here_in(self.owner, self.unit, add);
-    }
-    pub(super) fn clear_health(&self) {
-        crate::units::eu_body::game::set_hit_points_in(self.owner, self.unit, 0);
-    }
     pub(super) fn start_action(&self, action: i32) {
         cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(action));
     }
@@ -309,11 +403,9 @@ impl Shot<'_> {
         crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit);
     }
     pub(super) fn create_remains(&self) {
-        crate::units::uc_create::create_remains_unit(
-            &mut uc_body::game::Game::for_owner(self.owner),
-            self.class,
-            self.unit,
-        );
+        if let Some(site) = self.remains_site() {
+            crate::units::uc_create::spawn_remains(&mut uc_body::game::Game::for_owner(self.owner), self.unit, site);
+        }
     }
     pub(super) fn retarget(&self, goal: u64, target: u64) {
         crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));
@@ -329,8 +421,7 @@ impl Shot<'_> {
         )
     }
     pub(super) fn attack_ground(&self, point: [f32; 3], flag: bool) {
-        let goal = crate::units::goal_calls::attack_ground_in(self.owner, flag, point);
-        crate::units::goals::set_goal(self.unit, goal, false, 0, &mut crate::units::goals::ScopedGoals(self.owner));
+        crate::units::goals::CombatOrder::Ground { point, flag }.assign(self.owner, self.unit);
     }
     pub(super) fn base_action(&self) {
         crate::units::upd_entry::UpdateTarget::action_changed(
@@ -339,10 +430,6 @@ impl Shot<'_> {
             self.class,
             crate::units::actions::ActionSequence::Base,
         );
-    }
-    pub(super) fn hide_minimap(&self) {
-        use crate::app::minimap::live::{move_unit, Movement};
-        move_unit(self.owner, self.unit, Movement::Hide);
     }
     pub(super) fn step_physics(&self) {
         crate::units::pm::step_of_class_in(self.owner, self.class, self.unit);
@@ -498,13 +585,82 @@ mod tests {
     }
 
     #[test]
+    fn death_effect_observes_the_new_position_before_impact_physics() {
+        use crate::world::outputs::Output;
+        struct Observe {
+            session: TestOwner,
+            id: UnitId,
+            physics: Mutex<Vec<u32>>,
+        }
+        impl GameWorld for Observe {
+            fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+                let mut world = self.session.0.try_lock().unwrap();
+                edit(&mut world);
+                let u = world.units().get(self.id).unwrap();
+                assert_eq!(u.physical_model.location.m[2][3], 5.5);
+                let mut physics = self.physics.lock().unwrap();
+                physics.push(u.complex.mCurrentPhysicsAction);
+                if physics.len() == 1 {
+                    let events = world.take_outputs().unwrap();
+                    assert!(matches!(
+                        events.as_slice(),
+                        [Output::Effect { request: EffectRequest { graphic_effect: 200, .. }, reserved: None }]
+                    ));
+                    world.units_mut().get_mut(self.id).unwrap().unit.mStats = None;
+                }
+            }
+        }
+        let (session, ids) = build_world(0, false);
+        session.0.lock().unwrap().units_mut().get_mut(ids.shot_id).unwrap().complex.mCurrentPhysicsAction = 1;
+        let owner = Observe { session, id: ids.shot_id, physics: Mutex::default() };
+        let shot =
+            Shot { owner: &owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        shot.begin_impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false }));
+        assert_eq!(*owner.physics.lock().unwrap(), [1, 2]);
+    }
+
+    #[test]
+    fn remains_use_the_class_and_position_after_the_action_callback() {
+        let (world, ids) = build_world(0, false);
+        let owner: &dyn GameWorld = &world;
+        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        assert_eq!(shot.remains_site().unwrap().transform.m[2][3], 9.);
+        owner.update(|w| {
+            w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = false;
+            w.units_mut().get_mut(ids.shot_id).unwrap().physical_model.location.m[2][3] = 17.;
+        });
+        assert!(shot.remains_site().is_none());
+        owner.update(|w| w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = true);
+        assert_eq!(shot.remains_site().unwrap().transform.m[2][3], 17.);
+    }
+
+    #[test]
     fn missing_sound_stats_do_not_skip_impact_physics() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
         let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
         owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().unit.mStats = None);
-        shot.begin_impact();
+        shot.begin_impact(None);
         owner.inspect(|w| assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCurrentPhysicsAction, 2));
+    }
+
+    #[test]
+    fn projectile_and_missile_timers_use_only_a_published_or_standalone_clock() {
+        let (world, ids) = build_world(0, false);
+        let owner: &dyn GameWorld = &world;
+        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shared = owner.inspect(|w| w.shared.clone());
+        shared.clock.set_rate(16, 1.);
+        // Live load has a clock but has not published an RTS header.
+        assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
+        assert_eq!(shot.flight().flight_time, 16);
+        shared.clock.set_standalone_rate(20, 1.);
+        assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
+        assert_eq!(shot.flight().flight_time, 66);
+        assert!(shot.finish_motion(FlightTimer::Missile).is_none());
+        assert_eq!((shot.flight().flight_time, shot.flight().cloak), (16, 0));
+        assert!(shot.finish_motion(FlightTimer::Torpedo).is_some());
+        assert_eq!(shot.flight().flight_time, 0);
     }
 
     #[test]
@@ -523,6 +679,27 @@ mod tests {
     }
 
     #[test]
+    fn each_callback_resumes_at_the_live_projectile_and_goal() {
+        let (world, ids) = build_world(0, false);
+        let owner: &dyn GameWorld = &world;
+        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().complex.mCollisionResolutionCount = 3.);
+        assert_eq!(shot.animate(ShotAnimation::Impact).health, 10);
+        owner.update(|w| {
+            assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCollisionResolutionCount, 0.);
+            // Sight removal has just returned. No UI or ignition work is pending.
+            let end = PostFire::Clear.advance(UnitStep::retained(w, ids.shot_id));
+            assert!(matches!(end, Resume::Done(super::super::shots::GOAL_ATTACK_UNIT)));
+            let u = w.units_mut().get_mut(ids.shot_id).unwrap();
+            assert_eq!(u.unit.mHitPoints, 0);
+            // A traced draw can remove the goal even if no cast is admitted.
+            u.complex.mGoalState = None;
+            let end = PostFire::Roll(IgnitionRoll::from_draw(0.99)).advance(UnitStep::retained(w, ids.shot_id));
+            assert!(matches!(end, Resume::Done(-1)));
+        });
+    }
+
+    #[test]
     fn post_fire_uses_the_live_target_and_handles_a_retired_projectile() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
@@ -534,13 +711,14 @@ mod tests {
             w.goals_mut().get_mut(ids.goal_id).unwrap().state =
                 GoalKind::AttackUnit(EeCombatAttackGoal { target: ids.container_handle, ..Default::default() });
         });
-        assert_eq!(shot.after_fire(), 12.5);
+        assert_eq!(shot.settle_projectile(), super::super::shots::GOAL_ATTACK_UNIT);
         owner.update(|w| {
+            assert_eq!(w.units().get(ids.shot_id).unwrap().unit.mHitPoints, 0);
             assert!(w.units().get(ids.target_id).unwrap().complex.mIsTinted);
             assert!(!w.units().get(ids.container_id).unwrap().complex.mIsTinted);
             w.units_mut().remove(ids.shot_id);
         });
-        assert_eq!(shot.after_fire(), 0.);
+        assert_eq!(shot.settle_projectile(), Flight::default().goal);
     }
 
     #[test]
@@ -568,14 +746,13 @@ mod tests {
         assert_eq!(shot_b.flight().location[2], 29.0);
         assert_eq!(shot_a.source().inspect_target_for(shot_a.owner, |source| shot_a.impact(&source)).splash, 100);
         assert_eq!(shot_b.source().inspect_target_for(shot_b.owner, |source| shot_b.impact(&source)).splash, 120);
-        assert!(shot_a.has_cargo());
-        assert!(!shot_b.has_cargo());
-        assert_eq!(shot_a.after_fire(), 12.5);
-        assert_eq!(shot_b.after_fire(), 32.5);
-        assert!(shot_a.leaves_remains());
-        assert!(shot_b.leaves_remains());
-        assert!(shot_a.ignition().1.is_none());
-        shot_a.try_fire(IgnitionRoll::from_draw(0.99));
+        assert_eq!(owner_a.inspect(|w| w.units().get(a.shot_id).unwrap().complex.mCargo.len()), 1);
+        assert_eq!(owner_b.inspect(|w| w.units().get(b.shot_id).unwrap().complex.mCargo.len()), 0);
+        assert_eq!(owner_a.update(|w| Shot::after_fire(&mut UnitStep::retained(w, a.shot_id))), 12.5);
+        assert_eq!(owner_b.update(|w| Shot::after_fire(&mut UnitStep::retained(w, b.shot_id))), 32.5);
+        assert_eq!(shot_a.remains_site().unwrap().tile, [4, 5]);
+        assert_eq!(shot_b.remains_site().unwrap().tile, [24, 5]);
+        assert_eq!(shot_a.settle_projectile(), super::super::shots::GOAL_ATTACK_UNIT);
 
         assert_eq!(
             shot_a.source().inspect_target_for(shot_a.owner, |source| Shot::target(&source)).container,
@@ -588,16 +765,15 @@ mod tests {
 
         // Mutating shot_a must never bleed into world_b (or touch any global fallback world).
         assert!(shot_a.finish_motion(FlightTimer::Missile).is_none());
-        shot_a.begin_impact();
-        shot_a.begin_rotting();
-        shot_a.place_for_death([3.0, 4.0, 5.5], false);
+        shot_a.begin_impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false }));
+        shot_a.animate(ShotAnimation::Rotting);
         owner_a.update(|w| {
             let class = w.units().get(a.shot_id).unwrap().unit.mUnitClass.unwrap();
             w.unit_classes_mut().get_mut(class).unwrap().fields.mUnitType =
                 super::super::shots::TYPE_BOMB_FOR_SAS as u32;
         });
-        assert_eq!(shot_a.after_fire(), 12.5);
-        shot_a.release_population();
+        assert_eq!(shot_a.settle_projectile(), super::super::shots::GOAL_ATTACK_UNIT);
+        shot_a.retire_missile();
 
         assert_eq!(shot_a.flight().flight_time, 14);
         assert_eq!(shot_b.flight().flight_time, 35);

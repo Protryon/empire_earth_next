@@ -385,7 +385,7 @@ pub trait RasterHost {
 
 fn offscreen_3d(mode: &VideoMode, width: u32, height: u32) -> SurfaceDescription {
     SurfaceDescription {
-        mType: 1, // kSurfaceOffscreen
+        mType: SurfaceType::Offscreen,
         mPixelFormat: mode.mPixelFormat,
         mSurfaceVolatility: 0,
         mWidth: width,
@@ -467,14 +467,13 @@ pub fn activate_screen<R: RasterHost>(
     window_height: u32,
     back_buffers: u32,
     z_buffer: bool,
-    z_format: u32,
+    z_format: PixelFormatId,
 ) -> i32 {
-    const Z32: u32 = 9;
-    let z_depth = |format: u32| if format == Z32 { 32 } else { 16 };
+    let z_depth = |format: PixelFormatId| if format == PixelFormatId::Z32 { 32 } else { 16 };
     let mode = host.current_mode();
     let z_description = |w: u32, h: u32| SurfaceDescription {
-        mType: 3, // kSurfaceZBuffer
-        mPixelFormat: z_format as u32,
+        mType: SurfaceType::ZBuffer,
+        mPixelFormat: z_format,
         mSurfaceVolatility: 0,
         mWidth: w,
         mHeight: h,
@@ -491,7 +490,7 @@ pub fn activate_screen<R: RasterHost>(
     let mut result;
     if host.is_full_screen() {
         let mut d = offscreen_3d(&mode, mode.mWidth, mode.mHeight);
-        d.mType = if back_buffers > 0 { 2 } else { 0 };
+        d.mType = if back_buffers > 0 { SurfaceType::FlippingPrimary } else { SurfaceType::Primary };
         d.m14 = back_buffers as u32;
         let (r, p) = host.create_surface(&mut d);
         result = r;
@@ -507,13 +506,13 @@ pub fn activate_screen<R: RasterHost>(
         }
     } else {
         let mut d = offscreen_3d(&mode, mode.mWidth, mode.mHeight);
-        d.mType = 0; // kSurfacePrimary
+        d.mType = SurfaceType::Primary;
         let (r, p) = host.create_surface(&mut d);
         result = r;
         primary = p;
         if back_buffers == 1 {
             let mut d = offscreen_3d(&mode, window_width as u32, window_height as u32);
-            d.mType = 1; // kSurfaceOffscreen
+            d.mType = SurfaceType::Offscreen;
             let (r, s) = host.create_surface(&mut d);
             result = r;
             secondary = s;
@@ -550,9 +549,9 @@ pub fn activate_screen<R: RasterHost>(
 /// The rasterizer's device-enumeration side (`ActivateRasterizer`, `DX7DirectDrawEnumerateExCallback`).
 pub trait EnumerationHost {
     /// A screen the host makes (a `DX7Screen`).
-    type Screen: Copy;
+    type Screen;
     fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> Self::Screen;
-    fn screen_is_valid(&mut self, screen: Self::Screen) -> bool; // the GetIsScreenValid virtual
+    fn screen_is_valid(&mut self, screen: &Self::Screen) -> bool; // the GetIsScreenValid virtual
     fn add_valid_screen(&mut self, screen: Self::Screen);
     fn delete_screen(&mut self, screen: Self::Screen);
     fn set_active(&mut self); // GERasterizer::sActiveRasterizer = this
@@ -577,7 +576,7 @@ pub fn on_device_enumerated<G: Gx>(
         // GXCAPS_3D
         Ok(caps) if caps.dwCaps & 1 == 1 => {
             let screen = enumeration.new_screen(dd, description, attached, primary);
-            if enumeration.screen_is_valid(screen) {
+            if enumeration.screen_is_valid(&screen) {
                 enumeration.add_valid_screen(screen);
             } else {
                 enumeration.delete_screen(screen);
@@ -1040,7 +1039,7 @@ mod tests {
             mHeight: h as u32,
             mRefreshRate: 60,
             mBitCount: bits as u32,
-            mPixelFormat: fmt as u32,
+            mPixelFormat: PixelFormatId::from_u32(fmt).unwrap(),
         }
     }
 
@@ -1105,7 +1104,7 @@ mod tests {
     #[test]
     fn activate_screen_full_screen_z_buffer_order() {
         let mut host = ActFake::new(true);
-        let r = activate_screen(&mut host, 640, 480, 2, true, 9);
+        let r = activate_screen(&mut host, 640, 480, 2, true, PixelFormatId::Z32);
         assert_eq!(r, K_OK);
         assert_eq!(
             host.log,
@@ -1123,7 +1122,7 @@ mod tests {
     #[test]
     fn activate_screen_windowed_back_buffer_and_z_on_primary_only() {
         let mut host = ActFake::new(false);
-        let r = activate_screen(&mut host, 640, 480, 1, true, 11);
+        let r = activate_screen(&mut host, 640, 480, 1, true, PixelFormatId::Z16);
         assert_eq!(r, K_OK);
         assert_eq!(
             host.log,
@@ -1139,7 +1138,7 @@ mod tests {
             ]
         );
         let mut host = ActFake::new(false);
-        activate_screen(&mut host, 640, 480, 0, true, 11);
+        activate_screen(&mut host, 640, 480, 0, true, PixelFormatId::Z16);
         assert!(host.log.contains(&"attach 100 200".to_string()));
         assert!(host.log.contains(&"create type=3 1024x768 fmt=11 depth=16 m14=0 3d=1".to_string()));
     }
@@ -1148,7 +1147,7 @@ mod tests {
     fn activate_screen_activation_failure_skips_the_commit() {
         let mut host = ActFake::new(true);
         host.activate_result = 3;
-        let r = activate_screen(&mut host, 640, 480, 1, false, 9);
+        let r = activate_screen(&mut host, 640, 480, 1, false, PixelFormatId::Z32);
         assert_eq!(r, 3);
         assert!(!host.log.iter().any(|l| l.starts_with("commit")));
     }
@@ -1157,7 +1156,7 @@ mod tests {
     fn activate_screen_failed_last_surface_skips_activation() {
         let mut host = ActFake::new(false);
         host.create_results.push_back(K_NATIVE);
-        let r = activate_screen(&mut host, 640, 480, 0, false, 9);
+        let r = activate_screen(&mut host, 640, 480, 0, false, PixelFormatId::Z32);
         assert_eq!(r, K_NATIVE);
         assert_eq!(host.log, vec!["create type=0 1024x768 fmt=1 depth=32 m14=0 3d=1".to_string()]);
     }
@@ -1167,17 +1166,17 @@ mod tests {
         // no Z-buffer: nothing attached, the creation's result overwritten by the failure
         let mut host = ActFake::new(true);
         host.missing = vec![2];
-        assert_eq!(activate_screen(&mut host, 640, 480, 2, true, 9), K_FAILED);
+        assert_eq!(activate_screen(&mut host, 640, 480, 2, true, PixelFormatId::Z32), K_FAILED);
         assert!(!host.log.iter().any(|l| l.starts_with("attach") || l.starts_with("activate")));
         // no primary: its back buffer is not asked for, the Z-buffer is dropped, nothing activated
         let mut host = ActFake::new(true);
         host.missing = vec![1];
-        assert_eq!(activate_screen(&mut host, 640, 480, 2, true, 9), K_FAILED);
+        assert_eq!(activate_screen(&mut host, 640, 480, 2, true, PixelFormatId::Z32), K_FAILED);
         assert_eq!(host.log.last().map(String::as_str), Some("deref 200"));
         // a windowed primary reported made but missing
         let mut host = ActFake::new(false);
         host.missing = vec![1];
-        assert_eq!(activate_screen(&mut host, 640, 480, 0, false, 9), K_FAILED);
+        assert_eq!(activate_screen(&mut host, 640, 480, 0, false, PixelFormatId::Z32), K_FAILED);
         assert_eq!(host.log.len(), 1);
         // an offscreen target reported made but missing, then its 16-bit retry the same
         let mut host = ActFake::new(false);
@@ -1224,7 +1223,7 @@ mod tests {
             ));
             77 as H
         }
-        fn screen_is_valid(&mut self, screen: H) -> bool {
+        fn screen_is_valid(&mut self, &screen: &H) -> bool {
             self.log.borrow_mut().push(format!("valid? {}", screen as usize));
             self.valid
         }

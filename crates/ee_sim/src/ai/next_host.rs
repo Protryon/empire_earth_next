@@ -83,7 +83,9 @@ impl<'w> Forests<'w> {
 
 pub(super) fn rc_center(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, k: usize) -> [i32; 2] {
     let mut tile = [0i32; 2];
-    pg::center_get_center_at(&Cp::in_world(owner, me.0), k, &mut tile);
+    let (cp, center) =
+        Cp::with_inputs(owner, me.0, |_, p| p.computer().expect("computer player").fields.lists().handle_at(k));
+    pg::center_get_center(&cp, center, &mut tile);
     tile
 }
 

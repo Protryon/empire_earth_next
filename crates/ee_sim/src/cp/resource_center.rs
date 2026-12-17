@@ -60,11 +60,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> b
 /// `GetMinEffectRadius`: the smallest area effect template radius of the class's upgrade (0: none).
 pub fn min_effect_radius<H: PlaceHost + ?Sized>(h: &mut H, class: i32) -> i32 {
     let mut radius = 0;
-    for t in h.effect_templates(class) {
-        if t == 0 {
-            continue;
-        }
-        let r = h.template_radius(t);
+    for r in h.effect_radii(class).into_iter().flatten() {
         if radius == 0 || r < radius as f32 {
             radius = float_to_long(r);
         }

@@ -138,6 +138,10 @@ impl LobbyFormHost {
 }
 
 impl LobbyHost for LobbyFormHost {
+    fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles {
+        ee_sim::tech::tech_ids::epoch_titles_in(crate::gamecpp::records::user_interface().owner)
+    }
+
     fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
         if op == EE_SCREENS_GAME_LE_BOOT_FREE {
             self.boot = None;

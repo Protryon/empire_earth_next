@@ -2,7 +2,7 @@
 //! Observers can consume the departure and chat notices between advances, but
 //! advancing without presenting either notice makes the same state changes.
 
-use super::player_rest::GameResult;
+use super::player_rest::{GameResult, ResultChange};
 use crate::app::teams_ffi;
 use crate::ids::{PlayerId, ScenarioManagerId};
 use crate::world::{PlayerView, WorldView};
@@ -70,17 +70,84 @@ impl Resignation {
         Some(Self { sender, local: input.local(slot), departed })
     }
 
-    /// Re-read the local seat after any cinematic or minimap callbacks.
-    #[cfg(not(test))]
-    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
-        super::player_rest::ResultChange::Request { player: self.sender, state: LOST }.apply(owner);
-        self.sender
+    /// Publish the departure before resolving the result. A resignation
+    /// keeps the original sender even if the network slot has changed.
+    pub fn result(self) -> (u64, SeatResult) {
+        (self.sender, SeatResult::set(self.sender, LOST))
     }
 
     pub(crate) fn finish_offline(self, world: &mut World) {
         if let Some(message) = GameResult::prepare_for(world, self.sender, LOST, self.local) {
             message.store(world);
         }
+    }
+}
+
+/// A migration addresses a seat, unlike a resignation. Resolve the
+/// occupant again after departure and after any chat delivery.
+#[derive(Clone, Copy)]
+pub struct Migration {
+    pub seat: u8,
+    pub slot: u8,
+}
+
+impl Migration {
+    /// Replay has no callbacks between removal, result and slot release.
+    pub(crate) fn replay(self, world: &mut World, input: VictoryInput) {
+        if self.begin(world).is_none() {
+            return;
+        }
+        let seat = u32::from(self.seat);
+        let handle = player(world, seat).expect("active migration seat").handle();
+        input.departure(seat, LOST).record(world, handle, seat);
+        if let Some(loss) = GameResult::prepare_for(world, handle, LOST, input.local(seat)) {
+            loss.store(world);
+        }
+        world.player_by_handle_mut(handle).expect("departed player").rts.mSlot = self.slot;
+    }
+
+    /// Ordinary transfers and dropped observers only change the slot.
+    /// For an active loss, let the driver publish departure before chat.
+    pub fn begin(self, world: &mut World) -> Option<SeatResult> {
+        let occupant = player(world, self.seat.into())?;
+        if self.slot == u8::MAX && !occupant.observer() {
+            return Some(SeatResult::Dropped(self.seat));
+        }
+        let handle = occupant.handle();
+        world.player_by_handle_mut(handle)?.rts.mSlot = self.slot;
+        None
+    }
+}
+
+/// A chat output is the only reason to yield between announcing a
+/// result and storing it. A dropped seat also releases its network slot.
+#[must_use]
+pub enum SeatResult {
+    Dropped(u8),
+    Change { change: ResultChange, drop_seat: Option<u8> },
+}
+
+impl SeatResult {
+    pub fn set(player: u64, state: i32) -> Self {
+        Self::Change { change: ResultChange::Request { player, state }, drop_seat: None }
+    }
+
+    pub fn advance(self, world: &mut World) -> Option<Self> {
+        let (change, drop_seat) = match self {
+            Self::Dropped(seat) => {
+                let handle = player(world, seat.into())?.handle();
+                (ResultChange::Request { player: handle, state: LOST }, Some(seat))
+            }
+            Self::Change { change, drop_seat } => (change, drop_seat),
+        };
+        if let Some(message) = change.advance(world) {
+            return Some(Self::Change { change: ResultChange::Announced(message), drop_seat });
+        }
+        if let Some(seat) = drop_seat {
+            let handle = player(world, seat.into())?.handle();
+            world.player_by_handle_mut(handle)?.rts.mSlot = u8::MAX;
+        }
+        None
     }
 }
 

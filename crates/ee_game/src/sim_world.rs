@@ -575,6 +575,9 @@ impl WorldCell {
     }
 }
 
+#[path = "simulation_chat.rs"]
+mod chat;
+
 struct PendingOutputs {
     outputs: Vec<ee_sim::world::outputs::Output>,
     transport: Option<crate::gamecpp::session_objs::FarmTransport>,
@@ -676,6 +679,9 @@ impl WorldCell {
                 Output::PlayerAlert(alert) => self.alerts.deliver(alert),
                 #[cfg(test)]
                 Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
+                Output::ResultAnnouncement { won, name } => self.announce_result(won, &name),
+                Output::Insurance { colour, resource, shown } => self.announce_insurance(colour, resource, shown),
+                Output::Adaptation { colour, name, acquired } => self.announce_adaptation(colour, &name, acquired),
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
                 Output::OrderMedia(request) => crate::gamecpp::calamity_objects::present_order(self, request),
                 Output::ObserveOrder(observation) => crate::gamecpp::calamity_capture::observe_order(self, observation),
@@ -683,11 +689,56 @@ impl WorldCell {
                 Output::GraphicMedia(request) => {
                     crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
                 }
-                Output::SoundMedia { handle, load, upgrade } => {
-                    let status = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
-                    if let Some(source) = upgrade.filter(|_| status.is_err()) {
-                        self.update(Location::caller(), |world| source.failed(world));
-                    }
+                Output::SoundMedia { handle, load } => {
+                    // A device failure affects playback only. The loader accounts
+                    // for the failed reference until the matching release.
+                    let _ = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
+                }
+                #[cfg(test)]
+                Output::ScenarioFade { .. }
+                | Output::ScenarioDialog { .. }
+                | Output::ScenarioGraphic(_)
+                | Output::ScenarioCamera(_)
+                | Output::ScenarioEffectTrace(_)
+                | Output::Cinematic(_)
+                | Output::ScenarioWeather(_)
+                | Output::ScenarioNotice(_) => {}
+                #[cfg(not(test))]
+                Output::ScenarioWeather(change) => crate::gamecpp::weather::project_weather(change),
+                #[cfg(not(test))]
+                Output::ScenarioNotice(notice) => crate::gamecpp::scenario_world::present_notice(notice),
+                #[cfg(not(test))]
+                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue),
+                #[cfg(not(test))]
+                Output::ScenarioEffectTrace(payload) => crate::gamecpp::scenario_host::capture_effect(self, payload),
+                #[cfg(not(test))]
+                Output::ScenarioDialog { id, message } => {
+                    let key = crate::screens::ui_objects::post_dialog(self, *message);
+                    self.route_dialog(key, id);
+                }
+                #[cfg(not(test))]
+                Output::ScenarioGraphic(action) => crate::gamecpp::scenario_host::present_graphic(action),
+                #[cfg(not(test))]
+                Output::ScenarioCamera(command) => crate::gamecpp::scenario_host::present_camera(self, command),
+                #[cfg(not(test))]
+                Output::ScenarioFade { visible, duration_ms } => {
+                    crate::gamecpp::scenario_host::graphics_post(
+                        if visible { 0x506 } else { 0x507 },
+                        duration_ms as usize,
+                    );
+                }
+                Output::ScenarioDisplay(text) => crate::gamecpp::server_direct::display_message(&text, false, true),
+                Output::ScenarioChatLog { text, duration_ms } => {
+                    crate::gamecpp::wstr::add_chat_line(
+                        [0.0, 0.0, 0.0],
+                        b"",
+                        &text,
+                        crate::screens::chat_log_ffi::ChatDuration::Fixed(duration_ms),
+                        1,
+                    );
+                }
+                Output::ScenarioSoundFile(path) => {
+                    crate::gamecpp::startup::load_sound(&path, true);
                 }
                 Output::ScenarioSound(sound) => {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
@@ -837,6 +888,37 @@ mod tests {
         let actual = cell.defer_outputs(|| exercise(&cell));
         assert_eq!(actual, [(1, 0), (1, 1), (2, 1), (1, 1), (1, 0), (0, 0)]);
         assert_eq!(exercise(&WorldStore::default()), actual);
+    }
+
+    #[test]
+    fn unavailable_device_sample_cannot_change_the_simulation_link() {
+        use ee_sim::units::{
+            audio::SoundRecord,
+            upgrade_media::{game, MediaSlot, Request},
+        };
+        use ee_sim::world::game_hooks::{GameWorld, WorldStore};
+        fn exercise(owner: &dyn GameWorld) {
+            let row = std::sync::Arc::new(SoundRecord::new(Default::default()));
+            let slot = MediaSlot::AcknowledgeFirst;
+            // This row exists in the session, with no corresponding game sample.
+            let handle = owner.update(|world| {
+                world.shared.sounds.replace(std::iter::once((
+                    7,
+                    std::sync::Arc::downgrade(&row),
+                    b"missing.wav".as_slice(),
+                )));
+                let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
+                upgrade.links.set_media_slot(slot, 7);
+                world.register_upgrade(upgrade)
+            });
+            for request in [Request::Load(0x7f), Request::Unload] {
+                game::player_media(owner, handle, 0, request);
+                assert_eq!(owner.inspect(|world| world.upgrade(handle).unwrap().links.media_slot(slot)), 7);
+            }
+            game::destroy_upgrade(owner, handle);
+        }
+        exercise(&WorldCell::isolated());
+        exercise(&WorldStore::default());
     }
 
     #[test]

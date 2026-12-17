@@ -311,7 +311,7 @@ fn clearing_generated_effects_leaves_incoming_effects_in_order() {
     use UnitEffectList::{Affecting, Generated};
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<EeAreaEffectList>();
-    assert_send_sync::<EeAreaEffectManagerFields>();
+    assert_send_sync::<EeAreaEffectTemplateList>();
     let mut unit = crate::world::unit_fields::EeUnitsComplexUnitFields::default();
     let first = AreaEffectHandle::from_raw(41).unwrap();
     let second = AreaEffectHandle::from_raw(51).unwrap();

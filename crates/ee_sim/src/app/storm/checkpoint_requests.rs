@@ -111,16 +111,9 @@ impl External {
         Ok(Self { key, record, active })
     }
 
-    pub fn issue(mut self, store: &WorldStore) -> Result<u64> {
+    pub fn issue(self, store: &WorldStore) -> Result<u64> {
         let Some(plan) = self.active else {
-            // A completed request already has a path, so it must neither
-            // spend another graph budget nor execute callbacks on reload.
-            return pm::with_manager(store, |manager, _| {
-                self.record.r.id = manager.next_request_id;
-                manager.next_request_id = manager.next_request_id.wrapping_add(1);
-                request::from_record(store, &self.record)
-            })
-            .ok_or(Error::Failed);
+            return pm::restore_completed(store, self.record).ok_or(Error::Failed);
         };
         let r = self.record.r;
         let handle = pm::call(

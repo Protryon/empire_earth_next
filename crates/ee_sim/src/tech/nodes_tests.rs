@@ -47,6 +47,7 @@ pub(in crate::tech) struct World {
     replace_on_range_read: bool,
     unresearch_after_count: Option<i32>,
     delay_on_trigger: Option<(TechNodeId, i32)>,
+    clear_media_on_trigger: Option<TechNodeId>,
     grant_on_research: Option<TechNodeId>,
     reads: usize,
     local: bool,
@@ -71,6 +72,7 @@ impl World {
             replace_on_range_read: false,
             unresearch_after_count: None,
             delay_on_trigger: None,
+            clear_media_on_trigger: None,
             grant_on_research: None,
             reads: 0,
             local: false,
@@ -213,7 +215,16 @@ impl TechHost for World {
         drop(walk);
         self.log.push("events true".into());
     }
-    fn trigger(&mut self, event: i32, id: i32, _unit: Option<crate::ids::UnitId>) {
+    fn commit_node<R>(&mut self, change: impl FnOnce(&mut store::TechStore) -> (R, NodeNotice)) -> R {
+        let (result, notice) = self.write_store(change);
+        let (event, id) = match notice {
+            NodeNotice::None => return result,
+            NodeNotice::Refresh(refresh) => {
+                self.refresh(refresh);
+                return result;
+            }
+            NodeNotice::Event { event, id, .. } => (event, id),
+        };
         if let Some(next) = self.grant_on_research.take() {
             self.write_store(|s| s.node_data_mut(next).unwrap().fields.mResearchedWithEpoch = true);
         }
@@ -223,7 +234,14 @@ impl TechHost for World {
                 fields.mResearchDelay = delay;
             });
         }
-        self.log.push(format!("trigger {event} {id}"))
+        if let Some(node) = self.clear_media_on_trigger.take() {
+            self.update_node(node, |fields| {
+                assert!(fields.mIsObsolete);
+                fields.mIsUnitMediaLoaded = false;
+            });
+        }
+        self.log.push(format!("trigger {event} {id}"));
+        result
     }
     fn refresh(&mut self, change: TechRefresh) {
         if let TechRefresh::Title(id) = change {
@@ -607,6 +625,19 @@ fn epochs_set_advance_and_nodes_wait_for_their_delay() {
     tree_set_node_available(&mut w, 2000, false);
     assert!(!w.rec(2000).f.mIsAvailable);
     assert_eq!(w.log.last().unwrap(), "walk 9 2000 0 1 1 2000");
+}
+
+#[test]
+fn obsolete_event_observes_the_commit_and_can_release_media_before_refresh() {
+    let mut host = game();
+    let node = host.find(1000);
+    host.rec(1000).d.mUnitClass = 77;
+    host.rec(1000).f.mIsUnitMediaLoaded = true;
+    host.clear_media_on_trigger = Some(node);
+    host.log.clear();
+    node_set_obsolete(&mut host, node, true, false);
+    assert!(!host.node_fields(node).mIsUnitMediaLoaded);
+    assert_eq!(host.log, ["begin", "trigger 1006 1000", "ui 0", "walk 5 1 0 1 1 1000"]);
 }
 
 #[test]

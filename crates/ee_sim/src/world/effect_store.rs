@@ -178,6 +178,16 @@ struct Link {
 pub struct EffectHandles(Arc<AtomicU32>);
 
 impl EffectHandles {
+    pub(crate) fn last_reserved(&self) -> u32 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    /// A full turn may have already restored later projectile IDs. Publishing
+    /// a weather checkpoint must neither rewind that sequence nor reserve again.
+    pub(crate) fn restore_floor(&self, last: u32) {
+        self.0.fetch_max(last, Ordering::Relaxed);
+    }
+
     pub(crate) fn reserve(&self) -> u32 {
         self.0.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
     }
@@ -200,7 +210,7 @@ impl EffectStore {
     }
 
     pub fn last_handle(&self) -> u32 {
-        self.handles.0.load(Ordering::Relaxed)
+        self.handles.last_reserved()
     }
 
     pub fn set_last_handle(&mut self, h: u32) {
@@ -359,6 +369,20 @@ pub struct EffectTick {
     pub wind: ee_base::math::types::Ge3DPoint,
 }
 
+impl From<crate::units::physics_save::EeUnitsPhysicsSaved> for EffectTick {
+    fn from(clock: crate::units::physics_save::EeUnitsPhysicsSaved) -> Self {
+        Self {
+            tick_seconds: clock.mTickSeconds,
+            tick_time: clock.mTickTime,
+            game_time_bits: clock.mGameTime as u32,
+            game_time: i64::from(clock.mGameTime),
+            game_clock: clock.mGameClock,
+            game_over: clock.mGameOver,
+            ..Default::default()
+        }
+    }
+}
+
 /// Drains the live FIFO, including requests made by either release.
 /// The record stays indexed through the second release. The first
 /// release can still see it in the step list.
@@ -473,16 +497,20 @@ impl EffectUpdate {
     /// consumer may pass None: both the victim and deadline come from the
     /// admitted projectile. No effect-store borrow spans the physics draws.
     pub fn finish_step(&mut self, owner: &dyn super::game_hooks::GameWorld, finished: Option<u32>) {
+        if let Some(victim) = self.complete(finished) {
+            crate::units::cls_status::notify_damage(owner, victim);
+        }
+    }
+
+    fn complete(&mut self, finished: Option<u32>) -> Option<crate::ids::UnitId> {
         let Phase::Stepping { effect, next, victim, retire } = self.phase else {
             panic!("unexpected effect step result")
         };
-        if let Some(victim) = victim {
-            crate::units::cls_status::notify_damage(owner, victim);
-        }
         self.phase = match retire.or(finished) {
             Some(handle) => Phase::Finished { effect, handle, next },
             None => Phase::Walk(next),
         };
+        victim
     }
 }
 
@@ -676,7 +704,7 @@ mod tests {
             while let Some(action) = update.advance(&mut store) {
                 if let EffectAction::Step(_, tick) = action {
                     if let Some(impact) = tick.linked_impact {
-                        seen.push((pass, impact.graphic, impact.position(&owner).unwrap()));
+                        seen.push((pass, impact.graphic, impact.position_in(&owner.0.lock().unwrap()).unwrap()));
                     }
                     update.finish_step(&owner, None);
                 }

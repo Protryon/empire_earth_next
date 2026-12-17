@@ -796,22 +796,8 @@ pub(crate) fn unit_notice(me: CpHandle, ev_kind: i32, unit: u64) -> impl PlayerM
 }
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
-pub(crate) struct TakenNotice {
-    pub player: CpHandle,
-    pub unit: u64,
-    pub trace: bool,
-}
-
-impl PlayerMutation for TakenNotice {
-    type Output = Option<crate::ai::next_game::trace::DeathLine>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        Notification::To(self.player, Event::Unit(self.unit, Notice::Taken)).apply_in(world);
-        if self.trace {
-            crate::ai::next_game::trace::unit_lost(world, self.player, self.unit)
-        } else {
-            None
-        }
-    }
+pub(crate) fn on_taken_in(world: &mut crate::World, player: CpHandle, unit: u64) {
+    Notification::To(player, Event::Unit(unit, Notice::Taken)).apply_in(world);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -855,17 +841,6 @@ fn is_int(l: LuaCtx<'_>, i: i32) -> bool {
 }
 fn int_at(l: LuaCtx<'_>, i: i32) -> i32 {
     l.to_integer(i) as i32
-}
-fn read_ids(l: LuaCtx<'_>, index: i32, s: StateRef) -> usize {
-    // A Lua error can leave the callback nonlocally. Only borrow the World
-    // after the last Lua read, with plain stack storage across the reads.
-    let mut ids = [0; MAX_IDS];
-    let (n, _) = units_lua::read_ids(l, index, &mut ids);
-    s.with_mut(|st| {
-        st.ids.clear();
-        st.ids.extend_from_slice(&ids[..n]);
-    });
-    n
 }
 fn scan_cost(tested: i64, found: usize) -> i64 {
     COST_CALL + tested * COST_SCAN + found as i64 * COST_ID
@@ -984,13 +959,19 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.new_table();
     let mut n: i64 = 0;
     use crate::app::teams_ffi::Allies;
-    let (players, present, allies, alive) = s.read(|world, _| {
+    let (players, present, allies, alive, teams) = s.read(|world, _| {
         let players = input.players_in(world);
         let present = players.map(|p| p.is_some());
-        let allies = players.map(|p| p.filter(|p| !p.observer()).map(|p| Allies::read(world, p.id(), &present, 0)));
+        let allies =
+            players.map(|p| p.filter(|p| !p.observer()).map(|p| Allies::read(&world.teams, p.id(), &present, 0)));
         let alive = players.map(|p| p.is_some_and(|p| p.first_unit_in(world).is_some()));
-        (players, present, allies, alive)
+        let teams = allies.iter().flatten().any(|page| page.more).then(|| world.teams.clone());
+        (players, present, allies, alive, teams)
     });
+    // Overflow pages belong to this call only. A later diplomacy order can
+    // change the roster before the same Lua turn queries players again.
+    let extended = teams.is_some();
+    crate::ai::lua_host::stage_player_teams(l, teams);
     for ((player, list), alive) in players.into_iter().zip(allies).zip(alive) {
         let (Some(other), Some(mut page)) = (player, list) else { continue };
         let oid = other.id() as i32;
@@ -1012,7 +993,7 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if !page.more {
                 break;
             }
-            page = s.read(|world, _| Allies::read(world, oid as u32, &present, na as usize));
+            page = crate::ai::lua_host::player_allies(l, oid as u32, &present, na as usize);
         }
         l.set_field(-2, c"allies");
         set_bool(l, c"alive", alive);
@@ -1028,6 +1009,9 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         set_int(l, c"color_b", (color[2] * 255.0 + 0.5) as i32);
         n += 1;
         l.raw_seti(-2, n);
+    }
+    if extended {
+        crate::ai::lua_host::stage_player_teams(l, None);
     }
     1
 }
@@ -1951,7 +1935,7 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
                 }
                 continue;
             };
-            if (matches!(test, Test::Builder)
+            if (matches!(test, Test::Builder | Test::Mobile)
                 && g.t.view().is_none()
                 && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
                 || c.complex_fields().mIsDisabled
@@ -2066,10 +2050,50 @@ fn done(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, verb: &str, a: i32, b: i32) ->
     result(l, OK, n, 0)
 }
 
+fn begin_selection<'a, 't>(
+    l: LuaCtx<'a>,
+    input: BindingWorld<'t>,
+    test: Test,
+    verb: &str,
+) -> Result<(Seat<'t>, StateRef<'a>), i32> {
+    let Some(g) = input.command_seat(l) else {
+        StateRef::of(l, input.player);
+        return Err(result(l, BAD_ARGUMENT, 0, 0));
+    };
+    let state = begin(l, &g, false, test, verb)?;
+    Ok((g, state))
+}
+
+fn order_tiles(world: &crate::World, g: &Seat<'_>, tiles: &[(i32, i32)]) -> Option<u64> {
+    let map = match g.t.view() {
+        Some(view) => view.map()?,
+        None => crate::world::MapView::from_map(crate::units::rec::MapSource::Order.select(world)?),
+    };
+    for &(x, y) in tiles {
+        map.tile(i64::from(x), i64::from(y))?;
+    }
+    Some(map.handle())
+}
+
 /// `ai.move(ids, x, y, {queue, forced, formation})`
 fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Mobile, "move");
-    let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let (g, s) = match begin_selection(l, input, Test::Mobile, "move") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    if !is_int(l, 2) || !is_int(l, 3) {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let (x, y) = (int_at(l, 2), int_at(l, 3));
+    if x < 0 || y < 0 || s.read(|world, _| order_tiles(world, &g, &[(x, y)])).is_none() {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    // A valid tile alone cannot service a route. Reject before changing
+    // the selection or taking ownership of any installed actor.
+    if g.t.view().is_none() && s.read(|world, _| world.path_manager.is_none()) {
+        trace_cmd(&g, s, "move", CANNOT_DO, 0, x, y);
+        return result(l, CANNOT_DO, 0, 0);
+    }
     let queue = opt_bool(l, 4, c"queue", false);
     let forced = opt_bool(l, 4, c"forced", false);
     let formation = opt_bool(l, 4, c"formation", false);
@@ -2092,12 +2116,8 @@ fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.attack(ids, target, {queue})`: the target seen now, or a building the player remembers
 fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let Some(g) = input.command_seat(l) else {
-        StateRef::of(l, input.player);
-        return result(l, BAD_ARGUMENT, 0, 0);
-    };
-    let s = match begin(l, &g, false, Test::CanAttack, "attack") {
-        Ok(state) => state,
+    let (g, s) = match begin_selection(l, input, Test::CanAttack, "attack") {
+        Ok(pair) => pair,
         Err(n) => return n,
     };
     let id = forwarded_arg(l, s, 2);
@@ -2180,15 +2200,6 @@ fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     done(l, &g, s, "gather", id, 0)
 }
 
-fn builders<'a, 't>(l: LuaCtx<'a>, input: BindingWorld<'t>, verb: &str) -> Result<(Seat<'t>, StateRef<'a>), i32> {
-    let Some(g) = input.command_seat(l) else {
-        StateRef::of(l, input.player);
-        return Err(result(l, BAD_ARGUMENT, 0, 0));
-    };
-    let state = begin(l, &g, false, Test::Builder, verb)?;
-    Ok((g, state))
-}
-
 /// `EECPUnitsNewBuilding`: the newest own building of a class whose tile is (x, y), else the first such pending
 /// foundation (0: none)
 fn new_building(g: &Seat<'_>, state: StateRef, unit_type: i32, x: i32, y: i32, above: i32) -> i32 {
@@ -2227,26 +2238,31 @@ fn class_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
 
 /// `ai.build(ids, type, x, y, {queue})` -> ..., the foundation's id: the citizens build it (it is the script's)
 fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match builders(l, input, "build") {
+    let (g, s) = match begin_selection(l, input, Test::Builder, "build") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
     let unit_type = class_arg(l, s, 2);
-    let tech = s.read(|world, _| {
-        class_at(world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c)).map(|c| c.technology())
-    });
-    let Some(tech) = tech.filter(|_| is_int(l, 3) && is_int(l, 4)) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    if !is_int(l, 3) || !is_int(l, 4) {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
     let (x, y) = (int_at(l, 3), int_at(l, 4));
-    if crate::units::player_kind::approved_production(
-        g.world_owner(),
-        g.me_ptr.0,
-        (tech as i32, 0x20, 1),
-        true,
-        3,
-        None,
-    )
-    .is_none()
-    {
+    // The builder tests the base decision, including for a computer.
+    let offer = crate::units::player::PlayerEdit::run(g.world_owner(), g.me_ptr.0, |edit| {
+        let tech =
+            class_at(edit.world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c))?.technology();
+        let approved = crate::units::player_econ::game::approved_production(
+            edit.world,
+            g.me_ptr.0,
+            (tech as i32, 0x20, 1),
+            true,
+            3,
+            None,
+        );
+        Some((tech, approved.is_some()))
+    });
+    let Some((tech, approved)) = offer else { return result(l, BAD_ARGUMENT, 0, 0) };
+    if !approved {
         trace_cmd(&g, s, "build", CANNOT_AFFORD, 0, unit_type, x);
         return result(l, CANNOT_AFFORD, 0, 0);
     }
@@ -2527,7 +2543,10 @@ fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.formation(ids, kind)`
 fn lua_formation(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Mobile, "formation");
+    let (g, s) = match begin_selection(l, input, Test::Mobile, "formation") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     if !is_int(l, 2) || !(0..=16).contains(&l.to_integer(2)) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
@@ -2695,39 +2714,35 @@ const NOT_IN_EPOCH: i32 = 10;
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
 fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match builders(l, input, "wall") {
+    let (g, s) = match begin_selection(l, input, Test::Builder, "wall") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
     // the class: "wall" (or nil) is the epoch's wall as the classic wall manager takes it (GetWallClass)
     let named = l.type_of(2) == LUA_TNIL || (l.type_of(2) == LUA_TSTRING && l.str_eq(2, c"wall"));
-    let unit_type = if named && g.me.tech_tree_id().is_some() { world_ops::wall_class(&g) } else { class_arg(l, s, 2) };
-    let tech = s.read(|world, _| class_at(world, unit_type).filter(|c| c.wall()).map(|c| c.technology()));
-    let Some(tech) = tech.filter(|_| (3..=6).all(|i| is_int(l, i))) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let (x1, y1, x2, y2) = (int_at(l, 3), int_at(l, 4), int_at(l, 5), int_at(l, 6));
-    let valid = s.read(|world, _| {
-        let map = match g.t.view() {
-            Some(view) => view.map(),
-            None => crate::units::rec::MapSource::Order.select(world).map(crate::world::MapView::from_map),
-        };
-        map.is_some_and(|map| {
-            [(x1, y1), (x2, y2)].into_iter().all(|(x, y)| map.tile(i64::from(x), i64::from(y)).is_some())
-        })
-    });
-    if !valid {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    // (no CanProduce: EEPlanWall and EEBuildWall check the placement and pay the pieces; a wall tech is never
-    // "available" the production way for a computer player)
-    let Some(affordable) = s.read(|world, _| {
-        let node = tech_ops::player_node_in(world, &g.me, tech as i32)?;
-        let player = world.player_by_handle(g.me_ptr.0).expect("wall builder");
-        let query = crate::cp::player_game::AffordQuery { node: node.to_raw(), unit_type: 0x20, count: 1 };
-        Some(
+    // Read Lua before borrowing the seat. A named class still records PLCE
+    // even when one of the supplied coordinates turns out to be invalid.
+    let explicit = (!named || g.me.tech_tree_id().is_none()).then(|| class_arg(l, s, 2));
+    let tiles = (3..=6).all(|i| is_int(l, i)).then(|| [(int_at(l, 3), int_at(l, 4)), (int_at(l, 5), int_at(l, 6))]);
+    let plan = s.read(|world, _| {
+        let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Wall));
+        let tech = class_at(world, unit_type).filter(|c| c.wall())?.technology();
+        let tiles = tiles?;
+        order_tiles(world, &g, &tiles)?;
+        // EEPlanWall pays for individual pieces. A wall technology does
+        // not need to be available through ordinary production.
+        let affordable = tech_ops::player_node_in(world, &g.me, tech as i32).map(|node| {
+            let player = world.player_by_handle(g.me_ptr.0).expect("wall builder");
+            let query = crate::cp::player_game::AffordQuery { node: node.to_raw(), unit_type: 0x20, count: 1 };
             crate::cp::player_game::free_epoch(world, player, query.node)
-                || crate::units::player_econ::game::affordable(world, g.me_ptr.0, query),
-        )
-    }) else {
+                || crate::units::player_econ::game::affordable(world, g.me_ptr.0, query)
+        });
+        Some((unit_type, tech, tiles, affordable))
+    });
+    let Some((unit_type, tech, [(x1, y1), (x2, y2)], affordable)) = plan else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
+    let Some(affordable) = affordable else {
         trace_cmd(&g, s, "wall", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     };

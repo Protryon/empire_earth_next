@@ -31,6 +31,8 @@ pub struct Batch<'a, 'b> {
 #[derive(Default)]
 pub struct Turn<'a> {
     pub local: Option<PlayerId>,
+    /// A completion belongs to its admitted batch. Pass None while draining tick debt.
+    pub dialog: Option<crate::scenario::round::DialogCompletion>,
     pub message_fields: &'a [replay::Supplement<'a>],
     pub scenario_game: bool,
     pub scripts: Option<Scripts<'a>>,
@@ -41,6 +43,7 @@ pub struct Turn<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ServerError {
     OutstandingTicks,
+    MissingDialogContext,
     Input(replay::Error),
     Tick(super::Error),
 }
@@ -61,9 +64,8 @@ impl Server {
     /// Recover from a checkpoint on command or simulation failure. Return
     /// queued outputs even after a partially committed turn.
     pub fn step(&mut self, store: &Arc<WorldStore>, batch: Option<Batch<'_, '_>>, turn: Turn<'_>) -> Step {
-        store.update(crate::World::start_offline_projectiles);
         let shared = store.shared();
-        let skipped_dumps = shared.restore_before_input(store.as_ref()).map(|RestoreRecord::Dump(path)| path).collect();
+        let skipped_dumps = shared.fixups.server_records(store).map(|RestoreRecord::Dump(path)| path).collect();
         let tick = self.run(store, batch, turn);
         let outputs = store.update(crate::World::take_outputs).unwrap_or_default();
         Step { skipped_dumps, outputs, tick }
@@ -84,6 +86,9 @@ impl Server {
                 return Err(ServerError::Input(replay::Error::Count));
             }
         }
+        if turn.dialog.is_some() && (batch.is_none() || turn.round.is_none()) {
+            return Err(ServerError::MissingDialogContext);
+        }
         for action in self.cursor.pending_daylight.drain(..) {
             if let Some(hour) = action.apply(clock) {
                 self.time_of_day = hour;
@@ -95,7 +100,7 @@ impl Server {
                 cheats_enabled: input.cheats_enabled,
                 victory: turn.round.as_ref().map(|round| round.victory),
             };
-            let local = replay::LocalInputs { player: turn.local, fields: turn.message_fields };
+            let local = replay::LocalInputs { player: turn.local, fields: turn.message_fields, dialog: turn.dialog };
             self.cursor
                 .play_with_local(store, rules, input.header, input.messages, local)
                 .map_err(ServerError::Input)?;

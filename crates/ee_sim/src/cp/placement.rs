@@ -1244,14 +1244,12 @@ pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32
 /// `EECPNextRingSite`: the first tile in the rings `first..=last` round a tile where the class can be built.
 fn next_ring_site<H: PlaceHost + ?Sized>(
     h: &mut H,
-    class: i32,
-    at: Tile,
-    first: i32,
-    last: i32,
+    request: SiteRequest<'_>,
+    area: &SearchArea,
     out: &mut Tile,
 ) -> bool {
-    let size = h.building(class).size.unwrap_or_default();
-    let continent = h.tile_continent(at);
+    let SiteRequest { class, at, first, last, .. } = request;
+    let (size, continent) = (area.size, area.continent);
     for ring in first..=last {
         if ring == 0 {
             if can_build_at(h, continent, class, at, size, true, true, at) {
@@ -1274,16 +1272,12 @@ fn next_ring_site<H: PlaceHost + ?Sized>(
 /// `EECPNextTowerRingSite`: a tower's tile in the rings with none of the player's towers within its range.
 fn next_tower_ring_site<H: PlaceHost + ?Sized>(
     h: &mut H,
-    class: i32,
-    at: Tile,
-    first: i32,
-    last: i32,
+    request: SiteRequest<'_>,
+    area: &SearchArea,
     out: &mut Tile,
 ) -> bool {
-    let building = h.building(class);
-    let size = building.size.unwrap_or_default();
-    let continent = h.tile_continent(at);
-    let spacing = building.range;
+    let SiteRequest { class, at, first, last, .. } = request;
+    let (size, continent, spacing) = (area.size, area.continent, area.range);
     for ring in first..=last {
         let tiles = h.square_ring_tiles(at, ring);
         for &t in &tiles {
@@ -1309,17 +1303,14 @@ fn next_gap(t: Tile, size: i32, unit: Tile, unit_size: i32) -> i32 {
 /// rings' order.
 fn next_adjacent_site<H: PlaceHost + ?Sized>(
     h: &mut H,
-    class: i32,
-    at: Tile,
-    last: i32,
-    units: &[(Tile, i32)],
+    request: SiteRequest<'_>,
+    area: &SearchArea,
     out: &mut Tile,
     out_gap: &mut i32,
 ) -> bool {
-    let class_size = h.building(class).size.unwrap_or_default();
-    let size = if class_size > 0 { class_size } else { 1 };
-    let town = h.layout().town();
-    let continent = h.tile_continent(town);
+    let SiteRequest { class, at, last, .. } = request;
+    let size = area.size.max(1);
+    let (town, continent, units) = (area.town, area.continent, &area.adjacent);
     let (x, y) = (at[0], at[1]);
     let mut found = false;
     let mut best_gap = 0;
@@ -1494,40 +1485,46 @@ pub struct EeCpPlaceResult {
     pub gap: i32,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct SiteRequest<'a> {
+    pub class: i32,
+    pub mode: PlacementMode,
+    pub at: Tile,
+    pub first: i32,
+    pub last: i32,
+    pub units: &'a [i32],
+    pub site: i32,
+}
+
+/// Fixed inputs for a search. Keep every valid footprint in request order,
+/// including repeated IDs. Terrain occupancy is still evaluated per site.
+#[derive(Default)]
+pub(crate) struct SearchArea {
+    pub size: i32,
+    pub range: f32,
+    pub continent: u16,
+    pub town: Tile,
+    pub adjacent: Vec<(Tile, i32)>,
+}
+
+impl EeCpPlaceResult {
+    pub(crate) const MISSING: Self = Self { found: 0, x: -1, y: -1, gap: -1 };
+}
+
 /// `EECPNextPlaceSearch`: a building site by one of the verbs' rules (ring, tower, adjacent, centre, classic, dock).
-#[allow(clippy::too_many_arguments)]
-pub fn next_place_search<H: PlaceHost + ?Sized>(
+pub(crate) fn next_place_search<H: PlaceHost + ?Sized>(
     h: &mut H,
-    s: Option<&EeCpPlacement>,
-    class: i32,
-    mode: PlacementMode,
-    at: Tile,
-    first: i32,
-    last: i32,
-    units: &[i64],
-    site: i32,
+    s: &EeCpPlacement,
+    request: SiteRequest<'_>,
+    area: &SearchArea,
 ) -> EeCpPlaceResult {
-    let mut r = EeCpPlaceResult { found: 0, x: -1, y: -1, gap: -1 };
-    if class < 0 {
-        return r;
-    }
-    let layout = h.layout();
-    if class as u32 >= layout.class_count
-        || h.building(class).size.is_none()
-        || s.is_none()
-        || layout.map_flags.is_none()
-    {
-        return r;
-    }
-    let s = s.unwrap();
+    let mut r = EeCpPlaceResult::MISSING;
+    let SiteRequest { class, mode, site, .. } = request;
     let mut tile: Tile = [0, 0];
     let found = match mode {
-        PlacementMode::Ring => next_ring_site(h, class, at, first, last, &mut tile),
-        PlacementMode::Tower => next_tower_ring_site(h, class, at, first, last, &mut tile),
-        PlacementMode::Adjacent => {
-            let list = h.adjacent_footprints(units);
-            next_adjacent_site(h, class, at, last, &list, &mut tile, &mut r.gap)
-        }
+        PlacementMode::Ring => next_ring_site(h, request, area, &mut tile),
+        PlacementMode::Tower => next_tower_ring_site(h, request, area, &mut tile),
+        PlacementMode::Adjacent => next_adjacent_site(h, request, area, &mut tile, &mut r.gap),
         PlacementMode::Centre => {
             let centers = h.centers();
             if site < 0 || site as usize >= centers.len() {

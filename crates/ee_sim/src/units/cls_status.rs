@@ -12,10 +12,12 @@
 // written (they differ from the flipped comparison and `clamp` for a NaN).
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
 
+use crate::tech::area_records::ModifierPass;
 use crate::units::step::{self, CamouflageEvent, EeUnitsPowerIn, UnitStep};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 #[cfg(test)]
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
+use std::ops::ControlFlow::{self, Break, Continue};
 
 /// The USTM kinds (ee/EEUnitStore.h `kUnitStep*`) and the capitol's unit type.
 /// cbindgen:ignore
@@ -107,36 +109,31 @@ pub struct CamouflageStart {
     pub events: Vec<CamouflageEvent>,
 }
 
-/// The world the status ticks ask (the game's: cls_status_host.rs).
-pub trait StatusHost {
-    /// a unit's complex fields snapshot, in-place editor, metadata, and class fields
-    fn status(&mut self, obj: u64) -> StatusFields;
-    fn apply_camouflage(&mut self, unit: u64, events: &[CamouflageEvent]);
-    fn cloak_source(&mut self, unit: u64) -> Option<CloakSource>;
-    fn camouflage_start(&mut self, unit: u64) -> CamouflageStart;
-    /// Snapshot the unit again after cloak detection has run its callbacks.
-    fn fade(&mut self, unit: u64, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>);
-    /// `EEIsCloakedEnemyOf(unit, gWorld.GetCurrentPlayer())`; the mini map's move of the unit onto (`show`) or off
-    /// its tile
-    fn cloaked_enemy(&mut self, unit: u64) -> bool;
-    fn mini_map_move(&mut self, unit: u64, show: bool);
-    fn set_cloaked_chain(&mut self, unit: u64, on: bool);
-    /// the class's `UpdateCloakDetection(unit)`
-    fn cloak_detection(&mut self, class: u64, unit: u64);
-    /// TEST ONLY: whether the capture runs; `EEUnitStepNote(kind, id, words)`
+/// A single borrowed unit. Effects are handed back to the driver before delivery.
+pub(super) trait StatusHost {
+    type Output;
+    fn status(&self) -> StatusFields;
+    fn apply_events(&mut self, events: &[CamouflageEvent]);
+    fn cloak_source(&self) -> Option<CloakSource>;
+    fn camouflage_start(&mut self) -> CamouflageStart;
+    fn fade(&mut self, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>);
+    fn cloaked_enemy(&self) -> bool;
+    fn mini_map_move(&mut self, show: bool) -> Option<Self::Output>;
+    fn set_cloaked_chain(&mut self, on: bool);
     fn note(&mut self, recording: &crate::app::capture::Recording, kind: u32, id: u32, words: &[u32]) {
         recording.unit_notes().step(kind, id, words);
     }
-    /// ee_units step.rs' `ee_units_step_camouflage` and `ee_units_step_power` (over the unit store)
-    /// `HasEffect(8)`: the area effects' cloak radius (`mAffectingAreaEffects.ApplyModifiers(3, 0, out, unit)`)
-    fn cloak_radii(&mut self, class: u64, unit: u64) -> (i64, Option<i64>);
-    /// Timing and range for an active personal camouflage effect.
-    fn camouflage_range(&mut self, unit: u64) -> Option<(f32, f32)>;
+    fn cloak_radius(&self, class: u64) -> i64;
+    fn area_radius(&self, pass: &mut ModifierPass) -> ControlFlow<Self::Output, Option<i64>>;
+    fn camouflage_range(&self) -> Option<(f32, f32)>;
     fn detected(&mut self, source: CloakSource, radius: f32) -> bool;
+    fn begin_detection(&mut self, class: u64) -> Option<Detection> {
+        Detection::begin(self, class)
+    }
 }
 
 /// `CamouflageNote`'s 48 words at most.
-struct Words(Vec<u32>);
+pub(super) struct Words(Vec<u32>);
 
 impl Words {
     fn add(&mut self, w: u32) {
@@ -146,50 +143,94 @@ impl Words {
     }
 }
 
-/// `EEUnitClass::UpdateCamouflageTimer(unit)`: the timers' events (the mini map's move only when the unit is then
-/// a cloaked enemy of the local player), then for a cloakable unit the detection and the cloak's fade.
-pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let CamouflageStart { capture, id, unit_type, timer, second, no_vital, tick_ms, events } = h.camouflage_start(unit);
-    let mut note = Words(Vec::new());
-    let noting = capture.as_deref().filter(|_| (timer & 0x7fff_ffff) > 0 || second > 0);
-    note.add(timer);
-    note.add(second);
-    note.add(u32::from(no_vital));
-    note.add(tick_ms as u32);
-    // A map operation can reenter, so flush all preceding changes first.
-    let events = &events[..events.len().min(16)];
-    let mut start = 0;
-    for (index, &event) in events.iter().enumerate() {
-        let (mut code, value) = event.note_words();
-        if let CamouflageEvent::MapVisible(show) = event {
-            if start < index {
-                h.apply_camouflage(unit, &events[start..index]);
-            }
-            start = index + 1;
-            if h.cloaked_enemy(unit) {
-                h.mini_map_move(unit, show);
-                code |= 0x100;
+pub(super) struct Fade {
+    capitol: bool,
+    capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
+    id: u32,
+}
+
+/// Retain only the timer events, note words and modifier cursor over an
+/// external call. The next phase rebinds the unit before inspecting it.
+pub(super) enum Camouflage {
+    Begin,
+    Events(CamouflageStart, usize, Words),
+    Detect(Fade, Detection),
+    Fade(Fade),
+}
+
+impl Camouflage {
+    pub(super) fn advance<H: StatusHost>(mut self, h: &mut H, class: u64) -> Option<(Self, H::Output)> {
+        loop {
+            self = match self {
+                Self::Begin => {
+                    let start = h.camouflage_start();
+                    let mut note = Words(Vec::new());
+                    note.add(start.timer);
+                    note.add(start.second);
+                    note.add(u32::from(start.no_vital));
+                    note.add(start.tick_ms as u32);
+                    Self::Events(start, 0, note)
+                }
+                Self::Events(start, mut next, mut note) => {
+                    let events = &start.events[..start.events.len().min(16)];
+                    for (index, &event) in events.iter().enumerate().skip(next) {
+                        let (mut code, value) = event.note_words();
+                        let mut output = None;
+                        if let CamouflageEvent::MapVisible(show) = event {
+                            if next < index {
+                                h.apply_events(&events[next..index]);
+                            }
+                            next = index + 1;
+                            if h.cloaked_enemy() {
+                                output = h.mini_map_move(show);
+                                code |= 0x100;
+                            }
+                        }
+                        note.add(code);
+                        if let Some(v) = value {
+                            note.add(v);
+                        }
+                        if let Some(out) = output {
+                            return Some((Self::Events(start, next, note), out));
+                        }
+                    }
+                    if next < events.len() {
+                        h.apply_events(&events[next..]);
+                    }
+                    let status = h.status();
+                    if let Some(recording) =
+                        start.capture.as_deref().filter(|_| (start.timer & 0x7fff_ffff) > 0 || start.second > 0)
+                    {
+                        note.add(status.timer);
+                        note.add(status.second);
+                        h.note(recording, STEP_CAMOUFLAGE, start.id, &note.0);
+                    }
+                    if !status.cloakable {
+                        return None;
+                    }
+                    let fade = Fade { capitol: start.unit_type == T_CAPITOL, capture: start.capture, id: start.id };
+                    match h.begin_detection(class) {
+                        Some(detection) => Self::Detect(fade, detection),
+                        None => Self::Fade(fade),
+                    }
+                }
+                Self::Detect(fade, mut detection) => {
+                    let area = match h.area_radius(&mut detection.pass) {
+                        Continue(area) => area,
+                        Break(graphic) => return Some((Self::Detect(fade, detection), graphic)),
+                    };
+                    if let Some(out) = detection.finish(h, area) {
+                        return Some((Self::Fade(fade), out));
+                    }
+                    Self::Fade(fade)
+                }
+                Self::Fade(fade) => {
+                    h.fade(fade.capitol, fade.capture.as_deref().map(|r| (r, fade.id)));
+                    return None;
+                }
             }
         }
-        note.add(code);
-        if let Some(v) = value {
-            note.add(v);
-        }
     }
-    if start < events.len() {
-        h.apply_camouflage(unit, &events[start..]);
-    }
-    if let Some(recording) = noting {
-        let status = h.status(unit);
-        note.add(status.timer as u32);
-        note.add(status.second as u32);
-        h.note(recording, STEP_CAMOUFLAGE, id, &note.0);
-    }
-    if !h.status(unit).cloakable {
-        return;
-    }
-    h.cloak_detection(class, unit);
-    h.fade(unit, unit_type == T_CAPITOL, capture.as_deref().map(|r| (r, id)));
 }
 
 pub(super) fn fade_opacity(status: StatusFields, visible_capitol: bool, clock: Clock) -> (f32, [u32; 6]) {
@@ -221,7 +262,7 @@ fn set_timer(cx: &mut EeUnitsComplexUnitFields, event: CamouflageEvent) {
 }
 
 impl UnitStep<'_> {
-    pub(super) fn apply_camouflage(self, events: &[CamouflageEvent]) {
+    pub(super) fn apply_camouflage(&mut self, events: &[CamouflageEvent]) {
         use super::player_rest::CloakChange;
         let Some(key) = self.key else { return };
         let units = self.world.units_mut();
@@ -311,33 +352,43 @@ impl UnitStep<'_> {
 /// `EEUnitClass::UpdateCloakDetection(unit)`: a living cloaked unit is uncloaked while an enemy is within its cloak
 /// radius (an area effect's, the camouflage's share of its range, else its class's); the mini map moves it when the
 /// local player's view of it changes.
-pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let Some(source) = h.cloak_source(unit) else {
-        return;
-    };
-    let old_concealed = source.concealed;
-    let old_visible = source.hidden_from_viewer;
-    h.set_cloaked_chain(unit, true);
-    let (cloak_radius, area) = h.cloak_radii(class, unit);
-    let radius = if let Some(r) = area {
-        r.max(cloak_radius)
-    } else if let Some((timing, range)) = h.camouflage_range(unit) {
-        i64::from(ee_base::math::um::lrintf(timing * range))
-    } else {
-        cloak_radius
-    };
-    let concealed = !(radius > 0 && h.detected(source, radius as f32 + 0.5));
-    if !concealed {
-        h.set_cloaked_chain(unit, false);
+pub(super) struct Detection {
+    source: CloakSource,
+    radius: i64,
+    pass: ModifierPass,
+}
+
+impl Detection {
+    fn begin<H: StatusHost + ?Sized>(h: &mut H, class: u64) -> Option<Self> {
+        let source = h.cloak_source()?;
+        h.set_cloaked_chain(true);
+        Some(Self { source, radius: h.cloak_radius(class), pass: ModifierPass::cloak() })
     }
-    let visible = h.cloaked_enemy(unit);
-    if old_concealed == concealed {
-        return;
-    }
-    if old_concealed && old_visible && !visible {
-        h.mini_map_move(unit, true);
-    } else if concealed && !old_visible && visible {
-        h.mini_map_move(unit, false);
+
+    fn finish<H: StatusHost>(self, h: &mut H, area: Option<i64>) -> Option<H::Output> {
+        let source = self.source;
+        let radius = if let Some(r) = area {
+            r.max(self.radius)
+        } else if let Some((timing, range)) = h.camouflage_range() {
+            i64::from(ee_base::math::um::lrintf(timing * range))
+        } else {
+            self.radius
+        };
+        let concealed = !(radius > 0 && h.detected(source, radius as f32 + 0.5));
+        if !concealed {
+            h.set_cloaked_chain(false);
+        }
+        let visible = h.cloaked_enemy();
+        if source.concealed == concealed {
+            return None;
+        }
+        if source.concealed && source.hidden_from_viewer && !visible {
+            h.mini_map_move(true)
+        } else if concealed && !source.hidden_from_viewer && visible {
+            h.mini_map_move(false)
+        } else {
+            None
+        }
     }
 }
 
@@ -349,27 +400,36 @@ pub(crate) struct DamageRoll {
     delta: f32,
 }
 
+pub(crate) struct Recoil {
+    key: crate::ids::UnitId,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+}
+
+impl Recoil {
+    pub(crate) fn prepare(world: &crate::World, victim: &crate::world::Unit) -> Option<Self> {
+        if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
+            return None;
+        }
+        let key = victim.unit.mComplexUnit?;
+        let unit = world.units().get(key)?;
+        (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.)
+            .then(|| Self { key, random: world.shared.random.clone() })
+    }
+
+    pub(crate) fn draw(self) -> DamageRoll {
+        let (min, max) = if self.random.generate() < 0.5 {
+            (DamageRoll::MIN, DamageRoll::MAX)
+        } else {
+            (-DamageRoll::MAX, -DamageRoll::MIN)
+        };
+        let delta = self.random.generate() * (max - min) + min;
+        DamageRoll { key: self.key, delta }
+    }
+}
+
 impl DamageRoll {
     const MIN: f32 = 0.05;
     const MAX: f32 = 0.2;
-    pub(crate) fn draw(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        victim: impl Into<super::rec::UnitKey>,
-    ) -> Option<Self> {
-        let (key, random) = super::rec::with_world_unit_in(owner, victim, |world, _, victim| {
-            if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
-                return None;
-            }
-            let key = victim.unit.mComplexUnit?;
-            let unit = world.units().get(key)?;
-            (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.)
-                .then(|| (key, world.shared.random.clone()))
-        })??;
-        let (min, max) = if random.generate() < 0.5 { (Self::MIN, Self::MAX) } else { (-Self::MAX, -Self::MIN) };
-        let delta = random.generate() * (max - min) + min;
-        Some(Self { key, delta })
-    }
-    #[cfg(not(test))]
     pub(crate) fn apply_in(self, world: &mut crate::World) {
         if let Some(unit) = world.units_mut().get_mut(self.key) {
             self.apply_to(unit);
@@ -388,13 +448,17 @@ impl DamageRoll {
 
 /// Tracer impacts have no hit settlement phase.
 pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: crate::ids::UnitId) {
-    if let Some(roll) = DamageRoll::draw(owner, victim) {
-        UnitStep::for_owner(owner, step::StepUnit::Retained(roll.key), |step| {
-            let Some(id) = step.key else { return };
-            if let Some(unit) = step.world.units_mut().get_mut(id) {
-                roll.apply_to(unit);
+    let mut roll: Option<DamageRoll> = None;
+    loop {
+        let recoil = UnitStep::for_owner(owner, step::StepUnit::Retained(victim), |step| {
+            if let Some(roll) = roll.take() {
+                roll.apply_in(step.world);
+                return None;
             }
+            Recoil::prepare(step.world, step.world.units().get(step.key?)?)
         });
+        let Some(recoil) = recoil else { return };
+        roll = Some(recoil.draw());
     }
 }
 
@@ -415,6 +479,8 @@ mod tests {
         detection: Option<(bool, f32)>,
         enemy: bool,
         detector_near: bool,
+        graphic_pending: bool,
+        area: Option<i64>,
         log: Vec<String>,
         notes: Vec<(u32, Vec<u32>)>,
     }
@@ -422,41 +488,49 @@ mod tests {
     const TEST_CLOCK: Clock = Clock { tick_ms: 125, tick_time: 0.125, game_time: 9000, cinematic: false };
 
     impl StatusHost for Mock {
-        fn status(&mut self, _obj: u64) -> StatusFields {
+        type Output = bool;
+        fn status(&self) -> StatusFields {
             StatusFields::from(&*self.cx)
         }
-        fn apply_camouflage(&mut self, unit: u64, events: &[CamouflageEvent]) {
+        fn apply_events(&mut self, events: &[CamouflageEvent]) {
             for &event in events {
                 match event {
                     CamouflageEvent::Cloakable(on) => {
                         self.cx.mIsCloakable = on;
                         self.log.push(format!("cloakable {on}"));
                     }
-                    CamouflageEvent::Cloaked(on) => self.set_cloaked_chain(unit, on),
+                    CamouflageEvent::Cloaked(on) => self.set_cloaked_chain(on),
                     _ => set_timer(&mut self.cx, event),
                 }
             }
         }
-        fn cloak_source(&mut self, unit: u64) -> Option<CloakSource> {
+        fn cloak_source(&self) -> Option<CloakSource> {
             (self.unit.mHitPoints > 0).then_some(CloakSource {
-                unit,
+                unit: 1,
                 player: 0,
                 position: [1., 1., 0.],
                 concealed: self.cx.mIsCloakable && self.cx.mIsCloaked,
                 hidden_from_viewer: self.enemy,
             })
         }
-        fn cloak_radii(&mut self, _class: u64, _unit: u64) -> (i64, Option<i64>) {
-            (self.class.mCloakRadius as i64, None)
+        fn cloak_radius(&self, _class: u64) -> i64 {
+            self.class.mCloakRadius as i64
         }
-        fn camouflage_range(&mut self, unit: u64) -> Option<(f32, f32)> {
-            (self.status(unit).second != 0).then_some((0.5, self.stats.mRange))
+        fn area_radius(&self, _pass: &mut ModifierPass) -> ControlFlow<bool, Option<i64>> {
+            if self.graphic_pending {
+                Break(true)
+            } else {
+                Continue(self.area)
+            }
+        }
+        fn camouflage_range(&self) -> Option<(f32, f32)> {
+            (self.status().second != 0).then_some((0.5, self.stats.mRange))
         }
         fn detected(&mut self, _source: CloakSource, radius: f32) -> bool {
             self.log.push(format!("near {radius}"));
             self.detector_near
         }
-        fn camouflage_start(&mut self, _unit: u64) -> CamouflageStart {
+        fn camouflage_start(&mut self) -> CamouflageStart {
             CamouflageStart {
                 capture: Some(Default::default()),
                 id: self.rts.mUnitID,
@@ -468,36 +542,51 @@ mod tests {
                 events: self.events.clone(),
             }
         }
-        fn fade(&mut self, unit: u64, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>) {
-            let status = self.status(unit);
-            let visible = capitol && self.stats.mPower > 0 && !self.cloaked_enemy(unit);
+        fn fade(&mut self, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>) {
+            let status = self.status();
+            let visible = capitol && self.stats.mPower > 0 && !self.cloaked_enemy();
             let (opacity, words) = fade_opacity(status, visible, TEST_CLOCK);
             if let Some((recording, id)) = capture {
                 self.note(recording, STEP_CLOAK_FADE, id, &words);
             }
             self.log.push(format!("opacity {opacity}"));
         }
-        fn cloaked_enemy(&mut self, _unit: u64) -> bool {
+        fn cloaked_enemy(&self) -> bool {
             self.enemy
         }
-        fn mini_map_move(&mut self, _unit: u64, show: bool) {
-            self.log.push(format!("mini map {show}"));
+        fn mini_map_move(&mut self, show: bool) -> Option<bool> {
+            Some(show)
         }
-        fn set_cloaked_chain(&mut self, _unit: u64, on: bool) {
+        fn set_cloaked_chain(&mut self, on: bool) {
             self.log.push(format!("cloaked {on}"));
             if !on {
                 self.enemy = false;
             }
         }
-        fn cloak_detection(&mut self, _class: u64, _unit: u64) {
+        fn begin_detection(&mut self, _class: u64) -> Option<Detection> {
             self.log.push("detection".into());
             if let Some((cloaked, opacity)) = self.detection {
                 self.cx.mIsCloaked = cloaked;
                 self.cx.mOpacity = opacity;
             }
+            None
         }
         fn note(&mut self, _: &crate::app::capture::Recording, kind: u32, _id: u32, words: &[u32]) {
             self.notes.push((kind, words.to_vec()));
+        }
+    }
+
+    fn run_timer(m: &mut Mock) {
+        let mut timer = Camouflage::Begin;
+        while let Some((next, show)) = timer.advance(m, 0) {
+            m.log.push(format!("mini map {show}"));
+            timer = next;
+        }
+    }
+
+    fn detect(m: &mut Mock) {
+        if let Some(show) = Detection::begin(m, 0).and_then(|d| d.finish(m, None)) {
+            m.log.push(format!("mini map {show}"));
         }
     }
 
@@ -540,7 +629,7 @@ mod tests {
             CamouflageEvent::MapVisible(false),
             CamouflageEvent::Cloakable(true),
         ];
-        update_camouflage_timer(&mut m, 0, 1);
+        run_timer(&mut m);
         assert_eq!(m.cx.mCamouflageTimer as u32, 0x8000_0003);
         assert_eq!(m.log[..3], ["mini map false", "cloakable true", "detection"]);
         assert!(m.log[3].starts_with("opacity "));
@@ -550,12 +639,54 @@ mod tests {
     }
 
     #[test]
+    fn map_callback_sees_preceding_timer_changes_and_next_event_uses_live_visibility() {
+        let mut m = Mock::default();
+        m.cx.mCamouflageTimer = 9;
+        m.enemy = true;
+        m.events = vec![
+            CamouflageEvent::Timer(3),
+            CamouflageEvent::MapVisible(false),
+            CamouflageEvent::MapVisible(true),
+            CamouflageEvent::SecondTimer(7),
+        ];
+        let (resume, show) = Camouflage::Begin.advance(&mut m, 0).unwrap();
+        assert!(!show);
+        assert_eq!((m.cx.mCamouflageTimer, m.cx.mU32C), (3, 0));
+        assert!(m.notes.is_empty());
+        m.cx.mCamouflageTimer = 4;
+        m.enemy = false;
+        assert!(resume.advance(&mut m, 0).is_none());
+        assert_eq!((m.cx.mCamouflageTimer, m.cx.mU32C), (4, 7));
+        assert_eq!(&m.notes[0].1[..6], &[9, 0, 0, 125, 9, 3]);
+        assert_eq!(&m.notes[0].1[6..8], &[0x102, 1]);
+    }
+
+    #[test]
+    fn graphic_resume_keeps_original_radius_and_reads_the_changed_area_and_opacity() {
+        let mut m = Mock::default();
+        m.unit.mHitPoints = 5;
+        m.class.mCloakRadius = 3;
+        m.graphic_pending = true;
+        let detection = Detection::begin(&mut m, 0).unwrap();
+        let fade = Fade { capitol: false, capture: Some(Default::default()), id: 5 };
+        let (next, _) = Camouflage::Detect(fade, detection).advance(&mut m, 0).unwrap();
+        assert_eq!(m.log, ["cloaked true"]);
+        m.class.mCloakRadius = 20;
+        m.graphic_pending = false;
+        m.area = Some(7);
+        m.cx.mOpacity = 0.25;
+        assert!(next.advance(&mut m, 0).is_none());
+        assert_eq!(m.log[1], "near 7.5");
+        assert_eq!(m.notes[0].1[0], 0.25f32.to_bits());
+    }
+
+    #[test]
     fn fade_uses_the_status_after_detection() {
         let mut m = Mock::default();
         m.cx.mIsCloakable = true;
         m.cx.mOpacity = 1.0;
         m.detection = Some((true, 0.375));
-        update_camouflage_timer(&mut m, 0, 1);
+        run_timer(&mut m);
         assert_eq!(m.notes.len(), 1);
         assert_eq!(m.notes[0].0, STEP_CLOAK_FADE);
         assert_eq!(&m.notes[0].1[..2], &[0.375_f32.to_bits(), 1]);
@@ -566,7 +697,7 @@ mod tests {
     #[test]
     fn not_cloakable_stops_after_the_timers() {
         let mut m = Mock::default();
-        update_camouflage_timer(&mut m, 0, 1);
+        run_timer(&mut m);
         assert!(m.log.is_empty());
         assert!(m.notes.is_empty());
     }
@@ -628,7 +759,7 @@ mod tests {
         m.cx.mIsCloaked = true;
         m.detector_near = true;
         m.enemy = true;
-        update_cloak_detection(&mut m, 0, 1);
+        detect(&mut m);
         assert_eq!(m.log, ["cloaked true", "near 3.5", "cloaked false", "mini map true"]);
     }
 
@@ -639,15 +770,15 @@ mod tests {
         m.class.mCloakRadius = 3;
         m.cx.mIsCloakable = true;
         m.cx.mIsCloaked = true;
-        update_cloak_detection(&mut m, 0, 1);
+        detect(&mut m);
         assert_eq!(m.log, ["cloaked true", "near 3.5"]);
         m.detector_near = true;
         m.log.clear();
-        update_cloak_detection(&mut m, 0, 1);
+        detect(&mut m);
         assert_eq!(m.log, ["cloaked true", "near 3.5", "cloaked false"]);
         m.class.mCloakRadius = 0;
         m.log.clear();
-        update_cloak_detection(&mut m, 0, 1);
+        detect(&mut m);
         assert_eq!(m.log, ["cloaked true"]);
     }
 

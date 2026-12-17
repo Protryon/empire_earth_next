@@ -146,21 +146,19 @@ fn launch_projectile(
         }
         ProjectileLaunch::Shot { .. } => attach(token, e, to, g, kind, false),
     }
-    let (place, time) = match args.entry {
-        EffectEntry::BetweenUnits => (EffectPlace::BetweenUnits { from, to }, (world().tick)().game_time as i32),
-        EffectEntry::UnitToPoint => {
-            (EffectPlace::UnitToPoint { unit: from, at: args.at, goal_index: args.goal_index }, 0)
-        }
+    let place = match args.entry {
+        EffectEntry::BetweenUnits => EffectPlace::BetweenUnits { from, to },
+        EffectEntry::UnitToPoint => EffectPlace::UnitToPoint { unit: from, at: args.at, goal_index: args.goal_index },
         _ => unreachable!("projectile entry"),
     };
     let request = EffectRequest { graphic_effect: g, place };
     let (projectile, view) = effect_reads::EffectUnit { token, handle: from, id: None }
-        .with_views(|views| launch.resolve(views.world, request, time))
+        .with_views(|views| launch.resolve(views.world, request))
         .expect("admitted projectile");
     edit(e, |r| match view {
-        ProjectileView::Shot { start, end, color } => {
-            r.shot.path.start = start;
-            r.shot.location = end;
+        ProjectileView::Shot { path, flight, color } => {
+            r.shot.path = path;
+            r.shot.speed = flight.speed;
             r.shot.color = crate::gfx::effects::EeGfxColor { red: color[0], green: color[1], blue: color[2] };
         }
         ProjectileView::Beam { tag, point } => {
@@ -426,13 +424,7 @@ pub(crate) fn construct(
         }
         EffectEntry::Weather => {
             attach(token, e, 0, g, kind, false);
-            let tiles: &[[i32; 2]] = if a.tiles.is_null() || a.tile_count == 0 {
-                &[]
-            } else {
-                // SAFETY: the entry's tiles: `tile_count` x, y pairs its caller keeps for the call
-                unsafe { std::slice::from_raw_parts(a.tiles.cast::<[i32; 2]>(), a.tile_count as usize) }
-            };
-            edit(e, |r| r.init_storm(tiles));
+            edit(e, |r| r.init_storm(a.tiles));
             call(token, e, EeGfxEffect3DOp::Create, EffectArg::None);
         }
     }

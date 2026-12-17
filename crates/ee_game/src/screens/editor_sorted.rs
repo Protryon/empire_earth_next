@@ -92,7 +92,7 @@ pub(crate) fn technologies(
         kept,
         condition,
         || owner.inspect(|world| world.tech().node_keys(tree, None).collect()),
-        ee_sim::tech::tech_ids::epoch_count_in(owner),
+        ee_sim::tech::tech_ids::epoch_titles_in(owner).count,
         |id| {
             owner.inspect(|world| {
                 let node = world.tech().tree_get(tree, id)?;

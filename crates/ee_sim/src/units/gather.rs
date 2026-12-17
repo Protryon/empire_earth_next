@@ -77,12 +77,12 @@ const VERSION_GHOST_RESOURCES: u32 = 272;
 /// One gather goal's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gather {
-    waiting_area: [f32; 3],
-    destination: [f32; 3],
-    resource: Held,
-    storage: Held,
-    gathering: bool,
-    waiting: bool,
+    pub(super) waiting_area: [f32; 3],
+    pub(super) destination: [f32; 3],
+    pub(super) resource: Held,
+    pub(super) storage: Held,
+    pub(super) gathering: bool,
+    pub(super) waiting: bool,
 }
 
 impl Gather {
@@ -512,6 +512,7 @@ pub(super) fn release(g: Gather, host: &mut dyn GatherHost) {
 /// (wood and moving animals pass to the next one), a free tile by a storage (trying others); the group told.
 fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn GatherHost) {
     let g = state(host, goal);
+    let mut destination = super::rust_goal::Destination::GroupOnly;
     if g.waiting {
         *out = g.waiting_area;
     } else if g.gathering && g.resource != Held::None {
@@ -539,8 +540,7 @@ fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn GatherHo
                 set_resource(goal, next, host);
             }
         }
-        let d = *out;
-        Edit::Destination(d).apply_for(host, goal);
+        destination = super::rust_goal::Destination::Gather(goal);
     } else if g.storage != Held::None {
         let mut passed: Vec<u64> = Vec::new();
         loop {
@@ -552,13 +552,12 @@ fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn GatherHo
             let next = host.find_storage(unit, true);
             set_storage(goal, next, host);
         }
-        let d = *out;
-        Edit::Destination(d).apply_for(host, goal);
+        destination = super::rust_goal::Destination::Gather(goal);
     } else {
         let (x, y) = host.unit_tile(unit);
         *out = [x as f32, y as f32, host.tile_height(unit)];
     }
-    host.tell_group(unit, *out);
+    destination.reserve(host, unit, *out);
 }
 
 /// `FindGatherSpot`: a waiting area by the resource (true when found).
@@ -1170,6 +1169,21 @@ mod tests {
     const R: u64 = 0x300;
     const R2: u64 = 0x400;
     const S2: u64 = 0x500;
+
+    #[test]
+    fn reservation_updates_the_original_gather_goal_even_if_the_unit_has_left_its_group() {
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let gather = Gather { resource: Held::Object(R), ..Gather::empty() };
+        world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
+        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        let point = [5.5, 7.5, 1.0];
+        Destination::Gather(goal).reserve(&mut host, unit, point);
+        assert_eq!(state_for(host.world_owner(), goal), Gather { destination: point, ..gather });
+    }
 
     #[test]
     fn finishing_after_reentry_resets_the_active_path_and_preserves_the_original_order_links() {

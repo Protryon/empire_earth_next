@@ -355,9 +355,10 @@ impl UuWorld for Session<'_> {
         path.first().map(|p| [p.x, p.y])
     }
     fn can_produce(&mut self, player: u64, class: u64) -> bool {
-        let tech = (super::unit_queries::UnitQueries { unit: 0, class })
-            .inspect_target_for(self.0, |t| crate::units::uu_body::ClassSummary::in_world(t.world, class).technology);
-        crate::units::player_kind::can_produce(self.0, player, (tech, 0x20, 1), true, 3, None)
+        super::player::PlayerEdit::run(self.0, player, |edit| {
+            let tech = super::uu_body::ClassSummary::in_world(edit.world, class).technology;
+            super::player_kind::can_produce_in(edit.world, player, (tech, 0x20, 1), true, 3, None)
+        })
     }
     fn make_wall_piece(
         &mut self,
@@ -369,13 +370,5 @@ impl UuWorld for Session<'_> {
         placement: &mut crate::units::uu_world::WallPlacement<'_>,
     ) -> u64 {
         uu_world_ops::make_wall_piece(&mut super::uu_cases::OwnedOps(self.0), class, player, x, y, corner, placement)
-    }
-
-    type DepositTarget = super::uu_cases::Attachment;
-    fn deposit_effect(&mut self, target: Self::DepositTarget) {
-        target.emit(self.0, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
-    }
-    fn credit_deposit(&mut self, container: u64, unit: u64, credit: super::uu_world::DepositCredit) {
-        super::host_fwd::deposit_resource(self.0, container, unit, credit);
     }
 }

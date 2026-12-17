@@ -979,13 +979,17 @@ fn pending_queue_pauses_before_effects_and_resumes_with_units_added_by_the_callb
     lists[PlayerList::Pending].extend([a, b]);
     owner.lists = Some(lists);
     let player = w.register_unplaced_player(owner);
-    let mut pending = PendingPlacements::new(player);
-    assert_eq!(pending.queue_in(&mut w, 0, true), Some(b));
+    let tree = w.tech_mut().new_tree();
+    let bound = crate::tech::nodes::BoundTree::resolve(&w, tree).unwrap();
+    let mut startup = PlayerStartup::new(player, bound, Some((3, 9)));
+    assert_eq!(startup.resume_in(&mut w, 0, true), Some(b));
+    assert_eq!(w.tech().tree_fields(tree).mCurrentEpoch, 3);
+    w.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 4;
     assert_eq!(w.active_lists.placements, [(a, 0)]);
     let (_, c) = w.units_mut().insert(Box::new(Unit::new(false)), false);
     w.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Pending].push(c);
-    super::super::placement::Change::Queue(0).apply_in(&mut w, b);
-    assert_eq!(pending.queue_in(&mut w, 0, true), None);
+    assert_eq!(startup.resume_in(&mut w, 0, true), None);
+    assert_eq!(w.tech().tree_fields(tree).mCurrentEpoch, 4);
     assert_eq!(w.active_lists.placements, [(a, 0), (b, 0), (c, 0)]);
     EditorPending { player, index: 3 }.queue_in(&mut w);
     assert_eq!(w.active_lists.placements.len(), 3);
@@ -1338,4 +1342,61 @@ fn placement_counts_on_screen_once_and_wall_rechecks_the_foundation_after_callba
     assert_eq!(WallUpdate::Placed.timing(&world, handle), Some(false));
     assert_eq!(WallUpdate::Completed.timing(&world, handle), Some(true));
     assert_eq!(WallUpdate::Explicit(false).timing(&world, handle), Some(false));
+}
+
+#[test]
+fn completion_only_requests_camouflage_for_the_first_vital_building() {
+    use crate::units::step::UnitStep;
+    use crate::world::{Unit, UnitClass};
+    use std::ops::ControlFlow::Break;
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let class = crate::ids::ClassId::new(1);
+    let mut definition = UnitClass::new();
+    definition.fields.mUnitType = TYPE_CAPITOL;
+    definition.fields.mCategory = 2;
+    definition.fields.mIsVital = true;
+    world.unit_classes_mut().insert(class, definition);
+    for first in [true, false] {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(class);
+        let (_, handle) = world.units_mut().insert(unit, true);
+        let result = register_completion(&mut UnitStep::for_tick(&mut world, handle), player, None);
+        assert!(matches!(result, Break((TYPE_CAPITOL, camouflage)) if camouflage == first));
+    }
+    assert_eq!(world.player_by_handle(player).unwrap().saved.mNumVitalBuildings, 2);
+}
+
+#[test]
+fn stranded_cleanup_queues_before_release_and_resumes_at_the_previous_live_slot() {
+    use crate::units::player_lists::PlayerList;
+    let mut world = crate::World::new();
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.lists = Some(Box::default());
+    let player = world.register_unplaced_player(pl);
+    let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (_, first) = insert();
+    let (_, last) = insert();
+    let (key, other) = insert();
+    world.units_mut().add_holder(key);
+    let list = &mut world.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Stranded];
+    list.extend([first, 0, last]);
+    let mut cleanup = StrandedCleanup::new(player);
+    assert!(matches!(cleanup.advance(&mut world), Some(StrandedAction::Kill(target)) if target.handle == last));
+    assert!(!world.units().get_by_handle(last).unwrap().rts.mIsQueuedForDelete);
+    let Some(StrandedAction::Release(release)) = cleanup.advance(&mut world) else { panic!("last reference") };
+    assert_eq!(release.unit, last);
+    assert!(world.units().get_by_handle(last).unwrap().rts.mIsQueuedForDelete);
+    let lists = world.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap();
+    assert_eq!(lists[PlayerList::Killed], [last]);
+    // During destruction the first slot changes and an entry is appended.
+    lists[PlayerList::Stranded][0] = other;
+    lists[PlayerList::Stranded].push(first);
+    assert!(matches!(cleanup.advance(&mut world), Some(StrandedAction::Kill(target)) if target.handle == other));
+    assert!(cleanup.advance(&mut world).is_none());
+    assert_eq!(world.units().holders(key), Some(1));
+    let lists = world.player_by_handle(player).unwrap().lists.as_deref().unwrap();
+    assert_eq!(lists[PlayerList::Killed], [last, other]);
+    assert!(lists[PlayerList::Stranded].is_empty());
 }

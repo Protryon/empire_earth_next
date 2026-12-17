@@ -75,40 +75,36 @@ impl Shot<'_> {
         let start = ShotStart { flight: self.state, impact: self.impact, target: self.target };
         execute(self, start);
     }
-    pub(super) fn splash(&mut self, effect: u64, at: [f32; 3]) {
-        self.events.push(Splash(effect, at));
-    }
-    pub(super) fn place_for_death(&mut self, at: [f32; 3], project: bool) {
-        self.events.push(Place(at, project));
-    }
-    pub(super) fn death_effect(&mut self, effect: u64) {
-        assert_eq!(effect, self.impact.death);
-        self.events.push(DeathEffect);
-    }
-    pub(super) fn begin_impact(&mut self) {
+    pub(super) fn begin_impact(&mut self, effect: Option<ImpactEffect>) {
+        match effect {
+            Some(ImpactEffect::Splash { graphic, at }) => self.events.push(Splash(graphic, at)),
+            Some(ImpactEffect::Death { graphic, at, project }) => {
+                assert_eq!(graphic, self.impact.death);
+                self.events.push(Place(at, project));
+                self.events.push(DeathEffect);
+            }
+            None => {}
+        }
         if self.death_sound {
             self.events.push(Sound);
         }
         self.events.push(PhysicsAction(2));
     }
-    pub(super) fn set_animation(&mut self, animation: i32) {
-        self.events.push(Animation(animation));
-    }
-    pub(super) fn drop_path(&mut self) -> Flight {
-        self.events.push(DropPath);
+    pub(super) fn animate(&mut self, animation: ShotAnimation) -> Flight {
+        self.events.push(Animation(animation.index()));
+        match animation {
+            ShotAnimation::Impact => self.events.push(DropPath),
+            ShotAnimation::Rotting => self.events.push(Rot(self.rotting_time)),
+        }
         self.state
-    }
-    pub(super) fn begin_rotting(&mut self) {
-        self.events.push(Rot(self.rotting_time));
     }
     pub(super) fn unload(&mut self, x: i32, y: i32) {
         self.events.push(Unload(x, y));
     }
-    pub(super) fn has_cargo(&self) -> bool {
-        self.cargo != 0
-    }
     pub(super) fn kill_cargo(&mut self) {
-        self.events.push(KillCargo);
+        if self.cargo != 0 {
+            self.events.push(KillCargo);
+        }
     }
     pub(super) fn fire(&mut self) {
         self.events.push(Fire);
@@ -116,36 +112,29 @@ impl Shot<'_> {
             self.state = next;
         }
     }
-    pub(super) fn after_fire(&mut self) -> f32 {
+    pub(super) fn settle_projectile(&mut self) -> i32 {
         if self.state.untints_target() {
             self.events.push(Untint);
         }
-        self.sight
-    }
-    pub(super) fn sight_here(&mut self, on: bool) {
-        self.events.push(Sight(on));
-    }
-    pub(super) fn clear_health(&mut self) {
+        if self.sight > 0. {
+            self.events.push(Sight(false));
+        }
         self.state.health = 0;
         self.events.push(ClearHealth);
-    }
-    pub(super) fn ignition(&mut self) -> (i32, Option<IgnitionRoll>) {
-        (
-            self.state.goal,
-            (self.in_set && self.state.unit_type == TYPE_FLAMING_ARROW).then(|| {
-                self.events.push(Random);
-                if let Some(goal) = self.goal_after_draw {
-                    self.state.goal = goal;
-                }
-                IgnitionRoll::from_draw(self.draw)
-            }),
-        )
-    }
-    pub(super) fn try_fire(&mut self, roll: IgnitionRoll) {
-        self.events.push(Chance);
-        if roll.succeeds(self.chance) {
-            self.events.push(Cast);
+        if self.sight > 0. {
+            self.events.push(Sight(true));
         }
+        if self.in_set && self.state.unit_type == TYPE_FLAMING_ARROW {
+            self.events.push(Random);
+            if let Some(goal) = self.goal_after_draw {
+                self.state.goal = goal;
+            }
+            self.events.push(Chance);
+            if IgnitionRoll::from_draw(self.draw).succeeds(self.chance) {
+                self.events.push(Cast);
+            }
+        }
+        self.state.goal
     }
     pub(super) fn start_action(&mut self, action: i32) {
         self.events.push(Start(action));
@@ -153,11 +142,10 @@ impl Shot<'_> {
     pub(super) fn action_changed(&mut self) {
         self.events.push(ActionChanged);
     }
-    pub(super) fn leaves_remains(&self) -> bool {
-        self.remains
-    }
     pub(super) fn create_remains(&mut self) {
-        self.events.push(Remains);
+        if self.remains {
+            self.events.push(Remains);
+        }
     }
 
     pub(super) fn attack_ground(&mut self, at: [f32; 3], flag: bool) {
@@ -173,12 +161,10 @@ impl Shot<'_> {
         assert_eq!(goal, self.target.goal);
         self.attack_location
     }
-    pub(super) fn release_population(&mut self) {
+    pub(super) fn retire_missile(&mut self) {
         if self.charge > 0 {
             self.events.push(Population(self.charge));
         }
-    }
-    pub(super) fn hide_minimap(&mut self) {
         self.events.push(Hide);
     }
     pub(super) fn step_physics(&mut self) {
@@ -247,6 +233,15 @@ fn a_projectile_hit_on_land() {
             Remains
         ]
     );
+}
+
+#[test]
+fn an_empty_parachute_finishes_unloading_without_kills() {
+    let mut shot = Shot::new(A_HIT_TARGET);
+    shot.state.unit_type = TYPE_PARACHUTE_BOMB;
+    shot.run(projectile_action);
+    assert!(shot.events.contains(&Unload(0, 0)));
+    assert!(!shot.events.contains(&KillCargo));
 }
 
 #[test]

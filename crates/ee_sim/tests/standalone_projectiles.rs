@@ -287,3 +287,236 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
     assert!(!last.outputs.iter().any(|event| matches!(event, Output::Effect { .. })));
     assert_eq!(restored.inspect(|w| w.units().holders(id)), Some(1));
 }
+
+#[test]
+fn startup_replays_completed_swaps_in_launch_order() {
+    use ee_sim::{app::active::flush_world, world::outputs::UnitSwap};
+    for started in [false, true] {
+        let (mut world, [(source, from), (victim, to)]) = fixture(false);
+        if started {
+            world.start_offline_projectiles();
+        }
+        let table = world.shared.graphic_effects.clone();
+        let launch = |index| EffectRequest {
+            graphic_effect: table.get(index) as u64,
+            place: EffectPlace::BetweenUnits { from, to },
+        };
+        world.create_effect(launch(1));
+        world.create_effect(launch(2));
+        let swap = UnitSwap { old: victim, new: source };
+        assert!(world.queue_unit_swap(swap));
+        let store = Arc::new(WorldStore::new(world));
+        flush_world(store.as_ref());
+        // This beam is newer than the swap. It keeps its original target.
+        store.update(|w| w.create_effect(launch(2)));
+        let mut server = Server::default();
+        store.shared().clock.update(|s| s.mTicksToProcess = 2);
+        let first = server.step(&store, None, Turn::default());
+        assert!(first.tick.unwrap().is_some());
+        assert!(first.outputs.windows(2).any(|events| events == [Output::SwapCamera(swap), Output::SwapEffects(swap)]));
+        let holders = || store.inspect(|w| [source, victim].map(|id| w.units().holders(id).unwrap()));
+        // Shot attachment, first beam attachment and target, second beam attachment.
+        assert_eq!(holders(), [5, 2]);
+        let last = server.step(&store, None, Turn::default());
+        assert!(last.tick.unwrap().is_some());
+        let hits: Vec<_> = last
+            .outputs
+            .iter()
+            .filter_map(|event| match event {
+                Output::Effect { request: EffectRequest { place: EffectPlace::Placed { at }, .. }, .. } => Some(at.y),
+                _ => None,
+            })
+            .collect();
+        // Both beams use the current target transform. The shot keeps its path.
+        assert_eq!(hits, [11., 1., 7.25]);
+        assert_eq!(holders(), [1, 1]);
+    }
+}
+
+#[test]
+fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
+    use ee_sim::world::outputs::UnitSwap;
+    for started in [false, true] {
+        let (mut world, [(source, from), (victim, to)]) = fixture(false);
+        if started {
+            world.start_offline_projectiles();
+        }
+        world.create_effect(EffectRequest {
+            graphic_effect: world.shared.graphic_effects.get(2) as u64,
+            place: EffectPlace::BetweenUnits { from, to },
+        });
+        let removed = world.units_mut().remove(victim).unwrap();
+        let (other, handle) = world.units_mut().insert(removed.unit, false);
+        assert_eq!(handle, to);
+        assert_ne!(other, victim);
+        world.units_mut().get_mut(other).unwrap().unit.mComplexUnit = Some(other);
+        assert!(!world.queue_unit_swap(UnitSwap { old: source, new: victim }));
+        world.shared.clock.update(|s| s.mTicksToProcess = 2);
+        let store = Arc::new(WorldStore::new(world));
+        let mut server = Server::default();
+        let draws = RandomStream::default();
+        draws.set_seed(123);
+        for pass in 1..=2 {
+            let step = server.step(&store, None, Turn::default());
+            assert!(step.tick.unwrap().is_some());
+            assert!(!step.outputs.iter().any(|event| matches!(event, Output::Effect { reserved: None, .. })));
+            draws.generate();
+            draws.generate();
+            assert_eq!(store.shared().random.seed(), draws.seed());
+            store.inspect(|w| {
+                assert_eq!(w.units().holders(other), Some(1));
+                assert_eq!(w.units().holders(source), Some(if started && pass == 1 { 2 } else { 1 }));
+            });
+        }
+    }
+}
+
+#[test]
+fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
+    use ee_sim::{
+        ids::PlayerId,
+        units::{
+            player_objects::UnitPtrHandle,
+            tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, UnitArchive},
+        },
+    };
+
+    // Both sessions install equivalent definitions, never the same handles.
+    let player = PlayerId::new(1).unwrap();
+    let content = |recycle, roster: &Roster| {
+        let (mut w, units) = fixture(recycle);
+        w.shared.clock.retire();
+        roster.install(&mut w).unwrap();
+        let class = ClassId::new(1);
+        let row = w.unit_classes_mut().get_mut(class).unwrap();
+        row.fields.mIsComplex = 1;
+        row.fields.mUnitType = 1;
+        let upgrade = w.units().get(units[0].0).unwrap().unit.mStats.unwrap().raw_u64();
+        w.upgrade_mut(upgrade).unwrap().links.mUnitClass = Some(class);
+        w.player_mut(player).unwrap().objects.upgrades = vec![0, upgrade];
+        (w, units)
+    };
+    let roster = Roster { seats: vec![Seat::human(player)], teams: vec![vec![player]] };
+    let (mut world, [(a, from), (b, to)]) = content(false, &roster);
+    let ids = [1, 2].map(|i| SavedUnitId::from_parts(player, i));
+    for ((key, handle), id) in [(a, from), (b, to)].into_iter().zip(ids) {
+        let u = world.units_mut().get_mut(key).unwrap();
+        u.rts.mUnitID = id.raw();
+        u.rts.mPlayer = Some(player);
+        world.units_mut().register_saved_id(id, key);
+        let bucket = &mut world.player_mut(player).unwrap().buckets[id.sequence() as usize];
+        bucket.first = handle as usize;
+        bucket.count = 1;
+    }
+    world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
+    world.units_mut().get_mut(b).unwrap().rts.mPrevious = Some(a);
+    let seat = world.player_mut(player).unwrap();
+    seat.rts.mUnitCount = 2;
+    seat.objects.mFirstUnit = UnitPtrHandle::from_raw(from as usize);
+    seat.objects.mLastUnit = UnitPtrHandle::from_raw(to as usize);
+
+    world.start_offline_projectiles();
+    for index in [1, 2] {
+        world.create_effect(EffectRequest {
+            graphic_effect: world.shared.graphic_effects.get(index) as u64,
+            place: EffectPlace::BetweenUnits { from, to },
+        });
+    }
+    world.shared.clock.update(|s| s.mTicksToProcess = 2);
+    let live = Arc::new(WorldStore::new(world));
+    let mut server = Server::default();
+    assert!(server.step(&live, None, Turn::default()).tick.unwrap().is_some());
+    live.update(|w| {
+        // The beam follows the target. The shot continues along its initial line.
+        w.units_mut().get_mut(b).unwrap().physical_model.location.m[1][3] = 23.;
+        assert!(UnitArchive::capture(w).is_err());
+        w.units_mut().add_holder(b).unwrap();
+    });
+    let save = |store: &WorldStore, server: &Server, units| {
+        MatchArchive::save(store, server, MatchSections { units, ai: false, terrain: false, round: None })
+    };
+    // A real projectile must not mask any unrelated extra reference.
+    assert!(save(&live, &server, MatchUnits::All).is_err());
+    live.update(|w| assert_eq!(w.units_mut().release_holder(b), Some(3)));
+    let bytes = save(&live, &server, MatchUnits::Roster).unwrap();
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    let (mut world, stale) = content(true, &archive.roster);
+    for (key, _) in stale {
+        world.units_mut().remove(key).unwrap();
+    }
+    archive.units.as_ref().unwrap().install(&mut world).unwrap();
+    let keys = ids.map(|id| world.units().id_by_saved(id).unwrap());
+    assert_ne!(keys, [a, b]);
+    let holds = |w: &World| keys.map(|key| w.units().holders(key).unwrap());
+    assert_eq!(holds(&world), [1, 1]);
+    let resumed = Arc::new(WorldStore::new(world));
+    let mut restored = archive.restore_turn(&resumed, None).unwrap();
+    assert_eq!(resumed.inspect(holds), [2, 3]);
+    assert_eq!(save(&resumed, &restored, MatchUnits::Roster).unwrap(), bytes);
+
+    let finish = |store: &Arc<WorldStore>, server: &mut Server| {
+        let step = server.step(store, None, Turn::default());
+        assert!(step.tick.unwrap().is_some());
+        let impacts: Vec<_> = step
+            .outputs
+            .into_iter()
+            .filter_map(|event| match event {
+                Output::Effect { request: EffectRequest { place: EffectPlace::Placed { at }, .. }, .. } => Some(at),
+                _ => None,
+            })
+            .collect();
+        let roll = store.inspect(|w| w.units().get_by_saved(ids[1]).unwrap().complex.mRoll);
+        (impacts, roll.to_bits(), store.shared().random.seed())
+    };
+    let expected = finish(&live, &mut server);
+    assert_eq!(expected.0, [Ge3DPoint::new(1., 23., 2.), Ge3DPoint::new(1., 7.25, 2.)]);
+    assert_ne!(expected.1, 0);
+    assert_eq!(finish(&resumed, &mut restored), expected);
+    assert_eq!(resumed.inspect(holds), [1, 1]);
+
+    // Recoil is simulation state. The next checkpoint must retain it
+    // after both projectiles and all their endpoint holds have retired.
+    let after = save(&live, &server, MatchUnits::All).unwrap();
+    assert_eq!(save(&resumed, &restored, MatchUnits::All).unwrap(), after);
+    let second = MatchArchive::decode(&after).unwrap();
+    let (mut rebuilt, stale) = content(false, &second.roster);
+    for (key, _) in stale {
+        rebuilt.units_mut().remove(key).unwrap();
+    }
+    second.units.unwrap().install(&mut rebuilt).unwrap();
+    assert_eq!(rebuilt.units().get_by_saved(ids[1]).unwrap().complex.mRoll.to_bits(), expected.1);
+    let mut damaged = UnitArchive::capture(&rebuilt).unwrap().encode().unwrap();
+    let tail = damaged.last_chunk_mut::<4>().unwrap();
+    assert_eq!(*tail, expected.1.to_le_bytes());
+    *tail = f32::INFINITY.to_le_bytes();
+    assert!(UnitArchive::decode(&damaged).is_err());
+    let rebuilt_key = rebuilt.units().id_by_saved(ids[1]).unwrap();
+    rebuilt.units_mut().get_mut(rebuilt_key).unwrap().complex.mRoll = f32::NAN;
+    assert!(UnitArchive::capture(&rebuilt).is_err());
+}
+
+#[test]
+fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
+    let (world, [(id, source), _]) = fixture(true);
+    let store = Arc::new(WorldStore::new(world));
+    let mut server = Server::default();
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_none());
+    store.update(|world| {
+        let request = EffectRequest {
+            graphic_effect: world.shared.graphic_effects.get(2) as u64,
+            place: EffectPlace::BetweenUnits { from: source, to: source },
+        };
+        for _ in 0..3 {
+            let handle = world.create_effect(request).handle;
+            assert!(!handle.is_none());
+            world.destroy_effect(handle);
+        }
+        assert_eq!(world.units().holders(id), Some(7));
+    });
+    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    store.inspect(|world| {
+        assert_eq!(world.units().holders(id), Some(1));
+        assert_eq!(world.units().get(id).unwrap().complex.mRoll, 0.);
+    });
+}

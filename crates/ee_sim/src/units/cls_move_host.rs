@@ -18,6 +18,56 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x: p[0], y: p[1], z: p[2] }
 }
 
+/// A deck correction and its new route belong to the same aircraft generation.
+pub(super) enum RoutePlan {
+    Edit(mv::RouteEdit),
+    Dock(u64),
+    ReturnToAirport(u64),
+    Land(super::cls_carrier::Landing),
+    OrientAndDock(ee_base::math::types::GeOrientation),
+}
+
+impl RoutePlan {
+    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        enum FollowUp {
+            Dock(super::ucbd_note::Note),
+            NewGoal(Ge3DPoint),
+            Fly(u64, Ge3DPoint),
+        }
+        let follow_up = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+            let class = match self {
+                Self::Edit(route) => {
+                    route.install(&mut step);
+                    return None;
+                }
+                Self::Land(landing) => {
+                    return landing.install(step).map(FollowUp::NewGoal);
+                }
+                Self::ReturnToAirport(class) => {
+                    return step.return_to_airport(class).map(|point| FollowUp::Fly(class, point));
+                }
+                Self::Dock(class) => class,
+                Self::OrientAndDock(orientation) => step.orient_on_deck(orientation),
+            };
+            let mut note = super::ucn_noted::dock_inputs(step.world, class, unit);
+            let to = super::cls_carrier_host::dock_target(&mut step);
+            mv::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
+            if note.is_on() {
+                note.s(step.world, unit);
+            }
+            Some(FollowUp::Dock(note))
+        });
+        match follow_up {
+            Some(FollowUp::Dock(note)) => note.commit(),
+            Some(FollowUp::NewGoal(deck)) => super::cls_host::set_flight_goal(owner, unit, deck, false),
+            Some(FollowUp::Fly(class, point)) => {
+                super::cls_carrier::CarrierHost::fly_to_goal(&mut ClsGame::new(owner), class, point, unit);
+            }
+            None => {}
+        }
+    }
+}
+
 impl MoveHost for ClsGame<'_> {
     fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
         use super::uu::PlacementReader;
@@ -138,8 +188,13 @@ impl MoveHost for ClsGame<'_> {
     fn goal(&mut self, unit: u64) -> u64 {
         crate::units::cls_host::current_goal(self.owner, unit)
     }
-    fn blocking_unit(&mut self, unit: u64) -> (Option<mv::Obstacle>, crate::units::uu_line::CombatCapture) {
+    fn detour(
+        &mut self,
+        (class, unit): (u64, u64),
+        count: i32,
+    ) -> (i32, Option<mv::Obstacle>, crate::units::uu_line::CombatCapture) {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| {
+            let index = mv::Route::read(world, class, u).bounded_index(count);
             let blocker = u.and_then(|u| world.units().get(u.complex.mBlockingUnit?));
             let obstacle = blocker.map(|b| {
                 let radius =
@@ -150,7 +205,7 @@ impl MoveHost for ClsGame<'_> {
                     mv::Obstacle::One([b.rts.mTileX, b.rts.mTileY])
                 }
             });
-            (obstacle, crate::units::uu_line::CombatCapture::new(&world.shared.recording))
+            (index, obstacle, crate::units::uu_line::CombatCapture::new(&world.shared.recording))
         })
     }
     fn last_attacker(&mut self, unit: u64) -> u64 {
@@ -260,15 +315,7 @@ impl MoveHost for ClsGame<'_> {
         waypoints::drop_path(self.owner, unit);
     }
     fn install_route(&mut self, unit: u64, route: mv::RouteEdit) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| route.install(step));
-    }
-    fn clear_bounded_tiles(&mut self, unit: u64) {
-        self.edit_cx(unit, |cx| cx.mBoundedPathTiles.clear());
-    }
-    fn push_bounded_tile(&mut self, unit: u64, tile: Tile) {
-        self.edit_cx(unit, |cx| {
-            cx.mBoundedPathTiles.push(crate::world::unit_fields::EeUnitsTilePoint { mX: tile[0], mY: tile[1] })
-        });
+        RoutePlan::Edit(route).apply(self.owner, unit);
     }
     fn find_bounded_path(&mut self, unit: u64, to: Tile) -> Vec<Ge3DPoint> {
         let (map, kind, from) =
@@ -304,27 +351,18 @@ impl MoveHost for ClsGame<'_> {
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
         use crate::astar::modifier_obj::GraphPlanner;
         use crate::units::step::UnitStep;
-        let owner = self.owner;
-        let (origin, mv::PathOptions { revs, graph, arg8 }) =
-            UnitStep::for_owner(owner, unit, |step| step.begin_path_request(goal, location));
-        let (from, modifier) = match origin {
-            mv::PathOrigin::Ready(tile) => (tile, None),
-            mv::PathOrigin::CheckAvoidance(player) => {
-                let avoid = crate::cp::player_game::avoids_enemies_in(owner, player, unit);
-                UnitStep::for_owner(owner, unit, |step| {
-                    let modifier = avoid.then(|| {
-                        let id = rec::unit_in(step.world, unit)
-                            .and_then(|u| u.rts.mPlayer)
-                            .and_then(|id| step.world.player(id))
-                            .map_or(0, |p| p.raw_id());
-                        GraphPlanner::enemy_avoidance(id)
-                    });
+        crate::astar::pm::issue_order(self.owner, |world| {
+            let mut step = UnitStep::for_tick(world, unit);
+            let (origin, mv::PathOptions { revs, graph, arg8 }) = step.begin_path_request(goal, location);
+            let (from, modifier) = match origin {
+                mv::PathOrigin::Ready(tile) => (tile, None),
+                mv::PathOrigin::CheckAvoidance(player) => {
+                    let player = step.world.player_by_handle(player).expect("live computer player");
+                    let modifier = crate::cp::player_game::avoids_enemies_in(step.world, player, unit)
+                        .then(|| GraphPlanner::enemy_avoidance(player.raw_id()));
                     (step.finish_path_request(goal), modifier)
-                })
-            }
-        };
-        crate::astar::pm::call(
-            self.owner,
+                }
+            };
             crate::astar::pm::PathCall::RequestUnitPath {
                 unit,
                 from,
@@ -334,8 +372,8 @@ impl MoveHost for ClsGame<'_> {
                 graph,
                 modifier,
                 arg8,
-            },
-        );
+            }
+        });
     }
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64) {
         use goal_obj::GoalMutation;

@@ -64,32 +64,23 @@ fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), *point, radius)
 }
 
-/// `(uint32_t)(unsigned long)gPhysics->mGameTime` from its `(int64_t)` widening.
-fn game_time_bits(game_time: i64) -> u32 {
-    game_time as i32 as u32 as u32
+// Render queries and effect creation also run outside an admitted physics tick.
+fn tick() -> EeGfxEffectTick {
+    with_display(super::records::g_physics_saved().into())
 }
 
-pub(crate) fn tick() -> EeGfxEffectTick {
-    let clock = super::records::g_physics_saved();
-    let game_time = i64::from(clock.mGameTime);
+pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {
     let (w, viewer) = {
         let fields = crate::gamecpp::records::g_fields();
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
-        projectile: None,
-        linked_impact: None,
-        tick_seconds: clock.mTickSeconds,
-        tick_time: clock.mTickTime,
-        game_time_bits: game_time_bits(game_time),
         viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: super::records::g_rts().mGameSpeed,
-        game_time,
-        game_clock: clock.mGameClock,
-        game_over: clock.mGameOver,
         wind,
+        ..timing
     }
 }
 fn screen(preferences: bool) -> u32 {
@@ -383,7 +374,7 @@ pub fn ee_gamecpp_fw_save(m: Option<&EeGfxEffectManager>, file_: FileHandle, maj
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
 
 /// An entry's arguments: the graphic effect, everything else zero (the C++'s `= {}`).
-fn args(entry: EffectEntry, graphic: usize) -> EeGfxEffectArgs {
+fn args<'a>(entry: EffectEntry, graphic: usize) -> EeGfxEffectArgs<'a> {
     EeGfxEffectArgs {
         entry,
         graphic_effect: graphic as u64,
@@ -463,10 +454,9 @@ pub(super) fn create_storm(
     manager.visual(made?)
 }
 
-fn weather_args(tiles: &[[i32; 2]], graphic: usize) -> EeGfxEffectArgs {
+fn weather_args(tiles: &[[i32; 2]], graphic: usize) -> EeGfxEffectArgs<'_> {
     EeGfxEffectArgs {
-        tiles: if tiles.is_empty() { std::ptr::null() } else { tiles.as_flattened().as_ptr() },
-        tile_count: tiles.len() as u32,
+        tiles,
         entry: EffectEntry::Weather,
         graphic_effect: graphic as u64,
         transformation: GeTransformation { m: [[0.0; 4]; 4] },
@@ -486,19 +476,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_game_time_bits_are_its_low_word() {
-        assert_eq!(game_time_bits(5), 5);
-        assert_eq!(game_time_bits(-1), u32::MAX);
-        assert_eq!(game_time_bits(0x1_0000_0002), 2);
-    }
-
-    #[test]
     fn the_tiles_are_pairs_of_32_bits_and_the_arguments_start_at_zero() {
         let tiles = [[1, 2], [-3, 4]];
         let a = weather_args(&tiles, 0x10);
-        assert_eq!(a.tile_count, 2);
-        assert_eq!(a.tiles, tiles.as_flattened().as_ptr());
-        assert!(weather_args(&[], 0).tiles.is_null());
+        assert_eq!(a.tiles, tiles);
+        assert!(weather_args(&[], 0).tiles.is_empty());
         assert_eq!(a.graphic_effect, 0x10);
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.unit == 0 && !a.keeps_unit);

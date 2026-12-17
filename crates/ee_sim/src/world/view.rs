@@ -132,6 +132,7 @@ impl<'w> RecordRead<'w> {
     }
 
     /// Live unit and group links always resolve against this session.
+    #[cfg(test)]
     #[track_caller]
     pub(crate) fn scope_for<R>(owner: &'w dyn GameWorld, read: impl FnOnce(&Self) -> R) -> R {
         read(&Self::new(ReadSession::bind(owner)))

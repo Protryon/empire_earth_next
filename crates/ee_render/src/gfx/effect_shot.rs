@@ -74,16 +74,17 @@ pub(crate) fn shot<H: Effect3DHost>(
     let ball = kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
     match op {
         EeGfxEffect3DOp::Create => {
-            // the C++ put the weapon point in the path's start and the end in the location (and a tracer's colour)
-            let (start, end) = (r.shot.path.start, r.shot.location);
-            let mut direction = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
-            {
-                let s = &mut r.shot;
-                s.location = Ge3DPoint::default();
-                s.position = 0.0;
-                s.draw_position = 0.0;
-                s.path.direction = direction;
+            // A shot's native save must use the simulation's exact line
+            // and flight speed. Only the visual pulse ball uses two points.
+            let start = r.shot.path.start;
+            if ball {
+                let end = r.shot.location;
+                r.shot.path.direction = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
             }
+            r.shot.location = Ge3DPoint::default();
+            r.shot.position = 0.0;
+            r.shot.draw_position = 0.0;
+            let mut direction = r.shot.path.direction;
             direction.normalize();
             let yaw = um_arctan2(-direction.x, direction.y);
             let mut pitch = um_arccos(-direction.z);
@@ -98,8 +99,8 @@ pub(crate) fn shot<H: Effect3DHost>(
             {
                 r.bounding_radius = g.size;
                 let s = &mut r.shot;
-                s.speed = ShotFlight::launch(&s.path, g.duration).speed;
                 if ball {
+                    s.speed = ShotFlight::launch(&s.path, g.duration).speed;
                     s.glow_scale = 0.1;
                     s.scale = 1.0;
                 }

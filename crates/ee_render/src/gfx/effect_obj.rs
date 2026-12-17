@@ -178,6 +178,8 @@ pub struct EeGfxEffectAsk {
     pub op: EeGfxEffect3DOp,
     pub arg: EffectArg,
     pub(crate) tick: Option<EeGfxEffectTick>,
+    /// Sampled during aim, placed only after the parent releases its arena borrow.
+    pub(crate) impact_at: std::cell::Cell<Option<Ge3DPoint>>,
     pub(crate) pending_queues: RefCell<Vec<(u32, u64)>>,
     pub(crate) head: RefCell<EeGfxEffectHead>,
     pub(crate) parts: RefCell<Vec<Part>>,
@@ -1748,10 +1750,10 @@ fn attached_unit<'a>(token: EffectScope<'a>, h: &EeGfxEffectHead) -> EffectUnit<
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the answers that need it).
 pub fn call_op(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: EffectArg) -> i32 {
-    call_at(token, e, op, arg, (world().tick)())
+    call_at(token, e, op, arg, (world().tick)()).0
 }
 
-pub(super) fn step_at(token: EffectScope<'_>, e: EffectId, tick: EeGfxEffectTick) -> i32 {
+pub(super) fn step_at(token: EffectScope<'_>, e: EffectId, tick: EeGfxEffectTick) -> (i32, Option<Ge3DPoint>) {
     call_at(token, e, EeGfxEffect3DOp::Step, EffectArg::None, tick)
 }
 
@@ -1769,6 +1771,7 @@ fn lend(
         op,
         arg,
         tick,
+        impact_at: std::cell::Cell::new(tick.and_then(|t| t.linked_impact?.fixed_position())),
         pending_queues: RefCell::new(Vec::new()),
         head: RefCell::new(std::mem::take(&mut fx.head)),
         parts: RefCell::new(std::mem::take(&mut fx.parts)),
@@ -1799,11 +1802,17 @@ pub(crate) fn with_ask<R>(
     })
 }
 
-fn call_at(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: EffectArg, tick: EeGfxEffectTick) -> i32 {
+fn call_at(
+    token: EffectScope<'_>,
+    e: EffectId,
+    op: EeGfxEffect3DOp,
+    arg: EffectArg,
+    tick: EeGfxEffectTick,
+) -> (i32, Option<Ge3DPoint>) {
     let w = world();
     let result = arena::try_with(e, |fx| {
         if op == EeGfxEffect3DOp::Queue && fx.head.references == 0 {
-            return REMOVE;
+            return (REMOVE, None);
         }
         let ask = lend(e, fx, op, arg, Some(tick));
         let (unit, graphic_effect, is_2d) = {
@@ -1819,17 +1828,18 @@ fn call_at(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: Effect
             let h = host3d(&ask, unit);
             w.raster.drawn(op.draws(), |l| effect_rising::effect3d(op, &mut fx.record, &g, &mut &h, l))
         };
+        let impact_at = ask.impact_at.get();
         let pending = restore(fx, ask);
         if !pending.is_empty() {
             debug_assert_eq!(op, EeGfxEffect3DOp::Queue, "only the queue operation queues its effect");
             queue_snapshot(e, fx, g, pending);
         }
-        res
+        (res, impact_at)
     });
     // Queue traversal works on a copy of each region. A concurrent manager
     // update may already have retired an entry from that copy.
     if op == EeGfxEffect3DOp::Queue {
-        result.unwrap_or(REMOVE)
+        result.unwrap_or((REMOVE, None))
     } else {
         result.expect("a live effect")
     }
@@ -2235,13 +2245,13 @@ pub fn queues_draw(pass: u32) {
     let raster = world().raster;
     for (texture, effects) in entries {
         if pass != 3 {
-            crate::gfx::ffi::ee_gfx_effect_batches_begin(resolve_texture(AnimatedTextureId::from_raw(texture)));
+            crate::gfx::effect_batch::begin(resolve_texture(AnimatedTextureId::from_raw(texture)));
         }
         for queued in &effects {
             draw_queued_effect(queued, op, raster);
         }
         if pass != 3 {
-            crate::gfx::ffi::ee_gfx_effect_batches_flush(raster);
+            crate::gfx::effect_batch::BatchRecorder::new(raster).flush_all();
         }
     }
 }

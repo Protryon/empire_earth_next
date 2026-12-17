@@ -24,6 +24,7 @@ fn fixture() -> (World, UnitId, u64) {
 
 fn generated_effect(world: &mut World, key: UnitId, kind: i32) -> AreaEffectHandle {
     let handle = world.shared.areas.effects.insert(AreaEffectHead {
+        template: None,
         count: ae::EeAreaEffectCount { mReferenceCount: 1 },
         fields: ae::EeAreaEffectFields { mKind: kind, ..Default::default() },
     });
@@ -64,9 +65,9 @@ fn repeated_restore_preserves_reference_order_and_counts_each_occurrence() {
         let f = shared.areas.fields(healing.raw());
         assert_eq!((f.mLocation.x, f.mDirty, f.mCount), (3., false, 0));
         store.inspect(|world| {
-            assert_eq!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.items, [healing, morale, healing])
+            assert_eq!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.items, [healing, morale, healing]);
+            assert_eq!(world.active_area_effects.items, [morale, morale, healing]);
         });
-        assert_eq!(shared.areas.manager.lock().unwrap().mEffects.items, [morale, morale, healing]);
         for effect in [morale, healing] {
             assert_eq!(shared.areas.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
         }
@@ -92,7 +93,7 @@ fn mismatch_skips_locations_but_resolves_valid_references() {
     assert_eq!(restore.lost, 5);
     assert_eq!(world.shared.areas.fields(effect.raw()).mLocation.x, 0.);
     assert_eq!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.items, [effect]);
-    assert_eq!(world.shared.areas.manager.lock().unwrap().mEffects.items, [effect]);
+    assert_eq!(world.active_area_effects.items, [effect]);
 }
 
 #[test]
@@ -100,18 +101,41 @@ fn last_active_release_reenters_the_same_world_to_drop_its_owner() {
     let (world, key, handle) = fixture();
     let store = WorldStore::new(world);
     let shared = store.shared();
-    shared.areas.append_template(
-        &ae::EeAreaEffectData { mID: 1, mKind: ae::EE_AREA_EFFECT_HEALING, ..Default::default() },
-        None,
-    );
-    let effect = shared.areas.install_generated(&store, 0, handle, AreaVariant::default()).unwrap();
+    let template = shared
+        .areas
+        .make_template(&ae::EeAreaEffectData { mID: 1, mKind: ae::EE_AREA_EFFECT_HEALING, ..Default::default() }, None);
+    let variant = store.update(|world| {
+        world.area_templates.push(template);
+        AreaVariant::capture(world, 0)
+    });
+    let effect = shared.areas.install_generated(&store, handle, variant).unwrap();
     store.update(|world| {
         assert_eq!(world.units().holders(key), Some(2));
         assert_eq!(world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.pop(), Some(effect));
+        world.active_area_effects.items.push(effect);
     });
-    shared.areas.manager.lock().unwrap().mEffects.items.push(effect);
     shared.fixups.restore_areas(Default::default());
     assert!(shared.fixups.records_for(&store).next().is_none());
-    assert!(shared.areas.manager.lock().unwrap().mEffects.is_empty());
+    assert!(store.inspect(|w| w.active_area_effects.is_empty()));
     assert_eq!(store.inspect(|world| world.units().holders(key)), Some(1));
+}
+
+#[test]
+fn active_release_stops_at_first_destructor_and_keeps_old_order_visible() {
+    let (mut world, key, _) = fixture();
+    let first = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
+    let last = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
+    let records = world.shared.areas.clone();
+    // Move the second generated reference into the active list. Its last
+    // release must happen before consuming the trailing duplicate of first.
+    assert_eq!(world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.pop(), Some(last));
+    for _ in 0..2 {
+        records.effects.retain(first.raw());
+    }
+    world.active_area_effects.items.extend([first, last, first]);
+    let pending = AreaLinks::release_active(&mut world).unwrap();
+    assert_eq!(pending.items, [last, first]);
+    assert_eq!(world.active_area_effects.items, [first, last, first]);
+    assert_eq!(records.effects.read(first.raw(), |r| r.count.mReferenceCount), 2);
+    assert_eq!(records.effects.read(last.raw(), |r| r.count.mReferenceCount), 1);
 }
