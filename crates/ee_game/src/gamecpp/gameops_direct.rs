@@ -129,10 +129,6 @@ mod stubs {
         unreachable!("CxSetOrientation: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_sight(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetSight: no C++ in the tests")
-    }
-
     pub(crate) fn cx_is_protected(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxIsProtected: no C++ in the tests")
     }
@@ -718,19 +714,6 @@ mod imp {
         {
             {
                 cx().mOrientation = GeOrientation { yaw: f[0], pitch: f[1], roll: f[2] };
-                0
-            }
-        }
-    }
-
-    /// `CxSetSight`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_sight(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mSight = f[0];
                 0
             }
         }

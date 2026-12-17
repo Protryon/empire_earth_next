@@ -192,12 +192,6 @@ pub enum EeCalamityOp {
     SetHeight = 72,
     /// The target unit killed, deselected and cleared.
     KillTarget = 73,
-    /// The caster's `SightOffHere`.
-    CasterSightOff = 74,
-    /// The caster's sight: x.
-    CasterSight = 75,
-    /// The caster's sight set to x, then `SightOnHere`.
-    CasterSightOn = 76,
     /// The target unit is protected (`IsProtected`): ok.
     TargetProtected = 77,
     /// The terrain type of the tile (index, index2): ok when the tile exists, value the type.
@@ -588,8 +582,7 @@ pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamit
                 7
             }
         }
-        kind::LINE_OF_SIGHT => time_alive(h, s, p, elapsed, -1),
-        // no other class has an update (the manager creates none)
+        // Other classes have no host-driven update.
         _ => 0,
     }
 }
