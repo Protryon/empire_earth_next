@@ -41,6 +41,8 @@ pub struct World {
     /// Whether the current selection message may update the local UI and play sounds.
     pub executing_local_selection: bool,
     pub(super) outputs: Vec<super::outputs::Output>,
+    #[cfg(not(test))]
+    pub(super) offline_projectiles: Option<Box<super::effect_store::offline::Projectiles>>,
     /// A player may be constructed before receiving a slot. Keep identities
     /// unique across game resets for the lifetime of this session.
     pub(super) last_alert_channel: u64,
@@ -235,6 +237,8 @@ impl World {
             upgrade_locks: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
+            #[cfg(not(test))]
+            offline_projectiles: None,
             last_alert_channel: 0,
             voices: Default::default(),
             sound_turns: Default::default(),
@@ -347,6 +351,10 @@ impl World {
         self.pending_towns = None;
         self.contagions = Default::default();
         self.shared.environment.calamities.discard_orders();
+        #[cfg(not(test))]
+        {
+            self.offline_projectiles = None;
+        }
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
@@ -790,6 +798,13 @@ impl World {
     ) -> R {
         let roster = crate::app::active::Roster { units: &mut self.units, classes: &self.unit_classes };
         f(&mut self.active_lists, &mut self.update_order, Some(roster))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn swap_projectiles(&mut self, pair: super::outputs::UnitSwap) {
+        if let Some(session) = self.offline_projectiles.as_mut() {
+            session.swap(&mut self.units, pair);
+        }
     }
 
     pub(super) fn swap_contagions(&mut self, pair: super::outputs::UnitSwap) {

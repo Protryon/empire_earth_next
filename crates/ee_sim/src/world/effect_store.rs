@@ -7,6 +7,8 @@ pub mod damage;
 pub mod emitter;
 pub mod launch;
 pub mod lifetime;
+#[cfg(not(test))]
+pub(crate) mod offline;
 pub mod particle;
 pub mod plume;
 pub mod projectile;

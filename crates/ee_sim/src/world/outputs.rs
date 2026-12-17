@@ -157,6 +157,10 @@ impl MediaRequest {
     }
 
     pub(crate) fn queue(self, world: &mut crate::World) {
+        #[cfg(not(test))]
+        if let Output::Effect { request, reserved } = self.0 {
+            world.launch_offline(request, reserved);
+        }
         world.outputs.push(self.0);
     }
 }
@@ -284,6 +288,8 @@ impl crate::World {
             let new = self.units().get(pair.new).expect("held replacement unit").rts.mUnitID;
             self.scenario_mut().replace_unit(manager, old, new);
         }
+        #[cfg(not(test))]
+        self.swap_projectiles(pair);
         self.outputs.push(Output::SwapEffects(pair));
     }
 

@@ -320,6 +320,11 @@ pub struct Projectile {
 }
 
 impl Projectile {
+    #[cfg(not(test))]
+    pub(super) fn is_beam(&self) -> bool {
+        matches!(self.clock, ProjectileClock::Beam(_))
+    }
+
     /// Seed from the loaded transform as well as the path. A shot can
     /// cross its endpoint on its first tick after load.
     pub fn with_impact(mut self, graphic: u64, path: Ge3DLine, position: Ge3DPoint, target: Ge3DPoint) -> Self {
