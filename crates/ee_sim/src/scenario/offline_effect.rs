@@ -4,7 +4,7 @@ use super::{daylight_hour, requested_attribute, trigger_changes};
 use crate::ids::{PlayerId, ScenarioElementId};
 use crate::scenario::condition::PlayerChoice;
 use crate::scenario::fields::EeScenarioEffectFields;
-use crate::scenario::lists::ScenarioElementKind::{Effects, Triggers};
+use crate::scenario::lists::ScenarioElementKind::Effects;
 use crate::scenario::player::{Plan, SetAttribute};
 use crate::scenario::player_effects::change_trigger_in;
 use crate::scenario::{round::PopulationRules, trigger_members::OfflineTrigger, world_views::ScenarioEdit};
@@ -817,14 +817,8 @@ impl TimedEffect {
                 }
             }
             3 if !trigger_changes(e.mTriggerState).is_empty() => {
-                lists
-                    .list(Triggers)
-                    .get(e.mTrigger as usize)
-                    .and_then(|id| store.element(*id))
-                    .and_then(|e| e.as_trigger())
-                    .ok_or(EffectError::MissingTrigger(e.mTrigger))?;
-                for &change in trigger_changes(e.mTriggerState) {
-                    change_trigger_in(world.scenario_mut(), manager, e.mTrigger, change);
+                if !change_trigger_in(world.scenario_mut(), manager, e.mTrigger, trigger_changes(e.mTriggerState)) {
+                    return Err(EffectError::MissingTrigger(e.mTrigger));
                 }
             }
             5 if e.mGameAction == 0 => *time_of_day = daylight_hour(&e),
