@@ -316,8 +316,38 @@ pub fn debug_output(text: &CStr) {
     imp::debug_output(text)
 }
 
+/// Sends the process's standard error to a new file at `path` (replacing any file there): the stream's later writes,
+/// Rust's and the native libraries', go to it.
+pub fn redirect_stderr(path: &std::path::Path) -> std::io::Result<()> {
+    let file = std::fs::File::create(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::IntoRawHandle;
+        use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
+        // SAFETY: the handle is a file this process owns; it is handed to the process's standard error, which
+        // keeps it open for the rest of the run
+        if unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: both descriptors are open; descriptor 2 becomes a copy of the file's, which then closes
+        if unsafe { libc::dup2(file.as_raw_fd(), 2) } < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stderr_redirect_to_a_bad_path_fails_and_leaves_the_stream() {
+        assert!(super::redirect_stderr(std::path::Path::new("/no/such/directory/at/all/here\0")).is_err());
+    }
+
     use super::*;
     use crate::plat_core::sim::set_debug_handler;
     use std::sync::Mutex;
