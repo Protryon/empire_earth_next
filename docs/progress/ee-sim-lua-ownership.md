@@ -58,8 +58,28 @@ Three group draw sites in `units/host.rs` and `units/ag_host.rs` borrow
 the session stream through `gameplay_random`. For example,
 `ai.attack_ground` picks an attacker after filtering the group and
 `ai.heal` draws an acknowledgement after issuing the order. Both
-release the arena before drawing. Commands through the weak VM outside
-this program and test fixtures still have the local fallback.
+release the arena before drawing.
+
+### Direct bindings
+
+`ai/units_bind.rs::CommandState` also scopes work that bypasses the order
+program. Taking and releasing units, holding a new building or carrier,
+granting a garrison, tribute and stance changes use the resolved owner.
+The diplomacy guard spans the stance edit and sight and team updates.
+Unit reports use it for goal calls. A placement search receives a borrowed
+stream from the command store, while live placement keeps the computer
+player's session stream.
+
+Wall paths finish before charging for the path length. Wall route
+admission can clear the previous request before Lua reads the endpoint
+coordinates. Release that guard before the coordinate reads, then use
+a second scope for submitting the new request. Consuming a completed
+route follows the Lua result table allocation.
+
+The weak owner still supports script scratch, budgets, event queues,
+diagnostics, query preparation and message inputs. Binding code cannot
+keep a guard across those operations when they can raise a Lua error.
+The weak owner does not enforce read-only access at the type level.
 
 The command scope must end before pushing results or otherwise calling
 Lua. Do not move it into `with_bindings`, where a Lua error can bypass
@@ -88,3 +108,7 @@ new physics permission and removes no World acquisitions.
 - `lua_group_orders_borrow_the_stream_only_after_admission` checks
   rejection and success for both group operations. Its draw observer
   reenters the store and checks that the stream has no extra owner.
+- `placement_budget_failure_releases_the_command_and_keeps_prior_unit_edits`
+  exhausts the script budget during repeated site searches after taking
+  a worker and filling a garrison. It checks the committed edits, unchanged
+  gameplay seed and release of the store.

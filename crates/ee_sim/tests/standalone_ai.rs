@@ -2160,6 +2160,37 @@ fn installed_unload_sets_a_destination_without_releasing_cargo_early() {
 }
 
 #[test]
+fn placement_budget_failure_releases_the_command_and_keeps_prior_unit_edits() {
+    let script = r#"
+        local ids = {0x01000001}
+        ai.take(ids)
+        ai.garrison_fill(0x01000002, 2)
+        for i = 1, 32 do
+            ai.place(33, "ring", {x=6, y=6, last=30})
+        end
+        ai.release(ids)
+    "#;
+    let (store, player, worker, carrier) = boarding_fixture(script, true);
+    let weak = Arc::downgrade(&store);
+    let (end, ai) = turn(&store, 500);
+    let catalog =
+        [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), fills_garrison: true, ..Default::default() }];
+    let seed = store.shared().random.seed();
+    ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+    end.finish(501);
+    // Every attempted site search costs over 22,000 of the 300,000
+    // instructions. The worker stays detached when the final charge fails.
+    store.inspect(|world| {
+        assert!(world.units().get_by_handle(worker).unwrap().complex.mIsDetachedFromAI);
+        assert_eq!(world.units().get_by_handle(carrier).unwrap().complex.mGarrisonCount, 2);
+        assert_eq!(world.shared.random.seed(), seed);
+    });
+    retire(&store, player);
+    drop(store);
+    assert!(weak.upgrade().is_none());
+}
+
+#[test]
 fn installed_garrison_grant_respects_manifest_permission_and_capacity() {
     for allowed in [false, true] {
         let (store, player, _, carrier) = boarding_fixture(
