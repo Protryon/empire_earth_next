@@ -1686,6 +1686,10 @@ fn installed_stance_only_changes_eligible_members() {
 }
 
 fn install_order_routes(world: &mut World) {
+    order_routes().install(world).unwrap();
+}
+
+fn order_routes() -> ee_sim::app::storm::StormTerrain<'static> {
     use ee_sim::{
         app::storm::{StormContinent, StormSector, StormTerrain},
         astar::continent_grid::TilePoint,
@@ -1695,8 +1699,6 @@ fn install_order_routes(world: &mut World) {
         sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: 1, neighbors: &[] }],
         grid: &[1; 144],
     }
-    .install(world)
-    .unwrap();
 }
 
 #[test]
@@ -1782,23 +1784,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, u64, u64,
     let (store, player, worker) = citizen_with_micro(12, false, Some(script));
     let carrier = add_producer(&store, player, true);
     store.update(|world| {
-        if garrison {
-            install_order_routes(world);
-        } else {
-            // The storm route fixture supplies sub-sectors only. Cargo
-            // placement also requires a continent ID on each landing tile.
-            use ee_sim::astar::{
-                cm::{EeAStarCmRecord, EeAStarCmTable},
-                pm,
-            };
-            let mut grid = EeAStarCmRecord::new();
-            grid.width = 12;
-            grid.height = 12;
-            grid.continent_ids = Some(vec![1; 144].into());
-            let continent = world.areas_mut().alloc(EeAStarCmTable::Continents).1;
-            grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, continent];
-            pm::install_standalone(world, grid);
-        }
+        order_routes().install_with_continent_grid(world, &[1; 144]).unwrap();
         let cargo = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
         cargo.mCanGarrison = true;
         cargo.mCanEnterLandTransports = true;
