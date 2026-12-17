@@ -1024,23 +1024,22 @@ impl ExploreHost for OpHost<'_> {
     }
     fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<(i32, i32)> {
         use super::explore::Fallback;
-        let plan = read_unit_for(self.owner, unit, |w, u| match search.fallback_in(w, u) {
-            Fallback::OnMap(choice) => Ok(choice),
-            Fallback::OffMap { limits } => Err((limits, w.shared.random.clone())),
-        });
+        let (plan, random) =
+            read_unit_for(self.owner, unit, |w, u| (search.fallback_in(w, u), w.shared.random.clone()));
         match plan {
-            Ok(choice) => choice.and_then(|choice| {
+            Fallback::OnMap(choice) => {
                 use crate::cp::Selection;
-                match choice.choose() {
+                match choice?.choose(|| random.generate()) {
                     std::ops::ControlFlow::Break(result) => result,
                     std::ops::ControlFlow::Continue(area) => {
-                        let sample = area.read_for(self.owner, |_, sample| sample)?;
-                        let point = sample.draw();
+                        let (sample, random) =
+                            area.read_for(self.owner, |w, sample| (sample, w.shared.random.clone()))?;
+                        let point = sample.draw(|| random.generate());
                         Some((point.mX, point.mY))
                     }
                 }
-            }),
-            Err((limits, random)) => Some(super::explore::off_map(limits, |lo, hi| random.generate_int(lo, hi))),
+            }
+            Fallback::OffMap { limits } => Some(super::explore::off_map(limits, |lo, hi| random.generate_int(lo, hi))),
         }
     }
     fn ring_tiles(

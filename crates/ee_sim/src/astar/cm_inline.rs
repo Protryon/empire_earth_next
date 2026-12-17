@@ -138,20 +138,17 @@ fn tile_set(world: &crate::World, area: u64) -> Option<ee_base::sparse::set::Spa
     (tiles.size() > 0).then(|| tiles.clone())
 }
 
-/// Snapshot the selected continent's sparse runs and random stream together so
-/// draws happen after the world borrow ends.
-pub(crate) struct ContinentSample {
-    set: Option<ee_base::sparse::set::SparseArray>,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
-}
+/// An owned snapshot of a continent's sparse tile runs. The caller supplies
+/// draws after releasing the map and only for a populated set.
+pub(crate) struct ContinentSample(Option<ee_base::sparse::set::SparseArray>);
 
 impl ContinentSample {
     pub(crate) fn read(world: &crate::World, area: u64) -> Self {
-        Self { set: tile_set(world, area), random: world.shared.random.clone() }
+        Self(tile_set(world, area))
     }
 
-    pub(crate) fn draw(self) -> EeHerdPoint {
-        let point = area_random_point(self.set, || self.random.generate());
+    pub(crate) fn draw(self, draw: impl FnMut() -> f32) -> EeHerdPoint {
+        let point = area_random_point(self.0, draw);
         EeHerdPoint::new(point.x, point.y)
     }
 }
@@ -160,14 +157,15 @@ impl ContinentSample {
 /// before drawing so a random-stream observer can mutate or delete the area.
 #[cfg(test)]
 pub(crate) fn continent_point_in(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
-    owner.inspect(|w| ContinentSample::read(w, area)).draw()
+    let (sample, random) = owner.inspect(|w| (ContinentSample::read(w, area), w.shared.random.clone()));
+    sample.draw(|| random.generate())
 }
 
 /// Snapshot ground tiles with the fallback map check. An air unit chooses its
 /// continent first, so its random observer may change the tiles we later read.
 pub(crate) enum ContinentChoice {
     Ground(ContinentSample),
-    Air(Vec<u64>, std::sync::Arc<ee_base::random::RandomStream>),
+    Air(Vec<u64>),
 }
 
 impl ContinentChoice {
@@ -194,19 +192,19 @@ impl ContinentChoice {
             return (area != 0).then(|| Self::Ground(ContinentSample::read(world, area)));
         }
         let candidates = super::cm_query::matching_continents_in(world, manager, super::cm_query::CATEGORY_NONE);
-        Some(Self::Air(candidates, world.shared.random.clone()))
+        Some(Self::Air(candidates))
     }
 
     /// A ground sample is complete. Choosing an air continent must release
     /// the world first and then read the selected area's current tiles.
-    pub(crate) fn choose(self) -> ControlFlow<Option<(i32, i32)>, SelectedContinent> {
+    pub(crate) fn choose(self, draw: impl FnMut() -> f32) -> ControlFlow<Option<(i32, i32)>, SelectedContinent> {
         match self {
             Self::Ground(sample) => {
-                let point = sample.draw();
+                let point = sample.draw(draw);
                 ControlFlow::Break(Some((point.mX, point.mY)))
             }
-            Self::Air(candidates, random) => {
-                let area = super::cm_query::random_of(&candidates, || random.generate());
+            Self::Air(candidates) => {
+                let area = super::cm_query::random_of(&candidates, draw);
                 if area == 0 {
                     ControlFlow::Break(None)
                 } else {
@@ -231,15 +229,15 @@ impl crate::cp::Selection for SelectedContinent {
 #[cfg(test)]
 fn explore_continent_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(i32, i32)> {
     use crate::cp::Selection;
-    let choice = owner.inspect(|world| {
+    let (choice, random) = owner.inspect(|world| {
         let view = crate::world::UnitView::from_world_handle(world, unit)?;
-        ContinentChoice::read(world, &view)
+        Some((ContinentChoice::read(world, &view)?, world.shared.random.clone()))
     })?;
-    match choice.choose() {
+    match choice.choose(|| random.generate()) {
         ControlFlow::Break(result) => result,
         ControlFlow::Continue(area) => {
-            let sample = area.read_for(owner, |_, sample| sample)?;
-            let point = sample.draw();
+            let (sample, random) = area.read_for(owner, |w, sample| (sample, w.shared.random.clone()))?;
+            let point = sample.draw(|| random.generate());
             Some((point.mX, point.mY))
         }
     }
@@ -806,6 +804,12 @@ mod tests {
             });
             (cell, unit)
         };
+        // A missed choice and an empty ground sample consume no draw. A
+        // vanished ground area still resolves to the origin.
+        let empty = ContinentChoice::Air(Vec::new());
+        assert!(matches!(empty.choose(|| panic!("empty candidate draw")), ControlFlow::Break(None)));
+        let gone = ContinentChoice::Ground(ContinentSample(None));
+        assert!(matches!(gone.choose(|| panic!("empty tile draw")), ControlFlow::Break(Some((0, 0)))));
         let (first_cell, first_air) = setup(77, TilePoint { x: 3, y: 9 }, TilePoint { x: 14, y: 15 });
         let (second_cell, second_air) = setup(901, TilePoint { x: 41, y: 42 }, TilePoint { x: 88, y: 89 });
         let first: &dyn crate::world::game_hooks::GameWorld = first_cell.as_ref();
