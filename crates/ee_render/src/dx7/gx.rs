@@ -192,7 +192,8 @@ impl Gx for RawGx {
         Ok(surface_desc(&gxffi::dd_get_display_mode(direct_draw(dd))))
     }
     fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError> {
-        gxffi::dd_set_display_mode(direct_draw(dd), mode.width, mode.height, mode.bits);
+        let mode = crate::gx::directdraw::DisplayMode { width: mode.width, height: mode.height, bits: mode.bits };
+        gxffi::dd_set_display_mode(direct_draw(dd), mode);
         Ok(())
     }
     fn set_cooperative_level(&mut self, dd: GxDisplay, window: Option<GameWindow>, flags: u32) -> Result<(), GxError> {

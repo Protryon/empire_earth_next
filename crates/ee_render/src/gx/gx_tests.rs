@@ -2,7 +2,7 @@
 
 use crate::gx::abi::*;
 use crate::gx::device::{self, Device};
-use crate::gx::directdraw::{self, DirectDraw};
+use crate::gx::directdraw::{self, DirectDraw, DisplayMode};
 use crate::gx::fake::{Call, FakeBackend, FakePlatform};
 use crate::gx::gx::*;
 use crate::gx::keys::BlitMode;
@@ -236,7 +236,7 @@ fn a_colour_key_change_on_a_texture_invalidates_the_gpu_copy() {
 fn a_scaled_surface_uploads_through_a_temporary() {
     let mut g = gx();
     g.plat.pixels = Some((1536, 1152));
-    let display = DirectDraw { mode_width: 1024, mode_height: 768, mode_bits: 32, ..dd() };
+    let display = DirectDraw { mode: DisplayMode { width: 1024, height: 768, bits: 32 }, ..dd() };
     let t = directdraw::create_surface(&mut g, &display, &description(1024, 768, GXSCAPS_3DDEVICE, XRGB)).unwrap();
     assert!(g.s(t).scale > 1.0);
     let live = g.live_surfaces();
@@ -258,7 +258,7 @@ fn a_scaled_surface_uploads_through_a_temporary() {
 fn a_scaled_surface_reads_back_at_its_logical_size() {
     let mut g = gx();
     g.plat.pixels = Some((1536, 1152));
-    let display = DirectDraw { mode_width: 1024, mode_height: 768, mode_bits: 32, ..dd() };
+    let display = DirectDraw { mode: DisplayMode { width: 1024, height: 768, bits: 32 }, ..dd() };
     let t = directdraw::create_surface(&mut g, &display, &description(1024, 768, GXSCAPS_3DDEVICE, XRGB)).unwrap();
     g.blit(t, &Rect::new(0, 0, 1024, 768), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
     let live = g.live_surfaces();
@@ -795,7 +795,7 @@ fn empty_text_coverage_uploads_nothing() {
 fn text_on_a_scaled_target_is_rendered_at_its_scale_onto_the_logical_bounds() {
     let mut g = gx();
     g.plat.pixels = Some((1536, 1152));
-    let display = DirectDraw { mode_width: 1024, mode_height: 768, mode_bits: 32, ..dd() };
+    let display = DirectDraw { mode: DisplayMode { width: 1024, height: 768, bits: 32 }, ..dd() };
     let t = directdraw::create_surface(&mut g, &display, &description(1024, 768, GXSCAPS_3DDEVICE, XRGB)).unwrap();
     g.blit(t, &Rect::new(0, 0, 1024, 768), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
     let TextJob::Pending(mut job) = g.draw_text_begin(t, Rect::new(10, 10, 110, 30)) else { panic!() };

@@ -588,7 +588,7 @@ pub(crate) fn device_lock() -> std::sync::MutexGuard<'static, ()> {
 mod tests {
     use super::*;
     use crate::gx::abi::*;
-    use crate::gx::directdraw::{self, DirectDraw};
+    use crate::gx::directdraw::{self, DirectDraw, DisplayMode};
     use crate::gx::fake::{FakePlatform, PlatformBase};
     use crate::gx::gx::{Backend as _, Gx};
     use crate::gx::keys::BlitMode;
@@ -676,7 +676,10 @@ mod tests {
         let _device = device_lock();
         let Some(mut gx) = try_start() else { return };
         gx.plat.pixels = Some((16, 16));
-        let dd = DirectDraw { mode_width: 8, mode_height: 8, ..DirectDraw::new(&DisplayInfo::default()) };
+        let dd = DirectDraw {
+            mode: DisplayMode { width: 8, height: 8, bits: 32 },
+            ..DirectDraw::new(&DisplayInfo::default())
+        };
         let id = target(&mut gx, &dd, 8, 8);
         assert_eq!(gx.s(id).scale, 2.0);
         assert_eq!(gx.s(id).tex_width(), 16);

@@ -223,7 +223,7 @@ pub fn dd_enum_display_modes(mut f: impl FnMut(&GxSurfaceDesc)) {
     let sizes = modes::display_mode_sizes(&info);
     for bits in [16, 32] {
         for &(w, h) in &sizes {
-            f(&directdraw::mode_description(w, h, bits));
+            f(&directdraw::DisplayMode { width: w, height: h, bits }.description());
         }
     }
 }
@@ -233,13 +233,8 @@ pub fn dd_get_display_mode(dd: DirectDrawId) -> GxSurfaceDesc {
 }
 
 /// No mode switch: the game renders at this size and the frame is scaled to the window.
-pub fn dd_set_display_mode(dd: DirectDrawId, width: u32, height: u32, bits: u32) {
-    with(|display| {
-        let object = display.displays.get_mut(dd.index());
-        object.mode_width = width;
-        object.mode_height = height;
-        object.mode_bits = bits;
-    })
+pub fn dd_set_display_mode(dd: DirectDrawId, mode: directdraw::DisplayMode) {
+    with(|display| display.displays.get_mut(dd.index()).mode = mode)
 }
 
 pub fn dd_set_cooperative_level(dd: DirectDrawId, window: Option<ee_base::plat_winit::GameWindow>, flags: u32) {
