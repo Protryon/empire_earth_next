@@ -820,6 +820,46 @@ fn cloaking_owns_its_generated_area_until_expiry_or_teardown() {
 }
 
 #[test]
+fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
+    use ee_sim::units::player_objects::UnitPtrHandle;
+    use ee_sim::world::{
+        effects::{EffectPlace, EffectRequest},
+        outputs::Output,
+    };
+    let session = Session::with_cloaking();
+    let [caster, target, _] = session.ids;
+    let handle = session.store.update(|world| {
+        let id = ClassId::new(2);
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32;
+        world.unit_classes_mut().insert(id, class);
+        let first = world.units_mut().get_mut(caster).unwrap();
+        first.unit.mUnitClass = Some(id);
+        first.rts.mNext = Some(target);
+        let handle = first.as_handle();
+        let other = world.units_mut().get_mut(target).unwrap();
+        other.unit.mUnitClass = Some(id);
+        other.rts.mPrevious = Some(caster);
+        other.unit.mHitPoints = 0;
+        let last = other.as_handle();
+        let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
+        player.rts.mUnitCount = 2;
+        player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+        player.objects.mLastUnit = UnitPtrHandle::from_raw(last as usize);
+        handle
+    });
+    session.cast_global();
+    session.check_cloaking(true);
+    let events = session.store.update(World::take_outputs).unwrap();
+    assert!(matches!(events.as_slice(), [Output::Effect {
+        request: EffectRequest { place: EffectPlace::Unit { unit, keeps_unit: false, .. }, .. },
+        reserved: None
+    }] if *unit == handle));
+    session.advance_casts(10.);
+    session.check_cloaking(false);
+}
+
+#[test]
 fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     use ee_sim::tech::area_records::AreaVariant;
 

@@ -266,6 +266,48 @@ impl TechStore {
     }
 }
 
+pub(super) enum ResearchFilter {
+    All { all_nodes: bool },
+    Kind { kind: i32, epoch_only: bool },
+}
+
+/// Keep the epoch's original map order across research events. Only read
+/// eligibility up to the next event, which can change the remaining data.
+pub(super) struct ResearchMembers {
+    epoch: TechNodeId,
+    filter: ResearchFilter,
+    remaining: Option<std::vec::IntoIter<TechNodeId>>,
+    pub(super) skipped: Vec<i32>,
+}
+
+impl ResearchMembers {
+    pub(super) fn new(epoch: TechNodeId, filter: ResearchFilter) -> Self {
+        Self { epoch, filter, remaining: None, skipped: Vec::new() }
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        self.remaining.as_ref().is_none_or(|nodes| !nodes.as_slice().is_empty())
+    }
+
+    pub(super) fn next(&mut self, store: &TechStore) -> Option<(TechNodeId, i32)> {
+        let nodes = self.remaining.get_or_insert_with(|| store.epoch_nodes(self.epoch).into_iter());
+        for node in nodes {
+            let d = &store.node_data(node).expect("a loaded tech node's data").fields;
+            let takes = match self.filter {
+                ResearchFilter::All { all_nodes } => super::tree::research_all_takes(d.mResearchedWithEpoch, all_nodes),
+                ResearchFilter::Kind { kind, epoch_only } => {
+                    super::tree::research_kind_takes(d.mKind, kind, epoch_only, d.mResearchedWithEpoch)
+                }
+            };
+            if takes {
+                return Some((node, d.mID));
+            }
+            self.skipped.push(d.mID);
+        }
+        None
+    }
+}
+
 /// Read the technology tables and their owning world together in `owner`. Use the borrowed
 /// world for dependent lookups and defer callbacks until after this read.
 #[track_caller]

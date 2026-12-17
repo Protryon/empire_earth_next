@@ -17,33 +17,46 @@ use crate::{
 const CLOAK_TECHNOLOGY: i32 = 0x43d;
 
 pub(super) struct Capitol {
-    pub caster: u64,
-    pub player: u32,
-    pub area: AreaEffectHandle,
+    caster: u64,
+    area: AreaEffectHandle,
+    candidates: Vec<u64>,
+    #[cfg(not(test))]
+    search: crate::units::uu_ffi::PlayerUnits,
 }
 
 impl Capitol {
-    pub(super) fn apply(self, owner: &dyn GameWorld, class: &ClassSnapshot, visual: EffectRequest<'static>) {
-        let Self { caster, player, area } = self;
-        // Keep the utility capture before the area lookup and the first order.
+    pub(super) fn collect(world: &World, caster: u64, player: u32, area: AreaEffectHandle) -> Self {
         #[cfg(not(test))]
-        let candidates = {
-            let mut units = Vec::new();
-            crate::units::uu_ffi::player_units_of_type_in(owner, EE_UNIT_TYPE_CAPITOL, player as i32, &mut units);
-            units
-        };
-        // The capture utility is compiled out of unit tests.
+        {
+            let mut candidates = Vec::new();
+            let search =
+                crate::units::uu_ffi::PlayerUnits::collect(world, EE_UNIT_TYPE_CAPITOL, player as i32, &mut candidates);
+            Self { caster, area, candidates, search }
+        }
         #[cfg(test)]
-        let candidates = owner.inspect(|world| {
-            crate::ids::PlayerId::from_index(player as usize)
+        {
+            let candidates = crate::ids::PlayerId::from_index(player as usize)
                 .and_then(|id| crate::world::PlayerView::from_world(world, id))
                 .into_iter()
                 .flat_map(|p| p.units_in(world))
                 .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == EE_UNIT_TYPE_CAPITOL as u64))
                 .map(|u| u.handle())
-                .collect::<Vec<_>>()
-        });
+                .collect();
+            Self { caster, area, candidates }
+        }
+    }
 
+    pub(super) fn apply(self, owner: &dyn GameWorld, class: &ClassSnapshot, visual: EffectRequest<'static>) {
+        // Keep the utility capture before the area lookup and the first order.
+        let Self {
+            caster,
+            area,
+            candidates,
+            #[cfg(not(test))]
+            search,
+        } = self;
+        #[cfg(not(test))]
+        search.record();
         let mut members = None;
         while let Some((member, tile)) = owner.update(|world| {
             let remaining = members.get_or_insert_with(|| {
