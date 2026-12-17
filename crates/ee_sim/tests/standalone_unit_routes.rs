@@ -1,0 +1,838 @@
+//! A completed path can resume without any live path manager or goal arena.
+use ee_sim::{
+    ids::{ClassId, PlayerId, SavedUnitId, UnitId},
+    units::{
+        goals::grow_unit_goal_queues, kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle,
+        tick_driver::offline::UnitArchive, waypoints::EeUnitsWaypoint,
+    },
+    world::{Player, Unit, UnitClass},
+    World,
+};
+
+fn owner() -> PlayerId {
+    PlayerId::new(1).unwrap()
+}
+fn saved() -> SavedUnitId {
+    SavedUnitId::from_parts(owner(), 3)
+}
+
+fn prepared() -> World {
+    let mut world = World::new();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    world.set_player(owner(), player);
+    let mut class = UnitClass::new();
+    class.fields.mIsComplex = 1;
+    class.fields.mUnitType = 18;
+    world.unit_classes_mut().insert(ClassId::new(18), class);
+    world
+}
+
+fn actor() -> (World, UnitId) {
+    let mut world = prepared();
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mPlayer = Some(owner());
+    unit.rts.mUnitID = saved().raw();
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mIsValid = true;
+    unit.unit.mUnitClass = Some(ClassId::new(18));
+    unit.unit.mHitPoints = 75;
+    let (key, h) = world.units_mut().insert(unit, false);
+    world.units_mut().register_saved_id(saved(), key);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let player = world.player_mut(owner()).unwrap();
+    player.rts.mUnitCount = 1;
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(h as usize);
+    player.objects.mLastUnit = player.objects.mFirstUnit;
+    player.buckets[3].first = h as usize;
+    player.buckets[3].count = 1;
+    (world, key)
+}
+
+fn route(unit: &mut Unit) {
+    grow_unit_goal_queues(unit, 2);
+    unit.owned_goal_queue_mut(1).unwrap().add_time(30, u32::MAX - 4);
+    let mut path = Box::<ee_sim::units::waypoints::EeUnitsWaypoints>::default();
+    path.add([3., 4., 0.], [0.; 3]);
+    path.add([6., 8., 0.], [0.; 3]);
+    path.add([6., 8., 2.], [0.; 3]);
+    path.pop_front();
+    unit.waypoints = Some(path);
+    unit.complex.mIsPathDone = true;
+}
+
+#[test]
+fn completed_route_and_queue_clocks_rebind_on_install_and_restore() {
+    let (mut source, key) = actor();
+    route(source.units_mut().get_mut(key).unwrap());
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut world = prepared();
+    archive.install(&mut world).unwrap();
+    let key = world.units().id_by_saved(saved()).unwrap();
+    let actor = world.units().get(key).unwrap();
+    assert_ne!(actor.goal_queues(), source.units().get_by_saved(saved()).unwrap().goal_queues());
+    let queue = actor.owned_goal_queue(1).unwrap();
+    assert_eq!(queue.unit, actor.as_handle());
+    assert_eq!(queue.time_left(7), 18);
+    assert!(actor.complex.mIsPathDone);
+    let path = actor.waypoints.as_ref().unwrap();
+    assert_eq!(path.path_start(), Some(([6., 8., 0.], 7.)));
+    assert_eq!(path.front().unwrap().start_distance, 5.);
+    let handles = actor.goal_queues().to_vec();
+    let actor = world.units_mut().get_mut(key).unwrap();
+    actor.waypoints.as_mut().unwrap().pop_front();
+    actor.owned_goal_queue_mut(1).unwrap().reset_timer();
+    archive.restore(&mut world).unwrap();
+    assert_eq!(world.units().get(key).unwrap().goal_queues(), handles);
+    assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
+}
+
+#[test]
+fn live_goals_and_external_queues_never_get_overwritten() {
+    let (mut world, key) = actor();
+    route(world.units_mut().get_mut(key).unwrap());
+    let archive = UnitArchive::capture(&world).unwrap();
+    let goal = world.goals_mut().alloc(4, true, 1);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.unit.mHitPoints = 4;
+    unit.owned_goal_queue_mut(0).unwrap().goals.push(goal.to_raw());
+    assert!(archive.restore(&mut world).is_err());
+    assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 4);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.owned_goal_queue_mut(0).unwrap().goals.clear();
+    unit.owned_goal_queue_mut(1).unwrap().unit = 0;
+    assert!(UnitArchive::capture(&world).is_err());
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.owned_goal_queue_mut(1).unwrap().unit = unit.as_handle();
+    unit.push_goal_queue(1);
+    assert!(UnitArchive::capture(&world).is_err());
+}
+
+#[test]
+fn reject_bad_waypoint_distances_and_truncated_timer_sections() {
+    let (mut world, key) = actor();
+    route(world.units_mut().get_mut(key).unwrap());
+    let mut bytes = UnitArchive::capture(&world).unwrap().encode().unwrap();
+    for end in 0..bytes.len() {
+        assert!(UnitArchive::decode(&bytes[..end]).is_err());
+    }
+    *bytes.last_mut().unwrap() = 2;
+    assert!(UnitArchive::decode(&bytes).is_err());
+    let path = world.units_mut().get_mut(key).unwrap().waypoints.as_mut().unwrap();
+    path.push_back(EeUnitsWaypoint { distance: 10., start_distance: 12., ..Default::default() });
+    assert!(UnitArchive::capture(&world).is_err());
+}
+
+fn worker_content(world: &mut World, arrival: bool) {
+    use ee_sim::{
+        unit_ids::EEUnitCategory,
+        units::{group::EE_MOVEMENT_LAND, pm, script},
+        world::unit_class_fields::PhysicsModelHandle,
+    };
+    let mut script = Box::<script::Script>::default();
+    let mut transition = |from: &[u8], event: &[u8], to: &[u8]| {
+        let id = script::action_id(from);
+        let mut action = script::Action::new(id as u32);
+        action.triggers.push(script::Trigger {
+            conditions: vec![i64::from(script::trigger_id(event))],
+            any_of: true,
+            true_id: script::action_id(to),
+            ..Default::default()
+        });
+        script.actions.insert(id, Box::new(action));
+    };
+    transition(b"PrepareToMove", b"MovePreparationComplete", b"Advance");
+    if arrival {
+        transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint");
+    }
+    for name in
+        [b"CheckRange".as_slice(), b"InitialAttackState", b"TurnToFaceHealee", b"MoveToResource", b"GatherResource"]
+    {
+        let action = script::action_id(name);
+        script.actions.insert(action, Box::new(script::Action::new(action as u32)));
+    }
+    script::link(&mut script);
+    let installed = script.install(world, b"worker");
+    let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+    class.fields.mDomains = EE_MOVEMENT_LAND;
+    class.links.mAIScript = installed;
+    class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+}
+
+#[test]
+fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            hidden::{EE_UNITS_HIDDEN_HIDDEN, EE_UNITS_HIDDEN_MOVED},
+            script,
+        },
+    };
+    use std::sync::atomic::Ordering::Relaxed;
+    for name in [b"PrepareToMove".as_slice(), b"Advance"] {
+        let (mut source, key) = issued_route();
+        worker_content(&mut source, true);
+        let action = script::action_id(name);
+        let handle = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
+        let unit = source.units_mut().get_mut(key).unwrap();
+        let cx = &mut unit.complex;
+        cx.mCommand = ActionHandle::from_u64(handle);
+        cx.mCurrentPhysicsAction = 3;
+        cx.mCurrentPhysicsOrder = 2;
+        cx.mIsCitizen = true;
+        cx.mVelocity = 0.875;
+        cx.mAngularVelocity.yaw = 0.125;
+        cx.mOrientation.yaw = -0.25;
+        cx.mU0DC.x = 3.;
+        cx.mLastMapPosition.y = 4.;
+        cx.mPushVelocityX = 0.125;
+        cx.mUnitVariables = vec![2, -1, 8];
+        unit.hidden_flags.store(EE_UNITS_HIDDEN_MOVED, Relaxed);
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut target = prepared();
+        worker_content(&mut target, true);
+        archive.install(&mut target).unwrap();
+        let unit = target.units().get_by_saved(saved()).unwrap();
+        assert_ne!(unit.complex.mCommand, ActionHandle::from_u64(handle));
+        assert_eq!(script::registered_command(&target, unit.complex.mCommand), Some(action as u32));
+        assert_eq!(unit.hidden_flags.load(Relaxed), EE_UNITS_HIDDEN_MOVED);
+        assert_eq!(unit.complex.mVelocity, 0.875);
+        assert_eq!(unit.complex.mAngularVelocity.yaw, 0.125);
+        assert_eq!(unit.complex.mUnitVariables, [2, -1, 8]);
+        assert_eq!(unit.owned_goal_queue(1).unwrap().time_left(7), 18);
+        assert_eq!(unit.waypoints.as_ref().unwrap().path_start(), Some(([6., 8., 0.], 7.)));
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        unit.hidden_flags.fetch_or(EE_UNITS_HIDDEN_HIDDEN, Relaxed);
+        assert!(UnitArchive::capture(&target).is_err());
+        let (mut changed, dest) = actor();
+        worker_content(&mut changed, false);
+        changed.units_mut().get_mut(dest).unwrap().unit.mHitPoints = 1;
+        assert!(archive.restore(&mut changed).is_err());
+        assert_eq!(changed.units().get(dest).unwrap().unit.mHitPoints, 1);
+        assert!(changed.units().get(dest).unwrap().waypoints.is_none());
+        source.units_mut().get_mut(key).unwrap().complex.mVelocity = f32::INFINITY;
+        assert!(UnitArchive::capture(&source).is_err());
+    }
+}
+
+#[test]
+fn cleared_research_is_distinct_from_zero_and_excludes_active_research() {
+    use ee_sim::tech_tree_ids::EETechTreeTechID;
+    let (mut source, key) = actor();
+    for value in [0, EETechTreeTechID::kTechNone as i32] {
+        source.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = value;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let mut target = prepared();
+        UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        assert_eq!(target.units().get_by_saved(saved()).unwrap().complex.mCurrentResearch, value);
+    }
+    source.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = 17;
+    assert!(UnitArchive::capture(&source).is_err());
+}
+
+fn issued_route() -> (World, UnitId) {
+    use ee_sim::{
+        units::location::{EeUnitsLocationGoal, GOAL_LOCATION},
+        world::GoalKind,
+    };
+    let (mut world, key) = actor();
+    world.goals_mut().set_counter(40);
+    let [auto, order, later] = [1u32, 2, 3].map(|n| {
+        let id = world.goals_mut().alloc(GOAL_LOCATION, n == 2, 100 + n);
+        let goal = world.goals_mut().get_mut(id).unwrap();
+        goal.action = 8000;
+        goal.start_time = 200 + n;
+        goal.path_attempts = 2;
+        goal.b1d = n == 3;
+        goal.state = GoalKind::Location(EeUnitsLocationGoal {
+            location: [6., 8., n as f32],
+            yaw: 0.25,
+            forced_move: n == 2,
+            should_face: true,
+            auto_waypoint: n == 1,
+            ..Default::default()
+        });
+        id
+    });
+    let unit = world.units_mut().get_mut(key).unwrap();
+    route(unit);
+    unit.owned_goal_queue_mut(0).unwrap().goals.extend([auto.to_raw(), order.to_raw()]);
+    unit.owned_goal_queue_mut(1).unwrap().goals.push(later.to_raw());
+    unit.complex.mGoalState = Some(auto);
+    unit.complex.mActiveGoal = Some(order);
+    (world, key)
+}
+
+#[test]
+fn independent_orders_rebind_current_and_active_goals_and_preserve_queue_order() {
+    use ee_sim::{units::goals::clear_queue_in, world::game_hooks::WorldStore};
+    let (source, _) = issued_route();
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEU6");
+    assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    let stale = dest.goals_mut().alloc(1, true, 0);
+    assert!(archive.install(&mut dest).is_err());
+    assert!(dest.units().get_by_saved(saved()).is_none());
+    dest.goals_mut().remove(stale).unwrap();
+    archive.install(&mut dest).unwrap();
+    let actor = dest.units().get_by_saved(saved()).unwrap();
+    let handle = actor.as_handle();
+    let current = actor.complex.mGoalState.unwrap();
+    let active = actor.complex.mActiveGoal.unwrap();
+    assert_ne!(current, source.units().get_by_saved(saved()).unwrap().complex.mGoalState.unwrap());
+    assert_eq!(actor.owned_goal_queue(0).unwrap().goals, [current.to_raw(), active.to_raw()]);
+    let later = actor.owned_goal_queue(1).unwrap();
+    assert_eq!(later.time_left(7), 18);
+    assert_eq!(dest.goals().get(current).unwrap().id, 41);
+    assert_eq!(dest.goals().get(active).unwrap().id, 42);
+    assert_eq!(dest.goals().get_raw(later.goals[0]).unwrap().id, 43);
+    assert_eq!(dest.goal_counter(), 43);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    dest.goals_mut().get_mut(active).unwrap().path_attempts = 9;
+    archive.restore(&mut dest).unwrap();
+    archive.restore(&mut dest).unwrap();
+    assert_eq!(dest.goals().get(active).unwrap().path_attempts, 2);
+    assert_eq!(dest.goals().len(), 3);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let store = WorldStore::new(dest);
+    clear_queue_in(&store, handle, 0);
+    clear_queue_in(&store, handle, 1);
+    store.inspect(|w| assert!(w.goals().is_empty()));
+}
+
+#[test]
+fn refuse_partial_shared_or_grouped_orders_and_changed_goal_identity() {
+    let (mut world, key) = issued_route();
+    let archive = UnitArchive::capture(&world).unwrap();
+    assert!(UnitArchive::capture_player(&world, owner()).is_err());
+    let actor = world.units_mut().get_mut(key).unwrap();
+    actor.unit.mHitPoints = 2;
+    let order = actor.complex.mActiveGoal.unwrap();
+    world.goals_mut().get_mut(order).unwrap().id = 37;
+    assert!(archive.restore(&mut world).is_err());
+    assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 2);
+    let actor = world.units_mut().get_mut(key).unwrap();
+    actor.owned_goal_queue_mut(1).unwrap().goals.push(order.to_raw());
+    assert!(UnitArchive::capture(&world).is_err());
+    let actor = world.units_mut().get_mut(key).unwrap();
+    actor.owned_goal_queue_mut(1).unwrap().goals.pop();
+    let ee_sim::world::GoalKind::Location(body) = &mut world.goals_mut().get_mut(order).unwrap().state else {
+        unreachable!()
+    };
+    body.group_movement = true;
+    assert!(UnitArchive::capture(&world).is_err());
+}
+
+#[test]
+fn retired_goals_preserve_the_next_logical_id_even_without_queues() {
+    let (mut world, _) = actor();
+    let old = world.goals_mut().alloc(1, true, 0);
+    world.goals_mut().remove(old).unwrap();
+    let bytes = UnitArchive::capture(&world).unwrap().encode().unwrap();
+    let mut fresh = prepared();
+    UnitArchive::decode(&bytes).unwrap().install(&mut fresh).unwrap();
+    let next = fresh.goals_mut().alloc(1, true, 0);
+    assert_eq!(fresh.goals().get(next).unwrap().id, 2);
+}
+
+#[test]
+fn issued_move_restores_its_contact_and_replaces_the_goal_without_a_leak() {
+    use ee_sim::{
+        units::{sweep_game::UnitSweepHost, unit_sweep::Order},
+        world::{game_hooks::WorldStore, GoalKind},
+    };
+    let (mut source, key) = actor();
+    worker_content(&mut source, true);
+    let actor = source.units_mut().get_mut(key).unwrap();
+    grow_unit_goal_queues(actor, 1);
+    let handle = actor.as_handle();
+    let store = WorldStore::new(source);
+    let destination = [10.5, 9.5, 0.];
+    UnitSweepHost(&store).order(handle, Order::Move(destination));
+    let bytes = store.update(|world| {
+        let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
+        cx.mInitialContactLocation.x = 10.5;
+        cx.mInitialContactLocation.y = 1.5;
+        cx.mInitialContactHeading = -0.;
+        cx.mCollisionState = 2;
+        cx.mCollisionTile.mX = 10;
+        cx.mCollisionTile.mY = 6;
+        UnitArchive::capture(world).unwrap().encode().unwrap()
+    });
+    let mut dest = prepared();
+    worker_content(&mut dest, true);
+    UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+    let actor = dest.units().get_by_saved(saved()).unwrap();
+    let handle = actor.as_handle();
+    let cx = &actor.complex;
+    let goal = cx.mActiveGoal.unwrap();
+    assert_eq!(cx.mGoalState, Some(goal));
+    let GoalKind::Location(body) = &dest.goals().get(goal).unwrap().state else { panic!("expected location") };
+    assert_eq!(body.location, destination);
+    assert!(body.forced_move);
+    assert_eq!(cx.mInitialContactLocation.x, 10.5);
+    assert_eq!(cx.mInitialContactLocation.y, 1.5);
+    assert_eq!(cx.mInitialContactHeading.to_bits(), (-0f32).to_bits());
+    assert_eq!((cx.mCollisionState, cx.mCollisionTile.mX, cx.mCollisionTile.mY), (2, 10, 6));
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let restored = WorldStore::new(dest);
+    UnitSweepHost(&restored).order(handle, Order::Move([1., 2., 0.]));
+    restored.update(|world| {
+        assert!(world.goals().get(goal).is_none());
+        assert_eq!(world.goals().len(), 1);
+        assert_eq!(world.goal_counter(), 2);
+        let unit = world.units_mut().get_by_handle_mut(handle).unwrap();
+        assert_ne!(unit.complex.mActiveGoal, Some(goal));
+        unit.complex.mInitialContactHeading = f32::NAN;
+        assert!(UnitArchive::capture(world).is_err());
+    });
+}
+
+#[test]
+fn worker_keeps_cleared_effect_sentinels_but_rejects_live_handles() {
+    for (heal, convert) in [(0, u32::MAX), (u32::MAX, 0), (u32::MAX, u32::MAX)] {
+        let (mut source, key) = actor();
+        worker_content(&mut source, true);
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.mHealEffect.mValue = heal;
+        cx.mConversionEffect.mValue = convert;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let mut dest = prepared();
+        worker_content(&mut dest, true);
+        UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+        let cx = &dest.units().get_by_saved(saved()).unwrap().complex;
+        assert_eq!((cx.mHealEffect.mValue, cx.mConversionEffect.mValue), (heal, convert));
+        source.units_mut().get_mut(key).unwrap().complex.mHealEffect.mValue = 13;
+        assert!(UnitArchive::capture(&source).is_err());
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.mHealEffect.mValue = heal;
+        cx.mConversionEffect.mValue = u32::MAX - 1;
+        assert!(UnitArchive::capture(&source).is_err());
+    }
+}
+
+#[test]
+fn completed_requests_keep_the_lifetime_counter_even_after_arrival() {
+    let (mut source, key) = actor();
+    worker_content(&mut source, true);
+    let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+    cx.mNumPathRequests = 1;
+    cx.mIsPathDone = false;
+    assert_eq!(UnitArchive::capture(&source).unwrap_err(), "unfinished worker path request");
+    for (requests, arrived) in [(1, false), (7, true), (i32::MIN, true)] {
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.mNumPathRequests = requests;
+        cx.mIsPathDone = true;
+        cx.mHasArrived = arrived;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let mut dest = prepared();
+        worker_content(&mut dest, true);
+        UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+        let cx = &dest.units().get_by_saved(saved()).unwrap().complex;
+        assert_eq!(cx.mNumPathRequests, requests);
+        assert!(cx.mIsPathDone);
+        assert_eq!(cx.mHasArrived, arrived);
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+}
+
+fn victim_id() -> SavedUnitId {
+    SavedUnitId::from_parts(PlayerId::new(2).unwrap(), 7)
+}
+
+fn add_enemy_seat(world: &mut World) {
+    let mut seat = Box::new(Player::new());
+    seat.rts.mPlayerID = 2;
+    world.set_player(victim_id().player().unwrap(), seat);
+}
+
+fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldStore {
+    use ee_sim::{
+        ids::TileNodeHandle,
+        units::{
+            placement::{link_in, HEAD},
+            sweep_game::UnitSweepHost,
+            unit_sweep::Order,
+        },
+        world::game_hooks::WorldStore,
+    };
+    let (mut source, key) = actor();
+    add_enemy_seat(&mut source);
+    configure(&mut source);
+    let attacker = source.units_mut().get_mut(key).unwrap();
+    grow_unit_goal_queues(attacker, 1);
+    let actor = attacker.as_handle();
+    let mut enemy = Box::new(Unit::new(true));
+    enemy.rts.mPlayer = victim_id().player();
+    enemy.rts.mUnitID = victim_id().raw();
+    enemy.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    enemy.rts.mIsValid = true;
+    enemy.rts.mTileX = 12;
+    enemy.rts.mTileY = 19;
+    enemy.unit.mUnitClass = Some(ClassId::new(18));
+    enemy.unit.mHitPoints = 74;
+    let (victim, target) = source.units_mut().insert(enemy, false);
+    source.units_mut().register_saved_id(victim_id(), victim);
+    let enemy = source.units_mut().get_mut(victim).unwrap();
+    enemy.unit.mComplexUnit = Some(victim);
+    enemy.rts.mTileNode = TileNodeHandle::from_u64(victim.to_raw());
+    enemy.tile_node = Some(Default::default());
+    link_in(&mut source, target, HEAD);
+    let seat = source.player_mut(victim_id().player().unwrap()).unwrap();
+    seat.rts.mUnitCount = 1;
+    seat.objects.mFirstUnit = UnitPtrHandle::from_raw(target as usize);
+    seat.objects.mLastUnit = seat.objects.mFirstUnit;
+    seat.buckets[7].first = target as usize;
+    seat.buckets[7].count = 1;
+    let store = WorldStore::new(source);
+    UnitSweepHost(&store).order(actor, Order::Attack(target));
+    store
+}
+
+#[test]
+fn attack_order_rebinds_both_units_and_releases_target_once() {
+    use ee_sim::{
+        units::{sweep_game::UnitSweepHost, unit_sweep::Order},
+        world::{game_hooks::WorldStore, GoalKind},
+    };
+    let source = attack_order(|_| {});
+    let (bytes, old_target) = source.update(|w| {
+        let attacker = w.units().get_by_saved(saved()).unwrap();
+        let goal = attacker.complex.mGoalState.unwrap();
+        let GoalKind::AttackUnit(body) = &mut w.goals_mut().get_mut(goal).unwrap().state else { unreachable!() };
+        body.sidestep = 4;
+        body.tile = [11, 18];
+        let old = body.target;
+        assert_eq!(w.player(owner()).unwrap().fields.mNumAttacks, 1);
+        assert!(UnitArchive::capture_player(w, owner()).is_err());
+        (UnitArchive::capture(w).unwrap().encode().unwrap(), old)
+    });
+    assert_eq!(&bytes[..4], b"EEU7");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    dest.player_mut(owner()).unwrap().saved.mCombatState = 7;
+    archive.install(&mut dest).unwrap();
+    let key = dest.units().id_by_saved(victim_id()).unwrap();
+    let attacker = dest.units().get_by_saved(saved()).unwrap().as_handle();
+    let target = dest.units().get_by_saved(victim_id()).unwrap().as_handle();
+    assert_ne!(target, old_target);
+    let goal = dest.units().get_by_saved(saved()).unwrap().complex.mActiveGoal.unwrap();
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        let GoalKind::AttackUnit(body) = &dest.goals().get(goal).unwrap().state else { unreachable!() };
+        assert_eq!((body.attacker, body.target), (attacker, target));
+        assert_eq!((body.tile, body.sidestep), ([11, 18], 4));
+        assert_eq!(body.location, [12.5f32.to_bits(), 19.5f32.to_bits(), 0]);
+        assert_eq!(dest.units().holders(key), Some(2));
+        assert_eq!(dest.units().get(key).unwrap().complex.mNumAttackers, 1);
+        let player = dest.player(owner()).unwrap();
+        assert_eq!((player.fields.mNumAttacks, player.saved.mCombatState), (1, 7));
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+    let restored = WorldStore::new(dest);
+    UnitSweepHost(&restored).order(attacker, Order::Move([1., 2., 0.]));
+    restored.inspect(|w| {
+        assert!(w.goals().get(goal).is_none());
+        assert_eq!(w.units().holders(key), Some(1));
+        assert_eq!(w.units().get(key).unwrap().complex.mNumAttackers, 0);
+        assert_eq!(w.player(owner()).unwrap().fields.mNumAttacks, 0);
+        assert_eq!(w.player(owner()).unwrap().saved.mCombatState, 1);
+        UnitArchive::capture(w).unwrap();
+    });
+}
+
+#[test]
+fn missing_or_unaccounted_attack_links_fail_before_installation() {
+    let source = attack_order(|_| {});
+    let mut bytes = source.update(|w| {
+        let bytes = UnitArchive::capture(w).unwrap().encode().unwrap();
+        let key = w.units().id_by_saved(victim_id()).unwrap();
+        w.units_mut().release_holder(key).unwrap();
+        assert!(UnitArchive::capture(w).is_err());
+        w.units_mut().add_holder(key).unwrap();
+        w.units_mut().get_mut(key).unwrap().complex.mNumAttackers = 0;
+        assert!(UnitArchive::capture(w).is_err());
+        bytes
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    dest.player_mut(owner()).unwrap().fields.mNumAttacks = 9;
+    assert!(archive.install(&mut dest).is_err());
+    assert!(dest.units().get_by_saved(saved()).is_none());
+    // The final attack body starts with its stable target ID, followed by
+    // the location, last tile, sidestep count and packed flags.
+    let start = bytes.len() - 29;
+    assert_eq!(&bytes[start..start + 4], &victim_id().raw().to_le_bytes());
+    bytes[start..start + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(UnitArchive::decode(&bytes).is_err());
+}
+
+#[test]
+fn human_attack_on_an_animal_retains_the_target_without_incrementing_either_counter() {
+    use ee_sim::units::{
+        goal_calls::goal_new_location_in,
+        goals::{unit_queue_goal_in, QueueEntry},
+        location::EeUnitsLocationGoal,
+        player_kind::EeUnitsPlayerKindTag,
+    };
+    fn configure(world: &mut World) {
+        world.player_mut(owner()).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
+        // kUnitFamilyAnimal
+        world.class_mut(ClassId::new(18)).unwrap().fields.mFamily = 0x11;
+    }
+    let source = attack_order(configure);
+    let actor = source.inspect(|w| w.units().get_by_saved(saved()).unwrap().as_handle());
+    let next =
+        goal_new_location_in(&source, false, EeUnitsLocationGoal { location: [4., 8., 0.], ..Default::default() });
+    unit_queue_goal_in(&source, actor, QueueEntry { index: 0, goal: next });
+    let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    assert!(archive.install(&mut dest).is_err());
+    assert!(dest.goals().is_empty());
+    assert!(dest.units().get_by_saved(saved()).is_none());
+    configure(&mut dest);
+    archive.install(&mut dest).unwrap();
+    archive.restore(&mut dest).unwrap();
+    let actor = dest.units().get_by_saved(saved()).unwrap();
+    let q = actor.owned_goal_queue(0).unwrap();
+    assert_eq!(q.goals.len(), 2);
+    assert_eq!(actor.complex.mActiveGoal.unwrap().to_raw(), q.goals[0]);
+    assert_eq!(ee_sim::units::location::get_in(&dest, q.goals[1]).location, [4., 8., 0.]);
+    let target = dest.units().get_by_saved(victim_id()).unwrap();
+    assert_eq!(target.reference_count, 2);
+    assert_eq!(target.complex.mNumAttackers, 0);
+    assert_eq!(dest.player(owner()).unwrap().fields.mNumAttacks, 0);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+}
+
+#[test]
+fn active_ground_attack_rebinds_script_and_target_point() {
+    use ee_sim::{
+        units::{
+            goal_calls, goal_obj,
+            goals::{unit_set_goal_in, QueueEntry},
+            rust_goal::GoalAction,
+            script,
+        },
+        world::{game_hooks::WorldStore, GoalKind},
+    };
+    let (mut source, key) = actor();
+    worker_content(&mut source, true);
+    let actor = source.units_mut().get_mut(key).unwrap();
+    grow_unit_goal_queues(actor, 1);
+    actor.complex.mHealEffect.mValue = u32::MAX;
+    actor.complex.mConversionEffect.mValue = u32::MAX;
+    let unit = actor.as_handle();
+    let store = WorldStore::new(source);
+    let target = [10.5, 12.25, -0.0];
+    let goal = goal_calls::attack_ground_in(&store, true, target);
+    unit_set_goal_in(&store, unit, QueueEntry { index: 0, goal }, false);
+    goal_obj::invoke_in(&store, goal, GoalAction::Start, (unit, 0));
+    let bytes = store.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    worker_content(&mut dest, true);
+    archive.install(&mut dest).unwrap();
+    let actor = dest.units().get_by_saved(saved()).unwrap();
+    let goal = actor.complex.mGoalState.unwrap();
+    let GoalKind::AttackGround(g) = dest.goals().get(goal).unwrap().state else { unreachable!() };
+    assert_eq!(g.target, target.map(f32::to_bits));
+    assert_eq!(
+        script::registered_command(&dest, actor.complex.mCommand),
+        Some(script::action_id(b"InitialAttackState") as u32)
+    );
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let mut bad = bytes;
+    *bad.last_mut().unwrap() &= !64;
+    assert!(UnitArchive::decode(&bad).is_err());
+}
+
+#[test]
+fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            goal_calls,
+            goals::{unit_set_goal_in, QueueEntry},
+            script,
+            sweep_game::UnitSweepHost,
+            unit_sweep::Order,
+        },
+        world::{game_hooks::WorldStore, GoalKind},
+    };
+    let source = attack_order(|w| worker_content(w, true));
+    let (healer, patient) = source.update(|w| {
+        let patient = w.units().id_by_saved(victim_id()).unwrap();
+        let u = w.units_mut().get_mut(patient).unwrap();
+        u.physical_model.location.m[0][3] = 8.5;
+        u.complex.mHealEffect.mValue = u32::MAX;
+        let handle = u.as_handle();
+        (w.units().get_by_saved(saved()).unwrap().as_handle(), handle)
+    });
+    let heal = goal_calls::heal_in(&source, false, patient);
+    unit_set_goal_in(&source, healer, QueueEntry { index: 0, goal: heal }, false);
+    let bytes = source.update(|w| {
+        let GoalKind::Heal(g) = &mut w.goals_mut().get_raw_mut(heal).unwrap().state else { unreachable!() };
+        g.elapsed = 230;
+        let command =
+            script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"TurnToFaceHealee"));
+        w.units_mut().get_by_handle_mut(healer).unwrap().complex.mCommand = ActionHandle::from_u64(command);
+        w.units_mut().get_by_handle_mut(patient).unwrap().physical_model.location.m[0][3] = 11.;
+        UnitArchive::capture(w).unwrap().encode().unwrap()
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    worker_content(&mut dest, true);
+    archive.install(&mut dest).unwrap();
+    archive.restore(&mut dest).unwrap();
+    let actor = dest.units().get_by_saved(saved()).unwrap();
+    let goal = actor.complex.mActiveGoal.unwrap();
+    let healer = actor.as_handle();
+    let patient = dest.units().id_by_saved(victim_id()).unwrap();
+    let GoalKind::Heal(g) = dest.goals().get(goal).unwrap().state else { unreachable!() };
+    assert_eq!(g.target, dest.units().handle_of(patient).unwrap());
+    assert_eq!(g.elapsed, 230);
+    assert_eq!(g.location[0], 8.5f32.to_bits());
+    assert_eq!(dest.units().holders(patient), Some(2));
+    assert_eq!(dest.units().get(patient).unwrap().complex.mNumAttackers, 0);
+    assert_eq!(dest.player(owner()).unwrap().fields.mNumAttacks, 0);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let restored = WorldStore::new(dest);
+    UnitSweepHost(&restored).order(healer, Order::Move([1., 2., 0.]));
+    restored.inspect(|w| {
+        assert!(w.goals().get(goal).is_none());
+        assert_eq!(w.units().holders(patient), Some(1));
+        assert!(UnitArchive::capture(w).is_err(), "stale healing action on a movement order");
+    });
+}
+
+fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            goal_calls,
+            goals::{unit_set_goal_in, QueueEntry},
+            script,
+        },
+    };
+    let store = attack_order(|w| worker_content(w, true));
+    let (worker, resource) = store.inspect(|w| {
+        (w.units().get_by_saved(saved()).unwrap().as_handle(), w.units().get_by_saved(victim_id()).unwrap().as_handle())
+    });
+    let storage = if same_storage { resource } else { 0 };
+    let goal = goal_calls::gather_in(&store, false, resource, storage);
+    unit_set_goal_in(&store, worker, QueueEntry { index: 0, goal }, false);
+    store.update(|w| {
+        let command = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"MoveToResource"));
+        w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand =
+            Some(ActionHandle::from_u64(command).unwrap());
+    });
+    store
+}
+
+#[test]
+fn gather_order_rebinds_resource_and_storage_as_independent_references() {
+    use ee_sim::{
+        units::{gather, sweep_game::UnitSweepHost, unit_sweep::Order},
+        world::game_hooks::WorldStore,
+    };
+    for same in [false, true] {
+        let source = gather_order(same);
+        let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut world = prepared();
+        add_enemy_seat(&mut world);
+        worker_content(&mut world, true);
+        archive.install(&mut world).unwrap();
+        archive.restore(&mut world).unwrap();
+        let key = world.units().id_by_saved(victim_id()).unwrap();
+        let target = world.units().handle_of(key).unwrap();
+        let unit = world.units().get_by_saved(saved()).unwrap();
+        let actor = unit.as_handle();
+        let goal = unit.complex.mActiveGoal.unwrap();
+        assert_eq!(gather::gather_units_in(&world, goal.to_raw()), (target, if same { target } else { 0 }));
+        assert_eq!(world.units().holders(key), Some(if same { 3 } else { 2 }));
+        assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
+        let restored = WorldStore::new(world);
+        UnitSweepHost(&restored).order(actor, Order::Move([1., 2., 0.]));
+        restored.inspect(|w| {
+            assert!(w.goals().get(goal).is_none());
+            assert_eq!(w.units().holders(key), Some(1));
+        });
+        let mut malformed = bytes;
+        *malformed.last_mut().unwrap() |= 24;
+        assert!(UnitArchive::decode(&malformed).is_err());
+    }
+}
+
+#[test]
+fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both() {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            cu_body::game::Game, cu_misc::set_gathered_resource, cu_world::set_last_resource, script,
+            sweep_game::UnitSweepHost, unit_sweep::Order,
+        },
+        world::game_hooks::WorldStore,
+    };
+    let source = gather_order(true);
+    let (worker, target) = source.update(|w| {
+        let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"GatherResource"));
+        let key = w.units().id_by_saved(saved()).unwrap();
+        let worker = w.units_mut().get_mut(key).unwrap();
+        worker.complex.mCommand = Some(ActionHandle::from_u64(action).unwrap());
+        worker.complex.mWorkTimer = 167;
+        let handle = worker.as_handle();
+        (handle, w.units().get_by_saved(victim_id()).unwrap().as_handle())
+    });
+    let mut game = Game::for_owner(&source);
+    set_last_resource(&mut game, worker, target);
+    set_gathered_resource(&mut game, worker, target);
+    let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    worker_content(&mut dest, true);
+    archive.install(&mut dest).unwrap();
+    let resource = dest.units().id_by_saved(victim_id()).unwrap();
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        let cx = &dest.units().get_by_saved(saved()).unwrap().complex;
+        assert_eq!((cx.mGatheredResource, cx.mLastResource), (Some(resource), Some(resource)));
+        assert_eq!(cx.mWorkTimer, 167);
+        // Roster, goal resource, goal storage, active claim and last resource.
+        assert_eq!(dest.units().holders(resource), Some(5));
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+    let worker = dest.units().get_by_saved(saved()).unwrap().as_handle();
+    let restored = WorldStore::new(dest);
+    // Stop the command first, so no waiting worker search is necessary.
+    restored.update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand = None);
+    let mut game = Game::for_owner(&restored);
+    set_gathered_resource(&mut game, worker, 0);
+    set_last_resource(&mut game, worker, 0);
+    UnitSweepHost(&restored).order(worker, Order::Move([2., 3., 0.]));
+    restored.inspect(|w| {
+        assert_eq!(w.units().holders(resource), Some(1));
+        UnitArchive::capture(w).unwrap();
+    });
+    source.update(|w| {
+        let u = w.units_mut().get_by_handle_mut(worker);
+        assert!(u.is_none(), "the restored handle must not resolve in the source");
+        let key = w.units().id_by_saved(saved()).unwrap();
+        w.units_mut().get_mut(key).unwrap().complex.mGatheredResource = None;
+        let resource = w.units().id_by_saved(victim_id()).unwrap();
+        w.units_mut().release_holder(resource).unwrap();
+        assert_eq!(UnitArchive::capture(w).unwrap_err(), "unaccounted gathering capacity");
+    });
+}

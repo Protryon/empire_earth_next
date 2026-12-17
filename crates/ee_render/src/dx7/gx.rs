@@ -3,8 +3,6 @@
 //! with a recorder.
 #![allow(clippy::unnecessary_cast)] // c_ulong differs per target
 
-use core::ffi::{c_char, c_void};
-
 use crate::dx7::api::*;
 use crate::gx::abi::{GxColorKey, GxPixelFormat, GxRect, GxSCaps, GxSurfaceDesc, GxViewport, Rect};
 use crate::gx::ffi::{self as gxffi, DeviceId, DirectDrawId};
@@ -14,10 +12,6 @@ use ee_base::plat_core::time::sleep;
 
 // ---- the DX7 layer's `H` for a GX object: its typed id as a number (`dx7::api::H` is still the plug-in's
 // untyped slot; these are its only conversions)
-
-fn surface_or_none(h: H) -> Option<SurfaceId> {
-    h.addr().checked_sub(1)
-}
 
 /// GX's id of a plug-in surface, and back.
 fn id(s: GxSurface) -> SurfaceId {
@@ -46,8 +40,8 @@ fn gx_device_of(d: DeviceId) -> GxDevice {
 }
 
 /// A locked surface's bytes, read while the lock lasts.
-pub fn with_surface_bytes<R>(s: H, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
-    gxffi::with_surface_bytes(surface_or_none(s)?, read)
+pub fn with_surface_bytes<R>(s: GxSurface, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
+    gxffi::with_surface_bytes(id(s), read)
 }
 
 /// `PlatSleep(0)`.
@@ -272,21 +266,9 @@ fn device_caps() -> DevCaps {
     DevCaps { dwDevCaps: caps.dwDevCaps, dwDeviceRenderBitDepth: caps.dwDeviceRenderBitDepth }
 }
 
-/// `GXDirectDrawEnumerateEx`.
-pub(crate) unsafe fn direct_draw_enumerate(
-    callback: unsafe extern "C" fn(*mut c_void, *mut c_char, *mut c_char, *mut c_void, *mut c_void) -> i32,
-    context: *mut c_void,
-) -> i32 {
-    static PRIMARY_DISPLAY: u8 = 0;
-    let mut description = *b"wgpu display\0";
-    let mut name = *b"display\0";
-    // the caller's contract: `callback` takes these for the one display
-    callback(
-        NULL,
-        description.as_mut_ptr().cast(),
-        name.as_mut_ptr().cast(),
-        context,
-        (&raw const PRIMARY_DISPLAY).cast_mut().cast(),
-    );
+/// `GXDirectDrawEnumerateEx`: `device` called for the one display, with whether its GUID is null (yes: the primary
+/// display's), its description and whether its monitor is null (no).
+pub(crate) fn direct_draw_enumerate(mut device: impl FnMut(bool, &[u8], bool)) -> i32 {
+    device(true, b"wgpu display", false);
     GX_OK
 }

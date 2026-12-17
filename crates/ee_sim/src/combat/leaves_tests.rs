@@ -662,6 +662,8 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
     let (input, out, id) = drop_record(&w);
     assert_eq!((input, out, id), (EeCombatDropIn::default(), [5.0, 6.0, 7.0], -1));
     assert!(matches!(DropPlan::read(&arena,unit,target),DropPlan::Target {target:t,id:83,..} if t==target));
+    let expected = DropPlan::read(&arena, unit, target).resolve(&mut w);
+    assert_eq!(DropPlan::explicit_in(&arena, std::num::NonZeroU64::new(target).unwrap()), expected);
 }
 
 #[test]

@@ -575,6 +575,9 @@ impl WorldCell {
     }
 }
 
+#[path = "simulation_chat.rs"]
+mod chat;
+
 struct PendingOutputs {
     outputs: Vec<ee_sim::world::outputs::Output>,
     transport: Option<crate::gamecpp::session_objs::FarmTransport>,
@@ -632,25 +635,6 @@ impl WorldCell {
         }
     }
 
-    /// Each edit commits and delivers its sounds before the cursor sees
-    /// the next slot. Waits and recursive loader sections never hold the arena.
-    fn apply_upgrade(&self, request: ee_sim::units::upgrade_media::UpgradeRequest) {
-        use ee_sim::units::upgrade_media::{MediaPhase, UpgradeDriver};
-        let mut driver = UpgradeDriver::new(request);
-        while let Some(phase) = driver.phase() {
-            match phase {
-                MediaPhase::Prepare | MediaPhase::Wait => {
-                    self.inspect(Location::caller(), |world| driver.read(world));
-                    driver.resume();
-                }
-                MediaPhase::Advance => {
-                    let delivery = self.update(Location::caller(), |world| driver.advance(world));
-                    driver.deliver(self, delivery);
-                }
-            }
-        }
-    }
-
     fn dispatch_outputs(&self, batch: PendingOutputs) {
         use ee_sim::world::outputs::Output;
         for output in batch.outputs {
@@ -695,19 +679,23 @@ impl WorldCell {
                 Output::PlayerAlert(alert) => self.alerts.deliver(alert),
                 #[cfg(test)]
                 Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
+                Output::ResultAnnouncement { won, name } => self.announce_result(won, &name),
+                Output::Insurance { colour, resource, shown } => self.announce_insurance(colour, resource, shown),
+                Output::Adaptation { colour, name, acquired } => self.announce_adaptation(colour, &name, acquired),
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
                 Output::OrderMedia(request) => crate::gamecpp::calamity_objects::present_order(self, request),
                 Output::ObserveOrder(observation) => crate::gamecpp::calamity_capture::observe_order(self, observation),
                 Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast),
-                Output::UpgradeMedia(request) => self.apply_upgrade(request),
                 Output::GraphicMedia(request) => {
                     crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
                 }
-                Output::SoundMedia { handle, load, upgrade } => {
-                    let status = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
-                    if let Some(source) = upgrade.filter(|_| status != 0) {
-                        self.update(Location::caller(), |world| source.failed(world));
-                    }
+                Output::SoundMedia { handle, load } => {
+                    // A device failure affects playback only. The loader accounts
+                    // for the failed reference until the matching release.
+                    let _ = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
+                }
+                Output::ScenarioSoundFile(path) => {
+                    crate::gamecpp::startup::load_sound(&path, true);
                 }
                 Output::ScenarioSound(sound) => {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
@@ -857,6 +845,37 @@ mod tests {
         let actual = cell.defer_outputs(|| exercise(&cell));
         assert_eq!(actual, [(1, 0), (1, 1), (2, 1), (1, 1), (1, 0), (0, 0)]);
         assert_eq!(exercise(&WorldStore::default()), actual);
+    }
+
+    #[test]
+    fn unavailable_device_sample_cannot_change_the_simulation_link() {
+        use ee_sim::units::{
+            audio::SoundRecord,
+            upgrade_media::{game, MediaSlot, Request},
+        };
+        use ee_sim::world::game_hooks::{GameWorld, WorldStore};
+        fn exercise(owner: &dyn GameWorld) {
+            let row = std::sync::Arc::new(SoundRecord::new(Default::default()));
+            let slot = MediaSlot::AcknowledgeFirst;
+            // This row exists in the session, with no corresponding game sample.
+            let handle = owner.update(|world| {
+                world.shared.sounds.replace(std::iter::once((
+                    7,
+                    std::sync::Arc::downgrade(&row),
+                    b"missing.wav".as_slice(),
+                )));
+                let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
+                upgrade.links.set_media_slot(slot, 7);
+                world.register_upgrade(upgrade)
+            });
+            for request in [Request::Load(0x7f), Request::Unload] {
+                game::player_media(owner, handle, 0, request);
+                assert_eq!(owner.inspect(|world| world.upgrade(handle).unwrap().links.media_slot(slot)), 7);
+            }
+            game::destroy_upgrade(owner, handle);
+        }
+        exercise(&WorldCell::isolated());
+        exercise(&WorldStore::default());
     }
 
     #[test]

@@ -192,14 +192,20 @@ pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount
 
 /// The denial chat and the synchronization draw belong to the same game.
 /// Keep owned names and the stream across both reentrant sends.
+#[must_use = "finish the refusal after chat delivery, including when no chat sink is installed"]
 pub struct CivRefusal {
     pub requester: Vec<u8>,
     pub local: Vec<u8>,
-    pub random: std::sync::Arc<ee_base::random::RandomStream>,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
 impl CivRefusal {
-    pub fn snapshot(world: &crate::World, requester: u64, local: u64) -> Self {
+    /// Consume the synchronization draw only after both chat messages.
+    pub fn finish(self) {
+        self.random.generate_int(0, 1);
+    }
+
+    pub(crate) fn snapshot(world: &crate::World, requester: u64, local: u64) -> Self {
         let name = |handle| world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
         Self { requester: name(requester), local: name(local), random: world.shared.random.clone() }
     }

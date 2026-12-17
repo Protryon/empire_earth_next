@@ -340,11 +340,11 @@ fn fast_moves_capture_contacts_before_the_position_write() {
     u.rts.mTileX = 3;
     u.rts.mTileY = 4;
     let (_, unit) = w.units_mut().insert(u, true);
-    let (movement, origin) = ContactMove::start(UnitStep::new(&mut w, unit, false), (5, 4), false);
+    let (movement, origin) = ContactMove::start(&mut UnitStep::new(&mut w, unit, false), (5, 4), false);
     assert!(movement.moved);
     assert!(origin.is_none());
     assert_eq!(Query::TileX.get(&w, unit), 5);
-    let (movement, origin) = ContactMove::start(UnitStep::new(&mut w, unit, false), (5, 4), true);
+    let (movement, origin) = ContactMove::start(&mut UnitStep::new(&mut w, unit, false), (5, 4), true);
     assert!(!movement.moved);
     assert!(origin.is_none());
 }
@@ -422,16 +422,30 @@ fn the_build_queue_pops_past_invalid_units() {
 }
 
 #[test]
-fn fanaticism_costs_hit_points_but_leaves_one() {
-    let mut h =
-        Mock::default().answer(Trace::FanaticismCost, 0, 0, bits(0.99)).answer(Trace::Read(Query::HitPoints), 0, 0, 50);
-    go_fanatic(&mut h, U);
-    assert!(h.asked(Trace::SetHitPoints, 0, 1));
-    let mut h =
-        Mock::default().answer(Trace::FanaticismCost, 0, 0, bits(0.5)).answer(Trace::Read(Query::HitPoints), 0, 0, 50);
-    go_fanatic(&mut h, U);
-    assert!(h.asked(Trace::SetHitPoints, 0, 25));
-    assert!(h.asked(Trace::SetTinted, 0, 1));
+fn fanaticism_costs_hit_points_but_leaves_one_and_cannot_stack() {
+    use ee_data::{tables::SimulationData, world_constants::EEWorldConstant};
+    for (cost, remaining) in [(0.99, 1), (0.5, 25)] {
+        let mut world = crate::World::new();
+        let row = EEWorldConstant::kWorldFanaticism as usize;
+        let mut data = SimulationData::default();
+        data.world_entries.resize(row + 1, Default::default());
+        data.world_entries[row].mFloatValue = cost;
+        data.world_entries[row].mLongValue = 600;
+        world.install_data(std::sync::Arc::new(data));
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mHitPoints = 50;
+        let (key, handle) = world.units_mut().insert(unit, true);
+        assert!(go_fanatic(&mut world, handle).is_none());
+        let unit = world.units_mut().get_mut(key).unwrap();
+        assert!(unit.complex.mIsTinted);
+        assert_eq!(unit.complex.mCloaked, 600);
+        assert_eq!(unit.unit.mHitPoints, remaining);
+        unit.complex.mIsTinted = false;
+        assert!(go_fanatic(&mut world, handle).is_none());
+        let unit = world.units().get(key).unwrap();
+        assert!(!unit.complex.mIsTinted);
+        assert_eq!(unit.unit.mHitPoints, remaining);
+    }
 }
 
 #[test]
@@ -1032,14 +1046,22 @@ fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     let key = ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
     class.fields.mIsMelee = true;
+    class.fields.mTileSize = 2;
     world.unit_classes_mut().insert(key, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(key);
+    unit.rts.mTileX = 0;
+    unit.rts.mTileY = 0;
     unit.physical_model.location.m[0][3] = 3.;
     unit.physical_model.location.m[1][3] = 4.;
     let (_, unit) = world.units_mut().insert(unit, true);
     let actor = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-    assert_eq!(TileReach::read(&actor.resolve(&world), [0, 0]), TileReach::Melee);
+    for at in [[0, 0], [2, 1], [2, 2]] {
+        assert_eq!(TileReach::read(&actor.resolve(&world), at), TileReach::Melee(true));
+    }
+    for at in [[3, 1], [1_i64 << 32, 0]] {
+        assert_eq!(TileReach::read(&actor.resolve(&world), at), TileReach::Melee(false));
+    }
     world.class_mut(key).unwrap().fields.mIsMelee = false;
     assert_eq!(TileReach::read(&actor.resolve(&world), [0, 0]), TileReach::Ranged { range: 0., distance_squared: 25. });
     let mut map = Box::new(crate::world::Map::new(1.));
@@ -1129,4 +1151,179 @@ fn delete_permission_uses_the_live_flag_without_a_citizen_tree() {
     assert!(can_delete(&world, unit));
     world.units_mut().get_mut(key).unwrap().complex.mIsDeletable = false;
     assert!(!can_delete(&world, unit));
+}
+
+#[test]
+fn pop_suspends_after_unlinking_a_dead_target_and_rechecks_the_front() {
+    use crate::{units::step::UnitStep, world::Unit};
+    let mut w = crate::World::new();
+    let (owner, builder) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (dead, first) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().get_mut(dead).unwrap().rts.mIsValid = false;
+    let (live, second) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().get_mut(live).unwrap().rts.mIsValid = true;
+    w.units_mut().set_holders(live, 2);
+    let cx = &mut w.units_mut().get_mut(owner).unwrap().complex;
+    cx.mCitizenBuildQueue = vec![None, Some(dead)];
+    cx.mHasShiftQueuedBuild = true;
+    let (target, release) = UnitStep::for_tick(&mut w, builder).pop_valid_target();
+    assert_eq!(target, 0);
+    assert_eq!(release.unwrap().unit, first);
+    let queue = &mut w.units_mut().get_mut(owner).unwrap().complex.mCitizenBuildQueue;
+    assert!(queue.is_empty());
+    queue.push(Some(live));
+    assert_eq!(UnitStep::for_tick(&mut w, builder).pop_valid_target(), (second, None));
+    assert_eq!(w.units().get(live).unwrap().reference_count, 1);
+    assert!(w.units().get(owner).unwrap().complex.mHasShiftQueuedBuild);
+}
+
+#[test]
+fn invalidate_releases_child_then_parent_before_clearing_the_link() {
+    use crate::{units::step::UnitStep, world::Unit};
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut w = crate::World::new();
+    let (owner, parent) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (child, unit) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().get_mut(owner).unwrap().complex.mHeldUnits.push(Some(child));
+    w.units_mut().get_mut(child).unwrap().complex.mHolder = Some(owner);
+    let cleanup = HolderCleanup::Invalidate;
+    let Continue((key, phase, last)) = cleanup.advance(UnitStep::for_tick(&mut w, unit), HolderPhase::Start) else {
+        panic!("child release")
+    };
+    assert_eq!(last.unit, unit);
+    assert!(w.units().get(owner).unwrap().complex.mHeldUnits.is_empty());
+    assert_eq!(w.units().get(child).unwrap().complex.mHolder, Some(owner));
+    let Continue((key, phase, last)) = cleanup.advance(UnitStep::retained(&mut w, key), phase) else {
+        panic!("parent release")
+    };
+    assert_eq!(last.unit, parent);
+    assert_eq!(w.units().get(child).unwrap().complex.mHolder, Some(owner));
+    assert!(matches!(cleanup.advance(UnitStep::retained(&mut w, key), phase), Break(false)));
+    assert!(w.units().get(child).unwrap().complex.mHolder.is_none());
+}
+
+#[test]
+fn ordinary_holder_cleanup_runs_to_completion_in_one_borrow() {
+    use crate::{units::step::UnitStep, world::Unit};
+    use std::ops::ControlFlow::Break;
+    let mut w = crate::World::new();
+    let (owner, parent) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (child, unit) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().set_holders(owner, 2);
+    w.units_mut().set_holders(child, 2);
+    w.units_mut().get_mut(owner).unwrap().complex.mHeldUnits.push(Some(child));
+    let cx = &mut w.units_mut().get_mut(child).unwrap().complex;
+    cx.mHolder = Some(owner);
+    cx.mGarrisonCount = 3;
+    assert!(matches!(HolderCleanup::Death.advance(UnitStep::for_tick(&mut w, unit), HolderPhase::Start), Break(false)));
+    let row = w.units().get(child).unwrap();
+    assert_eq!(row.complex.mGarrisonCount, 0);
+    assert!(row.complex.mHolder.is_none());
+    assert_eq!(row.reference_count, 1);
+    assert_eq!(w.units().get(owner).unwrap().reference_count, 1);
+    w.units_mut().get_mut(owner).unwrap().complex.mFireEffect.mValue = 42;
+    let phase = HolderPhase::Children { before: usize::MAX, reciprocal: None };
+    assert!(matches!(HolderCleanup::Reset.advance(UnitStep::for_tick(&mut w, parent), phase), Break(false)));
+    assert_eq!(w.units().get(owner).unwrap().complex.mFireEffect.mValue, 0);
+}
+
+#[test]
+fn growth_transfer_waits_for_destruction_and_never_adopts_reused_endpoints() {
+    use crate::units::step::UnitStep;
+    for recycle in [None, Some(false), Some(true)] {
+        let mut world = crate::World::new();
+        let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (child, young) = add();
+        let (old, previous) = add();
+        let (parent, next) = add();
+        world.units_mut().get_mut(child).unwrap().complex.mHolder = Some(old);
+        let (pending, last) = PendingLink::hold(UnitStep::new(&mut world, young, false), next).unwrap();
+        assert_eq!(last.unit, previous);
+        assert_eq!(world.units().get(child).unwrap().complex.mHolder, Some(old));
+        assert_eq!(world.units().holders(child), Some(2));
+        assert!(world.units().get(parent).unwrap().complex.mHeldUnits.is_empty());
+        world.units_mut().remove(old).unwrap();
+        if let Some(recycle_child) = recycle {
+            let id = if recycle_child { child } else { parent };
+            let removed = world.units_mut().remove(id).unwrap();
+            let (replacement, handle) = world.units_mut().insert(removed.unit, false);
+            assert_ne!(replacement, id);
+            assert_eq!(handle, if recycle_child { young } else { next });
+        }
+        pending.finish(UnitStep::new(&mut world, young, false));
+        let holder = world.units().get_by_handle(next).unwrap();
+        let linked = world.units().get_by_handle(young).unwrap().complex.mHolder;
+        if recycle.is_some() {
+            assert_eq!(linked, Some(old));
+            assert!(holder.complex.mHeldUnits.is_empty());
+            assert_eq!(holder.reference_count, 1);
+        } else {
+            assert_eq!(linked, Some(parent));
+            assert_eq!(holder.complex.mHeldUnits, [Some(child)]);
+            assert_eq!(holder.reference_count, 2);
+        }
+    }
+}
+
+#[test]
+fn holding_again_adds_a_growth_reference_without_releasing_the_parent() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (child, young) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (parent, holder) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for _ in 0..2 {
+        assert!(PendingLink::hold(UnitStep::for_tick(&mut world, young), holder).is_none());
+    }
+    assert_eq!(world.units().holders(parent), Some(2));
+    assert_eq!(world.units().holders(child), Some(3));
+    assert_eq!(world.units().get(parent).unwrap().complex.mHeldUnits, [Some(child), Some(child)]);
+}
+
+#[test]
+fn effect_cleanup_keeps_each_list_visible_until_its_release_returns() {
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let generated = crate::ids::AreaEffectHandle::from_raw(1).unwrap();
+    let affecting = crate::ids::AreaEffectHandle::from_raw(2).unwrap();
+    world.units_mut().get_mut(id).unwrap().complex.mAreaEffects.items.push(generated);
+    let mut copy = UnitEffects::copy_source(unit);
+    let Some(EffectWork::Release(links)) = copy.advance(&mut world) else { panic!("generated first") };
+    assert_eq!(links.items, [generated]);
+    let fields = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert_eq!(fields.mAreaEffects.items, [generated]);
+    // Releasing the generated effect changed the affecting list.
+    fields.mAffectingAreaEffects.items.push(affecting);
+    let Some(EffectWork::Release(links)) = copy.advance(&mut world) else { panic!("affecting second") };
+    assert_eq!(links.items, [affecting]);
+    let fields = &world.units().get(id).unwrap().complex;
+    assert!(fields.mAreaEffects.items.is_empty());
+    assert_eq!(fields.mAffectingAreaEffects.items, [affecting]);
+    assert!(copy.advance(&mut world).is_none());
+    assert!(world.units().get(id).unwrap().complex.mAffectingAreaEffects.items.is_empty());
+
+    // A death with no affecting entries reaches the generated list in this edit.
+    world.units_mut().get_mut(id).unwrap().complex.mAreaEffects.items.push(generated);
+    let mut death = UnitEffects::death(unit);
+    let Some(EffectWork::Release(links)) = death.advance(&mut world) else { panic!("generated after strongest") };
+    assert_eq!(links.items, [generated]);
+    assert!(death.advance(&mut world).is_none());
+    assert!(world.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
+}
+
+#[test]
+fn final_upgrade_slot_counts_the_install_attempt_even_when_the_template_is_missing() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffectTemplates = [0, 0, 0, 4];
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let (id, unit) = world.units_mut().insert(source, false);
+    let session = TestOwner(std::sync::Mutex::new(world));
+    let owner: &dyn GameWorld = &session;
+    let mut pass = UnitEffects::rebuild(unit);
+    let install = owner.update(|w| pass.advance(w)).unwrap();
+    install.deliver(owner);
+    assert!(owner.update(|w| pass.advance(w)).is_none());
+    assert_eq!(owner.inspect(|w| w.units().get(id).unwrap().complex.mNumAreaEffects), 1);
 }

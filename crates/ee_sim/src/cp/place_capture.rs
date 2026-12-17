@@ -77,13 +77,23 @@ fn fields_hash(fields: &EeCpFields) -> u64 {
     capture_record::fnv(FNV_BASIS, bytes)
 }
 
-/// Reads a live player by stable address through `owner`.
+/// A player may still be staged. Keep recording the unit argument even
+/// when no slot is installed for the player yet.
+struct CapturePlayer(u64);
+
+impl Selection for CapturePlayer {
+    type Matched<'w> = Option<&'w Player>;
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
+        Some(super::Owner::Installed(self.0).select_in(world))
+    }
+}
+
 fn with_player_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
-    f: impl FnOnce(&Player) -> R,
-) -> Option<R> {
-    super::Owner::Installed(player).read_for(owner, |_, player| f(player))
+    f: impl FnOnce(&crate::World, Option<&Player>) -> R,
+) -> R {
+    CapturePlayer(player).read_for(owner, f).expect("capture permits missing players")
 }
 
 impl EeCpPlaceScope {
@@ -127,8 +137,20 @@ pub(crate) fn scope_begin_in(
     player: u64,
     method: u32,
     events: bool,
+    unit: Option<u64>,
 ) -> Option<EeCpPlaceScope> {
-    begin(owner, player, method, events, || with_player_in(world, player, Player::raw_id))
+    let mut unit_id = None;
+    let mut scope = begin(owner, player, method, events, || {
+        with_player_in(world, player, |world, installed| {
+            unit_id =
+                unit.map(|handle| super::LiveUnit(handle.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
+            installed.map(Player::raw_id)
+        })
+    })?;
+    if let Some(id) = unit_id {
+        scope.word(id);
+    }
+    Some(scope)
 }
 
 fn begin(
@@ -181,7 +203,11 @@ pub(crate) fn scope_end_in(
     debug_assert_eq!(events, s.events);
     s.owner.with_placement(|scopes| scopes.leave(s.events, std::thread::current().id()));
     if s.events {
-        let _ = with_player_in(world, s.player, |player| s.player_state(player));
+        with_player_in(world, s.player, |_, player| {
+            if let Some(p) = player {
+                s.player_state(p);
+            }
+        });
     }
     record(s).commit();
 }
@@ -211,19 +237,13 @@ impl EeCpPlaceScope {
         self.word(center.main);
     }
 
-    pub(crate) fn record_unit_in(&mut self, world: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let id = super::LiveUnit(unit.into()).read_for(world, |_, u| u.id()).unwrap_or(0xffff_fffe);
-        self.word(id);
-    }
-
     /// The placement's state (`None`: nothing).
     pub fn record_state(&mut self, placement: Option<&super::placement::EeCpPlacementObj>) {
         self.state(placement);
     }
 
     pub(crate) fn record_centers_in(&mut self, world: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-        let Some(digest) =
-            with_player_in(world, player, |p| p.computer().map(|cp| centers_digest(cp.fields.lists()))).flatten()
+        let Some(digest) = with_player_in(world, player, |_, p| Some(centers_digest(p?.computer()?.fields.lists())))
         else {
             return;
         };
@@ -274,15 +294,21 @@ mod tests {
         let world = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
         let recording = Arc::new(Recording::default());
         recording.attach(std::io::sink(), &[]).unwrap();
-        let mut scope = scope_begin_in(&world, &recording, 0, 2, false).unwrap();
+        let mut scope = scope_begin_in(&world, &recording, 0, 2, false, Some(0)).unwrap();
         assert_eq!(scope.player_id, u32::MAX);
-        scope.record_unit_in(&world, 0);
         scope.record_centers_in(&world, 0);
         assert_eq!(scope.words, [0xffff_fffe]);
         scope_end_in(&world, Some(scope), false);
-        let next = scope_begin_in(&world, &recording, 0, 2, false);
-        assert!(next.is_some());
-        scope_end_in(&world, next, false);
+        let owner: &dyn crate::world::game_hooks::GameWorld = &world;
+        let (unit, id) = owner.update(|world| {
+            let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            (unit, world.units().get(key).unwrap().rts.mUnitID)
+        });
+        let next = scope_begin_in(owner, &recording, 0, 2, false, Some(unit)).unwrap();
+        assert_eq!(next.player_id, u32::MAX);
+        assert_eq!(next.words, [id]);
+        assert!(scope_begin_in(owner, &recording, 0, 3, false, Some(0)).is_none());
+        scope_end_in(owner, Some(next), false);
     }
 
     #[test]

@@ -21,7 +21,6 @@ use crate::world::game_hooks::GameWorld;
 use crate::world::unit_fields::EeUnitsIgnoredTarget;
 use crate::world::view::UnitView;
 use ee_base::fs::ResultCode as _;
-use ee_base::math::types::GeTransformation;
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 /// The save's or load's context (the original's `EEUnitSaveContext`): the unit (its `RTSUnit*`), the file, the
@@ -286,7 +285,7 @@ impl Writer for SaveRecords<'_> {
         ee_base::math::u2d::point_io_float(&mut self.file.file(), &mut pair, true).code()
     }
     fn save_color(&mut self, c: GeColor) -> i32 {
-        ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut self.file.file()).code()
+        ee_data::value_codecs::color_save(&c, &mut self.file.file()).code()
     }
     fn save_fire_effect(&mut self, v: u32) -> i32 {
         self.write_ulong(v)
@@ -326,12 +325,7 @@ impl Loader for Context<'_> {
         r
     }
     fn location(&mut self) -> i32 {
-        let mut t = GeTransformation::IDENTITY;
-        let r = ee_data::value_codecs::transform_load(&mut t, &mut self.file.file());
-        if r == Ok(()) {
-            self.edit(UnitEdit::Location(t));
-        }
-        r.code()
+        ee_data::value_codecs::transform_load(&mut self.file.file()).map(|t| self.edit(UnitEdit::Location(t))).code()
     }
     fn waypoints(&mut self, points: &mut super::waypoints::EeUnitsWaypoints) -> i32 {
         let mut n = 0;
@@ -340,11 +334,13 @@ impl Loader for Context<'_> {
             if r != 0 {
                 break;
             }
-            let mut point = ee_base::math::types::Ge3DPoint::default();
-            r = ee_data::value_codecs::point_3d_load(&mut point, &mut self.file.file()).code();
-            if r != 0 {
-                break;
-            }
+            let point = match ee_data::value_codecs::point_3d_load(&mut self.file.file()) {
+                Ok(point) => point,
+                Err(e) => {
+                    r = e.code();
+                    break;
+                }
+            };
             let mut waypoint = crate::units::waypoints::EeUnitsWaypoint {
                 location: [point.x, point.y, point.z],
                 ..Default::default()
@@ -376,10 +372,10 @@ impl Loader for Context<'_> {
         )
     }
     fn projectile_start(&mut self, pt: &mut Ge3DPoint) -> i32 {
-        ee_data::value_codecs::point_3d_load(pt, &mut self.file.file()).code()
+        ee_data::value_codecs::point_3d_load(&mut self.file.file()).map(|v| *pt = v).code()
     }
     fn orientation(&mut self, v: &mut GeOrientation) -> i32 {
-        ee_data::value_codecs::orientation_load(v, &mut self.file.file()).code()
+        ee_data::value_codecs::orientation_load(&mut self.file.file()).map(|o| *v = o).code()
     }
     fn pair(&mut self, p: &mut U2DPointFloat) -> i32 {
         let mut pair = [p.x, p.y];
@@ -388,12 +384,9 @@ impl Loader for Context<'_> {
         r.code()
     }
     fn color(&mut self, c: &mut GeColor) -> i32 {
-        let mut rgb = [c.red, c.green, c.blue];
-        let r = ee_data::value_codecs::color_load(&mut rgb, &mut self.file.file());
-        [c.red, c.green, c.blue] = rgb;
-        r.code()
+        ee_data::value_codecs::color_load(&mut self.file.file()).map(|v| *c = v).code()
     }
     fn last_map_position(&mut self, pt: &mut Ge3DPoint) -> i32 {
-        ee_data::value_codecs::point_3d_load(pt, &mut self.file.file()).code()
+        ee_data::value_codecs::point_3d_load(&mut self.file.file()).map(|v| *pt = v).code()
     }
 }

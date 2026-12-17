@@ -9,14 +9,6 @@
 use crate::units::player_lists::PlayerList;
 use crate::units::player_upgrades::LoadedClass;
 
-/// IDS_MSG_GAME, IDS_PLAYER_HAS_BEEN_DEFEATED, IDS_PLAYER_IS_VICTORIOUS (ee/EEStringIDs.h)
-#[cfg(not(test))]
-const IDS_MSG_GAME: i64 = 31813;
-#[cfg(not(test))]
-const IDS_PLAYER_HAS_BEEN_DEFEATED: i64 = 31814;
-#[cfg(not(test))]
-const IDS_PLAYER_IS_VICTORIOUS: i64 = 31815;
-
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
 
@@ -68,12 +60,6 @@ pub trait MediaCheck {
 pub trait TownSearch {
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
     fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
-}
-
-pub trait RemovedUnitOrders {
-    fn is_complex(&mut self, unit: u64) -> bool;
-    fn goal_queues(&mut self, unit: u64) -> u32;
-    fn clear_goal_queue(&mut self, unit: u64, queue: u32);
 }
 
 /// Test runs may keep the idle local player in the game. The driver reads
@@ -179,18 +165,6 @@ pub fn checksum(world: &crate::World, player: u64, out: &mut ErrorChecksum) -> P
         .map(|tree| world.tech().tree_checksum(tree))
         .unwrap_or_default();
     PlayerChecksum { tree, sum: sum.wrapping_add(saved.mPopulationCount as u32) }
-}
-
-/// `UnitRemoved(unit)`: a complex unit's goal queues cleared.
-pub fn unit_removed<H: RemovedUnitOrders + ?Sized>(h: &mut H, unit: u64) {
-    if unit == 0 || !h.is_complex(unit) {
-        return;
-    }
-    let mut i = 0;
-    while i < h.goal_queues(unit) {
-        h.clear_goal_queue(unit, i);
-        i += 1;
-    }
 }
 
 /// Remove the first matching ally for each player retained by the load.
@@ -474,21 +448,9 @@ pub fn set_all_resources(world: &mut crate::World, player: u64, value: i32) {
     world.player_by_handle_mut(player).expect("resource owner").saved.mResourceCaps[2..7].fill(value);
 }
 
-pub trait UnitRemoval {
-    fn remove_from_tile(&mut self, unit: u64);
-    fn remove_from_region_if_placed(&mut self, unit: u64);
-}
-
-/// `RemovingUnit(unit)`: off its tile; when on one, out of its region and the influence table.
-pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
-    h.remove_from_tile(unit);
-    h.remove_from_region_if_placed(unit);
-}
-
 /// Silent results are stored immediately. Keep an owned name across
 /// chat delivery and resolve the player's allocation again for the write.
 pub struct GameResult {
-    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     player: u64,
     state: u32,
     announcement: Vec<u8>,
@@ -525,7 +487,7 @@ impl GameResult {
                 [&civ[..], b" - (", &name[..], b")"].concat()
             }
         };
-        Some(Self { shared: world.shared.clone(), player, state, announcement })
+        Some(Self { player, state, announcement })
     }
 
     pub(super) fn store(self, world: &mut crate::World) {
@@ -540,16 +502,13 @@ pub enum ResultChange {
     Announced(GameResult),
 }
 impl ResultChange {
-    #[cfg(not(test))]
-    pub fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        while let Some(message) = owner.update(|world| self.advance(world)) {
-            self = message.post();
-        }
-    }
-
     pub fn advance(self, world: &mut crate::World) -> Option<GameResult> {
         match self {
-            Self::Request { player, state } => GameResult::prepare(world, player, state),
+            Self::Request { player, state } => {
+                let mut change = GameResult::prepare(world, player, state)?;
+                world.announce_result(change.state == 1, std::mem::take(&mut change.announcement));
+                Some(change)
+            }
             Self::Announced(change) => {
                 change.store(world);
                 None
@@ -559,51 +518,10 @@ impl ResultChange {
 }
 
 impl GameResult {
-    /// String lookup and posting both run without a World borrow.
-    #[cfg(not(test))]
-    pub fn post(self) -> ResultChange {
-        self.post_chat();
-        ResultChange::Announced(self)
+    /// Victory sweeps expose an announcement directly between world edits.
+    pub fn announcement(&self) -> (bool, &[u8]) {
+        (self.state == 1, &self.announcement)
     }
-
-    #[cfg(not(test))]
-    pub fn post_chat(&self) {
-        let name = &self.announcement;
-        let shared = &self.shared;
-        let id = if self.state == 1 { IDS_PLAYER_IS_VICTORIOUS } else { IDS_PLAYER_HAS_BEEN_DEFEATED };
-        let resource = |id: i64| {
-            let mut text = ee_base::util::strings::resource_string_for_get(id as u16).unwrap_or_default();
-            text.pop();
-            text
-        };
-        let (reason, title) = (resource(id), resource(IDS_MSG_GAME));
-        let line = format_s(&reason, name);
-        let message = crate::world::ui_posts::ChatMessage::announcement(&shared.data(), [1.0; 3], &title, &line);
-        shared.ui.post_chat(message);
-    }
-}
-
-/// `sprintf(out, format, text)` for a format of `%s` and `%%` conversions (each `%s` takes `text`).
-pub fn format_s(format: &[u8], text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(format.len() + text.len());
-    let mut i = 0;
-    while i < format.len() {
-        match (format[i], format.get(i + 1)) {
-            (b'%', Some(b's')) => {
-                out.extend_from_slice(text);
-                i += 2;
-            }
-            (b'%', Some(b'%')) => {
-                out.push(b'%');
-                i += 2;
-            }
-            (c, _) => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    out
 }
 
 /// `kUnitTypeRoboticFarm`, the unit set of buildings whose footprint is never cleared
@@ -1132,33 +1050,11 @@ pub mod game {
             );
         }
         fn refresh_upgrades(&mut self, p: u64) {
-            crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups::for_owner(self.0), p);
+            crate::units::selection::refresh_upgrades(self.0, p);
         }
     }
 
     pub struct Game<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-
-    pub(in crate::units) struct RemoveUnit<'a>(pub(in crate::units) &'a dyn crate::world::game_hooks::GameWorld);
-
-    impl UnitRemoval for RemoveUnit<'_> {
-        fn remove_from_tile(&mut self, unit: u64) {
-            crate::units::uck_dispatch::game::remove_from_tiles(self.0, unit);
-        }
-        fn remove_from_region_if_placed(&mut self, unit: u64) {
-            let Some(class) = rec::with_unit_and_class_in(self.0, unit, |_, unit, class| {
-                unit.rts.mTileNode.map(|_| class.map_or(0, crate::world::UnitClass::as_handle))
-            })
-            .flatten() else {
-                return;
-            };
-            crate::units::uck_dispatch::game::region_membership(
-                self.0,
-                class,
-                unit,
-                crate::cp::influence::InfluenceChange::Remove,
-            );
-        }
-    }
 
     impl FootprintRecords for crate::World {
         fn advance_outside(&mut self, unit: u64, bounds: [f32; 4]) -> Option<[f32; 3]> {
@@ -1250,20 +1146,14 @@ pub mod game {
 
     impl Displacement {
         pub(in crate::units) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-            use crate::units::step::UnitStep;
+            use crate::units::cu_body::{CommandChange, MovementCommand};
             let Self { unit, matrix, idle } = self;
-            let game = &mut crate::units::cu_body::game::Game::for_owner(owner);
             if let Some(matrix) = matrix {
+                let game = &mut crate::units::cu_body::game::Game::for_owner(owner);
                 crate::units::u12a_small::set_transformation(game, unit, &matrix, true);
             }
             if idle {
-                UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
-                crate::units::cu_body::start_action(game, unit, 5000);
-                crate::units::uck_kinds::game::action_changed_in(
-                    owner,
-                    crate::units::cu_fwd_view::class_for(owner, unit),
-                    unit,
-                );
+                CommandChange::Movement { unit, command: MovementCommand::Displaced }.run(owner);
             }
         }
     }
@@ -1294,25 +1184,6 @@ pub mod game {
         fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64 {
             use crate::units::player::PlayerQuery;
             NearestTown { point, continent }.query_in(self.0, player)
-        }
-    }
-
-    impl RemovedUnitOrders for RemoveUnit<'_> {
-        fn goal_queues(&mut self, unit: u64) -> u32 {
-            crate::units::goals::queue_count(self.0, unit) as u32
-        }
-        fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
-            crate::units::cu_misc::clear_goal_queue(
-                &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                unit,
-                i64::from(queue),
-            );
-        }
-        fn is_complex(&mut self, u: u64) -> bool {
-            crate::units::rec::with_unit_in(self.0, u, |v| {
-                v.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-            })
-            .unwrap_or(false)
         }
     }
 

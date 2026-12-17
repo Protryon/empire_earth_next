@@ -221,6 +221,7 @@ pub trait UcaRust: UcHost {
     fn drop_location(&mut self, unit: u64, target: &mut [f32; 3]) -> u64;
     fn tile_xy(&mut self, unit: u64) -> [i32; 2];
 
+    #[cfg(test)]
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
     fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool);
     fn airfield(&mut self, unit: u64) -> Airfield;
@@ -259,6 +260,7 @@ pub trait UcaRust: UcHost {
     /// `ee_units_mv_add_waypoint_at(unit, x, y, z, snap)`
     fn add_waypoint_at(&mut self, unit: u64, p: [f32; 3], snap: bool);
     /// `ee_units_uu_aim_point(unit, target, out)`
+    #[cfg(test)]
     fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3];
 }
 
@@ -292,8 +294,13 @@ pub fn fly_to_goal<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64, from: 
             target = point;
         }
     }
-    target[2] = h.class_profile(class).cruise;
-    h.landing_point(unit, &mut target);
+    #[cfg(not(test))]
+    super::landing::Altitude::Cruise.land(h.action_owner(), class, unit, &mut target);
+    #[cfg(test)]
+    {
+        target[2] = h.class_profile(class).cruise;
+        h.landing_point(unit, &mut target);
+    }
     h.path_toward(unit, from, target, true);
 }
 
@@ -696,20 +703,26 @@ pub fn spaceship_holding<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) 
 /// `EEHelicopterPathToGoal(class, unit)`: the path to the goal when preparing to move (an attack aims at the drop
 /// location), the landing point found first.
 pub fn helicopter_path<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut target = [0.0f32; 3];
-    let FlightOrder { goal, kind, origin: position, .. } = h.flight_order((class, unit), None);
-    if kind == K::kGoalAttackUnit as u8 {
-        let mut enemy = [0.0f32; 3];
-        h.drop_location(unit, &mut enemy);
-        target = h.aim_point(unit, enemy);
-    } else {
-        h.destination(unit, goal, &mut target);
-    }
-    let after = h.flight_order((class, unit), Some(goal));
-    if after.kind == K::kGoalExplore as u8 {
-        target[2] = after.cruise;
-    }
-    h.landing_point(unit, &mut target);
+    #[cfg(not(test))]
+    let (position, target) = super::uc_rest::Helicopter::Gunship.approach(h, class, unit);
+    #[cfg(test)]
+    let (position, target) = {
+        let mut target = [0.0f32; 3];
+        let FlightOrder { goal, kind, origin: position, .. } = h.flight_order((class, unit), None);
+        if kind == K::kGoalAttackUnit as u8 {
+            let mut enemy = [0.0f32; 3];
+            h.drop_location(unit, &mut enemy);
+            target = h.aim_point(unit, enemy);
+        } else {
+            h.destination(unit, goal, &mut target);
+        }
+        let after = h.flight_order((class, unit), Some(goal));
+        if after.kind == K::kGoalExplore as u8 {
+            target[2] = after.cruise;
+        }
+        h.landing_point(unit, &mut target);
+        (position, target)
+    };
     h.path_toward(unit, position, target, false);
 }
 

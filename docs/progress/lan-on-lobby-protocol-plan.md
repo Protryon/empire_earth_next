@@ -45,7 +45,7 @@ the Internet ones. Only these differ:
 Why this design rather than a new peer protocol: it keeps one staging model, one client, one set of screens and one
 set of tests. The staging rules are already in memory and free of the database (`ee_lobby_server/src/games/store.rs`).
 
-## The owner's decisions (2026-12-17: all five accepted)
+## The owner's decisions (2026-12-17: all accepted)
 
 1. **Drop the CD-key peer auth** (recommended): it cannot work without WON, and nothing else depends on it.
 2. **No accounts on LAN** (recommended): a LAN name, as today; the pocket lobby's session token is valid only for
@@ -57,6 +57,13 @@ set of tests. The staging rules are already in memory and free of the database (
 5. **Drop the LAN-only subnet check** (a joiner whose IP's first two bytes differ is refused): recommended, since
    Direct Connect already skips it.
 6. **Internet discovery stays as is**: the pocket lobby is never listed on an Internet server.
+7. **Reserved seats in the protocol** (owner decision 2026-12-17, after the file picker): `ee_lobby_api` keeps the
+   additions the saved game's seats needed: `SlotKind::Reserved`, `reservedName` on `Slot` and `SlotPatch`, and the
+   problem `not_in_saved_game`. The Internet server and the pocket lobby serve them alike (`ee_lobby_rooms`).
+8. **Share refusals keep the original's titles where it had them** (owner decision 2026-12-17): an unreadable file
+   (`ErrorReadingFile`) and a seated player missing from the saved game (`PlayerNotInGame`) stay under the original's
+   "Load Game Error" (`LoadGameError`), as `EELobbySetupSavedGame` showed them. The new titles ("Too Many Players",
+   "File Not Shared") are only for refusals the original never had.
 
 ## Status
 
@@ -106,6 +113,11 @@ set of tests. The staging rules are already in memory and free of the database (
   - `internet_game.py --share-file saved`: the host saves the first game, the second is played from it through
     the picker (README "The Internet game gate"). Not carried: a saved player's starting citizens and a saved
     observer's being one (a reserved seat is a player's).
+  - Follow-ups (2026-12-17, branch `lobby-share-followups`): the owner approved the reserved seats (decision 7);
+    `EEGameState::Create` refuses a scenario load with more people than open players (the lobby's message, no NULL
+    player read); the share carries the file's seats and the service plans them from the room it changes
+    (`ee_net::lobby::seats`), planning once more when someone joined meanwhile, so the stale-view refusal is gone;
+    each share refusal has its own title and text (`LobbyNotice::ShareRefused`).
 ## Phases
 
 - **L1. The staging rules in a shared crate** (`ee_lobby_rooms`): `ee_lobby_server/src/games/store.rs` and the

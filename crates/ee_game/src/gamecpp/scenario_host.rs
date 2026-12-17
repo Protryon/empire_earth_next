@@ -1,16 +1,17 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use core::ffi::c_void;
 use core::ptr::{addr_of, null_mut};
 
 use ee_base::math::types::Ge3DPoint;
+
+use super::fx_world::EffectSite;
 
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
-use crate::gamecpp::records::{g_physics_saved, g_player, g_rts, g_world, rts};
+use crate::gamecpp::records::{g_physics_saved, g_player, g_rts, rts};
 use crate::gamecpp::{wstr, P};
 use crate::physics::ee_physics_out_of_synch_checksum;
 
@@ -61,8 +62,7 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
 }
 
 fn window_size(height: bool) -> u32 {
-    let window = super::game_window().and_then(ee_render::ge::cppobj::Slot::get);
-    window.expect("the game window").size(height)
+    super::game_window().expect("the game window").get().size(height)
 }
 
 use ee_sim::scenario::entry::ScenarioSession;
@@ -251,6 +251,7 @@ pub(crate) fn update_manager(
 ) -> ee_sim::units::game_over::VictoryCheck {
     use ee_sim::scenario::{entry, round::RoundAction::*};
     use std::ops::ControlFlow::{Break, Continue};
+    let prefix = sound_prefix(view);
     let mut round = entry::begin_round::<Game>(
         manager,
         difficulty,
@@ -259,7 +260,8 @@ pub(crate) fn update_manager(
         shared,
         view.game_speed(),
         g_physics_saved().mTickSeconds,
-    );
+    )
+    .with_sound_prefix(&prefix);
     loop {
         match round.run() {
             Continue(Dialog) => present_dialog(owner, shared, view, manager),
@@ -291,35 +293,20 @@ pub(crate) fn prepare_and_apply_pending(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     prepare: bool,
 ) {
-    use ee_sim::scenario::{entry::Startup, lists::MediaCursor, manager_compose::MediaRelease};
-    let mut startup = Startup::new(view, owner, shared);
+    let prefix = sound_prefix(view);
+    let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared).with_sound_prefix(&prefix);
     if prepare {
-        let manager = startup.manager();
-        release_media(owner, MediaRelease::prepare(manager));
-        let mut cursor = MediaCursor::default();
-        let mut loaded = None;
-        while let Some(candidate) = owner
-            .update(std::panic::Location::caller(), |world| cursor.resume(world.scenario_mut(), manager, loaded.take()))
-        {
-            let Some(media) = startup.resolve_media::<Game>(candidate) else { continue };
-            let player = view.player(media.mPlayer as u32 as usize);
-            ee_sim::units::host_fwd::player_class_media(
-                owner,
-                player.map_or(0, |p| p.handle()),
-                media.mUnitClass,
-                ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
-            );
-            loaded = Some(media);
-        }
+        release_media(owner, startup.prepare_media());
     }
-    startup.apply_pending::<Game>();
+    while let Some(step) = owner.update(std::panic::Location::caller(), |world| startup.resume(world.scenario_mut())) {
+        startup.apply::<Game>(step);
+    }
 }
 
-/// The campaign's sound folder ("" outside a campaign).
-fn sme_sound_path() -> Vec<u8> {
-    let opts = crate::gamecpp::records::world_options_ptr(g_world());
-    let fields = crate::gamecpp::records::world_options_mut(g_world());
-    if !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0 {
+/// Select the campaign prefix from the same publication as this round.
+fn sound_prefix(view: ee_sim::world::WorldView<'_>) -> Vec<u8> {
+    let opts = view.game_options_handle() as usize;
+    if view.game_options().get().mCampaignChecksum > 0 && !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() {
         wstr::narrow::bytes(addr_of!(gobj::gU52A280) as usize)
     } else {
         Vec::new()
@@ -327,22 +314,6 @@ fn sme_sound_path() -> Vec<u8> {
 }
 
 impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
-    fn play_creation_sound(sound: u64) {
-        crate::preload_media::play_default(sound as usize);
-    }
-    fn scenario_sound(index: u32) -> usize {
-        crate::preload_media::sound_get(index) as usize
-    }
-    fn play_scenario_sound(sound: usize) {
-        crate::preload_media::play_sound(sound, 1.0, 0.0, 1.0);
-    }
-    fn sound_path() -> Vec<u8> {
-        sme_sound_path()
-    }
-    fn load_sound(path: &[u8]) -> (u32, u32) {
-        // (the simulation's binding keeps the C++ out parameters: none is u32::MAX)
-        super::startup::load_sound(path, false).unwrap_or(super::startup::NO_SOUND)
-    }
     fn chat_log(text: &[u8], color: u32) {
         wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, crate::screens::chat_log_ffi::ChatDuration::Fixed(color), 1);
     }
@@ -359,29 +330,15 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
         crate::preload_media::effect_unload(graphic);
     }
     fn weather(tiles: &[[i32; 2]], graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_weather(super::fx_world::current(), tiles, graphic as *mut c_void, null_mut());
+        super::fx_world::create(graphic, EffectSite::Weather(tiles));
     }
     fn placed(point: &Ge3DPoint, graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_placed(super::fx_world::current(), point, graphic as *mut c_void, null_mut());
+        super::fx_world::create(graphic, EffectSite::Placed(*point));
     }
     fn between(units: [u64; 2], graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_between_units(
-            super::fx_world::current(),
-            units[0] as *mut c_void,
-            units[1] as *mut c_void,
-            graphic as *mut c_void,
-            null_mut(),
-        );
+        super::fx_world::create(graphic, EffectSite::BetweenUnits { from: units[0], to: units[1] });
     }
     fn on_unit(unit: u64, graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_unit_effect(
-            super::fx_world::current(),
-            unit as *mut c_void,
-            graphic as *mut c_void,
-            null_mut(),
-            false,
-            0,
-            0,
-        );
+        super::fx_world::create(graphic, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 });
     }
 }

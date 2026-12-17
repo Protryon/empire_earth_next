@@ -598,6 +598,15 @@ impl PathSearch {
         let Some(loaded) = Storage::from_bytes(self.st.kind, &lists.storage) else {
             return false;
         };
+        self.restore_machine(s, loaded);
+        // as Run does at a search's start
+        let world_map = world.map_info().0;
+        self.attach(world, world_map);
+        self.release_walker(world, unit);
+        true
+    }
+
+    fn restore_machine(&mut self, s: &EePathSavedMachine, loaded: Storage) {
         self.st = loaded;
         self.st.width = s.fields[6];
         self.st.height = s.fields[7];
@@ -610,11 +619,73 @@ impl PathSearch {
         self.m.map_height = s.fields[5];
         self.m.check_corners = s.check_corners;
         self.m.found = s.found;
-        // as Run does at a search's start
-        let world_map = world.map_info().0;
-        self.attach(world, world_map);
-        self.release_walker(world, unit);
-        true
+    }
+
+    /// Only plain land searches have no external modifier or planner.
+    pub(super) fn save_land(world: &crate::World, node: &Node, unit: u64) -> Option<SavedSearch> {
+        let search = world.tile_searches.machines.get(node.path_machine)?;
+        let map = world.map()?.as_handle();
+        let goal = search.goal();
+        if search.machine_type != 1
+            || search.map != map
+            || search.goal_map != map
+            || goal.unit != unit
+            || goal.modifier != 0
+            || search.modifier.is_some()
+            || search.bounded_modifier.is_some()
+            || !search.m.found
+            || search.m.num_runs != node.passes
+        {
+            return None;
+        }
+        let mut saved = SavedSearch::from_node(node);
+        search.save(&mut saved.m, &mut saved.lists).then_some(saved)
+    }
+
+    /// Construct detached machines before retaining any units or allocating
+    /// queue slots. No searches, deliver callbacks or capture writes run here.
+    pub(super) fn restore_land(world: &crate::World, saved: &SavedSearch, unit: u64) -> Option<Self> {
+        let map = world.map()?;
+        let size = map.rts.mSize;
+        let m = &saved.m;
+        if m.fields[0] != 1
+            || m.fields[4..] != [size; 4]
+            || m.fields[2] != saved.node[0]
+            || saved.node[0] < 1
+            || !m.found
+            || !m.check_corners
+            || m.bounded
+            || m.goal != saved.tile
+            || m.tile != m.goal
+            || m.offset != [0.5, 0.5]
+            || !(1..=STEP_BUDGET as i32).contains(&m.rev_limit)
+            || [m.start, m.goal].iter().any(|&[x, y]| map.tile(x.into(), y.into()).is_none())
+        {
+            return None;
+        }
+        let storage = Storage::from_bytes(StorageKind::Hashed, &saved.lists.storage)?;
+        let buckets = crate::astar::storage::BUCKETS;
+        if storage.width != size
+            || storage.height != size
+            || storage.flags.is_none()
+            || storage.bucket_count != buckets
+            || storage.open_table.as_ref()?.len() != buckets as usize
+            || storage.closed_table.as_ref()?.len() != buckets as usize
+        {
+            return None;
+        }
+        let mut search = Self::new(false, 1, map.as_handle());
+        search.restore_machine(m, storage);
+        search.goal_map = map.as_handle();
+        search.search_view = Some(EeAStarWorldView {
+            map: search.goal_map,
+            quiet: false,
+            notes: Notes::new(world.shared.recording.clone()),
+            ..Default::default()
+        });
+        search.goal_mut().unit = unit;
+        search.load_goal(m, &saved.lists);
+        Some(search)
     }
 
     fn load_goal(&mut self, s: &EePathSavedMachine, lists: &EePathSavedLists) {
@@ -667,7 +738,6 @@ pub(crate) struct Searches {
 }
 
 impl Searches {
-    #[cfg(test)]
     pub(super) fn insert(&mut self, machine: PathSearch) -> u64 {
         let bounded = machine.bounded;
         let h = self.machines.insert(machine);

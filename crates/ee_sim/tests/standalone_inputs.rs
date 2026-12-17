@@ -6,9 +6,8 @@ use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use ee_sim::units::player_objects::{GroupHandle, SelectedGroupHandle};
 use ee_sim::world::game_hooks::WorldStore;
-use ee_sim::world::{Group, GroupKind, Player, Unit, UnitClass};
+use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
 const CLEAR: u8 = EEMessageID::kMessageUnselectAllUnits as u8;
@@ -45,19 +44,6 @@ struct Session {
     removed: Option<Removal>,
 }
 
-fn install_groups(world: &mut World, player: &mut Player) {
-    let owner = player.as_handle();
-    let mut group = |kind| {
-        let group = Group { player: owner, kind, references: 1, ..Default::default() };
-        world.groups_mut().alloc(group).to_raw() as usize
-    };
-    player.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    player.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    player.objects.mGroups = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
-    player.group_lists = Some(Default::default());
-    player.lists = Some(Box::default());
-}
-
 impl Session {
     fn new() -> Self {
         let mut world = World::new();
@@ -65,15 +51,17 @@ impl Session {
         player.rts.mPlayerID = 1;
         player.rts.mSlot = 1;
         player.saved.mResourceCaps[WOOD] = 5;
-        install_groups(&mut world, &mut player);
+        player.lists = Some(Box::default());
         player.fields.mJITManufacturing = true;
         world.set_player(PlayerId::new(1).unwrap(), player);
+        world.initialize_player_groups(PlayerId::new(1).unwrap());
         let mut peer = Box::new(Player::new());
         peer.rts.mPlayerID = 2;
         peer.rts.mSlot = 2;
         peer.rts.mObserverMode = false;
-        install_groups(&mut world, &mut peer);
+        peer.lists = Some(Box::default());
         world.set_player(PlayerId::new(2).unwrap(), peer);
+        world.initialize_player_groups(PlayerId::new(2).unwrap());
         Self { store: WorldStore::new(world), last_selection: 0, counted: 0, removed: None }
     }
 
@@ -441,15 +429,30 @@ fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() 
     record.set_u32(1, FIRST);
     record.set_i32(2, HEALTH as i32);
     let input = AcceptedImprovement::decode(&record).unwrap();
+    let purchase = || {
+        if let Some(order) = session.store.update(|world| input.begin(world)) {
+            order.purchase(&session.store);
+        }
+    };
 
     session.store.update(|world| {
         prepare_health_improvement(world, new_owner);
         // The saved ID still belongs to player one's lookup bucket.
         world.units_mut().get_mut(target).unwrap().rts.mPlayer = Some(new_owner);
+        world.player_mut(new_owner).unwrap().saved.mResourceCaps[WOOD] = 6;
     });
-    input.apply(&session.store);
+    // Do not charge or enqueue a rejected quote. The same wire order
+    // must see a later deposit before evaluating affordability again.
+    purchase();
+    session.store.update(|world| {
+        let buyer = world.player_mut(new_owner).unwrap();
+        assert_eq!(buyer.saved.mResourceCaps[WOOD], 6);
+        assert!(!buyer.fields.mQueued.map.contains_key(&1));
+        buyer.saved.mResourceCaps[WOOD] = 40;
+    });
+    purchase();
     session.store.update(|world| world.units_mut().get_mut(target).unwrap().unit.mHitPoints = 0);
-    input.apply(&session.store);
+    purchase();
     assert_eq!(session.wood(), 5);
     session.store.inspect(|world| {
         let buyer = world.player(new_owner).unwrap();
@@ -541,6 +544,33 @@ fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_sender
         Err(Error::Unsupported { index: 1, kind: 0xff })
     );
     assert_eq!((cursor.processed, session.collision_unit()), (10, 19));
+}
+
+#[test]
+fn removal_after_a_selection_callback_precedes_the_next_command_and_stops_at_an_error() {
+    use ee_sim::netmsg::bodies::replay::{Cursor, Error, Message, Rules};
+    let session = Session::new();
+    let mut cursor = Cursor::default();
+    let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
+    let header = TickHeader { inputs: 6, ticks: 1, speed_divisor: 1 };
+    let mut leave = [0; EE_NETMSG_RECORD_BYTES];
+    leave[0] = 2;
+    let empty = [0; EE_NETMSG_RECORD_BYTES];
+    let message = |slot, kind, fast, fields| Message { slot, target: BROADCAST, kind, fast, fields, list: &[] };
+    let mut commands = [
+        message(1, CLEAR, 4, empty),
+        message(1, REMOVE, 0, leave),
+        message(2, 0xff, 0, empty), // The departed player cannot execute even an unknown command.
+        message(1, COLLISION, 4, collision(31)),
+        message(1, 0xff, 4, empty),
+        message(1, COLLISION, 4, collision(99)),
+    ];
+    assert_eq!(
+        cursor.play(&session.store, rules, header, &mut commands),
+        Err(Error::Unsupported { index: 4, kind: 0xff })
+    );
+    assert_eq!((cursor.processed, cursor.selection[1], session.collision_unit()), (5, 4, 31));
+    assert!(!session.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().fields.mJITManufacturing));
 }
 
 #[test]
@@ -752,15 +782,10 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
     });
 }
 
-#[test]
-fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
+fn land_session() -> (Session, u64) {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
     use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
-    use ee_sim::astar::{
-        cm::EeAStarCmRecord,
-        pm::{call, install_standalone, PathCall, PathReply},
-    };
-    use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
-
+    use ee_sim::astar::continent_grid::TilePoint;
     let session = Session::new();
     let store = &session.store;
     store.shared().clock.set_standalone_rate(2, 1.);
@@ -782,16 +807,28 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
             }
         }
         world.install_map(map);
-        let mut terrain = EeAStarCmRecord::new();
-        terrain.width = 64;
-        terrain.height = 64;
-        terrain.continent_ids = Some(vec![1; 4096].into_boxed_slice());
-        install_standalone(world, terrain);
+        // Two columns of 64 graph sectors share the land queue's map.
+        let links: Vec<_> = (2u16..=129).map(|n| [n]).collect();
+        let sectors: Vec<_> = links
+            .iter()
+            .enumerate()
+            .map(|(index, next)| {
+                let at = [(index / 64) as i32, (index % 64) as i32];
+                StormSector { center: at, location: at, kind: 1, neighbors: if index == 127 { &[] } else { next } }
+            })
+            .collect();
+        let grid: Vec<_> = (1u16..=4096).map(|id| id.min(128)).collect();
+        StormTerrain {
+            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 8, y: 32 }] }],
+            sectors: &sectors,
+            grid: &grid,
+        }
+        .install(world)
+        .unwrap();
     });
     let unit = register_citizen(store);
     let from = (8, 32);
-    let to = (54, 32);
-    let holders = store.update(|world| {
+    store.update(|world| {
         // Keep the unit out of the class/AI sweep so only path delivery
         // can change its waypoint deque during this test.
         active_set_list_in(world, StepList::Activate, &[]);
@@ -805,8 +842,14 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
         let row = world.unit_classes_mut().get_mut(class).unwrap();
         row.fields.mTerrainTypes[0] = true;
         row.fields.mDomains = 2;
-        world.units().holders(world.units().id_of_handle(unit).unwrap())
     });
+    (session, unit)
+}
+
+fn queue_land(store: &WorldStore, unit: u64) {
+    use ee_sim::astar::pm::{call, PathCall, PathReply};
+    let from = (8, 32);
+    let to = (54, 32);
     call(
         store,
         PathCall::RequestUnitPath {
@@ -821,6 +864,11 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
         },
     );
     assert_eq!(call(store, PathCall::PathGoal { unit }), PathReply::Goal(Some(to)));
+}
+
+fn advance_land(store: &WorldStore, unit: u64) {
+    use ee_sim::astar::pm::{call, PathCall};
+    use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
     store.shared().clock.update(|clock| clock.mTicksToProcess = 8);
     for n in 0..8 {
         let tick = TickDriver::begin(store, n).unwrap();
@@ -837,6 +885,16 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
         }
     }
     assert!(call(store, PathCall::IsPathDone { unit }).flag());
+}
+
+#[test]
+fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
+    let (session, unit) = land_session();
+    let store = &session.store;
+    let holders = store.inspect(|w| w.units().holders(w.units().id_of_handle(unit).unwrap()));
+    queue_land(store, unit);
+    advance_land(store, unit);
+    let to = (54, 32);
     store.inspect(|world| {
         let walker = world.units().get_by_handle(unit).unwrap();
         assert_eq!(world.units().holders(world.units().id_of_handle(unit).unwrap()), holders);
@@ -845,4 +903,115 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
         let last = walker.waypoints.as_ref().unwrap().back().expect("delivered route");
         assert_eq!((last.location[0] as i32, last.location[1] as i32), to);
     });
+}
+
+#[test]
+fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
+    use ee_sim::astar::pm::{call, land, PathCall, PathReply};
+    let (a, first) = land_session();
+    let (b, second) = land_session();
+    assert_ne!(first, second);
+    queue_land(&a.store, first);
+    let pending = a.store.inspect(land::checkpoint).unwrap();
+    let mut bad = pending.clone();
+    bad[17] ^= 1;
+    assert!(b.store.update(|world| land::restore(world, &bad)).is_err());
+    assert_eq!(call(&b.store, PathCall::PathGoal { unit: second }), PathReply::Goal(None));
+    b.store.update(|world| land::restore(world, &pending)).unwrap();
+    assert_eq!(b.store.inspect(land::checkpoint).unwrap(), pending);
+    assert!(b.store.update(|world| land::restore(world, &pending)).is_err());
+    for (store, unit) in [(&a.store, first), (&b.store, second)] {
+        assert_eq!(call(store, PathCall::PathGoal { unit }), PathReply::Goal(Some((54, 32))));
+        advance_land(store, unit);
+    }
+    let done = a.store.inspect(land::checkpoint).unwrap();
+    assert_eq!(b.store.inspect(land::checkpoint).unwrap(), done);
+    let (c, third) = land_session();
+    c.store.update(|world| land::restore(world, &done)).unwrap();
+    assert_eq!(c.store.inspect(land::checkpoint).unwrap(), done);
+    let waypoints = |store: &WorldStore, unit| {
+        store.inspect(|w| {
+            let walker = w.units().get_by_handle(unit).unwrap();
+            (walker.reference_count, walker.waypoints.as_ref().unwrap().locations())
+        })
+    };
+    assert_eq!(waypoints(&a.store, first), waypoints(&b.store, second));
+    assert_eq!(waypoints(&a.store, first), waypoints(&c.store, third));
+}
+
+#[test]
+fn weather_and_land_publish_together_without_graph_requests() {
+    use ee_sim::app::storm::StormSchedule;
+    use ee_sim::astar::pm::{call, PathCall, PathReply};
+
+    let (source, walker) = land_session();
+    source.store.shared().environment.install_manager(1);
+    queue_land(&source.store, walker);
+    let schedule = StormSchedule::default();
+    let bytes = schedule.checkpoint_with_routes(&source.store, 1, &[]).unwrap();
+    let (target, restored) = land_session();
+    let mut damaged = bytes.clone();
+    damaged[20] ^= 1;
+    assert!(StormSchedule::restore_checkpoint(&target.store, 2, schedule.max_storms, &damaged).is_err());
+    assert_eq!(call(&target.store, PathCall::PathGoal { unit: restored }), PathReply::Goal(None));
+    let loaded = StormSchedule::restore_checkpoint(&target.store, 2, schedule.max_storms, &bytes).unwrap();
+    assert_eq!(loaded.checkpoint_with_routes(&target.store, 2, &[]).unwrap(), bytes);
+    assert_eq!(call(&target.store, PathCall::PathGoal { unit: restored }), PathReply::Goal(Some((54, 32))));
+
+    let (occupied, other) = land_session();
+    occupied.store.shared().environment.install_manager(3);
+    assert!(StormSchedule::restore_checkpoint(&occupied.store, 2, schedule.max_storms, &bytes).is_err());
+    assert_eq!(call(&occupied.store, PathCall::PathGoal { unit: other }), PathReply::Goal(None));
+}
+
+#[test]
+fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
+    use ee_sim::app::storm::StormSchedule;
+    use ee_sim::astar::{
+        pm::{self, PathCall},
+        request::{take_completed, EePathAsgFlags},
+    };
+    let (a, first) = land_session();
+    let (b, second) = land_session();
+    a.store.shared().environment.install_manager(1);
+    let schedule = StormSchedule::default();
+    assert_eq!(schedule.checkpoint(&a.store, 1).unwrap(), schedule.checkpoint_with_routes(&a.store, 1, &[]).unwrap());
+    let graph = pm::call(
+        &a.store,
+        PathCall::RequestPath {
+            from: (0, 0),
+            to: (1, 63),
+            player: 1,
+            flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+            kind: 1,
+            revs: 500,
+            modifier: None,
+            unlimited: false,
+        },
+    )
+    .request();
+    queue_land(&a.store, first);
+    let requests = [(99, graph)];
+    assert!(schedule.checkpoint_with_requests(&a.store, 1, &requests).is_err());
+    let bytes = schedule.checkpoint_with_routes(&a.store, 1, &requests).unwrap();
+    let mut damaged = bytes.clone();
+    damaged[20] ^= 1;
+    assert!(StormSchedule::restore_checkpoint_with_requests(&b.store, 2, schedule.max_storms, &damaged).is_err());
+    let (loaded, handles) =
+        StormSchedule::restore_checkpoint_with_requests(&b.store, 2, schedule.max_storms, &bytes).unwrap();
+    assert_eq!(loaded.checkpoint_with_routes(&b.store, 2, &[(99, handles[&99])]).unwrap(), bytes);
+    for (store, walker) in [(&a.store, first), (&b.store, second)] {
+        advance_land(store, walker);
+        for _ in 0..12 {
+            let mut tick = pm::PathUpdate::begin(store).unwrap();
+            while let Some(phase) = tick.run() {
+                let pm::PathPhase::Read(schedule) = phase else { panic!("no pending sectors") };
+                store.inspect(|world| schedule.prepare(world));
+            }
+        }
+    }
+    let route = a.store.update(|world| take_completed(world, graph)).unwrap();
+    assert!(route.len() > 90);
+    assert_eq!(b.store.update(|world| take_completed(world, handles[&99])).unwrap(), route);
+    assert_eq!(a.store.inspect(pm::land::checkpoint).unwrap(), b.store.inspect(pm::land::checkpoint).unwrap());
 }

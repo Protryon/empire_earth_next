@@ -240,8 +240,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         player.buckets[SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
     });
     assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::World), Some(0));
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::PlayerHuman(1)), Some(0));
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::NumPlayers), None);
+    assert_eq!(ScenarioContext::default().player_choice(3.into()).fixed().ok(), Some(vec![]));
     assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ObjectExists(0)), None);
     assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ClassTileSize(1)), Some(0));
     assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::EvaluateObject(1, 0)), None);
@@ -271,13 +270,13 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::UnitSetHas(1, 9)), Some(-1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));
-    assert_eq!(rd(ScenarioRead::NumPlayers), Some(2));
+    assert_eq!(state.player_choice(7.into()).fixed().ok(), Some(vec![1]));
+    assert_eq!(state.player_choice(8.into()).fixed().ok(), Some(vec![]));
     fixture_scene(world).records(|records| {
         assert!(!records.matches_technology(&[-1, 12], 0, true));
         assert!(!records.matches_technology(&[], 0, false));
     });
     assert_eq!(rd(ScenarioRead::PlayerExists(-1)), Some(0));
-    assert_eq!(rd(ScenarioRead::PlayerHuman(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerId(1)), Some(1));
     assert_eq!(rd(ScenarioRead::Resource(1, 3)), Some(500));
     assert_eq!(rd(ScenarioRead::Resource(1, -1)), None);
@@ -607,4 +606,34 @@ fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
     assert_eq!(pending.len(), 1);
     let fields = &world.scenario().element(pending[0]).unwrap().as_effect().unwrap().mFields;
     assert_eq!((fields.mPlayer, fields.mPlayerAttributeMode, fields.mPlayerAttributeAmount), (8, 0, 209));
+}
+
+#[test]
+fn installed_controller_snapshot_survives_a_reentrant_draw() {
+    use crate::ids::PlayerId;
+    use crate::scenario::trigger_members::OfflineTrigger;
+    use crate::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
+    use crate::world::{game_hooks::WorldStore, Player};
+    let mut world = crate::World::new();
+    let manager = world.scenario_mut().new_manager();
+    for (slot, kind) in [(1, Human), (3, Computer), (5, Human)] {
+        let mut player = Box::new(Player::new());
+        player.kind.mKind = kind;
+        world.set_player(PlayerId::new(slot).unwrap(), player);
+    }
+    let owner = WorldStore::new(world);
+    let scene = ScenarioContext {
+        owner: Some(&owner),
+        offline: Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false }),
+        ..Default::default()
+    };
+    assert_eq!(scene.player_choice(4.into()).fixed().ok(), Some(vec![3]));
+    let (player, slots) = scene.player_choice(1.into()).resolve(true, |low, high| {
+        assert_eq!((low, high), (0, 1));
+        owner.update(|world| world.player_mut(PlayerId::new(5).unwrap()).unwrap().kind.mKind = Computer);
+        0
+    });
+    assert_eq!((player, slots), (5, vec![5]));
+    assert_eq!(scene.player_choice(3.into()).fixed().ok(), Some(vec![1]));
+    assert_eq!(scene.player_choice(4.into()).fixed().ok(), Some(vec![3, 5]));
 }

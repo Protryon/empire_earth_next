@@ -6,7 +6,6 @@ use super::{new_fields, StormState, STORM_UNKNOWN};
 use crate::records::EeEnvironmentFields;
 use crate::world::environment::StormRect;
 use ee_base::fs::{effect_file::EffectFile, FileIo, Result};
-use ee_base::math::types::GeColor;
 use ee_base::math::u2d::{point_io_long, rect_io_long};
 
 pub struct StormRecord {
@@ -112,10 +111,7 @@ impl EeEnvironmentFields {
         self.mNextStep = file.read_u32()?;
         self.mInterval = file.read_i32()?;
         for color in [&mut self.mC24, &mut self.mC18] {
-            let mut rgb = [color.red, color.green, color.blue];
-            let result = ee_data::value_codecs::color_load(&mut rgb, file);
-            [color.red, color.green, color.blue] = rgb;
-            result?;
+            *color = ee_data::value_codecs::color_load(file)?;
         }
         self.mL50 = file.read_u32()?;
         Ok(())
@@ -127,8 +123,8 @@ impl EeEnvironmentFields {
         file.write_f32(self.mWindRate)?;
         file.write_u32(self.mNextStep)?;
         file.write_i32(self.mInterval)?;
-        for GeColor { red, green, blue } in [self.mC24, self.mC18] {
-            ee_data::value_codecs::color_save(&[red, green, blue], file)?;
+        for color in [&self.mC24, &self.mC18] {
+            ee_data::value_codecs::color_save(color, file)?;
         }
         file.write_u32(self.mL50)
     }

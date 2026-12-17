@@ -33,7 +33,7 @@ pub(crate) mod game {
         store,
         world_views::stats_in,
     };
-    use crate::units::{cu_body::game::Game, step::UnitStep, ucn_noted, unit_queries::UnitQueries};
+    use crate::units::{cu_body::game::Game, step::UnitStep};
     use crate::world::game_hooks::GameWorld;
     use crate::world::view::UnitView;
 
@@ -65,12 +65,6 @@ pub(crate) mod game {
         target: u64,
         ground: Option<[f32; 2]>,
         location: Option<GeTransformation>,
-    }
-
-    impl Context<'_> {
-        fn actor(&self) -> UnitQueries {
-            UnitQueries { unit: self.unit, class: self.class }
-        }
     }
 
     enum PendingReach {
@@ -223,13 +217,6 @@ pub(crate) mod game {
         }
     }
     impl Actions for Context<'_> {
-        fn physics_action(&mut self, action: i32) {
-            UnitStep::for_owner(self.owner, self.unit, |step| {
-                if let Some(u) = step.combat_unit() {
-                    u.complex.mCurrentPhysicsAction = action as u32;
-                }
-            });
-        }
         fn stop_for_turn(&mut self) -> Option<i32> {
             let (aim, animation) = UnitStep::for_owner(self.owner, self.unit, |step| {
                 let animation = step.key.and_then(|id| step.world.units_mut().get_mut(id)).map_or(0, |u| {
@@ -253,8 +240,8 @@ pub(crate) mod game {
                 false,
             );
         }
-        fn drop_path(&mut self) {
-            crate::units::waypoints::drop_path(self.owner, self.unit);
+        fn drop_path(&mut self, end: goals::PathEnd) {
+            UnitStep::for_owner(self.owner, self.unit, |step| end.apply(step, self.goal));
         }
         fn retarget_gate(&mut self) {
             crate::units::goal_obj::invoke_in(
@@ -283,37 +270,8 @@ pub(crate) mod game {
             let sound = model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
             (set, sound)
         }
-        fn fire_on_frame(&mut self, sound: i32) -> i32 {
-            // Animation callbacks may replace the class or reset the frame.
-            let (frame, class) = self.actor().inspect_target_for(self.owner, |source| {
-                let view = source.view();
-                let frame = view.as_ref().map_or(0, |u| u.model_frame_in(source.world) as i32);
-                let class =
-                    if frame == sound { view.and_then(|u| u.class_in(source.world)).map(|c| c.handle()) } else { None };
-                (frame, class)
-            });
-            if let Some(class) = class {
-                ucn_noted::ee_units_ucn_fire_shot(self.owner, class, self.unit);
-            }
-            frame
-        }
-        fn reload_timer(&mut self, time: i32) {
-            crate::units::cu_world::refresh_reload_timer(
-                self.owner,
-                self.unit,
-                crate::combat::world::ReloadSource::Goal(time),
-            );
-        }
-        fn search_timer(&mut self, time: i32) {
-            UnitStep::for_owner(self.owner, self.unit, |step| {
-                let Some(u) = step.combat_unit() else { return };
-                if u.complex.mTargetSearchTimer != time {
-                    u.complex.mTargetSearchTimer = time;
-                }
-            });
-        }
-        fn path_attempts(&mut self, count: i32) {
-            crate::units::goal_calls::set_path_attempts_for(self.owner, self.goal, count);
+        fn fire_or_reload(&mut self, sound: i32, reload: i32) -> i32 {
+            crate::combat::world::ShotTrigger::Animation { sound, reload }.run(self.owner, self.unit)
         }
     }
 

@@ -15,6 +15,7 @@ enum Event {
 struct Mock {
     session: crate::world::game_hooks::TestOwner,
     reach: bool,
+    join_on_reach: bool,
     location: [u32; 3],
     file: File<3>,
     log: Vec<Event>,
@@ -29,6 +30,12 @@ impl GoalHost for Mock {
     }
     fn can_reach(&mut self, u: u64, tile: [i32; 2]) -> bool {
         self.log.push(Event::Reach(u, tile));
+        if self.join_on_reach {
+            self.session().update(|world| {
+                let group = world.groups_mut().alloc(Default::default());
+                world.units_mut().get_by_handle_mut(u).unwrap().complex.mActiveGroup = Some(group);
+            });
+        }
         self.reach
     }
     fn location(&mut self, u: u64) -> [u32; 3] {
@@ -48,15 +55,30 @@ fn the_destination_is_the_unit_when_the_tile_is_reachable_else_the_target() {
     let mut h =
         Mock { reach: true, location: [1.0f32.to_bits(), 2.0f32.to_bits(), 0.5f32.to_bits()], ..Default::default() };
     ground_create(&h.session, GOAL, [10.75, -3.25, 1.5]);
-    let out = ground_destination(&mut h, GOAL, UNIT);
+    let (out, capture) = ground_destination(&mut h, GOAL, UNIT);
+    assert!(matches!(capture.sample, GoalCapture::Destination { point, grouped: false, .. } if point == out));
     assert_eq!(out, h.location);
     // UMFloor of the target's x and y: 10 and -4
     assert_eq!(h.log, [Event::Reach(UNIT, [10, -4]), Event::Location(UNIT), Event::Tell(UNIT, h.location)]);
     h = Mock { session: h.session, ..Default::default() };
-    let out = ground_destination(&mut h, GOAL, UNIT);
+    let (out, capture) = ground_destination(&mut h, GOAL, UNIT);
+    assert!(matches!(capture.sample, GoalCapture::Destination { point, grouped: false, .. } if point == out));
     assert_eq!(out, bits([10.75, -3.25, 1.5]));
     assert_eq!(h.log, [Event::Reach(UNIT, [10, -4]), Event::Tell(UNIT, out)]);
     goal_drop(&h.session, GOAL);
+}
+
+#[test]
+fn destination_capture_uses_group_membership_after_reachability_returns() {
+    let mut h = Mock { join_on_reach: true, ..Default::default() };
+    let unit = h.session().update(|world| {
+        let mut actor = Box::new(crate::world::Unit::new(true));
+        actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().insert(actor, true).1
+    });
+    ground_create(h.session(), GOAL, [4., 5., 0.]);
+    let (out, capture) = ground_destination(&mut h, GOAL, unit);
+    assert!(matches!(capture.sample, GoalCapture::Destination { point, grouped: true, .. } if point == out));
 }
 
 #[test]

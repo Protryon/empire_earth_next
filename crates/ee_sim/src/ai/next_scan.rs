@@ -56,13 +56,13 @@ pub(super) fn living<'w>(
 /// Only a running standalone session can use installed seats directly.
 /// During game setup a staged player must wait for roster publication.
 #[derive(Clone, Copy)]
-pub(super) enum Roster<'w> {
+pub(crate) enum Roster<'w> {
     Published(crate::world::WorldView<'w>),
     Installed(&'w World),
 }
 
 impl<'w> Roster<'w> {
-    pub(super) fn current(world: &'w World) -> Option<Self> {
+    pub(crate) fn current(world: &'w World) -> Option<Self> {
         if let Some(view) = crate::world::WorldView::from_world(world) {
             return Some(Self::Published(view));
         }

@@ -74,6 +74,13 @@ struct StartAttack {
     state: EeCombatAttackGoal,
 }
 
+impl StartAttack {
+    fn new(goal: u64, attacker: u64, target: u64, convert: bool) -> Self {
+        let state = EeCombatAttackGoal { attacker, target, convert: u8::from(convert), ..Default::default() };
+        Self { goal, state }
+    }
+}
+
 impl GoalMutation for StartAttack {
     type Pending = ();
 
@@ -104,19 +111,12 @@ impl GoalMutation for StartAttack {
 
 /// The destination follows the original target and the holder follows its part.
 pub fn create<H: GoalHost>(h: &mut H, goal: u64, attacker: u64, target: u64, convert: bool) {
-    let state = EeCombatAttackGoal { attacker, target, convert: u8::from(convert), ..Default::default() };
-    StartAttack { goal, state }.commit_for(h.session());
+    StartAttack::new(goal, attacker, target, convert).commit_for(h.session());
 }
 
-/// Cloning runs the attack constructor again. Only its inputs carry over.
-pub(super) fn clone_in(w: &mut crate::World, goal: u64, source: EeCombatAttackGoal) {
-    let state = EeCombatAttackGoal {
-        attacker: source.attacker,
-        target: source.target,
-        convert: u8::from(source.convert != 0),
-        ..Default::default()
-    };
-    StartAttack { goal, state }.prepare_in(w);
+/// Construction and copying both start a fresh attack in the goal's arena.
+pub(crate) fn create_in(w: &mut crate::World, goal: u64, attacker: u64, target: u64, convert: bool) {
+    StartAttack::new(goal, attacker, target, convert).prepare_in(w);
 }
 
 /// The empty goal of the load (`EEUGAttackUnit(inArg)`: no target, no sidestep; the rest as the load reads it).

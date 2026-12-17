@@ -602,6 +602,7 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     let store = &driver.store;
     let shared = store.shared();
     shared.clock.retire();
+    shared.set_loaded_seed(Some(1234));
     shared.fixups.restore_tick(40, 234);
     shared.fixups.restore(RestoreRecord::Dump("unused".into()));
     let mut server = Server::default();
@@ -616,6 +617,15 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     assert!(step.tick.unwrap().is_none());
     assert_eq!(shared.random.seed(), 234);
     assert_eq!(shared.clock.saved().mCurrentTick, 40);
+    // A stale multiplayer seed must not overwrite the later tick repair.
+    assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 234);
+    shared.set_loaded_seed(Some(345));
+    assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 345);
+    shared.random.set_seed(456);
+    assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 456);
     let first = server.step(store, Some(batch(2)), Turn::default());
     assert!(first.tick.unwrap().is_some());
     assert!(first.skipped_dumps.is_empty());
@@ -635,4 +645,29 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     assert_eq!(shared.clock.saved().mCurrentTick, 42);
     assert!(shared.clock.snapshot().is_none());
     assert!(store.update(World::take_outputs).is_none());
+}
+
+#[test]
+fn saved_command_tape_supplies_selection_and_daylight_without_regenerating_inputs() {
+    use ee_sim::message_ids::EEMessageID;
+    use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
+    let saved = physics::checkpoint_batch(8, &[]);
+    let mut restored = RestoredBatch::restore(&saved).unwrap();
+    let (batch, turn) = restored.resume(Turn::default());
+    assert!(turn.scenario_game);
+    assert_eq!(turn.local, PlayerId::new(1));
+    assert_eq!(batch.header.ticks, 1);
+    assert_eq!(batch.messages.len(), 1);
+    assert_eq!(batch.messages[0].fast, 7);
+    assert_eq!(batch.messages[0].kind, EEMessageID::kMessageSnapToDaylight as u8);
+}
+
+#[test]
+fn match_resume_rejects_missing_weather_and_excess_fixture_refunds() {
+    use ee_sim::units::tick_driver::offline::Server;
+    let mut server = Server::default();
+    assert!(Driver::new(123).restore_match(0, &server).is_err());
+    server.weather = Some(WeatherManager::Installed { manager: 1, schedule: Default::default() });
+    assert!(Driver::new(123).restore_match(3, &server).is_err());
+    assert!(Driver::new(123).restore_match(2, &server).is_ok());
 }

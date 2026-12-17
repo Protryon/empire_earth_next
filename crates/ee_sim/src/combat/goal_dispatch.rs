@@ -277,7 +277,7 @@ impl GoalMutation for CombatCopy {
             Self::Attack { kind, source, arg } => {
                 let copy = allocate(world, kind, arg);
                 let state = GoalRecord::in_world(world, source).attack();
-                attack::clone_in(world, copy, state);
+                attack::create_in(world, copy, state.attacker, state.target, state.convert != 0);
                 copy
             }
             Self::Ground(source, arg) => {
@@ -289,7 +289,7 @@ impl GoalMutation for CombatCopy {
             Self::Heal(source, arg) => {
                 let target = GoalRecord::in_world(world, source).heal().target;
                 let copy = allocate(world, GOAL_HEAL_UNIT, arg);
-                heal::clone_in(world, copy, target);
+                heal::create_in(world, copy, target);
                 copy
             }
         }
@@ -373,13 +373,7 @@ pub fn body<H: GoalHost>(
         }
         GoalAction::Destination => {
             let (out, capture) = if ground {
-                let out = ground_destination(h, goal, a);
-                let capture = read_goal(h.session(), goal, |record| {
-                    let grouped = crate::world::UnitView::from_world_handle(record.world, a)
-                        .is_some_and(|u| u.active_group_handle() != 0);
-                    record.observe(a, 0, GoalCapture::Destination { kind, grouped, point: out, tile: [0, 0] })
-                });
-                (out, capture)
+                ground_destination(h, goal, a)
             } else {
                 attack::destination(h, (goal, kind), a, bits_of(*point))
             };

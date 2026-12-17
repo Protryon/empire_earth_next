@@ -23,7 +23,7 @@ use std::ffi::c_void;
 use super::msg_direct as md;
 use super::session_objs::{with_client_tail, with_server_tail};
 use super::wstr::{self, WStr};
-use super::{cptr, pa, ptr, P};
+use super::{ptr, P};
 use ee_base::math::types::Ge3DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
@@ -103,11 +103,6 @@ fn group_member(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, i: usize
 
 pub(crate) fn group_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, i: i32) -> P {
     group_member(owner, g, i as usize).unwrap_or(0)
-}
-
-/// `EEEffect::SetLocalTo(player)` on effect `e` (`EffGet`'s).
-fn set_local(e: P, player: i32) {
-    super::fx_world::ee_gamecpp_fw_set_local(e, player);
 }
 
 // ---- the records
@@ -258,77 +253,49 @@ pub(crate) fn execute_local_civ_request(m: P) {
 /// Validate the same immutable message snapshot used for grant or refusal.
 #[cfg(not(test))]
 pub(crate) fn civ_upgrades_requested(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+    use ee_sim::tech::civ_file::{RequestRules, UpgradeRequest};
     let index = get_byte(m, 1);
-    let mut request = CivRequest {
-        owner,
-        index,
-        player: world_player(i64::from(index)),
-        name: super::mrecord::string(m),
-        upgrades: civ_upgrades(m),
+    let requester = world_player(i64::from(index)) as u64;
+    let local = current() as u64;
+    let name = super::mrecord::string(m);
+    let upgrades = civ_upgrades(m);
+    let request = UpgradeRequest { name: &name, upgrades: &upgrades };
+    let rules = RequestRules {
+        game: crate::screens::civ_direct::request_options(),
+        editor: Ffi.civf_in_scenario_editor(),
+        lobby_custom: crate::civilization::allow_custom(),
     };
-    ee_sim::tech::civ_file::request_upgrades_for(owner, &mut request);
-}
-
-#[cfg(not(test))]
-struct CivRequest<'a> {
-    owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
-    index: u8,
-    player: P,
-    name: std::sync::Arc<[u8]>,
-    upgrades: Vec<u32>,
-}
-
-#[cfg(not(test))]
-impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
-    fn can_buy(&mut self) -> bool {
-        Ffi.civf_can_buy()
-    }
-    fn purchased(&mut self) -> bool {
-        psaved(self.player).mCivUpgradesPurchased
-    }
-    fn accepts_custom(&mut self) -> bool {
-        Ffi.civf_custom_civs() || Ffi.civf_scenario_game() || Ffi.civf_in_scenario_editor()
-    }
-    fn details(&self) -> (&[u8], u32, &[u32]) {
-        (&self.name, ee_base::plat_core::utf8::char_len(&self.name) as u32, &self.upgrades)
-    }
-    fn can_afford_all(&mut self) -> bool {
-        crate::civilization::ee_gamecpp_civ_can_afford_all(self.owner, self.player as u64, &self.upgrades)
-    }
-    fn grant(&mut self, name_id: i32) {
-        use super::mrecord::{new_record, EeGamecppMrValue as V};
-        let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(&self.upgrades));
-        let message = new_record(
-            ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
-            &[V::integer(i64::from(self.index)), V::integer(i64::from(name_id)), list, V::string(&self.name)],
-        );
-        if Ffi.civf_multiplayer() {
-            Ffi.civf_send(message);
-        } else {
-            civ_upgrades_purchased(self.owner, message);
-            Ffi.civf_release(message);
+    match owner.inspect(|world| request.validate(world, requester, local, rules)) {
+        Ok(name_id) => {
+            use super::mrecord::{new_record, EeGamecppMrValue as V};
+            let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(&upgrades));
+            let message = new_record(
+                ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
+                &[V::integer(i64::from(index)), V::integer(i64::from(name_id)), list, V::string(&name)],
+            );
+            if Ffi.civf_multiplayer() {
+                Ffi.civf_send(message);
+            } else {
+                civ_upgrades_purchased(owner, message);
+                Ffi.civf_release(message);
+            }
         }
-    }
-
-    fn refuse(&mut self) {
-        use crate::screens::scratch::WideSlot as S;
-        use crate::screens::str_direct::scratch;
-        Ffi.civf_strings_clear();
-        Ffi.civf_text_clear();
-        Ffi.civf_refuse_format();
-        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
-        let local = current() as u64;
-        let refusal = self
-            .owner
-            .inspect(|world| ee_sim::units::player_objects::CivRefusal::snapshot(world, self.player as u64, local));
-        let names = [refusal.requester, self.name.to_vec(), refusal.local];
-        use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
-        let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
-        let text = c_format(&format, &args);
-        super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
-        Ffi.civf_chat_type();
-        Ffi.civf_chat();
-        refusal.random.generate_int(0, 1);
+        Err(refusal) => {
+            use crate::screens::scratch::WideSlot as S;
+            use crate::screens::str_direct::scratch;
+            Ffi.civf_strings_clear();
+            Ffi.civf_text_clear();
+            Ffi.civf_refuse_format();
+            let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
+            let names = [refusal.requester.as_slice(), name.as_ref(), refusal.local.as_slice()];
+            use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
+            let args: Vec<EeScreensSeltArg> = names.into_iter().map(EeScreensSeltArg::Text).collect();
+            let text = c_format(&format, &args);
+            super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
+            Ffi.civf_chat_type();
+            Ffi.civf_chat();
+            refusal.finish();
+        }
     }
 }
 
@@ -441,19 +408,19 @@ fn migration_slot_info(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let text = new_str();
     let format = new_str();
     let index = get_byte(m, 1) as i64;
-    if get_byte(m, 2) == MSG_SLOT_NONE {
+    let migration = ee_sim::units::game_over::Migration { seat: index as u8, slot: get_byte(m, 2) };
+    if migration.slot == MSG_SLOT_NONE {
         let slot = prts(world_player(index)).mSlot;
         if slot != MSG_SLOT_NONE && slot != MSG_SLOT_SERVER {
             res(&format, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME);
             format_into(text.0, &wstr::bytes(format.0), &[&crate::gamecpp::player_name(world_player(index))]);
             chat(text.0, 1);
         }
-        if !prts(world_player(index)).mObserverMode {
-            super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, index as u32);
-            set_game_result(owner, world_player(index), 2);
-        }
     }
-    prts(world_player(index)).mSlot = get_byte(m, 2);
+    if let Some(loss) = owner.update(|world| migration.begin(world)) {
+        super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, index as u32);
+        super::world::finish_result(owner, loss);
+    }
     if index as u32 == prts(current()).mPlayerID && super::net::global().is_client() {
         res(&text, IDS_NEW_HOST_ESTABLISHED);
         chat(text.0, 0);
@@ -825,12 +792,6 @@ pub fn msg_sound(cue: MessageSound) {
     }
 }
 
-/// EEPlayer::SetGameResult.
-fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, state: i64) {
-    // SAFETY: the live player
-    crate::gamecpp::world::set_result_in(owner, pl as u64, state as i32);
-}
-
 /// a player's one action.
 pub fn msg_player_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: PlayerCommand, pl: P) {
     match command {
@@ -863,7 +824,7 @@ fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTai
 /// The command captured the queue and destination. Only effect attachments
 /// need a live generation, never the current group or its replacement goals.
 pub(crate) fn group_marker(owner: &crate::sim_world::WorldCell, marker: ee_sim::units::ag::GroupMarker) {
-    use crate::gamecpp::gameops_direct::{eff_at, eff_get, eff_unit};
+    use crate::gamecpp::fx_world::{self, EffectSite};
     use ee_sim::units::ag::MarkerPlacement;
     if super::net::global().get(EeNetCommsField::IsGamePaused) != 0 {
         return;
@@ -885,18 +846,13 @@ pub(crate) fn group_marker(owner: &crate::sim_world::WorldCell, marker: ee_sim::
     if effect == 0 {
         return;
     }
-    let mut handle = 0u32;
-    let queue = i64::from(marker.queue);
-    if let Some([x, y, z]) = point {
-        let ground = Ge3DPoint { x, y, z };
-        eff_at(unit as P, &[cptr(&ground), pa(effect), ptr(&mut handle), queue], &[]);
+    let queue = marker.queue;
+    let made = if let Some([x, y, z]) = point {
+        fx_world::create(effect, EffectSite::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: queue })
     } else {
-        eff_unit(unit as P, &[pa(effect), ptr(&mut handle), 0, 0, queue], &[]);
-    }
-    let effect = eff_get(0, &[i64::from(handle)], &[]) as P;
-    if effect != 0 {
-        set_local(effect, marker.player_id as i32);
-    }
+        fx_world::create(effect, EffectSite::Unit { unit, keeps_unit: false, goal_index: queue })
+    };
+    fx_world::set_local(made.handle.and_then(fx_world::find), marker.player_id as i32);
 }
 
 #[cfg(test)]

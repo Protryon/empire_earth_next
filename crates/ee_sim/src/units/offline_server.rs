@@ -63,7 +63,7 @@ impl Server {
     pub fn step(&mut self, store: &Arc<WorldStore>, batch: Option<Batch<'_, '_>>, turn: Turn<'_>) -> Step {
         store.update(crate::World::start_offline_projectiles);
         let shared = store.shared();
-        let skipped_dumps = shared.fixups.records_for(store.as_ref()).map(|RestoreRecord::Dump(path)| path).collect();
+        let skipped_dumps = shared.restore_before_input(store.as_ref()).map(|RestoreRecord::Dump(path)| path).collect();
         let tick = self.run(store, batch, turn);
         let outputs = store.update(crate::World::take_outputs).unwrap_or_default();
         Step { skipped_dumps, outputs, tick }

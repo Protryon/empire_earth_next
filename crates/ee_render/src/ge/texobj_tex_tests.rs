@@ -11,7 +11,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 const GOLDEN: &str = include_str!("golden_gtex.txt");
-const FILE: usize = 0x7f11e;
+/// The fakes' decoded file.
+const FILE: FakeFile = FakeFile;
 const MANAGER_BASE: usize = 0x1000;
 
 #[derive(Clone, Copy)]
@@ -244,10 +245,23 @@ fn remove_texture(manager: usize, t: usize) -> i32 {
 
 /// The fakes' decoded frame (`FileFrame`): an empty one when the golden locks the surface next (the frame fits and
 /// stores nothing), else one larger than any surface (refused before the lock).
-fn file_frame(frame: u32) -> EeOfTextureFrame {
+fn file_frame(frame: u32) -> EeOfTextureFrame<'static> {
     emit(format!("FileFrame {frame}"));
     let size = if peek().trim_start_matches('~').starts_with("Lock ") { 0 } else { u32::MAX };
-    EeOfTextureFrame { width: size, height: size, channels: 4, pixels: std::ptr::null() }
+    EeOfTextureFrame { width: size, height: size, channels: 4, pixels: &[] }
+}
+
+/// The fakes' decoded file: the world's size and frame count, its frames as [`file_frame`] makes them.
+struct FakeFile;
+
+impl TextureFile for FakeFile {
+    fn info(&self) -> EeOfTextureInfo {
+        let [width, height, frame_count] = with(|w| w.file);
+        EeOfTextureInfo { width, height, frame_count }
+    }
+    fn frame(&self, index: u32) -> EeOfTextureFrame<'_> {
+        file_frame(index)
+    }
 }
 
 fn rect(r: &GeRectangle) -> String {
@@ -322,13 +336,6 @@ impl TextureHost for Fake {
         let s = new_surface(*d, screen, levels);
         emit(format!("CreateSurface W{screen} {} = 0 {}", desc_text(d), name(s)));
         Ok(s)
-    }
-    fn file_info(&self, _file: usize) -> EeOfTextureInfo {
-        let [width, height, frame_count] = with(|w| w.file);
-        EeOfTextureInfo { width, height, frame_count }
-    }
-    fn file_frame(&self, _file: usize, frame: u32) -> EeOfTextureFrame {
-        file_frame(frame)
     }
     fn texture_new(&self, manager: usize) -> usize {
         new_texture(manager)
@@ -477,7 +484,7 @@ fn act(line: &str) {
             let mips = f[13] == "1";
             let drop: i32 = f[15].parse().unwrap();
             let format: u32 = f[17].parse().unwrap();
-            let r = code(change(t, |x| x.load(FILE, &mut d, screen, mips, drop, format)));
+            let r = code(change(t, |x| x.load(&FILE, &mut d, screen, mips, drop, format)));
             emit(format!("= {r} {}", desc_text(&d)));
         }
         "Dereference" => {
@@ -781,7 +788,7 @@ fn the_renderers_frame_loads_are_the_loaded_textures_facts() {
         with(|w| w.file = [8, 8, 3]);
         let (_, _, no_alpha) = crate::ge::managers::surface_format(pixel_depth, has_alpha);
         let mut d = EeGeSurfaceDescription { kind: 5, pixel_depth, no_alpha, ..Default::default() };
-        let _ = change(t, |x| x.load(FILE, &mut d, usize::MAX, mip_maps, drop, 0));
+        let _ = change(t, |x| x.load(&FILE, &mut d, usize::MAX, mip_maps, drop, 0));
         // as the renderer read them (the GE texture's facts, before R4.5b step 5)
         let load = |x: &EeGeTexture| TextureLoad {
             drop_levels: x.num_mip_levels_to_drop(),

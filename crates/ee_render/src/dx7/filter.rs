@@ -4,7 +4,7 @@
 //! Golden: `golden_filter.txt`, printed by a scratch copy of the C++ loop (`DX7Surface.cpp`, the two functions, with
 //! the `GEPixelFormat` table of `Graphics Engine.cpp`), compiled with clang-cl -O1.
 
-use crate::dx7::vertex::float_to_long;
+use crate::dx7::vertex::round_to_int;
 
 /// `GEUnpack*` and `GEPackColor` for one pixel format.
 pub trait PixelOps {
@@ -64,8 +64,8 @@ pub fn copy_with_filter<P: PixelOps>(
                 - 0.5;
             let ty =
                 source.height() * ((y.wrapping_sub(top).wrapping_add(1)) as f32 * y_step - y_offset) + source.top - 0.5;
-            let mut sx = float_to_long(tx);
-            let mut sy = float_to_long(ty);
+            let mut sx = round_to_int(tx);
+            let mut sy = round_to_int(ty);
             let mut fx = tx - sx as f32;
             let mut fy = ty - sy as f32;
             if fx < 0.0 {
@@ -124,7 +124,7 @@ pub fn copy_with_filter<P: PixelOps>(
             let green = top_g * iy + (g1 * ix + g2 * fx) * fy;
             let blue = top_b * iy + (b1 * ix + b2 * fx) * fy;
             let alpha = top_a * iy + (a1 * ix + a2 * fx) * fy;
-            let packed = ops.pack(float_to_long(red), float_to_long(green), float_to_long(blue), float_to_long(alpha));
+            let packed = ops.pack(round_to_int(red), round_to_int(green), round_to_int(blue), round_to_int(alpha));
             write(u64::from(y) * u64::from(destination_pitch) + u64::from(x), packed);
         }
     }

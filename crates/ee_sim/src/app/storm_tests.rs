@@ -73,7 +73,7 @@ fn the_step_routes_moves_lingers_and_ends() {
     let tick = |storm: &mut StormState, time| {
         let env = &session.shared.environment;
         env.add_state(1, 1, std::mem::take(storm));
-        let step = env.step_storms(owner, 1, time, recording).pop().unwrap();
+        let step = env.step_storms(owner, 1, time, recording, None).pop().unwrap();
         if !step.expired {
             env.remove_storm(1, 0);
         }

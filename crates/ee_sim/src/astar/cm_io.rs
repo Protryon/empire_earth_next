@@ -348,7 +348,7 @@ const REGIONS_FORMAT: u32 = 1;
 
 /// All grids, area records, links and serials belong to one read. File I/O
 /// happens after the complete block has been returned to the caller.
-pub(super) fn write_regions_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
+pub(crate) fn write_regions_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
     let store = world.areas();
     let mut o = Out { bytes: Vec::new(), capture: false };
     let t = r.tables();

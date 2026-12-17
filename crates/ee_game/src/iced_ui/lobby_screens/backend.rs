@@ -10,6 +10,7 @@ use ee_lobby_api::{
     Account, ChatLine, CreateAccount, GameMode, GameSettings, GameSummary, Id, Identity, Launch, ProblemCode, Room,
     ServerInfo, SkillLevel, SlotPatch, Staging, UserSummary,
 };
+use ee_net::lobby::seats::{FileSeats, SeatError};
 use ee_net::lobby::LanMember;
 
 /// Where the client is with the service.
@@ -174,13 +175,13 @@ pub enum LobbyAction {
         text: String,
         team_only: bool,
     },
-    /// The host plays a scenario or saved game: its bytes are uploaded and named in the settings, then `seats` (a
-    /// saved game's players' seats, by slot index) are applied.
+    /// The host plays a scenario or saved game: its bytes are uploaded and named in the settings, then the room is
+    /// seated for `seats` (planned by the service from the room it changes: `ee_net::lobby::seats`).
     ShareFile {
         mode: GameMode,
         name: String,
         bytes: Vec<u8>,
-        seats: Vec<(u8, SlotPatch)>,
+        seats: Option<FileSeats>,
     },
     Launch,
     LeaveGame,
@@ -241,12 +242,26 @@ impl std::fmt::Debug for LobbyAction {
 pub enum LobbyNotice {
     /// A refused action (or a lost session): its code and the server's detail, if any.
     Problem { code: ProblemCode, detail: Option<String> },
+    /// The host's share of a scenario or saved game was refused.
+    ShareRefused(ShareRefusal),
     /// The account was created (it is signed in next).
     AccountCreated,
     /// The host removed this client from its game.
     RemovedFromGame { banned: bool },
     /// The game starts: the game's own launch takes it from here.
     Launch(Launch),
+}
+
+/// Why a share of a scenario or saved game failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShareRefusal {
+    /// The file cannot seat the room's people (a seated player missing from the saved game, more people than the
+    /// scenario's players).
+    Seats(SeatError),
+    /// The room changed under the share's seats twice (players joined meanwhile).
+    RoomChanged,
+    /// The server refused the upload or the settings: its code and detail.
+    Problem { code: ProblemCode, detail: Option<String> },
 }
 
 /// The lobby service as the screens see it.

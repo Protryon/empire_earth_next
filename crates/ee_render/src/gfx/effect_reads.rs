@@ -52,12 +52,14 @@ pub struct EeGfxObjectLayout {
 
 static LAYOUT: OnceLock<EeGfxObjectLayout> = OnceLock::new();
 
-/// Registers the layout (once; a second registration must be the same).
-pub fn ee_gfx_object_layout_set(layout: &EeGfxObjectLayout) {
-    let l = *layout;
-    assert_eq!(l.size, std::mem::size_of::<EeGfxObjectLayout>() as u64, "ee_gfx: a stale EeGfxObjectLayout header");
-    let set = LAYOUT.get_or_init(|| l);
-    assert_eq!(*set, l, "ee_gfx: two object layouts");
+impl EeGfxObjectLayout {
+    /// Registers the layout (once; a second registration must be the same).
+    pub fn install(&self) {
+        let l = *self;
+        assert_eq!(l.size, std::mem::size_of::<EeGfxObjectLayout>() as u64, "ee_gfx: a stale EeGfxObjectLayout header");
+        let set = LAYOUT.get_or_init(|| l);
+        assert_eq!(*set, l, "ee_gfx: two object layouts");
+    }
 }
 
 /// Registers a layout for the tests (the first one wins).
@@ -690,12 +692,17 @@ impl Ask<'_> {
     /// point's model is one), or its tag point of kind 6 (int param 1 is 1), or its stats' default point, to the
     /// target point on the target's location (scaled by the target's scale when the weapon tag point was used) or
     /// the fixed point
-    pub fn tracer_ends(&self, weapon_tag_point: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds {
+    pub fn tracer_ends(
+        &self,
+        weapon_tag_point: u32,
+        target_point: Ge3DPoint,
+        impact: Option<ee_sim::world::effect_store::tracer::LinkedImpact>,
+    ) -> (EeGfxTracerEnds, Option<Ge3DPoint>) {
         let graphic = self.graphic_of(self.unit.handle);
         let target = self.target();
         let int1 = self.graphic_effect().fields().mIntParam1;
         let weapon = weapon_tag_point as usize;
-        let (unit_h, shooter, a, destination) = self.unit.with_views(|v| {
+        let (unit_h, shooter, a, destination, impact_at) = self.unit.with_views(|v| {
             let destination = (target.handle != 0).then(|| {
                 let c = UnitView::retained_in(v.world, target.handle, target.id)
                     .expect("a live target")
@@ -704,7 +711,10 @@ impl Ask<'_> {
                 physical(&c)
             });
             let c = v.source().expect("a live source").complex_unit_in(v.world).expect("the shooter's complex unit");
-            (self.unit.linked(&c), physical(&c), animation(&c), destination)
+            // The scheduled child has its own target generation and offset.
+            // Resolve it in this borrow before scaling the beam for display.
+            let impact_at = impact.and_then(|child| child.position_in(v.world));
+            (self.unit.linked(&c), physical(&c), animation(&c), destination, impact_at)
         });
         let (mut from, scale, frame) = (shooter.location, shooter.scale, shooter.frame);
         let (mut to, target_scale) = destination.map_or_else(|| (identity(), 1.0), |p| (p.location, p.scale));
@@ -735,7 +745,7 @@ impl Ask<'_> {
             start = from.apply_point(default_point);
         }
         let end = if target.handle != 0 { to.apply_point(target_point) } else { target_point };
-        EeGfxTracerEnds { start, end, has_target: target.handle != 0 }
+        (EeGfxTracerEnds { start, end, has_target: target.handle != 0 }, impact_at)
     }
 
     /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`, 0xf9a1b); the damage smoke's (kind 0x2c) whole unit

@@ -171,9 +171,12 @@ fn check_object(
     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
     match e.mObjectAction {
-        1..=4 | 10 => {}
+        0..=4 | 9 | 10 => {}
+        11 if !e.mUsesPercent => {}
+        5 if e.mTaskAction == 2 => {}
+        6 if matches!(e.mTaskAction, 0 | 2) => {}
         7 => match e.mStance {
-            2 | 3 => {}
+            0..=4 => {}
             5..=10 if crate::world::unit_fields::behavior_id_from_index(world, (e.mStance - 5) as usize).is_some() => {}
             _ => return Err(unsupported),
         },
@@ -208,6 +211,16 @@ fn check_object(
     }
     let lists = ScenarioLists::new(world.scenario(), Some(trigger.manager));
     let object = lists.object(e.mObject as usize).ok_or(EffectError::MissingObject(e.mObject))?;
+    if e.mObjectAction == 0 {
+        return crate::scenario::create::installed_area_creation(world, &lists, object)
+            .then_some(())
+            .ok_or(unsupported);
+    }
+    if e.mObjectAction == 9 {
+        return crate::scenario::create::installed_conversion(world, object, e.mNewOwner)
+            .then_some(())
+            .ok_or(unsupported);
+    }
     // Freeze and kill use an existing map selection without re-evaluating
     // the predicate, even when an area is unavailable after a load.
     if matches!(e.mObjectAction, 1..=4)
@@ -221,10 +234,123 @@ fn check_object(
     if !supported_object(&lists, &geography, e.mObject) {
         return Err(EffectError::UnsupportedObject(e.mObject));
     }
+    let stance_order = e.mObjectAction == 7 && matches!(e.mStance, 0 | 1 | 4);
+    if stance_order || matches!(e.mObjectAction, 5 | 6 | 11) {
+        if e.mObjectAction == 5 {
+            lists.object(e.mTaskObject as usize).ok_or(EffectError::MissingObject(e.mTaskObject))?;
+            if !supported_object(&lists, &geography, e.mTaskObject) {
+                return Err(EffectError::UnsupportedObject(e.mTaskObject));
+            }
+        } else if e.mObjectAction == 6 {
+            let area = &lists.area(e.mTaskArea as usize).ok_or(unsupported)?.mFields;
+            if area.is_unset() || area.is_off_map() || (area.mSelectMode == 1 && !geography.has_continents()) {
+                return Err(unsupported);
+            }
+        }
+        // Group preparation detaches and enables sources. Validate every
+        // possible mover before even drawing the area destination. Aircraft
+        // and off-map placement have separate launch and placement paths.
+        let needs_group = matches!(e.mObjectAction, 5 | 6) || (stance_order && e.mStance != 1);
+        if needs_group && !geography.has_map() {
+            return Err(unsupported);
+        }
+        let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
+        let candidates = records.rebuild_candidates(e.mObject, &mut geography).ok_or(unsupported)?;
+        for id in candidates.members {
+            let saved = crate::scenario::unit_views::SavedUnit::resolve(world, id);
+            let Some(unit) = saved.effect() else { continue };
+            let selected = match e.mObjectAction {
+                7 => unit.alive_complex(),
+                11 => crate::scenario::unit_effects::can_face(unit),
+                _ => crate::scenario::task::taskable(&unit),
+            };
+            if !selected {
+                continue;
+            }
+            let root = world.units().get_by_handle(unit.complex_handle).ok_or(unsupported)?;
+            // A missing primary queue silently drops the newly allocated goal.
+            if root.owned_goal_queue(0).is_none() {
+                return Err(unsupported);
+            }
+            if !needs_group {
+                continue;
+            }
+            // Stance groups follow the root owner. Movement buckets use
+            // the selected part's seat, even if its owner differs.
+            let slot = if stance_order { root.rts.mPlayer } else { PlayerId::from_index(unit.player_index as usize) };
+            let owner = slot.and_then(|slot| world.player(slot)).ok_or(unsupported)?;
+            if owner.group_lists.is_none() || (stance_order && e.mStance == 4 && owner.lists.is_none()) {
+                return Err(unsupported);
+            }
+            // Formation layout reads the complex root's class and stats.
+            let class = root.unit.mUnitClass.and_then(|id| world.class(id)).ok_or(unsupported)?;
+            if world.upgrade(crate::ids::StatsHandle::opt_u64(root.unit.mStats)).is_none()
+                || class.fields.mDomains & crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8 != 0
+                || super::flies(i64::from(class.fields.mCategory))
+                || unit.air
+                || super::flies(i64::from(unit.category))
+                || unit.container.is_some()
+                || !unit.on_tile
+                || !crate::scenario::task::on_map_or_carried(&unit)
+            {
+                return Err(unsupported);
+            }
+        }
+    }
     if (e.mObjectAction == 10 || (matches!(e.mObjectAction, 8 | 12) && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
         && !installed_classes(world, object, trigger, &mut geography, e)
     {
         return Err(unsupported);
+    }
+    Ok(())
+}
+
+/// Speaker evaluation follows token expansion and recipient selection. Verify
+/// the installed inputs before any of those operations can consume a draw.
+#[cfg(not(test))]
+fn check_dialogue(
+    world: &crate::World,
+    trigger: OfflineTrigger,
+    inputs: crate::scenario::round::OfflineInputs<'_>,
+    speaker: u32,
+    text: &[u8],
+) -> Result<(), EffectError> {
+    use crate::scenario::{
+        lists::ScenarioElementKind as Kind, trigger_members::supported_object, world_views::ScenarioRecords,
+    };
+    let records = ScenarioRecords::installed(world, trigger);
+    let lists = records.current_lists();
+    let mut geography = records.geography();
+    geography.continents = inputs.continents;
+    lists.object(speaker as usize).ok_or(EffectError::MissingObject(speaker))?;
+    if !supported_object(&lists, &geography, speaker) {
+        return Err(EffectError::UnsupportedObject(speaker));
+    }
+    let references = crate::scenario::tokens::references(text);
+    if references.as_ref().is_some_and(Vec::is_empty) {
+        return Ok(());
+    }
+    let needed = |reference| references.as_ref().is_none_or(|ids| ids.contains(&reference));
+    use crate::scenario::tokens::Reference;
+    for (index, &id) in lists.list(Kind::Objects).iter().enumerate() {
+        let Some(object) = lists.by_id(id) else { continue };
+        if index as u32 != speaker
+            && needed(Reference::Object(object.id() as i32))
+            && !supported_object(&lists, &geography, index as u32)
+        {
+            return Err(EffectError::UnsupportedObject(index as u32));
+        }
+    }
+    for &id in lists.list(Kind::Conditions) {
+        let Some(c) = lists.by_id(id).and_then(|e| e.as_condition()) else { continue };
+        let fields = &c.mFields;
+        if fields.mType == 2
+            && fields.mAttribute == 8
+            && needed(Reference::Player(fields.mID as i32))
+            && !records.supports_population(fields.mPlayer, inputs.population.or(world.population_rules))
+        {
+            return Err(EffectError::UnsupportedAttribute(8));
+        }
     }
     Ok(())
 }
@@ -235,10 +361,10 @@ pub fn apply_offline(
     owner: &dyn GameWorld,
     victory: &mut OfflineVictory,
     id: ScenarioElementId,
-    _cinematic: bool,
+    cinematic: bool,
     time_of_day: &mut f32,
 ) -> Result<(), EffectError> {
-    apply_offline_with_inputs(owner, victory, id, _cinematic, time_of_day, Default::default())
+    apply_offline_with_inputs(owner, victory, id, cinematic, time_of_day, Default::default())
 }
 
 /// Apply a due effect with the same scenario data as its trigger.
@@ -246,41 +372,82 @@ pub fn apply_offline_with_inputs(
     owner: &dyn GameWorld,
     victory: &mut OfflineVictory,
     id: ScenarioElementId,
-    _cinematic: bool,
+    cinematic: bool,
     time_of_day: &mut f32,
     inputs: crate::scenario::round::OfflineInputs<'_>,
 ) -> Result<(), EffectError> {
-    apply_timed(owner, victory, id, _cinematic, time_of_day, inputs, None)
+    let mut effect = TimedEffect::new(id, cinematic);
+    loop {
+        let next = owner.update(|world| effect.advance(world, victory, time_of_day, inputs, None))?;
+        let Some(more) = next.and_then(|call| call.run(owner, inputs)) else { return Ok(()) };
+        effect = more;
+    }
 }
 
-pub(in crate::scenario) fn apply_timed(
-    owner: &dyn GameWorld,
-    victory: &mut OfflineVictory,
-    id: ScenarioElementId,
-    _cinematic: bool,
-    time_of_day: &mut f32,
-    inputs: crate::scenario::round::OfflineInputs<'_>,
-    round: Option<(i32, f32)>,
-) -> Result<(), EffectError> {
-    enum Work {
-        Finished,
-        Players(PlayerChoice, PlayerAction, std::sync::Arc<ee_base::random::RandomStream>),
-        #[cfg(not(test))]
-        Gameplay(
-            Box<crate::scenario::manager_compose::ScheduledEffect>,
-            std::sync::Arc<crate::world::game_hooks::SharedWorld>,
-        ),
+/// A timer can run to completion under the scheduler's borrow, or yield
+/// a call with the exact inputs sampled before releasing that borrow.
+pub(in crate::scenario) struct TimedEffect {
+    pub(in crate::scenario) id: ScenarioElementId,
+    #[cfg(not(test))]
+    cinematic: bool,
+    players: Option<Players>,
+}
+
+struct Players {
+    action: PlayerAction,
+    trigger: OfflineTrigger,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+    targets: std::vec::IntoIter<i32>,
+    drawn: Option<(PlayerId, SetAttribute)>,
+}
+
+pub(in crate::scenario) struct EffectCall(Call);
+
+enum Call {
+    Select(TimedEffect, PlayerChoice),
+    Resource(TimedEffect, PlayerId, SetAttribute),
+    #[cfg(not(test))]
+    Gameplay {
+        effect: Box<crate::scenario::manager_compose::ScheduledEffect>,
+        shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+        trigger: OfflineTrigger,
+        options: Option<Box<crate::app::options_fields::EeAppOptionsFields>>,
+        speed: Option<f32>,
+        local: Option<PlayerId>,
+        population: Option<PopulationRules>,
+        cinematic: bool,
+    },
+}
+
+impl TimedEffect {
+    pub(in crate::scenario) fn new(id: ScenarioElementId, _cinematic: bool) -> Self {
+        Self {
+            id,
+            #[cfg(not(test))]
+            cinematic: _cinematic,
+            players: None,
+        }
     }
-    let manager = victory.manager;
-    // Snapshot the match options alongside the effect. Its RNG draws can
-    // reenter the session and install different options for a later action.
-    let mut options = inputs.game_options.copied();
-    let mut trigger =
-        OfflineTrigger { manager, difficulty: 0, time_of_day: *time_of_day, cinematic: victory.cinematic };
-    let work = owner.update(|world| {
-        options = options.or(world.standalone_options);
-        trigger.difficulty =
+
+    pub(in crate::scenario) fn advance(
+        mut self,
+        world: &mut crate::World,
+        victory: &mut OfflineVictory,
+        time_of_day: &mut f32,
+        inputs: crate::scenario::round::OfflineInputs<'_>,
+        round: Option<(i32, f32)>,
+    ) -> Result<Option<EffectCall>, EffectError> {
+        if self.players.is_some() {
+            return self.apply_players(world, victory);
+        }
+        let id = self.id;
+        let manager = victory.manager;
+        // Snapshot the match options alongside the effect. Its RNG draws can
+        // reenter the session and install different options for a later action.
+        let options = inputs.game_options.copied().or(world.standalone_options);
+        let difficulty =
             round.map_or_else(|| options.map_or(0, |options| options.mDifficulty as i32), |(difficulty, _)| difficulty);
+        let trigger = OfflineTrigger { manager, difficulty, time_of_day: *time_of_day, cinematic: victory.cinematic };
         let store = world.scenario();
         let lists = &store.manager(manager).ok_or(EffectError::MissingManager)?.lists;
         if !lists.list(Effects).contains(&id) {
@@ -289,9 +456,26 @@ pub(in crate::scenario) fn apply_timed(
         let e = store.element(id).and_then(|e| e.as_effect()).ok_or(EffectError::MissingEffect)?.mFields;
         match e.mType {
             #[cfg(not(test))]
-            kind if matches!(kind, 1 | 6) || (kind == 2 && e.mPlayerAction == 3 && e.mDiplomacy <= 2) => {
+            kind if matches!(kind, 1 | 6)
+                || (kind == 4 && e.mMediaAction <= 2)
+                || (kind == 2 && (e.mPlayerAction == 5 || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
+                || (kind == 5 && e.mGameAction == 6) =>
+            {
                 if e.mType == 1 {
                     check_object(world, trigger, &e, inputs)?;
+                } else if e.mType == 4 {
+                    if e.mMediaAction == 2 {
+                        let text = store.element(id).and_then(|element| element.as_effect()).unwrap().mMessage.bytes();
+                        check_dialogue(world, trigger, inputs, e.mObject, text)?;
+                    }
+                } else if e.mType == 5 {
+                    if !world.shared.environment.has_manager() {
+                        return Err(EffectError::Unsupported { kind, action: e.mGameAction });
+                    }
+                } else if e.mType == 2 && e.mPlayerAction == 5 {
+                    if !crate::scenario::technology_effects::installed_technology(world, &e) {
+                        return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
+                    }
                 } else if e.mType == 2 {
                     // Team reconciliation also recomputes share bonuses. Both
                     // scenario conditions and stance edits need the same rules.
@@ -308,7 +492,8 @@ pub(in crate::scenario) fn apply_timed(
                     let available = match e.mAIAction {
                         4 => e.mAIToggle <= 7,
                         5 => crate::scenario::aivar::supported_variable(&e, options.as_ref()),
-                        6 => true,
+                        // Classic AI scripts and MaintainObject are inert in the live executor.
+                        0..=3 | 6 => true,
                         _ => false,
                     };
                     if !available {
@@ -316,10 +501,19 @@ pub(in crate::scenario) fn apply_timed(
                     }
                 }
                 let effect = crate::scenario::manager_compose::ScheduledEffect::read(store, id);
-                if e.mType == 2 && world.population_rules.is_none() {
+                if e.mType == 2 && e.mPlayerAction == 3 && world.population_rules.is_none() {
                     world.population_rules = inputs.population;
                 }
-                return Ok(Work::Gameplay(Box::new(effect), world.shared.clone()));
+                return Ok(Some(EffectCall(Call::Gameplay {
+                    effect: Box::new(effect),
+                    shared: world.shared.clone(),
+                    trigger,
+                    options: options.map(Box::new),
+                    speed: round.map(|(_, speed)| speed),
+                    local: victory.local,
+                    population: inputs.population.or(world.population_rules),
+                    cinematic: self.cinematic,
+                })));
             }
             2 => {
                 let action = PlayerAction::read(&e, inputs.population.or(world.population_rules))?;
@@ -333,7 +527,20 @@ pub(in crate::scenario) fn apply_timed(
                         }
                     })
                 });
-                return Ok(Work::Players(choice, action, world.shared.random.clone()));
+                self.players = Some(Players {
+                    action,
+                    trigger,
+                    random: world.shared.random.clone(),
+                    targets: Vec::new().into_iter(),
+                    drawn: None,
+                });
+                match choice.fixed() {
+                    Ok(slots) => {
+                        self.players.as_mut().unwrap().targets = slots.into_iter();
+                        return self.apply_players(world, victory);
+                    }
+                    Err(choice) => return Ok(Some(EffectCall(Call::Select(self, choice)))),
+                }
             }
             3 if !trigger_changes(e.mTriggerState).is_empty() => {
                 lists
@@ -348,6 +555,9 @@ pub(in crate::scenario) fn apply_timed(
             }
             5 if e.mGameAction == 0 => *time_of_day = daylight_hour(&e),
             5 if e.mGameAction == 1 => world.shared.clock.update(|clock| clock.mTimeOfDayRuns = e.mCycleTime > 0),
+            5 if e.mGameAction == 5 => {
+                crate::scenario::cinematic::end_offline_after_dialogue(world, manager, id, victory.cinematic)
+            }
             kind => {
                 let action = match kind {
                     1 => e.mObjectAction,
@@ -360,75 +570,101 @@ pub(in crate::scenario) fn apply_timed(
                 return Err(EffectError::Unsupported { kind, action });
             }
         }
-        Ok(Work::Finished)
-    })?;
-    let (choice, action, random) = match work {
-        Work::Finished => return Ok(()),
-        Work::Players(choice, action, random) => (choice, action, random),
-        #[cfg(not(test))]
-        Work::Gameplay(effect, shared) => {
-            use crate::scenario::{
-                entry::{execute_effect, Offline},
-                world_views::ScenarioContext,
-            };
-            let scene = ScenarioContext {
-                inputs: crate::scenario::round::OfflineInputs { game_options: options.as_ref(), ..inputs },
-                offline_speed: round.map(|(_, speed)| speed),
-                offline: Some(trigger),
-                owner: Some(owner),
-                shared: Some(&shared),
-                random: Some(&shared.random),
-                recording: Some(&shared.recording),
-                ..Default::default()
-            };
-            execute_effect::<Offline>(scene, *effect, _cinematic);
-            return Ok(());
+        Ok(None)
+    }
+
+    fn apply_players(
+        mut self,
+        world: &mut crate::World,
+        victory: &mut OfflineVictory,
+    ) -> Result<Option<EffectCall>, EffectError> {
+        let id = self.id;
+        let manager = victory.manager;
+        let Players { action, trigger, targets, drawn, .. } = self.players.as_mut().expect("player effect");
+        let trigger = *trigger;
+        world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
+        if let Some((slot, request)) = drawn.take() {
+            let _ = attribute(world, slot, request, 0, trigger, id);
         }
-    };
-    let (_, players) = choice.resolve(true, |low, high| random.generate_int(low, high));
-    let mut targets = players.into_iter().filter_map(|index| PlayerId::from_index(index as usize));
-    let mut drawn = None;
-    loop {
-        let pending = owner.update(|world| {
-            world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
-            if let Some((slot, request)) = drawn.take() {
-                let _ = attribute(world, slot, request, 0, trigger, id);
-            }
-            for slot in targets.by_ref() {
-                match action {
-                    PlayerAction::Attribute(request, limit) => {
-                        if let Some(draw) = attribute(world, slot, request, limit, trigger, id) {
-                            return Ok(Some((slot, draw)));
-                        }
+        for slot in targets.by_ref().filter_map(|index| PlayerId::from_index(index as usize)) {
+            match *action {
+                PlayerAction::Attribute(request, limit) => {
+                    if let Some(draw) = attribute(world, slot, request, limit, trigger, id) {
+                        return Ok(Some(EffectCall(Call::Resource(self, slot, draw))));
                     }
-                    PlayerAction::Result(won) => {
-                        if slot.raw() == 0 {
-                            continue;
-                        }
-                        if victory.player_result(world, slot, won) && victory.cinematic {
-                            crate::scenario::cinematic::end_offline(world, manager);
-                        }
-                        if let Some(p) = world.player(slot).filter(|p| p.computer().is_some()) {
-                            let handle = p.as_handle();
-                            crate::cp::player_ops::set_active_in(world, handle, false);
-                        }
+                }
+                PlayerAction::Result(won) => {
+                    if slot.raw() == 0 {
+                        continue;
                     }
-                    PlayerAction::Points(points) => {
-                        if let Some(p) = world.player_mut(slot) {
-                            add_points(p, points);
-                        }
+                    if victory.player_result(world, slot, won) && victory.cinematic {
+                        crate::scenario::cinematic::end_offline(world, manager);
                     }
-                    PlayerAction::Visibility(enabled) => {
-                        if let Some(p) = world.player_mut(slot) {
-                            p.rts.mSeesAll = enabled;
-                        }
+                    if let Some(p) = world.player(slot).filter(|p| p.computer().is_some()) {
+                        let handle = p.as_handle();
+                        crate::cp::player_ops::set_active_in(world, handle, false);
+                    }
+                }
+                PlayerAction::Points(points) => {
+                    if let Some(p) = world.player_mut(slot) {
+                        add_points(p, points);
+                    }
+                }
+                PlayerAction::Visibility(enabled) => {
+                    if let Some(p) = world.player_mut(slot) {
+                        p.rts.mSeesAll = enabled;
                     }
                 }
             }
-            Ok::<_, EffectError>(None)
-        })?;
-        let Some((slot, request)) = pending else { return Ok(()) };
-        drawn = Some((slot, SetAttribute { attribute: random.generate_int(2, 6) as u32, ..request }));
+        }
+        Ok(None)
+    }
+}
+
+impl EffectCall {
+    pub(in crate::scenario) fn run(
+        self,
+        _owner: &dyn GameWorld,
+        _inputs: crate::scenario::round::OfflineInputs<'_>,
+    ) -> Option<TimedEffect> {
+        match self.0 {
+            Call::Select(mut effect, choice) => {
+                let players = effect.players.as_mut().expect("player selector");
+                let (_, targets) = choice.resolve(true, |low, high| players.random.generate_int(low, high));
+                players.targets = targets.into_iter();
+                Some(effect)
+            }
+            Call::Resource(mut effect, slot, request) => {
+                let players = effect.players.as_mut().expect("resource draw");
+                players.drawn =
+                    Some((slot, SetAttribute { attribute: players.random.generate_int(2, 6) as u32, ..request }));
+                Some(effect)
+            }
+            #[cfg(not(test))]
+            Call::Gameplay { effect, shared, trigger, options, speed, local, population, cinematic } => {
+                use crate::scenario::{
+                    entry::{execute_effect, Offline},
+                    world_views::ScenarioContext,
+                };
+                let scene = ScenarioContext {
+                    inputs: crate::scenario::round::OfflineInputs {
+                        game_options: options.as_deref(),
+                        population,
+                        .._inputs
+                    },
+                    offline_speed: speed,
+                    offline_local: local,
+                    offline: Some(trigger),
+                    owner: Some(_owner),
+                    shared: Some(&shared),
+                    random: Some(&shared.random),
+                    recording: Some(&shared.recording),
+                    ..Default::default()
+                };
+                execute_effect::<Offline>(scene, *effect, cinematic);
+                None
+            }
+        }
     }
 }
 

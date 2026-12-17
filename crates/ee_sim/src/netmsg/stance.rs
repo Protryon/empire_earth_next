@@ -5,7 +5,7 @@ use super::{accepted, t, Record};
 use crate::ids::PlayerId;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::player_diplomacy::WorldStance;
-use crate::world::{game_hooks::GameWorld, WorldView};
+use crate::world::WorldView;
 use crate::World;
 
 #[must_use]
@@ -46,16 +46,7 @@ impl AcceptedStance {
         })
     }
 
-    /// A live game redraws synchronously between sight and team updates.
-    pub fn resolve(self, owner: &dyn GameWorld) -> Option<WorldStance> {
-        owner.inspect(|world| self.participants(world))
-    }
-
-    /// Playback uses the same sight and team changes and queues the redraw.
-    #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn GameWorld) {
-        if let Some(order) = self.resolve(owner) {
-            order.apply(owner);
-        }
+    pub fn begin(self, world: &mut World) -> Option<crate::units::player_diplomacy::PendingStance> {
+        Some(self.participants(world)?.begin(world))
     }
 }

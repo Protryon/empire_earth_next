@@ -4,25 +4,19 @@
 use super::{
     calamity_class::ClassSnapshot,
     calamity_record::{DisasterStep, EeCalamityFields},
-    calamity_update::kind,
-    calamity_volcano as volcano,
 };
 
 #[cfg(not(test))]
 use super::{
     calamity_meteor,
     calamity_record::{OrderMedia, OrderObservation},
+    calamity_update::kind,
+    calamity_volcano as volcano,
 };
 
-pub(super) fn start(step: &mut DisasterStep<'_>) -> bool {
-    match step.class.kind {
-        kind::VOLCANO => volcano::start(step),
-        kind::METEOR_STORM => {
-            step.fields.mFloatPlaceHolder1 = 100.;
-            step.fields.mFloatPlaceHolder2 = 0.;
-        }
-        _ => unreachable!("unexpected disaster class"),
-    }
+pub(super) fn start_meteor(step: &mut DisasterStep<'_>) -> bool {
+    step.fields.mFloatPlaceHolder1 = 100.;
+    step.fields.mFloatPlaceHolder2 = 0.;
     true
 }
 

@@ -154,7 +154,7 @@ pub(crate) fn sound_object(id: u32) -> usize {
 
 /// `sound->LoadMedia()`.
 pub(crate) fn sound_load_media(sound: usize) {
-    preload_media::sound_load_media(sound);
+    let _ = preload_media::sound_load_media(sound);
 }
 
 /// `gSoundManager->Play(sound->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
@@ -1080,7 +1080,7 @@ pub(crate) fn picked_seen_by_current(call: &FormCallHead) -> bool {
 
 pub(crate) fn mf_first_selected(call: &mut FormCallHead) -> bool {
     let mut first = core::ptr::null_mut();
-    let found = crate::gamecpp::utilities::ee_gamecpp_first_selected_unit(
+    let found = crate::gamecpp::utilities::first_selected_unit(
         call.owner.or(call.scope.owner).unwrap_or_else(|| r::user_interface().owner),
         &mut first,
     );
@@ -1259,10 +1259,14 @@ pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead) {
 }
 
 pub(crate) fn mf_population_limit(rec: &FormCallHead) -> i64 {
-    let pl = es_direct::current_player() as *const c_void;
     let owner = rec.owner.or(rec.scope.owner).expect("population query requires world");
-    let refs = ee_sim::units::player::ee_units_player_refs(owner, pl);
-    i64::from(refs.population_limit(owner))
+    owner.update(std::panic::Location::caller(), |world| {
+        let player = ee_sim::world::WorldView::from_world(world)
+            .and_then(|view| view.current_player())
+            .expect("live current player")
+            .handle();
+        i64::from(ee_sim::cp::player_game::production_limit(world, player))
+    })
 }
 
 pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64) {
@@ -1376,7 +1380,7 @@ pub(crate) fn md_order_at_picked(call: &FormCallHead, x: f32, y: f32) {
     let Some(owner) = call.owner.or(call.scope.owner) else { return };
     let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge2DPoint { x, y };
-    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(
+    crate::gamecpp::utilities::order_at_cursor(
         owner,
         &session,
         core::ptr::from_ref(&p).cast(),
@@ -1389,14 +1393,14 @@ pub(crate) fn md_order_at_complex(call: &FormCallHead, x: f32, y: f32) {
     let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge2DPoint { x, y };
     let cx = ptr(r::complex_of_in(owner, r::unit_handle_opt_in(owner, call.o.mPicked)));
-    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(owner, &session, core::ptr::from_ref(&p).cast(), cx);
+    crate::gamecpp::utilities::order_at_cursor(owner, &session, core::ptr::from_ref(&p).cast(), cx);
 }
 
 pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
     let Some(owner) = call.owner.or(call.scope.owner) else { return };
     let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge3DPoint { x, y, z };
-    crate::gamecpp::utilities::ee_gamecpp_make_click_effect(
+    crate::gamecpp::utilities::make_click_effect(
         owner,
         &session,
         core::ptr::from_ref(&p).cast(),

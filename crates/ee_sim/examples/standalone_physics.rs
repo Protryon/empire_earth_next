@@ -253,6 +253,8 @@ fn main() -> std::io::Result<()> {
     let (trace, events, checksum) = replay(4096, &checkpoints);
     process::verify(4096, &checkpoints, false)?;
     process::verify(match_replay::END, &[8, 12, 24, 1027, 3072], true)?;
+    match_replay::verify_server(match_replay::END)?;
+    println!("standalone server PASS | 4096 ticks | ordered batches only | complete match bytes every tick");
     println!(
         "standalone scenario PASS | 4096 ticks | two seats | AI | weather | delayed effects | fresh process to victory"
     );

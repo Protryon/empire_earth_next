@@ -12,14 +12,14 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 /// setup and draw state do not determine the projectile's deadline.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ProjectileView {
-    Shot { start: Ge3DPoint, end: Ge3DPoint, color: [f32; 3] },
+    Shot { path: Ge3DLine, flight: ShotFlight, color: [f32; 3] },
     Beam { tag: i32, point: Ge3DPoint },
 }
 
 impl Projectile {
     /// Resolve a request before stepping the effect store, with no graphics
-    /// consumer. The caller supplies the same game time used by attack tags.
-    pub fn from_request(world: &crate::World, request: EffectRequest<'_>, time: i32) -> Option<Self> {
+    /// consumer. Target selection uses the issuing session’s game clock.
+    pub fn from_request(world: &crate::World, request: EffectRequest<'_>) -> Option<Self> {
         if !request.admission(world)?.create {
             return None;
         }
@@ -37,19 +37,20 @@ impl Projectile {
             to.as_ref()?.complex_unit_in(world)?;
         }
         let launch = ProjectileLaunch::prepare(world, entry, kind, Some(&from), to.as_ref())?;
-        launch.resolve(world, request, time).map(|(projectile, _)| projectile)
+        launch.resolve(world, request).map(|(projectile, _)| projectile)
     }
 }
 
 impl ProjectileLaunch {
     /// Sample only after successful admission. No table lock spans a model
     /// query, capture or presentation call.
-    pub fn resolve(
-        self,
-        world: &crate::World,
-        request: EffectRequest<'_>,
-        time: i32,
-    ) -> Option<(Projectile, ProjectileView)> {
+    pub fn resolve(self, world: &crate::World, request: EffectRequest<'_>) -> Option<(Projectile, ProjectileView)> {
+        // The live caller has retained both endpoints. Read the clock now,
+        // before recording the weapon sample. Point beams need no target tag.
+        let time = match request.place {
+            EffectPlace::BetweenUnits { .. } => world.shared.clock.saved().mGameTime,
+            _ => 0,
+        };
         let table = &world.shared.graphic_effects;
         let graphic = request.graphic_effect as usize;
         let (fields, linked) = table.read(graphic, |r| (r.fields, r.linked[0] as u64))?;
@@ -64,10 +65,14 @@ impl ProjectileLaunch {
                     start,
                     direction: GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z },
                 };
-                let shot = ProjectileClock::Shot(ShotFlight::launch(&path, fields.mDuration))
-                    .bind(victim.unit_id(), None)
-                    .with_impact(linked, path, start, Default::default());
-                Some((shot, ProjectileView::Shot { start, end, color }))
+                let flight = ShotFlight::launch(&path, fields.mDuration);
+                let shot = ProjectileClock::Shot(flight).bind(victim.unit_id(), None).with_impact(
+                    linked,
+                    path,
+                    start,
+                    Default::default(),
+                );
+                Some((shot, ProjectileView::Shot { path, flight, color }))
             }
             Self::Beam { tag } => {
                 let (point, victim) = match request.place {
@@ -131,18 +136,18 @@ mod tests {
             graphic_effect: table.get(index) as u64,
             place: EffectPlace::UnitToPoint { unit, at, goal_index: 0 },
         };
-        assert!(Projectile::from_request(&world, request(1, 0), 0).is_none());
-        let mut timed = Projectile::from_request(&world, request(1, unit), 0).unwrap();
-        let mut continuous = Projectile::from_request(&world, request(2, unit), 0).unwrap();
+        assert!(Projectile::from_request(&world, request(1, 0)).is_none());
+        let mut timed = Projectile::from_request(&world, request(1, unit)).unwrap();
+        let mut continuous = Projectile::from_request(&world, request(2, unit)).unwrap();
         let linked = table.get(3) as u64;
-        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         assert_eq!(timed.advance(5.).2, None);
         let (frame, hit, child) = timed.advance(6.);
         assert!(frame.finished());
         assert_eq!(hit, None);
         let child = child.unwrap();
         assert_eq!(child.graphic, linked);
-        assert_eq!(child.position(&owner), Some(at));
+        assert_eq!(child.fixed_position(), Some(at));
+        assert_eq!(child.position_in(&world), Some(at));
         let (frame, hit, child) = continuous.advance(11.);
         assert!(!frame.finished());
         assert_eq!((hit, child), (None, None));

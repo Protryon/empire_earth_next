@@ -346,13 +346,30 @@ pub fn goal_new_for(owner: &dyn crate::world::game_hooks::GameWorld, kind: u8, a
 /// Constructors with no external callbacks initialize the arena record at
 /// allocation. The others need an address before they can acquire references.
 pub(crate) enum GoalSeed {
-    Gather { resource: u64, storage: u64 },
+    Attack {
+        attacker: u64,
+        target: u64,
+        convert: bool,
+    },
+    /// A dropped part's owner change can retire or rebind its launcher.
+    AttackFromPart {
+        part: crate::ids::UnitId,
+        target: u64,
+    },
+    Heal(u64),
+    Gather {
+        resource: u64,
+        storage: u64,
+    },
     Bare(u8),
     Ground([f32; 3]),
     Location(crate::units::location::EeUnitsLocationGoal),
     Explore,
     Patrol,
-    PatrolRoute { group: u64, target: u64 },
+    PatrolRoute {
+        group: u64,
+        target: u64,
+    },
     TownPatrol(u64),
     CopyPatrol(super::patrol::Patrol),
     Saved(u8),
@@ -365,6 +382,29 @@ impl GoalSeed {
         let loading = matches!(self, Self::Saved(_));
         let (kind, state) = match self {
             Self::Bare(kind) => (kind, GoalKind::Empty),
+            Self::AttackFromPart { part, target } => {
+                let launcher = world.units().get(part)?.unit.mComplexUnit?;
+                let attacker = world.units().handle_of(launcher)?;
+                return Self::Attack { attacker, target, convert: false }.insert_in(world, arg);
+            }
+            Self::Attack { attacker, target, convert } => {
+                let goal = Self::Bare(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                crate::combat::goal_attack::create_in(world, goal, attacker, target, convert);
+                return Some(goal);
+            }
+            Self::Heal(patient) => {
+                let goal = Self::Bare(crate::combat::goal_heal::GOAL_HEAL_UNIT).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                crate::combat::goal_heal::create_in(world, goal, patient);
+                return Some(goal);
+            }
             Self::TownPatrol(group) => {
                 let target = world.patrol_groups().get_raw(group).and_then(|r| r.points().last().copied()).unwrap_or(0);
                 return Self::PatrolRoute { group, target }.insert_in(world, arg);
@@ -441,7 +481,7 @@ impl GoalMutation for (GoalSeed, bool) {
     }
 }
 impl GoalSeed {
-    pub(super) fn allocate_for(self, owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> Option<u64> {
+    pub(crate) fn allocate_for(self, owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> Option<u64> {
         (self, arg).commit_for(owner)
     }
 }
@@ -859,10 +899,19 @@ impl GoalCall {
     /// only replace a subset of the three coordinates.
     pub(super) fn point_for_owner(self, owner: &dyn crate::world::game_hooks::GameWorld, seed: [f32; 3]) -> [f32; 3] {
         debug_assert!(matches!(self.action, GoalAction::Location | GoalAction::CalamityTargetLocation));
+        self.point(owner, 0, seed)
+    }
+
+    pub(super) fn destination_for(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [f32; 3] {
+        debug_assert!(matches!(self.action, GoalAction::Destination));
+        self.point(owner, unit, [0.; 3])
+    }
+
+    fn point(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, seed: [f32; 3]) -> [f32; 3] {
         let mut io = EeUnitsGoalIo::default();
         io.f[..3].copy_from_slice(&seed);
         let host = EeUnitsGoalHost::default();
-        self.run_in(owner, (0, 0), &mut io, &host);
+        self.run_in(owner, (unit, 0), &mut io, &host);
         [io.f[0], io.f[1], io.f[2]]
     }
 }
@@ -886,7 +935,6 @@ pub fn invoke_io_in(
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
 ) -> i64 {
-    io.list.clear();
     let (_, _, call) = prepare_call(owner, goal, action);
     call.run_in(owner, targets, io, &EeUnitsGoalHost::default())
 }
@@ -957,6 +1005,9 @@ pub(super) struct PendingDelete {
 
 impl PendingDelete {
     pub(super) fn prepare(world: &mut World, goal: u64) -> Option<Self> {
+        if goal == 0 {
+            return None;
+        }
         Self::from_effect(goal, (goal, GoalUpdate::Delete).prepare_in(world))
     }
 

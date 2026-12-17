@@ -232,7 +232,9 @@ pub fn space_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, _cl
 }
 
 pub trait HelicopterPath: UcHost + crate::units::ucg_ground::PathToward {
+    #[cfg(test)]
     fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3];
+    #[cfg(test)]
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
 }
 
@@ -240,12 +242,15 @@ pub trait HelicopterPath: UcHost + crate::units::ucg_ground::PathToward {
 /// cruise altitude), at its landing point.
 pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
     #[cfg(not(test))]
-    let (position, goal, _) = h.map_records(|world| super::uc_rest::flight_origin(world, unit));
+    let (position, target) = super::uc_rest::Helicopter::Transport.approach(h, class, unit);
     #[cfg(test)]
-    let (position, goal) = (h.physical_position(unit), h.current_goal(unit));
-    let mut target = h.destination(unit, goal);
-    super::uc_rest::explore_altitude(h, class, goal, &mut target);
-    h.landing_point(unit, &mut target);
+    let (position, target) = {
+        let (position, goal) = (h.physical_position(unit), h.current_goal(unit));
+        let mut target = h.destination(unit, goal);
+        super::uc_rest::explore_altitude(h, class, goal, &mut target);
+        h.landing_point(unit, &mut target);
+        (position, target)
+    };
     h.path_toward(unit, position, target, false);
 }
 
@@ -265,16 +270,7 @@ pub(crate) mod game {
             UcaRust::path_toward(self, unit, from, to, snap)
         }
     }
-    impl HelicopterPath for crate::units::uc_body::game::SessionGame<'_> {
-        fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3] {
-            let mut target = [0.0; 3];
-            UcaRust::destination(self, unit, goal, &mut target);
-            target
-        }
-        fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
-            UcaRust::landing_point(self, unit, target)
-        }
-    }
+    impl HelicopterPath for crate::units::uc_body::game::SessionGame<'_> {}
     impl TransportCargo for crate::units::uc_body::game::SessionGame<'_> {
         fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool {
             crate::units::uu_direct::pick_adjacent(self.records.owner, (transport, cargo), out)

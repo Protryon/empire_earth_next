@@ -298,7 +298,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::EffectQueuesDraw(kind) => {
-                ee_render::gfx::effect_obj::ee_gfx_effect_queues_draw(kind);
+                ee_render::gfx::effect_obj::queues_draw(kind);
                 0
             }
             #[cfg(not(test))]
@@ -829,10 +829,10 @@ pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::ReadWriteLock {
     records::at_head_mut::<ee_base::ts::ReadWriteLock>(lock, 0)
 }
 
-/// `gGameWindow`: the game window's slot, or None before the window is made and after it is deleted.
+/// `gGameWindow`: the game window, or None before the window is made and after it is deleted.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
-    // SAFETY: `gGameWindow` is null or the live window's slot, which the game frees only after clearing it
+    // SAFETY: `gGameWindow` is null or the live window, which the game frees only after clearing it
     unsafe { ee_render::ge::cppobj::WindowShell::from_handle(globals::get!(gGameWindow) as usize) }
 }
 
@@ -842,7 +842,7 @@ pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
     unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(p)) }
 }
 
-/// Draws queued graphic effects of `kind` (`ee_gfx_effect_queues_draw`).
+/// Draws queued graphic effects of `kind` (`queues_draw`).
 pub(crate) fn effect_queues_draw(kind: u32) {
     // Queue 3 is EEE3DGoal's 2D text overlay (R3.7 in-world 2D); queues 2, 4, 5, 6 are 3D effects (R3.6).
     let record = kind != 3;

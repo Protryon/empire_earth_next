@@ -1,0 +1,231 @@
+//! Mutable state at a standalone turn boundary. The caller owns the match
+//! definition, roster, unit archive, terrain, scenario, AI and input tape.
+//! Store no object addresses or runtime manager keys in this section.
+use super::{
+    sections::{put_bytes, Reader},
+    MatchArchive, Server, WeatherManager, WorldStore,
+};
+use crate::{
+    app::storm::StormSchedule,
+    astar::pm,
+    netmsg::bodies::replay::Cursor,
+    tech::{area_records::AreaCheckpoint, calamity_record::CalamityCheckpoint},
+};
+
+const V1: &[u8] = b"EETR\x01";
+const V2: &[u8] = b"EETR\x02";
+
+pub(super) fn has_turn_header(bytes: &[u8]) -> bool {
+    bytes.starts_with(V1) || bytes.starts_with(V2)
+}
+
+impl Server {
+    /// Save between steps, after delivering outputs. A batch can still owe ticks.
+    /// External graph requests require the keyed weather API and are rejected here.
+    pub fn checkpoint_turn(&self, store: &WorldStore) -> Result<Vec<u8>, &'static str> {
+        store.inspect(|world| self.checkpoint_turn_in(world))
+    }
+
+    pub(super) fn checkpoint_turn_in(&self, world: &crate::World) -> Result<Vec<u8>, &'static str> {
+        if !self.time_of_day.is_finite() || !self.yaw.is_finite() {
+            return Err("nonfinite daylight or wind");
+        }
+        let mut out = V2.to_vec();
+        out.extend(world.collision_settings.unit().to_le_bytes());
+        out.extend(world.collision_settings.flags().to_le_bytes());
+        out.extend(world.collision_period().to_le_bytes());
+        out.extend(self.time_of_day.to_le_bytes());
+        out.extend(self.yaw.to_le_bytes());
+        put_bytes(&mut out, &self.cursor.checkpoint()?)?;
+        put_bytes(&mut out, &world.shared.checkpoint_clock()?)?;
+        let shots = world.checkpoint_projectiles().map_err(|_| "unsettled projectile store")?;
+        put_bytes(&mut out, &shots)?;
+        let casts = CalamityCheckpoint::capture(world).and_then(|c| c.encode()).map_err(|_| "unsettled cast store")?;
+        put_bytes(&mut out, &casts)?;
+        let areas = AreaCheckpoint::capture(world).and_then(|a| a.encode()).map_err(|_| "unsettled area store")?;
+        put_bytes(&mut out, &areas)?;
+        if !matches!(self.weather, Some(WeatherManager::Installed { .. })) {
+            let routes = if world.path_manager.is_some() {
+                pm::land::capture(world, false).map_err(|_| "unsupported land queue")?
+            } else {
+                None
+            };
+            put_bytes(&mut out, routes.as_deref().unwrap_or_default())?;
+        }
+        match self.weather {
+            None => out.push(0),
+            Some(WeatherManager::ClockOnly { deadline }) => {
+                out.push(1);
+                out.extend(deadline.to_le_bytes());
+            }
+            Some(WeatherManager::Installed { manager, schedule }) => {
+                let weather = schedule
+                    .save_routes_in(world, manager, &[], true, None)
+                    .map_err(|_| "unsupported weather queue")?;
+                put_bytes(&mut out, &weather)?;
+                // The cap controls whether the rain probe draws from the
+                // gameplay RNG. Tag 2 left it to the destination map.
+                out.push(3);
+                out.extend(schedule.max_storms.to_le_bytes());
+            }
+        }
+        Ok(out)
+    }
+
+    /// Restore into a fresh, unpublished destination after installing its
+    /// roster, units and terrain, before queueing first-tick repairs. For
+    /// installed weather pass the destination manager key and map storm cap.
+    /// The cap must match the saved setting. Legacy tag 2 uses the supplied cap.
+    /// Discard the destination if any subsystem rejects its saved state.
+    pub fn restore_turn(store: &WorldStore, bytes: &[u8], weather: Option<(usize, i32)>) -> Result<Self, &'static str> {
+        Self::restore_turn_for_match(store, bytes, weather, None)
+    }
+
+    pub(super) fn restore_turn_for_match(
+        store: &WorldStore,
+        bytes: &[u8],
+        weather: Option<(usize, i32)>,
+        saved: Option<&MatchArchive<'_>>,
+    ) -> Result<Self, &'static str> {
+        // V1 callers supplied the settings separately. Keep the installed
+        // values for those saves. The sampled period can differ from the
+        // value implied by the current budget after a command.
+        let (mut input, collision) = if let Some(payload) = bytes.strip_prefix(V2) {
+            let mut input = Reader(payload);
+            let unit = u32::from_le_bytes(input.read()?);
+            let flags = u32::from_le_bytes(input.read()?);
+            let settings =
+                crate::units::tick::CollisionSettings::from_saved(unit, flags).ok_or("invalid collision flags")?;
+            let period =
+                std::num::NonZeroU32::new(u32::from_le_bytes(input.read()?)).ok_or("invalid collision period")?;
+            (input, Some((settings, period)))
+        } else {
+            (Reader(bytes.strip_prefix(V1).ok_or("unknown turn checkpoint")?), None)
+        };
+        let time_of_day = f32::from_le_bytes(input.read()?);
+        let yaw = f32::from_le_bytes(input.read()?);
+        if !time_of_day.is_finite() || !yaw.is_finite() {
+            return Err("nonfinite daylight or wind");
+        }
+        let cursor = Cursor::restore(input.bytes()?)?;
+        let clock = input.bytes()?;
+        let shots = input.bytes()?;
+        let casts = CalamityCheckpoint::decode(input.bytes()?).map_err(|_| "invalid cast archive")?;
+        let areas = AreaCheckpoint::decode(input.bytes()?).map_err(|_| "invalid area archive")?;
+        let routes = input.bytes()?;
+        let [kind] = input.read()?;
+        let deadline = match (kind, weather) {
+            (0, None) => None,
+            (1, None) => Some(u32::from_le_bytes(input.read()?)),
+            (2 | 3, Some((manager, limit))) if manager != 0 && limit >= 0 => {
+                if kind == 3 && i32::from_le_bytes(input.read()?) != limit {
+                    return Err("mismatched storm cap");
+                }
+                None
+            }
+            _ => return Err("invalid weather configuration"),
+        };
+        if !input.0.is_empty() {
+            return Err("invalid weather configuration");
+        }
+        let (phase, loads) = store.update(|world| -> Result<_, &'static str> {
+            if let Some(archive) = saved {
+                archive.check_installed(world)?;
+            }
+            world.shared.restore_clock(clock)?;
+            if let Some((settings, period)) = collision {
+                world.restore_collision(settings, period);
+            }
+            if weather.is_none() && !routes.is_empty() {
+                pm::land::restore(world, routes).map_err(|_| "invalid land queue")?;
+            }
+            world.restore_projectiles(shots).map_err(|_| "invalid projectile archive")?;
+            casts.restore(world).map_err(|_| "invalid cast links")?;
+            let phase = world.shared.clock.saved().mAreaEffectsClock.to_bits();
+            let loads = areas.restore(world).map_err(|_| "invalid area links")?;
+            Ok((phase, loads))
+        })?;
+        loads.deliver(store);
+        if store.shared().clock.saved().mAreaEffectsClock.to_bits() != phase {
+            return Err("inconsistent area clock");
+        }
+        let weather = if let Some((manager, limit)) = weather {
+            let schedule = StormSchedule::restore_checkpoint(store, manager, limit, routes)
+                .map_err(|_| "invalid weather archive")?;
+            Some(WeatherManager::Installed { manager, schedule })
+        } else {
+            deadline.map(|deadline| WeatherManager::ClockOnly { deadline })
+        };
+        Ok(Self { cursor, time_of_day, yaw, weather })
+    }
+}
+
+use crate::{
+    ids::PlayerId,
+    save_versions::LoadSource,
+    scenario::{
+        round::OfflineRound,
+        stream::{manager_load_bytes, manager_save_bytes},
+    },
+    units::game_over::OfflineVictory,
+    World,
+};
+
+pub(super) const ROUND: &[u8] = b"EERN\x01";
+
+impl OfflineRound {
+    /// Preserve the victory rules and trigger timing alongside the game's
+    /// manager payload. The destination assigns a fresh manager ID.
+    pub fn checkpoint(&self, world: &mut World) -> Result<Vec<u8>, &'static str> {
+        if !self.time_of_day.is_finite() || !self.speed.is_finite() {
+            return Err("nonfinite round timing");
+        }
+        let victory = self.victory;
+        let mut out = ROUND.to_vec();
+        out.extend([
+            victory.enabled as u8,
+            victory.cinematic as u8,
+            victory.scenario as u8,
+            victory.local.map_or(u8::MAX, PlayerId::raw),
+        ]);
+        out.extend(victory.wonders.to_le_bytes());
+        out.extend(self.difficulty.to_le_bytes());
+        out.extend(self.time_of_day.to_le_bytes());
+        out.extend(self.speed.to_le_bytes());
+        let manager = manager_save_bytes(world.scenario_mut(), victory.manager).map_err(|_| "invalid round manager")?;
+        put_bytes(&mut out, &manager)?;
+        Ok(out)
+    }
+
+    /// Install into a world with its roster already restored. Validate the
+    /// complete header before allocating a new manager or any child entries.
+    pub fn restore(world: &mut World, bytes: &[u8]) -> Result<Self, &'static str> {
+        let mut input = Reader(bytes.strip_prefix(ROUND).ok_or("unknown round checkpoint")?);
+        let [enabled, cinematic, scenario, slot] = input.read()?;
+        let local = if slot == u8::MAX {
+            None
+        } else {
+            Some(PlayerId::new(slot).filter(|&id| world.player(id).is_some()).ok_or("missing local player")?)
+        };
+        let wonders = u32::from_le_bytes(input.read()?);
+        let difficulty = i32::from_le_bytes(input.read()?);
+        let time_of_day = f32::from_le_bytes(input.read()?);
+        let speed = f32::from_le_bytes(input.read()?);
+        let payload = input.bytes()?;
+        if !input.0.is_empty() || (enabled | cinematic | scenario) > 1 || !time_of_day.is_finite() || !speed.is_finite()
+        {
+            return Err("invalid round checkpoint");
+        }
+        let manager = manager_load_bytes(world.scenario_mut(), payload, LoadSource::SavedGame)
+            .map_err(|_| "invalid round manager")?;
+        let victory = OfflineVictory {
+            manager,
+            enabled: enabled != 0,
+            cinematic: cinematic != 0,
+            scenario: scenario != 0,
+            local,
+            wonders,
+        };
+        Ok(Self { victory, difficulty, time_of_day, speed })
+    }
+}

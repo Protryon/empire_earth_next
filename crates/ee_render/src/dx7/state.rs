@@ -4,6 +4,7 @@
 //! with its last draw (the effects' screen line, R4).
 
 use crate::dx7::api::{GxDevice, GxDisplay};
+use crate::ge::cppobj::made::OwnedScreen;
 use crate::ge::cppobj::ScreenShell;
 
 /// `GXVIEWPORT`.
@@ -19,14 +20,21 @@ pub struct Viewport {
 }
 
 /// `DX7RScreenState`: what the activation, the clears, the target and the presentation still read.
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub struct ScreenState {
     pub viewport: Viewport,
     /// The display's Direct3D interface and the device made on it (once the screen is activated).
     pub direct3d: Option<GxDisplay>,
     pub device: Option<GxDevice>,
-    /// The `GEScreen` the record is for (none in the tests' records).
-    pub screen: Option<ScreenShell>,
+    /// The `GEScreen` the record is for, owned by the rasterizer that enumerated it (none in the tests' records).
+    pub screen: Option<OwnedScreen>,
     pub can_modulate_texture_alpha: bool,
     pub dirty_rectangle_support: bool,
+}
+
+impl ScreenState {
+    /// The record's screen.
+    pub fn shell(&self) -> ScreenShell {
+        self.screen.as_ref().expect("a valid screen").shell()
+    }
 }

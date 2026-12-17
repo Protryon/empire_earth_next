@@ -32,7 +32,7 @@ pub(crate) fn shim_point_y() -> f32 {
 pub(super) fn ground_point(at: Ge2DPoint, water: bool) -> (bool, *mut c_void, Ge3DPoint) {
     let mut tile = core::ptr::null_mut();
     let mut point = Ge3DPoint::default();
-    let found = crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+    let found = crate::gamecpp::utilities::point_unit_or_tile(
         core::ptr::from_ref(&at).cast(),
         &mut tile,
         core::ptr::from_mut(&mut point).cast(),
@@ -54,13 +54,8 @@ pub(super) fn ground_tile(
     water: bool,
 ) -> (bool, *mut c_void) {
     let mut tile = core::ptr::null_mut();
-    let found = crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
-        core::ptr::from_ref(&at).cast(),
-        &mut tile,
-        tile_x.0,
-        tile_y.0,
-        water,
-    );
+    let found =
+        crate::gamecpp::utilities::point_tile_xy(core::ptr::from_ref(&at).cast(), &mut tile, tile_x.0, tile_y.0, water);
     (found, tile)
 }
 

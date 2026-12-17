@@ -97,10 +97,12 @@ pub fn raster_create_surface(
     description: &mut SurfaceDescription,
     slot: &mut *mut c_void,
 ) -> i32 {
-    *slot = core::ptr::null_mut();
-    rs(rasterizer, screen)
-        .with_display(|display| display.create_surface(&mut RawGx, &mut RawHost, description, slot))
-        .expect("screen initialized")
+    let mut surface = None;
+    let result = rs(rasterizer, screen)
+        .with_display(|display| display.create_surface(&mut RawGx, &mut RawHost, description, &mut surface))
+        .expect("screen initialized");
+    *slot = surface.map_or(core::ptr::null_mut(), |s| core::ptr::with_exposed_provenance_mut(s.handle()));
+    result
 }
 /// Release the text lock.
 pub fn surf_text_unlock(surface: usize) {
