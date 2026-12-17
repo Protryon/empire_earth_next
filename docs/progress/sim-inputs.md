@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 164. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 167. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,20 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 164
+## Match inputs through round 167
+
+* Set the standalone rate before the first path or timer query. Reapply
+  the exact multiplier after loading. A rounded tick interval cannot recover
+  the original multiplier. Keep the normal live clock unpublished during
+  staging.
+
+* Declare the variant row, including zero, when installing standalone game
+  data. A published header takes precedence while a new roster is staged.
+* Supply the weather deadline, manager, installed terrain and path graph.
+  Carry Outcome::next_weather forward after a successful offline tick.
+* Pass explicit population rules and continent data for the conditions
+  that require them. Advance AI before processing due scenario effects.
+  A resource grant affects the next strategy turn.
 
 * Supply scenario manager bytes with the load source. Saved games keep
   pending effects. Scenario starts discard them. Keep the local seat,
