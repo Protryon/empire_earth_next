@@ -315,7 +315,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         (self.tile_blocked)(x, y)
     }
     fn wind(&mut self) -> Ge3DPoint {
-        crate::gfx::effect_obj::a_wind(self.call)
+        crate::gfx::effect_obj::a_wind(self.unit.token, self.call)
     }
     fn create_parts(&mut self, lift: f32) -> EeGfx2DPlace {
         crate::gfx::effect_obj::a_create_parts(self.unit.token, self.call, lift)

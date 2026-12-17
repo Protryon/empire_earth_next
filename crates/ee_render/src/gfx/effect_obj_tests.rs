@@ -103,7 +103,7 @@ fn doppelganger(_: &dyn ee_sim::world::game_hooks::GameWorld, _: i64, _: i64, _:
 fn in_view(_: &Ge3DPoint, radius: f32) -> bool {
     radius < 100.0
 }
-fn tick() -> EeGfxEffectTick {
+fn tick(_: EffectScope<'_>) -> EeGfxEffectTick {
     EeGfxEffectTick::default()
 }
 fn screen(_: bool) -> u32 {
@@ -222,7 +222,7 @@ fn base_queue(token: EffectScope<'_>, e: EffectId, in_view: bool) -> i32 {
 
 /// The effect's facts for an operation.
 fn facts(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp) -> EeGfxGraphicFacts {
-    let tick = (world().tick)();
+    let tick = (world().tick)(token);
     fx(e, |o| facts_at(token, o.head.graphic_effect, attached_unit(token, &o.head), o.record.kind, op, tick))
 }
 
@@ -411,6 +411,12 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     fx(e, |o| o.record.local_only = true);
     fx(e, |o| o.record.player = 1);
     assert_eq!(base_queue(token, e, false), 10, "a different viewer");
+    fx(e, |effect| {
+        let frame = EeGfxEffectTick { viewer: 1, ..Default::default() };
+        let ask = lend(e, effect, EeGfxEffect3DOp::Queue, EffectArg::None, Some(frame));
+        assert_eq!(effect.record.base_queue(token, &ask, false), 0, "the frame viewer wins over a later sample");
+        restore(effect, ask);
+    });
     fx(e, |o| o.record.player = 0);
     assert_eq!(base_queue(token, e, false), 0);
     fx(e, |o| o.record.local_only = false);

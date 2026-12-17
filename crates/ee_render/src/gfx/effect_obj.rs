@@ -237,8 +237,8 @@ pub struct EeGfxEffectWorld {
         fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, x: i64, y: i64, unit: u64, complex: bool) -> bool,
     /// the frustum test of a sphere (`ee_gfx_effect_in_view` over `gViewport`, `gOrthographicView`)
     pub in_view: fn(point: &Ge3DPoint, radius: f32) -> bool,
-    /// the tick's facts
-    pub tick: fn() -> EeGfxEffectTick,
+    /// Fresh sample for creation or a new queue pass. Updates already have an admitted tick.
+    pub tick: fn(EffectScope<'_>) -> EeGfxEffectTick,
     /// `gScreenIndex` (false) or the preferences' screen (true)
     pub screen: fn(preferences: bool) -> u32,
     /// the map's height at a point (`gWorld.mMap->GetHeight`)
@@ -690,7 +690,7 @@ impl EeGfxEffectRecord {
     /// out of view (`EEEffect2D::Queue` at its position, `EEEffect3D::Queue` at its translation); else 0.
     pub fn base_queue(&mut self, token: EffectScope<'_>, ask: &EeGfxEffectAsk, in_view: bool) -> i32 {
         let w = world();
-        if self.local_only && self.player != (w.tick)().viewer {
+        if self.local_only && self.player != ask.tick.unwrap_or_else(|| (w.tick)(token)).viewer {
             return 10;
         }
         if !in_view {
@@ -1630,7 +1630,7 @@ pub(super) fn particle_tick(
     ask: &EeGfxEffectAsk,
     position: Ge3DPoint,
 ) -> effect_state::EeGfxParticleTick {
-    let tick = ask.tick.unwrap_or_else(world().tick);
+    let tick = ask.tick.unwrap_or_else(|| (world().tick)(token));
     let g = ask.head().graphic_effect;
     let f = token.graphic(g).fields();
     effect_state::EeGfxParticleTick {
@@ -1647,8 +1647,8 @@ pub(super) fn particle_tick(
         flag2: f.mFlag2,
     }
 }
-pub(super) fn a_wind(ask: &EeGfxEffectAsk) -> Ge3DPoint {
-    ask.tick.unwrap_or_else(world().tick).wind
+pub(super) fn a_wind(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> Ge3DPoint {
+    ask.tick.unwrap_or_else(|| (world().tick)(token)).wind
 }
 
 // the terrain the particles bounce off (the map's mesh)
@@ -1761,7 +1761,7 @@ fn attached_unit<'a>(token: EffectScope<'a>, h: &EeGfxEffectHead) -> EffectUnit<
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the answers that need it).
 pub fn call_op(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: EffectArg) -> i32 {
-    call_at(token, e, op, arg, (world().tick)()).0
+    call_at(token, e, op, arg, (world().tick)(token)).0
 }
 
 pub(super) fn step_at(token: EffectScope<'_>, e: EffectId, tick: EeGfxEffectTick) -> (i32, Option<Ge3DPoint>) {
@@ -2047,15 +2047,17 @@ pub fn queues_fill(token: EffectScope<'_>, rows: &[[i32; 3]]) {
         let key = y / size;
         keyed.entry(key).and_modify(|v| *v = (v.0.min(first), v.1.max(last))).or_insert((first, last));
     }
-    let current = (world().tick)().viewer;
+    // All visibility decisions, timing facts and queued draw copies in
+    // this pass observe the same viewer and clock, including after reentry.
+    let frame = (world().tick)(token);
     for (&key, &(first, last)) in &keyed {
         for x in first..=last {
             let Some(effects) = with_regions(|t| t.region(x, key).map(|l| l.clone())).flatten() else { continue };
             for e in effects {
-                if arena::try_with(e, |fx| fx.record.local_only && fx.record.player != current).unwrap_or(true) {
+                if arena::try_with(e, |fx| fx.record.local_only && fx.record.player != frame.viewer).unwrap_or(true) {
                     continue;
                 }
-                call_op(token, e, EeGfxEffect3DOp::Queue, EffectArg::None);
+                call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, frame);
             }
         }
     }
