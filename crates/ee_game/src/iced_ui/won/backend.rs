@@ -48,6 +48,9 @@ pub struct CurrentRoom {
 pub struct Chat {
     pub line: ChatLine,
     pub to: Option<UserSummary>,
+    /// The line's number in the service's chat log, rising and kept while the line is shown (the log drops its
+    /// oldest lines at its cap): `/clear` hides the lines below a number.
+    pub seq: u64,
 }
 
 /// The service's state as the screens read it (cloned or borrowed once a frame).

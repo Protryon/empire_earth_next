@@ -80,6 +80,9 @@ pub struct LobbyState {
     pub room: Option<CurrentRoom>,
     /// Room, staging and whisper chat and announcements, oldest first, at most [`CHAT_LIMIT`].
     pub chat: VecDeque<ChatEntry>,
+    /// The entries dropped from the front of [`Self::chat`] so far (the cap, the end of a session): `chat[i]` is the
+    /// service's `chat_dropped + i`-th entry, a number that stays with the entry (a view's `/clear` mark).
+    pub chat_dropped: u64,
     /// Friends with their presence.
     pub friends: Vec<UserSummary>,
     /// The game list.
@@ -100,6 +103,7 @@ impl LobbyState {
             rooms: Vec::new(),
             room: None,
             chat: VecDeque::new(),
+            chat_dropped: 0,
             friends: Vec::new(),
             games: Vec::new(),
             staging: None,
@@ -133,6 +137,7 @@ impl LobbyState {
     pub(crate) fn clear_session(&mut self) {
         self.rooms.clear();
         self.room = None;
+        self.chat_dropped += self.chat.len() as u64;
         self.chat.clear();
         self.friends.clear();
         self.games.clear();
@@ -141,9 +146,11 @@ impl LobbyState {
         self.touch();
     }
 
-    pub(crate) fn push_chat(&mut self, entry: ChatEntry) {
+    /// Adds `entry` to the chat log; at [`CHAT_LIMIT`] the oldest goes.
+    pub fn push_chat(&mut self, entry: ChatEntry) {
         if self.chat.len() >= CHAT_LIMIT {
             self.chat.pop_front();
+            self.chat_dropped += 1;
         }
         self.chat.push_back(entry);
         self.touch();
@@ -327,6 +334,7 @@ mod tests {
         }
         assert_eq!(state.chat.len(), CHAT_LIMIT);
         assert_eq!(state.chat[0], ChatEntry::Announcement("0".into()));
+        assert_eq!(state.chat_dropped, 4, "the first four went");
     }
 
     #[test]

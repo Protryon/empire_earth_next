@@ -85,9 +85,9 @@ pub struct ProtocolLobby<B> {
     users: Ids,
     rooms: Ids,
     games: Ids,
-    /// chat lines before this many are cleared (`/clear`)
-    chat_cleared: usize,
-    staging_chat_cleared: usize,
+    /// chat lines numbered ([`Chat::seq`]) below these are cleared (`/clear`)
+    chat_cleared: u64,
+    staging_chat_cleared: u64,
 }
 
 impl<B: LobbyBackend> ProtocolLobby<B> {
@@ -269,7 +269,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             })
             .collect();
         let chat: Vec<wi::WonChatEntry> =
-            state.chat.iter().skip(self.chat_cleared).map(|c| chat_entry(c, me.as_ref())).collect();
+            state.chat.iter().filter(|c| c.seq >= self.chat_cleared).map(|c| chat_entry(c, me.as_ref())).collect();
         let reply_target = state
             .chat
             .iter()
@@ -390,7 +390,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     self.send(LobbyAction::Whisper { to, text });
                 }
             }
-            A::ClearChat => self.chat_cleared = self.state().chat.len(),
+            A::ClearChat => self.chat_cleared = cleared_after(&self.state().chat, self.chat_cleared),
             A::AddFriend(target) => self.friend(target.user_id, true),
             A::ToggleIgnore { target, ignored } => {
                 if let Some(user) = self.user(target.user_id) {
@@ -612,10 +612,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             custom_civs_allowed: flag("custom_civs_allowed", d.custom_civs_allowed),
             victory_allowed: flag("victory_allowed", d.victory_allowed),
         };
+        let cleared = self.staging_chat_cleared;
         let chat = state
             .staging_chat
             .iter()
-            .skip(self.staging_chat_cleared)
+            .filter(|c| c.seq >= cleared)
             .map(|c| {
                 let line = &c.line;
                 let whisper = match (line.scope, &c.to) {
@@ -745,7 +746,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             A::SendTeamChat(text) => Some(LobbyAction::StagingChat { text, team_only: true }),
             A::SendWhisper { target, text } => self.user(target.user_id).map(|to| LobbyAction::Whisper { to, text }),
             A::ClearChat { .. } => {
-                self.staging_chat_cleared = self.state().staging_chat.len();
+                self.staging_chat_cleared = cleared_after(&self.state().staging_chat, self.staging_chat_cleared);
                 None
             }
             A::SetReady(ready) => Some(LobbyAction::SetReady(ready)),
@@ -813,6 +814,12 @@ fn friend_status(user: &UserSummary) -> FriendStatus {
         Presence::InRoom => FriendStatus::InChat,
         Presence::InStaging | Presence::InGame => FriendStatus::InGame,
     }
+}
+
+/// The `/clear` mark that hides every line of `chat` (by number, so the log dropping its oldest lines at its cap
+/// does not hide the lines after); `mark` when there is nothing to clear.
+fn cleared_after(chat: &[Chat], mark: u64) -> u64 {
+    chat.last().map_or(mark, |last| mark.max(last.seq + 1))
 }
 
 fn chat_entry(chat: &Chat, me: Option<&Id>) -> wi::WonChatEntry {
