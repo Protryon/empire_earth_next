@@ -147,8 +147,8 @@ mod objects {
     /// # Safety
     /// `window` is a live `GEWindow`.
     pub(super) unsafe fn window_origin(window: H) -> [f32; 2] {
-        let window = cppobj::WindowShell::from_handle(window.expose_provenance()).and_then(cppobj::Slot::get);
-        let origin = *window.expect("a window").origin();
+        let window = cppobj::WindowShell::from_handle(window.expose_provenance()).expect("a window");
+        let origin = *window.get().origin();
         [origin.x, origin.y]
     }
 }

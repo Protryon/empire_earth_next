@@ -121,8 +121,8 @@ impl DxObjects for GameObjects {
         (result, window)
     }
     unsafe fn window_os(&self, window: H) -> H {
-        use crate::ge::cppobj::{Slot, WindowShell};
-        WindowShell::from_handle(window.expose_provenance()).and_then(Slot::get).expect("a window").os_window()
+        let window = crate::ge::cppobj::WindowShell::from_handle(window.expose_provenance());
+        window.expect("a window").get().os_window()
     }
     unsafe fn window_delete(&self, window: H) {
         crate::ge::game_hosts::delete_game_window(window);
