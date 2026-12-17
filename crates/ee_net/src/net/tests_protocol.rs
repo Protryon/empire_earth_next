@@ -91,8 +91,8 @@ pub mod stub {
                 name: b"n".to_vec(),
                 host: b"h".to_vec(),
                 address: b"a".to_vec(),
-                datagram_address: ee_net_tcp::host::SockAddr::default(),
-                stream_address: ee_net_tcp::host::SockAddr::default(),
+                datagram_address: ee_net_tcp::host::ANY,
+                stream_address: ee_net_tcp::host::ANY,
             })
         } else {
             None
