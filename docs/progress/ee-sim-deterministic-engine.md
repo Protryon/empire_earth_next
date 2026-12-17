@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 230
+## Current implementation through round 232
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
@@ -116,13 +116,14 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 230
+### Standalone restoration through round 232
 
 The native terrain probe reads a diamond map from an oracle save and
 replays a path against the restored sectors. Diagonal links retain their
 corner IDs. This probe does not import a complete running match.
 
-Point patrols now resume the registered GetNextPatrolPoint (8020) action
+All four patrol legs now advance under physics, with checkpoint restores
+after departure in both directions. Point patrols resume the registered GetNextPatrolPoint (8020) action
 on the current patrol goal and advance to PrepareToMove (8000). Validate
 the script hash and land physics before resuming. Keep town references,
 empty routes and unsupported script frames out of accepted archives until
