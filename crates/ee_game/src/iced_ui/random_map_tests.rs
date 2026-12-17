@@ -165,6 +165,10 @@ struct FakeLobbyHost {
 }
 
 impl LobbyHost for FakeLobbyHost {
+    fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles {
+        ee_sim::tech::tech_ids::EpochTitles::from_ids((300..303).collect(), 303)
+    }
+
     fn call(&mut self, _form: u32, op: u32, a: u32, b: u32, _c: u32, _d: u32) -> u32 {
         if op == EE_SCREENS_GAME_LE_FIND_GENERATOR {
             return 1;
@@ -179,8 +183,6 @@ impl LobbyHost for FakeLobbyHost {
             (EE_SCREENS_LE_RULE_GENERATORS, 2),
             (EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 2),
             (EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, 200 + b),
-            (EE_SCREENS_LE_RULE_EPOCHS, 3),
-            (EE_SCREENS_LE_RULE_EPOCH_TITLE, 300 + b),
             (EE_SCREENS_LE_RULE_UNIT_MINIMUM, 50),
             (EE_SCREENS_LE_RULE_UNIT_MAXIMUM, 200),
             (EE_SCREENS_LE_RULE_UNIT_STEP, 50),

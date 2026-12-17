@@ -322,7 +322,6 @@ impl World {
     }
     fn rule(&self, which: u32, arg: u32) -> u32 {
         match which {
-            EE_SCREENS_LE_RULE_EPOCHS => 6,
             EE_SCREENS_LE_RULE_UNIT_MINIMUM => 50,
             EE_SCREENS_LE_RULE_UNIT_MAXIMUM => 300,
             EE_SCREENS_LE_RULE_UNIT_STEP => 50,
@@ -337,7 +336,6 @@ impl World {
             EE_SCREENS_LE_RULE_VARIANT_NAME => 400 + arg,
             EE_SCREENS_LE_RULE_RESOURCE_LEVELS => 6,
             EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME | EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME => 500 + arg,
-            EE_SCREENS_LE_RULE_EPOCH_TITLE => 600u32.wrapping_add(arg),
             EE_SCREENS_LE_RULE_GENERATORS | EE_SCREENS_LE_RULE_ENGINES => 4,
             EE_SCREENS_LE_RULE_DEFAULT_COLOUR => [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15][arg as usize],
             EE_SCREENS_LE_RULE_STARTING_CITIZENS => 3,
@@ -370,6 +368,10 @@ impl World {
 }
 
 impl LobbyHost for World {
+    fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles {
+        ee_sim::tech::tech_ids::EpochTitles::from_ids((600..606).collect(), 606)
+    }
+
     fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
         match op {
             EE_SCREENS_OP_SHOW => {

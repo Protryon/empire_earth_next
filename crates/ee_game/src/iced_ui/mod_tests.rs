@@ -1111,14 +1111,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     impl crate::screens::lobby_form::LobbyHost for RealStringHost {
-        fn call(&mut self, _form: u32, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
-            if op == crate::screens::lobby_form::EE_SCREENS_GAME_LE_RULE
-                && a == crate::screens::lobby_form::EE_SCREENS_LE_RULE_EPOCH_TITLE
-            {
-                30145
-            } else {
-                0
-            }
+        fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles {
+            ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![], 30145)
+        }
+
+        fn call(&mut self, _form: u32, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+            0
         }
         fn text(&mut self, _form: u32, _which: u32, _arg: u32) -> Vec<u8> {
             Vec::new()
