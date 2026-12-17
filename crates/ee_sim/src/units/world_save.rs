@@ -45,6 +45,10 @@ pub use native_technology::{NativeResearch, NativeTechnologies};
 mod native_player_state;
 pub use native_player_state::{NativeGroup, NativePlayerState};
 
+#[path = "native_computer.rs"]
+mod native_computer;
+pub use native_computer::NativeComputer;
+
 #[path = "native_roster.rs"]
 mod native_roster;
 pub use native_roster::{NativeRoster, NativeSeats};
