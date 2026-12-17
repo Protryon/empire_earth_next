@@ -104,3 +104,53 @@ fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
     target.abandon_load();
     assert_eq!(target.checkpoint_clock().unwrap(), before);
 }
+
+#[test]
+fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
+    use ee_sim::{
+        netmsg::bodies::DaylightCommand,
+        units::tick_driver::{
+            offline::{Server, Turn},
+            WeatherManager,
+        },
+        world::game_hooks::WorldStore,
+    };
+    use std::sync::Arc;
+    let live = Arc::new(WorldStore::default());
+    let session = live.shared();
+    session.clock.set_standalone_rate(4, 1.);
+    session.random.set_seed(42);
+    session.clock.update(|s| {
+        s.mCurrentTick = 17;
+        s.mNumTicksDone = 16;
+        s.mTicksToProcess = 1;
+        s.mAreaEffectsClock = 350.;
+    });
+    live.update(ee_sim::World::start_offline_projectiles);
+    let mut reference = Server {
+        weather: Some(WeatherManager::ClockOnly { deadline: 20_000 }),
+        yaw: 0.75,
+        time_of_day: 0.17,
+        ..Default::default()
+    };
+    reference.cursor.selection[1] = 19;
+    reference.cursor.processed = 14;
+    reference.cursor.pending_daylight.push(DaylightCommand::Snap);
+    let bytes = reference.checkpoint_turn(&live).unwrap();
+    let restored = Arc::new(WorldStore::default());
+    for cut in 0..bytes.len() {
+        assert!(Server::restore_turn(&restored, &bytes[..cut], None).is_err());
+    }
+    assert!(Server::restore_turn(&restored, &bytes, Some((1, 4))).is_err());
+    let mut resumed = Server::restore_turn(&restored, &bytes, None).unwrap();
+    assert_eq!(resumed.checkpoint_turn(&restored).unwrap(), bytes);
+    for (driver, store) in [(&mut reference, &live), (&mut resumed, &restored)] {
+        let step = driver.step(store, None, Turn::default());
+        assert!(step.tick.unwrap().is_some());
+        assert!(step.outputs.is_empty());
+        assert_eq!(store.shared().clock.saved().mTicksToProcess, 0);
+        assert!(driver.cursor.pending_daylight.is_empty());
+        assert_eq!(driver.time_of_day, 0.35);
+    }
+    assert_eq!(reference.checkpoint_turn(&live).unwrap(), resumed.checkpoint_turn(&restored).unwrap());
+}
