@@ -2,6 +2,10 @@
 //! R3.4 / R4.1b). Around each scene block it asks [`scene_models`] / [`scene_shadows`] / [`scene_effects`] to record
 //! (true) and draw what was recorded (false). In between, each model draw ([`record`]) walks the renderer-owned
 //! [`ee_render::renderer::model_store::ModelStore`] directly (preloaded glTF hierarchies + synced procedural models).
+//! The raster table's replay, which holds the graphics system, calls [`held`]'s; the others lock it once per call.
+
+#[cfg(not(test))]
+use ee_render::renderer::system::with_system;
 
 /// The ground shadows' block begins (true: record from now when the new renderer draws the ground shadows) or ends
 /// (false: what was recorded is drawn now, `Pass::Shadows`, before the effects' ground queue).
@@ -37,7 +41,7 @@ pub fn record_batch(
     texture: ee_render::gfx::raster::EeGfxTexture,
 ) {
     #[cfg(not(test))]
-    live::record_batch(batch, vertices, texture);
+    with_system(|g| held::record_batch(g, batch, vertices, texture));
     #[cfg(test)]
     let _ = (batch, vertices, texture);
 }
@@ -83,7 +87,7 @@ pub fn release_loaded(texture: ee_render::renderer::textures::AnimatedTextureId)
 /// currently recording (so standalone callers draw immediately via [`draw_model`]).
 pub fn record(model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
     #[cfg(not(test))]
-    return live::record(model, detail);
+    return with_system(|g| held::record(g, model, detail));
     #[cfg(test)]
     {
         let _ = (model, detail);
@@ -110,7 +114,7 @@ pub fn draw_model_with_state(
 /// Draws a single standalone model through `Pass::Models`. Used by standalone `ro_raster::model_draw` callers.
 pub fn draw_model(model: ee_render::gfx::raster::EeGfxModel, detail: f32, orthographic: bool) {
     #[cfg(not(test))]
-    live::draw_model(model, detail, orthographic);
+    with_system(|g| held::draw_model(g, model, detail, orthographic));
     #[cfg(test)]
     let _ = (model, detail, orthographic);
 }
@@ -122,7 +126,7 @@ pub fn bar_set(
     colors: Option<[ee_render::gfx::effects::EeGfxColor; 4]>,
 ) {
     #[cfg(not(test))]
-    live::bar_set(slot, rect, colors);
+    with_system(|g| held::bar_set(g, slot, rect, colors));
     #[cfg(test)]
     let _ = (slot, rect, colors);
 }
@@ -130,7 +134,7 @@ pub fn bar_set(
 /// R3.7 in-world 2D bar draw (`Pass::World2d`).
 pub fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) {
     #[cfg(not(test))]
-    live::bar_draw(slot);
+    with_system(|g| held::bar_draw(g, slot));
     #[cfg(test)]
     let _ = slot;
 }
@@ -138,7 +142,7 @@ pub fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) {
 /// R3.7 in-world 2D building placement lines (`Pass::World2d`).
 pub fn record_placement_lines(lines: &[ee_render::gfx::raster::EeGfxScreenLine], start_u: f32, end_u: f32) {
     #[cfg(not(test))]
-    live::record_placement_lines(lines, start_u, end_u);
+    with_system(|g| held::record_placement_lines(g, lines, start_u, end_u));
     #[cfg(test)]
     let _ = (lines, start_u, end_u);
 }
@@ -147,10 +151,12 @@ pub fn record_placement_lines(lines: &[ee_render::gfx::raster::EeGfxScreenLine],
 /// scene viewport's pixels, fading from `opacity0` to `opacity1`, drawn now through `Pass::World2d`.
 pub fn record_effect_line(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
     #[cfg(not(test))]
-    live::record_effect_line([x0, y0], [x1, y1], (opacity0, opacity1));
+    return with_system(|g| held::record_effect_line(g, x0, y0, x1, y1, opacity0, opacity1));
     #[cfg(test)]
-    let _ = (x0, y0, x1, y1, opacity0, opacity1);
-    0
+    {
+        let _ = (x0, y0, x1, y1, opacity0, opacity1);
+        0
+    }
 }
 
 /// R3.7 in-world 2D floating label (unit labels + queue 3 `EEE3DGoal` text, `Pass::World2d`).
@@ -163,9 +169,107 @@ pub fn record_label(
     clips: &[ee_base::math::types::GeRectangle],
 ) {
     #[cfg(not(test))]
-    live::record_label(text, x, y, color, font_kind, clips);
+    with_system(|g| held::record_label(g, text, x, y, color, font_kind, clips));
     #[cfg(test)]
     let _ = (text, x, y, color, font_kind, clips);
+}
+
+/// The draws above for a caller that holds the graphics system (the raster table's replay): nothing here locks it.
+pub mod held {
+    use ee_render::renderer::system::System;
+
+    /// [`super::record_batch`].
+    pub fn record_batch(
+        g: &mut System,
+        batch: ee_render::renderer::effects::EffectBatchKind,
+        vertices: &[ee_render::renderer::effects::EffectVertex],
+        texture: ee_render::gfx::raster::EeGfxTexture,
+    ) {
+        #[cfg(not(test))]
+        super::live::record_batch(g, batch, vertices, texture);
+        #[cfg(test)]
+        let _ = (g, batch, vertices, texture);
+    }
+
+    /// [`super::record`].
+    pub fn record(g: &mut System, model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
+        #[cfg(not(test))]
+        return super::live::record(g, model, detail);
+        #[cfg(test)]
+        {
+            let _ = (g, model, detail);
+            false
+        }
+    }
+
+    /// [`super::draw_model`].
+    pub fn draw_model(g: &mut System, model: ee_render::gfx::raster::EeGfxModel, detail: f32, orthographic: bool) {
+        #[cfg(not(test))]
+        super::live::draw_model(g, model, detail, orthographic);
+        #[cfg(test)]
+        let _ = (g, model, detail, orthographic);
+    }
+
+    /// [`super::bar_set`].
+    pub fn bar_set(
+        g: &mut System,
+        slot: ee_render::renderer::world2d::BarSlot,
+        rect: Option<ee_base::math::types::GeRectangle>,
+        colors: Option<[ee_render::gfx::effects::EeGfxColor; 4]>,
+    ) {
+        #[cfg(not(test))]
+        super::live::bar_set(g, slot, rect, colors);
+        #[cfg(test)]
+        let _ = (g, slot, rect, colors);
+    }
+
+    /// [`super::bar_draw`].
+    pub fn bar_draw(g: &mut System, slot: ee_render::renderer::world2d::BarSlot) {
+        #[cfg(not(test))]
+        super::live::bar_draw(g, slot);
+        #[cfg(test)]
+        let _ = (g, slot);
+    }
+
+    /// [`super::record_placement_lines`].
+    pub fn record_placement_lines(
+        g: &mut System,
+        lines: &[ee_render::gfx::raster::EeGfxScreenLine],
+        start_u: f32,
+        end_u: f32,
+    ) {
+        #[cfg(not(test))]
+        super::live::record_placement_lines(g, lines, start_u, end_u);
+        #[cfg(test)]
+        let _ = (g, lines, start_u, end_u);
+    }
+
+    /// [`super::record_effect_line`].
+    #[allow(clippy::too_many_arguments)] // the raster table's `screen_line`
+    pub fn record_effect_line(g: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
+        #[cfg(not(test))]
+        super::live::record_effect_line(g, [x0, y0], [x1, y1], (opacity0, opacity1));
+        #[cfg(test)]
+        let _ = (g, x0, y0, x1, y1, opacity0, opacity1);
+        0
+    }
+
+    /// [`super::record_label`].
+    #[allow(clippy::too_many_arguments)] // the raster table's `label`
+    pub fn record_label(
+        g: &mut System,
+        text: &[u8],
+        x: f32,
+        y: f32,
+        color: [f32; 3],
+        font_kind: u8,
+        clips: &[ee_base::math::types::GeRectangle],
+    ) {
+        #[cfg(not(test))]
+        super::live::record_label(g, text, x, y, color, font_kind, clips);
+        #[cfg(test)]
+        let _ = (g, text, x, y, color, font_kind, clips);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,36 +426,24 @@ mod live {
     }
 
     pub(super) fn record_batch(
+        g: &mut System,
         batch: ee_render::renderer::effects::EffectBatchKind,
         verts: &[ee_render::renderer::effects::EffectVertex],
         texture: EeGfxTexture,
     ) {
-        if verts.len() < 4 {
+        let r = g.renderer();
+        if verts.len() < 4 || r.recording() != RecordTarget::Effects {
             return;
         }
-        with_renderer(|r| {
-            if r.recording() != RecordTarget::Effects {
-                return;
-            }
-            let state = r.model_state();
-            let (tex_id, stage) = texture
-                .material()
-                .and_then(|m| r.animated_textures_mut().resolve(m))
-                .unwrap_or((None, TextureStage::default()));
-            let (_, _, frame) = r.models_parts();
-            let Some(frame) = frame else { return };
-            let TextureStage { mip_map_bias, address_mode, color_mode, alpha_mode } = stage;
-            frame.effects.push_quad_batch(
-                batch,
-                verts,
-                tex_id,
-                state,
-                mip_map_bias,
-                address_mode,
-                color_mode,
-                alpha_mode,
-            );
-        });
+        let state = r.model_state();
+        let (tex_id, stage) = texture
+            .material()
+            .and_then(|m| r.animated_textures_mut().resolve(m))
+            .unwrap_or((None, TextureStage::default()));
+        let (_, _, frame) = r.models_parts();
+        let Some(frame) = frame else { return };
+        let TextureStage { mip_map_bias, address_mode, color_mode, alpha_mode } = stage;
+        frame.effects.push_quad_batch(batch, verts, tex_id, state, mip_map_bias, address_mode, color_mode, alpha_mode);
     }
 
     /// A model's texture as the classic loads it: `<name>.png` (and its frames) on the data path, as named or by its
@@ -419,17 +511,18 @@ mod live {
         found
     }
 
-    fn record_for(model: EeGfxModel, detail: f32, orthographic: bool, target: RecordTarget) -> bool {
+    fn record_for(g: &mut System, model: EeGfxModel, detail: f32, orthographic: bool, target: RecordTarget) -> bool {
         if model.is_null() || target == RecordTarget::None {
             return false;
         }
         let viewport = rast::frame_viewport();
         let view = ModelView::from_viewport(&viewport, orthographic);
-        let state = with_renderer(|r| r.model_state());
+        let r = g.renderer();
+        let state = r.model_state();
         let handle = match model {
             // a model built in Rust is the renderer's: its draw is recorded from its table (R4.5b step 3)
             EeGfxModel::Built(id) => {
-                with_renderer(|r| r.record_built_for(target, id, &view, detail, state));
+                r.record_built_for(target, id, &view, detail, state);
                 return true;
             }
             EeGfxModel::Loaded(h) => h,
@@ -440,7 +533,7 @@ mod live {
         // sub-models' sparse overrides, the vertex edits) is the root's draw state, set by the raster table's setters
         // (R4.5b steps 1, 2 and 6): nothing of it is read from the meshes here.
         let Some(entries) = models.render_entries(handle) else { return true };
-        let static_id = entries.static_id.filter(|&id| with_renderer(|r| r.model_store().is_static(id)));
+        let static_id = entries.static_id.filter(|&id| r.model_store().is_static(id));
         let Some(first) = models.draw_view(handle, false) else { return true };
         let plan =
             super::plan_model_slot(target, entries.static_id, static_id.is_some(), first.loaded, entries.dynamic_id);
@@ -454,10 +547,10 @@ mod live {
                 let keys = full.keys();
                 let resolved = match plan {
                     super::ModelSlotPlan::RegisterStatic => {
-                        with_renderer(|r| r.register_static_loaded(|meshes| full.loaded_model(meshes)))
+                        r.register_static_loaded(|meshes| full.loaded_model(meshes))
                     }
                     super::ModelSlotPlan::SyncDynamic(existing) => {
-                        with_renderer(|r| r.sync_dynamic_model(existing, &keys, |meshes| full.loaded_model(meshes)))
+                        r.sync_dynamic_model(existing, &keys, |meshes| full.loaded_model(meshes))
                     }
                     super::ModelSlotPlan::UseStatic(_) => unreachable!(),
                 };
@@ -468,9 +561,7 @@ mod live {
         let Some(model_id) = model_id else {
             return true;
         };
-        with_renderer(|r| {
-            r.record_model_for(target, model_id, &draw, &view, detail, state);
-        });
+        r.record_model_for(target, model_id, &draw, &view, detail, state);
         true
     }
 
@@ -490,7 +581,8 @@ mod live {
             draw.materials
                 .push(MaterialDrawOverride { texture: Some(texture.material()), ..MaterialDrawOverride::default() });
         }
-        with_renderer(|r| {
+        with_system(|g| {
+            let r = g.renderer();
             let state = r.model_state();
             let r_ = viewport.view_rectangle;
             let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
@@ -501,8 +593,8 @@ mod live {
             }
             r.built_models_mut().set_draw_state(id, draw);
             r.record_built_for(RecordTarget::Models, id, &view, detail, state);
+            draw_recorded_models(g);
         });
-        with_system(draw_recorded_models);
     }
 
     /// The models recorded outside a scene block drawn now (`Pass::Models`).
@@ -512,34 +604,33 @@ mod live {
         }
     }
 
-    pub(super) fn record(model: EeGfxModel, detail: f32) -> bool {
-        let target = with_renderer(|r| r.recording());
+    pub(super) fn record(g: &mut System, model: EeGfxModel, detail: f32) -> bool {
+        let target = g.renderer().recording();
         if model.is_null() || target == RecordTarget::None {
             return false;
         }
-        record_for(model, detail, render_object::orthographic(), target)
+        record_for(g, model, detail, render_object::orthographic(), target)
     }
 
-    pub(super) fn draw_model(model: EeGfxModel, detail: f32, orthographic: bool) {
+    pub(super) fn draw_model(g: &mut System, model: EeGfxModel, detail: f32, orthographic: bool) {
         if model.is_null() {
             return;
         }
         let viewport = rast::frame_viewport();
         let sampler = current_sampler();
-        with_renderer(|r| {
-            let r_ = viewport.view_rectangle;
-            let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
-            if let (_, _, Some(f)) = r.models_parts() {
-                (f.models.camera_inverse, f.models.camera_to_clip) = scene_matrices(&viewport, orthographic);
-                f.models.viewport = pixels;
-                f.model_sampler = sampler;
-            }
-        });
-        record_for(model, detail, orthographic, RecordTarget::Models);
-        with_system(draw_recorded_models);
+        let r_ = viewport.view_rectangle;
+        let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
+        if let (_, _, Some(f)) = g.renderer().models_parts() {
+            (f.models.camera_inverse, f.models.camera_to_clip) = scene_matrices(&viewport, orthographic);
+            f.models.viewport = pixels;
+            f.model_sampler = sampler;
+        }
+        record_for(g, model, detail, orthographic, RecordTarget::Models);
+        draw_recorded_models(g);
     }
 
     pub(super) fn bar_set(
+        g: &mut System,
         slot: ee_render::renderer::world2d::BarSlot,
         rect: Option<ee_base::math::types::GeRectangle>,
         colors: Option<[ee_render::gfx::effects::EeGfxColor; 4]>,
@@ -547,60 +638,61 @@ mod live {
         let rect =
             rect.map(|r| ee_render::renderer::frame::Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top));
         let colors = colors.map(|cs| cs.map(|c| ee_render::renderer::frame::Rgba::new(c.red, c.green, c.blue, 1.0)));
-        with_renderer(|r| r.set_bar_slot(slot, rect, colors));
+        g.renderer().set_bar_slot(slot, rect, colors);
     }
 
-    pub(super) fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) {
+    pub(super) fn bar_draw(g: &mut System, slot: ee_render::renderer::world2d::BarSlot) {
         let r_ = rast::frame_viewport().view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
-        with_renderer(|r| {
-            if let Some(frame) = r.frame_mut() {
-                frame.world2d.viewport = Some(pixels);
-            }
-            r.push_bar_slot(slot);
-        });
+        let r = g.renderer();
+        if let Some(frame) = r.frame_mut() {
+            frame.world2d.viewport = Some(pixels);
+        }
+        r.push_bar_slot(slot);
     }
 
-    pub(super) fn record_placement_lines(lines: &[ee_render::gfx::raster::EeGfxScreenLine], start_u: f32, end_u: f32) {
+    pub(super) fn record_placement_lines(
+        g: &mut System,
+        lines: &[ee_render::gfx::raster::EeGfxScreenLine],
+        start_u: f32,
+        end_u: f32,
+    ) {
         let r_ = rast::frame_viewport().view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let load = ee_render::renderer::textures::TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-        with_system(|g| {
-            let (_, textures, frame) = g.renderer().models_parts();
-            if let Some(frame) = frame {
-                frame.world2d.viewport = Some(pixels);
-                let tex = textures.named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
-                for l in lines {
-                    let color = ee_render::renderer::frame::Rgba::new(l.color.red, l.color.green, l.color.blue, 1.0);
-                    frame.world2d.push_placement_line(
-                        [l.start.x, l.start.y],
-                        [l.end.x, l.end.y],
-                        color,
-                        start_u,
-                        end_u,
-                        tex,
-                    );
-                }
+        let (_, textures, frame) = g.renderer().models_parts();
+        if let Some(frame) = frame {
+            frame.world2d.viewport = Some(pixels);
+            let tex = textures.named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
+            for l in lines {
+                let color = ee_render::renderer::frame::Rgba::new(l.color.red, l.color.green, l.color.blue, 1.0);
+                frame.world2d.push_placement_line(
+                    [l.start.x, l.start.y],
+                    [l.end.x, l.end.y],
+                    color,
+                    start_u,
+                    end_u,
+                    tex,
+                );
             }
-            crate::rts::frame::flush_world2d(g);
-        });
+        }
+        crate::rts::frame::flush_world2d(g);
     }
 
-    pub(super) fn record_effect_line(start: [f32; 2], end: [f32; 2], opacity: (f32, f32)) {
-        with_system(|g| {
-            let r = g.renderer();
-            // drawn in the scene's states as the effect left them: its graphic object's alpha test
-            let alpha_test = r.scene_state_mut().alpha_test();
-            if let Some(frame) = r.frame_mut() {
-                // the effects' scene viewport (`scene_effects`, this frame's main view): the line is an effect's
-                frame.world2d.viewport = Some(frame.effects.models.viewport);
-                frame.world2d.push_effect_line(start, end, opacity, alpha_test);
-            }
-            crate::rts::frame::flush_world2d(g);
-        });
+    pub(super) fn record_effect_line(g: &mut System, start: [f32; 2], end: [f32; 2], opacity: (f32, f32)) {
+        let r = g.renderer();
+        // drawn in the scene's states as the effect left them: its graphic object's alpha test
+        let alpha_test = r.scene_state_mut().alpha_test();
+        if let Some(frame) = r.frame_mut() {
+            // the effects' scene viewport (`scene_effects`, this frame's main view): the line is an effect's
+            frame.world2d.viewport = Some(frame.effects.models.viewport);
+            frame.world2d.push_effect_line(start, end, opacity, alpha_test);
+        }
+        crate::rts::frame::flush_world2d(g);
     }
 
     pub(super) fn record_label(
+        g: &mut System,
         text: &[u8],
         x: f32,
         y: f32,
@@ -632,11 +724,9 @@ mod live {
             align: ee_render::renderer::world2d::World2dAlign::Center,
             clips: clip_rects,
         };
-        with_renderer(|r| {
-            if let Some(f) = r.frame_mut() {
-                f.world2d.push_label(label);
-            }
-        });
+        if let Some(f) = g.renderer().frame_mut() {
+            f.world2d.push_label(label);
+        }
     }
 
     pub(crate) fn record_selection_box(segments: &[[f32; 4]; 8]) {

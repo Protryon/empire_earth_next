@@ -26,9 +26,10 @@ pub trait GeStart {
     fn add_rasterizer(&mut self, rasterizer: &'static RasterizerRecord);
 }
 
-/// The game's start-up: the platform's fonts, the rasterizer's Rust objects, ee_base's shutdown list.
+/// The game's start-up: the platform's fonts, the rasterizer's Rust objects, ee_base's shutdown list, and the GX
+/// its rasterizer's test activation draws on.
 #[cfg(not(test))]
-pub struct GameStart;
+pub struct GameStart<'a>(&'a mut dyn crate::dx7::api::Gx);
 
 /// The T&L rasterizer's record (its address is the rasterizer's name in the engine's list and `gRasterizer`).
 #[cfg(not(test))]
@@ -43,7 +44,7 @@ pub fn game_rasterizer(rasterizer: usize) -> Option<&'static RasterizerRecord> {
 }
 
 #[cfg(not(test))]
-impl GeStart for GameStart {
+impl GeStart for GameStart<'_> {
     fn fonts_register_builtin(&mut self) -> bool {
         ee_base::plat_ui::font::register_builtin_fonts()
     }
@@ -68,7 +69,7 @@ impl GeStart for GameStart {
 
     fn activate(&mut self, rasterizer: &RasterizerRecord) -> i32 {
         // SAFETY: the record's live Rust rasterizer, not borrowed elsewhere during the start-up
-        unsafe { (*rasterizer.rust).activate() as i32 }
+        unsafe { (*rasterizer.rust).activate(self.0) as i32 }
     }
 
     fn screen_count(&mut self, rasterizer: &RasterizerRecord) -> u32 {
@@ -78,7 +79,7 @@ impl GeStart for GameStart {
 
     fn deactivate(&mut self, rasterizer: &RasterizerRecord) {
         // SAFETY: the record's live plug-in
-        unsafe { (*rasterizer.dx7).deactivate(&mut crate::dx7::gx::RawGx) };
+        unsafe { (*rasterizer.dx7).deactivate(&mut self.0) };
     }
 
     fn register_shutdown(&mut self, function: fn(bool)) {
@@ -118,8 +119,8 @@ pub fn initialize<S: GeStart>(start: &mut S) -> i32 {
 
 /// `GEInitialize(directory, instance)` (neither is read: the instance went to GEScreen::sInstance, which nothing read).
 #[cfg(not(test))]
-pub fn initialize_game() -> i32 {
-    initialize(&mut GameStart)
+pub fn initialize_game(gx: &mut dyn crate::dx7::api::Gx) -> i32 {
+    initialize(&mut GameStart(gx))
 }
 
 #[cfg(test)]

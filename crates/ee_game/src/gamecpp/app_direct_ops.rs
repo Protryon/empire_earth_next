@@ -315,17 +315,19 @@ mod imp {
                     };
                     let manager =
                         ee_render::ge::cppobj::ManagerShell::from_handle(manager.address().expose_provenance());
-                    (*dx7).activate_screen(
-                        &mut ee_render::dx7::gx::RawGx,
-                        sid,
-                        manager.expect("the texture manager's slot"),
-                        window,
-                        window.get().width(),
-                        window.get().height(),
-                        mode,
-                        full,
-                        format,
-                    ) as i64
+                    with_lent_gx(|gx| {
+                        (*dx7).activate_screen(
+                            gx,
+                            sid,
+                            manager.expect("the texture manager's slot"),
+                            window,
+                            window.get().width(),
+                            window.get().height(),
+                            mode,
+                            full,
+                            format,
+                        )
+                    }) as i64
                 }
                 AppCmd::ScreenCapture => {
                     let (sid, full) = gobj::with_settings(|p| (p.mScreenID as u32, p.mFullScreen));
@@ -362,7 +364,7 @@ mod imp {
                     super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
                 }
-                AppCmd::GeInitialize => ee_render::ge::startup::initialize_game() as i64,
+                AppCmd::GeInitialize => with_lent_gx(|gx| ee_render::ge::startup::initialize_game(gx)) as i64,
                 AppCmd::CreateGameWindow(x, y, w, h, flags) => {
                     let mut win = g::get!(gGameWindow);
                     let r = ee_render::ge::game_hosts::create_game_window(
