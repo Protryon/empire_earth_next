@@ -658,7 +658,7 @@ pub fn ee_gamecpp_world_remove_player(
 
 /// The simulation already removed the seat. Mirror the departure in the
 /// game's saved options before any cinematic or minimap callbacks.
-pub(super) fn publish_departure(id: u32, player: u64) {
+pub(crate) fn publish_departure(id: u32, player: u64) {
     mark_options_out(id);
     notify_departure(super::records::g_world(), player as P);
 }

@@ -42,6 +42,7 @@ fn finish(check: &mut VictoryCheck, world: &mut World) -> (i64, Vec<u32>) {
     loop {
         match check.advance(world) {
             VictoryEvent::Complete(result) => return (result, order),
+            VictoryEvent::BeginEnd | VictoryEvent::LocalResult | VictoryEvent::PauseServer => {}
             VictoryEvent::Departed { slot, .. } => order.push(slot),
             VictoryEvent::Announcement { slot, .. } => assert_eq!(order.last(), Some(&slot)),
         }
@@ -186,4 +187,75 @@ fn the_countdown_is_unsigned_and_stops_at_zero() {
     assert_eq!(seconds_left(600, 70_000, 10_000), 540);
     assert_eq!(seconds_left(600, 700_000, 10_000), 0);
     assert_eq!(seconds_left(0, 1_000, 1_000), 0);
+}
+
+#[test]
+fn a_new_scenario_result_starts_one_final_sweep_before_team_clear_and_pause() {
+    let mut world = game();
+    let manager = world.scenario_mut().new_manager();
+    let before = BeforeScenario::read(&world, manager, false);
+    world.scenario_mut().manager_mut(manager).unwrap().fields.mGameResult = 1;
+    // An observer retains its individual result, even on a team victory.
+    seat(&mut world, 2).saved.mGameResult = 2;
+    seat(&mut world, 2).rts.mObserverMode = true;
+    let mut check = before.after(manager, input());
+    assert!(matches!(check.advance(&mut world), VictoryEvent::BeginEnd));
+    assert!(matches!(check.advance(&mut world), VictoryEvent::Departed { slot: 1, .. }));
+    assert!(matches!(check.advance(&mut world), VictoryEvent::Announcement { slot: 1, .. }));
+    assert!(matches!(check.advance(&mut world), VictoryEvent::LocalResult));
+    assert_eq!(seat(&mut world, 1).saved.mGameResult, 1);
+    assert_eq!(seat(&mut world, 2).saved.mGameResult, 2);
+    assert_eq!(teams_ffi::all_in(&world), &[vec![2]]);
+    assert!(matches!(check.advance(&mut world), VictoryEvent::PauseServer));
+    assert_eq!(teams_ffi::count_in(&world), 0);
+    assert!(!world.shared.clock.saved().mGameOver);
+    assert!(matches!(check.advance(&mut world), VictoryEvent::Complete(1)));
+    assert!(world.shared.clock.saved().mGameOver);
+    let mut repeated = BeforeScenario::read(&world, manager, false).after(manager, input());
+    assert!(matches!(repeated.advance(&mut world), VictoryEvent::Complete(1)));
+}
+
+#[test]
+fn a_cinematic_hides_the_result_until_it_ends() {
+    let mut world = game();
+    let manager = world.scenario_mut().new_manager();
+    let before = BeforeScenario::read(&world, manager, false);
+    world.scenario_mut().manager_mut(manager).unwrap().fields.mGameResult = 2;
+    let mut hidden = before.after(manager, VictoryInput { cinematic: true, ..input() });
+    assert_eq!(finish(&mut hidden, &mut world), (0, vec![]));
+    assert!(!world.shared.clock.saved().mGameOver);
+    let mut exposed = BeforeScenario::read(&world, manager, true).after(manager, input());
+    assert_eq!(finish(&mut exposed, &mut world), (2, vec![1, 2]));
+    assert_eq!(seat(&mut world, 1).saved.mGameResult, 2);
+    assert!(world.shared.clock.saved().mGameOver);
+}
+
+#[test]
+fn a_replaced_manager_receives_the_result_after_the_last_winner_announcement() {
+    let mut world = game();
+    let old = world.scenario_mut().new_manager();
+    let before = BeforeScenario::read(&world, old, false);
+    world.scenario_mut().remove_manager(old);
+    let manager = world.scenario_mut().new_manager();
+    seat(&mut world, 2).saved.mEndOfGameCount = 0;
+    let mut check = before.after(manager, input());
+    for slot in [2, 1] {
+        assert!(matches!(check.advance(&mut world), VictoryEvent::Departed {slot: n, ..} if n == slot));
+        assert!(matches!(check.advance(&mut world), VictoryEvent::Announcement {slot: n, ..} if n == slot));
+        assert_eq!(scenario_result(&world, manager), 0);
+    }
+    assert!(matches!(check.advance(&mut world), VictoryEvent::BeginEnd));
+    assert_eq!(scenario_result(&world, manager), 2);
+    assert_eq!(finish(&mut check, &mut world), (2, vec![]));
+    assert!(world.shared.clock.saved().mGameOver);
+}
+
+#[test]
+fn a_forced_finish_bypasses_the_cinematic_and_leaves_the_scenario_result_alone() {
+    let mut world = game();
+    let manager = world.scenario_mut().new_manager();
+    let mut check = VictoryCheck::forced(VictoryInput { cinematic: true, ..input() }, false);
+    assert_eq!(finish(&mut check, &mut world), (2, vec![1, 2]));
+    assert_eq!(scenario_result(&world, manager), 0);
+    assert!(world.shared.clock.saved().mGameOver);
 }

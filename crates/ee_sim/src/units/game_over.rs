@@ -4,7 +4,7 @@
 
 use super::player_rest::GameResult;
 use crate::app::teams_ffi;
-use crate::ids::PlayerId;
+use crate::ids::{PlayerId, ScenarioManagerId};
 use crate::world::{PlayerView, WorldView};
 use crate::World;
 
@@ -116,13 +116,45 @@ pub fn wonder_countdowns(world: &World, needed: u32, time_ms: u32) -> Vec<(usize
         .collect()
 }
 
+/// Only the presence of a visible result matters before scenario callbacks.
+/// A cinematic hides that result, so ending the cinematic can expose a win.
+#[must_use]
+pub struct BeforeScenario {
+    had_result: bool,
+}
+
+impl BeforeScenario {
+    pub fn read(world: &World, manager: ScenarioManagerId, cinematic: bool) -> Self {
+        Self { had_result: !cinematic && scenario_result(world, manager) != 0 }
+    }
+
+    /// The scenario may have changed the manager or started a cinematic.
+    /// Resolve the post-callback state during the next simulation advance.
+    pub fn after(self, manager: ScenarioManagerId, input: VictoryInput) -> VictoryCheck {
+        let mut check = VictoryCheck::new(input);
+        if !input.cinematic {
+            check.phase = Phase::Scenario { manager, had_result: self.had_result };
+        }
+        check
+    }
+}
+
+fn scenario_result(world: &World, manager: ScenarioManagerId) -> i32 {
+    world.scenario().manager(manager).expect("live scenario manager").fields.mGameResult
+}
+
 #[derive(Clone, Copy)]
 enum Phase {
+    Scenario { manager: ScenarioManagerId, had_result: bool },
     Standings,
     Check(u32),
     Count { slot: u32, active: bool },
     Winners,
     Remaining(u32),
+    BeginEnd,
+    EndPlayers(u32),
+    ClearTeams,
+    StopClock,
     Done,
 }
 
@@ -135,13 +167,20 @@ pub enum VictoryEvent<'a> {
         slot: u32,
         message: &'a GameResult,
     },
-    /// 0 continues the match, 1 ends without a winner, 2 declares a winner.
+    /// Start the end-of-game presentation before the final player sweep.
+    BeginEnd,
+    /// Persist the campaign and update local controls before clearing teams.
+    LocalResult,
+    /// The server pauses after the team clear and before the terminal clock.
+    PauseServer,
+    /// The scenario result, or zero when the match continues or is hidden by a cinematic.
     Complete(i64),
 }
 
 pub struct VictoryCheck {
     input: VictoryInput,
     phase: Phase,
+    manager: Option<ScenarioManagerId>,
     human: bool,
     result: i32,
     winners: std::collections::VecDeque<u32>,
@@ -157,12 +196,21 @@ impl VictoryCheck {
         Self {
             input,
             phase: if input.cinematic { Phase::Done } else { Phase::Standings },
+            manager: None,
             human: false,
             result: 0,
             winners: Default::default(),
             pending: None,
             announcement: None,
         }
+    }
+
+    /// An explicit end-game command bypasses scenario and victory checks.
+    pub fn forced(input: VictoryInput, victory: bool) -> Self {
+        let mut check = Self::new(input);
+        check.phase = Phase::BeginEnd;
+        check.result = if victory { WON } else { LOST };
+        check
     }
 
     fn defeated(&self, world: &World, p: PlayerView<'_>) -> bool {
@@ -208,6 +256,18 @@ impl VictoryCheck {
                 }
             }
             let (slot, state) = match self.phase {
+                Phase::Scenario { manager, had_result } => {
+                    self.result = scenario_result(world, manager);
+                    self.phase = if self.result == 0 {
+                        self.manager = Some(manager);
+                        Phase::Standings
+                    } else if had_result {
+                        Phase::Done
+                    } else {
+                        Phase::BeginEnd
+                    };
+                    continue;
+                }
                 Phase::Standings => {
                     if self.input.enabled {
                         for (team, _, seconds) in wonder_countdowns(world, self.input.wonders, self.input.time_ms) {
@@ -269,14 +329,50 @@ impl VictoryCheck {
                     self.phase = Phase::Remaining(slot + 1);
                     (slot, self.result)
                 }
-                Phase::Remaining(_) | Phase::Done => {
-                    self.phase = Phase::Done;
-                    return VictoryEvent::Complete(i64::from(self.result));
+                Phase::Remaining(_) => {
+                    // Commit the match result only after ordinary victory has
+                    // resolved every player's ordered removal and announcement.
+                    self.phase = if let Some(manager) = self.manager {
+                        // The departure callbacks may have replaced the published manager.
+                        let manager = crate::scenario::entry::current_manager_in(world).unwrap_or(manager);
+                        world.scenario_mut().manager_mut(manager).expect("live scenario manager").fields.mGameResult =
+                            self.result;
+                        Phase::BeginEnd
+                    } else {
+                        Phase::Done
+                    };
+                    continue;
                 }
+                Phase::BeginEnd => {
+                    self.phase = Phase::EndPlayers(1);
+                    return VictoryEvent::BeginEnd;
+                }
+                Phase::EndPlayers(slot) if slot < self.input.num_players => {
+                    self.phase = Phase::EndPlayers(slot + 1);
+                    if player(world, slot).is_none_or(|p| p.observer()) {
+                        continue;
+                    }
+                    (slot, if self.result == WON { WON } else { LOST })
+                }
+                Phase::EndPlayers(_) => {
+                    self.phase = Phase::ClearTeams;
+                    return VictoryEvent::LocalResult;
+                }
+                Phase::ClearTeams => {
+                    teams_ffi::clear_in(world);
+                    self.phase = Phase::StopClock;
+                    return VictoryEvent::PauseServer;
+                }
+                Phase::StopClock => {
+                    world.shared.clock.update(|clock| clock.mGameOver = true);
+                    self.phase = Phase::Done;
+                    continue;
+                }
+                Phase::Done => return VictoryEvent::Complete(i64::from(self.result)),
             };
-            // A zero end count orders a defeat even for an already decided
-            // player. Only the subsequent team and fallback passes skip them.
-            if !matches!(self.phase, Phase::Count { .. })
+            // Only the team and fallback passes preserve an already decided seat.
+            // Explicit scenario endings process every remaining active player.
+            if matches!(self.phase, Phase::Winners | Phase::Remaining(_))
                 && player(world, slot).is_none_or(|p| p.player().saved.mGameResult != 0)
             {
                 continue;

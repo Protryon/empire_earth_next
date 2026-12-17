@@ -20,6 +20,7 @@
 use std::ffi::c_void;
 use std::sync::Mutex;
 
+use ee_sim::units::game_over::{BeforeScenario, VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
 use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickCompletion, TickDriver, WeatherStep};
 
@@ -386,9 +387,6 @@ impl<'t> PhysicsFrame<'t> {
         }
     }
 
-    fn player_at(self, index: usize) -> P {
-        self.world.player(index).map_or(0, |pl| pl.handle() as P)
-    }
     fn current_slot(self) -> u8 {
         self.world.current_player().expect("local player").slot()
     }
@@ -432,12 +430,6 @@ fn send_auto_save(name: &[u8]) {
 /// `gGamePreferences.mSettings`' plain members.
 fn settings() -> crate::app::settings::EeAppSettingsFields {
     gc::global_objects::settings_snapshot()
-}
-
-/// `EEPlayer::SetGameResult` (player_rest.rs).
-fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: P, result: i32) {
-    // SAFETY: a live player of the world, on the physics thread
-    crate::gamecpp::world::set_result_in(owner, player as u64, result);
 }
 
 /// `static_cast<NEMRecord*>(m)->Get<T>(index)` of a `size`-byte member, zero-extended (netrecord.rs, the size
@@ -703,21 +695,27 @@ fn auto_save(_p: P) {
     }
 }
 
-/// `EndGame`: every non-observer player but player 0 wins or loses, a won campaign scenario is recorded, the in-game
-/// options button blinks, the teams are cleared and a server pauses the game.
-fn end_game(p: P, victory: bool, frame: PhysicsFrame<'_>) {
-    crate::gamecpp::globals::set!(gB529065, true);
-    for i in 1..frame.world.num_players() as usize {
-        if !frame.world.player(i).expect("installed player").observer() {
-            crate::gamecpp::world::ee_gamecpp_world_remove_player(
-                frame.owner,
-                frame.world.handle() as *mut c_void,
-                victory,
-                i as u32,
-            );
-            set_game_result(frame.owner, frame.player_at(i), if victory { 1 } else { 2 });
+/// Deliver game and network notices only between simulation borrows.
+fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck) {
+    loop {
+        match frame.owner.update(std::panic::Location::caller(), |world| check.advance(world)) {
+            VictoryEvent::Departed { slot, player } => gc::world::publish_departure(slot, player),
+            VictoryEvent::Announcement { message, .. } => message.post_chat(),
+            VictoryEvent::BeginEnd => {
+                gc::globals::set!(gB529065, true);
+            }
+            VictoryEvent::LocalResult => show_local_result(frame),
+            VictoryEvent::PauseServer => {
+                if gc::net::global().is_server() {
+                    h0(O::PauseGame);
+                }
+            }
+            VictoryEvent::Complete(_) => return,
         }
     }
+}
+
+fn show_local_result(frame: PhysicsFrame<'_>) {
     if campaign_name_length() > 0 && options().mCampaignChecksum > 0 && frame.current_result() == 1 {
         campaign_win();
     }
@@ -727,11 +725,6 @@ fn end_game(p: P, victory: bool, frame: PhysicsFrame<'_>) {
             h0(O::OptionsButtonBlink);
         }
     }
-    object(p).owner.update(std::panic::Location::caller(), ee_sim::app::teams_ffi::clear_in);
-    if crate::gamecpp::net::global().is_server() {
-        h0(O::PauseGame);
-    }
-    set!(p, mGameOver, true);
 }
 
 /// One line of the out-of-synch dump.
@@ -1008,19 +1001,6 @@ fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
         .expect("live scenario manager")
 }
 
-/// Run `f` on `gWorld.mScenarioManager`'s fields in `ScenarioStore`.
-fn with_scenario<R>(
-    owner: &crate::sim_world::WorldCell,
-    view: WorldView<'_>,
-    f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R,
-) -> R {
-    owner
-        .update(std::panic::Location::caller(), |world| {
-            world.scenario_mut().manager_mut(scenario_id(view)).map(|mgr| f(&mut mgr.fields))
-        })
-        .expect("live scenario manager")
-}
-
 /// The world's live effect manager (its Rust object is the first member).
 fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
     *crate::gamecpp::records::at_head_mut(crate::gamecpp::records::g_fields().mEffectManager as usize, 0)
@@ -1161,10 +1141,9 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
         let shared = object(p).shared.clone();
         crate::gamecpp::minimap::flush_redraw(&shared);
     }
-    let mut result = 0;
-    if !view.in_cinematic() {
-        result = with_scenario(frame.owner, view, |s| s.mGameResult) as i64;
-    }
+    let before = frame.owner.inspect(std::panic::Location::caller(), |world| {
+        BeforeScenario::read(world, scenario_id(view), view.in_cinematic())
+    });
     #[cfg(not(test))]
     {
         let manager = scenario_id(view);
@@ -1172,17 +1151,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
         let shared = object(p).shared.clone();
         crate::gamecpp::scenario_host::update_manager(manager, difficulty, view, frame.owner, &shared);
     }
-    let mut new_result =
-        if view.in_cinematic() { 0 } else { with_scenario(frame.owner, view, |s| s.mGameResult) as i64 };
-    if new_result == 0 {
-        new_result = crate::gamecpp::game_over::result(object(p).owner, view);
-        if new_result != 0 {
-            with_scenario(frame.owner, view, |s| s.mGameResult = new_result as i32);
-            end_game(p, new_result == 1, frame);
-        }
-    } else if result == 0 {
-        end_game(p, new_result == 1, frame);
-    }
+    present_outcome(frame, before.after(scenario_id(view), view.into()));
     let end_ms = time();
     completion.finish(end_ms);
     if get!(r, mGameStarted) {
@@ -1203,7 +1172,9 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
     );
     if !(get!(r, mAutoSaveClock) as u32 > settings().mAutoSaveInMilliseconds)
         || view.in_cinematic()
-        || with_scenario(frame.owner, view, |s| s.mIsShowingDialog)
+        || frame.owner.inspect(std::panic::Location::caller(), |world| {
+            world.scenario().manager(scenario_id(view)).expect("live scenario manager").fields.mIsShowingDialog
+        })
     {
         return;
     }
@@ -1537,8 +1508,11 @@ pub fn ee_physics_run_owed_ticks(p: *mut c_void) {
     })
 }
 
-pub fn ee_physics_end_game(p: *mut c_void, victory: bool) {
-    WorldScope::with_current(|scope| end_game(this(p), victory, PhysicsFrame::for_scope(scope)))
+pub fn ee_physics_end_game(_p: *mut c_void, victory: bool) {
+    WorldScope::with_current(|scope| {
+        let frame = PhysicsFrame::for_scope(scope);
+        present_outcome(frame, VictoryCheck::forced(frame.world.into(), victory));
+    })
 }
 
 pub fn ee_physics_out_of_synch_checksum(p: *mut c_void, dump: bool, flags: u32) -> u32 {
