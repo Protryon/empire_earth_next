@@ -119,7 +119,7 @@ fn dialog_completion_replays_in_an_empty_batch_without_a_ui() {
     let store = Arc::new(WorldStore::new(world));
     let mut server = Server::default();
     let batch = Batch {
-        header: TickHeader { inputs: 0, ticks: 0, speed_divisor: 1 },
+        header: TickHeader { inputs: 0, ticks: 0, speed_divisor: 2 },
         messages: &mut [],
         ticks_per_second: 10,
         cheats_enabled: false,
@@ -140,6 +140,7 @@ fn dialog_completion_replays_in_an_empty_batch_without_a_ui() {
         let (batch, turn) = saved.resume(Turn { round: Some(&mut copy), ..Default::default() });
         let step = server.step(&store, Some(batch), turn);
         assert!(step.tick.unwrap().is_none());
+        assert_eq!(copy.speed, 0.5);
         if repeated {
             assert!(step.outputs.is_empty());
         } else {
