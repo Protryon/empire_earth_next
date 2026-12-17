@@ -332,11 +332,6 @@ impl<'t> Seat<'t> {
         u.tile().is_some_and(|t| self.tile_seen(&t))
     }
 
-    /// `EECPUnitsExplored`
-    fn explored(&self, u: &UnitView<'_>) -> bool {
-        Self::on_map(u) && u.tile().is_some_and(|t| self.tile_explored(&t))
-    }
-
     /// `EECPUnitsIsResource`
     fn is_resource(&self, u: &UnitView<'_>, owner: Option<PlayerView<'_>>, gaia: u64) -> bool {
         let r = u.resource_type() as i64 - RESOURCE_FOOD as i64;
@@ -1878,7 +1873,6 @@ enum Test {
     Mobile,
     CanAttack,
     Citizen,
-    Builder,
     Building,
     Gate,
 }
@@ -1899,9 +1893,7 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
                         .is_some_and(|k| k.family() == FAMILY_ICBM)
                 })
         }
-        Test::Citizen | Test::Builder => {
-            class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN))
-        }
+        Test::Citizen => class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN)),
         Test::Building => class.is_some_and(|k| is_building(&k)) && c.is_built(),
         Test::Gate => {
             use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
@@ -1926,7 +1918,7 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
                 }
                 continue;
             };
-            if (matches!(test, Test::Builder | Test::Mobile)
+            if (matches!(test, Test::Citizen | Test::Mobile)
                 && g.t.view().is_none()
                 && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
                 || c.complex_fields().mIsDisabled
@@ -2171,15 +2163,30 @@ fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.gather(ids, resource, {queue})`: a resource on an explored tile with some left
 fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Citizen, "gather");
-    let id = if is_int(l, 2) { int_at(l, 2) } else { 0 };
-    let target = if id > 0 { UnitView::of(g.t, crate::world::unit::UnitKey::PlayerBucket(id as u32)) } else { None };
-    let Some(target) = target.filter(|t| t.valid() && t.resource_amount() > 0) else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+    let (g, s) = match begin_selection(l, input, Test::Citizen, "gather") {
+        Ok(pair) => pair,
+        Err(n) => return n,
     };
-    if !g.explored(&target) {
-        trace_cmd(&g, s, "gather", UNEXPLORED, 0, id, 0);
-        return result(l, UNEXPLORED, 0, 0);
+    let id = if is_int(l, 2) { int_at(l, 2) } else { 0 };
+    let reason = s.read(|world, _| {
+        let Some(target) = g.lookup_in(world, id).filter(|u| u.valid() && u.resource_amount() > 0) else {
+            return BAD_ARGUMENT;
+        };
+        if target.tile_xy().0 == NO_TILE || !target.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)) {
+            return UNEXPLORED;
+        }
+        // The order resolves the resource a second time by saved ID. Avoid
+        // taking workers for a missing or replaced object in an installed map.
+        if input.world.is_none() && world.unit_store.object_of(id as u32) != Some(target.handle()) {
+            return BAD_ARGUMENT;
+        }
+        OK
+    });
+    if reason != OK {
+        if reason == UNEXPLORED {
+            trace_cmd(&g, s, "gather", reason, 0, id, 0);
+        }
+        return result(l, reason, 0, 0);
     }
     let queue = opt_bool(l, 3, c"queue", false);
     run(
@@ -2229,7 +2236,7 @@ fn class_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
 
 /// `ai.build(ids, type, x, y, {queue})` -> ..., the foundation's id: the citizens build it (it is the script's)
 fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match begin_selection(l, input, Test::Builder, "build") {
+    let (g, s) = match begin_selection(l, input, Test::Citizen, "build") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
@@ -2705,7 +2712,7 @@ const NOT_IN_EPOCH: i32 = 10;
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
 fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match begin_selection(l, input, Test::Builder, "wall") {
+    let (g, s) = match begin_selection(l, input, Test::Citizen, "wall") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
