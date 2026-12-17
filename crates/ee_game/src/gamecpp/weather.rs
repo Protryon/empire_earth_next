@@ -9,7 +9,7 @@ use std::sync::Arc;
 use ee_sim::app::capture::Recording;
 use ee_sim::app::storm::archive::{load_storms, save_storms, StormRecord};
 use ee_sim::app::storm::{self as st, StormSchedule, StormState};
-use ee_sim::app::storm::{StormRoute, STORM_BLIZZARD, STORM_HURRICANE, STORM_RAIN, STORM_SNOW};
+use ee_sim::app::storm::{PendingStorm, STORM_BLIZZARD, STORM_HURRICANE, STORM_RAIN, STORM_SNOW};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormRect};
 
@@ -157,14 +157,13 @@ pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::Gam
     set_weather(world, m, true);
     let env = owner(m).expect("live weather manager");
     for kind in [STORM_RAIN, STORM_SNOW, STORM_HURRICANE, STORM_BLIZZARD] {
-        let route = StormRoute::choose(world, kind.into(), &env.random);
-        let mut state = StormState { fields: st::new_fields(kind), route, ..Default::default() };
-        let visited = route.footprint(world, kind.into(), &env.random);
+        let pending = PendingStorm::prepare(world, kind, &env.random);
+        let visited = pending.footprint();
         let graphic = env.graphic_effects().get(if st::is_rain(kind) { EFFECT_RAIN } else { EFFECT_SNOW } as u32);
         let mut link = StormVisual { archive_handle: visited.handle, effect: None };
         // Preserve the original effect creation point before requesting the path.
-        link.attach(super::fx_world::create_storm(&visited, graphic), Some(true));
-        state.begin(world, visited.tiles);
+        link.attach(super::fx_world::create_storm(visited, graphic), Some(true));
+        let state = pending.begin();
         state.capture(recording, None);
         link.register(&env, m, state);
     }

@@ -1,6 +1,6 @@
 //! Small standalone terrain and weather for the offline match replay.
 //! The match owns the clock, random stream and effect ID sequence.
-use ee_sim::app::storm::{new_fields, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
+use ee_sim::app::storm::{StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
 use ee_sim::ids::PlayerId;
 use ee_sim::units::tick_driver::{offline, WeatherManager};
 use ee_sim::world::{game_hooks::WorldStore, Map};
@@ -61,17 +61,7 @@ impl Climate {
                 .map_err(invalid)?
         } else {
             for kind in [STORM_RAIN, STORM_SNOW] {
-                let route = StormRoute::choose_standalone(
-                    store,
-                    kind.into(),
-                    &shared.random,
-                    PlayerId::new(1).unwrap(),
-                    &terrain,
-                );
-                let footprint = route.footprint(store, kind.into(), &shared.random);
-                let mut state = StormState { fields: new_fields(kind), route, ..Default::default() };
-                state.begin(store, footprint.tiles);
-                shared.environment.add_state(MANAGER, footprint.handle as usize, state);
+                StormState::spawn_standalone(store, MANAGER, kind, PlayerId::new(1).unwrap(), &terrain);
             }
             let next_step = (shared.clock.saved().mGameClock as u32).wrapping_add(1000);
             shared.environment.install_manager(MANAGER);

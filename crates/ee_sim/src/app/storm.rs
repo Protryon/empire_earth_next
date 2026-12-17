@@ -9,6 +9,8 @@ pub use terrain::{StormContinent, StormSector, StormTerrain};
 #[path = "storm_creation.rs"]
 mod creation;
 mod schedule;
+#[cfg(not(test))]
+pub use creation::PendingStorm;
 pub use creation::{Precipitation, StormFootprint, StormRoute};
 use ee_base::random::RandomStream;
 pub use schedule::StormSchedule;
