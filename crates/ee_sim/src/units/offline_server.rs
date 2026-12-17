@@ -57,6 +57,30 @@ pub struct Step {
     pub tick: Result<Option<Outcome>, ServerError>,
 }
 
+/// Finish admission in the final repair edit, before installing a new batch.
+/// The load queue can restore debt even on a previously idle server.
+pub(crate) struct Admission<'a> {
+    server: &'a mut Server,
+    has_batch: bool,
+    valid: &'a mut Result<(), ServerError>,
+}
+
+impl Admission<'_> {
+    pub(crate) fn after_repairs(self, world: &mut crate::World) {
+        if self.has_batch && world.saved_physics().mTicksToProcess != 0 {
+            *self.valid = Err(ServerError::OutstandingTicks);
+            return;
+        }
+        if self.valid.is_ok() {
+            let pending = &mut self.server.cursor.pending_daylight;
+            if let Some(hour) = world.apply_daylight(pending) {
+                self.server.time_of_day = hour;
+            }
+            pending.clear();
+        }
+    }
+}
+
 impl Server {
     /// Run pending repairs, deliver previously posted daylight commands,
     /// admit at most one batch and process at most one tick. For additional
@@ -64,26 +88,22 @@ impl Server {
     /// Recover from a checkpoint on command or simulation failure. Return
     /// queued outputs even after a partially committed turn.
     pub fn step(&mut self, store: &Arc<WorldStore>, batch: Option<Batch<'_, '_>>, turn: Turn<'_>) -> Step {
-        let skipped_dumps =
-            crate::world::game_hooks::LoadQueue::server_records(store, turn.round.as_ref().map(|r| r.victory))
-                .map(|RestoreRecord::Dump(path)| path)
-                .collect();
-        let tick = self.run(store, batch, turn);
+        let mut valid = Self::validate(batch.as_ref(), &turn);
+        let admission = Admission { server: self, has_batch: batch.is_some(), valid: &mut valid };
+        let skipped_dumps = crate::world::game_hooks::LoadQueue::server_records(
+            store,
+            turn.round.as_ref().map(|r| r.victory),
+            admission,
+        )
+        .map(|RestoreRecord::Dump(path)| path)
+        .collect();
+        let tick = valid.and_then(|()| self.run(store, batch, turn));
         let outputs = store.update(crate::World::take_outputs).unwrap_or_default();
         Step { skipped_dumps, outputs, tick }
     }
 
-    fn run(
-        &mut self,
-        store: &Arc<WorldStore>,
-        batch: Option<Batch<'_, '_>>,
-        mut turn: Turn<'_>,
-    ) -> Result<Option<Outcome>, ServerError> {
-        let clock = &store.shared().clock;
-        if let Some(input) = &batch {
-            if clock.saved().mTicksToProcess != 0 {
-                return Err(ServerError::OutstandingTicks);
-            }
+    fn validate(batch: Option<&Batch<'_, '_>>, turn: &Turn<'_>) -> Result<(), ServerError> {
+        if let Some(input) = batch {
             if !replay::valid_counts(input.header, input.messages.len(), turn.message_fields.len()) {
                 return Err(ServerError::Input(replay::Error::Count));
             }
@@ -93,14 +113,15 @@ impl Server {
         if turn.dialog.is_some() && (batch.is_none() || turn.round.is_none()) {
             return Err(ServerError::MissingDialogContext);
         }
-        // Only commands left by the previous step apply here. A snap
-        // sets the hour even if a later toggle restarts daylight.
-        if !self.cursor.pending_daylight.is_empty() {
-            if let Some(hour) = store.update(|world| world.apply_daylight(&self.cursor.pending_daylight)) {
-                self.time_of_day = hour;
-            }
-            self.cursor.pending_daylight.clear();
-        }
+        Ok(())
+    }
+
+    fn run(
+        &mut self,
+        store: &Arc<WorldStore>,
+        batch: Option<Batch<'_, '_>>,
+        mut turn: Turn<'_>,
+    ) -> Result<Option<Outcome>, ServerError> {
         if let Some(input) = batch {
             let rules = Rules {
                 ticks_per_second: input.ticks_per_second,
@@ -113,7 +134,7 @@ impl Server {
                 .map_err(ServerError::Input)?;
         }
         if let Some(round) = turn.round.as_mut() {
-            if let Some(speed) = clock.standalone_speed() {
+            if let Some(speed) = store.shared().clock.standalone_speed() {
                 round.speed = speed;
             }
         }

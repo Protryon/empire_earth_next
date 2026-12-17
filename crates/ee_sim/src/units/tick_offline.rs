@@ -114,6 +114,7 @@ fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<
 
 #[path = "offline_server.rs"]
 mod server;
+pub(crate) use server::Admission;
 pub use server::{Batch, Server, ServerError, Step, Turn};
 
 #[path = "offline_batch.rs"]
