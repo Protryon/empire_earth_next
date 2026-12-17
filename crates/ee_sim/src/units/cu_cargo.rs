@@ -58,7 +58,7 @@ impl crate::units::cu_records::RecordQuery for HeroLimit {
     type Value = Option<i32>;
 
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        if crate::world::WorldView::from_world(world).is_some_and(|v| v.game_options().get().mIsScenarioGame) {
+        if super::player::Scenario::enabled(world, crate::world::WorldView::from_world(world)) {
             return None;
         }
         Some(
