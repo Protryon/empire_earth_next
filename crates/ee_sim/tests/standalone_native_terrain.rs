@@ -251,6 +251,13 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 assert_eq!(cp.fields.mNextExpansionTime, ai.fields.mNextExpansionTime);
                 assert_eq!(cp.fields.lists().history, ai.fields.lists().history);
                 assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), ai.town);
+                let centers = &cp.fields.lists().centers;
+                assert_eq!(centers.len(), ai.centers.len());
+                for (live, saved) in centers.iter().zip(&ai.centers) {
+                    assert_eq!((live.main, live.active), (saved.main, saved.active));
+                    let mut seen = std::collections::BTreeSet::new();
+                    assert!(live.units.iter().copied().eq(saved.units.iter().copied().filter(|id| seen.insert(*id))));
+                }
             }
             assert_eq!(player.rts.mNextUniqueID, input.next_unique_id);
             assert_eq!(player.rts.mUnitCount, input.unit_count);
@@ -267,6 +274,13 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 if let Some(cx) = complex {
                     assert_eq!(unit.pending_load_refs.as_ref(), Some(&cx.refs));
                     assert_eq!(unit.physical_model.frame, cx.frame);
+                    assert_eq!(unit.goal_queues().len(), cx.queues.len());
+                    for (index, saved) in cx.queues.iter().enumerate() {
+                        let queue = unit.owned_goal_queue(index).unwrap();
+                        assert_eq!(queue.timer, saved.timer);
+                        assert_eq!(queue.goals.len(), saved.goals.len());
+                        assert_eq!(queue.unit, unit.as_handle());
+                    }
                 }
             }
             assert_eq!(player.names.mName.bytes(), input.name);
