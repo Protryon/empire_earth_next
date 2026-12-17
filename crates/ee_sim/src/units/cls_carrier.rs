@@ -20,8 +20,6 @@ use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
-use ee_base::random::RandomStream;
-use std::sync::Arc;
 
 /// `kActionTakeoff`, `kActionBrake`, the Sp15 space fighter's unit type, the approach's angle (`kLandableAngle`)
 /// cbindgen:ignore
@@ -34,13 +32,6 @@ mod k {
     pub const HALF_PI: f32 = 1.570_796_4;
 }
 use k::*;
-
-/// Only a space map needs a physical turning distance. Every map may
-/// require a draw once both directions have been tested.
-pub struct CircleInput {
-    pub turn_rates: Option<(f32, f32)>,
-    pub random: Arc<RandomStream>,
-}
 
 /// The current plane type and action together with the dispatch class altitude.
 pub struct FlightCommand {
@@ -70,13 +61,12 @@ pub trait CarrierHost: MoveHost {
     /// `EELocationGoalPoint(unit->GetGoal())`
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint;
     /// Keep the starting position before assigning the airport. The route
-    /// uses its live tile after any home change or kill callback.
-    fn start_holding(&mut self, class: u64, unit: u64) -> Option<Arc<RandomStream>>;
+    /// uses its live tile after any home change or kill callback. Draw only after the route is installed.
+    fn start_holding(&mut self, class: u64, unit: u64) -> Option<f32>;
     /// Disable commands and take the height of the route left by path callbacks.
     fn finish_holding(&mut self, class: u64, unit: u64, side: CircleSide);
-    /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`; `gContinentManager.CanGetTo(unit, x, y)`
-    fn circling_map(&mut self, unit: u64) -> CircleInput;
-    fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool;
+    /// Resolve both reachability pairs before any tie-break draw.
+    fn circling_side(&mut self, unit: u64) -> CircleSide;
 }
 
 fn stats<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> EeUnitsUnitClassUpgradeFields {
@@ -284,12 +274,32 @@ pub enum CircleSide {
 }
 
 impl CircleSide {
-    fn draw(random: &RandomStream) -> Self {
-        if random.generate() < 0.5 {
+    pub(super) fn from_draw(draw: f32) -> Self {
+        if draw < 0.5 {
             Self::Left
         } else {
             Self::Right
         }
+    }
+
+    /// Check left then right at each radius. Each query can record a CNTQ
+    /// observation or assign a planet, so always finish the pair in order.
+    pub(super) fn reachable(
+        t: GeTransformation,
+        (velocity, angular): (f32, f32),
+        mut can_reach: impl FnMut((i32, i32)) -> bool,
+    ) -> Option<Self> {
+        let distance = um_ceil(velocity / angular) as f32;
+        let angle = um_arctan2(t.m[1][0], t.m[0][0]);
+        for d in [distance, distance * 2.0] {
+            let near = |side: f32| ((t.x() - um_sin(side) * d) as i32, (um_cos(side) * d + t.y()) as i32);
+            let left = can_reach(near(angle - HALF_PI));
+            let right = can_reach(near(angle + HALF_PI));
+            if left != right {
+                return Some(if left { Self::Left } else { Self::Right });
+            }
+        }
+        None
     }
 
     pub(super) fn apply(self, cx: &mut crate::units::unit_fields::EeUnitsComplexUnitFields) {
@@ -299,52 +309,17 @@ impl CircleSide {
     }
 }
 
-fn set_order<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, side: CircleSide) {
-    with_cx_mut(h, unit, |cx| side.apply(cx));
-}
-
-/// `EEAirplaneCircleSide`: the circling side (physics order 0 left, 1 right); on space maps toward the side the
-/// plane can reach (one turning circle out, then two), else at random.
+/// `EEAirplaneCircleSide` rebinds the plane after the random observer.
 pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
-    let CircleInput { turn_rates, random } = h.circling_map(unit);
-    let Some((velocity, angular)) = turn_rates else {
-        set_order(h, unit, CircleSide::draw(&random));
-        return;
-    };
-    let distance = um_ceil(velocity / angular) as f32;
-    let t = h.location(unit);
-    let angle = um_arctan2(t.m[1][0], t.m[0][0]);
-    let left = angle - HALF_PI;
-    let right = angle + HALF_PI;
-    let near = |h: &mut H, side: f32, d: f32| {
-        let x = (t.x() - um_sin(side) * d) as i32;
-        let y = (um_cos(side) * d + t.y()) as i32;
-        h.can_get_to(unit, x, y)
-    };
-    let left_near = near(h, left, distance);
-    let right_near = near(h, right, distance);
-    if left_near && !right_near {
-        set_order(h, unit, CircleSide::Left);
-    } else if !left_near && right_near {
-        set_order(h, unit, CircleSide::Right);
-    } else {
-        let left_near = near(h, left, distance * 2.0);
-        let right_near = near(h, right, distance * 2.0);
-        if left_near && !right_near {
-            set_order(h, unit, CircleSide::Left);
-        } else if !left_near && right_near {
-            set_order(h, unit, CircleSide::Right);
-        } else {
-            set_order(h, unit, CircleSide::draw(&random));
-        }
-    }
+    let side = h.circling_side(unit);
+    with_cx_mut(h, unit, |cx| side.apply(cx));
 }
 
 /// `EEAirplaneHoldingPattern`: circles over its home airport at cruising height (a home base found first; killed
 /// when there is none), not commandable.
 pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) {
-    let Some(random) = h.start_holding(cls, unit) else { return };
-    h.finish_holding(cls, unit, CircleSide::draw(&random));
+    let Some(draw) = h.start_holding(cls, unit) else { return };
+    h.finish_holding(cls, unit, CircleSide::from_draw(draw));
 }
 
 impl crate::units::step::UnitStep<'_> {
