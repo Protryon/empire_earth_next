@@ -794,7 +794,7 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
 /// Map removal can run selection and effect callbacks. Resolve the current
 /// carrier class and the passenger's latest off-map entry only afterwards.
 #[derive(Clone, Copy)]
-enum Stow {
+pub(super) enum Stow {
     Load { preserve_population: bool },
     Garrison,
 }
@@ -811,7 +811,7 @@ impl Stow {
             },
         }
     }
-    fn apply(self, world: &mut crate::World, unit: u64, cargo: u64) {
+    pub(super) fn apply(self, world: &mut crate::World, unit: u64, cargo: u64) {
         let reason = self.reason(|| {
             let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
             (class.is_some_and(|c| c.fields.is_transport()), Query::Class(ClassField::UnitType).get(world, unit))
@@ -825,15 +825,7 @@ impl Stow {
     }
     fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64) {
         #[cfg(not(test))]
-        if let Some(panel) = UnitStep::for_owner(h.world_owner(), unit, |step| {
-            self.apply(step.world, unit, cargo);
-            match self {
-                Self::Load { .. } => super::player_units::selected_panel_in(step.world, unit, cargo),
-                Self::Garrison => None,
-            }
-        }) {
-            super::host_fwd::post_424(&panel);
-        }
+        super::cu_misc::board_passenger(h, unit, cargo, self);
         #[cfg(test)]
         {
             use super::cu_records::Trace;
@@ -867,7 +859,8 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
 #[derive(Debug, PartialEq, Eq)]
 enum AdmissionResult {
     Loaded(u64),
-    Garrison,
+    Garrison(u64),
+    Adjusted,
 }
 
 enum AdmissionRequest {
@@ -884,19 +877,24 @@ impl AdmissionRequest {
                 Admission::Load { cargo: super::rec::complex_handle_in(step.world, created), ignore_room: true }
             }
         };
-        let cargo = match admission {
-            Admission::Load { cargo, .. } => Some(cargo),
-            _ => None,
+        let result = match admission {
+            Admission::Load { cargo, .. } => AdmissionResult::Loaded(cargo),
+            Admission::Garrison(cargo) => AdmissionResult::Garrison(cargo),
+            Admission::Adjust { .. } => AdmissionResult::Adjusted,
         };
         if !admission.update(&mut step) {
             return None;
         }
-        if let Some(cargo) = cargo {
-            retain_passenger(&mut step, cargo);
-            Some(AdmissionResult::Loaded(cargo))
-        } else {
-            Some(AdmissionResult::Garrison)
-        }
+        let cargo = match result {
+            AdmissionResult::Loaded(cargo) => {
+                retain_passenger(&mut step, cargo);
+                cargo
+            }
+            AdmissionResult::Garrison(cargo) => cargo,
+            AdmissionResult::Adjusted => return Some(result),
+        };
+        super::cu_misc::prepare_departure(UnitStep::for_tick(step.world, cargo));
+        Some(result)
     }
 
     #[cfg(not(test))]
@@ -929,6 +927,7 @@ fn finish_load(h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64, arg3: bool
             h.reference_unit(unit);
         }
     }
+    #[cfg(test)]
     h.take_off_map(unit, cargo);
     Stow::Load { preserve_population: arg3 }.finish(h, unit, cargo);
     #[cfg(test)]
@@ -944,6 +943,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
     if !Admission::Garrison(cargo).apply(h, unit) {
         return false;
     }
+    #[cfg(test)]
     h.take_off_map(unit, cargo);
     Stow::Garrison.finish(h, unit, cargo);
     h.kill_unit(cargo);

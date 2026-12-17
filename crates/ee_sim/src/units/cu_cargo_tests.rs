@@ -716,6 +716,8 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
     let (carrier, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.unit.mHitPoints = 1;
+    plane.complex.mCollisionState = 8;
+    plane.physical_model.location.m[0][3] = 27.;
     let (aircraft, cargo) = world.units_mut().insert(plane, true);
     let mut base = Box::new(crate::world::Unit::new(false));
     base.unit.mComplexUnit = Some(aircraft);
@@ -724,7 +726,10 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
         AdmissionRequest::Fighter(created).begin(UnitStep::for_tick(&mut world, handle)),
         Some(AdmissionResult::Loaded(cargo))
     );
-    assert_eq!(world.units().get(aircraft).unwrap().complex.mContainer, Some(carrier));
+    let passenger = &world.units().get(aircraft).unwrap().complex;
+    assert_eq!(passenger.mContainer, Some(carrier));
+    assert_eq!(passenger.mLastMapPosition.x, 27.);
+    assert_eq!(passenger.mCollisionState, 0);
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(aircraft)]);
     world.units_mut().remove(aircraft);
     assert_eq!(AdmissionRequest::Fighter(created).begin(UnitStep::for_tick(&mut world, handle)), None);
