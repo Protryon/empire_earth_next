@@ -373,10 +373,9 @@ fn loaded_state(r: &mut Record, k: P) {
 pub fn ee_gamecpp_capture_calamity_save(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     db: &ee_sim::tech::calamity_record::Calamities,
-    k: *mut c_void,
+    k: P,
     index: u32,
 ) {
-    let k = k as P;
     if !db.recording.active() {
         return;
     }
@@ -471,7 +470,7 @@ pub fn ee_gamecpp_capture_calamity_saves(
     }
     let list = db.active_handles();
     for (i, c) in list.into_iter().enumerate() {
-        ee_gamecpp_capture_calamity_save(owner, db, c as *mut c_void, i as u32);
+        ee_gamecpp_capture_calamity_save(owner, db, c, i as u32);
     }
     ee_gamecpp_capture_contagion_save(owner, db);
 }
@@ -480,12 +479,12 @@ pub fn ee_gamecpp_capture_calamity_saves(
 pub fn ee_gamecpp_capture_calamity_aged(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     db: &ee_sim::tech::calamity_record::Calamities,
-    k: *mut c_void,
+    k: P,
     index: u32,
     before: f32,
 ) {
     // SAFETY: the live calamity's record
-    let alive = crate::gamecpp::records::cal_mut(k as P).mTimeAlive;
+    let alive = crate::gamecpp::records::cal_mut(k).mTimeAlive;
     if !db.recording.active() || (before / 5000.0) as i32 == (alive / 5000.0) as i32 {
         return;
     }
@@ -606,6 +605,13 @@ pub fn ee_gamecpp_capture_calamity_update(
     if !env.calamities.recording.active() {
         return super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Update { elapsed });
     }
+    let record = begin_update(kl, k, elapsed);
+    let result = super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Update { elapsed });
+    finish_update(env, k, record, result);
+    result
+}
+
+fn begin_update(kl: P, k: P, elapsed: f32) -> Record {
     let mut r = Record::default();
     r.i32(klass(kl).mClassEnum as i32);
     calamity_state(&mut r, k);
@@ -615,13 +621,15 @@ pub fn ee_gamecpp_capture_calamity_update(
         e.clear();
         e.collecting += 1;
     }
-    let result = super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Update { elapsed });
+    r
+}
+
+fn finish_update(env: &ee_sim::world::environment::Environment, k: P, mut r: Record, result: i32) {
     events(&UPDATE_EVENTS).collecting -= 1;
     calamity_state(&mut r, k);
-    r.i32(result as i32);
+    r.i32(result);
     events(&UPDATE_EVENTS).drain_into(&mut r);
     r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALW"));
-    result
 }
 
 /// What a start or stop changes on a unit (none: its id 0xffffffff).
@@ -733,6 +741,75 @@ fn finish_start(
     r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALT"));
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum OrderPhase {
+    Start(P),
+    Update(P),
+}
+
+/// Pending prefixes for this session's synchronous observations. A nested
+/// start has no CALT of its own but still needs a matching stack entry.
+#[derive(Default)]
+pub(crate) struct OrderCapture(std::sync::Mutex<Vec<(OrderPhase, Option<Record>)>>);
+
+impl OrderCapture {
+    fn begin(&self, phase: OrderPhase, record: Option<Record>) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push((phase, record));
+    }
+
+    fn finish(&self, phase: OrderPhase) -> Option<Record> {
+        let (opened, record) =
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).pop().expect("missing order observation");
+        assert_eq!(opened, phase);
+        record
+    }
+}
+
+/// Each handle is live for this output only. No borrow of the order, its
+/// class or the capture stack crosses a simulation action.
+pub(crate) fn observe_order(
+    owner: &crate::sim_world::WorldCell,
+    observation: ee_sim::tech::calamity_record::OrderObservation,
+) {
+    use ee_sim::tech::calamity_orders::Observation;
+    use ee_sim::tech::calamity_record::OrderObservation::*;
+
+    let shared = owner.shared();
+    let env = &shared.environment;
+    let db = &env.calamities;
+    if !db.recording.active() {
+        return;
+    }
+    let capture = &owner.order_capture;
+    match observation {
+        Begin { handle } => {
+            let class = super::records::cal_links(handle).mClass;
+            capture.begin(OrderPhase::Start(handle), begin_start(owner, env, class, handle, false));
+        }
+        Started { handle } => {
+            finish_start(owner, env, handle, capture.finish(OrderPhase::Start(handle)), true);
+        }
+        Saved { handle, slot } => ee_gamecpp_capture_calamity_save(owner, db, handle, slot),
+        Updating { handle, elapsed } => {
+            let class = super::records::cal_links(handle).mClass;
+            capture.begin(OrderPhase::Update(handle), Some(begin_update(class, handle, elapsed)));
+        }
+        SpecialAttack(id) => super::calamity::capture_order(Observation::SpecialAttack(id)),
+        SpecialLocation => super::calamity::capture_order(Observation::SpecialLocation),
+        Updated { handle, result } => {
+            let record = capture.finish(OrderPhase::Update(handle)).expect("missing CALW prefix");
+            finish_update(env, handle, record, result);
+        }
+        Aged { handle, slot, before } => ee_gamecpp_capture_calamity_aged(owner, db, handle, slot, before),
+        Stopped { handle } => {
+            // These classes have an empty Stop. Capture both states before retirement.
+            let class = super::records::cal_links(handle).mClass;
+            let record = begin_start(owner, env, class, handle, true);
+            finish_start(owner, env, handle, record, false);
+        }
+    }
+}
+
 /// Special orders have identical before/after state at Start. No gameplay
 /// runs during this observation, even when invoked inside another CALT.
 pub(crate) fn observe_cast(owner: &crate::sim_world::WorldCell, cast: ee_sim::tech::calamity_record::CastObservation) {
@@ -744,7 +821,7 @@ pub(crate) fn observe_cast(owner: &crate::sim_world::WorldCell, cast: ee_sim::te
         let record = begin_start(owner, env, class, k, false);
         finish_start(owner, env, k, record, true);
         cast.record_start(db, super::calamity_objects::cal(k));
-        ee_gamecpp_capture_calamity_save(owner, db, k as *mut c_void, slot);
+        ee_gamecpp_capture_calamity_save(owner, db, k, slot);
     }
     cast.finish(db);
 }
@@ -873,6 +950,17 @@ pub fn ee_gamecpp_capture_cast_calamities(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_order_observations_preserve_outer_prefixes() {
+        let capture = OrderCapture::default();
+        capture.begin(OrderPhase::Update(7), Some(Record(vec![1])));
+        capture.begin(OrderPhase::Start(8), Some(Record(vec![2])));
+        capture.begin(OrderPhase::Start(9), None);
+        assert!(capture.finish(OrderPhase::Start(9)).is_none());
+        assert_eq!(capture.finish(OrderPhase::Start(8)).unwrap().payload(), &[2]);
+        assert_eq!(capture.finish(OrderPhase::Update(7)).unwrap().payload(), &[1]);
+    }
 
     #[test]
     fn a_record_is_its_fields_little_endian() {
