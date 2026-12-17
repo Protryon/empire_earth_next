@@ -753,6 +753,7 @@ impl QueuePass {
         command
     }
 
+    #[cfg(not(test))]
     pub(super) fn clear_passenger(
         owner: &dyn crate::world::game_hooks::GameWorld,
         cargo: u64,
