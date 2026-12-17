@@ -1861,6 +1861,7 @@ enum Test {
     Any,
     Mobile,
     CanAttack,
+    AttackGround,
     Citizen,
     Building,
     Gate,
@@ -1871,7 +1872,7 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
     match t {
         Test::Any => true,
         Test::Mobile => mobile(),
-        Test::CanAttack => {
+        Test::CanAttack | Test::AttackGround => {
             // A missile base can also attack while holding its ICBM.
             mobile()
                 || armed(c)
@@ -1907,7 +1908,9 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
                 }
                 continue;
             };
-            if (!matches!(test, Test::Gate)
+            // Direct attacks validate visibility before the target registry.
+            // Keep the existing diagnostic order for bucket-only actors.
+            if (!matches!(test, Test::Gate | Test::CanAttack)
                 && g.t.view().is_none()
                 && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
                 || c.complex_fields().mIsDisabled
@@ -2135,7 +2138,7 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.attack_ground(ids, x, y)`
 fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match begin_selection(l, input, Test::CanAttack, "attack_ground") {
+    let (g, s) = match begin_selection(l, input, Test::AttackGround, "attack_ground") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
