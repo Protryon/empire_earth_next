@@ -10,6 +10,7 @@ use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConver
 use crate::combat::EeCombatConversionIn;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::uc_body::*;
+use crate::units::unit_queries::UnitQueries;
 
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
@@ -292,7 +293,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     let ConversionStart::Work { target, warn, tower } = begin else {
         h.release(unit);
         h.clear_goals(unit);
-        h.hide_conversion(class, unit);
+        h.finish_conversion(UnitQueries { unit, class }, None);
         if h.current_goal(unit) == 0 {
             h.start_unit_action(unit, ACTION_IDLE);
         }
@@ -326,8 +327,7 @@ fn convert_target<H: ConversionHost + ?Sized>(
 ) -> bool {
     // The random trace can reenter. Resolve the victim and its old player
     // together after the draw and before delivering the release.
-    let Some(old_player) = h.claim_target(unit, target) else { return false };
-    h.hide_conversion(class, unit);
+    let Some(old_player) = h.finish_conversion(UnitQueries { unit, class }, Some(target)) else { return false };
     let converted = convert(h, target);
     let mut area = ConversionArea { converted, old_player, stats: None, near: Vec::new() };
     loop {
@@ -562,9 +562,8 @@ trait ConversionHost: UcHost {
     fn begin_conversion(&mut self, class: u64, unit: u64) -> Option<ConversionStart>;
     fn release(&mut self, unit: u64);
     fn clear_goals(&mut self, unit: u64);
-    fn hide_conversion(&mut self, class: u64, unit: u64);
+    fn finish_conversion(&mut self, priest: UnitQueries, target: Option<u64>) -> Option<u64>;
     fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionStep>;
-    fn claim_target(&mut self, priest: u64, target: u64) -> Option<u64>;
     fn play_full(&mut self, sound: crate::units::audio::Cue);
     fn play_tower(&mut self, at: [f32; 3], catalog: &crate::units::audio::Sounds);
     fn conversion_input(&mut self, priest: u64, query: ConversionQuery<'_>) -> ConversionProgress;
@@ -687,18 +686,37 @@ impl ConversionEffects {
     }
 }
 
-/// A signed swirl and unsigned smoke use different sentinels. Finish each
-/// destruction before clearing its field and inspecting the next handle.
-fn hide_conversion(records: &mut impl crate::units::eu_more::UnitRecords, class: u64, unit: u64) {
+/// Claim the victim before hiding the tower. When stopping without a
+/// target, the caller already released the indicator and cleared the goals.
+/// Keep each handle visible until its destruction has been delivered.
+fn finish_conversion(
+    records: &mut impl crate::units::eu_more::UnitRecords,
+    UnitQueries { unit, class }: UnitQueries,
+    mut target: Option<u64>,
+) -> Option<u64> {
     let mut slots =
         [(TowerEffect::Swirl, UnitEdit::Cloaked(0)), (TowerEffect::Smoke, UnitEdit::GrowTime(0))].into_iter();
     let mut pending = None;
+    let mut old_player = None;
+    let mut check_temple = true;
     loop {
         let done = records.records(|world| {
+            if let Some(victim) = target.take() {
+                let Some((player, released)) = claim_target(world, unit, victim) else { return true };
+                old_player = Some(player);
+                if released {
+                    pending = Some(UnitEdit::ConversionEffect(u32::MAX));
+                    return false;
+                }
+            }
             if let Some(clear) = pending.take() {
-                UnitEdit::apply_in(clear, world, unit);
-            } else if !temple(world, class) {
-                return true;
+                clear.apply_in(world, unit);
+            }
+            if check_temple {
+                if !temple(world, class) {
+                    return true;
+                }
+                check_temple = false;
             }
             for (slot, clear) in slots.by_ref() {
                 let Some(u) = world.units().get_by_handle(unit) else { return true };
@@ -711,7 +729,7 @@ fn hide_conversion(records: &mut impl crate::units::eu_more::UnitRecords, class:
             true
         });
         if done {
-            return;
+            return old_player;
         }
     }
 }
@@ -976,8 +994,8 @@ pub mod game {
             let mut host = cu_body::game::Game::for_owner(self.records.owner);
             crate::units::cu_life::clear_goals(&mut host, unit, 0);
         }
-        fn hide_conversion(&mut self, class: u64, unit: u64) {
-            hide_conversion(&mut self.records, class, unit);
+        fn finish_conversion(&mut self, priest: UnitQueries, target: Option<u64>) -> Option<u64> {
+            finish_conversion(&mut self.records, priest, target)
         }
         fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionStep> {
             use crate::units::player_events::{EventBatch, UnitAlert};
@@ -1001,13 +1019,6 @@ pub mod game {
                     Break(step) => return step,
                 }
             }
-        }
-        fn claim_target(&mut self, priest: u64, target: u64) -> Option<u64> {
-            let (player, released) = self.records.records(|world| claim_target(world, priest, target))?;
-            if released {
-                self.edit_unit(priest, UnitEdit::ConversionEffect(u32::MAX));
-            }
-            Some(player)
         }
         fn play_full(&mut self, sound: audio::Cue) {
             sound.play(self.records.owner, audio::Playback::Once([1., 0., 1.]));
@@ -1114,7 +1125,7 @@ pub mod game {
         class: u64,
         unit: u64,
     ) {
-        host.hide_conversion(class, unit);
+        host.finish_conversion(UnitQueries { unit, class }, None);
     }
 
     pub(crate) fn heal_search(world: &mut crate::World, unit: u64) {

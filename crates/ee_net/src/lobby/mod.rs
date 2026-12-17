@@ -6,16 +6,26 @@
 //!   [`LobbyAction`], [`LobbyService::poll`] once per frame, reads [`LobbyService::state`] (a plain
 //!   [`LobbyState`]) and drains [`LobbyService::take_notices`] ([`LobbyNotice`]: refusals with their problem codes,
 //!   removal from a game, the end of the session).
+//! - Files: the host shares a scenario or saved game ([`LobbyAction::ShareFile`]: uploaded, then named in the
+//!   settings); every other player's service fetches the file the game names by itself ([`LobbyState::file_needed`],
+//!   checked against its hash), which the server counts as the player having the files; the game reads the bytes
+//!   with [`LobbyState::game_file`].
 //! - [`RememberStore`]: "remember me" keeps only the refresh token, in the player's profile folder; the service
 //!   resumes with it at start-up.
+//! - [`discovery`]: LAN games over UDP for the pocket lobby (docs/progress/lan-on-lobby-protocol-plan.md L3).
+//! - [`lan`]: the service's LAN mode ([`LobbyService::lan`]): a LAN host's pocket lobby as the server, the LAN join
+//!   as the sign-in (L4), and the `lan:` block of `config.yaml`.
 
 mod action;
+pub mod discovery;
+pub mod lan;
 mod remember;
 mod service;
 pub mod settings;
 mod state;
 
-pub use action::{ActionKind, LobbyAction, LobbyNotice, LobbyProblem, Secret};
+pub use action::{ActionKind, FileData, LobbyAction, LobbyNotice, LobbyProblem, Secret};
+pub use lan::{LanHost, LanJoinRequest, LanMember, LanSetup};
 pub use remember::RememberStore;
 pub use service::LobbyService;
 pub use state::{ChatEntry, ChatPlace, Connection, CurrentRoom, LobbyState, CHAT_LIMIT};

@@ -268,6 +268,8 @@ impl Default for ScenarioManager {
 #[derive(Debug, Default)]
 pub struct ScenarioStore {
     capture_rounds: u32,
+    /// Presentation order across manager replacements and scenario resets.
+    pub(super) dialog_serial: u64,
     managers: Arena<ScenarioManagerId, ScenarioManager>,
     elements: Arena<ScenarioElementId, ScenarioElement>,
     cond_entries: Arena<ScenarioCondEntryId, EeScenarioTConditionWrapper>,

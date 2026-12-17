@@ -910,6 +910,10 @@ fn restore_persistents(
         delete_persistent(item);
         i += 1;
     }
+    if r == PF_OK {
+        let state = tail(st);
+        super::weather::restore_geometry(state.mEnvironmentManager as P, state.mEffectManager as P);
+    }
     r
 }
 

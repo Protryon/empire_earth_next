@@ -242,35 +242,34 @@ fn view(x: &mut Sefmx) -> [f32; 4] {
     ]
 }
 
-/// The trigger-only save's file `ScenarioTriggers.scn` in the startup directory: made, named and opened for writing
-/// (`write`, created first) or reading -> the file and its open's result.
-pub(crate) fn triggers_file(x: &mut Sefmx, write: bool) -> (usize, i32) {
-    let file = mk(x, EE_SCREENS_SEFMX_FILE_NEW, [0; 3], [0; 4], [0.0; 4]);
-    on(x, EE_SCREENS_SEFMX_FILE_VOLUME, file, 0);
-    on(x, EE_SCREENS_SEFMX_FILE_DIRECTORY, file, 0);
-    on(x, EE_SCREENS_SEFMX_FILE_TRIGGERS, file, 0);
+/// The trigger-only save's file `ScenarioTriggers.scn` in the startup directory (the host's one file of the
+/// `_FILE_*` statements): made, named and opened for writing (`write`, created first) or reading -> its open's result.
+pub(crate) fn triggers_file(x: &mut Sefmx, write: bool) -> i32 {
+    on(x, EE_SCREENS_SEFMX_FILE_NEW, 0, 0);
+    on(x, EE_SCREENS_SEFMX_FILE_VOLUME, 0, 0);
+    on(x, EE_SCREENS_SEFMX_FILE_DIRECTORY, 0, 0);
+    on(x, EE_SCREENS_SEFMX_FILE_TRIGGERS, 0, 0);
     let open = if write {
-        on(x, EE_SCREENS_SEFMX_FILE_CREATE, file, 0);
+        on(x, EE_SCREENS_SEFMX_FILE_CREATE, 0, 0);
         EE_SCREENS_SEFMX_FILE_OPEN_WRITE
     } else {
         EE_SCREENS_SEFMX_FILE_OPEN_READ
     };
-    (file, on(x, open, file, 0))
+    on(x, open, 0, 0)
 }
 
 /// The file's close and its end (the C++ local's destructor).
-pub(crate) fn file_done(x: &mut Sefmx, file: usize) {
-    on(x, EE_SCREENS_SEFMX_FILE_CLOSE, file, 0);
-    on(x, EE_SCREENS_SEFMX_FILE_DELETE, file, 0);
+pub(crate) fn file_done(x: &mut Sefmx) {
+    on(x, EE_SCREENS_SEFMX_FILE_CLOSE, 0, 0);
+    on(x, EE_SCREENS_SEFMX_FILE_DELETE, 0, 0);
 }
 
 /// `EESMLoadTriggers`: the trigger-only save loaded back into the scenario manager (`ScenarioTriggers.scn`).
 pub(crate) fn load_triggers(x: &mut Sefmx) {
-    let (file, r) = triggers_file(x, false);
-    if r == SEFMX_ERROR_OK {
-        on(x, EE_SCREENS_SEFMX_SM_LOAD, file, 0);
+    if triggers_file(x, false) == SEFMX_ERROR_OK {
+        on(x, EE_SCREENS_SEFMX_SM_LOAD, 0, 0);
     }
-    file_done(x, file);
+    file_done(x);
 }
 
 /// Open the editor viewport and return the view to restore on exit.
@@ -577,11 +576,11 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             0
         }
         EE_SCREENS_SEFM_OP_REPORT_SAVE => {
-            let (file, r) = triggers_file(x, true);
+            let r = triggers_file(x, true);
             if r == SEFMX_ERROR_OK {
-                on(x, EE_SCREENS_SEFMX_SM_SAVE, file, 0);
+                on(x, EE_SCREENS_SEFMX_SM_SAVE, 0, 0);
             }
-            file_done(x, file);
+            file_done(x);
             r
         }
         _ => 0,
@@ -635,12 +634,12 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
         EE_SCREENS_SEFMX_POST_GRAPHICS_ALL => crate::gamecpp::render_object::post_render_objects(true),
         EE_SCREENS_SEFMX_GRID => crate::rts::render_objects::step_grid_mode(i[0] != 0),
         EE_SCREENS_SEFMX_FADE_IN => crate::rts::render_objects::post_fade_in(0),
-        // the manager saved to or loaded from the file p0 at the game's save version
+        // the manager saved to or loaded from the trigger-only save's file at the game's save version
         EE_SCREENS_SEFMX_SM_SAVE | EE_SCREENS_SEFMX_SM_LOAD => {
             use ee_sim::scenario::entry::manager_save_for;
             let version = crate::tech_tree::objects::save_version();
             let manager = current_manager().expect("live scenario manager");
-            let file = ee_base::fs::FileHandle::from_raw(p[0] as usize);
+            let file = crate::screens::editor_sefmx_direct::triggers_file();
             if op == EE_SCREENS_SEFMX_SM_SAVE {
                 owner.update(std::panic::Location::caller(), |world| manager_save_for(world, manager, file, version));
             } else {

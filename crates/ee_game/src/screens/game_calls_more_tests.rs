@@ -42,14 +42,14 @@ fn the_main_game() {
     assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_DUMP_MEDIA, 1, 1, 0, 0), Some(0));
     assert_eq!(
         f.calls(),
-        "spec_new()\nspec_set_volume_startup(9)\nspec_set_directory_startup(9, \"\")\n\
-         spec_set_file(9, \"Media Dump.txt\")\nspec_delete_file(9)\nspec_create(9)\nspec_fopen_append(9)\n\
-         add_chat_log(\"Dumped Media Information.\", 0)\nworld_dump_media(9, true)\nspec_close(9)\nspec_delete(9)"
+        "spec_new()\nspec_set_volume_startup(FileHandle(9))\nspec_set_directory_startup(FileHandle(9), \"\")\n\
+         spec_set_file(FileHandle(9), \"Media Dump.txt\")\nspec_delete_file(FileHandle(9))\nspec_create(FileHandle(9))\nspec_fopen_append(FileHandle(9))\n\
+         add_chat_log(\"Dumped Media Information.\", 0)\nworld_dump_media(FileHandle(9), true)\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"
     );
     let mut f = Fake::default();
     f.answer("spec_fopen_append", &[5]);
     assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_DUMP_MEDIA, 0, 0, 0, 0), Some(5));
-    assert!(f.calls().ends_with("spec_fopen_append(0)\nspec_delete(0)"));
+    assert!(f.calls().ends_with("spec_fopen_append(FileHandle(0))\nspec_delete(FileHandle(0))"));
     let mut f = Fake::default();
     f.answer("post_enter_scenario_editor", &[6]);
     assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_TO_EDITOR, 0, 0, 0, 0), Some(6));

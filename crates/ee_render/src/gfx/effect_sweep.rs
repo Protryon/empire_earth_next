@@ -22,7 +22,7 @@ use ee_sim::world::UnitView;
 
 use crate::gfx::effect_obj::{self as obj};
 use crate::gfx::effect_reads::{self, Gobj};
-use crate::gfx::ffi_manager::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use crate::gfx::manager_obj::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
 use ee_sim::world::effect_store::EffectEntry;
 
 const EFSW: u32 = mgr::tag(b"EFSW");
@@ -289,20 +289,16 @@ fn sweep_case(
     let mut lengths = [0u32; 2];
     let mut hashes = [mgr::FNV_START; 2];
     let mut bytes = Vec::new();
-    if !made.is_null() {
+    if let Some(made) = made {
         let first = (w.memory_file)();
-        // SAFETY: a live effect; the memory file
-        unsafe { obj::ee_gfx_effect_save(token, made, &first, w.save_major, w.save_minor) };
+        obj::ee_gfx_effect_save(token, made, &first, w.save_major, w.save_minor);
         let copy = mgr::ee_gfx_effect_new_loaded(obj::effect_units(made), kind as u32);
         let second = (w.memory_file)();
-        if !copy.is_null() {
+        if let Some(copy) = copy {
             (w.memory_file_rewind)(first.context);
-            // SAFETY: the copy; the memory files
-            unsafe {
-                load = obj::ee_gfx_effect_load(token, copy, &first, w.save_major, w.save_minor);
-                repair = obj::ee_gfx_effect_repair(token, copy);
-                obj::ee_gfx_effect_save(token, copy, &second, w.save_major, w.save_minor);
-            }
+            load = obj::ee_gfx_effect_load(token, copy, &first, w.save_major, w.save_minor);
+            repair = obj::ee_gfx_effect_repair(token, copy);
+            obj::ee_gfx_effect_save(token, copy, &second, w.save_major, w.save_minor);
             obj::ee_gfx_effect_release_resources(copy);
         }
         for (i, f) in [&first, &second].into_iter().enumerate() {
@@ -329,7 +325,7 @@ fn sweep_case(
         entry as u32,
         result as u32,
         u32::from(handle != 0),
-        u32::from(!made.is_null()),
+        u32::from(made.is_some()),
         load as u32,
         repair as u32,
     ];

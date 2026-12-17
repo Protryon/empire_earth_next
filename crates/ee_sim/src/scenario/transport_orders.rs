@@ -6,6 +6,7 @@ use crate::unit_ids::EEUnitActionID::kActionPrepareToMove;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadPreparation {
+    NotTransport,
     Empty,
     Reused,
     Created,
@@ -21,7 +22,6 @@ pub trait TransportOrders {
     fn assign_load_goal(&mut self, target: u32);
     fn assign_load_clone(&mut self, unit: u32);
     fn delete_load_goal(&mut self);
-    fn filter_loadable(&mut self, target: u32);
     fn has_rejected_units(&mut self) -> bool;
     fn move_rejected(&mut self, tile: [i32; 2]);
     fn queue_aircraft(&mut self, unit: u32, point: [f32; 2], forced: bool);
@@ -58,9 +58,14 @@ impl<T: crate::scenario::host::Host> TransportOrders for T {
                 self.record(Trace::LoadPush, &[i64::from(slot.id.unwrap_or(u32::MAX))]);
                 index += 1;
             }
-            if self.load_count() == 0 {
-                return LoadPreparation::Empty;
+        } else {
+            if !self.effect_unit(target).unwrap_or_default().transport {
+                return LoadPreparation::NotTransport;
             }
+            self.record(Trace::LoadFilter, &[i64::from(target)]);
+        }
+        if self.load_count() == 0 {
+            return LoadPreparation::Empty;
         }
         if self.record(Trace::LoadGoal, &[kind as i64, i64::from(target)]) != 0 {
             LoadPreparation::Created
@@ -79,9 +84,6 @@ impl<T: crate::scenario::host::Host> TransportOrders for T {
     }
     fn delete_load_goal(&mut self) {
         self.record(Trace::GoalDelete, &[]);
-    }
-    fn filter_loadable(&mut self, target: u32) {
-        self.record(Trace::LoadFilter, &[i64::from(target)]);
     }
     fn has_rejected_units(&mut self) -> bool {
         self.record(Trace::RejectedCount, &[]) > 0
@@ -124,6 +126,58 @@ fn load_kind(kind: LoadKind) -> u8 {
 /// the live goal is the requested kind.
 fn matching_goal(kind: LoadKind, current: Option<(u8, GoalId)>) -> Option<GoalId> {
     current.filter(|&(existing, _)| existing == load_kind(kind)).map(|(_, goal)| goal)
+}
+
+enum LoadStep {
+    Empty,
+    Goal {
+        container: u64,
+        reuse: Option<GoalId>,
+    },
+    #[cfg(not(test))]
+    NotTransport,
+    #[cfg(not(test))]
+    Capture(crate::units::ucbd_note::Note),
+}
+
+impl LoadStep {
+    /// The current goal can change while the filter note is being delivered.
+    /// Never retain a goal or a target handle across that callback.
+    fn goal(
+        records: &super::world_views::ScenarioRecords<'_>,
+        state: &mut super::run_state::EeScenarioRunState,
+        kind: LoadKind,
+        target: u32,
+    ) -> Self {
+        if state.lists().load.is_empty() {
+            return Self::Empty;
+        }
+        let (container, current) = records.load_target(super::world_views::ScenarioUnit::PlayerBucket(target));
+        Self::Goal { container, reuse: matching_goal(kind, current) }
+    }
+
+    #[cfg(not(test))]
+    fn prepare(
+        records: &super::world_views::ScenarioRecords<'_>,
+        state: &mut super::run_state::EeScenarioRunState,
+        kind: LoadKind,
+        target: u32,
+    ) -> Self {
+        match kind {
+            LoadKind::Garrison => records.garrison_members(state.mGroup, &mut state.lists().load),
+            LoadKind::Transport => {
+                let carrier = records.saved(target);
+                if !carrier.effect().is_some_and(|u| u.transport) {
+                    return Self::NotTransport;
+                }
+                let note = carrier.filter_transport(state.mGroup as u64, state.lists());
+                if note.is_on() {
+                    return Self::Capture(note);
+                }
+            }
+        }
+        Self::goal(records, state, kind, target)
+    }
 }
 
 fn aircraft_queues(
@@ -170,7 +224,6 @@ mod live {
         group_orders::{GroupOrders, GroupTask},
         host::EeScenarioHost,
         unit_effects::UnitEffects,
-        world_views::ScenarioUnit::PlayerBucket,
     };
     use crate::unit_ids::EEUnitActionID::{kActionTakeoff, kActionTurnToFaceHealee};
     use crate::units::{
@@ -213,19 +266,35 @@ mod live {
         }
         fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> LoadPreparation {
             let owner = self.scene.owner();
-            let state = self.ctx.run_state_mut().expect("effect run");
-            let Some((container, current)) = self.scene.records(|records| {
-                if kind == LoadKind::Garrison {
-                    records.garrison_members(state.mGroup, &mut state.lists().load);
-                    if state.lists().load.is_empty() {
-                        return None;
+            let mut filtered = false;
+            let (container, reuse) = loop {
+                let state = self.ctx.run_state_mut().expect("effect run");
+                let step = self.scene.records(|records| {
+                    if filtered {
+                        LoadStep::goal(&records, state, kind, target)
+                    } else {
+                        LoadStep::prepare(&records, state, kind, target)
+                    }
+                });
+                match step {
+                    LoadStep::Empty => return LoadPreparation::Empty,
+                    LoadStep::NotTransport => return LoadPreparation::NotTransport,
+                    LoadStep::Goal { container, reuse } => break (container, reuse),
+                    LoadStep::Capture(note) => {
+                        // Keep both lists detached while the capture sink can re-enter.
+                        let lists = state.lists();
+                        let load = std::mem::take(&mut lists.load);
+                        let rejected = std::mem::take(&mut lists.rejected);
+                        note.commit();
+                        let lists = self.ctx.run_state_mut().expect("effect run").lists();
+                        lists.load = load;
+                        lists.rejected = rejected;
+                        filtered = true;
                     }
                 }
-                Some(records.load_target(PlayerBucket(target)))
-            }) else {
-                return LoadPreparation::Empty;
             };
-            if let Some(key) = matching_goal(kind, current) {
+            let state = self.ctx.run_state_mut().expect("effect run");
+            if let Some(key) = reuse {
                 let goal = key.to_raw();
                 state.mGoal = goal;
                 for unit in state.lists().load.clone() {
@@ -269,27 +338,6 @@ mod live {
         fn delete_load_goal(&mut self) {
             let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
             goal_obj::delete_goal_in(self.scene.owner(), goal);
-        }
-        fn filter_loadable(&mut self, target: u32) {
-            let state = self.ctx.run_state_mut().expect("effect run");
-            state.lists().load.clear();
-            let (class, transport) = self.scene.records(|records| {
-                records.saved(target).prepare_transport(state.mGroup as u64, &mut state.lists().load)
-            });
-            // Already rejected units from earlier groups stay in this run.
-            let lists = state.lists();
-            let mut load = std::mem::take(&mut lists.load);
-            let mut rejected = std::mem::take(&mut lists.rejected);
-            crate::units::ucn_noted::filter_loadable_list(
-                self.scene.owner(),
-                class,
-                &mut load,
-                transport,
-                &mut rejected,
-            );
-            let lists = self.ctx.run_state_mut().expect("effect run").lists();
-            lists.load = load;
-            lists.rejected = rejected;
         }
         fn has_rejected_units(&mut self) -> bool {
             !self.ctx.run_state_mut().expect("effect run").lists().rejected.is_empty()
@@ -365,6 +413,21 @@ mod tests {
     use super::*;
     use crate::scenario::effect::EffectUnit;
     use std::cell::RefCell;
+
+    #[test]
+    fn empty_load_does_not_prepare_a_goal_and_a_missing_target_cannot_reuse_one() {
+        let owner = super::super::world_views::TestOwner::new();
+        let mut state = super::super::run_state::EeScenarioRunState::default();
+        state.lists().rejected.push(9);
+        let prepare = |state: &mut super::super::run_state::EeScenarioRunState| {
+            owner.scene().records(|records| LoadStep::goal(&records, state, LoadKind::Transport, 17))
+        };
+        assert!(matches!(prepare(&mut state), LoadStep::Empty));
+        state.lists().load.push(7);
+        assert!(matches!(prepare(&mut state), LoadStep::Goal { container: 0, reuse: None }));
+        assert_eq!(state.lists().load, [7]);
+        assert_eq!(state.lists().rejected, [9]);
+    }
 
     #[test]
     fn only_a_matching_load_goal_is_reused_with_its_generation() {

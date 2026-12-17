@@ -35,12 +35,6 @@ impl GoalHost for World {
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
-    fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
-        panic!("unexpected goal allocation")
-    }
-    fn restore_target(&mut self, id: u32) -> u64 {
-        self.session().inspect(|w| crate::units::ffi::UnitLookup::Live.resolve_in(w, id) as u64)
-    }
     fn attack_position(&mut self, _: u64, _: u64, firing: bool, point: &mut [f32; 3]) {
         if firing {
             point[2] = 7.0;
@@ -108,9 +102,17 @@ fn create_counts_references_and_tiles_and_destroy_undoes_them() {
 fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
     let mut w = world();
     let [attacker, target, _, _] = w.actors;
-    let (source, destination) = (0x7010, 0x7011);
+    let source = w.session().update(|world| {
+        world.goals_mut().enable_fixture_orders();
+        world.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0).to_raw()
+    });
     create(&mut w, source, attacker, target, true);
-    crate::combat::goal_objects::GoalPatch::Copy { source, destination, ground: false }.commit_for(w.session());
+    let destination = crate::units::goal_obj::clone_goal_in(w.session(), source);
+    assert_ne!(destination, source);
+    w.session().inspect(|world| {
+        let record = world.goals().get_raw(destination).unwrap();
+        assert_eq!((record.kind, record.b1c), (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false));
+    });
     assert_eq!(attack_of_for(&w.session, destination).convert, 1);
     assert_eq!((w.attackers(), w.holders(target)), (2, 3));
     destroy(&mut w, destination);
@@ -207,7 +209,7 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
 #[test]
 fn suits_an_enemy_target() {
     let goal = 0x7005;
-    let mut w = world();
+    let w = world();
     let one = PlayerId::new(1).unwrap();
     let two = PlayerId::new(2).unwrap();
     let shooter = ClassId::new(0);
@@ -234,29 +236,43 @@ fn suits_an_enemy_target() {
         (add(one, shooter), add(two, victim))
     });
     put(w.session(), goal, EeCombatAttackGoal { attacker, target, ..Default::default() });
-    assert!(suits(&mut w, goal, attacker), "enemy is identified by saved player ID");
+    let suits = || read_goal(w.session(), goal, |record| record.suits(attacker));
+    assert!(suits(), "enemy is identified by saved player ID");
     w.session().update(|world| world.units_mut().get_by_handle_mut(attacker).unwrap().rts.mPlayer = Some(two));
-    assert!(!suits(&mut w, goal, attacker), "same player");
+    assert!(!suits(), "same player");
     w.session().update(|world| {
         world.units_mut().get_by_handle_mut(attacker).unwrap().rts.mPlayer = Some(one);
         world.player_mut(one).unwrap().saved.mEnemies[3] = 0;
     });
-    assert!(!suits(&mut w, goal, attacker), "not at war");
+    assert!(!suits(), "not at war");
     w.session().update(|world| {
         world.player_mut(one).unwrap().saved.mEnemies[3] = 1;
         world.class_mut(shooter).unwrap().fields.mAmmoType = 0;
         world.class_mut(victim).unwrap().fields.mFamily = 0;
     });
-    assert!(!suits(&mut w, goal, attacker), "missing damage row");
+    assert!(!suits(), "missing damage row");
     w.session().update(|world| {
         world.unit_classes_mut().damage =
             crate::combat::damage_table::DamageTables::build(&[[100; crate::combat::DAMAGE_COLUMNS]], 1., 1., 1.);
     });
-    assert!(suits(&mut w, goal, attacker));
+    assert!(suits());
     w.session().update(|world| world.class_mut(victim).unwrap().fields.mIsFlare = true);
-    assert!(!suits(&mut w, goal, attacker), "flare");
+    assert!(!suits(), "flare");
     goal_drop(&w.session, goal);
-    assert!(!suits(&mut w, goal, attacker), "no target");
+    assert!(!suits(), "no target");
+}
+
+#[test]
+fn save_and_checksum_distinguish_absent_and_unresolved_handles() {
+    let mut w = world();
+    let goal = 0x70ff;
+    for (handle, expected) in [(0, NO_ID), (0xdead, 0)] {
+        put(w.session(), goal, EeCombatAttackGoal { attacker: handle, target: handle, ..Default::default() });
+        assert_eq!(checksum(&mut w, goal), 0);
+        w.file.fields.clear();
+        assert_eq!(save(&mut w, goal, false, true), 0);
+        assert_eq!(&w.file.fields[..2], &[Field::U32(expected), Field::U32(expected)]);
+    }
 }
 
 #[test]
@@ -293,6 +309,7 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     let b = attack_of_for(&w.session, loaded);
     assert_eq!((b.target, b.attacker), (target, attacker));
     assert_eq!(w.holders(target), 3);
+    assert_eq!(w.attackers(), 1, "repair restores the saved count without incrementing it");
     // a dead target without the ghosts' format: -1, and RepairPointers clears both
     w.session().update(|world| rec::unit_mut_in(world, target).unwrap().unit.mHitPoints = 0);
     w.file.fields.clear();

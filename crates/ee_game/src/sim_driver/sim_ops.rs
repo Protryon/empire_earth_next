@@ -35,13 +35,8 @@ pub enum EeSimDriverSim {
     ClassStep,
     ClassWaterImpact,
     ClassGroundImpact,
-    // the capture and its sweeps
-    DialogShowing = Self::ClassGroundImpact as u32 + 4,
-    ShowDialogMessage,
     // the state dump (dump.rs)
-    DmWorldFirstUnit = Self::ShowDialogMessage as u32 + 9,
-    DmUnitChecksum,
-    DmComplexChecksum,
+    DmWorldFirstUnit = Self::ClassGroundImpact as u32 + 14,
 
     DmUnitPlayerId = 66,
     DmCxCommand,
@@ -50,7 +45,6 @@ pub enum EeSimDriverSim {
     DmCxQueues,
     DmCxQueueSize,
     DmCxGoal,
-    DmGoalOos,
     DmCxAeCount = 78,
     DmCxAffectingCount,
     DmCxAffectingUnitId,
@@ -92,15 +86,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         }
         O::DerefMessage => {
             crate::lle::nemsg::release(p);
-            0
-        }
-        O::ShowDialogMessage => {
-            crate::sim_world::WorldScope::with_current(|scope| {
-                crate::physics::show_dialog(
-                    scope.owner.expect("live scenario owner"),
-                    scope.view().expect("live scenario world"),
-                )
-            });
             0
         }
         // the units and their classes (the records; the class bodies' dispatch)
@@ -152,23 +137,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             op == O::ClassWaterImpact,
         )),
         // the state dump's (dump.rs)
-        O::DmUnitChecksum => {
-            let c = gc::complex_cast(p);
-            if c == 0 {
-                0
-            } else {
-                i64::from(ee_sim::units::cu_life::get_checksum(
-                    &mut ee_sim::units::cu_body::game::Game::for_owner(crate::sim_world::cell()),
-                    c as u64,
-                    a[0] as u32,
-                ) as i32 as u32)
-            }
-        }
-        O::DmComplexChecksum => i64::from(ee_sim::units::cu_life::get_checksum(
-            &mut ee_sim::units::cu_body::game::Game::for_owner(crate::sim_world::cell()),
-            cpp as u64,
-            a[0] as u32,
-        ) as i32 as u32),
         O::DmUnitPlayerId => {
             let pl = rec::unit_player(p);
             if pl == 0 {
@@ -180,15 +148,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::DmWorldFirstUnit => crate::sim_world::installed_cell()
             .and_then(|owner| rec::read_unit_in(owner, rec::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as i64)))
             .unwrap_or_default(),
-        O::DmGoalOos => {
-            let r = ee_sim::units::goal_obj::invoke_in(
-                crate::sim_world::cell(),
-                p as u64,
-                ee_sim::units::rust_goal::GoalAction::Checksum,
-                (0, 0),
-            );
-            i64::from(r as i32 as u32)
-        }
         _ => return crate::test_fixture::sim_direct(op, p, a, f),
     };
     Some(r)

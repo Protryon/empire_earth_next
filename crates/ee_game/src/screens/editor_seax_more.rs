@@ -153,24 +153,6 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32]) -> Option<isize> {
             crate::frame::enter();
             0
         }
-        // ---- the elevation file's spec
-        EE_SCREENS_SEAX_SPEC_NEW => crate::screens::fs_direct::spec_new() as isize,
-        EE_SCREENS_SEAX_SPEC_DIRECTORY => {
-            crate::screens::fs_direct::set_directory_startup(
-                ee_base::fs::FileHandle::from_raw(p as usize),
-                b"data\\Scenarios\\Elevation Maps\\",
-            );
-            0
-        }
-        EE_SCREENS_SEAX_SPEC_OPEN => crate::screens::fs_direct::spec_open_read(p) as isize,
-        EE_SCREENS_SEAX_SPEC_CLOSE => {
-            crate::screens::fs_direct::spec_close(p);
-            0
-        }
-        EE_SCREENS_SEAX_SPEC_DELETE => {
-            crate::screens::fs_direct::spec_delete(p);
-            0
-        }
         _ => return None,
     })
 }

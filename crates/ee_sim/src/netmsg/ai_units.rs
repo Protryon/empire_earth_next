@@ -1,13 +1,13 @@
 //! A local order advances under the sender's World edit. Only owned actions
-//! cross the callback boundary, including the results of placement checks.
+//! cross the callback boundary. Footprint tests only read the current edit.
 
 use super::bodies::{
-    decode_order, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, Research, SelectedAction,
-    SelectedOrders, Simulation, View,
+    decode_order, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, ReplantOrders, Research,
+    SelectedAction, SelectedOrders, Simulation, View,
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
-use crate::units::{cu_cargo, player, rec, uc_create, unit_calls, uu_adapt, uu_body::Replacement, uu_ffi};
+use crate::units::{cu_cargo, player, rec, unit_calls, uu_adapt, uu_body::Replacement, uu_ffi};
 use crate::world::{game_hooks::GameWorld, outputs::Output, PlayerView, WorldView};
 
 #[derive(Default)]
@@ -15,7 +15,6 @@ pub(crate) struct Orders {
     selection: Option<SelectedOrders>,
     resume: Resume,
     no_room: bool,
-    flush: bool,
 }
 
 #[derive(Default)]
@@ -45,9 +44,6 @@ pub(crate) enum Action {
     Gate(GateOrder),
     Improve(Improvement),
     Delete(u64, Option<DeleteRefund>),
-    Place {
-        free_camera: bool,
-    },
     Replace(Replacement, bool),
     StepAside {
         unit: u64,
@@ -55,11 +51,7 @@ pub(crate) enum Action {
         at: [i32; 2],
     },
     Research(u64, Research),
-    Replant {
-        farm: u64,
-        player: u64,
-    },
-    Flush,
+    Replant(ReplantOrders),
     /// Deliver queued outputs before reading another member or restoring the slot.
     Publish,
 }
@@ -91,8 +83,10 @@ impl Orders {
             _ => {}
         }
         let selection = sender.map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.raw() as u64));
+        if kind == EEMessageID::kMessageReplantFarms {
+            return ReplantOrders::start_in(world, record.u32(1), selection).map(Action::Replant);
+        }
         let (orders, first) = SelectedOrders::start(&mut View(world), record, selection)?;
-        self.flush = orders.flush();
         self.selection = Some(orders);
         self.advance(world, first)
     }
@@ -121,8 +115,17 @@ impl Orders {
                     while check.pending() {
                         let [x, y] = check.tile;
                         if world.map().and_then(|map| map.tile(x, y)).is_some() {
-                            self.resume = Resume::Probe(request, check);
-                            return Some(Action::Place { free_camera: world.shared.camera.free() });
+                            let ok = uu_adapt::can_place_at(
+                                world,
+                                world.shared.camera.free(),
+                                (self.player(), check.kind as i32),
+                                [check.at[0] as f32, check.at[1] as f32, 0.0],
+                                check.tile.map(|coord| coord as i32),
+                                false,
+                                0,
+                            );
+                            check.checked(ok);
+                            continue;
                         }
                         check.checked(false);
                     }
@@ -148,17 +151,12 @@ impl Orders {
             match action {
                 Some(SelectedAction::Delete(u, quote)) => return Some(Action::Delete(u, quote)),
                 Some(SelectedAction::Research(unit, change)) => return Some(Action::Research(unit, change)),
-                Some(SelectedAction::Replant { farm, player }) => {
-                    self.flush = true;
-                    return Some(Action::Replant { farm, player });
-                }
                 Some(SelectedAction::Replace(request, None)) => return Some(Action::Replace(request, true)),
                 Some(SelectedAction::Replace(request, Some(check))) => self.resume = Resume::Probe(request, check),
                 None if std::mem::take(&mut self.no_room) => {
                     world.local_feedback(orders.player, Output::MayNotUnpack);
                     return Some(Action::Publish);
                 }
-                None if std::mem::take(&mut self.flush) => return Some(Action::Flush),
                 None => return None,
             }
         }
@@ -189,20 +187,6 @@ impl Orders {
                 }
                 unit_calls::game::kill_for(owner, u, true, false, false);
             }
-            Action::Place { free_camera } => {
-                let player = self.player();
-                let Resume::Probe(_, check) = &mut self.resume else { unreachable!("missing footprint") };
-                let ok = uu_adapt::can_place_at(
-                    owner,
-                    free_camera,
-                    (player, check.kind as i32),
-                    [check.at[0] as f32, check.at[1] as f32, 0.0],
-                    check.tile.map(|coord| coord as i32),
-                    false,
-                    0,
-                );
-                check.checked(ok);
-            }
             Action::Replace(request, packed) => {
                 let old = request.unit;
                 let new = crate::units::uu_body::game::replace_for_owner(owner, request);
@@ -224,8 +208,7 @@ impl Orders {
                 }
                 self.resume = Resume::UpdateJit;
             }
-            Action::Replant { farm, player } => uc_create::game::replant(owner, farm, player),
-            Action::Flush => crate::app::active::flush_world(owner),
+            Action::Replant(orders) => orders.apply(owner),
             Action::Publish => {}
         }
     }

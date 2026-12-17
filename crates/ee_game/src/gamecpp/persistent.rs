@@ -15,7 +15,7 @@ use ee_base::fs::spec::MemoryFile;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::math::types::Ge3DPoint;
 use ee_data::value_codecs::{point_3d_load, point_3d_save};
-use ee_render::gfx::ffi_manager::EeGfxEffectManager;
+use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
 use super::persist_save::{
     PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_CHECKSUM, PS_TAG_EFFECTS, PS_TAG_ENVIRONMENT, PS_TAG_MAP,

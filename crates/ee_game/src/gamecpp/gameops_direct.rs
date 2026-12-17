@@ -129,14 +129,6 @@ mod stubs {
         unreachable!("CxSetOrientation: no C++ in the tests")
     }
 
-    pub(crate) fn cx_play_effect(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxPlayEffect: no C++ in the tests")
-    }
-
-    pub(crate) fn play_unit_effect(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("PlayUnitEffect: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set_sight(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetSight: no C++ in the tests")
     }
@@ -168,10 +160,6 @@ mod stubs {
 
     pub(crate) fn new_cast_calamity(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("NewCastCalamity: no C++ in the tests")
-    }
-
-    pub(crate) fn new_location(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("NewLocation: no C++ in the tests")
     }
 
     pub(crate) fn uc_action_changed(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -350,7 +338,7 @@ mod imp {
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
     use ee_render::gfx::effect_reads::{model_radius, Gobj};
-    use ee_render::gfx::ffi_manager::EeGfxEffectManager;
+    use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
     use crate::screens::area_effect_ffi::ee_screens_ae_radius;
     use crate::screens::civ_whole_ffi::ee_screens_ael_remove;
@@ -735,36 +723,6 @@ mod imp {
         }
     }
 
-    /// `CxPlayEffect`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_play_effect(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::cu_misc::play_effect(
-                    &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                    p as u64,
-                    l(a[0]) as i64,
-                );
-                0
-            }
-        }
-    }
-
-    /// `PlayUnitEffect`.
-    #[allow(unused_variables)]
-    pub(crate) fn play_unit_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::ucp_people::game::play_effect(crate::sim_world::cell(), p as u64, l(a[0]) as i32);
-                0
-            }
-        }
-    }
-
     /// `CxSetSight`.
     #[allow(unused_variables)]
     pub(crate) fn cx_set_sight(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -854,30 +812,6 @@ mod imp {
         {
             ee_sim::units::goal_calls::calamity_in(owner, b(a[4]), (p as u64, a[0] as u64), [l(a[1]), l(a[2])], l(a[3]))
                 as i64
-        }
-    }
-
-    /// `NewLocation`.
-    #[allow(unused_variables)]
-    pub(crate) fn new_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                let t = *at::<Ge3DPoint>(a[0]);
-                ee_sim::units::goal_calls::goal_new_location_in(
-                    owner,
-                    b(a[1]),
-                    ee_sim::units::location::EeUnitsLocationGoal {
-                        location: [t.x, t.y, t.z],
-                        forced_move: b(a[2]),
-                        should_face: b(a[3]),
-                        yaw: f[0],
-                        auto_waypoint: b(a[4]),
-                        group_path_state: a[5] as u8,
-                        group_movement: false,
-                    },
-                ) as i64
-            }
         }
     }
 
@@ -1122,7 +1056,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn eff_get(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        effects().map_or(0, |m| m.find(a[0] as u32) as i64)
+        effects().and_then(|m| m.find(a[0] as u32)).map_or(0, |e| e.key() as i64)
     }
 
     /// `SoundObjectGet`.

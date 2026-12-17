@@ -296,24 +296,14 @@ fn count(list: Option<&EeGfxTagList>) -> usize {
 
 // ---- the effect
 
-/// The effect's C++ members the answers read (in both hosts): its record, its graphic effect, the addresses of its
+/// The effect's C++ members the answers read (in both hosts): its graphic effect, the addresses of its
 /// kept graphic object, its unit's model and its target (members the C++ answers may change during the call), and
 /// the one C++ call, a unit's graphic.
-pub struct EeGfxEffectRefs {
-    pub record: *mut EeGfxEffectRecord,
-    /// `mGraphicEffect` (an `EEGraphicEffect*`)
-    pub graphic_effect: u64,
-    /// `&mGraphicObject`, `&mUnitModel` (`EEGraphicObject**`), `&mTarget`, `&mFromUnit`, `&mToUnit` (`EEUnit**`) and
-    /// `&mVolcanoModel` (a built model: `EeGfxModel`)
-    pub graphic_object: *const u64,
-    pub unit_model: *const u64,
-    pub target: *const u64,
-    pub target_id: Option<ee_sim::ids::UnitId>,
-    pub from_unit: *const u64,
-    pub to_unit: *const u64,
-    pub volcano_model: *const EeGfxModel,
-    /// `mModel`: the 2D kinds' plane model (set when the effect begins)
-    pub plane_model: EeGfxModel,
+#[derive(Clone, Copy)]
+pub struct EeGfxEffectRefs<'a> {
+    /// the effect's head as the operation lent it (`mGraphicEffect`, `mGraphicObject`, `mUnitModel`, `mTarget`,
+    /// `mFromUnit`, `mToUnit`, `mModel`, `mVolcanoModel`), read as the call left it
+    pub head: &'a std::cell::RefCell<crate::gfx::effect_obj::EeGfxEffectHead>,
     /// `((EEUnit*)unit)->GetModel()`
     pub unit_graphic: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: u64) -> u64,
 }
@@ -335,7 +325,7 @@ impl<'a> EffectScope<'a> {
 /// One answer's view of the effect: the host's context and refs, and its unit.
 pub struct Ask<'a> {
     pub owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
-    pub refs: &'a EeGfxEffectRefs,
+    pub refs: EeGfxEffectRefs<'a>,
     pub unit: EffectUnit<'a>,
 }
 
@@ -388,21 +378,23 @@ impl<'w> EffectViews<'w> {
 }
 
 impl Ask<'_> {
+    fn head<R>(&self, f: impl FnOnce(&crate::gfx::effect_obj::EeGfxEffectHead) -> R) -> R {
+        f(&self.refs.head.borrow())
+    }
     fn graphic_effect(&self) -> GraphicEffect<'_> {
-        self.unit.token.graphic(self.refs.graphic_effect as usize)
+        self.unit.token.graphic(self.head(|h| h.graphic_effect) as usize)
     }
     /// `mGraphicObject` (as the call left it)
     fn object(&self) -> Gobj {
-        // SAFETY: the effect's member
-        Gobj(unsafe { *self.refs.graphic_object } as usize)
+        Gobj(self.head(|h| h.graphic_object) as usize)
     }
     /// `mUnitModel`
     fn unit_model(&self) -> Gobj {
-        // SAFETY: the effect's member
-        Gobj(unsafe { *self.refs.unit_model } as usize)
+        Gobj(self.head(|h| h.unit_model) as usize)
     }
     fn target(&self) -> EffectUnit<'_> {
-        EffectUnit { handle: Self::member(self.refs.target), id: self.refs.target_id, ..self.unit }
+        let (handle, id) = self.head(|h| (h.target, h.target_id));
+        EffectUnit { handle, id, ..self.unit }
     }
     /// `((EEUnit*)unit)->GetModel()`
     fn graphic_of(&self, unit: u64) -> Gobj {
@@ -416,18 +408,13 @@ impl Ask<'_> {
     fn view_complex_in<R>(&self, f: impl FnOnce(&ee_sim::World, UnitView<'_>) -> R) -> R {
         self.unit.read(|w, u| f(w, u.complex_unit_in(w).expect("a live complex unit")))
     }
-    fn member<T: Copy>(p: *const T) -> T {
-        // SAFETY: the effect's member
-        unsafe { *p }
-    }
-
     // ---- the members, the graphic effect, the world
     /// `mModel`, `mVolcanoModel`
     pub fn plane_model(&self) -> EeGfxModel {
-        self.refs.plane_model
+        self.head(|h| h.model)
     }
     pub fn volcano_model(&self) -> EeGfxModel {
-        Self::member(self.refs.volcano_model)
+        self.head(|h| h.volcano_model)
     }
     /// `mGraphicEffect->mDuration`
     pub fn effect_duration(&self) -> u32 {
@@ -444,14 +431,14 @@ impl Ask<'_> {
     }
     /// A marching line's end unit's id for a save (-1: none)
     pub fn march_unit_id(&self, which: u32) -> i32 {
-        match Self::member(if which == 0 { self.refs.from_unit } else { self.refs.to_unit }) {
+        match self.head(|h| if which == 0 { h.from_unit } else { h.to_unit }) {
             0 => -1,
             u => self.unit.with_views(|v| v.unit(u).id() as i32),
         }
     }
     /// The marching line's ends: its end units' positions, else the points
     pub fn march_ends(&self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
-        let (a, b) = (Self::member(self.refs.from_unit), Self::member(self.refs.to_unit));
+        let (a, b) = self.head(|h| (h.from_unit, h.to_unit));
         if a == 0 && b == 0 {
             return [*from, *to];
         }
@@ -621,7 +608,7 @@ impl Ask<'_> {
     /// `EEE3DBlastWave`'s and `EEE3DShield`'s `FollowUnit` (0xe904a): to the unit's first tag point of kind 0x12 in its
     /// scaled location (the orientation kept), else to its location; the record's transformation, then the host's
     /// `move_to`
-    pub fn follow(&self, r: &mut EeGfxEffectRecord, move_to: impl FnOnce(Ge3DPoint)) {
+    pub fn follow(&self, r: &mut EeGfxEffectRecord, move_to: impl FnOnce(&mut EeGfxEffectRecord, Ge3DPoint)) {
         let (handle, p, a) = self.view_complex(|c| (c.handle(), physical(&c), animation(&c)));
         let graphic = self.graphic_of(handle);
         let mut location = p.location;
@@ -631,7 +618,7 @@ impl Ask<'_> {
             set_position(&mut location, point);
         }
         r.transformation = location;
-        move_to(position(&location));
+        move_to(r, position(&location));
     }
     /// `EEE3DCitizenBeam::Aim` (0xe9606): the unit's first weapon tag point at its frame in its scaled location
     pub fn beam_start(&self) -> Ge3DPoint {

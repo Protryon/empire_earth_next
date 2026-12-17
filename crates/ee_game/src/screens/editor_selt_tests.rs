@@ -27,7 +27,15 @@ impl Rec {
     }
     fn run(&mut self, f: impl FnOnce(&mut Seltx)) {
         let mut x = |op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>| -> i64 {
-            self.ops.push((op, p, a));
+            // a file statement is recorded with its file's number as p1 (the answer to `_SPEC_NEW` numbers it)
+            let file = transfer.file();
+            self.ops.push((op, if file.is_null() { p } else { [p[0], file.raw()] }, a));
+            let answers = &mut self.answers;
+            let mut next = || match answers.get_mut(&op) {
+                Some(v) if v.len() > 1 => v.pop().unwrap(),
+                Some(v) => v.first().copied().unwrap_or(0),
+                None => 0,
+            };
             match transfer {
                 Transfer::Class(class) => *class = self.class,
                 Transfer::Terrain(media) => media.classes = self.classes.clone().into_boxed_slice(),
@@ -37,9 +45,14 @@ impl Rec {
                         self.texts.push((op, text.to_vec()));
                     }
                 }
-                Transfer::Text(text) => self.texts.push((op, text.to_vec())),
+                Transfer::Text(text) | Transfer::FileName(_, text) => self.texts.push((op, text.to_vec())),
                 Transfer::Output(out) => out.clone_from(&self.out_text),
-                Transfer::Line(line) if !self.out_text.is_empty() => {
+                Transfer::NewFile(out) => {
+                    let n = next();
+                    *out = ee_base::fs::FileHandle::from_raw(n as usize);
+                    return n;
+                }
+                Transfer::FileLine(_, line) if !self.out_text.is_empty() => {
                     let n = (line.len() - 1).min(self.out_text.len());
                     line[..n].copy_from_slice(&self.out_text[..n]);
                     line[n] = 0;
@@ -47,11 +60,7 @@ impl Rec {
                 }
                 _ => {}
             }
-            match self.answers.get_mut(&op) {
-                Some(v) if v.len() > 1 => v.pop().unwrap(),
-                Some(v) => v.first().copied().unwrap_or(0),
-                None => 0,
-            }
+            next()
         };
         f(&mut x);
     }
@@ -281,7 +290,7 @@ fn export_reports_success_or_error() {
     let mut r = Rec::default();
     r.answer(EE_SCREENS_SELTX_WRITE_HEADER, &[14]);
     r.answer(EE_SCREENS_SELTX_NAME_CHANGED, &[1]);
-    r.run(|x| export(x, 3));
+    r.run(|x| export(x, ee_base::fs::FileHandle::from_raw(3)));
     assert_eq!(
         r.names(),
         [
@@ -300,13 +309,13 @@ fn export_reports_success_or_error() {
     assert_eq!(r.texts[0].1, [ok, b"\n", changed].concat());
     // A failed header closes the open stream and skips the body.
     let mut r = Rec::default();
-    r.run(|x| export(x, 3));
+    r.run(|x| export(x, ee_base::fs::FileHandle::from_raw(3)));
     assert!(r.names().ends_with(&[EE_SCREENS_SELTX_WRITE_HEADER, EE_SCREENS_SELTX_CLOSE, EE_SCREENS_SELTX_MESSAGE]));
     assert!(!r.names().contains(&EE_SCREENS_SELTX_EXPORT_TEXT));
     // a failed open: the file error, no close
     let mut r = Rec::default();
     r.answer(EE_SCREENS_SELTX_FOPEN_W, &[3]);
-    r.run(|x| export(x, 3));
+    r.run(|x| export(x, ee_base::fs::FileHandle::from_raw(3)));
     assert_eq!(r.names(), [EE_SCREENS_SELTX_FOPEN_W, EE_SCREENS_SELTX_MESSAGE]);
     assert_eq!(r.texts[0].1, resource_string(EE_SCREENS_SELTX_IDS_FILE_ERROR).unwrap());
 }
@@ -366,7 +375,7 @@ fn import_checks_the_version() {
     r.answer(EE_SCREENS_SELTX_TEXT_VERSION, &[1]);
     r.answer(EE_SCREENS_SELTX_IMPORT_TEXT, &[1]);
     r.answer(EE_SCREENS_SELTX_ERROR_COUNT, &[1]);
-    r.run(|x| import(x, 50, b"camp.lcl", true));
+    r.run(|x| import(x, ee_base::fs::FileHandle::from_raw(50), b"camp.lcl", true));
     let n = r.names();
     assert_eq!(n[..2], [EE_SCREENS_SELTX_FOPEN_R, EE_SCREENS_SELTX_FGETS]);
     let q = n.iter().position(|&o| o == EE_SCREENS_SELTX_LOCALIZATION).unwrap();
@@ -378,7 +387,7 @@ fn import_checks_the_version() {
     let mut r = Rec { out_text: b"{Version_2}".to_vec(), ..Rec::default() };
     r.answer(EE_SCREENS_SELTX_FGETS, &[1]);
     r.answer(EE_SCREENS_SELTX_TEXT_VERSION, &[1]);
-    r.run(|x| import(x, 50, b"camp.lcl", true));
+    r.run(|x| import(x, ee_base::fs::FileHandle::from_raw(50), b"camp.lcl", true));
     let n = r.names();
     assert_eq!(n[n.len() - 2..], [EE_SCREENS_SELTX_CLOSE, EE_SCREENS_SELTX_MESSAGE]);
     assert_eq!(r.texts[0].1, resource_string(EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION).unwrap());
@@ -386,7 +395,7 @@ fn import_checks_the_version() {
     let mut r = Rec { out_text: b"{Version_1}".to_vec(), ..Rec::default() };
     r.answer(EE_SCREENS_SELTX_FGETS, &[1]);
     r.answer(EE_SCREENS_SELTX_TEXT_VERSION, &[1]);
-    r.run(|x| import(x, 50, b"camp.lcl", true));
+    r.run(|x| import(x, ee_base::fs::FileHandle::from_raw(50), b"camp.lcl", true));
     assert_eq!(r.texts[0].1, resource_string(EE_SCREENS_SELTX_IDS_FILE_IMPORTED_SUCCESSFULLY).unwrap());
 }
 

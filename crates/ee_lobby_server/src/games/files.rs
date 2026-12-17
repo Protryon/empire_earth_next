@@ -23,7 +23,6 @@ use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
-use super::store::Phase;
 use super::Params;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
@@ -97,14 +96,7 @@ async fn upload_file(
     body: Body,
 ) -> ApiResult<StatusCode> {
     let hash = hash(&text)?;
-    state.games.read(|games| {
-        let game = games.games.get(&game_id).ok_or(ProblemCode::NotFound)?;
-        if game.is_host(&caller.account) {
-            Ok(())
-        } else {
-            Err(ApiError::from(ProblemCode::Forbidden))
-        }
-    })?;
+    state.games.read(|games| games.check_upload(&game_id, &caller.account))?;
     let limit = state.config.max_file_bytes;
     let declared = headers.get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()?.parse::<u64>().ok());
     if declared.is_some_and(|length| length > limit) {
@@ -185,18 +177,7 @@ async fn download_file(
 
 /// Marks `account`'s slot as having the file, if its game (in staging) names `hash`.
 fn mark_has_files(state: &AppState, account: &Id, hash: &Sha256) {
-    state.games.update(state, |games, out| {
-        let Some(game_id) = games.member_of.get(account).cloned() else { return };
-        let Some(game) = games.games.get_mut(&game_id) else { return };
-        if game.phase != Phase::Staging || game.file() != Some(hash) {
-            return;
-        }
-        let Some(index) = game.slot_of(account) else { return };
-        if !game.slots[index].has_files {
-            game.slots[index].has_files = true;
-            games.changed(&game_id, out);
-        }
-    });
+    state.games.update(state, |games, out| games.mark_has_files(account, hash, out));
 }
 
 /// A game ended: forgets which files it uploaded (their last use is now) and deletes the files whose retention is

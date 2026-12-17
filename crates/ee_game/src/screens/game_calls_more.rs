@@ -68,17 +68,18 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.spec_set_directory_startup(file, Text::of(b""));
             c.spec_set_file(file, Text::of(b"Media Dump.txt"));
             if a != 0 {
-                c.spec_delete_file(file);
+                let _ = c.spec_delete_file(file);
             }
             c.spec_create(file);
+            // (the event's result: the open's status code)
             let r = c.spec_fopen_append(file);
-            if r == 0 {
-                c.add_chat_log(Text::of(b"Dumped Media Information."), r);
+            if r.is_ok() {
+                c.add_chat_log(Text::of(b"Dumped Media Information."), 0);
                 c.world_dump_media(file, b != 0);
                 c.spec_close(file);
             }
             c.spec_delete(file);
-            r as u32
+            r.map_or_else(|e| e.code() as u32, |()| 0)
         }
         EE_SCREENS_GAME_MG_SHIFT => {
             if a != 0 {

@@ -161,18 +161,24 @@ pub struct Economy<'a, 'p, H: PlayerHost + ?Sized, E: EconHost + ?Sized> {
     e: &'a mut E,
 }
 impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
-    pub fn can_produce(
+    pub fn approved_production(
         self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
         (tech, class, count): (i32, i32, i32),
         check: bool,
         wonder: i32,
         text: Option<&mut UWideString>,
-    ) -> bool {
+    ) -> Option<i32> {
         let s = Decision::new(self.e);
         let mut why = None;
-        let ok = self.p.can_produce(owner, (tech, class, count), check, wonder, &mut why);
-        s.explain(Trace::Produce, &[tech, class, count, check as i32, wonder, text.is_some() as i32], ok, text, why)
+        let approved = self.p.approved_production((tech, class, count), check, wonder, &mut why);
+        s.explain(
+            Trace::Produce,
+            &[tech, class, count, check as i32, wonder, text.is_some() as i32],
+            approved.is_some(),
+            text,
+            why,
+        );
+        approved
     }
     pub fn can_afford(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, order: (i32, i32)) -> bool {
         let s = Decision::new(self.e);
@@ -419,9 +425,9 @@ pub mod game {
         decision.finish(Trace::Afford, &[id, unit_type, count], ok)
     }
 
-    struct Purchase {
-        query: AffordQuery,
-        base: bool,
+    pub(crate) struct Purchase {
+        pub(crate) query: AffordQuery,
+        pub(crate) base: bool,
     }
     impl PlayerQuery for Purchase {
         type Output = bool;
@@ -470,9 +476,6 @@ pub mod game {
         pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon<'a>>) -> R) -> R {
             self.read(DecisionContext).decide(self, body)
         }
-        pub fn hero_count(&self, living: bool, requests: bool) -> i32 {
-            self.read(Heroes(HeroTotal { living, orders: requests }))
-        }
         /// The computer player's cap may override the base limit.
         pub fn population_limit(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
             use crate::cp::player_game::{population_limit_in, PopulationSeat};
@@ -481,16 +484,7 @@ pub mod game {
         pub fn can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
             self.read(Purchase { query: AffordQuery { node, unit_type, count }, base: false })
         }
-        pub fn base_can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
-            self.read(Purchase { query: AffordQuery { node, unit_type, count }, base: true })
-        }
     }
-}
-
-#[cfg(not(test))]
-pub(super) fn unit_population_limit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
-    use crate::cp::player_game::{population_limit_in, PopulationSeat};
-    population_limit_in(owner, PopulationSeat::Unit(unit))
 }
 
 #[cfg(test)]

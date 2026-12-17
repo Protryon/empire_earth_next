@@ -20,6 +20,7 @@ fn h(n: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
         _ => None,
     }
 }
+use crate::gfx::effect_obj::EeGfxEffectHead;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::golden_fill_replay::{FClass, FCommand, FPlayer, FStats};
 use ee_sim::world::unit::Unit;
@@ -91,7 +92,6 @@ struct World<'a> {
     saved_table: GraphicTable,
     _effect_object: Box<FGobj>,
     effect: TestEffect,
-    record: *mut EeGfxEffectRecord,
     kept: u64,
     unit_model: u64,
     target: u64,
@@ -108,8 +108,6 @@ impl Drop for World<'_> {
             }
         });
         drop(ee_sim::world::game_hooks::test_shared().graphics.replace(std::mem::take(&mut self.saved_table), |_| {}));
-        // SAFETY: the record of `ee_gfx_effect_record_new`
-        unsafe { crate::gfx::ffi_effect::ee_gfx_effect_record_free(self.record) };
     }
 }
 
@@ -123,7 +121,7 @@ fn moved(x: f32, y: f32, z: f32) -> [[f32; 4]; 4] {
 
 /// A complex unit (index 0) of class tile size 2 and a plain unit (index 1), the graphic object they show, the
 /// effect's graphic effect and its own object.
-fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, kind: i32) -> World<'_> {
+fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: i32) -> World<'_> {
     register();
     let mut class = FClass::new();
     class.fields.mTileSize = 2;
@@ -219,7 +217,6 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, kind: i32) -> World<'
         _effect_object: effect_object,
         effect,
         saved_table,
-        record: crate::gfx::ffi_effect::ee_gfx_effect_record_new(kind),
         kept,
         unit_model: kept,
         target: 0,
@@ -229,26 +226,25 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, kind: i32) -> World<'
     }
 }
 
-fn refs(w: &World) -> EeGfxEffectRefs {
-    EeGfxEffectRefs {
-        record: w.record,
+fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
+    std::cell::RefCell::new(EeGfxEffectHead {
         graphic_effect: w.effect.0 as u64,
-        graphic_object: &w.kept,
-        unit_model: &w.unit_model,
-        target: &w.target,
+        graphic_object: w.kept,
+        unit_model: w.unit_model,
+        target: w.target,
         target_id: None,
-        from_unit: &w.none,
-        to_unit: &w.none,
-        plane_model: ge(w.plane as u32),
-        volcano_model: &w.volcano,
-        unit_graphic,
-    }
+        from_unit: w.none,
+        to_unit: w.none,
+        model: ge(w.plane as u32),
+        volcano_model: w.volcano,
+        ..EeGfxEffectHead::default()
+    })
 }
 
-fn ask<'a>(w: &'a World, r: &'a EeGfxEffectRefs, unit: usize) -> Ask<'a> {
+fn ask<'a>(w: &'a World, r: &'a std::cell::RefCell<EeGfxEffectHead>, unit: usize) -> Ask<'a> {
     Ask {
         owner: w.owner,
-        refs: r,
+        refs: EeGfxEffectRefs { head: r, unit_graphic },
         unit: EffectUnit {
             token: EffectScope { world: &w.token, session: &w.session },
             handle: w.unit_handles[unit],
@@ -349,7 +345,7 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
     let a = ask(&w, &r, 0);
     let mut moved_to = false;
     let mut rec = EeGfxEffectRecord::new(0x1a);
-    a.follow(&mut rec, |_| moved_to = true);
+    a.follow(&mut rec, |_, _| moved_to = true);
     assert!(moved_to);
     assert_eq!(rec.transformation.m, moved(10.0, 20.0, 1.0));
     let seed = w.session.effect_random.random_seed();
@@ -437,7 +433,8 @@ fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
         (&w.unit_handles[0], &w.none, [here, fixed]),
         (&w.unit_handles[0], &w.unit_handles[0], [here, here]),
     ] {
-        let r = EeGfxEffectRefs { from_unit: from, to_unit: to, ..refs(&w) };
+        let r = refs(&w);
+        (r.borrow_mut().from_unit, r.borrow_mut().to_unit) = (*from, *to);
         assert_eq!(ask(&w, &r, 0).march_ends(&fixed, &fixed), expected);
     }
 }
@@ -446,7 +443,8 @@ fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
 fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
     let owner = TestArena::new();
     let w = world(&owner, 0x40);
-    let r = EeGfxEffectRefs { target: &w.unit_handles[0], ..refs(&w) };
+    let r = refs(&w);
+    r.borrow_mut().target = w.unit_handles[0];
     let ends = ask(&w, &r, 0).tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
     assert!(ends.has_target);
     assert_eq!(ends.end, Ge3DPoint { x: 11.0, y: 22.0, z: 4.0 });

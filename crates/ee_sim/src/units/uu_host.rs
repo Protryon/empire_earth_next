@@ -10,9 +10,8 @@ use crate::units::uu_world_ops;
 use ee_base::math::types::GeTransformation;
 
 use super::unit_queries::UnitQueries;
-use super::uu_cases::read_records_in;
 use crate::units::rec;
-use crate::units::uu::{PlacementReader, PublishedMap, SearchHost, UuHost};
+use crate::units::uu::{PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
 use crate::world::{ClassView, TileView};
@@ -52,6 +51,10 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         RegisteredManager::in_world(self.0)
             .record()
             .map_or(0, |r| r.region_id_in(self.0, crate::astar::continent_grid::TilePoint { x, y }, kind))
+    }
+    fn passable_flags(&mut self, class: u64, unit: u64) -> i32 {
+        let target = UnitQueries { unit, class }.resolve(self.0);
+        target.dispatch().map_or(0, |d| crate::units::cls_answers::passable_flags(&d.class.fields, target.stats()))
     }
     fn build_continent(&mut self, [x, y]: Tile) -> u16 {
         RegisteredManager::in_world(self.0)
@@ -212,28 +215,6 @@ impl UuHost for Session<'_> {
             .unwrap_or(false)
     }
 
-    fn passable_by(&mut self, obj: u64, by: u64) -> bool {
-        use super::uu::PlacementRead;
-        self.read_placement(|view| view.passable(obj, by))
-    }
-    fn can_move_on_terrain(&mut self, class_obj: u64, unit: u64, terrain: i32) -> bool {
-        UnitQueries { unit, class: class_obj }.inspect_target_for(self.0, |t| {
-            t.dispatch()
-                .is_some_and(|d| crate::units::cls_answers::can_move_on_terrain(&d.class.fields, t.stats(), terrain))
-        })
-    }
-    fn passable_flags(&mut self, class_obj: u64, unit: u64) -> i32 {
-        UnitQueries { unit, class: class_obj }.inspect_target_for(self.0, |t| {
-            t.dispatch().map_or(0, |d| crate::units::cls_answers::passable_flags(&d.class.fields, t.stats()))
-        })
-    }
-    // the continent manager's lookups: its Rust record (ee_sim::astar), its entry points where the C++ called them
-    fn continent_id(&mut self, x: i32, y: i32) -> u16 {
-        self.search_terrain(|t| t.build_continent([x, y]))
-    }
-    fn continent_by_id(&mut self, id: u16) -> u64 {
-        self.search_terrain(|t| t.build_region(id))
-    }
     fn tile_line(
         &mut self,
         capture: &crate::units::uu_line::CombatCapture,
@@ -243,12 +224,6 @@ impl UuHost for Session<'_> {
         thin: bool,
     ) -> Vec<Tile> {
         tile_line(capture, from, to, ends, thin)
-    }
-
-    fn player_units(&mut self, index: i32) -> Vec<u64> {
-        read_records_in(self.0, |view| {
-            crate::units::player_units::Roster::Slot(index as usize).handles_in(view.0, false)
-        })
     }
 
     fn set_animation(&mut self, complex: u64, animation: i32) {
@@ -319,6 +294,9 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn placement_position(&mut self, unit: u64) -> [f32; 3] {
         super::unit_geom::position_of_in(self.0, unit)
     }
+    fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool {
+        uu_world_ops::editor_transport_takes(self, player, unit_type)
+    }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
         let map = rec::MapSource::Published.select(self.0).expect("editor spacing requires a published region table");
         let regions = map.unit_regions_ref().expect("published unit regions");
@@ -376,9 +354,6 @@ impl UuWorld for Session<'_> {
             )
         };
         path.first().map(|p| [p.x, p.y])
-    }
-    fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool {
-        uu_world_ops::editor_transport_takes(&mut super::uu_cases::OwnedOps(self.0), player, unit_type)
     }
     fn can_produce(&mut self, player: u64, class: u64) -> bool {
         let tech = (super::unit_queries::UnitQueries { unit: 0, class })

@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use ee_lobby_api::game::Launch;
+use ee_lobby_api::game::{Launch, LaunchRoute};
 use ee_lobby_api::{Id, ProblemCode};
 use ee_lobby_client::relay::{
     CloseReason, RelayConnection, RelayError, RelayEvent, RelayEvents, RelayOptions, StreamChannel, HOST_PEER,
@@ -38,7 +38,7 @@ impl Relay {
     fn launch(&self, game: &Id, peer: u16) -> Launch {
         let ticket = self.hub.issue_ticket(TicketGrant { game: game.clone(), account: ids::new_id(), peer });
         let relay = Url::parse(&format!("{}/v1/games/{game}/relay", self.base)).unwrap();
-        Launch { game_id: game.clone(), ticket, relay, peer }
+        Launch { game_id: game.clone(), peer, route: LaunchRoute::Relay { ticket, relay } }
     }
 
     async fn open(&self, game: &Id, peer: u16, options: RelayOptions) -> RelayConnection {
@@ -156,6 +156,14 @@ async fn keep_alive_and_idle() {
     assert_eq!(next(&mut one).await, RelayEvent::Closed(CloseReason::Idle));
     assert_eq!(next(&mut host).await, RelayEvent::PeerLeft(1));
     assert_eq!(relay.hub.connection_count(&game), 1);
+}
+
+#[tokio::test]
+async fn a_direct_launch_has_no_relay() {
+    let launch: Launch = serde_json::from_value(serde_json::json!({"gameId": "gameAAAA", "peer": 1,
+        "direct": {"host": "192.168.1.20", "gamePort": 33334, "transferPort": 33335}}))
+    .unwrap();
+    assert!(matches!(RelayConnection::open(&launch, RelayOptions::default()).await, Err(RelayError::Direct)));
 }
 
 #[tokio::test]

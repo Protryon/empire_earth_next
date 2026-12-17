@@ -386,13 +386,9 @@ pub(crate) fn file_free(file: FileHandle) {
 pub(crate) fn open_lobby_game_file(saved: bool) -> Option<FileHandle> {
     #[cfg(not(test))]
     {
-        use crate::screens::game_cpp::EeScreensShimText;
         let name = wstr::bytes(super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE);
         let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
-        let text = EeScreensShimText::of;
-        let mut out = 0;
-        let r = crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(text(&name), text(directory), &mut out);
-        (r == 0).then(|| FileHandle::from_raw(out))
+        crate::screens::ui15a_direct::find_save_game_file(&name, directory).ok()
     }
     #[cfg(test)]
     {

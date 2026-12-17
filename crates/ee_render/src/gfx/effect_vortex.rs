@@ -21,14 +21,8 @@ pub const EE_GFX_EFFECT_KIND_VORTEX: i32 = 0x31;
 ///
 /// # Safety
 /// As `sp`.
-fn orbitals<'a>(r: &mut EeGfxEffectRecord) -> &'a mut EeGfxOrbitals {
-    // SAFETY: the function's contract; the list is the record's own Box, freed with it
-    unsafe {
-        if r.orbit.orbitals.is_null() {
-            r.orbit.orbitals = Box::into_raw(Box::default());
-        }
-        &mut *r.orbit.orbitals
-    }
+fn orbitals(r: &mut EeGfxEffectRecord) -> &mut EeGfxOrbitals {
+    r.orbit.orbitals.get_or_insert_with(Box::default)
 }
 
 /// The vortex's virtuals.
@@ -51,7 +45,7 @@ pub fn vortex<H: Effect2DHost>(
                 r.sprite.start = Ge3DPoint::default();
                 r.position = p;
             }
-            h.move_to_point(r.position);
+            h.move_to_position(r);
             0
         }
         // 0xe790f: the media at age 0 and spin 0.1; the radius
@@ -68,7 +62,7 @@ pub fn vortex<H: Effect2DHost>(
         }
         // 0xe787e: the frame, age, spin and position for the draw, render queue 3
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;
@@ -133,7 +127,7 @@ pub fn vortex<H: Effect2DHost>(
             if g.has_unit && h.has_complex() {
                 let l = h.unit_location();
                 r.position = Ge3DPoint { x: l.m[0][3], y: l.m[1][3], z: l.m[2][3] };
-                h.move_to_point(r.position);
+                h.move_to_position(r);
             }
             let count = r.orbit.count;
             for i in 0..count.max(0) as usize {

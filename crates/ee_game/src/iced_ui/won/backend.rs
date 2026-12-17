@@ -10,6 +10,7 @@ use ee_lobby_api::{
     Account, ChatLine, CreateAccount, GameSettings, GameSummary, Id, Identity, Launch, ProblemCode, Room, ServerInfo,
     SkillLevel, SlotPatch, Staging, UserSummary,
 };
+use ee_net::lobby::LanMember;
 
 /// Where the client is with the service.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,6 +49,9 @@ pub struct CurrentRoom {
 pub struct Chat {
     pub line: ChatLine,
     pub to: Option<UserSummary>,
+    /// The line's number in the service's chat log, rising and kept while the line is shown (the log drops its
+    /// oldest lines at its cap): `/clear` hides the lines below a number.
+    pub seq: u64,
 }
 
 /// The service's state as the screens read it (cloned or borrowed once a frame).
@@ -73,12 +77,21 @@ pub struct LobbyState {
     pub staging_chat: Vec<Chat>,
     /// This client's build and data (what a joined game must match).
     pub identity: Option<Identity>,
+    /// The staging room's scenario or saved game once this client holds it (shared or fetched): its name and bytes.
+    pub game_file: Option<(String, ee_net::lobby::FileData)>,
+    /// A LAN game's session (the LAN lobby, `lan_backend.rs`): this client by its LAN name, with no account.
+    pub lan_member: Option<LanMember>,
 }
 
 impl LobbyState {
-    /// The signed-in account's id.
+    /// This client's id: the signed-in account's, or the LAN member's.
     pub fn me(&self) -> Option<&Id> {
-        self.account.as_ref().map(|a| &a.id)
+        self.account.as_ref().map(|a| &a.id).or(self.lan_member.as_ref().map(|m| &m.id))
+    }
+
+    /// This client's name: the signed-in account's, or the LAN name.
+    pub fn my_name(&self) -> Option<&str> {
+        self.account.as_ref().map(|a| a.name.as_str()).or(self.lan_member.as_ref().map(|m| m.name.as_str()))
     }
 }
 

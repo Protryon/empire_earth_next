@@ -769,3 +769,60 @@ fn empty_world_flush_needs_only_the_initial_borrow() {
     ee_sim::app::active::flush_world(&session);
     assert!(session.entered.load(Ordering::Relaxed));
 }
+
+#[test]
+fn standalone_replant_waits_for_the_accepted_record_and_flushes_in_its_position() {
+    use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TileNodeHandle};
+    use ee_sim::netmsg::bodies::AcceptedReplant;
+    use ee_sim::units::group_obj::EeUnitsPlayerGroups;
+    use ee_sim::world::{outputs::Output, Group, GroupKind, Player, Unit, UnitClass};
+
+    let store = WorldStore::default();
+    let slot = PlayerId::new(1).unwrap();
+    let farm = SavedUnitId::from_parts(slot, 7);
+    let group = store.update(|world| {
+        let class = ClassId::new(1);
+        let mut granary = UnitClass::new();
+        granary.fields.mUnitType = 0x34;
+        world.unit_classes_mut().insert(class, granary);
+        let mut record = Box::new(Unit::new(true));
+        record.rts.mPlayer = Some(slot);
+        record.rts.mUnitID = farm.raw();
+        record.rts.mTileNode = TileNodeHandle::from_u64(1);
+        record.unit.mUnitClass = Some(class);
+        let (key, handle) = world.units_mut().insert(record, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let mut player = Box::new(Player::new());
+        player.lists = Some(Box::default());
+        player.buckets[7].first = handle as usize;
+        player.buckets[7].count = 1;
+        let group = world
+            .groups_mut()
+            .alloc(Group {
+                player: player.as_handle(),
+                kind: GroupKind::Active,
+                references: 1,
+                units: vec![handle],
+                ..Default::default()
+            })
+            .to_raw();
+        player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });
+        world.set_player(slot, player);
+        world.request_replant(farm.raw());
+        world.request_replant(farm.raw());
+        group
+    });
+    let proposals = store.update(World::take_outputs).unwrap();
+    assert_eq!(proposals, [Output::ProposeReplant { unit_id: farm }, Output::ProposeReplant { unit_id: farm }]);
+    // An unrelated stale order does not flush pending work. The accepted
+    // granary command does, even when no farm technology is available.
+    AcceptedReplant::new(3, farm.raw() + 1).apply(&store);
+    store.inspect(|world| assert_eq!(world.player(slot).unwrap().group_lists.as_ref().unwrap().pending, [group]));
+    AcceptedReplant::new(3, farm.raw()).apply(&store);
+    store.inspect(|world| {
+        let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
+        assert_eq!(groups.running, [group]);
+        assert!(groups.pending.is_empty());
+    });
+    assert!(store.update(World::take_outputs).is_none());
+}

@@ -85,7 +85,14 @@ impl GaHost for Replay<'_> {
         self.op(EE_SCREENS_GA_OP_SELECT_UNITS, r, rect, &mut i, &mut [0.; 8]) as usize
     }
 
-    fn op(&mut self, op: u32, _r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+    fn op(&mut self, op: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+        let quick_save = op == EE_SCREENS_GA_OP_EDITOR && i[0] == EE_SCREENS_GA_E_QUICK_SAVE;
+        // The trace recorded the quick write on its file, which the host now reads from mFile.
+        let p = if op == EE_SCREENS_GA_OP_EDITOR && i[0] == EE_SCREENS_GA_E_QUICK_WRITE {
+            r.mFile.map_or(0, ee_base::fs::FileHandle::raw)
+        } else {
+            p
+        };
         let got = format!("o {op} {} {}|{}", self.handles.name(p as i64), ints(self.handles, i), floats(f));
         let case = self.case.clone();
         let line = self.take().to_string();
@@ -101,7 +108,18 @@ impl GaHost for Replay<'_> {
         for (k, t) in parts[4].split_whitespace().enumerate() {
             f[k] = hex(t);
         }
+        if quick_save {
+            // The recorded answer is the new memory file, which the host keeps in mFile.
+            r.mFile = (ret != 0).then(|| ee_base::fs::FileHandle::from_raw(ret as usize));
+        }
         ret
+    }
+    fn editor_call(&mut self, call: GaEditorCall) -> i64 {
+        // The trace recorded the memory file's delete as the editor op 18 on the file.
+        const DELETE_FILE: i64 = 18;
+        let GaEditorCall::DeleteFile(file) = call else { return 0 };
+        let mut i = [DELETE_FILE, 0, 0, 0, 0, 0, 0, 0];
+        self.op(EE_SCREENS_GA_OP_EDITOR, &mut EeScreensGaFields::zeroed(0), file.raw(), &mut i, &mut [0.0; 8])
     }
     fn record(&mut self, kind: u32, values: &[EeScreensGaValue]) -> usize {
         let mut got = format!("R {kind} {}", values.len());
@@ -124,7 +142,7 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     let mut r = EeScreensGaFields::zeroed(n(0) as u32);
     r.mMessage = core::num::NonZeroUsize::new(h.value(t[1]) as usize);
     r.mCalamityClass = core::num::NonZeroUsize::new(h.value(t[2]) as usize);
-    r.mFile = core::num::NonZeroUsize::new(h.value(t[3]) as usize);
+    r.mFile = (h.value(t[3]) != 0).then(|| ee_base::fs::FileHandle::from_raw(h.value(t[3]) as usize));
     r.mTechnology = n(4) as i32;
     r.mTargetID = n(5) as i32;
     r.mCasterID = n(6) as i32;

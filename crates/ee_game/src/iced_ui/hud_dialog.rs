@@ -13,6 +13,7 @@ pub struct Frame {
 pub(crate) struct Dialog {
     pub(crate) frame: Frame,
     timer: Option<Timer>,
+    key: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +34,11 @@ struct Layout {
 }
 
 impl Dialog {
+    fn select(&mut self, key: usize) {
+        self.timer = None;
+        self.key = Some(key);
+    }
+
     fn begin(&mut self, now: u64, lines: Vec<String>, layout: Layout, delays: (u32, u32)) {
         let (duration, end_delay) = delays;
         let Layout { height, border, line_height } = layout;
@@ -123,23 +129,44 @@ pub(crate) fn set_paused(pause: bool) {
     mailbox(|m| m.hud.dialog.pause(now_ms(), pause));
 }
 
+/// Bind the UI queue entry before the form can dismiss it, even when its
+/// layout has no scrolling control. Replacing it cancels the old timer.
+#[cfg(not(test))]
+pub(crate) fn select(key: usize) {
+    mailbox(|m| m.hud.dialog.select(key));
+}
+
+#[cfg(not(test))]
+pub(crate) fn dismiss() -> u32 {
+    finish(mailbox(|m| m.hud.dialog.key))
+}
+
 pub(crate) fn stop() {
-    if mailbox(|m| m.hud.dialog.stop()) {
-        finish();
-    }
+    finish(mailbox(|m| {
+        let dialog = &mut m.hud.dialog;
+        dialog.stop().then_some(dialog.key).flatten()
+    }));
 }
 
 #[cfg(not(test))]
 pub(crate) fn pump() {
-    if mailbox(|m| m.hud.dialog.advance(now_ms())) {
-        finish();
-    }
+    finish(mailbox(|m| {
+        let dialog = &mut m.hud.dialog;
+        dialog.advance(now_ms()).then_some(dialog.key).flatten()
+    }));
 }
 
-/// Retail trigger 1012 (event 143) posts the next message to physics. Release the mailbox first.
-fn finish() {
+/// Capture identity with the timer and release the mailbox before posting.
+fn finish(key: Option<usize>) -> u32 {
     #[cfg(not(test))]
-    crate::screens::cpp_direct::sc_mg_show_dialog();
+    {
+        key.map_or(0, crate::physics::post_dialog_completion)
+    }
+    #[cfg(test)]
+    {
+        let _ = key;
+        0
+    }
 }
 
 #[cfg(test)]
@@ -175,6 +202,19 @@ mod tests {
         assert!(!d.advance(26199));
         assert_eq!(d.frame.offset, 21);
         assert!(d.advance(26200));
+    }
+
+    #[test]
+    fn a_replacement_without_scrolling_cannot_inherit_the_previous_timer() {
+        let mut d = Dialog::default();
+        d.select(8);
+        d.begin(0, vec![], PAGE, (100, 0));
+        let dismissal = d.key;
+        d.select(9);
+        assert_eq!(dismissal, Some(8));
+        assert_eq!(d.key, Some(9));
+        assert!(!d.advance(200));
+        assert!(!d.stop());
     }
 
     #[test]

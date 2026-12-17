@@ -16,6 +16,10 @@
 //!   before a publish find nothing.
 //! - A client's transfer connect waits for the host to be on the relay ([`CONNECT_TIMEOUT`]); its datagrams are
 //!   held until then (the relay drops what a client sends before the host joined).
+//! - The host holds its clients' frames until its game socket (and transfer listener) is made, and, once the game
+//!   asks for it ([`install`]: until [`admit_peers`]), until its own connection request is in: the game's server
+//!   forgets every client's seat when the host's own request arrives, so a client accepted before it would be
+//!   dropped at the start.
 //! - A peer leaving ends its transfer stream (`recv` returns 0, the plug-in's `UNAVAILABLE`); its datagrams stop, as
 //!   with UDP, and the lockstep's own timeouts notice. The relay closing ends every stream; sends then fail.
 //!
@@ -181,6 +185,8 @@ struct State {
     /// The host's frames that came before its game socket or listener: a client sends as soon as the host is on the
     /// relay, which is before the host's session is made. Replayed, in order, when the socket or listener is made.
     early: VecDeque<(StreamChannel, u16, Vec<u8>)>,
+    /// The host holds every client frame (in `early`) until the game admits its peers ([`RelayHost::admit_peers`]).
+    holding: bool,
 }
 
 /// The most frames the host holds for a session not yet made (past it the oldest go, as datagrams would).
@@ -196,10 +202,12 @@ impl State {
 
     /// One game or transfer frame; the sockets it touched. A refused transfer open is pushed to `refused`.
     fn data(&mut self, channel: StreamChannel, peer: u16, bytes: Vec<u8>, refused: &mut Vec<u16>) -> Vec<SocketId> {
-        let held = match channel {
-            StreamChannel::Game => self.is_host && !self.game_made,
-            StreamChannel::Transfer => self.is_host && !self.listened,
-        };
+        let held = self.is_host
+            && (self.holding
+                || match channel {
+                    StreamChannel::Game => !self.game_made,
+                    StreamChannel::Transfer => !self.listened,
+                });
         if held && !self.closed {
             if self.early.len() == EARLY_FRAMES {
                 self.early.pop_front();
@@ -392,6 +400,17 @@ impl RelayHost {
         }
     }
 
+    /// The host holds its clients' frames until [`RelayHost::admit_peers`] (a client's side ignores this).
+    pub fn hold_peers(&self) {
+        self.shared.lock().holding = true;
+    }
+
+    /// Ends [`RelayHost::hold_peers`]: the held frames go to the game socket and transfer listener already made (the
+    /// others' wait for theirs, as before).
+    pub fn admit_peers(&self) {
+        admit(&self.shared, &self.out);
+    }
+
     /// The host disconnects a client from the game (a kick); its transfer stream ends.
     pub fn disconnect(&self, peer: u16) {
         let _ = self.out.send(Outgoing::Disconnect(peer));
@@ -522,11 +541,60 @@ impl Drop for RelayHost {
 }
 
 /// Opens the relay of `launch` and makes it the socket layer of the next network session (the game's lockstep
-/// server or client, created after this). The LAN's `TokioHost` is back for the session after.
-pub fn install(handle: &NetHandle, launch: &Launch, options: RelayOptions) -> Result<(), RelayError> {
+/// server or client, created after this). The LAN's `TokioHost` is back for the session after. Without
+/// `options.tls`, the relay trusts `config.yaml`'s `lobby.ca_file` besides the webpki roots, as the lobby's REST
+/// client does ([`RelayOptions::for_settings`]).
+///
+/// The host's side holds its clients' frames until [`admit_peers`]: call it once the game's server has taken the host's
+/// own connection request.
+pub fn install(handle: &NetHandle, launch: &Launch, mut options: RelayOptions) -> Result<(), RelayError> {
+    if options.tls.is_none() {
+        options.tls = RelayOptions::for_settings(&crate::lobby::settings::read())?.tls;
+    }
     let host = RelayHost::open(handle, launch, options)?;
+    host.hold_peers();
+    *installed() = Some((Arc::downgrade(&host.shared), host.out.clone()));
     crate::net::tokio_host::select_next_host(Box::new(host));
     Ok(())
+}
+
+/// The relay host [`install`] made last: its state and its writer.
+type Installed = Option<(std::sync::Weak<Shared>, mpsc::UnboundedSender<Outgoing>)>;
+
+fn installed() -> MutexGuard<'static, Installed> {
+    static INSTALLED: Mutex<Installed> = Mutex::new(None);
+    INSTALLED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// [`RelayHost::admit_peers`] on the relay host [`install`] made (nothing when it is gone).
+pub fn admit_peers() {
+    let Some((shared, out)) = installed().take() else { return };
+    if let Some(shared) = shared.upgrade() {
+        admit(&shared, &out);
+    }
+}
+
+/// The held frames replayed to the sockets made; their events set, refused transfer opens answered.
+fn admit(shared: &Shared, out: &mpsc::UnboundedSender<Outgoing>) {
+    let mut state = shared.lock();
+    if !std::mem::replace(&mut state.holding, false) {
+        return;
+    }
+    let mut refused = Vec::new();
+    let mut touched = Vec::new();
+    if state.game_made {
+        touched.extend(state.replay(StreamChannel::Game, &mut refused));
+    }
+    if state.listened {
+        touched.extend(state.replay(StreamChannel::Transfer, &mut refused));
+    }
+    let events: Vec<Event> = touched.iter().filter_map(|id| state.sockets.get(id)?.ready_event()).collect();
+    drop(state);
+    for peer in refused {
+        let _ = out.send(Outgoing::Frame { channel: StreamChannel::Transfer, peer, bytes: vec![TAG_CLOSE] });
+    }
+    shared.changed.notify_all();
+    signal(events);
 }
 
 /// The writer task: sends the queued frames in order (a client's once the host joined), then closes.
@@ -682,7 +750,7 @@ impl Host for RelayHost {
             drop(state);
             self.refuse(refused);
             self.shared.changed.notify_all();
-            events.into_iter().for_each(|event| signal(Some(event)));
+            signal(events);
             return true;
         }
         true

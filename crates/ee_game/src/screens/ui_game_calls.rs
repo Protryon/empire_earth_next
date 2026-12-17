@@ -7,10 +7,10 @@
 
 use crate::screens::game_cpp::Cpp;
 use crate::screens::ui_game::*;
+use ee_base::fs::FileHandle;
 
 /// The game host's op `op` on the UI object `ui` (an `EEUserInterface*`); 0 for an op that is none of these.
 pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b: i64) -> i64 {
-    let file = a as usize;
     match op {
         EE_SCREENS_UG_OP_SCREEN_ACTIVE => c.ug_screen_active(true),
         EE_SCREENS_UG_OP_PATH_RESET => c.ug_path_reset(),
@@ -25,12 +25,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         EE_SCREENS_UG_OP_TIMER_RUNNING => return c.ug_timer_running() as i64,
         EE_SCREENS_UG_OP_STOP_SOUNDS => c.ug_stop_sounds(),
         EE_SCREENS_UG_OP_OPTIONS_DEFAULTS => c.ug_options_defaults(),
-        // a: the file; its name holds the scenario extension
-        EE_SCREENS_UG_OP_FILE_IS_SCENARIO => {
-            let length = c.ug_file_name_length(file);
-            return (c.ug_file_scenario_at(file) < length) as i64;
-        }
-        EE_SCREENS_UG_OP_DELETE_FILE => c.ug_delete_file(file),
         EE_SCREENS_UG_OP_SIM_RUN => return c.ug_sim_run() as i64,
         EE_SCREENS_UG_OP_WAIT_PRELOAD => c.ug_wait_preload(),
         EE_SCREENS_UG_OP_SCREEN_INACTIVE => c.ug_screen_active(false),
@@ -53,6 +47,36 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
     0
 }
 
+/// A saved game's file ops ([`GameLoader::file_op`](crate::screens::ui_game::GameLoader::file_op)) on `file`: its
+/// header loads, its name holds the scenario extension, the options' load type `b` and map type from it, its
+/// deletion; 0 for any other op.
+pub(crate) fn file_op<C: Cpp + ?Sized>(c: &mut C, op: u32, file: FileHandle, b: i64) -> i64 {
+    match op {
+        EE_SCREENS_UG_OP_LOAD_HEADER => {
+            let header = c.header_new();
+            c.header_set_major(header);
+            c.header_set_minor(header);
+            let ok = c.header_load_file(header, file) == 0;
+            c.header_delete(header);
+            ok as i64
+        }
+        EE_SCREENS_UG_OP_FILE_IS_SCENARIO => {
+            let length = c.ug_file_name_length(file);
+            (c.ug_file_scenario_at(file) < length) as i64
+        }
+        EE_SCREENS_UG_OP_LOAD_OPTIONS => {
+            c.options_set_load_type(b as i32);
+            c.options_map_type_from_file(file);
+            0
+        }
+        EE_SCREENS_UG_OP_DELETE_FILE => {
+            c.ug_delete_file(file);
+            0
+        }
+        _ => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,8 +86,9 @@ mod tests {
     fn a_file_is_a_scenario_when_its_name_holds_the_extension() {
         let mut fake = Fake::default();
         fake.answer("ug_file_name_length", &[10, 10]).answer("ug_file_scenario_at", &[6, -1]);
-        assert_eq!(ui_game(&mut fake, 1, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, 5, 0), 1);
-        assert_eq!(ui_game(&mut fake, 1, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, 5, 0), 0);
+        let file = FileHandle::from_raw(5);
+        assert_eq!(file_op(&mut fake, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file, 0), 1);
+        assert_eq!(file_op(&mut fake, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file, 0), 0);
     }
 
     #[test]

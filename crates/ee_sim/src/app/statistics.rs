@@ -1,15 +1,164 @@
 //! `EEWorld::RecordStatistics` (0x13a845): the post-game statistics. The computer players' gathered totals topped up
 //! against the best human's, every player scored, the players sorted by score, the records' order, local and human
-//! flags and the computers' play times (scaled from the longest human one). The C++ (EEWorld.cpp) gathers the players,
-//! keeps the history's records (names, colours, the statistics' copies) and applies the result.
+//! flags and the computers' play times (scaled from the longest human one). The simulation publishes the
+//! adjusted series and caps, leaving localized display names and history storage to the game.
 //!
 //! Integer arithmetic is the C++'s: `long` and `unsigned long` (`c_long`, `c_ulong`) with their wrapping mixes; the
 //! floats are the C++'s `float` and `double` steps in order; `UMFloatToLong` is `lrintf`. The random draws
 //! (`gPhysics->GetRandom`) are made in the C++'s order and count.
 
+use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsRecordTail, RecordContext};
+
+/// Match inputs sampled before taking the statistics snapshot. The localized
+/// name affects only the numbering of the displayed computer names.
+pub struct ScoreSettings<'a> {
+    pub current: i32,
+    pub is_scenario: bool,
+    pub starting_resources: [i32; 5],
+    pub default_name: Option<&'a [u8]>,
+    pub recording: RecordContext,
+}
+
+/// One snapshot of the published roster, including staged players during reload.
+/// No player reference or world borrow survives into the random draws.
+pub struct ScoreSheet {
+    match_state: StatsWorld,
+    scoring: Scoring,
+}
+
+pub struct ArchiveSettings {
+    pub teams: [u32; 16],
+    pub recording: RecordContext,
+}
+
+pub struct FinalScores {
+    session: std::sync::Arc<ee_base::random::RandomStream>,
+    slots: Vec<ScoreData>,
+    scores: StatsResult,
+    end_time: u32,
+}
+
+pub struct ScoreHistory {
+    pub records: Vec<PlayerScore>,
+    pub current_index: Option<usize>,
+    pub is_scenario: bool,
+}
+
+pub struct PlayerScore {
+    pub name: Vec<u8>,
+    pub suffix: Option<i32>,
+    pub statistics: EeUnitsPlayerStats,
+    pub statistics_end_time: u32,
+    pub tail: EeUnitsStatsRecordTail,
+}
+
+impl ScoreSheet {
+    /// Slots follow the published RTS order, which can differ from the
+    /// installed arena slots as an old world is being torn down.
+    pub fn capture(world: &crate::World, roster: &[u64], settings: ScoreSettings<'_>) -> Self {
+        let time = world.shared.clock.saved().mGameTime as u32;
+        let (players, slots) = roster
+            .iter()
+            .map(|&handle| {
+                let pl = world.player_by_handle(handle).expect("score player");
+                let name = &pl.names.mName;
+                let player = StatsPlayer {
+                    id: pl.rts.mPlayerID,
+                    human: pl.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human,
+                    default_name: match settings.default_name {
+                        Some(text) => !name.is_null() && name.bytes() == text,
+                        None => name.is_null(),
+                    },
+                    observer: pl.rts.mObserverMode,
+                    disconnected: pl.saved.mDisconnected,
+                    result: pl.saved.mGameResult,
+                };
+                (player, ScoreData { stats: (*pl.stats_store).clone(), caps: pl.saved.mResourceCaps })
+            })
+            .unzip();
+        Self {
+            match_state: StatsWorld {
+                players,
+                current: settings.current,
+                is_scenario: settings.is_scenario,
+                end_time: time as i32,
+                base: settings.starting_resources,
+                level: settings.starting_resources,
+            },
+            scoring: Scoring { slots, time, flags: settings.recording.flags(), random: world.shared.random.clone() },
+        }
+    }
+
+    pub fn end_time(&self) -> i32 {
+        self.match_state.end_time
+    }
+
+    /// Draw from the initiating session only. A trace observer may inspect
+    /// the world here and must still see the unmodified player statistics.
+    pub fn calculate(mut self) -> FinalScores {
+        let scores = record_statistics(&mut self.scoring, &self.match_state);
+        FinalScores { session: self.scoring.random, slots: self.scoring.slots, scores, end_time: self.scoring.time }
+    }
+}
+
+impl FinalScores {
+    /// Resolve the roster again after the draws. Publish all slots before
+    /// taking the archive copies. Generated play times belong only to those copies.
+    pub fn publish(self, world: &mut crate::World, roster: &[u64], archive: ArchiveSettings) -> ScoreHistory {
+        assert!(std::sync::Arc::ptr_eq(&self.session, &world.shared.random), "score session changed");
+        assert_eq!(self.slots.len(), roster.len(), "score roster size changed");
+        for (&handle, data) in roster.iter().zip(self.slots) {
+            let pl = world.player_by_handle_mut(handle).expect("scored player");
+            *pl.stats_store = data.stats;
+            pl.saved.mResourceCaps = data.caps;
+        }
+        let time = world.shared.clock.saved().mGameTime as u32;
+        let records = self
+            .scores
+            .records
+            .into_iter()
+            .map(|score| {
+                let pl = world.player_by_handle(roster[score.slot]).expect("history player");
+                let mut statistics = (*pl.stats_store).clone();
+                if let Some(played) = score.play_time {
+                    statistics.set(0x18, played as u32, time, archive.recording.flags());
+                }
+                let statistics_end_time = pl.statistics.mEndTime;
+                let color = pl.objects.mColor;
+                let mut resources = [0; 7];
+                for (out, &cap) in resources[2..].iter_mut().zip(&pl.saved.mResourceCaps[2..]) {
+                    *out = cap as u32;
+                }
+                PlayerScore {
+                    name: pl.names.mName.bytes_vec(),
+                    suffix: score.suffix,
+                    statistics,
+                    statistics_end_time,
+                    tail: EeUnitsStatsRecordTail {
+                        color: [color.red, color.green, color.blue],
+                        result: pl.saved.mGameResult as i32,
+                        team: pl.rts.mPlayerID.checked_sub(1).map_or(0, |i| archive.teams[i as usize]),
+                        end_time: if statistics_end_time == 0 { self.end_time } else { statistics_end_time },
+                        resources,
+                        score: score.score,
+                        economy_score: score.economy_score,
+                        epoch_score: score.epoch_score,
+                        military_score: score.military_score,
+                        tech_score: score.tech_score,
+                        slot: pl.rts.mSlot,
+                        is_local: score.is_local,
+                        is_human: score.is_human,
+                    },
+                }
+            })
+            .collect();
+        ScoreHistory { records, current_index: self.scores.current_index, is_scenario: self.scores.is_scenario }
+    }
+}
+
 /// One player of the world (`mPlayers[slot]`).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct StatsPlayer {
+pub(super) struct StatsPlayer {
     /// `GetPlayerID()`
     pub id: u32,
     /// `IsHuman()`
@@ -25,7 +174,7 @@ pub struct StatsPlayer {
 }
 
 /// What the statistics read and write of the players (a slot is the world's player index).
-pub trait StatsHost {
+pub(super) trait StatsHost {
     /// `gPhysics->GetRandom(lo, hi)`
     fn random(&mut self, lo: f32, hi: f32) -> f32;
     /// The peak value recorded for this player and series.
@@ -46,22 +195,22 @@ pub trait StatsHost {
 /// Working data for scoring. Top-ups must be visible to subsequent score
 /// calculations. The caller publishes the results when scoring finishes.
 #[derive(Clone, Debug, Default)]
-pub struct ScoreData {
+pub(super) struct ScoreData {
     pub stats: crate::units::player_stats::EeUnitsPlayerStats,
     pub caps: [i32; 7],
 }
 
 /// All series and resource operations use the same owned working data.
 /// Random draws occur in simulation order without a live player borrow.
-pub struct Scoring<F> {
+pub(super) struct Scoring {
     pub slots: Vec<ScoreData>,
     pub time: u32,
     pub flags: u32,
-    pub random: F,
+    pub random: std::sync::Arc<ee_base::random::RandomStream>,
 }
-impl<F: FnMut(f32, f32) -> f32> StatsHost for Scoring<F> {
+impl StatsHost for Scoring {
     fn random(&mut self, lo: f32, hi: f32) -> f32 {
-        (self.random)(lo, hi)
+        self.random.generate() * (hi - lo) + lo
     }
     fn max(&self, slot: usize, series: u32) -> u32 {
         self.slots[slot].stats.max(series as usize)
@@ -92,7 +241,7 @@ impl<F: FnMut(f32, f32) -> f32> StatsHost for Scoring<F> {
 
 /// The world's part of the statistics.
 #[derive(Clone, Debug, Default)]
-pub struct StatsWorld {
+pub(super) struct StatsWorld {
     /// `mPlayers[0 .. mNumPlayers]`
     pub players: Vec<StatsPlayer>,
     /// `mCurrentPlayer`
@@ -109,7 +258,7 @@ pub struct StatsWorld {
 
 /// A record in the history's order.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct StatsRecord {
+pub(super) struct StatsRecord {
     /// the player's world slot
     pub slot: usize,
     pub score: u32,
@@ -127,7 +276,7 @@ pub struct StatsRecord {
 
 /// The statistics' result.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct StatsResult {
+pub(super) struct StatsResult {
     pub records: Vec<StatsRecord>,
     /// `mCurrentRecordIndex` set to this (None: kept)
     pub current_index: Option<usize>,
@@ -162,7 +311,7 @@ fn series_of(r: usize) -> u32 {
 }
 
 /// A computer's gathered totals topped up against the recorded human with the most of each.
-fn top_up(h: &mut dyn StatsHost, w: &StatsWorld, players: &[usize], slot: usize) {
+fn top_up(h: &mut impl StatsHost, w: &StatsWorld, players: &[usize], slot: usize) {
     for r in 2..7usize {
         let base = w.base[r - 2];
         let series = series_of(r);
@@ -200,7 +349,7 @@ fn top_up(h: &mut dyn StatsHost, w: &StatsWorld, players: &[usize], slot: usize)
 
 /// A player's score parts: (score, the "military" (economy record), "units" (epoch record), "economy" (military
 /// record), tech), named as the C++'s locals.
-fn score(h: &mut dyn StatsHost, w: &StatsWorld, slot: usize) -> (u32, i32, i32, i32, i32) {
+fn score<H: StatsHost>(h: &mut H, w: &StatsWorld, slot: usize) -> (u32, i32, i32, i32, i32) {
     let mut score: u32 = 0;
     let (mut military, mut units, mut economy, mut tech, mut gathered, mut start): (i32, i32, i32, i32, i32, i32) =
         (0, 0, 0, 0, 0, 0);
@@ -215,7 +364,7 @@ fn score(h: &mut dyn StatsHost, w: &StatsWorld, slot: usize) -> (u32, i32, i32, 
         let resource = |r: usize,
                         at: usize,
                         shift: bool,
-                        h: &dyn StatsHost,
+                        h: &H,
                         military: &mut i32,
                         score: &mut u32,
                         gathered: &mut i32,
@@ -262,7 +411,7 @@ fn score(h: &mut dyn StatsHost, w: &StatsWorld, slot: usize) -> (u32, i32, i32, 
 }
 
 /// `RecordStatistics` after the history's own fields.
-pub fn record_statistics(h: &mut dyn StatsHost, w: &StatsWorld) -> StatsResult {
+pub(super) fn record_statistics(h: &mut impl StatsHost, w: &StatsWorld) -> StatsResult {
     // the recorded players: every player not observing or with a result, and the disconnected observers; the local
     // player observing (without a result) takes the first record that is not its own
     let mut players = Vec::new();

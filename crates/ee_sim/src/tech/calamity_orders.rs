@@ -1,0 +1,248 @@
+//! Orders issued by a calamity. Resolve the actors and price together before
+//! capture, then release the world for goal destruction, payment and effects.
+
+use super::{calamity_class::Phase, calamity_update::kind};
+use crate::units::rec;
+
+#[derive(Debug, PartialEq)]
+pub enum OrderPhase {
+    Attack,
+    Location,
+    Conscript,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Observation {
+    SpecialAttack(u32),
+    SpecialLocation,
+}
+
+#[derive(Debug, PartialEq)]
+enum Special {
+    Attack { target: u64, id: u32 },
+    Location([f32; 3]),
+}
+
+#[derive(Debug, PartialEq)]
+struct Spell {
+    target: u64,
+    player: u64,
+    node: u64,
+    unit_type: i32,
+}
+
+impl Spell {
+    fn affordable(&self, world: &crate::World) -> bool {
+        use crate::units::player::PlayerQuery;
+        #[cfg(not(test))]
+        {
+            use crate::units::player_econ::game::Purchase;
+            let query = crate::cp::player_game::AffordQuery { node: self.node, unit_type: self.unit_type, count: 1 };
+            Purchase { query, base: false }.read(world, self.player)
+        }
+        #[cfg(test)]
+        {
+            crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type, count: 1 }
+                .read(world, self.player)
+                .1
+        }
+    }
+
+    fn resolve(world: &crate::World, caster: u64, target: u64) -> Option<Self> {
+        let target = rec::complex_handle_in(world, target);
+        if rec::unit_in(world, target)?.unit.mHitPoints <= 0 {
+            return None;
+        }
+        let (caster, class) = rec::unit_and_class_in(world, caster)?;
+        let unit_type = class?.fields.mUnitType as i32;
+        let player = world.player_handle(caster.rts.mPlayer?);
+        let node = world
+            .player_by_handle(player)?
+            .objects
+            .mTechnologies
+            .and_then(|tree| {
+                world.tech().tree_get(tree, crate::tech_tree_ids::EETechTreeTechID::kTechConscriptionSpell as i32)
+            })
+            .map_or(0, |id| id.to_raw());
+        Some(Self { target, player, node, unit_type })
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Order {
+    Special { actor: u64, order: Special },
+    Conscription(Option<Spell>),
+    Expired,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct PreparedOrder(Order);
+
+impl OrderPhase {
+    pub fn select(class: i32, phase: Phase) -> Option<Self> {
+        match (class, phase) {
+            (kind::SPECIAL_ATTACK, Phase::Update { .. }) => Some(Self::Attack),
+            (kind::SPECIAL_LOCATION, Phase::Update { .. }) => Some(Self::Location),
+            (kind::CONSCRIPTION, Phase::Start) => Some(Self::Conscript),
+            _ => None,
+        }
+    }
+
+    pub fn prepare(self, world: &crate::World, [caster, target]: [u64; 2], location: [f32; 3]) -> PreparedOrder {
+        let order = match self {
+            Self::Conscript => {
+                let spell = Spell::resolve(world, caster, target).filter(|spell| spell.affordable(world));
+                return PreparedOrder(Order::Conscription(spell));
+            }
+            Self::Attack => {
+                // The part's own health and ID matter here, unlike conscription.
+                let Some(u) = rec::unit_in(world, target).filter(|u| u.unit.mHitPoints > 0) else {
+                    return PreparedOrder(Order::Expired);
+                };
+                Special::Attack { target, id: u.rts.mUnitID }
+            }
+            Self::Location => Special::Location(location),
+        };
+        PreparedOrder(Order::Special { actor: rec::complex_handle_in(world, caster), order })
+    }
+}
+
+impl PreparedOrder {
+    pub fn observation(&self) -> Option<Observation> {
+        let Order::Special { order, .. } = &self.0 else { return None };
+        Some(match order {
+            Special::Attack { id, .. } => Observation::SpecialAttack(*id),
+            Special::Location(_) => Observation::SpecialLocation,
+        })
+    }
+
+    #[cfg(not(test))]
+    pub fn execute(self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
+        use crate::units::{
+            cu_body::{self, game::Game},
+            cu_life, cu_misc, goal_calls, goals, player_kind, ucp_people,
+        };
+        match self.0 {
+            Order::Conscription(spell) => {
+                if let Some(Spell { target, player, node, unit_type }) = spell {
+                    player_kind::pay(owner, player, node, unit_type, 1.);
+                    cu_misc::play_effect(&mut Game::for_owner(owner), target, 0x138d);
+                    ucp_people::game::play_effect(owner, target, 0x138d);
+                }
+                1
+            }
+            Order::Expired => 7,
+            Order::Special { actor, order } => {
+                cu_life::clear_goals(&mut Game::for_owner(owner), actor, 0);
+                let (goal, attack) = match order {
+                    Special::Attack { target, .. } => (goal_calls::attack_in(owner, true, actor, target, false), true),
+                    Special::Location(location) => (
+                        goal_calls::goal_new_location_in(
+                            owner,
+                            true,
+                            crate::units::location::EeUnitsLocationGoal {
+                                location,
+                                forced_move: true,
+                                ..Default::default()
+                            },
+                        ),
+                        false,
+                    ),
+                };
+                goals::unit_set_goal_in(owner, actor, goals::QueueEntry { index: 0, goal }, false);
+                cu_body::special_order_action(owner, actor, attack);
+                7
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+
+    #[test]
+    fn order_phases_only_replace_the_actionable_pass() {
+        let update = Phase::Update { elapsed: 10. };
+        assert_eq!(OrderPhase::select(kind::CONSCRIPTION, Phase::Start), Some(OrderPhase::Conscript));
+        assert_eq!(OrderPhase::select(kind::CONSCRIPTION, update), None);
+        assert_eq!(OrderPhase::select(kind::SPECIAL_ATTACK, Phase::Start), None);
+        assert_eq!(OrderPhase::select(kind::SPECIAL_ATTACK, update), Some(OrderPhase::Attack));
+        assert_eq!(OrderPhase::select(kind::SPECIAL_LOCATION, update), Some(OrderPhase::Location));
+        assert_eq!(OrderPhase::select(kind::FIRE, update), None);
+    }
+
+    #[test]
+    fn special_orders_use_the_complex_caster_and_the_original_target_part() {
+        let mut world = crate::World::new();
+        let (parent, actor) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mComplexUnit = Some(parent);
+        part.rts.mUnitID = 0xffff_fffe;
+        part.unit.mHitPoints = 1;
+        let (id, target) = world.units_mut().insert(part, false);
+        let at = [4., -2., 1.25];
+        let attack = OrderPhase::Attack.prepare(&world, [target, target], at);
+        assert_eq!(attack.observation(), Some(Observation::SpecialAttack(0xffff_fffe)));
+        assert_eq!(attack.0, Order::Special { actor, order: Special::Attack { target, id: 0xffff_fffe } });
+        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+        world.units_mut().get_mut(parent).unwrap().unit.mHitPoints = 1;
+        let expired = OrderPhase::Attack.prepare(&world, [target, target], at);
+        assert_eq!(expired.observation(), None);
+        assert_eq!(expired.0, Order::Expired);
+        let location = OrderPhase::Location.prepare(&world, [target, 0], at);
+        assert_eq!(location.observation(), Some(Observation::SpecialLocation));
+        assert_eq!(location.0, Order::Special { actor, order: Special::Location(at) });
+    }
+
+    #[test]
+    fn conscription_resolves_the_players_spell_only_for_a_living_complex_target() {
+        let mut world = crate::World::new();
+        let tech = world.tech_mut();
+        let global = tech.global_tree();
+        tech.grow_epochs(global, 1);
+        let tree = tech.create_player_tree();
+        tech.grow_epochs(tree, 1);
+        let epoch = tech.tree_fields(tree).epochs()[0];
+        let node = tech.new_node(false);
+        let data = tech.new_data();
+        tech.fields_mut(node).mTree = Some(tree);
+        tech.fields_mut(node).mData = Some(data);
+        tech.data_mut(data).unwrap().fields.mID = 1920;
+        tech.data_mut(data).unwrap().fields.mCosts[3] = 15;
+        tech.index_database_node(epoch, 0, node);
+        let seat = PlayerId::new(1).unwrap();
+        let mut player = Box::new(Player::new());
+        player.objects.mTechnologies = Some(tree);
+        world.set_player(seat, player);
+        let class_id = ClassId::new(1);
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = 91;
+        world.unit_classes_mut().insert(class_id, class);
+        let mut caster = Box::new(Unit::new(true));
+        caster.rts.mPlayer = Some(seat);
+        caster.unit.mUnitClass = Some(class_id);
+        let (_, caster) = world.units_mut().insert(caster, false);
+        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mComplexUnit = Some(id);
+        part.unit.mHitPoints = 0;
+        let (_, part) = world.units_mut().insert(part, false);
+        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 5;
+        assert_eq!(
+            Spell::resolve(&world, caster, part),
+            Some(Spell { target, player: world.player_handle(seat), node: node.to_raw(), unit_type: 91 })
+        );
+        let order = |w: &crate::World| OrderPhase::Conscript.prepare(w, [caster, part], [0.; 3]).0;
+        world.player_mut(seat).unwrap().saved.mResourceCaps[3] = 14;
+        assert_eq!(order(&world), Order::Conscription(None));
+        world.player_mut(seat).unwrap().saved.mResourceCaps[3] = 15;
+        assert!(matches!(order(&world), Order::Conscription(Some(_))));
+        assert_eq!(world.player(seat).unwrap().saved.mResourceCaps[3], 15);
+        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+        assert_eq!(Spell::resolve(&world, caster, part), None);
+        assert_eq!(Spell::resolve(&world, caster, 0), None);
+    }
+}

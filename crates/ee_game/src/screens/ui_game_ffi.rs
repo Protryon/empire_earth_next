@@ -11,6 +11,9 @@ impl ui_game::GameLoader for GameHost<'_> {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
         self.0.session.preload.load_game(skip_media, clear_world);
     }
+    fn file_op(&mut self, op: u32, file: ee_base::fs::FileHandle, b: i64) -> i64 {
+        crate::screens::ui_game_calls::file_op(&mut crate::screens::game_cpp::Ffi, op, file, b)
+    }
 }
 
 impl ui_game::CivilizationBuilder for GameHost<'_> {

@@ -143,18 +143,28 @@ impl ActionReads<'_> {
         });
     }
     pub(super) fn death_effect(&mut self) {
-        self.note(ActionNote::DeathEffect, 0, 0);
+        #[cfg(test)]
+        if self.host.death_effect() {
+            self.note(ActionNote::DeathEffect, 0, 0);
+        }
         #[cfg(not(test))]
         {
             use crate::world::effects::{EffectPlace, EffectRequest};
             let unit = self.host.unit;
-            self.host.step(|step| {
+            let host = self.host;
+            host.step(|step| {
                 let w = step.world;
+                let effect = w.unit_classes().by_handle(host.class)?.links.mDeathEffect;
+                if effect.is_null() {
+                    return None;
+                }
+                // A dispatched class can outlive the unit. Retain the attempted effect note.
+                self.note(ActionNote::DeathEffect, 0, 0);
                 let u = crate::world::UnitView::from_world_handle(w, unit)?;
                 if !u.is_complex() {
                     return None;
                 }
-                let graphic_effect = crate::world::ClassView::from_world_handle(w, self.host.class)?.effect_handle(1);
+                let graphic_effect = effect.raw() as u64;
                 w.emit_effect(EffectRequest {
                     graphic_effect,
                     place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },

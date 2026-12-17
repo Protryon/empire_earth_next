@@ -189,9 +189,13 @@ fn sea_new(kind: u32, a: [i32; 4]) -> usize {
     sys::ee_screenscpp_sea_new(kind, 0, a)
 }
 
-/// The trigger-only save's file `FSFileSpec*` p0 (`SefxFile`).
-fn file(p: [usize; 3]) -> usize {
-    p[0]
+/// The trigger-only save's file (`SefxFile`): made by `_FILE_NEW`, freed by `_FILE_DELETE`; the save and the load
+/// each make, use and free it within one statement sequence, so there is one at a time.
+static TRIGGERS_FILE: crate::screens::scratch::values::FileSlot = crate::screens::scratch::values::FileSlot::new();
+
+/// The trigger-only save's file (`_SM_SAVE`, `_SM_LOAD`).
+pub(crate) fn triggers_file() -> ee_base::fs::FileHandle {
+    TRIGGERS_FILE.get()
 }
 
 /// Dispatch the editor form's object, input and camera operations.
@@ -316,18 +320,19 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN => camera_turn(true, i[0] != 0),
         EE_SCREENS_SEFMX_TURN_VIEW => camera_turn(false, false),
         // ---- the trigger-only save's files
-        EE_SCREENS_SEFMX_FILE_NEW => return Some(out(i, Ffi.spec_new())),
-        EE_SCREENS_SEFMX_FILE_VOLUME => fs_direct::spec_set_volume_startup(file(p)),
-        EE_SCREENS_SEFMX_FILE_DIRECTORY => fs_direct::spec_set_directory_startup(file(p), T::of(b"")),
-        EE_SCREENS_SEFMX_FILE_TRIGGERS => fs_direct::spec_set_file(file(p), T::of(b"ScenarioTriggers.scn")),
-        EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(file(p)),
+        // (the opens answer their status: the statement's answer is a number)
+        EE_SCREENS_SEFMX_FILE_NEW => TRIGGERS_FILE.set(Ffi.spec_new()),
+        EE_SCREENS_SEFMX_FILE_VOLUME => fs_direct::spec_set_volume_startup(triggers_file()),
+        EE_SCREENS_SEFMX_FILE_DIRECTORY => fs_direct::spec_set_directory_startup(triggers_file(), T::of(b"")),
+        EE_SCREENS_SEFMX_FILE_TRIGGERS => fs_direct::spec_set_file(triggers_file(), T::of(b"ScenarioTriggers.scn")),
+        EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(triggers_file()),
         EE_SCREENS_SEFMX_FILE_OPEN_WRITE => {
             let write = ee_base::lle_enums::FileAccess::Write as u32;
-            return Some(ee_base::fs::FileHandle::from_raw(file(p) as usize).open(write).code());
+            return Some(triggers_file().open(write).code());
         }
-        EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(file(p))),
-        EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(file(p)),
-        EE_SCREENS_SEFMX_FILE_DELETE => Ffi.spec_delete(file(p)),
+        EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(triggers_file()).code()),
+        EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(triggers_file()),
+        EE_SCREENS_SEFMX_FILE_DELETE => Ffi.spec_delete(TRIGGERS_FILE.take()),
         _ => return crate::screens::editor_more_direct::sefmx(op, p, i, f),
     }
     Some(0)

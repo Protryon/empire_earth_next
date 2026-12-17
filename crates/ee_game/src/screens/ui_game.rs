@@ -7,6 +7,7 @@
 //! The queue and loader retain their UI session. Replays check each host call and its order.
 
 use crate::screens::ui_thread::UiHost;
+use ee_base::fs::FileHandle;
 
 // ---- the host's ops (EE_SCREENS_UG_OP_*): a, b and c are the op's arguments
 
@@ -86,6 +87,9 @@ pub const EE_SCREENS_UG_OP_LOAD_OPTIONS: u32 = 36;
 /// Queue work on the session that received the load or restart request.
 pub trait GameLoader: UiHost {
     fn post_load(&mut self, skip_media: bool, clear_world: bool);
+    /// A saved game's file op (`EE_SCREENS_UG_OP_LOAD_HEADER`, `_FILE_IS_SCENARIO`, `_LOAD_OPTIONS` with the load
+    /// type `b`, `_DELETE_FILE`) on `file`: its answer.
+    fn file_op(&mut self, op: u32, file: FileHandle, b: i64) -> i64;
 }
 /// `IDS_SAVE_GAME_ISNT_VALID` shown by `gUIManager->DisplayMessage(text, true, NULL, NULL, true)`.
 pub const EE_SCREENS_UG_OP_INVALID_SAVE: u32 = 38;
@@ -238,8 +242,8 @@ pub fn save_and_test_scenario(h: &mut impl UiHost) {
 /// `EEUserInterface::LoadSavedGame` (0x27757c) of a file (an `FSFile*`, deleted at the end): with a valid header,
 /// the physics' timer stopped, a local server made for the load, the splash form shown, the options' load type
 /// (1 a scenario, 2 a saved game) and map, the load posted; else the invalid file's message.
-pub fn load_saved_game(h: &mut impl GameLoader, file: i64) {
-    if op(h, EE_SCREENS_UG_OP_LOAD_HEADER, file) != 0 {
+pub fn load_saved_game(h: &mut impl GameLoader, file: FileHandle) {
+    if h.file_op(EE_SCREENS_UG_OP_LOAD_HEADER, file, 0) != 0 {
         op(h, EE_SCREENS_UG_OP_GRAPHICS, 1);
         stop_physics(h);
         op(h, EE_SCREENS_UG_OP_NEW_SERVER, 0);
@@ -258,8 +262,8 @@ pub fn load_saved_game(h: &mut impl GameLoader, file: i64) {
             },
             |h| {
                 op(h, EE_SCREENS_UG_OP_OPTIONS_DEFAULTS, 0);
-                let load_type = if op(h, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file) != 0 { 1 } else { 2 };
-                h.op(EE_SCREENS_UG_OP_LOAD_OPTIONS, file, load_type, 0);
+                let load_type = if h.file_op(EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file, 0) != 0 { 1 } else { 2 };
+                h.file_op(EE_SCREENS_UG_OP_LOAD_OPTIONS, file, load_type);
             },
         );
         h.post_load(true, true);
@@ -267,8 +271,8 @@ pub fn load_saved_game(h: &mut impl GameLoader, file: i64) {
     } else {
         op(h, EE_SCREENS_UG_OP_INVALID_SAVE, 0);
     }
-    if file != 0 {
-        op(h, EE_SCREENS_UG_OP_DELETE_FILE, file);
+    if !file.is_null() {
+        h.file_op(EE_SCREENS_UG_OP_DELETE_FILE, file, 0);
     }
 }
 

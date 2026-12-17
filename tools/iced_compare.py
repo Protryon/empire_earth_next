@@ -104,7 +104,6 @@ EXPECTED_WON_INTERNET_STATE = {
     'host-internet-login': dict(won_subview='login', won_dialog='none'),
     'host-internet-create-account': dict(won_subview='create_account', won_dialog='none'),
     'host-internet-tou': dict(won_dialog='tou'),
-    'host-internet-credits': dict(won_dialog='credits'),
     'host-internet-lobby': dict(won_subview='internet_lobby', won_dialog='none'),
     'host-dialog-add-friend': dict(won_subview='internet_lobby', won_dialog='add_friend'),
     # the LAN gate's lobby dialogs (lan_game.py --password-join): the lobby's own state line on both runs
@@ -158,7 +157,6 @@ DISTINCT_MILESTONE_GROUPS = (
         'host-internet-login',
         'host-internet-create-account',
         'host-internet-tou',
-        'host-internet-credits',
         'host-internet-lobby',
         'host-dialog-add-friend',
     ),
@@ -352,7 +350,6 @@ EXPECTED_MILESTONES = {
         'host-dialog-direct-connect',
         'host-direct-connect',
         'host-internet-create-account',
-        'host-internet-credits',
         'host-internet-lobby',
         'host-internet-login',
         'host-internet-tou',

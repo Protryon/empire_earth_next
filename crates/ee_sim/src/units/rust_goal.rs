@@ -1289,6 +1289,7 @@ fn carrier_in(world: &crate::World, unit: u64, u: &crate::world::UnitView<'_>) -
         unit,
         class: class.as_ref().map_or(0, |c| c.handle()),
         kind: transport_kind(class.as_ref()),
+        unloading: super::ucx_transports::UnloadPlan::read(u, class.as_ref()),
         teleporter: class.as_ref().is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_TELEPORTER),
         range: class.as_ref().map_or(0.0, |c| c.unload_range()),
         tile: (x as i32, y as i32),
@@ -1396,17 +1397,22 @@ impl UnloadHost for OpHost<'_> {
         #[cfg(test)]
         let _ = carrier;
     }
-    fn unload_at(&mut self, carrier: Carrier, tile: (i32, i32)) {
+    fn unload_at(&mut self, carrier: Carrier, tile: (i32, i32)) -> Carrier {
         #[cfg(not(test))]
-        super::uck_dispatch::game::unload_at(
-            self.owner,
-            carrier.class,
-            carrier.unit,
-            i64::from(tile.0),
-            i64::from(tile.1),
-        );
+        {
+            use super::eu_more::UnitRecords;
+            let mut host = super::uc_body::game::Game::for_owner(self.owner);
+            if let Some(charge) = carrier.unloading.run(&mut host, carrier.unit, [tile.0, tile.1]) {
+                return host.records.records(|world| {
+                    charge.apply_in(world);
+                    let view = crate::world::UnitView::from_world_handle(world, carrier.unit).expect("a unit handle");
+                    carrier_in(world, carrier.unit, &view)
+                });
+            }
+        }
         #[cfg(test)]
-        let _ = (carrier, tile);
+        let _ = tile;
+        self.carrier(carrier.unit)
     }
     fn unload_sound(&mut self, unit: u64, space: bool) {
         LoadHost::play_sound(self, unit, super::unload::sound_id(space));
@@ -2927,6 +2933,7 @@ mod work_site_tests {
         assert_eq!(host.owner.inspect(|w| w.units().holders(key)), Some(holders + 1));
         assert_eq!(host.transport_class(unit), Some(ship_class));
         let before = host.carrier(unit);
+        assert_eq!(before.unloading, super::super::ucx_transports::UnloadPlan::Transport { tower: false });
         assert_eq!((before.unit, before.class, before.first, before.count), (unit, ship_class, passenger, 1));
         assert_eq!(
             (before.range, before.kind, before.teleporter),

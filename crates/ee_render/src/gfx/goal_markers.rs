@@ -193,16 +193,16 @@ impl GoalHost for Markers<'_> {
         (self.host.ground)(self.owner, point)
     }
     fn create(&mut self, kind: u32, player: u32) -> u32 {
-        super::ffi_manager::goal_create(self.token, kind, player)
+        super::manager_obj::goal_create(self.token, kind, player)
     }
     fn destroy(&mut self, effect: u32) {
-        super::ffi_manager::goal_destroy(effect)
+        super::manager_obj::goal_destroy(effect)
     }
     fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint) {
-        super::ffi_manager::goal_move_line(effect, from, to)
+        super::manager_obj::goal_move_line(effect, from, to)
     }
     fn move_icon(&mut self, effect: u32, to: &Ge3DPoint) {
-        super::ffi_manager::goal_move_icon(effect, to)
+        super::manager_obj::goal_move_icon(effect, to)
     }
 }
 

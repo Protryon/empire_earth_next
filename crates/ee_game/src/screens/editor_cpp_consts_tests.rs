@@ -21,8 +21,7 @@ use crate::screens::editor_tscreen::*;
 use crate::screens::editor_unit::*;
 
 /// The headers the C++ names come from.
-const EE_SCREENS_SECC_HEADERS: [&str; 3] =
-    ["crates/ee_base/src/string_ids.rs", "crates/ee_render/src/gestate.rs", "crates/ee_sim/src/unit_ids.rs"];
+const EE_SCREENS_SECC_HEADERS: [&str; 2] = ["crates/ee_base/src/string_ids.rs", "crates/ee_sim/src/unit_ids.rs"];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.
 fn c(name: &str) -> i64 {
@@ -128,9 +127,6 @@ fn eesetseffect_cpp_editor_effects_rs_s_values() {
     assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_NAME_LABEL as i64, 0x7dc);
     assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_DUPLICATE_BUTTON as i64, 0x7d6);
     assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_DELETE_BUTTON as i64, 0x7d7);
-    assert_eq!(c("kTextAlignLeft"), 0);
-    assert_eq!(c("kTextAlignCenter"), 1);
-    assert_eq!(c("kTextAlignRight"), 2);
     assert_eq!(EE_SCENARIO_SM_EFFECT_NONE as i64, 0);
     assert_eq!(EE_SCENARIO_SM_EFFECT_OBJECT as i64, 1);
     assert_eq!(EE_SCENARIO_SM_EFFECT_PLAYER as i64, 2);

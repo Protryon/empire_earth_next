@@ -4,8 +4,18 @@
 //! LAN's room options do; a missing one is the screen's default); the game's options and players are made from them
 //! with the glue's ops ([`session`]).
 //!
-//! Not carried: a saved game's or scenario's file (only random maps start; the file transfer is the lobby's P4),
-//! observers, a computer slot's own difficulty (the game has the one `Difficulty` option) and civilizations.
+//! Carried: the options, the player slots (humans with their colour and team, computers with their team), and the
+//! observers: an observer slot's player is a game player of type 2 after the room's eight (the game makes them a
+//! player who sees all, with no team; the host's server seats them by name as the humans). A scenario or saved game:
+//! the room's file (shared by the host, fetched by every other player's service before the launch) is written where
+//! the game loads it (`internet_launch`), and its name is the game's map type, with each player's loaded type set
+//! (`Options::file_name`). What is still missing for files: a file picker on the Internet staging screen, and a
+//! multiplayer saved game's seats (the LAN's `EELobbyLoadSavedGame` reserved slots).
+//!
+//! Not carried, as the game has nowhere to put them:
+//! - a computer slot's own difficulty: the game's options have the one `Difficulty` (the room's), no per-player one;
+//! - civilizations: a game player record (`EEGameOptionsPlayer`) has no civilization; the game's own civilization
+//!   choice at the start (custom civilizations allowed or not) stands, as on the LAN.
 
 use ee_lobby_api::{GameMode, Id, SlotKind, Staging};
 
@@ -38,6 +48,9 @@ pub struct Options {
     pub lock_teams: bool,
     pub lock_speed: bool,
     pub victory: bool,
+    /// A scenario's or saved game's file name (the game's map type then, as the LAN's `OptionMapTypeName`); `None`:
+    /// a random map, from `map_type`'s generator.
+    pub file_name: Option<String>,
 }
 
 /// A game player (`EEGameOptionsPlayer`) as the lobby fills it.
@@ -57,6 +70,11 @@ impl Player {
     fn none() -> Self {
         Self { kind: 4, name: String::new(), color: None, team: None, is_local: false }
     }
+
+    /// Whether the player is a person who connects (a human or an observer).
+    pub fn connects(&self) -> bool {
+        matches!(self.kind, 1 | 2)
+    }
 }
 
 /// The session: the options, the sixteen players, who this player is.
@@ -66,7 +84,7 @@ pub struct Plan {
     pub players: Vec<Player>,
     /// This player's name (the connection request's; the host's matches its player's by it).
     pub name: String,
-    /// The humans who must be connected before the host starts.
+    /// The humans and observers who must be connected before the host starts.
     pub humans: usize,
 }
 
@@ -77,6 +95,10 @@ pub fn options(settings: &ee_lobby_api::GameSettings) -> Options {
     let flag = |name: &str, default: bool| settings.flags.get(name).copied().unwrap_or(default);
     let size = index(settings.map_size, d.map_size_idx);
     let speed = index(settings.speed, d.game_speed_idx);
+    let file_name = match settings.mode {
+        Some(GameMode::Scenario | GameMode::SavedGame) if settings.file.is_some() => settings.file_name.clone(),
+        _ => None,
+    };
     Options {
         // the room's game type 0 random map, 1 saved game, 2 scenario -> the load type 0, 2, 1
         load_type: match settings.mode {
@@ -100,12 +122,29 @@ pub fn options(settings: &ee_lobby_api::GameSettings) -> Options {
         lock_teams: flag("lock_teams", d.lock_teams),
         lock_speed: flag("lock_speed", d.lock_speed),
         victory: flag("victory_allowed", d.victory_allowed),
+        file_name,
     }
+}
+
+/// The data folder a file of load type `load_type` is loaded from (`None`: a random map has no file).
+pub fn file_folder(load_type: u32) -> Option<&'static str> {
+    match load_type {
+        1 => Some("Scenarios"),
+        2 => Some("Saved Games"),
+        _ => None,
+    }
+}
+
+/// `name` when it is a plain file name (no folder, nothing hidden or empty): a host's file name is written as is.
+pub fn safe_file_name(name: &str) -> Option<&str> {
+    let plain =
+        !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0']) && name.trim() == name;
+    plain.then_some(name)
 }
 
 /// The session of `staging` for the account `me` (`None`: `me` is not seated). The room's player slots in index
 /// order become the game's players 0..8 (`slot_to_player`), the host's first: the game's server seats the host
-/// from player 0 and the clients from player 1, by name.
+/// from player 0 and the clients from player 1, by name. The observers follow, from player 8, in slot order.
 pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
     let mut seats: Vec<_> = staging.slots.iter().filter(|slot| slot.kind != SlotKind::Observer).collect();
     seats.sort_by_key(|slot| slot.index);
@@ -114,32 +153,39 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
     if let Some(at) = seats.iter().position(|slot| slot.user.as_ref().is_some_and(|user| &user.id == host)) {
         seats.swap(0, at);
     }
-    let mut name = None;
+    let mut observers: Vec<_> =
+        staging.slots.iter().filter(|slot| slot.kind == SlotKind::Observer && slot.user.is_some()).collect();
+    observers.sort_by_key(|slot| slot.index);
+    observers.truncate(GAME_PLAYERS - ROOM_PLAYERS);
     let mut players: Vec<Player> = seats
         .iter()
         .map(|slot| match (slot.kind, &slot.user) {
             (SlotKind::Computer, _) => {
                 Player { kind: 0, name: String::new(), color: None, team: Some(u32::from(slot.team)), is_local: false }
             }
-            (SlotKind::Human, Some(user)) => {
-                let is_local = &user.id == me;
-                if is_local {
-                    name = Some(user.name.clone());
-                }
-                Player {
-                    kind: 1,
-                    name: user.name.clone(),
-                    color: Some(u32::from(slot.color.unwrap_or(slot.index))),
-                    team: Some(u32::from(slot.team)),
-                    is_local,
-                }
-            }
+            (SlotKind::Human, Some(user)) => Player {
+                kind: 1,
+                name: user.name.clone(),
+                color: Some(u32::from(slot.color.unwrap_or(slot.index))),
+                team: Some(u32::from(slot.team)),
+                is_local: &user.id == me,
+            },
             _ => Player::none(),
         })
         .collect();
+    players.resize(ROOM_PLAYERS, Player::none());
+    // an observer: no colour, team or citizens (the game gives them its own colour and team 0)
+    players.extend(observers.iter().filter_map(|slot| slot.user.as_ref()).map(|user| Player {
+        kind: 2,
+        name: user.name.clone(),
+        color: None,
+        team: None,
+        is_local: &user.id == me,
+    }));
     players.resize(GAME_PLAYERS, Player::none());
-    let humans = players.iter().filter(|player| player.kind == 1).count();
-    Some(Plan { options: options(&staging.settings), players, name: name?, humans })
+    let name = players.iter().find(|player| player.is_local).map(|player| player.name.clone())?;
+    let humans = players.iter().filter(|player| player.connects()).count();
+    Some(Plan { options: options(&staging.settings), players, name, humans })
 }
 
 #[cfg(test)]
@@ -188,7 +234,11 @@ pub(crate) mod session {
         if let Some(size) = o.map_size {
             set(Op::OptSetMapSize, size as isize);
         }
-        set(Op::OptionMapTypeGenerator, o.map_type as isize);
+        match &o.file_name {
+            // the game file's name as the map type (the LAN's `OptionMapTypeName`)
+            Some(name) => crate::gamecpp::wstr::assign(lobby_options_ptr() + gobj::OPT_MAP_TYPE, name.as_bytes()),
+            None => set(Op::OptionMapTypeGenerator, o.map_type as isize),
+        }
         set(Op::OptSetResources, o.resources as isize);
         set(Op::OptSetEpochStart, o.epoch_start as isize);
         set(Op::OptSetEpochEnd, o.epoch_end as isize);
@@ -207,8 +257,8 @@ pub(crate) mod session {
     }
 
     /// `fill_players`: each player made in the glue's record and committed to its slot; the local one also copied
-    /// to the host's own (`HostMe`).
-    fn fill_players(players: &[Player]) {
+    /// to the host's own (`HostMe`). With a game file each player's loaded type is its type, as on the LAN.
+    fn fill_players(players: &[Player], file: bool) {
         let citizens = crate::gamecpp::session_objs::citizens_default();
         for (index, player) in players.iter().enumerate() {
             op(Op::PlayerNew, 0, 0);
@@ -228,6 +278,9 @@ pub(crate) mod session {
             }
             fields.mSlot = index as u32;
             fields.mIsLocal = player.is_local;
+            if file {
+                fields.mLoadedType = player.kind as i32;
+            }
             if !player.name.is_empty() {
                 crate::gamecpp::wstr::assign(gobj::opt_player_name(record), player.name.as_bytes());
             }
@@ -243,7 +296,9 @@ pub(crate) mod session {
     ///
     /// The options and players are filled before the server's threads start: over the relay a client connects as
     /// soon as the launch reaches it, and one seated into the defaults would lose its ready mark to `fill_players`
-    /// (the host then waits for a player who is already connected).
+    /// (the host then waits for a player who is already connected). The relay holds the clients until the host's
+    /// own connection request is in ([`ee_net::net::relay_host::admit_peers`]): that request clears the server's
+    /// seats, and a client seated before it is dropped at the start (an observer who cannot leave).
     pub(crate) fn host_game(plan: &Plan) -> bool {
         op(Op::HostMeNew, 0, 0);
         set_player_name(&plan.name);
@@ -252,7 +307,7 @@ pub(crate) mod session {
         op(Op::ServerNew, 0, 0);
         options_begin();
         fill_options(&plan.options);
-        fill_players(&plan.players);
+        fill_players(&plan.players, plan.options.file_name.is_some());
         op(Op::OptionsEnd, 0, 0);
         op(Op::HostMeReady, 0, 0);
         op(Op::HostMeHuman, 0, 0);
@@ -262,6 +317,9 @@ pub(crate) mod session {
             return false;
         }
         op(Op::HostRequest, 0, 0);
+        // the server forgets every client's seat at the host's own request: the clients' frames, held by the relay
+        // until now, come after it
+        ee_net::net::relay_host::admit_peers();
         true
     }
 
@@ -294,12 +352,12 @@ pub(crate) mod session {
         true
     }
 
-    /// The host's wait: every human player connected (the server marks a seated player ready).
+    /// The host's wait: every human player and observer connected (the server marks a seated player ready).
     pub(crate) fn all_connected() -> bool {
         op(Op::OptionsReadLock, 0, 0);
         let all = (0..super::GAME_PLAYERS as u32).all(|index| {
             let player = opt_player_mut(gobj::opt_slot(lobby_options_ptr(), index));
-            player.mType != 1 || player.mIsReady
+            !matches!(player.mType, 1 | 2) || player.mIsReady
         });
         op(Op::OptionsReadUnlock, 0, 0);
         all

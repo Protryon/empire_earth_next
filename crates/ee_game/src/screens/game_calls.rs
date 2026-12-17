@@ -9,7 +9,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::screens::game_cpp::{
-    Cpp, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out, EeScreensShimPtrOut as OutPtr,
+    Cpp, EeScreensShimFileOut as OutFile, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out,
     EeScreensShimText as Text, EeScreensShimULongOut as OutUL,
 };
 use crate::screens::hot_keys::EE_SCREENS_GAME_HK_ALARM;
@@ -19,6 +19,7 @@ use crate::screens::menus::*;
 use crate::screens::save_load::*;
 use crate::screens::scenario_screens::*;
 use crate::screens::settings_form::*;
+use ee_base::fs::FileHandle;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
     let a = player.r.kind;
@@ -102,7 +103,7 @@ fn in_folder(file: Vec<u8>, folder: &[u8]) -> Vec<u8> {
 }
 
 /// A file spec's file name (a new spec filled by `fill`, then deleted).
-fn spec_file<C: Cpp + ?Sized>(c: &mut C, fill: impl FnOnce(&mut C, usize)) -> Vec<u8> {
+fn spec_file<C: Cpp + ?Sized>(c: &mut C, fill: impl FnOnce(&mut C, FileHandle)) -> Vec<u8> {
     let spec = c.spec_new();
     fill(c, spec);
     let mut file = Vec::new();
@@ -120,10 +121,10 @@ pub(crate) fn campaign_backdrop<C: Cpp + ?Sized>(c: &mut C, show: impl FnOnce(&m
     let mut prefix = Vec::new();
     c.scenario_prefix(Out::of(&mut prefix));
     let file = [&b"Scenarios\\"[..], &prefix, &name].concat();
-    let mut spec = 0usize;
-    if c.data_find_file(Text::of(&file), OutPtr::of(&mut spec)) == 0 {
+    let mut spec = FileHandle::NULL;
+    if c.data_find_file(Text::of(&file), OutFile::of(&mut spec)).is_ok() {
         show(c, &file);
-        if spec != 0 {
+        if !spec.is_null() {
             c.spec_delete(spec);
         }
     }

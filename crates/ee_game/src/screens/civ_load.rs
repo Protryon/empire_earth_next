@@ -3,7 +3,7 @@
 //! through the unit's global spec as the original built it), read whole, parsed by `ee_sim::tech::civ_file`, its
 //! name set and its upgrades appended, a parse error shown; then the capture's CVLD record.
 
-use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut};
+use crate::screens::game_cpp::{Cpp, EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText};
 
 /// `kCivKey`: a civilization file's extension.
 const CIV_KEY: &[u8] = b".civ";
@@ -32,9 +32,9 @@ pub(crate) fn load_civilization<C: Cpp + ?Sized>(
     file_name.extend_from_slice(CIV_KEY);
     let mut path = d.clone();
     path.extend_from_slice(&file_name);
-    let mut file = 0usize;
+    let mut file = ee_base::fs::FileHandle::NULL;
     c.civl_global_close();
-    if c.civl_find(EeScreensShimText::of(&path), EeScreensShimPtrOut::of(&mut file)) != 0 {
+    if c.civl_find(EeScreensShimText::of(&path), EeScreensShimFileOut::of(&mut file)).is_err() {
         file = c.civl_spec_new();
         c.civl_global_volume();
         c.civl_global_directory(EeScreensShimText::of(&d));
@@ -43,11 +43,10 @@ pub(crate) fn load_civilization<C: Cpp + ?Sized>(
     }
     let mut result = c.civl_open(file);
     if result == 0 {
-        let mut size: u32 = 0;
         let mut bytes = Vec::new();
-        if c.civl_length(file, EeScreensShimULongOut::of(&mut size)) == 0 {
+        if let Ok(size) = c.civl_length(file) {
             c.civl_buffer_resize(size as u64);
-            if size == 0 || c.civl_read(file, size as u64) == 0 {
+            if size == 0 || c.civl_read(file, size as u64).is_ok() {
                 c.civl_buffer(EeScreensShimOut::of(&mut bytes));
             }
         }
@@ -86,7 +85,7 @@ mod tests {
         );
         assert!(
             calls.ends_with(
-                "civl_open(40)\ncivl_close(40)\ncivl_delete(40)\n\
+                "civl_open(FileHandle(40))\ncivl_close(FileHandle(40))\ncivl_delete(FileHandle(40))\n\
                  civl_capture(\"cbgate1\", false, 5, 3, [7], Recording { opened: false })"
             ),
             "{calls}"
@@ -101,7 +100,7 @@ mod tests {
         let mut upgrades = Vec::new();
         let r = load_civilization(&mut fake, &files, b"x", true, 3, &mut upgrades);
         let calls = fake.calls();
-        assert!(calls.contains("civl_length(30, out)\ncivl_buffer_resize(0)\ncivl_buffer(out)\n"), "{calls}");
+        assert!(calls.contains("civl_length(FileHandle(30))\ncivl_buffer_resize(0)\ncivl_buffer(out)\n"), "{calls}");
         assert!(calls.starts_with("civl_directory(true, out)\n"), "{calls}");
         assert!(calls.ends_with(&format!("civl_capture(\"x\", true, {r}, 3, [], Recording {{ opened: false }})")));
     }
