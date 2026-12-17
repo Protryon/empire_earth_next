@@ -653,17 +653,22 @@ impl PathSearch {
         self.m.found = s.found;
     }
 
-    /// Only plain land searches have no external modifier or planner.
-    pub(super) fn save_land(world: &crate::World, node: &Node, unit: u64) -> Option<SavedSearch> {
+    /// Plain sea modifiers have no state beyond the owning goal. Never
+    /// serialize their registry handle or accept a custom planner here.
+    pub(super) fn save_route(world: &crate::World, node: &Node, unit: u64, kind: i32) -> Option<SavedSearch> {
         let search = world.tile_searches.machines.get(node.path_machine)?;
         let map = world.map()?.as_handle();
         let goal = search.goal();
-        if search.machine_type != 1
+        let compatible = match (kind, &search.modifier) {
+            (1, None) => goal.modifier == 0,
+            (2, Some(m)) => m.kind == modifier_obj::Kind::PlainSea && goal.modifier == modifier_obj::handle(m),
+            _ => false,
+        };
+        if !compatible
+            || search.machine_type != kind
             || search.map != map
             || search.goal_map != map
             || goal.unit != unit
-            || goal.modifier != 0
-            || search.modifier.is_some()
             || search.bounded_modifier.is_some()
             || !search.m.found
             || search.m.num_runs != node.passes
@@ -676,11 +681,11 @@ impl PathSearch {
 
     /// Construct detached machines before retaining any units or allocating
     /// queue slots. No searches, deliver callbacks or capture writes run here.
-    pub(super) fn restore_land(world: &crate::World, saved: &SavedSearch, unit: u64) -> Option<Self> {
+    pub(super) fn restore_route(world: &crate::World, saved: &SavedSearch, unit: u64, kind: i32) -> Option<Self> {
         let map = world.map()?;
         let size = map.rts.mSize;
         let m = &saved.m;
-        if m.fields[0] != 1
+        if m.fields[0] != kind
             || m.fields[4..] != [size; 4]
             || m.fields[2] != saved.node[0]
             || saved.node[0] < 1
@@ -706,7 +711,8 @@ impl PathSearch {
         {
             return None;
         }
-        let mut search = Self::new(false, 1, map.as_handle());
+        let mut search = Self::new(false, kind, map.as_handle());
+        search.type_modifier(world, i64::from(kind));
         search.restore_machine(m, storage);
         search.attach_restored_map(world, map.as_handle());
         search.goal_mut().unit = unit;
