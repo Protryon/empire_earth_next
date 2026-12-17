@@ -83,7 +83,7 @@ impl ImpactHost for Terrain<'_> {
     fn ground(&mut self, p: [f32; 3], goal: Option<[f32; 2]>) -> GroundSample {
         let same_tile = goal.is_some_and(|[x, y]| {
             let (tx, ty) = (ee_base::random::float_to_long(x), ee_base::random::float_to_long(y));
-            ImpactSite::published(self.world, self.unit).is_some_and(|site| site.same_tile(tx, ty))
+            ImpactSite::for_order(self.world, self.unit).is_some_and(|site| site.same_tile(tx, ty))
         });
         GroundSample { height: crate::terrain::ground::project_in(self.world, 0, p)[2], same_tile }
     }
@@ -164,7 +164,7 @@ impl ImpactRequest {
                 input.flight_time = actor.map_or(0, |u| u.complex.mFlightTime);
                 input.position = super::unit_geom::position_of_in(world, unit);
             } else {
-                input = ImpactSite::published(world, unit).expect("a live unit").projectile();
+                input = ImpactSite::for_order(world, unit).expect("a live unit").projectile();
                 input.kind = EE_COMBAT_IMPACT_PROJECTILE_GROUND;
             }
             input.bomb = i32::from(world.unit_classes().by_handle(class).is_some_and(|c| c.fields.mCategory == 11));
@@ -225,25 +225,43 @@ impl ImpactResult {
 
 #[cfg(not(test))]
 pub fn check_impact(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, water: bool) -> bool {
-    use super::{
-        goal_obj, rust_goal,
-        uc_body::{game::Game, UcHost},
-    };
-    let mut h = Game::for_owner(owner);
-    let Some(phase) = h.map_records(|world| ImpactRequest::start(world, class, unit, water)) else { return false };
-    let result = match phase {
-        ImpactPhase::Ready(result) => result,
-        ImpactPhase::Locate { goal, request } => {
-            let mut io = rust_goal::EeUnitsGoalIo::default();
-            goal_obj::invoke_io_in(owner, goal, rust_goal::GoalAction::Location, (0, 0), &mut io);
-            h.map_records(|world| request.resolve(world, Some([io.f[0], io.f[1], io.f[2]])))
-        }
-    };
-    result.apply(&mut h)
+    use super::uc_body::{game::Game, UcHost};
+    let prepared = Game::for_owner(owner).map_records(|world| PreparedImpact::read(world, class, unit, water));
+    prepared.finish(owner)
+}
+
+/// The simulation samples the surface in the goal condition's existing
+/// borrow. The exercise driver can still request a single check directly.
+#[cfg(not(test))]
+pub(crate) struct PreparedImpact(Option<ImpactPhase>);
+
+#[cfg(not(test))]
+impl PreparedImpact {
+    pub(crate) fn read(world: &crate::World, class: u64, unit: u64, water: bool) -> Self {
+        Self(ImpactRequest::start(world, class, unit, water))
+    }
+
+    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        use super::{
+            goal_obj, rust_goal,
+            uc_body::{game::Game, UcHost},
+        };
+        let Some(phase) = self.0 else { return false };
+        let mut h = Game::for_owner(owner);
+        let result = match phase {
+            ImpactPhase::Ready(result) => result,
+            ImpactPhase::Locate { goal, request } => {
+                let mut io = rust_goal::EeUnitsGoalIo::default();
+                goal_obj::invoke_io_in(owner, goal, rust_goal::GoalAction::Location, (0, 0), &mut io);
+                h.map_records(|world| request.resolve(world, Some([io.f[0], io.f[1], io.f[2]])))
+            }
+        };
+        result.apply(&mut h)
+    }
 }
 
 /// Ground queries must use the published map, which can lag behind
-/// installation. The unit's own position still uses its active tile.
+/// installation. Standalone orders instead use their installed terrain.
 struct ImpactSite<'a> {
     unit: crate::world::UnitView<'a>,
     motion: &'a crate::world::unit_fields::EeUnitsComplexUnitFields,
@@ -251,9 +269,8 @@ struct ImpactSite<'a> {
 }
 
 impl<'a> ImpactSite<'a> {
-    fn published(world: &'a crate::World, unit: u64) -> Option<Self> {
-        let published =
-            crate::world::WorldView::from_world(world).and_then(|view| view.map()).map_or(0, |map| map.handle());
+    fn for_order(world: &'a crate::World, unit: u64) -> Option<Self> {
+        let published = rec::order_map(world).map_or(0, |map| map.handle());
         Self::new(world, unit, published)
     }
 
@@ -292,7 +309,8 @@ impl ImpactActions for super::uc_body::game::SessionGame<'_> {
         crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point);
     }
     fn decal(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
-        crate::units::pm_host::impact_decal(self.records.owner, unit, ee_base::math::types::Ge3DPoint { x, y, z });
+        crate::units::pm_host::SurfaceImpact::Decal(ee_base::math::types::Ge3DPoint { x, y, z })
+            .apply(self.records.owner, unit);
     }
     fn place(&mut self, unit: u64, point: [f32; 3]) {
         crate::units::cu_more::place_on_ground(

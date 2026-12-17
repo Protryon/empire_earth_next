@@ -1,6 +1,8 @@
 //! Live unit-list traversal for the computer player.
+use super::CpHandle;
 use crate::cp::Selection;
 use crate::world::{PlayerView, RecordRead, UnitView};
+use crate::World;
 
 /// Resolve the head together with the first scan. Once a callback can run,
 /// resume with the prefetched successor, never from a re-read list head.
@@ -51,11 +53,75 @@ pub(super) fn living<'w>(
     })
 }
 
-/// Tower memory and Lua target ids address the published player's hash
-/// bucket. The save-id table can contain a different unit during reload.
-pub(super) fn published_unit(world: &crate::World, id: i32) -> Option<UnitView<'_>> {
-    let (uid, _) = crate::world::unit::UnitKey::PlayerBucket(id as u32).resolve(world)?;
-    UnitView::from_world_id(world, uid)
+/// Only a running standalone session can use installed seats directly.
+/// During game setup a staged player must wait for roster publication.
+#[derive(Clone, Copy)]
+pub(crate) enum Roster<'w> {
+    Published(crate::world::WorldView<'w>),
+    Installed(&'w World),
+}
+
+impl<'w> Roster<'w> {
+    pub(crate) fn current(world: &'w World) -> Option<Self> {
+        if let Some(view) = crate::world::WorldView::from_world(world) {
+            return Some(Self::Published(view));
+        }
+        #[cfg(not(test))]
+        if world.ai_schedule.installed {
+            return Some(Self::Installed(world));
+        }
+        world.shared.clock.standalone_speed().map(|_| Self::Installed(world))
+    }
+
+    pub(super) fn num_players(self) -> u64 {
+        match self {
+            Self::Published(view) => view.num_players(),
+            Self::Installed(_) => crate::ids::PlayerId::MAX_SLOTS as u64,
+        }
+    }
+
+    pub(super) fn player(self, slot: usize) -> Option<PlayerView<'w>> {
+        match self {
+            Self::Published(view) => view.player(slot),
+            Self::Installed(world) => PlayerView::from_world(world, crate::ids::PlayerId::from_index(slot)?),
+        }
+    }
+
+    pub(super) fn computer(self, player: PlayerView<'_>) -> Option<CpHandle> {
+        match self {
+            Self::Published(_) => {
+                let cp = CpHandle(player.computer_player_handle());
+                (!cp.is_null()).then_some(cp)
+            }
+            Self::Installed(_) => player.player().computer().map(|_| CpHandle(player.handle())),
+        }
+    }
+
+    pub(super) fn time(self) -> i32 {
+        match self {
+            Self::Published(view) => view.game_time() as i32,
+            Self::Installed(world) => world.shared.clock.saved().mGameTime,
+        }
+    }
+}
+
+/// Memory and Lua targets resolve a player's current hash bucket. Saved
+/// IDs may refer to another generation of the unit while a map reloads.
+pub(super) fn roster_unit(world: &World, id: i32) -> Option<UnitView<'_>> {
+    Roster::current(world)?.unit(world, crate::ids::SavedUnitId::new(id as u32))
+}
+
+impl Roster<'_> {
+    pub(crate) fn unit<'w>(self, world: &'w World, id: crate::ids::SavedUnitId) -> Option<UnitView<'w>> {
+        let slot = id.player_slot();
+        if u64::from(slot) >= self.num_players() {
+            return None;
+        }
+        let player = self.player(usize::from(slot))?;
+        let bucket = player.player().buckets[id.raw() as usize & 0x7f];
+        let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, id.raw());
+        UnitView::from_world_handle(world, handle as u64)
+    }
 }
 
 #[test]
@@ -66,7 +132,17 @@ fn remembered_tower_does_not_resolve_a_saved_unit_before_publication() {
     world.units_mut().get_mut(key).unwrap().rts.mUnitID = saved;
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(saved), key);
     assert_eq!(UnitView::from_world_saved_id(&world, saved).unwrap().unit_id(), Some(key));
-    assert!(published_unit(&world, saved as i32).is_none());
+    assert!(roster_unit(&world, saved as i32).is_none());
+    let mut player = Box::new(crate::world::Player::new());
+    let mut current = Box::new(crate::world::Unit::new(true));
+    current.rts.mUnitID = saved;
+    let (live, handle) = world.units_mut().insert(current, false);
+    player.buckets[7].first = handle as usize;
+    player.buckets[7].count = 1;
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    assert!(roster_unit(&world, saved as i32).is_none());
+    world.shared.clock.set_standalone_rate(1, 1.);
+    assert_eq!(roster_unit(&world, saved as i32).unwrap().unit_id(), Some(live));
 }
 
 /// Citizens can hunt by attacking an animal directly or gathering it.

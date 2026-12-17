@@ -3,17 +3,15 @@
 
 use super::{
     area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY, area_records::Search, calamity_class::ClassSnapshot,
-    calamity_record::InfectionStep, calamity_update::kind,
+    calamity_record::UnitSpell, calamity_update::kind,
 };
-#[cfg(not(test))]
-use super::{calamity_infection, calamity_record::OrderObservation};
 use crate::units::{cu_world, player_units::Roster, rec::MapSource, UnitMembership};
 use crate::World;
 use ee_base::math::{types::Ge2DPoint, um::floor};
 
 /// Keep the tile walk separate from the unit search. It produces UUTL and
 /// continent queries even when only the units will receive the spell.
-pub(super) fn tiles(world: &World, step: &InfectionStep<'_>) -> Vec<[i32; 2]> {
+pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
     let at = step.links.mTargetLocation;
     let radius = step.class.radius_tiles;
     let mut tiles = Vec::new();
@@ -82,33 +80,42 @@ fn next(world: &World, class: &ClassSnapshot, caster: u64, candidates: &mut Vec<
     None
 }
 
-#[cfg(not(test))]
-pub(super) fn apply(step: &InfectionStep<'_>) {
-    use crate::world::effects::{EffectPlace, EffectRequest};
+pub(super) enum Spread {
+    Immunity,
+    Infect { unit: u64, active: super::contagion_store::ActiveHelper },
+}
 
-    if step.capture {
-        OrderObservation::ApplyEffect.emit(step.owner);
-    }
-    let mut candidates = None;
-    while let Some(action) = step.owner.update(|world| {
-        let units = candidates.get_or_insert_with(|| {
-            drop(tiles(world, step));
-            let at = step.links.mTargetLocation;
-            crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], step.class.radius_tiles as f32)
-        });
-        let action = next(world, step.class, step.links.mCasterUnit as u64, units)?;
-        if let Action::ShowImmunity { unit, graphic } = action {
-            let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
-            world.emit_effect(EffectRequest { graphic_effect: graphic, place });
-        }
-        Some(action)
-    }) {
-        // The previous immunity effect or infection must finish before
-        // reading any more candidates.
-        if let Action::Infect(unit) = action {
-            calamity_infection::add_target(step, step.fields.mIntPlaceHolder1, unit);
+fn admit(world: &mut World, step: &UnitSpell<'_>, units: &mut Vec<u64>) -> Option<Spread> {
+    use crate::world::effects::{EffectPlace, EffectRequest};
+    while let Some(action) = next(world, &step.class, step.links.mCasterUnit as u64, units) {
+        match action {
+            Action::ShowImmunity { unit, graphic } => {
+                let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+                world.emit_effect(EffectRequest { graphic_effect: graphic, place });
+                return Some(Spread::Immunity);
+            }
+            Action::Infect(unit) => {
+                if let Some(active) = super::contagion_store::admit_target(world, step.fields.mIntPlaceHolder1, unit) {
+                    return Some(Spread::Infect { unit, active });
+                }
+            }
         }
     }
+    None
+}
+
+/// The first admission scans tiles before collecting units. Later admissions
+/// retain that snapshot and check current ownership and immunity afresh.
+pub(super) fn apply_in(world: &mut World, step: &UnitSpell<'_>, candidates: &mut Option<Vec<u64>>) -> Option<Spread> {
+    #[cfg(not(test))]
+    let units = candidates.get_or_insert_with(|| {
+        drop(tiles(world, step));
+        let at = step.links.mTargetLocation;
+        crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], step.class.radius_tiles as f32)
+    });
+    #[cfg(test)]
+    let units = candidates.as_mut().expect("unit fixtures supply the radius snapshot");
+    admit(world, step, units)
 }
 
 #[cfg(test)]
@@ -156,8 +163,38 @@ mod tests {
         let class = ClassSnapshot { kind: kind::LEPROSY, radius_tiles: 1, ..Default::default() };
         let mut links = CalamityHead::empty().links;
         links.mTargetLocation = ee_base::math::types::Ge3DPoint::new(0.75, 0.5, 0.);
-        let step = InfectionStep::fixture(&owner, &class, links);
+        let step = UnitSpell::fixture(&owner, &class, links);
         assert_eq!(step.owner.inspect(|world| tiles(world, &step)), [[0, 1], [1, 0], [1, 1]]);
+    }
+
+    #[test]
+    fn admission_rechecks_conversions_and_skips_dead_or_repeated_targets() {
+        use crate::world::{game_hooks::TestOwner, heads::CalamityHead};
+        let (mut world, [caster, first, second, dead]) = fixture();
+        for unit in [first, second] {
+            world.units_mut().get_by_handle_mut(unit).unwrap().unit.mHitPoints = 20;
+        }
+        let row = world.units_mut().get_by_handle_mut(dead).unwrap();
+        row.unit.mHitPoints = 0;
+        row.rts.mPlayer = PlayerId::new(2);
+        let owner = TestOwner::default();
+        let class = ClassSnapshot { kind: kind::AREA_EFFECT, functor: Some(Default::default()), ..Default::default() };
+        let mut links = CalamityHead::empty().links;
+        links.mCasterUnit = caster as usize;
+        let mut step = UnitSpell::fixture(&owner, &class, links);
+        let id = crate::tech::calamity_infection::install_empty(&mut world, &step);
+        step.fields.mIntPlaceHolder1 = id;
+        let mut units = Some(vec![first, second, second, dead]);
+        let Some(Spread::Infect { unit, active }) = apply_in(&mut world, &step, &mut units) else {
+            panic!("live enemy")
+        };
+        assert_eq!(unit, second);
+        assert!(world.contagions.helper(id).unwrap().units.is_empty());
+        world.units_mut().get_by_handle_mut(first).unwrap().rts.mPlayer = PlayerId::new(1);
+        active.finish(&mut world.contagions);
+        assert!(apply_in(&mut world, &step, &mut units).is_none());
+        assert!(units.unwrap().is_empty());
+        assert_eq!(world.contagions.helper(id).unwrap().units, [second]);
     }
 
     #[test]
@@ -192,14 +229,15 @@ mod tests {
     fn leprosy_respects_immunity_even_without_a_graphic() {
         let (mut world, [caster, unit, _, _]) = fixture();
         let records = &world.shared.areas;
-        records.append_template(
+        let template = records.make_template(
             &EeAreaEffectData { mID: 1, mKind: EE_AREA_EFFECT_CALAMITY_IMMUNITY, ..Default::default() },
             None,
         );
-        let template = records.manager.lock().unwrap().mTemplates[0].unwrap();
+        let template = template.unwrap();
         let effect = records.effects.insert(AreaEffectHead {
+            template: Some(template.clone().into()),
             count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: EeAreaEffectFields { mTemplate: Some(template), ..Default::default() },
+            fields: EeAreaEffectFields::default(),
         });
         world
             .units_mut()
@@ -215,8 +253,7 @@ mod tests {
         world
             .shared
             .areas
-            .templates
-            .update(template.raw(), |t| t.links.mGraphicEffect = AreaGraphicHandle::from_raw(91));
+            .replace_graphic(AreaEffectHandle::from_raw(effect).unwrap(), AreaGraphicHandle::from_raw(91));
         assert_eq!(next(&world, &class, caster, &mut vec![unit]), Some(Action::ShowImmunity { unit, graphic: 91 }));
         class.cast.blocked_by_immunity = false;
         assert_eq!(next(&world, &class, caster, &mut vec![unit, caster]), Some(Action::Infect(caster)));

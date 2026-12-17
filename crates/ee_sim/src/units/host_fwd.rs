@@ -7,14 +7,11 @@
 
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
 
 use super::cu_small::ModelChange;
 use super::step::UnitStep;
-use crate::units::goal_obj::invoke_in;
 use crate::units::rec::with_unit_in;
-use crate::units::uc_body::UnitEdit;
 
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
 pub(crate) fn class_fields_in(
@@ -83,6 +80,10 @@ pub(crate) struct UnitModel {
 }
 
 impl UnitModel {
+    pub(crate) fn box_top(&self, animation: usize, frame: u32) -> [f32; 3] {
+        self.assets.graphics.lookup(self.handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+    }
+
     pub(crate) fn linked(world: &crate::World, record: Option<&crate::world::Unit>) -> Self {
         let model = record.map_or(0, |u| {
             let class = u.unit.mUnitClass.and_then(|id| world.class(id));
@@ -107,24 +108,19 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64
 }
 
-/// Resolve the placed class and the player's corresponding technology node
-/// together after creation callbacks. Charging can reenter.
-struct Purchase(u64);
-impl super::player::PlayerQuery for Purchase {
-    type Output = u64;
-    fn read(self, world: &crate::World, player: u64) -> u64 {
-        let technology = super::rec::ClassRef::Handle(self.0).resolve(world).map_or(0, |c| c.fields.mTechnology);
-        world
+/// Resolve and pay for the placed class after creation callbacks. The
+/// lookup and debit must both use the player's current technology tree.
+pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
+    super::player::PlayerEdit::run(owner, player, |edit| {
+        let world = &mut *edit.world;
+        let technology = super::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| c.fields.mTechnology);
+        let node = world
             .player_by_handle(player)
             .and_then(|p| p.objects.mTechnologies)
             .and_then(|tree| world.tech().tree_get(tree, technology))
-            .map_or(0, crate::ids::TechNodeId::to_raw)
-    }
-}
-
-pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
-    let node = super::player::ee_units_player_refs(owner, p(player)).read(Purchase(class));
-    super::player_kind::pay(owner, player, node, 0x20, 1.);
+            .map_or(0, crate::ids::TechNodeId::to_raw);
+        crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+    });
 }
 
 pub(crate) fn unit_request(
@@ -198,24 +194,11 @@ pub(crate) fn restore_cloaks(
     }
 }
 
-use ee_data::world_constants::EEWorldConstant as W;
-
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
 pub(crate) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
     if let Some(ui) = owner.ui.current() {
         ui.icon_bar_once();
     }
-}
-
-fn current_order(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, kind: K) -> u64 {
-    super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-        let goal = target.current_goal();
-        if goal.is_kind(kind) {
-            goal.handle
-        } else {
-            0
-        }
-    })
 }
 
 use crate::unit_ids::EEUnitGoalKind as K;
@@ -224,7 +207,7 @@ use crate::units::goal_calls;
 /// Plan each model change from a single snapshot. Resolving a graphic against
 /// the shared graphics catalog and releasing the old model happen afterwards.
 #[derive(Clone, Copy)]
-enum ModelSource {
+pub(super) enum ModelSource {
     Farm,
     Scaled(u64),
     Animation,
@@ -238,7 +221,7 @@ enum ModelAsset {
     Main(u64),
 }
 
-struct ModelTarget {
+pub(super) struct ModelTarget {
     id: crate::ids::UnitId,
     handle: u64,
     current: Option<crate::geom::model_handle::ModelHandle>,
@@ -273,6 +256,11 @@ impl super::cu_records::RecordQuery for ModelSource {
     }
 }
 impl ModelSource {
+    pub(super) fn load_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, foundation: bool) {
+        let source = if foundation { Self::Foundation } else { Self::Animation };
+        source.place(owner, unit, ModelChange::Placement);
+    }
+
     fn place(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, change: ModelChange) {
         use super::cu_records::RecordQuery;
         if let Some(target) = self.live_in(owner, unit) {
@@ -282,16 +270,35 @@ impl ModelSource {
 }
 impl ModelTarget {
     fn install(self, owner: &dyn crate::world::game_hooks::GameWorld, change: ModelChange) {
-        let Self { id, handle, current, asset, assets } = self;
+        let handle = self.handle;
+        // A full animated model load also initializes the moving parts.
+        // Resolve those after collision cleanup, outside the unit arena.
+        let animated = match (&self.asset, &change) {
+            (ModelAsset::Part(graphic, _), ModelChange::Placement) => Some((self.assets.clone(), *graphic)),
+            _ => None,
+        };
+        let (id, placement) = self.replace();
+        let parts = animated.map(|(assets, graphic)| assets.graphics.components(graphic));
+        UnitStep::for_owner(owner, handle, |mut step| {
+            change.install(&mut step, id, placement);
+            if let Some(parts) = parts {
+                if let Some(unit) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
+                    super::cu_life::LifeUpdate::LoadParts(parts).apply(&mut unit.complex);
+                }
+            }
+        });
+    }
+
+    /// Resolve graphics and release the previous model outside the arena.
+    /// The next edit rechecks the generation before publishing placement.
+    pub(super) fn replace(self) -> (crate::ids::UnitId, super::cu_small::ModelPlacement) {
+        let Self { id, current, asset, assets, .. } = self;
         let model = match asset {
             ModelAsset::Main(graphic) => assets.graphics.main(graphic),
             ModelAsset::Part(graphic, part) => assets.graphics.model(graphic, part),
             ModelAsset::Direct(raw) => crate::geom::model_handle::ModelHandle::from_raw(raw),
         };
-        // Revalidate the generation after collision cleanup and publish the
-        // model together with its frame or scale.
-        let placement = crate::units::cu_small::ModelPlacement::replace(&assets.models, current, model);
-        UnitStep::for_owner(owner, handle, |step| change.install(step, id, placement));
+        (id, super::cu_small::ModelPlacement::replace(&assets.models, current, model))
     }
 }
 /// Read the complex owner and its old model together. Releasing that model
@@ -344,7 +351,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
             return PlacementUpgrade { origin: None, creation_sound: Some(audio::Cue::new(world, creation_sound)) };
         }
     };
-    let player = view.as_ref().and_then(|w| w.player(player as usize));
+    let player = super::rec::order_player(world, player as usize);
     let class = world.unit_classes().at(unit_type as usize);
     let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
     let upgrade = player
@@ -353,7 +360,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
         .and_then(|p| p.objects.upgrades.get(slot))
         .and_then(|&id| world.upgrade(id));
     let origin = center.and_then(|point| {
-        let map = view?.map()?;
+        let map = super::rec::order_map(world)?;
         let scale = class.and(upgrade).map_or(0., |u| u.fields.mScale);
         crate::units::hack::building_origin(point, scale, |x, y| map.tile(x, y).is_some())
     });
@@ -397,58 +404,6 @@ pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, inc
             == target;
     }
     include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == target
-}
-
-pub(super) fn deposit_resource(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    container: u64,
-    carrier: u64,
-    credit: super::uu_world::DepositCredit,
-) {
-    let traced = UnitStep::for_owner(owner, carrier, |step| {
-        let world = step.world;
-        let (player, res_type) = credit.credit(world, container, carrier);
-        let enabled = crate::units::player::with_player_in(world, player, |pl| {
-            pl.is_computer()
-                && crate::ai::personality::trace_on(pl.ai_session())
-                && pl.ai_session().switches().experiment(u64::from(pl.raw_id()), "deposits")
-        })
-        .unwrap_or(false);
-        if !enabled {
-            credit.finish(world, container, carrier);
-            return None;
-        }
-        let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
-        let unit = target.unit();
-        let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
-        let store = crate::units::rec::unit_in(world, container);
-        let now = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime);
-        Some((
-            player,
-            res_type,
-            unit.map_or(0, |u| u.rts.mUnitID),
-            class.map_or(0, |c| c.fields.mUnitType),
-            store.map_or(0, |u| u.rts.mUnitID),
-            now,
-        ))
-    });
-    if let Some((player, res_type, b_id, b_cls, a_id, now)) = traced {
-        let super::uu_world::DepositCredit { carried, amount, bonus, .. } = credit;
-        let msg = format!(
-            "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
-            b_id,
-            b_cls,
-            res_type,
-            carried,
-            amount,
-            f64::from(bonus),
-            a_id,
-            i64::from(now),
-        );
-        crate::ai::trace_line::trace_out(crate::ai::CpHandle::from_ptr(p(player)), None, b"deposit", msg.as_bytes());
-        // The AI trace samples stock before statistics and load clearing.
-        UnitStep::for_owner(owner, carrier, |step| credit.finish(step.world, container, carrier));
-    }
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_> {
@@ -528,17 +483,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             false,
         );
     }
-    fn new_location_goal(&mut self, point: [f32; 2]) -> u64 {
-        goal_calls::goal_new_location_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            false,
-            crate::units::location::EeUnitsLocationGoal {
-                location: [point[0], point[1], 0.],
-                forced_move: true,
-                ..Default::default()
-            },
-        )
-    }
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64)) {
         let (old, new) = replacement;
         goal_calls::goal_call3_in(
@@ -568,9 +512,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             [path[0], path[1], path[2], path[3], radius],
         );
     }
-    fn start_gathering(&mut self, unit: u64, resource: u64) {
-        super::step::UnitStep::for_owner(self.world_owner(), unit, |worker| worker.acquire_resource(resource));
-    }
     fn unload_buttons(&mut self, unit: u64) {
         unit_class_media(
             crate::units::cu_body::CuHost::world_owner(self),
@@ -588,91 +529,14 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn set_animation_model(&mut self, unit: u64, frame: u32) {
         ModelSource::Animation.place(self.world_owner(), unit, ModelChange::Frame(frame));
     }
-    fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64), frame: u32, paused: bool) {
-        let (graphic, part) = graphic_part;
-        ModelSource::Part(graphic, part as usize).place(
-            self.world_owner(),
-            unit,
-            ModelChange::Animation { frame, paused },
-        );
-    }
     fn model_sound1(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
         graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
     }
     fn model_sound2(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
         graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
     }
-    fn set_foundation_model(&mut self, unit: u64) {
-        ModelSource::Foundation.place(self.world_owner(), unit, ModelChange::Placement);
-    }
-    fn set_graphic_model(&mut self, unit: u64) -> Option<super::cu_body::AnimationModel> {
-        let owner = self.world_owner();
-        let target = ModelSource::Animation.live_in(owner, unit)?;
-        let ModelAsset::Part(handle, _) = target.asset else { return None };
-        let model = super::cu_body::AnimationModel { handle, assets: target.assets.clone() };
-        target.install(owner, ModelChange::Placement);
-        Some(model)
-    }
-    fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
-        let links = list.live_in(self.world_owner(), unit).expect("live effect owner");
-        if links.items.is_empty() {
-            return;
-        }
-        // Destructors can inspect the complete list. Re-resolve the unit after the final release.
-        links.release(self.world_owner());
-        UnitStep::for_owner(self.world_owner(), unit, |step| {
-            UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
-        });
-    }
-    fn start_fanaticism(&mut self, unit: u64) -> f32 {
-        UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let rule = step.world.data.entry(W::kWorldFanaticism as u32);
-            let time = step.world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32);
-            let until = time.wrapping_add(rule.mLongValue as u32);
-            UnitEdit::Cloaked(until).apply_in(step.world, unit);
-            rule.mFloatValue
-        })
-    }
-    fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_context::with_stored_query_for(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-            0,
-            |h| crate::combat::world::can_reach_unit(h, unit, target),
-        )
-    }
-
-    fn report_unload_failure(&mut self, unit: u64, transport: bool) {
-        use super::eu_more::{Game, UnitRecords};
-        use super::player_events::{EventBatch, UnitAlert};
-        let owner = CuHost::world_owner(self);
-        let mut records = Game::for_owner(owner);
-        let mut events = None;
-        while let Some(boundary) = records.records(|world| {
-            let batch = events.get_or_insert_with(|| {
-                let failure = super::cu_cargo::UnloadFailure { transport };
-                failure
-                    .resolve(world, unit)
-                    .map_or_else(EventBatch::default, |text| EventBatch::unit(world, unit, UnitAlert::Text(text)))
-            });
-            batch.advance(world)
-        }) {
-            boundary.deliver(owner);
-        }
-    }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
-    }
-    fn gather_goal(&mut self, unit: u64) -> u64 {
-        current_order(crate::units::cu_body::CuHost::world_owner(self), unit, K::kGoalGather)
-    }
-    fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool {
-        invoke_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            goal,
-            crate::units::rust_goal::GoalAction::GatherFindSpot,
-            (unit, 0),
-        ) != 0
     }
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)

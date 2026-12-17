@@ -491,10 +491,10 @@ mod tests {
         assert_eq!(tree_a, tree_b);
         assert_eq!(node_a, node_b);
 
-        assert_eq!(tech_ids::epoch_count_in(&first), 4);
-        assert_eq!(tech_ids::epoch_count_in(&second), 7);
-        assert_eq!(tech_ids::epoch_title_id_in(&first, 1), 41001);
-        assert_eq!(tech_ids::epoch_title_id_in(&second, 1), 42001);
+        let a = tech_ids::epoch_titles_in(&first);
+        let b = tech_ids::epoch_titles_in(&second);
+        assert_eq!((a.count, a.title_id(1)), (4, 41001));
+        assert_eq!((b.count, b.title_id(1)), (7, 42001));
         assert_eq!(civ::catalog_in(&first).powers_category, 120);
         assert_eq!(civ::catalog_in(&second).powers_category, 340);
 

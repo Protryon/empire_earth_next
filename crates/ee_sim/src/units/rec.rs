@@ -44,12 +44,6 @@ pub fn unit_view_in<'t>(t: &'t RecordRead<'t>, w: &crate::World, handle: u64) ->
     UnitView::of_handle_in(t, w, handle)
 }
 
-/// Safe [`UnitView`] lookup for a live or dying unit handle via the [`Units`](crate::world::unit::Units) arena.
-#[inline]
-pub(crate) fn unit_view<'t>(t: &'t RecordRead<'t>, handle: u64) -> Option<UnitView<'t>> {
-    UnitView::of(t, handle)
-}
-
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
 #[inline]
 pub fn unit_in(w: &crate::World, handle: u64) -> Option<&Unit> {
@@ -280,14 +274,55 @@ pub(crate) enum MapSource {
     /// RTS publication can lag behind terrain installation, or select a
     /// different map while the editor is testing a game.
     Published,
+    /// Orders can also run on the installed terrain of a standalone match.
+    Order,
     Installed(u64),
     ContainingTile(u64),
 }
 
+/// Live startup can install a map before publishing the RTS header. Only
+/// opt in to installed order inputs after standalone physics is configured.
+pub(crate) fn standalone_orders(world: &crate::World) -> bool {
+    WorldView::from_world(world).is_none() && world.map().is_some() && world.shared.clock.standalone_speed().is_some()
+}
+
+/// Transport and scenario queries must use the same continent tables as
+/// the active map. A staged game may have terrain before it publishes a
+/// header, so only select path-manager terrain in standalone orders.
+pub(crate) fn order_terrain(world: &crate::World) -> Option<&crate::astar::cm::EeAStarCmRecord> {
+    if standalone_orders(world) {
+        crate::astar::world_view::search_terrain(world)
+    } else {
+        crate::astar::world_view::RegisteredManager::in_world(world).record()
+    }
+}
+
+/// Keep staged map views usable while the installed map can still differ.
+pub(super) fn order_map(world: &crate::World) -> Option<crate::world::view::MapView<'_>> {
+    if let Some(view) = WorldView::from_world(world) {
+        return view.map();
+    }
+    if !standalone_orders(world) {
+        return None;
+    }
+    world.map().map(crate::world::view::MapView::from_map)
+}
+
+pub(super) fn order_player(world: &crate::World, slot: usize) -> Option<crate::world::PlayerView<'_>> {
+    if let Some(view) = WorldView::from_world(world) {
+        return view.player(slot);
+    }
+    if !standalone_orders(world) {
+        return None;
+    }
+    crate::world::PlayerView::from_world(world, crate::ids::PlayerId::from_index(slot)?)
+}
+
 impl MapSource {
-    pub(crate) fn terrain(handle: u64) -> Self {
+    /// Keep explicit meshes authoritative, including inactive editor terrain.
+    pub(crate) fn order_terrain(handle: u64) -> Self {
         if handle == 0 {
-            Self::Published
+            Self::Order
         } else {
             Self::Installed(handle)
         }
@@ -300,7 +335,8 @@ impl MapSource {
 
     pub(crate) fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
         match self {
-            Self::Published => world.map_by_handle(Self::published_handle(world)?),
+            Self::Order if standalone_orders(world) => world.map(),
+            Self::Order | Self::Published => world.map_by_handle(Self::published_handle(world)?),
             Self::Installed(handle) => world.map_by_handle(handle),
             Self::ContainingTile(tile) => world.map_for_tile(tile),
             Self::Active(expected) => world.map().filter(|m| expected == 0 || m.as_handle() == expected),
@@ -317,7 +353,8 @@ impl MapSource {
 
     pub(crate) fn select_mut(self, world: &mut crate::World) -> Option<&mut crate::world::Map> {
         match self {
-            MapSource::Published => world.map_by_handle_mut(MapSource::published_handle(world)?),
+            Self::Order if standalone_orders(world) => world.map_mut(),
+            Self::Order | Self::Published => world.map_by_handle_mut(MapSource::published_handle(world)?),
             MapSource::Installed(handle) => world.map_by_handle_mut(handle),
             MapSource::ContainingTile(tile) => world.map_by_handle_mut(world.map_for_tile(tile)?.as_handle()),
             MapSource::Active(expected) => world.map_mut().filter(|m| expected == 0 || m.as_handle() == expected),
@@ -413,6 +450,29 @@ pub(super) struct ClassUnit<'w> {
 #[cfg(test)]
 mod terrain_tests {
     use super::{MapSource, MapWrite, TileSource};
+
+    #[test]
+    fn order_inputs_require_standalone_rate_and_yield_to_empty_publication() {
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Player, WorldView};
+        let mut world = crate::World::new();
+        let player = Box::new(Player::new());
+        let handle = player.as_handle();
+        world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+        let map = world.install_map(Box::new(Map::new(1.)));
+        assert!(MapSource::Order.select(&world).is_none());
+        assert!(super::order_player(&world, 1).is_none());
+        assert!(super::order_map(&world).is_none());
+        world.shared.clock.set_standalone_rate(2, 1.);
+        assert_eq!(MapSource::Order.select(&world).unwrap().as_handle(), map);
+        assert_eq!(super::order_player(&world, 1).unwrap().handle(), handle);
+        assert_eq!(super::order_map(&world).unwrap().handle(), map);
+        assert!(MapSource::Published.select(&world).is_none());
+        let header = FakeWorld::default();
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        assert!(MapSource::Order.select(&world).is_none());
+        assert!(super::order_player(&world, 1).is_none());
+        assert!(super::order_map(&world).is_none());
+    }
 
     #[test]
     fn units_follow_the_stored_position_on_the_active_map() {
@@ -534,8 +594,8 @@ mod terrain_tests {
         let second = w.install_map(Box::new(crate::world::Map::new(2.0)));
         // No RTS world has been published. A terrain request without a
         // specific handle must not silently use the last installed map.
-        assert!(MapSource::terrain(0).select(&w).is_none());
-        let named = MapSource::terrain(first);
+        assert!(MapSource::order_terrain(0).select(&w).is_none());
+        let named = MapSource::order_terrain(first);
         assert_eq!(named.select(&w).unwrap().as_handle(), first);
         assert_eq!(MapSource::Active(0).select(&w).unwrap().as_handle(), second);
         assert!(MapSource::Active(first).select(&w).is_none());

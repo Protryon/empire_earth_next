@@ -781,6 +781,14 @@ fn reserved_destinations() {
     // Exact hits succeed even for a missing unit and without a region grid.
     assert!(reserved_by(&g, [1.0, 1.0, 0.0], |_| unreachable!()));
     assert!(cell_taken_by(&g, [1.0, 1.0, 0.0], 0));
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.init_unit_regions(2, 8);
+    world.install_map(map);
+    assert!(!is_cell_taken(&world, &g, [15.9, 8.0, 0.0]));
+    world.shared.clock.set_standalone_rate(2, 1.);
+    assert!(is_cell_taken(&world, &g, [15.9, 8.0, 0.0]));
+    assert!(!is_cell_taken(&world, &g, [16.0, 8.0, 0.0]));
     assert!(!reserved_by(&g, [1.1, 1.0, 0.0], radius));
     assert!(reserved_by(&g, [10.5, 10.5, 0.0], radius));
     assert!(!reserved_by(&g, [11.0, 10.0, 0.0], radius));

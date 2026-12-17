@@ -4,7 +4,7 @@
 
 use super::physics_tick::{CivTimer, PhysicsTick, Weather};
 use crate::app::{active, capture::Divergence, storm::StormSchedule};
-use crate::astar::pm::{PathPhase, PathUpdate};
+use crate::astar::pm::{PathMutation, PathPhase, PathUpdate};
 use crate::tech::calamity_record::CalamityTick;
 use crate::world::environment::StormProjection;
 use crate::world::game_hooks::{GameWorld, SharedWorld};
@@ -123,10 +123,16 @@ pub struct TickCompletion<'a>(TickDriver<'a>);
 
 impl<'a> TickDriver<'a> {
     pub fn begin(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
-        // Draw after releasing the arena. The trace sink may reenter the world.
-        let (session, data) = owner.inspect(|world| (world.shared.clone(), world.data().clone()));
-        let timing = PhysicsTick::begin(&session, start_ms)?;
+        let driver = Self::admit(owner, start_ms)?;
         active::update_active_units(owner);
+        Some(driver)
+    }
+
+    fn admit(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
+        // Snapshot the installed table before the draw. Its trace sink may reenter.
+        let session = owner.tick_session();
+        let data = session.data();
+        let timing = PhysicsTick::begin(&session, start_ms)?;
         Some(Self { owner, timing, data, session })
     }
 
@@ -140,9 +146,11 @@ impl<'a> TickDriver<'a> {
 
     pub fn civilization(self, inputs: CivilizationInputs<'_>) -> (ResourceCheck<'a>, CivTimer) {
         let can_buy = !inputs.scenario_editor && !inputs.scenario_game;
-        let needs_choice =
-            can_buy && inputs.local.is_some_and(|p| !p.saved.mCivilizationChosen && !p.rts.mObserverMode);
-        let timer = self.timing.civilization(inputs.server, can_buy, needs_choice);
+        self.civilization_timer(inputs.server, can_buy, inputs.local.is_some_and(active::needs_civilization))
+    }
+
+    fn civilization_timer(self, server: bool, can_buy: bool, pending: bool) -> (ResourceCheck<'a>, CivTimer) {
+        let timer = self.timing.civilization(server, can_buy, can_buy && pending);
         (ResourceCheck(self), timer)
     }
 }
@@ -219,11 +227,12 @@ impl<'a> PathStep<'a> {
             while let Some(phase) = paths.run() {
                 match phase {
                     PathPhase::Read(schedule) => owner.inspect(|world| schedule.prepare(world)),
-                    PathPhase::Stranded(report) => owner.update(|world| report.prepare(world)),
-                    PathPhase::Repair(mut repair) => {
-                        // Capture delivery can use the published path queues.
-                        while let Some(next) = owner.update(|world| repair.advance(world)).commit() {
-                            repair = next;
+                    PathPhase::Edit(mut edit) => {
+                        // Every capture can use the published queues. Resume
+                        // the same repair only after its writer returns.
+                        while let Some(output) = owner.update(|world| edit.advance(world)) {
+                            let Some(repair) = output.commit() else { break };
+                            edit = PathMutation::Repair(repair);
                         }
                     }
                 }
@@ -260,6 +269,12 @@ impl<'a> PlayerUpdate<'a> {
 }
 
 impl<'a> AfterUnits<'a> {
+    /// Sample the admitted simulation after unit notifications. The renderer
+    /// adds the viewer, display speeds and wind to this same clock sample.
+    pub fn effect_tick(&self) -> crate::world::effect_store::EffectTick {
+        self.0.session.clock.saved().into()
+    }
+
     pub fn after_effects(self) -> CalamityPhase<'a> {
         let elapsed = self.0.timing.elapsed();
         let casts = CalamityTick::begin(&self.0.session.environment.calamities, elapsed);
@@ -284,7 +299,14 @@ impl TickLog<'_> {
 
 impl TickCompletion<'_> {
     pub fn finish(self, end_ms: u32) {
-        active::flush_world(self.0.owner);
+        self.finish_round(end_ms, None);
+    }
+
+    fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) {
+        match manager {
+            Some(manager) => active::flush_scenario(self.0.owner, manager),
+            None => active::flush_world(self.0.owner),
+        }
         self.0.timing.finish(end_ms);
     }
 }

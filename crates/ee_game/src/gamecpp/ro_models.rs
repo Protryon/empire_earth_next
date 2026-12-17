@@ -369,7 +369,8 @@ mod live {
 
     /// [`super::load_animated`].
     pub(super) fn load_animated(name: &str, load: &EeGfxTextureLoad) -> Option<AnimatedTextureId> {
-        let stage = TextureStage::from_ge(load.color_mode, load.alpha_mode, load.addressing, load.mip_bias);
+        let stage =
+            TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let cache_name = &name[..texture_files::texture_stem(name.as_bytes())];
         with_renderer(|r| {
             let id = r.animated_textures_mut().use_loaded(cache_name)?;
@@ -385,7 +386,7 @@ mod live {
                 frame_format: load.frame_format,
                 use_pack: load.use_pack,
             };
-            let pack = texture_files::with_pack(|p| p.clone());
+            let pack = crate::gamecpp::texture_manager::pack();
             let path = crate::gamecpp::startup::data_path();
             let files = texture_files::texture_files(name, &request, &pack, |file| {
                 let found = ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok();

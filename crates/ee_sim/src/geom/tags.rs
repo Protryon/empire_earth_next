@@ -127,6 +127,20 @@ fn starts(name: &[u8], prefix: &[u8]) -> bool {
     name.starts_with(prefix)
 }
 
+/// A weapon mount is a named tag, never the mesh that owns it.
+pub fn is_weapon_mount(name: &[u8]) -> bool {
+    name.starts_with(b"weapon_mount")
+}
+
+pub(super) fn pick_attack(points: &[Ge3DPoint], time: i32) -> Option<&Ge3DPoint> {
+    if points.is_empty() {
+        return None;
+    }
+    // The original long was converted to the vector's size_t.
+    let i = (time as i64 as u64) % (points.len() as u64);
+    points.get(i as usize)
+}
+
 impl EeGfxGraphicTags {
     /// `CollectTagPoints(part, model, parent)` (0xd8bb2): `model`'s tag points (and its sub-models', under the
     /// combined transformation) into the kinds' lists for its root model (not for part 0's model's own when `part`
@@ -155,7 +169,7 @@ impl EeGfxGraphicTags {
                     lists.entry(root).or_default().add(models, model, i as u32);
                 }
             }
-            if starts(&name, b"weapon_mount") {
+            if is_weapon_mount(&name) {
                 self.weapons[part].get_or_insert_default().add(models, model, i as u32);
             }
             if starts(&name, b"attack") {
@@ -202,12 +216,11 @@ impl EeGfxGraphicTags {
 
     /// `PickPoint` (0xd8546): attack point `time % count`, None without one (the default point then).
     pub fn pick(&self, time: i32) -> Option<&Ge3DPoint> {
-        if self.points.is_empty() {
-            return None;
-        }
-        // the original's long converted to the vector's size_t
-        let i = (time as i64 as u64) % (self.points.len() as u64);
-        self.points.get(i as usize)
+        pick_attack(&self.points, time)
+    }
+
+    pub(super) fn attacks(&self) -> &[Ge3DPoint] {
+        &self.points
     }
 
     /// `SetGroupColor(color, part)` (0xd9008).

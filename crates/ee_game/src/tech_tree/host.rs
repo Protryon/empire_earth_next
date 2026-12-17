@@ -3,7 +3,6 @@
 use std::ffi::c_void;
 
 use ee_sim::ids::TechNodeId;
-use ee_sim::tech::node_media::Media;
 use ee_sim::tech::pricing::PreparedCost;
 
 use super::load;
@@ -13,27 +12,6 @@ use ee_sim::tech::node_media::cost_string;
 
 /// `kErrorOK`.
 const TK_OK: i64 = 0;
-
-pub(crate) fn media(owner: &dyn ee_sim::world::game_hooks::GameWorld, what: Media, id: i32, load: bool) {
-    let id = id as i64;
-    match what {
-        Media::Button => {
-            let data = owner.inspect(|world| world.data().clone());
-            ee_sim::world::unit_class_fields::ButtonHandle::from_index(&data, id as i32).load_media(&data, load);
-        }
-        Media::Item => {
-            // EEMedia::Get(id)->LoadMedia() / UnloadMedia()
-            let item = crate::preload_media::media_get(id as u32 as u64);
-            crate::preload_media::media_load(item, load);
-        }
-        Media::Sound => {
-            crate::gamecpp::sound_object_load(id as i32, load);
-        }
-        Media::Sleep => {
-            ee_base::plat_core::time::sleep(1);
-        }
-    }
-}
 
 pub(crate) fn show_epoch_name() {
     // gUserInterface->PostShowEpochName()

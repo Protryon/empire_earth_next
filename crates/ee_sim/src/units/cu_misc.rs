@@ -106,35 +106,210 @@ impl super::cu_records::RecordQuery for ViewerScan {
     }
 }
 
-/// `TakeOffMap()`: the unit and its parts deselected (by every player's view), moved away and deactivated; idle
-/// unless casting the 0x77c calamity; stopped, its effects and tint released.
-pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    #[cfg(not(test))]
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
-        super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, unit);
-        step.drop_path();
-        step.change(Change::Field(Field::ClearCollision));
-    });
-    #[cfg(test)]
-    {
-        h.edit_unit(unit, crate::units::uc_body::UnitEdit::KeepMapPosition);
-        h.drop_path(unit);
-        h.write_record(unit, Change::Field(Field::ClearCollision));
+/// Capacity, retention and this initial map edit have no intervening callbacks.
+pub(super) fn prepare_departure(mut step: super::step::UnitStep<'_>) {
+    super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, step.handle);
+    step.drop_path();
+    step.change(Change::Field(Field::ClearCollision));
+}
+
+fn dismiss_viewers(h: &mut (impl CuHost + ?Sized), unit: u64, part: u64) {
+    h.deselect(unit, part);
+    let mut scan = ViewerScan { part, index: 1, recheck: None };
+    while let Some((next, change)) = h.read_record(unit, scan) {
+        match change {
+            ViewChange::Refresh(player) => h.player_update_selection(part, player),
+            ViewChange::Clear(player) => h.player_clear_selected_viewed(part, player),
+        }
+        scan = next;
     }
+}
+
+#[derive(Clone, Copy)]
+enum OffMap {
+    Detached,
+    Spell(i32),
+    Cargo { carrier: u64, method: super::cu_cargo::Stow },
+}
+
+impl OffMap {
+    fn finish(
+        self,
+        world: &mut crate::World,
+        unit: u64,
+    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+        match self {
+            Self::Detached => {}
+            Self::Spell(reason) => {
+                super::player_lists::set_reason_in(world, unit, reason);
+            }
+            Self::Cargo { carrier, method } => {
+                method.apply(world, carrier, unit);
+                if matches!(method, super::cu_cargo::Stow::Load { .. }) {
+                    return super::player_units::selected_panel_in(world, carrier, unit);
+                }
+            }
+        }
+        None
+    }
+}
+
+/// After moving a part we must re-read its link. After requesting effect
+/// destruction we clear the slot only when the observer has returned.
+enum Departure {
+    Begin,
+    Move(u64),
+    Deactivate(u64),
+    Idle,
+    Stop,
+    ClearConversion,
+    ClearHeal,
+    ClearFire,
+    Finish,
+}
+
+enum DepartureCall {
+    Deselect(u64),
+    Move(u64, f32),
+    Idle,
+    Commit,
+    Cloak,
+    Done(Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>>),
+}
+
+impl Departure {
+    fn advance(&mut self, mut step: super::step::UnitStep<'_>, destination: OffMap) -> DepartureCall {
+        use super::{cu_records::RecordQuery, cu_world::AttachedEffect};
+        let unit = step.handle;
+        loop {
+            match *self {
+                Self::Begin => {
+                    prepare_departure(super::step::UnitStep::for_tick(step.world, unit));
+                    if unit != 0 {
+                        *self = Self::Move(unit);
+                        return DepartureCall::Deselect(unit);
+                    }
+                    *self = Self::Idle;
+                }
+                Self::Move(part) => {
+                    super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, part);
+                    let z = super::rec::unit_in(step.world, part).map_or(0., |u| u.complex.mLastMapPosition.z);
+                    *self = Self::Deactivate(part);
+                    return DepartureCall::Move(part, z);
+                }
+                Self::Deactivate(part) => {
+                    crate::app::active_ffi::queue_unit_in(step.world, part, false);
+                    let next = Query::NextPart.get(step.world, part) as u64;
+                    if next != 0 {
+                        *self = Self::Move(next);
+                        return DepartureCall::Deselect(next);
+                    }
+                    *self = Self::Idle;
+                }
+                Self::Idle => {
+                    *self = Self::Stop;
+                    if Query::IdleOffMap.get(step.world, unit) != 0 {
+                        return DepartureCall::Idle;
+                    }
+                }
+                Self::Stop => {
+                    step.change(Change::Stop);
+                    *self = Self::ClearConversion;
+                    if AttachedEffect::Conversion.enqueue_release(step.world, unit) {
+                        return DepartureCall::Commit;
+                    }
+                }
+                Self::ClearConversion => {
+                    // The slot is already empty when no release was needed.
+                    step.change(Change::Field(Field::ClearConversion));
+                    *self = Self::ClearHeal;
+                    if AttachedEffect::Heal.enqueue_release(step.world, unit) {
+                        return DepartureCall::Commit;
+                    }
+                }
+                Self::ClearHeal => {
+                    step.change(Change::Field(Field::ClearHeal));
+                    step.change(Change::Field(Field::Tinted(false)));
+                    *self = Self::Finish;
+                    match ReleaseForClass.resolve(step.world, unit) {
+                        FireRelease::Fire if AttachedEffect::Fire.enqueue_release(step.world, unit) => {
+                            *self = Self::ClearFire;
+                            return DepartureCall::Commit;
+                        }
+                        FireRelease::Cloak => return DepartureCall::Cloak,
+                        _ => {}
+                    }
+                }
+                Self::ClearFire => {
+                    step.change(Change::Field(Field::ClearFire));
+                    *self = Self::Finish;
+                }
+                Self::Finish => return DepartureCall::Done(destination.finish(step.world, unit)),
+            }
+        }
+    }
+
+    #[cfg(not(test))]
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, destination: OffMap) {
+        loop {
+            let call = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| self.advance(step, destination));
+            match call {
+                DepartureCall::Deselect(part) => dismiss_viewers(h, unit, part),
+                DepartureCall::Move(part, z) => {
+                    super::u12a_small::game::cu_set_location(h.world_owner(), part, -10000., -10000., z, true)
+                }
+                DepartureCall::Idle => {
+                    h.start_action(unit, ACTION_IDLE);
+                    h.action_changed(unit);
+                }
+                DepartureCall::Commit => {}
+                DepartureCall::Cloak => h.remove_cloak_effect(unit),
+                DepartureCall::Done(panel) => {
+                    if let Some(panel) = panel {
+                        super::host_fwd::post_424(&panel);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn board_passenger(h: &mut (impl CuHost + ?Sized), carrier: u64, unit: u64, method: super::cu_cargo::Stow) {
+    let next = if unit == 0 {
+        Departure::Idle
+    } else {
+        dismiss_viewers(h, unit, unit);
+        Departure::Move(unit)
+    };
+    next.run(h, unit, OffMap::Cargo { carrier, method });
+}
+
+#[cfg(not(test))]
+pub(crate) fn suspend_for_spell(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reason: i32) {
+    Departure::Begin.run(&mut super::cu_body::game::Game::for_owner(owner), unit, OffMap::Spell(reason));
+}
+
+/// `TakeOffMap()`: the unit and its parts deselected, moved away and
+/// deactivated. Idle unless casting the 0x77c calamity, then release effects.
+#[cfg(not(test))]
+pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    Departure::Begin.run(h, unit, OffMap::Detached);
+}
+
+#[cfg(test)]
+pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    h.edit_unit(unit, crate::units::uc_body::UnitEdit::KeepMapPosition);
+    h.drop_path(unit);
+    h.write_record(unit, Change::Field(Field::ClearCollision));
     let mut part = unit;
     while part != 0 {
-        h.deselect(unit, part);
-        let mut scan = ViewerScan { part, index: 1, recheck: None };
-        while let Some((next, change)) = h.read_record(unit, scan) {
-            match change {
-                ViewChange::Refresh(player) => h.player_update_selection(part, player),
-                ViewChange::Clear(player) => h.player_clear_selected_viewed(part, player),
-            }
-            scan = next;
-        }
-        #[cfg(test)]
+        dismiss_viewers(h, unit, part);
         h.edit_unit(part, crate::units::uc_body::UnitEdit::KeepMapPosition);
-        part = h.suspend_part(unit, part);
+        h.part_set_away(part);
+        h.record(crate::units::cu_records::Trace::DeactivateUnit, unit, part, 0, 0, &mut [0.; 4]);
+        part = h.read_peer(unit, part, Query::NextPart) as u64;
     }
     if h.read_record(unit, Query::IdleOffMap) != 0 {
         h.start_action(unit, ACTION_IDLE);
@@ -192,13 +367,18 @@ pub(super) fn finish_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation:
         h.load_buttons(unit);
     }
     h.write_record(unit, Change::Field(Field::Foundation(foundation)));
-    if foundation {
-        h.set_foundation_model(unit);
-        return;
+    #[cfg(not(test))]
+    super::host_fwd::ModelSource::load_media(h.world_owner(), unit, foundation);
+    #[cfg(test)]
+    {
+        if foundation {
+            h.set_foundation_model(unit);
+            return;
+        }
+        let Some(model) = h.set_graphic_model(unit) else { return };
+        let parts = h.graphic_components(&model);
+        h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
     }
-    let Some(model) = h.set_graphic_model(unit) else { return };
-    let parts = h.graphic_components(&model);
-    h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
 }
 
 /// `SetDisabled(away, reason)`: the flag and reason (an air base leaves or rejoins the air traffic), the time warp's
@@ -448,38 +628,110 @@ impl super::step::UnitStep<'_> {
 /// one waits), the new one referenced and used.
 pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource: u64) {
     #[cfg(test)]
-    if let Some(waiting) = h.release_gatherer(unit) {
-        finish_release(h, unit, waiting);
+    {
+        if let Some(waiting) = h.release_gatherer(unit) {
+            wake_worker(h, unit, waiting);
+            let old = h.read_record(unit, Query::Gathered) as u64;
+            h.dereference(unit, old);
+            h.write_record(unit, Change::Link(Link::GatheredResource, 0));
+        }
+        if resource != 0 {
+            h.start_gathering(unit, resource);
+        }
     }
     #[cfg(not(test))]
-    release_resource(h, super::step::StepUnit::Handle(unit));
-    if resource != 0 {
-        h.start_gathering(unit, resource);
+    replace_resource(h, super::step::StepUnit::Handle(unit), resource);
+}
+
+impl super::step::UnitStep<'_> {
+    /// Waking a worker can change the resource. Release the current link
+    /// and keep it visible through the previous resource's destructor.
+    pub(super) fn detach_resource(self, resource: u64) -> Option<super::cu_records::FinalRelease> {
+        let old = Query::Gathered.get(self.world, self.handle) as u64;
+        if let Some(last) = super::cu_records::FinalRelease::take(self.world, old) {
+            return Some(last);
+        }
+        self.install_resource(resource);
+        None
+    }
+
+    pub(super) fn install_resource(mut self, resource: u64) {
+        self.change(Change::Link(Link::GatheredResource, 0));
+        if resource != 0 {
+            self.acquire_resource(resource);
+        }
     }
 }
 
 #[cfg(not(test))]
-pub(super) fn release_resource<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit) -> u64 {
-    let owner = h.world_owner();
-    let (unit, search) = super::step::UnitStep::for_owner(owner, source, |step| {
-        (step.handle, super::uu_ffi::ResourceSearch::release(step))
-    });
-    if let Some(search) = search {
-        let waiting = search.map_or(0, |search| search.waiting_worker(owner));
-        finish_release(h, unit, waiting);
-    }
-    unit
+pub(super) fn replace_resource<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit, resource: u64) -> u64 {
+    replace_resource_if(h, source, resource, |_| Ok::<_, std::convert::Infallible>(())).unwrap()
 }
 
-fn finish_release<H: CuHost + ?Sized>(h: &mut H, unit: u64, waiting: u64) {
+/// Decide whether to replace the current claim before releasing it. Admission
+/// runs once, even when waking a worker or releasing a holder needs reentry.
+#[cfg(not(test))]
+pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
+    h: &mut H,
+    mut source: super::step::StepUnit,
+    resource: u64,
+    admit: impl FnOnce(&mut super::step::UnitStep<'_>) -> Result<(), E>,
+) -> Result<u64, E> {
+    use super::step::{StepUnit, UnitStep};
+    use super::uu_ffi::ResourceSearch;
+    enum Stage<F> {
+        Begin(F),
+        AfterSearch,
+        AfterRelease,
+    }
+    enum Pause {
+        Search(ResourceSearch),
+        Release(super::cu_records::FinalRelease),
+    }
+    let mut stage = Stage::Begin(admit);
+    loop {
+        let (unit, pause) = UnitStep::for_owner(h.world_owner(), source, |mut step| {
+            let unit = step.handle;
+            if matches!(stage, Stage::AfterRelease) {
+                step.install_resource(resource);
+                return Ok((unit, None));
+            }
+            if let Stage::Begin(admit) = stage {
+                admit(&mut step)?;
+                match ResourceSearch::release(&mut step) {
+                    None => {
+                        if resource != 0 {
+                            step.acquire_resource(resource);
+                        }
+                        return Ok((unit, None));
+                    }
+                    Some(Some(search)) => return Ok((unit, Some(Pause::Search(search)))),
+                    Some(None) => {}
+                }
+            }
+            Ok((unit, step.detach_resource(resource).map(Pause::Release)))
+        })?;
+        source = StepUnit::Handle(unit);
+        stage = match pause {
+            None => return Ok(unit),
+            Some(Pause::Search(search)) => {
+                let waiting = search.waiting_worker(h.world_owner());
+                wake_worker(h, unit, waiting);
+                Stage::AfterSearch
+            }
+            Some(Pause::Release(last)) => {
+                last.finish(h.world_owner());
+                Stage::AfterRelease
+            }
+        };
+    }
+}
+
+fn wake_worker<H: CuHost + ?Sized>(h: &mut H, unit: u64, waiting: u64) {
     if waiting != 0 {
         h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
         h.unit_action_changed(unit, waiting);
     }
-    // Waking a worker can change the resource before the release.
-    let old = h.read_record(unit, Query::Gathered) as u64;
-    h.dereference(unit, old);
-    h.write_record(unit, Change::Link(Link::GatheredResource, 0));
 }
 
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research

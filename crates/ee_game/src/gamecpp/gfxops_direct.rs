@@ -16,14 +16,14 @@ mod stubs {
     use core::ffi::{c_void, CStr};
 
     use super::super::P;
-    use ee_base::math::types::{Ge3DPoint, GeRectangle};
+    use ee_base::math::types::GeRectangle;
 
     pub(crate) fn light_set_attenuation(_: u8, _: f32) {}
     pub(crate) fn light_set_style(_: u32) {}
     pub(crate) fn light_set_color(_: [f32; 3]) {}
     pub(crate) fn light_set_intensity(_: f32) {}
     pub(crate) fn light_set_direction(_: [f32; 3]) {}
-    pub(crate) fn rast_light(_: bool) {}
+    pub(crate) fn rast_light(_: &mut ee_render::renderer::Renderer, _: bool) {}
     pub(crate) fn window_size(_: bool) -> u32 {
         0
     }
@@ -52,16 +52,6 @@ mod stubs {
     pub(crate) fn gobj_frame_count(_: P, _: usize) -> u32 {
         0
     }
-    pub(crate) fn weapon_point(
-        _: &dyn ee_sim::world::game_hooks::GameWorld,
-        _: P,
-        _: i32,
-        _: P,
-        _: Option<(ee_sim::geom::model_handle::ModelHandle, u32)>,
-        _: bool,
-    ) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
     pub(crate) fn dx7_screen_info(
         _: super::super::rast::Rast,
     ) -> (Vec<u8>, bool, Vec<(u32, super::super::utilities::EeGamecppVideoMode)>) {
@@ -82,21 +72,14 @@ mod imp {
     use std::ffi::{c_void, CStr};
 
     use super::super::global_objects as gobj;
-    use super::super::globals;
-    use super::super::records as rec;
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
-    use ee_base::math::types::Ge3DPoint;
     use ee_base::math::types::GeRectangle;
     use ee_render::ge::light::EeGeLight;
     use ee_render::gfx::effect_reads::Gobj;
-    use ee_sim::combat::captured::effect_weapon_point;
-    use ee_sim::combat::geometry::{
-        EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_DEFAULT, EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
-    };
 
     fn rasterizer() -> usize {
-        globals::get!(gRasterizer) as usize
+        crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address)
     }
 
     /// The scene's one light (made on first use) and its slot in the renderer's scene lights (`LIGHT_SLOTS`: none).
@@ -133,27 +116,17 @@ mod imp {
     }
 
     /// `AddLight(light)` (its slot kept) or `UpdateLight(slot, light)` on the renderer's scene lights.
-    pub(crate) fn rast_light(update: bool) {
+    pub(crate) fn rast_light(r: &mut ee_render::renderer::Renderer, update: bool) {
         use ee_render::renderer::lights::LIGHT_SLOTS;
         with_light(|l, slot| {
             let light = l.scene_light();
-            ee_render::gx::ffi::with_renderer(|r| {
-                let lights = r.scene_lights_mut();
-                if update {
-                    lights.update(*slot, light);
-                } else {
-                    *slot = lights.add(light).unwrap_or(LIGHT_SLOTS as u32);
-                }
-            });
+            let lights = r.scene_lights_mut();
+            if update {
+                lights.update(*slot, light);
+            } else {
+                *slot = lights.add(light).unwrap_or(LIGHT_SLOTS as u32);
+            }
         });
-    }
-
-    fn physical_frame(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P) -> u32 {
-        rec::with_unit_in(owner, cx, |u| u.physical_model.frame)
-    }
-
-    fn physical_scale(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P) -> f32 {
-        rec::with_unit_in(owner, cx, |u| u.physical_model.scale)
     }
 
     fn texture_manager() -> usize {
@@ -239,53 +212,5 @@ mod imp {
         labels: bool,
     ) {
         ee_render::gfx::units_lists::draw_lists(raster, frame, scene, labels);
-    }
-
-    pub(crate) fn weapon_point(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        cx: P,
-        site: i32,
-        ee_model: P,
-        point: Option<(ee_sim::geom::model_handle::ModelHandle, u32)>,
-        has_list: bool,
-    ) -> Ge3DPoint {
-        let (loc, recording) = rec::read_unit_in(owner, rec::UnitKey::Handle(cx), |w, u| {
-            Some((u.physical_model.location, w.shared.recording.clone()))
-        })
-        .expect("live unit");
-        let mut input = EeCombatWeaponIn { list_present: 1, scale: physical_scale(owner, cx), ..Default::default() };
-        for r in 0..4 {
-            for c in 0..4 {
-                input.location[r * 4 + c] = loc.m[r][c];
-            }
-        }
-        let mut chain: Vec<[f32; 16]> = Vec::new();
-        if !has_list {
-            input.kind = EE_COMBAT_WEAPON_KIND_DEFAULT;
-            input.top = crate::gamecpp::unit_gfx::ee_units_gobj_point(ee_model as u64, false);
-        } else {
-            let (model, index) = point.expect("weapon tag for active animation");
-            if crate::preload_media::graphic_part_count(ee_model, true) != 0 {
-                input.kind = EE_COMBAT_WEAPON_KIND_TURRET;
-                let mut part: u32 = 0;
-                if crate::preload_media::ee_preload_find_turret_part(ee_model as u64, Some(model), &mut part) == 0 {
-                    input.turret = 1;
-                    input.yaw = rec::cx(cx).mTurretAngles[part as usize];
-                }
-            } else {
-                input.kind = EE_COMBAT_WEAPON_KIND_POINT;
-            }
-            let frame = physical_frame(owner, cx) as usize;
-            // the tag point's model's record: the point at the frame, then the internal transforms at the frame up
-            // its parents
-            let info = ee_render::gfx::effect_reads::model_info(Some(model));
-            let local = info.tag_point(index as usize, frame).unwrap_or_default();
-            input.point = [local.x, local.y, local.z];
-            chain.extend(info.chain_at(frame).into_iter().map(|step| std::array::from_fn(|k| step.m[k / 4][k % 4])));
-            input.chain = chain.len() as i32;
-        }
-        let mut start = [0.0f32; 3];
-        effect_weapon_point(&recording, site, &input, &chain, &mut start);
-        Ge3DPoint { x: start[0], y: start[1], z: start[2] }
     }
 }

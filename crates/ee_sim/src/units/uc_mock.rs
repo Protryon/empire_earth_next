@@ -77,7 +77,6 @@ pub struct Mock {
     pub physical_reads: Vec<u64>,
     pub position: [f32; 3],
     pub position_reads: Vec<(usize, u64)>,
-    pub human: bool,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
@@ -121,7 +120,6 @@ pub struct Mock {
     pub creation: crate::units::uc_create::ClassProfile,
     pub allocations: Vec<(u64, u64, Placement)>,
     pub attack_goal: u64,
-    pub remains: u64,
     pub death_calls: Vec<(u64, u64)>,
     pub death_audio: u64,
     pub sounds_played: Vec<(u64, [f32; 3])>,
@@ -457,18 +455,17 @@ impl UcHost for Mock {
         self.edit_unit(unit, UnitEdit::PhysicsAction(2));
         !self.wall
     }
-    fn centre_move(&mut self, unit: u64) -> Option<ee_base::math::types::GeTransformation> {
+    fn centre_move(&mut self, unit: u64) -> super::uc_create::CentreMove {
+        use super::uc_create::CentreMove;
         if self.current_goal(unit) == 0 {
             self.edit_unit(unit, UnitEdit::PhysicsAction(0));
-            return None;
+            self.drop_unit_path(unit);
+            let [x, y] = self.tile_coords(unit).map(|v| v as f32 + 0.5);
+            return CentreMove::Assign(self.new_location([x, y, self.flying.unwrap_or(self.elevation)]));
         }
         let (edit, pose) = super::uc_create::centre_pose(self.tile_coords(unit), self.physical_position(unit), 0.25);
         self.edit_unit(unit, edit);
-        Some(pose)
-    }
-    fn centre_goal(&mut self, unit: u64) -> u64 {
-        let [x, y] = self.tile_coords(unit).map(|v| v as f32 + 0.5);
-        self.new_location([x, y, self.flying.unwrap_or(self.elevation)])
+        CentreMove::Step(pose)
     }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
@@ -675,24 +672,11 @@ impl UcHost for Mock {
         self.velocity_reads.push(unit);
         self.velocity
     }
-    fn new_attack_goal(&mut self, _: u64, _: u64) -> u64 {
-        self.attack_goal
+    fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3]) {
+        let complex = self.complex_handle(shot);
+        let goal = if target != 0 { self.attack_goal } else { self.ground_attack(point) };
+        self.assign_unit_goal(complex, goal);
     }
-    fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
-        let mut transform = ee_base::math::types::GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut transform.m);
-        if self.remains == 0 {
-            return None;
-        }
-        Some(crate::units::uc_create::RemainsSite {
-            class: self.remains,
-            transform,
-            tile: self.tile_coords(unit),
-            size: self.class_profile(class).tile_size,
-            human: self.human,
-        })
-    }
-
     fn death_sound(&mut self, _: u64) -> crate::units::audio::Cue {
         crate::units::audio::Cue::mock(self.death_audio)
     }

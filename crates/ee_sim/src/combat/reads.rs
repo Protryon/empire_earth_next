@@ -434,7 +434,6 @@ impl WeaponReach {
             capture_read_with(h.action_session(), unit, |view| ReadCapture {
                 which: 0,
                 func: super::cg_query::EE_COMBAT_HR_IN_REACH,
-                unit,
                 target,
                 result: i32::from(reach),
                 extra: [before, view.map_or(0, |u| u.complex.mWeaponTagPoint), 0],

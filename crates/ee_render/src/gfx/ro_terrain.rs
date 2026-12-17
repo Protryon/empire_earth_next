@@ -14,7 +14,7 @@ use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{
     EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS,
-    COMPARE_LESS_EQUAL, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
+    COMPARE_LESS_EQUAL, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::ro_media;
 use crate::gfx::terrain::{cloud_layer, sky_frame};
@@ -31,8 +31,7 @@ const SKY_REAR_CLIPPING: f32 = 20000.0;
 const CULL_NONE: u32 = 0;
 const CULL_CCW: u32 = 2;
 const ZBUFFER_DISABLED: u32 = 0;
-/// `kStageOpTexture`; `kMipFilterNone`, `kMipFilterLinear`; `kAddressingWrap`.
-const STAGE_OP_TEXTURE: u32 = 1;
+/// `kMipFilterNone`, `kMipFilterLinear`; `kAddressingWrap`.
 const MIP_FILTER_NONE: u32 = 0;
 const MIP_FILTER_LINEAR: u32 = 2;
 const ADDRESSING_WRAP: u32 = 2;
@@ -119,8 +118,8 @@ fn sky_texture(x: &mut DrawList, m: &EeGfxTerrainMedia, mip_filter: u32) -> EeGf
         use_pack: true,
         has_alpha: true,
         mip_maps: true,
-        alpha_mode: STAGE_OP_MODULATE,
-        color_mode: STAGE_OP_MODULATE,
+        alpha_mode: crate::gestate::StageOperation::Modulate,
+        color_mode: crate::gestate::StageOperation::Modulate,
         min_filter: 1,
         mag_filter: 1,
         mip_filter,
@@ -144,7 +143,7 @@ fn load_cloud_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
 }
 
 /// An area-effect texture's load: 16 bits, no alpha, no MIP maps, point filtered, wrapped, the stage operation `op`.
-fn area_texture(op: u32) -> EeGfxTextureLoad {
+fn area_texture(op: crate::gestate::StageOperation) -> EeGfxTextureLoad {
     EeGfxTextureLoad {
         pixel_depth: 16,
         mip_levels_to_drop: 0,
@@ -170,8 +169,8 @@ pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTerrain
     if m.draw_clouds {
         load_cloud_texture(x, m);
     }
-    let area = x.load_texture("textures\\AreaEffect", &area_texture(STAGE_OP_TEXTURE));
-    let circle = x.load_texture("textures\\CircleAreaEffect", &area_texture(STAGE_OP_MODULATE));
+    let area = x.load_texture("textures\\AreaEffect", &area_texture(crate::gestate::StageOperation::Texture));
+    let circle = x.load_texture("textures\\CircleAreaEffect", &area_texture(crate::gestate::StageOperation::Modulate));
     set_texture(x, AREA_EFFECT, area);
     set_texture(x, CIRCLE_AREA_EFFECT, circle);
     EeGfxTerrainTextures { area_effect: area, circle_area_effect: circle }

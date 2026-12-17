@@ -197,23 +197,21 @@ impl Network<'_> {
         let owner = self.owner;
         match execute(owner, self, message, kind, slot, fields, list) {
             Some(AcceptedEdit::Player(edit)) => {
-                let notice = self.owner.update(Location::caller(), |world| edit.apply_in(world));
-                if let Some(notice) = notice {
-                    notice.deliver(self);
+                let next = self.owner.update(Location::caller(), |world| edit.apply_in(world));
+                match next {
+                    Some(PlayerStep::Notice(notice)) => notice.deliver(self),
+                    Some(PlayerStep::Stance(order)) => {
+                        let sender = order.sender;
+                        order.finish(self.owner, |_| super::minimap::redraw_if_installed());
+                        announce_stance(sender as P, message as P);
+                    }
+                    Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner),
+                    None => {}
                 }
             }
             Some(AcceptedEdit::Unload(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
-            Some(AcceptedEdit::Stance(input)) => {
-                if let Some(order) = input.resolve(self.owner) {
-                    let sender = order.players[0];
-                    order.apply_with_redraw(self.owner, super::minimap::redraw_if_installed);
-                    announce_stance(sender as P, message as P);
-                }
-            }
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
-            Some(AcceptedEdit::Improve(input)) => input.apply(self.owner),
-            Some(AcceptedEdit::Epoch(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Daylight(input)) => crate::physics::post_daylight(input),
             Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(world(), input),
             Some(AcceptedEdit::Cheat(input)) => {
@@ -226,7 +224,8 @@ impl Network<'_> {
                     if let Some((id, player)) = result.departed {
                         super::world::publish_departure(id, player);
                     }
-                    let player = result.finish(self.owner);
+                    let (player, loss) = result.result();
+                    super::world::finish_result(self.owner, loss);
                     if player != self.current() {
                         self.world_command(message, WorldCommand::ResignText { player });
                     }

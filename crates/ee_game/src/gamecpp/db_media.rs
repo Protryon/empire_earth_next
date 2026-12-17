@@ -191,7 +191,9 @@ fn use_count(usage: &MediaUse) -> u32 {
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
 pub(crate) fn tex_dereference(texture: P) {
     // SAFETY: a live GE texture held by the database media tables
-    unsafe { TextureShell::from_handle(texture) }.expect("a texture").dereference();
+    unsafe { TextureShell::from_handle(texture) }
+        .expect("a texture")
+        .dereference(&mut ee_render::ge::cppobj::outer_gx());
 }
 
 /// `gTexturePixelDepth`.
@@ -552,8 +554,8 @@ pub fn terrain_texture(terrain: *mut c_void, name: &str) -> Option<AnimatedTextu
         use_pack: true,
         has_alpha: terrain_fields(terrain as P).mHasAlpha,
         mip_maps: true,
-        alpha_mode: StageOperation::Modulate as u32,
-        color_mode: StageOperation::Modulate as u32,
+        alpha_mode: StageOperation::Modulate,
+        color_mode: StageOperation::Modulate,
         min_filter: 1,
         mag_filter: 1,
         mip_filter: mip as u32,
@@ -882,8 +884,7 @@ pub fn animal_unload() {
 
 use ee_render::dx7::api::SurfaceDescription;
 
-/// `kSurfaceSystemMemory`, `kPixelFormatA8R8G8B8`.
-const DC_SYSTEM_MEMORY: u32 = ee_render::gestate::SurfaceType::SystemMemory as u32;
+/// `kPixelFormatA8R8G8B8`, for `ee_data::pixel`.
 const DC_A8R8G8B8: u32 = ee_render::gestate::PixelFormatId::A8R8G8B8 as u32;
 /// The colour palette's components to 0..1 (the original's constant 1/255).
 const DC_COLOR_SCALE: f32 = 1.0 / 255.0;
@@ -899,8 +900,8 @@ fn verify(ok: bool, line: u32) {
 /// component / 255); the texture load status.
 pub fn colors_load() -> i32 {
     let mut description = SurfaceDescription {
-        mType: DC_SYSTEM_MEMORY,
-        mPixelFormat: DC_A8R8G8B8,
+        mType: ee_render::gestate::SurfaceType::SystemMemory,
+        mPixelFormat: ee_render::gestate::PixelFormatId::A8R8G8B8,
         mWidth: 16,
         mHeight: 16,
         mPixelDepth: 32,

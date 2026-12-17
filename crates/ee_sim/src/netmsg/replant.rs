@@ -40,7 +40,12 @@ impl AcceptedReplant {
     /// WorldStore playback has no live route to resubmit proposals.
     #[cfg(not(test))]
     pub fn apply(self, owner: &dyn GameWorld) {
-        ReplantPass::Accepted(self).apply(owner);
+        self.into_pass().apply(owner);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn into_pass(self) -> super::UnitPass {
+        super::UnitPass::Replant(ReplantPass::Accepted(self))
     }
 }
 
@@ -91,19 +96,19 @@ impl ReplantOrders {
 
     #[cfg(not(test))]
     pub(crate) fn apply(self, owner: &dyn GameWorld) {
-        ReplantPass::Selected(self).apply(owner);
+        super::UnitPass::Replant(ReplantPass::Selected(self)).apply(owner);
     }
 }
 
 /// AI commands already selected their first granary in the sender's edit.
 /// Read its plot after that edit returns, just as for subsequent members.
-enum ReplantPass {
+pub(super) enum ReplantPass {
     Accepted(AcceptedReplant),
     Selected(ReplantOrders),
 }
 
 impl ReplantPass {
-    fn advance(self, world: &World) -> Option<(ReplantOrders, Option<FarmPlot>)> {
+    pub(super) fn advance(self, world: &World) -> Option<(ReplantOrders, Option<FarmPlot>)> {
         let mut orders = match self {
             Self::Accepted(input) => input.resolve(world)?,
             Self::Selected(orders) => orders,
@@ -116,19 +121,19 @@ impl ReplantPass {
         // A valid order still flushes outputs when no class was installed.
         Some((orders, None))
     }
+}
 
-    #[cfg(not(test))]
-    fn apply(mut self, owner: &dyn GameWorld) {
-        loop {
-            let Some((orders, plot)) = owner.inspect(|world| self.advance(world)) else { return };
-            let Some(plot) = plot else { break };
-            crate::units::uc_create::game::replant(owner, plot, orders.player);
-            if orders.remaining.is_empty() {
-                break;
+#[cfg(not(test))]
+impl ReplantOrders {
+    pub(super) fn plant(self, owner: &dyn GameWorld, plot: Option<FarmPlot>) -> Option<ReplantPass> {
+        if let Some(plot) = plot {
+            crate::units::uc_create::game::replant(owner, plot, self.player);
+            if !self.remaining.is_empty() {
+                return Some(ReplantPass::Selected(self));
             }
-            self = Self::Selected(orders);
         }
         crate::app::active::flush_world(owner);
+        None
     }
 }
 

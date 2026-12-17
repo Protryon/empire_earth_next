@@ -304,8 +304,8 @@ pub(super) fn graph_ends(world: &crate::World, tiles: [(i32, i32); 2]) -> [Graph
 }
 
 impl GraphWorld for PathServices<'_> {
-    fn reference(&mut self, unit: u64, add: bool) {
-        reference(self.owner, unit, add)
+    fn release_graph_unit(&mut self, unit: u64) {
+        reference(self.owner, unit, false)
     }
 }
 
@@ -321,6 +321,12 @@ pub struct PathPosition {
 }
 
 impl PathPosition {
+    pub(super) fn complete(world: &mut crate::World, unit: u64) -> Self {
+        let Some(row) = world.units_mut().get_by_handle_mut(unit) else { return Self::default() };
+        crate::astar::pm_apply::complete_path(row);
+        Self::read(row, None)
+    }
+
     fn read(unit: &crate::world::Unit, points: Option<&mut Vec<EePathPoint>>) -> Self {
         let path = unit.waypoints.as_deref();
         if let Some((out, list)) = points.zip(path) {
@@ -345,9 +351,10 @@ impl TileRequest {
         mut to: Tile,
         graph: GraphAttempt,
     ) -> Option<Self> {
-        if graph != GraphAttempt::Skipped
-            && unit.and_then(|id| w.units().get(id)).and_then(|u| u.waypoints.as_deref()).is_some_and(|p| !p.is_empty())
-        {
+        let walker = unit.and_then(|id| w.units().get(id));
+        let waypoint_count = walker.and_then(|u| u.waypoints.as_deref()).map_or(0, |p| p.len());
+        let walker = walker.map(|u| u.rts.mUnitID).filter(|&id| id != EE_PATH_NO_UNIT);
+        if graph != GraphAttempt::Skipped && waypoint_count != 0 {
             return None;
         }
         let kind = unit.and_then(|id| UnitView::from_world_id(w, id)).map_or(0, |u| {
@@ -368,7 +375,7 @@ impl TileRequest {
             let time = PathClock::read(w).time;
             (id, time)
         });
-        Some(Self { to, kind, history })
+        Some(Self { to, kind, history, walker, waypoint_count })
     }
 
     /// Count every request, including detached units and parts omitted from the history.
@@ -404,6 +411,15 @@ pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) ->
 
 fn complex_handle(world: &crate::World, handle: u64) -> u64 {
     UnitView::from_world_handle(world, handle).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
+}
+
+/// Region pruning must follow the current owner bucket, not an older
+/// generation still retained by the path it is about to cancel.
+pub(super) fn stranded_unit(world: &crate::World, id: u32) -> u64 {
+    if rec::standalone_orders(world) {
+        return complex_handle(world, crate::units::uu_cases::scenario_unit_in(world, id));
+    }
+    saved_unit(world, id)
 }
 
 pub(super) fn saved_unit(world: &crate::World, id: u32) -> u64 {
@@ -444,7 +460,13 @@ impl UnitStart {
     /// Sample endpoints and the unit's search policy together. Only a graph
     /// callback can intervene before charging the tile request to the unit.
     fn prepare(mut step: UnitStep<'_>, origin: PathOrigin) -> Option<(Self, MissingUnit)> {
+        let unit = step.handle;
+        let mut resumed = None;
         let (from, to, graph) = match origin {
+            PathOrigin::AfterGraph { endpoints, attempt } => {
+                resumed = Some((endpoints, attempt));
+                (endpoints.tiles[0], endpoints.tiles[1], false)
+            }
             PathOrigin::Explicit { from, to, graph } => (from, to, graph),
             PathOrigin::Pending { to } => {
                 step.drop_path();
@@ -466,7 +488,12 @@ impl UnitStart {
             return None;
         }
         let tiles = [from, to];
-        let endpoints = step.world.map().map_or(Endpoints { map: 0, tiles }, |map| Endpoints::on_map(map, tiles));
+        let (endpoints, attempt) = resumed.unwrap_or_else(|| {
+            (
+                step.world.map().map_or(Endpoints { map: 0, tiles }, |map| Endpoints::on_map(map, tiles)),
+                GraphAttempt::Skipped,
+            )
+        });
         let (search, missing) = if graph {
             let player = step
                 .key
@@ -476,10 +503,10 @@ impl UnitStart {
             let count = (sub_sectors_in(step.world).len() + 1) as i32;
             (UnitSearch::Graph { player, count }, MissingUnit::default())
         } else {
-            let (request, missing) = TileRequest::for_step(step, endpoints.tiles[1], GraphAttempt::Skipped)?;
+            let (request, missing) = TileRequest::for_step(step, endpoints.tiles[1], attempt)?;
             (UnitSearch::Tile(request), missing)
         };
-        Some((Self { from, raw_to: to, endpoints, search }, missing))
+        Some((Self { unit, from, raw_to: to, endpoints, search }, missing))
     }
 }
 
@@ -505,12 +532,9 @@ pub trait PathUnits {
     fn recording(&mut self) -> bool;
     fn commit_record(&mut self, tag: u32, bytes: &[u8]);
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
-    fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest>;
     fn drop_path(&mut self, unit: u64);
     fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>);
-    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin) -> Option<UnitStart>;
-    /// Complete the path and sample the waypoints for a possible detour.
-    fn path_done(&mut self, unit: u64) -> PathPosition;
+    fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart>;
 }
 impl PathUnits for PathServices<'_> {
     fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32 {
@@ -541,11 +565,6 @@ impl PathUnits for PathServices<'_> {
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition {
         rec::with_unit_in(self.owner, unit, |u| PathPosition::read(u, points)).unwrap_or_default()
     }
-    fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest> {
-        let (request, missing) = UnitStep::for_owner(self.owner, unit, |step| TileRequest::for_step(step, to, graph))?;
-        missing.emit();
-        Some(request)
-    }
     fn drop_path(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
@@ -561,22 +580,22 @@ impl PathUnits for PathServices<'_> {
         crate::units::waypoints::deliver_path(self.owner, unit, delivery);
         #[cfg(test)]
         if matches!(delivery, PathDelivery::Found(_)) {
-            self.path_done(unit);
+            self.owner.update(|world| PathPosition::complete(world, unit));
         }
     }
-    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin) -> Option<UnitStart> {
-        let (start, missing) = UnitStep::for_owner(self.owner, unit, |step| UnitStart::prepare(step, origin))?;
+    fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart> {
+        let source = match walker {
+            PathWalker::Handle(h) => StepUnit::Handle(h),
+            PathWalker::Saved(id) => StepUnit::Saved(id),
+        };
+        let (start, missing) = UnitStep::for_owner(self.owner, source, |step| {
+            if matches!(walker, PathWalker::Saved(_)) && complex_handle(step.world, step.handle) == 0 {
+                return None;
+            }
+            UnitStart::prepare(step, origin)
+        })?;
         missing.emit();
         Some(start)
-    }
-    fn path_done(&mut self, unit: u64) -> PathPosition {
-        UnitStep::for_owner(self.owner, unit, |step| {
-            let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else {
-                return PathPosition::default();
-            };
-            crate::astar::pm_apply::complete_path(unit);
-            PathPosition::read(unit, None)
-        })
     }
 }
 struct PathRoute {
@@ -643,6 +662,7 @@ mod tests {
         let next = TileRequest::prepare(&mut world, Some(id), (8, 9), GraphAttempt::Skipped).unwrap();
         assert_eq!(next.to, (8, 9));
         assert_eq!(next.history, Some((310, 0)));
+        assert_eq!((next.walker, next.waypoint_count), (Some(310), 1));
         assert_eq!(world.units().get(id).unwrap().complex.mNumPathRequests, 1);
         world.units_mut().remove(id).unwrap();
         assert!(world.units().get_by_handle(handle).is_none());
@@ -659,10 +679,12 @@ mod tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mGoalState = Some(goal);
         unit.complex.mIsDetachedFromAI = true;
+        unit.rts.mUnitID = 410;
         let (id, _) = world.units_mut().insert(unit, false);
         let request = TileRequest::prepare(&mut world, Some(id), (8, 9), GraphAttempt::Failed).unwrap();
         assert_eq!(request.to, (3, -2));
         assert_eq!(request.history, None);
+        assert_eq!((request.walker, request.waypoint_count), (Some(410), 0));
         assert_eq!(world.units().get(id).unwrap().complex.mNumPathRequests, 1);
     }
 

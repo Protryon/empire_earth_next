@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 168. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 201. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,56 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 168
+## Match inputs through round 201
+
+* Save the outstanding dialog ID and sequence with the scenario manager.
+  Record a completion with its pause bit before the batch. Keep the ID
+  stable across restoration. An old receipt cannot consume a new message.
+* Restore the original AI seed before opening Lua modules. Preserve keyed
+  group search results and their queue positions with land and weather
+  work. A unit archive alone cannot carry these requests.
+
+* Begin fresh AI seats with installed match options, civilization choices and difficulty. Do not apply first-turn bonuses during restore.
+* Keep active selection order and group membership, including pending promotion aliases and final release holds. Save the order of each list independently.
+* Supply scenario tick rate and processed commands explicitly. Camera progress belongs to the presentation side of the diagnostic record. Graphic placement still evaluates objects and draws from the session random stream even when presentation is absent.
+
+* Use the admitted simulation clock for effects and repair the first tick before consuming orders. Save the full unit roster in the two-seat replay. Compare transient storm changes separately from the archive.
+* Resume passenger and carrier links together, including occupied slots and off-map lists. A pending boarding order still needs its live target. Transfers, build, repair and gathering resume from saved state.
+* Chat, fades and local flares leave the simulation as ordered presentation data. Keep the captured media definitions and storm creation inputs in the issuing session.
+
+* Install the appropriate class, placement and player tables for land creation and transfer. Restoring a gatherer requires consistent claim counts and separate resource and storage links.
+
+* The two interleaved servers receive identical ordered input batches. Compare
+  complete archives after each tick, including the final victory. Reload
+  one server from its own saves at ticks 8, 12, 24, 1,027 and 3,072.
+
+* Restore matching content, roster, map and units before resuming the turn. An issued location order can request its own route. For attacks, keep the target identity, queue aliases and attacker counts together. Sound device availability cannot change a saved upgrade link.
+
+* Route destinations, pending waypoints, worker commands and motion belong to the unit archive. Supply the matching unit definitions when installing it. Verify the complete archive after each fresh process, including the final tick.
+
+* Preserve the collision settings and sampled period with the server turn. Restore the player lists, active order and pending holds before loading effects. A destination with no region grid can still walk its installed terrain.
+
+* Save the complete placed roster alongside an occupied map. Bind the player lists before the turn. Run the Lua memory callbacks after releasing the world borrow.
+
+* Preserve spatial traversal order independently of arena handles. Install player identities and terrain before the unit archive. Bind live effects only after their target units exist.
+
+* Restore roster and unit identities before the server turn, then the scenario and AI schedule. Keep future input and reply tapes and credentials outside saved state.
+
+* Save a turn only at a drained output boundary. Installed weather owns the shared route queue. Rebind the destination manager and install targets before restoring casts and flights.
+
+* Install terrain before validating sampled danger fields. Save the exact command batch, shift timer, speed and random streams. Restore the clock before queueing first-tick repairs.
+
+* Supply approved civilization grants and per-message local fields with
+  the batch. Install the exact animation frame mapping, mount chains and
+  targeting bounds. Restore projectiles against the new unit generations.
+
+* Install the match terrain and unit groups before advancing a standalone
+  player sweep. Restore units before resolving projectile and class links.
+  Keep camera state local when saving earthquake effects.
+
+* Advance the server once per admitted turn. Pass no new batch while it owes
+  ticks. Save the cursor with pending daylight commands and retain time of
+  day, yaw, weather, scenario state and the remaining input tape.
 
 * Supply the tick rate and install the simulation clock before playing a batch.
   Carry the replay cursor alongside the physics checkpoint. It tracks processed

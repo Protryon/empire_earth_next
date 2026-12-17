@@ -1,20 +1,16 @@
 //! Time warp remembers the complex unit's actual location and facing on
 //! departure. Return searches around the tile saved when the spell was cast.
 
+use super::{calamity_class::ClassSnapshot, calamity_placement, calamity_record::EeCalamityTile};
 #[cfg(not(test))]
-use super::{
-    calamity_class::ClassSnapshot,
-    calamity_placement,
-    calamity_record::{EeCalamityFields, EeCalamityTile},
-    calamity_warp_fx,
-};
+use super::{calamity_record::EeCalamityFields, calamity_warp_fx};
 use crate::units::{
     cls_move::k::{MV_MOVEMENT_AIR, MV_MOVEMENT_SEA},
-    rec,
-    step::{StepUnit, UnitStep},
-    uck_dispatch, unit_geom,
+    rec, uck_dispatch, unit_geom,
 };
-use crate::world::{game_hooks::GameWorld, UnitClass};
+#[cfg(not(test))]
+use crate::world::game_hooks::GameWorld;
+use crate::world::UnitClass;
 use crate::World;
 #[cfg(not(test))]
 use ee_base::math::transform::RotationOrder;
@@ -40,22 +36,17 @@ pub(super) enum Departure {
 
 /// The caller publishes the saved values before taking the unit off the map.
 /// Departure leaves an invalid target's tint untouched.
-pub(super) fn depart(owner: &dyn GameWorld, target: u64) -> Departure {
-    if target == 0 {
-        return Departure::Absent;
+pub(super) fn depart(world: &mut World, target: rec::UnitKey) -> Departure {
+    let Some((key, unit)) = target.resolve(world) else { return Departure::Absent };
+    if unit.rts.mTileX == -10000 || unit.unit.mHitPoints <= 0 {
+        return Departure::Finished;
     }
-    UnitStep::for_owner(owner, StepUnit::ComplexOf(target), |step| {
-        let Some(key) = step.key else { return Departure::Absent };
-        let Some(unit) = step.world.units_mut().get_mut(key) else { return Departure::Absent };
-        if unit.rts.mTileX == -10000 || unit.unit.mHitPoints <= 0 {
-            return Departure::Finished;
-        }
-        unit.complex.mIsTinted = false;
-        let yaw = unit.physical_model.location.orientation().yaw;
-        let [x, y, z] = unit_geom::position_of_in(step.world, step.handle);
-        let height = z - ground_at(step.world, x, y).unwrap_or_default();
-        Departure::Away { complex: step.handle, position: Ge3DPoint::new(x, y, z), height, yaw }
-    })
+    let complex = unit.as_handle();
+    let yaw = unit.physical_model.location.orientation().yaw;
+    world.units_mut().get_mut(key).unwrap().complex.mIsTinted = false;
+    let [x, y, z] = unit_geom::position_of_in(world, complex);
+    let height = z - ground_at(world, x, y).unwrap_or_default();
+    Departure::Away { complex, position: Ge3DPoint::new(x, y, z), height, yaw }
 }
 
 fn adjust_height(world: &World, class: &UnitClass, transform: &mut GeTransformation, height: f32) {
@@ -91,34 +82,45 @@ impl Arrival {
     }
 }
 
+pub(super) struct Return {
+    key: crate::ids::UnitId,
+    pub(super) complex: u64,
+    placement: Option<crate::units::uc_produce::FindPlacement>,
+}
+
+pub(super) fn prepare_return(
+    world: &mut World,
+    target: rec::UnitKey,
+    class: &ClassSnapshot,
+    tile: EeCalamityTile,
+) -> Option<Return> {
+    let (key, unit) = target.resolve(world)?;
+    let complex = unit.as_handle();
+    world.units_mut().get_mut(key)?.complex.mIsTinted = true;
+    let placement = calamity_placement::search(world, class, world.units().get(key)?, [tile.mX, tile.mY]);
+    Some(Return { key, complex, placement })
+}
+
 #[cfg(not(test))]
 pub(super) fn return_target(
     owner: &dyn GameWorld,
     class: &ClassSnapshot,
-    target: u64,
-    tile: EeCalamityTile,
+    request: Return,
     fields: &EeCalamityFields,
 ) -> Option<Arrival> {
-    if target == 0 {
-        return None;
-    }
-    let (key, complex) = UnitStep::for_owner(owner, StepUnit::ComplexOf(target), |step| {
-        let key = step.key?;
-        step.world.units_mut().get_mut(key)?.complex.mIsTinted = true;
-        Some((key, step.handle))
-    })?;
-    let Some(mut transform) = calamity_placement::find_placement(owner, class, complex, [tile.mX, tile.mY]) else {
+    let Return { key, complex, placement } = request;
+    let Some(mut transform) = placement.and_then(|request| calamity_placement::find_placement(owner, &request)) else {
         crate::units::unit_calls::game::kill_for(owner, complex, true, false, false);
         return None;
     };
     // Placement can run unit callbacks. Read the live class on resumption.
-    rec::with_world_unit_in(owner, key, |world, _, unit| {
+    let pose = rec::with_world_unit_in(owner, key, |world, id, unit| {
         let class = world.class(unit.unit.mUnitClass?)?;
         adjust_height(world, class, &mut transform, fields.mFloatPlaceHolder1);
-        Some(())
+        let at = Ge3DPoint::new(transform.x(), transform.y(), transform.z());
+        Some(calamity_warp_fx::Pose::read(world, id, unit, Some(at)))
     })??;
-    let at = Ge3DPoint::new(transform.x(), transform.y(), transform.z());
-    let effect = calamity_warp_fx::arrival(owner, complex, at, class);
+    let effect = calamity_warp_fx::arrival(owner, pose, class);
     Some(Arrival { effect, complex, transform, yaw: fields.mFloatPlaceHolder2 })
 }
 
@@ -152,6 +154,24 @@ mod tests {
     }
 
     #[test]
+    fn return_tints_the_current_generation_before_placement_even_when_its_class_is_missing() {
+        let mut world = terrain();
+        let (key, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mComplexUnit = Some(key);
+        let (_, part) = world.units_mut().insert(part, false);
+        let class = ClassSnapshot::default();
+        let tile = EeCalamityTile { mX: 4, mY: 7 };
+        let target = rec::UnitKey::ComplexOf(part);
+        let pending = prepare_return(&mut world, target, &class, tile).unwrap();
+        assert_eq!((pending.key, pending.complex), (key, complex));
+        assert!(pending.placement.is_none());
+        assert!(world.units().get(key).unwrap().complex.mIsTinted);
+        world.units_mut().remove(key).unwrap();
+        assert!(prepare_return(&mut world, target, &class, tile).is_none());
+    }
+
+    #[test]
     fn departure_remembers_the_parent_and_invalid_departures_leave_tint_alone() {
         let mut world = terrain();
         let mut unit = Box::new(Unit::new(true));
@@ -167,6 +187,8 @@ mod tests {
         part.unit.mComplexUnit = Some(id);
         let (_, target) = world.units_mut().insert(part, false);
         let owner = TestOwner(std::sync::Mutex::new(world));
+        let depart =
+            |owner: &TestOwner, unit| super::depart(&mut owner.0.lock().unwrap(), rec::UnitKey::ComplexOf(unit));
         assert_eq!(depart(&owner, 0), Departure::Absent);
         assert_eq!(
             depart(&owner, target),

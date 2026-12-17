@@ -170,10 +170,6 @@ impl Gobj {
             last: f.mLastFrames[i] as u32,
         }
     }
-    /// `PickPoint()`'s attack point at game time `time` (None: the default point then)
-    pub fn pick(self, time: i32) -> Option<Ge3DPoint> {
-        self.tags().and_then(|s| s.pick(time).copied())
-    }
     /// `mTagPoints[part]` (the weapon mounts)
     pub fn weapon_tags(self, part: usize) -> Option<&'static EeGfxTagList> {
         self.tags().and_then(|s| s.weapon(part))
@@ -211,23 +207,46 @@ impl Gobj {
     }
 }
 
-/// An `EEGraphicEffect*`'s record and object.
+/// An `EEGraphicEffect*`: a row handle in the session's graphic effect table (never 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GraphicEffectId(std::num::NonZeroUsize);
+
+impl GraphicEffectId {
+    /// The id of a table handle (0: none).
+    pub fn from_handle(handle: usize) -> Option<Self> {
+        std::num::NonZeroUsize::new(handle).map(GraphicEffectId)
+    }
+    /// The table handle.
+    pub fn handle(self) -> usize {
+        self.0.get()
+    }
+}
+
+/// The handle of an optional graphic effect (0: none), as the table and the saved files take it.
+pub fn graphic_handle(g: Option<GraphicEffectId>) -> usize {
+    g.map_or(0, GraphicEffectId::handle)
+}
+
+/// An `EEGraphicEffect*`'s record and object (none: a record as constructed).
 #[derive(Clone, Copy, Debug)]
-pub struct GraphicEffect<'a>(pub usize, pub &'a ee_sim::world::graphic_effects::GraphicEffects);
+pub struct GraphicEffect<'a>(pub Option<GraphicEffectId>, pub &'a ee_sim::world::graphic_effects::GraphicEffects);
 
 impl GraphicEffect<'_> {
     pub fn fields(self) -> EeDataGraphicEffectFields {
-        self.1.read(self.0, |record| record.fields).unwrap_or_default()
+        self.1.read(graphic_handle(self.0), |record| record.fields).unwrap_or_default()
     }
     pub fn object(self) -> Option<Gobj> {
-        Gobj::of(self.1.read(self.0, |record| record.object)?)
+        Gobj::of(self.1.read(graphic_handle(self.0), |record| record.object)?)
     }
     /// The graphics sweep temporarily borrows an effect from another kind.
     pub fn set_kind(self, kind: i32) {
-        self.1.set_kind(self.0, ee_sim::world::graphic_effects::GraphicKind(kind));
+        self.1.set_kind(graphic_handle(self.0), ee_sim::world::graphic_effects::GraphicKind(kind));
     }
-    pub fn linked(self, i: usize) -> u64 {
-        self.1.read(self.0, |record| record.linked.get(i).copied().unwrap_or(0)).unwrap_or(0) as u64
+    /// Linked effect `i` (none: unset).
+    pub fn linked(self, i: usize) -> Option<GraphicEffectId> {
+        GraphicEffectId::from_handle(
+            self.1.read(graphic_handle(self.0), |record| record.linked.get(i).copied().unwrap_or(0)).unwrap_or(0),
+        )
     }
 }
 
@@ -319,8 +338,8 @@ pub struct EffectScope<'a> {
 }
 
 impl<'a> EffectScope<'a> {
-    pub fn graphic(self, handle: usize) -> GraphicEffect<'a> {
-        GraphicEffect(handle, &self.session.graphic_effects)
+    pub fn graphic(self, id: Option<GraphicEffectId>) -> GraphicEffect<'a> {
+        GraphicEffect(id, &self.session.graphic_effects)
     }
 }
 
@@ -384,7 +403,7 @@ impl Ask<'_> {
         f(&self.refs.head.borrow())
     }
     fn graphic_effect(&self) -> GraphicEffect<'_> {
-        self.unit.token.graphic(self.head(|h| h.graphic_effect) as usize)
+        self.unit.token.graphic(self.head(|h| h.graphic_effect))
     }
     /// `mGraphicObject` (as the call left it)
     fn object(&self) -> Gobj {
@@ -696,12 +715,17 @@ impl Ask<'_> {
     /// point's model is one), or its tag point of kind 6 (int param 1 is 1), or its stats' default point, to the
     /// target point on the target's location (scaled by the target's scale when the weapon tag point was used) or
     /// the fixed point
-    pub fn tracer_ends(&self, weapon_tag_point: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds {
+    pub fn tracer_ends(
+        &self,
+        weapon_tag_point: u32,
+        target_point: Ge3DPoint,
+        impact: Option<ee_sim::world::effect_store::tracer::LinkedImpact>,
+    ) -> (EeGfxTracerEnds, Option<Ge3DPoint>) {
         let graphic = self.graphic_of(self.unit.handle);
         let target = self.target();
         let int1 = self.graphic_effect().fields().mIntParam1;
         let weapon = weapon_tag_point as usize;
-        let (unit_h, shooter, a, destination) = self.unit.with_views(|v| {
+        let (unit_h, shooter, a, destination, impact_at) = self.unit.with_views(|v| {
             let destination = (target.handle != 0).then(|| {
                 let c = UnitView::retained_in(v.world, target.handle, target.id)
                     .expect("a live target")
@@ -710,7 +734,10 @@ impl Ask<'_> {
                 physical(&c)
             });
             let c = v.source().expect("a live source").complex_unit_in(v.world).expect("the shooter's complex unit");
-            (self.unit.linked(&c), physical(&c), animation(&c), destination)
+            // The scheduled child has its own target generation and offset.
+            // Resolve it in this borrow before scaling the beam for display.
+            let impact_at = impact.and_then(|child| child.position_in(v.world));
+            (self.unit.linked(&c), physical(&c), animation(&c), destination, impact_at)
         });
         let (mut from, scale, frame) = (shooter.location, shooter.scale, shooter.frame);
         let (mut to, target_scale) = destination.map_or_else(|| (identity(), 1.0), |p| (p.location, p.scale));
@@ -741,7 +768,7 @@ impl Ask<'_> {
             start = from.apply_point(default_point);
         }
         let end = if target.handle != 0 { to.apply_point(target_point) } else { target_point };
-        EeGfxTracerEnds { start, end, has_target: target.handle != 0 }
+        (EeGfxTracerEnds { start, end, has_target: target.handle != 0 }, impact_at)
     }
 
     /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`, 0xf9a1b); the damage smoke's (kind 0x2c) whole unit

@@ -198,19 +198,43 @@ impl PlayerQuery for &mut Enemies {
 /// Keep the recipient pinned while the unit can change during a callback.
 /// Only a callback interrupts a roster edit. The surrounding operation
 /// continues in the same world once the power is settled.
-pub(in crate::units) struct Pending {
+pub(crate) struct Pending {
     player: u64,
     add: bool,
     walk: Walk,
     cleanup: Option<i32>,
 }
 
-pub(in crate::units) struct Pause {
+pub(crate) struct Pause {
     active: Pending,
     call: Callback,
 }
 
 impl Pending {
+    /// Disable uses the complex unit and its current player, including a
+    /// staged player. An ordinary building has no wonder list entry.
+    pub(crate) fn disabled(world: &crate::World, unit: u64) -> Option<Self> {
+        let player = Roster::OwnerOf(unit).resolve(world);
+        (player != 0 && crate::units::player::RemovedWonder(unit).read(world, player))
+            .then(|| Self::removed(player, unit))
+    }
+
+    /// On restoration the action callback may have changed the owner or
+    /// class. Check the original part against the installed player's tree,
+    /// then register the current complex link.
+    pub(crate) fn restored(world: &crate::World, target: u64) -> Option<Self> {
+        let part = crate::units::rec::unit_in(world, target)?;
+        let class = world.class(part.unit.mUnitClass?)?;
+        let tree = world.player(part.rts.mPlayer?)?.objects.mTechnologies?;
+        let node = world.tech().tree_get(tree, class.fields.mTechnology)?;
+        if world.tech().node_data(node)?.fields.mKind != NODE_KIND_WONDER {
+            return None;
+        }
+        let player = Roster::OwnerOf(target).resolve(world);
+        let unit = world.units().handle_of_opt(part.unit.mComplexUnit);
+        Some(Self::added(player, unit, false))
+    }
+
     pub(in crate::units) fn added(player: u64, unit: u64, loading: bool) -> Self {
         Self { player, add: true, walk: Walk::Start(Change { unit, loading, add: true }), cleanup: None }
     }
@@ -219,14 +243,14 @@ impl Pending {
         Self { player, add: false, walk: Walk::Start(Change { unit, loading: false, add: false }), cleanup: None }
     }
 
-    pub(in crate::units) fn advance(mut self, world: &mut crate::World) -> Option<Pause> {
+    pub(crate) fn advance(mut self, world: &mut crate::World) -> Option<Pause> {
         let call = self.walk.next(world, self.player, &mut self.cleanup)?;
         Some(Pause { active: self, call })
     }
 }
 
 impl Pause {
-    pub(in crate::units) fn resume(self, owner: &dyn GameWorld) -> Pending {
+    pub(crate) fn resume(self, owner: &dyn GameWorld) -> Pending {
         let Self { active, call } = self;
         match call {
             Callback::FinalRelease(release) => {
@@ -331,6 +355,36 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
 mod tests {
     use super::*;
     use crate::world::{Player, Unit};
+
+    #[test]
+    fn population_wonder_uses_the_installed_limit_across_empty_slots_and_resets_with_the_match() {
+        use crate::ids::PlayerId;
+        use crate::units::player_econ::PopulationRules;
+        let mut world = crate::World::new();
+        let mut data = ee_data::tables::SimulationData::default();
+        let row = ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as usize;
+        data.world_entries.resize_with(row + 1, Default::default);
+        data.world_entries[row].mFloatValue = 0.25;
+        data.world_entries[row].mFloatValue2 = 0.5;
+        world.install_data(data.into());
+        world.population_rules =
+            Some(PopulationRules { player_limit: 80, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
+        let slots = [1, 4, 7].map(|id| PlayerId::new(id).unwrap());
+        for slot in slots {
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = u32::from(slot.raw());
+            player.fields.mShareBonus = 3;
+            player.saved.mEnemies[4] = u32::from(slot.index() == 7);
+            world.set_player(slot, player);
+        }
+        let holder = world.player_handle(slots[1]);
+        for (add, expected) in [(true, [23, 23, -37]), (false, [3, 3, 3])] {
+            Power { kind: 4, set: 0, add }.apply_in(&mut world, holder);
+            assert_eq!(slots.map(|id| world.player(id).unwrap().fields.mShareBonus), expected);
+        }
+        world.clear();
+        assert!(world.population_rules.is_none());
+    }
 
     #[test]
     fn healing_wonder_updates_the_owners_set_timer_and_powers_together() {

@@ -825,7 +825,7 @@ pub fn gv_conductor() -> usize {
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.
 pub fn gv_rasterizer_is_current(index: u32) -> bool {
-    ee_render::ge::rastobj::list::rasterizer(index as usize) == get!(gRasterizer)
+    ee_render::ge::rastobj::list::get(index as usize) == crate::gamecpp::rast::current()
 }
 
 /// Fixed-size output names shared between enumeration and selection.
@@ -868,12 +868,11 @@ pub fn tt_server_port(out: EeScreensShimOut) {
 
 /// `first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.
 pub fn sc_dsu_first_selected() -> bool {
-    let mut unit = core::ptr::null_mut();
-    let found = crate::gamecpp::utilities::first_selected_unit(records::user_interface().owner, &mut unit);
-    if found {
+    let unit = crate::gamecpp::utilities::first_selected_unit(records::user_interface().owner);
+    if let Some(unit) = unit {
         slots::DSU_UNIT.set(unit as usize);
     }
-    found
+    unit.is_some()
 }
 
 // ---- the settings' and the globals' strings set from a text
@@ -1000,7 +999,7 @@ pub fn display_screen_name(rasterizer: u32, screen: u32, o: EeScreensShimOut) {
 
 /// `GERasterizer::GetRasterizer(index)->GetName()`.
 pub fn rasterizer_name(index: u32, o: EeScreensShimOut) {
-    let r = ee_render::ge::rastobj::list::rasterizer(index as usize);
+    let r = ee_render::ge::rastobj::list::get(index as usize);
     shim_out(o, &crate::gamecpp::rast::rast_of(r, 0).name());
 }
 

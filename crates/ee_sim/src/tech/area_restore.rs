@@ -120,17 +120,13 @@ impl AreaRestore {
                 }
                 Phase::Active => {
                     self.phase = Phase::ReplaceActive;
-                    let records = &world.shared.areas;
-                    let items = records.manager.lock().unwrap().mEffects.items.clone();
-                    if !items.is_empty() {
-                        return Some(AreaLinks { records: records.clone(), items });
+                    if let Some(links) = AreaLinks::release_active(world) {
+                        return Some(links);
                     }
                 }
                 Phase::ReplaceActive => {
-                    let records = &world.shared.areas;
-                    records.manager.lock().unwrap().mEffects.clear();
-                    let items = retain_refs(world, &self.state.active, &mut self.lost);
-                    records.manager.lock().unwrap().mEffects.items = items;
+                    world.active_area_effects.clear();
+                    world.active_area_effects.items = retain_refs(world, &self.state.active, &mut self.lost);
                     return None;
                 }
             }

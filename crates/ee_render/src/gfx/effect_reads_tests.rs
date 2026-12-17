@@ -228,7 +228,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: i32) -> World<
 
 fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
     std::cell::RefCell::new(EeGfxEffectHead {
-        graphic_effect: w.effect.0 as u64,
+        graphic_effect: w.effect.id(),
         graphic_object: w.kept,
         unit_model: w.unit_model,
         target: w.target,
@@ -372,7 +372,8 @@ fn the_tracer_without_a_list_starts_at_the_stats_default_point() {
     let w = world(&owner, 0x40);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
-    let ends = a.tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
+    let (ends, impact_at) = a.tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, None);
+    assert!(impact_at.is_none());
     assert_eq!(ends.start, Ge3DPoint { x: 10.0, y: 20.0, z: 3.0 });
     assert_eq!(ends.end, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
     assert!(!ends.has_target);
@@ -445,7 +446,23 @@ fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
     let w = world(&owner, 0x40);
     let r = refs(&w);
     r.borrow_mut().target = w.unit_handles[0];
-    let ends = ask(&w, &r, 0).tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
+    use ee_sim::world::effect_store::tracer::{BeamClock, ProjectileClock, Tracer, TracerTick};
+    use ee_sim::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
+
+    let beam = ProjectileClock::Beam(BeamClock::new(
+        &Tracer { timed: true, ..Default::default() },
+        &TracerTick { duration: 4, impact_age: 0.25, has_impact: true, hit_age: 0.9, ..Default::default() },
+    ))
+    .bind(None, Some(w.unit_ids[0]))
+    .with_impact(22, Default::default(), Default::default(), Ge3DPoint::new(4., 5., 6.));
+    let mut store = EffectStore::new();
+    store.admit(1, true, 0, Some(beam));
+    let mut update = EffectUpdate::new(EffectTick { tick_time: 2., ..Default::default() });
+    assert_eq!(update.advance(&mut store), Some(EffectAction::UpdateGoals));
+    let Some(EffectAction::Step(1, tick)) = update.advance(&mut store) else { panic!("beam") };
+    assert!(tick.linked_impact.unwrap().fixed_position().is_none());
+    let (ends, impact_at) = ask(&w, &r, 0).tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, tick.linked_impact);
+    assert_eq!(impact_at, Some(Ge3DPoint::new(14., 25., 7.)));
     assert!(ends.has_target);
     assert_eq!(ends.end, Ge3DPoint { x: 11.0, y: 22.0, z: 4.0 });
 }
@@ -464,6 +481,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     let (id, target) = w.owner.update(|world| {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = 2;
+        unit.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*w._stats));
         unit.physical_model.location.m = moved(13.0, 24.0, 1.0);
         let (id, handle) = world.units_mut().insert(unit, true);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
@@ -476,19 +494,20 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     let token = EffectScope { world: &w.token, session: &w.session };
     let args = EeGfxEffectArgs {
         entry: EffectEntry::BetweenUnits,
-        graphic_effect: w.effect.0 as u64,
+        graphic_effect: w.effect.id(),
         unit: w.unit_handles[0],
         to_unit: target,
         ..Default::default()
     };
     let fields = EeDataGraphicEffectFields { mKind: EE_GFX_EFFECT_KIND_TRACER_BEAM as _, ..Default::default() };
-    let beam = construct(
+    let (beam, projectile) = construct(
         &MockUnits,
         token,
         &args,
         &fields,
         Geometry::Launch(ee_sim::world::effect_store::tracer::ProjectileLaunch::Beam { tag: 7 }),
     );
+    assert!(projectile.is_some());
     let tracer = effect_obj::with_record(beam, |r| r.tracer).unwrap();
     beam.release();
 

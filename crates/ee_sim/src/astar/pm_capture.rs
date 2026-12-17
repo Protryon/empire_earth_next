@@ -332,20 +332,29 @@ pub(crate) fn open_call<'a>(
 
 /// Keep the scope local while the manager remains available to callbacks.
 #[cfg(not(test))]
-pub(super) fn bounded<R>(
+pub(super) fn bounded<I, R>(
     owner: &dyn GameWorld,
     kind: u32,
     unit: u64,
+    select_map: impl FnOnce(&crate::World) -> (u64, I),
     inputs: impl FnOnce(u32, &mut Record),
-    search: impl FnOnce(&mut dyn PathHost, Option<&mut Record>) -> R,
-) -> Option<R> {
-    let Prepared { mut host, queues } = prepare_path(owner, None, |world, m, host| {
-        open(world, owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
-    })?;
-    let Some(mut scope) = queues.and_then(|(_, scope)| scope) else {
-        return Some(search(&mut host, None));
+    search: impl FnOnce(&mut dyn PathHost, u64, Option<&mut Record>) -> R,
+) -> (I, Option<R>) {
+    let ((map, input), prepared) = prepare_path_with_input(
+        owner,
+        None,
+        |world| select_map(world),
+        |world, m, host, _| {
+            open(world, owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
+        },
+    );
+    let Some(Prepared { mut host, queues }) = prepared else {
+        return (input, None);
     };
-    let result = search(&mut host, Some(&mut scope.rec));
+    let Some(mut scope) = queues.and_then(|(_, scope)| scope) else {
+        return (input, Some(search(&mut host, map, None)));
+    };
+    let result = search(&mut host, map, Some(&mut scope.rec));
     // Reacquiring the queue and taking its closing snapshot are one edit.
     // Keep it unavailable until the writer and release of retained requests finish.
     if let Some((_, _running, ())) =
@@ -354,7 +363,7 @@ pub(super) fn bounded<R>(
         scope.commit();
         drop(scope);
     }
-    Some(result)
+    (input, Some(result))
 }
 
 #[cfg(test)]

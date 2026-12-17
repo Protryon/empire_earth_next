@@ -329,11 +329,12 @@ impl OfflineTrigger {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         index: usize,
-        inputs: super::round::OfflineInputs<'_>,
+        mut inputs: super::round::OfflineInputs<'_>,
     ) -> Result<bool, TriggerError> {
         let mut check: Option<OfflineCheck> = None;
         loop {
             let work = owner.update(|world| {
+                inputs.population = inputs.population.or(world.population_rules);
                 let active = match &mut check {
                     Some(check) => check,
                     None => check.insert(self.start(world, index)?),
@@ -474,7 +475,7 @@ impl OfflineCheck {
         inputs: super::round::OfflineInputs<'_>,
         call: TriggerCall,
     ) {
-        use super::entry::{game::resolve_condition, Offline};
+        use super::entry::game::resolve_condition;
         let shared = &self.shared;
         let scene = super::world_views::ScenarioContext {
             inputs,
@@ -487,7 +488,7 @@ impl OfflineCheck {
         };
         match call {
             TriggerCall::Condition { id, seed, check } => {
-                let result = resolve_condition::<Offline>(scene, self.trigger.difficulty, id, seed, check);
+                let result = resolve_condition(scene, self.trigger.difficulty, id, seed, check);
                 self.chain.as_mut().unwrap().answer(&self.input.conditions, result);
             }
             TriggerCall::Draw(last) => self.chosen = scene.draw(0, last),

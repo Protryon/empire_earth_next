@@ -1,16 +1,16 @@
 # Simulation output authority audit
 
-Static trace of `4c55bf78cf` with the round 167–168 technology media changes for the [deterministic engine plan](ee-sim-deterministic-engine.md). **Turret geometry now survives media unload, and queued draws no longer delay effect unit releases.** Remaining risks include calamity asset loads skipped without a consumer, live model and tag reads, renderer-held units and shared effect IDs.
+Static trace of `4c55bf78cf` with delivery and technology media updates through round 190 for the [deterministic engine plan](ee-sim-deterministic-engine.md). **Turret geometry now survives media unload, and queued draws no longer delay effect unit releases.** Remaining risks include live model and tag reads, renderer-held units and shared effect IDs.
 
 This audit identifies branches and writes in code. It does not establish a first divergent tick or claim a measured checksum difference. Paths start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Dispatch lines refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L654) at this revision.
 
 ## Delivery and reentry
 
-The [output enum](../../crates/ee_sim/src/world/outputs.rs#L46) has **25 production variants**. Eight can wait in a scoped phase. The other 17 require synchronous delivery when connected. `Researched` is test only.
+The [output enum](../../crates/ee_sim/src/world/outputs.rs#L46) has **28 production variants**. Eight can wait in a scoped phase. The other 20 require synchronous delivery when connected. `UpgradeMedia` and `Researched` exist only in unit tests.
 
 * An update releases the world borrow before dispatch. A barrier flushes the pending prefix in [S/world/game_hooks.rs:476](../../crates/ee_sim/src/world/game_hooks.rs#L476). An output handler can reenter and deliver a nested batch before the next item in the original one. G/physics.rs:1061,1086 scopes deferral through G/sim_world.rs:588.
 * G/sim_world.rs:623–633 binds the farm transport for a proposal batch. Every production batch ends with `release_retired`, even if it contained no media request. The last reader of an old graphics table may have just released a row.
-* Standalone stores retain ordinary outputs for collection. [S/world/outputs.rs:140–161](../../crates/ee_sim/src/world/outputs.rs#L140) intercepts a submitted `UpgradeMedia` for both standalone access modes and runs the driver synchronously. A connected sink that ignores every output skips that work. Game test dispatch also skips `Llm`, `Effect`, `FinishFire`, `DestroyEffect` and `PlayerAlert`. Compare real production paths.
+* Standalone stores retain ordinary outputs for collection. Connected sessions deliver presentation requests to their sink. Both run [upgrade transactions](../../crates/ee_sim/src/units/upgrade_media.rs) inside simulation. Prior deferred notifications flush before resolving the player and slot. The driver releases the arena before waiting or delivering a member, then resolves the next slot after delivery. Game test dispatch also skips `Llm`, `Effect`, `FinishFire`, `DestroyEffect` and `PlayerAlert`. Compare real production paths.
 
 ## Media and audio
 
@@ -33,15 +33,33 @@ There are **ten direct turret count reads** under S/units, S/combat and S/world 
 
 | Barrier and dispatch | What a missing consumer skips |
 | --- | --- |
-| `UpgradeMedia` 702 | G/sim_world.rs:637–652 and S/world/game_hooks.rs:379 run the same `UpgradeDriver` for direct requests. Its steps in S/units/upgrade_media.rs update counts and links and can initiate more class, template, research or sound work. The standalone shortcut covers direct submissions only. |
-| `TechMedia` 716 | G/tech_tree/host.rs still handles buttons, items, sounds and a sleep. Round 168 moved template traversal into S/tech/node_media.rs. Both area graphics and the optional media object are visited before sleep, including duplicates. This keeps effect load counters and nested media requests independent of the technology consumer. Round 167 removed the player address and class callbacks. S/tech/node_media.rs submits class and button upgrades directly in order, including replacement classes before sleep. S/tech/nodes.rs now submits the obsolete-class unload before clearing its flag. See [the standalone reference-count regression](../../crates/ee_sim/tests/standalone_tech_media.rs). |
+| `TechMedia` 716 | G/sim_world.rs now receives only a button handle with its load flag or a sleep. S/tech/node_media.rs resolves each item and sound against the issuing session, then emits `GraphicMedia` or `SoundMedia`. Later rows are selected after callbacks. Area graphics and their optional media object are visited before sleep, including duplicates. Class, button and obsolete-class upgrades run via the simulation driver. See [the standalone reference-count regression](../../crates/ee_sim/tests/standalone_tech_media.rs). |
 | `OrderMedia` 699 | Retained sounds and camera shake. Since `0d9abc2644`, [ClassSnapshot](../../crates/ee_sim/src/tech/calamity_record.rs) submits class and button upgrades in asset order at cast, save repair and teardown. [Standalone tests](../../crates/ee_sim/tests/standalone_cast.rs) cover overlapping casts and the caster changing owners. |
-| `SoundMedia` 706–710 | On nonzero loader status G calls S/units/upgrade_media.rs:94–99 to clear a still-matching pending sound slot. No consumer means no failure write. This affects later cues. No combat dependency was established. |
+| `SoundMedia` 706–710 | The simulator clears a missing catalog link during the upgrade scan. An unavailable device sample no longer clears an installed link. The game releases the sample on the matching unload, including after a failed first load. |
 | `Audio` 698, `ScenarioSound` 712 | Voice control and playback in G/preload_media.rs. No device result is returned to the simulation in these arms. |
 
-Keep any required class transitions in S before publishing presentation work. Move device failures, physical references and sleeps out of the rule path. Test nested class loads, unload balance and stale sound failures after replacement. Preserve the current signal and link checks until the pending state moves.
+Round 178 removed the production `UpgradeMedia` output and the game-side driver. The [connected cast regression](../../crates/ee_sim/tests/standalone_cast.rs) checks upgrade counts directly when the caster changes owners. The sink handles sounds and graphics while the simulation acquires and releases class and button references.
+
+Round 190 removes the device failure callback from `SoundMedia`. The
+[upgrade scan](../../crates/ee_sim/src/units/upgrade_media.rs) advances one
+slot at a time. A stale catalog handle is a content error in both connected
+and standalone sessions. A missing sample file or device is local to the
+game. The media loader counts a failed acquisition until release. Keeping
+the slot allows that release to occur and preserves later cue selection.
+The [connected regression](../../crates/ee_game/src/sim_world.rs) installs
+a session row without a game sample and checks the link through load and
+unload. Continue checking nested loads and unload balance when moving
+physical references and loader waits outside the rule path.
 
 ## Effects, groups and swaps
+
+Round 173 adds a [standalone projectile manager](../../crates/ee_sim/src/world/effect_store/offline.rs).
+It consumes typed requests while leaving ordered outputs available to the
+caller. It applies cancellations and impacts after units, then releases the
+target, graphic and attachment in that order. A release checks the retained
+generation because teardown can reenter. The live manager continues to own
+its references. Compare both against the cases below, especially saved IDs
+when other visual effects allocate handles between shots.
 
 `Effect` (663), `FinishFire` (682) and `DestroyEffect` (693) reach R/gfx/sim_effects.rs. Creation receives a session read view, but rendering still resolves the current manager. A missing effect makes fire completion a no-op. Three dependencies need checks.
 
@@ -52,6 +70,18 @@ Keep any required class transitions in S before publishing presentation work. Mo
 `SwapCamera` (736) resolves a held pair. S/world/outputs.rs:281–292 updates contagion and scenario references before `SwapEffects` (737) transfers renderer references. Preserve that order. Since `ab512e45f9`, `GroupMarker` (738) carries decided placements and queue indices. G/gamecpp/message.rs:887–921 checks local state and creates visuals. It no longer chooses a goal. Include markers in the allocation test.
 
 ## Gameplay transitions and returned inputs
+
+Round 180 adds synchronous `Insurance`, `Adaptation` and `ScenarioSoundFile`
+outputs. Simulation supplies values and a filename. The game localizes
+the announcements and handles one-shot playback. No device handle returns
+to simulation.
+
+Round 179 replaces the direct simulation chat post with `ResultAnnouncement`.
+A result change queues an owned name and outcome, publishes the announcement,
+then rechecks the player before committing the result. Victory sweeps expose
+the same values through their existing event. Only the game looks up localized
+text and formats the chat message.
+
 
 All 20 calamity kinds now start, update and retire in S. The old `StartCalamity` output is gone. See the [execution boundary](ee-sim-calamity-boundary.md). `Contagion` (671), `ObserveOrder` (700) and `ObserveCalamity` (701) record already-decided transitions. Preserve nested capture order and compare with recording off.
 

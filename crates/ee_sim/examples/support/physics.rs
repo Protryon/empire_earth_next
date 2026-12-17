@@ -7,7 +7,7 @@ use ee_sim::app::{
     active::StepList,
     active_ffi::{active_list_in, queue_unit_in},
 };
-use ee_sim::ids::{ActionHandle, ClassId, PlayerId, TechNodeId};
+use ee_sim::ids::{ActionHandle, ClassId, PlayerId, SavedUnitId, StatsHandle, TechNodeId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::{
     batch::TickHeader,
@@ -43,9 +43,60 @@ pub(super) const TICKS: u32 = 66;
 pub(super) const AMBIENT: [u32; 2] = [0x0100_0065, 0x0100_0066];
 pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
 
+/// The match supplies the same citizen script, land model and movement
+/// stats to both processes. Only the parent constructs the worker itself.
+pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, StatsHandle) {
+    use ee_sim::units::{group::EE_MOVEMENT_LAND, pm};
+    use ee_sim::world::{unit_class_fields::PhysicsModelHandle, UnitClassUpgrade};
+    let id = ClassId::new(17);
+    let mut script = Box::<script::Script>::default();
+    let mut transition = |from: &[u8], event: &[u8], yes: &[u8], no: &[u8]| {
+        let id = script::action_id(from);
+        let mut action = script::Action::new(id as u32);
+        action.triggers.push(script::Trigger {
+            conditions: vec![i64::from(script::trigger_id(event))],
+            any_of: true,
+            true_id: script::action_id(yes),
+            false_id: script::action_id(no),
+            ..Default::default()
+        });
+        script.actions.insert(id, Box::new(action));
+    };
+    transition(b"PrepareToMove", b"MovePreparationComplete", b"Advance", b"");
+    transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint", b"");
+    transition(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
+    script::link(&mut script);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+    class.fields.mIsComplex = 1;
+    class.fields.mUnitType = u32::from(id.raw());
+    class.fields.mDomains = EE_MOVEMENT_LAND;
+    class.fields.mTileSize = 1;
+    class.fields.mTerrainTypes[0] = true;
+    class.fields.mMaxVelocity = 0.25;
+    class.fields.mInnerCollisionSphere = 0.25;
+    class.links.mAIScript = script.install(world, b"worker");
+    class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    let mut stats = UnitClassUpgrade::new(Some(id));
+    stats.fields.mMaxVelocity = class.fields.mMaxVelocity;
+    stats.fields.mAcceleration = 2.;
+    stats.fields.mMaxAngularVelocity = 8.;
+    stats.fields.mAngularAcceleration = 8.;
+    stats.fields.mTerrainMask = 1;
+    stats.fields.mMaxHitPoints = 50;
+    stats.fields.mScale = 1.;
+    world.unit_classes_mut().insert(id, class);
+    let upgrade = world.register_upgrade(stats);
+    let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
+    let index = usize::from(id.raw());
+    upgrades.resize(index + 1, 0);
+    upgrades[index] = upgrade;
+    (id, StatsHandle::from_u64(upgrade).unwrap())
+}
+
 /// Use the same record members and admission sequence as the server.
 /// The first child starts after a selection and must retain its ID.
-fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, commands: &[CollisionCommand]) -> u32 {
+fn messages_for(tick: u32, commands: &[CollisionCommand]) -> Vec<Message<'static>> {
     let mut messages = Vec::new();
     let empty = Message {
         slot: 1,
@@ -58,6 +109,12 @@ fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, com
     if tick == 7 {
         messages.push(empty);
     }
+    // The server posts these to the next physics boundary. Tick eight
+    // saves while the snap is pending.
+    if tick == 8 || tick == 9 {
+        let kind = if tick == 8 { EEMessageID::kMessageSnapToDaylight } else { EEMessageID::kMessageToggleDayNight };
+        messages.push(Message { kind: kind as u8, ..empty });
+    }
     for command in commands {
         let mut msg = Message {
             kind: EEMessageID::kMessageToggleCollisionDetection as u8,
@@ -69,12 +126,27 @@ fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, com
         record.set_i32(2, command.mode);
         messages.push(msg);
     }
-    cursor.processed = processed as i32;
-    let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
-    let header = TickHeader { inputs: messages.len() as u32, ticks: 1, speed_divisor: 1 };
-    cursor.play(store, rules, header, &messages).expect("accepted input batch");
-    assert!(cursor.pending_daylight.is_empty());
-    cursor.processed as u32
+    messages
+}
+
+pub(super) fn checkpoint_batch(
+    tick: u32,
+    commands: &[CollisionCommand],
+    dialog: Option<ee_sim::scenario::round::DialogCompletion>,
+) -> Vec<u8> {
+    let mut messages = messages_for(tick, commands);
+    let batch = offline::Batch {
+        header: tick_header(messages.len()),
+        messages: &mut messages,
+        ticks_per_second: 1,
+        cheats_enabled: false,
+    };
+    let turn = offline::Turn { dialog, local: PlayerId::new(1), scenario_game: true, ..Default::default() };
+    batch.checkpoint(&turn).expect("fixture batch")
+}
+
+fn tick_header(count: usize) -> TickHeader {
+    TickHeader { inputs: count as u32, ticks: 1, speed_divisor: 1 }
 }
 
 pub(super) struct Driver {
@@ -83,12 +155,12 @@ pub(super) struct Driver {
     processed: u32,
     reservations: u32,
     player: u64,
-    passengers: [u64; 2],
+    passengers: Option<[u64; 2]>,
     ambient: [u64; 2],
     technology: TechNodeId,
     effects: EffectStore,
-    time_of_day: f32,
-    yaw: f32,
+    pub(super) time_of_day: f32,
+    pub(super) yaw: f32,
     next_environment: u32,
 }
 
@@ -109,6 +181,8 @@ impl OutputSink for Driver {
 pub(super) enum Event {
     Ignite(usize, EffectHandle),
     Finish(EffectHandle),
+    SeatOut(u32),
+    LocalPlayerOut,
 }
 
 #[derive(Debug, PartialEq)]
@@ -131,7 +205,7 @@ pub(super) struct Frame {
     pub(super) stock: i32,
     pub(super) reservations: u32,
     pub(super) purchase: Option<bool>,
-    pub(super) passengers: [(i32, bool, u32); 2],
+    pub(super) passengers: Option<[(i32, bool, u32); 2]>,
     pub(super) events: Vec<Event>,
     pub(super) order: Vec<u32>,
     pub(super) timers: [i32; 2],
@@ -144,6 +218,25 @@ impl Driver {
     }
 
     pub(super) fn with_ticks(seed: u32, ticks: u32) -> Self {
+        Self::build(seed, ticks, None, true).expect("valid fixture definitions")
+    }
+
+    /// A match has no external fire fixture. Require the archive to account
+    /// for every allocated unit, including any detached actors.
+    pub(super) fn match_driver(
+        seed: u32,
+        ticks: u32,
+        archive: Option<&mut offline::MatchArchive<'_>>,
+    ) -> Result<Self, &'static str> {
+        Self::build(seed, ticks, archive, false)
+    }
+
+    fn build(
+        seed: u32,
+        ticks: u32,
+        archive: Option<&mut offline::MatchArchive<'_>>,
+        fire_fixture: bool,
+    ) -> Result<Self, &'static str> {
         let mut world = World::new();
         world.collision_settings.set_unit(16);
         let mut world_entries =
@@ -171,27 +264,29 @@ impl Driver {
         world.tech_mut().index_database_node(epoch, 0, technology);
         world.tech_mut().node_data_mut(technology).unwrap().fields.mCosts[2] = 12;
 
-        // An unrestricted fire set. The spread candidate still needs a
-        // matching owner and a passing chance and range check.
-        use ee_sim::app::unit_sets::{DbUnitSet, ReplaceSets};
-        ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
-        let class_id = ClassId::new(3);
-        let mut class = UnitClass::new();
-        class.fields.mIsDeletable = true;
-        world.unit_classes_mut().insert(class_id, class);
-        let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let passengers = [101, 102].map(|id| {
-            let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mUnitID = id;
-            unit.rts.mPlayer = Some(slot);
-            unit.unit.mUnitClass = Some(class_id);
-            unit.unit.mHitPoints = 100;
-            unit.complex.mIsDeletable = true;
-            unit.complex.mPreviousPart = Some(carrier);
-            let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-            handle
+        let passengers = fire_fixture.then(|| {
+            // An unrestricted fire set. The spread candidate still needs a
+            // matching owner and a passing chance and range check.
+            use ee_sim::app::unit_sets::{DbUnitSet, ReplaceSets};
+            ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
+            let class_id = ClassId::new(3);
+            let mut class = UnitClass::new();
+            class.fields.mIsDeletable = true;
+            world.unit_classes_mut().insert(class_id, class);
+            let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            [101, 102].map(|id| {
+                let mut unit = Box::new(Unit::new(true));
+                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.mUnitID = id;
+                unit.rts.mPlayer = Some(slot);
+                unit.unit.mUnitClass = Some(class_id);
+                unit.unit.mHitPoints = 100;
+                unit.complex.mIsDeletable = true;
+                unit.complex.mPreviousPart = Some(carrier);
+                let (key, handle) = world.units_mut().insert(unit, false);
+                world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+                handle
+            })
         });
 
         let action = EEUnitActionID::kActionUnitRotting as u32;
@@ -203,30 +298,53 @@ impl Driver {
         let command = ActionHandle::from_u64(script::class_action(&world, &ambient_class, action as i32)).unwrap();
         let ambient_id = ClassId::new(4);
         world.unit_classes_mut().insert(ambient_id, ambient_class);
-        let ambient = [0, 1].map(|i| {
-            let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mUnitID = AMBIENT[i];
-            unit.rts.mIsValid = true;
-            unit.tile_node = Some(Default::default());
-            unit.rts.mTileX = 1;
-            unit.rts.mTileY = 1;
-            unit.rts.mPlayer = Some(slot);
-            unit.unit.mUnitClass = Some(ambient_id);
-            unit.complex.mCommand = Some(command);
-            // Keep one timer active throughout long runs. The other reaches
-            // zero while the fixture is still adding and removing effects.
-            unit.complex.mRottingAwayTime =
-                if i == 1 { DECAY_MS[i].max(i32::try_from(ticks * 1000).unwrap()) } else { DECAY_MS[i] };
-            let (key, handle) = world.units_mut().insert(unit, false);
-            let actor = world.units_mut().get_mut(key).unwrap();
-            actor.unit.mComplexUnit = Some(key);
-            actor.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(key.to_raw());
-            // Real tile-chain membership makes both actors contribute to the
-            // normal network checksum once registered in the player roster.
-            ee_sim::units::placement::link_in(&mut world, handle, ee_sim::units::placement::HEAD);
-            handle
-        });
+        let fresh = archive.is_none();
+        let ambient = if let Some(archive) = archive {
+            archive.roster.install_with_human(&mut world, slot)?;
+            worker_definition(&mut world, slot);
+            archive.install_terrain_and_units(&mut world)?;
+            if world.player(slot).is_none_or(|p| p.rts.mUnitCount != 3)
+                || world.player(PlayerId::new(2).unwrap()).is_none_or(|p| p.rts.mUnitCount != 1)
+            {
+                return Err("expected both restored unit lists");
+            }
+            let resolve = |id| {
+                let unit = world.units().get_by_saved(SavedUnitId::new(id)).ok_or("missing ambient unit")?;
+                if unit.rts.mPlayer != Some(slot)
+                    || unit.unit.mUnitClass != Some(ambient_id)
+                    || unit.complex.mCommand != Some(command)
+                {
+                    return Err("wrong restored ambient unit");
+                }
+                Ok(unit.as_handle())
+            };
+            [resolve(AMBIENT[0])?, resolve(AMBIENT[1])?]
+        } else {
+            [0, 1].map(|i| {
+                let mut unit = Box::new(Unit::new(true));
+                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.mUnitID = AMBIENT[i];
+                unit.rts.mIsValid = true;
+                unit.tile_node = Some(Default::default());
+                unit.rts.mTileX = 1;
+                unit.rts.mTileY = 1;
+                unit.rts.mPlayer = Some(slot);
+                unit.unit.mUnitClass = Some(ambient_id);
+                unit.complex.mCommand = Some(command);
+                // Keep one timer active throughout long runs. The other reaches
+                // zero while the fixture is still adding and removing effects.
+                unit.complex.mRottingAwayTime =
+                    if i == 1 { DECAY_MS[i].max(i32::try_from(ticks * 1000).unwrap()) } else { DECAY_MS[i] };
+                let (key, handle) = world.units_mut().insert(unit, false);
+                let actor = world.units_mut().get_mut(key).unwrap();
+                actor.unit.mComplexUnit = Some(key);
+                actor.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(key.to_raw());
+                // Real tile-chain membership makes both actors contribute to the
+                // normal network checksum once registered in the player roster.
+                ee_sim::units::placement::link_in(&mut world, handle, ee_sim::units::placement::HEAD);
+                handle
+            })
+        };
         let shared = &world.shared;
         shared.graphic_effects.replace(vec![Some(EffectRow {
             fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
@@ -235,23 +353,27 @@ impl Driver {
         })]);
         let mut effects = EffectStore::new();
         effects.activate(&shared.effect_handles);
-        shared.random.set_seed(seed);
-        shared.clock.set_rate(1, 1.0);
-        shared.clock.update(|s| {
-            s.mGameClock = 238_000.;
-            s.mTicksToProcess = ticks;
-            s.mCivTimerRuns = true;
-            s.mTimeOfDayRuns = true;
-            s.mTimeOfDayStep = -0.002;
-            s.mResourceTimerPending = true;
-        });
-        shared.clock.publish();
-        let store = WorldStore::new(world);
-        let refs = player::refs_of(&store, player).unwrap();
-        for unit in ambient {
-            player::with_ref(&refs, |p| p.add_unit(&store, unit, true));
+        if fresh {
+            shared.random.set_seed(seed);
+            shared.clock.set_rate(1, 1.0);
+            shared.clock.update(|s| {
+                s.mGameClock = 238_000.;
+                s.mTicksToProcess = ticks;
+                s.mCivTimerRuns = true;
+                s.mTimeOfDayRuns = true;
+                s.mTimeOfDayStep = -0.002;
+                s.mResourceTimerPending = true;
+            });
+            shared.clock.publish();
         }
-        Self {
+        let store = WorldStore::new(world);
+        if fresh {
+            let refs = player::refs_of(&store, player).unwrap();
+            for unit in ambient {
+                player::with_ref(&refs, |p| p.add_unit(&store, unit, true));
+            }
+        }
+        Ok(Self {
             store: std::sync::Arc::new(store),
             ambient,
             delivered: Mutex::default(),
@@ -264,7 +386,7 @@ impl Driver {
             time_of_day: 0.999,
             yaw: 0.,
             next_environment: 239_000,
-        }
+        })
     }
 
     pub(super) fn step(&mut self, connected: bool) -> Frame {
@@ -272,7 +394,7 @@ impl Driver {
     }
 
     pub(super) fn step_with_commands(&mut self, connected: bool, commands: &[CollisionCommand]) -> Frame {
-        self.step_round(connected, commands, None)
+        self.step_round(connected, commands, None, None)
     }
 
     pub(super) fn step_round(
@@ -280,16 +402,33 @@ impl Driver {
         connected: bool,
         commands: &[CollisionCommand],
         mut round: Option<(offline::Inputs<'_>, &mut super::climate::Climate, &mut Cursor)>,
+        restored: Option<offline::RestoredBatch<'_>>,
     ) -> Frame {
         // Finish the destination session's deferred edits before reading inputs
         // or drawing the first random value. This fixture has no file services.
         let shared = self.store.shared();
-        assert!(shared.fixups.records_for(self.store.as_ref()).next().is_none(), "unexpected host restore record");
+        // Restore the active list before the fixture queues its own edits.
+        // Otherwise the repair overwrites the tick-nine activation.
+        assert!(restored.is_none() || round.is_some());
+        assert!(shared.restore_before_input(self.store.as_ref()).next().is_none(), "unexpected host restore record");
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
         let n = shared.clock.saved().mNumTicksDone + 1;
         if let Some((_, _, cursor)) = round.as_mut() {
-            self.processed = admit(&self.store, cursor, n, self.processed, commands);
+            assert_eq!(cursor.processed as u32, self.processed);
+            if restored.is_none() {
+                for command in cursor.pending_daylight.drain(..) {
+                    if let Some(hour) = command.apply(&shared.clock) {
+                        self.time_of_day = hour;
+                    }
+                }
+                let mut messages = messages_for(n, commands);
+                let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
+                cursor
+                    .play(&self.store, rules, tick_header(messages.len()), &mut messages)
+                    .expect("accepted input batch");
+                self.processed = cursor.processed as u32;
+            }
         } else if !commands.is_empty() {
             self.store.update(|world| {
                 for &command in commands {
@@ -336,103 +475,135 @@ impl Driver {
         }
         // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
+        let has_round = round.is_some();
         let manager = (n > 1).then_some(WeatherManager::ClockOnly { deadline: self.next_environment });
-        let round = round.map(|(inputs, climate, _)| (inputs, climate));
-        let (civ, weather, time_of_day, resources_due, area_due, shift_due) = if let Some((mut inputs, climate)) = round
-        {
-            assert!(!connected);
-            inputs.time_of_day = self.time_of_day;
-            inputs.yaw = self.yaw;
-            inputs.weather = Some(climate.manager());
-            inputs.processed = self.processed as i32;
-            let result = offline::advance(&self.store, inputs).expect("offline replay").expect("admitted tick");
-            climate.advance(&result);
-            (
-                result.civilization,
-                result.weather,
-                result.time_of_day,
-                result.resources_due,
-                result.area_due,
-                result.shift_due,
-            )
-        } else {
-            let start = n * 1000;
-            let driver = TickDriver::begin(owner, start).unwrap();
-            let (resources, civ) = owner.inspect(|world| {
-                driver.civilization(CivilizationInputs {
-                    server: true,
-                    local: world.player_by_handle(self.player),
-                    ..Default::default()
-                })
-            });
-            let weather_step = resources.after_civilization();
-            let resources_due = weather_step.resources_due;
-            let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
-            let (paths, update) = storms.advance_storms();
-            assert!(update.is_none());
-            let area = paths.after_weather();
-            let area_due = area.area_due;
-            let players = area.after_area();
-            let shift_due = players.shift_due;
-            let (units, capture) = players.update_units(None);
-            capture.unwrap();
-            let calamities = units.after_effects();
-            // A scripted ignition targets the first passenger. The second
-            // passenger is exposed to the same spread test as a live helper.
-            let fire = ContagionFunctor {
-                fields: EeContagionFunctorFields {
-                    mKind: EE_CALAMITY_FUNCTOR_FIRE,
-                    mUpdates: 1,
-                    mUnitSet: 1,
-                    mChance: 0.75,
-                    mRadius: 2.,
-                    ..Default::default()
-                },
-                effects: [shared.graphic_effects.get(0), 0, 0],
-            };
-            if n.is_multiple_of(8) {
-                let [source, near] = self.passengers;
-                fire.infect(owner, source, Cast::default());
-                let params = fire.fields.params(false);
-                let spread = owner.inspect(|world| {
-                    let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
-                    contagion::infects(
-                        fire.can_infect_in(world, near),
-                        player(source) == player(near),
-                        params.chance,
-                        params.radius * params.radius,
-                        || shared.random.generate(),
-                        || contagion_store::held_distance_in(world, source, near),
-                    )
+        let mut delivered = None;
+        let (civ, weather, time_of_day, resources_due, area_due, shift_due) =
+            if let Some((mut inputs, climate, cursor)) = round {
+                assert!(!connected);
+                cursor.processed = self.processed as i32;
+                let result = if let Some(mut saved) = restored {
+                    // Synthetic ledger reservations and active-list restarts are
+                    // independent of the collision, selection and daylight messages.
+                    let mut server = offline::Server {
+                        cursor: std::mem::take(cursor),
+                        time_of_day: self.time_of_day,
+                        yaw: self.yaw,
+                        weather: Some(climate.manager()),
+                    };
+                    let turn = offline::Turn {
+                        local: inputs.local,
+                        scenario_game: inputs.scenario_game,
+                        scripts: inputs.scripts,
+                        scenario: inputs.scenario,
+                        round: inputs.round,
+                        message_fields: &[],
+                        dialog: None,
+                    };
+                    let (batch, turn) = saved.resume(turn);
+                    let step = server.step(&self.store, Some(batch), turn);
+                    assert!(step.skipped_dumps.is_empty());
+                    delivered = Some(step.outputs);
+                    *cursor = server.cursor;
+                    self.processed = cursor.processed as u32;
+                    step.tick.expect("restored server turn").expect("admitted tick")
+                } else {
+                    inputs.time_of_day = self.time_of_day;
+                    inputs.yaw = self.yaw;
+                    inputs.weather = Some(climate.manager());
+                    inputs.processed = self.processed as i32;
+                    offline::advance(&self.store, inputs).expect("offline replay").expect("admitted tick")
+                };
+                climate.advance(&result);
+                let WeatherManager::Installed { schedule, .. } = climate.manager() else { unreachable!() };
+                self.next_environment = schedule.next_step;
+                (
+                    result.civilization,
+                    result.weather,
+                    result.time_of_day,
+                    result.resources_due,
+                    result.area_due,
+                    result.shift_due,
+                )
+            } else {
+                let start = n * 1000;
+                let driver = TickDriver::begin(owner, start).unwrap();
+                let (resources, civ) = owner.inspect(|world| {
+                    driver.civilization(CivilizationInputs {
+                        server: true,
+                        local: world.player_by_handle(self.player),
+                        ..Default::default()
+                    })
                 });
-                if spread.takes {
-                    fire.infect(owner, near, Cast::default());
-                }
-            } else if n % 8 == 1 && n > 1 {
-                let burning = owner.inspect(|world| {
-                    self.passengers
-                        .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
-                });
-                for (unit, active) in self.passengers.into_iter().zip(burning).rev() {
-                    if active {
-                        fire.cure(owner, unit);
+                let weather_step = resources.after_civilization();
+                let resources_due = weather_step.resources_due;
+                let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
+                let (paths, update) = storms.advance_storms();
+                assert!(update.is_none());
+                let area = paths.after_weather();
+                let area_due = area.area_due;
+                let players = area.after_area();
+                let shift_due = players.shift_due;
+                let (units, capture) = players.update_units(None);
+                capture.unwrap();
+                let calamities = units.after_effects();
+                // A scripted ignition targets the first passenger. The second
+                // passenger is exposed to the same spread test as a live helper.
+                let passengers = self.passengers.expect("physics fire fixture");
+                let fire = ContagionFunctor {
+                    fields: EeContagionFunctorFields {
+                        mKind: EE_CALAMITY_FUNCTOR_FIRE,
+                        mUpdates: 1,
+                        mUnitSet: 1,
+                        mChance: 0.75,
+                        mRadius: 2.,
+                        ..Default::default()
+                    },
+                    effects: [shared.graphic_effects.get(0), 0, 0],
+                };
+                if n.is_multiple_of(8) {
+                    let [source, near] = passengers;
+                    fire.infect(owner, source, Cast::default());
+                    let params = fire.fields.params(false);
+                    let spread = owner.inspect(|world| {
+                        let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
+                        contagion::infects(
+                            fire.can_infect_in(world, near),
+                            player(source) == player(near),
+                            params.chance,
+                            params.radius * params.radius,
+                            || shared.random.generate(),
+                            || contagion_store::held_distance_in(world, source, near),
+                        )
+                    });
+                    if spread.takes {
+                        fire.infect(owner, near, Cast::default());
+                    }
+                } else if n % 8 == 1 && n > 1 {
+                    let burning = owner.inspect(|world| {
+                        passengers
+                            .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
+                    });
+                    for (unit, active) in passengers.into_iter().zip(burning).rev() {
+                        if active {
+                            fire.cure(owner, unit);
+                        }
                     }
                 }
-            }
-            let log = calamities.after_calamities();
-            let (completion, ai) = log.after_log(false, &(self.processed as i32));
-            assert!(ai.is_none(), "fixture has no computer seats");
-            let time_of_day = weather.daylight.unwrap_or(self.time_of_day);
-            completion.finish(start + 9);
-            (civ, weather, time_of_day, resources_due, area_due, shift_due)
-        };
+                let log = calamities.after_calamities();
+                let (completion, ai) = log.after_log(false, &(self.processed as i32));
+                assert!(ai.is_none(), "fixture has no computer seats");
+                let time_of_day = weather.daylight.unwrap_or(self.time_of_day);
+                completion.finish(start + 9);
+                (civ, weather, time_of_day, resources_due, area_due, shift_due)
+            };
         self.time_of_day = time_of_day;
         self.yaw = weather.yaw;
-        if let Some(time) = weather.environment_ms {
+        if let Some(time) = weather.environment_ms.filter(|_| !has_round) {
             self.next_environment = time + 7000;
         }
 
-        let queued = self.store.update(World::take_outputs);
+        let queued = delivered.or_else(|| self.store.update(World::take_outputs));
         let records = if connected {
             assert!(queued.is_none());
             std::mem::take(&mut *self.delivered.lock().unwrap())
@@ -447,9 +618,11 @@ impl Driver {
                 Output::Effect { request, reserved: Some(handle) } => {
                     assert_eq!(request.graphic_effect, shared.graphic_effects.get(0) as u64);
                     let EffectPlace::Unit { unit, .. } = request.place else { panic!("unexpected effect placement") };
-                    Event::Ignite(self.passengers.iter().position(|&h| h == unit).unwrap(), handle)
+                    Event::Ignite(self.passengers.iter().flatten().position(|&h| h == unit).unwrap(), handle)
                 }
                 Output::FinishFire(handle) => Event::Finish(handle),
+                Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::SeatOut(id)) => Event::SeatOut(id),
+                Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::LocalPlayerOut) => Event::LocalPlayerOut,
                 other => panic!("unexpected output {other:?}"),
             })
             .collect();
@@ -472,9 +645,11 @@ impl Driver {
             stock: world.player_by_handle(self.player).unwrap().saved.mResourceCaps[2],
             reservations: self.reservations,
             purchase,
-            passengers: self.passengers.map(|handle| {
-                let u = world.units().get_by_handle(handle).unwrap();
-                (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
+            passengers: self.passengers.map(|pair| {
+                pair.map(|handle| {
+                    let u = world.units().get_by_handle(handle).unwrap();
+                    (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
+                })
             }),
             events,
             order: active_list_in(world, StepList::Update),
@@ -497,6 +672,7 @@ impl Driver {
                     self.effects.add(key, false, handle.0);
                     assert_eq!(self.effects.find(handle.0), key);
                 }
+                Event::SeatOut(_) | Event::LocalPlayerOut => {}
                 Event::Finish(handle) => {
                     let key = self.effects.find(handle.0);
                     assert_ne!(key, 0, "finish must follow ignition");
@@ -511,8 +687,8 @@ impl Driver {
     }
 
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
-        assert_eq!(self.store.shared().clock.saved().mNumTicksDone, frame.clock.mNumTicksDone);
         let mut archive = Archive::clock(frame);
+        assert_eq!(self.store.shared().clock.saved().mNumTicksDone, frame.clock.mNumTicksDone);
         archive.write_ulong(frame.processed);
         archive.write_ulong(frame.collision.unit());
         archive.write_ulong(frame.collision.flags());
@@ -529,7 +705,7 @@ impl Driver {
         archive.write_long(frame.stock);
         archive.write_ulong(frame.reservations);
         archive.write_ulong(frame.last_effect);
-        for (hp, deletable, handle) in frame.passengers {
+        for (hp, deletable, handle) in frame.passengers.expect("physics fire fixture") {
             archive.write_long(hp);
             archive.write_bool(deletable);
             archive.write_ulong(handle);
@@ -538,13 +714,35 @@ impl Driver {
     }
 
     pub(super) fn restore(mut archive: Archive) -> Self {
-        let mut driver = Self::new(1);
+        let driver = Self::new(1);
         let mut clock = EeUnitsPhysicsSaved::default();
         assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
         archive.read_float(&mut clock.mShiftModeClock);
         archive.read_long(&mut clock.mTickRandom);
         driver.store.shared().clock.update(|s| *s = clock);
         driver.store.shared().fixups.restore_tick(clock.mCurrentTick, archive.seed);
+        driver.restore_state(archive)
+    }
+
+    /// Purchases are scripted outside the match. Fire targets belong
+    /// only to the separate physics fixture and stay dormant here.
+    pub(super) fn restore_match(mut self, reservations: u32, server: &offline::Server) -> std::io::Result<Self> {
+        let Some(WeatherManager::Installed { schedule, .. }) = server.weather else {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        };
+        if reservations > 2 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        self.reservations = reservations;
+        self.next_environment = schedule.next_step;
+        self.processed = server.cursor.processed as u32;
+        self.time_of_day = server.time_of_day;
+        self.yaw = server.yaw;
+        Ok(self)
+    }
+
+    fn restore_state(self, mut archive: Archive) -> Self {
+        let mut driver = self;
         archive.read_ulong(&mut driver.processed);
         let (mut budget, mut flags, mut period) = (0, 0, 0);
         archive.read_ulong(&mut budget);
@@ -552,12 +750,12 @@ impl Driver {
         archive.read_ulong(&mut period);
         let settings = CollisionSettings::from_saved(budget, flags).expect("four collision flags");
         let period = std::num::NonZeroU32::new(period).expect("positive collision period");
-        // Restore all three step lists through the same first-tick
-        // repairs as a loaded match, including temporarily inactive units.
+        driver.store.update(|world| world.restore_collision(settings, period));
+        // The legacy physics stream defers the three step lists to the
+        // first tick. The match archive already installed those holds.
         let order = OrderSection::Units.read(&mut archive).unwrap();
         driver.store.shared().fixups.restore_world(order);
         driver.store.update(|world| {
-            world.restore_collision(settings, period);
             for handle in driver.ambient {
                 archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
             }
@@ -572,7 +770,7 @@ impl Driver {
             archive.read_long(&mut saved.mResourceCaps[2]);
             archive.read_ulong(&mut driver.reservations);
             archive.read_ulong(&mut last);
-            for passenger in driver.passengers {
+            for passenger in driver.passengers.expect("physics fire fixture") {
                 let u = world.units_mut().get_by_handle_mut(passenger).unwrap();
                 archive.read_long(&mut u.unit.mHitPoints);
                 archive.read_bool(&mut u.complex.mIsDeletable);

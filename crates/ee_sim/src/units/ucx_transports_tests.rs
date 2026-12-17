@@ -37,9 +37,11 @@ impl TransportCargo for Mock {
     }
 }
 impl UcxRust for Mock {
-    fn unload_now(&mut self, unit: u64, cargo: u64) {
-        self.transport.passengers.clear();
-        self.transport.released.push((unit, cargo));
+    fn evacuate(&mut self, unit: u64, passengers: Vec<u64>) {
+        for cargo in passengers {
+            self.transport.passengers.clear();
+            self.transport.released.push((unit, cargo));
+        }
     }
     fn height_at(&mut self, class: u64, unit: u64, _: [f32; 3]) -> f32 {
         self.transport.resource_at_lift = self.edited(unit, UnitEdit::ResourceFrom(class));

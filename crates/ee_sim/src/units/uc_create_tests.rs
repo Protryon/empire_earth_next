@@ -107,8 +107,9 @@ fn a_wall_farm_turns_its_pieces() {
 
 #[test]
 fn remains_rise_to_a_minimum_height() {
-    let mut h = Mock { remains: 40, human: true, placement: true, ..Default::default() };
-    create_remains_unit(&mut h, 1, 2);
+    let mut h = Mock { placement: true, ..Default::default() };
+    let site = RemainsSite { class: 40, transform: GeTransformation::IDENTITY, tile: [0, 0], size: 1, human: true };
+    spawn_remains(&mut h, 2, site);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
     assert_eq!(h.placements[0].target, 2);
     assert_eq!(h.spawn_points.len(), 1);
@@ -533,4 +534,82 @@ fn tile_creation_projects_only_units_that_need_a_transform() {
     base_create_unit(&mut path, 1, 2, 3, 2, false, 0);
     assert_eq!(path.projections, [[2.5, 3.5, 0.]]);
     assert_eq!(path.levels, [6.25]);
+}
+
+#[test]
+fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
+    use crate::ids::{ClassId, StatsHandle};
+    use crate::world::{
+        game_hooks::{GameWorld, TestOwner},
+        GoalKind, Unit, UnitClass, UnitClassUpgrade,
+    };
+    let mut w = crate::World::new();
+    w.goals_mut().enable_fixture_orders();
+    let class_id = ClassId::new(4);
+    let class = w.unit_classes_mut().insert(class_id, UnitClass::new());
+    let mut source = Box::new(Unit::new(true));
+    source.complex.mVelocity = 0.625;
+    source.physical_model.location.m[2][3] = 3.;
+    let (launcher, source) = w.units_mut().insert(source, false);
+    let (target_id, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+    let mut body = Box::new(Unit::new(true));
+    body.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    body.unit.mStats = StatsHandle::from_u64(w.register_upgrade(UnitClassUpgrade::new(Some(class_id))));
+    crate::units::goals::grow_unit_goal_queues(&mut body, 1);
+    let (id, complex) = w.units_mut().insert(body, false);
+    let mut part = Box::new(Unit::new(false));
+    part.unit.mComplexUnit = Some(id);
+    let (_, shot) = w.units_mut().insert(part, false);
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(w));
+    let weapon = Projectile::Weapon { class, target };
+    assert_eq!(weapon.arm(owner, source, shot, [1., 2., 0.]), complex);
+    owner.inspect(|world| {
+        let c = &world.units().get(id).unwrap().complex;
+        assert_eq!(c.mOwner, Some(launcher));
+        assert_eq!(c.mLauncherClass, Some(class_id));
+        assert_eq!((c.mVelocity, c.mHeight), (0.625, 3.));
+        assert_eq!(world.units().holders(launcher), Some(2));
+        assert_eq!(world.units().holders(target_id), Some(2));
+        let goal = c.mActiveGoal.unwrap().to_raw();
+        let Some(GoalKind::AttackUnit(a)) = world.goals().kind_state(goal) else { panic!("missing attack") };
+        assert_eq!((a.attacker, a.target), (complex, target));
+    });
+}
+
+#[test]
+fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
+    use crate::units::step::UnitStep;
+    use crate::world::{GoalKind, Unit};
+    let mut w = crate::World::new();
+    w.goals_mut().enable_fixture_orders();
+    let (launcher, source) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (previous, old) = w.units_mut().insert(Box::new(Unit::new(false)), false);
+    let mut body = Box::new(Unit::new(true));
+    body.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    body.unit.mUnitClass = Some(crate::ids::ClassId::new(3));
+    body.complex.mOwner = Some(previous);
+    crate::units::goals::grow_unit_goal_queues(&mut body, 1);
+    let (id, shot) = w.units_mut().insert(body, false);
+    let point = [1., 2., 0.3];
+    let mut launch = Arming { projectile: Projectile::Death, source, shot, point, ground: None };
+    let ArmResult::Release(link, last) = launch.advance(UnitStep::for_tick(&mut w, shot), ArmStage::Launcher) else {
+        panic!("expected final release");
+    };
+    assert_eq!(last.unit, old);
+    let c = &w.units().get(id).unwrap().complex;
+    assert_eq!(c.mOwner, Some(previous));
+    assert_eq!(c.mLauncherClass, Some(crate::ids::ClassId::new(3)));
+    assert!(c.mGoalState.is_none());
+    let goal = launch.ground.unwrap();
+    assert!(
+        matches!(w.goals().kind_state(goal), Some(GoalKind::AttackGround(g)) if g.target == point.map(f32::to_bits))
+    );
+    w.units_mut().remove(previous).unwrap();
+    let next = launch.advance(UnitStep::for_tick(&mut w, shot), ArmStage::Owner(link));
+    assert!(matches!(next, ArmResult::Armed(h) if h == shot));
+    let c = &w.units().get(id).unwrap().complex;
+    assert_eq!(c.mOwner, Some(launcher));
+    assert_eq!(w.units().holders(launcher), Some(2));
+    assert_eq!(c.mProjectileStart, Ge3DPoint::new(1., 2., 0.3));
+    assert_eq!(c.mActiveGoal.unwrap().to_raw(), goal);
 }

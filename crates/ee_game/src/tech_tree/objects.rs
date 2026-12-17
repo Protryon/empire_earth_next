@@ -216,11 +216,6 @@ pub(crate) fn current_epoch(tree: P) -> i64 {
     with_tree(tree, |t| t.mCurrentEpoch as i64)
 }
 
-/// The tree's `mIsLoaded`.
-pub(crate) fn is_loaded(tree: P) -> bool {
-    with_tree(tree, |t| t.mIsLoaded)
-}
-
 /// The node's `mIsAllowed`.
 pub(crate) fn allowed(node: TechNodeId) -> bool {
     nf(node).mIsAllowed

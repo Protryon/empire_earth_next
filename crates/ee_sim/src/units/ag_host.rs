@@ -6,7 +6,10 @@ use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 use std::ffi::c_void;
 
-use super::player::PlayerMutation;
+use super::{
+    host::{EeGoalSpec, GroupGoal, GroupStart},
+    player::PlayerMutation,
+};
 use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect};
 use crate::units::group_host::GameGroups;
 use crate::units::group_obj as go;
@@ -193,10 +196,123 @@ pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Op
     ))
 }
 
+struct Assignment {
+    goal: GroupGoal,
+    action: i32,
+    queued: bool,
+    pending: Option<u64>,
+    phase: AssignmentPhase,
+}
+
+enum AssignmentPhase {
+    Reset(Option<go::ResetPaths>),
+    Retire(Option<u64>),
+    Install(Option<u64>),
+}
+
+enum AssignmentCall {
+    Builder(super::cu_records::FinalRelease),
+    Delete(super::goal_obj::PendingDelete),
+    Construct(super::goal_spec::PendingGoal),
+}
+
+impl Assignment {
+    /// Finish each destructor before reading the next queue or goal.
+    /// Once the old goal is gone an attack reads the current selection.
+    fn advance(&mut self, world: &mut crate::World, group: u64) -> Option<AssignmentCall> {
+        use super::{goal_obj::GoalMutation, goal_spec};
+        if let AssignmentPhase::Reset(paths) = &mut self.phase {
+            let paths = paths.get_or_insert_with(|| go::ResetPaths::begin(world, group_key(group)));
+            if let Some(last) = paths.advance(world) {
+                return Some(AssignmentCall::Builder(last));
+            }
+            self.phase = AssignmentPhase::Retire(None);
+        }
+        if let AssignmentPhase::Retire(released) = self.phase {
+            if let Some(pending) = go::OrderEnd::Clear.retire(world, group, released) {
+                return Some(AssignmentCall::Delete(pending));
+            }
+            self.phase = AssignmentPhase::Install(None);
+        }
+        let AssignmentPhase::Install(constructed) = self.phase else { unreachable!("retired order") };
+        let goal = match (&self.goal, constructed) {
+            (_, Some(goal)) => Some(goal),
+            (GroupGoal::Prepared(goal), None) => goal.as_ref().map(|g| g.as_ptr() as usize as u64),
+            (source, None) => {
+                let spec = match *source {
+                    GroupGoal::Create(spec) => spec,
+                    GroupGoal::Attack { selection, target, convert } => {
+                        let attacker = go::command_id(world, go::first_unit(world, selection.0.cast()));
+                        EeGoalSpec::AttackUnit { attacker, target, convert, b1c: true }
+                    }
+                    GroupGoal::Prepared(_) => unreachable!(),
+                };
+                match goal_spec::Order::Spec(&spec).prepare_in(world) {
+                    Some(pending @ (_, Some(_))) => return Some(AssignmentCall::Construct(pending)),
+                    Some((goal, None)) => Some(goal),
+                    None => None,
+                }
+            }
+        };
+        // A failed allocation still publishes the action, but keeps the queue and movement flags.
+        if let Some(goal) = goal {
+            go::install_goal::<GameGroups<'_>>(world, group_key(group), goal, self.queued, Some(self.action));
+        } else {
+            go::GroupOrder { group, action: Some(self.action), ..Default::default() }.apply_in(world);
+        }
+        if let Some(player) = self.pending {
+            go::group_lists_mut(world, player).pending.push(group);
+        }
+        None
+    }
+
+    fn resume(&mut self, owner: &dyn GameWorld, call: AssignmentCall) {
+        match call {
+            AssignmentCall::Builder(last) => last.finish(owner),
+            AssignmentCall::Delete(old) => self.phase = AssignmentPhase::Retire(Some(old.release(owner))),
+            AssignmentCall::Construct(new) => {
+                self.phase = AssignmentPhase::Install(Some(super::goal_spec::finish(owner, new)))
+            }
+        }
+    }
+}
+
+impl AgGame<'_> {
+    pub(super) fn issue(&mut self, group: u64, goal: GroupGoal, queued: bool, action: i32, start: GroupStart) {
+        let (phase, pending) = match start {
+            GroupStart::Replace => (AssignmentPhase::Retire(None), None),
+            GroupStart::ResetPaths => (AssignmentPhase::Reset(None), None),
+            GroupStart::Publish(player) => (AssignmentPhase::Install(None), Some(player.0 as u64)),
+        };
+        let mut plan = ag::Plan::new(group);
+        self.advance_order(&mut plan, Some(Assignment { goal, action, queued, pending, phase }));
+        ag::plan_from(self, plan);
+    }
+
+    fn advance_order(&mut self, plan: &mut ag::Plan, mut assignment: Option<Assignment>) {
+        use std::ops::ControlFlow;
+        let groups = GameGroups::for_owner(self.owner);
+        let call = loop {
+            let edit = groups.update_world(|world| {
+                if let Some(call) = assignment.as_mut().and_then(|order| order.advance(world, plan.group)) {
+                    return ControlFlow::Continue(call);
+                }
+                ControlFlow::Break(prepare_order(world, plan))
+            });
+            match edit {
+                ControlFlow::Break(call) => break call,
+                ControlFlow::Continue(pending) => {
+                    assignment.as_mut().expect("pending order").resume(self.owner, pending)
+                }
+            }
+        };
+        plan.location = call.map(|call| call.location_for_owner(self.owner));
+    }
+}
+
 impl AgHost for AgGame<'_> {
     fn advance_plan(&mut self, plan: &mut ag::Plan) {
-        let call = GameGroups::for_owner(self.owner).update_world(|world| prepare_order(world, plan));
-        plan.location = call.map(|call| call.location_for_owner(self.owner));
+        self.advance_order(plan, None);
     }
     fn next_departure(
         &mut self,
@@ -447,35 +563,24 @@ impl AgHost for AgGame<'_> {
         goal_call(self.owner, crate::units::rust_goal::GoalAction::ExploreSetTile, goal, 0, 0, &mut io);
     }
     fn new_attack_unit(&mut self, group: u64, target: u64, formation: Option<u64>) -> u64 {
-        let (first, goal) = GameGroups::for_owner(self.owner).update_world(|world| {
+        GameGroups::for_owner(self.owner).update_world(|world| {
             if let Some(source) = formation {
                 use crate::formations::units::{replace_group_in, FormationSource};
                 replace_group_in(world, group, FormationSource::FromGroup(source));
             }
-            let first = ag::first_unit(world, group);
-            let goal = super::goal_obj::GoalSeed::Bare(GOAL_ATTACK_UNIT)
+            let attacker = ag::first_unit(world, group);
+            super::goal_obj::GoalSeed::Attack { attacker, target, convert: false }
                 .insert_in(world, true)
-                .expect("attack goal needs no targets at allocation");
-            (first, goal)
-        });
-        goal_call(
-            self.owner,
-            crate::units::rust_goal::GoalAction::NewAttack { convert: false },
-            goal,
-            first,
-            target,
-            &mut EeUnitsGoalIo::default(),
-        );
-        goal
+                .expect("attack accepts absent targets")
+        })
     }
 }
 
 use crate::units::group_obj::GroupHost;
 use crate::units::rust_goal::EeUnitsGoalIo;
 
-/// `kGoalUnloadTransport`, `kGoalAttackUnit`
+/// `kGoalUnloadTransport`
 const GOAL_UNLOAD_TRANSPORT: u8 = 8;
-const GOAL_ATTACK_UNIT: u8 = 2;
 
 /// One body of a goal (`EEUnitGoal::Call`).
 fn goal_call(

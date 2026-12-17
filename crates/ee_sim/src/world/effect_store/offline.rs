@@ -1,0 +1,259 @@
+//! Standalone projectile references. The same EffectUpdate that drives live
+//! records owns deadlines, cancellation, newest-first order and settlement.
+//! The two releases correspond to the effect's index and list references.
+#[path = "projectile_checkpoint.rs"]
+mod checkpoint;
+
+use super::{tracer::Projectile, EffectAction, EffectKey, EffectStore, EffectTick, EffectUpdate};
+use crate::ids::UnitId;
+use crate::world::{
+    effects::{EffectHandle, EffectPlace, EffectRequest},
+    game_hooks::GameWorld,
+    graphic_effects::GraphicEffects,
+    outputs::{Output, UnitSwap},
+    unit::Units,
+};
+use std::{collections::BTreeMap, sync::Arc};
+
+#[derive(Debug)]
+struct Graphic {
+    table: Arc<GraphicEffects>,
+    handle: usize,
+}
+
+impl Drop for Graphic {
+    fn drop(&mut self) {
+        self.table.release(self.handle);
+    }
+}
+
+#[derive(Debug)]
+struct Holders {
+    attachment: UnitId,
+    target: Option<UnitId>,
+    graphic: Graphic,
+    released_once: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Projectiles {
+    store: EffectStore,
+    holders: BTreeMap<EffectKey, Holders>,
+    next: EffectKey,
+}
+
+impl Projectiles {
+    /// Camera and scenario replacement have finished. The swap queue
+    /// still owns both units during live swaps. During startup the surviving
+    /// arena entries predate the new projectile holders. Neither transfer
+    /// can cause a last release.
+    pub(crate) fn swap(&mut self, units: &mut Units, pair: UnitSwap) {
+        let mut key = self.store.head();
+        while key != 0 {
+            let held = self.holders.get_mut(&key).expect("indexed projectile");
+            let mut transfer = |id: &mut UnitId| {
+                if *id == pair.old {
+                    let left = units.release_holder(pair.old).expect("held original");
+                    assert!(left > 0, "swap queue retains the original");
+                    units.add_holder(pair.new).expect("held replacement");
+                    *id = pair.new;
+                }
+            };
+            transfer(&mut held.attachment);
+            if let Some(target) = &mut held.target {
+                transfer(target);
+            }
+            self.store.rebind_projectile(key, Some(held.attachment), held.target);
+            key = self.store.next(key);
+        }
+    }
+
+    fn release(&mut self, key: EffectKey) -> Option<Holders> {
+        let held = self.holders.get_mut(&key).expect("held projectile");
+        if !held.released_once {
+            held.released_once = true;
+            return None;
+        }
+        self.holders.remove(&key)
+    }
+}
+
+/// Setup effects can precede the first standalone step. Keep the exact
+/// issuing generations until the corresponding output is consumed. Addresses
+/// alone could be reused before the server gets its first turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct QueuedEndpoints {
+    index: usize,
+    source: UnitId,
+    target: Option<UnitId>,
+}
+
+impl QueuedEndpoints {
+    fn read(units: &Units, index: usize, place: EffectPlace<'_>) -> Option<Self> {
+        let (source, target) = match place {
+            EffectPlace::BetweenUnits { from, to } => (from, Some(units.id_of_handle(to)?)),
+            EffectPlace::UnitToPoint { unit, .. } => (unit, None),
+            _ => return None,
+        };
+        Some(Self { index, source: units.id_of_handle(source)?, target })
+    }
+}
+
+impl crate::World {
+    /// Each flight owns one attachment and optionally one target. A beam
+    /// aimed at its own source holds that generation twice. Include pending
+    /// cancellations until the stepping pass actually releases the units.
+    pub(crate) fn projectile_holders(&self) -> impl Iterator<Item = UnitId> + '_ {
+        self.offline_projectiles.iter().flat_map(|session| {
+            session.holders.values().flat_map(|held| std::iter::once(held.attachment).chain(held.target))
+        })
+    }
+
+    /// Pending setup commands precede the first server step. Leave their
+    /// presentation outputs intact and never scan them again on an idle step.
+    pub fn start_offline_projectiles(&mut self) {
+        if self.offline_projectiles.is_some() {
+            return;
+        }
+        let store = EffectStore { handles: self.shared.effect_handles.clone(), ..Default::default() };
+        self.offline_projectiles = Some(Box::new(Projectiles { store, ..Default::default() }));
+        let mut pending = std::mem::take(&mut self.queued_endpoints).into_iter().peekable();
+        for i in 0..self.outputs.len() {
+            match self.outputs[i] {
+                Output::Effect { request, reserved } => {
+                    let Some(expected) = pending.next_if(|item| item.index == i) else { continue };
+                    if QueuedEndpoints::read(self.units(), i, request.place) == Some(expected) {
+                        self.launch_offline(request, reserved);
+                    }
+                }
+                Output::SwapEffects(pair) if pair.handles(self).is_some() => self.swap_projectiles(pair),
+                Output::DestroyEffect(handle) => self.cancel_offline(handle),
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) fn launch_offline(&mut self, request: EffectRequest<'static>, reserved: Option<EffectHandle>) {
+        if !matches!(request.place, EffectPlace::BetweenUnits { .. } | EffectPlace::UnitToPoint { .. }) {
+            return;
+        }
+        if self.offline_projectiles.is_none() {
+            let index = self.outputs.len();
+            // A failed edit may have truncated the tail of the output batch.
+            while self.queued_endpoints.last().is_some_and(|item| item.index >= index) {
+                self.queued_endpoints.pop();
+            }
+            if let Some(item) = QueuedEndpoints::read(self.units(), index, request.place) {
+                self.queued_endpoints.push(item);
+            }
+            return;
+        }
+        let Some(projectile) = Projectile::from_request(self, request) else { return };
+        let (attachment, target) = match request.place {
+            EffectPlace::BetweenUnits { from, to } if projectile.is_beam() => (from, Some(to)),
+            EffectPlace::BetweenUnits { to, .. } => (to, None),
+            EffectPlace::UnitToPoint { unit, .. } => (unit, None),
+            _ => unreachable!(),
+        };
+        let table = self.shared.graphic_effects.clone();
+        let mut retain = |handle| {
+            let id = self.units().id_of_handle(handle).expect("admitted unit");
+            self.units_mut().add_holder(id).expect("held generation");
+            id
+        };
+        let attachment = retain(attachment);
+        let graphic = Graphic { table, handle: request.graphic_effect as usize };
+        graphic.table.retain(graphic.handle);
+        let target = target.map(retain);
+        let session = self.offline_projectiles.as_mut().unwrap();
+        session.next = session.next.checked_add(1).expect("projectile key space exhausted");
+        let key = session.next;
+        session.holders.insert(key, Holders { attachment, target, graphic, released_once: false });
+        session.store.admit(key, reserved.is_none(), reserved.unwrap_or_default().0, Some(projectile));
+    }
+
+    pub(crate) fn cancel_offline(&mut self, handle: EffectHandle) {
+        if let Some(session) = &mut self.offline_projectiles {
+            session.store.queue_destroy(handle.0);
+        }
+    }
+}
+
+enum Pending {
+    Draw(crate::units::cls_status::Recoil),
+    Destroy { handle: u64, id: UnitId, tail: Option<(Graphic, UnitId)> },
+}
+
+/// release_holder leaves the final reference intact for the destructor.
+/// A stale generation can be skipped, including after target teardown.
+fn release(world: &mut crate::World, id: UnitId) -> Option<u64> {
+    (world.units_mut().release_holder(id)? == 0).then(|| world.units().handle_of(id).expect("last holder"))
+}
+
+/// Keep the queue and the target transform in one snapshot. Only damage
+/// notification and last-holder teardown can reenter the simulation.
+fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pending> {
+    loop {
+        let projectiles = world.offline_projectiles.as_mut()?;
+        match update.advance(&mut projectiles.store)? {
+            EffectAction::UpdateGoals => {}
+            EffectAction::Step(_, tick) => {
+                if let Some(child) = tick.linked_impact {
+                    if let Some(at) = child.position_in(world) {
+                        world.emit_effect(EffectRequest {
+                            graphic_effect: child.graphic,
+                            place: EffectPlace::Placed { at },
+                        });
+                    }
+                }
+                if let Some(draw) = update
+                    .complete(None)
+                    .and_then(|id| world.units().get(id))
+                    .and_then(|unit| crate::units::cls_status::Recoil::prepare(world, unit))
+                {
+                    return Some(Pending::Draw(draw));
+                }
+            }
+            EffectAction::Release(key) => {
+                let Some(held) = projectiles.release(key) else { continue };
+                if let Some(id) = held.target {
+                    if let Some(handle) = release(world, id) {
+                        return Some(Pending::Destroy { handle, id, tail: Some((held.graphic, held.attachment)) });
+                    }
+                }
+                drop(held.graphic);
+                if let Some(handle) = release(world, held.attachment) {
+                    return Some(Pending::Destroy { handle, id: held.attachment, tail: None });
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick) {
+    let mut update = EffectUpdate::new(tick);
+    let mut roll: Option<crate::units::cls_status::DamageRoll> = None;
+    let mut attachment = None;
+    while let Some(action) = owner.update(|world| {
+        if let Some(roll) = roll.take() {
+            roll.apply_in(world);
+        }
+        if let Some(id) = attachment.take() {
+            if let Some(handle) = release(world, id) {
+                return Some(Pending::Destroy { handle, id, tail: None });
+            }
+        }
+        prepare(world, &mut update)
+    }) {
+        match action {
+            Pending::Draw(draw) => roll = Some(draw.draw()),
+            Pending::Destroy { handle, id, tail } => {
+                owner.release_generation(handle, id);
+                if let Some((graphic, next)) = tail {
+                    drop(graphic);
+                    attachment = Some(next);
+                }
+            }
+        }
+    }
+}

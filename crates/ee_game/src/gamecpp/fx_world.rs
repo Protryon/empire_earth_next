@@ -31,7 +31,7 @@ use super::effect_host::{
     ee_gamecpp_fx_part_sound, ee_gamecpp_fx_rain_sounds, ee_gamecpp_fx_set_area_effects,
     ee_gamecpp_fx_sound_object_load, ee_gamecpp_fx_sound_object_unload, ee_gamecpp_fx_sound_release,
     ee_gamecpp_fx_storm_is_water, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build, ee_gamecpp_fx_wall_gate_posts,
-    ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
+    ee_gamecpp_fx_wall_piece,
 };
 use super::persistent::Pf;
 use super::P;
@@ -64,31 +64,23 @@ fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), *point, radius)
 }
 
-/// `(uint32_t)(unsigned long)gPhysics->mGameTime` from its `(int64_t)` widening.
-fn game_time_bits(game_time: i64) -> u32 {
-    game_time as i32 as u32 as u32
+// Render queries and effect creation also run outside an admitted physics tick.
+fn tick() -> EeGfxEffectTick {
+    with_display(super::records::g_physics_saved().into())
 }
 
-pub(crate) fn tick() -> EeGfxEffectTick {
-    let clock = super::records::g_physics_saved();
-    let game_time = i64::from(clock.mGameTime);
+pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {
     let (w, viewer) = {
         let fields = crate::gamecpp::records::g_fields();
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
-        projectile: None,
-        tick_seconds: clock.mTickSeconds,
-        tick_time: clock.mTickTime,
-        game_time_bits: game_time_bits(game_time),
         viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: super::records::g_rts().mGameSpeed,
-        game_time,
-        game_clock: clock.mGameClock,
-        game_over: clock.mGameOver,
         wind,
+        ..timing
     }
 }
 fn screen(preferences: bool) -> u32 {
@@ -170,7 +162,6 @@ fn world() -> EeGfxEffectWorld {
         in_view,
         tick,
         screen,
-        weapon_point: ee_gamecpp_fx_weapon_point,
         height,
         terrain,
         raster: super::ro_raster::raster_table(),
@@ -386,7 +377,7 @@ pub fn ee_gamecpp_fw_save(m: Option<&EeGfxEffectManager>, file_: FileHandle, maj
 fn args<'a>(entry: EffectEntry, graphic: usize) -> EeGfxEffectArgs<'a> {
     EeGfxEffectArgs {
         entry,
-        graphic_effect: graphic as u64,
+        graphic_effect: ee_render::gfx::effect_reads::GraphicEffectId::from_handle(graphic),
         transformation: GeTransformation { m: [[0.0; 4]; 4] },
         ..Default::default()
     }
@@ -467,7 +458,7 @@ fn weather_args(tiles: &[[i32; 2]], graphic: usize) -> EeGfxEffectArgs<'_> {
     EeGfxEffectArgs {
         tiles,
         entry: EffectEntry::Weather,
-        graphic_effect: graphic as u64,
+        graphic_effect: ee_render::gfx::effect_reads::GraphicEffectId::from_handle(graphic),
         transformation: GeTransformation { m: [[0.0; 4]; 4] },
         ..Default::default()
     }
@@ -485,19 +476,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_game_time_bits_are_its_low_word() {
-        assert_eq!(game_time_bits(5), 5);
-        assert_eq!(game_time_bits(-1), u32::MAX);
-        assert_eq!(game_time_bits(0x1_0000_0002), 2);
-    }
-
-    #[test]
     fn the_tiles_are_pairs_of_32_bits_and_the_arguments_start_at_zero() {
         let tiles = [[1, 2], [-3, 4]];
         let a = weather_args(&tiles, 0x10);
         assert_eq!(a.tiles, tiles);
         assert!(weather_args(&[], 0).tiles.is_empty());
-        assert_eq!(a.graphic_effect, 0x10);
+        assert_eq!(a.graphic_effect, ee_render::gfx::effect_reads::GraphicEffectId::from_handle(0x10));
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.unit == 0 && !a.keeps_unit);
     }

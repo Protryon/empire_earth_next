@@ -28,12 +28,15 @@ pub(crate) fn sender(world: &World, slot: u8) -> Option<&Player> {
 /// Resolve a saved unit at execution time. Staged published slots take
 /// precedence over the installed roster during load.
 pub(crate) fn linked_unit(world: &World, id: u32) -> Option<u64> {
-    if WorldView::from_world(world).is_some() {
-        use super::Simulation;
-        let handle = super::View(world).unit_by_id(id);
-        return (handle != 0).then_some(handle);
-    }
-    let player = world.player(crate::ids::SavedUnitId::new(id).player()?)?.as_handle();
+    let player = if let Some(view) = WorldView::from_world(world) {
+        let slot = id >> 24;
+        if u64::from(slot) >= view.num_players() {
+            return None;
+        }
+        view.player(slot as usize)?.handle()
+    } else {
+        world.player(crate::ids::SavedUnitId::new(id).player()?)?.as_handle()
+    };
     crate::units::player_units::UnitQuery::ById { player, id }.resolve(world).filter(|&handle| handle != 0)
 }
 

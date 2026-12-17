@@ -6,7 +6,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use super::more;
 use super::*;
 use crate::ai::CpHandle;
 use crate::world::game_hooks::GameWorld;
@@ -40,17 +39,13 @@ impl crate::units::player::PlayerMutation for GiveTribute {
     }
 }
 
-pub(super) fn wall_class(g: &Game<'_>) -> i32 {
-    epoch_class(g, PLCE_WALL_CLASS, crate::cp::place_game::ee_cp_wall_class)
-}
-
-pub(super) fn gate_class(g: &Game<'_>) -> i32 {
-    epoch_class(g, PLCE_GATE_CLASS, crate::cp::place_game::ee_cp_gate_class)
-}
-
 /// PLCE's methods (ee/EECPPlaceCapture.h kPlce*)
-const PLCE_GATE_CLASS: u32 = 43;
-const PLCE_WALL_CLASS: u32 = 45;
+#[derive(Clone, Copy)]
+pub(super) enum Fortification {
+    Gate = 43,
+    Wall = 45,
+}
+
 const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
 
 /// A PLCE scope (TEST ONLY), closed when dropped.
@@ -60,15 +55,6 @@ struct Plce<'a> {
 }
 
 impl<'a> Plce<'a> {
-    fn open(
-        owner: &'a dyn GameWorld,
-        recording: &std::sync::Arc<crate::app::capture::Recording>,
-        me: CpHandle,
-        method: u32,
-    ) -> Self {
-        let scope = crate::cp::place_capture::scope_begin_in(owner, recording, me.0, method, false);
-        Self { owner, scope: std::cell::RefCell::new(scope) }
-    }
     fn i(&self, w: i64) -> &Self {
         if let Some(s) = self.scope.borrow_mut().as_mut() {
             s.word(w as u32);
@@ -89,64 +75,81 @@ impl Drop for Plce<'_> {
 }
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
-fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
-    let scope = Plce::open(g.world_owner(), &g.me.player().ai_session().shared.recording, g.me_ptr, method);
+pub(super) fn epoch_class(world: &crate::World, g: &Seat<'_>, kind: Fortification) -> i32 {
     use crate::cp::Selection;
+    let scope = crate::cp::place_capture::placement_in(
+        world,
+        &g.me.player().ai_session().shared.recording,
+        g.me_ptr.0,
+        kind as u32,
+    );
     let epoch = g
         .me_ptr
-        .read_for(g.world_owner(), |world, (player, _)| crate::world::PlayerView::from_player(player).epoch_in(world))
-        .flatten()
+        .select_in(world)
+        .and_then(|(player, _)| crate::world::PlayerView::from_player(player).epoch_in(world))
         .unwrap_or(0);
-    let r = class(epoch);
-    scope.i(i64::from(r));
-    r
+    let class = match kind {
+        Fortification::Gate => crate::cp::placement::gate_class(epoch),
+        Fortification::Wall => crate::cp::placement::wall_class(epoch),
+    };
+    if let Some(mut scope) = scope {
+        scope.word(class as u32);
+        scope.finish_placement(None);
+    }
+    class
 }
 
 /// `EECPNextPlaceSearch`: the Lua verbs' placement search (ee_sim::cp::placement next_place_search).
-pub(super) fn place(owner: &dyn GameWorld, me: CpHandle, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
-    let (cp, placement) = crate::cp::player_game::Cp::with_inputs(owner, me.0, |_, p| {
-        p.computer().expect("computer player").objects.placement.clone()
+pub(super) fn place(
+    owner: &dyn GameWorld,
+    me: CpHandle,
+    request: crate::cp::placement::SiteRequest<'_>,
+) -> crate::cp::placement::EeCpPlaceResult {
+    let (cp, (scope, search)) = crate::cp::player_game::Cp::with_inputs(owner, me.0, |world, p| {
+        let scope = crate::cp::place_capture::placement_in(
+            world,
+            &p.ai_session().shared.recording,
+            me.0,
+            PLCE_NEXT_PLACE_SEARCH,
+        );
+        (scope, crate::cp::place_game::SiteSearch::read(world, p, &request))
     });
-    let scope = Plce::open(owner, &cp.session().shared.recording, me, PLCE_NEXT_PLACE_SEARCH);
-    let units: Vec<i64> = p.units.iter().map(|&u| u as i64).collect();
-    scope.i(p.unit_type as i64).i(p.mode.capture_id()).i(p.x as i64).i(p.y as i64).i(p.first as i64).i(p.last as i64);
-    scope.i(units.len() as i64);
-    for &u in &units {
-        scope.i(u);
+    let scope = Plce { owner, scope: std::cell::RefCell::new(scope) };
+    let [x, y] = request.at;
+    scope
+        .i(request.class as i64)
+        .i(request.mode.capture_id())
+        .i(x as i64)
+        .i(y as i64)
+        .i(request.first as i64)
+        .i(request.last as i64);
+    scope.i(request.units.len() as i64);
+    for &u in request.units {
+        scope.i(i64::from(u));
     }
-    scope.i(p.site as i64);
-    let found = crate::cp::place_game::next_place_search(
-        &cp,
-        placement.as_deref(),
-        p.unit_type,
-        p.mode,
-        p.x,
-        p.y,
-        p.first,
-        p.last,
-        &units,
-        p.site,
-    );
-    p.out_x = found.x;
-    p.out_y = found.y;
-    p.out_gap = found.gap;
-    let result = found.found != 0;
-    scope.i(i64::from(result)).i(p.out_x as i64).i(p.out_y as i64).i(p.out_gap as i64);
+    scope.i(request.site as i64);
+    let found = search.map_or(crate::cp::placement::EeCpPlaceResult::MISSING, |s| s.run(&cp, request));
+    scope.i(i64::from(found.found)).i(found.x as i64).i(found.y as i64).i(found.gap as i64);
     scope.centers(me.0);
-    result
+    found
 }
 
 /// The classic build manager's HasEnemyNear through the fog (the manifest's "sees_all"): every armed unit not the
 /// player's in the influence regions round the tile (one tile on small island and planet maps), idle searchers left
 /// out -> their count (the enemy influence when it is 0 or less).
-pub(in crate::ai) fn enemy_near_all(
-    world: &crate::World,
-    g: &Game<'_>,
-    map: &crate::world::MapView<'_>,
-    x: i32,
-    y: i32,
-) -> i32 {
-    let Some((table, size)) = g.world.influence_table() else { return 0 };
+pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &Seat<'_>, x: i32, y: i32) -> i32 {
+    let published = g.t.view();
+    let (map, table, size) = if let Some(view) = published {
+        let Some((map, (table, size))) = view.map().zip(view.influence_table()) else { return 0 };
+        (map, table, size)
+    } else {
+        if crate::cp::influence::EeCpInfluence::ensure_installed(world).is_none() {
+            return 0;
+        }
+        let Some(map) = world.map() else { return 0 };
+        let Some(table) = map.standalone_influence.as_deref() else { return 0 };
+        (crate::world::MapView::from_map(map), table, table.region_size())
+    };
     let flags: u32 = map.as_map().fields.mMapCharacteristics;
     let height: i32 = map.as_map().rts.mL195610;
     let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
@@ -159,7 +162,10 @@ pub(in crate::ai) fn enemy_near_all(
         bottom: bottom / size,
     };
     let pid = g.me.id();
-    let count = crate::cp::ffi::influence_enemies(table, &g.world, pid, regions, true, true);
+    let count = match published {
+        Some(view) => crate::cp::ffi::influence_enemies(table, &view, pid, regions, true, true),
+        None => table.installed_enemy_sum(world, pid, regions),
+    };
     if count <= 0 {
         return count;
     }

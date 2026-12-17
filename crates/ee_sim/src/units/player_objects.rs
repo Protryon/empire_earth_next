@@ -52,6 +52,12 @@ impl CivilizationFile {
         Self(Some(Vec::new()))
     }
 
+    /// Fresh standalone seats bypass the game's player allocation. Preserve
+    /// a scenario's installed filename when the record already exists.
+    pub(crate) fn ensure_allocated(&mut self) {
+        self.0.get_or_insert_default();
+    }
+
     pub fn assign_bytes(&mut self, bytes: &[u8]) {
         if let Some(text) = self.0.as_mut() {
             text.clear();
@@ -192,14 +198,20 @@ pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount
 
 /// The denial chat and the synchronization draw belong to the same game.
 /// Keep owned names and the stream across both reentrant sends.
+#[must_use = "finish the refusal after chat delivery, including when no chat sink is installed"]
 pub struct CivRefusal {
     pub requester: Vec<u8>,
     pub local: Vec<u8>,
-    pub random: std::sync::Arc<ee_base::random::RandomStream>,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
 impl CivRefusal {
-    pub fn snapshot(world: &crate::World, requester: u64, local: u64) -> Self {
+    /// Consume the synchronization draw only after both chat messages.
+    pub fn finish(self) {
+        self.random.generate_int(0, 1);
+    }
+
+    pub(crate) fn snapshot(world: &crate::World, requester: u64, local: u64) -> Self {
         let name = |handle| world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
         Self { requester: name(requester), local: name(local), random: world.shared.random.clone() }
     }
@@ -293,8 +305,9 @@ mod tests {
         name.assign_bytes(b"ignored");
         assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 0);
-        let mut name = CivilizationFile::allocated();
+        name.ensure_allocated();
         name.assign_bytes(b"a\xff\0ignored");
+        name.ensure_allocated();
         assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 3);
         assert_eq!(file.text, b"a\xff\0");

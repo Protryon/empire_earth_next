@@ -1,0 +1,764 @@
+//! Mutable properties of ordinary, ambient and idle complex units in an installed match.
+//! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
+//! them by saved IDs before changing any unit. Complex units must be self-linked,
+//! classed and idle or running a supported ambient or land citizen action.
+//! Completed routes and owned queue timers are portable.
+//! Full archives support movement, attack-ground, attack-unit, healing, gathering,
+//! build/repair and pre-boarding transport and garrison orders.
+//! Complete rosters also preserve single-level cargo and off-map passenger records.
+//! Local, network and hot-key groups preserve selection order and formation sharing.
+//! Group checkpoints preserve running and pending orders, reservations and
+//! the finished list through the removal pass. Group path requests require
+//! the full match turn. Attached effects remain unsupported.
+#[path = "offline_units/group_lists.rs"]
+mod group_lists;
+#[path = "offline_units/group_order.rs"]
+mod group_order;
+
+#[path = "offline_units/attacks.rs"]
+mod attacks;
+#[path = "offline_units/selections.rs"]
+mod selections;
+use selections::Selections;
+#[path = "offline_units/cargo.rs"]
+mod cargo;
+use cargo::Cargo;
+#[path = "offline_units/construction.rs"]
+mod construction;
+#[path = "offline_units/gather.rs"]
+mod gather;
+#[path = "offline_units/manifest.rs"]
+mod manifest;
+#[path = "offline_units/queued.rs"]
+mod queued;
+use queued::QueuedGoals;
+#[path = "offline_units/resources.rs"]
+mod resources;
+use resources::Resources;
+
+#[path = "offline_units/active.rs"]
+mod active;
+use active::Activity;
+
+#[path = "offline_units/install.rs"]
+mod install;
+#[path = "offline_units/roster.rs"]
+mod roster;
+
+#[path = "offline_units/ambient.rs"]
+mod ambient;
+
+#[path = "offline_units/worker.rs"]
+mod worker;
+
+#[path = "offline_units/orders.rs"]
+mod orders;
+
+#[path = "offline_idle.rs"]
+mod idle;
+use idle::Idle;
+
+#[path = "offline_units/placement.rs"]
+mod placement;
+use placement::Placement;
+
+use crate::{
+    ids::{ClassId, PlayerId, SavedUnitId, TileNodeHandle, UnitId},
+    units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
+    world::{
+        unit::{UnitLife, UnitsById},
+        WorldView,
+    },
+    World,
+};
+use ee_base::{
+    fs::{FsFile, FsWrite, MemoryBuffer},
+    math::types::GeTransformation,
+};
+use ee_data::value_codecs::{transform_load, transform_save};
+use std::collections::BTreeMap;
+
+const MAGIC: u32 = u32::from_le_bytes(*b"EEU1");
+const MIXED: u32 = u32::from_le_bytes(*b"EEU2");
+const PLACED: u32 = u32::from_le_bytes(*b"EEU3");
+// EEU4 marks tile membership independently on each x-chain node.
+// EEU3 still requires every chain node to be present on its tile.
+const CHAIN: u32 = u32::from_le_bytes(*b"EEU4");
+// EEU5 prefixes the unchanged unit payload and appends the three active lists.
+const ACTIVE: u32 = u32::from_le_bytes(*b"EEU5");
+// EEU6 appends the logical goal counter and queue contents without arena keys.
+const LOCATIONS: u32 = u32::from_le_bytes(*b"EEU6");
+// EEU7 adds per-order kind tags for queues containing more than location orders.
+const TAGGED_GOALS: u32 = u32::from_le_bytes(*b"EEU7");
+// EEU8 preserves the inner version and appends cargo after all goal records.
+const CARGO: u32 = u32::from_le_bytes(*b"EEU8");
+// EEU9 prefixes the existing payload when the fixed selection slots have changed.
+const SELECTIONS: u32 = u32::from_le_bytes(*b"EEU9");
+// EEUA extends the selection section with running and pending orders.
+const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
+const ALL: u8 = u8::MAX;
+const ROSTER: u8 = ALL - 1;
+// Optional tail of a complex record. Space units accumulate recoil after
+// each eligible shot. Preserve all existing zero-roll encodings.
+const WITH_ROLL: u8 = 4;
+const WITH_CONSTRUCTION: u8 = 32;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Class {
+    id: ClassId,
+    kind: u32,
+    category: u32,
+    max_hp: Option<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Binding {
+    owner: PlayerId,
+    class: Option<Class>,
+    previous: Option<SavedUnitId>,
+    next: Option<SavedUnitId>,
+    first: bool,
+    last: bool,
+    registered: bool,
+    stored: bool,
+    indexed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Row {
+    resources: Resources,
+    idle: Option<Idle>,
+    binding: Binding,
+    tile: [i32; 2],
+    valid: bool,
+    node_freed: bool,
+    hit_points: i32,
+    resource: u32,
+    amount: i32,
+    location: GeTransformation,
+    scale: f32,
+    frame: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnitArchive {
+    activity: Activity,
+    queued: QueuedGoals,
+    cargo: Cargo,
+    selections: Selections,
+    placement: Option<Placement>,
+    player: Option<PlayerId>,
+    roster_only: bool,
+    rows: BTreeMap<SavedUnitId, Row>,
+}
+
+impl UnitArchive {
+    /// Every arena entry must be supported. Use capture_player for a complete
+    /// supported seat in a match with other kinds of units.
+    pub fn capture(world: &World) -> Result<Self, &'static str> {
+        Self::capture_scope(world, None, &UnitsById::read(world), false, &BTreeMap::new(), false)
+    }
+
+    /// A placed seat must cover the entire placement chain. Independent
+    /// seats can only be saved separately when their units are off the map.
+    /// Update order and pending step queues require a full archive if they
+    /// contain a unit owned by this seat.
+    pub fn capture_player(world: &World, player: PlayerId) -> Result<Self, &'static str> {
+        Self::capture_scope(world, Some(player), &UnitsById::read(world), false, &BTreeMap::new(), false)
+    }
+
+    pub fn player(&self) -> Option<PlayerId> {
+        self.player
+    }
+
+    pub(super) fn check_roster(&self, roster: &super::Roster) -> Result<(), &'static str> {
+        let mut seats = [false; PlayerId::MAX_SLOTS];
+        for seat in &roster.seats {
+            seats[seat.id.index()] = true;
+        }
+        if self.player.is_some_and(|id| !seats[id.index()])
+            || self.rows.values().any(|r| !seats[r.binding.owner.index()])
+            || self.selections.seats().any(|id| !seats[id.index()])
+        {
+            return Err("ordinary unit seat missing from roster");
+        }
+        Ok(())
+    }
+
+    /// The accompanying server turn restores its own projectile holds
+    /// after unit installation. Independent unit snapshots must still
+    /// reject these references because they carry no projectile section.
+    pub(super) fn capture_for_match(world: &World, scope: super::MatchUnits) -> Result<Option<Self>, &'static str> {
+        use super::MatchUnits;
+        let (player, roster_only) = match scope {
+            MatchUnits::All => (None, false),
+            MatchUnits::Roster => (None, true),
+            MatchUnits::Player(player) => (Some(player), false),
+            MatchUnits::External => return Ok(None),
+        };
+        let mut projectiles = BTreeMap::new();
+        for key in world.projectile_holders() {
+            let count = projectiles.entry(key).or_insert(0u32);
+            *count = count.checked_add(1).ok_or("too many projectile holders")?;
+        }
+        Self::capture_scope(world, player, &UnitsById::read(world), roster_only, &projectiles, player.is_none())
+            .map(Some)
+    }
+
+    fn capture_scope(
+        world: &World,
+        player: Option<PlayerId>,
+        ids: &UnitsById,
+        roster_only: bool,
+        projectiles: &BTreeMap<UnitId, u32>,
+        with_group_routes: bool,
+    ) -> Result<Self, &'static str> {
+        if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
+            return Err("expected an unpublished world without pending repairs");
+        }
+        if player.is_some_and(|id| world.player(id).is_none_or(|p| p.raw_id() != u32::from(id.raw()))) {
+            return Err("missing unit seat");
+        }
+        let activity = Activity::capture(world, player)?;
+        let retained = activity.holders();
+        let mut extra = BTreeMap::new();
+        let mut rows = BTreeMap::new();
+        let mut placed = std::collections::BTreeSet::new();
+        for (key, entry) in world.units().entries() {
+            if roster_only && Self::detached(world, entry) {
+                continue;
+            }
+            let u = &entry.unit;
+            let r = &u.rts;
+            let id = SavedUnitId::new(r.mUnitID);
+            if player.is_some_and(|slot| r.mPlayer != Some(slot) && id.player() != Some(slot)) {
+                continue;
+            }
+            let owner = r.mPlayer.ok_or("unowned unit")?;
+            let seat = world.player(owner).ok_or("missing unit owner")?;
+            if id.player() != Some(owner)
+                || seat.raw_id() != u32::from(owner.raw())
+                || ids.resolve(id) != Ok(key)
+                || entry.saved_id.is_some_and(|s| s != id)
+                || world.units().id_by_saved(id) != entry.saved_id.map(|_| key)
+            {
+                return Err("inconsistent unit ID");
+            }
+            let holders = if u.tile_node.is_some() {
+                if r.mTileNode != TileNodeHandle::from_u64(key.to_raw()) {
+                    return Err("inconsistent unit node");
+                }
+                placed.insert(id);
+                if let Some(pos) = r.mTile {
+                    if i32::from(pos.x) != r.mTileX || i32::from(pos.y) != r.mTileY {
+                        return Err("inconsistent unit tile");
+                    }
+                    2 // roster plus exactly one tile
+                } else {
+                    1 // the x chain itself does not retain a unit
+                }
+            } else if r.mTileNode.is_none() && r.mTile.is_none() {
+                1
+            } else {
+                return Err("unattached unit node");
+            };
+            let holders = (holders + retained.get(&id).copied().unwrap_or_default())
+                .checked_add(projectiles.get(&key).copied().unwrap_or_default())
+                .ok_or("too many unit holders")?;
+            if entry.life != UnitLife::Live
+                || entry.pooled
+                || entry.holders < holders
+                || u.reference_count != entry.holders
+                || r.mIsQueuedForDelete
+                || r.mIsEditorSelected
+                || u.pending_load_refs.is_some()
+                || !u.contacts().is_empty()
+            {
+                return Err("unsupported unit state");
+            }
+            if entry.holders > holders || u.complex.mNumAttackers != 0 {
+                extra.insert(id, (entry.holders - holders, u.complex.mNumAttackers));
+            }
+            let idle = match (r.mObjectKind.mValue, u.is_complex_alloc(), u.unit.mComplexUnit) {
+                (EE_OBJECT_UNIT, false, None)
+                    if u.complex == Default::default()
+                        && u.waypoints.is_none()
+                        && u.goal_queues().is_empty()
+                        && u.owned_goal_queue(0).is_none() =>
+                {
+                    None
+                }
+                (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
+                    let idle = Idle::capture(world, u)?;
+                    if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
+                        != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
+                    {
+                        return Err("unsupported unit visibility flags");
+                    }
+                    Some(idle)
+                }
+                _ => return Err("unsupported unit allocation or links"),
+            };
+            let model = &u.physical_model;
+            if model.model.is_some() || !model.collision_model.is_null() || model.built_volumes.is_some() {
+                return Err("unsupported unit model");
+            }
+            let class = match u.unit.mUnitClass {
+                Some(id) => {
+                    let data = &world.class(id).ok_or("missing unit class")?.fields;
+                    if idle.as_ref().is_some_and(|cx| cx.ambient.is_none()) && data.mIsComplex == 0 {
+                        return Err("wrong class for complex unit");
+                    }
+                    let max_hp = if let Some(stats) = u.unit.mStats {
+                        let upgrade = world.upgrade(stats.raw_u64()).ok_or("unknown unit stats")?;
+                        if upgrade.links.mUnitClass != Some(id) {
+                            return Err("wrong unit stats class");
+                        }
+                        Some(upgrade.fields.mMaxHitPoints)
+                    } else {
+                        None
+                    };
+                    Some(Class { id, kind: data.mUnitType, category: data.mCategory, max_hp })
+                }
+                None if u.unit.mStats.is_none() => None,
+                None => return Err("unit stats without a class"),
+            };
+            let linked = |key: UnitId| {
+                let other = world.units().get(key).ok_or("stale unit link")?;
+                ids.saved(world, other.as_handle()).map_err(|_| "unregistered unit link")
+            };
+            let handle = u.as_handle();
+            let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
+            if live != if r.mInUnitStore { handle as usize } else { 0 }
+                || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then_some(handle)
+            {
+                return Err("inconsistent live unit registration");
+            }
+            let binding = Binding {
+                stored: r.mInUnitStore,
+                owner,
+                class,
+                previous: r.mPrevious.map(linked).transpose()?,
+                next: r.mNext.map(linked).transpose()?,
+                first: seat.objects.mFirstUnit.raw() as u64 == handle,
+                last: seat.objects.mLastUnit.raw() as u64 == handle,
+                registered: entry.saved_id.is_some(),
+                indexed: crate::units::player_units::player_unit_in(world, seat.as_handle(), id.raw())
+                    .is_some_and(|found| found.as_handle() == handle),
+            };
+            rows.insert(
+                id,
+                Row {
+                    idle,
+                    resources: Resources {
+                        current: u.complex.mGatheredResource.map(linked).transpose()?,
+                        last: u.complex.mLastResource.map(linked).transpose()?,
+                    },
+                    binding,
+                    tile: [r.mTileX, r.mTileY],
+                    valid: r.mIsValid,
+                    node_freed: r.mIsNodeFreed,
+                    hit_points: u.unit.mHitPoints,
+                    resource: u.unit.mResourceType,
+                    amount: u.unit.mResourceAmount,
+                    location: model.location,
+                    scale: model.scale,
+                    frame: model.frame,
+                },
+            );
+        }
+        resources::verify(world, &rows, &mut extra, player.is_none())?;
+        let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
+        let selections = Selections::capture(world, ids, player, &mut extra, with_group_routes)?;
+        let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
+        queued.check_counts(world, ids, extra)?;
+        let placement = Placement::capture(world, ids, placed, player.is_none())?;
+        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo, selections };
+        if roster_only {
+            archive.check_counts(world)?;
+        }
+        archive.validate()?;
+        Ok(archive)
+    }
+
+    fn validate(&self) -> Result<(), &'static str> {
+        self.activity.validate(self)?;
+        self.queued.validate(self)?;
+        self.cargo.validate(self)?;
+        self.selections.validate(self)?;
+        if let Some(order) = &self.placement {
+            order.validate(&self.rows)?;
+        }
+        for (&id, row) in &self.rows {
+            row.resources.validate(self, id)?;
+            let b = &row.binding;
+            if b.stored && (!b.registered || !b.indexed) {
+                return Err("incomplete live unit registration");
+            }
+            if row.idle.as_ref().is_some_and(|cx| cx.ambient.is_some())
+                && b.class
+                    .as_ref()
+                    .is_none_or(|class| class.category != crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient as u32)
+            {
+                return Err("ambient action on wrong unit class");
+            }
+            // count_request records every accepted search, including completed ones.
+            // A pending walker still needs its machine and additional unit holds.
+            if row.idle.as_ref().is_some_and(|cx| {
+                !cx.orders.path_done && cx.worker.as_ref().is_some_and(|worker| worker.path_requests != 0)
+            }) {
+                return Err("unfinished worker path request");
+            }
+            if row.idle.as_ref().is_some_and(|cx| cx.worker.is_some())
+                && b.class.as_ref().is_none_or(|class| class.category != worker::CITIZEN)
+            {
+                return Err("wrong movement class");
+            }
+            if row.idle.is_some() && b.class.is_none() {
+                return Err("missing complex unit class");
+            }
+            if id.player() != Some(b.owner) || self.player.is_some_and(|p| p != b.owner) {
+                return Err("wrong unit owner");
+            }
+            if (b.first && b.previous.is_some()) || (b.last && b.next.is_some()) {
+                return Err("invalid unit endpoint");
+            }
+            for (link, forward) in [(b.previous, false), (b.next, true)] {
+                if let Some(other) = link {
+                    let peer = &self.rows.get(&other).ok_or("missing unit link")?.binding;
+                    let back = if forward { peer.previous } else { peer.next };
+                    if other == id || peer.owner != b.owner || back != Some(id) {
+                        return Err("inconsistent unit list");
+                    }
+                }
+            }
+            if !row.scale.is_finite() || !row.location.m.as_flattened().iter().all(|f| f.is_finite()) {
+                return Err("nonfinite unit transform");
+            }
+        }
+        // Reciprocal links give each row at most one predecessor. A cycle
+        // has no head, so every supported row must be reachable from a head.
+        let mut visited = 0;
+        for head in self.rows.values().filter(|row| row.binding.previous.is_none()) {
+            visited +=
+                std::iter::successors(Some(head), |row| row.binding.next.and_then(|id| self.rows.get(&id))).count();
+        }
+        if visited != self.rows.len() {
+            return Err("cycle in unit list");
+        }
+        Ok(())
+    }
+
+    /// Restore onto the matching roster, preserving its arena keys and handles.
+    /// Placed archives require preinstalled terrain with empty unit lists or
+    /// exactly the saved placement. Terrain content belongs to the caller.
+    pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
+        let ids = UnitsById::read(world);
+        let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new(), false)?;
+        if !self.cargo.accepts(&current.cargo)
+            || !self.queued.accepts(&current.queued)
+            || !self.selections.accepts(&current.selections)
+            || current.rows.len() != self.rows.len()
+            || self.rows.iter().any(|(id, row)| {
+                current.rows.get(id).is_none_or(|other| {
+                    !row.resources.accepts(other.resources)
+                        || other.binding != row.binding
+                        || match (&row.idle, &other.idle) {
+                            (Some(saved), Some(current)) => !saved.orders.accepts(&current.orders),
+                            (None, None) => false,
+                            _ => true,
+                        }
+                })
+            })
+        {
+            return Err("unit roster mismatch");
+        }
+        self.queued.check_content(world, self, Some(&current.queued))?;
+        self.cargo.check_content(world, self)?;
+        self.selections.check_content(world, self)?;
+        let placement = self.new_placement(world, &current)?;
+        let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
+        for ((&id, row), command) in self.rows.iter().zip(commands) {
+            let key = ids.resolve(id).expect("validated unit identity");
+            let u = world.units_mut().get_mut(key).expect("validated unit");
+            row.apply(u, command);
+        }
+        if let Some(order) = placement {
+            order.attach(world, &ids);
+        }
+        if self.player.is_none() {
+            self.selections.restore(world, &ids, &current.selections);
+            self.cargo.restore(world, &ids, Some(&current.cargo));
+            self.restore_resources(world, &ids, Some(&current));
+            self.queued.apply(world, &ids);
+        }
+        self.publish_units(world);
+        if self.activity != current.activity {
+            self.activity.restore(world);
+        }
+        Ok(())
+    }
+}
+
+// The normal unit save converts health to a fraction of the upgrade maximum.
+// Keep the exact integer here, including for classless units without stats.
+// The physical transform uses the same ordered 16 floats as EEUnit::Save.
+impl Row {
+    fn apply(&self, u: &mut crate::world::Unit, command: Option<crate::ids::ActionHandle>) {
+        [u.rts.mTileX, u.rts.mTileY] = self.tile;
+        u.rts.mIsValid = self.valid;
+        u.rts.mIsNodeFreed = self.node_freed;
+        u.unit.mHitPoints = self.hit_points;
+        u.unit.mResourceType = self.resource;
+        u.unit.mResourceAmount = self.amount;
+        u.physical_model.location = self.location;
+        u.physical_model.scale = self.scale;
+        u.physical_model.frame = self.frame;
+        if let Some(idle) = &self.idle {
+            u.hidden_flags.store(
+                idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            let group = u.complex.mActiveGroup;
+            u.complex = idle.fields(command);
+            u.complex.mActiveGroup = group;
+            idle.orders.apply(u);
+        }
+    }
+
+    fn write(&self, id: SavedUnitId, file: &mut MemoryBuffer) -> ee_base::fs::Result<()> {
+        let b = &self.binding;
+        file.write_u32(id.raw())?;
+        file.write_u32(b.previous.map_or(u32::MAX, SavedUnitId::raw))?;
+        file.write_u32(b.next.map_or(u32::MAX, SavedUnitId::raw))?;
+        file.write_u8(
+            u8::from(b.first)
+                | u8::from(b.last) << 1
+                | u8::from(b.registered) << 2
+                | u8::from(b.indexed) << 3
+                | u8::from(self.valid) << 4
+                | u8::from(self.node_freed) << 5
+                | u8::from(b.class.is_some()) << 6
+                | u8::from(b.class.as_ref().is_some_and(|c| c.max_hp.is_some())) << 7,
+        )?;
+        if let Some(class) = &b.class {
+            file.write_u16(class.id.raw())?;
+            file.write_u32(class.kind)?;
+            file.write_u32(class.category)?;
+            if let Some(max) = class.max_hp {
+                file.write_i32(max)?;
+            }
+        }
+        file.write_i32(self.tile[0])?;
+        file.write_i32(self.tile[1])?;
+        file.write_i32(self.hit_points)?;
+        file.write_u32(self.resource)?;
+        file.write_i32(self.amount)?;
+        transform_save(&self.location, file)?;
+        file.write_f32(self.scale)?;
+        file.write_u32(self.frame)
+    }
+
+    fn read(file: &mut MemoryBuffer) -> ee_base::fs::Result<(SavedUnitId, Self)> {
+        let id = SavedUnitId::new(file.read_u32()?);
+        let owner = id.player().ok_or(ee_base::fs::Error::Failed)?;
+        let link = |id| (id != u32::MAX).then_some(SavedUnitId::new(id));
+        let previous = link(file.read_u32()?);
+        let next = link(file.read_u32()?);
+        let bits = file.read_u8()?;
+        let class = if bits & 64 != 0 {
+            Some(Class {
+                id: ClassId::new(file.read_u16()?),
+                kind: file.read_u32()?,
+                category: file.read_u32()?,
+                max_hp: if bits & 128 != 0 { Some(file.read_i32()?) } else { None },
+            })
+        } else if bits & 128 != 0 {
+            return Err(ee_base::fs::Error::Failed);
+        } else {
+            None
+        };
+        let binding = Binding {
+            owner,
+            class,
+            previous,
+            next,
+            first: bits & 1 != 0,
+            last: bits & 2 != 0,
+            stored: false,
+            registered: bits & 4 != 0,
+            indexed: bits & 8 != 0,
+        };
+        Ok((
+            id,
+            Self {
+                binding,
+                idle: None,
+                resources: Resources::default(),
+                tile: [file.read_i32()?, file.read_i32()?],
+                valid: bits & 16 != 0,
+                node_freed: bits & 32 != 0,
+                hit_points: file.read_i32()?,
+                resource: file.read_u32()?,
+                amount: file.read_i32()?,
+                location: transform_load(file)?,
+                scale: file.read_f32()?,
+                frame: file.read_u32()?,
+            },
+        ))
+    }
+}
+
+impl UnitArchive {
+    pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
+        let mut file = MemoryBuffer::new(256, true, 1);
+        let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        if !self.selections.is_empty() {
+            file.write_u32(if self.selections.has_orders() { GROUPS } else { SELECTIONS })
+                .map_err(|_| "cannot write selection header")?;
+        }
+        if !self.cargo.is_empty() {
+            file.write_u32(CARGO).map_err(|_| "cannot write cargo header")?;
+        }
+        if self.queued.present() {
+            file.write_u32(if self.queued.tagged() { TAGGED_GOALS } else { LOCATIONS })
+                .map_err(|_| "cannot write goal header")?;
+        }
+        if !self.activity.is_empty() {
+            file.write_u32(ACTIVE).map_err(|_| "cannot write active header")?;
+        }
+        // Preserve the original format byte for byte on ordinary rosters.
+        let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some() || row.binding.stored);
+        file.write_u32(if self.placement.as_ref().is_some_and(Placement::has_untiled) {
+            CHAIN
+        } else if self.placement.is_some() {
+            PLACED
+        } else if mixed {
+            MIXED
+        } else {
+            MAGIC
+        })
+        .and_then(|_| file.write_u8(if self.roster_only { ROSTER } else { self.player.map_or(ALL, PlayerId::raw) }))
+        .and_then(|_| file.write_u32(count))
+        .map_err(|_| "cannot write unit header")?;
+        for (&id, row) in &self.rows {
+            row.write(id, &mut file).map_err(|_| "cannot write unit")?;
+            if mixed {
+                let construction =
+                    if row.idle.as_ref().is_some_and(Idle::has_construction) { WITH_CONSTRUCTION } else { 0 };
+                let roll = if row.idle.as_ref().is_some_and(|idle| idle.roll_bits != 0) { WITH_ROLL } else { 0 };
+                file.write_u8(
+                    u8::from(row.idle.is_some())
+                        | u8::from(row.binding.stored) << 1
+                        | roll
+                        | construction
+                        | row.resources.flags(),
+                )
+                .map_err(|_| "cannot write unit kind")?;
+                if let Some(idle) = &row.idle {
+                    idle.write(&mut file).map_err(|_| "cannot write idle unit")?;
+                    row.resources.write(&mut file).map_err(|_| "cannot write resource links")?;
+                }
+            }
+        }
+        if let Some(order) = &self.placement {
+            order.write(&mut file).map_err(|_| "cannot write unit placement")?;
+        }
+        if !self.activity.is_empty() {
+            self.activity.write(&mut file)?;
+        }
+        if self.queued.present() {
+            self.queued.write(&mut file).map_err(|_| "cannot write queued goals")?;
+        }
+        if !self.cargo.is_empty() {
+            self.cargo.write(&mut file).map_err(|_| "cannot write cargo")?;
+        }
+        if !self.selections.is_empty() {
+            self.selections.write(&mut file).map_err(|_| "cannot write selections")?;
+        }
+        Ok(file.contents().to_vec())
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
+        let mut file = MemoryBuffer::over(bytes.into(), 256, true);
+        let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_orders = first == GROUPS;
+        let has_selections = first == SELECTIONS || has_orders;
+        let first = if has_selections { file.read_u32().map_err(|_| "missing selection payload")? } else { first };
+        let has_cargo = first == CARGO;
+        let first = if has_cargo { file.read_u32().map_err(|_| "missing cargo payload")? } else { first };
+        let header = if matches!(first, LOCATIONS | TAGGED_GOALS) {
+            file.read_u32().map_err(|_| "missing goal payload")?
+        } else {
+            first
+        };
+        let version =
+            if header == ACTIVE { file.read_u32().map_err(|_| "missing active unit payload")? } else { header };
+        let (mixed, placed) = match version {
+            MAGIC => (false, false),
+            MIXED => (true, false),
+            PLACED | CHAIN => (true, true),
+            _ => return Err("unknown unit archive"),
+        };
+        let scope = file.read_u8().map_err(|_| "missing unit scope")?;
+        let roster_only = scope == ROSTER;
+        let player = match scope {
+            ALL | ROSTER => None,
+            slot => Some(PlayerId::new(slot).ok_or("invalid unit seat")?),
+        };
+        let mut rows = BTreeMap::new();
+        for _ in 0..file.read_u32().map_err(|_| "missing unit count")? {
+            let (id, mut row) = Row::read(&mut file).map_err(|_| "invalid unit record")?;
+            if mixed {
+                let flags = file.read_u8().map_err(|_| "missing unit kind")?;
+                let has_roll = flags & WITH_ROLL != 0;
+                let has_construction = flags & WITH_CONSTRUCTION != 0;
+                if flags & !(7 | resources::FLAGS | WITH_CONSTRUCTION) != 0
+                    || ((has_roll || has_construction || flags & resources::FLAGS != 0) && flags & 1 == 0)
+                {
+                    return Err("invalid unit kind");
+                }
+                row.binding.stored = flags & 2 != 0;
+                if flags & 1 != 0 {
+                    row.idle =
+                        Some(Idle::read(&mut file, has_roll, has_construction).map_err(|_| "invalid idle unit")?);
+                    row.resources = Resources::read(flags, &mut file).map_err(|_| "invalid resource links")?;
+                }
+            }
+            if rows.last_key_value().is_some_and(|(&previous, _)| previous >= id) {
+                return Err("unordered unit IDs");
+            }
+            rows.insert(id, row);
+        }
+        let placement = if placed {
+            Some(Placement::read(&mut file, rows.len(), version == CHAIN).map_err(|_| "invalid placement")?)
+        } else {
+            None
+        };
+        if mixed && !placed && !rows.values().any(|row| row.idle.is_some() || row.binding.stored) {
+            return Err("missing extended unit in mixed archive");
+        }
+        let activity = if header == ACTIVE { Activity::read(&mut file, rows.len())? } else { Activity::default() };
+        let queued = if matches!(first, LOCATIONS | TAGGED_GOALS) {
+            QueuedGoals::read(&mut file, first == TAGGED_GOALS).map_err(|_| "invalid queued goals")?
+        } else {
+            QueuedGoals::default()
+        };
+        let cargo = if has_cargo {
+            Cargo::read(&mut file, rows.len()).map_err(|_| "invalid cargo section")?
+        } else {
+            Cargo::default()
+        };
+        let selections = if has_selections {
+            Selections::read(&mut file, rows.len(), has_orders).map_err(|_| "invalid selection section")?
+        } else {
+            Selections::default()
+        };
+        if file.position() as usize != bytes.len() {
+            return Err("trailing unit bytes");
+        }
+        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo, selections };
+        archive.validate()?;
+        Ok(archive)
+    }
+}

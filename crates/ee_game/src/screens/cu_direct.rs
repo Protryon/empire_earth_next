@@ -144,12 +144,7 @@ pub(crate) fn cu_point_at(x: f32, y: f32) -> bool {
     let screen = Ge2DPoint { x, y };
     let mut tile: *mut c_void = core::ptr::null_mut();
     let mut target = state(|s| s.target);
-    let hit = crate::gamecpp::utilities::point_unit_or_tile(
-        core::ptr::from_ref(&screen).cast(),
-        &mut tile,
-        core::ptr::from_mut(&mut target).cast(),
-        true,
-    );
+    let hit = crate::gamecpp::utilities::point_unit_or_tile(&screen, &mut tile, &mut target, true);
     state(|s| s.target = target);
     hit
 }
@@ -232,7 +227,7 @@ impl Arrow {
         command_units_ops::draw_arrow(
             &mut Ffi,
             &self.camera,
-            rast::scene_viewport,
+            |viewport| ee_render::renderer::system::with_renderer(|r| rast::scene_viewport(r, viewport)),
             &[angle, at.x, at.y, at.z],
             |_, _, scale| {
                 state(|s| s.model_scale = scale);

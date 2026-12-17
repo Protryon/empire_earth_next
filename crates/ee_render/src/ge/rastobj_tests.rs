@@ -49,10 +49,10 @@ impl RasterizerHost for Log {
         log(Call::Activate);
         (ACTIVATION.with(Cell::get), vec![EeGeRastScreen::new(fake_screen(0x50))])
     }
-    fn surface_release(&self, _surface: usize) {
+    fn surface_release(&self, _gx: &mut dyn crate::dx7::api::Gx, _surface: usize) {
         log(Call::SurfaceRelease);
     }
-    fn texture_dereference(&self, _texture: usize) {
+    fn texture_dereference(&self, _gx: &mut dyn crate::dx7::api::Gx, _texture: usize) {
         log(Call::TextureDereference);
     }
 }
@@ -97,7 +97,7 @@ fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces()
     s.primary_surface = Some(fake_surface(0x51));
     s.texture = 0x52 as *mut c_void;
     calls();
-    r.deactivate();
+    r.deactivate(&mut crate::ge::cppobj::outer_gx());
     assert_eq!(calls(), [Call::SurfaceRelease, Call::TextureDereference]);
     assert_eq!(r.screen_count(), 0);
 }
@@ -123,18 +123,18 @@ fn a_failed_activation_clears_the_active_rasterizer() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     let mut p = rasterizer(0x10);
     let mut q = rasterizer(0x11);
-    set_active(0x99 as *mut c_void);
+    set_active(RasterizerId::from_address(0x99));
     ACTIVATION.with(|a| a.set(9));
     assert_eq!(p.activate(), 9);
-    assert!(active().is_null());
+    assert_eq!(active(), None);
     assert!(!p.is_activated());
     ACTIVATION.with(|a| a.set(0));
     assert_eq!(q.activate(), 0);
-    assert_eq!(active() as usize, 0x11);
+    assert_eq!(active().map(RasterizerId::address), Some(0x11));
     // the screens the plug-in found valid are the rasterizer's
     assert_eq!((q.screen_count(), q.screen(0).screen.handle()), (1, 0x50));
-    q.deactivate();
-    assert!(active().is_null());
+    q.deactivate(&mut crate::ge::cppobj::outer_gx());
+    assert_eq!(active(), None);
     drop((p, q));
     calls();
 }
@@ -143,10 +143,11 @@ fn a_failed_activation_clears_the_active_rasterizer() {
 fn the_rasterizer_list_appends_answers_and_clears() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     list::clear();
-    list::add(0x10);
-    list::add(0x20);
+    let id = |address| RasterizerId::from_address(address).unwrap();
+    list::add(id(0x10));
+    list::add(id(0x20));
     assert_eq!(list::count(), 2);
-    assert_eq!(list::get(1), Some(0x20));
+    assert_eq!(list::get(1), Some(id(0x20)));
     assert_eq!(list::get(2), None);
     list::clear();
     assert_eq!(list::count(), 0);

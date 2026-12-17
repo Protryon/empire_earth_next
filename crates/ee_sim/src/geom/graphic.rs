@@ -100,17 +100,36 @@ impl TurretLayout {
     }
 }
 
+mod target;
+pub use target::TargetGeometry;
+pub(super) use target::TargetPoints;
+mod weapon;
+pub use weapon::WeaponMounts;
+
 /// Shared-model mounts and the first animation's frame-zero radius.
 /// A named animation replaces the shared radius even when its model is missing.
 #[derive(Clone, Default)]
 pub struct GraphicGeometry {
     pub layout: TurretLayout,
     pub initial_radius: Option<f32>,
+    /// Number of weapon tags for each animation. An absent list leaves the
+    /// saved weapon index unchanged during pointer repair.
+    pub weapon_counts: [Option<u32>; ee_data::tables::EE_DATA_GRAPHIC_STATES],
+    pub targets: TargetGeometry,
+    pub weapons: [WeaponMounts; ee_data::tables::EE_DATA_GRAPHIC_STATES],
 }
 
 impl GraphicGeometry {
     pub fn from_model(root: &ModelInfo) -> Self {
-        Self { layout: TurretLayout::from_model(root), initial_radius: Some(root.radius(0).unwrap_or_default()) }
+        let mounts = WeaponMounts::from_model(root);
+        let count = (!mounts.is_empty()).then_some(mounts.len() as u32);
+        Self {
+            targets: TargetGeometry::from_model(root),
+            weapons: std::array::from_fn(|_| mounts.clone()),
+            layout: TurretLayout::from_model(root),
+            initial_radius: Some(root.radius(0).unwrap_or_default()),
+            weapon_counts: [count; ee_data::tables::EE_DATA_GRAPHIC_STATES],
+        }
     }
 }
 

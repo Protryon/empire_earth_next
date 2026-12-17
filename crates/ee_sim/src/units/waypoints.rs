@@ -278,11 +278,14 @@ enum Snap {
 }
 
 impl Snap {
-    fn prepare(world: &crate::World, unit: u64, taken: bool) -> Self {
-        let Some(u) = world.units().get_by_handle(unit) else { return Self::Ready(None) };
-        let link = GoalLink::read(world, u.complex.mGoalState);
+    fn prepare(step: UnitStep<'_>, taken: bool) -> Self {
+        let Some(u) = step.world.units().get_by_handle(step.handle) else { return Self::Ready(None) };
+        let link = GoalLink::read(step.world, u.complex.mGoalState);
         if link.record.is_some_and(|g| snaps_to_goal(g.kind)) && u.waypoints.as_deref().is_some_and(|l| !l.is_empty()) {
-            Self::Location(link.prepare(GoalAction::Location))
+            match link.stored_location() {
+                Some(at) => Self::Ready(step.finish_snap(at, taken)),
+                None => Self::Location(link.prepare(GoalAction::Location)),
+            }
         } else {
             Self::Ready((taken && link.handle != 0).then(|| link.prepare(GoalAction::PathTaken)))
         }
@@ -290,6 +293,28 @@ impl Snap {
 }
 
 impl UnitStep<'_> {
+    pub(super) fn next_flight_waypoint(&mut self) {
+        if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            u.complex.mCollisionResolutionCount = 0.;
+            if let Some(list) = u.waypoints.as_deref_mut() {
+                list.pop_front();
+            }
+        }
+    }
+
+    /// The landing search intentionally repeats the initial probe after
+    /// dropping the old path. Both probes produce continent query records.
+    #[cfg(not(test))]
+    pub(super) fn fly_check_path(&mut self) {
+        let Some(mut next) = self.flight_target() else { return };
+        let tile = (next[0] as i32, next[1] as i32);
+        if !crate::astar::cm_unit::can_get_to_in(self.world, self.handle, tile) {
+            self.drop_path();
+            self.landing_point(&mut next);
+            self.append_waypoint(next, false);
+        }
+    }
+
     fn flight_target(&self) -> Option<[f32; 3]> {
         let unit = self.world.units().get(self.key?)?;
         let (next, _) = unit.waypoints.as_deref()?.path_start()?;
@@ -323,7 +348,7 @@ impl UnitStep<'_> {
         // The published map may differ from a newly allocated editor map.
         let border = match edit {
             PathEdit::Add { snap: false, .. } | PathEdit::AppendReversed(_) | PathEdit::SnapLast(_) => {
-                crate::world::WorldView::from_world(self.world).and_then(|view| view.map()).map(|map| {
+                super::rec::order_map(self.world).map(|map| {
                     let f = &map.as_map().rts;
                     (f.mL195608, f.mL19560C, f.mL195610)
                 })
@@ -407,7 +432,6 @@ pub(crate) fn auto_waypoint_in(world: &mut crate::World, unit: u64, source: Wayp
 /// Group route insertion can invoke order callbacks. Plan from the old
 /// queue, release the owner for insertion, then inspect the resulting front.
 struct GroupPath<'a> {
-    map: Option<&'a crate::astar::cm::EeAStarCmRecord>,
     path: &'a [[f32; 3]],
 }
 
@@ -417,8 +441,14 @@ struct Route {
     points: Vec<[f32; 3]>,
 }
 
-fn sector_at(map: Option<&crate::astar::cm::EeAStarCmRecord>, x: i64, y: i64) -> u64 {
+fn sector_at(world: &crate::World, map: Option<&crate::astar::cm::EeAStarCmRecord>, x: i64, y: i64) -> u64 {
     let Some(r) = map else { return 0 };
+    // The installed graph may have irregular sectors described only by
+    // its tile-to-subsector grid. Use the same parents as the path search.
+    if r.sector_size == 0 && r.sub_sector_ids.is_some() {
+        let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
+        return world.areas().sub(r.sub_sector_at_in(world, point)).map_or(0, |s| s.sector);
+    }
     match r.sector_index(x as i32, y as i32) {
         Some(i) => {
             r.tables().tables[crate::astar::cm::EeAStarCmTable::PathSectors as usize].get(i).copied().unwrap_or(0)
@@ -468,10 +498,11 @@ impl crate::units::dop_records::RecordUpdate for GroupPath<'_> {
             return None;
         }
         let points = if self.path.len() >= 2 {
-            let center = sector_center(world, sector_at(self.map, tx, ty));
+            let map = crate::astar::world_view::search_terrain(world);
+            let center = sector_center(world, sector_at(world, map, tx, ty));
             skip_near_start(self.path, &mut |i| {
                 let p = self.path[i];
-                let sector = sector_at(self.map, i64::from(um::floor(p[0])), i64::from(um::floor(p[1])));
+                let sector = sector_at(world, map, i64::from(um::floor(p[0])), i64::from(um::floor(p[1])));
                 distance_squared(center, sector_center(world, sector)) < 2
             })
         } else {
@@ -527,8 +558,7 @@ impl crate::units::dop_records::RecordUpdate for &mut GroupDelivery<'_> {
     type Output = Delivery;
     fn apply(self, world: &mut crate::World, unit: u64) -> Delivery {
         if let GroupDelivery::Start(path) = self {
-            let map = crate::astar::world_view::RegisteredManager::in_world(world).record();
-            let Some(route) = (GroupPath { map, path }).apply(world, unit) else {
+            let Some(route) = (GroupPath { path }).apply(world, unit) else {
                 crate::units::goals::refresh_both_in(world, unit);
                 return Delivery::Done;
             };
@@ -557,7 +587,7 @@ impl UnitStep<'_> {
                 }
                 points
             }
-            PathDelivery::AfterReset => return Snap::prepare(self.world, self.handle, true),
+            PathDelivery::AfterReset => return Snap::prepare(self, true),
         };
         let mut path = points.iter().map(|p| [p.x, p.y, p.z]).collect();
         let found = matches!(delivery, PathDelivery::Found(_));
@@ -570,7 +600,7 @@ impl UnitStep<'_> {
         if matches!(delivery, PathDelivery::Detour { .. }) {
             return Snap::Ready(None);
         }
-        Snap::prepare(self.world, self.handle, !found)
+        Snap::prepare(self, !found)
     }
 
     /// Compute the skip before class adjustment, then install the route
@@ -729,7 +759,7 @@ mod game {
             return false;
         };
         // The archived region size can differ from the live influence map.
-        let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
+        let manager = crate::astar::world_view::search_terrain(world);
         let region_size = manager.map_or(5, |cm| cm.archive_region_size());
         let n = list.len() as i32;
         if n <= region_size || n <= 0 {
@@ -738,8 +768,8 @@ mod game {
         let back = list.back().expect("a waypoint").location;
         let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
         let (tx, ty) = u.tile_xy();
-        let from = sector_at(manager, tx, ty);
-        let to = sector_at(manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
+        let from = sector_at(world, manager, tx, ty);
+        let to = sector_at(world, manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
         if from == 0 || to == 0 {
             return false;
         }
@@ -772,22 +802,6 @@ mod game {
                 }
             }
         }
-    }
-
-    /// The landing search intentionally repeats the initial probe after
-    /// dropping the old path. Both probes produce continent query records.
-    pub fn fly_check_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        UnitStep::for_owner(owner, unit, |mut step| {
-            let Some(mut next) = step.flight_target() else {
-                return;
-            };
-            let tile = (next[0] as i32, next[1] as i32);
-            if !crate::astar::cm_unit::ReachCheck::in_world(step.world, unit, tile) {
-                step.drop_path();
-                step.landing_point(&mut next);
-                step.append_waypoint(next, false);
-            }
-        });
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
@@ -828,11 +842,14 @@ mod game {
     /// location may replace the path or the goal before the snap.
     pub(crate) fn deliver_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, delivery: PathDelivery<'_>) {
         let taken = !matches!(delivery, PathDelivery::Found(_));
-        let after = match UnitStep::for_owner(owner, unit, |step| step.publish_path(delivery)) {
-            Snap::Ready(call) => call,
-            Snap::Location(call) => {
-                let at = call.location_for_owner(owner);
-                UnitStep::for_owner(owner, unit, |step| step.finish_snap(at, taken))
+        let mut resolved = None;
+        let after = loop {
+            match UnitStep::for_owner(owner, unit, |step| match resolved {
+                None => step.publish_path(delivery),
+                Some(at) => Snap::Ready(step.finish_snap(at, taken)),
+            }) {
+                Snap::Ready(call) => break call,
+                Snap::Location(call) => resolved = Some(call.location_for_owner(owner)),
             }
         };
         if let Some(call) = after {

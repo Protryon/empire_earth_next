@@ -26,9 +26,6 @@ const TAG_HOME: u32 = u32::from_le_bytes(*b"CBMH");
 
 /// The unit's reads and writes the steps make (the game's: pm_host.rs).
 pub trait FlightHost {
-    fn launch_origin(&mut self, obj: u64) -> ([f32; 3], f32);
-    /// Commit the missile velocity before publishing its flight record.
-    fn move_missile(&mut self, obj: u64, target: Option<[f32; 3]>) -> (EeCombatFlightIn, EeCombatFlightOut);
     /// `EECombatFindDropLocation(unit, NULL, target)`'s target
     fn drop_target(&mut self, obj: u64) -> [f32; 3];
     /// `EEUpdateUnitTile(&matrix, unit, &x, &y)`
@@ -65,23 +62,81 @@ pub(super) fn launch_speeds(input: &mut EeCombatArcIn, mut speed: impl FnMut(boo
     }
 }
 
-/// `EECombatArc(in)`: the arc and its CBPA record.
-fn combat_arc<H: FlightHost + ?Sized>(h: &mut H, input: &EeCombatArcIn) -> EeCombatArcOut {
-    let out = arc(input);
-    capture(h, TAG_ARC, input, &out);
-    out
+/// Only target lookup and an active CBPA writer can change the inputs
+/// between storing the initial contact and computing the launch pose.
+pub(super) enum FlightQuery {
+    Arc(EeCombatArcIn),
+    Drop,
 }
 
-/// `EEPMProjectile::Step0`: the launched projectile on its ballistic arc from the launch point for its flight time so
-/// far, nose along the arc (a meteor straight at its top speed, without gravity).
-pub(super) fn launch_projectile<H: FlightHost + ?Sized>(h: &mut H, obj: u64, input: EeCombatArcIn) {
-    let arc = combat_arc(h, &input);
-    let (start, yaw) = h.launch_origin(obj);
-    let flight =
-        EeCombatFlightIn { start, yaw, move_y: arc.move_y, move_z: arc.move_z, pitch: arc.pitch, ..Default::default() };
-    let out = projectile_launch(&flight);
-    capture(h, TAG_LAUNCH, &flight, &out);
-    h.update_tile(obj, &out.matrix);
+pub(super) enum FlightResume {
+    Launch(EeCombatArcOut),
+    Home([f32; 3]),
+}
+
+impl FlightQuery {
+    pub(super) fn resolve(self, h: &mut impl FlightHost, obj: u64) -> FlightResume {
+        match self {
+            Self::Arc(input) => {
+                let out = arc(&input);
+                capture(h, TAG_ARC, &input, &out);
+                FlightResume::Launch(out)
+            }
+            Self::Drop => FlightResume::Home(h.drop_target(obj)),
+        }
+    }
+}
+
+impl FlightResume {
+    pub(super) fn finish(self, step: super::step::UnitStep<'_>) -> FlightRecord {
+        match self {
+            Self::Launch(arc) => {
+                let (start, yaw) = step
+                    .key
+                    .and_then(|id| step.world.units().get(id))
+                    .map(|u| {
+                        let p = u.complex.mProjectileStart;
+                        ([p.x, p.y, p.z], u.complex.mOrientation.yaw)
+                    })
+                    .unwrap_or_default();
+                FlightRecord::launch(arc, start, yaw)
+            }
+            Self::Home(target) => FlightRecord::missile(step, Some(target)),
+        }
+    }
+}
+
+/// Velocity has been committed. Emit the matching input and result before
+/// calling the tile update, which may reenter simulation.
+pub(super) struct FlightRecord {
+    tag: u32,
+    input: EeCombatFlightIn,
+    output: EeCombatFlightOut,
+}
+
+impl FlightRecord {
+    fn launch(arc: EeCombatArcOut, start: [f32; 3], yaw: f32) -> Self {
+        let input = EeCombatFlightIn {
+            start,
+            yaw,
+            move_y: arc.move_y,
+            move_z: arc.move_z,
+            pitch: arc.pitch,
+            ..Default::default()
+        };
+        Self { tag: TAG_LAUNCH, output: projectile_launch(&input), input }
+    }
+
+    pub(super) fn missile(step: super::step::UnitStep<'_>, target: Option<[f32; 3]>) -> Self {
+        let seconds = super::pm::EeUnitsPmTick::from_world(step.world).tick_seconds;
+        let (input, output) = step.move_missile(seconds, target);
+        Self { tag: if target.is_some() { TAG_HOME } else { TAG_ACCELERATE }, input, output }
+    }
+
+    pub(super) fn publish(self, h: &mut impl FlightHost, obj: u64) {
+        capture(h, self.tag, &self.input, &self.output);
+        h.update_tile(obj, &self.output.matrix);
+    }
 }
 
 /// The original negated comparison samples the ground for NaN, too.
@@ -130,7 +185,7 @@ impl crate::units::step::UnitStep<'_> {
             input.gravity = u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mAcceleration);
         }
         with_ground(input, |[x, y, z]| {
-            let map = crate::units::rec::MapSource::terrain(0).select(world).expect("terrain map");
+            let map = crate::units::rec::MapSource::Order.select(world).expect("terrain map");
             crate::terrain::ground::ground_point(&map.terrain, &ee_base::math::types::Ge3DPoint::new(x, y, z)).z
         })
     }
@@ -142,7 +197,7 @@ impl crate::units::step::UnitStep<'_> {
         u.complex.mFlightTime
     }
 
-    pub(super) fn launch_arc(mut self) -> EeCombatArcIn {
+    pub(super) fn launch_arc(&mut self) -> EeCombatArcIn {
         const UNIT_TYPE_METEOR: u32 = 0x325;
         let time = self.begin_flight();
         let world = &*self.world;
@@ -190,15 +245,6 @@ impl crate::units::step::UnitStep<'_> {
         crate::units::cu_inline::set_velocity(&mut unit.complex, bc, out.speed);
         (input, out)
     }
-}
-
-/// `EEPMMissile::Step0`: boost straight ahead while the flight timer is
-/// positive, then turn toward the drop point before each tile update.
-pub(super) fn launch_missile<H: FlightHost + ?Sized>(h: &mut H, obj: u64, time: i32) {
-    let (tag, target) = if time > 0 { (TAG_ACCELERATE, None) } else { (TAG_HOME, Some(h.drop_target(obj))) };
-    let (input, out) = h.move_missile(obj, target);
-    capture(h, tag, &input, &out);
-    h.update_tile(obj, &out.matrix);
 }
 
 /// Trample distance squared comes from row 79. Before the table loads the model uses 0.5.
@@ -314,7 +360,6 @@ mod tests {
         tick: f32,
         ground: f32,
         velocity: f32,
-        stats: [f32; 3],
         target: [f32; 3],
         log: Vec<String>,
         captures: Vec<(u32, usize, usize)>,
@@ -361,27 +406,6 @@ mod tests {
     }
 
     impl FlightHost for Unit {
-        fn launch_origin(&mut self, _: u64) -> ([f32; 3], f32) {
-            (self.start, self.orientation[0])
-        }
-        fn move_missile(&mut self, _: u64, target: Option<[f32; 3]>) -> (EeCombatFlightIn, EeCombatFlightOut) {
-            let [max_speed, accel, max_angular] = self.stats;
-            let (input, out) = advance(
-                EeCombatFlightIn {
-                    location: self.location,
-                    step: self.tick,
-                    speed: self.velocity,
-                    max_speed,
-                    accel,
-                    max_angular,
-                    ..Default::default()
-                },
-                target,
-            );
-            self.log.push(format!("velocity {}", out.speed));
-            self.velocity = out.speed;
-            (input, out)
-        }
         fn drop_target(&mut self, _: u64) -> [f32; 3] {
             self.log.push("drop".into());
             self.target
@@ -413,7 +437,8 @@ mod tests {
             ..Default::default()
         };
         let input = u.launch_arc(1);
-        launch_projectile(&mut u, 1, input);
+        let FlightResume::Launch(arc_result) = FlightQuery::Arc(input).resolve(&mut u, 1) else { unreachable!() };
+        FlightRecord::launch(arc_result, u.start, u.orientation[0]).publish(&mut u, 1);
         assert_eq!(u.contact, Some([1.0, 2.0, 3.0]));
         // the launcher's speed is too small: the projectile's own is read
         assert_eq!(u.log, ["launch true", "launch false", "CBPA", "CBPJ", "tile"]);
@@ -470,7 +495,8 @@ mod tests {
     fn a_meteor_reads_its_top_speed_and_no_launch_speed() {
         let mut u = Unit { meteor: true, max_velocity: 30.0, ..Default::default() };
         let input = u.launch_arc(1);
-        launch_projectile(&mut u, 1, input);
+        let FlightResume::Launch(arc_result) = FlightQuery::Arc(input).resolve(&mut u, 1) else { unreachable!() };
+        FlightRecord::launch(arc_result, u.start, u.orientation[0]).publish(&mut u, 1);
         assert_eq!(u.log, ["max_velocity", "CBPA", "CBPJ", "tile"]);
     }
 
@@ -501,30 +527,79 @@ mod tests {
 
     #[test]
     fn the_missile_boosts_then_homes() {
-        let mut u = Unit {
-            location: identity_at(0.0, 0.0, 10.0),
-            flight_time: 3,
-            tick: 0.1,
-            velocity: 1.0,
-            stats: [50.0, 20.0, 1.0],
-            ..Default::default()
+        use crate::units::{
+            pm::{Kind, StepStart},
+            step::UnitStep,
         };
-        let time = u.begin_flight(1);
-        launch_missile(&mut u, 1, time);
-        assert_eq!(u.contact, Some([0.0, 0.0, 10.0]));
-        assert_eq!(u.log, ["velocity 3", "CBMA", "tile"]);
-        let mut u = Unit {
-            location: identity_at(0.0, 0.0, 10.0),
-            target: [5.0, 5.0, 0.0],
-            tick: 0.1,
-            velocity: 1.0,
-            stats: [50.0, 20.0, 1.0],
-            ..Default::default()
+        let mut world = crate::World::new();
+        world.shared.clock.set_standalone_rate(10, 1.);
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mAcceleration = 20.;
+        stats.fields.mMaxVelocity = 50.;
+        stats.fields.mMaxAngularVelocity = 1.;
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.complex.mFlightTime = 3;
+        unit.complex.mVelocity = 1.;
+        let matrix = identity_at(0., 0., 10.);
+        unit.physical_model.location.m = std::array::from_fn(|r| std::array::from_fn(|c| matrix[4 * r + c]));
+        let (key, handle) = world.units_mut().insert(unit, true);
+        let mut host = Unit { target: [5., 5., 0.], ..Default::default() };
+        let boost = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Missile, 0);
+        let StepStart::Flight(record) = boost else { panic!("boost queried a target") };
+        let unit = world.units().get(key).unwrap();
+        assert_eq!(unit.complex.mInitialContactLocation.z, 10.);
+        assert_eq!(unit.complex.mVelocity, record.output.speed);
+        assert_eq!(record.input.max_angular, 0.);
+        assert_eq!(record.output.speed, 3.);
+        record.publish(&mut host, handle);
+        assert_eq!(host.log, ["CBMA", "tile"]);
+
+        world.units_mut().get_mut(key).unwrap().complex.mFlightTime = 0;
+        let home = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Missile, 0);
+        let StepStart::Query(query) = home else { panic!("missing target query") };
+        let resume = query.resolve(&mut host, handle);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.physical_model.location.m[2][3] = 9.;
+        unit.complex.mVelocity = 4.;
+        let record = resume.finish(UnitStep::new(&mut world, handle, true));
+        assert_eq!((record.input.target, record.input.speed, record.input.location[11]), (host.target, 4., 9.));
+        let unit = world.units().get(key).unwrap();
+        assert_eq!(unit.complex.mInitialContactLocation.z, 10.);
+        assert_eq!(unit.complex.mVelocity, record.output.speed);
+        record.publish(&mut host, handle);
+        assert_eq!(host.log, ["CBMA", "tile", "drop", "CBMH", "tile"]);
+    }
+
+    #[test]
+    fn projectile_reads_the_post_capture_origin_without_replacing_contact() {
+        use crate::units::{
+            pm::{Kind, StepStart},
+            step::UnitStep,
         };
-        let time = u.begin_flight(1);
-        launch_missile(&mut u, 1, time);
-        assert_eq!(u.log[0], "drop");
-        assert_eq!(&u.log[2..], ["CBMH", "tile"]);
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.physical_model.location.m[0][3] = 5.;
+        unit.complex.mFlightTime = 350;
+        let (key, handle) = world.units_mut().insert(unit, true);
+        let start = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Projectile, 0);
+        let StepStart::Query(query) = start else { panic!("arc capture skipped") };
+        let mut host = Unit::default();
+        let resume = query.resolve(&mut host, handle);
+        assert_eq!(host.log, ["CBPA"]);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.complex.mProjectileStart = ee_base::math::types::Ge3DPoint::new(1., 4., 2.);
+        unit.complex.mOrientation.yaw = 0.25;
+        unit.physical_model.location.m[0][3] = 8.;
+        let shot = resume.finish(UnitStep::new(&mut world, handle, true));
+        assert_eq!(world.units().get(key).unwrap().complex.mInitialContactLocation.x, 5.);
+        assert_eq!((shot.input.start, shot.input.yaw), ([1., 4., 2.], 0.25));
+        let expected = shot.output.matrix;
+        shot.publish(&mut host, handle);
+        assert_eq!(host.log, ["CBPA", "CBPJ", "tile"]);
+        let quiet = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Projectile, 0);
+        let StepStart::Flight(record) = quiet else { panic!("unexpected callback") };
+        assert_eq!(record.output.matrix, expected);
     }
 
     #[test]

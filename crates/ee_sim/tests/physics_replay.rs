@@ -121,7 +121,7 @@ fn deferred_presentation_consumes_reserved_handles_without_changing_the_next_tic
         let headless = disabled.step(false);
         assert_eq!(queued, expected, "delayed tick {n}");
         assert_eq!(headless, expected, "headless tick {n}");
-        let live = expected.passengers.iter().filter(|(_, _, handle)| *handle != 0).count();
+        let live = expected.passengers.iter().flatten().filter(|(_, _, handle)| *handle != 0).count();
         assert_eq!(immediate.present(n * 1000, expected.events), live);
         inbox.extend(queued.events);
         if n == 25 {
@@ -384,11 +384,13 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
         });
         // Keep an independent reference to inspect after the manager releases its own.
         let areas = &shared.areas;
-        let id = areas
-            .effects
-            .insert(AreaEffectHead { count: EeAreaEffectCount { mReferenceCount: 1 }, fields: Default::default() });
+        let id = areas.effects.insert(AreaEffectHead {
+            template: None,
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: Default::default(),
+        });
         areas.effects.retain(id);
-        areas.manager.lock().unwrap().mEffects.items.push(AreaEffectHandle::from_raw(id).unwrap());
+        store.update(|world| world.active_area_effects.items.push(AreaEffectHandle::from_raw(id).unwrap()));
         (store, id)
     }
 
@@ -403,7 +405,7 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
         let area = paths.after_weather();
         assert_eq!(area.area_due, expected);
         let shared = store.shared();
-        assert_eq!(shared.areas.manager.lock().unwrap().mEffects.is_empty(), expected);
+        assert_eq!(store.inspect(|w| w.active_area_effects.is_empty()), expected);
         assert_eq!(shared.areas.effects.read(*id, |effect| effect.count.mReferenceCount), if expected { 1 } else { 2 });
     }
 }
@@ -539,6 +541,18 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     let (units, capture) = paths.after_weather().after_area().update_units(None);
     capture.unwrap();
 
+    let before = shared.clock.saved();
+    shared.clock.update(|clock| {
+        clock.mGameTime = -1;
+        clock.mTickTime = 125.;
+        clock.mTickSeconds = 0.125;
+    });
+    let sampled = units.effect_tick();
+    assert_eq!((sampled.game_time, sampled.game_time_bits), (-1, u32::MAX));
+    assert_eq!((sampled.tick_time, sampled.tick_seconds), (125., 0.125));
+    assert_eq!(sampled.game_clock, before.mGameClock);
+    shared.clock.update(|clock| *clock = before);
+
     let db = &shared.environment.calamities;
     let sight = ClassSnapshot { handle: 1, kind: 25, lifetime: 500., ..Default::default() };
     db.replace_classes(vec![Some(sight)]);
@@ -590,4 +604,107 @@ fn replay_retires_a_restored_conscription_before_the_log_phase() {
         assert_eq!(driver.step(connected), expected);
         assert_eq!(db.active_count(), 0);
     }
+}
+
+#[test]
+fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
+    use ee_sim::netmsg::batch::TickHeader;
+    use ee_sim::netmsg::bodies::DaylightCommand;
+    use ee_sim::units::tick_driver::offline::{Batch, Server, ServerError, Turn};
+    use ee_sim::world::game_hooks::RestoreRecord;
+    let driver = Driver::with_ticks(123, 0);
+    let store = &driver.store;
+    let shared = store.shared();
+    shared.clock.retire();
+    shared.set_loaded_seed(Some(1234));
+    shared.fixups.restore_tick(40, 234);
+    shared.fixups.restore(RestoreRecord::Dump("unused".into()));
+    let mut server = Server::default();
+    let batch = |ticks| Batch {
+        header: TickHeader { inputs: 0, ticks, speed_divisor: 1 },
+        ticks_per_second: 1,
+        cheats_enabled: false,
+        messages: &mut [],
+    };
+    let step = server.step(store, Some(batch(0)), Turn::default());
+    assert_eq!(step.skipped_dumps, ["unused"]);
+    assert!(step.tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 234);
+    assert_eq!(shared.clock.saved().mCurrentTick, 40);
+    // A stale multiplayer seed must not overwrite the later tick repair.
+    assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 234);
+    shared.set_loaded_seed(Some(345));
+    assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 345);
+    shared.random.set_seed(456);
+    assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 456);
+    let first = server.step(store, Some(batch(2)), Turn::default());
+    assert!(first.tick.unwrap().is_some());
+    assert!(first.skipped_dumps.is_empty());
+    assert_eq!(shared.clock.saved().mTicksToProcess, 1);
+    server.cursor.pending_daylight.push(DaylightCommand::Snap);
+    let before = shared.clock.saved();
+    let rejected = server.step(store, Some(batch(1)), Turn::default());
+    assert!(matches!(rejected.tick, Err(ServerError::OutstandingTicks)));
+    assert_eq!(shared.clock.saved(), before);
+    assert_eq!(server.cursor.pending_daylight, [DaylightCommand::Snap]);
+    let second = server.step(store, None, Turn::default()).tick.unwrap().unwrap();
+    assert_eq!(second.time_of_day, 0.35);
+    assert_eq!(server.time_of_day, second.time_of_day);
+    assert_eq!(server.yaw, second.weather.yaw);
+    assert_eq!(shared.clock.saved().mTicksToProcess, 0);
+    assert_eq!(shared.clock.saved().mNumTicksDone, 2);
+    assert_eq!(shared.clock.saved().mCurrentTick, 42);
+    assert!(shared.clock.snapshot().is_none());
+    assert!(store.update(World::take_outputs).is_none());
+}
+
+#[test]
+fn saved_command_tape_supplies_selection_and_daylight_without_regenerating_inputs() {
+    use ee_sim::message_ids::EEMessageID;
+    use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
+    let saved = physics::checkpoint_batch(8, &[], None);
+    let mut restored = RestoredBatch::restore(&saved).unwrap();
+    let (batch, turn) = restored.resume(Turn::default());
+    assert!(turn.scenario_game);
+    assert_eq!(turn.local, PlayerId::new(1));
+    assert_eq!(batch.header.ticks, 1);
+    assert_eq!(batch.messages.len(), 1);
+    assert_eq!(batch.messages[0].fast, 7);
+    assert_eq!(batch.messages[0].kind, EEMessageID::kMessageSnapToDaylight as u8);
+}
+
+#[test]
+fn match_resume_rejects_missing_weather_and_excess_fixture_refunds() {
+    use ee_sim::units::tick_driver::offline::Server;
+    let mut server = Server::default();
+    assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(0, &server).is_err());
+    server.weather = Some(WeatherManager::Installed { manager: 1, schedule: Default::default() });
+    assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(3, &server).is_err());
+    assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(2, &server).is_ok());
+}
+
+#[test]
+fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
+    use ee_sim::units::player_tick::PlayerTick;
+    use std::sync::atomic::Ordering;
+    let driver = Driver::new(123);
+    let store = driver.store.as_ref();
+    let unit = AMBIENT[0];
+    store.update(|world| active_set_list_in(world, StepList::Update, &[unit]));
+    let mut updates = PlayerTick { game_time: 0, elapsed: 0., tick_ms: 16 }.update_units(None);
+    let shared = store.shared();
+    let mut entered = false;
+    while let Some(phase) = updates.run(store) {
+        let before = shared.stepping_unit.load(Ordering::Relaxed);
+        store.update(|world| phase.prepare(world));
+        if before == 0 && shared.stepping_unit.load(Ordering::Relaxed) == unit {
+            entered = true;
+        }
+    }
+    updates.finish().unwrap();
+    assert!(entered);
+    assert_eq!(shared.stepping_unit.load(Ordering::Relaxed), 0);
 }

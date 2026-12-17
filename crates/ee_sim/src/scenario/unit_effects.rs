@@ -63,15 +63,17 @@ impl UnitMutation for DetachTask {
     }
 }
 
-pub(super) struct TaskPermissions;
+pub(super) struct TaskPermissions {
+    pub(super) installed: bool,
+}
 
 impl UnitMutation for TaskPermissions {
     type Output = ();
     fn apply(self, world: &mut crate::World, part: u64) {
         let Some(unit) = world.units().get_by_handle(part) else { return };
         let Some(root) = unit.unit.mComplexUnit else { return };
-        // EffectUnit reports false without a publication or a live class.
-        let deletable = crate::world::WorldView::from_world(world).is_some()
+        // Live tasks may lose their publication during the enable callback.
+        let deletable = (self.installed || crate::world::WorldView::from_world(world).is_some())
             && crate::world::UnitView::from_world_handle(world, part)
                 .and_then(|u| u.class_in(world))
                 .is_some_and(|c| c.unit_class().fields.mIsDeletable);
@@ -95,17 +97,17 @@ fn task_permissions_resolve_the_root_again_after_enabling() {
     assert!(world.units().get(old).unwrap().complex.mIsDetachedFromAI);
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(new);
     world.units_mut().get_mut(new).unwrap().complex.mIsDeletable = true;
-    TaskPermissions.apply(&mut world, source);
+    TaskPermissions { installed: false }.apply(&mut world, source);
     assert!(!world.units().get(old).unwrap().complex.mIsCommandable);
     let updated = &world.units().get(new).unwrap().complex;
     assert!(updated.mIsCommandable);
     assert!(!updated.mIsDeletable);
     world.units_mut().remove(new);
     assert_eq!(DetachTask.apply(&mut world, source), 0);
-    TaskPermissions.apply(&mut world, source);
+    TaskPermissions { installed: false }.apply(&mut world, source);
 }
 
-fn can_face(target: super::effect::EffectUnit) -> bool {
+pub(super) fn can_face(target: super::effect::EffectUnit) -> bool {
     target.alive_complex()
         && (!target.has_goal || i64::from(target.command) == super::effect::EE_SCENARIO_K_ACTION_IDLE)
         && target.turns()
@@ -378,20 +380,41 @@ fn gate_lock_resolves_parts_from_the_end_and_ignores_a_stale_tail() {
 #[cfg(not(test))]
 mod live {
     use super::{AttributeChange, AttributeTargets, MemberAction, MemberEffect, Stance, UnitEffects};
-    use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
+    use crate::scenario::{host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
     use crate::units::{cu_body::game::Game, cu_misc, unit_queries::SavedComplex};
 
     use super::{RenameResult, RenameTarget};
     use crate::scenario::group_orders::{assemble_group, GroupOrders, GroupTask, Members};
     use ee_base::math::types::Ge3DPoint;
 
-    fn stance_group<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, id: u32) {
+    /// Clearing the previous goal can replace the root. Allocate from the
+    /// surviving unit's current pose without another lookup between the two.
+    struct TurnGoal(f32);
+
+    impl super::UnitMutation for TurnGoal {
+        type Output = Option<u64>;
+        fn apply(self, world: &mut crate::World, part: u64) -> Self::Output {
+            use crate::units::{goal_obj::GoalSeed, location::EeUnitsLocationGoal};
+            let root = world.units().get_by_handle(part)?.unit.mComplexUnit?;
+            let loc = world.units().get(root)?.physical_model.location;
+            GoalSeed::Location(EeUnitsLocationGoal {
+                location: [loc.m[0][3], loc.m[1][3], loc.m[2][3]],
+                forced_move: true,
+                should_face: true,
+                yaw: self.0,
+                ..Default::default()
+            })
+            .insert_in(world, true)
+        }
+    }
+
+    fn stance_group(host: &mut EeScenarioHost<'_>, id: u32) {
         let state = host.ctx.run_state_mut().expect("effect run");
         assemble_group(host.scene, state, Members::Stance(id));
         host.group_keep_mobile();
     }
 
-    impl<G: ScenarioGame> UnitEffects for EeScenarioHost<'_, G> {
+    impl UnitEffects for EeScenarioHost<'_> {
         fn clear_goals(&mut self, id: u32, queue: u32) {
             crate::units::cu_life::clear_actor_goals(
                 &mut Game::for_owner(self.scene.owner()),
@@ -479,22 +502,8 @@ mod live {
                 } else {
                     // Clearing goals can replace the unit. Use its current location afterwards.
                     crate::units::cu_life::clear_goals(&mut Game::for_owner(self.scene.owner()), complex, 0);
-                    if let Some(loc) = self
-                        .scene
-                        .records(|records| records.complex(PlayerBucket(id)).map(|(_, u)| u.physical_model.location))
-                    {
-                        self.ctx.run_state_mut().expect("effect run").mUnitGoal =
-                            crate::units::goal_calls::goal_new_location_in(
-                                self.scene.owner(),
-                                true,
-                                crate::units::location::EeUnitsLocationGoal {
-                                    location: [loc.m[0][3], loc.m[1][3], loc.m[2][3]],
-                                    forced_move: true,
-                                    should_face: true,
-                                    yaw,
-                                    ..Default::default()
-                                },
-                            );
+                    if let Some(goal) = self.scene.edit_unit(PlayerBucket(id), TurnGoal(yaw)) {
+                        self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
                     }
                     self.apply_unit_goal(id);
                     self.unit_action(id, crate::units::group::EE_ACTION_PREPARE_TO_MOVE);
@@ -509,9 +518,7 @@ mod live {
             self.scene.edit(|edit| edit.rename(effect, target))
         }
         fn refresh_panel(&mut self) {
-            if G::has_main_form() {
-                G::refresh_group();
-            }
+            crate::world::outputs::MediaRequest::refresh_group().submit(self.scene.owner());
         }
         fn explore(&mut self, id: u32) {
             stance_group(self, id);
@@ -541,7 +548,7 @@ mod live {
             if self.scene.offline.is_none() && self.scene.view.is_none() {
                 return;
             }
-            crate::scenario::entry::apply_attributes::<G>(self.scene, targets, change);
+            crate::scenario::entry::apply_attributes(self.scene, targets, change);
         }
     }
 }
@@ -872,10 +879,10 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         (effect, object, id, upgrade)
     });
     let scene = ScenarioContext { view: Some(WorldView::fixture(&header)), ..owner.scene() };
-    owner.inspect(|world| {
+    scene.records(|records| {
         use super::media_effects::FlareTarget;
-        assert_eq!(FlareTarget::Tile(3, 7).resolve(world), Some((3, 7)));
-        assert_eq!(FlareTarget::Object(0).resolve(world), None);
+        assert_eq!(FlareTarget::Tile(3, 7).resolve(&records), Some((3, 7)));
+        assert_eq!(FlareTarget::Object(0).resolve(&records), None);
     });
     let rename = |target| scene.edit(|edit| edit.rename(effect, target));
     let name = || owner.inspect(|w| w.upgrade(upgrade).unwrap().name().bytes_vec());
@@ -894,8 +901,12 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     });
     owner.inspect(|world| {
         let obj = world.scenario().element(object).unwrap().as_object().unwrap();
-        assert_eq!(super::world_views::matching_parent_units(world, scene.view, obj, &[0]), [saved, saved]);
-        assert!(super::world_views::matching_parent_units(world, scene.view, obj, &[1]).is_empty());
+        assert_eq!(
+            super::world_views::matching_parent_units(world, scene.view, &obj.mFields, &obj.mUnits.items, &[0]),
+            [saved, saved]
+        );
+        assert!(super::world_views::matching_parent_units(world, scene.view, &obj.mFields, &obj.mUnits.items, &[1])
+            .is_empty());
     });
     use super::effect::{GraphicKind, GraphicPlacement, GraphicTarget};
     let mut index = 0;

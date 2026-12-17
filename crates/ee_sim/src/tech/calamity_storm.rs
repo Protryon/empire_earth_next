@@ -9,14 +9,7 @@ use crate::world::{
 use ee_base::math::types::Ge3DPoint;
 
 #[cfg(not(test))]
-use {
-    crate::units::{
-        cu_body, rec,
-        step::{StepUnit, UnitStep},
-        uck_dispatch,
-    },
-    crate::world::game_hooks::GameWorld,
-};
+use crate::units::{cu_body, step::UnitStep, uck_dispatch};
 
 pub(super) fn launch(step: &DisasterStep<'_>, at: Ge3DPoint) {
     MediaRequest::effect(EffectRequest {
@@ -38,25 +31,28 @@ pub(super) fn spawn(step: &DisasterStep<'_>, height: f32) -> Option<(u64, u64)> 
 }
 
 #[cfg(not(test))]
-pub(super) fn set_built(owner: &dyn GameWorld, unit: u64) {
-    if let Some(complex) = rec::with_unit_in(owner, rec::UnitKey::ComplexOf(unit), |part| part.as_handle()) {
-        cu_body::game::set_built(owner, complex, true, false, true);
-    }
-}
-
-#[cfg(not(test))]
-pub(super) fn bind_target(step: &mut DisasterStep<'_>, unit: u64) {
+pub(super) fn bind_target(step: &mut DisasterStep<'_>, created: Option<u64>) -> i32 {
     let previous = step.links.mTargetUnit as u64;
-    if previous != 0 {
+    if created.is_some() && previous != 0 {
         crate::units::cu_fwd_view::release_unit_ref_in(step.owner, previous);
     }
-    step.fields.mTargetUnitID = UnitStep::for_owner(step.owner, unit, |mut actor| {
-        actor.retain().expect("created disaster unit");
-        actor.id
-    });
-    step.links.mTargetUnit = unit as usize;
-    step.fields.mHasTargetUnit = true;
-    step.commit();
+    // Keep the previous link after failed volcano placement. On success
+    // publish the retained unit before either eruption effect is delivered.
+    let target = created.unwrap_or(previous);
+    UnitStep::for_owner(step.owner, target, |mut actor| {
+        if created.is_some() {
+            actor.retain().expect("created disaster unit");
+            step.fields.mTargetUnitID = actor.id;
+            step.links.mTargetUnit = target as usize;
+            step.fields.mHasTargetUnit = true;
+            step.commit();
+        }
+        if step.class.kind == super::calamity_update::kind::VOLCANO {
+            super::calamity_volcano::erupt(actor.world, target, step.class.effects)
+        } else {
+            0
+        }
+    })
 }
 
 fn attached(unit: u64) -> EffectPlace<'static> {
@@ -68,18 +64,9 @@ pub(super) fn create(step: &mut DisasterStep<'_>) -> bool {
     let Some((_, unit)) = spawn(step, step.fields.mHeight) else { return false };
     MediaRequest::effect(EffectRequest { graphic_effect: step.class.effects[1], place: attached(unit) })
         .submit(step.owner);
-    set_built(step.owner, unit);
-    bind_target(step, unit);
+    cu_body::game::complete_spawned(step.owner, unit);
+    bind_target(step, Some(unit));
     true
-}
-
-#[cfg(not(test))]
-pub(super) fn prepare(step: &DisasterStep<'_>) -> Option<Ge3DPoint> {
-    UnitStep::for_owner(step.owner, StepUnit::ComplexOf(step.links.mTargetUnit as u64), |target| {
-        let storm = target.world.units_mut().get_mut(target.key?)?;
-        storm.complex.mIsDeletable = false;
-        Some(crate::units::pm::position(&storm.physical_model.location))
-    })
 }
 
 pub(super) fn lightning(world: &crate::World, [storm, unit]: [u64; 2], graphic_effect: u64) -> EffectRequest<'static> {

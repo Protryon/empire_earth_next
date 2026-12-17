@@ -4,13 +4,10 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::unit_ids::EEUnitGoalKind;
-use crate::units::rust_goal::GoalAction;
 use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
 use crate::app::capture_record;
-use crate::combat::flight::EeCombatFlightIn;
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{
@@ -53,27 +50,60 @@ fn class_effect(step: &super::step::UnitStep<'_>, slot: usize) -> u64 {
         .map_or(0, |class| class.effect_handle(slot))
 }
 
-pub(super) fn impact_decal(owner: &dyn GameWorld, unit: u64, at: Ge3DPoint) {
-    super::step::UnitStep::for_owner(owner, unit, |step| {
-        let graphic_effect = class_effect(&step, CLASS_EFFECT_SHELL_HOLE);
-        if graphic_effect != 0 {
-            step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
-        }
-    });
+pub(super) enum SurfaceImpact {
+    Aircraft(AircraftContact),
+    Decal(Ge3DPoint),
 }
 
-/// Copy a prepared call from the same generation as the unit's goal link.
-/// Its handler can replace or release the goal, so invoke it after the read.
-fn current_call(
-    owner: &dyn GameWorld,
-    unit: u64,
-    kind: Option<EEUnitGoalKind>,
-    action: GoalAction,
-) -> Option<crate::units::goal_obj::GoalCall> {
-    UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-        let goal = target.current_goal();
-        (goal.handle != 0 && kind.is_none_or(|kind| goal.is_kind(kind))).then(|| goal.prepare(action))
-    })
+impl SurfaceImpact {
+    pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64) {
+        let mut pending = Some(self);
+        while let Some(impact) = pending {
+            pending = super::step::UnitStep::for_owner(owner, unit, |step| {
+                let at = match impact {
+                    Self::Decal(at) => at,
+                    Self::Aircraft(mut contact) => {
+                        let tile = rec::TileSource::Handle(contact.tile)
+                            .in_world(step.world)
+                            .map(|t| EeUnitsPmTile { height: t.height(), terrain_type: t.terrain_type() })
+                            .unwrap_or_default();
+                        match contact.resolve(tile) {
+                            SurfaceHit::Clear => return None,
+                            SurfaceHit::Splash => {
+                                let graphic_effect = class_effect(&step, CLASS_EFFECT_SPLASH);
+                                let at = Ge3DPoint { z: 0., ..contact.at };
+                                step.world
+                                    .emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+                                // The effect can change the terrain under the aircraft.
+                                contact.splash = false;
+                                return Some(Self::Aircraft(contact));
+                            }
+                            SurfaceHit::Stop { death, decal } => {
+                                if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                                    super::pm::apply_velocity(&mut u.complex, 0.);
+                                }
+                                if death {
+                                    let graphic_effect = class_effect(&step, CLASS_EFFECT_DEATH);
+                                    step.world.emit_effect(super::host_fwd::unit_request(unit, graphic_effect, false));
+                                    // Resolve the class anew after the death effect.
+                                    return decal.then_some(Self::Decal(contact.at));
+                                }
+                                if !decal {
+                                    return None;
+                                }
+                                contact.at
+                            }
+                        }
+                    }
+                };
+                let graphic_effect = class_effect(&step, CLASS_EFFECT_SHELL_HOLE);
+                if graphic_effect != 0 {
+                    step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
+                }
+                None
+            });
+        }
+    }
 }
 
 /// Missing swim support differs from an available animation on dry ground.
@@ -98,7 +128,7 @@ pub(super) fn swim_state(w: &crate::World, obj: u64) -> Option<bool> {
         return Some(false);
     }
     let m = &u.physical_model.location.m;
-    let z = crate::units::rec::MapSource::terrain(0).select(w).expect("terrain map").terrain.mesh_z(m[0][3], m[1][3]);
+    let z = rec::MapSource::Order.select(w).expect("terrain map").terrain.mesh_z(m[0][3], m[1][3]);
     Some(c.fields.mCruiseAltitude > z)
 }
 
@@ -243,14 +273,8 @@ impl PmHost for Game<'_> {
             true,
         );
     }
-    fn set_location_xy(&mut self, obj: u64, x: f32, y: f32) {
-        crate::units::u12a_small::set_location_xy(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
-            x,
-            y,
-            true,
-        );
+    fn push_to(&mut self, obj: u64, push: super::pm::PushMove) -> super::pm::PushResult {
+        super::u12a_small::push_to(&mut super::cu_body::game::Game::for_owner(self.owner), obj, push)
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         crate::units::uu_body::game::update_tile(self.owner, obj, &t.m);
@@ -260,9 +284,6 @@ impl PmHost for Game<'_> {
     }
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
         read_unit(self.owner, obj, |u| u.complex.mAngularVelocity).unwrap_or_default()
-    }
-    fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| step.steer(rate, facing));
     }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
         read_unit(self.owner, obj, |u| u.complex.mOrientation).unwrap_or_default()
@@ -315,12 +336,6 @@ impl PmHost for Game<'_> {
     fn command_type(&mut self, obj: u64) -> u32 {
         with_unit(self.owner, obj, |u| u.command_type())
     }
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
-        super::step::UnitStep::for_owner(self.owner, obj, |mut step| {
-            let at = step.finish_push(started_shuffle, elapsed, on_ground)?;
-            (!is_swimming_in(step.world, obj)).then_some(at)
-        })
-    }
     fn fall_tile(&mut self, fall: super::pm::AircraftFall, at: &mut Ge3DPoint) -> u64 {
         rec::MapSource::Active(0)
             .read(self.owner, |w, map| {
@@ -332,22 +347,15 @@ impl PmHost for Game<'_> {
             })
             .unwrap_or_else(|| fall.resolve(at, |_, _| 0, |_| 0))
     }
-    fn motion_goal(&mut self, unit: u64) -> MotionGoal {
-        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, MotionGoal::read)
-    }
-    fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
-        let [x, y, z] = current_call(self.owner, obj, None, GoalAction::Location)
-            .map_or([0.; 3], |call| call.location_for_owner(self.owner));
-        Ge3DPoint::new(x, y, z)
-    }
-    fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint {
-        let [x, y, z] =
-            current_call(self.owner, obj, Some(EEUnitGoalKind::kGoalCastCalamity), GoalAction::CalamityTargetLocation)
-                .map_or([0.; 3], |call| call.location_for_owner(self.owner));
-        Ge3DPoint::new(x, y, z)
-    }
-    fn resource_type(&mut self, unit: u64) -> u32 {
-        with_unit(self.owner, unit, |u| u.resource_type() as u32)
+    fn sample_goal(&mut self, unit: u64, aim: super::pm::MotionAim) -> MotionGoal {
+        let (mut goal, call) =
+            UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| MotionGoal::read(target, aim));
+        // The handler can replace the goal or release its unit.
+        if let Some(call) = call {
+            let [x, y, z] = call.location_for_owner(self.owner);
+            goal.location = Ge3DPoint::new(x, y, z);
+        }
+        goal
     }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate> {
         with_unit_and_class(self.owner, unit, CollisionCandidate::read).flatten()
@@ -445,10 +453,10 @@ impl PmHost for Game<'_> {
     fn push_motion(
         &mut self,
         unit: u64,
-        speed: f32,
+        limit: crate::units::pm::PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.push_motion(speed, tick))
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.push_motion(limit, tick))
     }
     fn after_motion(&mut self, unit: u64, roll_elapsed: Option<f32>) -> super::pm::AfterMotion {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.after_motion(roll_elapsed))
@@ -498,7 +506,7 @@ impl PmHost for Game<'_> {
         .unwrap_or(false)
     }
     fn ground_point(&mut self, p: Ge3DPoint, surface: super::pm::GroundSurface) -> Ge3DPoint {
-        crate::units::rec::MapSource::terrain(0)
+        rec::MapSource::Order
             .read(self.owner, |w, m| {
                 let mut ground = crate::terrain::ground::ground_point(&m.terrain, &p);
                 if let super::pm::GroundSurface::Land { unit, cruise_altitude } = surface {
@@ -511,7 +519,7 @@ impl PmHost for Game<'_> {
             .expect("terrain map")
     }
     fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32) {
-        crate::terrain::ground::published_slopes(self.owner, t, pitch, roll)
+        crate::terrain::ground::sample_slopes(rec::MapSource::Order, self.owner, t, pitch, roll)
     }
     fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint) -> bool {
         rec::MapSource::Active(0)
@@ -521,8 +529,8 @@ impl PmHost for Game<'_> {
                     io,
                     |x, y| map.tile(i64::from(x), i64::from(y)).is_some(),
                     || {
-                        let published = rec::MapSource::Published.select(w).expect("terrain map");
-                        let [front, back, left, right] = *published.terrain.planes();
+                        let selected = rec::MapSource::Order.select(w).expect("terrain map");
+                        let [front, back, left, right] = *selected.terrain.planes();
                         [left, right, front, back]
                     },
                 )
@@ -533,41 +541,8 @@ impl PmHost for Game<'_> {
         let p = [io.x, io.y, io.z];
         io.z = crate::units::uu_ffi::adjust_dive_depth_in(self.owner, obj, p);
     }
-    fn aircraft_contact(&mut self, obj: u64, mut contact: AircraftContact) {
-        // Each effect can reenter and change the tile or the unit class.
-        // Resume from a fresh step after splash, and resolve any decal last.
-        loop {
-            let hit = super::step::UnitStep::for_owner(self.owner, obj, |step| {
-                let tile = rec::TileSource::Handle(contact.tile)
-                    .in_world(step.world)
-                    .map(|t| EeUnitsPmTile { height: t.height(), terrain_type: t.terrain_type() })
-                    .unwrap_or_default();
-                let hit = contact.resolve(tile);
-                match hit {
-                    SurfaceHit::Clear => {}
-                    SurfaceHit::Splash => {
-                        let graphic_effect = class_effect(&step, CLASS_EFFECT_SPLASH);
-                        let at = Ge3DPoint { z: 0., ..contact.at };
-                        step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
-                    }
-                    SurfaceHit::Stop { death, .. } => {
-                        if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                            super::pm::apply_velocity(&mut unit.complex, 0.);
-                        }
-                        if death {
-                            let graphic_effect = class_effect(&step, CLASS_EFFECT_DEATH);
-                            step.world.emit_effect(super::host_fwd::unit_request(obj, graphic_effect, false));
-                        }
-                    }
-                }
-                hit
-            });
-            match hit {
-                SurfaceHit::Splash => contact.splash = false,
-                SurfaceHit::Stop { decal: true, .. } => return impact_decal(self.owner, obj, contact.at),
-                _ => return,
-            }
-        }
+    fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact) {
+        SurfaceImpact::Aircraft(contact).apply(self.owner, obj);
     }
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
         super::step::UnitStep::for_owner(self.owner, obj, |step| {
@@ -588,18 +563,17 @@ impl PmHost for Game<'_> {
             let scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mScale);
             (crate::units::host_fwd::UnitModel::linked(world, Some(unit)), unit.physical_model.location, scale)
         })?;
-        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
-        let count = part.tag_count?;
+        let mounts = m.assets.graphics.weapons(m.handle, m.animation);
+        if !mounts.list_present() {
+            return None;
+        }
         crate::geom::graphic::scale(&mut location, scale);
-        let point = |index: usize| {
-            let Some(&tag) = part.points.get(index) else { return Ge3DPoint::default() };
-            location.apply_point(m.assets.models.tag_chain(tag, m.frame).offset())
-        };
-        Some(CarrierDeck { deck: point(2), start: (count > 0).then(|| point(0)) })
+        let point =
+            |index| mounts.chain(index, m.frame).map(|tag| location.apply_point(tag.offset())).unwrap_or_default();
+        Some(CarrierDeck { deck: point(2), start: (!mounts.is_empty()).then(|| point(0)) })
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
-        let class = crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.orient_on_deck(orientation));
-        crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(self.owner, class, obj)
+        super::cls_move_host::RoutePlan::OrientAndDock(orientation).apply(self.owner, obj);
     }
     fn air_route(&mut self, obj: u64) -> crate::units::pm::AirRoute {
         UnitQueries { unit: obj, class: 0 }.inspect_target_for(self.owner, crate::units::pm::AirRoute::read)
@@ -615,23 +589,6 @@ fn read_unit<R>(owner: &dyn GameWorld, obj: u64, f: impl FnOnce(&crate::world::u
 
 /// The projectile's and the missile's reads and writes (pm_flight.rs).
 impl FlightHost for Game<'_> {
-    fn launch_origin(&mut self, obj: u64) -> ([f32; 3], f32) {
-        read_unit(self.owner, obj, |u| {
-            let p = u.complex.mProjectileStart;
-            ([p.x, p.y, p.z], u.complex.mOrientation.yaw)
-        })
-        .unwrap_or_default()
-    }
-    fn move_missile(
-        &mut self,
-        obj: u64,
-        target: Option<[f32; 3]>,
-    ) -> (EeCombatFlightIn, crate::combat::flight::EeCombatFlightOut) {
-        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| {
-            let seconds = EeUnitsPmTick::from_world(step.world).tick_seconds;
-            step.move_missile(seconds, target)
-        })
-    }
     fn drop_target(&mut self, obj: u64) -> [f32; 3] {
         let mut p = [0.0f32; 3];
         // `EECombatFindDropLocation(unit, NULL, p)`

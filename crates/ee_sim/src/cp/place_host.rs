@@ -260,12 +260,12 @@ pub enum SiteSafety {
 /// may have an epoch before its placement object is installed.
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
+    pub has_gaia: bool,
     pub epoch: i32,
     pub drop_off_distance: i32,
     pub tower_spacing: f32,
     pub center: Option<Tile>,
     pub map_flags: Option<u32>,
-    pub class_count: u32,
 }
 
 impl Layout {
@@ -351,10 +351,6 @@ pub trait PlaceHost {
     // ---- units and classes
     /// the unit registered under a handle id (`EEUnitHandle::Get`; 0: none)
     fn resolve(&mut self, id: u32) -> u64;
-    /// `gWorld.mPlayers[0] != NULL`
-    fn has_player0(&mut self) -> bool;
-    /// Valid on-map footprints in request order, including repeated IDs.
-    fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)>;
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo;
     /// Compare the drop site against the centre's stored unit ids.
     fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool;
@@ -408,8 +404,7 @@ pub trait PlaceHost {
     /// the same effect after `MarkDirty()`, `Recount(0)`: its `GetLevel()`, `mTemplate->mMaxLevel`, `GetRadius()`
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)>;
     /// the class upgrade's `mAreaEffectTemplates[0..4]`, a template's `mRadius`
-    fn effect_templates(&mut self, class: i32) -> [u32; 4];
-    fn template_radius(&mut self, template: u32) -> f32;
+    fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4];
 
     // ---- the tile lists (`units::uu_tiles`)
     /// `EEGetSquareRingTiles(x, y, radius, tiles)`
@@ -423,8 +418,8 @@ pub trait PlaceHost {
     fn unit_handle(&mut self, unit: u64) -> u32 {
         self.unit(unit).id
     }
-    /// an `EECPPlaceScope(method, player)` opened (0: none)
-    fn scope_open(&mut self, _method: u32) -> u64 {
+    /// Open a placement scope and record the optional first unit argument (0xfffffffe if missing).
+    fn scope_open(&mut self, _method: u32, _unit: Option<u64>) -> u64 {
         0
     }
     /// whether the scope records
@@ -432,8 +427,6 @@ pub trait PlaceHost {
         false
     }
     fn scope_word(&mut self, _scope: u64, _word: u32) {}
-    /// `U(unit)`: its id (0xfffffffe none)
-    fn scope_unit(&mut self, _scope: u64, _unit: u64) {}
     fn scope_close(&mut self, _scope: u64) {}
 
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {

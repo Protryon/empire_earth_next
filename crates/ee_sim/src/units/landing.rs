@@ -137,17 +137,41 @@ impl super::step::UnitStep<'_> {
     pub(super) fn landing_point(&mut self, target: &mut [f32; 3]) {
         let unit = self.handle;
         let [x, y, _] = crate::world::UnitView::from_world_handle(self.world, unit).expect("a live unit").location();
-        find_landing_point(
-            &mut |x, y| crate::astar::cm_unit::ReachCheck::in_world(self.world, unit, (x, y)),
-            [x, y],
-            target,
-        );
+        find_landing_point(&mut |x, y| crate::astar::cm_unit::can_get_to_in(self.world, unit, (x, y)), [x, y], target);
     }
 }
 
-#[cfg(not(test))]
-pub fn find_landing_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: &mut [f32; 3]) {
-    super::step::UnitStep::for_owner(owner, unit, |mut step| step.landing_point(target));
+/// Re-read the retained goal and the dispatch class after the destination
+/// callback. A new order on the aircraft must not replace that goal.
+pub(super) enum Altitude {
+    Cruise,
+    Explore(u64),
+}
+
+impl Altitude {
+    pub(super) fn apply(self, world: &crate::World, class: u64, target: &mut [f32; 3]) {
+        if let Self::Explore(goal) = self {
+            let kind = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
+            if super::goal_obj::goal_kind_at_in(world, goal as usize) != kind {
+                return;
+            }
+        }
+        target[2] = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn land(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+        target: &mut [f32; 3],
+    ) {
+        super::step::UnitStep::for_owner(owner, unit, |mut step| {
+            self.apply(step.world, class, target);
+            step.landing_point(target);
+        });
+    }
 }
 
 #[cfg(not(test))]
@@ -174,24 +198,19 @@ impl AheadWorld for Ahead<'_> {
 #[cfg(not(test))]
 pub fn random_point_ahead_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, out: &mut [f32; 2]) -> bool {
     let (goal, position, tile, shared) = crate::units::unit_geom::geometry_for(owner, unit, |world, u| {
-        let goal = u.goal_handle();
+        let handle = u.goal_handle();
+        let goal = (handle != 0).then(|| {
+            super::goal_obj::GoalRecord::in_world(world, handle)
+                .prepare(handle, super::rust_goal::GoalAction::Location)
+                .2
+        });
         let (x, y) = u.tile_xy();
         Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.shared.clone()))
     })
     .expect("a live unit");
-    let location = (goal != 0).then(|| {
-        let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-        crate::units::goal_obj::invoke_io_in(
-            owner,
-            goal,
-            crate::units::rust_goal::GoalAction::Location,
-            (0, 0),
-            &mut io,
-        );
-        [io.f[0], io.f[1], io.f[2]]
-    });
+    let location = goal.map(|call| call.location_for_owner(owner));
     let (found, p) =
-        point_ahead(&mut Ahead { owner, shared }, location, if goal != 0 { position } else { [0.0; 3] }, tile);
+        point_ahead(&mut Ahead { owner, shared }, location, if location.is_some() { position } else { [0.0; 3] }, tile);
     *out = p;
     found
 }

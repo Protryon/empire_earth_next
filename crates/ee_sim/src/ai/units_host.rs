@@ -46,9 +46,7 @@ pub(super) fn map_size(world: &crate::World, has_map: bool) -> (i32, i32) {
     if !has_map {
         return (0, 0);
     }
-    crate::astar::world_view::RegisteredManager::in_world(world)
-        .record()
-        .map_or((0, 0), |r| (r.width as i32, r.height as i32))
+    crate::astar::world_view::search_terrain(world).map_or((0, 0), |r| (r.width as i32, r.height as i32))
 }
 
 pub(super) fn wall_line(
@@ -154,15 +152,27 @@ pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &
 }
 
 /// ai.tuning's values beyond the computer player's record.
-pub(super) fn tuning(w: &crate::World, view: WorldView<'_>, me: PlayerView<'_>, t: &mut EeAiUnitsTuning) {
-    let options = view.game_options().get();
-    t.deathmatch = crate::cp::player_game::is_deathmatch(options);
+pub(super) fn tuning(
+    w: &crate::World,
+    view: Option<WorldView<'_>>,
+    me: PlayerView<'_>,
+    t: &mut EeAiUnitsTuning,
+) -> Option<u32> {
+    // Never fill missing published fields from a staged match. In replay
+    // both the match options and the per-seat lobby settings are required.
+    let (options, difficulty, map) = if let Some(view) = view {
+        (*view.game_options().get(), view.lobby_options().get().mDifficulty, view.map().map(|m| m.as_map()))
+    } else {
+        (w.standalone_options?, w.population_rules?.lobby_difficulty, w.map())
+    };
+    t.deathmatch = crate::cp::player_game::is_deathmatch(&options);
     t.all_managers = options.mResources == 5;
     t.epoch_start = options.mEpochStart;
     t.epoch_end = options.mEpochEnd;
-    t.space = view.map().is_some_and(|m| m.as_map().terrain.is_space_map());
+    t.space = map.is_some_and(|m| m.terrain.is_space_map());
+    let kind = map.map_or(0, |m| m.fields.mMapCharacteristics);
 
-    if let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() {
+    if let Some(r) = crate::astar::world_view::search_terrain(w) {
         t.water_tiles = r.num_water_tiles;
         t.land_tiles = r.num_land_tiles;
         t.space_tiles = r.num_space_tiles;
@@ -178,14 +188,10 @@ pub(super) fn tuning(w: &crate::World, view: WorldView<'_>, me: PlayerView<'_>, 
     let entry = crate::ai::next_game::capabilities_of(me.player());
     t.fills_garrison = entry.is_some_and(|e| e.fills_garrison);
     t.sees_all = entry.is_some_and(|e| e.sees_all);
-    let fields = &me.player().fields;
-    t.population_limit = fields
-        .mPopulationLimitBonus
-        .wrapping_add(fields.mShareBonus)
-        .wrapping_add(view.player_population_limit() as i32);
+    t.population_limit = crate::units::player_econ::base_population_limit(w, me.player());
     let id = me.id() as u64;
     let settings = me.player().ai_session().switches();
-    let cheats = settings.cheats(id, view.lobby_options().get().mDifficulty);
+    let cheats = settings.cheats(id, difficulty);
     for k in 0..7 {
         t.cheats[k] = cheats & (1 << k) != 0;
     }
@@ -222,6 +228,7 @@ pub(super) fn tuning(w: &crate::World, view: WorldView<'_>, me: PlayerView<'_>, 
     t.prehistoric_peace = settings.prehistoric_peace_on(id);
     t.stone_peace = settings.stone_peace_on(id);
     t.naval_flee = settings.naval_flee_on(id);
+    Some(kind)
 }
 
 /// IsPathBlocked (EECPWallManager::PlanWall): a land building on the line or within 2 tiles of it, the player's own
@@ -261,42 +268,20 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> boo
 }
 
 /// The side (1..4) a gate fits on over the player's finished wall at the tile, as the classic wall manager picks it.
-pub(super) fn gate_side(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: CpHandle,
-    state: StateRef,
-    published: u64,
-    x: i32,
-    y: i32,
-) -> i64 {
-    let ((units, candidate), session) = state.scan(|world, st| {
-        st.ids2.clear();
-        let result = crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
-            (class.wall()
-                && u.hit_points() > 0
-                && u.player_in(world)?.handle() == player.0
-                && u.complex_unit_in(world)?.is_built())
-            .then(|| (u.tile_xy(), class.unit_type() as u32))
-        });
-        (result, crate::units::uu_note::Session::from_world(world))
+pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: u64, [x, y]: [i32; 2]) -> i64 {
+    let (units, candidate) = crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
+        (class.wall()
+            && u.hit_points() > 0
+            && u.player_in(world)?.handle() == player.0
+            && u.complex_unit_in(world)?.is_built())
+        .then(|| (u.tile_xy(), class.unit_type() as u32))
     });
+    let session = crate::units::uu_note::Session::from_world(world);
     let n = crate::units::uu_note::Note::for_session(41, Some(session));
     n.i(x as i64).i(y as i64);
     n.i(i64::from(units.len() as i32)).ids(units.into_iter());
     drop(n);
     let Some(((wall_x, wall_y), wall_type)) = candidate else { return 0 };
     // The gate fitting notes must be outermost, after EEGetUnitsOnTile closes.
-    for side in 1..=4 {
-        if crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
-            owner,
-            wall_x as i32,
-            wall_y as i32,
-            side as i32,
-            wall_type,
-            &mut Vec::new(),
-        ) {
-            return side;
-        }
-    }
-    0
+    crate::units::ucn_noted::first_gate_side(world, [wall_x as i32, wall_y as i32], wall_type)
 }

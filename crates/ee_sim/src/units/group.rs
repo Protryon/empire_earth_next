@@ -12,7 +12,7 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
-use crate::units::host::{EeGoalSpec, Host, HostRef, EE_UNIT_ID_NONE};
+use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupStart, Host, HostRef, EE_UNIT_ID_NONE};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::select::EE_UNIT_TYPE_PATH_POINT;
 use crate::units::store::{EeUnitRecord, UnitView};
@@ -57,21 +57,18 @@ pub fn fill_members(view: &mut impl UnitView, ids: &[u32], slot: i64, out: &mut 
 /// drawn by `GetRandom(0, n - 1)`, acknowledges; an empty group is released. The calls are the original's, in its
 /// order, and so is the one draw per group that kept a unit.
 pub fn explore(host: &mut impl Host, player: HostRef, selection: HostRef) {
-    let mut ids = Vec::new();
     for slot in 1..6 {
-        let group = host.active_group_new(player);
-        host.group_fill(group, selection, 1, slot);
-        host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            host.group_release(group);
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: true }) else {
             continue;
-        }
-        host.pending_push(player, group);
+        };
         host.group_keep_mobile(group);
-        host.group_clear_goal(group);
-        let goal = host.goal_new(&EeGoalSpec::Explore { b1c: false });
-        host.group_order(group, goal, false, EE_ACTION_FIND_UNEXPLORED_AREA);
-        host.group_plan(group);
+        host.group_order(
+            group,
+            GroupGoal::Create(EeGoalSpec::Explore { b1c: false }),
+            false,
+            EE_ACTION_FIND_UNEXPLORED_AREA,
+            GroupStart::Replace,
+        );
         host.acknowledge_group(player, group);
     }
 }
@@ -242,14 +239,9 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
         z = 0.0;
     }
     for slot in 1..6 {
-        let group = host.active_group_new(player);
-        host.group_fill(group, selection, 0, slot);
-        host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            host.group_release(group);
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }) else {
             continue;
-        }
-        host.pending_push(player, group);
+        };
         host.group_keep_ground_attackers(group);
         let draw = host.group_ids(group, &mut ids);
         if ids.is_empty() {
@@ -257,11 +249,8 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
         }
         let index = host.random(draw, 0, ids.len() as i32 - 1);
         let unit = ids[index as usize];
-        host.group_clear_goal(group);
         let spec = EeGoalSpec::AttackGround { point: [x, y, z], b1c: true };
-        let goal = host.goal_new(&spec);
-        host.group_order(group, goal, false, EE_ACTION_ATTACK_LOCATION);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_ATTACK_LOCATION, GroupStart::Replace);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0);
         host.acknowledge_unit(player, unit);
     }
@@ -293,20 +282,19 @@ pub fn patrol(host: &mut impl Host, player: HostRef, selection: HostRef, target_
     }
     let route = host.unit_patrol_group(target);
     for slot in 1..6 {
-        let group = host.active_group_new(player);
-        host.group_fill(group, selection, 0, slot);
-        host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            host.group_release(group);
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }) else {
             continue;
-        }
-        host.pending_push(player, group);
+        };
         host.group_keep_mobile(group);
         let spec = EeGoalSpec::PatrolRoute { route, target, b1c: true };
         let goal = host.goal_new(&spec);
-        host.group_clear_goal(group);
-        host.group_order(group, goal, false, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
-        host.group_plan(group);
+        host.group_order(
+            group,
+            GroupGoal::Prepared(goal),
+            false,
+            EE_ACTION_MOVE_TO_NEXT_PATROL_POINT,
+            GroupStart::Replace,
+        );
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_TARGET, 0);
         host.acknowledge_group(player, group);
     }
@@ -333,18 +321,16 @@ pub fn gather(host: &mut impl Host, player: HostRef, selection: HostRef, target_
     if ids.is_empty() || target.resource_amount <= 0 {
         return;
     }
-    let group = host.active_group_new(player);
-    host.group_fill(group, selection, 0, 0);
-    host.pending_push(player, group);
-    host.queued_members(group, queued, Some(target_id), &mut ids);
+    let group = host
+        .form_group(player, selection, Formation::Resource { target: target_id, queued })
+        .expect("whole selection keeps empty groups");
+    // Spreading can remove members that cannot reach the resource.
+    host.group_ids(group, &mut ids);
     if ids.is_empty() {
         return;
     }
-    host.group_clear_goal(group);
     let spec = EeGoalSpec::Gather { resource: target_id, dropoff: EE_UNIT_ID_NONE, b1c: true };
-    let goal = host.goal_new(&spec);
-    host.group_order(group, goal, queued, EE_ACTION_GATHER_RESOURCE);
-    host.group_plan(group);
+    host.group_order(group, GroupGoal::Create(spec), queued, EE_ACTION_GATHER_RESOURCE, GroupStart::Replace);
     host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_TARGET, 0);
     host.acknowledge_group(player, group);
 }
@@ -361,9 +347,7 @@ pub fn repair(host: &mut impl Host, player: HostRef, selection: HostRef, target_
     if ids.is_empty() {
         return;
     }
-    let group = host.active_group_new(player);
-    host.group_fill(group, selection, 0, 0);
-    host.pending_push(player, group);
+    let group = host.form_group(player, selection, Formation::Pending).expect("whole selection keeps empty groups");
     host.group_spread_around_tile(group, target.tile_x, target.tile_y);
     host.group_ids(group, &mut ids);
     if ids.is_empty() {
@@ -423,23 +407,22 @@ pub fn add_patrol_point(host: &mut impl Host, player: HostRef, selection: HostRe
         return;
     }
     for slot in 1..6 {
-        let group = host.active_group_new(player);
-        host.group_fill(group, selection, 0, slot);
-        host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            host.group_release(group);
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }) else {
             continue;
-        }
-        host.pending_push(player, group);
+        };
         host.group_keep_mobile(group);
         host.group_keep_non_citizens(group);
         let goal = host.goal_new(&EeGoalSpec::Patrol { b1c: true });
         if let Some(goal) = &goal {
             host.goal_patrol_add_point(goal, x, y, player);
         }
-        host.group_clear_goal(group);
-        host.group_order(group, goal, false, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
-        host.group_plan(group);
+        host.group_order(
+            group,
+            GroupGoal::Prepared(goal),
+            false,
+            EE_ACTION_MOVE_TO_NEXT_PATROL_POINT,
+            GroupStart::Replace,
+        );
         host.acknowledge_group(player, group);
     }
 }
@@ -472,14 +455,7 @@ pub fn attack_unit(
         return;
     }
     for slot in 1..6 {
-        let group = host.active_group_new(player);
-        host.group_fill(group, selection, 1, slot);
-        host.queued_members(group, queued, None, &mut ids);
-        if ids.is_empty() {
-            host.group_release(group);
-            continue;
-        }
-        host.pending_push(player, group);
+        let Some(group) = host.form_group(player, selection, Formation::Attack { slot, queued }) else { continue };
         host.group_spread_around_unit(group, target_id, target.tile_x, target.tile_y);
         let draw = host.group_ids(group, &mut ids);
         if ids.is_empty() {
@@ -487,17 +463,13 @@ pub fn attack_unit(
         }
         let index = host.random(draw, 0, ids.len() as i32 - 1);
         let unit = ids[index as usize];
-        host.group_clear_goal(group);
-        host.group_ids(selection, &mut ids);
-        let spec = EeGoalSpec::AttackUnit {
-            attacker: ids.first().copied().unwrap_or(EE_UNIT_ID_NONE),
-            target: target_id,
-            convert,
-            b1c: true,
-        };
-        let goal = host.goal_new(&spec);
-        host.group_order(group, goal, queued, EE_ACTION_ATTACK_ENEMY_UNIT);
-        host.group_plan(group);
+        host.group_order(
+            group,
+            GroupGoal::Attack { selection, target: target_id, convert },
+            queued,
+            EE_ACTION_ATTACK_ENEMY_UNIT,
+            GroupStart::Replace,
+        );
         host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_ATTACK, 0);
         host.acknowledge_unit(player, unit);
     }
@@ -516,21 +488,12 @@ pub fn heal_unit(host: &mut impl Host, player: HostRef, selection: HostRef, targ
     if complex == EE_UNIT_ID_NONE {
         return;
     }
-    let mut ids = Vec::new();
     for slot in 1..6 {
-        let group = host.active_group_new(player);
-        host.group_fill(group, selection, 1, slot);
-        host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            host.group_release(group);
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: true }) else {
             continue;
-        }
-        host.pending_push(player, group);
-        host.group_clear_goal(group);
+        };
         let spec = EeGoalSpec::Heal { target: complex, b1c: true };
-        let goal = host.goal_new(&spec);
-        host.group_order(group, goal, false, EE_ACTION_HEAL_UNIT);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_HEAL_UNIT, GroupStart::Replace);
         host.acknowledge_group(player, group);
     }
 }
@@ -570,14 +533,9 @@ pub fn path_to(
     let &first = ids.first()?;
     let (x, y, z) = host.path_to_point(first, x, y);
     for slot in 1..6 {
-        let group = host.active_group_new(player);
-        host.group_fill(group, selection, 0, slot);
-        host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            host.group_release(group);
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }) else {
             continue;
-        }
-        host.pending_push(player, group);
+        };
         host.group_keep_mobile(group);
         let spec = EeGoalSpec::Location {
             point: [x, y, z],
@@ -587,10 +545,7 @@ pub fn path_to(
             group_movement: o.group_movement,
         };
         let goal = host.goal_new(&spec);
-        host.group_reset_paths(group);
-        host.group_clear_goal(group);
-        host.group_order(group, goal, o.queued, EE_ACTION_PREPARE_TO_MOVE);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Prepared(goal), o.queued, EE_ACTION_PREPARE_TO_MOVE, GroupStart::ResetPaths);
         host.acknowledge_group(player, group);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0);
     }
@@ -614,19 +569,14 @@ pub fn dropoff_resource(host: &mut impl Host, player: HostRef, selection: HostRe
     if ids.is_empty() {
         return;
     }
-    let group = host.active_group_new(player);
-    host.group_fill(group, selection, 0, 0);
-    host.pending_push(player, group);
+    let group = host.form_group(player, selection, Formation::Pending).expect("whole selection keeps empty groups");
     host.group_spread_around_tile(group, dropoff.tile_x, dropoff.tile_y);
     host.group_ids(group, &mut ids);
     if ids.is_empty() {
         return;
     }
-    host.group_clear_goal(group);
     let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: dropoff_id, b1c: true };
-    let goal = host.goal_new(&spec);
-    host.group_order(group, goal, false, EE_ACTION_DROPOFF_RESOURCE);
-    host.group_plan(group);
+    host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_DROPOFF_RESOURCE, GroupStart::Replace);
     host.acknowledge_group(player, group);
 }
 
@@ -658,9 +608,7 @@ pub fn build_wall(
     if ids.is_empty() {
         return;
     }
-    let group = host.active_group_new(player);
-    host.group_fill(group, selection, 0, 0);
-    host.pending_push(player, group);
+    let group = host.form_group(player, selection, Formation::Pending).expect("whole selection keeps empty groups");
     host.group_keep_citizens(group);
     host.group_ids(group, &mut ids);
     if ids.is_empty() {
@@ -692,14 +640,9 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         return;
     }
     for slot in 1..6 {
-        let group = host.active_group_new(player);
-        host.group_fill(group, selection, 1, slot);
-        host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            host.group_release(group);
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: true }) else {
             continue;
-        }
-        host.pending_push(player, group);
+        };
         host.group_spread_for_unload(group, x, y);
         let goal = host.unload_goal(group, [x as f32, y as f32], &mut ids);
         if ids.is_empty() {
@@ -711,9 +654,13 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         let unit = selected.unwrap_or_else(|| *ids.last().unwrap());
         if let Some(goal) = goal {
             if selected.is_some() && host.goal_can_unload(&goal) {
-                host.group_clear_goal(group);
-                host.group_order(group, Some(goal), false, EE_ACTION_UNLOAD_TRANSPORT);
-                host.group_plan(group);
+                host.group_order(
+                    group,
+                    GroupGoal::Prepared(Some(goal)),
+                    false,
+                    EE_ACTION_UNLOAD_TRANSPORT,
+                    GroupStart::Replace,
+                );
                 host.acknowledge_unit(player, unit);
                 continue;
             }
@@ -722,11 +669,8 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         if host.unit_can_unload(unit) {
             host.unload_warning(player, x, y);
         }
-        host.group_clear_goal(group);
         let spec = EeGoalSpec::Move { point: [x as f32, y as f32], b1c: false };
-        let goal = host.goal_new(&spec);
-        host.group_order(group, goal, false, EE_ACTION_PREPARE_TO_MOVE);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_PREPARE_TO_MOVE, GroupStart::Replace);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0);
         host.acknowledge_unit(player, unit);
     }

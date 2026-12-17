@@ -1,4 +1,5 @@
 use super::*;
+use crate::geom::graphic::{GraphicPart, Tag};
 use crate::ids::ClassId;
 use crate::world::{Unit, UnitClass};
 
@@ -58,9 +59,18 @@ impl LfHost for Mock {
         self.models.set(self.models.get() + 1);
         30
     }
-    fn part(&mut self, model: &u64, _: usize) -> GraphicPart {
+    fn weapon(&mut self, model: &u64, sample: WeaponSample) -> WeaponPose {
+        let WeaponSample { index, frame, .. } = sample;
         assert_eq!(*model, 30);
-        std::mem::take(&mut self.part)
+        let part = std::mem::take(&mut self.part);
+        let chain = part.points.get(index).map(|point| {
+            self.chains.push((*point, frame));
+            TagChain {
+                point: [0.5, 0.25, 1.5],
+                transforms: vec![[1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.]; self.steps],
+            }
+        });
+        WeaponPose { count: part.tag_count, has_turrets: part.turrets > 0, turret: part.turret_for(index), chain }
     }
     fn box_top(&mut self, model: &u64, _: usize, _: u32) -> [f32; 3] {
         assert_eq!(*model, 30);
@@ -70,14 +80,6 @@ impl LfHost for Mock {
     fn sound_frame(&mut self, model: &u64) -> u32 {
         assert_eq!(*model, 30);
         7
-    }
-    fn tag_chain(&mut self, model: &u64, point: Tag, frame: u32) -> crate::units::uc_create::TagChain {
-        assert_eq!(*model, 30);
-        self.chains.push((point, frame));
-        crate::units::uc_create::TagChain {
-            point: [0.5, 0.25, 1.5],
-            transforms: vec![[1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.]; self.steps],
-        }
     }
     fn active_capture(&self, w: &crate::World) -> CombatCapture {
         CombatCapture(self.capture.then(|| w.shared.recording.clone()))

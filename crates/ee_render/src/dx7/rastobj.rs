@@ -9,12 +9,11 @@
 //! re-reads what a call may have changed.
 #![allow(clippy::missing_safety_doc, clippy::unnecessary_cast)]
 
-use core::ffi::c_void;
 use std::ffi::CString;
 
 use crate::ge::cppobj::made::OwnedScreen;
 use crate::ge::cppobj::{ManagerShell, ScreenShell, SurfaceShell, WindowShell};
-use crate::ge::rastobj::{set_active, EeGeRastScreen, EeGeRasterizer};
+use crate::ge::rastobj::{set_active, EeGeRastScreen, EeGeRasterizer, RasterizerId};
 use crate::ge::viewport::GeViewport;
 
 use crate::dx7::api::*;
@@ -190,7 +189,7 @@ impl EeDx7Rasterizer {
         height: u32,
         back_buffers: u32,
         z_buffer: bool,
-        z_format: u32,
+        z_format: crate::gestate::PixelFormatId,
     ) -> i32 {
         let mut activation = Activation { rasterizer: self, screen, manager, window };
         raster::activate_screen(&mut activation, width, height, back_buffers, z_buffer, z_format)
@@ -237,7 +236,7 @@ impl EeDx7Rasterizer {
         }
         self.screens.clear();
         // SAFETY: `self.base` is live
-        unsafe { (*self.base).deactivate() };
+        unsafe { (*self.base).deactivate(&mut RawGx) };
     }
 
     // ---- scene, clears, memory ---------------------------------------------------------------------------------------
@@ -290,7 +289,7 @@ impl EeDx7Rasterizer {
         // the record's surfaces are referenced: the current target since it was set, the secondary since the
         // activation
         if let Some(current) = current {
-            current.shared().release();
+            current.shared().release(&mut RawGx);
         }
         target.shared().reference();
         let (gx_target, (width, height)) = (objects::surface_gx(target), objects::surface_size(target));
@@ -408,7 +407,7 @@ impl RasterHost for Activation<'_> {
         objects::surface_attach(surface, attached)
     }
     fn dereference(&mut self, surface: SurfaceShell) {
-        surface.shared().release();
+        surface.shared().release(&mut RawGx);
     }
     fn activate_the_screen(&mut self, _primary: SurfaceShell, secondary: Option<SurfaceShell>) -> i32 {
         // the game always activates with a back buffer or an offscreen target
@@ -445,6 +444,6 @@ impl EnumerationHost for Enumeration<'_> {
         drop(screen); // not kept
     }
     fn set_active(&mut self) {
-        set_active(self.0.owner as *mut c_void)
+        set_active(RasterizerId::from_address(self.0.owner))
     }
 }

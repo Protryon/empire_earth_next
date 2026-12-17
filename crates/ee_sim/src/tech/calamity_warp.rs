@@ -1,39 +1,54 @@
 //! Time Warp holds the target, takes it off the map and restores it near
 //! its saved tile. A long tick can cross all three thresholds in order.
 
-use super::calamity_class::ClassSnapshot;
-use super::calamity_record::{EeCalamityFields, WarpStep};
-use crate::units::step::{StepUnit, UnitStep};
+use super::calamity_record::{EeCalamityFields, UnitSpell};
+use super::{
+    calamity_class::ClassSnapshot,
+    calamity_placement,
+    calamity_record::{OrderMedia, OrderObservation},
+    calamity_warp_fx as fx, calamity_warp_travel as travel,
+};
+use crate::units::{rec::UnitKey, step::UnitStep};
 
 #[cfg(not(test))]
 use {
-    super::{
-        calamity_placement,
-        calamity_record::{OrderMedia, OrderObservation},
-        calamity_warp_fx as fx, calamity_warp_travel as travel, contagion_functor,
-    },
+    super::contagion_functor,
     crate::units::{
         cu_body::{self, game::Game},
-        cu_misc,
-        rec::{self, UnitKey},
+        cu_misc, rec,
+        step::StepUnit,
         uck_kinds,
     },
 };
 
 const TIME_WARP: i32 = 0x0f;
 
-pub(super) fn start(step: &mut WarpStep<'_>) -> bool {
-    let owner = step.owner;
-    let target = step.links.mTargetUnit as u64;
-    let change = UnitStep::for_owner(owner, StepUnit::ComplexOf(target), |unit| {
-        let key = unit.key?;
-        if unit.world.units().get(key)?.unit.mHitPoints <= 0 {
-            step.fields.mIntPlaceHolder2 = -1;
-            return None;
+pub(super) enum Launch {
+    Missing,
+    Dead,
+    Disabled(Option<(u64, i64)>),
+}
+
+impl Launch {
+    pub(super) fn prepare(world: &mut crate::World, target: u64) -> Self {
+        let Some((key, unit)) = UnitKey::ComplexOf(target).resolve(world) else { return Self::Missing };
+        if unit.unit.mHitPoints <= 0 {
+            return Self::Dead;
         }
-        Some(unit.set_disabled(true, TIME_WARP))
-    });
-    let Some(change) = change else { return false };
+        Self::Disabled(UnitStep::retained(world, key).set_disabled(true, TIME_WARP))
+    }
+}
+
+pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch) -> bool {
+    let owner = step.owner;
+    let change = match launch {
+        Launch::Missing => return false,
+        Launch::Dead => {
+            step.fields.mIntPlaceHolder2 = -1;
+            return false;
+        }
+        Launch::Disabled(change) => change,
+    };
     #[cfg(test)]
     let _ = change;
     #[cfg(not(test))]
@@ -42,15 +57,13 @@ pub(super) fn start(step: &mut WarpStep<'_>) -> bool {
         if let Some(recipient) = change {
             cu_misc::finish_disabled(game, recipient, true, TIME_WARP);
         }
+        let target = step.links.mTargetUnit as u64;
         let Some(complex) = rec::with_unit_in(owner, UnitKey::ComplexOf(target), |unit| unit.as_handle()) else {
             return false;
         };
         cu_misc::halt(game, complex);
     }
-    if step.class.effects[0] != 0
-        && crate::units::rec::with_unit_in(owner, step.links.mCasterUnit as u64, |_| ()).is_some()
-    {
-        let (_, handle) = super::calamity_warp_fx::launch(owner, &step.links, step.class);
+    if let Some(handle) = super::calamity_warp_fx::launch(owner, &step.links, &step.class) {
         step.links.mEffectHandle.mValue = handle;
     }
     true
@@ -79,22 +92,14 @@ fn blink_timer(class: &ClassSnapshot, f: &mut EeCalamityFields, elapsed: f32) ->
     (f.mFloatPlaceHolder1 <= 0.).then_some(if f.mTimeAlive > away * 0.5 { away * 0.025 } else { away * 0.1 })
 }
 
-#[cfg(not(test))]
-fn destroy_effect(step: &mut WarpStep<'_>) {
-    let handle = step.links.mEffectHandle.mValue;
-    if handle == 0 {
-        return;
+fn destroy_effect(step: &mut UnitSpell<'_>) {
+    if step.links.mEffectHandle.mValue != 0 {
+        step.links.retire_effect(step.owner, step.capture);
+        step.commit();
     }
-    if step.capture {
-        OrderObservation::DestroyEffect(handle).emit(step.owner);
-    }
-    step.owner.update(|world| world.destroy_effect(crate::world::effects::EffectHandle(handle)));
-    step.links.mEffectHandle.mValue = 0;
-    step.commit();
 }
 
-#[cfg(not(test))]
-fn play(step: &mut WarpStep<'_>, effect: Option<u32>, departing: bool) {
+fn play(step: &mut UnitSpell<'_>, effect: Option<u32>, departing: bool) {
     if let Some(effect) = effect {
         step.links.mEffectHandle.mValue = effect;
         step.commit();
@@ -102,74 +107,171 @@ fn play(step: &mut WarpStep<'_>, effect: Option<u32>, departing: bool) {
     OrderMedia::WarpSound { handle: step.handle, departing }.emit(step.owner);
 }
 
-#[cfg(not(test))]
-fn depart(step: &mut WarpStep<'_>) {
-    let owner = step.owner;
-    fx::away(owner, &step.links, step.class);
-    destroy_effect(step);
-    if step.capture {
-        OrderObservation::WarpDepart.emit(owner);
-    }
-    match travel::depart(owner, step.links.mTargetUnit as u64) {
-        travel::Departure::Absent => {}
-        travel::Departure::Finished => {
-            step.fields.mIntPlaceHolder2 = -1;
-            step.fields.mBoolPlaceHolder2 = true;
-        }
-        travel::Departure::Away { position, height, yaw, complex } => {
-            step.fields.mFloatPlaceHolder1 = height;
-            step.fields.mFloatPlaceHolder2 = yaw;
-            step.links.mTargetLocation = position;
-            step.commit();
-            calamity_placement::off_map(owner, complex, 3);
-        }
-    }
-    step.fields.mBoolPlaceHolder1 = true;
-    step.commit();
+/// Each transition continues under the same borrow until an observation,
+/// a media request or a unit action must run. Resume with the current complex
+/// unit except for a pending blink, which belongs to the observed generation.
+pub(super) enum Phase {
+    Check,
+    Flash,
+    Depart,
+    Return,
+    Place,
+    Blink,
+    Toggle(crate::ids::UnitId, f32),
+}
+pub(super) enum Event {
+    Tint(fx::Pose),
+    Flash(Option<fx::Pose>),
+    OffMap(u64),
+    Observe(OrderObservation),
+    Place(travel::Return),
 }
 
-#[cfg(not(test))]
-fn return_target(step: &mut WarpStep<'_>) {
-    let owner = step.owner;
-    if step.capture {
-        OrderObservation::WarpReturn.emit(owner);
-    }
-    let target = step.links.mTargetUnit as u64;
-    if let Some(arrival) = travel::return_target(owner, step.class, target, step.tile, &step.fields) {
-        play(step, arrival.effect, false);
-        arrival.finish(owner);
-    }
-    step.fields.mBoolPlaceHolder2 = true;
-    step.commit();
-}
-
-/// Age and both sound updates have already been applied by the tick driver.
-#[cfg(not(test))]
-pub(super) fn update(step: &mut WarpStep<'_>, elapsed: f32) -> bool {
-    let owner = step.owner;
-    let target = UnitKey::ComplexOf(step.links.mTargetUnit as u64);
-    if !rec::with_unit_in(owner, target, |unit| unit.unit.mHitPoints > 0).unwrap_or(false) {
-        step.fields.mIntPlaceHolder2 = -1;
-        return true;
-    }
-    if tint_due(step.class, step.fields.mTimeAlive, elapsed) {
-        let effect = fx::tint(owner, &step.links, step.class);
-        play(step, effect, true);
-    }
-    if depart_due(step.class, &step.fields) {
-        depart(step);
-    }
-    if return_due(step.class, &step.fields) {
-        return_target(step);
-    }
-    if rec::with_unit_in(owner, target, |unit| unit.complex.mIsTinted).unwrap_or(false) {
-        if let Some(next) = blink_timer(step.class, &mut step.fields, elapsed) {
-            step.commit();
-            fx::blink(owner, &step.links);
-            step.fields.mFloatPlaceHolder1 = next;
+impl Phase {
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        step: &mut UnitSpell<'_>,
+        elapsed: f32,
+    ) -> Option<Event> {
+        let target = UnitKey::ComplexOf(step.links.mTargetUnit as u64);
+        loop {
+            *self = match *self {
+                Phase::Check => {
+                    match fx::status(world, target, tint_due(&step.class, step.fields.mTimeAlive, elapsed)) {
+                        fx::Status::Dead => {
+                            step.fields.mIntPlaceHolder2 = -1;
+                            return None;
+                        }
+                        fx::Status::Tint(pose) => {
+                            *self = Phase::Flash;
+                            return Some(Event::Tint(pose));
+                        }
+                        fx::Status::Alive => Phase::Flash,
+                    }
+                }
+                Phase::Flash => {
+                    if !depart_due(&step.class, &step.fields) {
+                        Phase::Return
+                    } else {
+                        let pose = fx::departure_pose(world, target, &step.class);
+                        if pose.is_some() || step.links.mEffectHandle.mValue != 0 || step.capture {
+                            *self = Phase::Depart;
+                            return Some(Event::Flash(pose));
+                        }
+                        Phase::Depart
+                    }
+                }
+                Phase::Depart => {
+                    match travel::depart(world, target) {
+                        travel::Departure::Absent => {}
+                        travel::Departure::Finished => {
+                            step.fields.mIntPlaceHolder2 = -1;
+                            step.fields.mBoolPlaceHolder2 = true;
+                        }
+                        travel::Departure::Away { position, height, yaw, complex } => {
+                            step.fields.mFloatPlaceHolder1 = height;
+                            step.fields.mFloatPlaceHolder2 = yaw;
+                            step.links.mTargetLocation = position;
+                            step.commit();
+                            *self = Phase::Return;
+                            return Some(Event::OffMap(complex));
+                        }
+                    }
+                    step.fields.mBoolPlaceHolder1 = true;
+                    step.commit();
+                    Phase::Return
+                }
+                Phase::Return => {
+                    if !return_due(&step.class, &step.fields) {
+                        Phase::Blink
+                    } else {
+                        if step.capture {
+                            *self = Phase::Place;
+                            return Some(Event::Observe(OrderObservation::WarpReturn));
+                        }
+                        Phase::Place
+                    }
+                }
+                Phase::Place => {
+                    if let Some(request) = travel::prepare_return(world, target, &step.class, step.tile) {
+                        *self = Phase::Blink;
+                        return Some(Event::Place(request));
+                    }
+                    step.fields.mBoolPlaceHolder2 = true;
+                    step.commit();
+                    Phase::Blink
+                }
+                Phase::Blink => {
+                    let (id, unit) = target.resolve(world)?;
+                    if !unit.complex.mIsTinted {
+                        return None;
+                    }
+                    let next = blink_timer(&step.class, &mut step.fields, elapsed)?;
+                    step.commit();
+                    if world.shared.recording.active() {
+                        *self = Phase::Toggle(id, next);
+                        return Some(Event::Observe(OrderObservation::WarpBlink));
+                    }
+                    Phase::Toggle(id, next)
+                }
+                Phase::Toggle(id, next) => {
+                    fx::blink(world, id);
+                    step.fields.mFloatPlaceHolder1 = next;
+                    return None;
+                }
+            }
         }
     }
-    step.fields.mIntPlaceHolder2 == -1
+}
+
+impl Event {
+    pub(super) fn deliver(self, step: &mut UnitSpell<'_>) {
+        let owner = step.owner;
+        match self {
+            Event::Tint(pose) => {
+                let effect = fx::tint(owner, pose, &step.class);
+                play(step, effect, true);
+            }
+            Event::Flash(pose) => {
+                if let Some(pose) = pose {
+                    fx::away(owner, pose, &step.class);
+                }
+                destroy_effect(step);
+                if step.capture {
+                    OrderObservation::WarpDepart.emit(owner);
+                }
+            }
+            Event::OffMap(complex) => {
+                calamity_placement::off_map(owner, complex, 3);
+                step.fields.mBoolPlaceHolder1 = true;
+                step.commit();
+            }
+            Event::Observe(event) => event.emit(owner),
+            #[cfg(test)]
+            Event::Place(_) => panic!("warp placement needs the integration build"),
+            #[cfg(not(test))]
+            Event::Place(request) => {
+                if let Some(arrival) = travel::return_target(owner, &step.class, request, &step.fields) {
+                    play(step, arrival.effect, false);
+                    arrival.finish(owner);
+                }
+                step.fields.mBoolPlaceHolder2 = true;
+                step.commit();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(super) fn observed_blink(step: &mut UnitSpell<'_>) {
+    let mut phase = Phase::Blink;
+    let owner = step.owner;
+    let Some(Event::Observe(event)) = owner.update(|world| phase.advance(world, step, 1.)) else {
+        panic!("blink observer")
+    };
+    event.emit(owner);
+    assert!(owner.update(|world| phase.advance(world, step, 1.)).is_none());
 }
 
 fn resume_action(category: u32) -> crate::unit_ids::EEUnitActionID {
@@ -182,7 +284,7 @@ fn resume_action(category: u32) -> crate::unit_ids::EEUnitActionID {
 }
 
 #[cfg(not(test))]
-pub(super) fn stop(step: &mut WarpStep<'_>) {
+pub(super) fn stop(step: &mut UnitSpell<'_>) {
     let owner = step.owner;
     let target = step.links.mTargetUnit as u64;
     let complex = UnitStep::for_owner(owner, StepUnit::ComplexOf(target), |unit| {
@@ -220,6 +322,11 @@ mod tests {
         ClassSnapshot { lifetime: 10000., warp_depart_time: 500, warp_away_time: 3000, ..Default::default() }
     }
 
+    fn begin(step: &mut UnitSpell<'_>) -> bool {
+        let launch = step.owner.update(|world| Launch::prepare(world, step.links.mTargetUnit as u64));
+        start(step, launch)
+    }
+
     #[test]
     fn start_checks_the_linked_unit_before_disabling_it() {
         let mut world = crate::World::new();
@@ -230,30 +337,70 @@ mod tests {
         let owner = TestOwner(std::sync::Mutex::new(world));
         let class = warp();
         let head = CalamityHead::empty();
-        let mut step = WarpStep {
-            owner: &owner,
-            class: &class,
-            handle: 1,
-            capture: false,
-            fields: head.fields,
-            links: head.links,
-            tile: head.tail.mTilePlaceHolder1,
-        };
-        assert!(!start(&mut step));
+        let mut step = UnitSpell::read(&owner, &class, 1, &head, false);
+        assert!(!begin(&mut step));
         assert_eq!(step.fields.mIntPlaceHolder2, 0);
 
         step.links.mTargetUnit = target as usize;
         owner.0.lock().unwrap().units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-        assert!(!start(&mut step));
+        assert!(!begin(&mut step));
         assert_eq!(step.fields.mIntPlaceHolder2, -1);
 
         step.fields = head.fields;
         owner.0.lock().unwrap().units_mut().get_mut(key).unwrap().unit.mHitPoints = 12;
-        assert!(start(&mut step));
+        assert!(begin(&mut step));
         let w = owner.0.lock().unwrap();
         let target = &w.units().get(key).unwrap().complex;
         assert!(target.mIsDisabled);
         assert_eq!(target.mDisabledReason, 0x0f);
+    }
+
+    #[test]
+    fn long_tick_rechecks_the_return_target_but_blinks_only_the_observed_generation() {
+        let owner = TestOwner::default();
+        let mut world = crate::World::new();
+        let (id, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let unit = world.units_mut().get_mut(id).unwrap();
+        unit.unit.mHitPoints = 1;
+        unit.rts.mTileX = 1;
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mComplexUnit = Some(id);
+        let (part_id, handle) = world.units_mut().insert(part, false);
+        let mut head = CalamityHead::empty();
+        head.links.mTargetUnit = handle as usize;
+        head.fields.mTimeAlive = 7000.;
+        let class = warp();
+        let mut step = UnitSpell::read(&owner, &class, 1, &head, true);
+        let mut phase = Phase::Check;
+        crate::app::capture::tests::recorded_on("warp transitions", world.shared.recording.clone(), |_| {
+            let Some(Event::Tint(_pose)) = phase.advance(&mut world, &mut step, 7000.) else { panic!("tint") };
+
+            assert!(matches!(phase.advance(&mut world, &mut step, 7000.), Some(Event::Flash(None))));
+            assert!(matches!(phase.advance(&mut world,&mut step,7000.),Some(Event::OffMap(unit)) if unit==first));
+            step.fields.mBoolPlaceHolder1 = true;
+            assert!(matches!(
+                phase.advance(&mut world, &mut step, 7000.),
+                Some(Event::Observe(OrderObservation::WarpReturn))
+            ));
+            let (second_id, second) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            world.units_mut().get_mut(part_id).unwrap().unit.mComplexUnit = Some(second_id);
+            assert!(
+                matches!(phase.advance(&mut world,&mut step,7000.),Some(Event::Place(request)) if request.complex==second)
+            );
+            step.fields.mBoolPlaceHolder2 = true;
+            assert!(matches!(
+                phase.advance(&mut world, &mut step, 7000.),
+                Some(Event::Observe(OrderObservation::WarpBlink))
+            ));
+            assert!(step.fields.mFloatPlaceHolder1 <= 0.);
+            world.units_mut().remove(second_id).unwrap();
+            let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            world.units_mut().get_mut(part_id).unwrap().unit.mComplexUnit = Some(replacement);
+            let before = world.units().get(replacement).unwrap().complex.mColor;
+            assert!(phase.advance(&mut world, &mut step, 7000.).is_none());
+            assert_eq!(step.fields.mFloatPlaceHolder1, 75.);
+            assert_eq!(world.units().get(replacement).unwrap().complex.mColor, before);
+        });
     }
 
     #[test]

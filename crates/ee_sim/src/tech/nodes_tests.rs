@@ -47,6 +47,8 @@ pub(in crate::tech) struct World {
     replace_on_range_read: bool,
     unresearch_after_count: Option<i32>,
     delay_on_trigger: Option<(TechNodeId, i32)>,
+    clear_media_on_trigger: Option<TechNodeId>,
+    grant_on_research: Option<TechNodeId>,
     reads: usize,
     local: bool,
 }
@@ -70,6 +72,8 @@ impl World {
             replace_on_range_read: false,
             unresearch_after_count: None,
             delay_on_trigger: None,
+            clear_media_on_trigger: None,
+            grant_on_research: None,
             reads: 0,
             local: false,
         };
@@ -211,14 +215,33 @@ impl TechHost for World {
         drop(walk);
         self.log.push("events true".into());
     }
-    fn trigger(&mut self, event: i32, id: i32, _unit: Option<crate::ids::UnitId>) {
+    fn commit_node<R>(&mut self, change: impl FnOnce(&mut store::TechStore) -> (R, NodeNotice)) -> R {
+        let (result, notice) = self.write_store(change);
+        let (event, id) = match notice {
+            NodeNotice::None => return result,
+            NodeNotice::Refresh(refresh) => {
+                self.refresh(refresh);
+                return result;
+            }
+            NodeNotice::Event { event, id, .. } => (event, id),
+        };
+        if let Some(next) = self.grant_on_research.take() {
+            self.write_store(|s| s.node_data_mut(next).unwrap().fields.mResearchedWithEpoch = true);
+        }
         if let Some((node, delay)) = self.delay_on_trigger.take() {
             self.update_node(node, |fields| {
                 assert!(fields.mIsResearched);
                 fields.mResearchDelay = delay;
             });
         }
-        self.log.push(format!("trigger {event} {id}"))
+        if let Some(node) = self.clear_media_on_trigger.take() {
+            self.update_node(node, |fields| {
+                assert!(fields.mIsObsolete);
+                fields.mIsUnitMediaLoaded = false;
+            });
+        }
+        self.log.push(format!("trigger {event} {id}"));
+        result
     }
     fn refresh(&mut self, change: TechRefresh) {
         if let TechRefresh::Title(id) = change {
@@ -605,6 +628,19 @@ fn epochs_set_advance_and_nodes_wait_for_their_delay() {
 }
 
 #[test]
+fn obsolete_event_observes_the_commit_and_can_release_media_before_refresh() {
+    let mut host = game();
+    let node = host.find(1000);
+    host.rec(1000).d.mUnitClass = 77;
+    host.rec(1000).f.mIsUnitMediaLoaded = true;
+    host.clear_media_on_trigger = Some(node);
+    host.log.clear();
+    node_set_obsolete(&mut host, node, true, false);
+    assert!(!host.node_fields(node).mIsUnitMediaLoaded);
+    assert_eq!(host.log, ["begin", "trigger 1006 1000", "ui 0", "walk 5 1 0 1 1 1000"]);
+}
+
+#[test]
 fn research_commits_before_events_and_counts_down_the_delay_left_by_the_event() {
     let mut host = game();
     let node = host.find(1000);
@@ -615,6 +651,21 @@ fn research_commits_before_events_and_counts_down_the_delay_left_by_the_event() 
     assert_eq!(node_research(&mut host, node, None), tree::RESULT_REFUSED);
     assert_eq!(host.node_fields(node).mResearchDelay, 4);
     assert_eq!(host.logged("trigger"), ["trigger 1005 1000"]);
+}
+
+#[test]
+fn epoch_research_resamples_eligibility_after_each_research_callback() {
+    let mut w = World::new(&[(0, 1000, [0; 4]), (0, 1001, [0; 4]), (0, 1002, [0; 4]), (0, 1003, [0; 4])]);
+    let epoch = w.epochs[0];
+    for id in [1001, 1003] {
+        w.rec(id).d.mKind = 7;
+    }
+    w.rec(1001).d.mResearchedWithEpoch = true;
+    w.rec(1001).f.mIsAvailable = true;
+    w.grant_on_research = Some(w.find(1003));
+    epoch_research_kind(&mut w, epoch, 7, true);
+    assert_eq!(w.logged("step "), ["step 1000 0", "step 1001 1", "step 1002 0", "step 1003 1"]);
+    assert_eq!(w.logged("research "), ["research 1001", "research 1003"]);
 }
 
 #[test]

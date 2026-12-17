@@ -437,32 +437,41 @@ impl World {
 }
 
 impl CivHost for World {
-    fn apply_stats(&mut self, player: i32, unit: i64, value: f32, changes: &[ee_data::generated::rules_gen::CivApply]) {
-        for apply in changes {
-            let Some(stats) = self.class_stats(player, unit) else { break };
-            match stat_step(apply, stats, value) {
-                StatStep::Skip => {}
-                StatStep::Write(stat) => {
-                    self.write_stat(player, unit, stat);
-                    if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
-                        assert_eq!(player, 1);
-                        self.log.push(Event::AreaEffects);
+    fn apply_stats(&mut self, player: i32, batch: StatBatch<'_>) {
+        for &unit in batch.units {
+            let unit = i64::from(unit);
+            let Some(value) = self.checked_value(player, unit, batch.value) else { continue };
+            for apply in batch.changes {
+                let stats = self.stats[unit as usize];
+                match stat_step(apply, stats, value) {
+                    StatStep::Skip => {}
+                    StatStep::Write(stat) => {
+                        self.write_stat(player, unit, stat);
+                        if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
+                            assert_eq!(player, 1);
+                            self.log.push(Event::AreaEffects);
+                        }
                     }
+                    StatStep::HitPoints => self.log.push(Event::HitPoints(unit, value)),
+                    StatStep::Population(change) => {
+                        self.log.push(Event::Population);
+                        if change.uses_limit() {
+                            self.log.push(Event::Population);
+                        }
+                        self.log.push(Event::ReadBonus);
+                        self.share_bonus = change.bonus(self.share_bonus, self.population);
+                        self.log.push(Event::SetBonus(self.share_bonus));
+                        self.log.push(Event::Population);
+                    }
+                    StatStep::HighGround => self.high_ground = high_ground(self.high_ground, apply.mode, value),
+                    StatStep::Conversion => self.conversion = conversion(self.conversion, apply.mode, value),
                 }
-                StatStep::HitPoints => self.log.push(Event::HitPoints(unit, value)),
-                StatStep::Population => population(self, player, apply.mode, value),
-                StatStep::HighGround => self.high_ground = high_ground(self.high_ground, apply.mode, value),
-                StatStep::Conversion => self.conversion = conversion(self.conversion, apply.mode, value),
             }
         }
     }
-
-    fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
+    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue) -> Option<f32> {
         assert_eq!(player, 1);
-        (1..5).contains(&unit).then(|| self.stats[unit as usize])
-    }
-    fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32> {
-        self.class_stats(player, unit).map(|_| 0.5)
+        (1..5).contains(&unit).then(|| value.resolve(|| 0.5))
     }
     fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
         assert_eq!(player, 1);
@@ -470,22 +479,10 @@ impl CivHost for World {
     }
     fn change_player(&mut self, player: i32, change: PlayerChange) {
         assert_eq!(player, 1);
-        let value = match change {
-            PlayerChange::MiningLimit(value) => return self.log.push(Event::Mining(value)),
-            PlayerChange::Technology { technology, allow } => {
-                return self.log.push(Event::Allow(i64::from(technology), allow))
-            }
-            PlayerChange::AddShare(add) => self.share_bonus.wrapping_add(add),
-            PlayerChange::ScaleShare { mode, value } => mode_long(self.share_bonus, mode, value),
-        };
-        self.log.push(Event::ReadBonus);
-        self.log.push(Event::SetBonus(value));
-        self.share_bonus = value;
-    }
-    fn population_limit(&mut self, player: i32) -> i32 {
-        assert_eq!(player, 1);
-        self.log.push(Event::Population);
-        self.population
+        match change {
+            PlayerChange::MiningLimit(value) => self.log.push(Event::Mining(value)),
+            PlayerChange::Technology { technology, allow } => self.log.push(Event::Allow(i64::from(technology), allow)),
+        }
     }
     fn research(&mut self, player: i32, tech: i64) {
         assert_eq!(player, 1);
@@ -764,52 +761,6 @@ fn a_keyed_file_reads_its_keys_until_one_is_not_an_upgrade() {
     });
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
-    CanBuy,
-    Purchased,
-    AcceptsCustom,
-    Afford,
-    Grant(i32),
-    Refuse,
-}
-
-/// A network upgrade request and the validation steps it visited.
-struct Files {
-    name: Vec<u8>,
-    upgrades: Vec<u32>,
-    log: Vec<Step>,
-    flags: [bool; 4],
-}
-
-impl UpgradeRequest for Files {
-    fn can_buy(&mut self) -> bool {
-        self.log.push(Step::CanBuy);
-        self.flags[0]
-    }
-    fn purchased(&mut self) -> bool {
-        self.log.push(Step::Purchased);
-        self.flags[1]
-    }
-    fn accepts_custom(&mut self) -> bool {
-        self.log.push(Step::AcceptsCustom);
-        self.flags[2]
-    }
-    fn details(&self) -> (&[u8], u32, &[u32]) {
-        (&self.name, self.name.len() as u32 - 1, &self.upgrades)
-    }
-    fn can_afford_all(&mut self) -> bool {
-        self.log.push(Step::Afford);
-        self.flags[3]
-    }
-    fn grant(&mut self, id: i32) {
-        self.log.push(Step::Grant(id))
-    }
-    fn refuse(&mut self) {
-        self.log.push(Step::Refuse)
-    }
-}
-
 #[test]
 fn only_the_premade_filename_selects_a_localized_name() {
     let _fixture = CivFixture::empty();
@@ -831,7 +782,7 @@ fn only_the_premade_filename_selects_a_localized_name() {
 
 #[test]
 fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
-    let _fixture = CivFixture::empty();
+    let mut world = crate::World::new();
     let civs = [EeTechCivEntry {
         mIndex: 1,
         mFileName: name("Ab"),
@@ -839,21 +790,34 @@ fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
         mNameID: 55,
         ..Default::default()
     }];
-    with_tables_mut(|t| t.load_premade(&bytes_of(&civs)));
-    let grant = |flags: [bool; 4], upgrades: Vec<u32>| {
-        let mut h = Files { name: b"Ab\0".to_vec(), upgrades, log: Vec::new(), flags };
-        let granted = request_upgrades(&mut h);
-        (granted, h.log.last().copied().unwrap())
+    let tables = world.tech_mut().civ_mut();
+    tables.load_premade(&bytes_of(&civs));
+    let mut category = EeTechCivCategory { mCost: 4, ..Default::default() };
+    category.mLevels[6].mBonus = 0.25;
+    tables.add_category(&category);
+    let mut player = Box::new(crate::world::Player::new());
+    player.civilization.mAvailablePoints = 25;
+    let handle = world.register_unplaced_player(player);
+    let mut rules = RequestRules { game: Some(RequestOptions::default()), editor: false, lobby_custom: true };
+    let grant = |world: &crate::World, rules, upgrades: &[u32]| {
+        UpgradeRequest { name: b"Ab\0", upgrades }.validate(world, handle, handle, rules).ok()
     };
-    // premade and matching: granted with its name id
-    assert_eq!(grant([false, false, false, true], vec![7]), (true, Step::Grant(55)));
-    // not matching
-    assert_eq!(grant([false, false, false, true], vec![8]), (false, Step::Refuse));
-    // any civilization: name id 0
-    assert_eq!(grant([false, false, true, true], vec![8]), (true, Step::Grant(0)));
-    // one purchase and done already
-    assert_eq!(grant([true, true, true, true], vec![8]), (false, Step::Refuse));
-    assert_eq!(grant([true, false, true, true], vec![8]), (true, Step::Grant(0)));
-    // not affordable
-    assert_eq!(grant([false, false, true, false], vec![8]), (false, Step::Refuse));
+    assert_eq!(grant(&world, rules, &[7]), Some(55));
+    assert_eq!(grant(&world, rules, &[8]), None);
+    rules.game.as_mut().unwrap().allow_custom = true;
+    assert_eq!(grant(&world, rules, &[8]), Some(0));
+    // The second copy uses the stepped price. Neither quote spends points.
+    assert_eq!(grant(&world, rules, &[7, 7]), None);
+    rules.lobby_custom = false;
+    assert_eq!(grant(&world, rules, &[7, 7]), Some(0));
+    let player = world.player_by_handle_mut(handle).unwrap();
+    assert!(player.civilization.mPurchasedUpgrades.as_slice().is_empty());
+    assert_eq!(player.civilization.mAvailablePoints, 25);
+    player.saved.mCivUpgradesPurchased = true;
+    assert_eq!(grant(&world, rules, &[8]), None);
+    rules.game = Some(RequestOptions { scenario: true, allow_custom: false });
+    assert_eq!(grant(&world, rules, &[8]), Some(0));
+    rules.game = Some(RequestOptions::default());
+    rules.editor = true;
+    assert_eq!(grant(&world, rules, &[8]), Some(0));
 }

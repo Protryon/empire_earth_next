@@ -3,12 +3,15 @@
 //! changes such as sight bonuses. No Start, payment or media is replayed.
 
 use super::{ActiveRecord, CalamityHead, EeCalamityFields, EeCalamityTile, INFECTIONS};
-use crate::ids::{SavedUnitId, UnitId};
+use crate::ids::SavedUnitId;
+#[cfg(test)]
+use crate::ids::UnitId;
 use crate::tech::{
     calamity_disease::ticking_helper,
     contagion_save::EeContagionHelperFields,
     contagion_store::{self, EeContagionManager},
 };
+use crate::world::unit::{SavedUnitError, UnitsById};
 use crate::World;
 use ee_base::math::types::{Ge3DPoint, GeRectangle};
 use std::collections::BTreeMap;
@@ -24,7 +27,6 @@ pub struct SavedCalamity {
     pub caster: Option<SavedUnitId>,
     pub location: Ge3DPoint,
     pub rectangle: GeRectangle,
-    pub shake_location: Ge3DPoint,
     pub tile: EeCalamityTile,
     pub generations: Vec<i32>,
 }
@@ -54,38 +56,19 @@ pub enum CalamityCheckpointError {
     InvalidHelper(i32),
     PendingRepair,
     HolderOverflow,
+    InvalidBytes,
+    Oversized,
 }
 
 use CalamityCheckpointError as Error;
 
-// Player buckets exclude dying units. Scan the arena once so a retained
-// dying unit is still available and duplicate IDs cannot bind by chance.
-struct UnitsById(BTreeMap<SavedUnitId, Option<UnitId>>);
-
-impl UnitsById {
-    fn read(world: &World) -> Self {
-        let mut ids = BTreeMap::new();
-        for (key, unit) in world.units().iter() {
-            let id = SavedUnitId::new(unit.rts.mUnitID);
-            if id.raw() != u32::MAX {
-                ids.entry(id).and_modify(|slot| *slot = None).or_insert(Some(key));
-            }
+impl From<SavedUnitError> for Error {
+    fn from(value: SavedUnitError) -> Self {
+        match value {
+            SavedUnitError::Unregistered => Self::UnregisteredUnit,
+            SavedUnitError::Missing(id) => Self::MissingUnit(id),
+            SavedUnitError::Ambiguous(id) => Self::AmbiguousUnit(id),
         }
-        Self(ids)
-    }
-
-    fn resolve(&self, id: SavedUnitId) -> Result<UnitId, Error> {
-        self.0.get(&id).ok_or(Error::MissingUnit(id))?.ok_or(Error::AmbiguousUnit(id))
-    }
-
-    fn saved(&self, world: &World, handle: u64) -> Result<SavedUnitId, Error> {
-        let unit = world.units().get_by_handle(handle).ok_or(Error::UnregisteredUnit)?;
-        if unit.rts.mUnitID == u32::MAX {
-            return Err(Error::UnregisteredUnit);
-        }
-        let id = SavedUnitId::new(unit.rts.mUnitID);
-        self.resolve(id)?;
-        Ok(id)
     }
 }
 
@@ -116,15 +99,20 @@ impl CalamityCheckpoint {
                 })
                 .ok_or(Error::MissingClass)?;
             slots.insert(record.handle as u64, checkpoint.orders.len() as u32);
+            // Legacy saves include camera position and attenuation. Neither
+            // should carry one viewer's projection into another simulation.
+            let mut fields = head.fields;
+            if record.kind == crate::tech::calamity_update::kind::EARTHQUAKE {
+                fields.mEpicenterFactor = 1.0;
+            }
             checkpoint.orders.push(SavedCalamity {
                 class_index: index as u32,
                 kind: record.kind,
-                fields: head.fields,
+                fields,
                 target: link(links.mTargetUnit)?,
                 caster: link(links.mCasterUnit)?,
                 location: links.mTargetLocation,
                 rectangle: links.mRectangle,
-                shake_location: links.mShakeLocation,
                 tile: head.tail.mTilePlaceHolder1,
                 generations: head.tail.mEffectGeneration.clone(),
             });
@@ -211,7 +199,6 @@ impl CalamityCheckpoint {
             head.links.mCasterUnit = order.caster.map(&mut link).transpose()?.unwrap_or(0) as usize;
             head.links.mRectangle = order.rectangle;
             head.links.mTargetLocation = order.location;
-            head.links.mShakeLocation = order.shake_location;
             head.tail.mTilePlaceHolder1 = order.tile;
             head.tail.mEffectGeneration.clone_from(&order.generations);
             pending.push(ActiveRecord::new(head, class, false));
@@ -242,6 +229,9 @@ impl CalamityCheckpoint {
         Ok(())
     }
 }
+
+#[path = "calamity_checkpoint_bytes.rs"]
+mod bytes;
 
 #[cfg(test)]
 #[path = "calamity_checkpoint_tests.rs"]

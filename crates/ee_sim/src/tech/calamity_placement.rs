@@ -1,41 +1,35 @@
 //! Shared placement rules for time warp and teleport.
 use super::calamity_class::ClassSnapshot;
-use crate::{
-    units::{player_lists, uc_produce::FindPlacement, unit_queries::UnitQueries},
-    world::game_hooks::GameWorld,
-};
+use crate::{units::uc_produce::FindPlacement, world::game_hooks::GameWorld};
 #[cfg(not(test))]
 use ee_base::math::types::GeTransformation;
 
 /// Both spells search from the requested tile, including its center and
 /// corners. Use the returning unit's footprint and the spell's ring limit.
-fn search(owner: &dyn GameWorld, class: &ClassSnapshot, unit: u64, [x, y]: [u32; 2]) -> Option<FindPlacement> {
-    UnitQueries { unit, class: 0 }.inspect_link_for(owner, |world, row| {
-        let size = world.class(row?.unit.mUnitClass?)?.fields.mTileSize;
-        Some(FindPlacement {
-            point: [0.; 3],
-            unit,
-            class: 0,
-            x,
-            y,
-            size,
-            rings: class.placement_range,
-            flags: [true, true, false, false],
-            target: 0,
-        })
+pub(super) fn search(
+    world: &crate::World,
+    class: &ClassSnapshot,
+    unit: &crate::world::Unit,
+    [x, y]: [u32; 2],
+) -> Option<FindPlacement> {
+    let size = world.class(unit.unit.mUnitClass?)?.fields.mTileSize;
+    Some(FindPlacement {
+        point: [0.; 3],
+        unit: unit.as_handle(),
+        class: 0,
+        x,
+        y,
+        size,
+        rings: class.placement_range,
+        flags: [true, true, false, false],
+        target: 0,
     })
 }
 
 #[cfg(not(test))]
-pub(super) fn find_placement(
-    owner: &dyn GameWorld,
-    class: &ClassSnapshot,
-    unit: u64,
-    tile: [u32; 2],
-) -> Option<GeTransformation> {
-    let request = search(owner, class, unit, tile)?;
+pub(super) fn find_placement(owner: &dyn GameWorld, request: &FindPlacement) -> Option<GeTransformation> {
     let mut transform = GeTransformation::IDENTITY;
-    crate::units::uu_ffi::find_placement_of_in(owner, &request, &mut transform.m).then_some(transform)
+    crate::units::uu_ffi::find_placement_of_in(owner, request, &mut transform.m).then_some(transform)
 }
 
 #[cfg(not(test))]
@@ -47,9 +41,10 @@ pub(super) fn set_transformation(owner: &dyn GameWorld, unit: u64, transform: &G
 /// player's off-map record only once those callbacks have finished.
 pub(super) fn off_map(owner: &dyn GameWorld, unit: u64, reason: i32) {
     #[cfg(not(test))]
-    crate::units::cu_misc::take_off_map(&mut crate::units::cu_body::game::Game::for_owner(owner), unit);
+    crate::units::cu_misc::suspend_for_spell(owner, unit, reason);
+    #[cfg(test)]
     owner.update(|world| {
-        player_lists::set_reason_in(world, unit, reason);
+        crate::units::player_lists::set_reason_in(world, unit, reason);
     });
 }
 
@@ -72,13 +67,14 @@ mod tests {
         });
         let class = ClassSnapshot { placement_range: 8, ..Default::default() };
         let tile = [u32::MAX, 7];
-        assert!(search(owner, &class, unit, tile).is_none());
+        let read = |world: &crate::World| search(world, &class, world.units().get_by_handle(unit).unwrap(), tile);
+        assert!(owner.inspect(read).is_none());
         owner.update(|world| {
             let mut class = UnitClass::new();
             class.fields.mTileSize = 3;
             world.unit_classes_mut().insert(id, class);
         });
-        let request = search(owner, &class, unit, tile).unwrap();
+        let request = owner.inspect(read).unwrap();
         assert_eq!((request.unit, request.size, request.rings), (unit, 3, 8));
         assert_eq!([request.x, request.y], tile);
         assert_eq!(request.flags, [true, true, false, false]);

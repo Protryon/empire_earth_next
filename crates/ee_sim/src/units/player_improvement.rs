@@ -10,6 +10,13 @@ pub(crate) struct Order {
 }
 
 impl Order {
+    #[cfg(not(test))]
+    pub(crate) fn level_in(self, world: &crate::World, player: u64) -> i32 {
+        let level = Progress(self).read(world, player).map_or(-1, |(level, _)| level);
+        crate::units::player_econ::game::record_level(world, player, self, level);
+        level
+    }
+
     /// Prefer a waiting entry over the running one. Recount after every
     /// removal because the last matching order may now be running.
     pub(crate) fn cancel_next(self, world: &mut crate::World, player: u64) {
@@ -136,7 +143,7 @@ impl PlayerQuery for Charge {
     }
 }
 
-pub(super) struct CheckBuy(pub Order);
+pub(in crate::units) struct CheckBuy(pub Order);
 impl PlayerQuery for CheckBuy {
     type Output = Result<Option<u64>, Rejection>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
@@ -169,6 +176,24 @@ impl PlayerEdit<'_> {
     pub(super) fn settle(&mut self, price: Price, payment: Payment) {
         payment.apply(&mut Account::new(&mut *self.world, self.player, price));
     }
+    #[cfg(not(test))]
+    pub(in crate::units) fn pay_technology(&mut self, node: u64, unit_class: i32, fraction: f32) {
+        self.settle(Price { node, unit_class }, Payment::Technology(fraction));
+    }
+
+    #[cfg(not(test))]
+    pub(in crate::units) fn buy_and_queue(&mut self, order: Order) {
+        let Ok(Some(class)) = CheckBuy(order).read(self.world, self.player) else { return };
+        let scope = crate::cp::player_game::improvement_scope(self.world, self.player, class, order.index);
+        if class != 0 {
+            self.pay_class(class, order.index);
+        }
+        if let Some(scope) = scope {
+            scope.finish_event(self.world);
+        }
+        order.enqueue(self.queue(), false);
+    }
+
     pub(super) fn pay_class(&mut self, class: u64, index: i32) -> u32 {
         let (unit_type, charge) = ClassCharge { class, index }.read(self.world, self.player);
         if let Some((node, scale)) = charge {

@@ -225,11 +225,18 @@ pub fn texture_pack(resolution: i32) -> (Option<&'static CStr>, i32, i32) {
     }
 }
 
-/// `EESetTextureResolution`.
+/// `EESetTextureResolution`: the texture manager's pack.
 pub fn apply_texture_resolution(resolution: i32) {
     let (directory, shift, drop) = texture_pack(resolution);
-    let directory = directory.map_or(&[][..], CStr::to_bytes);
-    ee_render::renderer::texture_files::with_pack(|pack| pack.set(directory, shift, drop));
+    super::texture_manager::set_pack(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
+}
+
+/// The texture pack the settings' resolution asks for: the one a texture manager starts with.
+pub(crate) fn settings_texture_pack() -> ee_render::renderer::texture_files::TexturePack {
+    let (directory, shift, drop) = texture_pack(gobj::with_settings(|live| live.mTextureResolution));
+    let mut pack = ee_render::renderer::texture_files::TexturePack::default();
+    pack.set(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
+    pack
 }
 
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.
@@ -271,7 +278,7 @@ pub fn load_g_prefs(
 ) -> i32 {
     let s = gobj::settings_addr();
     let defaults = default_settings_object();
-    let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
+    let epochs = ee_sim::tech::tech_ids::epoch_titles_in(owner).count;
     read_settings(epochs, false);
     let korean = !is_not_korean();
     let d = *super::records::at_head_mut::<EeAppSettingsFields>(defaults, 0);

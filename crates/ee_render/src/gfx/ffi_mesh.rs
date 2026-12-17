@@ -8,34 +8,38 @@ use ee_sim::world::effect_store::EffectStore;
 /// the list's and the destruction queue's sizes, and an FNV-1a 64 (low, high) of the index (handle, the effect's
 /// kind and own handle, in handle order), the list (own handle and kind from the head) and the queue.
 pub fn capture_words(s: &EffectStore, record: &dyn Fn(usize) -> (u32, u32)) -> [u32; 6] {
-    fn word(hash: &mut u64, value: u32) {
-        for i in 0..4 {
-            *hash ^= u64::from((value >> (i * 8)) & 0xff);
-            *hash = hash.wrapping_mul(0x100000001b3);
+    /// FNV-1a 64 over little-endian words
+    struct Fnv(u64);
+    impl Fnv {
+        fn word(&mut self, value: u32) {
+            for byte in value.to_le_bytes() {
+                self.0 ^= u64::from(byte);
+                self.0 = self.0.wrapping_mul(0x100000001b3);
+            }
         }
     }
-    let mut hash = 0xcbf29ce484222325u64;
+    let mut hash = Fnv(0xcbf29ce484222325u64);
     let mut cursor = 0u64;
     while let Some((handle, effect)) = s.at_or_after(cursor) {
         let (kind, own) = record(effect);
-        word(&mut hash, handle);
-        word(&mut hash, kind);
-        word(&mut hash, own);
+        hash.word(handle);
+        hash.word(kind);
+        hash.word(own);
         cursor = u64::from(handle) + 1;
     }
     let mut listed = 0u32;
     let mut effect = s.head();
     while effect != 0 {
         let (kind, own) = record(effect);
-        word(&mut hash, own);
-        word(&mut hash, kind);
+        hash.word(own);
+        hash.word(kind);
         listed += 1;
         effect = s.next(effect);
     }
     for i in 0..s.destroyed_len() {
-        word(&mut hash, s.destroyed_at(i));
+        hash.word(s.destroyed_at(i));
     }
-    [s.last_handle(), s.count() as u32, listed, s.destroyed_len() as u32, hash as u32, (hash >> 32) as u32]
+    [s.last_handle(), s.count() as u32, listed, s.destroyed_len() as u32, hash.0 as u32, (hash.0 >> 32) as u32]
 }
 
 #[cfg(test)]

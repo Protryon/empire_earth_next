@@ -1,0 +1,181 @@
+//! Player setup and replay with no published header, renderer or network session.
+use ee_sim::{
+    app::teams_ffi,
+    ids::PlayerId,
+    message_ids::EEMessageID,
+    netmsg::{
+        bodies::{AcceptedCommand, Record},
+        records::{record_member, EE_NETMSG_RECORD_BYTES},
+    },
+    units::tick_driver::offline::{ComputerSeat, Roster, Seat},
+    world::{Player, WorldView},
+    World,
+};
+
+fn id(n: u8) -> PlayerId {
+    PlayerId::new(n).unwrap()
+}
+
+fn scenario() -> Roster {
+    let mut human = Seat::human(id(1));
+    human.slot = 7;
+    human.heals_units = true;
+    human.saved.mResourceCaps[2] = 24;
+    human.saved.mEndOfGameCount = 1;
+    human.saved.mHealTimer = 10000.;
+    human.saved.mHighGroundBonus = 1.25;
+    human.saved.mEnemies[2] = 1;
+    human.saved.mSendChatMessage[2] = true;
+    let mut opponent = Seat::computer(
+        id(2),
+        ComputerSeat { difficulty: 2, active: true, started: true, population_cap: 31, next_population_time: i32::MAX },
+    );
+    opponent.slot = 5;
+    opponent.saved.mEndOfGameCount = 1;
+    opponent.saved.mEnemies[1] = 1;
+    opponent.saved.mResourceCaps[5] = 1_000_000;
+    opponent.saved.mResourceTrade[0] = -3;
+    opponent.saved.mScenarioVariables[9] = u32::MAX;
+    Roster { seats: vec![human, opponent], teams: vec![vec![id(2)], vec![id(1)]] }
+}
+
+fn credit(world: &mut World) {
+    let kind = EEMessageID::kMessageAddRemoveResources as u8;
+    let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+    let mut record = Record::new(kind, &mut fields);
+    record.set_u32(1, 17);
+    record.set_i32(2, 1);
+    record.set_i32(3, 3);
+    fields[record_member(kind, 4).offset as usize] = 1;
+    AcceptedCommand::decode(7, kind, &mut fields).unwrap().apply_in(world);
+}
+
+#[test]
+fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
+    let roster = scenario();
+    let mut live = World::new();
+    roster.install(&mut live).unwrap();
+    assert!(WorldView::from_world(&live).is_none());
+    assert_eq!(Roster::capture(&live).unwrap(), roster);
+    credit(&mut live);
+    let bytes = Roster::capture(&live).unwrap().encode().unwrap();
+    let mut restored = World::new();
+    Roster::decode(&bytes).unwrap().install(&mut restored).unwrap();
+    assert_eq!(Roster::capture(&restored).unwrap().encode().unwrap(), bytes);
+    assert_ne!(live.player_handle(id(2)), restored.player_handle(id(2)));
+    for world in [&live, &restored] {
+        assert_eq!(teams_ffi::players_in(world, 0), [2]);
+        assert_eq!(teams_ffi::players_in(world, 1), [1]);
+        let human = world.player(id(1)).unwrap();
+        assert_eq!(human.objects.mHumanPlayer.raw() as u64, human.as_handle());
+        assert_eq!(human.rts.mSlot, 7);
+        assert_eq!(human.saved.mResourceCaps[3], 17);
+        let ai = world.player(id(2)).unwrap();
+        assert_eq!(ai.objects.mComputerPlayer.raw() as u64, ai.as_handle());
+        let cp = ai.computer().unwrap();
+        assert_eq!(cp.objects.placement.as_ref().unwrap().player, ai.as_handle());
+        assert!(cp.fields.mLists.is_some());
+        for player in [human, ai] {
+            assert!(player.lists.is_some() && player.group_lists.is_some());
+            assert_ne!(player.objects.mActiveGroup.raw(), 0);
+            assert_ne!(player.objects.mSelectedGroup.raw(), 0);
+        }
+    }
+    credit(&mut restored);
+    assert_eq!(live.player(id(1)).unwrap().saved.mResourceCaps[3], 17);
+    credit(&mut live);
+    assert_eq!(Roster::capture(&live).unwrap(), Roster::capture(&restored).unwrap());
+}
+
+#[test]
+fn staged_unit_loader_keeps_its_human_allocation_groups_and_tree() {
+    let mut world = World::new();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    let tree = world.tech_mut().new_tree();
+    player.objects.mTechnologies = Some(tree);
+    let handle = player.as_handle();
+    world.set_player(id(1), player);
+    world.initialize_player_groups(id(1));
+    let group = world.player(id(1)).unwrap().objects.mActiveGroup.raw();
+    let roster = scenario();
+    assert!(roster.install(&mut world).is_err());
+    assert!(roster.install_with_human(&mut world, id(2)).is_err());
+    assert!(world.player(id(2)).is_none());
+    roster.install_with_human(&mut world, id(1)).unwrap();
+    let player = world.player(id(1)).unwrap();
+    assert_eq!(player.as_handle(), handle);
+    assert_eq!(player.objects.mActiveGroup.raw(), group);
+    assert_eq!(player.objects.mTechnologies, Some(tree));
+    assert_eq!(Roster::capture(&world).unwrap(), roster);
+}
+
+#[test]
+fn invalid_inputs_leave_the_destination_empty() {
+    for change in 0..6 {
+        let mut invalid = scenario();
+        match change {
+            0 => invalid.seats[1].slot = 7,
+            1 => invalid.seats[1].slot = 0xfe,
+            2 => invalid.seats[1].id = id(1),
+            3 => invalid.teams[1].push(id(3)),
+            4 => invalid.teams[0].push(id(2)),
+            _ => invalid.seats[1].saved.mHealTimer = f32::NAN,
+        }
+        let mut world = World::new();
+        assert!(invalid.install(&mut world).is_err());
+        assert!(invalid.encode().is_err());
+        assert_eq!(world.players().count(), 0);
+        assert_eq!(teams_ffi::count_in(&world), 0);
+    }
+}
+
+#[test]
+fn malformed_or_truncated_rosters_are_rejected() {
+    let bytes = scenario().encode().unwrap();
+    for len in 0..bytes.len() {
+        assert!(Roster::decode(&bytes[..len]).is_err());
+    }
+    for (index, value) in [(4, 0), (5, 0xff), (6, 17), (7, 0xfe), (8, 2), (bytes.len() - 1, 0)] {
+        let mut corrupt = bytes.clone();
+        corrupt[index] = value;
+        assert!(Roster::decode(&corrupt).is_err());
+    }
+    let mut trailing = bytes;
+    trailing.push(0);
+    assert!(Roster::decode(&trailing).is_err());
+}
+
+#[test]
+fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
+    use ee_sim::tech::nodes::BoundTree;
+    use ee_sim::units::{
+        player_body::{InstallPlayer, TreeBinding},
+        player_units::PlayerStartup,
+    };
+
+    for (loaded, epochs, expected, stat) in
+        [(false, Some((3, 9)), (3, 3, 9), 3), (true, Some((3, 9)), (1, 5, 8), 0), (false, None, (1, 5, 8), 0)]
+    {
+        let mut world = World::new();
+        let tree = world.tech_mut().new_tree();
+        let fields = world.tech_mut().tree_fields_mut(tree);
+        fields.mIsLoaded = loaded;
+        fields.mStartEpoch = 1;
+        fields.mCurrentEpoch = 5;
+        fields.mEndEpoch = 8;
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 1;
+        player.lists = Some(Box::default());
+        player.objects.mTechnologies = Some(tree);
+        let handle = world.register_unplaced_player(player);
+        let (_, installed) =
+            InstallPlayer { slot: Some(id(1)), handle, binding: TreeBinding::Bind }.install(&mut world);
+        let bound = BoundTree::resolve(&world, installed.unwrap()).unwrap();
+        let mut startup = PlayerStartup::new(handle, bound, epochs);
+        assert_eq!(startup.resume_in(&mut world, 0, true), None);
+        let fields = world.tech().tree_fields(tree);
+        assert_eq!((fields.mStartEpoch, fields.mCurrentEpoch, fields.mEndEpoch), expected);
+        assert_eq!(world.player(id(1)).unwrap().stats_store.last(0xc), stat);
+    }
+}

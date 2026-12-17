@@ -238,12 +238,7 @@ pub(crate) fn seunx(
             let pos = crate::gamecpp::msg_direct::mouse_position();
             let mut point = ee_base::math::types::Ge3DPoint::default();
             let mut tile = core::ptr::null_mut();
-            crate::gamecpp::utilities::point_unit_or_tile(
-                core::ptr::from_ref(&pos).cast(),
-                &mut tile,
-                core::ptr::from_mut(&mut point).cast(),
-                true,
-            );
+            crate::gamecpp::utilities::point_unit_or_tile(&pos, &mut tile, &mut point, true);
             *f = [point.x, point.y, point.z, 0.0];
         }
         EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT => {

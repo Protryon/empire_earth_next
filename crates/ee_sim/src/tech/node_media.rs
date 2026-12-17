@@ -8,27 +8,44 @@
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
 use ee_base::util::strings::resource_string;
+use std::ops::ControlFlow;
 
 use crate::ids::TechNodeId;
 use crate::tech::store::TechStore;
 use crate::units::upgrade_media::{Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
+use crate::world::unit_class_fields::ButtonHandle;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Media {
-    Button,
-    Item,
-    Sound,
+    Button { handle: ButtonHandle, load: bool },
     Sleep,
 }
 
-/// The numeric effect kinds are part of the event format.
-fn effect_media(e: &crate::scenario::event::EeScenarioEvEffect) -> Option<(Media, i32)> {
-    Some(match e.mKind {
-        1 => (Media::Button, e.mButton),
-        6 => (Media::Item, e.mMediaIndex),
-        0xf | 0x10 | 0x11 | 0x12 | 0x14 | 0x15 => (Media::Sound, e.mSoundID),
-        _ => return None,
-    })
+/// Resolve one effect in its issuing session. A preceding callback can
+/// replace any of these tables, so never prepare the next row here.
+fn publish_asset(world: &mut crate::World, e: &crate::scenario::event::EeScenarioEvEffect, load: bool) -> bool {
+    match e.mKind {
+        1 => {
+            let handle = ButtonHandle::from_index(world.data(), e.mButton);
+            if !handle.is_null() {
+                world.tech_media(Media::Button { handle, load });
+            }
+        }
+        6 => {
+            if let Some(row) = world.shared.graphics.at_index(e.mMediaIndex as u32) {
+                let request = crate::geom::graphic_store::GraphicRequest { row, load };
+                crate::world::outputs::MediaRequest::graphic(request).queue(world);
+            }
+        }
+        0xf | 0x10 | 0x11 | 0x12 | 0x14 | 0x15 => {
+            let handle = world.shared.sounds.handle(e.mSoundID as u32);
+            if handle != 0 {
+                world.sound_media(handle, load);
+            }
+        }
+        _ => return false,
+    }
+    true
 }
 
 /// Class and template work re-enter the simulation after the tech edit. Only device
@@ -37,14 +54,15 @@ pub(super) enum MediaStep {
     Published,
     Unit(i32),
     Replacement(i32),
-    Area(std::sync::Arc<super::area_records::AreaRecords>, u32),
+    Area(std::sync::Arc<super::area_records::AreaRecords>, Option<super::area_effect::EeAreaEffectTemplateLinks>),
 }
 
 impl MediaStep {
     fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
         let (class, buttons) = match self {
             Self::Published => return,
-            Self::Area(areas, index) => return areas.template_media(owner, index, load),
+            Self::Area(areas, Some(template)) => return areas.template_media(owner, template, load),
+            Self::Area(_, None) => return,
             Self::Unit(class) => (class, true),
             Self::Replacement(class) => (class, false),
         };
@@ -93,7 +111,7 @@ impl NodeMedia {
             return Some(MediaStep::Unit(class));
         }
         if std::mem::take(&mut self.sleep_after_step) {
-            world.tech_media(Media::Sleep, 0, true);
+            world.tech_media(Media::Sleep);
             return Some(MediaStep::Published);
         }
         let effects = self.effects.get_or_insert_with(|| {
@@ -103,10 +121,13 @@ impl NodeMedia {
         for index in effects {
             let (_, step) = world.tech().research_step(self.node, Some(index), Some(100000));
             let effect = step.and_then(|step| step.effect);
-            // Pin the session catalog, then traverse it outside the edit. Each
+            // Copy this template’s media links before delivery. Each
             // graphic or sound can re-enter before the next effect is read.
             let step = effect.as_ref().and_then(|e| match e.mKind {
-                2 if e.mAttribute == 0x28 => Some(MediaStep::Area(world.shared.areas.clone(), e.mAreaEffect as u32)),
+                2 if e.mAttribute == 0x28 => Some(MediaStep::Area(
+                    world.shared.areas.clone(),
+                    world.area_template(e.mAreaEffect as u32).map(|t| t.links),
+                )),
                 0x13 => Some(MediaStep::Replacement(e.mNewUnitClass)),
                 _ => None,
             });
@@ -114,14 +135,11 @@ impl NodeMedia {
                 self.sleep_after_step = load;
                 return step;
             }
-            let media = effect.as_ref().and_then(effect_media);
-            if let Some((kind, id)) = media {
-                world.tech_media(kind, id, load);
-            }
+            let asset = effect.as_ref().is_some_and(|e| publish_asset(world, e, load));
             if load {
-                world.tech_media(Media::Sleep, 0, true);
+                world.tech_media(Media::Sleep);
             }
-            if load || media.is_some() {
+            if load || asset {
                 return Some(MediaStep::Published);
             }
         }
@@ -151,8 +169,20 @@ impl EpochMedia {
         rest.find_map(|node| NodeMedia::for_kind(store, node, 7))
     }
 
-    #[cfg(not(test))]
-    pub(crate) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
+    fn for_player(world: &crate::World, player: u64, epoch: i32) -> Option<(Self, usize)> {
+        let player = world.player_by_handle(player).filter(|p| p.is_computer())?;
+        if !world.tech().is_epoch_id(epoch) {
+            return None;
+        }
+        let tree = player.objects.mTechnologies?;
+        let node = world.tech().tree_get(tree, epoch).expect("the epoch's node");
+        let owner = super::tree_objects::tree_owner_in(world, tree);
+        world.tech().tree(world.tech().fields(node).mTree?)?;
+        let media = Self::read(world.tech(), world.tech().epoch_nodes(node))?;
+        Some((media, owner as usize))
+    }
+
+    fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
         self.first.apply(owner, player, load);
         while !self.rest.as_slice().is_empty() {
             MediaWalk::Next(&mut self.rest).apply(owner, player, load);
@@ -168,6 +198,8 @@ pub(super) enum MediaWalk<'a> {
     Next(&'a mut std::vec::IntoIter<TechNodeId>),
 }
 
+pub(super) type MediaProgress = ControlFlow<Option<(EpochMedia, usize)>, MediaStep>;
+
 impl MediaWalk<'_> {
     pub(super) fn publish_next(&mut self, world: &mut crate::World, load: bool) -> Option<MediaStep> {
         let media = match self {
@@ -181,15 +213,29 @@ impl MediaWalk<'_> {
         emitted
     }
 
-    pub(super) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
-        while let Some(step) = super::store::edit_in(owner, |edit| edit.publish_media(&mut self, load)) {
-            step.finish(owner, player, load);
+    /// Once the last class or effect callback has returned, the final
+    /// publication edit can also choose the computer player's epoch walk.
+    pub(super) fn advance(&mut self, world: &mut crate::World, player: usize, load: bool) -> MediaProgress {
+        if let Some(step) = self.publish_next(world, load) {
+            return ControlFlow::Continue(step);
         }
-        if let Self::Ready(media) = self {
-            #[cfg(not(test))]
-            crate::units::player_kind::epoch_media(owner, player as u64, media.id, load);
-            #[cfg(test)]
-            let _ = media.id;
+        ControlFlow::Break(match self {
+            Self::Ready(media) => EpochMedia::for_player(world, player as u64, media.id),
+            _ => None,
+        })
+    }
+
+    pub(super) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
+        loop {
+            match super::store::edit_in(owner, |edit| edit.publish_media(&mut self, player, load)) {
+                ControlFlow::Continue(step) => step.finish(owner, player, load),
+                ControlFlow::Break(epoch) => {
+                    if let Some((media, tree_owner)) = epoch {
+                        media.apply(owner, tree_owner, load);
+                    }
+                    break;
+                }
+            }
         }
     }
 }
@@ -235,6 +281,40 @@ mod tests {
         assert_eq!(cost_string(&mut wood, 1.0, true), "Carbon: 5 ");
         assert_eq!(cost_string(&mut wood, 1.0, false), "Wood: 5 ");
         assert_eq!(cost_string(&mut |_, _| 0, 1.0, false), "");
+    }
+
+    #[test]
+    fn epoch_media_uses_the_controller_after_the_class_callback() {
+        use crate::units::player_kind::EeUnitsPlayerKindTag;
+        use crate::units::player_objects::HumanPlayerHandle;
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let tree = store.new_tree();
+        let epoch = store.prepare_epoch(tree, 0);
+        let data = &mut store.node_data_mut(epoch).unwrap().fields;
+        data.mID = 0;
+        data.mMakesUnit = true;
+        data.mUnitClass = 5;
+        let child = store.prepare_node(epoch);
+        let data = &mut store.node_data_mut(child).unwrap().fields;
+        data.mID = 101;
+        data.mKind = 7;
+        store.index_database_node(epoch, 0, child);
+        store.finish_database(tree, 1);
+        store.tree_fields_mut(tree).mPlayer = HumanPlayerHandle::from_raw(88);
+        let mut walk = MediaWalk::Ready(NodeMedia::read(store, epoch));
+        let mut player = Box::new(crate::world::Player::new_computer());
+        player.kind.mKind = EeUnitsPlayerKindTag::Human;
+        player.objects.mTechnologies = Some(tree);
+        let handle = world.register_unplaced_player(player);
+        assert!(EpochMedia::for_player(&world, handle, 0).is_none());
+        assert!(matches!(walk.advance(&mut world, handle as usize, true), ControlFlow::Continue(MediaStep::Unit(5))));
+        world.player_by_handle_mut(handle).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
+        let ControlFlow::Break(Some((media, 88))) = walk.advance(&mut world, handle as usize, true) else {
+            panic!("expected the updated computer player's epoch media");
+        };
+        assert_eq!(media.first.node, child);
+        assert!(EpochMedia::for_player(&world, handle, 101).is_none());
     }
 
     #[test]
@@ -286,7 +366,7 @@ mod tests {
 
     // The final media object repeats the first graphic. Both acquisitions
     // must survive and must be balanced on unload, even without a renderer.
-    fn install_area_template(world: &crate::World) -> [std::sync::Arc<crate::geom::graphic_store::GraphicRow>; 2] {
+    fn install_area_template(world: &mut crate::World) -> [std::sync::Arc<crate::geom::graphic_store::GraphicRow>; 2] {
         use crate::geom::graphic_store::{GraphicAllocation, GraphicTable};
         use crate::tech::area_effect::EeAreaEffectData;
         use crate::world::graphic_effects::EffectRow;
@@ -305,8 +385,67 @@ mod tests {
         let effect = |object| Some(EffectRow { fields: Default::default(), object, linked: [0; 3] });
         shared.graphic_effects.replace(vec![None, effect(handles[0]), effect(handles[1])]);
         let data = EeAreaEffectData { mID: 1, mGraphicEffect: 1, mGraphicEffect18: 2, mMedia: 1, ..Default::default() };
-        shared.areas.append_template(&data, crate::ids::AreaMediaHandle::from_raw(handles[0]));
+        world.area_templates.push(shared.areas.make_template(&data, crate::ids::AreaMediaHandle::from_raw(handles[0])));
         handles.map(|handle| shared.graphics.lookup(handle).unwrap())
+    }
+
+    fn install_button(world: &mut crate::World) -> std::sync::Arc<dyn ee_data::db_tables::Button> {
+        use ee_data::db_tables::Button;
+        use std::sync::Arc;
+        struct Image;
+        impl Button for Image {
+            fn fields(&self) -> ee_data::tables::EeDataButtonFields {
+                Default::default()
+            }
+            fn name(&self) -> &std::ffi::CStr {
+                c"button"
+            }
+            fn count(&self) -> u32 {
+                0
+            }
+            fn load_media(&self, _: bool) -> i32 {
+                panic!("texture I/O must stay outside the node walk")
+            }
+        }
+        let button: Arc<dyn Button> = Arc::new(Image);
+        world.install_data(Arc::new(ee_data::tables::SimulationData {
+            buttons: vec![Some((34, Arc::downgrade(&button)))],
+            ..Default::default()
+        }));
+        button
+    }
+
+    #[test]
+    fn item_rows_are_pinned_individually_across_catalog_replacement() {
+        use crate::scenario::event::EeScenarioEvEffect;
+        use crate::world::outputs::Output;
+        let mut world = crate::World::new();
+        let item = EeScenarioEvEffect { mKind: 6, mMediaIndex: 1, ..Default::default() };
+        let [_, old] = install_area_template(&mut world);
+        assert!(publish_asset(&mut world, &item, true));
+        let [_, current] = install_area_template(&mut world);
+        assert!(publish_asset(&mut world, &item, false));
+        let outputs = world.take_outputs().unwrap();
+        let [Output::GraphicMedia(first), Output::GraphicMedia(second)] = &outputs[..] else { panic!("item order") };
+        assert!(first.load && !second.load);
+        assert!(std::sync::Arc::ptr_eq(&old, &first.row));
+        assert!(std::sync::Arc::ptr_eq(&current, &second.row));
+        assert!(!std::sync::Arc::ptr_eq(&old, &current));
+    }
+
+    #[test]
+    fn absent_assets_leave_the_step_boundary_without_device_requests() {
+        use crate::scenario::event::EeScenarioEvEffect as Effect;
+        let mut world = crate::World::new();
+        for effect in [
+            Effect { mKind: 1, mButton: -1, ..Default::default() },
+            Effect { mKind: 6, mMediaIndex: -1, ..Default::default() },
+            Effect { mKind: 0x14, mSoundID: 20, ..Default::default() },
+        ] {
+            assert!(publish_asset(&mut world, &effect, true));
+            assert!(publish_asset(&mut world, &effect, false));
+        }
+        assert!(world.take_outputs().is_none());
     }
 
     #[test]
@@ -328,11 +467,11 @@ mod tests {
         use crate::scenario::event::{EeScenarioEvent, EvTable};
         use crate::world::outputs::Output;
         let effects = vec![
-            E { mKind: 1, mButton: 40, ..Default::default() },
+            E { mKind: 1, mButton: 0, ..Default::default() },
             E { mKind: 2, mAreaEffect: 3, ..Default::default() },
             E { mKind: 2, mAreaEffect: 0, mAttribute: 0x28, ..Default::default() },
-            E { mKind: 6, mMediaIndex: 5, ..Default::default() },
-            E { mKind: 0x11, mSoundID: 6, ..Default::default() },
+            E { mKind: 6, mMediaIndex: 1, ..Default::default() },
+            E { mKind: 0x11, mSoundID: 0, ..Default::default() },
             E { mKind: 0x13, mNewUnitClass: 7, ..Default::default() },
             // Missing templates still sleep on load and publish nothing on unload.
             E { mKind: 2, mAreaEffect: -1, mAttribute: 0x28, ..Default::default() },
@@ -341,7 +480,10 @@ mod tests {
         let mut walk = NodeMedia::for_kind(store, n, 7).unwrap();
         assert_eq!(walk.id, 1074);
         use crate::world::game_hooks::{GameWorld, TestOwner};
-        let [primary, secondary] = install_area_template(&world);
+        let [primary, secondary] = install_area_template(&mut world);
+        let _button = install_button(&mut world);
+        let sound = std::sync::Arc::new(crate::units::audio::SoundRecord::new(Default::default()));
+        world.shared.sounds.replace(std::iter::once((87, std::sync::Arc::downgrade(&sound), b"sample".as_slice())));
         let cell = TestOwner(std::sync::Mutex::new(world));
         let owner: &dyn GameWorld = &cell;
         let mut advance = || {
@@ -367,24 +509,25 @@ mod tests {
         let graphic = |row: &std::sync::Arc<crate::geom::graphic_store::GraphicRow>, load| {
             Output::GraphicMedia(crate::geom::graphic_store::GraphicRequest { row: row.clone(), load })
         };
-        let sleep = || Output::TechMedia { kind: Media::Sleep, id: 0, load: true };
-        let asset = |kind, id| Output::TechMedia { kind, id, load: true };
+        let sleep = || Output::TechMedia(Media::Sleep);
+        let button = |load| Output::TechMedia(Media::Button { handle: ButtonHandle::from_raw(34), load });
+        let sample = |load| Output::SoundMedia { handle: 87, load };
         let upgrade = |slot, request| Output::UpgradeMedia(UpgradeRequest::slot(7, slot, request));
         assert_eq!(
             owner.update(|world| world.take_outputs()).unwrap(),
             vec![
                 upgrade(9, EE_UNITS_UPGRADE_MEDIA_LOAD),
                 upgrade(9, Request::LoadButtons),
-                asset(Media::Button, 40),
+                button(true),
                 sleep(),
                 sleep(),
                 graphic(&primary, true),
                 graphic(&secondary, true),
                 graphic(&primary, true),
                 sleep(),
-                asset(Media::Item, 5),
+                graphic(&secondary, true),
                 sleep(),
-                asset(Media::Sound, 6),
+                sample(true),
                 sleep(),
                 upgrade(7, EE_UNITS_UPGRADE_MEDIA_LOAD),
                 sleep(),
@@ -393,18 +536,17 @@ mod tests {
         );
         owner.inspect(|world| NodeMedia::read(world.tech(), n)).apply(owner, 7, false);
         let unloaded = owner.update(|world| world.take_outputs()).unwrap();
-        let release = |kind, id| Output::TechMedia { kind, id, load: false };
         assert_eq!(
             unloaded,
             vec![
                 upgrade(9, Request::Unload),
                 upgrade(9, Request::UnloadButtons),
-                release(Media::Button, 40),
+                button(false),
                 graphic(&primary, false),
                 graphic(&secondary, false),
                 graphic(&primary, false),
-                release(Media::Item, 5),
-                release(Media::Sound, 6),
+                graphic(&secondary, false),
+                sample(false),
                 upgrade(7, Request::Unload),
             ]
         );

@@ -44,7 +44,7 @@ pub(super) enum Feature {
 
 impl<'w> Areas<'w> {
     pub fn in_world(world: &'w crate::World) -> Option<Self> {
-        let cm = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+        let cm = crate::astar::world_view::search_terrain(world)?;
         Some(Self { world, cm })
     }
 
@@ -279,6 +279,49 @@ impl<'w> Areas<'w> {
         });
         Some(tiles.len())
     }
+
+    /// Expand the saved shore once per tile, rank visible deep and shallow
+    /// water by distance then row and column, and copy only the requested prefix.
+    pub fn water_sites(
+        &self,
+        map: crate::world::MapView<'_>,
+        [x, y]: [i32; 2],
+        player: usize,
+        sees_all: bool,
+        st: &mut super::units_state::UnitsState,
+        out: &mut [(i32, i32)],
+    ) -> usize {
+        let n = st.tiles.len();
+        for k in 0..n {
+            let (sx, sy) = st.tiles[k];
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    st.tiles.push((sx + dx, sy + dy));
+                }
+            }
+        }
+        st.tiles.drain(..n);
+        st.tiles.sort();
+        st.tiles.dedup();
+        st.sites.clear();
+        let (w, h) = (self.cm.width as i32, self.cm.height as i32);
+        for &(tx, ty) in &st.tiles {
+            if tx < 0 || ty < 0 || tx >= w || ty >= h {
+                continue;
+            }
+            let Some(tile) = map.tile(tx as i64, ty as i64) else { continue };
+            // explored, deep or shallow water
+            if !(tile.visibility(player) > 0 || sees_all) || !matches!(tile.terrain_type(), 1 | 10) {
+                continue;
+            }
+            st.sites.push((d2(tx, ty, x, y), ty, tx));
+        }
+        st.sites.sort(); // the distance, then the tile: the same order on every machine
+        for (slot, &(_, ty, tx)) in out.iter_mut().zip(&st.sites) {
+            *slot = (tx, ty);
+        }
+        out.len().min(st.sites.len())
+    }
 }
 
 /// Entry zero is reserved. A Lua integer must fit the index type before
@@ -370,6 +413,47 @@ mod tests {
     }
 
     #[test]
+    fn routes_use_the_path_terrain_of_the_calling_world() {
+        fn installed(land: u16) -> crate::World {
+            let mut world = crate::World::new();
+            let mut map = Box::new(crate::world::Map::new(1.));
+            map.rts.mSize = 8;
+            map.reserve_tiles(2);
+            map.reset_grid(64);
+            for x in [2, 6] {
+                let (tile, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(x, 2, Some(tile));
+            }
+            world.install_map(map);
+            let (key, area) = world.areas_mut().alloc(Table::PathAreas);
+            let record = &mut world.areas_mut().path_area_mut(key).unwrap().rec;
+            record.id = 1;
+            record.land_mass = land;
+            let (_, sub) = world.areas_mut().alloc(Table::PathSubSectors);
+            let record = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
+            record.path_area_id = 1;
+            record.is_stale = false;
+            let mut terrain = EeAStarCmRecord::new();
+            terrain.width = 8;
+            terrain.height = 8;
+            terrain.sub_sector_ids = Some(vec![1; 64].into());
+            let tables = &mut terrain.tables_mut().tables;
+            tables[Table::PathSubSectors as usize] = vec![0, sub];
+            tables[Table::PathAreas as usize] = vec![0, area];
+            crate::astar::pm::install_standalone(&mut world, terrain);
+            world
+        }
+        let first = installed(4);
+        let second = installed(7);
+        for (world, land) in [(&first, 4), (&second, 7), (&first, 4)] {
+            let areas = Areas::in_world(world).unwrap();
+            assert_eq!(areas.connected([2, 2, 6, 2], false), Some(land));
+            assert!(areas.cell_open(1, 0, false, land));
+            assert_eq!(areas.connected([2, 2, 6, 2], true), None);
+        }
+    }
+
+    #[test]
     fn feature_picks_preserve_scan_cost_ties_and_negative_indices() {
         let (world, cm) = fixture(2);
         let a = Areas { world: &world, cm: &cm };
@@ -379,6 +463,39 @@ mod tests {
         assert_eq!(pick(Feature::Choke, 1, 0), Pick { total: 2, found: 1, point: Some((0, 1)) });
         assert_eq!(pick(Feature::Choke, 2, -1), Pick { total: 2, found: 2, point: Some((1, 0)) });
         assert_eq!(pick(Feature::Choke, 0, 0), Pick { total: 2, found: 2, point: Some((1, 0)) });
+    }
+
+    #[test]
+    fn overlapping_shore_sites_obey_fog_stable_ties_and_the_requested_limit() {
+        let (mut world, cm) = fixture(2);
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 2;
+        map.reserve_tiles(4);
+        map.reset_grid(4);
+        for (x, y, terrain) in [(0, 0, 0), (0, 1, 10), (1, 0, 1), (1, 1, 1)] {
+            let (slot, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(slot));
+            let tile = map.tile_mut(x as i64, y as i64).unwrap();
+            tile.set_terrain_type(terrain);
+            if y == 1 {
+                tile.resize_visibility(1);
+                tile.set_visibility_word(0, 1 << 16);
+            }
+        }
+        world.install_map(map);
+        let map = crate::world::MapView::from_world(&world).unwrap();
+        let areas = Areas { world: &world, cm: &cm };
+        let mut st = crate::ai::units_state::UnitsState::default();
+        let mut sites = [(-1, -1); 4];
+        for (all, limit, expected) in [
+            (false, 4, &[(0, 1), (1, 1)][..]),
+            (true, 2, &[(1, 0), (0, 1)][..]),
+            (true, 4, &[(1, 0), (0, 1), (1, 1)][..]),
+        ] {
+            areas.water_shore(0, 0, &mut st.tiles).unwrap();
+            let n = areas.water_sites(map, [0, 0], 1, all, &mut st, &mut sites[..limit]);
+            assert_eq!(&sites[..n], expected);
+        }
     }
 
     #[test]

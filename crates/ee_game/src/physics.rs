@@ -710,7 +710,10 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck) {
     loop {
         match frame.owner.update(std::panic::Location::caller(), |world| check.advance(world)) {
             VictoryEvent::Departed { slot, player } => gc::world::publish_departure(slot, player),
-            VictoryEvent::Announcement { message, .. } => message.post_chat(),
+            VictoryEvent::Announcement { message, .. } => {
+                let (won, name) = message.announcement();
+                frame.owner.announce_result(won, name);
+            }
             VictoryEvent::BeginEnd => {
                 gc::globals::set!(gB529065, true);
             }
@@ -1015,8 +1018,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         let ticks = get!(p, mNumTicksDone) as u32;
         sys::check_store(frame.owner, 0, Some(ticks));
     }
-    session.restore_loaded_seed();
-    for ee_sim::world::game_hooks::RestoreRecord::Dump(path) in session.fixups.records_for(frame.owner) {
+    for ee_sim::world::game_hooks::RestoreRecord::Dump(path) in session.restore_before_input(frame.owner) {
         crate::sim_driver::dump::dump_state(&path);
     }
     report_statistics(frame);
@@ -1077,7 +1079,9 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     let (units, result) = frame.owner.defer_outputs(|| players.update_units(Some(view)));
     crate::sim_world::check_capture(&shared.recording, result);
     if let Some(m) = effect_manager() {
-        crate::sim_world::WorldScope::with_current(|scope| m.update(scope.token(), crate::gamecpp::fx_world::tick()));
+        crate::sim_world::WorldScope::with_current(|scope| {
+            m.update(scope.token(), crate::gamecpp::fx_world::with_display(units.effect_tick()))
+        });
     }
     let log = crate::gamecpp::calamity_objects::calamity_update_all(object(p).owner, units.after_effects());
     finish_tick(p, frame, log);

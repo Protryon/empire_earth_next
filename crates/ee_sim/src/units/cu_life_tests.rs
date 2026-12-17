@@ -313,7 +313,7 @@ fn final_release_prepares_parts_before_the_model_and_clears_holders_after_the_no
     assert!(world.units().get(id).unwrap().complex.mTurretAngles.is_empty());
     assert!(pending
         .finish_free_node(
-            UnitStep::new(&mut world, handle, false),
+            &mut UnitStep::new(&mut world, handle, false),
             crate::units::cu_small::ModelPlacement::cleared(),
             true
         )
@@ -405,6 +405,38 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
         .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0));
     assert!(!step_aside(&mut h, 1, 9, 50, 10, 10, false));
     assert_eq!(h.count(Trace::ScratchTilesShuffle), 0);
+}
+
+#[test]
+fn waiting_worker_only_changes_action_when_the_gather_callback_succeeds() {
+    for (goal, found) in [(0, false), (77, false), (77, true)] {
+        let mut h = Mock::default()
+            .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
+            .answer(Trace::CommandType, 0, 0, ACTION_WAIT_FOR_OPEN_POSITION)
+            .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
+            .answer(Trace::GatherGoal, 0, 0, goal)
+            .answer(Trace::FindGatherSpot, goal as u64, 0, i64::from(found));
+        assert!(!step_aside(&mut h, 1, 9, 50, 10, 10, true));
+        assert_eq!(h.count(Trace::FindGatherSpot), usize::from(goal != 0));
+        assert_eq!(h.asked(Trace::StartAction, 0, ACTION_MOVE_TO_WAITING_AREA), found);
+        assert_eq!(h.count(Trace::ActionChanged), usize::from(found));
+        assert_eq!(h.count(Trace::ScratchTilesShuffle), 0);
+    }
+}
+
+#[test]
+fn waiting_worker_does_not_dispatch_a_recycled_goal() {
+    let mut world = crate::World::new();
+    let kind = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
+    let gather = world.goals_mut().alloc(kind, false, 0);
+    let mut worker = Box::new(crate::world::Unit::new(true));
+    worker.complex.mGoalState = Some(gather);
+    let (_, unit) = world.units_mut().insert(worker, true);
+    let actor = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    assert!(actor.resolve(&world).gather().is_some());
+    world.goals_mut().remove(gather);
+    world.goals_mut().alloc(kind, false, 1);
+    assert!(actor.resolve(&world).gather().is_none());
 }
 
 #[test]
@@ -839,7 +871,7 @@ fn free_parts_releases_model_before_verification_and_skips_a_reused_slot() {
     assert!(u.complex.mTurretAngles.is_empty());
     assert_eq!(u.physical_model.model, old);
     assert_eq!(
-        pending.finish_free_node(UnitStep::new(&mut world, handle, false), ModelPlacement::cleared(), false),
+        pending.finish_free_node(&mut UnitStep::new(&mut world, handle, false), ModelPlacement::cleared(), false),
         Err(key)
     );
     let u = world.units().get(key).unwrap();
@@ -852,7 +884,9 @@ fn free_parts_releases_model_before_verification_and_skips_a_reused_slot() {
     world.units_mut().remove(key);
     let (other, next) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(other).unwrap().physical_model.model = old;
-    assert!(!stale.finish_free_node(UnitStep::new(&mut world, next, false), ModelPlacement::cleared(), true).unwrap());
+    assert!(!stale
+        .finish_free_node(&mut UnitStep::new(&mut world, next, false), ModelPlacement::cleared(), true)
+        .unwrap());
     let u = world.units().get(other).unwrap();
     assert_eq!(u.physical_model.model, old);
     assert!(!u.rts.mIsNodeFreed);
@@ -954,6 +988,7 @@ fn effect_checksum_wraps_across_both_lists() {
     let world = crate::World::new();
     let effect = |player| {
         AreaEffectHandle::from_raw(world.shared.areas.effects.insert(AreaEffectHead {
+            template: None,
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields { mPlayer: player, ..Default::default() },
         }))
@@ -1014,4 +1049,216 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let u = world.units().get(id).unwrap();
     assert_eq!(u.physical_model.scale, 3.);
     assert_eq!(u.complex.mNumAreaEffects, 11);
+}
+
+#[test]
+fn copy_keeps_the_previous_frame_but_reads_the_animation_after_replacement() {
+    use crate::units::{cu_small::ModelPlacement, kinds::EE_OBJECT_COMPLEX_UNIT, step::UnitStep};
+    let mut world = crate::World::new();
+    let mut add = || {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().insert(u, true)
+    };
+    let (id, dst) = add();
+    let (other, src) = add();
+    let source = world.units_mut().get_mut(other).unwrap();
+    source.physical_model.frame = 13;
+    source.complex.mAnimation = 5;
+    let (source, frame) =
+        CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: src }.begin_frame().unwrap();
+    let changed = world.units_mut().get_mut(other).unwrap();
+    changed.physical_model.frame = 17;
+    changed.complex.mAnimation = 7;
+    let mut pair = CopyPair { destination: UnitStep::for_tick(&mut world, dst), source };
+    assert_eq!(pair.install_frame(frame, id, ModelPlacement::cleared()), 7);
+    assert_eq!(pair.camouflage(), 0);
+    // A replacement unit must not receive a stale model or frame.
+    pair.install_frame(42, other, ModelPlacement::cleared());
+    assert_eq!(world.units().get(id).unwrap().physical_model.frame, 13);
+}
+
+#[test]
+fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw() {
+    use super::super::{cu_small::ModelPlacement, step::UnitStep};
+    use crate::ids::{AreaEffectHandle, ClassId};
+    use UnitEffectList::{Affecting, Generated};
+    let mut world = crate::World::new();
+    let class = ClassId::new(1);
+    world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let generated = AreaEffectHandle::from_raw(1).unwrap();
+    let incoming = AreaEffectHandle::from_raw(2).unwrap();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(class);
+    unit.complex.mAreaEffects.items.push(generated);
+    unit.complex.mUnitVariables = vec![19];
+    super::super::goals::grow_unit_goal_queues(&mut unit, 1);
+    let (key, handle) = world.units_mut().insert(unit, true);
+    let advance =
+        |stage: ResetStage, w: &mut crate::World| stage.advance(UnitStep::for_tick(w, handle), 1, true).unwrap();
+    let ResetBoundary::Cleanup(id, QueueCleanup::Removed(queues)) =
+        advance(ResetStage::Start { identity: None }, &mut world)
+    else {
+        panic!("detach queues first")
+    };
+    assert_eq!(id, key);
+    assert_eq!(queues.len(), 1);
+    drop(queues);
+    let ResetBoundary::Release(Generated, links) = advance(ResetStage::Effects { released: None }, &mut world) else {
+        panic!("generated effects")
+    };
+    assert_eq!(links.items, [generated]);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    assert_eq!(unit.complex.mAreaEffects.items, [generated]);
+    unit.complex.mAffectingAreaEffects.items.push(incoming);
+    let ResetBoundary::Release(Affecting, links) =
+        advance(ResetStage::Effects { released: Some(Generated) }, &mut world)
+    else {
+        panic!("new affecting effect")
+    };
+    assert_eq!(links.items, [incoming]);
+    let unit = world.units().get(key).unwrap();
+    assert!(unit.complex.mAreaEffects.items.is_empty());
+    assert_eq!(unit.complex.mUnitVariables, [19]);
+    let ResetBoundary::Draw { has_class, has_stats, stream } =
+        advance(ResetStage::Effects { released: Some(Affecting) }, &mut world)
+    else {
+        panic!("random heading")
+    };
+    let unit = world.units().get(key).unwrap();
+    assert!(unit.complex.mAffectingAreaEffects.items.is_empty());
+    assert_eq!(unit.complex.mUnitVariables, [0; 3]);
+    assert!(has_class && !has_stats);
+    let heading = stream.generate() * TWO_PI;
+    world.class_mut(class).unwrap().fields.mInitialGarrisonCount = 9;
+    let ResetBoundary::Model(reset) = advance(ResetStage::Record { has_class, has_stats, heading }, &mut world) else {
+        panic!("model cleanup")
+    };
+    let unit = world.units_mut().get_mut(key).unwrap();
+    assert_eq!(unit.complex.mF220, heading);
+    assert_eq!(unit.complex.mGarrisonCount, 9);
+    super::super::goals::grow_unit_goal_queues(unit, 2);
+    let ResetBoundary::Cleanup(id, QueueCleanup::Excess(_, count)) =
+        advance(ResetStage::Appearance(reset, ModelPlacement::cleared()), &mut world)
+    else {
+        panic!("shrink extra queue")
+    };
+    assert_eq!((id, count), (key, 0));
+    assert!(matches!(
+        advance(ResetStage::Tail { key, count }, &mut world),
+        ResetBoundary::Cleanup(_, QueueCleanup::Done)
+    ));
+    assert_eq!(world.units().get(id).unwrap().goal_queues().len(), 1);
+}
+
+#[test]
+fn empty_reset_reaches_model_cleanup_in_one_borrow_without_drawing() {
+    let mut world = crate::World::new();
+    let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let before = world.shared.random.seed();
+    let stage = ResetStage::Start { identity: None };
+    let result = stage.advance(super::super::step::UnitStep::for_tick(&mut world, handle), 1, false);
+    assert!(matches!(result, Some(ResetBoundary::Model(_))));
+    assert_eq!(world.shared.random.seed(), before);
+    assert_eq!(world.units().get_by_handle(handle).unwrap().complex.mF220, TWO_PI);
+}
+
+#[test]
+fn fresh_and_pooled_construction_finish_holder_reset_after_model_release() {
+    use super::super::{cu_small::ModelPlacement, eu_more::publish_complex};
+    for mut operation in [UnitReset::Construct, UnitReset::Create] {
+        let pool = matches!(operation, UnitReset::Create);
+        let mut world = crate::World::new();
+        let seed = world.shared.random.seed();
+        let unit = publish_complex(&mut world);
+        let key = world.units().id_of_handle(unit).unwrap();
+        let Some(ResetBoundary::Model(reset)) =
+            operation.advance(&mut world, unit, ResetStage::Start { identity: None })
+        else {
+            panic!("new allocation must reach the first model boundary");
+        };
+        // Simulate holder and record changes while the model is being released.
+        world.units_mut().set_holders(key, 1);
+        world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 15;
+        let next = operation.advance(&mut world, unit, ResetStage::Appearance(reset, ModelPlacement::cleared()));
+        assert_eq!(world.units().holders(key), Some(0));
+        if pool {
+            let Some(ResetBoundary::Cleanup(_, QueueCleanup::Removed(queues))) = next else {
+                panic!("pool reset must release the constructor's queue");
+            };
+            assert_eq!(queues.len(), 1);
+            assert!(queues[0].is_empty());
+            assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 0);
+            let Some(ResetBoundary::Model(second)) =
+                operation.advance(&mut world, unit, ResetStage::Effects { released: None })
+            else {
+                panic!("pool reset still releases the model a second time");
+            };
+            assert!(operation
+                .advance(&mut world, unit, ResetStage::Appearance(second, ModelPlacement::cleared()))
+                .is_none());
+        } else {
+            assert!(next.is_none());
+            assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 15);
+        }
+        assert_eq!(world.units().get(key).unwrap().goal_queues().len(), 1);
+        assert_eq!(world.shared.random.seed(), seed);
+    }
+}
+
+#[test]
+fn only_clear_resets_the_base_after_held_unit_cleanup() {
+    for mut operation in [UnitReset::Init(2), UnitReset::Clear] {
+        let mut world = crate::World::new();
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.rts.mIsValid = true;
+        unit.unit.mHitPoints = 42;
+        assert!(operation.advance(&mut world, handle, ResetStage::Complete).is_none());
+        let unit = world.units().get(key).unwrap();
+        let clear = matches!(operation, UnitReset::Clear);
+        assert_eq!(unit.rts.mIsValid, !clear);
+        assert_eq!(unit.unit.mHitPoints, if clear { 0 } else { 42 });
+    }
+}
+
+#[test]
+fn clearing_uses_the_live_kind_once_before_queue_callbacks() {
+    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    for kind in [EE_OBJECT_UNIT, EE_OBJECT_COMPLEX_UNIT] {
+        let mut world = crate::World::new();
+        let mut record = Box::new(crate::world::Unit::new(true));
+        record.rts.mObjectKind.mValue = kind;
+        record.rts.mIsValid = true;
+        record.unit.mHitPoints = 45;
+        record.push_owned_goal_queue(Box::default());
+        let (id, unit) = world.units_mut().insert(record, false);
+        let mut clear = UnitReset::Clear;
+        let first = clear.advance(&mut world, unit, ResetStage::Start { identity: None });
+        if kind == EE_OBJECT_COMPLEX_UNIT {
+            assert!(matches!(first,Some(ResetBoundary::Cleanup(_,QueueCleanup::Removed(queues))) if queues.len()==1));
+            let record = world.units_mut().get_mut(id).unwrap();
+            assert!(record.rts.mIsValid);
+            assert_eq!(record.unit.mHitPoints, 45);
+            record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+            let Some(ResetBoundary::Model(model)) =
+                clear.advance(&mut world, unit, ResetStage::Effects { released: None })
+            else {
+                panic!("complex clear must resume after the queue callback");
+            };
+            assert!(clear
+                .advance(
+                    &mut world,
+                    unit,
+                    ResetStage::Appearance(model, super::super::cu_small::ModelPlacement::cleared())
+                )
+                .is_none());
+        } else {
+            assert!(first.is_none());
+        }
+        let record = world.units().get(id).unwrap();
+        assert!(!record.rts.mIsValid);
+        assert_eq!(record.unit.mHitPoints, 0);
+        assert_eq!(record.goal_queues().len(), 1);
+    }
 }

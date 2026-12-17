@@ -21,6 +21,7 @@ pub(super) trait AreaMap {
 pub(super) struct Geography<'a, 'view> {
     world: &'a crate::World,
     view: Option<crate::world::WorldView<'view>>,
+    pub(super) capture: crate::astar::area_ops::GeometryCapture,
     pub(super) continents: Option<&'a crate::astar::cm::EeAStarCmRecord>,
 }
 
@@ -38,11 +39,11 @@ pub(super) fn area_id(world: &crate::World, index: u32) -> Option<crate::ids::Sc
 
 impl<'a, 'view> Geography<'a, 'view> {
     pub(super) fn new(world: &'a crate::World, view: Option<crate::world::WorldView<'view>>) -> Self {
-        Self { world, view, continents: None }
+        Self { world, view, continents: None, capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
 
     fn manager(&self) -> Option<&crate::astar::cm::EeAStarCmRecord> {
-        self.continents.or_else(|| crate::astar::world_view::RegisteredManager::in_world(self.world).record())
+        self.continents.or_else(|| crate::units::rec::order_terrain(self.world))
     }
     #[cfg(not(test))]
     pub(super) fn has_continents(&self) -> bool {
@@ -131,16 +132,17 @@ impl AreaMap for Geography<'_, '_> {
     }
     fn contains(&self, player: i32, town: i32, (x, y): (i32, i32)) -> bool {
         self.town(player, town).is_some_and(|area| {
-            crate::astar::area_ops::hull_contains(
+            crate::astar::area_ops::hull_contains_with_capture(
                 &self.world.shared.recording,
                 area,
                 crate::astar::hull::EeHullPoint { x, y },
+                self.capture,
             )
         })
     }
     fn continent(&mut self, x: i32, y: i32) -> i32 {
         let manager = self.manager().expect("live continent manager");
-        i32::from(manager.continent_id_at_in(self.world, ee_base::sparse::TilePoint { x, y }))
+        i32::from(manager.continent_id_with_capture(self.world, ee_base::sparse::TilePoint { x, y }, self.capture))
     }
     fn continent_center(&self, id: i32) -> Point {
         let center = self.manager().expect("live continent manager").continent_center_in(self.world, id as u16);
@@ -176,6 +178,7 @@ impl AreaMap for Geography<'_, '_> {
 /// One area's cache and capture metadata, bound to the same generation.
 /// The retained view supplies geometry and the capture's manager index.
 pub struct AreaCache<'a, 'view> {
+    continents: Option<&'view crate::astar::cm::EeAStarCmRecord>,
     world: &'a mut crate::World,
     view: Option<crate::world::WorldView<'view>>,
     id: crate::ids::ScenarioElementId,
@@ -194,9 +197,9 @@ impl<'a> AreaCache<'a, 'a> {
         let id = *store.manager(manager)?.lists.list(super::lists::ScenarioElementKind::Areas).get(index)?;
         let fields = &store.element(id)?.as_area()?.mFields;
         if fields.mSelectMode == 1 {
-            crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+            crate::units::rec::order_terrain(world)?;
         }
-        Some(Self::new(world, None, id))
+        Some(Self::new(world, None, id, None))
     }
 }
 
@@ -205,8 +208,9 @@ impl<'a, 'view> AreaCache<'a, 'view> {
         world: &'a mut crate::World,
         view: Option<crate::world::WorldView<'view>>,
         id: crate::ids::ScenarioElementId,
+        continents: Option<&'view crate::astar::cm::EeAStarCmRecord>,
     ) -> Self {
-        Self { world, view, id }
+        Self { world, view, id, continents }
     }
 
     fn geography(&self) -> Geography<'_, '_> {
@@ -214,7 +218,7 @@ impl<'a, 'view> AreaCache<'a, 'view> {
             Some(view) => Some(view),
             None => crate::world::WorldView::from_world(self.world),
         };
-        Geography::new(self.world, view)
+        Geography { continents: self.continents, ..Geography::new(self.world, view) }
     }
 
     pub fn contains_tile(&self, tile: Point) -> bool {
@@ -507,14 +511,14 @@ mod tests {
         let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().mFields;
         fields.mSelectMode = 2;
         fields.set_anchor(3, 7);
-        let mut cache = AreaCache::new(&mut world, None, id);
+        let mut cache = AreaCache::new(&mut world, None, id, None);
         assert_eq!(cache.center(), (3, 7));
         assert_eq!(cache.refresh_tiles(), (vec![(3, 7)], 0));
         assert!(cache.capture(CaptureScope::Object, AreaResult::Center(3, 7)).is_none());
         assert!(cache.capture(CaptureScope::Scenario, AreaResult::Center(3, 7)).is_some());
         let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().mFields;
         fields.set_anchor(9, 4);
-        let mut cache = AreaCache::new(&mut world, None, id);
+        let mut cache = AreaCache::new(&mut world, None, id, None);
         assert_eq!(cache.center(), (9, 4));
         assert_eq!(cache.refresh_tiles(), (vec![(3, 7)], 0));
     }

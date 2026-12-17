@@ -6,7 +6,7 @@
 //! Simulation code (called from the physics models and the units' update, RUST_PLAN 2.1): the effects' random numbers
 //! are drawn in the original's order and count; the same f32 operations in order.
 
-use crate::gfx::effect_reads::EffectScope;
+use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arctan2, um_cos};
@@ -22,7 +22,7 @@ pub struct EeGfxDecalEffect {
     pub param4: f32,
     pub param5: f32,
     pub int_param2: i32,
-    pub linked: [u64; 3],
+    pub linked: [Option<GraphicEffectId>; 3],
 }
 
 /// The game's effects as the placement asks them.
@@ -34,7 +34,7 @@ pub struct EeGfxDecalHost<'a> {
 /// keys (0: none).
 pub trait DecalHost {
     fn rng(&self) -> &EffectRandom;
-    fn effect(&mut self, effect: u64) -> EeGfxDecalEffect;
+    fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect;
     /// the manager's list (newest first): the effect after `effect` (0: the head), 0 past the last
     fn next(&mut self, effect: usize) -> usize;
     /// whether the effect's record passes `test`
@@ -42,15 +42,15 @@ pub trait DecalHost {
     /// the decal's age back to 0
     fn renew(&mut self, effect: usize);
     fn height(&mut self, point: &Ge3DPoint) -> f32;
-    fn place(&mut self, effect: u64, point: &Ge3DPoint);
+    fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint);
 }
 
 impl DecalHost for &EeGfxDecalHost<'_> {
     fn rng(&self) -> &EffectRandom {
         &self.token.session.effect_random
     }
-    fn effect(&mut self, effect: u64) -> EeGfxDecalEffect {
-        let ge = self.token.graphic(effect as usize);
+    fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect {
+        let ge = self.token.graphic(effect);
         let f = ge.fields();
         EeGfxDecalEffect {
             param2: f.mParam2,
@@ -73,29 +73,29 @@ impl DecalHost for &EeGfxDecalHost<'_> {
     fn height(&mut self, point: &Ge3DPoint) -> f32 {
         (crate::gfx::effect_obj::world().height)(point)
     }
-    fn place(&mut self, effect: u64, point: &Ge3DPoint) {
+    fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint) {
         crate::gfx::effect_obj::place(self.token, effect, *point);
     }
 }
 
 /// `AmbientPickVariant` (0xde6a1): the effect or one of its up to three linked variants, each equally likely (no
 /// draw without a linked effect).
-fn pick_variant<H: DecalHost>(h: &mut H, effect: u64) -> u64 {
-    let e = h.effect(effect);
-    let count = if e.linked[2] != 0 {
+fn pick_variant<H: DecalHost>(h: &mut H, effect: GraphicEffectId) -> Option<GraphicEffectId> {
+    let e = h.effect(Some(effect));
+    let count = if e.linked[2].is_some() {
         4
-    } else if e.linked[1] != 0 {
+    } else if e.linked[1].is_some() {
         3
-    } else if e.linked[0] != 0 {
+    } else if e.linked[0].is_some() {
         2
     } else {
-        return effect;
+        return Some(effect);
     };
     match h.rng().random_long(1, count) {
         2 => e.linked[0],
         3 => e.linked[1],
         4 => e.linked[2],
-        _ => effect,
+        _ => Some(effect),
     }
 }
 
@@ -145,8 +145,8 @@ const BATTLEFIELD_DECAL: i32 = 0x32;
 /// int parameter 2 decals around `location`, raised 0.005, each a picked variant that passed its roll (a failed roll
 /// stops); the first renews a type-0 decal on the spot (its age 0) unless its scatter roll moved it, the others spread
 /// over parameter 5 at the map's height.
-pub fn impact<H: DecalHost>(h: &mut H, effect: u64, location: &Ge3DPoint) {
-    let e = h.effect(effect);
+pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DPoint) {
+    let e = h.effect(Some(effect));
     let mut at = *location;
     at.z += 0.005;
     for i in 0..e.int_param2 {
@@ -174,7 +174,7 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: u64, location: &Ge3DPoint) {
 /// `EEPlaceTrackDecal` (0xde4a9) after its tests (ambient effects and blood on, the class's blood stain effect
 /// `effect`): a picked variant that passed its roll at `position`, moved forward along the heading (`m00`, `m10`: the
 /// unit's location's first column) for a giraffe (0.4) or a horse (0.3, turned back an eighth), raised 0.005.
-pub fn track<H: DecalHost>(h: &mut H, effect: u64, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
+pub fn track<H: DecalHost>(h: &mut H, effect: GraphicEffectId, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
     let variant = pick_variant(h, effect);
     let v = h.effect(variant);
     if !roll_chance(h.rng(), &v) {
@@ -203,12 +203,12 @@ pub const EE_GFX_TRACK_HORSE: u32 = 2;
 
 impl EeGfxDecalHost<'_> {
     /// `impact` over a host table.
-    pub fn impact(&self, effect: u64, location: &Ge3DPoint) {
+    pub fn impact(&self, effect: GraphicEffectId, location: &Ge3DPoint) {
         impact(&mut &*self, effect, location)
     }
 
     /// `track` over a host table.
-    pub fn track(&self, effect: u64, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
+    pub fn track(&self, effect: GraphicEffectId, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
         track(&mut &*self, effect, position, kind, m00, m10)
     }
 }
@@ -225,9 +225,9 @@ mod tests {
     }
 
     fn fx(param2: f32, int_param2: i32, linked: usize) -> EeGfxDecalEffect {
-        let mut l = [0; 3];
+        let mut l = [None; 3];
         for (i, x) in l.iter_mut().enumerate().take(linked) {
-            *x = (i + 2) as u64;
+            *x = Some(id(i + 2));
         }
         EeGfxDecalEffect { param2, param3: 0.0, param4: 0.5, param5: 2.0, int_param2, linked: l }
     }
@@ -236,8 +236,8 @@ mod tests {
         fn rng(&self) -> &EffectRandom {
             &self.rng
         }
-        fn effect(&mut self, effect: u64) -> EeGfxDecalEffect {
-            self.effects[effect as usize - 1]
+        fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect {
+            self.effects[crate::gfx::effect_reads::graphic_handle(effect) - 1]
         }
         fn next(&mut self, effect: usize) -> usize {
             // 0: the head; i: after decal i - 1
@@ -256,14 +256,14 @@ mod tests {
         fn height(&mut self, _point: &Ge3DPoint) -> f32 {
             7.0
         }
-        fn place(&mut self, effect: u64, point: &Ge3DPoint) {
-            self.placed.push((effect as usize, *point));
+        fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint) {
+            self.placed.push((crate::gfx::effect_reads::graphic_handle(effect), *point));
         }
     }
 
     /// a graphic effect's handle: its 1-based index
-    fn id(n: usize) -> u64 {
-        n as u64
+    fn id(n: usize) -> GraphicEffectId {
+        GraphicEffectId::from_handle(n).expect("a 1-based index")
     }
 
     fn log(effects: Vec<EeGfxDecalEffect>) -> Log {

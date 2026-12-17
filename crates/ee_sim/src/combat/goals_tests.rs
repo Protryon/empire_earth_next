@@ -23,6 +23,14 @@ impl Answers {
 }
 
 impl LocalConditions for Answers {
+    type Surface = Read;
+    fn surface(&mut self, water: bool) -> Self::Surface {
+        if water {
+            Read::WaterImpact
+        } else {
+            Read::GroundImpact
+        }
+    }
     type Aim = FacingCheck;
     type Reach = ReachTest;
     fn reach(&mut self, test: ReachTest) -> Self::Reach {
@@ -77,17 +85,9 @@ impl Triggers for Answers {
         self.answer(Read::CanReachTile) != 0
     }
 
-    fn impact_unit(&mut self) -> bool {
-        self.answer(Read::ImpactUnit) != 0
-    }
-    fn targetable(&mut self) -> bool {
-        self.answer(Read::Targetable) != 0
-    }
-    fn ground_impact(&mut self) -> bool {
-        self.answer(Read::GroundImpact) != 0
-    }
-    fn water_impact(&mut self) -> bool {
-        self.answer(Read::WaterImpact) != 0
+    type Surface = Read;
+    fn finish_impact(&mut self, surface: Self::Surface) -> bool {
+        self.answer(surface) != 0
     }
 }
 fn rec(kind: CombatGoal, event: u32) -> EeCombatConditionIn {
@@ -115,8 +115,13 @@ fn run(mut r: EeCombatConditionIn, answers: &[(Read, u32)]) -> (EeCombatConditio
         CombatGoal::Torpedo,
     ];
     let kind = kinds[r.kind as usize];
-    let pending = prepare(kind, &mut r, &mut host);
-    let out = condition(kind, &mut r, &mut host, pending);
+    let out = if let Some(test) = ImpactTest::select(kind, r.event) {
+        let found = host.answer(Read::ImpactUnit) != 0;
+        test.resolve(&mut r, found, || host.answer(Read::Targetable) != 0)
+    } else {
+        let pending = prepare(kind, &mut r, &mut host);
+        condition(kind, &mut r, &mut host, pending)
+    };
     (out, host.asked, r)
 }
 
@@ -429,24 +434,33 @@ struct World {
 }
 
 impl Actions for World {
-    fn physics_action(&mut self, arg: i32) {
-        self.answer(Step::PhysicsAction, arg);
-    }
-    fn stop_for_turn(&mut self) -> Option<i32> {
-        self.physics_action(1);
+    fn turn_animation(&mut self) -> Option<i32> {
+        self.answer(Step::PhysicsAction, 1);
         (self.answer(Step::Faces, 0) == 0).then(|| self.answer(Step::Animation, 0))
     }
     fn set_animation(&mut self, arg: i32) {
         self.answer(Step::SetAnimation, arg);
     }
-    fn drop_path(&mut self) {
+    fn drop_path(&mut self, end: PathEnd) {
+        match end {
+            PathEnd::Turn => {}
+            PathEnd::FaceGround => {
+                self.answer(Step::PhysicsAction, 1);
+            }
+            PathEnd::Attack => {
+                self.answer(Step::SearchTimer, 0);
+            }
+        }
         self.answer(Step::DropPath, 0);
+        if matches!(end, PathEnd::Attack) {
+            self.answer(Step::PathAttempts, 0);
+        }
     }
     fn retarget_gate(&mut self) {
         self.answer(Step::RetargetGate, 0);
     }
-    fn stop_for_shot(&mut self, source: ShotSource) -> (i32, i32) {
-        self.physics_action(1);
+    fn shot_frames(&mut self, source: ShotSource) -> (i32, i32) {
+        self.answer(Step::PhysicsAction, 1);
         let set = match source {
             ShotSource::Unit => self.answer(Step::AttackFrameSet, 0),
             ShotSource::Ground { over_walls: true } if self.answer(Step::FiringHigh, 0) != 0 => HIGH_FIRING_ANIMATION,
@@ -454,21 +468,14 @@ impl Actions for World {
         };
         (set, self.answer(Step::SoundFrame, set))
     }
-    fn fire_on_frame(&mut self, sound: i32) -> i32 {
+    fn fire_or_reload(&mut self, sound: i32, reload: i32) -> i32 {
         let frame = self.answer(Step::Frame, 0);
         if sound == frame {
             self.answer(Step::FireShot, 0);
+        } else {
+            self.answer(Step::ReloadTimer, reload);
         }
         frame
-    }
-    fn reload_timer(&mut self, arg: i32) {
-        self.answer(Step::ReloadTimer, arg);
-    }
-    fn search_timer(&mut self, arg: i32) {
-        self.answer(Step::SearchTimer, arg);
-    }
-    fn path_attempts(&mut self, arg: i32) {
-        self.answer(Step::PathAttempts, arg);
     }
 }
 impl World {
@@ -486,10 +493,36 @@ fn plan(
 ) -> (Vec<(Step, i32)>, EeCombatStepIn) {
     let mut r = EeCombatStepIn { kind: kind as i32, command, reload_time: 1500, fire_over_walls, ..Default::default() };
     let mut world = World { answers: answers.to_vec(), issued: Vec::new() };
-    step(kind, &mut r, &mut world);
+    step(StepAction::select(kind, &r), &mut r, &mut world);
     let logged: Vec<_> = r.log[..r.count as usize].iter().map(|o| (o.op, o.arg)).collect();
     assert_eq!(logged, world.issued.iter().map(|&(o, arg)| (o as i32, arg)).collect::<Vec<_>>());
     (world.issued, r)
+}
+
+#[test]
+fn path_end_resets_only_the_fields_owned_by_the_current_action() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8, true, 9);
+    world.goals_mut().get_mut(goal).unwrap().path_attempts = 3;
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mCurrentPhysicsAction = 2;
+    unit.complex.mTargetSearchTimer = 17;
+    unit.complex.mCollisionResolutionCount = 5.;
+    let (id, _) = world.units_mut().insert(unit, false);
+    PathEnd::FaceGround.apply(UnitStep::retained(&mut world, id), goal.to_raw());
+    let record = &world.units().get(id).unwrap().complex;
+    assert_eq!(record.mCurrentPhysicsAction, 1);
+    assert_eq!(record.mCollisionResolutionCount, 0.);
+    assert_eq!(record.mTargetSearchTimer, 17);
+    assert_eq!(world.goals().get(goal).unwrap().path_attempts, 3);
+
+    world.units_mut().get_mut(id).unwrap().complex.mCurrentPhysicsAction = 2;
+    PathEnd::Attack.apply(UnitStep::retained(&mut world, id), goal.to_raw());
+    let record = &world.units().get(id).unwrap().complex;
+    assert_eq!(record.mCurrentPhysicsAction, 2);
+    assert_eq!(record.mTargetSearchTimer, 0);
+    assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
 }
 
 #[test]
@@ -587,4 +620,49 @@ fn captured_tags_and_signed_base_results_keep_their_wire_values() {
     let (_, step) = plan(CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT, 0, &[(Step::SoundFrame, 4)]);
     assert_eq!(step.kind, 0);
     assert_eq!(step.log[..9].iter().map(|entry| entry.op).collect::<Vec<_>>(), [1, 7, 8, 4, 9, 11, 12, 5, 13]);
+}
+
+#[test]
+fn goal_command_stops_only_the_turn_or_shot_before_animation_delivery() {
+    let mut world = crate::World::new();
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for (kind, command, stops) in [
+        (CombatGoal::AttackUnit, A_CHANGE_TARGET_FOR_SPECIAL_ENEMY, false),
+        (CombatGoal::AttackUnit, A_FACE_ENEMY_UNIT, true),
+        (CombatGoal::Heal, A_TURN_TO_FACE_HEALEE, true),
+        (CombatGoal::AttackGround, A_ATTACK_LOCATION, true),
+        (CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT, true),
+        (CombatGoal::AttackGround, A_ATTACK_ENEMY_UNIT, true),
+        (CombatGoal::Heal, A_ATTACK_LOCATION, false),
+    ] {
+        let row = world.units_mut().get_mut(key).unwrap();
+        row.complex.mAnimation = 6;
+        row.complex.mCurrentPhysicsAction = 3;
+        let action = StepAction::select(kind, &EeCombatStepIn { command, ..Default::default() });
+        let anim = action.stop(&mut crate::units::step::UnitStep::retained(&mut world, key));
+        assert_eq!(anim, if stops { 6 } else { 0 });
+        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, if stops { 1 } else { 3 });
+    }
+}
+
+#[test]
+fn surface_impacts_record_only_after_the_goal_borrow() {
+    for kind in [CombatGoal::Projectile, CombatGoal::Missile, CombatGoal::Torpedo] {
+        for (event, tag) in [(T_PROJECTILE_HIT_GROUND, Read::GroundImpact), (T_PROJECTILE_HIT_WATER, Read::WaterImpact)]
+        {
+            let mut record = rec(kind, event);
+            let mut host = Answers::with(&[(tag, 1)]);
+            let sample = prepare(kind, &mut record, &mut host);
+            assert_eq!(record.reads, 0);
+            assert!(host.asked.is_empty());
+            let out = condition(kind, &mut record, &mut host, sample);
+            let ignored = kind == CombatGoal::Torpedo && event == T_PROJECTILE_HIT_WATER;
+            assert_eq!(out.result, i32::from(!ignored));
+            assert_eq!(record.reads, i32::from(!ignored));
+            if !ignored {
+                assert_eq!(record.log[0].code, tag as i32);
+                assert_eq!(host.asked, [tag]);
+            }
+        }
+    }
 }

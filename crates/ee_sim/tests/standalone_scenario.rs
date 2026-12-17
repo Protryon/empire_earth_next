@@ -4,7 +4,7 @@ use ee_sim::{
     ids::PlayerId,
     records::{EeRtsWorldFields, EeWorldFields},
     scenario::{
-        entry::{begin_round, run_offline_round, Offline, Startup},
+        entry::{begin_round, run_offline_round, Startup},
         lists::ScenarioElementKind::{Effects, Pending},
         manager::EeScenarioTimedEntry,
         round::{RoundAction, TRIGGER_INTERVAL},
@@ -66,7 +66,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     let read = WorldRead::from_store(&owner, &publication);
     let view = read.view().unwrap();
 
-    let mut round = begin_round::<Offline>(original, 1, view, &owner, &shared, 1., 0.1);
+    let mut round = begin_round(original, 1, view, &owner, &shared, 1., 0.1);
     assert!(matches!(round.run(), Continue(RoundAction::Dialog)));
     header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(replacement.to_raw() as usize);
     header.fields.mInCinematic = false;
@@ -120,7 +120,31 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let shared = owner.shared();
 
     shared.environment.install_manager(1);
-    Startup::new(view, &owner, &shared).apply_pending::<Offline>();
+    let mut startup = Startup::new(view, &owner, &shared);
+    let mut release = startup.prepare_media();
+    let first = owner.update(|world| {
+        let store = world.scenario_mut();
+        assert!(release.resume(store).is_none());
+        let step = startup.resume(store).expect("empty media scan starts replay");
+        assert_eq!(store.manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
+        step
+    });
+    startup.apply(first);
+    assert_eq!(shared.environment.enabled_manager(), Some(1));
+    // New slots belong to the next replay, even if the first action
+    // changed the list before the second slot was read.
+    owner.update(|world| {
+        let store = world.scenario_mut();
+        let appended = store.new_element(Pending);
+        let fields = &mut store.element_mut(appended).unwrap().as_effect_mut().unwrap().mFields;
+        fields.mType = 5;
+        fields.mGameAction = 6;
+        fields.mIsOn = true;
+        store.manager_mut(id).unwrap().lists.list_mut(Pending).push(appended);
+    });
+    while let Some(step) = owner.update(|world| startup.resume(world.scenario_mut())) {
+        startup.apply(step);
+    }
     assert_eq!(shared.environment.enabled_manager(), None);
     assert_eq!(view.fields().get().mTimeOfDay, 0.75);
     owner.inspect(|world| {
@@ -592,6 +616,26 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     use ee_sim::scenario::round::{OfflineInputs, OfflineRound};
     use ee_sim::units::game_over::OfflineVictory;
     session.shared().clock.update(|c| c.mTickSeconds = 0.5);
+    // A staged map must not opt into a standalone match merely because
+    // the path manager has been installed. Its island excludes the source.
+    session.update(|w| {
+        let mut installed = EeAStarCmRecord::new();
+        installed.width = 4;
+        installed.height = 4;
+        installed.continent_ids = Some(vec![1; 16].into());
+        installed.continent_ids.as_mut().unwrap()[5] = 2;
+        ee_sim::astar::pm::install_standalone(w, installed);
+        assert!(ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).is_none());
+    });
+    assert_eq!(input.evaluate(&session, 0), unavailable);
+    session.shared().clock.set_standalone_rate(2, 1.);
+    session.update(|w| {
+        let cache = ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).unwrap();
+        assert!(cache.contains_tile((0, 0)));
+        assert!(!cache.contains_tile((1, 1)));
+    });
+    assert_eq!(input.evaluate(&session, 0), Ok(false));
+    // An explicit input still overrides installed terrain for the round.
     let victory =
         OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: Some(seat), wonders: 0 };
     let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. };
@@ -600,6 +644,30 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     assert!(session.inspect(|w| w.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields.mHasFired));
     assert_eq!(round.time_of_day, 0.125);
     assert_eq!(input.evaluate(&session, 0), Ok(false)); // fired once, no borrowed grid retained
+}
+
+#[test]
+fn population_limit_uses_the_staged_players_current_kind_and_accepts_an_active_zero_cap() {
+    use ee_sim::cp::player_game::production_limit;
+    use ee_sim::scenario::round::PopulationRules;
+
+    let mut world = World::new();
+    world.population_rules =
+        Some(PopulationRules { player_limit: 100, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 0 });
+    let mut staged = Box::new(Player::new_computer());
+    staged.kind.mKind = EeUnitsPlayerKindTag::Human;
+    staged.fields.mShareBonus = 2;
+    staged.fields.mPopulationLimitBonus = 6;
+    let fields = &mut staged.computer_mut().unwrap().fields;
+    fields.mIgnoreOthers = false;
+    fields.mActive = true;
+    fields.mPopulationCap = 0;
+    let handle = world.register_unplaced_player(staged);
+    assert_eq!(production_limit(&mut world, handle), 108);
+    world.player_by_handle_mut(handle).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
+    assert_eq!(production_limit(&mut world, handle), 0);
+    world.player_by_handle_mut(handle).unwrap().computer_mut().unwrap().fields.mPopulationCap = 70;
+    assert_eq!(production_limit(&mut world, handle), 70);
 }
 
 #[test]
@@ -663,7 +731,8 @@ fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer
         Err(TriggerError::UnsupportedCondition { index: 0, kind: EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE })
     );
     assert_eq!(test(PopulationRules { player_limit: 99, ..rules }), Ok(false));
-    assert_eq!(test(rules), Ok(true));
+    session.update(|world| world.population_rules = Some(rules));
+    assert_eq!(input.evaluate(&session, 0), Ok(true));
     assert_eq!(cap(), 0);
     session.update(|w| {
         let store = w.scenario_mut();
@@ -767,7 +836,7 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
 #[test]
 fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     use ee_sim::scenario::{
-        effect::{apply_offline, EffectError},
+        effect::{apply_offline, apply_offline_with_inputs, EffectError},
         round::{OfflineInputs, OfflineRound},
     };
     use ee_sim::units::game_over::OfflineVictory;
@@ -849,9 +918,17 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
         mEpochEnd: 5,
         ..Default::default()
     };
-    let inputs = OfflineInputs { game_options: Some(&options), ..Default::default() };
+    owner.update(|world| world.standalone_options = Some(options));
+    // Explicit effect inputs still take precedence over the installed rules.
+    let invalid = EeAppOptionsFields { mEpochStart: 7, ..options };
+    let inputs = OfflineInputs { game_options: Some(&invalid), ..Default::default() };
+    assert_eq!(
+        apply_offline_with_inputs(owner.as_ref(), &mut victory, attack, false, &mut 0., inputs),
+        Err(EffectError::Unsupported { kind: 6, action: 5 })
+    );
+    assert_eq!(owner.shared().random.seed(), 17);
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
-    assert_eq!(round.run_with_inputs(owner.as_ref(), inputs), Ok(0));
+    assert_eq!(round.run(owner.as_ref()), Ok(0));
     owner.shared().random.set_trace(None);
     let mut expected = ee_base::random::URandom::new(17);
     owner.inspect(|w| {
@@ -870,4 +947,196 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
             queue.iter().map(|&id| store.element(id).unwrap().as_effect().unwrap().mFields.mPlayer).collect();
         assert_eq!(choices, [8, 11]);
     });
+}
+
+#[test]
+fn scenario_diplomacy_resolves_seats_and_reconciles_reciprocal_teams_without_a_header() {
+    use ee_sim::{
+        app::teams_ffi,
+        scenario::effect::{apply_offline, EffectError},
+        units::game_over::OfflineVictory,
+    };
+    let mut world = World::new();
+    for (slot, id, other) in [(7, 1, 2), (5, 2, 1)] {
+        let mut p = Box::new(Player::new());
+        p.rts.mPlayerID = id;
+        p.rts.mSlot = slot;
+        p.rts.mSaveVisMap = false;
+        p.saved.mEnemies[other] = 1;
+        world.set_player(PlayerId::from_index(id as usize).unwrap(), p);
+        teams_ffi::set_team_in(&mut world, id as usize - 1, &[id]);
+    }
+    let manager = world.scenario_mut().new_manager();
+    let id = world.scenario_mut().new_element(Effects);
+    world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Effects).push(id);
+    let mut victory = OfflineVictory {
+        manager,
+        enabled: false,
+        cinematic: false,
+        scenario: true,
+        local: PlayerId::new(1),
+        wonders: 0,
+    };
+    let owner = WorldStore::new(world);
+    let issue = |v: &mut OfflineVictory, source, target, stance| {
+        owner.update(|w| {
+            let e = &mut w.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields;
+            e.mType = 2;
+            e.mPlayerAction = 3;
+            e.mPlayer = source;
+            e.mDiplomacyPlayer = target;
+            e.mDiplomacy = stance;
+        });
+        apply_offline(&owner, v, id, false, &mut 0.)
+    };
+    let seed = owner.shared().random.seed();
+    assert_eq!(issue(&mut victory, 6, 6, 3), Err(EffectError::Unsupported { kind: 2, action: 3 }));
+    assert_eq!(owner.shared().random.seed(), seed);
+    for (source, target, stance, teams) in [(7, 8, 0, 2), (8, 7, 0, 1), (7, 8, 2, 2)] {
+        issue(&mut victory, source, target, stance).unwrap();
+        use ee_sim::world::outputs::{Output, ScenarioNotice};
+        assert_eq!(
+            owner.update(World::take_outputs),
+            Some(vec![Output::ScenarioNotice(ScenarioNotice::RedrawMinimap)])
+        );
+        issue(&mut victory, source, target, stance).unwrap();
+        assert_eq!(owner.update(World::take_outputs), None);
+        owner.inspect(|w| {
+            let p = w.player(PlayerId::new((source - 6) as u8).unwrap()).unwrap();
+            assert_eq!(p.saved.mEnemies[(target - 6) as usize], stance);
+            assert_eq!(teams_ffi::count_in(w), teams);
+        });
+    }
+}
+
+#[test]
+fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_complete() {
+    use ee_sim::{
+        ids::SavedUnitId,
+        scenario::{
+            lists::ScenarioElementKind::{Conditions, Objects},
+            round::{OfflineInputs, OfflineRound},
+        },
+        units::{game_over::OfflineVictory, kinds::EE_OBJECT_COMPLEX_UNIT},
+        world::{Unit, WorldView},
+    };
+    let mut world = World::new();
+    let slot = PlayerId::new(1).unwrap();
+    let saved = SavedUnitId::from_parts(slot, 5).raw();
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mUnitID = saved;
+    unit.rts.mPlayer = Some(slot);
+    unit.unit.mHitPoints = 20;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    player.rts.mObserverMode = false;
+    player.kind.mKind = EeUnitsPlayerKindTag::Human;
+    player.buckets[5].first = handle as usize;
+    player.buckets[5].count = 1;
+    world.set_player(slot, player);
+    world.shared.clock.update(|c| c.mTickSeconds = 0.5);
+    let store = world.scenario_mut();
+    let id = store.new_manager();
+    let speaker = store.new_element(Objects);
+    let object = store.element_mut(speaker).unwrap().as_object_mut().unwrap();
+    object.mFields.mL64 = 42;
+    object.mUnits.items.push(saved);
+    // The player-condition ID overlaps the object ID, but an object count
+    // token does not require this condition's population settings.
+    let condition = store.new_element(Conditions);
+    let c = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
+    c.mID = 42;
+    c.mType = 2;
+    c.mAttribute = 8;
+    c.mPlayer = 7;
+    let text = store.new_element(Effects);
+    let edit = store.element_mut(text).unwrap().as_effect_mut().unwrap();
+    edit.mFields.mType = 4;
+    edit.mFields.mMediaAction = 1;
+    edit.mFields.mTextObject = 0;
+    edit.mFields.mIsClearText = false;
+    edit.mDescription.assign_bytes(b"Guard the river.");
+    let line = store.new_element(Effects);
+    let dialogue = store.element_mut(line).unwrap().as_effect_mut().unwrap();
+    dialogue.mFields.mType = 4;
+    dialogue.mFields.mMediaAction = 2;
+    dialogue.mFields.mMessagePlayer = 7;
+    dialogue.mFields.mObject = 0;
+    dialogue.mFields.mDuration = 3;
+    dialogue.mFields.mIntValue1 = 4;
+    dialogue.mMessage.assign_bytes(b"Scouts: /#OC0042.");
+    dialogue.mFileName.assign_bytes(b"river.wav");
+    let exit = store.new_element(Effects);
+    let end = store.element_mut(exit).unwrap().as_effect_mut().unwrap();
+    end.mFields.mType = 5;
+    end.mFields.mGameAction = 5;
+    let daylight = store.new_element(Effects);
+    let day = store.element_mut(daylight).unwrap().as_effect_mut().unwrap();
+    day.mFields.mType = 5;
+    day.mFields.mGameAction = 0;
+    day.mFields.mDaylightHour = 12;
+    let manager = store.manager_mut(id).unwrap();
+    manager.lists.list_mut(Objects).push(speaker);
+    manager.lists.list_mut(Conditions).push(condition);
+    manager.lists.list_mut(Effects).extend([text, line, exit, daylight]);
+    for index in 0..3 {
+        manager.timed.add(index, 500, true);
+    }
+    manager.timed.add(3, 500, false);
+    let victory =
+        OfflineVictory { manager: id, enabled: false, cinematic: true, scenario: true, local: Some(slot), wonders: 0 };
+    let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
+    let owner = WorldStore::new(world);
+    let inputs = OfflineInputs { sound_prefix: b"mission_", ..Default::default() };
+    assert_eq!(round.run_with_inputs(&owner, inputs), Ok(0));
+    assert!(round.victory.cinematic);
+    owner.inspect(|w| {
+        assert!(WorldView::from_world(w).is_none());
+        let m = w.scenario().manager(id).unwrap();
+        assert_eq!(m.media_strings.mHints.bytes(), b"\nGuard the river.");
+        assert_eq!(m.messages.items.len(), 1);
+        let msg = &m.messages.items[0];
+        assert_eq!(msg.mText.bytes(), b"Scouts: 1.");
+        assert_eq!(msg.mSound.bytes(), b"mission_river.wav");
+        assert!(msg.mFields.mIsCinematic);
+        assert_eq!((msg.mFields.mUnitID, msg.mFields.mScrollSpeed, msg.mFields.mDuration), (saved, 4, 3000));
+        assert_eq!(m.timed.entries.len(), 2);
+        assert!(!m.timed.entries[0].mHasRun);
+    });
+    assert_eq!(round.run(&owner), Ok(0));
+    assert!(round.victory.cinematic);
+    owner.update(|w| {
+        let dialog = w.scenario().manager(id).unwrap().fields.mShowingDialog.unwrap();
+        assert!(round.complete_dialog(w, dialog, false));
+    });
+    assert_eq!(round.run(&owner), Ok(0));
+    assert!(!round.victory.cinematic);
+    let outputs = owner.update(World::take_outputs).unwrap();
+    use ee_sim::world::outputs::{
+        CinematicCue::*,
+        Output::{Cinematic, ScenarioFade, ScenarioNotice as Notice},
+        ScenarioNotice::{BlinkBriefing, PrepareBriefing},
+    };
+    assert!(outputs.starts_with(&[Notice(PrepareBriefing), Notice(BlinkBriefing)]));
+    assert!(outputs.ends_with(&[
+        Cinematic(AudioLatency(100)),
+        Cinematic(HideMessages),
+        Cinematic(Letterbox { enabled: false, duration_ms: 3000 }),
+        Cinematic(RestoreControls),
+        ScenarioFade { visible: true, duration_ms: 0 },
+        Cinematic(StopOneShots),
+    ]));
+    assert_eq!(round.time_of_day, 0.);
+    owner.inspect(|w| {
+        let m = w.scenario().manager(id).unwrap();
+        assert_eq!(m.timed.entries.len(), 1);
+        assert_eq!((m.timed.entries[0].mEffectIndex, m.timed.entries[0].mTime), (3, 5000));
+    });
+    for _ in 0..7 {
+        assert_eq!(round.run(&owner), Ok(0));
+    }
+    assert_eq!(round.time_of_day, 0.25);
 }

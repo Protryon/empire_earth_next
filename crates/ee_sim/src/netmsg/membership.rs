@@ -128,74 +128,104 @@ impl AcceptedSelection {
 
     #[cfg(not(test))]
     pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        self.into_pass().apply(owner);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn into_pass(self) -> super::UnitPass {
+        super::UnitPass::Selection(SelectionPass::new(self))
+    }
+}
+
+pub(super) struct SelectionPass {
+    input: AcceptedSelection,
+    current: Option<Selection>,
+}
+
+pub(super) struct SelectionStep {
+    input: AcceptedSelection,
+    selection: Selection,
+    action: Action,
+}
+
+impl SelectionPass {
+    pub(super) fn new(input: AcceptedSelection) -> Self {
+        Self { input, current: None }
+    }
+
+    pub(super) fn advance(self, world: &mut World) -> Option<SelectionStep> {
+        let Self { input, current } = self;
+        let mut selection = match current {
+            Some(current) => current,
+            None => input.prepare(world)?,
+        };
+        loop {
+            let action = selection.advance(world, &input.edit)?;
+            // Plain insertions have no observer. Resolve the next member
+            // immediately unless committing the edit can publish outputs.
+            if matches!(action, Action::Publish(crate::units::group_obj::AddedMember::Done)) && !world.has_outputs() {
+                continue;
+            }
+            return Some(SelectionStep { input, selection, action });
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl SelectionStep {
+    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<SelectionPass> {
         use crate::units::{
             group_host::GameGroups,
             group_obj::{self, G},
             player_body, selection,
         };
+        let Self { input, selection, action } = self;
         let mut groups = GameGroups::for_owner(owner);
-        let mut current = None;
-        loop {
-            let Some((selection, action)) = owner.update(|world| {
-                let mut selection = match current.take() {
-                    Some(selection) => selection,
-                    None => self.prepare(world)?,
-                };
-                let action = selection.advance(world, &self.edit)?;
-                Some((selection, action))
-            }) else {
-                return;
-            };
-            let Selection { player, active, saved, passes, .. } = selection;
-            match action {
-                Action::Clear => group_obj::clear(&mut groups, active as G),
-                Action::Publish(after) => after.finish(&mut groups, active as G),
-                Action::Toggle { id, remove } => {
-                    if remove {
-                        selection::remove_unit_from_selected(&mut groups, player, i64::from(id as i32));
-                    } else {
-                        selection::add_unit_to_selected(&mut groups, player, i64::from(id), true);
-                    }
-                    if selection.index == passes as usize {
-                        return;
-                    }
+        let Selection { player, active, saved, passes, .. } = selection;
+        match action {
+            Action::Clear => group_obj::clear(&mut groups, active as G),
+            Action::Publish(after) => after.finish(&mut groups, active as G),
+            Action::Toggle { id, remove } => {
+                if remove {
+                    selection::remove_unit_from_selected(&mut groups, player, i64::from(id as i32));
+                } else {
+                    selection::add_unit_to_selected(&mut groups, player, i64::from(id), true);
                 }
-                Action::Once => {
-                    match self.edit {
-                        Edit::Replace(ids) => selection::select_units(&mut groups, player, &ids),
-                        Edit::Add(ids) => selection::add_units(&mut groups, player, &ids, false),
-                        Edit::Toggle(ids) => {
-                            for _ in 0..passes {
-                                selection::add_units(&mut groups, player, &ids, true)
-                            }
-                        }
-                        Edit::AddOne(id) => selection::add_unit_to_selected(&mut groups, player, i64::from(id), true),
-                        Edit::Remove(id) => selection::remove_unit_from_selected(&mut groups, player, i64::from(id)),
-                        Edit::Select(id) => selection::select_unit(&mut groups, player, i64::from(id), true, true),
-                        Edit::Clear => player_body::unselect_all_units(&mut groups, player),
-                        Edit::ClearSaved(index) => {
-                            player_body::clear_saved_group(&mut groups, player, i32::from(index))
-                        }
-                        Edit::Recall { .. } => {
-                            group_obj::select_saved_group(&mut groups, active as G, saved as G, true)
-                        }
-                        Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved as G, active as G),
-                        Edit::Patrol(_) => {
-                            for point in selection.points {
-                                if !selection::try_select_unit(&mut groups, player, point, true) {
-                                    break;
-                                }
-                            }
-                        }
-                        Edit::ToggleOne(_) | Edit::Explicit(_) | Edit::AddSaved(_) => {
-                            unreachable!("resumable selection")
-                        }
-                    }
-                    return;
+                if selection.index == passes as usize {
+                    return None;
                 }
             }
-            current = Some(selection);
+            Action::Once => {
+                match input.edit {
+                    Edit::Replace(ids) => selection::select_units(&mut groups, player, &ids),
+                    Edit::Add(ids) => selection::add_units(&mut groups, player, &ids, false),
+                    Edit::Toggle(ids) => {
+                        for _ in 0..passes {
+                            selection::add_units(&mut groups, player, &ids, true)
+                        }
+                    }
+                    Edit::AddOne(id) => selection::add_unit_to_selected(&mut groups, player, i64::from(id), true),
+                    Edit::Remove(id) => selection::remove_unit_from_selected(&mut groups, player, i64::from(id)),
+                    Edit::Select(id) => selection::select_unit(&mut groups, player, i64::from(id), true, true),
+                    Edit::Clear => player_body::unselect_all_units(&mut groups, player),
+                    Edit::ClearSaved(index) => player_body::clear_saved_group(&mut groups, player, i32::from(index)),
+                    Edit::Recall { .. } => group_obj::select_saved_group(&mut groups, active as G, saved as G, true),
+                    Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved as G, active as G),
+                    Edit::Patrol(_) => {
+                        for point in selection.points {
+                            if !selection::try_select_unit(&mut groups, player, point, true) {
+                                break;
+                            }
+                        }
+                    }
+                    Edit::ToggleOne(_) | Edit::Explicit(_) | Edit::AddSaved(_) => {
+                        unreachable!("resumable selection")
+                    }
+                }
+                return None;
+            }
         }
+        Some(SelectionPass { input, current: Some(selection) })
     }
 }
 
@@ -318,9 +348,11 @@ mod tests {
         assert_eq!(world.groups().get(active).unwrap().units, [first]);
         // The notification replaced the next member and appended a new one.
         world.groups_mut().get_mut(saved).unwrap().units = vec![0, first, first, replacement];
-        assert!(matches!(selection.advance(&mut world, &edit), Some(Action::Publish(AddedMember::Done))));
+        let input = AcceptedSelection { slot: 0, edit, executing_selection: false };
+        let resumed = SelectionPass { input, current: Some(selection) };
+        // The final insertion has no observer and needs no further callback.
+        assert!(resumed.advance(&mut world).is_none());
         assert_eq!(world.groups().get(active).unwrap().units, [first, replacement]);
-        assert!(selection.advance(&mut world, &edit).is_none());
     }
 
     #[test]
@@ -339,6 +371,20 @@ mod tests {
         assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: true })));
         assert_eq!(pass.index, 2);
         assert!(matches!(pass.advance(&mut world, &Edit::Clear), Some(Action::Once)));
+    }
+
+    #[test]
+    fn explicit_membership_clears_before_resolving_the_first_wire_id() {
+        let mut world = World::new();
+        let mut player = Box::new(Player::new());
+        player.rts.mSlot = 4;
+        world.set_player(PlayerId::new(1).unwrap(), player);
+        let input = AcceptedSelection { slot: 4, edit: Edit::Explicit(vec![0]), executing_selection: false };
+        let step = SelectionPass::new(input).advance(&mut world).unwrap();
+        assert!(matches!(step.action, Action::Clear));
+        assert_eq!(step.selection.index, 1);
+        let next = SelectionPass { input: step.input, current: Some(step.selection) };
+        assert!(next.advance(&mut world).is_none());
     }
 
     #[test]

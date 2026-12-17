@@ -260,7 +260,7 @@ impl<'a> CreationView<'a> {
         }
     }
 
-    fn is_wall(&self, owner: u64, class: u64) -> bool {
+    pub(super) fn is_wall(&self, owner: u64, class: u64) -> bool {
         use crate::units::player::PlayerQuery;
         let world = self.0;
         let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
@@ -527,6 +527,7 @@ impl AreaPlacement {
 /// Carry only the run and its publication across callbacks. Each resumption
 /// resolves the saved unit anew except when restoring the object filter.
 struct PlacementStep<'a, 'view> {
+    installed: bool,
     phase: PlacementPhase,
     state: &'a mut EeScenarioRunState,
     view: Option<crate::world::WorldView<'view>>,
@@ -539,7 +540,14 @@ impl UnitMutation for PlacementStep<'_, '_> {
         // Enabling the unit may have replaced its complex root. Restore
         // permissions on the same part used to start this placement.
         if matches!(self.phase, PlacementPhase::Assign(_) | PlacementPhase::Depart(Departure::Begin)) {
-            super::unit_effects::TaskPermissions.apply(world, unit);
+            super::unit_effects::TaskPermissions { installed: self.installed }.apply(world, unit);
+            // Installed orders admit only on-map movers. Never fall through
+            // to off-map placement if the unit vanished during enabling.
+            if self.installed {
+                return super::world_views::effect_unit_in(world, None, unit)
+                    .filter(super::task::on_map_or_carried)
+                    .map(|_| PlacementAction::JoinGroup);
+            }
         }
         let manager = match self.phase {
             PlacementPhase::Assign(_) | PlacementPhase::Begin(_) | PlacementPhase::Found(_) => {
@@ -638,18 +646,13 @@ pub(super) use live::create_unit;
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::scenario::{
-        entry::{self, ScenarioGame},
-        host::EeScenarioHost,
-        run_state::EeScenarioRun,
-        world_views as views,
-    };
+    use crate::scenario::{entry, host::EeScenarioHost, run_state::EeScenarioRun, world_views as views};
     use crate::units;
     use ee_base::math::transform::RotationOrder;
 
-    impl<G: ScenarioGame> PlacementEffects for EeScenarioHost<'_, G> {
+    impl PlacementEffects for EeScenarioHost<'_> {
         fn create_effect_units(&mut self) {
-            entry::ee_scenario_en_effect_create_units::<G>(self.scene, self.ctx.host().effect);
+            entry::ee_scenario_en_effect_create_units(self.scene, self.ctx.host().effect);
         }
         fn set_area_location(&mut self, (x, y): (f32, f32)) {
             self.ctx.run_state_mut().expect("effect run").mPlace = Ge2DPoint { x, y };
@@ -670,7 +673,7 @@ mod live {
                 } else {
                     views::ScenarioUnit::PlayerBucket(id)
                 };
-                let step = PlacementStep { phase, state, view: scene.view };
+                let step = PlacementStep { phase, state, view: scene.view, installed: scene.offline.is_some() };
                 let Some(action) = scene.edit_unit(source, step) else { break };
                 phase = match action {
                     PlacementAction::JoinGroup => return true,
@@ -686,7 +689,7 @@ mod live {
                         PlacementPhase::Depart(next)
                     }
                     PlacementAction::Find(area, kind, search) => {
-                        if entry::find_placement::<G>(scene, search, kind, &mut state.mPlace) {
+                        if entry::find_placement(scene, search, kind, &mut state.mPlace) {
                             PlacementPhase::Found(area)
                         } else {
                             PlacementPhase::Restore(area)
@@ -733,14 +736,14 @@ mod live {
         units::cu_body::game::complete_building(owner, unit, false, true);
     }
 
-    fn create_wall(scene: views::ScenarioContext<'_>, run: &mut EeScenarioRun, class: u64, player: i32) -> u64 {
+    fn create_wall(scene: views::ScenarioContext<'_>, run: &mut EeScenarioRun, class: u64, owner: u64) -> u64 {
         let point = &mut run.state.mCreateLocation;
         point.x += 0.5;
         point.y += 0.5;
         units::uu_ffi::plan_wall_in(
             scene.owner(),
             ([point.x, point.y], [point.x, point.y]),
-            (class, scene.player(player as usize).unwrap_or_default()),
+            (class, owner),
             units::uu_world::WallPlacement::Complete(&mut |u| finish_building(scene.owner(), u)),
             true,
             &mut run.wall_pieces,
@@ -750,8 +753,8 @@ mod live {
         wall
     }
 
-    pub(in crate::scenario) fn create_unit<G: ScenarioGame>(
-        host: &mut EeScenarioHost<'_, G>,
+    pub(in crate::scenario) fn create_unit(
+        host: &mut EeScenarioHost<'_>,
         player: i32,
         unit_type: i32,
         copy_from: Option<u32>,
@@ -763,12 +766,14 @@ mod live {
             (records.creation().class(&search, unit_type, copy_from), search)
         });
         let point = &mut run.state.mCreateLocation;
-        if !entry::find_placement::<G>(host.scene, search, unit_type as u32, point) {
+        if !entry::find_placement(host.scene, search, unit_type as u32, point) {
             return;
         }
-        let owner = host.scene.player(player as usize).unwrap_or_default();
-        let unit = if host.scene.records(|records| records.creation().is_wall(owner, class)) {
-            create_wall(host.scene, run, class, player)
+        // Placement can reenter. Resolve the owner and its technology
+        // together afterwards, then release the borrow before creating.
+        let wall = host.scene.records(|records| records.wall_owner(player, class));
+        let unit = if let Some(owner) = wall {
+            create_wall(host.scene, run, class, owner)
         } else {
             units::uck_dispatch::game::create_unit(
                 host.scene.owner(),
@@ -813,13 +818,7 @@ mod live {
                 Ok(unit) => break unit,
                 Err(pending) => pending,
             };
-            entry::ee_scenario_en_change_unit::<G>(
-                scene,
-                pending.target,
-                pending.change,
-                pending.maximum,
-                pending.random,
-            );
+            entry::ee_scenario_en_change_unit(scene, pending.target, pending.change, pending.maximum, pending.random);
         };
         if copy_from.is_none() {
             run.state.lists().created.push(id);
@@ -829,7 +828,7 @@ mod live {
                 owner == crate::scenario::player_effects::PlayerEffects::current_player(host) as u32
             })
         {
-            G::play_creation_sound(sound as u64);
+            scene.session().shared.sounds.play(scene.owner(), sound, crate::units::audio::Playback::DefaultVolume);
         }
     }
 }
@@ -937,7 +936,8 @@ mod tests {
         let step = |phase: PlacementPhase, state: &mut EeScenarioRunState| {
             owner.update(|world| phase.advance(world, Some(manager), handle, state))
         };
-        let assign = PlacementStep { phase: PlacementPhase::Assign(None), state: &mut state, view: None };
+        let assign =
+            PlacementStep { installed: false, phase: PlacementPhase::Assign(None), state: &mut state, view: None };
         assert!(matches!(owner.scene().edit_unit(handle, assign), Some(PlacementAction::JoinGroup)));
         let Some(PlacementAction::Find(area, kind, search)) = step(PlacementPhase::Begin(effect), &mut state) else {
             panic!("search")

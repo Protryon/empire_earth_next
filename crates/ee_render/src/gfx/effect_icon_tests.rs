@@ -49,7 +49,6 @@ impl Effect3DHost for Host {
         self.calls.push(format!("model {index}"));
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }

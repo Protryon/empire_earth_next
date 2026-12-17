@@ -636,7 +636,7 @@ mod gathering_tests {
             if cycle == GatherCycle::Begin {
                 crate::units::rust_goal::GoalHost::drop_path(self, unit);
                 self.reset_active_path(unit, None);
-                self.halt(unit, 6);
+                self.log.push(format!("halt {unit:x} 6"));
             }
         }
         fn prepare_tools(&mut self, unit: u64) -> bool {

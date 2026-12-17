@@ -83,6 +83,9 @@ pub use crate::units::player_econ::PopulationRules;
 /// dependencies are errors only when their predicates are reached.
 #[derive(Clone, Copy, Default)]
 pub struct OfflineInputs<'a> {
+    /// Campaign sound prefix, for example `een1ve1s_`.
+    /// This prefix is also stored in queued dialogue in a saved game.
+    pub sound_prefix: &'a [u8],
     pub continents: Option<&'a crate::astar::cm::EeAStarCmRecord>,
     pub population: Option<PopulationRules>,
     /// The session's epoch range and deathmatch rules drive AI attack delays.
@@ -105,28 +108,31 @@ pub enum RoundError {
     Effect(super::effect::EffectError),
 }
 
+/// Both a recorded end request and a standalone round close the same
+/// manager. The next tick still observes the cinematic transition.
+pub(crate) fn end_cinematic(
+    world: &mut crate::World,
+    victory: crate::units::game_over::OfflineVictory,
+) -> Result<bool, RoundError> {
+    let manager = world.scenario().manager(victory.manager).ok_or(RoundError::MissingManager)?;
+    if !victory.cinematic || manager.fields.mIsEndingCinematic {
+        return Ok(false);
+    }
+    super::cinematic::end_offline(world, victory.manager);
+    Ok(true)
+}
+
 impl OfflineRound {
     /// A paused session consumes the completion but waits to show another
     /// message. Ignore stale IDs, including messages from a replaced manager.
     pub fn complete_dialog(&self, world: &mut crate::World, dialog: DialogId, paused: bool) -> bool {
-        if !dialog.complete(world, self.victory.manager) {
-            return false;
-        }
-        if !paused {
-            offline_dialog(world, self.victory.manager, self.victory.cinematic);
-        }
-        true
+        DialogCompletion { id: dialog, paused }.apply(world, self.victory)
     }
 
     /// Request an immediate end. Move timers and drop cinematic messages
     /// once now. The update still runs in cinematic mode until its final step.
     pub fn end_cinematic(&self, world: &mut crate::World) -> Result<bool, RoundError> {
-        let manager = world.scenario().manager(self.victory.manager).ok_or(RoundError::MissingManager)?;
-        if !self.victory.cinematic || manager.fields.mIsEndingCinematic {
-            return Ok(false);
-        }
-        super::cinematic::end_offline(world, self.victory.manager);
-        Ok(true)
+        end_cinematic(world, self.victory)
     }
 
     /// Run one unpaused tick without a published world header. Earlier work
@@ -142,35 +148,51 @@ impl OfflineRound {
     pub fn run_with_inputs(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        inputs: OfflineInputs<'_>,
+        mut inputs: OfflineInputs<'_>,
     ) -> Result<i64, RoundError> {
         use super::trigger_members::{OfflineCheck, OfflineTrigger, TriggerCall};
         use std::ops::ControlFlow::{Break, Continue};
         enum Boundary {
             Trigger(TriggerCall),
-            Effect(ScenarioElementId, bool),
+            Effect(super::effect::EffectCall),
+            Publish,
         }
         let id = self.victory.manager;
         let mut check: Option<OfflineCheck> = None;
         let mut state = None;
-        let mut rejected = None;
+        let mut effect: Option<super::effect::TimedEffect> = None;
         loop {
             // Conditions, random draws and effects can reenter. Keep the
             // cursor, never a reference to a manager, across those calls.
             let work = owner.update(|world| {
+                inputs.population = inputs.population.or(world.population_rules);
                 if check.is_none() {
                     world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
                 }
                 let (_, schedule) = state.get_or_insert_with(|| {
                     (self.victory.before(world), Schedule::offline(self.speed, world.shared.clock.saved().mTickSeconds))
                 });
-                if let Some((error, effect)) = rejected.take() {
-                    let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
-                    schedule.cursor.reject(manager, effect);
-                    return Err(RoundError::Effect(error));
-                }
                 let source = Roster::Installed { cinematic: self.victory.cinematic };
                 loop {
+                    if let Some(active) = effect.take() {
+                        let selected = active.id;
+                        match active.advance(
+                            world,
+                            &mut self.victory,
+                            &mut self.time_of_day,
+                            inputs,
+                            Some((self.difficulty, self.speed)),
+                        ) {
+                            Err(error) => {
+                                let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
+                                schedule.cursor.reject(manager, selected);
+                                return Err(RoundError::Effect(error));
+                            }
+                            Ok(Some(call)) => return Ok(Continue(Boundary::Effect(call))),
+                            Ok(None) if world.has_outputs() => return Ok(Continue(Boundary::Publish)),
+                            Ok(None) => {}
+                        }
+                    }
                     if let Some(active) = &mut check {
                         if let Continue(call) = active.advance(world, inputs).map_err(RoundError::Trigger)? {
                             return Ok(Continue(Boundary::Trigger(call)));
@@ -187,12 +209,18 @@ impl OfflineRound {
                             };
                             check = Some(trigger.start(world, index).map_err(RoundError::Trigger)?);
                         }
-                        Selection::Due(Due::Effect(effect, cinematic)) => {
-                            return Ok(Continue(Boundary::Effect(effect, cinematic)))
+                        Selection::Due(Due::Effect(selected, cinematic)) => {
+                            // The scan and direct mutations share one borrow.
+                            // Observers can replace the effect on delivery.
+                            effect = Some(super::effect::TimedEffect::new(selected, cinematic));
+                            if world.has_outputs() {
+                                return Ok(Continue(Boundary::Publish));
+                            }
                         }
                         Selection::Finished(exit) => {
                             if exit {
                                 self.victory.cinematic = false;
+                                super::cinematic::present_exit(world);
                             }
                             let (before, _) = state.take().expect("one result phase");
                             return Ok(Break(self.victory.resolve(world, before)));
@@ -208,19 +236,8 @@ impl OfflineRound {
                 Continue(Boundary::Trigger(call)) => {
                     check.as_mut().expect("pending trigger").resume(owner, inputs, call)
                 }
-                Continue(Boundary::Effect(effect, cinematic)) => {
-                    if let Err(error) = super::effect::apply_timed(
-                        owner,
-                        &mut self.victory,
-                        effect,
-                        cinematic,
-                        &mut self.time_of_day,
-                        inputs,
-                        Some((self.difficulty, self.speed)),
-                    ) {
-                        rejected = Some((error, effect));
-                    }
-                }
+                Continue(Boundary::Effect(call)) => effect = call.run(owner, inputs),
+                Continue(Boundary::Publish) => {}
             }
         }
     }
@@ -458,7 +475,64 @@ pub(super) fn dialog(manager: &ScenarioManager, cinematic: bool) -> Option<(usiz
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DialogId(pub(super) u64);
 
+// The retail manager archive stores queued messages, but the displayed
+// message has already left the queue. Keep its logical receipt separately.
+#[cfg(not(test))]
+impl super::store::ScenarioStore {
+    pub(crate) fn dialog_checkpoint(&self, manager: crate::ids::ScenarioManagerId) -> Option<[u64; 2]> {
+        let active = self.manager(manager)?.fields.mShowingDialog.map_or(0, |id| id.0);
+        Some([self.dialog_serial, active])
+    }
+
+    pub(crate) fn restore_round_manager(
+        &mut self,
+        payload: &[u8],
+        [serial, active]: [u64; 2],
+    ) -> Result<crate::ids::ScenarioManagerId, &'static str> {
+        // Reusing a serial in a running session could acknowledge a different
+        // message. Reject a conflicting sequence before allocating any slots.
+        if self.dialog_serial != 0 || active > serial || serial == u64::MAX {
+            return Err("invalid round dialog sequence");
+        }
+        let manager = super::stream::manager_load_bytes(self, payload, crate::save_versions::LoadSource::SavedGame)
+            .map_err(|_| "invalid round manager")?;
+        self.manager_mut(manager).expect("restored manager").fields.mShowingDialog = DialogId::from_serial(active);
+        self.dialog_serial = serial;
+        Ok(manager)
+    }
+}
+
+/// Logical input captured at the presentation boundary before the next
+/// command batch. A pause consumes the receipt without opening another line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DialogCompletion {
+    pub id: DialogId,
+    pub paused: bool,
+}
+
+impl DialogCompletion {
+    pub(crate) fn apply(self, world: &mut crate::World, victory: crate::units::game_over::OfflineVictory) -> bool {
+        if !self.id.complete(world, victory.manager) {
+            return false;
+        }
+        if !self.paused {
+            offline_dialog(world, victory.manager, victory.cinematic);
+        }
+        true
+    }
+}
+
 impl DialogId {
+    #[cfg(not(test))]
+    pub(crate) fn serial(self) -> u64 {
+        self.0
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn from_serial(serial: u64) -> Option<Self> {
+        (serial != 0 && serial != u64::MAX).then_some(Self(serial))
+    }
+
     /// Accept once, before the pause check. A paused game leaves the next
     /// message queued until a later round can present it.
     pub fn complete(self, world: &mut crate::World, manager: crate::ids::ScenarioManagerId) -> bool {
@@ -476,10 +550,15 @@ fn finish_dialog(manager: &mut ScenarioManager, index: usize, id: DialogId) {
     manager.fields.mShowingDialog = Some(id);
 }
 
-fn commit_dialog(store: &mut super::store::ScenarioStore, manager: crate::ids::ScenarioManagerId, index: usize) {
+fn commit_dialog(
+    store: &mut super::store::ScenarioStore,
+    manager: crate::ids::ScenarioManagerId,
+    index: usize,
+) -> DialogId {
     store.dialog_serial = store.dialog_serial.checked_add(1).expect("dialog serial exhausted");
     let id = DialogId(store.dialog_serial);
     finish_dialog(store.manager_mut(manager).expect("live manager"), index, id);
+    id
 }
 
 /// With no presenter there is no callback between choosing the message
@@ -489,7 +568,9 @@ fn offline_dialog(world: &mut crate::World, manager: crate::ids::ScenarioManager
     let Some(m) = store.manager(manager) else { return };
     if m.fields.mShowingDialog.is_none() {
         if let Some((index, _)) = dialog(m, cinematic) {
-            commit_dialog(store, manager, index);
+            let message = m.messages.items[index].clone_of();
+            let id = commit_dialog(store, manager, index);
+            world.scenario_dialog(id, message);
         }
     }
 }
@@ -594,20 +675,19 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
 }
 
 /// Trigger updates carry the computer difficulty preference for the duration of the round.
-pub struct EeScenarioRoundHost<'w, G> {
+pub struct EeScenarioRoundHost<'w> {
     /// The world address stays fixed while triggers run. Read fields afresh after callbacks.
     pub(crate) scene: super::world_views::ScenarioContext<'w>,
     pub manager: crate::ids::ScenarioManagerId,
     difficulty: Option<i32>,
-    game: std::marker::PhantomData<G>,
 }
-impl<'w, G> EeScenarioRoundHost<'w, G> {
+impl<'w> EeScenarioRoundHost<'w> {
     pub(crate) fn new(
         manager: crate::ids::ScenarioManagerId,
         difficulty: Option<i32>,
         scene: super::world_views::ScenarioContext<'w>,
     ) -> Self {
-        Self { manager, difficulty, scene, game: std::marker::PhantomData }
+        Self { manager, difficulty, scene }
     }
     pub(crate) fn world(&self) -> crate::world::WorldView<'w> {
         self.scene.view.expect("active scenario round")
@@ -640,8 +720,8 @@ mod tests {
     #[test]
     fn trigger_difficulty_belongs_to_the_update() {
         let mid = crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap();
-        let first = EeScenarioRoundHost::<()>::new(mid, Some(2), Default::default());
-        let second = EeScenarioRoundHost::<()>::new(mid, Some(1), Default::default());
+        let first = EeScenarioRoundHost::new(mid, Some(2), Default::default());
+        let second = EeScenarioRoundHost::new(mid, Some(1), Default::default());
         assert_eq!(first.difficulty(), 2);
         assert_eq!(second.difficulty(), 1);
         assert_eq!(first.difficulty(), 2);
@@ -655,7 +735,7 @@ mod tests {
         let owner = TestOwner::new();
         let manager = owner.update(|world| world.scenario_mut().new_manager());
         let scene = ScenarioContext::from(WorldView::fixture(&header));
-        let host = EeScenarioRoundHost::<()>::new(manager, Some(2), scene);
+        let host = EeScenarioRoundHost::new(manager, Some(2), scene);
 
         for (completed, requested) in [(true, true), (false, false), (false, true), (false, false)] {
             let mut schedule = Schedule::new(2., 0.1);
@@ -694,7 +774,7 @@ mod tests {
         let manager = world.scenario_mut().manager_mut(id).unwrap();
         manager.fields.mTime = 95_037.5;
         manager.fields.mIsEndingCinematic = true;
-        let host = EeScenarioRoundHost::<()>::new(id, Some(1), Default::default());
+        let host = EeScenarioRoundHost::new(id, Some(1), Default::default());
         let finish = |world: &mut crate::World| {
             let mut schedule = Schedule::new(2., 0.1);
             schedule.cursor = Update::CheckEnding;
@@ -846,7 +926,7 @@ mod tests {
         });
         let Work::Trigger(selected) = selected else { panic!("trigger") };
         schedule.evaluate(selected, &mut Condition(&owner, trigger), scene);
-        let host = EeScenarioRoundHost::<()>::new(manager, Some(2), scene);
+        let host = EeScenarioRoundHost::new(manager, Some(2), scene);
         let (work, record) = owner.update(|world| host.resume(world, &mut schedule));
         assert!(schedule.pending.is_none());
         let record = record.expect("trigger capture");
@@ -992,7 +1072,7 @@ mod tests {
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.fields.mInCinematic = true;
         let view = crate::world::WorldView::fixture(&header);
-        let host = EeScenarioRoundHost::<()>::new(mid, Some(1), view.into());
+        let host = EeScenarioRoundHost::new(mid, Some(1), view.into());
         let mut schedule = Schedule::offline(2., 0.1);
         assert_eq!(host.resume(&mut world, &mut schedule).0, Work::Idle);
         assert_eq!(world.scenario().manager(mid).unwrap().fields.mTime, 50.);

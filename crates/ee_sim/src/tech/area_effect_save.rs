@@ -76,14 +76,7 @@ impl AreaRecords {
                 state.add_unit(unit.rts.mUnitID);
                 for effect in own {
                     let fields = self.fields(effect.raw());
-                    let morale = fields.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
-                    state.add_own(EeAreaEffectSavedOwn {
-                        mX: fields.mLocation.x,
-                        mY: fields.mLocation.y,
-                        mIsMorale: morale,
-                        mDirty: morale && fields.mDirty,
-                        mCount: if morale { fields.mCount } else { 0 },
-                    });
+                    state.add_own(EeAreaEffectSavedOwn::capture(&fields));
                 }
                 for &effect in affecting {
                     state.add_affecting(self.saved_reference(world, effect));
@@ -103,8 +96,7 @@ impl AreaRecords {
                 }
             }
         }
-        let active = self.manager.lock().unwrap().mEffects.items.clone();
-        for effect in active {
+        for &effect in world.active_area_effects.items() {
             state.add_active(self.saved_reference(world, effect));
         }
         state
@@ -132,6 +124,46 @@ pub struct EeAreaEffectSavedOwn {
     pub mIsMorale: bool,
     pub mDirty: bool,
     pub mCount: i32,
+}
+
+impl EeAreaEffectSavedOwn {
+    pub(super) fn capture(fields: &super::area_effect::EeAreaEffectFields) -> Self {
+        let morale = fields.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
+        Self {
+            mX: fields.mLocation.x,
+            mY: fields.mLocation.y,
+            mIsMorale: morale,
+            mDirty: morale && fields.mDirty,
+            mCount: if morale { fields.mCount } else { 0 },
+        }
+    }
+
+    pub(super) fn write(self, h: &mut impl CalamityIo) {
+        write_f32(h, self.mX);
+        write_f32(h, self.mY);
+        write_bool(h, self.mIsMorale);
+        if self.mIsMorale {
+            write_bool(h, self.mDirty);
+            write_long(h, self.mCount);
+        }
+    }
+
+    pub(super) fn read(&mut self, h: &mut impl CalamityIo) -> i32 {
+        let mut result = read_f32(h, &mut self.mX);
+        if result == 0 {
+            result = read_f32(h, &mut self.mY);
+        }
+        if result == 0 {
+            result = read_bool(h, &mut self.mIsMorale);
+        }
+        if result == 0 && self.mIsMorale {
+            result = read_bool(h, &mut self.mDirty);
+            if result == 0 {
+                result = read_long(h, &mut self.mCount);
+            }
+        }
+        result
+    }
 }
 
 /// One unit's saved effects.
@@ -164,13 +196,7 @@ pub fn save<H: CalamityIo>(h: &mut H, r: &EeAreaEffectRunning) {
         write_ulong(h, u.id);
         write_ulong(h, u.own.len() as u32);
         for o in &u.own {
-            write_f32(h, o.mX);
-            write_f32(h, o.mY);
-            write_bool(h, o.mIsMorale);
-            if o.mIsMorale {
-                write_bool(h, o.mDirty);
-                write_long(h, o.mCount);
-            }
+            o.write(h);
         }
         write_refs(h, &u.affecting);
     }
@@ -211,19 +237,7 @@ pub fn load<H: CalamityIo>(h: &mut H) -> (i32, EeAreaEffectRunning) {
         let mut i: u32 = 0;
         while i < own && result == 0 {
             let mut o = EeAreaEffectSavedOwn::default();
-            result = read_f32(h, &mut o.mX);
-            if result == 0 {
-                result = read_f32(h, &mut o.mY);
-            }
-            if result == 0 {
-                result = read_bool(h, &mut o.mIsMorale);
-            }
-            if result == 0 && o.mIsMorale {
-                result = read_bool(h, &mut o.mDirty);
-                if result == 0 {
-                    result = read_long(h, &mut o.mCount);
-                }
-            }
+            result = o.read(h);
             unit.own.push(o);
             i += 1;
         }

@@ -5,9 +5,13 @@
 
 pub mod damage;
 pub mod emitter;
+pub mod launch;
 pub mod lifetime;
+#[cfg(not(test))]
+pub(crate) mod offline;
 pub mod particle;
 pub mod plume;
+pub mod projectile;
 pub mod smoke;
 pub mod tracer;
 pub mod wall;
@@ -174,6 +178,16 @@ struct Link {
 pub struct EffectHandles(Arc<AtomicU32>);
 
 impl EffectHandles {
+    pub(crate) fn last_reserved(&self) -> u32 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    /// A full turn may have already restored later projectile IDs. Publishing
+    /// a weather checkpoint must neither rewind that sequence nor reserve again.
+    pub(crate) fn restore_floor(&self, last: u32) {
+        self.0.fetch_max(last, Ordering::Relaxed);
+    }
+
     pub(crate) fn reserve(&self) -> u32 {
         self.0.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
     }
@@ -185,7 +199,7 @@ pub struct EffectStore {
     handles: EffectHandles,
     by_handle: BTreeMap<u32, EffectKey>,
     links: BTreeMap<EffectKey, Link>,
-    projectiles: BTreeMap<EffectKey, tracer::ProjectileClock>,
+    projectiles: BTreeMap<EffectKey, (u32, tracer::Projectile)>,
     head: EffectKey,
     destroyed: VecDeque<u32>,
 }
@@ -196,7 +210,7 @@ impl EffectStore {
     }
 
     pub fn last_handle(&self) -> u32 {
-        self.handles.0.load(Ordering::Relaxed)
+        self.handles.last_reserved()
     }
 
     pub fn set_last_handle(&mut self, h: u32) {
@@ -224,12 +238,12 @@ impl EffectStore {
         effect: EffectKey,
         new_handle: bool,
         own: u32,
-        projectile: Option<tracer::ProjectileClock>,
+        projectile: Option<tracer::Projectile>,
     ) -> u32 {
         let handle = if new_handle { self.handles.reserve() } else { own };
         self.unlink(effect);
-        if let Some(clock) = projectile {
-            self.projectiles.insert(effect, clock);
+        if let Some(projectile) = projectile {
+            self.projectiles.insert(effect, (handle, projectile));
         }
         let old = self.head;
         if old != 0 {
@@ -241,6 +255,19 @@ impl EffectStore {
         self.head = effect;
         self.by_handle.entry(handle).or_insert(effect);
         handle
+    }
+
+    /// Call after saved IDs resolve or a holder transfers to another unit.
+    /// Preserve elapsed flight and any already-created linked impact.
+    pub fn rebind_projectile(
+        &mut self,
+        effect: EffectKey,
+        attachment: Option<crate::ids::UnitId>,
+        beam_target: Option<crate::ids::UnitId>,
+    ) {
+        if let Some((_, projectile)) = self.projectiles.get_mut(&effect) {
+            projectile.rebind(attachment, beam_target);
+        }
     }
 
     /// `RemoveEffect`'s unlink (the C++ releases the effect).
@@ -323,6 +350,7 @@ impl EffectStore {
 pub struct EffectTick {
     /// Set by EffectUpdate for the current projectile only.
     pub projectile: Option<tracer::ProjectileFrame>,
+    pub linked_impact: Option<tracer::LinkedImpact>,
     pub tick_seconds: f32,
     pub tick_time: f32,
     /// `(unsigned long)gPhysics->mGameTime`
@@ -339,6 +367,20 @@ pub struct EffectTick {
     /// `gPhysics->mGameOver`, `gWorld.mWindDirection`
     pub game_over: bool,
     pub wind: ee_base::math::types::Ge3DPoint,
+}
+
+impl From<crate::units::physics_save::EeUnitsPhysicsSaved> for EffectTick {
+    fn from(clock: crate::units::physics_save::EeUnitsPhysicsSaved) -> Self {
+        Self {
+            tick_seconds: clock.mTickSeconds,
+            tick_time: clock.mTickTime,
+            game_time_bits: clock.mGameTime as u32,
+            game_time: i64::from(clock.mGameTime),
+            game_clock: clock.mGameClock,
+            game_over: clock.mGameOver,
+            ..Default::default()
+        }
+    }
 }
 
 /// Drains the live FIFO, including requests made by either release.
@@ -392,7 +434,7 @@ enum Phase {
     Goals,
     Drain,
     Walk(EffectKey),
-    Stepping { effect: EffectKey, next: EffectKey },
+    Stepping { effect: EffectKey, next: EffectKey, victim: Option<crate::ids::UnitId>, retire: Option<u32> },
     Finished { effect: EffectKey, handle: u32, next: EffectKey },
     Release { effect: EffectKey, next: EffectKey },
 }
@@ -440,19 +482,35 @@ impl EffectUpdate {
             self.phase = Phase::Walk(0);
             return None;
         }
-        self.phase = Phase::Stepping { effect, next: store.next(effect) };
-        let projectile = store.projectiles.get_mut(&effect).map(|clock| clock.advance(self.tick.tick_time));
-        Some(EffectAction::Step(effect, EffectTick { projectile, ..self.tick }))
+        let (projectile, victim, retire, linked_impact) = match store.projectiles.get_mut(&effect) {
+            Some((handle, projectile)) => {
+                let (frame, victim, impact) = projectile.advance(self.tick.tick_time);
+                (Some(frame), victim, frame.finished().then_some(*handle), impact)
+            }
+            None => (None, None, None, None),
+        };
+        self.phase = Phase::Stepping { effect, next: store.next(effect), victim, retire };
+        Some(EffectAction::Step(effect, EffectTick { projectile, linked_impact, ..self.tick }))
     }
 
-    /// Unlike queued destruction, a finished effect leaves both indexes
-    /// before releasing either reference.
-    pub fn finish_step(&mut self, finished: Option<u32>) {
-        let Phase::Stepping { effect, next } = self.phase else { panic!("unexpected effect step result") };
-        self.phase = match finished {
+    /// Complete any linked placement before settlement. A disconnected
+    /// consumer may pass None: both the victim and deadline come from the
+    /// admitted projectile. No effect-store borrow spans the physics draws.
+    pub fn finish_step(&mut self, owner: &dyn super::game_hooks::GameWorld, finished: Option<u32>) {
+        if let Some(victim) = self.complete(finished) {
+            crate::units::cls_status::notify_damage(owner, victim);
+        }
+    }
+
+    fn complete(&mut self, finished: Option<u32>) -> Option<crate::ids::UnitId> {
+        let Phase::Stepping { effect, next, victim, retire } = self.phase else {
+            panic!("unexpected effect step result")
+        };
+        self.phase = match retire.or(finished) {
             Some(handle) => Phase::Finished { effect, handle, next },
             None => Phase::Walk(next),
         };
+        victim
     }
 }
 
@@ -582,6 +640,7 @@ mod tests {
     #[test]
     fn a_step_can_spawn_and_queue_a_removal_for_the_following_tick() {
         use EffectAction::*;
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
         let mut store = EffectStore::new();
         let first = store.add(11, true, 0);
         let tick = EffectTick { tick_time: 62.5, game_clock: 125.0, ..Default::default() };
@@ -591,13 +650,13 @@ mod tests {
         assert_eq!(update.advance(&mut store), Some(Step(22, tick)));
         store.add(33, true, 0);
         store.queue_destroy(first);
-        update.finish_step(Some(second));
+        update.finish_step(&owner, Some(second));
         assert_eq!(update.advance(&mut store), Some(Release(22)));
         assert_eq!(store.find(second), 0);
         assert_eq!(list(&store), [33, 11]);
         assert_eq!(update.advance(&mut store), Some(Release(22)));
         assert_eq!(update.advance(&mut store), Some(Step(11, tick)));
-        update.finish_step(None);
+        update.finish_step(&owner, None);
         assert_eq!(update.advance(&mut store), None);
         let next = EffectTick { game_clock: 187.5, ..tick };
         let mut update = EffectUpdate::new(next);
@@ -605,8 +664,53 @@ mod tests {
         assert_eq!(update.advance(&mut store), Some(Release(11)));
         assert_eq!(update.advance(&mut store), Some(Release(11)));
         assert_eq!(update.advance(&mut store), Some(Step(33, next)));
-        update.finish_step(None);
+        update.finish_step(&owner, None);
         assert_eq!(update.advance(&mut store), None);
+    }
+
+    #[test]
+    fn linked_impacts_without_rendering_follow_the_live_target_and_last_shot_position() {
+        use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
+        use tracer::{BeamClock, ProjectileClock, ShotFlight, Tracer, TracerTick};
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = 2;
+        unit.physical_model.location = GeTransformation::IDENTITY;
+        let (id, _) = world.units_mut().insert(unit, true);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let mut store = EffectStore::new();
+        let path = Ge3DLine { start: Ge3DPoint::new(0., 2., 0.), direction: GeVector { x: 0., y: 8., z: 0. } };
+        let shot = ProjectileClock::Shot(ShotFlight { position: 0., speed: 0.75 }).bind(None, None).with_impact(
+            11,
+            path,
+            path.start,
+            Default::default(),
+        );
+        let beam = ProjectileClock::Beam(BeamClock::new(
+            &Tracer { timed: true, ..Default::default() },
+            &TracerTick { duration: 4, impact_age: 0.25, has_impact: true, hit_age: 0.9, ..Default::default() },
+        ))
+        .bind(None, Some(id))
+        .with_impact(22, Default::default(), Default::default(), Ge3DPoint::new(1., 2., 0.));
+        store.admit(1, true, 0, Some(shot));
+        store.admit(2, true, 0, Some(beam));
+        let mut seen = Vec::new();
+        for pass in 1..=3 {
+            if pass == 2 {
+                owner.0.lock().unwrap().units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = 10.;
+            }
+            let mut update = EffectUpdate::new(EffectTick { tick_time: 1., ..Default::default() });
+            while let Some(action) = update.advance(&mut store) {
+                if let EffectAction::Step(_, tick) = action {
+                    if let Some(impact) = tick.linked_impact {
+                        seen.push((pass, impact.graphic, impact.position_in(&owner.0.lock().unwrap()).unwrap()));
+                    }
+                    update.finish_step(&owner, None);
+                }
+            }
+        }
+        assert_eq!(seen, [(2, 22, Ge3DPoint::new(11., 2., 0.)), (2, 11, Ge3DPoint::new(0., 8., 0.))]);
     }
 
     #[test]
@@ -615,6 +719,7 @@ mod tests {
         use EffectAction::*;
 
         let mut store = EffectStore::new();
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
         let shot = ProjectileClock::Shot(ShotFlight { position: 0.75, speed: 0.25 });
         // Restored effects continue at the saved fraction. This beam will
         // land exactly on its threshold, then hit again on the next tick.
@@ -622,9 +727,9 @@ mod tests {
             &Tracer { timed: true, age: 0.25, ..Default::default() },
             &TracerTick { duration: 4, hit_age: 0.5, ..Default::default() },
         ));
-        store.admit(1, false, 41, Some(shot));
-        store.admit(2, false, 42, Some(beam));
-        store.admit(3, false, 43, Some(shot));
+        store.admit(1, false, 41, Some(shot.bind(None, None)));
+        store.admit(2, false, 42, Some(beam.bind(None, None)));
+        store.admit(3, false, 43, Some(shot.bind(None, None)));
         store.queue_destroy(43);
         let tick = EffectTick { tick_time: 1., ..Default::default() };
         for pass in 0..2 {
@@ -636,16 +741,16 @@ mod tests {
                 }
             } else {
                 assert_eq!(update.advance(&mut store), Some(Step(3, tick)));
-                update.finish_step(None);
+                update.finish_step(&owner, None);
             }
             let Some(Step(2, frame)) = update.advance(&mut store) else { panic!("beam") };
             assert_eq!(frame.projectile.unwrap().hit(true), Some(ProjectileHit::Beam));
             assert_eq!(frame.projectile.unwrap().hit(false), None);
-            update.finish_step(None);
+            update.finish_step(&owner, None);
             let Some(Step(1, frame)) = update.advance(&mut store) else { panic!("shot") };
             let shot = frame.projectile.unwrap();
             assert_eq!(shot.hit(true), (pass == 1).then_some(ProjectileHit::Shot));
-            update.finish_step(shot.finished().then_some(41));
+            update.finish_step(&owner, None);
             if pass == 1 {
                 assert_eq!(update.advance(&mut store), Some(Release(1)));
                 assert_eq!(update.advance(&mut store), Some(Release(1)));

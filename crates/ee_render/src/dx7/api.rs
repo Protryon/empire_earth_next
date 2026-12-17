@@ -7,6 +7,8 @@
 use core::ffi::c_void;
 pub use ee_base::plat_winit::GameWindow;
 
+pub use crate::gestate::{PixelFormatId, SurfaceType};
+
 pub use crate::dx7::screen::CaptureState;
 
 pub type H = *mut c_void;
@@ -228,8 +230,8 @@ pub struct Identifier {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SurfaceDescription {
-    pub mType: u32,
-    pub mPixelFormat: u32,
+    pub mType: SurfaceType,
+    pub mPixelFormat: PixelFormatId,
     pub mSurfaceVolatility: u32,
     pub mWidth: u32,
     pub mHeight: u32,

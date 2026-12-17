@@ -11,7 +11,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_reads::EffectScope;
+use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
 use ee_sim::world::{game_hooks::SharedWorld, WorldRead};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -42,7 +42,7 @@ pub struct EeGfxManagerWorld {
     pub damaged_tick: fn(
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         token: EffectScope<'_>,
-        graphic_effect: u64,
+        graphic_effect: Option<GraphicEffectId>,
         unit: u64,
         finished: bool,
     ) -> EeGfxDamagedTick,
@@ -77,7 +77,7 @@ pub(crate) fn mworld() -> &'static EeGfxManagerWorld {
 pub struct EeGfxEffectArgs<'a> {
     pub entry: EffectEntry,
     /// an `EEGraphicEffect*`
-    pub graphic_effect: u64,
+    pub graphic_effect: Option<GraphicEffectId>,
     /// the unit (`EEUnit*`) and, between units, the other one
     pub unit: u64,
     pub to_unit: u64,
@@ -98,7 +98,7 @@ impl Default for EeGfxEffectArgs<'_> {
     fn default() -> Self {
         EeGfxEffectArgs {
             entry: EffectEntry::Unit,
-            graphic_effect: 0,
+            graphic_effect: None,
             unit: 0,
             to_unit: 0,
             at: Ge3DPoint::default(),
@@ -163,7 +163,7 @@ impl ManagerHost for Objects<'_> {
     fn handle(&mut self, e: effect_store::EffectKey) -> u32 {
         record(e, |r| r.handle)
     }
-    fn registration(&mut self, e: effect_store::EffectKey) -> (u32, Option<effect_store::tracer::ProjectileClock>) {
+    fn loaded_registration(&mut self, e: effect_store::EffectKey) -> (u32, Option<effect_store::tracer::Projectile>) {
         use effect_store::tracer::{ProjectileClock, ShotFlight};
         arena::with(ep(e), |fx| {
             let r = &fx.record;
@@ -172,9 +172,18 @@ impl ManagerHost for Objects<'_> {
                 ShotFlight { position: r.shot.position, speed: r.shot.speed },
                 &r.tracer,
                 &self.token.session.graphic_effects,
-                fx.head.graphic_effect as usize,
+                graphic_handle(fx.head.graphic_effect),
             );
-            (r.handle, clock)
+            let projectile = clock.map(|clock| {
+                let t = r.transformation;
+                clock.bind(fx.head.unit_id, fx.head.target_id).with_impact(
+                    graphic_handle(self.token.graphic(fx.head.graphic_effect).linked(0)) as u64,
+                    r.shot.path,
+                    Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
+                    r.tracer.target_point,
+                )
+            });
+            (r.handle, projectile)
         })
     }
     fn set_handle(&mut self, e: effect_store::EffectKey, handle: u32) {
@@ -199,10 +208,14 @@ impl ManagerHost for Objects<'_> {
         step(self.token, ep(e), tick)
     }
     fn repair(&mut self, e: effect_store::EffectKey) -> i32 {
-        ep(e).repair(self.token)
+        let result = ep(e).repair(self.token);
+        if result == 0 {
+            self.m.refresh_projectile(ep(e));
+        }
+        result
     }
     fn above_detail(&mut self, e: effect_store::EffectKey) -> bool {
-        let g = self.token.graphic(arena::with(ep(e), |fx| fx.head.graphic_effect) as usize);
+        let g = self.token.graphic(arena::with(ep(e), |fx| fx.head.graphic_effect));
         // (unsigned long)mDetailLevel > gEffectDetail
         g.fields().mDetailLevel as u32 > self.token.session.graphic_effects.detail()
     }
@@ -248,12 +261,12 @@ struct DamageChildren<'a> {
     token: EffectScope<'a>,
     /// the controller's unit and graphic effect
     unit: u64,
-    graphic_effect: u64,
+    graphic_effect: Option<GraphicEffectId>,
 }
 
 impl crate::gfx::effect_state::DamagedHost for DamageChildren<'_> {
     fn create(&mut self, secondary: bool, index: u32) -> u32 {
-        let (unit, g) = (self.unit, self.token.graphic(self.graphic_effect as usize));
+        let (unit, g) = (self.unit, self.token.graphic(self.graphic_effect));
         let args = EeGfxEffectArgs {
             entry: EffectEntry::Unit,
             graphic_effect: g.linked(if secondary { 1 } else { 0 }),
@@ -277,7 +290,16 @@ fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick) -> 
         (fx.record.kind, obj::units_of(fx), fx.head.unit, fx.head.graphic_effect, fx.record.damaged.finished)
     });
     if kind != obj::kind::DAMAGED {
-        return obj::step_at(token, e, tick);
+        let (result, impact_at) = obj::step_at(token, e, tick);
+        if let Some((impact, at)) = tick.linked_impact.zip(impact_at) {
+            let placed = obj::place(token, GraphicEffectId::from_handle(impact.graphic as usize), at);
+            // A retiring projectile always reports REMOVE, including
+            // when the linked effect fails to load.
+            if result == 0 {
+                return placed;
+            }
+        }
+        return result;
     }
     let tick = (mworld().damaged_tick)(units, token, graphic_effect, unit, finished);
     let mut host = DamageChildren { token, unit, graphic_effect };
@@ -307,7 +329,7 @@ pub(super) fn goal_create(token: EffectScope<'_>, kind: u32, player: u32) -> u32
     let Some(m) = current() else { return 0 };
     let mut handle = 0u32;
     if kind < 7 {
-        let g = token.session.graphic_effects.get(GOAL_EFFECTS[kind as usize]) as u64;
+        let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(GOAL_EFFECTS[kind as usize]));
         let entry = if kind == 0 { EffectEntry::Between } else { EffectEntry::Placed };
         let args = EeGfxEffectArgs { entry, graphic_effect: g, ..EeGfxEffectArgs::default() };
         if let (_, Some(made)) = m.create_in(token, &args, None) {
@@ -413,7 +435,7 @@ impl EeGfxEffectManager {
         args: &EeGfxEffectArgs,
         reserved: Option<u32>,
     ) -> (i32, Option<u32>) {
-        let g = token.graphic(args.graphic_effect as usize).fields();
+        let g = token.graphic(args.graphic_effect).fields();
         let detail_ok = g.mDetailLevel as u32 <= token.session.graphic_effects.detail();
         let kind = ee_sim::world::graphic_effects::GraphicKind(g.mKind as i32);
         use crate::gfx::effect_ctor::{self, Geometry};
@@ -439,8 +461,15 @@ impl EeGfxEffectManager {
         if !plan.create {
             return (plan.result, None);
         }
-        let e = effect_ctor::construct(self.units, token, args, &g, geometry);
-        effect_manager::create(&mut Store(self), &mut Objects::of(token, self), e.key(), plan.saved, reserved)
+        let (e, projectile) = effect_ctor::construct(self.units, token, args, &g, geometry);
+        effect_manager::create(
+            &mut Store(self),
+            &mut Objects::of(token, self),
+            e.key(),
+            plan.saved,
+            reserved,
+            projectile,
+        )
     }
 
     /// An entry point (`CreateUnitEffect` .. `CreateWeatherEffect`): its result and the new effect's handle
@@ -539,9 +568,14 @@ impl EeGfxEffectManager {
     pub fn update(&self, world: &WorldRead, tick: effect_store::EffectTick) {
         let session = self.session();
         let token = EffectScope { world, session: &session };
-        effect_manager::update(&mut Store(self), &mut Objects::of(token, self), tick);
+        effect_manager::update(self.units, &mut Store(self), &mut Objects::of(token, self), tick);
         self.capture_manager(&session.recording);
         self.capture_states(token);
+    }
+
+    fn refresh_projectile(&self, effect: EffectId) {
+        let (attachment, target) = arena::with(effect, |fx| (fx.head.unit_id, fx.head.target_id));
+        self.store.borrow_mut().rebind_projectile(effect.key(), attachment, target);
     }
 
     /// `ReplaceUnit`: every effect on `old` moves to `new`.
@@ -549,6 +583,7 @@ impl EeGfxEffectManager {
         let mut e = self.first();
         while let Some(effect) = e {
             effect.replace_unit(old, new);
+            self.refresh_projectile(effect);
             e = self.next(effect);
         }
     }
@@ -660,7 +695,7 @@ pub fn target_marker(world: &WorldRead, unit: u64, at: Ge3DPoint, index: u32) ->
     let token = EffectScope { world, session: &resources };
     let args = EeGfxEffectArgs {
         entry: EffectEntry::UnitToPoint,
-        graphic_effect: resources.graphic_effects.get(index) as u64,
+        graphic_effect: GraphicEffectId::from_handle(resources.graphic_effects.get(index)),
         unit,
         at,
         transformation: GeTransformation { m: [[0.; 4]; 4] },

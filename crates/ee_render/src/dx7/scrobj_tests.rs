@@ -145,8 +145,8 @@ fn dereference(h: usize) {
 
 fn desc(kind: u32, format: u32, depth: u32, w: u32, h: u32) -> SurfaceDescription {
     SurfaceDescription {
-        mType: kind as _,
-        mPixelFormat: format as _,
+        mType: SurfaceType::from_u32(kind).unwrap(),
+        mPixelFormat: PixelFormatId::from_u32(format).unwrap(),
         mSurfaceVolatility: 0,
         mWidth: w as _,
         mHeight: h as _,
@@ -405,11 +405,11 @@ fn create_surface_builds_the_flip_chain_on_the_screen() {
     assert_eq!((state.mode_count(), state.current_mode, state.full_screen), before);
     // the primary, then two back buffers, each attached to the one before
     assert_eq!(events().len(), 3);
-    assert_eq!(d.mType, 7);
+    assert_eq!(d.mType, SurfaceType::BackBuffer);
     let (parent, attached) = with(out, |primary| (primary.parent, primary.attached.clone()));
     assert_eq!(parent, 0x7170);
     assert_eq!(attached.len(), 1);
-    assert_eq!(with(attached[0], |back| (back.attached.len(), back.desc.mType)), (1, 7));
+    assert_eq!(with(attached[0], |back| (back.attached.len(), back.desc.mType)), (1, SurfaceType::BackBuffer));
     dereference(out);
     assert_eq!(events().len(), 3); // the chain is deleted from the primary down
     state.destroy(&mut gx);

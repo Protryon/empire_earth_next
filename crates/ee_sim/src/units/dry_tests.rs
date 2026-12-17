@@ -54,8 +54,7 @@ fn groups_get_tags_and_their_calls_log_them() {
     let selection = h.selection();
     let g = h.active_group_new(player());
     assert_ne!(g, selection);
-    h.group_order(g, None, false, 3);
-    h.group_plan(g);
+    h.group_order(g, GroupGoal::Prepared(None), false, 3, GroupStart::Replace);
     h.pending_push(player(), g);
     h.group_add_unit(g, 0xffff_fff0);
     let mut ids = Vec::new();
@@ -71,6 +70,8 @@ fn groups_get_tags_and_their_calls_log_them() {
         log,
         vec![
             NEW_GROUP,
+            1,
+            CLEAR_GOAL,
             1,
             SET_ACTION,
             1,
@@ -278,4 +279,50 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     let later = SweepInputs::read(&world, [41].into_iter());
     assert_eq!(later.live[&41].tile, (3, 99));
     assert_eq!(later.route_words(group.to_raw()), [1, EE_UNIT_ID_NONE]);
+}
+
+#[test]
+fn rejected_boarders_publish_their_order_before_the_first_plan() {
+    let mut h = dry(&[]);
+    let group = h.active_group_new(player());
+    let spec = EeGoalSpec::Move { point: [12., 19.], b1c: true };
+    h.group_order(group, GroupGoal::Create(spec), false, 8000, GroupStart::Publish(player()));
+    let (log, _) = h.finish();
+    assert!(log.ends_with(&[SET_GOAL, 1, goal_trace(spec).tag, 0, SET_ACTION, 1, 8000, PENDING, 7, 1, PLAN, 1]));
+}
+
+#[test]
+fn failed_group_constructor_still_sets_the_action_and_plans() {
+    let mut h = dry(&[]);
+    let group = h.active_group_new(player());
+    let spec = EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: false };
+    h.group_order(group, GroupGoal::Create(spec), true, 6000, GroupStart::Replace);
+    let (log, _) = h.finish();
+    let none = EE_UNIT_ID_NONE;
+    assert_eq!(
+        log,
+        [
+            NEW_GROUP,
+            1,
+            CLEAR_GOAL,
+            1,
+            LOG_GOAL_NEW,
+            5,
+            none,
+            none,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            none,
+            0,
+            SET_ACTION,
+            1,
+            6000,
+            PLAN,
+            1
+        ]
+    );
 }

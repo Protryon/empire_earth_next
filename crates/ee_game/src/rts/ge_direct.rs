@@ -39,7 +39,7 @@ pub(crate) fn surface_lock(surface: usize, lock: bool) {
 /// Select an existing rasterizer screen without handing out a mutable reference
 /// to its whole state across subsequent graphics calls.
 pub(crate) fn rs(rasterizer: usize, screen: u32) -> crate::gamecpp::rast::Rast {
-    crate::gamecpp::rast::rast_of(rasterizer as *mut c_void, screen)
+    crate::gamecpp::rast::rast_of(ee_render::ge::rastobj::RasterizerId::from_address(rasterizer), screen)
 }
 
 // ---- the graphics thread's (rts graphics.rs GraphicsCpp)

@@ -14,7 +14,11 @@ fn args(place: EffectPlace) -> EeGfxEffectArgs {
 }
 
 fn base(entry: EffectEntry) -> EeGfxEffectArgs<'static> {
-    EeGfxEffectArgs { entry, graphic_effect: G, ..EeGfxEffectArgs::default() }
+    EeGfxEffectArgs {
+        entry,
+        graphic_effect: crate::gfx::effect_reads::GraphicEffectId::from_handle(G as usize),
+        ..EeGfxEffectArgs::default()
+    }
 }
 
 fn same(a: &EeGfxEffectArgs, b: &EeGfxEffectArgs) {
