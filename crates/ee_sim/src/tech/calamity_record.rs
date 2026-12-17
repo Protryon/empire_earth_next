@@ -451,7 +451,7 @@ impl EeCalamityLinks {
     /// Destruction can reenter a cast. Observe the old link before
     /// destroying its effect and let callers clear it after delivery.
     pub(super) fn retire_effect(&mut self, owner: &dyn GameWorld, capture: bool) {
-        super::calamity_orders::EffectEnd::Visual(self.mEffectHandle.mValue).finish(owner, capture);
+        super::calamity_orders::EffectEnd::Visual(self.mEffectHandle.mValue).retire(None).finish(owner, capture);
         self.mEffectHandle.mValue = 0;
     }
 
@@ -1329,6 +1329,10 @@ impl ActiveCasts {
         Some((record.handle, record.kind, head.fields, head.links))
     }
 
+    pub(super) fn clear_effect(&mut self, slot: usize, handle: usize) {
+        self.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0);
+    }
+
     fn edit_order(&mut self, slot: usize, handle: usize, edit: impl FnOnce(&mut CalamityHead)) {
         let current = &mut self.active[slot];
         assert_eq!(current.handle, handle);
@@ -1438,7 +1442,8 @@ impl Calamities {
         } else if kind == kind::CLOAKING {
             super::calamity_cloak::stop(owner, links.mCasterUnit as u64, handle);
         } else if matches!(kind, kind::LOGIC_BOMB | kind::DROP_OBJECT | kind::MORALE) {
-            let clear = if kind == kind::MORALE {
+            let cast = Some((slot, handle));
+            if kind == kind::MORALE {
                 let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live morale class");
                 if links.mTargetUnit != 0 {
                     super::calamity_orders::EffectEnd::Morale {
@@ -1447,26 +1452,20 @@ impl Calamities {
                         applied: fields.mBoolPlaceHolder1,
                         effect: links.mEffectHandle.mValue,
                     }
+                    .retire(cast)
                     .finish(owner, self.recording.active());
                 }
-                links.mTargetUnit != 0
             } else {
                 if kind == kind::DROP_OBJECT {
                     let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live drop class");
                     super::calamity_drop::perform(owner, &links, &class);
                 }
-                let end = super::calamity_orders::EffectEnd::Visual(links.mEffectHandle.mValue);
+                let end = super::calamity_orders::EffectEnd::Visual(links.mEffectHandle.mValue).retire(cast);
                 if kind == kind::LOGIC_BOMB && links.mTargetUnit != 0 {
                     super::calamity_bomb::restore(owner, links.mTargetUnit as u64, end, &self.recording);
                 } else {
                     end.finish(owner, self.recording.active());
                 }
-                links.mEffectHandle.mValue != 0
-            };
-            if clear {
-                owner.update(|world| {
-                    world.active_casts.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0)
-                });
             }
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::LINE_OF_SIGHT {
