@@ -21,6 +21,8 @@ use crate::{
 mod native_areas;
 #[path = "native_cp.rs"]
 mod native_cp;
+#[path = "native_effects.rs"]
+mod native_effects;
 #[path = "native_images.rs"]
 mod native_images;
 #[path = "native_paths.rs"]
@@ -105,6 +107,7 @@ impl NativeSetup {
             }
             state.copy_selection(&mut self.world)?;
         }
+        self.restore_effects()?;
         // Controllers may retain other seats' units. Finish every player's
         // own links first, including groups and pending alert records.
         for (state, computer) in &self.pending.players {
