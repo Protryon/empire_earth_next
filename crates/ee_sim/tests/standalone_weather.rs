@@ -708,6 +708,43 @@ fn full_turn_restores_weather_and_projectile_effect_numbers_only_once() {
 }
 
 #[test]
+fn turn_rejects_a_different_storm_cap_before_changing_the_clock_or_rng() {
+    use ee_sim::units::tick_driver::{offline::Server, WeatherManager};
+
+    let live = Session::new();
+    install_terrain(&live.store);
+    live.store.update(World::start_offline_projectiles);
+    let _ = live.store.update(World::take_outputs);
+    live.store.shared().random.set_seed(438);
+    live.store.shared().clock.update(|s| s.mTicksToProcess = 12);
+    live.store.shared().environment.install_manager(1);
+    let schedule = StormSchedule { max_storms: 0, ..Default::default() };
+    let server = Server { weather: Some(WeatherManager::Installed { manager: 1, schedule }), ..Default::default() };
+    let bytes = server.checkpoint_turn(&live.store).unwrap();
+    let target = Session::new();
+    install_terrain(&target.store);
+    let shared = target.store.shared();
+    let before = shared.checkpoint_clock().unwrap();
+    assert!(Server::restore_turn(&target.store, &bytes, Some((2, 3))).is_err());
+    for cut in 1..=4 {
+        assert!(Server::restore_turn(&target.store, &bytes[..bytes.len() - cut], Some((2, 0))).is_err());
+    }
+    assert_eq!(shared.checkpoint_clock().unwrap(), before);
+    assert!(shared.environment.enabled_manager().is_none());
+    let restored = Server::restore_turn(&target.store, &bytes, Some((2, 0))).unwrap();
+    assert_eq!(restored.checkpoint_turn(&target.store).unwrap(), bytes);
+
+    // Older turns ended immediately after the installed-manager tag.
+    let mut legacy = bytes[..bytes.len() - 5].to_vec();
+    legacy.push(2);
+    let old = Session::new();
+    install_terrain(&old.store);
+    let restored = Server::restore_turn(&old.store, &legacy, Some((3, 7))).unwrap();
+    let Some(WeatherManager::Installed { schedule, .. }) = restored.weather else { panic!() };
+    assert_eq!(schedule.max_storms, 7);
+}
+
+#[test]
 fn portable_checkpoint_preserves_legacy_blocks_and_deferred_routes() {
     let origin = Session::new();
     let target = Session::new();
