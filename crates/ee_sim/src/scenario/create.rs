@@ -164,12 +164,19 @@ pub(super) fn installed_area_creation(
         && (fighter
             || c.mCategory == Category::kUnitCategorySpaceship as u32
             || c.mCategory == Category::kUnitCategorySpaceTransport as u32);
-    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker || ship || air || space) {
+    if c.mUnitType != f.mClass || c.mIsComplex != 1 {
         return false;
     }
     let super::condition::PlayerSelector::Seat(slot) = (f.mOwner as i32).into() else { return false };
     let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
     let Some(player) = world.player(id) else { return false };
+    if c.mCategory == Category::kUnitCategoryBuilding as u32 && !marker {
+        if !installed_building(world, player, class, area) {
+            return false;
+        }
+    } else if c.mTileSize != 1 || !(land || marker || ship || air || space) {
+        return false;
+    }
     // Landable aircraft debit their owner's matching air traffic controller
     // during initialization. Reject missing or stale controllers before RNG.
     if plane || fighter {
@@ -180,6 +187,107 @@ pub(super) fn installed_area_creation(
         }
     }
     installed_roster(world, id, player, f.mMaxCount) && installed_class(world, player, class)
+}
+
+/// Building placement probes the entire footprint *before* checking that
+/// its far corner is in the candidate list. Include the terrain fringe even
+/// for origins which will ultimately fail that check. LevelGround also reads
+/// the last row and column of mesh vertices.
+#[cfg(not(test))]
+fn installed_building(
+    world: &crate::World,
+    player: &crate::world::Player,
+    class: &crate::world::UnitClass,
+    area: &super::elements::EESMArea,
+) -> bool {
+    use crate::unit_ids::{
+        EEUnitFamily::{kUnitFamilyBuilding, kUnitFamilyTowers},
+        EEUnitMovementFlag::kMovementLand,
+        EEUnitTypeID::*,
+    };
+    const TEMPLE_OF_ZEUS: u32 = 245;
+    const IWO_JIMA_HILLTOP: u32 = 830;
+    let c = &class.fields;
+    // Blocking construction must invalidate path areas. The standalone
+    // path snapshot is immutable, so only build before that graph is installed.
+    if crate::astar::world_view::search_terrain(world).is_some_and(|grid| {
+        !grid.tables().areas.is_empty()
+            || grid.table(crate::astar::cm::EeAStarCmTable::PathAreas).iter().any(|&a| a != 0)
+    }) {
+        return false;
+    }
+    let tower = c.mUnitType == kUnitTypeGuardTowerBronze as u32;
+    let wonder = c.mUnitType == TEMPLE_OF_ZEUS;
+    let hill = c.mUnitType == IWO_JIMA_HILLTOP;
+    let ordinary = [
+        kUnitTypeBarracks,
+        kUnitTypeTownCenter,
+        kUnitTypeDock,
+        kUnitTypeArcheryRange,
+        kUnitTypeHospital,
+        kUnitTypeSiegeFactory,
+        kUnitTypeStable,
+        kUnitTypeCyberFactory,
+    ]
+    .iter()
+    .any(|kind| *kind as u32 == c.mUnitType);
+    let size = if ordinary {
+        2
+    } else if wonder {
+        4
+    } else if tower || hill {
+        1
+    } else {
+        return false;
+    };
+    let family = if tower { kUnitFamilyTowers } else { kUnitFamilyBuilding };
+    if c.mTileSize != size
+        || c.mFamily != family as u32
+        || c.mIsTower != tower
+        || c.mDomains != if tower { kMovementLand as u8 } else { 0 }
+        || !c.mIsLandBuildingClass
+        || !c.mBlocksTile
+        || c.mIsWall
+        || c.mAirTrafficType != 0
+    {
+        return false;
+    }
+    if hill {
+        if c.mTechnology != 100_000 {
+            return false;
+        }
+    } else {
+        let node = player
+            .objects
+            .mTechnologies
+            .and_then(|tree| world.tech().tree_get(tree, c.mTechnology))
+            .and_then(|node| world.tech().node_data(node));
+        if node.is_none_or(|data| data.fields.mKind != if wonder { 4 } else { 1 }) {
+            return false;
+        }
+    }
+    if wonder && (c.mWonderBonus != 6 || crate::app::unit_sets::set_handle_in(world, c.mWonderUnitSet as usize) == 0) {
+        return false;
+    }
+    let Some(map) = world.map() else { return false };
+    rectangle_tiles(area, |x, y| {
+        if map.tile(i64::from(x), i64::from(y)).is_none() {
+            return true;
+        }
+        (x..x + size).all(|tx| {
+            (y..y + size).all(|ty| {
+                if map.tile(i64::from(tx), i64::from(ty)).is_none() {
+                    return true;
+                }
+                let (x, y) = (tx as u32, ty as u32);
+                map.terrain.is_valid_tile(x, y)
+                    && map.terrain.is_valid_point(x, y)
+                    && map.terrain.is_valid_point(x + 1, y)
+                    && map.terrain.is_valid_point(x, y + 1)
+                    && map.terrain.is_valid_point(x + 1, y + 1)
+            })
+        })
+    })
 }
 
 #[cfg(not(test))]
