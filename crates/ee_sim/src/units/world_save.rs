@@ -54,6 +54,9 @@ pub use native_setup::NativeSetup;
 mod native_technology;
 pub use native_technology::{NativeResearch, NativeTechnologies};
 
+#[path = "native_patrols.rs"]
+mod native_patrols;
+
 #[path = "native_player_state.rs"]
 mod native_player_state;
 pub use native_player_state::{NativeGroup, NativePlayerState};

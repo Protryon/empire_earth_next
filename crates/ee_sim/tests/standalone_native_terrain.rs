@@ -310,6 +310,14 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             assert_eq!(player.saved.mCivilizationLocked, state.saved.mCivilizationLocked);
             assert_eq!(player.saved.mCivUpgradesPurchased, state.saved.mCivUpgradesPurchased);
             assert_eq!(player.fields.mQueued, state.queued);
+            let patrols = &player.lists.as_deref().unwrap()[ee_sim::units::player_lists::PlayerList::Patrols];
+            assert_eq!(patrols.len(), state.patrols.len());
+            for (&group, saved) in patrols.iter().zip(&state.patrols) {
+                for &point in &saved.ids {
+                    let unit = setup.unit(ee_sim::ids::SavedUnitId::new(point)).unwrap();
+                    assert_eq!(unit.complex.mPatrolGroup.unwrap().to_raw(), group);
+                }
+            }
             assert_ne!(player.objects.mSelectedGroup.raw(), 0);
             assert_ne!(player.objects.mActiveGroup.raw(), 0);
             let tree = setup.research(id).unwrap();
