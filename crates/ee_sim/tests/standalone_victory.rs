@@ -2,8 +2,13 @@
 use ee_sim::{
     app::teams_ffi,
     ids::PlayerId,
+    scenario::{
+        condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE,
+        lists::ScenarioElementKind::{Conditions, Effects, Triggers},
+        round::{OfflineRound, RoundError},
+    },
     units::{game_over::OfflineVictory, player_kind::EeUnitsPlayerKindTag},
-    world::{view::WorldView, Player},
+    world::{game_hooks::WorldStore, view::WorldView, Player},
     World,
 };
 
@@ -87,4 +92,90 @@ fn cinematic_end_exposes_the_scenario_result_and_finishes_active_players() {
     assert_eq!(rules.resolve(&mut world, before), 1);
     assert!(world.shared.clock.saved().mGameOver);
     assert!(world.players().all(|(_, player)| player.saved.mGameResult == 1));
+}
+
+#[test]
+fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() {
+    let (mut world, victory) = game();
+    let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
+    world.shared.clock.update(|clock| clock.mTickSeconds = 0.25);
+    let store = world.scenario_mut();
+    let trigger = store.new_element(Triggers);
+    let condition = store.new_element(Conditions);
+    let effect = store.new_element(Effects);
+    let manager = store.manager_mut(victory.manager).unwrap();
+    manager.lists.list_mut(Triggers).push(trigger);
+    manager.lists.list_mut(Conditions).push(condition);
+    manager.lists.list_mut(Effects).push(effect);
+    manager.fields.mIsMovingCamera = true;
+    let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
+    fields.mType = EE_SCENARIO_CONDITION_GAME_ATTRIBUTE;
+    fields.mUsesDifficulty = true;
+    fields.mDifficulty = 2;
+    let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
+    fields.mType = 2;
+    fields.mPlayer = 7;
+    fields.mPlayerAction = 0;
+    let mut entries = store.trigger_entries(trigger);
+    entries.set_condition(0, false, 0);
+    entries.set_effect(0, 1, 0);
+    let store = WorldStore::new(world);
+    for tick in 1..=8 {
+        if tick == 3 {
+            round.difficulty = 2;
+        }
+        store.shared().clock.update(|clock| clock.mGameTime = tick * 250);
+        assert_eq!(round.run(&store), Ok(if tick == 8 { 2 } else { 0 }));
+        store.inspect(|world| {
+            let m = world.scenario().manager(victory.manager).unwrap();
+            assert_eq!(m.fields.mTime, (tick * 250) as f32);
+            assert_eq!(m.fields.mTriggerTimer, ((tick % 2) * 250) as f32);
+            if (4..8).contains(&tick) {
+                assert_eq!(m.timed.entries.len(), 1);
+                assert_eq!(m.timed.entries[0].mTime, 2000);
+            } else {
+                assert!(m.timed.entries.is_empty());
+            }
+        });
+    }
+    store.inspect(|world| {
+        let winner = world.player(PlayerId::new(1).unwrap()).unwrap();
+        assert_eq!(winner.saved.mGameResult, 1);
+        assert_eq!(winner.statistics.mEndTime, 2000);
+        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().saved.mGameResult, 2);
+        assert!(world.shared.clock.saved().mGameOver);
+        assert!(WorldView::from_world(world).is_none());
+    });
+}
+
+#[test]
+fn unsupported_effect_stays_queued_without_replaying_prior_effects() {
+    let (mut world, victory) = game();
+    let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
+    world.shared.clock.update(|clock| clock.mTickSeconds = 0.5);
+    let store = world.scenario_mut();
+    let daylight = store.new_element(Effects);
+    let unsupported = store.new_element(Effects);
+    let fields = &mut store.element_mut(daylight).unwrap().as_effect_mut().unwrap().mFields;
+    fields.mType = 5;
+    fields.mGameAction = 0;
+    fields.mDaylightHour = 12;
+    store.element_mut(unsupported).unwrap().as_effect_mut().unwrap().mFields.mType = 1;
+    let manager = store.manager_mut(victory.manager).unwrap();
+    manager.lists.list_mut(Effects).extend([daylight, unsupported]);
+    manager.timed.add(0, 500, false);
+    manager.timed.add(1, 500, false);
+    let store = WorldStore::new(world);
+    assert!(matches!(round.run(&store), Err(RoundError::Effect(_))));
+    assert_eq!(round.time_of_day, 0.25);
+    store.update(|world| {
+        let manager = world.scenario_mut().manager_mut(victory.manager).unwrap();
+        assert!(manager.timed.entries[0].mHasRun);
+        assert!(!manager.timed.entries[1].mHasRun);
+        manager.timed.remove_effect(1);
+    });
+    round.time_of_day = 0.75;
+    assert_eq!(round.run(&store), Ok(0));
+    assert_eq!(round.time_of_day, 0.75);
+    store.inspect(|world| assert!(world.scenario().manager(victory.manager).unwrap().timed.entries.is_empty()));
 }
