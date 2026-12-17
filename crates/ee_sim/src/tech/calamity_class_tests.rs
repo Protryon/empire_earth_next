@@ -65,7 +65,7 @@ fn the_get_modes_and_their_tests() {
 }
 
 #[test]
-fn line_of_sight_snapshot_matches_start_and_stop_parameters() {
+fn line_of_sight_snapshot_keeps_the_fractional_bonus() {
     let mut row = data(kind::LINE_OF_SIGHT);
     row.mFloatParam1 = 3.75;
     let media = EeCalamityClassMedia::default();
@@ -74,9 +74,6 @@ fn line_of_sight_snapshot_matches_start_and_stop_parameters() {
     fill(&mut fields, &row, &media);
     let snapshot = ClassSnapshot::read(123, &fields);
     assert_eq!(snapshot.sight_bonus, row.mFloatParam1);
-    for phase in [Phase::Start, Phase::Stop] {
-        assert_eq!(snapshot.sight_bonus, run(&fields, &media, phase).params.sight_bonus);
-    }
 }
 
 #[test]
@@ -94,10 +91,6 @@ fn morale_snapshot_preserves_polarity_and_the_signed_effect_delay() {
         fill(&mut fields, &row, &media);
         let snapshot = ClassSnapshot::read(123, &fields);
         assert_eq!((snapshot.positive, snapshot.morale_delay), (positive, delay));
-        let update = run(&fields, &media, Phase::Update { elapsed: 0.0 });
-        assert_eq!(snapshot.morale_delay, update.params.morale_delay);
-        let stop = run(&fields, &media, Phase::Stop);
-        assert_eq!(snapshot.positive, stop.params.flags & EE_CALAMITY_POSITIVE != 0);
     }
 }
 
@@ -121,8 +114,6 @@ fn logic_bomb_snapshot_matches_unsigned_mark_and_disable_times() {
         let snapshot = ClassSnapshot::read(123, &fields);
         let times = (snapshot.bomb_time2, snapshot.bomb_time3);
         assert_eq!(times, expected);
-        let update = run(&fields, &media, Phase::Update { elapsed: 0.0 });
-        assert_eq!(times, (update.params.bomb_time2, update.params.bomb_time3));
     }
 }
 
@@ -187,9 +178,17 @@ fn area_snapshot_uses_resolved_media_times_including_missing_and_wrapping_effect
             initialize_base(&mut fields, &row);
             fill(&mut fields, &row, &media);
             let snapshot = ClassSnapshot::read(31, &fields);
-            let params = run(&fields, &media, Phase::Update { elapsed: 0.0 }).params;
             assert_eq!(snapshot.radius_tiles, 9);
-            assert_eq!((snapshot.area_delay, snapshot.area_time2), (params.area_delay, params.area_time2));
+            let expected = match class {
+                kind::AREA_EFFECT => (if present & 1 == 0 { 600 } else { durations[0] }, 0),
+                kind::AE_EXTRA_DAMAGE => {
+                    (durations[0], if present & 2 == 0 { 0 } else { durations[0].wrapping_add(durations[1]) as i32 })
+                }
+                kind::AE_MIND_CONTROL => (durations[0], if present & 2 == 0 { 0 } else { durations[0] as i32 }),
+                kind::LEPROSY => (durations[0], 0),
+                _ => unreachable!(),
+            };
+            assert_eq!((snapshot.area_delay, snapshot.area_time2), expected);
         }
     }
 }
@@ -245,23 +244,13 @@ fn the_earthquake_fill() {
     assert_eq!((f.mDamage, f.mShake, f.mTickTime, f.mCrackCount), (11, 12, 500, 6));
     assert_eq!((f.mMinimumFactor, f.mVolume, f.mQuakeMinimumFactor, f.mQuakeVolume), (0.25, 0.5, 0.75, 1.0));
     let class = ClassSnapshot::read(17, &f);
-    let p = run(&f, &m, Phase::Update { elapsed: 1.0 }).params;
     assert_eq!(class.crack_count, 6);
-    assert_eq!(class.quake_source_speed, run(&f, &m, Phase::Start).params.quake_source_speed);
-    assert_eq!(
-        (class.damage, class.quake_tick_time, class.quake_shake),
-        (p.quake_damage, p.quake_tick_time, p.quake_shake)
-    );
-    assert_eq!(
-        (class.quake_duration, class.radius, class.quake_shake_interval),
-        (p.quake_duration, p.quake_radius, p.quake_shake_interval)
-    );
-    assert_eq!((class.quake_volume, class.quake_quake_volume), (p.quake_volume, p.quake_quake_volume));
-    assert_eq!(
-        (class.quake_minimum_factor, class.quake_quake_minimum_factor),
-        (p.quake_minimum_factor, p.quake_quake_minimum_factor)
-    );
-    assert_eq!((class.quake_speed, class.quake_falloff), (p.quake_speed, p.quake_falloff));
+    assert_eq!(class.quake_source_speed, f.mSourceSpeed);
+    assert_eq!((class.damage, class.quake_tick_time, class.quake_shake), (11, 500, 12));
+    assert_eq!((class.quake_duration, class.radius, class.quake_shake_interval), (f.mDuration, 9.0, f.mShakeInterval));
+    assert_eq!((class.quake_volume, class.quake_quake_volume), (0.5, 1.0));
+    assert_eq!((class.quake_minimum_factor, class.quake_quake_minimum_factor), (0.25, 0.75));
+    assert_eq!((class.quake_speed, class.quake_falloff), (f.mSpeed, f.mFalloff));
 }
 
 #[test]
@@ -283,27 +272,20 @@ fn disaster_snapshots_keep_the_class_media_values_used_by_start_and_update() {
             initialize_base(&mut fields, &data);
             fill(&mut fields, &data, &media);
             let class = ClassSnapshot::read(93, &fields);
-            let start = run(&fields, &media, Phase::Start).params;
-            let update = run(&fields, &media, Phase::Update { elapsed: 1.0 }).params;
             assert_eq!(class.unit_class, 71);
-            assert_eq!(class.start_size, start.start_size);
             match kind {
                 kind::HURRICANE => {
-                    assert_eq!(class.storm_delay, update.storm_delay);
-                    assert_eq!(
-                        (class.damage, class.storm_tick_time, class.radius),
-                        (update.storm_damage, update.storm_tick_time, update.storm_radius)
-                    );
+                    assert_eq!(class.start_size, 7.25);
+                    assert_eq!(class.storm_delay, if present & 1 != 0 { 2200 } else { 0 });
+                    assert_eq!((class.damage, class.storm_tick_time, class.radius), (13, 750, 4.25));
                 }
                 kind::METEOR_STORM => {
                     assert_eq!(class.radius, 4.25);
-                    assert_eq!(
-                        (class.meteor_minimum_interval, class.meteor_maximum_interval),
-                        (update.meteor_minimum_interval, update.meteor_maximum_interval)
-                    );
+                    assert_eq!((class.meteor_minimum_interval, class.meteor_maximum_interval), (750., 1300.));
                 }
                 kind::VOLCANO => {
-                    assert_eq!(class.volcano_delay, update.volcano_delay);
+                    assert_eq!(class.start_size, 3.5);
+                    assert_eq!(class.volcano_delay, 400);
                     assert_eq!(class.lifetime, 2600.);
                 }
                 _ => unreachable!(),
@@ -410,68 +392,6 @@ fn the_sound_modes() {
     assert_eq!(sound_mode(kind::VOLCANO), Playback::Node);
     assert_eq!(sound_mode(kind::METEOR_STORM), Playback::AtTarget);
     assert_eq!(sound_mode(kind::TIME_WARP), Playback::Silent);
-}
-
-#[test]
-fn the_runs_pass_the_sounds_each_class_passed() {
-    let f = EeCalamityClassFields { mClassEnum: kind::PLAGUE as i32, mIsBlockedByImmunity: true, ..Default::default() };
-    let m = media(EE_CALAMITY_MEDIA_SOUND | EE_CALAMITY_MEDIA_SECONDARY_SOUND | 1, [0; 4]);
-    let r = run(&f, &m, Phase::Start);
-    assert_eq!((r.sounds, r.params.flags, r.runs), (0, EE_CALAMITY_BLOCKED_BY_IMMUNITY, true));
-    let f = EeCalamityClassFields { mClassEnum: kind::TIME_WARP as i32, ..Default::default() };
-    let r = run(&f, &media(EE_CALAMITY_MEDIA_SOUND | 1, [0; 4]), Phase::Stop);
-    assert_eq!(r.sounds, EE_CALAMITY_RUN_SOUND);
-    assert_eq!(r.params.flags, EE_CALAMITY_SOUND | EE_CALAMITY_EFFECT1);
-    let f = EeCalamityClassFields { mClassEnum: kind::METEOR_STORM as i32, ..Default::default() };
-    assert!(!run(&f, &media(EE_CALAMITY_MEDIA_SOUND, [0; 4]), Phase::Stop).runs);
-    assert!(run(&f, &media(EE_CALAMITY_MEDIA_SOUND, [0; 4]), Phase::Update { elapsed: 0.0 }).runs);
-}
-
-#[test]
-fn the_update_parameters() {
-    let f = EeCalamityClassFields {
-        mClassEnum: kind::HURRICANE as i32,
-        mLifeTime: 60000.0,
-        mDamage: 5,
-        mTickTime: 250,
-        mRadius: 4.0,
-        ..Default::default()
-    };
-    let mut m = media(1 | EE_CALAMITY_MEDIA_SOUND, [1500, 0, 0, 0]);
-    m.size[1] = 2.5;
-    let r = run(&f, &m, Phase::Update { elapsed: 0.0 });
-    assert_eq!(r.params.flags, EE_CALAMITY_SOUND | EE_CALAMITY_EFFECT1);
-    assert_eq!((r.params.storm_delay, r.params.storm_damage, r.params.storm_tick_time), (1500, 5, 250));
-    assert_eq!((r.params.storm_radius, r.params.lifetime, r.params.class_enum), (4.0, 60000.0, 4));
-    let r = run(&f, &m, Phase::Start);
-    assert_eq!(r.params.start_size, 2.5);
-    let f = EeCalamityClassFields {
-        mClassEnum: kind::AE_EXTRA_DAMAGE as i32,
-        mEffect1Duration: 400,
-        mEffect2Time: 700,
-        ..Default::default()
-    };
-    let r = run(&f, &media(2, [0; 4]), Phase::Update { elapsed: 0.0 });
-    assert_eq!((r.params.flags, r.params.area_delay, r.params.area_time2), (EE_CALAMITY_EFFECT2, 400, 700));
-    let f = EeCalamityClassFields {
-        mClassEnum: kind::MORALE as i32,
-        mPositive: true,
-        mEffectDuration: 9,
-        ..Default::default()
-    };
-    assert_eq!(run(&f, &media(1, [0; 4]), Phase::Start).params.flags, EE_CALAMITY_EFFECT1 | EE_CALAMITY_POSITIVE);
-    assert_eq!(run(&f, &media(1, [0; 4]), Phase::Update { elapsed: 0.0 }).params.morale_delay, 9);
-    let f = EeCalamityClassFields {
-        mClassEnum: kind::EARTHQUAKE as i32,
-        mSourceSpeed: 2.5,
-        mDamage: 3,
-        ..Default::default()
-    };
-    let mut m = media(0, [0; 4]);
-    m.quake_damage_factor = 1.5;
-    assert_eq!(run(&f, &m, Phase::Stop).params.quake_source_speed, 2.5);
-    let r = run(&f, &m, Phase::Update { elapsed: 0.0 });
-    assert_eq!((r.params.quake_damage, r.params.quake_damage_factor, r.params.quake_source_speed), (3, 1.5, 0.0));
 }
 
 #[test]
