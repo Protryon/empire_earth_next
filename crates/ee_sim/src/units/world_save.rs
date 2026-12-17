@@ -37,6 +37,10 @@ pub use native_complex::{NativeComplex, NativeOrder, NativeQueue};
 mod native_player;
 pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBase, NativeUpgrade, StagedPlayer};
 
+#[path = "native_technology.rs"]
+mod native_technology;
+pub use native_technology::{NativeResearch, NativeTechnologies};
+
 #[path = "native_roster.rs"]
 mod native_roster;
 pub use native_roster::{NativeRoster, NativeSeats};
