@@ -107,7 +107,7 @@ impl DaylightCommand {
     /// A snap stops the clock and sets the world hour. Neither command
     /// clears the accumulated daylight step saved with the physics clock.
     #[must_use]
-    pub fn apply(self, saved: &mut crate::units::physics_save::EeUnitsPhysicsSaved) -> Option<f32> {
+    fn apply(self, saved: &mut crate::units::physics_save::EeUnitsPhysicsSaved) -> Option<f32> {
         match self {
             Self::Toggle => {
                 saved.mTimeOfDayRuns = !saved.mTimeOfDayRuns;
@@ -118,6 +118,27 @@ impl DaylightCommand {
                 Some(0.35)
             }
         }
+    }
+}
+
+impl crate::units::physics_save::SessionClock {
+    /// Live delivery is synchronous before the frame gate. Replay consumes
+    /// the prior step's commands together. Return the hour of the last snap
+    /// even if a subsequent toggle restarted the cycle.
+    #[must_use]
+    pub fn apply_daylight(&self, commands: &[DaylightCommand]) -> Option<f32> {
+        if commands.is_empty() {
+            return None;
+        }
+        self.update(|saved| {
+            let mut hour = None;
+            for &command in commands {
+                if let Some(next) = command.apply(saved) {
+                    hour = Some(next);
+                }
+            }
+            hour
+        })
     }
 }
 
@@ -2158,10 +2179,30 @@ mod tests {
             };
             assert_eq!(input, expected);
             assert_eq!(clock.saved(), prior);
-            assert_eq!(clock.update(|saved| input.apply(saved)), hour);
+            assert_eq!(clock.apply_daylight(&[input]), hour);
             assert_eq!(clock.saved().mTimeOfDayRuns, running);
         }
         assert!(host.world.is_empty());
+    }
+
+    #[test]
+    fn snap_remains_visible_before_projection_and_a_later_cycle_change() {
+        use DaylightCommand::{Snap, Toggle};
+        let clock = crate::units::physics_save::SessionClock::default();
+        clock.publish();
+        clock.update(|saved| {
+            saved.mTimeOfDayStep = 0.007;
+            saved.mTimeOfDayRuns = true;
+        });
+        let hour = clock.apply_daylight(&[Snap]);
+        assert!(!clock.snapshot().unwrap().mTimeOfDayRuns);
+        // Scenario startup can run while the worker waits to project the hour.
+        clock.set_time_of_day_running(true);
+        assert_eq!(hour, Some(0.35));
+        assert!(clock.saved().mTimeOfDayRuns);
+        assert_eq!(clock.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
+        assert!(clock.saved().mTimeOfDayRuns);
+        assert_eq!(clock.saved().mTimeOfDayStep, 0.007);
     }
 
     #[test]

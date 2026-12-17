@@ -56,7 +56,7 @@ randomness and the simulation's game clock are unaffected by submission.
 
 Only tick accounting and the legacy physics transfer consume these
 timestamps in the live game. Their first timing snapshot takes the
-pending sample under the same clock guard as the saved fields. This
+pending sample under the same World borrow as the saved fields. This
 also covers a save with no tick debt. A load uses the effective snapshot
 as its initial record after checking session identity. The legacy load
 commits even a partial record on error, superseding starts during its
@@ -135,6 +135,38 @@ There are no direct `clock.set_rate` calls left under `ee_game/src`.
 The three timer callers admit through one borrowed simulation operation.
 The saved record itself remains inside the simulation's shared clock.
 Neither stop nor start waits on this operation.
+
+## Saved clock writers after `5e7de41e92`
+
+Live batch debt and game start now belong to the receiving World. Batch
+admission still precedes the timing averages, timer callbacks, rate
+commit and input-count read. The game-start notice is armed after
+resource center creation. Neither operation spans a game callback.
+
+The game submits the latest timer restart without waiting. A tick or
+transfer takes that input and snapshots the saved record under one
+World borrow. A transfer checks the destination before consuming a
+restart. Legacy loading uses a copy across file and RTS operations.
+The resulting prefix commits even on a failed read and supersedes
+restarts submitted during I/O. The separate seed commit still follows
+all eight counter reads. These rules do not apply to EECL, where a
+failed restore never commits any clock fields.
+
+There are no production calls to the general saved-clock edit closure
+in `ee_game/src`. **Daylight remains a synchronous shared mutation.**
+Game `physics.rs::apply_daylight` supplies a typed command to the same
+simulation transition as offline replay. Toggle (`0x502`) must take
+effect before a later load, scenario command or timer acknowledgement.
+A communications tick can dispatch a lobby input followed by StartGame
+while the network caller holds send locks. Waiting on the frame gate
+for toggle can therefore block the subsequent start acknowledgement.
+Snap (`0x503`) first disables the cycle, then acquires the frame writer
+to project hour 0.35. Concurrent scenario startup can restart the cycle
+between these events. Moving the flag edit inside the writer would
+erase that restart. A future handoff must serialize commands with
+startup effects and their captures, saves and partial loads, in addition
+to normal tick entry. A parity flag consumed only at tick time cannot
+preserve these observations.
 
 ## Cutover status at round 222
 
