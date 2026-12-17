@@ -254,12 +254,32 @@ impl DisplaySettings {
     }
 }
 
-/// A frame about to be presented, as the test present hook sees it (`gx::ffi::read_frame` reads it back).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PresentedFrame(pub(crate) SurfaceId);
+/// A frame read back from the GPU: 32-bit BGRA rows, top down.
+pub struct FrameImage {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
+/// A frame about to be presented, as the test present hook sees it: it can read itself back (with the display the
+/// present holds: the hook calls nothing that locks it).
+pub struct PresentedFrame<'a> {
+    read: &'a mut dyn FnMut() -> Option<FrameImage>,
+}
+
+impl<'a> PresentedFrame<'a> {
+    pub fn new(read: &'a mut dyn FnMut() -> Option<FrameImage>) -> Self {
+        PresentedFrame { read }
+    }
+
+    /// The frame read back from the GPU; None for an implausible size or a failed read-back.
+    pub fn read(self) -> Option<FrameImage> {
+        (self.read)()
+    }
+}
 
 /// The test hook run before every presented frame (`gx::ffi::test_set_present_hook`; ee_game's fixture).
-pub type PresentHook = fn(PresentedFrame);
+pub type PresentHook = fn(PresentedFrame<'_>);
 
 pub struct Gx<B: Backend, P: Platform> {
     pub backend: B,
@@ -857,6 +877,18 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     // ---- presentation
 
     /// `GXTestReadFrame`.
+    /// TEST ONLY: surface `surface` read back from the GPU (the present hook's frame).
+    pub fn read_frame(&mut self, surface: SurfaceId) -> Option<FrameImage> {
+        let (width, height) = (self.s(surface).width, self.s(surface).height);
+        if !(1..=16384).contains(&width) || !(1..=16384).contains(&height) {
+            return None;
+        }
+        let size = width.checked_mul(height)?.checked_mul(4)?;
+        let mut bgra = vec![0; size as usize];
+        let (result, _, _) = self.test_read_frame(surface, Some(&mut bgra), size);
+        (result == 0).then_some(FrameImage { width, height, bgra })
+    }
+
     pub fn test_read_frame(&mut self, frame: SurfaceId, out: Option<&mut [u8]>, capacity: u32) -> (i32, u32, u32) {
         let (width, height) = (self.s(frame).width, self.s(frame).height);
         let Some(size) = width.checked_mul(height).and_then(|n| n.checked_mul(4)) else {

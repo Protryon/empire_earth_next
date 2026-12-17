@@ -7,8 +7,6 @@ use crate::dx7::screen::CaptureState;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
 
-use parking_lot::ReentrantMutexGuard;
-
 use crate::gx::abi::*;
 use crate::gx::device::{self, Device};
 use crate::gx::directdraw::{self, DirectDraw};
@@ -19,7 +17,7 @@ use crate::gx::plat::RealPlatform;
 use crate::gx::surface::SurfaceId;
 use crate::renderer::system::{self, System};
 
-pub use crate::gx::gx::{PresentHook, PresentedFrame};
+pub use crate::gx::gx::{FrameImage, PresentHook, PresentedFrame};
 // The graphics system's entry points, here until their callers import them from `renderer::system`.
 pub use crate::renderer::system::{
     draw_into_frame, draw_overlay, log_line, with_active_renderer, with_initialized_renderer, with_renderer,
@@ -135,9 +133,7 @@ pub fn settings() -> &'static Arc<DisplaySettings> {
 }
 
 fn with<R>(f: impl FnOnce(&mut Display) -> R) -> R {
-    let guard = system::lock();
-    let mut display = guard.display.borrow_mut();
-    f(&mut display)
+    f(&mut system::lock().display)
 }
 
 fn with_gx<R>(f: impl FnOnce(&mut GxCore) -> R) -> R {
@@ -145,9 +141,9 @@ fn with_gx<R>(f: impl FnOnce(&mut GxCore) -> R) -> R {
 }
 
 /// Runs a present left for this layer (the system's presenter).
-fn run_present(guard: &ReentrantMutexGuard<'static, System>, outcome: Outcome) -> GxResult {
+fn run_present(system: &mut System, outcome: Outcome) -> GxResult {
     if let Some(request) = outcome.present {
-        system::present(guard, &request);
+        system::present(system, &request);
     }
     outcome.result
 }
@@ -277,12 +273,12 @@ pub fn dd_create_device(target: SurfaceId) -> DeviceId {
 
 /// `Release`; a primary's last release also drops its window's swap chain.
 pub fn surface_release(surface: SurfaceId) -> u32 {
-    let guard = system::lock();
-    let mut display = guard.display.borrow_mut();
+    let mut system = system::lock();
+    let System { display, presenter, .. } = &mut *system;
     let window = display.gx.s(surface).window.filter(|_| display.gx.s(surface).is_primary);
     let left = display.gx.release(surface);
     if let Some(window) = window.filter(|_| left == 0) {
-        guard.presenter.borrow_mut().forget(window);
+        presenter.forget(window);
     }
     left
 }
@@ -308,15 +304,15 @@ pub fn surface_blt(
     flags: u32,
     fill: u32,
 ) -> GxResult {
-    let guard = system::lock();
-    let outcome = guard.display.borrow_mut().gx.blt(surface, destination, source, source_rect, flags, fill);
-    run_present(&guard, outcome)
+    let mut system = system::lock();
+    let outcome = system.display.gx.blt(surface, destination, source, source_rect, flags, fill);
+    run_present(&mut system, outcome)
 }
 
 pub fn surface_flip(surface: SurfaceId, flags: u32) -> GxResult {
-    let guard = system::lock();
-    let outcome = guard.display.borrow_mut().gx.flip(surface, flags);
-    run_present(&guard, outcome)
+    let mut system = system::lock();
+    let outcome = system.display.gx.flip(surface, flags);
+    run_present(&mut system, outcome)
 }
 
 /// A locked surface: the first pixel of the locked rectangle in its CPU memory and the row pitch in bytes.
@@ -372,10 +368,10 @@ pub fn device_release(device: DeviceId) -> u32 {
 
 /// `BeginScene`; the renderer told whether the scene draws the 3D world (the null 3D device's key scenes).
 pub fn device_begin_scene() -> GxResult {
-    let guard = system::lock();
-    let mut display = guard.display.borrow_mut();
+    let mut system = system::lock();
+    let System { renderer, display, .. } = &mut *system;
     let result = device::begin_scene(&mut display.gx);
-    guard.renderer.borrow_mut().set_world_drawn(display.gx.draw_scene);
+    renderer.set_world_drawn(display.gx.draw_scene);
     result
 }
 
@@ -398,26 +394,4 @@ pub fn device_clear(device: DeviceId, rects: Option<&[GxRect]>, flags: u32, colo
 /// TEST ONLY: a callback before every presented frame (ee_game's fixture writes `frame.bmp` from it).
 pub fn test_set_present_hook(hook: Option<PresentHook>) {
     system::set_capture_hook(hook);
-}
-
-/// A frame read back from the GPU: 32-bit BGRA rows, top down.
-pub struct FrameImage {
-    pub width: u32,
-    pub height: u32,
-    pub bgra: Vec<u8>,
-}
-
-/// TEST ONLY: a read-back of the frame the present hook was handed.
-pub fn read_frame(frame: PresentedFrame) -> Option<FrameImage> {
-    with_gx(|gx| {
-        let surface = frame.0;
-        let (width, height) = (gx.s(surface).width, gx.s(surface).height);
-        if !(1..=16384).contains(&width) || !(1..=16384).contains(&height) {
-            return None;
-        }
-        let size = width.checked_mul(height)?.checked_mul(4)?;
-        let mut bgra = vec![0; size as usize];
-        let (result, _, _) = gx.test_read_frame(surface, Some(&mut bgra), size);
-        (result == 0).then_some(FrameImage { width, height, bgra })
-    })
 }
