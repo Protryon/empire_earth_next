@@ -2886,3 +2886,52 @@ Base: the round 5 tip merged with batch 4 (`render-batch` `412e6e31f0`), at `f9b
   - The 8 untyped fns left in `gx/` are natural APIs: a rectangle's and a pixel format's constructors,
     `write_pixel(x, y, pixel)`, the stats line and a test helper.
 - **Checks:** per slice, the Rust gate through the shared queue and the ratchet (`build/r6-gate*.log`).
+
+### R4 lane r4-ge, round 5: Rust names, no stray `repr(C)`, typed handles for files, windows, rasterizers and the checksum (2026-12-17)
+
+Base: round 4 (c94584dc4b), merged with origin/rust and with r4-dx7's rounds 5 and 6 (3f1b748135, 2b03b93ede).
+
+Done:
+- Names:
+  - The last 29 `fn ee_` in the lane's files have Rust names: db_media's tables, utilities and preferences.
+  - Their callers changed in gamecpp, preload, test_fixture and screens.
+- `repr(C)` removed where nothing crosses a C or GPU layout:
+  - db_media's five records, `EeGamecppVideoMode` and `EeGeSurfaceDescription`;
+  - dx7 `api.rs`'s layout-pin block.
+  
+  `InfluenceTableObj` keeps its `repr(C)` (the coordinator's call).
+- Texture manager host:
+  - `ManagerHost::Lock` and `ManagerHost::File` are associated types: the game's `ReentrantMutex` and `PngTexture`, or
+    the Mock's numbers.
+  - A `TextureFile` trait gives the loader a file's info and frames as slices.
+  - `find_file` returns `Result<File, FindError>`. `ReloadTexture` keeps its file-system codes (3, 9) from the
+    error's kind, so `FindError::status()` went (r4-dx7).
+  - The pack is the manager's (r4-dx7).
+- Textures:
+  - `texture_make` and `texture_make_on_surface` return a `TextureShell`.
+  - The rasterizer's drawing lock is gone. Nothing took it.
+- Windows:
+  - A `GEWindow*` is its boxed `GameWindow`, not a slot holding a pointer to one.
+  - `WindowShell::get()` gives `&mut GameWindow`, and `handle()` gives the address for the delete.
+  - `dx7_window_error` went with r4-dx7's `EeDx7WindowErrorFn(&str)`.
+- Rasterizers:
+  - `RasterizerId(NonZeroUsize)`, the address of a start-up record, is what the rasterizer list, `active` and
+    `set_active` hold.
+  - `list::rasterizer` is gone.
+  - The `gRasterizer` global is now `gamecpp::rast::current()` / `select()`.
+- The world checksum passes `&mut ErrorChecksum`: `world_checksum`, `report_load_failure` (`Option<&ErrorChecksum>`),
+  `RTSWorld::GetChecksum`. The player's part is a closure, so the seam calls and the `ESChecksum**` cast went.
+- The pick functions take references: `point_tile_xy`, `point_unit_or_tile`, `order_at_cursor`, `make_click_effect`.
+
+Census over the lane's files, round 4's tip -> this round:
+
+| Form | Before | After |
+|---|---|---|
+| `unsafe` blocks | 56 | 51 |
+| `unsafe fn` | 8 | 7 |
+| raw-pointer uses | 144 | 92 |
+| `fn ee_` | 29 | 0 |
+| `repr(C)` | 8 | 1 |
+
+`unsafe_census.py --ratchet origin/rust`: PASS. One more unsafe block went from `rts/world.rs`, outside the lane's
+files.

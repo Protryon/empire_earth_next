@@ -12,8 +12,9 @@
 
 use std::ffi::c_void;
 
+use crate::dx7::api::Gx;
 use crate::ge::pixel;
-use crate::ge::texobj::EeGeSurfaceDescription;
+use crate::ge::texobj::{EeGeSurfaceDescription, TextureLoad};
 use crate::ge::texture;
 use ee_base::math::types::GeRectangle;
 
@@ -128,7 +129,7 @@ pub trait TextureHost: Sync {
     /// `surface->Reference()`.
     fn surface_reference(&self, surface: usize);
     /// `surface->Dereference()`.
-    fn surface_release(&self, surface: usize);
+    fn surface_release(&self, gx: &mut dyn Gx, surface: usize);
     /// `surface->GetParentScreen()`.
     fn surface_screen(&self, surface: usize) -> usize;
     /// `surface->GetAllocatedSize()`.
@@ -162,9 +163,9 @@ pub trait TextureHost: Sync {
     /// `texture->mReferenceCount`.
     fn texture_reference_count(&self, texture: usize) -> u32;
     /// `texture->UReferenceCounter::Dereference()` (the last reference destroys it).
-    fn texture_release(&self, texture: usize);
+    fn texture_release(&self, gx: &mut dyn Gx, texture: usize);
     /// `manager->RemoveTexture(texture)`: its status.
-    fn manager_remove(&self, manager: usize, texture: usize) -> i32;
+    fn manager_remove(&self, gx: &mut dyn Gx, manager: usize, texture: usize) -> i32;
     /// `manager->PromoteTexture(texture)`: its status.
     fn manager_promote(&self, manager: usize, texture: usize) -> i32;
     /// The rasterizer's `CreateTextureHandle(texture)` over `surface` (the game's needs none).
@@ -198,16 +199,16 @@ impl TextureHandles {
 
     /// `Dereference`: one reference dropped while others hold it; a managed texture at its last outside reference
     /// removed from its manager.
-    pub fn dereference(self) {
+    pub fn dereference(self, gx: &mut dyn Gx) {
         let (host, owner) = (self.host, self.owner);
         let count = host.texture_reference_count(owner);
         let (dereference, remove) = texture::dereference_decision(count, self.is_managed);
         if dereference {
-            host.texture_release(owner);
+            host.texture_release(gx, owner);
         }
         if remove {
             // the original read `mManager` here, after the reference it dropped (one is left)
-            host.manager_remove(self.manager, owner);
+            host.manager_remove(gx, self.manager, owner);
         }
     }
 }
@@ -285,8 +286,8 @@ mod game_host {
         fn surface_reference(&self, s: usize) {
             surface(s).shared().reference();
         }
-        fn surface_release(&self, s: usize) {
-            surface(s).shared().release();
+        fn surface_release(&self, gx: &mut dyn Gx, s: usize) {
+            surface(s).shared().release(gx);
         }
         fn surface_screen(&self, s: usize) -> usize {
             surface(s).surface().parent.handle()
@@ -349,11 +350,11 @@ mod game_host {
         fn texture_reference_count(&self, texture: usize) -> u32 {
             texture_shell(texture).shared().count()
         }
-        fn texture_release(&self, texture: usize) {
-            texture_shell(texture).shared().release();
+        fn texture_release(&self, gx: &mut dyn Gx, texture: usize) {
+            texture_shell(texture).shared().release(gx);
         }
-        fn manager_remove(&self, m: usize, texture: usize) -> i32 {
-            match manager(m).remove(texture) {
+        fn manager_remove(&self, gx: &mut dyn Gx, m: usize, texture: usize) -> i32 {
+            match manager(m).remove(gx, texture) {
                 Ok(()) => OK,
                 Err(e) => e,
             }
@@ -417,12 +418,12 @@ impl EeGeTexture {
 
     /// The destructor: the extra frames released (format 0) and frame 0 shown, the rasterizer's handle destroyed, the
     /// surface released; the object freed.
-    pub fn destroy(mut self) {
+    pub fn destroy(mut self, gx: &mut dyn Gx) {
         if self.frame_format == 0 {
             for i in 1..self.frame_count {
                 let frame = self.frame_at(i);
                 if frame != 0 {
-                    self.host.texture_release(frame);
+                    self.host.texture_release(gx, frame);
                 }
             }
             self.set_frame(0);
@@ -430,7 +431,7 @@ impl EeGeTexture {
         }
         self.host.handle_destroyed(self.owner, self.surface);
         if self.surface != 0 {
-            self.host.surface_release(self.surface);
+            self.host.surface_release(gx, self.surface);
             self.surface = 0;
         }
     }
@@ -653,14 +654,14 @@ impl EeGeTexture {
 
     /// `SetSurface`: a new surface (referenced; the old one's handle destroyed and the surface released, the new
     /// one's handle made, promotion cleared); `kErrorAlreadyExists` for the same surface.
-    pub fn set_surface(&mut self, surface: usize) -> Result<(), i32> {
+    pub fn set_surface(&mut self, gx: &mut dyn Gx, surface: usize) -> Result<(), i32> {
         if surface == self.surface {
             return Err(ALREADY_EXISTS);
         }
         let host = self.host;
         if self.surface != 0 {
             host.handle_destroyed(self.owner, self.surface);
-            host.surface_release(self.surface);
+            host.surface_release(gx, self.surface);
         }
         self.surface = surface;
         host.surface_reference(surface);
@@ -698,22 +699,15 @@ impl EeGeTexture {
 
     /// `Load(file, description, screen, create_mipmaps, drop, frame_format)`: the decoded file's frames into
     /// surfaces of `screen`, one texture per frame (format 0) or a grid of cells in one surface (format 1).
-    pub fn load(
-        &mut self,
-        file: &dyn TextureFile,
-        description: &mut EeGeSurfaceDescription,
-        screen: usize,
-        create_mipmaps: bool,
-        num_mip_levels_to_drop: i32,
-        frame_format: u32,
-    ) -> Result<(), i32> {
+    pub fn load(&mut self, gx: &mut dyn Gx, load: TextureLoad<'_, dyn TextureFile>, screen: usize) -> Result<(), i32> {
+        let TextureLoad { file, description, create_mipmaps, num_mip_levels_to_drop, frame_format } = load;
         let host = self.host;
         let mut drop_levels = num_mip_levels_to_drop;
         let mut source: EeGeTexRect = [0.0; 4];
         let mut destination: EeGeTexRect = [0.0; 4];
         let mut result: i32;
         if self.surface != 0 {
-            host.surface_release(self.surface);
+            host.surface_release(gx, self.surface);
             self.surface = 0;
         }
         if self.frame_format == 0 {
@@ -722,7 +716,7 @@ impl EeGeTexture {
                 if frame != 0 {
                     // GETexture's own Dereference
                     // SAFETY: a frame this texture holds referenced, distinct from it; the borrow ends with the read
-                    unsafe { (*host.texture(frame)).handles() }.dereference();
+                    unsafe { (*host.texture(frame)).handles() }.dereference(gx);
                 }
             }
             self.frames = None;
@@ -806,14 +800,14 @@ impl EeGeTexture {
                                 target = host.surface_attached(target).unwrap_or(0);
                             }
                         }
-                        host.surface_release(surface);
+                        host.surface_release(gx, surface);
                         surface = drop_surface;
                     }
                 }
                 let texture = self.frame_at(frame);
-                result = match self.with_frame(texture, |t| t.set_surface(surface)) {
+                result = match self.with_frame(texture, |t| t.set_surface(gx, surface)) {
                     Ok(()) => {
-                        host.surface_release(surface);
+                        host.surface_release(gx, surface);
                         OK
                     }
                     Err(e) => e,
@@ -857,20 +851,20 @@ impl EeGeTexture {
                                 i += 1;
                             }
                             if result == OK {
-                                result = match self.set_surface(grid_surface) {
+                                result = match self.set_surface(gx, grid_surface) {
                                     Ok(()) => {
-                                        host.surface_release(grid_surface);
+                                        host.surface_release(gx, grid_surface);
                                         OK
                                     }
                                     Err(e) => e,
                                 };
                             } else {
-                                host.surface_release(grid_surface);
+                                host.surface_release(gx, grid_surface);
                             }
                         }
                     }
                     // the single-frame staging surface (the original leaked it on every path)
-                    host.surface_release(surface);
+                    host.surface_release(gx, surface);
                 }
             }
         }
@@ -882,12 +876,12 @@ impl EeGeTexture {
     }
 
     /// `Recreate(screen)`: the surface made again on `screen` with its description and logical shift.
-    pub fn recreate(&mut self, screen: usize) -> Result<(), i32> {
+    pub fn recreate(&mut self, gx: &mut dyn Gx, screen: usize) -> Result<(), i32> {
         let host = self.host;
         self.screen = screen;
         let mut desc = host.surface_description(self.surface);
         let shift = host.surface_logical_shift(self.surface);
-        host.surface_release(self.surface);
+        host.surface_release(gx, self.surface);
         self.surface = 0;
         let created = host.create_surface(self.screen, &mut desc)?;
         self.surface = created;

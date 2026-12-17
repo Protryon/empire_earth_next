@@ -93,14 +93,7 @@ fn ground_point(at: &Ge3DPoint) -> Ge3DPoint {
 
 /// `PlayAnimationSound(at, object, 0, sound, frame, start)`: a referenced node.
 fn play_animation_sound(at: &Ge3DPoint, object: P, sound: u64, frame: u32, start: bool) -> u64 {
-    super::utilities::play_animation_sound(
-        (at as *const Ge3DPoint).cast(),
-        core::ptr::with_exposed_provenance_mut(object),
-        0,
-        core::ptr::with_exposed_provenance_mut(sound as usize),
-        frame as u32,
-        start,
-    ) as u64
+    super::utilities::play_animation_sound(at, object, 0, sound as usize, frame, start) as u64
 }
 
 /// The effect's sound slot replaced by a node (referenced), then the slot's reference dropped (`EESetEffectSound`,

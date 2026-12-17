@@ -1079,15 +1079,13 @@ pub(crate) fn picked_seen_by_current(call: &FormCallHead) -> bool {
 }
 
 pub(crate) fn mf_first_selected(call: &mut FormCallHead) -> bool {
-    let mut first = core::ptr::null_mut();
-    let found = crate::gamecpp::utilities::first_selected_unit(
+    let first = crate::gamecpp::utilities::first_selected_unit(
         call.owner.or(call.scope.owner).unwrap_or_else(|| r::user_interface().owner),
-        &mut first,
     );
-    if found {
-        call.o.mFirst = r::arena_unit_id(first as u64);
+    if let Some(first) = first {
+        call.o.mFirst = r::arena_unit_id(first);
     }
-    found
+    first.is_some()
 }
 
 pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32) -> f32 {

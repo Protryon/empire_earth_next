@@ -82,7 +82,7 @@ impl DxObjects for GameObjects {
         surface.shared().reference();
     }
     fn surface_dereference(&self, surface: SurfaceShell) {
-        surface.shared().release();
+        surface.shared().release(&mut crate::ge::cppobj::outer_gx());
     }
     fn surface_gx(&self, surface: SurfaceShell) -> Option<GxSurface> {
         surface.surface().gx
@@ -285,7 +285,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
 
     /// `~DX7Surface`: ends any text lock, dereferences the attached surfaces, releases the GX surface (not a back
     /// buffer's: the flip chain owns it), then frees the object.
-    pub fn delete<G: Gx>(mut self, gx: &mut G) {
+    pub fn delete<G: Gx + ?Sized>(mut self, gx: &mut G) {
         self.text_unlock();
         for &surface in &self.attached {
             // this surface holds a reference to each attached surface (a chain never contains itself), and gives it up
