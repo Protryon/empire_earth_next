@@ -202,13 +202,13 @@ mod live {
         Storm(StormHits),
     }
 
-    enum Source {
-        Earthquake(Pulse),
+    enum Source<'a> {
+        Earthquake(Pulse, &'a ee_base::random::RandomStream),
         Hurricane(f32),
     }
 
-    enum Callback {
-        Cracks,
+    enum Callback<'a> {
+        Cracks(&'a ee_base::random::RandomStream),
         Observe(OrderObservation),
         Graphic,
         Hit { victim: Victim, attacker: usize, amount: i32 },
@@ -227,7 +227,7 @@ mod live {
 
     /// Keep the original candidates, but sample live state after each hit or
     /// graphic. A capture must run before its graphic, even when unreserved.
-    fn damage(step: &mut DisasterStep<'_>, mut source: Source, radius: f32) {
+    fn damage(step: &mut DisasterStep<'_>, mut source: Source<'_>, radius: f32) {
         let mut active = None;
         let mut graphic = None;
         let mut storm_remainder = None;
@@ -235,8 +235,8 @@ mod live {
         while let Some(callback) = owner.update(|world| {
             if active.is_none() {
                 let (mut sweep, attacker, amount) = match &mut source {
-                    Source::Earthquake(pulse) => match pulse.advance(world, step) {
-                        PulseResult::OpenCracks => return Some(Callback::Cracks),
+                    Source::Earthquake(pulse, random) => match pulse.advance(world, step) {
+                        PulseResult::OpenCracks => return Some(Callback::Cracks(*random)),
                         PulseResult::Quiet => return None,
                         PulseResult::Damage { continent, amount } => {
                             (Sweep::Quake { continent, hits: QuakeHits::default() }, step.links.mCasterUnit, amount)
@@ -293,7 +293,7 @@ mod live {
             }
         }) {
             match callback {
-                Callback::Cracks => calamity_quake_fx::cracks(step),
+                Callback::Cracks(random) => calamity_quake_fx::cracks(step, random),
                 Callback::Observe(event) => event.emit(step.owner),
                 Callback::Graphic => {}
                 Callback::Hit { victim, attacker, amount } => hit(step, victim, attacker, amount),
@@ -304,8 +304,13 @@ mod live {
         }
     }
 
-    pub(in crate::tech) fn earthquake(step: &mut DisasterStep<'_>, pulse: Pulse, radius: f32) {
-        damage(step, Source::Earthquake(pulse), radius);
+    pub(in crate::tech) fn earthquake(
+        step: &mut DisasterStep<'_>,
+        pulse: Pulse,
+        radius: f32,
+        random: &ee_base::random::RandomStream,
+    ) {
+        damage(step, Source::Earthquake(pulse, random), radius);
     }
 
     pub(in crate::tech) fn hurricane(step: &mut DisasterStep<'_>, elapsed: f32) {
