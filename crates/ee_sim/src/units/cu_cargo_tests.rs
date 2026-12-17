@@ -925,6 +925,7 @@ fn evacuation_and_stored_missiles_match_the_last_slot_for_the_original_handle() 
     let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (c, third) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let mut carrier = Box::new(Unit::new(true));
+    carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     carrier.complex.mCargo = vec![Some(a), Some(b), Some(a), Some(c)];
     let (id, unit) = world.units_mut().insert(carrier, true);
     let mut stored = Manifest::Stored { first: None };
