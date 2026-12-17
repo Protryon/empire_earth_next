@@ -403,12 +403,14 @@ fn loaded(ids: &[u32]) -> crate::World {
 
 #[test]
 fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
-    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(loaded(&[5, 2, 9])));
-    let queue = crate::world::game_hooks::LoadQueue::default();
-    queue.restore_world(Pending::UnitOrder(vec![5, 2, 9], [vec![2, 5], vec![9], vec![]]));
-    queue.restore_world(Pending::UnitOrder(vec![2, 5, 9], [vec![5, 9, 5], vec![], vec![2]]));
-    assert!(queue.records_for(&owner).next().is_none());
+    use crate::world::game_hooks::{LoadQueue, TestOwner};
+    let mut w = loaded(&[5, 2, 9]);
+    w.fixups.restore_world(Pending::UnitOrder(vec![5, 2, 9], [vec![2, 5], vec![9], vec![]]));
+    w.fixups.restore_world(Pending::UnitOrder(vec![2, 5, 9], [vec![5, 9, 5], vec![], vec![2]]));
+    let owner = TestOwner(std::sync::Mutex::new(w));
+    assert!(LoadQueue::records_for(&owner).next().is_none());
     let mut w = owner.0.lock().unwrap();
+    assert!(w.fixups.is_empty());
     assert_eq!(chain_ids(&w), [2, 5, 9]);
     assert_eq!(StepList::SAVE_ORDER.map(|list| active_ffi::active_list_in(&w, list)), [vec![5, 9], vec![], vec![2]]);
     assert_eq!(
