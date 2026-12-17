@@ -2822,16 +2822,25 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         stats.mMaxVelocity = 1.;
         let stats = *stats;
         let store = w.scenario_mut();
-        let area = store.manager(s.round.victory.manager).unwrap().lists.list(Areas)[0];
+        // The creation area caches its tiles until the next refresh.
+        let area = store.new_element(Areas);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(area);
         let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
         region.set_anchor(3, 2);
+        region.mRect.mLeft = 3.;
+        region.mRect.mRight = 3.;
         region.mRect.mTop = 2.;
         region.mRect.mBottom = 2.;
         store.element_mut(s.object).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = true;
         (model, stats)
     });
-    let effect =
-        s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 6, mTaskAction: 1, ..Default::default() });
+    let effect = s.schedule(EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 6,
+        mTaskAction: 1,
+        mTaskArea: 1,
+        ..Default::default()
+    });
     apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
     let inspect = |w: &World| {
         let unit = w.units().get_by_saved(mover).unwrap();
