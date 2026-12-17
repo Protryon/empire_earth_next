@@ -307,11 +307,17 @@ impl<'a> PlayerUpdate<'a> {
     /// capture result separately so delivery finishes before error handling.
     pub fn update_units(self, roster: Option<WorldView<'_>>) -> (AfterUnits<'a>, Result<(), Divergence>) {
         let owner = self.tick.owner;
-        let mut updates = self.tick.clock.saved().player_tick().update_units(roster, self.tick.recording);
+        let mut updates = super::player_tick::UnitUpdates::new(roster, self.tick.recording);
         while let Some(phase) = updates.run(owner) {
             owner.update(|world| phase.prepare(world));
         }
-        let result = updates.finish(self.tick.clock.saved().mNumTicksDone);
+        // Only the capture footer needs the post-callback tick count.
+        let result = if self.tick.recording.active() {
+            updates.finish(self.tick.clock.saved().mNumTicksDone)
+        } else {
+            drop(updates);
+            Ok(())
+        };
         (AfterUnits(self.tick), result)
     }
 }

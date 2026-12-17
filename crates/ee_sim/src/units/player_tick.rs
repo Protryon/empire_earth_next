@@ -469,24 +469,6 @@ mod sweep {
     use crate::world::game_hooks::GameWorld;
     use std::ops::ControlFlow;
 
-    impl PlayerTick {
-        /// Only the player count is fixed at entry. Unit count freezes when
-        /// the last player callback finishes, before the first unit is resolved.
-        pub fn update_units<'a>(
-            self,
-            roster: Option<crate::world::WorldView<'a>>,
-            recording: &'a Recording,
-        ) -> UnitUpdates<'a> {
-            UnitUpdates {
-                players: PlayerSweep::new(self, roster),
-                units: UnitSweep::default(),
-                recording,
-                trace: None,
-                work: Some(Work::Begin),
-            }
-        }
-    }
-
     struct ActiveAi {
         id: u32,
         unit: u64,
@@ -504,7 +486,7 @@ mod sweep {
 
     enum Work {
         Begin,
-        Player(u64, PlayerAction),
+        Player(PlayerTick, u64, PlayerAction),
         Unit(u32, u64, UnitTurn),
         Effect(ActiveAi, ai::Effect),
         Class(u32, Option<uck_kinds::ClassUpdate>),
@@ -519,7 +501,8 @@ mod sweep {
     }
 
     pub struct UnitUpdates<'a> {
-        players: PlayerSweep<'a>,
+        roster: Option<crate::world::WorldView<'a>>,
+        players: Option<PlayerSweep<'a>>,
         units: UnitSweep,
         recording: &'a Recording,
         trace: Option<ee_base::random::UnitTrace>,
@@ -543,8 +526,13 @@ mod sweep {
             }
             match self.resume {
                 Resume::Player(state) => {
-                    if let Some((player, action)) = sweep.players.advance(world, state) {
-                        sweep.work = Some(Work::Player(player, action));
+                    // Sample timing and the roster in the first edit, after any
+                    // shift notification. Keep both through later player callbacks.
+                    let players = sweep.players.get_or_insert_with(|| {
+                        PlayerSweep::new(world.saved_physics().player_tick(), sweep.roster.take())
+                    });
+                    if let Some((player, action)) = players.advance(world, state) {
+                        sweep.work = Some(Work::Player(players.tick, player, action));
                         return;
                     }
                 }
@@ -577,12 +565,16 @@ mod sweep {
     }
 
     impl<'a> UnitUpdates<'a> {
+        pub fn new(roster: Option<crate::world::WorldView<'a>>, recording: &'a Recording) -> Self {
+            Self { roster, players: None, units: UnitSweep::default(), recording, trace: None, work: Some(Work::Begin) }
+        }
+
         /// Release the arena before every callback, including between a
         /// condition and the next evaluation of the live script.
         pub fn run(&mut self, owner: &dyn GameWorld) -> Option<UnitPhase<'_, 'a>> {
             let resume = match self.work.take()? {
                 Work::Begin => Resume::Player(PlayerResume::Start),
-                Work::Player(player, action) => Resume::Player(self.players.tick.run_action(owner, player, action)),
+                Work::Player(tick, player, action) => Resume::Player(tick.run_action(owner, player, action)),
                 Work::Unit(id, unit, turn) => {
                     if let Some(trace) = &self.trace {
                         trace.set_unit(if unit == 0 { 0 } else { id });
