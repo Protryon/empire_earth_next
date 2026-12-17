@@ -10,6 +10,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 
 use ee_render::gfx::input_views::MouseSignals;
+use ee_render::gfx::mouse::SmallestMove;
 
 /// The game's mouse: the desktop's size (for `Update`'s scaling) and the shared cursor state.
 #[derive(Default)]
@@ -118,8 +119,9 @@ pub fn update<I: MouseInput>(mouse: &EeRtsMouseFields, input: &mut I, debug_out:
     let wheel = input.entity(AXIS_Z);
     if !signals.frozen() {
         let axes = [input.normalized(x), input.normalized(y)];
-        let (mut min_x, mut min_y) = (MIN_X.load(Ordering::Relaxed), MIN_Y.load(Ordering::Relaxed));
-        let m = signals.move_by(desktop, axes, &mut min_x, &mut min_y);
+        let smallest = SmallestMove { x: MIN_X.load(Ordering::Relaxed), y: MIN_Y.load(Ordering::Relaxed) };
+        let m = signals.move_by(desktop, axes, smallest);
+        let (min_x, min_y) = (m.smallest.x, m.smallest.y);
         MIN_X.store(min_x, Ordering::Relaxed);
         MIN_Y.store(min_y, Ordering::Relaxed);
         if m.min_x_changed {

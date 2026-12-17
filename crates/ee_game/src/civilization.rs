@@ -10,13 +10,12 @@
 //! are `unsigned long` and wrap as the C++'s did; the countdown is the C++'s unsigned arithmetic.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use ee_sim::tech::civ_session::Upgrade;
-use ee_sim::tech::civilization::{apply_all, reapply, UpgradeBudget, EE_TECH_CIV_DEFERRED_INDEX};
+use ee_sim::tech::civ_session::{Replay, ReplayKind};
+#[cfg(test)]
+use ee_sim::tech::civilization::UpgradeBudget;
 
 use crate::gamecpp::persistent::Pf;
 
-/// The upgrade's attribute index bits (ee_sim tech civ.rs `LEVEL_MASK`).
-const CIV_LEVEL_MASK: u32 = 0xffff;
 /// `kErrorOK`; Reapply's and ApplyDeferred's failure.
 const OK: i64 = 0;
 const CIV_FAILED: i32 = 0xd;
@@ -24,19 +23,22 @@ const CIV_FAILED: i32 = 0xd;
 pub use ee_sim::units::player_civ::EeGameCivFields;
 
 pub(crate) mod profile;
-use profile::{Change, Upgrades};
+use profile::Change;
 
-/// `gCivilizationManager.ApplyUpgrade(upgrade, player)`.
-fn apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, upgrade: u32, player: i32) -> bool {
-    apply_upgrade(Upgrade::replay(owner, upgrade, player))
-}
-
-fn apply_upgrade(pending: Upgrade<'_>) -> bool {
-    #[cfg(not(test))]
-    if let Some(files) = pending.capture() {
-        crate::screens::civ_capture::manager(&mut crate::screens::game_cpp::Ffi, files);
+/// The simulation runs the effect sequence. Only premade civilization
+/// file capture needs the game and can interrupt the replay.
+fn replay(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, kind: ReplayKind) -> bool {
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut replay = Replay::new(kind, player);
+    loop {
+        match replay.advance(owner) {
+            Break(success) => return success,
+            #[cfg(not(test))]
+            Continue(files) => crate::screens::civ_capture::manager(&mut crate::screens::game_cpp::Ffi, &files),
+            #[cfg(test)]
+            Continue(_) => {}
+        }
     }
-    pending.apply()
 }
 
 /// `EECivilization()`: unnamed, no points or upgrades, unchanged.
@@ -62,82 +64,25 @@ pub(crate) fn allow_custom() -> bool {
     crate::gamecpp::global_objects::with_lobby_options(|options| options.fields_mut().mAllowCustomCivs)
 }
 
-/// Read the buyer and the rules from the same session. During editor setup
-/// there may be a staged buyer before the game publishes its world records.
-fn current_budget(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) -> Option<(UpgradeBudget, bool)> {
-    if player == 0 {
-        return None;
-    }
-    let (budget, published) = ee_sim::tech::store::with_in(owner, |_, world| {
-        let budget = UpgradeBudget::snapshot_in(world, player)?;
-        let published =
-            ee_sim::world::WorldView::from_world(world).map(|view| view.lobby_options().get().mAllowCustomCivs);
-        Some((budget, published))
-    })?;
-    Some((budget, published.unwrap_or_else(allow_custom)))
-}
-
-pub fn ee_gamecpp_civ_can_afford_all(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u64,
-    items: &[u32],
-) -> bool {
-    let Some((budget, allow)) = current_budget(owner, player) else { return false };
-    budget.affords_all(items, allow)
-}
-
-fn buy(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u64,
-    upgrade: u32,
-    target: Option<i32>,
-    purchase_rules: Option<bool>,
-) -> bool {
-    let Some(pending) = Upgrade::purchase(owner, player, upgrade, target, purchase_rules) else { return false };
-    apply_upgrade(pending);
-    true
-}
-
-/// Refresh the editor player's purchased upgrades after the class reset.
-/// Snapshot before applying effects, which can access the player again.
 #[cfg(not(test))]
 pub(crate) fn refresh_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
-    if let Some((target, items)) = Upgrades::Purchased.snapshot(owner, player) {
-        for upgrade in items {
-            if !buy(owner, player, upgrade, Some(target), None) {
-                break;
-            }
-        }
-    }
+    replay(owner, player, ReplayKind::Refresh);
 }
 
 pub fn ee_gamecpp_civ_apply_level21(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
-    let Some((_, items)) = Upgrades::Purchased.snapshot(owner, player) else { return };
-    for u in items {
-        if u & CIV_LEVEL_MASK == EE_TECH_CIV_DEFERRED_INDEX {
-            apply(owner, u, 0);
-        }
-    }
+    replay(owner, player, ReplayKind::Level21);
 }
 
-/// Reapply purchased upgrades after a load. Defer level 21 until every player exists.
 pub(crate) fn reapply_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
-    let Some((id, items)) = Upgrades::Purchased.snapshot(owner, player) else {
-        return;
-    };
-    let (_, deferred) = reapply(&items, |u| apply(owner, u, id));
-    Change::Defer(deferred).apply(owner, player);
+    replay(owner, player, ReplayKind::Reapply);
 }
 
 pub fn ee_gamecpp_civ_apply_deferred(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) -> i32 {
-    let Some((id, deferred)) = Upgrades::Deferred.snapshot(owner, player) else {
-        return CIV_FAILED;
-    };
-    if !apply_all(&deferred, |u| apply(owner, u, id)) {
-        return CIV_FAILED;
+    if replay(owner, player, ReplayKind::Deferred) {
+        0
+    } else {
+        CIV_FAILED
     }
-    Change::ClearDeferred.apply(owner, player);
-    0
 }
 
 // ---- the wonder victory of the world's team `team` (were EEVCWonder's and EEVictoryCondition's, each team's
@@ -198,7 +143,11 @@ mod tests {
             assert_eq!(budget.quote(1, true), (true, 0));
             assert!(budget.affords_all(&[1, 2], true));
         });
-        assert!(buy(owner, player, 1, None, Some(true)));
+        owner.update(|world| {
+            let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
+            assert!(budget.commit(civ, 1, 0));
+        });
+        assert!(replay(owner, player, ReplayKind::Refresh));
         owner.update(|world| {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);

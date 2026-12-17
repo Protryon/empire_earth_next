@@ -278,7 +278,7 @@ pub fn load_g_prefs(
 ) -> i32 {
     let s = gobj::settings_addr();
     let defaults = default_settings_object();
-    let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
+    let epochs = ee_sim::tech::tech_ids::epoch_titles_in(owner).count;
     read_settings(epochs, false);
     let korean = !is_not_korean();
     let d = *super::records::at_head_mut::<EeAppSettingsFields>(defaults, 0);
@@ -359,9 +359,7 @@ mod sys {
     /// `EE_RENDER_STATS=<n>`: the renderer's stats line every n frames.
     pub fn render_stats() {
         let every = std::env::var("EE_RENDER_STATS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-        ee_render::renderer::system::with_renderer(|r| {
-            r.set_stats_every(every);
-        });
+        settings().set_stats_every(every);
     }
     pub fn master_volume(volume: f32) {
         ee_audio::mixer::real::SPIMSetMasterVolume(volume)

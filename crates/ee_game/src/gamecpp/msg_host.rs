@@ -206,7 +206,6 @@ impl Network<'_> {
                         announce_stance(sender as P, message as P);
                     }
                     Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner),
-                    Some(PlayerStep::Improve(order)) => order.purchase(self.owner),
                     None => {}
                 }
             }
@@ -225,7 +224,8 @@ impl Network<'_> {
                     if let Some((id, player)) = result.departed {
                         super::world::publish_departure(id, player);
                     }
-                    let player = result.finish(self.owner);
+                    let (player, loss) = result.result();
+                    super::world::finish_result(self.owner, loss);
                     if player != self.current() {
                         self.world_command(message, WorldCommand::ResignText { player });
                     }

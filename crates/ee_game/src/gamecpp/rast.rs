@@ -15,6 +15,7 @@ use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
+use ee_render::renderer::Renderer;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// `kZBufferDisabled`.
@@ -239,13 +240,16 @@ pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
 }
 
 /// A viewport set for the 3D scene (its view rectangle and depth range), as `SetViewport` sets it on the rasterizer.
-pub(crate) fn scene_viewport(viewport: &GeViewport) {
-    scene(|s| s.set_viewport(viewport.view_rectangle, viewport.near_depth, viewport.far_depth));
+pub(crate) fn scene_viewport(r: &mut Renderer, viewport: &GeViewport) {
+    r.scene_state_mut().set_viewport(viewport.view_rectangle, viewport.near_depth, viewport.far_depth);
 }
 
-/// `Light(mesh)`: the lights the visible terrain's points are lit with (None with no visible tile row).
-pub(crate) fn light_terrain(render: &TerrainRender) -> Option<ee_render::renderer::terrain::TerrainLights> {
-    ee_render::gx::ffi::with_renderer(|r| r.gather_terrain_lights(render.visible_rows().len()))
+/// `Light(mesh)`: the lights the visible terrain's `visible_rows` tile rows are lit with (None with none).
+pub(crate) fn light_terrain(
+    r: &mut Renderer,
+    visible_rows: usize,
+) -> Option<ee_render::renderer::terrain::TerrainLights> {
+    r.gather_terrain_lights(visible_rows)
 }
 
 /// `TransformToCamera(mesh, viewport, scale, water_only, orthographic)`: the water's ripple and its clock.

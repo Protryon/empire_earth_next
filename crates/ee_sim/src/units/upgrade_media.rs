@@ -66,40 +66,6 @@ pub enum MediaSlot {
     SelectionSecond,
 }
 
-/// A failed first load drops only the sound that issued that request.
-/// A setter may replace it or retire the entire upgrade during I/O.
-#[derive(Debug, Clone)]
-pub struct UpgradeSound {
-    upgrade: crate::ids::StatsHandle,
-    slot: MediaSlot,
-    sound: u64,
-    pending: std::sync::Weak<Completion>,
-}
-
-impl PartialEq for UpgradeSound {
-    fn eq(&self, other: &Self) -> bool {
-        self.upgrade == other.upgrade
-            && self.slot == other.slot
-            && self.sound == other.sound
-            && self.pending.ptr_eq(&other.pending)
-    }
-}
-
-impl UpgradeSound {
-    fn request(world: &crate::World, upgrade: crate::ids::StatsHandle, slot: MediaSlot, sound: u64) -> Option<Self> {
-        let pending = Arc::downgrade(&LoadKind::Media.completion(world, upgrade)?);
-        Some(Self { upgrade, slot, sound, pending })
-    }
-
-    pub fn failed(self, world: &mut crate::World) {
-        let Some(upgrade) = world.upgrade_mut(self.upgrade.raw_u64()) else { return };
-        let Some(pending) = upgrade.pending_media.as_ref().and_then(|load| load.signal.get()) else { return };
-        if self.pending.ptr_eq(&Arc::downgrade(pending)) && upgrade.links.media_slot(self.slot) == self.sound {
-            upgrade.links.set_media_slot(self.slot, 0);
-        }
-    }
-}
-
 impl MediaSlot {
     const ACKNOWLEDGE: [Self; 2] = [Self::AcknowledgeFirst, Self::AcknowledgeSecond];
     const SELECTION: [Self; 2] = [Self::SelectionFirst, Self::SelectionSecond];
@@ -324,6 +290,7 @@ enum Stage {
     Destroy,
     Begin(Request),
     Members { scan: Members, load: bool, destroying: bool },
+    Templates { indices: std::array::IntoIter<i32, 4>, load: bool },
     Class { kind: LoadKind, load: bool },
     AfterPriest { class: u64, load: bool },
     Research { buttons: super::uc_media::ResearchButtons, load: bool },
@@ -347,7 +314,7 @@ enum Work {
     Join(LoadKind),
     Relock,
     Member { kind: Media, object: u64, load: bool },
-    Templates { indices: [i32; 4], load: bool },
+    Template { template: crate::tech::area_effect::EeAreaEffectTemplateLinks, load: bool },
     Class { assets: super::uc_media::ClassMedia, load: bool },
     Research { asset: super::uc_media::ResearchAsset, data: Arc<ee_data::tables::SimulationData>, load: bool },
     Removed(Option<Box<crate::world::UnitClassUpgrade>>),
@@ -411,22 +378,20 @@ impl MediaCursor {
                         self.stage = Stage::Members { scan, load, destroying };
                         let kind = kind_of(slot);
                         if kind == Media::Sound {
-                            let source = if load {
-                                let Some(source) = UpgradeSound::request(world, self.upgrade, slot, object) else {
-                                    continue;
-                                };
-                                Some(source)
-                            } else {
-                                None
-                            };
+                            if load && current.is_none_or(|upgrade| upgrade.pending_media.is_none()) {
+                                continue;
+                            }
+                            // Only installed content determines the link. A missing
+                            // device sample still needs its matching unload.
                             if world.shared.sounds.record(object as usize).is_none() {
-                                if let Some(source) = source {
-                                    source.failed(world);
+                                if load {
+                                    if let Some(upgrade) = world.upgrade_mut(key) {
+                                        upgrade.links.set_media_slot(slot, 0);
+                                    }
                                 }
                                 continue;
                             }
-                            // The caller dispatches this output before the next slot is read.
-                            world.sound_media(object as usize, load, source);
+                            world.sound_media(object as usize, load);
                             return Work::SoundQueued;
                         }
                         return Work::Member { kind, object, load };
@@ -436,10 +401,21 @@ impl MediaCursor {
                         self.stage = Stage::Remove;
                         continue;
                     }
-                    self.stage = Stage::Class { kind: LoadKind::Media, load };
-                    if let Some(upgrade) = current {
-                        return Work::Templates { indices: upgrade.fields.mAreaEffectTemplates, load };
+                    self.stage = match current {
+                        Some(upgrade) => {
+                            Stage::Templates { indices: upgrade.fields.mAreaEffectTemplates.into_iter(), load }
+                        }
+                        None => Stage::Class { kind: LoadKind::Media, load },
+                    };
+                }
+                Stage::Templates { mut indices, load } => {
+                    // The slot numbers are fixed for this upgrade, but a media
+                    // callback can change the catalog before the next lookup.
+                    if let Some(template) = indices.find_map(|index| world.area_template(index as u32)) {
+                        self.stage = Stage::Templates { indices, load };
+                        return Work::Template { template: template.links, load };
                     }
+                    self.stage = Stage::Class { kind: LoadKind::Media, load };
                 }
                 Stage::Class { kind, load } => {
                     if load {
@@ -729,6 +705,7 @@ pub struct UpgradeRequest(Order);
 
 #[derive(Debug, PartialEq)]
 enum Order {
+    CastUnit { player: u64, index: i32 },
     Begin { source: MediaSource, player: u64, request: Request, preload: bool },
     Destroy(crate::ids::StatsHandle),
     Replace(crate::ids::StatsHandle, MediaSlot, u64),
@@ -738,6 +715,10 @@ enum Order {
 impl UpgradeRequest {
     fn begin(source: MediaSource, player: u64, request: Request) -> Self {
         Self(Order::Begin { source, player, request, preload: false })
+    }
+
+    pub(crate) fn cast_unit(player: u64, index: i32) -> Self {
+        Self(Order::CastUnit { player, index })
     }
 
     pub fn slot(player: u64, index: usize, request: Request) -> Self {
@@ -760,16 +741,10 @@ impl UpgradeRequest {
             // loader waits nor callbacks may hold the arena borrow.
             owner.flush_before_transaction();
             let mut driver = UpgradeDriver::new(self);
-            while let Some(phase) = driver.phase() {
-                match phase {
-                    MediaPhase::Prepare | MediaPhase::Wait => {
-                        owner.inspect(|world| driver.read(world));
-                        driver.resume();
-                    }
-                    MediaPhase::Advance => {
-                        let delivery = owner.update(|world| driver.advance(world));
-                        driver.deliver(owner, delivery);
-                    }
+            while driver.phase().is_some() {
+                match owner.update(|world| driver.advance(world)) {
+                    Some(work) => driver.deliver(owner, work),
+                    None => driver.resume(),
                 }
             }
         }
@@ -777,9 +752,19 @@ impl UpgradeRequest {
 
     /// Resolve the original handle once. The button pass remembers the
     /// class slot, but must resolve its upgrade only after the first pass.
-    fn prepare(self, world: &crate::World) -> (Option<MediaJob>, Option<Self>) {
+    fn prepare(self, world: &mut crate::World) -> (Option<MediaJob>, Option<Self>) {
         let mut buttons = None;
         let (session, stage) = match self.0 {
+            Order::CastUnit { player, index } => {
+                // Only a live cast warns. Resolve the same slot before any
+                // wait or I/O, even when no player warning log is installed.
+                #[cfg(not(test))]
+                if world.player_by_handle(player).is_some_and(|p| p.lists.is_some()) {
+                    super::player_rest::media_check(world, player, index, false);
+                }
+                let opened = MediaSource::Slot(index as u32 as usize).bind(world, player);
+                (opened.session, Stage::Begin(EE_UNITS_UPGRADE_MEDIA_LOAD))
+            }
             Order::Begin { source, player, request, preload } => {
                 let opened = source.bind(world, player);
                 if preload {
@@ -865,22 +850,31 @@ impl UpgradeDriver {
         self.phase
     }
 
-    /// A wait refreshes only the signal. Never rebind a slot that could
-    /// have been replaced while another thread was finishing its load.
-    fn read(&mut self, world: &crate::World) {
-        match self.phase {
-            Some(MediaPhase::Prepare) => {
+    /// Return work for delivery, or yield to resume outside the world
+    /// for a completion wait, loader lock or an empty slot. Destruction
+    /// and release need neither lock, so start them in the binding edit.
+    fn advance(&mut self, world: &mut crate::World) -> Option<Work> {
+        match self.phase.expect("active media driver") {
+            MediaPhase::Prepare => {
                 (self.job, self.next) = self.next.take().expect("pending upgrade").prepare(world);
+                if self.job.as_ref()?.domain.is_some() {
+                    return None;
+                }
+                self.phase = Some(MediaPhase::Advance);
             }
-            Some(MediaPhase::Wait) => {
+            MediaPhase::Wait => {
+                // Only refresh the signal. Never rebind a slot replaced
+                // while another thread was finishing its load.
                 let job = self.job.as_mut().expect("pending load");
                 job.signal = job.pending(world);
+                return None;
             }
-            _ => unreachable!("media read outside prepare or wait"),
+            MediaPhase::Advance => {}
         }
+        Some(self.job.as_mut().expect("active upgrade").cursor.advance(world))
     }
 
-    /// Called after releasing the read borrow. A joining load has already
+    /// Called after releasing the world borrow. A joining load has already
     /// acquired its reference and only needs the final lock round trip.
     fn resume(&mut self) {
         let Some(job) = self.job.as_mut() else {
@@ -898,11 +892,6 @@ impl UpgradeDriver {
         } else {
             self.phase = Some(MediaPhase::Advance);
         }
-    }
-
-    #[cfg(not(test))]
-    fn advance(&mut self, world: &mut crate::World) -> Work {
-        self.job.as_mut().expect("active upgrade").cursor.advance(world)
     }
 
     fn finish(&mut self) {
@@ -947,11 +936,7 @@ pub mod game {
                 Work::Relock => job.enter(),
                 Work::SoundQueued => {}
                 Work::Member { kind, object, load } => kind.apply(owner, assets, object, load),
-                Work::Templates { indices, load } => {
-                    for index in indices {
-                        assets.areas.template_media(owner, index as u32, load);
-                    }
-                }
+                Work::Template { template, load } => assets.areas.template_media(owner, template, load),
                 Work::Class { assets: class, load } => {
                     if let Some(buttons) = class.apply(owner, assets, cursor.player, load) {
                         cursor.stage = Stage::Research { buttons, load };
@@ -1014,7 +999,7 @@ mod tests {
             panic!("missing upgrade")
         };
         assert!(outputs.is_empty());
-        let (job, buttons) = request.prepare(&world);
+        let (job, buttons) = request.prepare(&mut world);
         assert!(buttons.is_none());
         let mut job = job.unwrap();
         assert!(Arc::ptr_eq(&job.assets, &world.shared));
@@ -1024,33 +1009,29 @@ mod tests {
         drop(job);
         assert_eq!(world.upgrade(key).unwrap().links.media_slot(MediaSlot::Model), 55);
         let release = UpgradeRequest(Order::Release(MediaSession::new(&world, 0, cursor.upgrade)));
-        let mut job = release.prepare(&world).0.unwrap();
-        assert!(matches!(job.cursor.advance(&mut world), Work::Member { kind: Media::Model, object: 55, load: false }));
+        let mut driver = UpgradeDriver::new(release);
+        assert!(matches!(
+            driver.advance(&mut world),
+            Some(Work::Member { kind: Media::Model, object: 55, load: false })
+        ));
         assert!(world.is_live_upgrade(key));
-        assert!(matches!(job.cursor.advance(&mut world), Work::Removed(Some(_))));
-        assert!(UpgradeRequest(Order::Destroy(cursor.upgrade)).prepare(&world).0.is_none());
+        assert!(matches!(driver.advance(&mut world), Some(Work::Removed(Some(_)))));
+        assert!(UpgradeRequest(Order::Destroy(cursor.upgrade)).prepare(&mut world).0.is_none());
     }
 
     #[test]
-    fn sound_failure_is_scoped_to_the_original_upgrade_and_slot() {
-        let mut world = crate::World::new();
-        let handle = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
-        let slot = MediaSlot::SelectionFirst;
-        let upgrade = crate::ids::StatsHandle::from_u64(handle).unwrap();
-        world.upgrade_mut(handle).unwrap().pending_media = Some(PendingLoad::default());
-        let failed = UpgradeSound::request(&world, upgrade, slot, 7).unwrap();
-        world.upgrade_mut(handle).unwrap().links.set_media_slot(slot, 8);
-        failed.clone().failed(&mut world);
-        assert_eq!(world.upgrade(handle).unwrap().links.media_slot(slot), 8);
-        world.upgrade_mut(handle).unwrap().links.set_media_slot(slot, 7);
-        world.upgrade_mut(handle).unwrap().pending_media = Some(PendingLoad::default());
-        failed.failed(&mut world);
-        assert_eq!(world.upgrade(handle).unwrap().links.media_slot(slot), 7);
-        let current = UpgradeSound::request(&world, upgrade, slot, 7).unwrap();
-        current.clone().failed(&mut world);
-        assert_eq!(world.upgrade(handle).unwrap().links.media_slot(slot), 0);
-        drop(world.remove_upgrade(handle));
-        current.failed(&mut world);
+    fn missing_catalog_entry_clears_only_the_requested_link() {
+        let (mut world, mut cursor) = fixture(Stage::Begin(Request::Load(ACKNOWLEDGE_1)));
+        let key = cursor.upgrade.raw_u64();
+        let links = &mut world.upgrade_mut(key).unwrap().links;
+        links.set_media_slot(MediaSlot::AcknowledgeFirst, 7);
+        links.set_media_slot(MediaSlot::SelectionFirst, 7);
+        assert!(matches!(cursor.advance(&mut world), Work::Unlock));
+        let _ = cursor.advance(&mut world);
+        let links = &world.upgrade(key).unwrap().links;
+        assert_eq!(links.media_slot(MediaSlot::AcknowledgeFirst), 0);
+        assert_eq!(links.media_slot(MediaSlot::SelectionFirst), 7);
+        assert!(world.take_outputs().is_none());
     }
 
     #[test]
@@ -1125,16 +1106,16 @@ mod tests {
         use std::sync::mpsc;
         use std::time::Duration;
 
-        // Each read signals after releasing the borrow so the test can
+        // Each edit signals after releasing the borrow so the test can
         // finish the load as soon as both threads have observed it.
         struct Owner(Mutex<crate::World>, mpsc::Sender<()>);
         impl GameWorld for Owner {
             fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
                 f(&self.0.lock().unwrap());
-                self.1.send(()).unwrap();
             }
             fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
                 f(&mut self.0.lock().unwrap());
+                self.1.send(()).unwrap();
             }
         }
 
@@ -1156,7 +1137,7 @@ mod tests {
                 let mut driver = UpgradeDriver::new(request);
                 for phase in [MediaPhase::Prepare, MediaPhase::Wait] {
                     assert_eq!(driver.phase(), Some(phase));
-                    owner.inspect(|world| driver.read(world));
+                    assert!(owner.update(|world| driver.advance(world)).is_none());
                     driver.resume();
                 }
                 assert_eq!(driver.phase(), Some(MediaPhase::Advance));
@@ -1192,17 +1173,17 @@ mod tests {
         let player = world.register_unplaced_player(p);
         world.upgrade_mut(key).unwrap().pending_media = Some(PendingLoad::default());
         let mut driver = UpgradeDriver::new(UpgradeRequest::slot(player, 0, Request::Unload));
-        driver.read(&world);
+        assert!(driver.advance(&mut world).is_none());
         world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = other;
         // Replacing the token completes the old load but starts a new one.
         world.upgrade_mut(key).unwrap().pending_media = Some(PendingLoad::default());
         driver.resume();
         assert_eq!(driver.phase(), Some(MediaPhase::Wait));
-        driver.read(&world);
+        assert!(driver.advance(&mut world).is_none());
         world.upgrade_mut(key).unwrap().pending_media = None;
         driver.resume();
         assert_eq!(driver.phase(), Some(MediaPhase::Wait));
-        driver.read(&world);
+        assert!(driver.advance(&mut world).is_none());
         driver.resume();
         assert_eq!(driver.phase(), Some(MediaPhase::Advance));
         assert_eq!(driver.job.as_ref().unwrap().cursor.upgrade.raw_u64(), key);
@@ -1418,7 +1399,7 @@ mod tests {
     }
 
     #[test]
-    fn media_scan_rechecks_each_link_and_drops_only_the_failed_sound() {
+    fn media_scan_rechecks_links_and_balances_every_queued_sound() {
         use crate::world::outputs::Output;
         let (mut world, mut cursor) = fixture(Stage::Begin(Request::Load(0x7f)));
         let key = cursor.upgrade.raw_u64();
@@ -1433,21 +1414,36 @@ mod tests {
         for expected in [5, 6, 7, 8, 4, 3] {
             assert!(matches!(cursor.advance(&mut world), Work::SoundQueued));
             let mut events = world.take_outputs().unwrap();
-            let Output::SoundMedia { handle, load: true, upgrade: Some(source) } = events.pop().unwrap() else {
-                panic!()
-            };
+            let Output::SoundMedia { handle, load: true } = events.pop().unwrap() else { panic!() };
             assert!(events.is_empty());
             assert_eq!(handle, expected);
             if handle == 5 {
-                source.failed(&mut world);
                 world.upgrade_mut(key).unwrap().links.set_media_slot(MediaSlot::Model, 77);
             }
         }
-        assert_eq!(world.upgrade(key).unwrap().links.media_slot(MediaSlot::AcknowledgeFirst), 0);
+        assert_eq!(world.upgrade(key).unwrap().links.media_slot(MediaSlot::AcknowledgeFirst), 5);
         assert!(matches!(cursor.advance(&mut world), Work::Member { kind: Media::Model, object: 77, load: true }));
         assert!(matches!(cursor.advance(&mut world), Work::Member { kind: Media::Button, object: 1, load: true }));
         world.upgrade_mut(key).unwrap().fields.mAreaEffectTemplates = [4, 3, 2, 1];
-        assert!(matches!(cursor.advance(&mut world), Work::Templates { indices: [4, 3, 2, 1], load: true }));
+        let areas = world.shared.areas.clone();
+        let fixture_template = |id| {
+            Some(areas.template_from_parts(
+                Default::default(),
+                crate::tech::area_effect::EeAreaEffectTemplateLinks {
+                    mMedia: crate::ids::AreaMediaHandle::from_raw(id),
+                    ..Default::default()
+                },
+            ))
+        };
+        world.area_templates = (0..5).map(fixture_template).collect();
+        for expected in [4, 9, 2, 1] {
+            assert!(
+                matches!(cursor.advance(&mut world), Work::Template { template, load:true } if template.mMedia.unwrap().raw()==expected)
+            );
+            if expected == 4 {
+                world.area_templates[3] = fixture_template(9);
+            }
+        }
         assert!(matches!(cursor.advance(&mut world), Work::Class { load: true, .. }));
         assert!(matches!(cursor.advance(&mut world), Work::Relock));
         assert!(matches!(cursor.advance(&mut world), Work::Done));
@@ -1457,12 +1453,10 @@ mod tests {
         cursor.stage = Stage::Begin(Request::Unload);
         assert!(matches!(cursor.advance(&mut world), Work::Done));
         cursor.stage = Stage::Begin(Request::Unload);
-        for expected in [6, 7, 8, 4, 3] {
+        for expected in [5, 6, 7, 8, 4, 3] {
             assert!(matches!(cursor.advance(&mut world), Work::SoundQueued));
             let mut events = world.take_outputs().unwrap();
-            assert!(
-                matches!(events.pop(),Some(Output::SoundMedia{handle,load:false,upgrade:None}) if handle==expected)
-            );
+            assert!(matches!(events.pop(),Some(Output::SoundMedia{handle,load:false}) if handle==expected));
             assert!(events.is_empty());
         }
         for expected in [77, 1] {
@@ -1470,7 +1464,11 @@ mod tests {
                 matches!(cursor.advance(&mut world), Work::Member { object, load: false, .. } if object == expected)
             );
         }
-        assert!(matches!(cursor.advance(&mut world), Work::Templates { load: false, .. }));
+        for expected in [4, 9, 2, 1] {
+            assert!(
+                matches!(cursor.advance(&mut world), Work::Template { template, load:false } if template.mMedia.unwrap().raw()==expected)
+            );
+        }
         assert!(matches!(cursor.advance(&mut world), Work::Class { load: false, .. }));
         assert!(matches!(cursor.advance(&mut world), Work::Done));
         assert_eq!(world.upgrade(key).unwrap().fields.mMediaCount, 0);

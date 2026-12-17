@@ -9,7 +9,7 @@ use ee_sim::tech::area_records::AreaRecords;
 use super::hud_views::dispatch;
 use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_class_in, try_with_unit_in, UnitKey};
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
+use ee_sim::ids::AreaOwnerHandle;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 use crate::civilization::EeGameCivFields;
@@ -223,11 +223,6 @@ pub(crate) fn aeh_owner(records: &AreaRecords, effect: usize) -> usize {
     records.effects.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
 }
 
-/// `effect->mTemplate`.
-pub(crate) fn ae_template(records: &AreaRecords, effect: usize) -> usize {
-    records.effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
-}
-
 /// `effect->mLocation.mX`.
 pub(crate) fn aes_effect_x(records: &AreaRecords, effect: usize) -> f32 {
     records.effects.read(effect, |e| e.fields.mLocation.x)
@@ -243,16 +238,6 @@ pub(crate) fn aec_checksum(records: &AreaRecords, effect: usize) -> i64 {
     let e = records.effects.read(effect, |e| e.fields);
     let unit_id = e.mUnit.map_or(0, |unit| aes_unit_id(unit.raw()) as u32 as i32);
     ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
-}
-
-/// `gAEManager.mTemplates.size()`.
-pub(crate) fn aec_template_count(records: &AreaRecords) -> usize {
-    super::ae_direct::aem_templates_count(records, super::ae_direct::aem_manager(records))
-}
-
-/// `gAEManager.mTemplates[index]`.
-pub(crate) fn aec_template_at(records: &AreaRecords, index: usize) -> usize {
-    super::ae_direct::aem_template_at(records, super::ae_direct::aem_manager(records), index)
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
@@ -288,19 +273,15 @@ pub(crate) fn cbh_game_result() -> i32 {
     read_current_saved(|saved| saved.mGameResult as i32)
 }
 
-/// `gWorld.mGameOptions.CanBuyCivilization()` (the civilization files' host).
-pub(crate) fn civf_can_buy() -> bool {
-    cbh_can_buy()
-}
-
-/// `gAllowCustomCivs`.
-pub(crate) fn civf_custom_civs() -> bool {
-    cbh_custom_civs()
-}
-
-/// `gIsScenarioGame` (`gWorld.mGameOptions.mIsScenarioGame`).
-pub(crate) fn civf_scenario_game() -> bool {
-    read_options(|o| o.get().mIsScenarioGame).unwrap_or(false)
+/// Capture the live options once before validating an upgrade request.
+pub(crate) fn request_options() -> Option<ee_sim::tech::civ_file::RequestOptions> {
+    read_options(|options| {
+        let fields = options.get();
+        ee_sim::tech::civ_file::RequestOptions {
+            allow_custom: fields.mAllowCustomCivs,
+            scenario: fields.mIsScenarioGame,
+        }
+    })
 }
 
 /// `gUnitSetManager.Contains(t->GetUnitClass()->GetUnitType(), set)`.

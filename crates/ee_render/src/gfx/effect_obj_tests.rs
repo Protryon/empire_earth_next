@@ -261,7 +261,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let g = TestEffect::new(&table, Default::default(), object);
     let e = EffectId::new(&MockUnits);
     assert_eq!((fx(e, |o| o.head.references), fx(e, |o| o.record.kind), fx(e, |o| o.record.tile_x)), (1, 0, -1));
-    e.attach(token, 0x77, g.0 as u64, 0x24, true);
+    e.attach(token, 0x77, g.id(), 0x24, true);
     assert_eq!(fx(e, |o| o.head.unit_id), Some(UnitId::from_parts(0x77, 3)));
     let handle = g.0;
     drop(g);
@@ -628,7 +628,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     };
     let (_l, g, o) = setup();
     let e = EffectId::new(&MockUnits);
-    e.attach(token, 0, g.0 as u64, kind::EXPLOSION, false);
+    e.attach(token, 0, g.id(), kind::EXPLOSION, false);
     assert!(fx(e, |o| o.head.is_2d));
     fx(e, |x| {
         x.parts.push(Part {
@@ -649,7 +649,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     // Restore by the saved slot, not the prior live row's address.
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
-        fields: token.graphic(g.0).fields(),
+        fields: token.graphic(g.id()).fields(),
         object: addr(&*o) as usize,
         linked: [0; 3],
     });
@@ -664,7 +664,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     assert!(len != 0 && at == len, "every byte read back");
     assert_eq!(fx(copy, |o| o.record.handle), 12);
     assert!(fx(copy, |o| o.head.unit_is_saved_id));
-    assert_eq!(fx(copy, |o| o.head.graphic_effect), restored as u64);
+    assert_eq!(fx(copy, |o| o.head.graphic_effect), crate::gfx::effect_reads::GraphicEffectId::from_handle(restored));
     let p = fx(copy, |o| o.parts[0]);
     assert_eq!(
         (p.position, p.object, p.tag, p.frame, p.draw_frame, p.time, p.done),
@@ -722,7 +722,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     };
     let (_l, g, o) = setup();
     let e = EffectId::new(&MockUnits);
-    e.attach(token, 0, g.0 as u64, kind::EXPLOSION, false);
+    e.attach(token, 0, g.id(), kind::EXPLOSION, false);
     fx(e, |o| o.record.position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
     fx(e, |x| {
         x.parts.push(Part {

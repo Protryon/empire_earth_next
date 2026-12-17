@@ -894,7 +894,7 @@ pub(crate) unsafe fn init_globals(
         assert!(align_of::<UString>() <= 16 && align_of::<UWideString>() <= 16);
     }
     gGameVersion.as_mut_ptr().cast::<UWideString>().write(UWideString::from_bytes(b"2002.8.17.v1.00"));
-    let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
+    let epochs = ee_sim::tech::tech_ids::epoch_titles_in(owner).count;
     init_game_settings(epochs, &mut *DEFAULT_SETTINGS.as_mut_ptr().cast::<GameSettingsM>());
     gU530BC8.as_mut_ptr().cast::<UWideString>().write(UWideString::new());
     for (slot, text) in [

@@ -9,8 +9,8 @@ use super::{
 };
 use ee_base::math::um::lrintf;
 
-pub(super) fn start(step: &mut DisasterStep<'_>) -> bool {
-    fx::source(step);
+pub(super) fn start(step: &mut DisasterStep<'_>, from: Option<ee_base::math::types::Ge3DPoint>) -> bool {
+    fx::travel(step, from);
     step.commit();
     OrderMedia::StartSound { handle: step.handle }.emit(step.owner);
     step.fields.mBoolPlaceHolder1 = false;

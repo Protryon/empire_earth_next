@@ -23,6 +23,7 @@ impl UnitArchive {
         for (id, seat) in world.players().filter(|(id, _)| self.player.is_none_or(|slot| slot == *id)) {
             if seat.raw_id() != u32::from(id.raw())
                 || seat.rts.mUnitCount != 0
+                || seat.lists.as_deref().is_some_and(|lists| !lists.off_map.is_empty())
                 || !seat.objects.mFirstUnit.is_null()
                 || !seat.objects.mLastUnit.is_null()
                 || seat.buckets.iter().any(|bucket| bucket.count != 0 || bucket.first != 0)
@@ -38,6 +39,25 @@ impl UnitArchive {
             self.player.is_none_or(|slot| r.mPlayer == Some(slot) || SavedUnitId::new(r.mUnitID).player() == Some(slot))
         }) {
             return Err("unit seat already populated");
+        }
+        if self.player.is_none() && !world.goals().is_empty() {
+            return Err("destination has live goals");
+        }
+        if self.player.is_none() && world.units().active_resource_users().next().is_some() {
+            return Err("destination has resource claims");
+        }
+        self.queued.check_content(world, self, None)?;
+        self.cargo.check_content(world, self)?;
+        self.selections.check_content(world, self)?;
+        let prior = super::Selections::capture(
+            world,
+            &crate::world::unit::UnitsById::read(world),
+            self.player,
+            &mut Default::default(),
+            false,
+        )?;
+        if !prior.is_empty() {
+            return Err("destination has live selections");
         }
         if !super::Activity::capture(world, self.player)?.is_empty() {
             return Err("destination has pending unit activity");
@@ -122,9 +142,17 @@ impl UnitArchive {
             }
             bucket.count += 1;
         }
-        if let Some(order) = &self.placement {
+        if self.player.is_none() || self.placement.is_some() {
             let ids = crate::world::unit::UnitsById::read(world);
-            order.attach(world, &ids);
+            if let Some(order) = &self.placement {
+                order.attach(world, &ids);
+            }
+            if self.player.is_none() {
+                self.selections.restore(world, &ids, &prior);
+                self.cargo.restore(world, &ids, None);
+                self.restore_resources(world, &ids, None);
+                self.queued.apply(world, &ids);
+            }
         }
         self.publish_units(world);
         if !self.activity.is_empty() {

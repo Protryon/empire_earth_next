@@ -717,7 +717,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             };
         }
     }
-    if crate::gamecpp::records::options(opt).mEpochStart == ee_sim::tech::tech_ids::epoch_count_in(owner) {
+    if crate::gamecpp::records::options(opt).mEpochStart == ee_sim::tech::tech_ids::epoch_titles_in(owner).count {
         // random
         // a URandomIntegers (its constructor's constants) seeded with the interface's seed (its low 32 bits)
         let mut random = ee_base::random::LcgRandom {

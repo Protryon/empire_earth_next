@@ -75,15 +75,9 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
 
 fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
     // Profiling is disabled during deterministic replay.
-    let Some(tick) = TickDriver::begin(store.as_ref(), 0) else { return Ok(None) };
-    let (resources, civilization) = store.inspect(|world| {
-        tick.civilization(super::CivilizationInputs {
-            server: input.authority,
-            local: input.local.and_then(|id| world.player(id)),
-            scenario_game: input.scenario_game,
-            scenario_editor: false,
-        })
-    });
+    let Some(tick) = TickDriver::admit(store.as_ref(), 0) else { return Ok(None) };
+    let pending = crate::app::active::activate_for_turn(store, input.local);
+    let (resources, civilization) = tick.civilization_timer(input.authority, !input.scenario_game, pending);
     let step = resources.after_civilization();
     let resources_due = step.resources_due;
     let (step, weather) = step.weather(input.time_of_day, input.yaw, input.weather);
@@ -94,7 +88,7 @@ fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<
     let shift_due = players.shift_due;
     let (units, capture) = players.update_units(None);
     capture.map_err(Error::Capture)?;
-    crate::world::effect_store::offline::update(store.as_ref(), units.0.timing.elapsed());
+    crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick());
     let log = units.after_effects().after_calamities();
     let (completion, ai) = log.after_log(false, &input.processed);
     if let Some(ai) = ai {
@@ -103,6 +97,7 @@ fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<
         ai.replay_round(store, scripts.catalog, scripts.civilizations, scripts.replies, victory).map_err(Error::Ai)?;
     }
     let mut time_of_day = weather.daylight.unwrap_or(input.time_of_day);
+    let manager = input.round.as_ref().map(|round| round.victory.manager);
     let result = if let Some(round) = input.round {
         round.time_of_day = time_of_day;
         let result = round.run_with_inputs(store.as_ref(), input.scenario).map_err(Error::Scenario)?;
@@ -111,7 +106,7 @@ fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<
     } else {
         None
     };
-    completion.finish(0);
+    completion.finish_round(0, manager);
     Ok(Some(Outcome { civilization, resources_due, weather, time_of_day, storms, area_due, shift_due, result }))
 }
 
@@ -125,6 +120,8 @@ pub use batch::RestoredBatch;
 
 #[path = "offline_checkpoint.rs"]
 mod checkpoint;
+#[path = "offline_group_routes.rs"]
+mod group_routes;
 #[path = "offline_sections.rs"]
 mod sections;
 

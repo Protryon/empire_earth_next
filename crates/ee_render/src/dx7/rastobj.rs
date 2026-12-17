@@ -236,7 +236,7 @@ impl EeDx7Rasterizer {
         }
         self.screens.clear();
         // SAFETY: `self.base` is live
-        unsafe { (*self.base).deactivate() };
+        unsafe { (*self.base).deactivate(&mut RawGx) };
     }
 
     // ---- scene, clears, memory ---------------------------------------------------------------------------------------
@@ -289,7 +289,7 @@ impl EeDx7Rasterizer {
         // the record's surfaces are referenced: the current target since it was set, the secondary since the
         // activation
         if let Some(current) = current {
-            current.shared().release();
+            current.shared().release(&mut RawGx);
         }
         target.shared().reference();
         let (gx_target, (width, height)) = (objects::surface_gx(target), objects::surface_size(target));
@@ -407,7 +407,7 @@ impl RasterHost for Activation<'_> {
         objects::surface_attach(surface, attached)
     }
     fn dereference(&mut self, surface: SurfaceShell) {
-        surface.shared().release();
+        surface.shared().release(&mut RawGx);
     }
     fn activate_the_screen(&mut self, _primary: SurfaceShell, secondary: Option<SurfaceShell>) -> i32 {
         // the game always activates with a back buffer or an offscreen target

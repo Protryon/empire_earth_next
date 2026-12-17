@@ -336,8 +336,6 @@ define_opaque_handle! {
     ActionHandle;
     /// Retained effect in a unit or manager list.
     AreaEffectHandle;
-    /// An area effect's retained source template.
-    AreaTemplateHandle;
     /// An area effect's retained complex unit.
     AreaOwnerHandle;
     /// A template's graphic effect.

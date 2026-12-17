@@ -195,10 +195,33 @@ pub enum PlayerChange {
     Technology { technology: i32, allow: bool },
 }
 
+#[derive(Clone, Copy)]
+pub enum LevelValue {
+    Fixed(f32),
+    HitPoints(f32),
+}
+
+impl LevelValue {
+    pub(super) fn resolve(self, factor: impl FnOnce() -> f32) -> f32 {
+        match self {
+            Self::Fixed(value) => value,
+            Self::HitPoints(value) => (factor() + 1.) * value,
+        }
+    }
+}
+
+/// A category without sight callbacks can advance through multiple classes
+/// under one borrow. Sight-sensitive changes arrive one class at a time,
+/// with any game-variant factor already sampled before sight removal.
+pub struct StatBatch<'a> {
+    pub units: &'a [u32],
+    pub value: LevelValue,
+    pub changes: &'a [CivApply],
+}
+
 pub trait CivHost {
-    fn apply_stats(&mut self, player: i32, unit: i64, value: f32, changes: &[CivApply]);
-    fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats>;
-    fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32>;
+    fn apply_stats(&mut self, player: i32, stats: StatBatch<'_>);
+    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue) -> Option<f32>;
     fn sight(&mut self, player: i32, unit: i64, enabled: bool);
     fn change_player(&mut self, player: i32, change: PlayerChange);
     fn research(&mut self, player: i32, tech: i64);
@@ -270,26 +293,21 @@ impl civ::UpgradePlan {
         let Some(targets) = &self.targets else {
             return false;
         };
-        for &unit_type in &targets.unit_types {
-            process_upgrade(h, player, self.index, targets.value, i64::from(unit_type), &targets.effect);
+        let value =
+            if self.index == 2 { LevelValue::HitPoints(targets.value) } else { LevelValue::Fixed(targets.value) };
+        if let LevelEffect::Stats { changes, sight: false } = &targets.effect {
+            h.apply_stats(player, StatBatch { units: &targets.unit_types, value, changes });
+        } else {
+            // A missing upgrade must skip the entire power or sight change.
+            for &unit_type in &targets.unit_types {
+                let unit = i64::from(unit_type);
+                if let Some(amount) = h.checked_value(player, unit, value) {
+                    apply_level(h, &targets.effect, unit, amount, player);
+                }
+            }
         }
         true
     }
-}
-
-/// `EECBProcessUpgrade::Execute`: the level on the player's upgrade of one unit class (hit points scaled by the game
-/// variant).
-fn process_upgrade<H: CivHost>(h: &mut H, player: i32, index: u32, value: f32, unit_type: i64, effect: &LevelEffect) {
-    let value = if index == 2 {
-        let Some(factor) = h.hit_point_factor(player, unit_type) else { return };
-        (factor + 1.0f32) * value
-    } else {
-        if h.class_stats(player, unit_type).is_none() {
-            return;
-        }
-        value
-    };
-    apply_level(h, effect, unit_type, value, player);
 }
 
 /// `ApplyUpgradeLevel`: what the level's attribute raises (civbuilder.yaml's applies) on the player's upgrade of a
@@ -304,7 +322,7 @@ pub(super) fn apply_level<H: CivHost>(h: &mut H, effect: &LevelEffect, unit_type
     if sight {
         h.sight(player, unit_type, false);
     }
-    h.apply_stats(player, unit_type, value, changes);
+    h.apply_stats(player, StatBatch { units: &[unit_type as u32], value: LevelValue::Fixed(value), changes });
     if sight {
         h.sight(player, unit_type, true);
     }

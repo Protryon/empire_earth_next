@@ -672,8 +672,10 @@ impl UcHost for Mock {
         self.velocity_reads.push(unit);
         self.velocity
     }
-    fn new_attack_goal(&mut self, _: u64, _: u64) -> u64 {
-        self.attack_goal
+    fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3]) {
+        let complex = self.complex_handle(shot);
+        let goal = if target != 0 { self.attack_goal } else { self.ground_attack(point) };
+        self.assign_unit_goal(complex, goal);
     }
     fn death_sound(&mut self, _: u64) -> crate::units::audio::Cue {
         crate::units::audio::Cue::mock(self.death_audio)

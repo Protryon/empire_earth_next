@@ -221,23 +221,14 @@ pub fn enumerate_display_devices() {
 }
 
 /// The volume, pan and pitch of a sound at a location (falloff 4).
-fn parameters(sound: P, location: P) -> [f32; 3] {
+fn parameters(sound: P, location: &Ge3DPoint) -> [f32; 3] {
     let volume = crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
-    let pt = *super::records::at_head_mut::<[f32; 3]>(location, 0);
-    super::compute_sound(volume, pt)
+    super::compute_sound(volume, [location.x, location.y, location.z])
 }
 
 /// `PlayAnimationSound`: an animation frame's sound at a location started, restarted or updated; the referenced
 /// instance now playing (the given one when nothing changes).
-pub fn play_animation_sound(
-    location: *const c_void,
-    graphic: *mut c_void,
-    animation: i32,
-    node: *mut c_void,
-    frame: u32,
-    start: bool,
-) -> *mut c_void {
-    let (loc, go, node) = (location as P, graphic as P, node as P);
+pub fn play_animation_sound(loc: &Ge3DPoint, go: P, animation: i32, node: P, frame: u32, start: bool) -> P {
     let mut result = node;
     if node != 0 {
         crate::gamecpp::gameops_direct::node_reference(node, &[], &[]);
@@ -258,24 +249,24 @@ pub fn play_animation_sound(
             (record.mSounds2[anim], record.fields.mSound2Frames[anim]),
         ])
     }) else {
-        return result as *mut c_void;
+        return result;
     };
     if start {
         let sound = if frame == first_frame {
             first
         } else if frame != second_frame {
-            return result as *mut c_void;
+            return result;
         } else {
             second
         };
         if sound == 0 {
-            return result as *mut c_void;
+            return result;
         }
         if super::app_direct::sound_sample(sound) == node_sample() {
             let [v, pan, pitch] = parameters(sound, loc);
             if node_looping() {
                 set_parameters([v, pan, pitch]);
-                return result as *mut c_void;
+                return result;
             }
             if node != 0 {
                 crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
@@ -306,7 +297,7 @@ pub fn play_animation_sound(
             set_parameters(parameters(sound, loc));
         }
     }
-    result as *mut c_void
+    result
 }
 
 /// `EEOrderAtCursor`: the click confirmation at the ground point under the cursor.
@@ -363,14 +354,10 @@ fn world_map() -> *mut c_void {
     crate::gamecpp::records::world_rts().mMap.cast()
 }
 
-/// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
-pub fn first_selected_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, out: &mut *mut c_void) -> bool {
+/// `EEGetFirstSelectedUnit`: the local player's first selected unit; None when nothing is selected.
+pub fn first_selected_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Option<u64> {
     let player = super::records::world_current_player(super::records::g_world());
-    let Some(first) = super::message::with_selected_members(owner, player, |members| members.first().copied()) else {
-        return false;
-    };
-    *out = first as usize as *mut c_void;
-    true
+    super::message::with_selected_members(owner, player, |members| members.first().copied())
 }
 
 /// `EEPointUnitOrTileXY`: the tile under a screen point (the visible tile picked first); false when only the plain

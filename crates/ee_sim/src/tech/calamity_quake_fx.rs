@@ -3,7 +3,7 @@
 
 use super::calamity_record::{DisasterStep, OrderMedia, OrderObservation};
 use crate::{
-    units::step::{StepUnit, UnitStep},
+    units::rec::UnitKey,
     world::{
         effects::{EffectPlace, EffectRequest},
         outputs::MediaRequest,
@@ -23,28 +23,32 @@ fn set_area(step: &mut DisasterStep<'_>) {
 /// A point-pair effect always admits a zero result, including detail
 /// rejection. A missing renderer or a media load error must not change the
 /// source travel time or the number of cracks.
-pub(super) fn source(step: &mut DisasterStep<'_>) {
-    let caster = step.links.mCasterUnit as u64;
-    if caster == 0 {
+pub(super) fn launch(
+    world: &mut crate::World,
+    links: &super::calamity_record::EeCalamityLinks,
+    graphic_effect: u64,
+) -> Option<Ge3DPoint> {
+    let (_, unit) = UnitKey::ComplexOf(links.mCasterUnit as u64).resolve(world)?;
+    let t = &unit.physical_model.location;
+    let from = Ge3DPoint::new(t.x(), t.y(), t.z());
+    if graphic_effect != 0 {
+        let to = links.mTargetLocation;
+        world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } });
+    }
+    Some(from)
+}
+
+/// The source graphic may retire the caster. Use the sampled point even
+/// then, and only publish the travel time after delivery.
+pub(super) fn travel(step: &mut DisasterStep<'_>, from: Option<Ge3DPoint>) {
+    if step.links.mCasterUnit == 0 {
         step.fields.mFloatPlaceHolder2 = 0.;
         return;
     }
     set_area(step);
-    let to = step.links.mTargetLocation;
-    let graphic_effect = step.class.effects[1];
-    let Some(from) = UnitStep::for_owner(step.owner, StepUnit::ComplexOf(caster), |actor| {
-        let world = actor.world;
-        let unit = world.units().get(actor.key?)?;
-        let t = &unit.physical_model.location;
-        let from = Ge3DPoint::new(t.x(), t.y(), t.z());
-        if graphic_effect != 0 {
-            world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } });
-        }
-        Some(from)
-    }) else {
-        return;
-    };
-    step.fields.mFloatPlaceHolder2 = from.distance_to(to) / step.class.quake_source_speed;
+    if let Some(from) = from {
+        step.fields.mFloatPlaceHolder2 = from.distance_to(step.links.mTargetLocation) / step.class.quake_source_speed;
+    }
 }
 
 pub(super) fn cracks(step: &mut DisasterStep<'_>) {
@@ -128,6 +132,11 @@ mod tests {
         fn deliver(&self, batch: OutputBatch<'_>) {
             self.outputs.lock().unwrap().extend(batch.into_records());
         }
+    }
+
+    fn source(step: &mut DisasterStep<'_>) {
+        let from = step.owner.update(|world| launch(world, &step.links, step.class.effects[1]));
+        travel(step, from);
     }
 
     fn beam(graphic_effect: u64, from: Ge3DPoint, to: Ge3DPoint) -> Output {

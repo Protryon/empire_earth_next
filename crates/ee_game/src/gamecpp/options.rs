@@ -153,7 +153,7 @@ pub(crate) fn construct_in_place(o: P) {
         // SAFETY: the zeroed member of the caller's options
         *super::records::at_head_mut(s as usize, 0) = ee_base::ustring::UWideString::new();
     }
-    init(ee_sim::tech::tech_ids::epoch_count_in(super::records::user_interface().owner), o);
+    init(ee_sim::tech::tech_ids::epoch_titles_in(super::records::user_interface().owner).count, o);
 }
 
 /// `~EEGameOptions()` of options [`construct_in_place`] made: the lock freed, then the strings in reverse order.
@@ -170,7 +170,7 @@ pub(crate) fn destruct_in_place(o: P) {
 /// `EEGameOptions(const EEGameOptions&)`: its own lock, the defaults, then the assignment (the copy keeps the
 /// defaults' mB407: the assignment leaves it).
 pub fn copy_construct(owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P) {
-    let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
+    let epochs = ee_sim::tech::tech_ids::epoch_titles_in(owner).count;
     construct(epochs, o);
     assign_with(o, other, &crate::screens::ui_objects::map_generators(), &limits(epochs, false));
 }
@@ -178,7 +178,7 @@ pub fn copy_construct(owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, ot
 /// `operator=`: each out-of-range setting replaced with a default (game_options.rs assign); the names, flags and
 /// the sixteen slots copied as they are. A new game's map type must be a known generator's, else the first one's.
 pub fn assign(owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P) {
-    let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
+    let epochs = ee_sim::tech::tech_ids::epoch_titles_in(owner).count;
     assign_with(o, other, &crate::screens::ui_objects::map_generators(), &limits(epochs, false))
 }
 
@@ -225,7 +225,7 @@ pub(super) fn set_defaults(
 ) {
     // gLobbyGameOptions: the preferences' last game options
     let lobby = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
-    let l = limits(ee_sim::tech::tech_ids::epoch_count_in(owner), false);
+    let l = limits(ee_sim::tech::tech_ids::epoch_titles_in(owner).count, false);
     assign_with(o, lobby, catalog, &l);
     // gDifficultyLevel: the settings' computer players' level
     let difficulty = gobj::with_settings(|s| s.mComputerPlayerDifficultyLevel);
@@ -315,7 +315,7 @@ pub fn load(
     minor: u32,
     file: ee_base::fs::FileHandle,
 ) -> i32 {
-    let l = limits(ee_sim::tech::tech_ids::epoch_count_in(owner), true);
+    let l = limits(ee_sim::tech::tech_ids::epoch_titles_in(owner).count, true);
     let mut f = crate::gamecpp::records::options(o);
     let mut p = slots_in(o);
     let r = game_options::load(&mut OptionsFile { o, file }, &mut f, &mut p, major as u32, minor as u32, &l);
@@ -349,7 +349,7 @@ mod tests {
             tech.finish_database(tree, 4);
         });
         let epochs = |owner: &WorldCell| {
-            let options = constructed_fields(ee_sim::tech::tech_ids::epoch_count_in(owner));
+            let options = constructed_fields(ee_sim::tech::tech_ids::epoch_titles_in(owner).count);
             (options.mEpochStart, options.mEpochEnd)
         };
         assert_eq!(epochs(&a), (4, 3));

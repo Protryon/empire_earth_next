@@ -191,7 +191,9 @@ fn use_count(usage: &MediaUse) -> u32 {
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
 pub(crate) fn tex_dereference(texture: P) {
     // SAFETY: a live GE texture held by the database media tables
-    unsafe { TextureShell::from_handle(texture) }.expect("a texture").dereference();
+    unsafe { TextureShell::from_handle(texture) }
+        .expect("a texture")
+        .dereference(&mut ee_render::ge::cppobj::outer_gx());
 }
 
 /// `gTexturePixelDepth`.
@@ -552,8 +554,8 @@ pub fn terrain_texture(terrain: *mut c_void, name: &str) -> Option<AnimatedTextu
         use_pack: true,
         has_alpha: terrain_fields(terrain as P).mHasAlpha,
         mip_maps: true,
-        alpha_mode: StageOperation::Modulate as u32,
-        color_mode: StageOperation::Modulate as u32,
+        alpha_mode: StageOperation::Modulate,
+        color_mode: StageOperation::Modulate,
         min_filter: 1,
         mag_filter: 1,
         mip_filter: mip as u32,

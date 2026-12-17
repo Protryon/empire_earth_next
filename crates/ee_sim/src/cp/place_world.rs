@@ -295,12 +295,12 @@ pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> 
     let grid = Terrain::from_world(world);
     let cp = player.computer().expect("computer player");
     Layout {
+        has_gaia: world.player(crate::ids::PlayerId::new(0).unwrap()).is_some(),
         epoch: player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch as i32),
         drop_off_distance: cp.fields.mDropOffDistance as i32,
         tower_spacing: cp.fields.mTowerSpacing,
         center: cp.objects.placement.as_ref().map(|p| p.town),
         map_flags: grid.map.map(|m| m.fields.mMapCharacteristics),
-        class_count: grid.classes.len() as u32,
     }
 }
 
@@ -342,12 +342,11 @@ impl<'w> Terrain<'w> {
 
     /// Published slots may differ from the installed arena during a load.
     /// Use the same roster and map for the entire adjacency request.
-    pub(super) fn adjacent_footprints(self, ids: &[i64]) -> Vec<(Tile, i32)> {
-        let Some(roster) = crate::world::WorldView::from_world(self.world) else { return Vec::new() };
+    pub(super) fn adjacent_footprints(self, ids: &[i32]) -> Vec<(Tile, i32)> {
+        let Some(roster) = crate::ai::MatchRoster::current(self.world) else { return Vec::new() };
         ids.iter()
             .filter_map(|&id| {
-                let handle = crate::units::uu_cases::world_unit_in_view(self.world, roster, id as u32);
-                let u = crate::world::UnitView::from_world_handle(self.world, handle)?;
+                let u = roster.unit(self.world, crate::ids::SavedUnitId::new(id as u32))?;
                 if !u.valid() || u.tile_in(self.world).is_none() {
                     return None;
                 }
@@ -360,7 +359,7 @@ impl<'w> Terrain<'w> {
 
     /// Preserve the ring order of PathAreaAt captures even for repeated tiles.
     pub(super) fn path_region(self, tiles: &[Tile]) -> u16 {
-        let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(self.world).record() else { return 0 };
+        let Some(cm) = crate::astar::world_view::search_terrain(self.world) else { return 0 };
         super::events::dominant_region(tiles.iter().map(|&[x, y]| {
             let area = cm.area_at_in(self.world, cm_queries::CmArea::PathArea, TilePoint { x, y });
             objects::inspect_path_area_in(self.world, area, |a| a.id).unwrap_or(0)
@@ -657,7 +656,7 @@ mod tests {
 
     #[test]
     fn placement_layout_observes_staged_player_changes_at_phase_boundaries() {
-        let world = crate::World::new();
+        let mut world = crate::World::new();
         let mut player = crate::world::Player::new_computer();
         let fields = &mut player.computer_mut().unwrap().fields;
         fields.mDropOffDistance = 9;
@@ -668,7 +667,10 @@ mod tests {
         let computer = player.computer_mut().unwrap();
         computer.objects.placement = Some(placement.into());
         computer.fields.mDropOffDistance = 12;
+        world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(crate::world::Player::new()));
         let second = layout_in(&world, &player);
+        assert!(!first.has_gaia);
+        assert!(second.has_gaia);
         assert_eq!(first.center, None);
         assert_eq!(first.map_flags, None);
         assert_eq!((first.drop_off_distance, first.tower_spacing), (9, 0.5));

@@ -489,7 +489,7 @@ fn hdr_strings(header: P) -> [*mut UString; 4] {
 pub fn ee_gamecpp_hdr_new() -> *mut c_void {
     let mut record = Box::<HeaderM>::default();
     super::options::init(
-        ee_sim::tech::tech_ids::epoch_count_in(crate::sim_world::cell()),
+        ee_sim::tech::tech_ids::epoch_titles_in(crate::sim_world::cell()).count,
         core::ptr::from_mut(&mut record.options).expose_provenance(),
     );
     let header = Box::into_raw(record) as P;

@@ -44,12 +44,6 @@ pub fn unit_view_in<'t>(t: &'t RecordRead<'t>, w: &crate::World, handle: u64) ->
     UnitView::of_handle_in(t, w, handle)
 }
 
-/// Safe [`UnitView`] lookup for a live or dying unit handle via the [`Units`](crate::world::unit::Units) arena.
-#[inline]
-pub(crate) fn unit_view<'t>(t: &'t RecordRead<'t>, handle: u64) -> Option<UnitView<'t>> {
-    UnitView::of(t, handle)
-}
-
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
 #[inline]
 pub fn unit_in(w: &crate::World, handle: u64) -> Option<&Unit> {
@@ -290,6 +284,17 @@ pub(crate) enum MapSource {
 /// opt in to installed order inputs after standalone physics is configured.
 pub(crate) fn standalone_orders(world: &crate::World) -> bool {
     WorldView::from_world(world).is_none() && world.map().is_some() && world.shared.clock.standalone_speed().is_some()
+}
+
+/// Transport and scenario queries must use the same continent tables as
+/// the active map. A staged game may have terrain before it publishes a
+/// header, so only select path-manager terrain in standalone orders.
+pub(crate) fn order_terrain(world: &crate::World) -> Option<&crate::astar::cm::EeAStarCmRecord> {
+    if standalone_orders(world) {
+        crate::astar::world_view::search_terrain(world)
+    } else {
+        crate::astar::world_view::RegisteredManager::in_world(world).record()
+    }
 }
 
 /// Keep staged map views usable while the installed map can still differ.

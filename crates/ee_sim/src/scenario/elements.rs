@@ -314,7 +314,7 @@ impl Default for EESMObject {
 /// One dialog message of the scenario (`EESMDialogMessage`; the original's 0x40-byte element of the manager's
 /// `mMessages`): its numbers (scroll speed, unit type, duration, unit id, cinematic flag), its text and its sound.
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct EESMDialogMessage {
     pub mFields: EeScenarioMessageFields,
     pub mText: WideText,

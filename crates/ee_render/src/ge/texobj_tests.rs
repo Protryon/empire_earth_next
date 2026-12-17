@@ -126,7 +126,7 @@ fn unum(t: &[u8]) -> u64 {
 fn desc_text(d: &EeGeSurfaceDescription) -> Vec<u8> {
     format!(
         "{},{},{},{},{},{}",
-        d.pixel_format,
+        d.pixel_format as u32,
         d.surface_volatility,
         d.pixel_depth,
         d.is_3d_renderable as u8,
@@ -304,7 +304,7 @@ impl Replay {
             self.fail("expected the load's result");
         }
         let v: Vec<u64> = t[3].split(|&c| c == b',').map(unum).collect();
-        d.pixel_format = v[0] as u32;
+        d.pixel_format = PixelFormatId::from_u32(v[0] as u32).unwrap();
         d.surface_volatility = v[1] as u32;
         d.pixel_depth = v[2] as u32;
         d.is_3d_renderable = v[3] != 0;
@@ -346,16 +346,16 @@ impl Replay {
         let ret: Vec<u8> = match t[1] {
             b"free" => {
                 // SAFETY: the manager's last use
-                drop(unsafe { Box::from_raw(self.mgr) });
+                unsafe { Box::from_raw(self.mgr) }.destroy(&mut crate::ge::cppobj::outer_gx());
                 Vec::new()
             }
             b"load" | b"reload" => {
                 let (_, name, after) = split_named(&line);
                 let d = Self::description(&after);
                 if t[1] == b"load" {
-                    tok(m.load(&name, &d).unwrap_or(0))
+                    tok(m.load(&mut crate::ge::cppobj::outer_gx(), &name, &d).unwrap_or(0))
                 } else {
-                    code(m.reload(&name, &d))
+                    code(m.reload(&mut crate::ge::cppobj::outer_gx(), &name, &d))
                 }
             }
             b"make" => tok(m.make(id(t[2]))),
@@ -363,9 +363,9 @@ impl Replay {
                 m.promote(id(t[2]));
                 b"0".to_vec()
             }
-            b"refresh_all" => code(m.refresh_all()),
-            b"remove" => code(m.remove(id(t[2]))),
-            b"remove_all" => code(m.remove_all()),
+            b"refresh_all" => code(m.refresh_all(&mut crate::ge::cppobj::outer_gx())),
+            b"remove" => code(m.remove(&mut crate::ge::cppobj::outer_gx(), id(t[2]))),
+            b"remove_all" => code(m.remove_all(&mut crate::ge::cppobj::outer_gx())),
             b"set_path" => {
                 m.set_path(MockPath::of(t[2]).as_ref());
                 Vec::new()
@@ -571,15 +571,15 @@ impl ManagerHost for Mock {
     fn texture_reference(&self, texture: usize) {
         replay().expect(&cat(&[b"Reference ", &tok(texture)]));
     }
-    fn texture_release(&self, texture: usize) {
+    fn texture_release(&self, _gx: &mut dyn Gx, texture: usize) {
         replay().expect(&cat(&[b"BaseDereference ", &tok(texture)]));
     }
-    fn texture_dereference(&self, texture: usize) {
+    fn texture_dereference(&self, _gx: &mut dyn Gx, texture: usize) {
         let r = replay();
         r.expect(&cat(&[b"TexDereference ", &tok(texture)]));
         r.nested();
     }
-    fn texture_load(&self, texture: usize, load: TextureLoad<'_, usize>, screen: usize) -> i32 {
+    fn texture_load(&self, _gx: &mut dyn Gx, texture: usize, load: TextureLoad<'_, usize>, screen: usize) -> i32 {
         replay().load(texture, load, screen)
     }
     fn texture_facts(&self, texture: usize) -> TextureFacts {
@@ -647,13 +647,13 @@ impl ManagerHost for Mock {
         let r = replay();
         let surface = r.t(texture).surface;
         let s = r.world.surf[&surface];
-        d.pixel_format = s[0] as u32;
+        d.pixel_format = PixelFormatId::from_u32(s[0] as u32).unwrap();
         d.pixel_depth = s[1] as u32;
         d.surface_volatility = s[2] as u32;
         d.is_3d_renderable = s[3] != 0;
         d.is_transparency_enabled = s[4] != 0;
     }
-    fn texture_recreate(&self, texture: usize, screen: usize) -> i32 {
+    fn texture_recreate(&self, _gx: &mut dyn Gx, texture: usize, screen: usize) -> i32 {
         let r = replay().expect_answer(&cat(&[b"TexRecreate ", &tok(texture), b" ", &tok(screen)]));
         num(&r[0]) as i32
     }
@@ -700,10 +700,10 @@ fn the_surface_description_follows_the_texture_description() {
         create_mipmaps: true,
         use_texture_pack: true,
     };
-    let mut d = EeGeSurfaceDescription { kind: 6, width: 9, ..Default::default() };
+    let mut d = EeGeSurfaceDescription { kind: SurfaceType::MipMappedTexture, width: 9, ..Default::default() };
     surface_description_for(&t, &mut d);
-    assert_eq!((d.pixel_depth, d.pixel_format, d.no_alpha), (32, managers::FORMAT_A8R8G8B8, true));
+    assert_eq!((d.pixel_depth, d.pixel_format, d.no_alpha), (32, PixelFormatId::A8R8G8B8, true));
     assert_eq!((d.surface_volatility, d.is_3d_renderable, d.is_transparency_enabled), (2, true, false));
-    assert_eq!((d.kind, d.width), (6, 9), "the rest as it was");
+    assert_eq!((d.kind, d.width), (SurfaceType::MipMappedTexture, 9), "the rest as it was");
     assert_eq!(buffered(vec![b'a'; 100], 64).len(), 63, "the text a 64-byte C buffer holds");
 }

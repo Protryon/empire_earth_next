@@ -73,10 +73,10 @@ pub trait PickHost {
     fn push(&mut self, id: u32);
 }
 
-/// What the walks read of the models: the line test (`GEPhysicalModel::Intersects(line, lod, distance, false)`) and
-/// the frustum test's model accessors.
+/// What the walks read of the models: the line test (`GEPhysicalModel::Intersects(line, lod, distance, false)`: the
+/// hit's distance, None for a miss) and the frustum test's model accessors.
 pub trait PickModels: Sized {
-    fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32, distance: &mut f32) -> bool;
+    fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32) -> Option<f32>;
     fn has_parent(&self, m: CollisionModelId) -> bool;
     fn internal_transform(&self, m: CollisionModelId, frame: u32) -> GeTransformation;
     fn center(&self, m: CollisionModelId) -> Ge3DPoint;
@@ -94,14 +94,26 @@ pub trait PickModels: Sized {
 
 /// Direct access to sim-owned collision models via [`CollisionStore`].
 impl PickModels for CollisionStore {
-    fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32, distance: &mut f32) -> bool {
+    fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32) -> Option<f32> {
         debug_assert!(
             entry.model.is_none() || !entry.collision_model.is_null(),
             "pick entry for unit {} has a loaded model ({:?}) without a registered CollisionModelId",
             entry.unit_id,
             entry.model
         );
-        line_walk(self, entry.scale, &entry.location, entry.collision_model, entry.frame, line, lod, distance, false)
+        let mut distance = 0.0f32;
+        line_walk(
+            self,
+            entry.scale,
+            &entry.location,
+            entry.collision_model,
+            entry.frame,
+            line,
+            lod,
+            &mut distance,
+            false,
+        )
+        .then_some(distance)
     }
     fn has_parent(&self, m: CollisionModelId) -> bool {
         Models::has_parent(self, m)
@@ -252,8 +264,8 @@ pub fn find_unit<H: PickHost, M: PickModels>(
         let saved = entries[i].scale;
         let kind = priority(h, unit, &facts.facts, false);
         entries[i].scale = pick::pick_scale(kind, saved);
-        let mut distance = 0.0f32;
-        if facts.tile_x != -10000 && a.intersects(&entries[i], &line, 1, &mut distance) {
+        let hit = if facts.tile_x != -10000 { a.intersects(&entries[i], &line, 1) } else { None };
+        if let Some(distance) = hit {
             let priority = priority(h, unit, &facts.facts, prefer_resources);
             hits.push(EeGfxPickHit {
                 distance,
@@ -273,8 +285,7 @@ pub fn find_unit<H: PickHost, M: PickModels>(
         if hits[i].kind == 2 {
             entries[e].scale = pick::pick_scale(2, saved);
         }
-        let mut distance = 0.0f32;
-        if a.intersects(&entries[e], &line, 2, &mut distance) {
+        if let Some(distance) = a.intersects(&entries[e], &line, 2) {
             hits[i].distance = distance;
             hits[i].exact = true;
         } else {
@@ -416,9 +427,9 @@ mod tests {
     }
 
     impl PickModels for Models {
-        fn intersects(&self, entry: &EeGfxPickEntry, _line: &Ge3DLine, lod: u32, distance: &mut f32) -> bool {
-            *distance = entry.location.m[0][3] + entry.scale;
-            self.hit.iter().any(|(l, yes)| *l == lod && *yes) && entry.collision_model.index != 99
+        fn intersects(&self, entry: &EeGfxPickEntry, _line: &Ge3DLine, lod: u32) -> Option<f32> {
+            (self.hit.iter().any(|(l, yes)| *l == lod && *yes) && entry.collision_model.index != 99)
+                .then_some(entry.location.m[0][3] + entry.scale)
         }
         fn has_parent(&self, m: CollisionModelId) -> bool {
             m.index >= 100

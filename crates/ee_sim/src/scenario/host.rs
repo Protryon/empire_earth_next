@@ -75,7 +75,7 @@ pub trait EffectHost:
 {
 }
 #[cfg(not(test))]
-impl<G: super::entry::ScenarioGame> EffectHost for EeScenarioHost<'_, G> {}
+impl EffectHost for EeScenarioHost<'_> {}
 #[cfg(test)]
 impl<T: Host> EffectHost for T {}
 
@@ -189,16 +189,22 @@ impl ScenarioHostTarget<'_> {
     }
 }
 
-/// The active scenario context, bound to the caller's game implementation.
+/// The active scenario context and the script currently being evaluated.
 #[cfg(not(test))]
-pub struct EeScenarioHost<'a, G> {
+pub struct EeScenarioHost<'a> {
     pub(super) scene: crate::scenario::world_views::ScenarioContext<'a>,
     pub ctx: ScenarioHostTarget<'a>,
-    pub(crate) game: std::marker::PhantomData<G>,
 }
 
 #[cfg(not(test))]
-impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
+impl EeScenarioHost<'_> {
+    fn graphic(&self, action: crate::world::outputs::ScenarioGraphic) {
+        self.scene.owner().deliver_immediate(crate::world::outputs::Output::ScenarioGraphic(action));
+    }
+}
+
+#[cfg(not(test))]
+impl Host for EeScenarioHost<'_> {
     fn map_size(&mut self) -> (i32, i32) {
         self.scene.view.and_then(|view| view.map()).map(crate::scenario::world_views::map_size).unwrap_or_default()
     }
@@ -233,20 +239,19 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             return value;
         }
         if let ScenarioRead::Condition(index) = op {
-            return super::entry::evaluate_condition::<G>(self.scene, index as u32, ctx.difficulty)
-                .map_or(-1, i64::from);
+            return super::entry::evaluate_condition(self.scene, index as u32, ctx.difficulty).map_or(-1, i64::from);
         }
-        super::host_native::read::<G>(self.scene, op)
+        super::host_native::read(self.scene, op)
     }
     #[cfg(not(test))]
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-        crate::scenario::sm_capture_game::ee_scenario_cap_players::<G>(self.scene, kind, single, result, players, seed)
+        crate::scenario::sm_capture_game::ee_scenario_cap_players(self.scene, kind, single, result, players, seed)
     }
     fn create_unit(&mut self, player: i32, unit_type: i32) {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, None);
     }
     fn set_player_attribute(&mut self, player: i32, request: SetAttribute) {
-        crate::scenario::entry::set_player_attribute::<G>(
+        crate::scenario::entry::set_player_attribute(
             self.scene,
             crate::scenario::entry::opt_elem_id(self.ctx.host().effect),
             player,
@@ -276,27 +281,35 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.ctx.run_state_mut().expect("effect run").set_camera_point(start, point);
     }
     fn load_graphic(&mut self, index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
-        let (graphic, table) = G::load_graphic(self.scene.session().shared.environment.graphic_effects(), index)?;
-        Some((graphic, crate::scenario::world_views::graphic_kind(&table, graphic)))
+        // Resolve the same definition with or without a presentation sink.
+        // Keep the table alive across a potentially reentrant media load.
+        let table = self.scene.session().shared.environment.graphic_effects();
+        let graphic = table.get(index);
+        if graphic == 0 {
+            return None;
+        }
+        self.graphic(crate::world::outputs::ScenarioGraphic::Load(graphic));
+        Some((graphic, crate::scenario::world_views::graphic_kind(table, graphic)))
     }
     fn unload_graphic(&mut self, graphic: usize) {
-        G::unload_graphic(graphic)
+        self.graphic(crate::world::outputs::ScenarioGraphic::Unload(graphic))
     }
     fn weather(&mut self, graphic: usize, tiles: &[[i32; 2]]) {
-        G::weather(tiles, graphic)
+        self.graphic(crate::world::outputs::ScenarioGraphic::Weather(graphic, tiles.to_vec()))
     }
     fn place_graphic(&mut self, graphic: usize, placement: super::effect::GraphicPlacement) {
         use super::effect::GraphicTarget;
+        use crate::world::outputs::ScenarioGraphic;
         let mut index = 0;
         while let Some(target) = self.scene.records(|records| placement.next(&records, &mut index)) {
             match target {
                 GraphicTarget::Point(point) => {
                     self.ctx.run_state_mut().expect("effect run").mPoint = point;
-                    G::placed(&point, graphic);
+                    self.graphic(ScenarioGraphic::Placed(graphic, point));
                     break;
                 }
-                GraphicTarget::Between(units) => G::between(units, graphic),
-                GraphicTarget::Unit(unit) => G::on_unit(unit, graphic),
+                GraphicTarget::Between(units) => self.graphic(ScenarioGraphic::Between(graphic, units)),
+                GraphicTarget::Unit(unit) => self.graphic(ScenarioGraphic::Unit(graphic, unit)),
             }
         }
     }

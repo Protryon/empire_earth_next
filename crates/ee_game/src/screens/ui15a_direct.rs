@@ -1063,15 +1063,13 @@ pub(crate) fn picked_seen_by_current(call: &FormCallHead) -> bool {
 }
 
 pub(crate) fn mf_first_selected(call: &mut FormCallHead) -> bool {
-    let mut first = core::ptr::null_mut();
-    let found = crate::gamecpp::utilities::first_selected_unit(
+    let first = crate::gamecpp::utilities::first_selected_unit(
         call.owner.or(call.scope.owner).unwrap_or_else(|| r::user_interface().owner),
-        &mut first,
     );
-    if found {
-        call.o.mFirst = r::arena_unit_id(first as u64);
+    if let Some(first) = first {
+        call.o.mFirst = r::arena_unit_id(first);
     }
-    found
+    first.is_some()
 }
 
 pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32) -> f32 {
@@ -1243,10 +1241,14 @@ pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead) {
 }
 
 pub(crate) fn mf_population_limit(rec: &FormCallHead) -> i64 {
-    let pl = es_direct::current_player() as *const c_void;
     let owner = rec.owner.or(rec.scope.owner).expect("population query requires world");
-    let refs = ee_sim::units::player::ee_units_player_refs(owner, pl);
-    i64::from(refs.population_limit(owner))
+    owner.update(std::panic::Location::caller(), |world| {
+        let player = ee_sim::world::WorldView::from_world(world)
+            .and_then(|view| view.current_player())
+            .expect("live current player")
+            .handle();
+        i64::from(ee_sim::cp::player_game::production_limit(world, player))
+    })
 }
 
 pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64) {

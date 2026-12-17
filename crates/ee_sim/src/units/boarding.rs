@@ -11,8 +11,8 @@
 
 use crate::units::group::{in_formation_slot, world_unit};
 use crate::units::host::{
-    EeGoalSpec, Host, HostRef, EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT,
-    EE_UNIT_ID_NONE,
+    EeGoalSpec, GroupGoal, GroupStart, Host, HostRef, EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES,
+    EE_UNITS_LOAD_TRANSPORT, EE_UNIT_ID_NONE,
 };
 use crate::units::rally::selected;
 
@@ -81,10 +81,7 @@ fn send_rejected(host: &mut impl Host, player: HostRef, rejected: &[u32], x: f32
             continue;
         }
         let spec = EeGoalSpec::Move { point: [x, y], b1c: true };
-        let goal = host.goal_new(&spec);
-        host.group_order(group, goal, false, ACTION_PREPARE_TO_MOVE);
-        host.pending_push(player, group);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Create(spec), false, ACTION_PREPARE_TO_MOVE, GroupStart::Publish(player));
     }
 }
 

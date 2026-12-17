@@ -158,14 +158,21 @@ fn tiles(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
 
 /// Keep the output owned, so file and debugger writes occur after the
 /// unit removal has released its borrow of the player's script memory.
-pub(crate) struct DeathLine {
-    player: CpHandle,
-    text: String,
+pub(crate) enum DeathTrace {
+    Unit { sample: crate::ai::trace_line::TraceSample, text: String },
+    Citizen { publication: crate::world::view::WorldPublication, epoch: i32 },
 }
 
-impl DeathLine {
-    pub(crate) fn write(self) {
-        trace(self.player, Some("cp"), "unit.death", &self.text);
+impl DeathTrace {
+    pub(crate) fn write(self, owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, unit: u64) {
+        match self {
+            Self::Unit { sample, text } => {
+                sample.write(Some("cp"), b"unit.death", cstr(text.as_bytes()).as_bytes());
+            }
+            Self::Citizen { publication, epoch } => {
+                trace_death_in(owner, &publication.read_for(owner), me, unit, epoch);
+            }
+        }
     }
 }
 
@@ -240,10 +247,11 @@ fn soldier_lost(
 }
 
 /// Observe the same unit and goal generation as the taken notification.
-pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option<DeathLine> {
+pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option<DeathTrace> {
     let (player, objects) = me.select_in(world)?;
     let view = PlayerView::from_player(player);
-    crate::world::view::WorldPublication::for_player(Some(view)).read().view()?;
+    let published = crate::world::view::WorldPublication::for_player(Some(view)).read();
+    let time = published.view()?.game_time() as u32;
     let session = player.ai_session();
     let id = view.id();
     if id as usize >= MAX_TRACED || !trace_on(session) {
@@ -284,7 +292,10 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option
             }
         });
         if LiveNext::existing(objects).is_some() {
-            return None; // A script's seat emits next.death separately.
+            return Some(DeathTrace::Citizen {
+                publication: published.publication(),
+                epoch: view.epoch_in(world).unwrap_or(-1),
+            });
         }
     } else if building_category(category) {
         counters(session, id, |n| n.lost[1] += 1);
@@ -294,7 +305,10 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option
     } else {
         counters(session, id, |n| n.lost[2] += 1);
     }
-    Some(DeathLine { player: me, text: soldier_lost(world, session, town, &u, &c, killer) })
+    Some(DeathTrace::Unit {
+        sample: crate::ai::trace_line::TraceSample::from_player(time, Some(view)),
+        text: soldier_lost(world, session, town, &u, &c, killer),
+    })
 }
 
 fn act_slot(act: u32) -> usize {

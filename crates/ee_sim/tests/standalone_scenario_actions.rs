@@ -163,12 +163,22 @@ fn ambient_weather_retires_only_installed_storms_and_can_be_reenabled() {
     for manager in [1, 2] {
         env.add_state(manager, manager * 11, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
     }
+    env.add_state(1, 33, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
+    s.execute(off).unwrap();
     s.execute(off).unwrap();
     assert_eq!(env.enabled_manager(), None);
     assert!(env.storm_handles(1).is_empty());
     assert_eq!(env.storm_handles(2), [22]);
     s.execute(EeScenarioEffectFields { mIsOn: true, ..off }).unwrap();
     assert_eq!(env.enabled_manager(), Some(1));
+    use ee_sim::world::{environment::WeatherProjection, outputs::Output::ScenarioWeather};
+    assert_eq!(
+        s.owner.update(World::take_outputs).unwrap(),
+        [
+            ScenarioWeather(WeatherProjection { manager: 1, enabled: false, removed: vec![33, 11] }),
+            ScenarioWeather(WeatherProjection { manager: 1, enabled: true, removed: vec![] }),
+        ]
+    );
     assert!(env.storm_handles(1).is_empty());
     assert_eq!(env.storm_handles(2), [22]);
 }
@@ -186,4 +196,94 @@ fn retired_classic_ai_actions_are_inert_but_unknown_actions_still_fail() {
     );
     assert_eq!(s.owner.shared().random.seed(), seed);
     assert!(s.pending().is_empty());
+}
+
+#[test]
+fn screen_fades_are_local_and_fading_to_black_requires_a_cinematic() {
+    use ee_sim::world::outputs::Output;
+    let mut s = Session::new();
+    let fade = |recipient, visible| EeScenarioEffectFields {
+        mType: 2,
+        mPlayerAction: if visible { 7 } else { 8 },
+        mPlayer: recipient,
+        ..Default::default()
+    };
+    s.execute(fade(7, false)).unwrap();
+    s.execute(fade(8, true)).unwrap();
+    assert_eq!(s.owner.update(World::take_outputs), None);
+    s.execute(fade(7, true)).unwrap();
+    s.victory.cinematic = true;
+    s.execute(fade(8, false)).unwrap();
+    s.execute(fade(7, false)).unwrap();
+    assert_eq!(
+        s.owner.update(World::take_outputs).unwrap(),
+        [
+            Output::ScenarioFade { visible: true, duration_ms: 3000 },
+            Output::ScenarioFade { visible: false, duration_ms: 3000 },
+        ]
+    );
+}
+
+#[test]
+fn points_and_departure_notices_follow_commits_and_respect_the_defeat_guard() {
+    use ee_sim::world::outputs::{
+        CinematicCue::{AudioLatency, HideMessages, Letterbox},
+        Output::{Cinematic, ScenarioNotice as Notice},
+        ScenarioNotice::{BlinkCivilization, LocalPlayerOut, SeatOut},
+    };
+    let mut s = Session::new();
+    let action = |player, action| EeScenarioEffectFields {
+        mType: 2,
+        mPlayerAction: action,
+        mPlayer: player,
+        mCivPoints: 42,
+        ..Default::default()
+    };
+    s.execute(action(8, 6)).unwrap();
+    s.owner.inspect(|world| {
+        let civ = &world.player(PlayerId::new(2).unwrap()).unwrap().civilization;
+        assert_eq!(civ.mAvailablePoints, 42);
+        assert!(!civ.mNoPointsAdded);
+    });
+    assert_eq!(s.owner.update(World::take_outputs), Some(vec![Notice(BlinkCivilization)]));
+    s.owner.shared().defeat_guard.configure(true);
+    s.execute(action(7, 2)).unwrap();
+    assert_eq!(s.owner.update(World::take_outputs), None);
+    s.execute(action(8, 0)).unwrap();
+    assert_eq!(s.owner.update(World::take_outputs), Some(vec![Notice(SeatOut(2))]));
+    s.victory.cinematic = true;
+    s.execute(action(7, 0)).unwrap();
+    assert_eq!(
+        s.owner.update(World::take_outputs).unwrap(),
+        [
+            Notice(SeatOut(1)),
+            Cinematic(AudioLatency(100)),
+            Cinematic(HideMessages),
+            Cinematic(Letterbox { enabled: false, duration_ms: 3000 }),
+            Notice(LocalPlayerOut),
+        ]
+    );
+    s.execute(action(7, 0)).unwrap();
+    assert_eq!(s.owner.update(World::take_outputs), None);
+}
+
+#[test]
+fn visibility_redraws_the_minimap_only_for_the_local_seat() {
+    use ee_sim::world::outputs::{Output, ScenarioNotice};
+    let mut s = Session::new();
+    let visibility = |player, action| EeScenarioEffectFields {
+        mType: 2,
+        mPlayerAction: action,
+        mPlayer: player,
+        ..Default::default()
+    };
+    s.execute(visibility(8, 9)).unwrap();
+    s.execute(visibility(7, 9)).unwrap();
+    s.owner.inspect(|world| assert!(world.players().all(|(_, p)| p.rts.mSeesAll)));
+    s.execute(visibility(7, 10)).unwrap();
+    s.owner.inspect(|world| assert!(!world.player(PlayerId::new(1).unwrap()).unwrap().rts.mSeesAll));
+    assert_eq!(
+        s.owner.update(World::take_outputs).unwrap(),
+        [Output::ScenarioNotice(ScenarioNotice::RedrawMinimap), Output::ScenarioNotice(ScenarioNotice::RedrawMinimap),]
+    );
 }

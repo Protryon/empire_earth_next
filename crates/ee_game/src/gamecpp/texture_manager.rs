@@ -66,8 +66,8 @@ impl Manager {
                 FileHandle::lend_spec(file, |file| manager.dump(file));
                 0
             }
-            Update::Clear => code(manager.remove_all()),
-            Update::Refresh => code(manager.refresh_all()),
+            Update::Clear => code(manager.remove_all(&mut ee_render::ge::cppobj::outer_gx())),
+            Update::Refresh => code(manager.refresh_all(&mut ee_render::ge::cppobj::outer_gx())),
             Update::Filter(mode) => {
                 manager.update_mip_filter(mode);
                 0
@@ -79,10 +79,12 @@ impl Manager {
                 0
             }
             Update::Load(name, desc, texture) => {
-                *texture = manager.load(name.to_bytes(), desc).unwrap_or(0);
+                *texture = manager.load(&mut ee_render::ge::cppobj::outer_gx(), name.to_bytes(), desc).unwrap_or(0);
                 0
             }
-            Update::Reload(name, desc) => code(manager.reload(name.to_bytes(), desc)),
+            Update::Reload(name, desc) => {
+                code(manager.reload(&mut ee_render::ge::cppobj::outer_gx(), name.to_bytes(), desc))
+            }
             Update::SetPack(directory, shift, drop) => {
                 manager.pack_mut().set(directory, shift, drop);
                 0
@@ -116,7 +118,7 @@ impl Drop for Manager {
         if !renderer.is_null() {
             // SAFETY: only the last owner frees the renderer, while its slot
             // is still alive for the cache's release callbacks.
-            unsafe { drop(Box::from_raw(renderer)) };
+            unsafe { Box::from_raw(renderer) }.destroy(&mut ee_render::ge::cppobj::outer_gx());
         }
     }
 }

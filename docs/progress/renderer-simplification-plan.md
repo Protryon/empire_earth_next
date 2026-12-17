@@ -2886,3 +2886,155 @@ Base: the round 5 tip merged with batch 4 (`render-batch` `412e6e31f0`), at `f9b
   - The 8 untyped fns left in `gx/` are natural APIs: a rectangle's and a pixel format's constructors,
     `write_pixel(x, y, pixel)`, the stats line and a test helper.
 - **Checks:** per slice, the Rust gate through the shared queue and the ratchet (`build/r6-gate*.log`).
+
+### R4 lane r4-ge, round 5: Rust names, no stray `repr(C)`, typed handles for files, windows, rasterizers and the checksum (2026-12-17)
+
+Base: round 4 (c94584dc4b), merged with origin/rust and with r4-dx7's rounds 5 and 6 (3f1b748135, 2b03b93ede).
+
+Done:
+- Names:
+  - The last 29 `fn ee_` in the lane's files have Rust names: db_media's tables, utilities and preferences.
+  - Their callers changed in gamecpp, preload, test_fixture and screens.
+- `repr(C)` removed where nothing crosses a C or GPU layout:
+  - db_media's five records, `EeGamecppVideoMode` and `EeGeSurfaceDescription`;
+  - dx7 `api.rs`'s layout-pin block.
+  
+  `InfluenceTableObj` keeps its `repr(C)` (the coordinator's call).
+- Texture manager host:
+  - `ManagerHost::Lock` and `ManagerHost::File` are associated types: the game's `ReentrantMutex` and `PngTexture`, or
+    the Mock's numbers.
+  - A `TextureFile` trait gives the loader a file's info and frames as slices.
+  - `find_file` returns `Result<File, FindError>`. `ReloadTexture` keeps its file-system codes (3, 9) from the
+    error's kind, so `FindError::status()` went (r4-dx7).
+  - The pack is the manager's (r4-dx7).
+- Textures:
+  - `texture_make` and `texture_make_on_surface` return a `TextureShell`.
+  - The rasterizer's drawing lock is gone. Nothing took it.
+- Windows:
+  - A `GEWindow*` is its boxed `GameWindow`, not a slot holding a pointer to one.
+  - `WindowShell::get()` gives `&mut GameWindow`, and `handle()` gives the address for the delete.
+  - `dx7_window_error` went with r4-dx7's `EeDx7WindowErrorFn(&str)`.
+- Rasterizers:
+  - `RasterizerId(NonZeroUsize)`, the address of a start-up record, is what the rasterizer list, `active` and
+    `set_active` hold.
+  - `list::rasterizer` is gone.
+  - The `gRasterizer` global is now `gamecpp::rast::current()` / `select()`.
+- The world checksum passes `&mut ErrorChecksum`: `world_checksum`, `report_load_failure` (`Option<&ErrorChecksum>`),
+  `RTSWorld::GetChecksum`. The player's part is a closure, so the seam calls and the `ESChecksum**` cast went.
+- The pick functions take references: `point_tile_xy`, `point_unit_or_tile`, `order_at_cursor`, `make_click_effect`.
+
+Census over the lane's files, round 4's tip -> this round:
+
+| Form | Before | After |
+|---|---|---|
+| `unsafe` blocks | 56 | 51 |
+| `unsafe fn` | 8 | 7 |
+| raw-pointer uses | 144 | 92 |
+| `fn ee_` | 29 | 0 |
+| `repr(C)` | 8 | 1 |
+
+`unsafe_census.py --ratchet origin/rust`: PASS. One more unsafe block went from `rts/world.rs`, outside the lane's
+files.
+
+### Design note: the graphics system without a global (proposal, lane r4-dx7 with r4-gx, 2026-12-17)
+
+Not started; for the owner's decision. Today `renderer/system.rs` keeps
+`static SYSTEM: OnceLock<ReentrantMutex<System>>`. `System` holds `renderer`, `display` (GX) and `presenter`, each in
+a `RefCell`. The lock exists because entry points reach it with no context. It is re-entrant because the present is
+reached from inside a display call, so the presenter is borrowed while the display already is. Every GX call through
+`RawGx` takes the lock in `gx/ffi.rs`.
+
+**What owns it.**
+- One plain `Graphics { renderer: Renderer, display: Display, presenter: Presenter }`, with no lock and no `RefCell`.
+- It is owned by the graphics thread's frame driver (`rts/graphics.rs`: `render`, `handle_message`, the iced lobby
+  frame) as an `Option<Graphics>`.
+- It is made when the display starts (`dd_create`). It is `None` in headless ee-sim, which replaces
+  `with_initialized_renderer` returning `None`.
+- `with_active_renderer` becomes `graphics.as_mut().filter(|g| g.display.active())`.
+- It never leaves the graphics thread, so it needs no `Send` (the `unsafe impl Send for System` is already gone in
+  r4-gx 0225a90fd6, batch 4: no raw window pointer is left). AppKit swap chains must be made on that thread anyway.
+- Two things stay outside it:
+  - `gx::ffi::settings()`, an `Arc<DisplaySettings>` of atomics that the UI thread writes. It is handed to `Graphics`
+    at construction and to the settings code, and is not a global.
+  - The test capture hook (`set_capture_hook`), which becomes a field of the `Presenter` set at construction.
+
+**How the frame passes it.**
+- `rts::graphics::render(c, graphics, ..)` gets `&mut Graphics`. `frame::begin`, `run_pass`, `flush_world2d`,
+  `draw_pointer`, `overlay` and `end` take `&mut Graphics` instead of calling `with_renderer` and `draw_into_frame`.
+- The render objects' draws (`c.render_scene` → `ro_models`, `ro_views`, `rast`, `render_object`) get
+  `&mut Renderer`.
+- Re-entrancy goes through split borrows:
+  - `present(display: &mut Display, presenter: &mut Presenter, request)` is a free fn over disjoint fields.
+  - `draw_into_frame` becomes `display.gx.draw_into_frame(|t| draw(&mut renderer, t))`.
+  - The presenter's `forget(window)` is an explicit call where the primary is released, not a hook.
+- GX: `RawGx` becomes `RawGx<'a> { display: &'a mut Display, presenter: &'a mut Presenter }`.
+  - It is built where a dx7 screen or rasterizer call starts. The dx7 objects are already generic over `G: Gx`, so
+    they only need a `&mut G` parameter in place of the unit `RawGx`.
+  - `gx/ffi`'s `with`/`with_gx` go away, and each `dd_*`/`surface_*` fn becomes a `Display` method.
+
+**Call sites today** (non-test; `lock`, `with_renderer`, `with_active_renderer`, `with_initialized_renderer`,
+`draw_into_frame`, `draw_overlay`, `present`, `set_capture_hook`, `log_line`):
+
+| crate | module | sites |
+|---|---|---|
+| ee_game (61) | `gamecpp/ro_models.rs` | 32 |
+| | `rts/frame.rs` | 14 |
+| | `gamecpp/ro_views.rs` | 10 |
+| | `gamecpp/rast.rs` | 2 |
+| | `gamecpp/render_object.rs`, `preferences.rs`, `gfxops_direct.rs` | 1 each |
+| ee_render (15) | `gx/ffi.rs` (every GX call, the present, the capture hook) | 7 |
+| | `renderer/system.rs` (internal) | 2 |
+| | `model_cache.rs` | 2 |
+| | `gfx/raster_direct.rs` | 2 |
+| | `openformats/find.rs`, `dx7/rastobj.rs` | 1 each |
+
+**The real blockers** are the callers with no frame to take `Graphics` from. Each needs its caller given a context
+first, or the work queued for the frame:
+- `model_cache.rs`:
+  - `Node::drop` unregisters a model's renderer entries whenever the last reference drops, from any thread.
+  - The model load registers a static entry.
+  - Option: queue the ids and registrations in the cache and drain them at `frame::begin`.
+- `openformats/find.rs`: the texture-load preload, reached from loads off the frame. The same queue works.
+- `gamecpp/preferences.rs` `render_stats`, a settings apply: put it in `DisplaySettings`, or apply it at frame start.
+- `gamecpp/gfxops_direct.rs` `rast_light` and `render_object.rs`'s light clear: scene lights that the sim's effects
+  set. Move them into the render snapshot (`rts/render_objects.rs`) that the frame reads.
+- `gamecpp/map.rs` `map_destroy` → `frame::clear_dynamic_meshes`, on the sim side at map teardown: set a flag the
+  frame drains.
+- `dx7/rastobj.rs` `deactivate`, a mode switch: the dx7 rasterizer gets `&mut Graphics` from the screen call that
+  deactivates it.
+
+**Staging** (each step is one merge with no change to the look or the sim; the global stays as a shim until (d)):
+- (a) r4-gx: `present` over split fields, so the presenter and display borrows no longer nest. Then the
+  `ReentrantMutex` becomes a plain `Mutex` and the `RefCell`s are dropped inside the still-global `System`.
+- (b) r4-gx and r4-dx7: `RawGx<'a>` carries `&mut Display` and `&mut Presenter`.
+  - r4-gx turns `gx/ffi`'s functions into `Display` methods.
+  - r4-dx7 threads the `&mut G` through the screen and rasterizer methods (they are generic already).
+  - `system::lock()` stays a thin shim for the callers above.
+- (c) gfx and ee_game's render glue:
+  - the blockers' queues and flags first (model cache, preload, lights, map teardown, stats);
+  - then `rts/graphics.rs` owns `Option<Graphics>`;
+  - then `&mut Renderer` is passed down `frame`, `ro_models`, `ro_views` and `rast`.
+- (d) delete the `OnceLock`, `lock()` and the `with_*` entry points; `gx::ffi`'s re-exports of them go too.
+
+Risk: the iced overlay (`frame::overlay` from `iced_ui::runtime`) and the minimap poll run inside `draw_frame` on the
+graphics thread, so they get `&mut Graphics` from `render`. They are not blockers, but `iced_ui` signatures change in
+(c).
+
+### R4 idiomatic gfx lane, round 5 (more slices): typed graphic effects, the out-params (`r4-gfx`, 2026-12-17)
+
+- `GraphicEffectId(NonZeroUsize)` in `gfx::effect_reads` replaces the plain `usize` graphic-effect handles inside
+  the effects. It is used in the effect head, the decals' linked variants, the sweep and goal arguments, and the
+  damaged-tick hook. `None` is the original's 0. `from_handle` and `handle` sit only at the record and C edges.
+- The 13 out-params in gfx outside the effects are return values or methods now:
+  - The goal marker's `target` hook returns `(UnitId, Ge3DPoint)`.
+  - `PickModels::intersects` returns `Option<f32>`, the hit's distance.
+  - The mouse's smallest moves (`sMinXValue`, `sMinYValue`) are a `SmallestMove`. It goes into `update_move` and
+    `MouseSignals::move_by` and comes back updated in `EeGfxMouseMove::smallest`.
+  - `unit_opacity_from_facts` returns a `UnitOpacity { opacity, translucent }`.
+  - The sway clock is a `SwayClock` with a `tick(now)` method.
+  - The volcano's dropped colors are counted from the `Option` lookups.
+  - The effect manager capture hashes with a small `Fnv` value.
+- Remaining:
+  - Unit handles inside the effect arguments, head and hooks are still `u64`; they are to become ee_sim's
+    `UnitId`.
+  - ee_game's `unit_opacity` wrapper still writes into its caller's field.

@@ -502,13 +502,6 @@ pub enum ResultChange {
     Announced(GameResult),
 }
 impl ResultChange {
-    #[cfg(not(test))]
-    pub fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        while let Some(message) = owner.update(|world| self.advance(world)) {
-            self = Self::Announced(message);
-        }
-    }
-
     pub fn advance(self, world: &mut crate::World) -> Option<GameResult> {
         match self {
             Self::Request { player, state } => {
@@ -1057,7 +1050,7 @@ pub mod game {
             );
         }
         fn refresh_upgrades(&mut self, p: u64) {
-            crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups::for_owner(self.0), p);
+            crate::units::selection::refresh_upgrades(self.0, p);
         }
     }
 
@@ -1153,20 +1146,14 @@ pub mod game {
 
     impl Displacement {
         pub(in crate::units) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-            use crate::units::step::UnitStep;
+            use crate::units::cu_body::{CommandChange, MovementCommand};
             let Self { unit, matrix, idle } = self;
-            let game = &mut crate::units::cu_body::game::Game::for_owner(owner);
             if let Some(matrix) = matrix {
+                let game = &mut crate::units::cu_body::game::Game::for_owner(owner);
                 crate::units::u12a_small::set_transformation(game, unit, &matrix, true);
             }
             if idle {
-                UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
-                crate::units::cu_body::start_action(game, unit, 5000);
-                crate::units::uck_kinds::game::action_changed_in(
-                    owner,
-                    crate::units::cu_fwd_view::class_for(owner, unit),
-                    unit,
-                );
+                CommandChange::Movement { unit, command: MovementCommand::Displaced }.run(owner);
             }
         }
     }

@@ -220,7 +220,6 @@ fn unload_destination(
 mod live {
     use super::*;
     use crate::scenario::{
-        entry::ScenarioGame,
         group_orders::{GroupOrders, GroupTask},
         host::EeScenarioHost,
         unit_effects::UnitEffects,
@@ -242,7 +241,7 @@ mod live {
         )
     }
 
-    impl<G: ScenarioGame> TransportOrders for EeScenarioHost<'_, G> {
+    impl TransportOrders for EeScenarioHost<'_> {
         fn can_heal(&mut self, healer: u32, target: u32) -> bool {
             crate::units::uu_fill::game::ee_units_lf_can_heal(
                 self.scene.owner(),
@@ -297,9 +296,10 @@ mod live {
             if let Some(key) = reuse {
                 let goal = key.to_raw();
                 state.mGoal = goal;
-                for unit in state.lists().load.clone() {
-                    goal_obj::invoke_in(owner, goal, GoalAction::LoadAddUnit, (unit, 0));
-                }
+                goal_calls::append_load_order(
+                    owner,
+                    crate::units::load::AddPassengers::Handles(goal, &state.lists().load),
+                );
                 return LoadPreparation::Reused;
             }
             let mut load = std::mem::take(&mut state.lists().load);

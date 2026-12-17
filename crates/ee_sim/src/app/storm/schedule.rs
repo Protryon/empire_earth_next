@@ -1,7 +1,7 @@
 //! The environment clock advances once per complete storm sweep, even on an empty map.
 use super::{advance_wind, roll_for_rain, state::later_in, WindChange, WIND_MINIMUM, WIND_STEP_MAXIMUM};
 use crate::records::EeEnvironmentFields;
-use crate::world::environment::Environment;
+use ee_base::random::RandomStream;
 
 /// Numeric simulation state, independent of the legacy manager's visual and archive data.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,13 +44,11 @@ impl From<&EeEnvironmentFields> for StormSchedule {
 }
 
 impl StormSchedule {
-    /// Use the survivor count after expiration. The rain probe consumes the same
-    /// stream as wind and only looks up a graphic, even on success.
-    pub(crate) fn draw(&mut self, env: &Environment, remaining: usize) {
-        if roll_for_rain(&env.random, remaining, self.max_storms as u32) {
-            env.graphic_effects().get(0x54);
-        }
-        match advance_wind(&env.random, self.wind, self.target, self.rate) {
+    /// Preserve both draws on a successful rain probe. The original media
+    /// lookup discarded its result and never created a storm.
+    pub(crate) fn draw(&mut self, random: &RandomStream, remaining: usize) {
+        roll_for_rain(random, remaining, self.max_storms as u32);
+        match advance_wind(random, self.wind, self.target, self.rate) {
             WindChange::Step(value) => self.wind = value,
             WindChange::Target { target, rate } => {
                 self.target = target;
@@ -100,8 +98,8 @@ mod tests {
         header.rts.mGameSpeed = 1.5;
         let mut world = crate::World::new();
         let _session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-        let env = Environment::default();
-        env.random.set_seed(17);
+        let random = &world.shared.random;
+        random.set_seed(17);
         let mut expected = ee_base::random::URandom::new(17);
         assert!(expected.generate() < 0.19);
         expected.generate();
@@ -110,9 +108,9 @@ mod tests {
         let before = schedule;
         assert!(!schedule.finish_in(&world, u32::MAX - 1, Some(2)));
         assert_eq!(schedule, before);
-        schedule.draw(&env, 2);
+        schedule.draw(random, 2);
         assert!(schedule.finish_in(&world, u32::MAX - 1, None));
-        assert_eq!(env.random.seed(), expected.seed);
+        assert_eq!(random.seed(), expected.seed);
         assert_eq!(schedule.target, target);
         assert_eq!(schedule.wind, WIND_MINIMUM);
         assert_eq!((schedule.state, schedule.next_step), (0, 2));

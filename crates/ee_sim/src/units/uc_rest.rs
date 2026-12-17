@@ -330,16 +330,14 @@ impl ResourceOrigin {
         }
     }
 
-    /// The first search can reenter the simulation. Keep its original range
-    /// for the fallback and let the caller retain the borrowed exclusion list.
-    pub fn search(self, unit: u64, reachable: bool, mut search: impl FnMut(u64, i32) -> u64) -> u64 {
+    /// Search the reachable held resource first. Keep its class and range
+    /// for a second search around the worker after a miss.
+    pub fn centers(&self, unit: u64, reachable: bool) -> (u64, Option<u64>) {
         if reachable && self.storage != 0 {
-            let found = search(self.storage, self.range);
-            if found != 0 {
-                return found;
-            }
+            (self.storage, Some(unit))
+        } else {
+            (unit, None)
         }
-        search(unit, self.range)
     }
 }
 
@@ -796,11 +794,7 @@ pub mod game {
             crate::units::uu_fill::game::ee_units_lf_can_heal(self.records.owner, unit, other) != 0
         }
         fn target_reachable(&mut self, unit: u64, other: u64) -> bool {
-            crate::units::cu_small::reach(
-                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                unit,
-                other,
-            )
+            crate::combat::cg_query::can_reach_unit(self.records.owner, unit, other)
         }
     }
     impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {

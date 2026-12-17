@@ -14,7 +14,7 @@ use std::ffi::c_void;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
 use crate::units::host::EE_UNIT_ID_NONE;
-use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupTransfer, Host, HostRef};
+use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupGoal, GroupStart, GroupTransfer, Host, HostRef};
 
 /// USGC output fields. Constructor numbers are recorded for comparisons only.
 pub(super) struct GoalTrace {
@@ -536,16 +536,21 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.game.filter_members(self.inputs, &mut self.groups[tag(group)], None);
         self.log_group(KEEP_MOBILE, group);
     }
-    fn group_clear_goal(&mut self, group: HostRef) {
-        self.log(&[CLEAR_GOAL, tag(group) as u32]);
-    }
-    fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32) {
+    fn group_order(&mut self, group: HostRef, goal: GroupGoal, queued: bool, action: i32, start: GroupStart) {
+        if matches!(start, GroupStart::ResetPaths) {
+            self.log(&[RESET_PATHS, tag(group) as u32]);
+        }
+        if !matches!(start, GroupStart::Publish(_)) {
+            self.log(&[CLEAR_GOAL, tag(group) as u32]);
+        }
+        let goal = goal.record(self);
         if let Some(goal) = goal {
             self.log(&[SET_GOAL, tag(group) as u32, self.goal_of(goal.as_ptr()).ctor, u32::from(queued)]);
         }
         self.log(&[SET_ACTION, tag(group) as u32, action as u32]);
-    }
-    fn group_plan(&mut self, group: HostRef) {
+        if let GroupStart::Publish(player) = start {
+            self.pending_push(player, group);
+        }
         self.log(&[PLAN, tag(group) as u32]);
     }
     fn random(&mut self, _: Self::Draw, low: i32, high: i32) -> i32 {
@@ -649,9 +654,6 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         let (nx, ny, z) = self.game.path_to_point(first, x, y);
         self.log(&[PATH_POINT, first, bits(x), bits(y), bits(nx), bits(ny), bits(z)]);
         (nx, ny, z)
-    }
-    fn group_reset_paths(&mut self, group: HostRef) {
-        self.log(&[RESET_PATHS, tag(group) as u32]);
     }
     fn group_keep_citizens(&mut self, group: HostRef) {
         self.keep(group, KEEP_CITIZENS, crate::units::group::MemberFilter::Citizens);
