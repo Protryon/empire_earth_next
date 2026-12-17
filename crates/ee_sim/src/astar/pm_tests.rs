@@ -352,7 +352,11 @@ fn released_tile_graph_and_request_storage_retire_in_one_borrow() {
     with_manager(&probe, |m, host| {
         use crate::astar::path_search::{bounded_handle, Bounded};
         let owner: &dyn GameWorld = cell.as_ref();
-        let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+        let (id, unit) = owner.update(|w| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            w.units_mut().insert(unit, false)
+        });
         for reset in [true, false] {
             host.prepare_bounded(17);
             host.bind_bounded(unit, 1, None, None);
