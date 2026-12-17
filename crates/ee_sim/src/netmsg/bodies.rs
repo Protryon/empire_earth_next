@@ -1148,13 +1148,10 @@ fn unit_orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -
 /// Orders which finish without callbacks. Resolve message routing outside
 /// the edit and release the world before looking up a local chat recipient.
 enum PlayerOrder {
-    ShiftMode { sender: u64, enabled: bool },
-    Visibility { sender: u64 },
     Jit { sender: u64 },
     ChatType { sender: u64 },
     ChatTarget { sender: u64 },
     LockCivilizations { local: u64 },
-    Report { sender: u64 },
     Accepted(AcceptedCommand),
     Tribute { message: u64, from: u64, to: u64, amounts: [u32; 7], order: Vec<u8> },
 }
@@ -1162,16 +1159,7 @@ enum PlayerOrder {
 impl PlayerOrder {
     fn apply_in(self, world: &mut crate::World, record: &Record<'_>) -> Option<PlayerNotice> {
         match self {
-            Self::Accepted(command) => command.apply_in(world),
-            Self::ShiftMode { sender, enabled } => {
-                world.player_by_handle_mut(sender)?.fields.mShiftMode = enabled;
-                return Some(PlayerNotice::ShiftMode { sender, enabled });
-            }
-            Self::Visibility { sender } => {
-                let player = world.player_by_handle_mut(sender)?;
-                player.rts.mSeesAll = !player.rts.mSeesAll;
-                return Some(PlayerNotice::Visibility { sender });
-            }
+            Self::Accepted(command) => return command.apply_with_notice(world),
             Self::Jit { sender } => {
                 let player = world.player_by_handle_mut(sender)?;
                 player.fields.mJITManufacturing = !player.fields.mJITManufacturing;
@@ -1182,7 +1170,6 @@ impl PlayerOrder {
             Self::ChatTarget { sender } => {
                 world.player_by_handle_mut(sender)?.saved.mSendChatMessage[record.i32(1) as usize] = record.bool(2);
             }
-            Self::Report { sender } => crate::units::player_stats::report(world, sender, record.i32(1), record.i32(2)),
             Self::Tribute { message, from, to, amounts, ref order } => {
                 for &r in order {
                     let transfer = crate::units::player_stats::Tribute {
@@ -1254,19 +1241,15 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
             b.chat_text(ChatText::SelectionExpired, false);
             PlayerOrder::LockCivilizations { local }
         }
-        t::MAKE_WORLD_VISIBLE => PlayerOrder::Visibility { sender: b.sender() },
-        t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => {
-            PlayerOrder::ShiftMode { sender: b.sender(), enabled: message_type == t::ENTER_SHIFT_MODE }
-        }
-        t::REPORT_STATISTICS | t::SELECT_CUSTOM_PLAYER_FOR_CHAT | t::SELECT_PLAYER_CHAT_TYPE => {
+        t::SELECT_CUSTOM_PLAYER_FOR_CHAT | t::SELECT_PLAYER_CHAT_TYPE => {
             let sender = b.sender();
             if sender == 0 {
                 return None;
             }
-            match message_type {
-                t::REPORT_STATISTICS => PlayerOrder::Report { sender },
-                t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
-                _ => PlayerOrder::ChatType { sender },
+            if message_type == t::SELECT_CUSTOM_PLAYER_FOR_CHAT {
+                PlayerOrder::ChatTarget { sender }
+            } else {
+                PlayerOrder::ChatType { sender }
             }
         }
         t::PAY_TRIBUTE => {
@@ -2610,11 +2593,47 @@ mod tests {
     }
 
     #[test]
+    fn queued_player_changes_resolve_the_slot_at_execution_and_ignore_missing_seats() {
+        let mut world = crate::World::new();
+        let [a, b] = [1, 2].map(|index| {
+            let id = crate::ids::PlayerId::new(index).unwrap();
+            let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = index;
+            player.rts.mSeesAll = false;
+            world.set_player(id, player);
+            id
+        });
+        let decode = |slot, kind| AcceptedCommand::decode(slot, kind, &mut record(kind, &[])).unwrap();
+        let shift = decode(1, t::ENTER_SHIFT_MODE);
+        let visibility = decode(1, t::MAKE_WORLD_VISIBLE);
+        let report = AcceptedCommand::decode(
+            1,
+            t::REPORT_STATISTICS,
+            &mut record(t::REPORT_STATISTICS, &[(1, &9i32.to_le_bytes()), (2, &8i32.to_le_bytes())]),
+        )
+        .unwrap();
+        world.player_mut(a).unwrap().rts.mSlot = 5;
+        world.player_mut(b).unwrap().rts.mSlot = 1;
+        shift.apply_in(&mut world);
+        visibility.apply_in(&mut world);
+        report.apply_in(&mut world);
+        decode(2, t::EXIT_SHIFT_MODE).apply_in(&mut world);
+        let first = world.player(a).unwrap();
+        assert!(!first.fields.mShiftMode && !first.rts.mSeesAll);
+        let moved = world.player(b).unwrap();
+        assert!(moved.fields.mShiftMode && moved.rts.mSeesAll);
+        assert_eq!((moved.stats_store.last(0x14), moved.stats_store.last(0x15)), (9, 8));
+        decode(1, t::EXIT_SHIFT_MODE).apply_in(&mut world);
+        assert!(!world.player(b).unwrap().fields.mShiftMode);
+    }
+
+    #[test]
     fn player_edits_commit_before_feedback_and_jit_visits_units_first() {
         let mut h = Script::default();
         let sender = h.simulation_owner().update(|world| {
             let id = crate::ids::PlayerId::new(1).unwrap();
             let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = 3;
             player.fields.mJITManufacturing = false;
             player.rts.mSeesAll = false;
             player.saved.mSendChatMessage[2] = false;
