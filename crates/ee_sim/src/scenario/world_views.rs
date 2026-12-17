@@ -912,18 +912,24 @@ impl<'a> ScenarioRecords<'a> {
         manager: u64,
         record: &mut crate::app::capture_record::Record,
         effect: &super::fields::EeScenarioEffectFields,
-        players: &[u64],
-        physics: Option<super::entry::ScenarioPhysics>,
-    ) -> bool {
+        scene: ScenarioContext<'_>,
+    ) -> super::sm_capture::CaptureClock {
+        let (count, view) = if self.offline.is_some() {
+            (installed_player_count(self.world), None)
+        } else {
+            (self.view.map_or(0, |view| view.num_players() as usize), self.view)
+        };
+        let players: Vec<_> =
+            (0..count).map(|slot| roster_player(self.world, view, slot as i32).map_or(0, |p| p.handle())).collect();
         // SMEW excludes the rolling map window. Read the lockstep inputs
         // directly without publishing a temporary network checksum.
-        let sum = physics.map_or(0, |input| {
+        let sum = scene.physics.map_or(0, |input| {
             crate::units::sync_checksum::ChecksumParts::read(self.world, 0x153, input.processed)
                 .finish_in(self.world, 0)
         });
         record.u32(sum);
-        super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, players);
-        self.world.storms.enabled_manager().is_some()
+        super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, &players);
+        capture_clock(self.world, scene, self.world.storms.enabled_manager().is_some())
     }
 
     pub(super) fn lists(&self) -> super::store::ScenarioLists<'a> {
@@ -1624,7 +1630,6 @@ impl ScenarioRecords<'_> {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScenarioContext<'w> {
     pub(super) inputs: super::round::OfflineInputs<'w>,
-    #[cfg(not(test))]
     pub(super) offline_speed: Option<f32>,
     /// The live physics driver supplies this at scenario admission. Legacy
     /// standalone saves reconstruct it from tick duration and speed.
@@ -1741,7 +1746,7 @@ impl<'w> ScenarioContext<'w> {
     }
     pub fn players(self) -> usize {
         if self.offline.is_some() {
-            return self.records(|r| r.world.players().last().map_or(0, |(id, _)| usize::from(id.raw()) + 1));
+            return self.records(|r| installed_player_count(r.world));
         }
         self.view.map_or(0, |view| view.num_players() as usize)
     }
@@ -1762,14 +1767,28 @@ pub(crate) fn in_cinematic() -> bool {
     read_world(|world| WorldView::from_world(world).is_some_and(|view| view.in_cinematic()))
 }
 
-#[cfg(not(test))]
-pub(super) fn capture_clock(scene: ScenarioContext<'_>, weather: bool) -> crate::scenario::sm_capture::CaptureClock {
+fn installed_player_count(world: &crate::World) -> usize {
+    world.players().last().map_or(0, |(id, _)| usize::from(id.raw()) + 1)
+}
+
+fn capture_clock(
+    world: &crate::World,
+    scene: ScenarioContext<'_>,
+    weather: bool,
+) -> crate::scenario::sm_capture::CaptureClock {
     use crate::scenario::sm_capture::CaptureClock;
     if let (Some(input), Some(shared)) = (scene.offline, scene.shared) {
+        // A serializer can replace the session. Only the matching World
+        // owns this scene's clock, otherwise follow its retained publication.
+        let (speed, running) = if std::ptr::eq(shared, world.shared.as_ref()) {
+            (world.standalone_speed(), world.saved_physics().mTimeOfDayRuns)
+        } else {
+            shared.clock.standalone_daylight()
+        };
         return CaptureClock {
             time: input.time_of_day,
-            speed: scene.offline_speed.or_else(|| shared.clock.standalone_speed()).unwrap_or_default(),
-            running: shared.clock.saved().mTimeOfDayRuns,
+            speed: scene.offline_speed.or(speed).unwrap_or_default(),
+            running,
             cinematic: input.cinematic,
             weather,
         };
@@ -1779,7 +1798,11 @@ pub(super) fn capture_clock(scene: ScenarioContext<'_>, weather: bool) -> crate:
     CaptureClock {
         time: fields.mTimeOfDay,
         speed: w.game_speed(),
-        running: w.physics().is_some_and(|r| r.mTimeOfDayRuns),
+        running: if w.observes_clock(&world.shared.clock) {
+            world.shared.clock.published_time().game_ms().is_some() && world.saved_physics().mTimeOfDayRuns
+        } else {
+            w.physics().is_some_and(|r| r.mTimeOfDayRuns)
+        },
         cinematic: w.in_cinematic(),
         weather,
     }

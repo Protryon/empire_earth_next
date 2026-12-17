@@ -226,14 +226,15 @@ impl SessionClock {
         self.read_state(|state| self.published_time.game_ms().is_some().then_some(state.saved))
     }
 
+    #[cfg(test)]
     pub(crate) fn standalone_speed(&self) -> Option<f32> {
-        self.standalone_time_and_speed().map(|(_, speed)| speed)
+        self.standalone_daylight().0
     }
 
-    /// Sample both fields under one guard. A staged live session has no
-    /// standalone rate even when its saved clock is already populated.
-    pub(crate) fn standalone_time_and_speed(&self) -> Option<(u32, f32)> {
-        self.read_state(|state| state.standalone_speed.map(|speed| (state.saved.mGameTime as u32, speed)))
+    /// A retained scenario capture may outlive its installed World. Take
+    /// speed and daylight from one observation of that original session.
+    pub(crate) fn standalone_daylight(&self) -> (Option<f32>, bool) {
+        self.read_state(|state| (state.standalone_speed, state.saved.mTimeOfDayRuns))
     }
 
     fn read_state<R>(&self, read: impl FnOnce(&ClockState) -> R) -> R {
