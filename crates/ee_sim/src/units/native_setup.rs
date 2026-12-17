@@ -3,7 +3,7 @@
 //! roster while units, group members and AI references are pending.
 use super::{NativeHeader, NativePlayerState, NativePlayers, NativeResearch};
 use crate::{
-    ids::{ClassId, PlayerId, SavedUnitId, TechTreeId},
+    ids::{ClassId, PlayerId, SavedUnitId, TechTreeId, UnitId},
     tech::nodes::EeTechTreeFields,
     units::{
         dop_repair::links,
@@ -57,8 +57,11 @@ impl NativeSetup {
                     self.pending_trim.push(saved);
                 }
                 links::stage_parts(&mut self.world, key)?;
+                links::Resource::Gathered.stage(&mut self.world, key)?;
                 super::native_contacts::repair_contacts(&mut self.world, key, record)?;
+                links::stage_owner_and_mine(&mut self.world, key)?;
                 links::stage_held(&mut self.world, key)?;
+                links::Resource::Last.stage(&mut self.world, key)?;
             }
             state.stage_patrols(&mut self.world)?;
         }
@@ -68,6 +71,10 @@ impl NativeSetup {
 
     pub fn pending_waypoint_trims(&self) -> &[SavedUnitId] {
         &self.pending_trim
+    }
+
+    pub fn saved_id(&self, key: UnitId) -> Option<SavedUnitId> {
+        self.world.units().get(key).map(|unit| SavedUnitId::new(unit.rts.mUnitID))
     }
 
     pub fn pending(&self) -> &NativePlayers {

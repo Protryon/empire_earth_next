@@ -190,6 +190,22 @@ impl RecordUpdate for Held {
     }
 }
 
+/// Current saves encode an absent owner as zero or all ones. A missing
+/// non-null owner would trigger the game's stranded-unit repair; a staged
+/// candidate must not silently accept a different set of live links.
+pub(in crate::units) fn stage_owner_and_mine(world: &mut World, id: UnitId) -> Result<(), &'static str> {
+    let unit = world.units().get(id).ok_or("missing native unit")?;
+    let refs = unit.pending_load_refs().ok_or("missing native unit links")?;
+    if refs.mine != u32::MAX && (unit.unit.mUnitClass.is_none() || ee_unit(world, refs.mine).is_none()) {
+        return Err("missing native mine");
+    }
+    let handle = unit.as_handle();
+    if owner_and_mine(world, handle) {
+        return Err("missing native owner");
+    }
+    Ok(())
+}
+
 fn owner_and_mine(world: &mut World, target: u64) -> bool {
     let Some(unit) = world.units().get_by_handle(target) else { return false };
     let (owner, mine) = unit.pending_load_refs().map(|p| (p.owner, p.mine)).unwrap_or_default();
@@ -210,9 +226,26 @@ fn ee_unit(world: &World, saved: u32) -> Option<UnitId> {
     (kinds::object_kinds_of(kind) & kinds::EE_OBJECT_KIND_UNIT != 0).then_some(id)
 }
 
-pub(super) enum Resource {
+pub(in crate::units) enum Resource {
     Gathered,
     Last,
+}
+
+impl Resource {
+    pub(in crate::units) fn stage(self, world: &mut World, id: UnitId) -> Result<(), &'static str> {
+        let unit = world.units().get(id).ok_or("missing native gatherer")?;
+        let refs = unit.pending_load_refs().ok_or("missing native unit links")?;
+        let saved = match self {
+            Self::Gathered => refs.gathered_resource,
+            Self::Last => refs.last_resource,
+        };
+        if saved != u32::MAX && ee_unit(world, saved).is_none() {
+            return Err("missing native resource");
+        }
+        let handle = unit.as_handle();
+        self.apply(world, handle);
+        Ok(())
+    }
 }
 
 impl RecordUpdate for Resource {
@@ -408,6 +441,43 @@ mod tests {
         world.units_mut().get_mut(carrier).unwrap().complex.mCargo.push(Some(passenger));
         assert!(!restore_container(&mut world, passenger, Some(carrier)));
         assert_eq!(world.units().holders(carrier), Some(count + 2));
+    }
+
+    #[test]
+    fn native_resources_retain_both_links_and_a_mine_but_register_one_worker() {
+        let mut world = World::new();
+        let mut source = Box::new(Unit::new(false));
+        source.rts.mUnitID = 0;
+        source.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
+        source.unit.mResourceType = 2;
+        let (resource, _) = world.units_mut().insert(source, false);
+        world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0), resource);
+        let mut owner = Box::new(Unit::new(true));
+        owner.rts.mUnitID = 1;
+        owner.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (building, _) = world.units_mut().insert(owner, false);
+        world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(1), building);
+        let mut worker = Box::new(Unit::new(true));
+        worker.unit.mUnitClass = Some(crate::ids::ClassId::new(32));
+        let refs = worker.pending_load_refs_mut();
+        refs.owner = 1;
+        refs.mine = 0;
+        refs.gathered_resource = 0;
+        refs.last_resource = 99;
+        let (id, _) = world.units_mut().insert(worker, false);
+        assert!(Resource::Last.stage(&mut world, id).is_err());
+        world.units_mut().get_mut(id).unwrap().pending_load_refs_mut().last_resource = 0;
+        Resource::Gathered.stage(&mut world, id).unwrap();
+        stage_owner_and_mine(&mut world, id).unwrap();
+        Resource::Last.stage(&mut world, id).unwrap();
+        let unit = &world.units().get(id).unwrap().complex;
+        assert_eq!(unit.mGatheredResource, Some(resource));
+        assert_eq!(unit.mLastResource, Some(resource));
+        assert_eq!(unit.mMine, Some(resource));
+        assert_eq!(unit.mOwner, Some(building));
+        assert_eq!(world.units().holders(resource), Some(4));
+        assert_eq!(world.units().holders(building), Some(2));
+        assert_eq!(world.units().active_resource_users().collect::<Vec<_>>(), [(0, 1)]);
     }
 
     #[test]

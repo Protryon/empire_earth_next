@@ -350,6 +350,22 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 let primary = unit.owned_goal_queue(0).and_then(|q| q.goal(0));
                 assert_eq!(unit.complex.mGoalState.map(|id| id.to_raw()), primary);
                 assert_eq!(unit.complex.mLastAttacker.is_some(), cx.refs.last_attacker != u32::MAX);
+                let saved = |key| linked.saved_id(key).unwrap().raw();
+                assert_eq!(
+                    unit.complex.mOwner.map(saved),
+                    (!matches!(cx.refs.owner, 0 | u32::MAX)).then_some(cx.refs.owner)
+                );
+                assert_eq!(unit.complex.mMine.map(saved).unwrap_or(u32::MAX), cx.refs.mine);
+                for (live, target) in [
+                    (unit.complex.mGatheredResource, cx.refs.gathered_resource),
+                    (unit.complex.mLastResource, cx.refs.last_resource),
+                ] {
+                    let zero = target == 0
+                        && linked
+                            .unit(ee_sim::ids::SavedUnitId::new(target))
+                            .is_some_and(|r| r.unit.mResourceType == 0);
+                    assert_eq!(live.map(saved), (target != u32::MAX && !zero).then_some(target));
+                }
                 assert_eq!(unit.complex.mContainer.is_some(), cx.refs.container != u32::MAX);
                 assert_eq!(unit.complex.mHolder.is_some(), cx.refs.holder != u32::MAX);
                 assert_eq!(unit.complex.mCargo.len(), cx.refs.cargo.len());
