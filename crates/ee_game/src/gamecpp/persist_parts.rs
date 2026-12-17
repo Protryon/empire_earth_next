@@ -1162,27 +1162,29 @@ mod tests {
         let mut fields = EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() };
         let class = std::ptr::from_mut(&mut fields).expose_provenance();
         let snapshot = ClassSnapshot { handle: class as u64, kind: 4, ..Default::default() };
-        let mut world = ee_sim::World::new();
+        // The save reads the target's ID from the game's World, its owner.
+        let world = crate::sim_world::cell();
+        let caller = std::panic::Location::caller();
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = u32::MAX;
-        let (key, target) = world.units_mut().insert(unit, false);
-        let db = world.shared.environment.calamities.clone();
+        let (key, target) = world.update(caller, |world| world.units_mut().insert(unit, false));
+        let db = world.shared().environment.calamities.clone();
         db.replace_classes(vec![Some(snapshot)]);
         let mut storm = Box::new(CalamityHead::empty());
         storm.links.mClass = class;
         storm.links.mTargetUnit = target as usize;
         storm.fields.mHasTargetUnit = true;
-        let (handle, _) = world.active_casts.activate_order(storm, &snapshot);
+        let (handle, _) = world.update(caller, |world| world.active_casts.activate_order(storm, &snapshot));
         // The roster assigns an ID after the pending storm is bound.
-        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037;
-        let checksum = world.active_casts.sync_checksum();
+        world.update(caller, |world| world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037);
+        let checksum = world.update(caller, |world| world.active_casts.sync_checksum());
         let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
         let file = Pf(memory.handle());
-        let handles = world.active_casts.active_handles();
+        let handles = world.update(caller, |world| world.active_casts.active_handles());
         assert_eq!(handles, [handle]);
         save_active_calamities(&db, &handles, file);
         assert_eq!(crate::gamecpp::records::calamity_fields(handle).mTargetUnitID, u32::MAX);
-        assert_eq!(world.active_casts.sync_checksum(), checksum);
+        assert_eq!(world.update(caller, |world| world.active_casts.sync_checksum()), checksum);
 
         crate::gamecpp::mem_file_rewind(file.0);
         let mut count = 0;
