@@ -474,8 +474,6 @@ impl WorldScope {
 
     /// Borrow published records during a synchronous physics callback.
     /// The caller already owns the simulation thread or a game lock.
-    /// In particular StopAndReset updates timing before the writer enters
-    /// the gate, while the UI may be waiting for that acknowledgement.
     /// Never reacquire the gate here. Arena accesses still require their
     /// normal guards and this scope cannot escape the callback.
     #[track_caller]
@@ -490,7 +488,6 @@ impl WorldScope {
         let (token, owner) = if let Some(owner) = installed_cell() {
             let records = owner.publication();
             let token = if guard_enforced(owner) && !is_locked_on_current_thread() {
-                // StopAndReset may need game speed before entering the writer.
                 // Only the publication is available until the gate is held.
                 WorldRead::records_only(&records)
             } else {
