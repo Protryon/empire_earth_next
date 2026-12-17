@@ -40,11 +40,7 @@ impl EditorFormHost for Host {
         owner: &'static crate::sim_world::WorldCell,
         session: &ee_sim::world::game_hooks::SharedWorld,
     ) {
-        crate::gamecpp::ghost_preview::preview_at(
-            owner,
-            session,
-            ee_render::gfx::input_views::mouse_position().unwrap_or_default(),
-        );
+        crate::gamecpp::ghost_preview::preview_at(owner, session, crate::rts::mouse::position());
     }
     fn load_thread(
         &mut self,

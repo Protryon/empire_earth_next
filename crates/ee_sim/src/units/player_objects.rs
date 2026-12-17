@@ -13,6 +13,7 @@ use crate::wide_text::WideText;
 use crate::world::unit_fields::{
     EeCxxComputerPlayer, EeCxxGroup, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet,
 };
+use ee_base::fs::ResultCode as _;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 
@@ -69,12 +70,12 @@ impl CivilizationFile {
         let status = record.load(file);
         text.clear();
         text.extend_from_slice(record.bytes());
-        status
+        status.code()
     }
 
     pub fn save(&self, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
         let Some(text) = self.0.as_ref() else { return 0 };
-        UString::from_bytes(text).save(file)
+        UString::from_bytes(text).save(file).code()
     }
 }
 
@@ -270,23 +271,22 @@ mod tests {
             text: Vec<u8>,
         }
         impl ee_base::fs::FsWrite for NameFile {
-            fn write_u32(&mut self, n: u32) -> i32 {
+            fn write_u32(&mut self, n: u32) -> ee_base::fs::Result<()> {
                 self.size = n;
-                0
+                Ok(())
             }
-            fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
+            fn write_bytes(&mut self, data: &[u8]) -> ee_base::fs::Result<usize> {
                 self.text = data.to_vec();
-                (0, data.len() as u32)
+                Ok(data.len())
             }
         }
         impl ee_base::fs::FsFile for NameFile {
-            fn read_u32(&mut self, n: &mut u32) -> i32 {
-                *n = self.size;
-                0
+            fn read_u32(&mut self) -> ee_base::fs::Result<u32> {
+                Ok(self.size)
             }
-            fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
+            fn read_bytes(&mut self, out: &mut [u8]) -> ee_base::fs::Result<usize> {
                 out[..self.text.len()].copy_from_slice(&self.text);
-                (0, self.text.len() as u32)
+                Ok(self.text.len())
             }
         }
         let mut file = NameFile::default();

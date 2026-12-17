@@ -883,33 +883,26 @@ pub struct CFile(pub FileHandle);
 impl CFile {
     fn get<const N: usize>(&mut self) -> Result<[u8; N], i32> {
         let mut b = [0u8; N];
-        match self.0.read_bytes(&mut b).0 {
-            0 => Ok(b),
-            e => Err(e),
-        }
+        self.0.read_bytes(&mut b).map(|_| b).map_err(|e| e.code())
     }
 }
 
 impl FileOut for CFile {
     fn put(&mut self, item: Item) {
-        match item {
+        let _ = match item {
             Item::U32(v) => self.0.write_u32(v),
             Item::I32(v) => self.0.write_u32(v as u32),
-            Item::U16(v) => self.0.write_bytes(&v.to_le_bytes()).0,
-            Item::Bool(v) => self.0.write_bytes(&[u8::from(v)]).0,
+            Item::U16(v) => self.0.write_bytes(&v.to_le_bytes()).map(drop),
+            Item::Bool(v) => self.0.write_bytes(&[u8::from(v)]).map(drop),
             Item::F32(v) => self.0.write_u32(v.to_bits()),
-            Item::Bytes(b) => self.0.write_bytes(&b).0,
+            Item::Bytes(b) => self.0.write_bytes(&b).map(drop),
         };
     }
 }
 
 impl FileIn for CFile {
     fn u32(&mut self) -> Result<u32, i32> {
-        let mut v = 0u32;
-        match self.0.read_u32(&mut v) {
-            0 => Ok(v),
-            e => Err(e),
-        }
+        self.0.read_u32().map_err(|e| e.code())
     }
     fn i32(&mut self) -> Result<i32, i32> {
         self.u32().map(|v| v as i32)
@@ -926,9 +919,9 @@ impl FileIn for CFile {
     fn bytes(&mut self, len: usize) -> Result<Vec<u8>, i32> {
         let mut b = vec![0u8; len];
         match self.0.read_bytes(&mut b) {
-            (0, n) if n as usize == len => Ok(b),
-            (0, _) => Err(1),
-            (e, _) => Err(e),
+            Ok(n) if n == len => Ok(b),
+            Ok(_) => Err(1),
+            Err(e) => Err(e.code()),
         }
     }
 }

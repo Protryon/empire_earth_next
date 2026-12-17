@@ -23,9 +23,10 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
+use super::map::world_terrain;
 use super::rast::{
-    frame_viewport, rast, scene, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA,
-    COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_TEST_ONLY,
+    frame_viewport, rast, scene, world_render_terrain_mut, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL,
+    CULL_NONE, Z_BUFFER_TEST_ONLY,
 };
 use super::render_object::apply_lighting;
 use super::ro_raster::raster_table as raster;
@@ -210,7 +211,7 @@ pub fn ground_shadows_render_scene() {
     let mut units = Vec::new();
     let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
     if draw {
-        super::ro_lists::with_view(|frame| gs_lists(&frame, &mut shadows, &mut units));
+        super::ro_lists::with_view(None, |frame| gs_lists(&frame, &mut shadows, &mut units));
     }
     let scene = EeGfxShadowScene {
         shadows: &shadows,
@@ -310,6 +311,8 @@ pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
 fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
     use ee_render::gfx::ro_terrain::{sky_meshes, CLOUD_TEXTURE_NAME, STAR_TEXTURE_NAME};
     use ee_render::renderer::{sky::SkyDraw, textures::TextureLoad};
+    // the sky's textures (the renderer's media: read before the renderer is borrowed)
+    let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures();
     ee_render::gx::ffi::with_renderer(|r| {
         if r.frame_mut().is_none() {
             return;
@@ -318,7 +321,6 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
             TextureLoad { drop_levels: frame.media.mip_levels_to_drop, mip_maps: frame.media.trilinear, opaque: false };
         let (mut cloud, mut stars) = (None, None);
         // the sky's own files and load, or the pack's file its load decoded
-        let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures();
         let mut sky = |name: &str, texture: ee_render::gfx::raster::EeGfxTexture| match decoded_as(
             r,
             texture.material().map(|m| m.texture),
@@ -622,7 +624,7 @@ pub(crate) struct Snapshot {
 impl Snapshot {
     /// The frame's map's terrain.
     fn terrain(&self) -> &'static TerrainField {
-        super::rast::terrain_of(self.map)
+        crate::rts::map::terrain(self.map)
     }
 }
 
@@ -656,7 +658,7 @@ pub fn take_render_snapshot() {
     s.camera_pitch = pitch;
     s.in_cinematic = cinematic;
     s.map = map;
-    s.space_map = map != 0 && super::rast::terrain_of(map).is_space_map();
+    s.space_map = map != 0 && crate::rts::map::terrain(map).is_space_map();
 }
 
 /// EETakeTerrainSnapshot (EEROTerrain's frame): the map's coloured rectangles back to front under their lock (a zero
@@ -724,7 +726,8 @@ pub(super) fn rc_fill(
         let world_key = super::render_object::world_key(owner, world, player, group);
         (picked, world_key, rfil::ClassNames::capture(world, handles))
     });
-    super::ro_lists::with_view(|lists| {
+    let session = owner.shared();
+    super::ro_lists::with_view(Some(&session.graphics), |lists| {
         let f = rfil::EeGfxRfilFrame {
             frame: info.frame,
             ticks,

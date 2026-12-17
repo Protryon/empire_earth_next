@@ -1,53 +1,39 @@
 //! The graphics thread's and the mouse's calls on the GE objects, answered in Rust (LLE/UI round 12; were
 //! EEGraphics.cpp's `ee_rtsgcpp_*`, `ee_rtsmcpp_*` and `ee_rtsmpcpp_*` shims, one statement each). Every one of those
-//! objects forwards to its Rust object: a `GESurface` is `cppobj::CppSurface` (its `EeDx7Surface` and logical
-//! members), a `GERasterizer` its `EeGeRasterizer` and `EeDx7Rasterizer` (`mRust`, `mDX7`: User Interface.cpp
-//! asserts them), a `GEScreen` `cppobj::CppScreen`; the C++ inline member each shim called is the statement here.
+//! objects forwards to its Rust object: a `GESurface` is reached as a `cppobj::SurfaceShell` (its `EeDx7Surface` and
+//! logical members), a `GERasterizer` its `EeGeRasterizer` and `EeDx7Rasterizer` (`mRust`, `mDX7`: User Interface.cpp
+//! asserts them), a `GEScreen` a `cppobj::ScreenShell`; the C++ inline member each shim called is the statement here.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::{RawGx, RawHost};
-use ee_render::dx7::surfobj::EeDx7Surface;
-use ee_render::ge::cppobj::{CppScreen, CppSurface};
+use ee_render::ge::cppobj::{ScreenShell, SurfaceShell};
 
 use crate::gamecpp::records;
 use ee_base::math::types::GeRectangle;
 
-/// The caller holds the counted GE reference throughout this operation.
-/// Check its common header before interpreting any surface-specific fields.
-fn check_surface(surface: usize) {
-    assert_ne!(surface, 0, "missing GE surface");
-    let header = records::ref_of(surface as *const ee_render::ge::cppobj::CppCounted);
-    assert_eq!(header.kind, ee_render::ge::cppobj::CountedKind::Surface);
-    assert!(!header.rust.get().is_null(), "uninitialized GE surface");
-}
-
-/// Shared reads never borrow a surface mutably or export its borrow to the caller.
-fn read_surface<R>(surface: usize, read: impl FnOnce(&CppSurface, &EeDx7Surface) -> R) -> R {
-    check_surface(surface);
-    let owner = records::ref_of(surface as *const CppSurface);
-    read(owner, records::ref_of(owner.counted.rust.get().cast()))
-}
-
-fn update_surface<R>(surface: usize, update: impl FnOnce(&mut EeDx7Surface) -> R) -> R {
-    check_surface(surface);
-    let object = records::ref_of(surface as *const CppSurface).counted.rust.get();
-    update(records::ref_mut(object.cast()))
+/// The surface a caller holds a counted GE reference to throughout the operation, its common header checked before
+/// any surface-specific field is read.
+fn surface_shell(surface: usize) -> SurfaceShell {
+    // SAFETY: 0 or a live `GESurface*` the caller holds referenced for the call
+    let shell = unsafe { SurfaceShell::from_handle(surface) }.expect("missing GE surface");
+    assert_eq!(shell.shared().kind(), ee_render::ge::cppobj::CountedKind::Surface);
+    assert!(shell.shared().has_object(), "uninitialized GE surface");
+    shell
 }
 
 pub(crate) fn desc(surface: usize) -> SurfaceDescription {
-    read_surface(surface, |_, object| object.desc)
+    surface_shell(surface).surface().desc
 }
 
 pub(crate) fn surface_lock(surface: usize, lock: bool) {
-    update_surface(surface, |object| {
-        if lock {
-            object.lock(&mut RawGx, &mut RawHost);
-        } else {
-            object.unlock(&mut RawGx, &mut RawHost);
-        }
-    });
+    let object = surface_shell(surface).surface();
+    if lock {
+        object.lock(&mut RawGx, &mut RawHost);
+    } else {
+        object.unlock(&mut RawGx, &mut RawHost);
+    }
 }
 
 /// Select an existing rasterizer screen without handing out a mutable reference
@@ -60,7 +46,7 @@ pub(crate) fn rs(rasterizer: usize, screen: u32) -> crate::gamecpp::rast::Rast {
 
 /// `inRasterizer->GetScreen(inScreen)` restored.
 pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
-    let dd = rs(rasterizer, screen).with_display(|display| display.dd).expect("screen initialized");
+    let dd = rs(rasterizer, screen).with_display(|display| display.display()).expect("screen initialized");
     ee_render::dx7::screen::restore_all(&mut RawGx, &mut RawHost, dd)
 }
 /// `GetSecondarySurface(inScreen)`.
@@ -82,9 +68,11 @@ pub fn raster_clear_view(rasterizer: usize, screen: u32) {
 pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) {
     rs(rasterizer, screen).clear_black(&GeRectangle { bottom, left: 0.0, right, top: 0.0 });
 }
-/// `BeginScene(inSurface, inScreen)`.
+/// `BeginScene(inSurface, inScreen)`: the graphics' surface is always the screen's secondary one, its target.
 pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
-    rs(rasterizer, screen).begin_scene(surface as *mut c_void)
+    let r = rs(rasterizer, screen);
+    assert_eq!(surface, r.secondary_surface() as usize, "the graphics draw on the screen's secondary surface");
+    r.begin_scene()
 }
 /// Finish the scene on the selected screen.
 pub fn raster_end(rasterizer: usize, screen: u32) -> i32 {
@@ -109,34 +97,29 @@ pub fn raster_create_surface(
 }
 /// Release the text lock.
 pub fn surf_text_unlock(surface: usize) {
-    update_surface(surface, EeDx7Surface::text_unlock);
+    surface_shell(surface).surface().text_unlock();
 }
 /// `GetWidth()` (logical).
 pub fn surf_width(surface: usize) -> u32 {
-    read_surface(surface, |owner, object| object.logical_size(owner.logical_width, owner.logical_shift.get(), false))
+    surface_shell(surface).logical_size(false)
 }
 /// `GetHeight()` (logical).
 pub fn surf_height(surface: usize) -> u32 {
-    read_surface(surface, |owner, object| object.logical_size(owner.logical_height, owner.logical_shift.get(), true))
+    surface_shell(surface).logical_size(true)
 }
 pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
-    read_surface(surface, |_, object| object.locked_pixels32())
+    surface_shell(surface).surface().locked_pixels32()
 }
 /// Copy the requested logical region between two live GE surfaces.
 pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
-    check_surface(from);
-    check_surface(to);
-    let source_object = records::ref_of(from as *const CppSurface).counted.rust.get().cast();
-    // SAFETY: both surfaces remain live until the synchronous blit completes.
-    unsafe {
-        EeDx7Surface::copy_to(source_object, &mut RawGx, &mut RawHost, to as *mut c_void, source, destination, false)
-    }
+    surface_shell(from).copy_to(surface_shell(to), source, destination)
 }
 
 /// `inScreen->CreateSurface(*inDescription, ioSurface)`.
 pub fn screen_create_surface(screen: usize, description: &mut SurfaceDescription, slot: &mut *mut c_void) -> i32 {
     *slot = core::ptr::null_mut();
-    let owner = crate::gamecpp::records::ref_of(screen as *const CppScreen);
+    // SAFETY: the live `GEScreen*` the caller holds
+    let owner = unsafe { ScreenShell::from_handle(screen) }.expect("a GE screen").get();
     owner.dx7.as_deref().expect("screen initialized").create_surface(&mut RawGx, &mut RawHost, description, slot)
 }
 
@@ -178,22 +161,28 @@ pub fn mouse_input_leave() {
 /// A file found on a texture path, released through the file system when dropped (disk files and archive
 /// members alike, including after a failed decode).
 pub struct TextureFile {
-    owner: crate::gamecpp::OwnedPtr,
+    file: ee_base::fs::FileHandle,
 }
 
 impl TextureFile {
     fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::GameFile) -> R) -> R {
-        ee_base::fs::FileHandle::from_raw(self.owner.0 as usize).with(read)
+        self.file.with(read)
+    }
+}
+
+impl Drop for TextureFile {
+    fn drop(&mut self) {
+        self.file.free();
     }
 }
 
 /// `inManager->FindFile(name)`: the file, or the lookup's error (3, not found, for a missing spec).
 pub fn find_in_manager(manager: usize, name: &core::ffi::CStr) -> Result<TextureFile, i32> {
     let (status, spec) = crate::gamecpp::texture_manager::find_file(manager, name);
-    let owner = crate::gamecpp::OwnedPtr::new(spec.raw(), crate::gamecpp::file_spec_delete);
+    let file = TextureFile { file: spec };
     match status {
-        0 if owner.0 == 0 => Err(3),
-        0 => Ok(TextureFile { owner }),
+        0 if spec.is_null() => Err(3),
+        0 => Ok(file),
         error => Err(error),
     }
 }
@@ -204,9 +193,7 @@ pub fn surf_load_png(surface: usize, file: &TextureFile) -> i32 {
         return 9;
     }
     file.with_file(|f| {
-        update_surface(surface, |object| ee_render::openformats::surface_file::load_surface_png(object, f))
-            .err()
-            .unwrap_or(0)
+        ee_render::openformats::surface_file::load_surface_png(surface_shell(surface).surface(), f).err().unwrap_or(0)
     })
 }
 
@@ -221,16 +208,12 @@ pub(crate) fn save_capture(
         use ee_render::openformats::surface_file::{save_screenshot, ScreenshotFormat};
         let format = if jpeg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
         // a screenshot that cannot be written is skipped, as the original's
-        let _ = update_surface(capture.surface(), |object| save_screenshot(object, file, format));
+        let _ = save_screenshot(surface_shell(capture.surface()).surface(), file, format);
     }
 }
 
 fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::UString {
     crate::gamecpp::records::at_head_mut(raw as usize, 0)
-}
-/// `gGraphicsThreadName`.
-pub fn graphics_thread_name() -> *const c_char {
-    global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).as_ptr()
 }
 /// `gGraphicsThreadName` as a UTF-8 string slice.
 pub(crate) fn graphics_thread_name_str() -> &'static str {
@@ -263,7 +246,6 @@ pub(crate) fn mouse_new() {
     use ee_base::ts::ReentrantMutex;
     let desktop = ee_base::plat_winit::primary_display_size().unwrap_or_default();
     let owner = Box::new(MouseOwner { fields: super::mouse::initial_fields(desktop), input: ReentrantMutex::new() });
-    ee_render::gfx::input_views::register_mouse(owner.fields.signals.clone());
     let address = Box::into_raw(owner);
     crate::gamecpp::globals::set!(gMouse, address.cast());
 }
@@ -273,7 +255,6 @@ pub(crate) fn mouse_delete() {
     if address.is_null() {
         return;
     }
-    ee_render::gfx::input_views::unregister_mouse();
     // SAFETY: mouse_new installed this unique allocation and all registered
     // field accesses have completed before we reclaim it and destroy the locks.
     drop(unsafe { Box::from_raw(address) });

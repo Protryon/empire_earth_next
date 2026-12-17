@@ -37,7 +37,7 @@ impl OpacityHost for Opacity {
         ee_render::gfx::effect_reads::model_radius(unit_model_part(unit, index), frame as usize)
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        super::rast::world_terrain().mesh_z(x, y)
+        crate::gamecpp::map::world_terrain().mesh_z(x, y)
     }
 }
 
@@ -51,7 +51,7 @@ pub(super) fn unit_opacity(
     show_hidden: i32,
     opacity: &mut f32,
 ) -> bool {
-    let viewport = super::rast::game_viewport_ref();
+    let viewport = super::rast::game_viewport();
     let cinematic = super::records::g_fields().mInCinematic;
     let orthographic = super::global_objects::with_settings(|p| p.mB5D6);
     let facts = super::records::read_unit_in(owner, super::records::UnitKey::Handle(unit), |world, unit| {
@@ -63,7 +63,7 @@ pub(super) fn unit_opacity(
         || camera.free(),
         cinematic,
         orthographic,
-        viewport,
+        &viewport,
         &mut Opacity,
         opacity,
     )
@@ -79,7 +79,8 @@ fn ru_units_effects() {
 }
 
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings.
-pub fn ee_gamecpp_ru_draw(camera: &ee_sim::world::camera_targets::CameraTargets, labels: bool) {
+pub fn ee_gamecpp_ru_draw(session: &ee_sim::world::game_hooks::SharedWorld, labels: bool) {
+    let camera = &session.camera;
     // SAFETY: the address of gU4E9330 (a float)
     let grid_phase = super::globals::get!(gU4E9330);
     let scene = EeGfxUnitsScene {
@@ -111,13 +112,15 @@ pub fn ee_gamecpp_ru_draw(camera: &ee_sim::world::camera_targets::CameraTargets,
         draw_effects: &ru_units_effects,
         models: super::ro_models::scene_models,
     };
-    super::ro_lists::with_view(|frame| super::gfxops_direct::draw_unit_lists(raster(), &frame, scene, labels));
+    super::ro_lists::with_view(Some(&session.graphics), |frame| {
+        super::gfxops_direct::draw_unit_lists(raster(), &frame, scene, labels)
+    });
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3.
-pub fn ee_gamecpp_ru_frame_done(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn ee_gamecpp_ru_frame_done(session: &ee_sim::world::game_hooks::SharedWorld) {
     if !super::ro_views::snapshot().in_cinematic {
-        ee_gamecpp_ru_draw(camera, true);
+        ee_gamecpp_ru_draw(session, true);
     }
     // SAFETY: the graphics thread's frame
     super::effect_queues_draw(3);
@@ -144,7 +147,7 @@ mod tests {
     #[test]
     fn the_lists_view_reads_the_rust_pools() {
         // the pools are Rust's (ro_lists.rs): an unfilled frame has none used
-        super::super::ro_lists::with_view(|f| {
+        super::super::ro_lists::with_view(None, |f| {
             let lens = (f.units.len(), f.shadows.len(), f.ghosts.len(), f.lines.len(), f.picked_ids.len());
             assert_eq!(lens, (0, 0, 0, 0, 0));
         });

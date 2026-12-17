@@ -1,7 +1,7 @@
 //! The logic of [`crate::gx`] and [`crate::device`] against the recording backend.
 
 use crate::gx::abi::*;
-use crate::gx::device::{self, Device, VertexBuffer};
+use crate::gx::device::{self, Device};
 use crate::gx::directdraw::{self, DirectDraw};
 use crate::gx::fake::{Call, FakeBackend, FakePlatform};
 use crate::gx::gx::*;
@@ -271,27 +271,26 @@ fn a_scaled_surface_reads_back_at_its_logical_size() {
 #[test]
 fn ring_writes_align_pad_and_wrap_with_a_submit() {
     let mut g = gx();
-    let a = g.ring(RingKind::Vertex, 64, &[1, 2, 3, 4, 5, 6], 4);
+    let a = g.ring(64, &[1, 2, 3, 4, 5, 6], 4);
     assert_eq!(a, 0);
-    let b = g.ring(RingKind::Vertex, 64, &[7; 8], 4);
+    let b = g.ring(64, &[7; 8], 4);
     assert_eq!(b, 8, "the 6-byte write was padded to 8");
-    let wrapped = g.ring(RingKind::Vertex, 64, &[9; 60], 4);
+    let wrapped = g.ring(64, &[9; 60], 4);
     assert_eq!(wrapped, 0);
     let calls = drained(&mut g);
     assert!(calls.contains(&Call::Submit));
-    assert_eq!(g.ring_room(RingKind::Vertex), 60);
-    assert_eq!(g.backend.rings[&(0, 0)].len(), 60);
-    assert_eq!(g.ring(RingKind::Uniform, 1000, &[0; 4], 256), 0);
-    assert_eq!(g.ring(RingKind::Uniform, 1000, &[0; 4], 256), 256);
+    assert_eq!(g.uniform_offset, 60);
+    assert_eq!(g.backend.uniforms[&0].len(), 60);
+    assert_eq!(g.ring(1000, &[0; 4], 256), 256);
 }
 
 #[test]
-fn a_submit_resets_the_rings_and_counts() {
+fn a_submit_resets_the_ring_and_counts() {
     let mut g = gx();
-    g.ring(RingKind::Index, 100, &[0; 8], 4);
+    g.ring(100, &[0; 8], 4);
     let serial = g.serial;
     g.submit();
-    assert_eq!(g.ring_room(RingKind::Index), 0);
+    assert_eq!(g.uniform_offset, 0);
     assert_eq!(g.serial, serial + 1);
 }
 
@@ -378,7 +377,7 @@ fn a_colour_fill_on_a_gpu_surface_blits_the_colour() {
     let draw = g.backend.calls.iter().find_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).unwrap();
     assert_eq!(draw.mode, BlitMode::Fill);
     // XRGB: the fill's alpha is the 32-bit format's "no alpha" 255
-    let uniform = g.backend.rings[&(2, 0)].clone();
+    let uniform = g.backend.uniforms[&0].clone();
     let colour = &uniform[48..64];
     assert_eq!(f32::from_le_bytes(colour[..4].try_into().unwrap()), 16.0 / 255.0);
     assert_eq!(f32::from_le_bytes(colour[12..16].try_into().unwrap()), 1.0);
@@ -445,7 +444,7 @@ fn a_keyed_blit_needs_the_flag_and_a_key() {
     assert!(calls.iter().any(|c| matches!(c, Call::DrawBlit(BlitDraw { mode: BlitMode::Keyed, .. }))));
     // the key's colour goes into the uniform as floats
     let draw = calls.iter().find_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).unwrap();
-    let uniform = g.backend.rings[&(2, u64::from(draw.uniform_offset))].clone();
+    let uniform = g.backend.uniforms[&u64::from(draw.uniform_offset)].clone();
     assert_eq!(f32::from_le_bytes(uniform[32..36].try_into().unwrap()), 1.0);
     assert_eq!(f32::from_le_bytes(uniform[36..40].try_into().unwrap()), 0.0);
     g.blt(destination, None, Some(source), None, 0, 0);
@@ -654,7 +653,7 @@ fn a_smaller_blit_goes_onto_a_copy_of_the_last_frame() {
     let blits: Vec<_> = calls.iter().filter_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).collect();
     assert_eq!(blits.len(), 2, "the frame's copy, then the small source");
     // the source rect placed in the frame's coordinates (screen minus the frame's origin)
-    let uniform = g.backend.rings[&(2, blits[1].uniform_offset as u64)].clone();
+    let uniform = g.backend.uniforms[&(blits[1].uniform_offset as u64)].clone();
     let ndc_left = f32::from_le_bytes(uniform[..4].try_into().unwrap());
     let expected = 2.0 * 10.0 / 1024.0 - 1.0;
     assert_eq!(ndc_left, expected);
@@ -740,7 +739,7 @@ fn text_on_a_cpu_surface_writes_only_changed_pixels_with_opaque_alpha() {
     let job = g.draw_text_begin(s, Rect::new(0, 0, 4, 1));
     let TextJob::Pending(mut job) = job else { panic!("pending") };
     assert_eq!((job.width, job.height, job.pitch), (4, 1, 16));
-    assert_eq!(job.flags, 0);
+    assert!(!job.gpu);
     assert_eq!(&job.bits[..4], &[0x10, 0x10, 0x10, 255]);
     // the callback draws pixel 1 and also writes an unchanged pixel 0's alpha
     job.bits[4] = 0x40;
@@ -765,7 +764,7 @@ fn text_on_a_gpu_surface_blends_premultiplied_coverage() {
     let t = target(&mut g, 8, 8);
     g.blit(t, &Rect::new(0, 0, 8, 8), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
     let TextJob::Pending(mut job) = g.draw_text_begin(t, Rect::new(1, 1, 5, 3)) else { panic!() };
-    assert_eq!(job.flags, PLAT_FONT_TARGET_PREMULTIPLIED);
+    assert!(job.gpu);
     assert_eq!((job.width, job.height), (4, 2));
     job.bits[3] = 200;
     drained(&mut g);
@@ -799,8 +798,6 @@ fn text_on_a_scaled_target_is_rendered_at_its_scale_onto_the_logical_bounds() {
     assert_eq!((job.width, job.height), (150, 30));
     assert_eq!(job.pitch, 600);
     assert_eq!(job.scale, 1.5);
-    let target = job.font_target();
-    assert_eq!((target.mWidth, target.mHeight, target.mPitch), (150, 30, 600));
     job.bits[3] = 255;
     drained(&mut g);
     g.draw_text_finish(job, true);
@@ -848,175 +845,22 @@ fn surface_description_reports_the_computed_pitch() {
     assert_eq!(g.surface_desc(s).lPitch, 8);
 }
 
-// ---- the 3D device
+// ---- the device
 
-fn draw_setup(g: &mut G) -> (SurfaceId, Device, VertexBuffer) {
+fn device_setup(g: &mut G) -> (SurfaceId, Device) {
     let t = target(g, 64, 64);
     let dev = directdraw::create_device(g, t);
-    let vb = VertexBuffer::new(GXFVF_XYZ | GXFVF_NORMAL | GXFVF_DIFFUSE | GXFVF_TEX1, 4);
-    (t, dev, vb)
-}
-
-fn draw_of(g: &G) -> DrawCall {
-    g.backend.calls.iter().rev().find_map(|c| if let Call::Draw(d) = c { Some(*d) } else { None }).unwrap()
-}
-
-#[test]
-fn a_draw_validates_its_buffer() {
-    let mut g = gx();
-    let (_, mut dev, vb) = draw_setup(&mut g);
-    assert_eq!(device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, None, 0, 3, None), GXERR_INVALIDPARAMS);
-    assert_eq!(device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, None, 0, 0, None), GX_OK);
-    let bad = VertexBuffer::new(GXFVF_XYZ, 4);
-    assert_eq!(device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&bad), 0, 3, None), GXERR_INVALIDPARAMS);
-    assert_eq!(
-        device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 2, 3, None),
-        GXERR_INVALIDPARAMS,
-        "past the end"
-    );
-    assert_eq!(
-        device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, Some(&[])),
-        GX_OK,
-        "no indices: nothing"
-    );
-    assert_eq!(g.backend.count(|c| matches!(c, Call::Draw(_))), 0);
-}
-
-#[test]
-fn a_draw_writes_rings_and_renders_into_the_target() {
-    let mut g = gx();
-    let (t, mut dev, vb) = draw_setup(&mut g);
-    assert_eq!(device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None), GX_OK);
-    let draw = draw_of(&g);
-    assert_eq!(draw.vertex_count, 3);
-    assert_eq!(draw.vertex_bytes, 108);
-    assert_eq!(draw.index, None);
-    assert_eq!(draw.scissor, (64, 64));
-    assert_eq!(draw.viewport, [0.0, 0.0, 64.0, 64.0, 0.0, 1.0]);
-    assert!(g.s(t).used_serial == g.serial);
-    assert!(!g.s(t).cpu_valid, "the CPU copy is stale after a draw");
-    // the CCW/LESSEQUAL/modulate defaults: the key has cull 2 (CCW) with no depth target
-    assert_eq!((draw.pipeline_key >> 2) & 3, 2);
-    assert_eq!((draw.pipeline_key >> 13) & 1, 0);
-}
-
-#[test]
-fn an_indexed_draw_writes_its_indices() {
-    let mut g = gx();
-    let (_, mut dev, vb) = draw_setup(&mut g);
-    assert_eq!(device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 4, Some(&[0, 1, 2, 2, 1, 3])), GX_OK);
-    let draw = draw_of(&g);
-    assert_eq!(draw.index, Some((0, 12, 6)));
-    assert_eq!(g.backend.rings[&(1, 0)], vec![0, 0, 1, 0, 2, 0, 2, 0, 1, 0, 3, 0]);
-}
-
-#[test]
-fn an_odd_index_count_is_padded() {
-    let mut g = gx();
-    let (_, mut dev, vb) = draw_setup(&mut g);
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, Some(&[0, 1, 2]));
-    assert_eq!(draw_of(&g).index, Some((0, 8, 3)));
-    assert_eq!(g.backend.rings[&(1, 0)].len(), 8);
-}
-
-#[test]
-fn the_uniform_is_written_only_when_dirty() {
-    let mut g = gx();
-    let (_, mut dev, vb) = draw_setup(&mut g);
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    let first = g.backend.count(|c| matches!(c, Call::WriteRing(RingKind::Uniform, ..)));
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    assert_eq!(g.backend.count(|c| matches!(c, Call::WriteRing(RingKind::Uniform, ..))), first);
-    dev.set_render_state(GXRS_ALPHAREF as u32, 9);
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    assert_eq!(g.backend.count(|c| matches!(c, Call::WriteRing(RingKind::Uniform, ..))), first + 1);
-    // a new encoder: the old offset is gone, so the block is written again
-    g.submit();
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    assert_eq!(g.backend.count(|c| matches!(c, Call::WriteRing(RingKind::Uniform, ..))), first + 2);
-}
-
-#[test]
-fn a_depth_target_and_z_state_reach_the_pipeline_key() {
-    let mut g = gx();
-    let (t, mut dev, vb) = draw_setup(&mut g);
-    let z = surface(&mut g, 64, 64, GXSCAPS_ZBUFFER);
-    g.add_attached(t, z);
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    let key = draw_of(&g).pipeline_key;
-    assert_eq!((key >> 13) & 1, 1);
-    assert_eq!((key >> 14) & 15, GXCMP_LESSEQUAL);
-    assert_eq!((key >> 18) & 1, 1);
-    assert!(g.backend.calls.iter().any(|c| matches!(c, Call::CreateTexture(id, _, _, _, true) if *id == z)));
-    assert!(g.backend.calls.contains(&Call::BeginPass(t, Some(z))));
-    dev.set_render_state(GXRS_ZENABLE as u32, 0);
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    let key = draw_of(&g).pipeline_key;
-    assert_eq!((key >> 13) & 1, 1, "still bound");
-    assert_eq!((key >> 14) & 15, 0, "compares always");
-}
-
-#[test]
-fn a_texture_stage_samples_the_top_of_the_chain_and_the_mip_filter_needs_levels() {
-    let mut g = gx();
-    let (_, mut dev, vb) = draw_setup(&mut g);
-    let mut d = description(8, 8, GXSCAPS_TEXTURE | GXSCAPS_MIPMAP, RGB565);
-    d.dwFlags |= GXSD_MIPMAPCOUNT as u32;
-    d.dwMipMapCount = 2;
-    let top = directdraw::create_surface(&mut g, &dd(), &d).unwrap();
-    let level1 = g.s(top).attached[0];
-    assert_eq!(device::set_texture(&mut g, &mut dev, 0, Some(level1)), GX_OK);
-    assert_eq!(g.s(level1).references, 2);
-    dev.set_stage_state(0, GXTSS_MIPFILTER as u32, 2); // point
-    dev.set_stage_state(0, GXTSS_MINFILTER as u32, u64::from(GXTFN_LINEAR));
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    let draw = draw_of(&g);
-    assert_eq!(draw.texture, Some(top));
-    assert_eq!(draw.sampler_key, g.sampler_key(GXTADDRESS_WRAP, GXTFN_LINEAR, GXTFG_POINT, 2));
-    assert_eq!(g.s(top).used_serial, g.serial);
-    // a stage whose colour op is disabled samples nothing
-    dev.set_stage_state(0, GXTSS_COLOROP as u32, u64::from(GXTOP_DISABLE));
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    assert_eq!(draw_of(&g).texture, None);
-}
-
-#[test]
-fn the_viewport_is_scaled_clamped_and_may_cancel_the_draw() {
-    let mut g = gx();
-    let (_, mut dev, vb) = draw_setup(&mut g);
-    dev.viewport = GxViewport { dwX: 8, dwY: 8, dwWidth: 500, dwHeight: 500, dvMinZ: -1.0, dvMaxZ: 2.0 };
-    dev.uniform_dirty = true;
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    assert_eq!(draw_of(&g).viewport, [8.0, 8.0, 56.0, 56.0, 0.0, 1.0]);
-    // a viewport off the target: no draw, but the pass opened and the call succeeded
-    let draws = g.backend.count(|c| matches!(c, Call::Draw(_)));
-    dev.viewport = GxViewport { dwX: 100, dwY: 0, dwWidth: 10, dwHeight: 10, dvMinZ: 0.0, dvMaxZ: 1.0 };
-    assert_eq!(device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None), GX_OK);
-    assert_eq!(g.backend.count(|c| matches!(c, Call::Draw(_))), draws);
-}
-
-#[test]
-fn a_scaled_target_scales_the_viewport() {
-    let mut g = gx();
-    g.plat.pixels = Some((1536, 1152));
-    let display = DirectDraw { mode_width: 1024, mode_height: 768, mode_bits: 32, ..dd() };
-    let t = directdraw::create_surface(&mut g, &display, &description(1024, 768, GXSCAPS_3DDEVICE, XRGB)).unwrap();
-    let mut dev = directdraw::create_device(&mut g, t);
-    let vb = VertexBuffer::new(GXFVF_XYZ | GXFVF_NORMAL | GXFVF_DIFFUSE | GXFVF_TEX1, 4);
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    let draw = draw_of(&g);
-    assert_eq!(draw.viewport, [0.0, 0.0, 1536.0, 1152.0, 0.0, 1.0]);
-    assert_eq!(draw.scissor, (1536, 1152));
+    (t, dev)
 }
 
 #[test]
 fn a_clear_fills_each_rectangle_inside_the_viewport() {
     let mut g = gx();
-    let (_, mut dev, _) = draw_setup(&mut g);
+    let (_, mut dev) = device_setup(&mut g);
     let rects = [GxRect { x1: 10, y1: 10, x2: 20, y2: 20 }, GxRect { x1: 100, y1: 100, x2: 200, y2: 200 }];
     assert_eq!(device::clear(&mut g, &mut dev, Some(&rects), GXCLEAR_TARGET, 0xff000000, 1.0), GX_OK);
     assert_eq!(g.backend.count(|c| matches!(c, Call::DrawBlit(_))), 1, "the second rectangle is off the target");
-    let uniform = g.backend.rings.values().next().unwrap().clone();
+    let uniform = g.backend.uniforms.values().next().unwrap().clone();
     let left = f32::from_le_bytes(uniform[..4].try_into().unwrap());
     assert_eq!(left, 2.0 * 10.0 / 64.0 - 1.0);
 }
@@ -1024,7 +868,7 @@ fn a_clear_fills_each_rectangle_inside_the_viewport() {
 #[test]
 fn a_clear_of_a_null_list_covers_the_viewport() {
     let mut g = gx();
-    let (_, mut dev, _) = draw_setup(&mut g);
+    let (_, mut dev) = device_setup(&mut g);
     device::clear(&mut g, &mut dev, None, GXCLEAR_TARGET, 0, 1.0);
     assert_eq!(g.backend.count(|c| matches!(c, Call::DrawBlit(_))), 1);
 }
@@ -1032,11 +876,11 @@ fn a_clear_of_a_null_list_covers_the_viewport() {
 #[test]
 fn z_clears_use_the_depth_blit_with_the_value() {
     let mut g = gx();
-    let (t, mut dev, _) = draw_setup(&mut g);
+    let (t, mut dev) = device_setup(&mut g);
     let z = surface(&mut g, 64, 64, GXSCAPS_ZBUFFER);
     g.add_attached(t, z);
     device::clear(&mut g, &mut dev, None, GXCLEAR_ZBUFFER, 0, 0.25);
-    let uniform = g.backend.rings[&(2, 0)].clone();
+    let uniform = g.backend.uniforms[&0].clone();
     assert_eq!(f32::from_le_bytes(uniform[80..84].try_into().unwrap()), 0.25);
     assert!(g.backend.calls.iter().any(|c| matches!(c, Call::DrawBlit(BlitDraw { mode: BlitMode::Depth, .. }))));
 }
@@ -1052,20 +896,19 @@ fn a_clear_without_a_target_fails() {
 fn the_null_device_skips_scenes_and_keeps_key_frames() {
     let mut g = gx();
     g.plat.env_vars.insert("EE_GX_NULL3D".into(), "100".into());
-    let (_, mut dev, vb) = draw_setup(&mut g);
+    let (_, mut dev) = device_setup(&mut g);
     g.plat.now_ms.set(1000);
     assert_eq!(device::begin_scene(&mut g), GX_OK);
     assert!(g.draw_scene, "the first scene is the first key frame");
     assert!(g.plat.logs.borrow().iter().any(|l| l == "GX: null 3D device, one scene every 100 ms"));
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
-    assert_eq!(g.backend.count(|c| matches!(c, Call::Draw(_))), 1);
+    device::clear(&mut g, &mut dev, None, GXCLEAR_TARGET, 0, 0.0);
+    assert_eq!(g.backend.count(|c| matches!(c, Call::DrawBlit(_))), 1);
     g.plat.now_ms.set(1050);
     device::begin_scene(&mut g);
     assert!(!g.draw_scene);
     drained(&mut g);
-    assert_eq!(device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None), GX_OK);
     assert_eq!(device::clear(&mut g, &mut dev, None, GXCLEAR_TARGET, 0, 0.0), GX_OK);
-    assert!(g.backend.calls.is_empty(), "draws and clears are dropped");
+    assert!(g.backend.calls.is_empty(), "clears are dropped");
     g.plat.now_ms.set(1100);
     device::begin_scene(&mut g);
     assert!(g.draw_scene);
@@ -1080,24 +923,17 @@ fn the_null_device_skips_scenes_and_keeps_key_frames() {
 }
 
 #[test]
-fn the_stats_switch_counts_draws_and_logs_every_n_scenes() {
+fn the_stats_switch_counts_scenes_and_clears_and_logs_every_n_scenes() {
     let mut g = gx();
     g.plat.env_vars.insert("EE_GX_STATS".into(), "2".into());
-    let (_, mut dev, mut vb) = draw_setup(&mut g);
-    for i in 0..3 {
-        vb.vertices[i * 36 + 24..i * 36 + 28].copy_from_slice(&[1, 2, 3, 4]);
-    }
+    let (_, mut dev) = device_setup(&mut g);
     assert_eq!(device::begin_scene(&mut g), GX_OK);
     assert!(g.plat.logs.borrow().iter().all(|l| !l.starts_with("GX stats")));
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
     device::clear(&mut g, &mut dev, None, GXCLEAR_TARGET, 0, 0.0);
-    assert_eq!(g.stats.vertices, 3);
     assert_eq!(g.stats.clears, 1);
     device::begin_scene(&mut g);
     let logs = g.plat.logs.borrow();
-    assert_eq!(logs.iter().filter(|l| l.starts_with("GX stats")).count(), 3);
-    assert!(logs.iter().any(|l| l.contains("2 scenes, 1 clears") && l.contains("triangles 1")));
-    assert!(logs.iter().any(|l| l.contains("BGRA min 1,2,3,4 max 1,2,3,4")));
+    assert!(logs.iter().any(|l| l == "GX stats: 2 scenes, 1 clears"));
     assert!(logs.iter().any(|l| l.starts_with("GX live: surfaces ")
         && l.contains("submissions in flight 0; presents 0 (no image acquired 0)")));
     drop(logs);
@@ -1107,9 +943,9 @@ fn the_stats_switch_counts_draws_and_logs_every_n_scenes() {
 #[test]
 fn no_stats_switch_means_no_accounting() {
     let mut g = gx();
-    let (_, mut dev, vb) = draw_setup(&mut g);
+    let (_, mut dev) = device_setup(&mut g);
     device::begin_scene(&mut g);
-    device::draw(&mut g, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None);
+    device::clear(&mut g, &mut dev, None, GXCLEAR_TARGET, 0, 0.0);
     assert_eq!(g.stats, crate::gx::stats::DrawStats::default());
     assert_eq!(g.stats_every, -1);
 }
@@ -1117,15 +953,12 @@ fn no_stats_switch_means_no_accounting() {
 #[test]
 fn set_render_target_swaps_references() {
     let mut g = gx();
-    let (a, mut dev, _) = draw_setup(&mut g);
+    let (a, mut dev) = device_setup(&mut g);
     let b = target(&mut g, 2, 2);
     assert_eq!(g.s(a).references, 2);
     assert_eq!(device::set_render_target(&mut g, &mut dev, b), GX_OK);
     assert_eq!(g.s(a).references, 1);
     assert_eq!(g.s(b).references, 2);
-    assert_eq!(device::set_texture(&mut g, &mut dev, 2, None), GXERR_INVALIDPARAMS);
-    device::set_texture(&mut g, &mut dev, 0, Some(a));
-    assert_eq!(g.s(a).references, 2);
     device::destroy_device(&mut g, &mut dev);
     assert_eq!(g.s(a).references, 1);
     assert_eq!(g.s(b).references, 1);

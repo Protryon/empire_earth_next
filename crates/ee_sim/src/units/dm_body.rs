@@ -6,6 +6,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_base::fs::ResultCode as _;
+
 /// `kUnitTypePathPoint`, `kUnitTypeWaypoint`, `kUnitTypeAirport`
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_WAYPOINT: i64 = 0x104;
@@ -118,22 +120,22 @@ fn load(
     if major == 0 && minor < 0xbd {
         let mut value = 0;
         let mut coordinate = 0;
-        file.read_u32(&mut value);
+        file.read_u32().store_in(&mut value);
         for _ in 0..3 {
-            file.read_i32(&mut coordinate);
+            file.read_i32().store_in(&mut coordinate);
         }
-        file.read_u32(&mut value);
+        file.read_u32().store_in(&mut value);
         if minor <= 0x64 {
-            file.read_u8(&mut 0);
+            file.read_u8().store_in(&mut 0);
         }
         if minor >= 0x27 {
-            file.read_u32(&mut value);
-            file.read_u32(&mut value);
+            file.read_u32().store_in(&mut value);
+            file.read_u32().store_in(&mut value);
         }
         return None;
     }
     let mut flag = 0;
-    if file.read_u8(&mut flag) != 0 {
+    if file.read_u8().store_in(&mut flag) != 0 {
         return None;
     }
     let image = NewImage::Saved(flag != 0).apply(world, 0).id;

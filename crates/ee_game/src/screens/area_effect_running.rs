@@ -12,7 +12,7 @@ use crate::screens::game_cpp::{AreaCpp, EeScreensShimULongOut};
 
 /// `EEAEManager::Load(file)` on the manager: the record count, then each record (an empty slot for an id of 0; 3
 /// when a template fails to initialize, as the original, until the next read's result).
-pub(crate) fn load_templates<C: AreaCpp + ?Sized>(c: &mut C, manager: usize, file: usize) -> i32 {
+pub(crate) fn load_templates<C: AreaCpp + ?Sized>(c: &mut C, manager: usize, file: ee_base::fs::FileHandle) -> i32 {
     let mut count: u32 = 0;
     c.aes_file_open(file);
     let mut result = c.aes_file_read_count(file, EeScreensShimULongOut::of(&mut count));
@@ -254,10 +254,10 @@ mod tests {
     fn the_templates_keep_an_empty_slot_for_id_0_and_3_for_a_bad_one() {
         let mut fake = Fake::default();
         fake.out("aes_file_read_count", 2).answer("aes_data_id", &[0, 4]).answer("aes_template_new", &[70]);
-        assert_eq!(load_templates(&mut fake, 1, 9), 3);
+        assert_eq!(load_templates(&mut fake, 1, ee_base::fs::FileHandle::from_raw(9)), 3);
         assert!(fake.calls().ends_with(
             "aes_template_new()\naes_template_init(70)\naes_template_error()\naes_templates_push(1, 70)\n\
-             aes_file_close(9)"
+             aes_file_close(FileHandle(9))"
         ));
         assert!(fake.calls().contains("aes_templates_push(1, 0)"));
     }

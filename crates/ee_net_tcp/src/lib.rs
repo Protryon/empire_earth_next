@@ -18,5 +18,5 @@ pub mod plugin;
 #[cfg(test)]
 mod tests;
 
-pub use host::{Adapter, Host, Sock, SockAddr, SOCK_INVALID};
+pub use host::{Adapter, Host, Sock, SOCK_INVALID};
 pub use plugin::{Connection, Server, Tcp};

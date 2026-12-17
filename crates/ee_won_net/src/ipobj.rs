@@ -1,4 +1,4 @@
-//! WONSocket's `IPAddr` as a Rust value (round 14): the `SockAddrIn`, the validity, the remember-host flag and
+//! WONSocket's `IPAddr` as a Rust value (round 14): the socket address, the validity, the remember-host flag and
 //! the remembered host text, and every step of `IPAddr.cpp` (the constructors' and setters' parses and lookups, the
 //! text forms, the order, the local host). The C++ `IPAddr` is a handle with copy semantics: its copy constructor
 //! clones the value, its assignment copies it, its destructor frees it, so every copy site (maps, messages, the
@@ -6,19 +6,18 @@
 //! lookups themselves are `ipaddr.rs`'s since round 2. ServerContext's conversions go through
 //! [`ee_won_ipaddr_to_raw`] / [`ee_won_ipaddr_from_raw`] (servctx.rs's `EeWonAddr`).
 
-use std::ffi::c_char;
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 
-use ee_base::plat_sys::constants::{SockAddrIn, PLAT_AF_INET};
+use std::net::{Ipv4Addr, SocketAddrV4};
 
 use crate::ipaddr::{self, Addr};
 use crate::servctx::EeWonAddr;
 
 /// `IPAddr`'s value.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EeWonIpAddr {
-    /// `mAddr` (+0x14): family, network-order port and address, zero padding
-    pub sa: SockAddrIn,
+    /// `mAddr` (+0x14): the address and port (0.0.0.0:0 until set)
+    pub socket: SocketAddrV4,
     /// `mIsValid` (+0x24)
     pub valid: bool,
     /// `mRememberHostString` (+0x00)
@@ -30,19 +29,26 @@ pub struct EeWonIpAddr {
 /// `IPAddr::mLocalHost`: the chosen local interface, host order (0: none).
 static LOCAL_HOST: AtomicI32 = AtomicI32::new(0);
 
-fn sockaddr(a: Addr) -> SockAddrIn {
-    SockAddrIn { mFamily: PLAT_AF_INET, mPort: a.port, mAddress: a.address, mZero: [0; 8] }
+const UNSET: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0);
+
+impl Default for EeWonIpAddr {
+    fn default() -> Self {
+        EeWonIpAddr { socket: UNSET, valid: false, remember_host: false, host: Vec::new() }
+    }
 }
+
+/// `AF_INET`, the family the 16-byte `sockaddr_in` form starts with.
+const AF_INET: u16 = 2;
 
 impl EeWonIpAddr {
     pub fn addr(&self) -> Addr {
-        Addr { address: self.sa.mAddress, port: self.sa.mPort }
+        Addr::of_socket(self.socket)
     }
 
     /// `Fn2B2660`: a dotted address or a host name (looked up) and a host-order port; on failure the address is
     /// zero and invalid (the host text kept); on success the host is remembered when asked, else forgotten.
     pub fn set_resolve(&mut self, host: &[u8], port: u16) -> bool {
-        self.sa = SockAddrIn::default();
+        self.socket = UNSET;
         self.valid = false;
         let Some(a) = ipaddr::resolve(host, port) else {
             return false;
@@ -52,7 +58,7 @@ impl EeWonIpAddr {
         } else {
             self.host.clear();
         }
-        self.sa = sockaddr(a);
+        self.socket = a.socket();
         self.valid = true;
         true
     }
@@ -73,29 +79,26 @@ impl EeWonIpAddr {
 
     /// `GetSixByte`: the port and address as they sit in the sockaddr (network order).
     pub fn six(&self) -> [u8; 6] {
-        let mut b = [0u8; 6];
-        b[0..2].copy_from_slice(&self.sa.mPort.to_ne_bytes());
-        b[2..6].copy_from_slice(&self.sa.mAddress.to_ne_bytes());
-        b
+        self.addr().six_bytes()
     }
 
     /// `SetSixByte`: the 6-byte wire form (port, then address); the host forgotten.
     pub fn set_six(&mut self, six: &[u8; 6]) {
-        self.sa = sockaddr(Addr::from_six_bytes(six));
+        self.socket = Addr::from_six_bytes(six).socket();
         self.host.clear();
         self.valid = true;
     }
 
-    /// `Fn2B2B00`: a `SockAddrIn` as it is; the host forgotten.
-    pub fn set_sockaddr(&mut self, sa: SockAddrIn) {
-        self.sa = sa;
+    /// `Fn2B2B00`: a socket address as it is; the host forgotten.
+    pub fn set_socket(&mut self, socket: SocketAddrV4) {
+        self.socket = socket;
         self.host.clear();
         self.valid = true;
     }
 
     /// `Fn2B2C20`: a host-order address and port; the host forgotten.
     pub fn set_host_order(&mut self, host: u32, port: u16) {
-        self.sa = sockaddr(Addr::from_host(host, port));
+        self.socket = Addr::from_host(host, port).socket();
         self.host.clear();
         self.valid = true;
     }
@@ -104,7 +107,7 @@ impl EeWonIpAddr {
     pub fn set_no_dns(&mut self, text: &[u8], default_port: u16) -> bool {
         self.valid = false;
         if let Some(a) = ipaddr::parse_no_dns(text, default_port) {
-            self.sa = sockaddr(a);
+            self.socket = a.socket();
             self.host.clear();
             self.valid = true;
         }
@@ -125,7 +128,7 @@ impl EeWonIpAddr {
         if use_original && !self.host.is_empty() {
             return self.host.clone();
         }
-        ipaddr::dotted(self.sa.mAddress).into_bytes()
+        self.socket.ip().to_string().into_bytes()
     }
 
     /// `GetHostAndPortString`: "host:port" as the original's 50-byte buffer held it.
@@ -135,17 +138,17 @@ impl EeWonIpAddr {
 
     /// `GetPort`, host order.
     pub fn port(&self) -> u16 {
-        u16::from_be(self.sa.mPort)
+        self.socket.port()
     }
 
     /// `SetPort`, host order.
     pub fn set_port(&mut self, port: u16) {
-        self.sa.mPort = port.to_be();
+        self.socket.set_port(port);
     }
 
     /// `GetHost`, host order (a `long` of the unsigned value).
     pub fn host(&self) -> u32 {
-        u32::from_be(self.sa.mAddress)
+        u32::from(*self.socket.ip())
     }
 
     /// `operator<`, `==`: the 6-byte wire forms.
@@ -271,12 +274,12 @@ pub unsafe fn ee_won_ipaddr_free(a: *mut EeWonIpAddr) {
 pub unsafe fn ee_won_ipaddr_set_remember_host(a: *mut EeWonIpAddr, on: bool) {
     ip_mut!(a).remember_host = on;
 }
-/// `GetSixByte`: the 6-byte wire form inside the value (the sockaddr's port and address).
+/// `GetSixByte`: the 6-byte wire form (the sockaddr's port and address).
 ///
 /// # Safety
 /// As `ee_won_ipaddr_sockaddr`.
-pub unsafe fn ee_won_ipaddr_six(a: *const EeWonIpAddr) -> *const c_char {
-    (&ip!(a).sa.mPort as *const u16).cast()
+pub unsafe fn ee_won_ipaddr_six(a: *const EeWonIpAddr) -> [u8; 6] {
+    ip!(a).six()
 }
 /// `SetSixByte`.
 ///
@@ -349,8 +352,8 @@ pub fn ee_won_ipaddr_local_addr() -> *mut EeWonIpAddr {
 pub unsafe fn ee_won_ipaddr_to_raw(a: *const EeWonIpAddr) -> EeWonAddr {
     let v = ip!(a);
     let mut sockaddr = [0u8; 16];
-    // SAFETY: a 16-byte repr(C) sockaddr
-    sockaddr.copy_from_slice(unsafe { std::slice::from_raw_parts((&v.sa as *const SockAddrIn).cast::<u8>(), 16) });
+    sockaddr[..2].copy_from_slice(&AF_INET.to_ne_bytes());
+    sockaddr[2..8].copy_from_slice(&v.six());
     EeWonAddr {
         sockaddr,
         valid: v.valid,
@@ -367,8 +370,8 @@ pub unsafe fn ee_won_ipaddr_from_raw(a: *mut EeWonIpAddr, raw: *const EeWonAddr)
     // SAFETY: the caller's value
     let r = unsafe { &*raw };
     let v = ip_mut!(a);
-    // SAFETY: 16 bytes into a repr(C) sockaddr
-    v.sa = unsafe { std::ptr::read_unaligned(r.sockaddr.as_ptr() as *const SockAddrIn) };
+    let six: &[u8; 6] = r.sockaddr[2..8].try_into().expect("six bytes");
+    v.socket = Addr::from_six_bytes(six).socket();
     v.valid = r.valid;
     v.remember_host = r.remember_host;
     // SAFETY: the caller's host bytes

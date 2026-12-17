@@ -185,7 +185,7 @@ impl VolcanoTerrain for MapVolcanoTerrain {
     }
 
     fn color(&mut self, x: u32, y: u32) -> EeGfxColor {
-        let tc = super::db_media::terrain_color(super::rast::world_terrain().tile(x, y).texture_set_id as i32);
+        let tc = super::db_media::terrain_color(crate::gamecpp::map::world_terrain().tile(x, y).texture_set_id as i32);
         EeGfxColor { red: tc.red, green: tc.green, blue: tc.blue }
     }
 
@@ -198,7 +198,7 @@ impl VolcanoTerrain for MapVolcanoTerrain {
     fn light(&mut self, x: i32, y: i32, corner: i32) -> EeGfxColor {
         let vx = (x + i32::from(corner == 1 || corner == 3)) as u32;
         let vy = (y + i32::from(corner == 0 || corner == 1)) as u32;
-        let idx = u32::from(super::rast::world_terrain().point(vx, vy).color_table_index);
+        let idx = u32::from(crate::gamecpp::map::world_terrain().point(vx, vy).color_table_index);
         let [red, green, blue] =
             if super::db_media::terrain_color_exists(idx) { super::db_media::terrain_color_at(idx) } else { [1.0; 3] };
         EeGfxColor { red, green, blue }
@@ -210,7 +210,7 @@ fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
 }
 
 fn farm_normal(_: *mut c_void, x: u32, y: u32) -> GeVector {
-    let n = *super::rast::world_terrain().point(x as u32, y as u32).normal.expect("a quantized normal");
+    let n = *crate::gamecpp::map::world_terrain().point(x as u32, y as u32).normal.expect("a quantized normal");
     n
 }
 
@@ -910,7 +910,7 @@ pub fn ee_gamecpp_fx_weapon_point(
 
 /// The initialized contents before the effects capture rewinds or frees its file.
 pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void) -> Vec<u8> {
-    super::with_mem_bytes(file as P, <[u8]>::to_vec)
+    super::with_mem_bytes(super::fx_world::handle(file), <[u8]>::to_vec)
 }
 
 #[cfg(test)]

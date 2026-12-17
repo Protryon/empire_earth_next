@@ -89,10 +89,7 @@ mod imp {
     use ee_base::math::types::Ge3DPoint;
     use ee_base::math::types::GeRectangle;
     use ee_render::ge::cppobj::plain;
-    use ee_render::ge::light::{
-        ee_ge_light_set_color, ee_ge_light_set_direction, ee_ge_light_set_intensity, EeGeLight,
-    };
-    use ee_render::ge::smallobj::ee_ge_win_size;
+    use ee_render::ge::light::EeGeLight;
     use ee_render::gfx::effect_reads::Gobj;
     use ee_sim::combat::captured::effect_weapon_point;
     use ee_sim::combat::geometry::{
@@ -125,15 +122,15 @@ mod imp {
     }
 
     pub(crate) fn light_set_color(c: [f32; 3]) {
-        with_light(|l, _| ee_ge_light_set_color(l, c));
+        with_light(|l, _| l.set_color(c));
     }
 
     pub(crate) fn light_set_intensity(v: f32) {
-        with_light(|l, _| ee_ge_light_set_intensity(l, v));
+        with_light(|l, _| l.set_intensity(v));
     }
 
     pub(crate) fn light_set_direction(d: [f32; 3]) {
-        with_light(|l, _| ee_ge_light_set_direction(l, d));
+        with_light(|l, _| l.set_direction(d));
     }
 
     /// `AddLight(light)` (its slot kept) or `UpdateLight(slot, light)` on the renderer's scene lights.
@@ -184,9 +181,11 @@ mod imp {
     }
 
     pub(crate) fn set_viewport_ortho_rect(camera: &ee_sim::world::camera_targets::CameraTargets, rect: &GeRectangle) {
-        let vp = rec::at_head_mut::<ee_render::ge::viewport::GeViewport>(rast::game_viewport() as P, 0);
-        vp.set_orthographic_rectangle(rect);
-        rast::publish_projection(camera, vp);
+        let vp = rast::update_game_viewport(|vp| {
+            vp.set_orthographic_rectangle(rect);
+            *vp
+        });
+        rast::publish_projection(camera, &vp);
     }
 
     pub(crate) fn create_surface(
@@ -210,7 +209,7 @@ mod imp {
             if window.is_null() {
                 0
             } else {
-                ee_ge_win_size(window, height)
+                (*window).size(height)
             }
         }
     }

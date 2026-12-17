@@ -10,7 +10,10 @@ fn reads() -> SceneReads {
 
 #[test]
 fn the_getters_follow_the_lists_own_changes() {
-    let mut l = DrawList::new(Resources::Log { texture_32bit: false, vertices: Vec::new() }, reads());
+    let mut l = DrawList::new(
+        Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() },
+        reads(),
+    );
     assert_eq!(l.get_fog(), 0);
     l.set_fog(1);
     l.set_zbuffer(3);
@@ -23,7 +26,10 @@ fn the_getters_follow_the_lists_own_changes() {
 
 #[test]
 fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
-    let mut l = DrawList::new(Resources::Log { texture_32bit: false, vertices: Vec::new() }, reads());
+    let mut l = DrawList::new(
+        Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() },
+        reads(),
+    );
     l.set_fog(1);
     l.lighting(EeGfxLighting::FogOff);
     assert_eq!(l.get_fog(), 0);
@@ -34,7 +40,8 @@ fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
 fn the_fog_factor_is_the_pickers_and_turns_the_fog_off() {
     let mut r = reads();
     r.state.set_fog_range(10.0, 20.0);
-    let mut l = DrawList::new(Resources::Log { texture_32bit: false, vertices: Vec::new() }, r);
+    let mut l =
+        DrawList::new(Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() }, r);
     let at = Ge3DPoint::new(0.0, 15.0, 0.0);
     // not linear: 1, the fog left as it is
     l.set_fog(2);

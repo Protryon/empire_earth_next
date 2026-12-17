@@ -100,7 +100,7 @@ pub trait ServerHost: QHost {
     fn wait_any_real(&self, events: &[&Self::Event], timeout: u32) -> WaitAny {
         self.wait_any(events, timeout)
     }
-    /// `SetPriority(PLAT_PRIORITY_TIME_CRITICAL)`
+    /// `SetPriority(TimeCritical)`
     fn thread_priority(&self, t: &Self::Thread);
     /// `PlatSleep(ms)`
     fn sleep(&self, ms: u32);
@@ -1824,7 +1824,8 @@ mod owned_message_tests {
             })
         };
         let closed = crate::net::ffi_server::ServerId::from_raw(usize::MAX).unwrap();
-        closed.enqueue_owned(message(), 15000, 12);
+        // the closed server refuses it, and the refused message is released
+        assert_eq!(closed.enqueue_owned(message(), 15000, 12), Err(crate::net::NetError::Gone));
         assert_eq!(RELEASES.load(SeqCst), 1);
         drop(QueuedMessage::Owned(message()));
         assert_eq!(RELEASES.load(SeqCst), 2);

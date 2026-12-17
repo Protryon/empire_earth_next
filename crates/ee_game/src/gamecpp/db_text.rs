@@ -19,7 +19,7 @@ use ee_data::spec::find_table;
 use ee_base::fs::path_obj::new_memory_file;
 use ee_base::fs::FileHandle;
 
-use super::P;
+use ee_base::fs::ResultCode as _;
 
 /// `kErrorOK`, `kErrorFailed`.
 const DX_OK: i64 = 0;
@@ -43,23 +43,36 @@ fn c_text(bytes: &[u8]) -> CString {
 const DX_READ: u32 = 1;
 
 /// `file->Open(kFileAccessRead)`.
-pub(crate) fn file_open_read(file: P) -> i64 {
-    FileHandle::from_raw(file as usize).open(DX_READ) as i64
+pub(crate) fn file_open_read(file: FileHandle) -> i64 {
+    file.open(DX_READ).code() as i64
 }
 
 /// `file->Close()`.
-pub(crate) fn file_close(file: P) -> i64 {
-    FileHandle::from_raw(file as usize).close() as i64
+pub(crate) fn file_close(file: FileHandle) -> i64 {
+    file.close().code() as i64
 }
 
 /// `file->GetLength(length)`.
-pub(crate) fn file_length(file: P, length: &mut u32) -> i64 {
-    FileHandle::from_raw(file as usize).length(length) as i64
+pub(crate) fn file_length(file: FileHandle, length: &mut u32) -> i64 {
+    file.length().store_in(length) as i64
+}
+
+/// `Read(out)` as the status the host tables pass on and the count: `None` where the original left the count
+/// untouched (a memory file that is not open), 0 for any other failure.
+pub(crate) fn read_status(file: &mut ee_base::fs::spec::FsFileMut<'_>, out: &mut [u8]) -> (i32, Option<u32>) {
+    use ee_base::fs::ResultCode;
+    let read = file.read(out);
+    let count = match &read {
+        Ok(n) => Some(*n as u32),
+        Err(ee_base::fs::Error::NotOpen) if matches!(file, ee_base::fs::spec::FsFileMut::Mem(_)) => None,
+        Err(_) => Some(0),
+    };
+    (read.code(), count)
 }
 
 /// Read at most the supplied buffer's length.
-pub(crate) fn file_read(file: P, buf: &mut [u8], read: &mut u32) -> i64 {
-    let (status, got) = FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().read_bytes(buf));
+pub(crate) fn file_read(file: FileHandle, buf: &mut [u8], read: &mut u32) -> i64 {
+    let (status, got) = file.with(|f| read_status(&mut f.as_file_mut(), buf));
     if let Some(n) = got {
         *read = n;
     }
@@ -67,12 +80,12 @@ pub(crate) fn file_read(file: P, buf: &mut [u8], read: &mut u32) -> i64 {
 }
 
 /// `FSDeleteFile(file)` of a file a path found (a memory file too).
-pub(crate) fn file_delete(file: P) {
-    FileHandle::from_raw(file).free();
+pub(crate) fn file_delete(file: FileHandle) {
+    file.free();
 }
 
 /// A whole file's bytes; None when it cannot be read.
-fn read_whole_file(spec: P) -> Option<Vec<u8>> {
+fn read_whole_file(spec: FileHandle) -> Option<Vec<u8>> {
     if file_open_read(spec) != DX_OK {
         return None;
     }
@@ -112,8 +125,10 @@ fn read_text_table(table: &str) -> Option<Vec<u8>> {
     let name = ee_base::ustring::UString::from_bytes(c_text(&name).as_bytes());
     let mut directory = ee_base::fs::spec::TempSpec::startup();
     let found = super::startup::with_data_path(|path| path.find_file(&name, &mut directory.0))?.ok()?;
-    let spec = super::OwnedPtr::new(found.into_handle().raw(), file_delete);
-    read_whole_file(spec.0)
+    let spec = found.into_handle();
+    let data = read_whole_file(spec);
+    file_delete(spec);
+    data
 }
 
 /// Runs `f` with the thread's compiler content (created on first use).
@@ -213,14 +228,14 @@ pub(crate) const DB_EFFECTS_FILE: &CStr = c"db\\dbeffects.dat";
 pub(crate) const DB_AMBIENT_SOUNDS_FILE: &CStr = c"db\\dbambientsounds.dat";
 
 /// `EEDbFindFile(gDataPath, name, file)`: the table served into `file`; the error.
-pub(crate) fn find_in_data_path(name: &CStr, file: &mut P) -> i64 {
-    *file = 0;
+pub(crate) fn find_in_data_path(name: &CStr, file: &mut FileHandle) -> i64 {
+    *file = FileHandle::NULL;
     let data = match compile_table(name.to_bytes()) {
         Ok(data) => data,
         Err(status) => return i64::from(status),
     };
-    let mem = ee_base::fs::EeFsMemFile::over(data.into_boxed_slice(), 1000, true);
-    *file = new_memory_file(mem).raw();
+    let mem = ee_base::fs::MemoryBuffer::over(data.into_boxed_slice(), 1000, true);
+    *file = new_memory_file(mem);
     DX_OK
 }
 
@@ -244,9 +259,7 @@ pub(crate) fn compile_table(name: &[u8]) -> Result<Vec<u8>, i32> {
     let mut file = directory.clone();
     file.extend_from_slice(&stem);
     file.extend_from_slice(extension.as_bytes());
-    if super::startup::with_data_path(|path| path.has_file_bytes(c_text(&file).as_bytes()))
-        != Some(ee_base::fs::status::OK)
-    {
+    if super::startup::with_data_path(|path| path.has_file_bytes(c_text(&file).as_bytes())) != Some(true) {
         let mut m = file.clone();
         m.extend_from_slice(b": the db table is missing");
         return failed(&m);

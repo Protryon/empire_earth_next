@@ -17,8 +17,8 @@ use std::sync::{Mutex, OnceLock};
 use ee_base::math::types::GeTransformation;
 use ee_sim::world::ClassView;
 
-use crate::gfx::effect_reads::layout;
 use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
+use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicLibrary};
 use ee_sim::geom::model_handle::ModelHandle;
 
 /// The record's tag ('RFIL').
@@ -166,6 +166,9 @@ pub struct EeGfxRfilFrame<'a> {
     /// `mGhostRecords`, `gU529050`
     pub ghosts: &'a [EeGfxListGhost],
     pub lines: &'a [EeGfxListLine],
+    /// the graphic objects the entries name (`source`, `source2`, `object`: rows of the session's library; None:
+    /// none, each read as a record as constructed)
+    pub graphics: Option<&'a GraphicLibrary>,
 }
 
 impl<'a> EeGfxRfilFrame<'a> {
@@ -184,6 +187,16 @@ impl<'a> EeGfxRfilFrame<'a> {
     /// The render object at `address`.
     pub fn shadow_at(&self, address: usize) -> Option<&'a EeGfxFillObject> {
         Self::index_in(self.shadows, address).map(|i| &self.shadows[i])
+    }
+
+    /// The pool index of the render unit at `address` (None: NULL or not a used entry).
+    pub(crate) fn unit_index(&self, address: usize) -> Option<u32> {
+        Self::index_in(self.units, address).map(|i| i as u32)
+    }
+
+    /// The pool index of the render object at `address`.
+    pub(crate) fn shadow_index(&self, address: usize) -> Option<u32> {
+        Self::index_in(self.shadows, address).map(|i| i as u32)
     }
 }
 
@@ -307,17 +320,25 @@ pub fn texture_map(w: &mut Writer, entries: &[(usize, usize)], pool: usize, stri
 
 // ---- the C++ objects
 
-fn rd<T: Copy>(base: usize, off: u64) -> T {
-    // SAFETY: a live object's member (the frame's contract)
-    unsafe { std::ptr::read_unaligned((base + off as usize) as *const T) }
+/// `f` on the graphic object `object`'s record (an `EEGraphicObject*`: its row in `graphics`, under the row's lock),
+/// or on a record as constructed when there is no such row.
+pub(crate) fn with_object<R>(
+    graphics: Option<&GraphicLibrary>,
+    object: usize,
+    f: impl FnOnce(&EeGameGraphicObject) -> R,
+) -> R {
+    match graphics.and_then(|g| g.lookup(object)) {
+        Some(row) => f(&row.storage.lock().unwrap_or_else(|e| e.into_inner()).record),
+        None => f(&EeGameGraphicObject::default()),
+    }
 }
 
 /// A graphic object's name: its file's (0 without one).
-fn object_name(object: usize) -> u32 {
+fn object_name(graphics: Option<&GraphicLibrary>, object: usize) -> u32 {
     if object == 0 {
         return 0;
     }
-    rd(object, layout().gobj_file_name_hash)
+    with_object(graphics, object, |o| o.file_name_hash)
 }
 
 fn model_name(model: Option<ModelHandle>) -> u32 {
@@ -357,6 +378,7 @@ fn transformation_bytes(t: &GeTransformation) -> Vec<u8> {
 
 struct Ctx<'a> {
     classes: &'a ClassNames,
+    graphics: Option<&'a GraphicLibrary>,
 }
 
 impl Ctx<'_> {
@@ -388,8 +410,8 @@ impl Ctx<'_> {
         d.u32(name.len() as u32);
         d.bytes(name);
         d.pointer(u.info as usize, self.classes.name(u.info));
-        d.pointer(u.source as usize, object_name(u.source as usize));
-        d.pointer(u.source2 as usize, object_name(u.source2 as usize));
+        d.pointer(u.source as usize, object_name(self.graphics, u.source as usize));
+        d.pointer(u.source2 as usize, object_name(self.graphics, u.source2 as usize));
         for f in [
             u.scale,
             u.selection_size,
@@ -438,8 +460,8 @@ impl Ctx<'_> {
         d.bytes(&transformation_bytes(&u.transformation));
         d.floats(&u.player_color);
         d.pointer(u.info as usize, self.classes.name(u.info));
-        d.pointer(u.source as usize, object_name(u.source as usize));
-        d.pointer(u.source2 as usize, object_name(u.source2 as usize));
+        d.pointer(u.source as usize, object_name(self.graphics, u.source as usize));
+        d.pointer(u.source2 as usize, object_name(self.graphics, u.source2 as usize));
         d.f32(u.scale);
         d.f32(u.fraction);
         for v in
@@ -472,10 +494,10 @@ impl Ctx<'_> {
     }
 }
 
-fn shadow_digest(w: &mut Writer, s: &EeGfxFillObject) -> u64 {
+fn shadow_digest(graphics: Option<&GraphicLibrary>, w: &mut Writer, s: &EeGfxFillObject) -> u64 {
     let mut d = Digest::new(w);
     d.floats(&s.location);
-    d.pointer(s.object as usize, object_name(s.object as usize));
+    d.pointer(s.object as usize, object_name(graphics, s.object as usize));
     for f in [s.model_scale, s.selection_size, s.scale, s.f1c, s.health, s.opacity] {
         d.f32(f);
     }
@@ -488,7 +510,7 @@ fn shadow_digest(w: &mut Writer, s: &EeGfxFillObject) -> u64 {
 
 /// The frame's record (its bytes after the tag and length).
 pub fn record(classes: &ClassNames, f: &EeGfxRfilFrame<'_>) -> Vec<u8> {
-    let c = Ctx { classes };
+    let c = Ctx { classes, graphics: f.graphics };
     let unit_stride = std::mem::size_of::<EeGfxListUnit>();
     let shadow_stride = std::mem::size_of::<EeGfxFillObject>();
     let (units, shadows) = (f.units.as_ptr() as usize, f.shadows.as_ptr() as usize);
@@ -515,7 +537,7 @@ pub fn record(classes: &ClassNames, f: &EeGfxRfilFrame<'_>) -> Vec<u8> {
     for s in f.shadows {
         w.f32(s.opacity);
         w.f32(s.fraction);
-        let digest = shadow_digest(&mut w, s);
+        let digest = shadow_digest(f.graphics, &mut w, s);
         w.u64(digest);
     }
     for (k, map) in f.maps.iter().enumerate() {

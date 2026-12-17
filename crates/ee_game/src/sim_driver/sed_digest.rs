@@ -80,7 +80,7 @@ pub fn save_digest(out: &mut Vec<String>) {
     for persistent in chunk_list() {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);
-        let result = chunk.write_persistent(persistent, file.0);
+        let result = chunk.write_persistent(persistent, file.handle());
         out.push(format!(
             "  chunk {}",
             chunk_text(gc::persistent::tag_of(persistent) as i64, result, &file.contents())
@@ -93,15 +93,15 @@ pub fn save_digest(out: &mut Vec<String>) {
 /// the save's list).
 pub fn file_digest(owner: &crate::sim_world::WorldCell, name: &str, out: &mut Vec<String>) {
     let spec = x::scenario_spec(owner, name);
-    if crate::gamecpp::db_text::file_open_read(spec) != 0 {
+    if crate::gamecpp::db_text::file_open_read(ee_base::fs::FileHandle::from_raw(spec)) != 0 {
         out.push("  missing".into());
         gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         return;
     }
     let mut file = gc::persistent::MemFile::new(1000, 1);
-    let memory = file.0;
+    let memory = file.handle();
     let header = gc::persist_parts::Header::new();
-    let result = file.load(spec);
+    let result = file.load(ee_base::fs::FileHandle::from_raw(spec));
     crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     let done = |out: &mut Vec<String>, line: &str| {
         out.push(line.into());

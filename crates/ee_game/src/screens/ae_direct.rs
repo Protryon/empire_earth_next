@@ -8,6 +8,7 @@
 //! operations (`gamecpp::h`), the units through ee_sim's views.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use ee_base::fs::FileHandle;
 use std::sync::Mutex;
 
 use super::area_effect_lists::EffectList;
@@ -22,6 +23,7 @@ use ee_sim::world::heads::AreaEffectTemplateHead;
 
 use crate::screens::area_effect_obj;
 use crate::screens::game_cpp::{AreaFfi, EeScreensShimULongOut};
+use ee_base::fs::ResultCode as _;
 use ee_sim::tech::area_records::AreaRecords;
 
 // ---- the objects
@@ -313,17 +315,17 @@ fn data<R>(f: impl FnOnce(&mut EeAreaEffectData) -> R) -> R {
     f(d.get_or_insert_with(EeAreaEffectData::default))
 }
 
-pub(crate) fn aes_file_open(file: usize) {
-    crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
+pub(crate) fn aes_file_open(file: FileHandle) {
+    crate::gamecpp::db_text::file_open_read(file);
 }
 
-pub(crate) fn aes_file_close(file: usize) {
-    crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
+pub(crate) fn aes_file_close(file: FileHandle) {
+    crate::gamecpp::db_text::file_close(file);
 }
 
-pub(crate) fn aes_file_read_count(file: usize, count: EeScreensShimULongOut) -> i32 {
+pub(crate) fn aes_file_read_count(mut file: FileHandle, count: EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    ee_base::fs::FileHandle::from_raw(file as usize).read_u32(count.0)
+    file.read_u32().store_in(count.0)
 }
 
 /// The record zeroed.
@@ -332,7 +334,7 @@ pub(crate) fn aes_data_clear() {
 }
 
 /// The next record's bytes from the file -> the read's result.
-pub(crate) fn aes_data_read(file: usize) -> i32 {
+pub(crate) fn aes_data_read(file: FileHandle) -> i32 {
     let mut bytes = [0; core::mem::size_of::<EeAreaEffectData>()];
     let (result, _) = crate::gamecpp::persistent::Pf(file).read_chars(&mut bytes);
     data(|d| *d = EeAreaEffectData::from_db_bytes(&bytes));

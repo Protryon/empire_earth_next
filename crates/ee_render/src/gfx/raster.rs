@@ -353,9 +353,10 @@ pub struct LogRaster {
     pub vertices: Vec<ee_base::math::types::Ge3DPoint>,
     /// the alpha reference `get_alpha_ref` answers
     pub alpha_ref: f32,
-    /// the models made (`create_model`, `create_sub_model`) in the order made; they are built in the test thread's
-    /// table (`raster_direct`), which the draw lists share
+    /// the models made (`create_model`, `create_sub_model`) in the order made; they are built in `tables`
     pub made: Vec<EeGfxModel>,
+    /// the log's raster tables (the built models, the animated textures), which its draw lists share
+    pub tables: std::rc::Rc<std::cell::RefCell<raster_direct::TestTables>>,
     /// what `get_alpha_testing`, `texture_32bit`, `can_modulate_alpha`, `get_fog_attributes` answer
     pub alpha_testing: u32,
     pub texture_32bit: bool,
@@ -368,7 +369,7 @@ impl LogRaster {
     /// The model behind a handle `create_model` or `create_sub_model` gave.
     pub fn model(&self, model: EeGfxModel) -> crate::renderer::built_models::BuiltView {
         match model {
-            EeGfxModel::Built(id) => raster_direct::built_view(id).expect("a live built model"),
+            EeGfxModel::Built(id) => self.tables.borrow().built.view(id).expect("a live built model"),
             EeGfxModel::None | EeGfxModel::Loaded(_) => panic!("not a built model"),
         }
     }
@@ -429,9 +430,13 @@ impl LogRaster {
         }
     }
 
-    /// How the tests' lists build models (the shared table, logged only) and load textures.
+    /// How the tests' lists build models (the log's tables, logged only) and load textures.
     pub fn resources(&self) -> Resources {
-        Resources::Log { texture_32bit: self.texture_32bit, vertices: self.vertices.clone() }
+        Resources::Log {
+            tables: self.tables.clone(),
+            texture_32bit: self.texture_32bit,
+            vertices: self.vertices.clone(),
+        }
     }
 
     /// A list on the log's answers (`draws`: with reads), as the table's `list`.

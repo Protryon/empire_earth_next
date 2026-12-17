@@ -149,40 +149,6 @@ pub struct GxRect {
     pub y2: i32,
 }
 
-/// Row-major: `m[r * 4 + c]` is `_{r+1}{c+1}`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct GxMatrix {
-    pub m: [f32; 16],
-}
-
-impl GxMatrix {
-    pub fn identity() -> Self {
-        let mut m = [0.0; 16];
-        m[0] = 1.0;
-        m[5] = 1.0;
-        m[10] = 1.0;
-        m[15] = 1.0;
-        GxMatrix { m }
-    }
-}
-
-/// cbindgen:ignore
-#[cfg(test)]
-/// `platform/PlatFont.h`'s `PlatFontTarget`.
-#[derive(Clone, Copy, Debug)]
-pub struct PlatFontTarget {
-    pub mPixels: *mut c_void,
-    pub mPitch: i32,
-    pub mWidth: i32,
-    pub mHeight: i32,
-    pub mFlags: u32,
-    pub mScale: f32,
-}
-
-/// cbindgen:ignore
-/// `PLAT_FONT_TARGET_PREMULTIPLIED`.
-pub const PLAT_FONT_TARGET_PREMULTIPLIED: u32 = 1;
-
 pub use ee_base::plat_ui::window::{NativeKind, NativeWindow};
 
 #[cfg(test)]
@@ -197,13 +163,6 @@ mod tests {
         assert_eq!(GXERR_NOTLOCKED as u32, 0x8876_0248);
         // fixed 32-bit `i32`: negative on every platform
         assert_eq!(GXERR_UNSUPPORTED.signum(), -1);
-    }
-
-    #[test]
-    fn identity_is_diagonal() {
-        let m = GxMatrix::identity();
-        assert_eq!((m.m[0], m.m[5], m.m[10], m.m[15]), (1.0, 1.0, 1.0, 1.0));
-        assert_eq!(m.m[1], 0.0);
     }
 
     #[test]

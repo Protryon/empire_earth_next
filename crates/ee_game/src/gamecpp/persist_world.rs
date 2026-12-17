@@ -65,13 +65,13 @@ struct PwCtx<'a> {
     owner: Option<&'static crate::sim_world::WorldCell>,
     fixups: Option<&'a LoadQueue>,
     areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
-    file: P,
+    file: FileHandle,
     major: u32,
     minor: u32,
 }
 
 impl<'a> PwCtx<'a> {
-    fn loading(file: P, major: u32, minor: u32, destination: super::persistent::LoadDestination<'a>) -> Self {
+    fn loading(file: FileHandle, major: u32, minor: u32, destination: super::persistent::LoadDestination<'a>) -> Self {
         Self {
             file,
             major,
@@ -82,7 +82,7 @@ impl<'a> PwCtx<'a> {
         }
     }
 
-    fn saving(file: P, major: u32, minor: u32, source: SaveWorld) -> Self {
+    fn saving(file: FileHandle, major: u32, minor: u32, source: SaveWorld) -> Self {
         Self { file, major, minor, areas: Some(source.areas), owner: Some(source.owner), fixups: None }
     }
 
@@ -192,10 +192,10 @@ pub(super) fn ee_gamecpp_pwh_load(
     helper: *mut c_void,
     major: u32,
     minor: u32,
-    file: *mut c_void,
+    file: FileHandle,
     destination: super::persistent::LoadDestination<'_>,
 ) -> i32 {
-    let (helper, file) = (helper as P, Pf(file as P));
+    let (helper, file) = (helper as P, Pf(file));
     super::teams::helper_load(helper, major, minor, file);
     let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
     file.read_ulong(&mut f.mNumberOfWondersToWin);
@@ -265,10 +265,10 @@ pub(super) fn ee_gamecpp_pwh_save(
     helper: *mut c_void,
     major: u32,
     minor: u32,
-    file: *mut c_void,
+    file: FileHandle,
     source: Option<SaveWorld>,
 ) -> i32 {
-    let (helper, file) = (helper as P, Pf(file as P));
+    let (helper, file) = (helper as P, Pf(file));
     super::teams::helper_save(helper, file);
     let f = *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
     file.write_ulong(f.mNumberOfWondersToWin);
@@ -349,7 +349,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
 
 /// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: screens civ_whole_ffi.rs); None for
 /// another part. A save's result is 0.
-fn area_effects_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
+fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: WorldPart) -> Option<i64> {
     if which != WorldPart::AreaEffects {
         return None;
     }
@@ -397,14 +397,12 @@ impl WorldBlock {
 /// `SaveGraphSearches`), the computer players' two state blocks (`EECPLoad/SaveExperimentTimers`,
 /// `EECPLoad/SaveResourceState`), the continent regions (`EELoad/SaveContinentRegions`) and the active groups
 /// (`EELoad/SaveActiveGroups`); a save's result is 0, as the C++ calls' was dropped. None for the other parts.
-fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
+fn rust_part(ctx: &PwCtx<'_>, mut file: FileHandle, load: bool, which: WorldPart) -> Option<i64> {
     let path = |part: SavedPart| {
         if load {
-            i64::from(
-                load_part(ctx.owner(), part, FileHandle::from_raw(file as usize), ctx.fixups()).err().unwrap_or(0),
-            )
+            i64::from(load_part(ctx.owner(), part, file, ctx.fixups()).err().unwrap_or(0))
         } else {
-            save_part(ctx.owner(), part, FileHandle::from_raw(file as usize));
+            save_part(ctx.owner(), part, file);
             0
         }
     };
@@ -415,20 +413,21 @@ fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -
         WorldPart::GraphSearches => path(SavedPart::GraphSearches),
         WorldPart::ContinentRegions if !load => {
             let bytes = ctx.owner().inspect(std::panic::Location::caller(), cm_file::encode_regions);
-            cm_file::save(&mut FileHandle::from_raw(file as usize), &bytes);
+            let _ = cm_file::save(&mut file, &bytes);
             0
         }
         WorldPart::ContinentRegions => {
             // A short read still replaces the old block with an empty one.
-            let (status, bytes) = cm_file::load(&mut FileHandle::from_raw(file as usize));
-            WorldBlock::Regions(bytes).transfer(ctx);
+            let loaded = cm_file::load(&mut file);
+            let status = ee_base::fs::status_code(&loaded);
+            WorldBlock::Regions(loaded.unwrap_or_default()).transfer(ctx);
             i64::from(status)
         }
         WorldPart::ExperimentTimers | WorldPart::ResourceState => {
             let block = if which == WorldPart::ExperimentTimers {
-                WorldBlock::Timers { file: file as u64, load }
+                WorldBlock::Timers { file: file.raw() as u64, load }
             } else {
-                WorldBlock::Resources { file: file as u64, load }
+                WorldBlock::Resources { file: file.raw() as u64, load }
             };
             let status = block.transfer(ctx);
             if load {
@@ -437,11 +436,9 @@ fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -
                 0
             }
         }
-        WorldPart::ActiveGroups if load => {
-            ({ ee_units_groups_load_active(ctx.owner(), FileHandle::from_raw(file as usize), ctx.fixups()) }) as i64
-        }
+        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(ctx.owner(), file, ctx.fixups()) }) as i64,
         WorldPart::ActiveGroups => {
-            ee_units_groups_save_active(ctx.owner(), FileHandle::from_raw(file as usize));
+            ee_units_groups_save_active(ctx.owner(), file);
             0
         }
         _ => return None,
@@ -470,7 +467,7 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         // `EELoadTowns` (the pending towns dropped at the loaded game's first tick) / `EESaveTowns` (ee_sim town_save.rs)
         #[cfg(not(test))]
         WorldPart::Towns if load => {
-            let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
+            let (r, pending) = ee_sim::units::town_save::load_file(file.0.raw(), town_areas);
             if let Some(towns) = pending {
                 ctx.owner().update(std::panic::Location::caller(), |world| towns.install(world));
             }
@@ -480,18 +477,16 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         WorldPart::Towns => {
             let towns =
                 ctx.owner().inspect(std::panic::Location::caller(), ee_sim::units::town_save::TownArchive::capture);
-            towns.save_file(file.0);
+            towns.save_file(file.0.raw());
             0
         }
-        _ => rust_part(ctx, file.0 as *mut c_void, load, which)
-            .or_else(|| area_effects_part(ctx, file.0 as *mut c_void, load, which))
-            .unwrap_or(0),
+        _ => rust_part(ctx, file.0, load, which).or_else(|| area_effects_part(ctx, file.0, load, which)).unwrap_or(0),
     }
 }
 
 impl ee_sim::units::save_prim::SaveIo for PwCtx<'_> {
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
-        ee_sim::units::player_save::SaveCtx(self.file).transfer(field)
+        ee_sim::units::player_save::SaveCtx::of(self.file).transfer(field)
     }
 }
 impl WorldHost for PwCtx<'_> {
@@ -862,7 +857,7 @@ mod tests {
         let other = SharedWorld::default();
         {
             let mut ctx = PwCtx::loading(
-                0,
+                FileHandle::NULL,
                 0,
                 283,
                 super::super::persistent::LoadDestination {
@@ -889,7 +884,7 @@ mod tests {
     fn saving_keeps_the_source_without_scheduling_load_callbacks() {
         let session = SharedWorld::default();
         let source = SaveWorld { owner: crate::sim_world::cell(), areas: session.areas.clone() };
-        let ctx = PwCtx::saving(0, 0, 283, source);
+        let ctx = PwCtx::saving(FileHandle::NULL, 0, 283, source);
         assert!(std::ptr::eq(ctx.owner(), crate::sim_world::cell()));
         assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &session.areas));
         assert!(ctx.fixups.is_none());
@@ -950,7 +945,7 @@ mod tests {
             TileTypes,
         ] {
             assert_eq!(
-                area_effects_part(&PwCtx::default(), std::ptr::null_mut(), true, part).is_some(),
+                area_effects_part(&PwCtx::default(), FileHandle::NULL, true, part).is_some(),
                 part == AreaEffects
             );
         }
