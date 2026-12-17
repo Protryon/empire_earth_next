@@ -199,6 +199,87 @@ impl ClockImage {
     }
 }
 
+/// Modern EE-SIM multiplayer chunks start with RTSPhysics. Only the
+/// simulation seed belongs in a standalone clock. The host timer's interval,
+/// flags and counters never start or modify a worker here.
+struct Multiplayer<'a> {
+    bytes: &'a [u8],
+    seed: u32,
+}
+
+impl Multiplayer<'_> {
+    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (field, rest) = self.bytes.split_first_chunk()?;
+        self.bytes = rest;
+        Some(*field)
+    }
+
+    fn read(&mut self, field: super::super::save_prim::Primitive<'_>) -> Option<()> {
+        use super::super::save_prim::Primitive::*;
+        match field {
+            ReadU32(v) => *v = u32::from_le_bytes(self.take()?),
+            ReadI32(v) => *v = i32::from_le_bytes(self.take()?),
+            ReadF32(v) => *v = f32::from_le_bytes(self.take()?),
+            ReadBool(v) => {
+                *v = match self.take()? {
+                    [0] => false,
+                    [1] => true,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+}
+
+impl super::SaveIo for Multiplayer<'_> {
+    fn transfer(&mut self, field: super::super::save_prim::Primitive<'_>) -> i32 {
+        i32::from(self.read(field).is_none())
+    }
+}
+
+impl super::PhysicsSave for Multiplayer<'_> {
+    fn load_rts(&mut self) -> i32 {
+        // Seed, L28, running, seconds/tick, interval, ticks/sec,
+        // ticks run, default ticks/sec, stop, slow playback.
+        let Some(base) = self.take::<31>() else { return 1 };
+        self.seed = u32::from_le_bytes(base[..4].try_into().unwrap());
+        i32::from(base[8] > 1 || base[29] > 1 || base[30] > 1)
+    }
+    fn save_rts(&mut self) -> i32 {
+        1
+    }
+}
+
+impl World {
+    /// Restore a current (0.250+) chunk 8 payload. Supply the game speed
+    /// from the world settings, not the host timer's seconds per tick.
+    /// Return all eight transport counters for the caller's role. As in a
+    /// game load, fields absent from the legacy record retain their setup
+    /// values. The entire chunk is checked before applying the new clock.
+    pub fn restore_native_clock(&mut self, multiplayer: &[u8], speed: f32) -> Result<[u32; 8], &'static str> {
+        self.check_pending_load()?;
+        let mut input = Multiplayer { bytes: multiplayer, seed: 0 };
+        let clock = &self.shared.clock;
+        let mut saved = clock.saved();
+        if super::load(&mut input, &mut saved, 0, 250) != 0 {
+            return Err("invalid native physics record");
+        }
+        let mut counters = [0; 8];
+        for value in &mut counters {
+            *value = u32::from_le_bytes(input.take().ok_or("truncated native network counters")?);
+        }
+        if !input.bytes.is_empty() {
+            return Err("trailing native multiplayer bytes");
+        }
+        let timing = StandaloneTiming::checked(saved, speed)?;
+        clock.try_update_state(|state| state.restore_timing(clock.published_time.game_ms().is_some(), timing))?;
+        self.shared.random.set_seed(input.seed);
+        Ok(counters)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
