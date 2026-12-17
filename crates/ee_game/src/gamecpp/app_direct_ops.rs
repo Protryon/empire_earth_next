@@ -77,7 +77,7 @@ mod stubs {
     pub(crate) fn screen_release_window() {}
     pub(crate) fn st_delete_scenario(_: &crate::sim_world::WorldCell, _: P) {}
     pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell) {}
-    pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap, _: P) {}
+    pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap) {}
     pub(crate) fn ge_initialize() -> i64 {
         0
     }
@@ -96,7 +96,6 @@ mod stubs {
 #[cfg(not(test))]
 mod imp {
     use core::ffi::c_void;
-    use core::ptr::addr_of;
 
     use ee_base::fs::spec::TempSpec;
     use ee_base::fs::FileHandle;
@@ -124,21 +123,18 @@ mod imp {
         core::ptr::with_exposed_provenance_mut(h)
     }
 
-    #[inline]
-    fn cptr<T>(h: usize) -> *const T {
-        core::ptr::with_exposed_provenance(h)
-    }
-
     fn startup(directory: bool) -> UString {
         startup_path(directory)
     }
 
-    fn ustring_global_bytes(g: *const c_void) -> Vec<u8> {
-        wstr::narrow::bytes(g as usize)
+    /// `gGamePreferences.GetSettings().mRasterizerName`.
+    fn preferred_rasterizer_name<'a>() -> &'a mut UString {
+        rec::at_head_mut(gobj::settings_addr(), gobj::SET_RASTERIZER_NAME)
     }
 
-    fn game_window_rust() -> *mut ee_render::ge::smallobj::GameWindow {
-        super::super::game_window().map_or(core::ptr::null_mut(), ee_render::ge::cppobj::WindowShell::object)
+    /// `gGameWindow`, which these calls need made.
+    fn made_game_window() -> ee_render::ge::cppobj::WindowShell {
+        super::super::game_window().expect("the game window")
     }
 
     enum AppCmd<'a> {
@@ -162,7 +158,7 @@ mod imp {
         RastActivateScreen(bool, ee_render::gestate::PixelFormatId),
         ScreenCapture,
         ScreenReleaseWindow(u32),
-        WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap, P),
+        WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap),
         GeInitialize,
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
@@ -203,7 +199,7 @@ mod imp {
                     0
                 }
                 AppCmd::WindowResize(w, h) => {
-                    (*game_window_rust()).resize(w, h);
+                    made_game_window().get().resize(w, h);
                     0
                 }
                 AppCmd::GameSizeFromPreferences => {
@@ -223,12 +219,13 @@ mod imp {
                     let mut path = startup(false).bytes().to_vec();
                     path.extend_from_slice(startup(true).bytes());
                     path.extend_from_slice(b"data\\data");
-                    path.extend_from_slice(&ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
+                    // `gU530B88`, the saved-game extension: set once to ".ssa" at start-up
+                    path.extend_from_slice(b".ssa");
                     ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
                 }
 
                 AppCmd::MouseSetWindowBounds => {
-                    let window = &*game_window_rust();
+                    let window = made_game_window().get();
                     let (w, h) = (window.width() as f32, window.height() as f32);
                     crate::rts::mouse::with(|m| {
                         m.set_bounds(
@@ -239,8 +236,8 @@ mod imp {
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {
-                    if let Some(window) = game_window_rust().as_mut() {
-                        *out = *window.origin();
+                    if let Some(window) = super::super::game_window() {
+                        *out = *window.get().origin();
                     }
                     0
                 }
@@ -294,26 +291,23 @@ mod imp {
                     0
                 }
                 AppCmd::PrefSetRasterizerName => {
-                    let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const UString;
-                    let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut UString;
-                    (*dst).assign_bytes((*rname).bytes());
+                    rast_on(0).with_name(|name| preferred_rasterizer_name().assign_bytes(name.bytes()));
                     0
                 }
                 AppCmd::RasterizerIsPreferred => {
-                    let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const UString;
-                    let pref =
-                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const UString;
-                    let (a, b) = (&*rname, &*pref);
-                    let eq = if a.is_allocated() && b.is_allocated() {
-                        a.bytes() == b.bytes()
-                    } else {
-                        !a.is_allocated() && !b.is_allocated()
-                    };
+                    let eq = rast_on(0).with_name(|a| {
+                        let b = preferred_rasterizer_name();
+                        if a.is_allocated() && b.is_allocated() {
+                            a.bytes() == b.bytes()
+                        } else {
+                            !a.is_allocated() && !b.is_allocated()
+                        }
+                    });
                     i64::from(eq)
                 }
                 AppCmd::RastActivateScreen(full, format) => {
                     let dx7 = crate::gamecpp::rast::rasterizer_objects().1;
-                    let win_rust = game_window_rust();
+                    let window = made_game_window();
                     let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
                         return ee_base::fs::Error::NotFound.code() as i64;
@@ -323,9 +317,9 @@ mod imp {
                     (*dx7).activate_screen(
                         sid,
                         manager.expect("the texture manager's slot"),
-                        super::super::game_window().expect("the game window"),
-                        (*win_rust).width(),
-                        (*win_rust).height(),
+                        window,
+                        window.get().width(),
+                        window.get().height(),
                         mode,
                         full,
                         format,
@@ -356,8 +350,8 @@ mod imp {
                     });
                     0
                 }
-                AppCmd::WCreateMiniMap(minimap, w) => {
-                    let map = (*(cptr::<ee_sim::records::EeRtsWorldFields>(w))).mMap;
+                AppCmd::WCreateMiniMap(minimap) => {
+                    let map = rec::world_rts().mMap;
                     crate::rts::minimap::install(minimap);
                     super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
@@ -520,8 +514,8 @@ mod imp {
     pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell) {
         st_delete_scenario(owner, crate::gamecpp::records::world_fields().mScenarioManager.addr());
     }
-    pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap, w: P) {
-        exec(AppCmd::WCreateMiniMap(minimap, w));
+    pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap) {
+        exec(AppCmd::WCreateMiniMap(minimap));
     }
     pub(crate) fn ge_initialize() -> i64 {
         exec(AppCmd::GeInitialize)

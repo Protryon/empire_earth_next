@@ -140,7 +140,7 @@ impl ObjectTypes {
 fn to_label<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32) {
     c.set_rect(Caption, k, 425.0, 641.0, 25.0, 20.0);
     c.text_id(k, IDS_TO);
-    c.align(k, AL_CENTER);
+    c.align(k, TextAlignment::Center);
     c.show(Caption, k);
 }
 
@@ -166,7 +166,7 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &ChoiceIds, area: bool, sl
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(Caption, 5);
-            c.align(5, AL_LEFT);
+            c.align(5, TextAlignment::Left);
             c.hide(Caption, 3);
             c.hide(Caption, 4);
             c.hide_target(scen);
@@ -317,7 +317,7 @@ fn owner<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(Caption, 3);
-            c.align(3, AL_LEFT);
+            c.align(3, TextAlignment::Left);
             c.hide(Caption, 4);
             c.display_player(0, false);
         }

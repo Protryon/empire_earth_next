@@ -19,7 +19,7 @@ use std::sync::{
 };
 
 use super::editor_trigx::Statement;
-use ee_render::gestate::TextAlignment;
+pub(crate) use ee_render::gestate::TextAlignment;
 use ee_sim::scenario::fields::EeScenarioEffectFields;
 
 use crate::screens::editor_players::SeplHost;
@@ -127,11 +127,6 @@ pub(crate) enum LayoutItem {
     Slider,
 }
 pub(crate) use LayoutItem::{Caption, Slider};
-
-/// `kTextAlignLeft`, `Center`, `Right`.
-pub(crate) const AL_LEFT: i32 = TextAlignment::Left as i32;
-pub(crate) const AL_CENTER: i32 = TextAlignment::Center as i32;
-pub(crate) const AL_RIGHT: i32 = TextAlignment::Right as i32;
 
 /// The scenario combo boxes' kinds (`kSETriggerScreenTrigger`, `Object`, `Area`).
 pub(crate) const MODE_TRIGGER: i32 = 0;
@@ -273,7 +268,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
             Slider => draft.effect_sliders[k as usize].locate(x, y),
         }
     }
-    pub(crate) fn align(&self, k: u32, align: i32) {
+    pub(crate) fn align(&self, k: u32, align: TextAlignment) {
         self.model.lock().trigger_draft.effect_captions[k as usize].alignment = Some(align);
     }
     pub(crate) fn text_id(&mut self, k: u32, id: u32) {

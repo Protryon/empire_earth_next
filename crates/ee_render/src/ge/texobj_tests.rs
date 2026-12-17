@@ -613,7 +613,7 @@ impl ManagerHost for Mock {
     fn texture_stage(&self, texture: usize) -> TextureStage {
         let s = replay().t(texture).stage;
         TextureStage {
-            texture: std::ptr::null_mut(),
+            texture: 0,
             alpha_mode: s[0] as u32,
             color_mode: s[1] as u32,
             mag_filter_mode: s[2] as u32,

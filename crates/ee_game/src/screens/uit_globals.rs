@@ -54,7 +54,7 @@ pub(crate) fn sbt_node_hot_key(node: usize) -> usize {
 pub(crate) fn md_order_at_none(x: f32, y: f32) {
     let Some(ui) = super::ui_objects::ui() else { return };
     let point = ee_base::math::types::Ge2DPoint { x, y };
-    crate::gamecpp::utilities::order_at_cursor(ui.owner, &ui.session, &point, core::ptr::null_mut());
+    crate::gamecpp::utilities::order_at_cursor(ui.owner, &ui.session, &point, 0);
 }
 /// Split the HUD timer into whole minutes and remaining seconds.
 pub(crate) fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) {

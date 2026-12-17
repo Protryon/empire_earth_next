@@ -5,10 +5,9 @@
 //! 1. [`DirectConnectDialog`]: IP/Hostname + Port inputs, Recent/Saved IP history with Add/Remove/Select, Connect & Cancel.
 //! 2. [`LanNameDialog`] and [`LanPortDialog`] collect the player name and validate the broadcast port.
 //! 3. [`PasswordDialog`] & [`AddFriendDialog`]: Masked password prompt & add-friend username prompt.
-//! 4. [`ChooseNetworkAdapterDialog`]: Selectable adapter list with Default (`0`), local interfaces, and Unknown fallback.
-//! 5. [`ConnectWaitDialog`] (`EELobbyConnectDialog`): Per-player connection status rows, progress bar, Abort Launch & Leave Game.
-//! 6. [`LobbyFileDialog`] (`EELobbyFileDialog`): Multiplayer saved-game list, Load, Delete (with nested Yes/No confirmation), Cancel.
-//! 7. [`StatusDialog`], [`ConfirmDialog`] (OK/Cancel & Yes/No), and [`ErrorScreen`] (`errscreen.rs`).
+//! 4. [`ConnectWaitDialog`] (`EELobbyConnectDialog`): Per-player connection status rows, progress bar, Abort Launch & Leave Game.
+//! 5. [`LobbyFileDialog`] (`EELobbyFileDialog`): Multiplayer saved-game list, Load, Delete (with nested Yes/No confirmation), Cancel.
+//! 6. [`StatusDialog`], [`ConfirmDialog`] (OK/Cancel & Yes/No), and [`ErrorScreen`] (`errscreen.rs`).
 //!
 //! Every fixed text is the lobby's, by the old GUI's ids ([`Texts`], `crate::lobby::strings`); a dialog's own
 //! title and details (a status wait's, a message box's) come with it from the lobby.
@@ -40,25 +39,6 @@ pub const MAX_LAN_PORT: u16 = 65535;
 
 const MAX_LIST_PROBES: usize = 16;
 const MAX_CONNECT_PROBES: usize = 8;
-
-const ADAPTER_ROW_KEYS: [&str; MAX_LIST_PROBES] = [
-    "lobby_adapter_row_0",
-    "lobby_adapter_row_1",
-    "lobby_adapter_row_2",
-    "lobby_adapter_row_3",
-    "lobby_adapter_row_4",
-    "lobby_adapter_row_5",
-    "lobby_adapter_row_6",
-    "lobby_adapter_row_7",
-    "lobby_adapter_row_8",
-    "lobby_adapter_row_9",
-    "lobby_adapter_row_10",
-    "lobby_adapter_row_11",
-    "lobby_adapter_row_12",
-    "lobby_adapter_row_13",
-    "lobby_adapter_row_14",
-    "lobby_adapter_row_15",
-];
 
 const CONNECT_ROW_KEYS: [&str; MAX_CONNECT_PROBES] = [
     "lobby_connect_row_0",
@@ -135,13 +115,6 @@ pub struct Texts {
     pub password_title: String,
     /// `AddFriendDialog.Title`
     pub add_friend_title: String,
-    /// `ChooseNetworkAdapterDialog.Title`, `.Activate`, `.AdapterName`, `.AdapterIP`, `.Default`, `.Unknown`
-    pub adapter_title: String,
-    pub adapter_activate: String,
-    pub adapter_name: String,
-    pub adapter_ip: String,
-    pub adapter_default: String,
-    pub adapter_unknown: String,
     /// `EELobbyConnectDialog.Title`, `.LeaveGame`, `.AbortLaunch`
     pub connect_title: String,
     pub leave_game: String,
@@ -214,12 +187,6 @@ impl Texts {
             port_instructions2: get("LANPortDialog", "PortInstructions2"),
             password_title: get("PasswordDialog", "Title"),
             add_friend_title: get("AddFriendDialog", "Title"),
-            adapter_title: get("ChooseNetworkAdapterDialog", "Title"),
-            adapter_activate: get("ChooseNetworkAdapterDialog", "Activate"),
-            adapter_name: get("ChooseNetworkAdapterDialog", "AdapterName"),
-            adapter_ip: get("ChooseNetworkAdapterDialog", "AdapterIP"),
-            adapter_default: get("ChooseNetworkAdapterDialog", "Default"),
-            adapter_unknown: get("ChooseNetworkAdapterDialog", "Unknown"),
             connect_title: get("EELobbyConnectDialog", "Title"),
             leave_game: get("EELobbyConnectDialog", "LeaveGame"),
             abort_launch: get("EELobbyConnectDialog", "AbortLaunch"),
@@ -277,12 +244,6 @@ impl Texts {
             &self.port_instructions2,
             &self.password_title,
             &self.add_friend_title,
-            &self.adapter_title,
-            &self.adapter_activate,
-            &self.adapter_name,
-            &self.adapter_ip,
-            &self.adapter_default,
-            &self.adapter_unknown,
             &self.connect_title,
             &self.leave_game,
             &self.abort_launch,
@@ -341,18 +302,9 @@ const LOBBY_PORT_FRAME: [f32; 4] = [363.0, 298.0, 661.0, 469.0];
 /// The lobby's AddFriendDialog (AddFriendDialog.cfg: a 190-wide input over two 100-wide buttons).
 const LOBBY_ADD_FRIEND_FRAME: [f32; 4] = [385.0, 324.0, 638.0, 443.0];
 /// The lobby's dialogs laid out by GenericDialog.cfg around a list (measured from the lobby's frames at 1024 x 768):
-/// the frame, its list and its buttons. The adapter dialog (ChooseNetworkAdapterDialog.cfg: a 500 x 150 Name / IP
-/// list over Activate and Cancel, 100 wide, 20 apart), the connect dialog (EELobbyConnectDialog.cfg: a 300 x 300
-/// list over its one button, as wide as its longer text) and the file dialog (EELobbyFileDialog.cfg: a 500 x 300
-/// list over Delete, Load and Cancel spaced evenly).
-const LOBBY_ADAPTER_FRAME: [f32; 4] = [232.0, 260.0, 792.0, 508.0];
-const LOBBY_ADAPTER_LIST: [f32; 4] = [262.0, 299.0, 762.0, 449.0];
-const LOBBY_ADAPTER_BUTTONS: [[f32; 4]; 2] = [[402.0, 459.0, 502.0, 488.0], [522.0, 459.0, 622.0, 488.0]];
-/// The adapter list's columns: Name from the list's left (its width the rest), IP 150 wide, then the empty third
-/// column's header to the list's right; the header 23 high.
-const LOBBY_ADAPTER_IP_LEFT: f32 = 606.0;
-const LOBBY_ADAPTER_IP_RIGHT: f32 = 756.0;
-const LOBBY_ADAPTER_HEADER_HEIGHT: f32 = 23.0;
+/// the frame, its list and its buttons. The connect dialog (EELobbyConnectDialog.cfg: a 300 x 300 list over its one
+/// button, as wide as its longer text) and the file dialog (EELobbyFileDialog.cfg: a 500 x 300 list over Delete, Load
+/// and Cancel spaced evenly).
 const LOBBY_CONNECT_FRAME: [f32; 4] = [332.0, 185.0, 692.0, 583.0];
 const LOBBY_CONNECT_LIST: [f32; 4] = [362.0, 224.0, 662.0, 524.0];
 const LOBBY_CONNECT_BUTTON: [f32; 4] = [457.0, 534.0, 567.0, 563.0];
@@ -535,81 +487,7 @@ impl AddFriendDialog {
 }
 
 // =====================================================================================================================
-// 4. Choose Network Adapter Dialog
-// =====================================================================================================================
-
-/// One selectable network adapter row (`ChooseNetworkAdapterDialog`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NetworkAdapterEntry {
-    /// Host IPv4 address in host/WON order; `0` represents the default system adapter.
-    pub host: u32,
-    /// Human-readable interface name (empty: the lobby's unknown adapter text).
-    pub name: String,
-    /// Formatted IP address text (empty for Default `0`).
-    pub ip_text: String,
-}
-
-impl NetworkAdapterEntry {
-    /// The name shown: the lobby's default adapter text for `0`, its unknown text for an adapter without a name.
-    pub fn display_name<'a>(&'a self, t: &'a Texts) -> &'a str {
-        if self.host == 0 {
-            &t.adapter_default
-        } else if self.name.trim().is_empty() {
-            &t.adapter_unknown
-        } else {
-            &self.name
-        }
-    }
-}
-
-/// Choose Network Adapter modal (`ChooseNetworkAdapterDialog`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ChooseNetworkAdapterDialog {
-    pub adapters: Vec<NetworkAdapterEntry>,
-    pub selected: Option<usize>,
-    pub local_host: u32,
-}
-
-impl Default for ChooseNetworkAdapterDialog {
-    fn default() -> Self {
-        Self::new(Vec::new(), 0)
-    }
-}
-
-impl ChooseNetworkAdapterDialog {
-    /// Builds the adapter list, ensuring Default (`0`) is always present and sorted first
-    /// (matching `NetworkAdapterListItem::Compare` / `ChooseNetworkAdapterDialog::Reset`).
-    pub fn new(mut detected: Vec<NetworkAdapterEntry>, local_host: u32) -> Self {
-        if !detected.iter().any(|a| a.host == 0) {
-            detected.insert(0, NetworkAdapterEntry { host: 0, name: String::new(), ip_text: String::new() });
-        }
-        detected.sort_by(|a, b| match (a.host == 0, b.host == 0) {
-            (true, true) => std::cmp::Ordering::Equal,
-            (true, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
-            // named adapters by name, the unnamed (the lobby's unknown text) after them
-            (false, false) => {
-                (a.name.trim().is_empty(), &a.name, a.host).cmp(&(b.name.trim().is_empty(), &b.name, b.host))
-            }
-        });
-        let selected = detected.iter().position(|a| a.host == local_host).or(Some(0));
-        ChooseNetworkAdapterDialog { adapters: detected, selected, local_host }
-    }
-
-    /// The lobby's dialog as it lists its rows (`lobby::shell::ask_adapter`): its order and selection.
-    pub fn from_lobby(adapters: Vec<NetworkAdapterEntry>, selected: Option<usize>) -> Self {
-        let selected = selected.filter(|&i| i < adapters.len());
-        ChooseNetworkAdapterDialog { adapters, selected, local_host: 0 }
-    }
-
-    /// The selected adapter's host, or `local_host` when no adapter is selected.
-    pub fn selected_address(&self) -> u32 {
-        self.selected.and_then(|i| self.adapters.get(i)).map(|a| a.host).unwrap_or(self.local_host)
-    }
-}
-
-// =====================================================================================================================
-// 5. Launch / Connection Wait Dialog (EELobbyConnectDialog)
+// 4. Launch / Connection Wait Dialog (EELobbyConnectDialog)
 // =====================================================================================================================
 
 /// Per-player peer connection state during game launch.
@@ -703,7 +581,7 @@ impl ConnectWaitDialog {
 }
 
 // =====================================================================================================================
-// 6. Lobby Saved-Game File Dialog (EELobbyFileDialog)
+// 5. Lobby Saved-Game File Dialog (EELobbyFileDialog)
 // =====================================================================================================================
 
 /// Lobby Saved-Game File modal (`EELobbyFileDialog`): the saved games' names (the lobby lists each `.ees` file of
@@ -731,7 +609,7 @@ impl LobbyFileDialog {
 }
 
 // =====================================================================================================================
-// 7. Status, OK/Cancel, Yes/No & Error Modals
+// 6. Status, OK/Cancel, Yes/No & Error Modals
 // =====================================================================================================================
 
 /// Blocking status modal (`StatusDialog`), optionally cancellable.
@@ -856,7 +734,6 @@ pub enum LobbyDialog {
     LanPort(LanPortDialog),
     Password(PasswordDialog),
     AddFriend(AddFriendDialog),
-    ChooseNetworkAdapter(ChooseNetworkAdapterDialog),
     ConnectWait(ConnectWaitDialog),
     LobbyFile(LobbyFileDialog),
     Status(StatusDialog),
@@ -923,10 +800,6 @@ pub enum Message {
     AddFriendChanged(String),
     AddFriendOk,
     AddFriendCancel,
-    // Choose Network Adapter
-    AdapterSelect(usize),
-    AdapterConfirm,
-    AdapterCancel,
     // Connect Wait
     ConnectAbortLaunch,
     ConnectLeaveGame,
@@ -956,7 +829,6 @@ pub enum Action {
     SetLanPort(u16),
     SubmitPassword(String),
     AddFriend(String),
-    SelectNetworkAdapter(u32),
     /// The connect dialog's one button (Abort Launch for the host, Leave Game for a player): the dialog ends
     /// cancelled; the lobby then cancels the launch or leaves the game.
     AbortLaunch,
@@ -1175,24 +1047,6 @@ impl LobbyDialogsScreen {
             }
             (LobbyDialog::AddFriend(_), Message::AddFriendCancel) => vec![Action::DismissDialog],
 
-            // ---- Choose Network Adapter
-            (LobbyDialog::ChooseNetworkAdapter(d), Message::AdapterSelect(idx)) => {
-                if idx < d.adapters.len() {
-                    d.selected = Some(idx);
-                }
-                Vec::new()
-            }
-            (LobbyDialog::ChooseNetworkAdapter(d), Message::AdapterConfirm) => {
-                // The saved adapter can be absent from the current discovery
-                // snapshot. Leave it unchanged until the player chooses a row.
-                if d.selected.is_none() {
-                    vec![Action::DismissDialog]
-                } else {
-                    vec![Action::SelectNetworkAdapter(d.selected_address())]
-                }
-            }
-            (LobbyDialog::ChooseNetworkAdapter(_), Message::AdapterCancel) => vec![Action::DismissDialog],
-
             // ---- Connect Wait
             (LobbyDialog::ConnectWait(d), Message::ConnectAbortLaunch) => {
                 if d.is_host {
@@ -1276,7 +1130,6 @@ impl LobbyDialogsScreen {
                     | LobbyDialog::LanPort(_)
                     | LobbyDialog::CreateGame { .. }
                     | LobbyDialog::DirectConnect(_)
-                    | LobbyDialog::ChooseNetworkAdapter(_)
                     | LobbyDialog::ConnectWait(_)
                     | LobbyDialog::LobbyFile(_)
             ) {
@@ -1293,7 +1146,6 @@ impl LobbyDialogsScreen {
             LobbyDialog::LanPort(d) => self.push_lan_port(&mut layers, d, size, sx, sy),
             LobbyDialog::Password(d) => self.push_password(&mut layers, d, size, sx, sy),
             LobbyDialog::AddFriend(d) => self.push_add_friend(&mut layers, d, size, sx, sy),
-            LobbyDialog::ChooseNetworkAdapter(d) => self.push_choose_adapter(&mut layers, d, size, sx, sy),
             LobbyDialog::ConnectWait(d) => self.push_connect_wait(&mut layers, d, size, sx, sy),
             LobbyDialog::LobbyFile(d) => self.push_lobby_file(&mut layers, d, size, sx, sy),
             LobbyDialog::Status(d) => self.push_status(&mut layers, d, size, sx, sy),
@@ -1825,96 +1677,6 @@ impl LobbyDialogsScreen {
         );
     }
 
-    /// The lobby's ChooseNetworkAdapterDialog: the Name / IP list (its header buttons, Name sorted ascending; the
-    /// rows in the lobby's order) over Activate and Cancel; measured at 1024 x 768.
-    fn push_choose_adapter<'a, R: UiRenderer + 'static>(
-        &'a self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        d: &'a ChooseNetworkAdapterDialog,
-        size: Size,
-        sx: f32,
-        sy: f32,
-    ) {
-        let t = &self.texts;
-        let skin = &self.assets.skin;
-        let text_px = self.list_text_px(sy);
-        self.push_list_dialog_frame(
-            layers,
-            LOBBY_ADAPTER_FRAME,
-            &t.adapter_title,
-            Some(Message::AdapterCancel),
-            size,
-            sx,
-            sy,
-        );
-        let [left, top, right, bottom] = LOBBY_ADAPTER_LIST;
-        layers.push(place_design(LOBBY_ADAPTER_LIST, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
-        let header_top = top + 2.0;
-        let header_bottom = header_top + LOBBY_ADAPTER_HEADER_HEIGHT;
-        let header = |rect: [f32; 4], label: &str, sorted: bool| -> Element<'a, Message, R> {
-            let mut cells: Vec<Element<'a, Message, R>> =
-                vec![NineSlicePanel::new(skin.list_header.frames[0].clone(), sx, sy).into()];
-            if !label.is_empty() {
-                let mut line = row![lobby_text(label, text_px, Color::WHITE)].align_y(alignment::Vertical::Center);
-                if sorted {
-                    line = line.push(Space::new().width(Length::Fixed(7.0 * sx))).push(SortArrowUp { sx, sy });
-                }
-                cells.push(
-                    container(line)
-                        .padding([0.0, 4.0 * sx])
-                        .height(Length::Fill)
-                        .align_y(alignment::Vertical::Center)
-                        .into(),
-                );
-            }
-            place_design(rect, size, Stack::with_children(cells))
-        };
-        layers.push(header([left + 2.0, header_top, LOBBY_ADAPTER_IP_LEFT, header_bottom], &t.adapter_name, true));
-        layers.push(header(
-            [LOBBY_ADAPTER_IP_LEFT, header_top, LOBBY_ADAPTER_IP_RIGHT, header_bottom],
-            &t.adapter_ip,
-            false,
-        ));
-        layers.push(header([LOBBY_ADAPTER_IP_RIGHT, header_top, right - 2.0, header_bottom], "", false));
-        // Keep the headers fixed and every interface reachable, even on hosts with many virtual adapters.
-        let rows = d.adapters.iter().enumerate().map(|(idx, adapter)| {
-            let name = adapter.display_name(t).to_owned();
-            let cells = row![
-                container(lobby_text(&name, text_px, Color::WHITE).wrapping(iced_core::text::Wrapping::None))
-                    .width(Length::Fixed((LOBBY_ADAPTER_IP_LEFT - left - LOBBY_LIST_TEXT_LEFT + 2.0) * sx))
-                    .clip(true),
-                lobby_text(&adapter.ip_text, text_px, Color::WHITE),
-            ];
-            let key = ADAPTER_ROW_KEYS.get(idx).copied();
-            let item = lobby_list_item(sx, d.selected == Some(idx), Message::AdapterSelect(idx), key, name, cells);
-            container(item).height(Length::Fixed(LOBBY_LIST_TEXT_ROW * sy)).width(Length::Fill).into()
-        });
-        let body = [left + 2.0, header_bottom + 2.0, right - 2.0, bottom - 2.0];
-        let list = iced_widget::scrollable(column(rows).width(Length::Fill)).width(Length::Fill).height(Length::Fill);
-        layers.push(place_design(body, size, list));
-        let [activate, cancel] = LOBBY_ADAPTER_BUTTONS;
-        self.push_lobby_button(
-            layers,
-            "lobby_adapter_ok",
-            &t.adapter_activate,
-            Some(Message::AdapterConfirm),
-            activate,
-            size,
-            sx,
-            sy,
-        );
-        self.push_lobby_button(
-            layers,
-            "lobby_adapter_cancel",
-            &t.cancel,
-            Some(Message::AdapterCancel),
-            cancel,
-            size,
-            sx,
-            sy,
-        );
-    }
-
     /// The lobby's lists' text size (DefaultFont).
     fn list_text_px(&self, sy: f32) -> f32 {
         self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32
@@ -2293,61 +2055,6 @@ fn lobby_list_item<'a, R: UiRenderer + 'static>(
 
 /// The lobby's lists' SelectionColor background (black).
 const LOBBY_LIST_SELECTION: Color = Color::BLACK;
-
-/// The list header's ascending sort mark (a 7 x 4 white triangle, its point up).
-struct SortArrowUp {
-    sx: f32,
-    sy: f32,
-}
-
-impl<M, R: UiRenderer> iced_core::Widget<M, iced_core::Theme, R> for SortArrowUp {
-    fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(7.0 * self.sx), Length::Fixed(4.0 * self.sy))
-    }
-
-    fn layout(
-        &mut self,
-        _tree: &mut iced_core::widget::Tree,
-        _renderer: &R,
-        _limits: &iced_core::layout::Limits,
-    ) -> iced_core::layout::Node {
-        iced_core::layout::Node::new(Size::new(7.0 * self.sx, 4.0 * self.sy))
-    }
-
-    fn draw(
-        &self,
-        _tree: &iced_core::widget::Tree,
-        renderer: &mut R,
-        _theme: &iced_core::Theme,
-        _style: &iced_core::renderer::Style,
-        layout: iced_core::Layout<'_>,
-        _cursor: iced_core::mouse::Cursor,
-        _viewport: &iced_core::Rectangle,
-    ) {
-        let b = layout.bounds();
-        for k in 0..4 {
-            let half = k as f32 * self.sx;
-            renderer.fill_quad(
-                iced_core::renderer::Quad {
-                    bounds: iced_core::Rectangle {
-                        x: b.x + 3.0 * self.sx - half,
-                        y: b.y + k as f32 * self.sy,
-                        width: (2.0 * k as f32 + 1.0) * self.sx,
-                        height: self.sy,
-                    },
-                    ..Default::default()
-                },
-                iced_core::Background::Color(Color::WHITE),
-            );
-        }
-    }
-}
-
-impl<'a, M: 'a, R: UiRenderer + 'a> From<SortArrowUp> for Element<'a, M, R> {
-    fn from(w: SortArrowUp) -> Self {
-        Element::new(w)
-    }
-}
 
 fn centered_title<'a, R: UiRenderer + 'static>(title: &str, sy: f32, font: Font) -> Element<'a, Message, R> {
     container(text(title.to_owned()).size((20.0 * sy).max(12.0)).font(font).color(TITLE_GOLD))

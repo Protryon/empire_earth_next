@@ -484,7 +484,7 @@ impl MapIo for MapTransfer {
     }
     fn load_selected_terrain(&mut self) {
         let mut render = self.owner.terrain_views.write(self.ctx.map);
-        super::db_media::terrain_mesh(self.ctx.terrain as *mut c_void, &mut render, true);
+        super::db_media::terrain_mesh(self.ctx.terrain, &mut render, true);
     }
     fn apply_default(&mut self, [x, y]: [i32; 2]) {
         map_save_set_default(self.owner, self.ctx.map, self.ctx.default, x, y);
