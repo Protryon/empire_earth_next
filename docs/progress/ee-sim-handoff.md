@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 133, 2026-12-17. Simulation checkpoint `e73557f740`, integrated at `19c0ca8dad`. Fetch `origin/rust`
+Round 135, 2026-12-17. Simulation checkpoint `26666aaa7f`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -135,6 +135,7 @@ removed from the count before measuring round 65.
 | 129 (`a40e860fc2`) | 0 | 0 | 0 | 0 | 0 |
 | 130 (`d00cf3fa1b`) | 0 | 0 | 0 | 0 | 0 |
 | 131–133 (`e73557f740`) | 0 | 0 | 0 | 0 | 0 |
+| 134–135 (`26666aaa7f`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -568,6 +569,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 129 | 21 | 20 | 41 | 1,008 |
 | 130 | 23 | 20 | 43 | 1,010 |
 | 131–133 | 24 | 21 | 45 | 1,018 |
+| 134–135 | 24 | 23 | 47 | 1,033 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -952,6 +954,21 @@ count increment. On expiry decrement only if this cast incremented the
 counter. Check overlapping buffs, a dead or missing target, exact expiry
 and a save before and after the delay with no output consumer.
 
+## Rounds 134–135
+
+Six of twenty [calamity classes](ee-sim-calamity-boundary.md) run without
+game delivery. Morale owns its delayed counter, replacement effect and
+balanced cleanup. Logic bomb preserves the mark and disable flags across
+restore, handles protected targets, opens gates and restores wonder credit.
+The two additional direct writes resume after a synchronous media request
+and place the terrain mark. Both use the supplied session. Keep tracking
+these sites as the game calls disappear.
+
+Next move cloak group and variant membership, retirement and restore. Verify
+overlapping casts, changes in group membership and target death against an
+interleaved world with the same IDs. Keep game capture as an observer.
+The remaining classes still call game code even with recording disabled.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1012,6 +1029,25 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 134–135 evidence.** At `5a3297998e`, seed 2 first differed
+in EFMU at tick 24,021. EFST also differed. The logic bomb mark reserved
+its ID before its two children. At `26666aaa7f` the whole calamity capture
+matched the preceding morale build byte for byte (348,691,682 bytes).
+Calamity, effects and units passed again on the corrected release. Combined
+with scenario, oracle, groups, placement and app from before the visual ID
+fix, 347 digests matched the goldens and 320 additional records matched
+round 133. No expectations changed.
+
+The combined build before that fix passed the editor (9,358 lines), all
+28 scenarios, the 686-tick continuation, eight reloads across calamity,
+oracle, late and next, the live tour, two-AI game and LAN. The corrected
+code passed 4,546 focused tests with one ignored, source guards, Linux
+release and Windows x64 MSVC cross-target Clippy. The Linux Rust gate
+passed with 9,397 tests and eight ignored. The standalone fixture matched
+4,096 ticks, three restores, 1,782 ordered events and lockstep 4b82355e
+with immediate, delayed and disabled presentation. No native Windows run
+or full main-merge sweep.
 
 **Rounds 131–133 evidence.** At `e73557f740`, 4,533 focused tests passed
 with one ignored. The Rust gate and Windows x64 MSVC cross-target Clippy
