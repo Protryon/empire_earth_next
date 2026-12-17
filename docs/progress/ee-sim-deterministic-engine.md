@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 188
+## Current implementation through round 190
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -85,7 +85,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 188
+### Standalone restoration through round 190
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
@@ -106,8 +106,18 @@ before restoring RNG and clock values. Standalone unit tests also cover
 ambient script actions, completed waypoint paths and empty goal queue timers.
 Full unit archives also support independent location goal queues,
 including current and active aliases and the goal ID counter. They reject
-foreign links, shared groups and unfinished searches. Test a moving worker
-on a real issued order before relying on this for ordinary groups.
+foreign links, shared groups and unfinished searches. Attack orders
+between saved complex units use the EEU7 format. Verify target holds
+and both player and target combat counts across replacement and repeated
+restoration. [Order tests](../../crates/ee_sim/tests/standalone_unit_routes.rs)
+include mixed queues and an animal target.
+
+MatchArchive::resume restores the server, scenario and AI controllers.
+Install content and unit identities first. The loader checks the ledger,
+seats and recaptured units before replacing the clock or RNG. A failure
+in a later section can still leave a partial match. Discard that destination.
+See the [campaign action audit](ee-sim-scenario-coverage.md) for the
+difference between supported selectors and runnable scenario effects.
 
 The match saver reads turn, weather, route, roster and controller information
 under one borrow. It releases the borrow before calling the Lua interpreters
@@ -117,8 +127,10 @@ movement across a tile boundary. Without a region table, moving between
 tiles must skip the region shortcut. Use the installed clock and update
 both the old and new tile lists even without a published map header.
 The scripted worker reaches its second waypoint and returns to idle.
-The two-seat fixture uses a prepared route. Its moving worker crosses
-three checkpoints and reaches its destination by tick 40.
+The two-seat fixture issues an independent location order. The worker
+requests its own route once, crosses three checkpoints, reaches the
+destination and goes idle. The parent compares the route length, tile,
+velocity, active goal and final empty queue with independent expectations.
 
 ### Remaining feature work in the live tick
 
