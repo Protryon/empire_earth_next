@@ -72,6 +72,21 @@ pub(super) fn sight_ready_in(owner: &dyn crate::world::game_hooks::GameWorld, un
     read_records_in(owner, |v| i64::from(v.sight_ready(unit)))
 }
 
+/// Scenario callbacks can replace a unit between each edit. Follow the
+/// current player bucket, including when only installed seats exist.
+pub(crate) fn scenario_unit_in(world: &World, id: u32) -> u64 {
+    match crate::world::WorldView::from_world(world) {
+        Some(view) => crate::units::uu_cases::world_unit_in_view(world, view, id),
+        None => {
+            let id = crate::ids::SavedUnitId::new(id);
+            id.player()
+                .and_then(|slot| world.player(slot))
+                .and_then(|p| crate::units::player_units::player_unit_in(world, p.as_handle(), id.raw()))
+                .map_or(0, crate::world::Unit::as_handle)
+        }
+    }
+}
+
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
 /// header may point at a staged player, so use the actual slot in mPlayers.
 pub fn world_unit_in(w: &World, id: u32) -> u64 {

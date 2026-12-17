@@ -352,7 +352,7 @@ fn player_index(w: &WorldView, player: u64) -> i32 {
     result
 }
 
-pub(super) fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64) -> Option<EffectUnit> {
+pub(super) fn effect_unit_in(world: &crate::World, view: Option<&WorldView>, handle: u64) -> Option<EffectUnit> {
     let u = UnitView::from_world_handle(world, handle)?;
     let complex = u.complex_unit_in(world);
     let class = u.class_in(world);
@@ -372,7 +372,10 @@ pub(super) fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64
         tile: (x as i32, y as i32),
         on_tile: u.tile_in(world).is_some(),
         player: player.map_or(-1, |p| p.id() as i32),
-        player_index: player_index(view, player.map_or(0, |p| p.handle())),
+        player_index: match view {
+            Some(view) => player_index(view, player.map_or(0, |p| p.handle())),
+            None => u.player_id().map_or(-1, |id| i32::from(id.raw())),
+        },
         unit_type: class.map_or(0, |k| k.unit_type() as i32),
         category: class.map_or(0, |k| k.category() as u32),
         command: complex.map_or(0, |c| c.command_type()),
@@ -941,10 +944,14 @@ impl ScenarioEdit<'_, '_> {
         phase.advance(self.world, player, manager, ty, change, record)
     }
 
+    fn effect_manager(&self) -> Option<crate::ids::ScenarioManagerId> {
+        self.offline.map(|input| input.manager).or_else(|| super::entry::current_manager_in(self.world))
+    }
+
     /// No callbacks can modify the selection during a stance or name edit.
     /// Copy the ids once to free the arena for mutations of each target.
     fn member_ids(&self, object: u32) -> Vec<u32> {
-        super::store::ScenarioLists::current(self.world)
+        super::store::ScenarioLists::new(self.world.scenario(), self.effect_manager())
             .object(object as usize)
             .expect("live object")
             .mUnits
@@ -961,7 +968,8 @@ impl ScenarioEdit<'_, '_> {
         walk: &mut super::unit_effects::AttributeWalk,
         recording: bool,
     ) -> Option<(UnitIdentity, Option<FollowUp>)> {
-        walk.advance(self.world, recording)
+        let manager = self.effect_manager();
+        walk.advance(self.world, manager, recording)
     }
 
     pub(super) fn advance_members(
@@ -971,7 +979,8 @@ impl ScenarioEdit<'_, '_> {
         scan: &mut super::unit_effects::MemberScan,
         previous: Option<super::unit_effects::MemberAction>,
     ) -> Option<super::unit_effects::MemberAction> {
-        effect.advance(self.world, object, scan, previous)
+        let manager = self.effect_manager();
+        effect.advance(self.world, manager, object, scan, previous)
     }
 
     pub(super) fn set_member_stance(self, object: u32, stance: super::unit_effects::Stance) {

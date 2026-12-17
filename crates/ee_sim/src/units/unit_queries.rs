@@ -120,7 +120,7 @@ pub(crate) struct SavedComplex(pub u32);
 
 impl UnitAddress for SavedComplex {
     fn handle(self, world: &crate::World) -> u64 {
-        super::rec::complex_handle_in(world, super::uu_cases::world_unit_in(world, self.0))
+        super::rec::complex_handle_in(world, super::uu_cases::scenario_unit_in(world, self.0))
     }
 }
 

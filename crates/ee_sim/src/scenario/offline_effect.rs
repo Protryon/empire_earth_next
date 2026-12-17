@@ -15,6 +15,8 @@ use crate::world::game_hooks::GameWorld;
 pub enum EffectError {
     MissingManager,
     MissingEffect,
+    MissingObject(u32),
+    UnsupportedObject(u32),
     MissingTrigger(u32),
     UnsupportedAttribute(u32),
     Unsupported { kind: u32, action: u32 },
@@ -65,6 +67,53 @@ fn attribute(world: &mut crate::World, slot: PlayerId, request: SetAttribute) ->
     None
 }
 
+/// Validate the complete selection before the first edit or random draw.
+/// Explicit unit attributes bypass object evaluation, exactly as in the
+/// live effect executor. Class edits, new orders and creation need more
+/// simulation data than the installed roster alone provides.
+#[cfg(not(test))]
+fn check_object(
+    world: &crate::World,
+    manager: crate::ids::ScenarioManagerId,
+    e: &EeScenarioEffectFields,
+) -> Result<(), EffectError> {
+    use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
+    let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
+    match e.mObjectAction {
+        1..=4 => {}
+        7 => match e.mStance {
+            2 | 3 => {}
+            5..=10 if crate::world::unit_fields::behavior_id_from_index(world, (e.mStance - 5) as usize).is_some() => {}
+            _ => return Err(unsupported),
+        },
+        8 | 12 => {
+            if !matches!(e.mAttribute, 0..=7 | 10 | 12..=15 | 17..=19) {
+                return Err(EffectError::UnsupportedAttribute(e.mAttribute));
+            }
+            if e.mAttributeUnit != super::NONE {
+                return Ok(());
+            }
+            if e.mAttributeUnitType != 0 {
+                return Err(unsupported);
+            }
+        }
+        _ => return Err(unsupported),
+    }
+    let lists = ScenarioLists::new(world.scenario(), Some(manager));
+    let object = lists.object(e.mObject as usize).ok_or(EffectError::MissingObject(e.mObject))?;
+    // Freeze and kill use an existing map selection without re-evaluating
+    // the predicate, even when an area is unavailable after a load.
+    if matches!(e.mObjectAction, 1..=4)
+        && (object.mFields.mIsSelectOnMap || (!object.mFields.mIsDynamic && !object.mUnits.items.is_empty()))
+    {
+        return Ok(());
+    }
+    if !supported_object(&lists, &Geography::new(world, None), e.mObject) {
+        return Err(EffectError::UnsupportedObject(e.mObject));
+    }
+    Ok(())
+}
+
 /// Execute a due effect in the specified manager. The queue has already
 /// tested cinematic eligibility. Only media actions need that entry flag.
 pub fn apply_offline(
@@ -74,6 +123,15 @@ pub fn apply_offline(
     _cinematic: bool,
     time_of_day: &mut f32,
 ) -> Result<(), EffectError> {
+    enum Work {
+        Finished,
+        Players(PlayerChoice, PlayerAction, std::sync::Arc<ee_base::random::RandomStream>),
+        #[cfg(not(test))]
+        Object(
+            Box<crate::scenario::manager_compose::ScheduledEffect>,
+            std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+        ),
+    }
     let manager = victory.manager;
     let work = owner.update(|world| {
         let store = world.scenario();
@@ -83,6 +141,12 @@ pub fn apply_offline(
         }
         let e = store.element(id).and_then(|e| e.as_effect()).ok_or(EffectError::MissingEffect)?.mFields;
         match e.mType {
+            #[cfg(not(test))]
+            1 => {
+                check_object(world, manager, &e)?;
+                let effect = crate::scenario::manager_compose::ScheduledEffect::read(store, id);
+                return Ok(Work::Object(Box::new(effect), world.shared.clone()));
+            }
             2 => {
                 let action = PlayerAction::read(&e)?;
                 let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
@@ -95,7 +159,7 @@ pub fn apply_offline(
                         }
                     })
                 });
-                return Ok(Some((choice, action, world.shared.random.clone())));
+                return Ok(Work::Players(choice, action, world.shared.random.clone()));
             }
             3 if !trigger_changes(e.mTriggerState).is_empty() => {
                 lists
@@ -121,9 +185,35 @@ pub fn apply_offline(
                 return Err(EffectError::Unsupported { kind, action });
             }
         }
-        Ok(None)
+        Ok(Work::Finished)
     })?;
-    let Some((choice, action, random)) = work else { return Ok(()) };
+    let (choice, action, random) = match work {
+        Work::Finished => return Ok(()),
+        Work::Players(choice, action, random) => (choice, action, random),
+        #[cfg(not(test))]
+        Work::Object(effect, shared) => {
+            use crate::scenario::{
+                entry::{execute_effect, Offline},
+                trigger_members::OfflineTrigger,
+                world_views::ScenarioContext,
+            };
+            let scene = ScenarioContext {
+                offline: Some(OfflineTrigger {
+                    manager,
+                    difficulty: 0,
+                    time_of_day: *time_of_day,
+                    cinematic: victory.cinematic,
+                }),
+                owner: Some(owner),
+                shared: Some(&shared),
+                random: Some(&shared.random),
+                recording: Some(&shared.recording),
+                ..Default::default()
+            };
+            execute_effect::<Offline>(scene, *effect, _cinematic);
+            return Ok(());
+        }
+    };
     let (_, players) = choice.resolve(true, |low, high| random.generate_int(low, high));
     let mut targets = players.into_iter().filter_map(|index| PlayerId::from_index(index as usize));
     let mut drawn = None;
