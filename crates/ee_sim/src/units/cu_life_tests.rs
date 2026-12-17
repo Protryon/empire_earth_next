@@ -965,16 +965,20 @@ fn reset_defers_held_units_until_the_last_queue_destructor() {
 
 #[test]
 fn random_heading_is_drawn_once_even_without_a_class() {
-    use crate::units::cu_records::RecordQuery;
     let mut world = crate::World::new();
-    let handle = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).1;
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let handle = world.units_mut().insert(actor, true).1;
     let mut expected = ee_base::random::URandom::new(23);
     world.shared.random.set_seed(expected.seed);
-    assert!(ResetHeading { random: false }.resolve(&world, handle).2.is_none());
-    let (has_class, has_stats, draw) = ResetHeading { random: true }.resolve(&world, handle);
+    let pending = UnitReset::Init(1).advance(&mut world, handle, ResetStage::Effects { released: None });
+    let Some(ResetBoundary::Draw { has_class, has_stats }) = pending else { panic!("expected heading draw") };
     assert!(!has_class && !has_stats);
     assert_eq!(world.shared.random.seed(), expected.seed);
-    assert_eq!(draw.unwrap().generate().to_bits(), expected.generate().to_bits());
+    let heading = world.shared.random.generate() * TWO_PI;
+    assert_eq!(heading.to_bits(), (expected.generate() * TWO_PI).to_bits());
+    let next = UnitReset::Init(1).advance(&mut world, handle, ResetStage::Record { has_class, has_stats, heading });
+    assert!(matches!(next, Some(ResetBoundary::Model(_))));
     assert_eq!(world.shared.random.seed(), expected.seed);
 }
 
@@ -1120,7 +1124,7 @@ fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw(
     let unit = world.units().get(key).unwrap();
     assert!(unit.complex.mAreaEffects.items.is_empty());
     assert_eq!(unit.complex.mUnitVariables, [19]);
-    let ResetBoundary::Draw { has_class, has_stats, stream } =
+    let ResetBoundary::Draw { has_class, has_stats } =
         advance(ResetStage::Effects { released: Some(Affecting) }, &mut world)
     else {
         panic!("random heading")
@@ -1129,7 +1133,7 @@ fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw(
     assert!(unit.complex.mAffectingAreaEffects.items.is_empty());
     assert_eq!(unit.complex.mUnitVariables, [0; 3]);
     assert!(has_class && !has_stats);
-    let heading = stream.generate() * TWO_PI;
+    let heading = world.shared.random.generate() * TWO_PI;
     world.class_mut(class).unwrap().fields.mInitialGarrisonCount = 9;
     let ResetBoundary::Model(reset) = advance(ResetStage::Record { has_class, has_stats, heading }, &mut world) else {
         panic!("model cleanup")

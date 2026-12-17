@@ -381,24 +381,6 @@ impl RecordQuery for ShootsOverWalls {
     }
 }
 
-/// Keep the session stream alive until after the record borrow ends.
-/// A draw may invoke the trace observer, which can inspect the simulation.
-pub(super) enum PendingDraw {
-    Stream(std::sync::Arc<ee_base::random::RandomStream>),
-    #[cfg(test)]
-    Recorded(f32),
-}
-
-impl PendingDraw {
-    pub(super) fn generate(self) -> f32 {
-        match self {
-            Self::Stream(random) => random.generate(),
-            #[cfg(test)]
-            Self::Recorded(value) => value,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum FloatField {
     Scale,

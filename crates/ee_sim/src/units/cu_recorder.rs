@@ -362,10 +362,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn player_clear_selected_viewed(&mut self, part: u64, player: i64) {
         self.record(Trace::PlayerClearSelectedViewed, 0, part, player, 0, &mut [0.0; 4]);
     }
-    fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
-        self.record(Trace::ClassIsAircraft, unit, selected.map_or(0, std::num::NonZeroU64::get), 0, 0, &mut [0.0; 4])
-            != 0
-    }
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
         let (reach, before) = result;
         self.record(Trace::TCaptureInReach, unit, target, i64::from(reach), before, &mut [0.0; 4]);
