@@ -9,9 +9,22 @@ use crate::tech::{
     calamity_warp as warp,
 };
 
-pub(super) fn supports(kind: i32) -> bool {
-    matches!(kind, kind::TIME_WARP | kind::LOGIC_BOMB | kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION)
-        || INFECTIONS.contains(&kind)
+pub(super) enum UnitOrder {
+    Bomb,
+    Warp,
+    Infection,
+    Special(OrderPhase),
+}
+
+impl UnitOrder {
+    pub(super) fn select(class: i32, elapsed: f32) -> Option<Self> {
+        match class {
+            kind::LOGIC_BOMB => Some(Self::Bomb),
+            kind::TIME_WARP => Some(Self::Warp),
+            id if INFECTIONS.contains(&id) => Some(Self::Infection),
+            id => OrderPhase::select(id, cc::Phase::Update { elapsed }).map(Self::Special),
+        }
+    }
 }
 
 enum Phase {
@@ -89,12 +102,9 @@ impl<'a> Update<'a> {
     /// invoke the observer or audio sink. The outer loop will start it.
     fn begin(db: &'a Calamities, owner: &'a dyn GameWorld, slot: usize, elapsed: f32, borrowed: bool) -> Option<Self> {
         let (handle, kind, mut fields, links) = db.order(slot)?;
-        let timed = matches!(kind, kind::LOGIC_BOMB | kind::TIME_WARP);
-        let special = OrderPhase::select(kind, cc::Phase::Update { elapsed });
-        let infection = INFECTIONS.contains(&kind);
-        if !supports(kind) {
-            return None;
-        }
+        let order = UnitOrder::select(kind, elapsed)?;
+        let timed = matches!(order, UnitOrder::Bomb | UnitOrder::Warp);
+        let infection = matches!(order, UnitOrder::Infection);
         let capture = db.recording.active();
         if capture {
             if borrowed {
@@ -143,11 +153,11 @@ impl<'a> Update<'a> {
                 active: Some((db, slot)),
             }
         };
-        let phase = match kind {
-            _ if infection => Phase::Disease(disease::Disease::begin(&mut step, elapsed)),
-            kind::TIME_WARP => Phase::Warp(warp::Phase::Check),
-            kind::LOGIC_BOMB => step.mark(!borrowed && db.recording.active()),
-            _ => Phase::Special(special.expect("special order")),
+        let phase = match order {
+            UnitOrder::Infection => Phase::Disease(disease::Disease::begin(&mut step, elapsed)),
+            UnitOrder::Warp => Phase::Warp(warp::Phase::Check),
+            UnitOrder::Bomb => step.mark(!borrowed && db.recording.active()),
+            UnitOrder::Special(phase) => Phase::Special(phase),
         };
         Some(Self { step, before, capture, expired, phase })
     }

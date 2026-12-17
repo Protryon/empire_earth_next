@@ -22,6 +22,17 @@ pub const STORM_RAIN: i32 = 1;
 pub const STORM_SNOW: i32 = 2;
 pub const STORM_HURRICANE: i32 = 3;
 pub const STORM_BLIZZARD: i32 = 4;
+/// Creation accepts only actual weather. The unknown archive marker is
+/// valid while loading, but cannot seed a new route.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(i32)]
+pub enum StormKind {
+    Rain = STORM_RAIN,
+    Snow = STORM_SNOW,
+    Hurricane = STORM_HURRICANE,
+    Blizzard = STORM_BLIZZARD,
+}
+
 /// `kStormMaximumStay`.
 const MAXIMUM_STAY: f32 = 45000.0;
 

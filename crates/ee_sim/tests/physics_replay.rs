@@ -678,10 +678,10 @@ fn saved_command_tape_supplies_selection_and_daylight_without_regenerating_input
 fn match_resume_rejects_missing_weather_and_excess_fixture_refunds() {
     use ee_sim::units::tick_driver::offline::Server;
     let mut server = Server::default();
-    assert!(Driver::new(123).restore_match(0, &server).is_err());
+    assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(0, &server).is_err());
     server.weather = Some(WeatherManager::Installed { manager: 1, schedule: Default::default() });
-    assert!(Driver::new(123).restore_match(3, &server).is_err());
-    assert!(Driver::new(123).restore_match(2, &server).is_ok());
+    assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(3, &server).is_err());
+    assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(2, &server).is_ok());
 }
 
 #[test]

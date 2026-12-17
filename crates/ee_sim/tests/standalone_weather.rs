@@ -2,7 +2,7 @@
 use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
 use ee_base::random::URandom;
 use ee_sim::app::storm::archive::{load_footprint, load_storms, save_footprint, save_storms, StormRecord};
-use ee_sim::app::storm::{new_fields, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
+use ee_sim::app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{StormProjection, StormRect};
 use ee_sim::world::game_hooks::WorldStore;
@@ -342,7 +342,7 @@ struct SearchRun {
     seed: u32,
 }
 
-fn run_search(kind: i32, staged: bool) -> SearchRun {
+fn run_search(kind: StormKind, staged: bool) -> SearchRun {
     use ee_sim::ids::PlayerId;
     let session = Session::new();
     let owner = &session.store;
@@ -355,6 +355,7 @@ fn run_search(kind: i32, staged: bool) -> SearchRun {
         assert_eq!(shared.environment.enabled_manager(), None);
         shared.environment.storm_state(1, handle as usize).unwrap()
     } else {
+        let kind = kind as i32;
         let climate = kind.into();
         let route = StormRoute::choose_standalone(owner, climate, &shared.random, PlayerId::new(1).unwrap(), &terrain);
         assert_eq!(route, StormRoute { start: [2, 6], goal: [10, 6] });
@@ -389,7 +390,7 @@ fn run_search(kind: i32, staged: bool) -> SearchRun {
 
 #[test]
 fn standalone_search_replays_footprint_graph_and_first_move_without_a_renderer() {
-    for kind in [STORM_RAIN, STORM_SNOW] {
+    for kind in [StormKind::Rain, StormKind::Snow] {
         assert_eq!(run_search(kind, false), run_search(kind, true));
     }
 }

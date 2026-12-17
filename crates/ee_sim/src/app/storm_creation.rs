@@ -143,14 +143,14 @@ pub struct PendingStorm<'a> {
 
 #[cfg(not(test))]
 impl<'a> PendingStorm<'a> {
-    pub fn prepare(owner: &'a dyn GameWorld, kind: i32, random: &Arc<RandomStream>) -> Self {
-        let route = StormRoute::choose(owner, kind.into(), random);
+    pub fn prepare(owner: &'a dyn GameWorld, kind: super::StormKind, random: &Arc<RandomStream>) -> Self {
+        let route = StormRoute::choose(owner, (kind as i32).into(), random);
         Self::from_route(owner, kind, random, route)
     }
 
-    fn from_route(owner: &'a dyn GameWorld, kind: i32, random: &RandomStream, route: StormRoute) -> Self {
-        let state = super::StormState { fields: super::new_fields(kind), route, ..Default::default() };
-        let footprint = route.footprint(owner, kind.into(), random);
+    fn from_route(owner: &'a dyn GameWorld, kind: super::StormKind, random: &RandomStream, route: StormRoute) -> Self {
+        let state = super::StormState { fields: super::new_fields(kind as i32), route, ..Default::default() };
+        let footprint = route.footprint(owner, (kind as i32).into(), random);
         Self { owner, state, footprint }
     }
 
@@ -171,12 +171,12 @@ impl super::StormState {
     pub fn spawn_standalone(
         store: &crate::world::game_hooks::WorldStore,
         manager: usize,
-        kind: i32,
+        kind: super::StormKind,
         last_slot: PlayerId,
         terrain: &EeAStarCmRecord,
     ) -> u32 {
         let shared = store.shared();
-        let route = StormRoute::choose_standalone(store, kind.into(), &shared.random, last_slot, terrain);
+        let route = StormRoute::choose_standalone(store, (kind as i32).into(), &shared.random, last_slot, terrain);
         let pending = PendingStorm::from_route(store, kind, &shared.random, route);
         let handle = pending.footprint().handle;
         shared.environment.add_state(manager, handle as usize, pending.begin());

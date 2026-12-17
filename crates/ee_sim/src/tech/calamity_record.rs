@@ -1535,7 +1535,7 @@ impl CalamityTick {
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use super::calamity_update::kind;
         while let Some((handle, kind, mut fields, links)) = self.db.order(self.slot) {
-            if unit_tick::supports(kind) {
+            if unit_tick::UnitOrder::select(kind, self.elapsed).is_some() {
                 if let Some(completed) = self.update_units(owner) {
                     self.finish_order(owner, completed);
                 }

@@ -1,6 +1,6 @@
 //! Small standalone terrain and weather for the offline match replay.
 //! The match owns the clock, random stream and effect ID sequence.
-use ee_sim::app::storm::{StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
+use ee_sim::app::storm::{StormKind, StormSchedule, StormState};
 use ee_sim::ids::PlayerId;
 use ee_sim::units::tick_driver::{offline, WeatherManager};
 use ee_sim::world::{game_hooks::WorldStore, Map};
@@ -60,7 +60,7 @@ impl Climate {
             StormSchedule::restore_checkpoint(store, MANAGER, StormSchedule::default().max_storms, bytes)
                 .map_err(invalid)?
         } else {
-            for kind in [STORM_RAIN, STORM_SNOW] {
+            for kind in [StormKind::Rain, StormKind::Snow] {
                 StormState::spawn_standalone(store, MANAGER, kind, PlayerId::new(1).unwrap(), &terrain);
             }
             let next_step = (shared.clock.saved().mGameClock as u32).wrapping_add(1000);

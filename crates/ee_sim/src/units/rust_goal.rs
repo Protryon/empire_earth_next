@@ -560,12 +560,8 @@ pub(super) fn work_site_in(world: &crate::World, target: &crate::world::UnitView
     WorkSite { outer: outer.handle(), max_hit_points, can_work }
 }
 
-pub(super) fn building_technology_in(world: &crate::World, kind: usize) -> i32 {
-    world
-        .unit_classes()
-        .handle_at(kind)
-        .and_then(|handle| crate::world::ClassView::from_world_handle(world, handle))
-        .map_or(TECH_NONE, |t| t.technology() as i32)
+pub(super) fn building_technology_in(world: &crate::World, class: &crate::world::unit_class::UnitClass) -> i32 {
+    world.unit_classes().at(class.fields.mUnitType as usize).map_or(TECH_NONE, |t| t.fields.mTechnology)
 }
 pub(super) fn building_node_in(world: &crate::World, player: u64, technology: i32) -> Option<crate::ids::TechNodeId> {
     world
@@ -585,7 +581,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
         f.unit_type = c.unit_type() as i32;
         f.tile_size = c.tile_size() as i32;
         f.category = c.category() as i32;
-        f.table_technology = building_technology_in(world, c.unit_type() as usize);
+        f.table_technology = building_technology_in(world, c.unit_class());
     }
     let (x, y) = u.tile_xy();
     f.tile_x = x as i32;
