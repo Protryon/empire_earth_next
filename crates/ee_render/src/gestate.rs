@@ -1,9 +1,8 @@
 //! The Graphics Engine's named integer constants (render states, pixel formats, surface types, text alignment) that
 //! the old GE/DX7 paths and the game still pass as numbers; each comment gives the evidence for its name,
 //! "(provisional name)" marks an inferred one. The enums nothing read (texture addressing and filters, draw styles,
-//! font qualities and styles, clip planes, image file types, terrain water and clip flags) went on 2026-12-16. The
-//! names keep the original's `k` spelling while `dx7/`, `ge/`, `gfx/` and the C++-constant tests read them.
-#![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
+//! font qualities and styles, clip planes, image file types, terrain water and clip flags) went on 2026-12-16. Each
+//! enum's variants are the original's names without their `k` prefix.
 
 /// GERasterizer::SetBlending source / destination factors: DX7Rasterizer::SetBlending 0x1000b4ea maps each to the
 /// Direct3D 7 D3DBLEND_* value (the SDK names).
@@ -167,15 +166,16 @@ pub enum ZBufferMode {
 }
 
 /// GEText / UITextLabel horizontal text alignment
+/// The variants are the original's `kTextAlign...` names without the prefix.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GETextAlignment {
+pub enum TextAlignment {
     /// UITextLabel::DrawTextA: x = left edge (provisional name)
-    kTextAlignLeft = 0,
+    Left = 0,
     /// UITextLabel: centred in the rectangle; DX7Rasterizer::Draw: x -= width / 2 (provisional name)
-    kTextAlignCenter = 1,
+    Center = 1,
     /// UITextLabel: x = right - width; DX7Rasterizer::Draw: x -= width (provisional name)
-    kTextAlignRight = 2,
+    Right = 2,
 }
 
 #[cfg(test)]
@@ -190,7 +190,7 @@ mod tests {
             (PixelFormatId::Unknown as u32, 14),
             (SurfaceType::BackBuffer as u32, 7),
             (ZBufferMode::TestAndWrite as u32, 3),
-            (GETextAlignment::kTextAlignRight as u32, 2),
+            (TextAlignment::Right as u32, 2),
         ] {
             assert_eq!(value, original);
         }

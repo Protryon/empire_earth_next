@@ -6,11 +6,10 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The headers the C++ names come from.
-const HEADERS: [&str; 6] = [
+const HEADERS: [&str; 5] = [
     "crates/ee_sim/src/unit_ids.rs",
     "crates/ee_sim/src/game_ids.rs",
     "crates/ee_sim/src/tech_consts.rs",
-    "crates/ee_render/src/gestate.rs",
     "crates/ee_sim/src/tech_tree_ids.rs",
     "crates/ee_base/src/string_ids.rs",
 ];
