@@ -161,7 +161,7 @@ fn world_once() {
                 can_modulate_alpha: unused(),
                 lighting_inputs: unused(),
             })),
-            unit_graphic: unused(),
+            unit_graphic: crate::gfx::effect_reads::tests::unit_graphic,
             storm: crate::gfx::effect_common::EeGfxStormHost { is_water: unused(), ground_z: unused() },
             answers3d: EeGfxEffectAnswers3D {
                 animation_sound: unused(),

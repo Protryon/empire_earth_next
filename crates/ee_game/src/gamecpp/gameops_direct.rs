@@ -45,10 +45,6 @@ mod stubs {
         unreachable!("UnKill: no C++ in the tests")
     }
 
-    pub(crate) fn un_tech_node(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UnTechNode: no C++ in the tests")
-    }
-
     pub(crate) fn un_cast_complex(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnCastComplex: no C++ in the tests")
     }
@@ -83,10 +79,6 @@ mod stubs {
 
     pub(crate) fn cx_set_is_tinted(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetIsTinted: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_set_open_fraction(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetOpenFraction: no C++ in the tests")
     }
 
     pub(crate) fn cx_set2_d_position(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -127,14 +119,6 @@ mod stubs {
 
     pub(crate) fn cx_set_orientation(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetOrientation: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_set_sight(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetSight: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_is_protected(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxIsProtected: no C++ in the tests")
     }
 
     pub(crate) fn cx_set_is_deletable(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -286,10 +270,6 @@ mod stubs {
         unreachable!("SoCalamityParams: no C++ in the tests")
     }
 
-    pub(crate) fn model_part0(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("ModelPart0: no C++ in the tests")
-    }
-
     pub(crate) fn cx_is_color(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxIsColor: no C++ in the tests")
     }
@@ -322,10 +302,6 @@ mod stubs {
         unreachable!("SoVolume: no C++ in the tests")
     }
 
-    pub(crate) fn ge_model_radius_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("GeModelRadius: no C++ in the tests")
-    }
-
     pub(crate) fn variant_quake_factor_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("VariantQuakeFactor: no C++ in the tests")
     }
@@ -337,7 +313,6 @@ mod imp {
     use std::ffi::c_void;
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
-    use ee_render::gfx::effect_reads::{model_radius, Gobj};
     use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
     use crate::screens::area_effect_ffi::ee_screens_ae_radius;
@@ -496,20 +471,6 @@ mod imp {
         }
     }
 
-    /// `UnTechNode`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_tech_node(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                let tree = crate::tech_tree::objects::player_tree(rec::unit_player(p));
-                let class = rec::unit_class(p);
-                let node = crate::tech_tree::objects::get(tree, rec::uc(class).mTechnology as i32);
-                crate::tech_tree::objects::handle_of(node) as i64
-            }
-        }
-    }
-
     /// `UnCastComplex`.
     #[allow(unused_variables)]
     pub(crate) fn un_cast_complex(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -592,18 +553,6 @@ mod imp {
         {
             {
                 cx().mIsTinted = b(a[0]);
-                0
-            }
-        }
-    }
-
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_open_fraction(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mOpenFraction = f[0];
                 0
             }
         }
@@ -719,32 +668,6 @@ mod imp {
             {
                 cx().mOrientation = GeOrientation { yaw: f[0], pitch: f[1], roll: f[2] };
                 0
-            }
-        }
-    }
-
-    /// `CxSetSight`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_sight(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mSight = f[0];
-                0
-            }
-        }
-    }
-
-    /// `CxIsProtected`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_is_protected(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                let c = cx();
-                (c.mIsDisabled && (c.mDisabledReason == 0x1a || c.mDisabledReason == 0x1c)) as i64
             }
         }
     }
@@ -1147,14 +1070,6 @@ mod imp {
         0
     }
 
-    /// `ModelPart0`.
-    #[allow(unused_variables)]
-    pub(crate) fn model_part0(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // (the model's handle as the operation's integer)
-        ee_sim::geom::model_handle::ModelHandle::raw_of(Gobj(p).model(0)) as i64
-    }
-
     /// `CxIsColor`.
     #[allow(unused_variables)]
     pub(crate) fn cx_is_color(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -1225,21 +1140,11 @@ mod imp {
         f64::from(crate::preload_media::sound_fields(p).mVolume)
     }
 
-    /// `GeModelRadius`.
-    #[allow(unused_variables)]
-    pub(crate) fn ge_model_radius_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(model_radius(ee_sim::geom::model_handle::ModelHandle::from_raw(p as u64), a[0] as u32 as usize))
-    }
-
     /// `VariantQuakeFactor`.
     #[allow(unused_variables)]
     pub(crate) fn variant_quake_factor_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        let variant = rec::at_head_mut::<ee_data::tables::EeDataGameVariantFields>(
-            ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, l(a[0]) as usize) as P,
-            0,
-        );
+        let variant = ee_data::tables::game_variant(l(a[0]) as usize).expect("a game variant");
         f64::from(variant.mEarthquakeDamageFactor)
     }
 }

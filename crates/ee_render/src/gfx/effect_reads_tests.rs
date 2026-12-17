@@ -53,7 +53,7 @@ thread_local! {
     static GRAPHIC: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-fn unit_graphic(_: &dyn ee_sim::world::game_hooks::GameWorld, _unit: u64) -> u64 {
+pub(crate) fn unit_graphic(_: &dyn ee_sim::world::game_hooks::GameWorld, _unit: u64) -> u64 {
     GRAPHIC.with(|g| g.get())
 }
 
@@ -448,4 +448,46 @@ fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
     let ends = ask(&w, &r, 0).tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
     assert!(ends.has_target);
     assert_eq!(ends.end, Ge3DPoint { x: 11.0, y: 22.0, z: 4.0 });
+}
+
+#[test]
+fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
+    use crate::gfx::effect_ctor::{construct, Geometry};
+    use crate::gfx::effect_obj::{self, tests::MockUnits};
+    use crate::gfx::effect_tracer::EE_GFX_EFFECT_KIND_TRACER_BEAM;
+    use crate::gfx::manager_obj::EeGfxEffectArgs;
+    use ee_sim::world::effect_store::EffectEntry;
+
+    let (_guard, _effect, _object) = effect_obj::tests::setup();
+    let owner = TestArena::new();
+    let mut w = world(&owner, EE_GFX_EFFECT_KIND_TRACER_BEAM);
+    let (id, target) = w.owner.update(|world| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = 2;
+        unit.physical_model.location.m = moved(13.0, 24.0, 1.0);
+        let (id, handle) = world.units_mut().insert(unit, true);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        (id, handle)
+    });
+    w.unit_ids.push(id);
+
+    // Picking a point on a nonzero target consults the effect's unit owner.
+    // Doing that inside the record edit would borrow the same arena slot twice.
+    let token = EffectScope { world: &w.token, session: &w.session };
+    let args = EeGfxEffectArgs {
+        entry: EffectEntry::BetweenUnits,
+        graphic_effect: w.effect.0 as u64,
+        unit: w.unit_handles[0],
+        to_unit: target,
+        ..Default::default()
+    };
+    let fields = EeDataGraphicEffectFields { mKind: EE_GFX_EFFECT_KIND_TRACER_BEAM as _, ..Default::default() };
+    let beam = construct(&MockUnits, token, &args, &fields, Geometry::Beam { tag: 7 });
+    let tracer = effect_obj::with_record(beam, |r| r.tracer).unwrap();
+    effect_obj::ee_gfx_effect_release(beam);
+
+    assert_eq!(tracer.weapon_tag_point, 7);
+    assert_eq!(tracer.target_point, Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });
+    // Both models use their default point, from (10,20,3) to (13,24,3).
+    assert!((tracer.length - 5.0).abs() < 0.001);
 }

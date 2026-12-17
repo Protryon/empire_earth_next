@@ -24,13 +24,13 @@ pub(crate) mod service_backend;
 pub(super) mod skin;
 
 #[cfg(not(test))]
-pub(super) mod internet_launch;
-#[cfg(not(test))]
 mod lan;
 #[cfg(not(test))]
 pub(super) mod lan_protocol_live;
 #[cfg(not(test))]
 mod live;
+#[cfg(not(test))]
+pub(super) mod lobby_launch;
 #[cfg(not(test))]
 pub mod protocol_live;
 #[cfg(not(test))]

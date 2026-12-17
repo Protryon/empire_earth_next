@@ -148,15 +148,15 @@ impl Shot<'_> {
     }
     pub(super) fn try_fire(&self, roll: IgnitionRoll) {
         use crate::tech::calamity_record::{CastOrder, CastTarget};
-        UnitStep::for_owner(self.owner, self.unit, |step| {
+        let pending = UnitStep::for_owner(self.owner, self.unit, |step| {
             let w = step.world;
             if !w.shared.environment.calamities.loaded() {
-                return;
+                return None;
             }
             let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
             let chance = w.tech().civ.power(power).map_or(0., |p| p.mChance as f32);
             if !roll.succeeds(chance) {
-                return;
+                return None;
             }
             let source = step.key.and_then(|id| w.units().get(id));
             let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
@@ -166,8 +166,11 @@ impl Shot<'_> {
                 .and_then(|cx| cx.complex.mGoalState);
             let target = attack_target(w, goal.map_or(0, crate::ids::GoalId::to_raw));
             let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID);
-            CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w);
+            Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w))
         });
+        if let Some(admission) = pending {
+            let _ = admission.finish(self.owner);
+        }
     }
     pub(super) fn leaves_remains(&self) -> bool {
         self.source().inspect_target_for(self.owner, |source| {

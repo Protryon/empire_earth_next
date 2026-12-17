@@ -228,7 +228,8 @@ pub fn ee_app_won_glue_init() {
         ee_won_lobby::eegame::set_game_layer(eegame_layer);
         let window = ee_won_lobby::eeglue::WindowInput {
             back_buffer_size: || {
-                let surface = crate::gamecpp::rast::rast().secondary_surface() as usize;
+                let surface = crate::gamecpp::rast::rast().secondary_surface();
+                let surface = surface.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
                 (surface != 0).then(|| {
                     [
                         crate::rts::ge_direct::surf_width(surface) as i32,
@@ -404,7 +405,7 @@ pub(crate) fn run_lobby_transition(transition: LobbyTransition) {
     match transition {
         LobbyTransition::Open => GL::Open.run(),
         LobbyTransition::ReturnFromGame if !crate::iced_ui::defer_lobby_return() => {
-            crate::iced_ui::internet_game_returned();
+            crate::iced_ui::lobby_game_returned();
             GL::ReturnFromGame.run()
         }
         LobbyTransition::ReturnFromGame => {}

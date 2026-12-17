@@ -48,13 +48,11 @@ mod kind {
     pub(crate) const CAL_K_LEPROSY: i32 = 8;
     pub(crate) const CAL_K_VOLCANO: i32 = 9;
     pub(crate) const CAL_K_FIRE: i32 = 10;
-    pub(crate) const CAL_K_MORALE: i32 = 13;
     pub(crate) const CAL_K_TIME_WARP: i32 = 14;
     pub(crate) const CAL_K_TELEPORT: i32 = 15;
     pub(crate) const CAL_K_AREA_EFFECT: i32 = 16;
     pub(crate) const CAL_K_AE_EXTRA_DAMAGE: i32 = 17;
     pub(crate) const CAL_K_AE_MIND_CONTROL: i32 = 19;
-    pub(crate) const CAL_K_LOGIC_BOMB: i32 = 21;
     pub(crate) const CAL_K_DROP_OBJECT: i32 = 22;
     pub(crate) const CAL_K_CLOAKING: i32 = 23;
 }
@@ -63,17 +61,13 @@ mod kind {
 mod k {
     pub(crate) const CAL_C_ACTION_CALAMITY_PRE_CAST: i64 = 2030;
     pub(crate) const CAL_C_ACTION_IDLE: i64 = 5000;
-    pub(crate) const CAL_C_ACTION_OPEN: i64 = 15000;
     pub(crate) const CAL_C_MOVEMENT_AIR: u8 = 1;
     pub(crate) const CAL_C_MOVEMENT_SEA: u8 = 4;
     pub(crate) const CAL_C_UNIT_TYPE_CAPITOL: u64 = 0x29;
-    pub(crate) const CAL_C_UNIT_CATEGORY_GATE: u64 = 0x19;
     pub(crate) const CAL_C_GOAL_CAST_CALAMITY: i64 = 11;
     pub(crate) const CAL_C_EFFECT_2D_LIGHTNING: i64 = 0x8;
     pub(crate) const CAL_C_EFFECT_3D_DISEASE: i64 = 0x23;
     pub(crate) const CAL_C_EFFECT_3D_TRACER_BEAM: i64 = 0x40;
-    /// `kCalamityStartSound` (EECalamityStartOp).
-    pub(crate) const CAL_C_START_SOUND: i64 = 2;
 }
 
 /// The CALW events (were ee/EETechCapture.h's `EECalamityCaptureOp`: the helper update 1 .. the destroyed effect 26).
@@ -165,11 +159,11 @@ fn unit_class(u: P) -> P {
 }
 
 fn target(c: P) -> P {
-    super::records::cal_links(c).mTargetUnit as P
+    super::records::cal_links(c).mTargetUnit
 }
 
 fn caster(c: P) -> P {
-    super::records::cal_links(c).mCasterUnit as P
+    super::records::cal_links(c).mCasterUnit
 }
 
 fn target_location(c: P) -> Ge3DPoint {
@@ -212,6 +206,22 @@ fn capture(op: i64, a: i64, b: i64, c: f32, d: f32) {
     crate::gamecpp::calamity_capture::ee_gamecpp_capture_calamity_event(op as i32, a as i32, b as i32, c, d);
 }
 
+pub(crate) fn capture_destroy(handle: u32) {
+    capture(cap::CAL_W_DESTROY_EFFECT, handle as i32 as i64, 0, 0.0, 0.0);
+}
+
+pub(crate) fn capture_bomb_mark() {
+    capture(cap::CAL_W_LOGIC_BOMB_MARK, 0, 0, 0., 0.);
+}
+
+pub(crate) fn capture_bomb_disable() {
+    capture(cap::CAL_W_LOGIC_BOMB_DISABLE, 0, 0, 0., 0.);
+}
+
+pub(crate) fn capture_morale() {
+    capture(cap::CAL_W_MORALE, 0, 0, 0., 0.);
+}
+
 pub(super) fn capture_order(order: ee_sim::tech::calamity_orders::Observation) {
     use ee_sim::tech::calamity_orders::Observation;
     match order {
@@ -220,7 +230,7 @@ pub(super) fn capture_order(order: ee_sim::tech::calamity_orders::Observation) {
     }
 }
 
-fn start_point(p: &Ge3DPoint) {
+pub(super) fn start_point(p: &Ge3DPoint) {
     crate::gamecpp::calamity_capture::ee_gamecpp_capture_start_point(1, p.x, p.y, p.z);
 }
 
@@ -258,13 +268,13 @@ fn volume(sound: P) -> f32 {
 fn keep_sound(c: P, node: P, secondary: bool) {
     if secondary {
         super::calamity_objects::calamity_set_sound(c, node, true);
-        let n = super::records::cal_links(c).mSecondarySound as P;
+        let n = super::records::cal_links(c).mSecondarySound;
         if n != 0 {
             crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
         }
     } else {
         super::calamity_objects::calamity_set_sound(c, node, false);
-        let n = super::records::cal_links(c).mSound as P;
+        let n = super::records::cal_links(c).mSound;
         if n != 0 {
             crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
         }
@@ -771,70 +781,6 @@ fn teleport_hold(owner: &crate::sim_world::WorldCell, c: P) {
     off_map(owner, cx, 4);
 }
 
-/// The first part of a unit's model, LOD 0's bounding radius (None without a model or part).
-fn model_radius(u: P) -> Option<f32> {
-    let model = crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize;
-    if model == 0 {
-        return None;
-    }
-    let part = crate::gamecpp::gameops_direct::model_part0(model, &[], &[]) as usize;
-    if part == 0 {
-        return None;
-    }
-    Some(crate::gamecpp::gameops_direct::ge_model_radius_f(part, &[0], &[]) as f32)
-}
-
-/// EECCLogicBomb's AdjustLocation 0xb21c2: the location raised by the target model's first part's LOD-0 bounding
-/// radius.
-fn bomb_adjust(c: P, at: &mut Ge3DPoint) {
-    let target_unit = target(c);
-    if target_unit == 0 {
-        return;
-    }
-    if let Some(r) = model_radius(target_unit) {
-        at.z = r + at.z;
-    }
-}
-
-/// EECCLogicBomb's disabling of a live target (its update): the disable effect above it, disabled (0x1c), a wonder
-/// no more; halted, a gate opened.
-fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
-    let target_unit = target(c);
-    if target_unit == 0 {
-        return;
-    }
-    let cx = crate::gamecpp::gameops_direct::un_get_complex(target_unit, &[], &[]) as usize;
-    if !(uf(cx).mHitPoints > 0) {
-        return;
-    }
-    let e = effect(kl, 3);
-    if e != 0 {
-        let mut handle = 0u32;
-        let model = crate::gamecpp::gameops_direct::un_get_model(cx, &[], &[]) as usize;
-        let height = crate::gamecpp::gameops_direct::ge_model_radius_f(
-            crate::gamecpp::gameops_direct::model_part0(model, &[], &[]) as usize,
-            &[0],
-            &[],
-        ) as f32;
-        let mut p = unit_position(cx);
-        p.z = p.z + height * 1.5;
-        eff_placed(&p, e, Some(&mut handle));
-        *effect_handle(c) = handle;
-    }
-    set_disabled(owner, cx, true, 0x1c);
-    ee_sim::units::player_units::WonderEffect::Disable(cx as u64).apply(owner);
-    if ucf(unit_class(target_unit)).mCategory as u64 != k::CAL_C_UNIT_CATEGORY_GATE {
-        ee_sim::units::cu_misc::halt(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
-    } else {
-        start_action(owner, cx, k::CAL_C_ACTION_OPEN);
-        crate::gamecpp::gameops_direct::cx_set_open_fraction(cx, &[], &[1.0]);
-        let [carrier, _, _, _, last] =
-            owner.inspect(std::panic::Location::caller(), |world| ee_sim::units::uc_rest::gate_parts(world, cx as u64));
-        crate::gamecpp::gameops_direct::cx_set_open_fraction(carrier as P, &[], &[1.0]);
-        crate::gamecpp::gameops_direct::cx_set_open_fraction(last as P, &[], &[1.0]);
-    }
-}
-
 /// EECCMeteorStorm::LaunchMeteor 0xb2795: a nature-owned meteor 7 tiles north of and above a random point near the
 /// target, diving onto that point.
 fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::RandomStream, kl: P, c: P) {
@@ -893,7 +839,7 @@ fn cloak_unit(owner: &crate::sim_world::WorldCell, c: P, cx: P) {
     {
         return;
     }
-    let cost = klass(super::records::cal_links(c).mClass as P).mCost;
+    let cost = klass(super::records::cal_links(c).mClass).mCost;
     if cf(cx).mPower < cost && cf(cx).mPower != cost {
         cf(cx).mPower = cost;
     }
@@ -976,7 +922,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         }
     } else if is(kind::CAL_K_HURRICANE, 1) {
         caster_effect(kl, c, call, false);
-    } else if is(kind::CAL_K_LOGIC_BOMB, 4) || is(kind::CAL_K_DROP_OBJECT, 2) {
+    } else if is(kind::CAL_K_DROP_OBJECT, 2) {
         caster_effect(kl, c, call, true);
     } else if is(kind::CAL_K_AREA_EFFECT, 1) || is(kind::CAL_K_AE_EXTRA_DAMAGE, 1) || is(kind::CAL_K_AE_MIND_CONTROL, 1)
     {
@@ -1006,16 +952,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         out.x = volcano_maximum_height(&at);
     } else if is(kind::CAL_K_FIRE, 1) {
         eff_unit(target_unit, effect(kl, 1), None);
-    } else if is(kind::CAL_K_MORALE, 1) {
-        let mut handle = 0u32;
-        eff_between_units(caster_unit, complex(target_unit), effect(kl, 1), Some(&mut handle));
-        out.id = handle;
-    } else if is(kind::CAL_K_MORALE, 2) {
-        let f = cf(complex(target_unit));
-        f.mPositiveMorale = f.mPositiveMorale.wrapping_sub(1);
-    } else if is(kind::CAL_K_MORALE, 3) {
-        let f = cf(complex(target_unit));
-        f.mNegativeMorale = f.mNegativeMorale.wrapping_sub(1);
     } else if is(kind::CAL_K_TIME_WARP, 1) {
         let cx = complex(target_unit);
         set_disabled(r.owner, cx, true, 0xf);
@@ -1050,21 +986,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         eff_unit(caster_unit, effect(kl, 1), None);
     } else if is(kind::CAL_K_TELEPORT, 2) {
         set_disabled(r.owner, complex(caster_unit), false, 0);
-    } else if is(kind::CAL_K_LOGIC_BOMB, 1) {
-        let mut at = Ge3DPoint::new(call.x, call.y, call.z);
-        bomb_adjust(c, &mut at);
-        out.x = at.x;
-        out.y = at.y;
-        out.z = at.z;
-    } else if is(kind::CAL_K_LOGIC_BOMB, 2) {
-        // the target enabled again; its node's kind (-1 without one)
-        set_disabled(r.owner, complex(target_unit), false, 0);
-        crate::gamecpp::gameops_direct::uc_action_changed(unit_class(target_unit), &[pa(complex(target_unit))], &[]);
-        let node = crate::gamecpp::gameops_direct::un_tech_node(target_unit, &[], &[]) as usize;
-        out.value = crate::tech_tree::objects::node_of_handle(node)
-            .map_or(-1, |n| crate::tech_tree::objects::data_kind(n) as i32);
-    } else if is(kind::CAL_K_LOGIC_BOMB, 3) {
-        ee_sim::units::player_units::WonderEffect::Restore(target_unit as u64).apply(r.owner);
     } else if is(kind::CAL_K_DROP_OBJECT, 1) {
         // the dropped unit next to the target, attacking it
         let dropper = complex(caster_unit);
@@ -1284,7 +1205,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::DestroyEffect => {
             let handle = call.value as u32;
-            capture(cap::CAL_W_DESTROY_EFFECT, handle as i32 as i64, 0, 0.0, 0.0);
+            capture_destroy(handle);
             crate::gamecpp::gameops_direct::eff_destroy(0, &[handle as i64], &[]);
         }
         C::MeshZ => out.x = mesh_z(call.x, call.y),
@@ -1307,26 +1228,8 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::StartSound => {
             let sound = ch(host).sounds[0];
-            let mut vol = volume(sound);
-            let mut pan = 0.0f32;
-            let mut pitch = 1.0f32;
-            if call.value != 0 {
-                let at = Ge3DPoint::new(call.x, call.y, call.z);
-                crate::gamecpp::gameops_direct::so_calamity_params(
-                    0,
-                    &[cptr(&at), ptr(&mut vol), ptr(&mut pan), ptr(&mut pitch)],
-                    &[volume(sound)],
-                );
-                crate::gamecpp::calamity_capture::ee_gamecpp_capture_start_event(
-                    k::CAL_C_START_SOUND as i32,
-                    0,
-                    0,
-                    vol,
-                    pan,
-                );
-            }
-            let node = play_node(sound, vol, pan, pitch);
-            keep_sound(c, node, false);
+            let position = (call.value != 0).then_some((r.owner, Ge3DPoint::new(call.x, call.y, call.z)));
+            super::calamity_objects::play_primary(c, sound, position);
         }
         C::SetHeight => cal(c).mHeight = call.x,
         C::KillTarget => {
@@ -1339,18 +1242,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 &[],
             );
             set_target(r.owner, c, 0);
-        }
-        C::CasterSightOff => {
-            ee_sim::units::unit_calls::game::sight_here_in(r.owner, complex(caster(c)) as u64, false);
-        }
-        C::CasterSight => out.x = cf(complex(caster(c))).mSight,
-        C::CasterSightOn => {
-            let cx = complex(caster(c));
-            crate::gamecpp::gameops_direct::cx_set_sight(cx, &[], &[call.x]);
-            ee_sim::units::unit_calls::game::sight_here_in(r.owner, cx as u64, true);
-        }
-        C::TargetProtected => {
-            out.ok = crate::gamecpp::gameops_direct::cx_is_protected(complex(target(c)), &[], &[]) != 0
         }
         // the classes' own (each answered for the classes whose runs send it)
         C::ClassStep => return class_step(r, call, out),
@@ -1471,17 +1362,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             capture(cap::CAL_W_TELEPORT, 0, 0, 0.0, 0.0);
             teleport(r.owner, kl, c);
         }
-        C::LogicBombMark => {
-            capture(cap::CAL_W_LOGIC_BOMB_MARK, 0, 0, 0.0, 0.0);
-            let mut at = target_location(c);
-            bomb_adjust(c, &mut at);
-            at.z = mesh_z(at.x, at.y) + 0.05;
-            eff_placed(&at, effect(kl, 2), None);
-        }
-        C::LogicBombDisable => {
-            capture(cap::CAL_W_LOGIC_BOMB_DISABLE, 0, 0, 0.0, 0.0);
-            bomb_disable(r.owner, kl, c);
-        }
         C::CreateHelper => {
             let id = super::calamity_objects::contagion_create(r.owner, klass(kl).mFunctor as P, c, 0);
             capture(cap::CAL_W_CREATE_HELPER, id as i64, 0, 0.0, 0.0);
@@ -1497,29 +1377,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             eff_placed(&at, effect(kl, 2), Some(&mut handle));
             capture(cap::CAL_W_PLACED_EFFECT, handle as i32 as i64, 0, at.x, at.z);
             out.id = handle;
-        }
-        C::Morale => {
-            capture(cap::CAL_W_MORALE, 0, 0, 0.0, 0.0);
-            let t = target(c);
-            let e = crate::gamecpp::records::uc_links(unit_class(t)).mMoraleEffect.raw();
-            if e != 0 {
-                let mut handle = 0u32;
-                eff_unit(t, e, Some(&mut handle));
-                if *effect_handle(c) != 0 {
-                    crate::gamecpp::gameops_direct::eff_destroy(0, &[*effect_handle(c) as i64], &[]);
-                }
-                *effect_handle(c) = handle;
-            }
-            let f = cf(complex(t));
-            if klass(kl).mPositive {
-                f.mPositiveMorale = f.mPositiveMorale.wrapping_add(1);
-            } else {
-                f.mNegativeMorale = f.mNegativeMorale.wrapping_add(1);
-            }
-            let sound = klass(kl).mSecondarySound as P;
-            if sound != 0 {
-                crate::gamecpp::gameops_direct::so_play(sound, &[], &[volume(sound), 0.0, 1.0]);
-            }
         }
         _ => return false,
     }
@@ -1588,7 +1445,6 @@ mod tests {
         let keys = [
             kind::CAL_K_EARTHQUAKE * 8 + 1,
             kind::CAL_K_HURRICANE * 8 + 1,
-            kind::CAL_K_LOGIC_BOMB * 8 + 4,
             kind::CAL_K_DROP_OBJECT * 8 + 2,
             kind::CAL_K_AREA_EFFECT * 8 + 1,
             kind::CAL_K_CLOAKING * 8 + 5,
@@ -1598,6 +1454,5 @@ mod tests {
         sorted.dedup();
         assert_eq!(sorted.len(), keys.len());
         assert_eq!(cap::CAL_W_DESTROY_EFFECT, 26);
-        assert_eq!(k::CAL_C_ACTION_OPEN, 15000);
     }
 }

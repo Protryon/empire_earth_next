@@ -849,12 +849,15 @@ impl CastClass {
 }
 
 impl super::step::UnitStep<'_> {
-    fn cast_after_animation(mut self, order: super::calamity::Cast) {
+    fn cast_after_animation(
+        mut self,
+        order: super::calamity::Cast,
+    ) -> Option<crate::tech::calamity_record::CastAdmission> {
         UnitEdit::PhysicsAction(6).apply_in(self.world, self.handle);
         self.drop_path();
-        let Some(class) = CastClass::read_in(self.world, self.handle, order.technology()) else { return };
+        let class = CastClass::read_in(self.world, self.handle, order.technology())?;
         let source = order.source.object();
-        let made = matches!(class.target, 1..=3) && {
+        let admission = matches!(class.target, 1..=3).then(|| {
             let cast = PendingCast {
                 class: class.calamity as u32,
                 caster: self.world.units().get_by_handle(source).map_or(0, |u| u.rts.mUnitID),
@@ -862,16 +865,17 @@ impl super::step::UnitStep<'_> {
                 target: CastAim::from_goal(class.target, order.target.object(), (order.x, order.y)),
             }
             .resolve(self.world);
-            // Start is an ordered world output. The attempt and payment
-            // can be committed before releasing this same borrow.
             cast.issue(self.world)
-        };
+        });
+        // Count the attempt even on rejection. Charge only admitted casts,
+        // before any conscription can change the caster or its owner.
         super::player_stats::series(super::player_units::Roster::OwnerOf(source), 6).raise_in(self.world, 1);
-        if made {
+        if matches!(&admission, Some(cast) if cast.accepted()) {
             if let Some(unit) = self.goal_unit() {
                 unit.complex.mPower = unit.complex.mPower.wrapping_sub(class.cost);
             }
         }
+        admission
     }
 }
 
@@ -900,7 +904,10 @@ impl CalamityHost for OpHost<'_> {
         }
     }
     fn cast(&mut self, unit: u64, order: super::calamity::Cast) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| step.cast_after_animation(order));
+        let admission = super::step::UnitStep::for_owner(self.owner, unit, |step| step.cast_after_animation(order));
+        if let Some(cast) = admission {
+            cast.finish(self.owner);
+        }
     }
     fn can_cast_at(&mut self, unit: u64, technology: i32, tile: [i32; 2]) -> bool {
         #[cfg(not(test))]
@@ -2771,7 +2778,9 @@ mod work_site_tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mPower = 9;
         let (key, handle) = world.units_mut().insert(unit, false);
-        super::super::step::UnitStep::for_tick(&mut world, handle).cast_after_animation(super::super::calamity::EMPTY);
+        let admission = super::super::step::UnitStep::for_tick(&mut world, handle)
+            .cast_after_animation(super::super::calamity::EMPTY);
+        assert!(admission.is_none());
         let caster = &world.units().get(key).unwrap().complex;
         assert_eq!((caster.mCurrentPhysicsAction, caster.mPower), (6, 9));
     }

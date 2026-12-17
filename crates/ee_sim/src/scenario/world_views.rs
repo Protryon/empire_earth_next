@@ -1001,13 +1001,15 @@ impl ScenarioEdit<'_, '_> {
         state: &super::run_state::EeScenarioRunState,
         kind: super::calamity_effects::CalamityIndex,
         scan: &mut super::calamity_effects::CastScan,
-    ) -> Option<bool> {
-        // A rejected attempt has no pending start. Keep scanning this borrowed
-        // generation until an accepted cast needs delivery or the list ends.
+    ) -> Option<crate::tech::calamity_record::CastAdmission> {
+        use super::calamity_effects::{CastScan, CastStep};
+        // Only a skipped target can continue under the same borrow. Every
+        // issued order, including a rejected one, crosses the delivery boundary.
         loop {
-            let result = scan.step(self.world, state, kind);
-            if result != Some(false) || matches!(scan, super::calamity_effects::CastScan::At { .. }) {
-                return result;
+            match scan.step(self.world, state, kind)? {
+                CastStep::Skip if matches!(scan, CastScan::At { .. }) => return None,
+                CastStep::Skip => {}
+                CastStep::Issued(admission) => return Some(admission),
             }
         }
     }

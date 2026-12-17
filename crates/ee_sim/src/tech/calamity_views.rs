@@ -15,7 +15,6 @@ pub fn reply(op: EeCalamityOp, f: &Facts) -> Option<EeCalamityReply> {
         TargetTinted => r.ok = f.target?.complex?.tinted,
         CasterHitPoints => r.value = f.caster?.hit_points as i32,
         CasterPower => r.value = f.caster?.complex?.power as i32,
-        TargetDead => r.ok = f.target.is_some_and(|t| t.complex.is_some_and(|c| c.hit_points <= 0)),
         TargetComplexAlive => r.ok = f.target.is_some_and(|t| t.complex.is_some_and(|c| c.hit_points > 0)),
         TileExists => r.ok = f.terrain.is_some(),
         TileTerrain | TerrainType => {
@@ -38,7 +37,7 @@ pub enum Subject {
 pub fn subject(op: EeCalamityOp) -> Option<Subject> {
     use EeCalamityOp::*;
     Some(match op {
-        TargetExists | TargetHitPoints | TargetTinted | TargetDead | TargetComplexAlive => Subject::Target,
+        TargetExists | TargetHitPoints | TargetTinted | TargetComplexAlive => Subject::Target,
         CasterExists | CasterHitPoints | CasterPower => Subject::Caster,
         TileExists | TileTerrain | TerrainType => Subject::Tile,
         _ => return None,
@@ -132,10 +131,9 @@ mod tests {
         assert!(reply(TargetExists, &f).unwrap().ok);
         assert_eq!(reply(TargetHitPoints, &f).unwrap().value, -3);
         assert!(reply(TargetTinted, &f).unwrap().ok);
-        assert!(reply(TargetDead, &f).unwrap().ok);
         assert!(!reply(TargetComplexAlive, &f).unwrap().ok);
         let none = Facts::default();
-        assert!(!reply(TargetExists, &none).unwrap().ok && !reply(TargetDead, &none).unwrap().ok);
+        assert!(!reply(TargetExists, &none).unwrap().ok);
         assert_eq!(reply(TargetHitPoints, &none), None, "the C++ reads through a missing target as it did");
         assert_eq!(reply(TargetTinted, &Facts { target: unit(5, None), ..Default::default() }), None);
     }

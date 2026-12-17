@@ -1599,6 +1599,12 @@ pub fn submit_direct_connect(name: &str, address: &str) -> bool {
     answer_dialog(LobbyDialogKind::DirectConnect, DialogAnswer::ok(vec![name.to_owned(), address.to_owned()]))
 }
 
+/// Turns the WON lobby's own LAN discovery on or off for the LAN screens entered from now on (off: the game's LAN
+/// page runs on the lobby protocol, with its own discovery on the port).
+pub fn set_lan_discovery(on: bool) {
+    crate::lanobj::DISCOVERY.store(on, std::sync::atomic::Ordering::Release);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -66,19 +66,19 @@ pub fn lannet_line() -> String {
     won::lan_protocol_live::lannet_line()
 }
 
-/// The LAN lobby's launch hand-off (`lan.protocol: lobby`): L5's launch code installs itself here.
+/// The LAN lobby's launch hand-off: the lobby launch code installs itself here.
 pub use won::lan_launch;
 
-/// The game's client connected to an Internet game's host, or not (the launch waits for it).
+/// The game's client connected to a lobby game's host, or not (the launch waits for it).
 #[cfg(not(test))]
-pub fn internet_connect_status(connected: bool) {
-    won::internet_launch::connect_status(connected);
+pub fn lobby_connect_status(connected: bool) {
+    won::lobby_launch::connect_status(connected);
 }
 
-/// Back in the lobby after a game: an Internet game is left on the lobby service.
+/// Back in the lobby after a game: a lobby game (Internet or LAN) is left on its lobby service.
 #[cfg(not(test))]
-pub fn internet_game_returned() {
-    won::internet_launch::returned();
+pub fn lobby_game_returned() {
+    won::lobby_launch::returned();
 }
 
 /// The Internet lobby service behind its screens (once, at the network start-up).
