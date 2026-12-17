@@ -137,7 +137,7 @@ impl AreaCheckpoint {
                 },
             );
         }
-        checkpoint.active = collect(manager.mEffects.items())?;
+        checkpoint.active = collect(world.active_area_effects.items())?;
         drop(manager);
         if slots.len() != records.effects.objects.lock().unwrap().len() {
             return Err(Error::InvalidReference);
@@ -202,7 +202,7 @@ impl AreaCheckpoint {
         let records = world.shared.areas.clone();
         let occupied = !records.effects.objects.lock().unwrap().is_empty();
         if occupied
-            || !records.manager.lock().unwrap().mEffects.is_empty()
+            || !world.active_area_effects.is_empty()
             || world
                 .units()
                 .iter()
@@ -263,7 +263,7 @@ impl AreaCheckpoint {
             c.mAreaEffects.items = bind(&links.generated);
             c.mAffectingAreaEffects.items = bind(&links.affecting);
         }
-        records.manager.lock().unwrap().mEffects.items = bind(&self.active);
+        world.active_area_effects.items = bind(&self.active);
         world.shared.clock.update(|c| c.mAreaEffectsClock = self.elapsed_ms);
         Ok(AreaLoads { records, media })
     }

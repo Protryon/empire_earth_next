@@ -274,6 +274,8 @@ impl ReachTest {
 
 /// Only queries which can share the goal record's borrow.
 pub(super) trait LocalConditions {
+    type Surface;
+    fn surface(&mut self, water: bool) -> Self::Surface;
     type Aim;
     type Reach;
     fn reach(&mut self, test: ReachTest) -> Self::Reach;
@@ -297,8 +299,8 @@ pub(super) trait Triggers {
     fn can_reach_tile(&mut self) -> bool;
     fn impact_unit(&mut self) -> bool;
     fn targetable(&mut self) -> bool;
-    fn ground_impact(&mut self) -> bool;
-    fn water_impact(&mut self) -> bool;
+    type Surface;
+    fn finish_impact(&mut self, surface: Self::Surface) -> bool;
 }
 /// The record and the host: every lazy read goes through here, logged in order.
 struct Reads<'a, H> {
@@ -336,23 +338,30 @@ impl<H> Reads<'_, H> {
     }
 }
 
-pub(super) enum Condition<A, R> {
+pub(super) enum Condition<A, R, S> {
+    Surface { water: bool, sample: S },
     Reach(ReachTest, R),
     Done(bool),
     Facing(FacingCheck, A),
     Deferred,
 }
 
-/// Resolve pure decisions while the records are borrowed. Carry only the
-/// selected aim across the release, before graphics and capture callbacks.
+/// Resolve local decisions while the records are borrowed. Carry the
+/// selected impact, reach or aim into the callback phase.
 pub(super) fn prepare<H: LocalConditions>(
     kind: CombatGoal,
     rec: &mut EeCombatConditionIn,
     host: &mut H,
-) -> Condition<H::Aim, H::Reach> {
+) -> Condition<H::Aim, H::Reach, H::Surface> {
     let i = *rec;
     let mut r = Reads { rec, host };
     let result = match (kind, i.event) {
+        (CombatGoal::Projectile | CombatGoal::Missile | CombatGoal::Torpedo, T_PROJECTILE_HIT_GROUND) => {
+            return Condition::Surface { water: false, sample: r.host.surface(false) }
+        }
+        (CombatGoal::Projectile | CombatGoal::Missile, T_PROJECTILE_HIT_WATER) => {
+            return Condition::Surface { water: true, sample: r.host.surface(true) }
+        }
         (CombatGoal::AttackUnit, T_UNIT_IN_WEAPON_RANGE) => {
             let test = if i.convert != 0 && i.crusader != 0 { ReachTest::Range } else { ReachTest::Weapon };
             return Condition::Reach(test, r.host.reach(test));
@@ -407,7 +416,7 @@ pub(super) fn condition<H: Triggers>(
     kind: CombatGoal,
     rec: &mut EeCombatConditionIn,
     host: &mut H,
-    pending: Condition<H::Aim, H::Reach>,
+    pending: Condition<H::Aim, H::Reach, H::Surface>,
 ) -> EeCombatConditionOut {
     let mut r = Reads { rec, host };
     match pending {
@@ -416,6 +425,10 @@ pub(super) fn condition<H: Triggers>(
         Condition::Facing(check, aim) => {
             let answer = r.flag(check.tag(), |h| h.faces(check, aim));
             return goal_out(if matches!(check, FacingCheck::Moving) { !answer } else { answer });
+        }
+        Condition::Surface { water, sample } => {
+            let tag = if water { Read::WaterImpact } else { Read::GroundImpact };
+            return goal_out(r.flag(tag, |h| h.finish_impact(sample)));
         }
         Condition::Deferred => {}
     }
@@ -513,11 +526,9 @@ fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool) -> EeCombatConditionOu
             i.goal_kind == GOAL_ATTACK_UNIT || r.base() != 0
         }
         T_FLIGHT_TIME_ALARM if !missile => i.flight_time >= i.flight_time_max,
-        T_PROJECTILE_HIT_GROUND => r.flag(Read::GroundImpact, H::ground_impact),
         T_UNIT_TARGET_NO_LONGER_VALID => {
             i.goal_kind == GOAL_ATTACK_UNIT && (i.target_hp < 1 || (i.target_complex != 0 && i.target_container != 0))
         }
-        T_PROJECTILE_HIT_WATER => r.flag(Read::WaterImpact, H::water_impact),
         T_NEW_TARGET_SELECTED => true,
         T_UNIT_HIT_SPACE if missile => false,
         // the base class's test, its `long` returned as it is
@@ -529,7 +540,6 @@ fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool) -> EeCombatConditionOu
 /// `EEUCTorpedo::EvaluateCondition` (the other triggers: `EEUCMissile`'s test, a host read).
 fn torpedo<H: Triggers>(r: &mut Reads<'_, H>) -> EeCombatConditionOut {
     let result = match r.rec.event {
-        T_PROJECTILE_HIT_GROUND => i32::from(r.flag(Read::GroundImpact, H::ground_impact)),
         T_PROJECTILE_HIT_WATER => 0,
         _ => r.base(),
     };
@@ -569,12 +579,12 @@ impl PathEnd {
 }
 
 pub(super) trait Actions {
-    /// Stop and return the current animation only when turning is needed.
-    fn stop_for_turn(&mut self) -> Option<i32>;
+    /// Resolve the sampled aim after the stop. Return the current animation only when turning is needed.
+    fn turn_animation(&mut self) -> Option<i32>;
     fn set_animation(&mut self, arg: i32);
     fn drop_path(&mut self, end: PathEnd);
     fn retarget_gate(&mut self);
-    fn stop_for_shot(&mut self, source: ShotSource) -> (i32, i32);
+    fn shot_frames(&mut self, source: ShotSource) -> (i32, i32);
     fn fire_or_reload(&mut self, sound: i32, reload: i32) -> i32;
 }
 struct Plan<'a, H: Actions> {
@@ -608,7 +618,7 @@ impl<H: Actions> Plan<'_, H> {
         self.log(Step::SetAnimation, set, 0);
     }
     fn face(&mut self) {
-        let turn = self.host.stop_for_turn();
+        let turn = self.host.turn_animation();
         self.log(Step::PhysicsAction, 1, 0);
         self.log(Step::Faces, 0, turn.is_none().into());
         if let Some(animation) = turn {
@@ -620,7 +630,7 @@ impl<H: Actions> Plan<'_, H> {
         self.drop_path(PathEnd::Turn);
     }
     fn fire(&mut self, source: ShotSource) {
-        let (set, sound) = self.host.stop_for_shot(source);
+        let (set, sound) = self.host.shot_frames(source);
         self.log(Step::PhysicsAction, 1, 0);
         match source {
             ShotSource::Unit => self.log(Step::AttackFrameSet, 0, set),
@@ -641,24 +651,53 @@ impl<H: Actions> Plan<'_, H> {
         self.drop_path(PathEnd::Attack);
     }
 }
-pub(super) fn step(kind: CombatGoal, rec: &mut EeCombatStepIn, host: &mut impl Actions) {
+#[derive(Clone, Copy)]
+pub(super) enum StepAction {
+    None,
+    Retarget,
+    Face,
+    FaceGround,
+    Fire(ShotSource),
+}
+
+impl StepAction {
+    pub(super) fn select(kind: CombatGoal, record: &EeCombatStepIn) -> Self {
+        match (kind, record.command) {
+            (CombatGoal::AttackUnit, A_CHANGE_TARGET_FOR_SPECIAL_ENEMY) => Self::Retarget,
+            (CombatGoal::AttackUnit, A_FACE_ENEMY_UNIT) | (CombatGoal::Heal, A_TURN_TO_FACE_HEALEE) => Self::Face,
+            (CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT) => Self::Fire(ShotSource::Unit),
+            (CombatGoal::AttackGround, A_FACE_LOCATION) => Self::FaceGround,
+            (CombatGoal::AttackGround, A_ATTACK_ENEMY_UNIT | A_ATTACK_LOCATION) => {
+                Self::Fire(ShotSource::Ground { over_walls: record.fire_over_walls != 0 })
+            }
+            _ => Self::None,
+        }
+    }
+
+    /// The command and the animation at the instant physics stops must
+    /// refer to the same unit. No animation or model callback runs here.
+    pub(super) fn stop(self, step: &mut crate::units::step::UnitStep<'_>) -> i32 {
+        if !matches!(self, Self::Face | Self::Fire(_)) {
+            return 0;
+        }
+        step.key.and_then(|id| step.world.units_mut().get_mut(id)).map_or(0, |u| {
+            u.complex.mCurrentPhysicsAction = 1;
+            u.complex.mAnimation as i32
+        })
+    }
+}
+
+pub(super) fn step(action: StepAction, rec: &mut EeCombatStepIn, host: &mut impl Actions) {
     let mut p = Plan { rec, host };
-    match (kind, p.rec.command) {
-        (CombatGoal::AttackUnit, A_CHANGE_TARGET_FOR_SPECIAL_ENEMY) => {
+    match action {
+        StepAction::Retarget => {
             p.host.retarget_gate();
             p.log(Step::RetargetGate, 0, 0);
         }
-        (CombatGoal::AttackUnit, A_FACE_ENEMY_UNIT) | (CombatGoal::Heal, A_TURN_TO_FACE_HEALEE) => p.face(),
-        (CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT) => {
-            p.fire(ShotSource::Unit);
-        }
-        (CombatGoal::AttackGround, A_FACE_LOCATION) => {
-            p.drop_path(PathEnd::FaceGround);
-        }
-        (CombatGoal::AttackGround, A_ATTACK_ENEMY_UNIT | A_ATTACK_LOCATION) => {
-            p.fire(ShotSource::Ground { over_walls: p.rec.fire_over_walls != 0 });
-        }
-        _ => {}
+        StepAction::Face => p.face(),
+        StepAction::Fire(source) => p.fire(source),
+        StepAction::FaceGround => p.drop_path(PathEnd::FaceGround),
+        StepAction::None => {}
     }
 }
 

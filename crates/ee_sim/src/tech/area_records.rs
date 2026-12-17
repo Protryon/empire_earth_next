@@ -478,12 +478,11 @@ impl AreaRecords {
         player: u32,
         exclude: Option<AreaOwnerHandle>,
     ) -> AreaSearch {
-        let effects = self.manager.lock().unwrap().mEffects.items.clone();
         let excluded = exclude
             .and_then(|owner| rec::unit_in(world, owner.raw() as u64))
             .map_or(&[][..], |u| u.complex.mAreaEffects.items.as_slice());
         let mut matches = Vec::new();
-        for effect in effects {
+        for &effect in world.active_area_effects.items() {
             if excluded.contains(&effect) {
                 continue;
             }
@@ -675,6 +674,19 @@ impl AreaRecords {
         });
     }
 
+    /// A shared area can be detached while its owner is borrowed. Leave
+    /// the last reference intact for release after leaving that borrow.
+    pub(super) fn release_if_shared(&self, effect: AreaEffectHandle) -> bool {
+        self.effects.update(effect.raw(), |record| {
+            let count = &mut record.count.mReferenceCount;
+            if *count <= 1 {
+                return false;
+            }
+            *count -= 1;
+            true
+        })
+    }
+
     pub fn release(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) {
         self.destroy(
             effect,
@@ -840,12 +852,26 @@ pub struct AreaLinks {
 }
 
 impl AreaLinks {
+    /// Release the non-final prefix in list order. At the first destructor
+    /// return the remaining releases for delivery outside the world borrow.
+    /// Leave the complete old list visible until the caller finishes delivery.
+    pub fn release_active(world: &mut crate::World) -> Option<Self> {
+        let records = &world.shared.areas;
+        let items = world.active_area_effects.items();
+        for (i, &effect) in items.iter().enumerate() {
+            if !records.release_if_shared(effect) {
+                return Some(Self { records: records.clone(), items: items[i..].to_vec() });
+            }
+        }
+        world.active_area_effects.clear();
+        None
+    }
+
     pub(crate) fn capture(world: &crate::World, unit: u64, kind: UnitEffectList) -> Option<Self> {
         let u = rec::unit_in(world, unit)?;
         Some(Self { records: world.shared.areas.clone(), items: kind.get(&u.complex).items.clone() })
     }
 
-    #[cfg(not(test))]
     pub(crate) fn strongest(&self, world: &crate::World) -> ae::EeAreaEffectList {
         self.records.winners_in(world, &self.items)
     }
@@ -858,12 +884,16 @@ impl AreaLinks {
         owner: &dyn crate::world::game_hooks::GameWorld,
         kept: &ae::EeAreaEffectList,
     ) {
+        self.retain_winners(kept);
+        self.release(owner);
+    }
+
+    pub(crate) fn retain_winners(&self, kept: &ae::EeAreaEffectList) {
         for effect in &kept.items {
             self.records.effects.retain(effect.raw());
         }
-        self.release(owner);
     }
-    pub(crate) fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         for effect in self.items {
             self.records.release(owner, effect);
         }
@@ -1099,7 +1129,7 @@ mod tests {
         records.manager.lock().unwrap().mTemplates.push(t);
         let a = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
         let b = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
-        records.manager.lock().unwrap().mEffects.items = vec![a, b];
+        world.active_area_effects.items = vec![a, b];
         let (id, unit) = {
             let mut owner = Box::new(crate::world::Unit::new(true));
             owner.complex.mAreaEffects.items.push(a);
@@ -1139,7 +1169,7 @@ mod tests {
         let create = || records.construct(0, || 0, |_| panic!("no template media")).unwrap();
         let first = create();
         let second = create();
-        records.manager.lock().unwrap().mEffects.items = vec![first, second];
+        world.active_area_effects.items = vec![first, second];
         let point = Ge2DPoint { x: 1., y: 2. };
         let check = records.spawn_cloak_in(&world, unit, 0, point);
         assert_eq!(check.checks.len(), 1);

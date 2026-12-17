@@ -171,9 +171,12 @@ fn check_object(
     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
     match e.mObjectAction {
-        1..=4 | 10 => {}
+        0..=4 | 9 | 10 => {}
+        11 if !e.mUsesPercent => {}
+        5 if e.mTaskAction == 2 => {}
+        6 if matches!(e.mTaskAction, 0 | 2) => {}
         7 => match e.mStance {
-            2 | 3 => {}
+            0..=4 => {}
             5..=10 if crate::world::unit_fields::behavior_id_from_index(world, (e.mStance - 5) as usize).is_some() => {}
             _ => return Err(unsupported),
         },
@@ -208,6 +211,11 @@ fn check_object(
     }
     let lists = ScenarioLists::new(world.scenario(), Some(trigger.manager));
     let object = lists.object(e.mObject as usize).ok_or(EffectError::MissingObject(e.mObject))?;
+    if e.mObjectAction == 0 {
+        return crate::scenario::create::installed_area_creation(world, &lists, object)
+            .then_some(())
+            .ok_or(unsupported);
+    }
     // Freeze and kill use an existing map selection without re-evaluating
     // the predicate, even when an area is unavailable after a load.
     if matches!(e.mObjectAction, 1..=4)
@@ -221,10 +229,134 @@ fn check_object(
     if !supported_object(&lists, &geography, e.mObject) {
         return Err(EffectError::UnsupportedObject(e.mObject));
     }
+    // A transfer evaluates even stored selections. Validate dependency
+    // cycles first and cover every candidate before the live shuffle.
+    if e.mObjectAction == 9 {
+        let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
+        let candidates = records.rebuild_candidates(e.mObject, &mut geography).ok_or(unsupported)?;
+        return crate::scenario::create::installed_conversion(world, &candidates.members, e.mNewOwner)
+            .then_some(())
+            .ok_or(unsupported);
+    }
+    let stance_order = e.mObjectAction == 7 && matches!(e.mStance, 0 | 1 | 4);
+    if stance_order || matches!(e.mObjectAction, 5 | 6 | 11) {
+        if e.mObjectAction == 5 {
+            lists.object(e.mTaskObject as usize).ok_or(EffectError::MissingObject(e.mTaskObject))?;
+            if !supported_object(&lists, &geography, e.mTaskObject) {
+                return Err(EffectError::UnsupportedObject(e.mTaskObject));
+            }
+        } else if e.mObjectAction == 6 {
+            let area = &lists.area(e.mTaskArea as usize).ok_or(unsupported)?.mFields;
+            if area.is_unset() || area.is_off_map() || (area.mSelectMode == 1 && !geography.has_continents()) {
+                return Err(unsupported);
+            }
+        }
+        // Group preparation detaches and enables sources. Validate every
+        // possible mover before even drawing the area destination. Aircraft
+        // and off-map placement have separate launch and placement paths.
+        let needs_group = matches!(e.mObjectAction, 5 | 6) || (stance_order && e.mStance != 1);
+        if needs_group && !geography.has_map() {
+            return Err(unsupported);
+        }
+        let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
+        let candidates = records.rebuild_candidates(e.mObject, &mut geography).ok_or(unsupported)?;
+        for id in candidates.members {
+            let saved = crate::scenario::unit_views::SavedUnit::resolve(world, id);
+            let Some(unit) = saved.effect() else { continue };
+            let selected = match e.mObjectAction {
+                7 => unit.alive_complex(),
+                11 => crate::scenario::unit_effects::can_face(unit),
+                _ => crate::scenario::task::taskable(&unit),
+            };
+            if !selected {
+                continue;
+            }
+            let root = world.units().get_by_handle(unit.complex_handle).ok_or(unsupported)?;
+            // A missing primary queue silently drops the newly allocated goal.
+            if root.owned_goal_queue(0).is_none() {
+                return Err(unsupported);
+            }
+            if !needs_group {
+                continue;
+            }
+            // Stance groups follow the root owner. Movement buckets use
+            // the selected part's seat, even if its owner differs.
+            let slot = if stance_order { root.rts.mPlayer } else { PlayerId::from_index(unit.player_index as usize) };
+            let owner = slot.and_then(|slot| world.player(slot)).ok_or(unsupported)?;
+            if owner.group_lists.is_none() || (stance_order && e.mStance == 4 && owner.lists.is_none()) {
+                return Err(unsupported);
+            }
+            // Formation layout reads the complex root's class and stats.
+            let class = root.unit.mUnitClass.and_then(|id| world.class(id)).ok_or(unsupported)?;
+            if world.upgrade(crate::ids::StatsHandle::opt_u64(root.unit.mStats)).is_none()
+                || class.fields.mDomains & crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8 != 0
+                || super::flies(i64::from(class.fields.mCategory))
+                || unit.air
+                || super::flies(i64::from(unit.category))
+                || unit.container.is_some()
+                || !unit.on_tile
+                || !crate::scenario::task::on_map_or_carried(&unit)
+            {
+                return Err(unsupported);
+            }
+        }
+    }
     if (e.mObjectAction == 10 || (matches!(e.mObjectAction, 8 | 12) && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
         && !installed_classes(world, object, trigger, &mut geography, e)
     {
         return Err(unsupported);
+    }
+    Ok(())
+}
+
+/// Speaker evaluation follows token expansion and recipient selection. Verify
+/// the installed inputs before any of those operations can consume a draw.
+#[cfg(not(test))]
+fn check_message(
+    world: &crate::World,
+    trigger: OfflineTrigger,
+    inputs: crate::scenario::round::OfflineInputs<'_>,
+    speaker: Option<u32>,
+    text: &[u8],
+) -> Result<(), EffectError> {
+    use crate::scenario::{
+        lists::ScenarioElementKind as Kind, trigger_members::supported_object, world_views::ScenarioRecords,
+    };
+    let records = ScenarioRecords::installed(world, trigger);
+    let lists = records.current_lists();
+    let mut geography = records.geography();
+    geography.continents = inputs.continents;
+    if let Some(speaker) = speaker {
+        lists.object(speaker as usize).ok_or(EffectError::MissingObject(speaker))?;
+        if !supported_object(&lists, &geography, speaker) {
+            return Err(EffectError::UnsupportedObject(speaker));
+        }
+    }
+    let references = crate::scenario::tokens::references(text);
+    if references.as_ref().is_some_and(Vec::is_empty) {
+        return Ok(());
+    }
+    let needed = |reference| references.as_ref().is_none_or(|ids| ids.contains(&reference));
+    use crate::scenario::tokens::Reference;
+    for (index, &id) in lists.list(Kind::Objects).iter().enumerate() {
+        let Some(object) = lists.by_id(id) else { continue };
+        if Some(index as u32) != speaker
+            && needed(Reference::Object(object.id() as i32))
+            && !supported_object(&lists, &geography, index as u32)
+        {
+            return Err(EffectError::UnsupportedObject(index as u32));
+        }
+    }
+    for &id in lists.list(Kind::Conditions) {
+        let Some(c) = lists.by_id(id).and_then(|e| e.as_condition()) else { continue };
+        let fields = &c.mFields;
+        if fields.mType == 2
+            && fields.mAttribute == 8
+            && needed(Reference::Player(fields.mID as i32))
+            && !records.supports_population(fields.mPlayer, inputs.population.or(world.population_rules))
+        {
+            return Err(EffectError::UnsupportedAttribute(8));
+        }
     }
     Ok(())
 }
@@ -287,6 +419,8 @@ enum Call {
         trigger: OfflineTrigger,
         options: Option<Box<crate::app::options_fields::EeAppOptionsFields>>,
         speed: Option<f32>,
+        local: Option<PlayerId>,
+        population: Option<PopulationRules>,
         cinematic: bool,
     },
 }
@@ -329,20 +463,55 @@ impl TimedEffect {
         match e.mType {
             #[cfg(not(test))]
             kind if matches!(kind, 1 | 6)
-                || (kind == 2 && (e.mPlayerAction == 5 || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
+                || (kind == 4 && e.mMediaAction <= 3)
+                || (kind == 2
+                    && (matches!(e.mPlayerAction, 5 | 7 | 8 | 11) || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
                 || (kind == 5 && e.mGameAction == 6) =>
             {
                 if e.mType == 1 {
                     check_object(world, trigger, &e, inputs)?;
+                } else if e.mType == 4 {
+                    if matches!(e.mMediaAction, 2 | 3) {
+                        let text = store.element(id).and_then(|element| element.as_effect()).unwrap().mMessage.bytes();
+                        check_message(world, trigger, inputs, (e.mMediaAction == 2).then_some(e.mObject), text)?;
+                    }
                 } else if e.mType == 5 {
                     if !world.shared.environment.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });
+                    }
+                } else if e.mType == 2 && e.mPlayerAction == 11 {
+                    use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
+                    let lists = ScenarioLists::new(store, Some(manager));
+                    let geography = Geography::new(world, None);
+                    let unsupported = EffectError::Unsupported { kind, action: e.mPlayerAction };
+                    if !geography.has_map()
+                        || PlayerChoice::installed_players(world, (e.mPlayer as i32).into())
+                            .any(|p| p.events.events.is_none() && p.events.deferred.is_none())
+                    {
+                        return Err(unsupported);
+                    }
+                    if e.mUsesLocationArea {
+                        let area = &lists.area(e.mLocationArea as usize).ok_or(unsupported)?.mFields;
+                        if area.mSelectMode == 1
+                            && !area.is_off_map()
+                            && !area.is_unset()
+                            && !geography.has_continents()
+                        {
+                            return Err(unsupported);
+                        }
+                    } else {
+                        lists
+                            .object(e.mLocationObject as usize)
+                            .ok_or(EffectError::MissingObject(e.mLocationObject))?;
+                        if !supported_object(&lists, &geography, e.mLocationObject) {
+                            return Err(EffectError::UnsupportedObject(e.mLocationObject));
+                        }
                     }
                 } else if e.mType == 2 && e.mPlayerAction == 5 {
                     if !crate::scenario::technology_effects::installed_technology(world, &e) {
                         return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
                     }
-                } else if e.mType == 2 {
+                } else if e.mType == 2 && e.mPlayerAction == 3 {
                     // Team reconciliation also recomputes share bonuses. Both
                     // scenario conditions and stance edits need the same rules.
                     let inconsistent = inputs.population.zip(world.population_rules).is_some_and(|(a, b)| a != b);
@@ -353,7 +522,7 @@ impl TimedEffect {
                     if inconsistent || missing_limit || missing_lists {
                         return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
                     }
-                } else {
+                } else if e.mType == 6 {
                     // Validate before any player selection or random draw.
                     let available = match e.mAIAction {
                         4 => e.mAIToggle <= 7,
@@ -376,6 +545,8 @@ impl TimedEffect {
                     trigger,
                     options: options.map(Box::new),
                     speed: round.map(|(_, speed)| speed),
+                    local: victory.local,
+                    population: inputs.population.or(world.population_rules),
                     cinematic: self.cinematic,
                 })));
             }
@@ -419,6 +590,9 @@ impl TimedEffect {
             }
             5 if e.mGameAction == 0 => *time_of_day = daylight_hour(&e),
             5 if e.mGameAction == 1 => world.shared.clock.update(|clock| clock.mTimeOfDayRuns = e.mCycleTime > 0),
+            5 if e.mGameAction == 5 => {
+                crate::scenario::cinematic::end_offline_after_dialogue(world, manager, id, victory.cinematic)
+            }
             kind => {
                 let action = match kind {
                     1 => e.mObjectAction,
@@ -502,14 +676,19 @@ impl EffectCall {
                 Some(effect)
             }
             #[cfg(not(test))]
-            Call::Gameplay { effect, shared, trigger, options, speed, cinematic } => {
+            Call::Gameplay { effect, shared, trigger, options, speed, local, population, cinematic } => {
                 use crate::scenario::{
                     entry::{execute_effect, Offline},
                     world_views::ScenarioContext,
                 };
                 let scene = ScenarioContext {
-                    inputs: crate::scenario::round::OfflineInputs { game_options: options.as_deref(), .._inputs },
+                    inputs: crate::scenario::round::OfflineInputs {
+                        game_options: options.as_deref(),
+                        population,
+                        .._inputs
+                    },
                     offline_speed: speed,
+                    offline_local: local,
                     offline: Some(trigger),
                     owner: Some(_owner),
                     shared: Some(&shared),

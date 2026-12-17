@@ -131,6 +131,59 @@ pub struct StormFootprint {
     pub tiles: Vec<[i32; 2]>,
 }
 
+/// The live effects manager may attach a visual between footprint creation
+/// and path submission. A standalone match submits the same request directly.
+#[cfg(not(test))]
+#[must_use]
+pub struct PendingStorm<'a> {
+    owner: &'a dyn GameWorld,
+    state: super::StormState,
+    footprint: StormFootprint,
+}
+
+#[cfg(not(test))]
+impl<'a> PendingStorm<'a> {
+    pub fn prepare(owner: &'a dyn GameWorld, kind: super::StormKind, random: &Arc<RandomStream>) -> Self {
+        let route = StormRoute::choose(owner, (kind as i32).into(), random);
+        Self::from_route(owner, kind, random, route)
+    }
+
+    fn from_route(owner: &'a dyn GameWorld, kind: super::StormKind, random: &RandomStream, route: StormRoute) -> Self {
+        let state = super::StormState { fields: super::new_fields(kind as i32), route, ..Default::default() };
+        let footprint = route.footprint(owner, (kind as i32).into(), random);
+        Self { owner, state, footprint }
+    }
+
+    pub fn footprint(&self) -> &StormFootprint {
+        &self.footprint
+    }
+
+    pub fn begin(mut self) -> super::StormState {
+        self.state.begin(self.owner, self.footprint.tiles);
+        self.state
+    }
+}
+
+#[cfg(not(test))]
+impl super::StormState {
+    /// Stage a storm under its simulation archive number. The caller installs
+    /// the manager once all initial storms have submitted their route requests.
+    pub fn spawn_standalone(
+        store: &crate::world::game_hooks::WorldStore,
+        manager: usize,
+        kind: super::StormKind,
+        last_slot: PlayerId,
+        terrain: &EeAStarCmRecord,
+    ) -> u32 {
+        let shared = store.shared();
+        let route = StormRoute::choose_standalone(store, (kind as i32).into(), &shared.random, last_slot, terrain);
+        let pending = PendingStorm::from_route(store, kind, &shared.random, route);
+        let handle = pending.footprint().handle;
+        shared.environment.add_state(manager, handle as usize, pending.begin());
+        handle
+    }
+}
+
 impl StormRoute {
     /// Draw the slot before resolving the player and finish the destination
     /// before selecting a water or snow origin.

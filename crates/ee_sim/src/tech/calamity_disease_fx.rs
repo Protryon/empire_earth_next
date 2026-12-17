@@ -2,7 +2,7 @@
 //! in cast order even when no renderer consumes the effects.
 
 use super::{
-    calamity_record::{InfectionStep, OrderObservation},
+    calamity_record::{OrderObservation, UnitSpell},
     calamity_spread::tiles,
     calamity_update::kind,
 };
@@ -22,7 +22,7 @@ use ee_base::math::{types::Ge3DPoint, um::floor};
 
 /// Fire requires a live target even when the class has no graphic.
 /// Plague can start without a caster, in which case it shows no beam.
-fn targeted(world: &mut World, step: &InfectionStep<'_>) -> bool {
+fn targeted(world: &mut World, step: &UnitSpell<'_>) -> bool {
     let graphic_effect = step.class.effects[0];
     let from = step.links.mCasterUnit as u64;
     let to = step.links.mTargetUnit as u64;
@@ -68,7 +68,7 @@ pub(super) enum Launch {
 }
 
 impl Launch {
-    pub(super) fn prepare(world: &mut World, step: &mut InfectionStep<'_>) -> Self {
+    pub(super) fn prepare(world: &mut World, step: &mut UnitSpell<'_>) -> Self {
         match step.class.kind {
             kind::FIRE | kind::PLAGUE => return Self::Targeted(targeted(world, step)),
             kind::LEPROSY | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
@@ -91,7 +91,7 @@ pub(super) struct Scatter {
     random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 impl Scatter {
-    fn prepare(world: &World, step: &InfectionStep<'_>) -> Self {
+    fn prepare(world: &World, step: &UnitSpell<'_>) -> Self {
         let tiles = tiles(world, step);
         let caster = UnitKey::ComplexOf(step.links.mCasterUnit as u64);
         let from = caster.resolve(world).map_or(step.links.mTargetLocation, |(_, unit)| {
@@ -140,7 +140,7 @@ pub(super) enum AreaLaunch {
 }
 
 impl AreaLaunch {
-    fn prepare(world: &mut World, step: &InfectionStep<'_>) -> Self {
+    fn prepare(world: &mut World, step: &UnitSpell<'_>) -> Self {
         let unit = step.links.mCasterUnit as u64;
         let graphic = step.class.effects[0];
         if unit == 0 || graphic == 0 {
@@ -157,14 +157,32 @@ impl AreaLaunch {
         }
     }
 
-    pub(super) fn finish(self, owner: &dyn GameWorld) -> Option<Placement> {
+    pub(super) fn observation(&self) -> Option<Ge3DPoint> {
+        if let Self::Observed { at, .. } = self {
+            Some(*at)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn after_point(&mut self, world: &mut World) {
+        let Self::Observed { unit, graphic, at } = *self else { unreachable!("area launch already resolved") };
+        *self = Self::Reserved(place(world, graphic, at, Some(unit)));
+    }
+
+    pub(super) fn result(self) -> Option<Placement> {
         match self {
             Self::Missing => None,
             Self::Reserved(result) => Some(result),
-            Self::Observed { unit, graphic, at } => {
-                OrderObservation::StartPoint(at).emit(owner);
-                Some(owner.update(|world| place(world, graphic, at, Some(unit))))
-            }
+            Self::Observed { .. } => unreachable!("point observation must precede admission"),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn observe(&mut self, owner: &dyn GameWorld) {
+        if let Some(at) = self.observation() {
+            OrderObservation::StartPoint(at).emit(owner);
+            owner.update(|world| self.after_point(world));
         }
     }
 }
@@ -180,12 +198,12 @@ fn place(world: &mut World, graphic_effect: u64, mut at: Ge3DPoint, source: Opti
     (at, effect)
 }
 
-pub(super) fn impact_in(world: &mut World, step: &InfectionStep<'_>) -> Option<Placement> {
+pub(super) fn impact_in(world: &mut World, step: &UnitSpell<'_>) -> Option<Placement> {
     let graphic = step.class.effects[1];
     (graphic != 0).then(|| place(world, graphic, step.links.mTargetLocation, None))
 }
 
-pub(super) fn publish_impact(step: &mut InfectionStep<'_>, (at, effect): Placement) {
+pub(super) fn publish_impact(step: &mut UnitSpell<'_>, (at, effect): Placement) {
     if step.capture {
         OrderObservation::PlacedEffect { effect, at }.emit(step.owner);
     }
@@ -208,11 +226,13 @@ mod tests {
     };
     use std::sync::Mutex;
 
-    fn launch(step: &InfectionStep<'_>) -> Option<Placement> {
-        step.owner.update(|world| AreaLaunch::prepare(world, step)).finish(step.owner)
+    fn launch(step: &UnitSpell<'_>) -> Option<Placement> {
+        let mut launch = step.owner.update(|world| AreaLaunch::prepare(world, step));
+        launch.observe(step.owner);
+        launch.result()
     }
 
-    fn leprosy(step: &InfectionStep<'_>) {
+    fn leprosy(step: &UnitSpell<'_>) {
         step.owner.inspect(|world| Scatter::prepare(world, step)).release(step.owner, step.class.effects[0]);
     }
 
@@ -286,10 +306,10 @@ mod tests {
         links.mCasterUnit = unit as usize;
         let target = Ge3DPoint::new(2.5, 2.5, 8.);
         links.mTargetLocation = target;
-        let mut step = InfectionStep::fixture(&scene, &class, links);
+        let mut step = UnitSpell::fixture(&scene, &class, links);
         step.capture = true;
         assert_eq!(launch(&step), Some((Ge3DPoint { z: 0., ..target }, 1)));
-        step.class = &staged;
+        step.class = staged;
         assert_eq!(launch(&step), Some((target, 2)));
         let impact = step.owner.update(|world| impact_in(world, &step)).unwrap();
         assert_eq!(impact, (Ge3DPoint { z: 4.05, ..target }, 3));
@@ -324,7 +344,7 @@ mod tests {
         step.links.mCasterUnit = 0;
         assert_eq!(launch(&step), None);
         step.capture = false;
-        step.class = &class;
+        step.class = class;
         step.links.mCasterUnit = unit as usize;
         assert_eq!(launch(&step), Some((sea, 4)));
     }
@@ -365,7 +385,7 @@ mod tests {
         };
         let mut links = CalamityHead::empty().links;
         links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
-        let mut step = InfectionStep::fixture(owner.as_ref(), &class, links);
+        let mut step = UnitSpell::fixture(owner.as_ref(), &class, links);
         assert!(super::super::calamity_disease::start(&mut step));
         random.set_trace(None);
         let expected = ee_base::random::RandomStream::default();
@@ -397,7 +417,7 @@ mod tests {
         let mut links = CalamityHead::empty().links;
         let from = Ge3DPoint::new(3., 4., 5.);
         links.mTargetLocation = from;
-        let step = InfectionStep::fixture(&scene, &class, links);
+        let step = UnitSpell::fixture(&scene, &class, links);
         let random = ee_base::random::RandomStream::default();
         random.set_seed(82);
         scene.store.shared().random.set_seed(82);
@@ -413,7 +433,7 @@ mod tests {
         assert_eq!(scene.store.shared().random.seed(), random.seed());
 
         let silent = ClassSnapshot { effects: [0; 4], ..class };
-        leprosy(&InfectionStep::fixture(&scene, &silent, links));
+        leprosy(&UnitSpell::fixture(&scene, &silent, links));
         for _ in 0..4 {
             random.generate();
         }
@@ -449,7 +469,7 @@ mod tests {
         links.mTargetUnit = to as usize;
         let fire = ClassSnapshot { kind: kind::FIRE, ..disease };
         let start = |class: &ClassSnapshot, links| {
-            super::super::calamity_disease::start(&mut InfectionStep::fixture(&scene, class, links))
+            super::super::calamity_disease::start(&mut UnitSpell::fixture(&scene, class, links))
         };
         assert!(start(&fire, links));
         assert!(start(&disease, links));

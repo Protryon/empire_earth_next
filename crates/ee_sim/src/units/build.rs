@@ -64,18 +64,18 @@ pub fn save_has_live_state(major: u32, minor: u32) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Build {
     pub(super) location: [f32; 3],
-    center: [f32; 3],
-    player: u64,
-    target: Held,
-    class: u64,
-    node: u64,
-    technology: i32,
-    target_type: i32,
-    scale: i32,
-    first_tick_amount: i32,
-    worker_counted: bool,
-    first_tick_adjusted: bool,
-    repair: bool,
+    pub(super) center: [f32; 3],
+    pub(super) player: u64,
+    pub(super) target: Held,
+    pub(super) class: u64,
+    pub(super) node: u64,
+    pub(super) technology: i32,
+    pub(super) target_type: i32,
+    pub(super) scale: i32,
+    pub(super) first_tick_amount: i32,
+    pub(super) worker_counted: bool,
+    pub(super) first_tick_adjusted: bool,
+    pub(super) repair: bool,
 }
 
 impl Build {
@@ -344,8 +344,6 @@ pub trait BuildHost: GoalHost {
     fn identity(&mut self, goal: u64) -> BuildIdentity;
     #[cfg(test)]
     fn count_builder(&mut self, unit: u64, change: BuilderChange);
-    #[cfg(not(test))]
-    fn release_building(&mut self, target: u64, counted: bool);
     /// `EEGetAttackPart(unit, target)`, `EEIsInWorkReach(unit, target)`
     fn attack_part(&mut self, unit: u64, target: u64) -> u64;
     fn in_work_reach(&mut self, unit: u64, target: u64) -> bool;
@@ -388,8 +386,8 @@ pub trait BuildHost: GoalHost {
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool;
     /// The target and, only for farms, its current worker count.
     fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)>;
-    /// a new gather goal of the resource and storage
-    fn new_gather(&mut self, resource: u64, storage: u64, arg: bool) -> u64;
+    /// Replace the worker's front order with a fresh gather goal.
+    fn assign_gather(&mut self, worker: u64, resource: u64, storage: u64);
     /// the unit's `SetGoal(goal, queue, flag)`
     fn set_goal(&mut self, unit: u64, goal: u64, queue: i32, flag: i32);
     /// the unit's player's `GetNearestConstructionSite(unit)`
@@ -472,22 +470,28 @@ pub fn create(goal: u64, player: u64, target: u64, host: &mut dyn BuildHost) {
 
 /// The destructor: the builder uncounted, the building released.
 fn destroy(goal: u64, host: &mut dyn BuildHost) {
-    if let Some(GoalKind::Build(state)) = detach_for(host.world_owner(), goal) {
-        release(state, host);
-    }
-}
-
-pub(super) fn release(b: Build, host: &mut dyn BuildHost) {
-    if let Held::Object(t) = b.target {
-        #[cfg(not(test))]
-        host.release_building(t, b.worker_counted);
-        #[cfg(test)]
-        {
-            if b.worker_counted {
+    let detached = detach_for(host.world_owner(), goal);
+    // Synthetic fixture handles belong to the mock, not the unit arena.
+    #[cfg(test)]
+    if let Some(GoalKind::Build(state)) = detached {
+        if let Held::Object(t) = state.target {
+            if state.worker_counted {
                 host.count_builder(t, BuilderChange::Leave);
             }
             host.dereference(t);
         }
+    }
+    #[cfg(not(test))]
+    let _ = detached;
+}
+
+impl Build {
+    pub(super) fn release_in(self, world: &mut crate::World) -> Option<super::FinalRelease> {
+        let Held::Object(target) = self.target else { return None };
+        if self.worker_counted {
+            BuilderChange::Leave.update(world, target);
+        }
+        super::FinalRelease::take(world, target)
     }
 }
 
@@ -891,8 +895,7 @@ fn find_next_work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
     let target = u.complex;
     if u.unit_type == UNIT_TYPE_FARM {
         if (users as i32) < 1 {
-            let gather = host.new_gather(t, 0, false);
-            host.set_goal(unit, gather, 0, 0);
+            host.assign_gather(unit, t, 0);
             host.start_action(unit, ACTION_MOVE_TO_RESOURCE);
         } else {
             host.tend_next_farm(unit, target);
@@ -1688,9 +1691,9 @@ pub(crate) mod tests {
             let Held::Object(unit) = get(goal).target else { return None };
             Some((unit, self.build_unit(unit), self.users as u32))
         }
-        fn new_gather(&mut self, r: u64, s: u64, a: bool) -> u64 {
-            self.log.push(format!("new gather {r:x} {s:x} {a}"));
-            0x7777
+        fn assign_gather(&mut self, worker: u64, r: u64, s: u64) {
+            self.log.push(format!("new gather {r:x} {s:x} false"));
+            self.set_goal(worker, 0x7777, 0, 0);
         }
         fn set_goal(&mut self, u: u64, g: u64, q: i32, f: i32) {
             self.log.push(format!("set goal {u:x} {g:x} {q} {f}"));
@@ -1806,6 +1809,46 @@ pub(crate) mod tests {
         let g = w.fresh_goal();
         create(g, P, B, w);
         g
+    }
+
+    #[test]
+    fn retirement_releases_builders_immediately_but_keeps_the_base_for_a_final_holder() {
+        use crate::units::goal_obj::GoalMutation;
+        use crate::units::rust_goal::GoalEffect;
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let mut site = Box::new(crate::world::Unit::new(true));
+        site.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        site.complex.mNumBuilders = 2;
+        let (key, target) = world.units_mut().insert(site, true);
+        world.units_mut().add_holder(key);
+        let mut goal = || {
+            let id = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 1).to_raw();
+            let state = Build { worker_counted: true, target: Held::Object(target), ..Build::empty() };
+            world.goals_mut().set_kind_state(id, GoalKind::Build(state));
+            id
+        };
+        let first = goal();
+        let second = goal();
+        assert!(matches!((first, GoalUpdate::Delete).prepare_in(&mut world), GoalEffect::Done));
+        assert!(world.goals().get_raw(first).is_none());
+        assert_eq!(world.units().get(key).unwrap().complex.mNumBuilders, 1);
+        assert_eq!(world.units().holders(key), Some(1));
+        let GoalEffect::Final(release) = (second, GoalUpdate::Delete).prepare_in(&mut world) else {
+            panic!("last holder must yield to unit teardown")
+        };
+        assert_eq!(release.unit, target);
+        assert!(matches!(world.goals().get_raw(second).unwrap().state, GoalKind::Empty));
+        assert_eq!(world.units().get(key).unwrap().complex.mNumBuilders, 0);
+        // LastDereference keeps the final holder visible through model cleanup.
+        assert_eq!(world.units().holders(key), Some(1));
+        let crate::units::cu_records::Release::Complex(model) = release.release else {
+            panic!("a complex building must release its model first");
+        };
+        let mut step = crate::units::step::UnitStep::for_tick(&mut world, target);
+        let cleared = crate::units::cu_small::ModelPlacement::cleared();
+        assert_eq!(model.finish_free_node(&mut step, cleared, true), Ok(true));
+        assert_eq!(world.units().holders(key), Some(0));
     }
 
     #[test]

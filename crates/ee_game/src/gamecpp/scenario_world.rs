@@ -72,7 +72,4 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
     fn scenario_form() -> usize {
         crate::screens::sci_calls::ffi::ee_screens_sci_get() as usize
     }
-    fn fade_screen(visible: bool) {
-        super::scenario_host::graphics_post(if visible { 0x506 } else { 0x507 }, 3000);
-    }
 }

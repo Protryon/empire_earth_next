@@ -47,12 +47,9 @@ impl ScenarioServices for Offline {
     fn scenario_form() -> usize {
         0
     }
-    fn fade_screen(_: bool) {}
 }
 
 impl EffectBindings for Offline {
-    fn chat_log(_: &[u8], _: u32) {}
-    fn display(_: &[u8]) {}
     fn load_graphic(table: &Arc<GraphicEffects>, index: u32) -> Option<(usize, Arc<GraphicEffects>)> {
         let handle = table.get(index);
         (handle != 0).then(|| (handle, table.clone()))
@@ -88,7 +85,6 @@ impl ScenarioGame for Offline {
     fn stop_sounds() {}
     fn letterbox_out() {}
     fn letterbox_in() {}
-    fn fade_in() {}
     fn close_main_form() {}
     fn ui_state(_: u32) {}
     fn cursor_lock(_: bool) {}

@@ -109,6 +109,9 @@ impl super::world_views::ScenarioContext<'_> {
 #[cfg(not(test))]
 impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHost<'_, G> {
     fn current_player(&mut self) -> i32 {
+        if self.scene.offline.is_some() {
+            return self.scene.offline_local.map_or(-1, |slot| i32::from(slot.raw()));
+        }
         self.scene.view.map_or(0, |view| view.fields().get().mCurrentPlayer)
     }
 
@@ -171,7 +174,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn fade_screen(&mut self, visible: bool) {
-        G::fade_screen(visible);
+        crate::world::outputs::MediaRequest::scenario_fade(visible, 3000).submit(self.scene.owner());
     }
 
     fn set_sees_all(&mut self, player: i32, enabled: bool) {

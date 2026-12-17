@@ -1,0 +1,246 @@
+# Standalone campaign effect coverage
+
+All 26 scenarios reference **unit creation**. Ownership transfer has
+references in 19 scenarios. These actions need roster registration,
+placement and lifecycle changes in the installed world so subsequent
+triggers see the right units.
+
+## Creation since the audit
+
+The [standalone executor](../../crates/ee_sim/src/scenario/create.rs) can
+now create single-tile land units and stationary ambient buildings for a
+fixed player in a rectangular area.
+It uses the ordinary placement and registration code. It checks the player,
+technology, upgrade, pending roster, map and available saved IDs before
+drawing a count. Copying existing units, walls, other buildings, proximity filters
+and off-map creation still require other paths.
+
+Of 598 linked creation effects, 534 select a new class for a fixed seat
+with ordered count bounds and a rectangular area with a nonnegative anchor,
+without a parent, map selection, proximity or attribute filters. Of these,
+444 in 24 scenarios reference a candidate class with tile size 1 in
+`data/db/dbobjects.csv`. The breakdown is 304 land units (category 5),
+20 citizens (6), five priests (13), two military heroes (23) and 113 flags
+or flares (category 2 in the ambient family). The installed class flags,
+terrain, player state and placement still determine whether a unit can
+be created.
+
+## Ownership transfer
+
+Of the 187 linked owner changes, 168 use a stored selection with a fixed
+destination player. The executor also checks every possible member of
+a rebuilt selection before shuffling. Unit types and transfer eligibility
+depend on runtime state. The standalone executor accepts single-part land units
+(category 5) that keep their class, are on the map, have no passengers,
+and have the required player groups, roster and upgrade data.
+
+Transfer creates a replacement and scales health against the two player
+upgrades. The original saved ID remains in the scenario until the physics
+flush. A standalone tick supplies the round's manager to that flush so only
+its objects receive the replacement ID. Callers executing isolated effects
+must finish the same phase with `app::active::flush_scenario`.
+
+## Chat, flares and fades
+
+All 359 linked chat actions target player 1 and have a positive duration.
+The executor expands tokens before choosing recipients. Only the local
+recipient gets a chat log line or an immediate display request. Dialogue
+still needs a speaker object and queues messages separately.
+
+Of 123 linked player flares in 19 scenarios, 74 use an area center and
+49 use the first surviving unit of a selected object. A carried unit uses
+its container's location. Each recipient needs a player event list and
+an installed map. Only the local player gets the sound and ping outputs.
+These events are separate from unit creation for flare markers.
+
+The 31 linked player fades use a three-second transition. Fade-out only
+applies during a cinematic. An exit restores visibility immediately.
+The standalone driver emits these requests for the caller to present.
+
+## Dispatch snapshot at `21fd7d6a66`
+
+The tables and recount script below preserve the 2026-12-17 baseline,
+before the changes described above. They count those actions as missing.
+
+The sample contains six scenarios each from AOCPacific, AOCRoman and AOCAsian
+and eight from EELearningCampaign. These are the original scenarios extracted
+by [scenario_check.py](../../tools/scenario_check.py). The corrupt fixture and
+repeat launches are excluded. Every scenario manager parsed to the end of
+its chunk.
+
+* **Defined** counts every entry in the saved effects list. The engine adds a
+  built-in no-op at index zero when loading.
+* **Linked** counts distinct, nonzero effect indices referenced by triggers
+  within each file. A loop, a second trigger or a later invocation adds no
+  weight. Disabled and unreachable triggers still contribute their references.
+* **Recognized** means the action and its numeric selectors have a path through
+  [offline_effect.rs](../../crates/ee_sim/src/scenario/offline_effect.rs).
+  This is an upper bound before checking actual roster, unit, map, technology,
+  population, media and trigger dependencies. It includes deliberate no-ops.
+
+| Effect family | Defined | Recognized | Linked | Recognized among linked |
+| --- | ---: | ---: | ---: | ---: |
+| Object | 2,925 | 1,777 | 2,377 | 1,512 |
+| Player | 1,142 | 545 | 921 | 460 |
+| Trigger | 715 | 715 | 588 | 588 |
+| Media | 1,291 | 877 | 1,160 | 801 |
+| Game | 199 | 65 | 183 | 58 |
+| AI | 105 | 105 | 85 | 85 |
+| **Total** | **6,377** | **4,084** | **5,314** | **3,504** |
+
+These counts measure dispatch coverage. They cannot establish that a campaign
+will run to completion, that every referenced action executes, or that the
+standalone result matches the game. The game-hosted scenario check uses a
+different environment. No standalone campaign completion is claimed here.
+
+## Missing action forms
+
+| Family and selector | Defined | Linked | Scenarios with a link |
+| --- | ---: | ---: | ---: |
+| Object 0, create units | 834 | 598 | 26 |
+| Object 9, change ownership | 214 | 187 | 19 |
+| Object 6, patrol or unload at an area | 49 | 47 | 10 |
+| Object 5, tasks other than attack-move toward an object | 42 | 26 | 11 |
+| Game 4, begin cinematic and change speed | 41 | 38 | 26 |
+| Game 2, immediate calamity | 8 | 7 | 3 |
+| Object 11, turn immediately and settle on terrain | 8 | 6 | 4 |
+| Object 8, attribute 0xffffffff | 1 | 1 | 1 |
+| Player 1, 7, 8 or 11, camera, fades or flare | 597 | 461 | 26 |
+| Media 3, chat | 414 | 359 | 26 |
+| Game 3, graphic effect | 85 | 80 | 13 |
+
+The invalid attribute is in Carrier Strike, in the effect named
+`Decrease HP 88mm AA guns1`. Investigate its live behavior before assigning
+a meaning to the sentinel. Starting a cinematic also changes simulation
+state and speed. Camera movements and screen fades can remain presentation
+outputs, but the scenario still needs deterministic timing and any required
+acknowledgments.
+
+## Existing paths and limitations
+
+* Of the task definitions, 365 move to an area, 218 attack-move to an area
+  and 294 attack-move toward an object. Together these account for 741
+  linked effects. The [task executor](../../crates/ee_sim/src/scenario/task.rs)
+  uses the ordinary group planner. It requires an installed map, live
+  on-map movers with class, stats, owner, group lists and a primary goal
+  queue, and supported selections. Continent areas require continent data.
+  Aircraft, carried sources and off-map placement remain outside this path.
+* Explore, stop, town patrol and gradual facing add 44 definitions, 40 linked.
+  Town patrol follows an existing route and needs the owner's town lists.
+  It does not construct new patrol points. Gradual facing creates a turn goal
+  using the current position after old goals have cleared.
+* The [AI military target and group effects](../../crates/ee_sim/src/scenario/effect_ai.rs)
+  are inert in both executors. They account for 53 definitions, 42 linked.
+  Lua AI receives no new military orders from those actions.
+* Object evaluation may require terrain, parent selections or installed
+  upgrades. Dialogue expansion may evaluate objects and population conditions.
+  A recognized media action does not imply audio playback or a rendered UI.
+* Focused regression suites include
+  [object effects](../../crates/ee_sim/tests/standalone_object_effects.rs),
+  [scenario actions](../../crates/ee_sim/tests/standalone_scenario_actions.rs)
+  and [triggers and map queries](../../crates/ee_sim/tests/standalone_scenario.rs).
+
+## Recounting
+
+Use the campaign directories under `build/scenario_check/scenarios` after
+extraction. The sample fingerprint is
+`7e6d635847e110c100169d8b02bdee6242f944e8b8a77f5e62a44f2a38c21509`.
+It is SHA-256 over the concatenated binary SHA-256 digests of the files in
+sorted relative path order. The following script counts from the repository
+root with the same parser as the scenario harness. Review the selector rules
+against the executor whenever coverage changes. The separate candidate
+counts use the original object and area index offsets and the unit table.
+
+```python
+from collections import Counter
+from pathlib import Path
+import csv
+import sys
+
+sys.path.insert(0, "tools/harness")
+import synth_scenario as scenario
+
+def gap(e):
+    kind = e["mType"]
+    if kind == 1:
+        action = e["mObjectAction"]
+        if action in (0, 9):
+            return "create" if action == 0 else "owner"
+        if action == 5 and e["mTaskAction"] != 2:
+            return "object task"
+        if action == 6 and e["mTaskAction"] not in (0, 2):
+            return "area task"
+        if action == 11 and e["mUsesPercent"]:
+            return "instant turn"
+        if action == 8 and e["mAttribute"] == 0xffffffff:
+            return "invalid attribute"
+    if kind == 2 and e["mPlayerAction"] in (1, 7, 8, 11):
+        return "camera/fade/flare"
+    if kind == 4 and e["mMediaAction"] == 3:
+        return "chat"
+    if kind == 5 and e["mGameAction"] in (2, 3, 4):
+        return ("calamity", "graphic", "cinematic")[e["mGameAction"] - 2]
+    return "recognized"
+
+with open("data/db/dbobjects.csv") as table:
+    classes = {int(row["row"]): row for row in csv.DictReader(line for line in table if not line.startswith("#"))}
+
+def candidates(sm, linked):
+    for e in linked:
+        if e["mType"] == 2 and e["mPlayerAction"] == 11:
+            yield "flare"
+            yield "area flare" if e["mUsesLocationArea"] else "object flare"
+        if e["mType"] == 2 and e["mPlayerAction"] in (7, 8):
+            yield "fade"
+        if e["mType"] == 4 and e["mMediaAction"] == 3:
+            yield "timed seat 1 chat" if e["mMessagePlayer"] == 7 and e["mDuration"] else "other chat"
+        action = gap(e)
+        if action not in ("create", "owner") or not 1 <= e["mObject"] <= len(sm["objects"]):
+            continue
+        obj = sm["objects"][e["mObject"] - 1]
+        stored = obj["mIsSelectOnMap"] or (obj["mUnits"] and not obj["mIsDynamic"])
+        if action == "owner":
+            if stored and e["mNewOwner"] >= 7:
+                yield "stored transfer"
+            continue
+        if stored or not obj["mClass"] or obj["mOwner"] < 7 or obj["mMinCount"] > obj["mMaxCount"]:
+            continue
+        if obj["mInAreaCheck"] != 1 or obj["mParent"] or obj["mNearCheck"] or obj["mHasAttributeCheck"]:
+            continue
+        area = obj["mArea"] - 2
+        if not 0 <= area < len(sm["areas"]):
+            continue
+        region = sm["areas"][area]
+        if region["mSelectMode"] or min(region["ax"], region["ay"]) < 0:
+            continue
+        yield "rectangle"
+        row = classes.get(obj["mClass"], {})
+        category = row.get("mCategory")
+        allowed = category in ("5", "6", "13", "23") or (category == "2" and row["mFamily"] == "ambient")
+        if allowed and row["mTileSize"] == "1":
+            yield "create"
+            yield "category " + category
+
+eligible = Counter()
+scenarios = Counter()
+counts = Counter()
+files = Counter()
+root = Path("build/scenario_check/scenarios")
+for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
+    for path in (root / campaign).glob("*.scn"):
+        chunk = next(c[3] for c in scenario.split_file(path.read_bytes())[1] if c[2] == 6)
+        data = scenario.savefile.explode(chunk[12:]) if chunk[:4] == b"PK01" else chunk
+        sm = scenario.parse_sm(data)
+        assert sm["_end"] == len(data)
+        definitions = sm["effects"]
+        refs = {i for t in sm["triggers"] for _, _, i in t["effs"] if i}
+        linked = [definitions[i - 1] for i in refs]
+        selected = Counter(candidates(sm, linked))
+        eligible.update(selected)
+        scenarios.update(selected.keys())
+        files.update(set(map(gap, linked)))
+        for label, records in (("defined", definitions), ("linked", linked)):
+            counts.update((label, e["mType"], gap(e)) for e in records)
+print(sorted(counts.items()), files)
+print(eligible, scenarios)
+```

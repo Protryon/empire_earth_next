@@ -156,7 +156,6 @@ pub mod game {
         fn stop_sounds();
         fn letterbox_out();
         fn letterbox_in();
-        fn fade_in();
         fn close_main_form();
         fn ui_state(state: u32);
         fn cursor_lock(locked: bool);
@@ -239,7 +238,7 @@ pub mod game {
             G::center_mouse()
         }
         fn fade_in(&mut self) {
-            G::fade_in()
+            crate::world::outputs::MediaRequest::scenario_fade(true, 0).submit(self.scene.owner());
         }
         fn stop_sounds(&mut self) {
             G::stop_sounds()

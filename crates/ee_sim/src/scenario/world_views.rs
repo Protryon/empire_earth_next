@@ -101,6 +101,19 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
     #[cfg(not(test))]
+    pub(super) fn population_limit(self, slot: i32, rules: Option<crate::units::player_econ::PopulationRules>) -> i32 {
+        use crate::cp::player_game::PopulationSeat;
+        let seat = if self.offline.is_some() {
+            let Some(slot) = crate::ids::PlayerId::from_index(slot as usize) else { return 0 };
+            PopulationSeat::Installed { slot, rules: rules.expect("validated population condition") }
+        } else {
+            let Some(player) = self.view.and_then(|view| view.player(slot as usize)) else { return 0 };
+            PopulationSeat::Player(player.handle())
+        };
+        seat.limit(self.world)
+    }
+
+    #[cfg(not(test))]
     pub(super) fn activate_computer(&mut self, computer: u64, active: bool) {
         crate::cp::player_ops::set_active_in(self.world, computer, active);
     }
@@ -199,12 +212,19 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         self,
         slot: usize,
         target: super::media_effects::FlareTarget,
+        viewer: Option<crate::ids::PlayerId>,
         events: &mut Option<crate::units::player_events::EventBatch>,
     ) -> Option<crate::units::player_events::EventBoundary> {
         if events.is_none() {
-            let tile = target.resolve(self.world)?;
-            let handle = self.view.and_then(|view| view.player(slot)).map_or(0, |p| p.handle());
-            *events = Some(crate::units::player_events::EventBatch::scenario_flare(handle, tile));
+            let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
+            let tile = target.resolve(&records)?;
+            let local = self.offline.map(|_| viewer.is_some_and(|id| id.index() == slot));
+            let handle = if self.offline.is_some() {
+                self.world.player(crate::ids::PlayerId::from_index(slot)?)?.as_handle()
+            } else {
+                self.view.and_then(|view| view.player(slot)).map_or(0, |p| p.handle())
+            };
+            *events = Some(crate::units::player_events::EventBatch::scenario_flare(handle, tile, local));
         }
         events.as_mut()?.advance(self.world)
     }
@@ -217,6 +237,14 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Self { world, view, offline: None }
     }
 
+    /// Token expansion and player selection can change the live effect.
+    /// Read its duration only when the local line is actually delivered.
+    pub(super) fn chat_log(self, id: crate::ids::ScenarioElementId, text: &[u8]) {
+        let effect = self.world.scenario().element(id).and_then(|e| e.as_effect()).expect("live effect");
+        let duration_ms = effect.mFields.mDuration.wrapping_mul(1000);
+        crate::world::outputs::MediaRequest::scenario_log(text, duration_ms).queue(self.world);
+    }
+
     /// Dialogue speakers are resolved against the currently installed
     /// player roster after the object evaluation returns.
     pub(super) fn dialogue(
@@ -224,7 +252,13 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         effect: crate::ids::ScenarioElementId,
         object: crate::ids::ScenarioElementId,
     ) -> super::media_effects::DialogueMedia {
-        super::media_effects::DialogueMedia::read(self.world, WorldView::from_world(self.world), effect, object)
+        super::media_effects::DialogueMedia::read(
+            self.world,
+            WorldView::from_world(self.world),
+            self.offline.is_some(),
+            effect,
+            object,
+        )
     }
 
     pub(super) fn manager(self, id: crate::ids::ScenarioManagerId) -> Option<&'a mut super::store::ScenarioManager> {
@@ -260,8 +294,11 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         task.install(self.world, state)
     }
 
-    pub(super) fn prepare_task(self, scan: &mut super::group_orders::TaskScan) -> Option<(u32, u64)> {
-        scan.advance(self.world)
+    pub(super) fn prepare_task(
+        self,
+        scan: &mut super::group_orders::TaskScan,
+    ) -> Option<super::group_orders::PreparedTask> {
+        scan.advance(self.world, self.offline.map(|input| input.manager))
     }
 
     pub(super) fn group_member(
@@ -270,7 +307,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         members: &super::group_orders::Members<'_>,
         index: usize,
     ) -> Option<u64> {
-        members.next_member(self.world, state, index)
+        members.next_member(self.world, state, index, self.view)
     }
 
     pub(super) fn patrol(
@@ -340,14 +377,15 @@ pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: i32) -> ee_b
 }
 
 impl super::media_effects::FlareTarget {
-    pub(super) fn resolve(self, world: &crate::World) -> Option<(i32, i32)> {
+    pub(super) fn resolve(self, records: &ScenarioRecords<'_>) -> Option<(i32, i32)> {
+        let world = records.world;
         match self {
             Self::Tile(x, y) => Some((x, y)),
             Self::Object(index) => {
-                let object = super::store::ScenarioLists::current(world).object(index as usize).expect("live object");
+                let object = records.current_lists().object(index as usize).expect("live object");
                 // Stop at the first existing unit even if its tile is absent.
                 let handle = object.mUnits.items.iter().find_map(|&id| {
-                    let handle = crate::units::uu_cases::world_unit_in(world, id);
+                    let handle = records.saved(id).handle;
                     UnitView::from_world_handle(world, handle).map(|_| handle)
                 })?;
                 flare_tile(world, handle)
@@ -814,7 +852,8 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn live_lists(&self) -> super::store::ScenarioLists<'a> {
-        let manager = published_manager(self.view).expect("live manager");
+        let manager =
+            self.offline.map(|input| input.manager).or_else(|| published_manager(self.view)).expect("live manager");
         super::store::ScenarioLists::new(self.world.scenario(), Some(manager))
     }
 
@@ -843,6 +882,9 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn attribute(&self, unit: u32, attribute: u32, percent: bool) -> i32 {
+        if self.offline.is_some() {
+            return self.saved(unit).attribute(attribute, percent);
+        }
         let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), unit);
         super::unit_views::read_attribute(self.world, handle, attribute, percent)
     }
@@ -923,6 +965,15 @@ impl<'a> ScenarioRecords<'a> {
 
     pub(super) fn event_targets(&self) -> super::event::EventTargets<'a, crate::World> {
         super::event::EventTargets::new(self.world)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn wall_owner(&self, slot: i32, class: u64) -> Option<u64> {
+        if self.offline.is_none() && self.view.is_none() {
+            return None;
+        }
+        let owner = roster_player(self.world, self.view, slot)?.handle();
+        self.creation().is_wall(owner, class).then_some(owner)
     }
 
     pub(super) fn creation(&self) -> super::placement_effects::CreationView<'a> {
@@ -1186,7 +1237,7 @@ impl Catalog<'_> {
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
     use ScenarioRead::*;
     match op {
-        ClassTileSize(_) if scene.view.is_none() => Some(0),
+        ClassTileSize(_) if scene.view.is_none() && scene.offline.is_none() => Some(0),
         ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() && scene.offline.is_none() => None,
         ClassCount
         | ClassExists(_)
@@ -1212,6 +1263,7 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
             let slot = |i| roster_player(r.world, None, i);
             match op {
                 PlayerComputer(i) => Some(i64::from(slot(i).is_some_and(|p| p.player().is_computer()))),
+                MapTileExists(x, y) => Some(i64::from(r.geography().tile(x, y).is_some())),
                 _ => player_field(op, slot),
             }
         }),
@@ -1492,6 +1544,8 @@ pub(crate) struct ScenarioContext<'w> {
     pub(super) inputs: super::round::OfflineInputs<'w>,
     #[cfg(not(test))]
     pub(super) offline_speed: Option<f32>,
+    #[cfg(not(test))]
+    pub(super) offline_local: Option<crate::ids::PlayerId>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     // Only live triggers and pending effects access the unit arena.
     // Media, text and snapshot contexts can run without a live world.

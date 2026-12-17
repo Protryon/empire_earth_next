@@ -146,6 +146,8 @@ struct Host {
     active_job: Option<JobOwned>,
     job_found: bool,
     sort_scratch: Vec<i64>,
+    #[cfg(not(test))]
+    player_teams: Option<std::sync::Arc<crate::app::teams::Teams>>,
 }
 
 /// Owning handle to a sandboxed Lua 5.5 state (`EECPLuaState`).
@@ -221,6 +223,26 @@ const LOADED_KEY: &CStr = c"ee.ai.loaded"; // registry: module name -> its value
 /// into the host). Callers must drop the clone before any Lua operation that can raise.
 pub(crate) fn session(l: LuaCtx<'_>) -> std::sync::Arc<crate::ai::Session> {
     with_host(l, |h| h.config.session.clone())
+}
+
+/// Keep ownership in the VM while a large ai.players() result is pushed.
+/// An allocation error can skip the binding's normal return via longjmp.
+#[cfg(not(test))]
+pub(super) fn stage_player_teams(l: LuaCtx<'_>, teams: Option<std::sync::Arc<crate::app::teams::Teams>>) {
+    with_host(l, |h| h.player_teams = teams);
+}
+
+#[cfg(not(test))]
+pub(super) fn player_allies(
+    l: LuaCtx<'_>,
+    player: u32,
+    present: &[bool; crate::world::view::EE_WORLD_PLAYER_SLOTS],
+    skip: usize,
+) -> crate::app::teams_ffi::Allies {
+    with_host(l, |h| {
+        let teams = h.player_teams.as_ref().expect("extended player table");
+        crate::app::teams_ffi::Allies::read(teams, player, present, skip)
+    })
 }
 
 /// Only borrowed handles cross a Lua call. No guard or Arc is left on the
@@ -1211,6 +1233,8 @@ impl LuaHost {
             active_job: None,
             job_found: false,
             sort_scratch: Vec::new(),
+            #[cfg(not(test))]
+            player_teams: None,
         });
         let alloc = Rc::new(AllocState {
             world,

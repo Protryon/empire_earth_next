@@ -689,11 +689,29 @@ impl WorldCell {
                 Output::GraphicMedia(request) => {
                     crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
                 }
-                Output::SoundMedia { handle, load, upgrade } => {
-                    let status = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
-                    if let Some(source) = upgrade.filter(|_| status.is_err()) {
-                        self.update(Location::caller(), |world| source.failed(world));
-                    }
+                Output::SoundMedia { handle, load } => {
+                    // A device failure affects playback only. The loader accounts
+                    // for the failed reference until the matching release.
+                    let _ = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
+                }
+                #[cfg(test)]
+                Output::ScenarioFade { .. } => {}
+                #[cfg(not(test))]
+                Output::ScenarioFade { visible, duration_ms } => {
+                    crate::gamecpp::scenario_host::graphics_post(
+                        if visible { 0x506 } else { 0x507 },
+                        duration_ms as usize,
+                    );
+                }
+                Output::ScenarioDisplay(text) => crate::gamecpp::server_direct::display_message(&text, false, true),
+                Output::ScenarioChatLog { text, duration_ms } => {
+                    crate::gamecpp::wstr::add_chat_line(
+                        [0.0, 0.0, 0.0],
+                        b"",
+                        &text,
+                        crate::screens::chat_log_ffi::ChatDuration::Fixed(duration_ms),
+                        1,
+                    );
                 }
                 Output::ScenarioSoundFile(path) => {
                     crate::gamecpp::startup::load_sound(&path, true);
@@ -846,6 +864,37 @@ mod tests {
         let actual = cell.defer_outputs(|| exercise(&cell));
         assert_eq!(actual, [(1, 0), (1, 1), (2, 1), (1, 1), (1, 0), (0, 0)]);
         assert_eq!(exercise(&WorldStore::default()), actual);
+    }
+
+    #[test]
+    fn unavailable_device_sample_cannot_change_the_simulation_link() {
+        use ee_sim::units::{
+            audio::SoundRecord,
+            upgrade_media::{game, MediaSlot, Request},
+        };
+        use ee_sim::world::game_hooks::{GameWorld, WorldStore};
+        fn exercise(owner: &dyn GameWorld) {
+            let row = std::sync::Arc::new(SoundRecord::new(Default::default()));
+            let slot = MediaSlot::AcknowledgeFirst;
+            // This row exists in the session, with no corresponding game sample.
+            let handle = owner.update(|world| {
+                world.shared.sounds.replace(std::iter::once((
+                    7,
+                    std::sync::Arc::downgrade(&row),
+                    b"missing.wav".as_slice(),
+                )));
+                let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
+                upgrade.links.set_media_slot(slot, 7);
+                world.register_upgrade(upgrade)
+            });
+            for request in [Request::Load(0x7f), Request::Unload] {
+                game::player_media(owner, handle, 0, request);
+                assert_eq!(owner.inspect(|world| world.upgrade(handle).unwrap().links.media_slot(slot)), 7);
+            }
+            game::destroy_upgrade(owner, handle);
+        }
+        exercise(&WorldCell::isolated());
+        exercise(&WorldStore::default());
     }
 
     #[test]

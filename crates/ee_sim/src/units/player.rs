@@ -429,6 +429,13 @@ pub struct PlayerEdit<'w> {
     pub(super) player: u64,
 }
 impl PlayerEdit<'_> {
+    pub(super) fn repair_selection(&mut self) -> super::group_obj::SelectionCopy {
+        if self.player != 0 {
+            self.requeue();
+        }
+        super::group_obj::SelectionCopy::for_player(self.world, self.world, self.player)
+    }
+
     #[cfg(not(test))]
     pub(super) fn refund_technology(&mut self, node: u64, unit_class: i32, fraction: f32) {
         self.settle(Price { node, unit_class }, Payment::Refund { fraction, improvement: None });
@@ -493,6 +500,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn queued_ref<R>(&mut self, f: impl FnOnce(&EeUnitsQueued) -> R) -> R {
         self.fields_ref(|fl| f(&fl.mQueued))
     }
+    #[cfg(test)]
     fn queued_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsQueued) -> R) -> R {
         match &self.backing {
             PlayerBacking::World(player) => PlayerEdit::run(self.h.live().owner, *player, |edit| f(edit.queue())),
@@ -618,6 +626,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.h.live().read(improvement::Charge(order))
     }
 
+    #[cfg(test)]
     pub(super) fn pay_class_improvement(&mut self, class: u64, index: i32) -> u32 {
         let session = self.h.live();
         PlayerEdit::run(session.owner, session.player as u64, |edit| edit.pay_class(class, index))
@@ -719,6 +728,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `QueueImprovement`: when it can be bought, paid (unless already) and queued at the back or the front.
+    #[cfg(test)]
     pub fn queue_improvement(
         &mut self,
         unit_type: u32,
@@ -730,17 +740,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if let (PlayerBacking::World(player), None) = (&self.backing, charge) {
             return PlayerEdit::run(self.h.live().owner, *player, |edit| edit.enqueue_if_available(order, front));
         }
-        // The quote resolves the payment class. Dispatch payment outside the
-        // borrow, then look up the queue again in case that callback changed it.
-        let Some(class) = self.purchase_class(order, &mut None) else { return };
+        if self.purchase_class(order, &mut None).is_none() {
+            return;
+        }
         if let Some(owner) = charge {
-            #[cfg(not(test))]
-            super::player_kind::pay_improvement(owner, self.h.live().player as u64, class, order.index);
-            #[cfg(test)]
-            {
-                let _ = class;
-                self.h.pay_upgrade(owner, unit_type, order.index);
-            }
+            self.h.pay_upgrade(owner, unit_type, order.index);
         }
         self.queued_mut(|q| order.enqueue(q, front));
     }
@@ -811,10 +815,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `RepairPointers`' requeue: each entry's improvements queued again (already paid), an entry left empty erased.
-    pub fn requeue(&mut self) {
-        if let PlayerBacking::World(player) = self.backing {
-            return PlayerEdit::run(self.h.live().owner, player, |edit| edit.requeue());
-        }
+    #[cfg(test)]
+    fn requeue(&mut self) {
         let keys: Vec<u32> = self.queued_mut(|q| q.map.keys().copied().collect());
         for key in keys {
             let Some(list) = self.queued_mut(|q| q.map.get_mut(&key).map(|e| std::mem::take(&mut e.1))) else {
@@ -1443,12 +1445,6 @@ impl PlayerHost for EeUnitsPlayerRefs<'_> {
 pub fn with_ref<'a, R>(r: &EeUnitsPlayerRefs<'a>, body: impl FnOnce(&mut Player<EeUnitsPlayerRefs<'a>>) -> R) -> R {
     let mut h = *r;
     body(&mut Player { h: &mut h, backing: PlayerBacking::World(r.player as usize as u64) })
-}
-
-/// `RepairPointers`' improvement requeue on `r`.
-#[cfg(not(test))]
-pub(crate) fn requeue(r: &EeUnitsPlayerRefs<'_>) {
-    with_ref(r, |p| p.requeue());
 }
 
 impl EeUnitsQueued {

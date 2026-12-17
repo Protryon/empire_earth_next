@@ -268,42 +268,20 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> boo
 }
 
 /// The side (1..4) a gate fits on over the player's finished wall at the tile, as the classic wall manager picks it.
-pub(super) fn gate_side(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: CpHandle,
-    state: StateRef,
-    published: u64,
-    x: i32,
-    y: i32,
-) -> i64 {
-    let ((units, candidate), session) = state.scan(|world, st| {
-        st.ids2.clear();
-        let result = crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
-            (class.wall()
-                && u.hit_points() > 0
-                && u.player_in(world)?.handle() == player.0
-                && u.complex_unit_in(world)?.is_built())
-            .then(|| (u.tile_xy(), class.unit_type() as u32))
-        });
-        (result, crate::units::uu_note::Session::from_world(world))
+pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: u64, [x, y]: [i32; 2]) -> i64 {
+    let (units, candidate) = crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
+        (class.wall()
+            && u.hit_points() > 0
+            && u.player_in(world)?.handle() == player.0
+            && u.complex_unit_in(world)?.is_built())
+        .then(|| (u.tile_xy(), class.unit_type() as u32))
     });
+    let session = crate::units::uu_note::Session::from_world(world);
     let n = crate::units::uu_note::Note::for_session(41, Some(session));
     n.i(x as i64).i(y as i64);
     n.i(i64::from(units.len() as i32)).ids(units.into_iter());
     drop(n);
     let Some(((wall_x, wall_y), wall_type)) = candidate else { return 0 };
     // The gate fitting notes must be outermost, after EEGetUnitsOnTile closes.
-    for side in 1..=4 {
-        if crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
-            owner,
-            wall_x as i32,
-            wall_y as i32,
-            side as i32,
-            wall_type,
-            &mut Vec::new(),
-        ) {
-            return side;
-        }
-    }
-    0
+    crate::units::ucn_noted::first_gate_side(world, [wall_x as i32, wall_y as i32], wall_type)
 }

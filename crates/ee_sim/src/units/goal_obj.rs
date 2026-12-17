@@ -491,10 +491,22 @@ impl GoalMutation for (u64, GoalUpdate) {
     fn prepare_in(self, world: &mut World) -> Self::Pending {
         let (goal, update) = self;
         #[cfg(test)]
-        if !world.goals().executes_orders() && matches!(update, GoalUpdate::Delete) {
-            return GoalUpdate::FreeSlot.apply_in(world.goals_mut(), goal);
+        if !world.goals().executes_orders() {
+            let update = if matches!(update, GoalUpdate::Delete) { GoalUpdate::FreeSlot } else { update };
+            return update.apply_in(world.goals_mut(), goal);
         }
-        update.apply_in(world.goals_mut(), goal)
+        let deleting = matches!(update, GoalUpdate::Delete);
+        let effect = update.apply_in(world.goals_mut(), goal);
+        // A build goal owns one reference. Uncount and drop it before
+        // yielding, keeping only a final unit teardown outside the borrow.
+        let GoalEffect::Detached(crate::world::GoalKind::Build(build)) = effect else { return effect };
+        if let Some(release) = build.release_in(world) {
+            return GoalEffect::Final(release);
+        }
+        if deleting {
+            dealloc_in(world, goal);
+        }
+        GoalEffect::Done
     }
 }
 
@@ -707,6 +719,17 @@ impl<'w> GoalLink<'w> {
         match self.record.map(|g| &g.state) {
             Some(crate::world::GoalKind::Gather(gather)) => gather.handles().0,
             _ => 0,
+        }
+    }
+
+    /// LocationRead::Location copies these coordinates without a handler.
+    /// Other kinds (including inherited movement fields) keep their own
+    /// location dispatch and can re-enter the simulation.
+    pub(super) fn stored_location(&self) -> Option<[f32; 3]> {
+        let record = self.record?;
+        match (record.kind, &record.state) {
+            (GOAL_LOCATION, crate::world::GoalKind::Location(location)) => Some(location.location),
+            _ => None,
         }
     }
 
@@ -935,7 +958,6 @@ pub fn invoke_io_in(
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
 ) -> i64 {
-    io.list.clear();
     let (_, _, call) = prepare_call(owner, goal, action);
     call.run_in(owner, targets, io, &EeUnitsGoalHost::default())
 }
@@ -943,6 +965,13 @@ pub fn invoke_io_in(
 pub(super) fn detach_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Option<crate::world::GoalKind> {
     match GoalUpdate::Detach.apply_for(owner, goal) {
         GoalEffect::Detached(state) => Some(state),
+        GoalEffect::Final(release) => {
+            #[cfg(not(test))]
+            release.finish(owner);
+            #[cfg(test)]
+            let _ = release;
+            None
+        }
         GoalEffect::Done => None,
         _ => unreachable!("state removal cannot dispatch another destructor"),
     }
@@ -1032,7 +1061,6 @@ impl PendingDelete {
             GoalEffect::Detached(state) => {
                 let mut h = OpHost::with_owner(&host, owner);
                 match state {
-                    GoalKind::Build(b) => crate::units::build::release(b, &mut h),
                     GoalKind::Gather(g) => crate::units::gather::release(g, &mut h),
                     GoalKind::Load(l) => crate::units::load::release(&l, &mut h),
                     GoalKind::Unload(u) => crate::units::unload::release(u, &mut h),
@@ -1040,6 +1068,12 @@ impl PendingDelete {
                     GoalKind::Patrol(p) => crate::units::patrol::release(p, &mut h),
                     _ => unreachable!("only detached reference owners enter release"),
                 }
+            }
+            GoalEffect::Final(release) => {
+                #[cfg(not(test))]
+                release.finish(owner);
+                #[cfg(test)]
+                let _ = release;
             }
             GoalEffect::Destroy(kind) => {
                 run_goal_in(owner, (GoalAction::Destroy, kind), goal, (0, 0), &mut EeUnitsGoalIo::default(), &host);

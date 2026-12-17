@@ -61,6 +61,196 @@ fn creates(f: &EeScenarioObjectFields, count: usize) -> bool {
     !f.mIsSelectOnMap && (count == 0 || f.mIsDynamic)
 }
 
+/// Both the cached tiles and a refresh after a draw must be safe for
+/// ground projection. A partial restore can have a grid without its mesh.
+#[cfg(not(test))]
+fn installed_rectangle(map: &crate::world::Map, area: &super::elements::EESMArea) -> bool {
+    use crate::world::unit_arrays::VecMember;
+    let a = &area.mFields;
+    if a.is_unset() || a.is_off_map() || a.mSelectMode != 0 || map.terrain.tile_row_count() == 0 {
+        return false;
+    }
+    let rect = &a.mRect;
+    if ![rect.mLeft, rect.mTop, rect.mRight, rect.mBottom].into_iter().all(|v| (0.0..=map.size() as f32).contains(&v)) {
+        return false;
+    }
+    let valid = |x: i32, y: i32| {
+        map.tile(i64::from(x), i64::from(y)).is_none() || map.terrain.is_valid_tile(x as u32, y as u32)
+    };
+    area.mTiles.as_slice().iter().all(|p| valid(p.mX, p.mY))
+        && (super::ftol(rect.mLeft)..=super::ftol(rect.mRight))
+            .all(|x| (super::ftol(rect.mTop)..=super::ftol(rect.mBottom)).all(|y| valid(x, y)))
+}
+
+/// The count draw precedes placement. Validate the full construction path
+/// before consuming it, including the owner's upgrade and roster tables.
+/// Restrict the installed path to new units inside a rectangle. Copies,
+/// walls and proximity searches have additional placement dependencies.
+#[cfg(not(test))]
+pub(super) fn installed_area_creation(
+    world: &crate::World,
+    lists: &super::store::ScenarioLists<'_>,
+    object: &super::elements::EESMObject,
+) -> bool {
+    use crate::unit_ids::{
+        EEUnitCategory as Category, EEUnitFamily::kUnitFamilyAmbient, EEUnitMovementFlag::kMovementLand,
+    };
+
+    let f = &object.mFields;
+    if !creates(f, object.mUnits.items.len())
+        || f.mParent != 0
+        || f.mClass == 0
+        || f.mInAreaCheck != 1
+        || f.mNearCheck != 0
+        || f.mHasAttributeCheck != 0
+        || f.mMinCount > f.mMaxCount
+        || !crate::units::rec::standalone_orders(world)
+    {
+        return false;
+    }
+    let Some(map) = world.map() else { return false };
+    let Some(area) = lists.area(f.mArea as usize) else { return false };
+    if !installed_rectangle(map, area) {
+        return false;
+    }
+    let Some(class) = world.unit_classes().at(f.mClass as usize) else { return false };
+    let c = &class.fields;
+    // Flags and flares are stationary ambient buildings. They go through
+    // the building initializer, while the land classes use base placement.
+    let marker = c.mCategory == Category::kUnitCategoryBuilding as u32
+        && c.mFamily == kUnitFamilyAmbient as u32
+        && c.mDomains == 0;
+    let land = c.mDomains == kMovementLand as u8
+        && [
+            Category::kUnitCategoryLand,
+            Category::kUnitCategoryLandCitizen,
+            Category::kUnitCategoryLandPriest,
+            Category::kUnitCategoryLandMilitaryHero,
+        ]
+        .iter()
+        .any(|category| *category as u32 == c.mCategory);
+    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker) {
+        return false;
+    }
+    let super::condition::PlayerSelector::Seat(slot) = (f.mOwner as i32).into() else { return false };
+    let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
+    let Some(player) = world.player(id) else { return false };
+    installed_roster(world, id, player, f.mMaxCount) && installed_class(world, player, class)
+}
+
+#[cfg(not(test))]
+fn installed_class(world: &crate::World, player: &crate::world::Player, class: &crate::world::UnitClass) -> bool {
+    if super::placement_effects::CreationView::new(world).is_wall(player.as_handle(), class.as_handle()) {
+        return false;
+    }
+    player
+        .objects
+        .upgrades
+        .get(class.id().index())
+        .and_then(|&key| world.upgrade(key))
+        .is_some_and(|upgrade| upgrade.class_id() == Some(class.id()) && upgrade.fields.mMaxHitPoints > 0)
+}
+
+#[cfg(not(test))]
+fn installed_roster(world: &crate::World, id: crate::ids::PlayerId, player: &crate::world::Player, count: u32) -> bool {
+    use crate::units::player_lists::PlayerList;
+    let Some(pending) = player.lists.as_deref() else { return false };
+    if player.rts.mPlayerID != id.index() as u32
+        || player.group_lists.is_none()
+        || !pending[PlayerList::Pending].is_empty()
+    {
+        return false;
+    }
+    // Registering a pending unit checks capitol permissions even when
+    // the unit itself is not a citizen.
+    let citizen = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    if player
+        .objects
+        .mTechnologies
+        .and_then(|tree| world.tech().tree_get(tree, citizen))
+        .and_then(|node| world.tech().node_data(node))
+        .is_none()
+    {
+        return false;
+    }
+    // Registration consumes the low 24 bits of the saved unit ID. Reject
+    // an incomplete restore rather than overwriting an existing bucket.
+    let start = player.rts.mNextUniqueID;
+    let Some(end) = start.checked_add(count).filter(|&end| end <= 0x100_0000) else { return false };
+    (start..end).all(|next| {
+        let saved = crate::ids::SavedUnitId::from_parts(id, next);
+        crate::units::player_units::player_unit_in(world, player.as_handle(), saved.raw()).is_none()
+    })
+}
+
+/// A conversion builds a replacement, then swaps its references during
+/// physics flush. Check every selected unit before detaching any groups.
+#[cfg(not(test))]
+pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], selector: u32) -> bool {
+    use crate::unit_ids::{EEUnitCategory::kUnitCategoryLand, EEUnitMovementFlag::kMovementLand};
+    if !crate::units::rec::standalone_orders(world) {
+        return false;
+    }
+    let super::condition::PlayerSelector::Seat(slot) = (selector as i32).into() else { return false };
+    let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
+    let Some(player) = world.player(id) else { return false };
+    let Some(map) = world.map() else { return false };
+    // The swap notice reaches every computer, including nonparticipants.
+    if world.players().any(|(seat, p)| seat.index() != 0 && p.is_computer() && p.computer().is_none()) {
+        return false;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for &saved in candidates {
+        let source = super::unit_views::SavedUnit::resolve(world, saved);
+        let Some(unit) = world.units().get_by_handle(source.handle) else { continue };
+        if unit.unit.mHitPoints <= 0 {
+            continue;
+        }
+        let Some(slot) = unit.rts.mPlayer else { return false };
+        let Some(from) = world.player(slot) else { return false };
+        let Some(tile) = unit.rts.mTile else { return false };
+        let Some(class) = unit.unit.mUnitClass.and_then(|key| world.class(key)) else { return false };
+        let c = &class.fields;
+        if slot == id
+            || !seen.insert(saved)
+            || unit.rts.mUnitID != saved
+            || crate::ids::SavedUnitId::new(saved).player() != Some(slot)
+            || unit.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+            || world.units().handle_of_opt(unit.unit.mComplexUnit) != source.handle
+            || !unit.rts.mIsValid
+            || unit.rts.mIsQueuedForDelete
+            || unit.complex.mPreviousPart.is_some()
+            || unit.complex.mNextPart.is_some()
+            || unit.complex.mIsFoundation
+            || unit.complex.mContainer.is_some()
+            || !unit.complex.mCargo.is_empty()
+            || !unit.complex.mHeldUnits.is_empty()
+        {
+            return false;
+        }
+        // Copy scales health by the two player upgrades. The conversion
+        // damage calculation also needs the current unit's linked stats.
+        if c.mCategory != kUnitCategoryLand as u32
+            || c.mTileSize != 1
+            || c.mDomains != kMovementLand as u8
+            || c.mIsComplex != 1
+            || class.id().index() != c.mUnitType as usize
+            || unit.rts.mTileX != i32::from(tile.x)
+            || unit.rts.mTileY != i32::from(tile.y)
+            || !map.terrain.is_valid_tile(tile.x.into(), tile.y.into())
+            || !map.tile(tile.x.into(), tile.y.into()).is_some_and(|t| t.has_unit(source.handle))
+            || !installed_roster(world, slot, from, 0)
+            || !installed_class(world, from, class)
+            || unit.unit.mStats.map(|key| key.raw_u64()) != from.objects.upgrades.get(class.id().index()).copied()
+            || !installed_class(world, player, class)
+            || !crate::units::uu_body::keeps_land_class(world, player, class)
+        {
+            return false;
+        }
+    }
+    installed_roster(world, id, player, seen.len() as u32)
+}
+
 impl Creation {
     pub(super) fn new(effect: crate::ids::ScenarioElementId) -> Self {
         Self { effect, source: None }

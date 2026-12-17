@@ -96,8 +96,7 @@ impl AreaRecords {
                 }
             }
         }
-        let active = self.manager.lock().unwrap().mEffects.items.clone();
-        for effect in active {
+        for &effect in world.active_area_effects.items() {
             state.add_active(self.saved_reference(world, effect));
         }
         state

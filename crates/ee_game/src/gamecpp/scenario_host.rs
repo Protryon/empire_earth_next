@@ -133,9 +133,6 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     fn letterbox_in() {
         graphics_post(0x508, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
     }
-    fn fade_in() {
-        graphics_post(0x506, 0);
-    }
     fn close_main_form() {
         crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
     }
@@ -314,12 +311,6 @@ fn sound_prefix(view: ee_sim::world::WorldView<'_>) -> Vec<u8> {
 }
 
 impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
-    fn chat_log(text: &[u8], color: u32) {
-        wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, crate::screens::chat_log_ffi::ChatDuration::Fixed(color), 1);
-    }
-    fn display(text: &[u8]) {
-        super::server_direct::display_message(text, false, true);
-    }
     fn load_graphic(
         _: &std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
         index: u32,

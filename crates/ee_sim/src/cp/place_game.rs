@@ -704,15 +704,6 @@ pub(crate) fn next_place_search(
     pl::next_place_search(&mut game_in(cp), placement.map(|p| &p.rust), class, mode, [x, y], first, last, ids, site)
 }
 
-/// `EECPGateClass`
-pub fn ee_cp_gate_class(epoch: i32) -> i32 {
-    pl::gate_class(epoch)
-}
-/// `EECPWallClass`
-pub fn ee_cp_wall_class(epoch: i32) -> i32 {
-    pl::wall_class(epoch)
-}
-
 // ---- the computer player's lists (cp::lists): made, dropped, the C++'s loops over the centres
 
 pub(super) fn centers_delete_in(cp: &Cp<'_>) {
@@ -720,16 +711,12 @@ pub(super) fn centers_delete_in(cp: &Cp<'_>) {
     lists::delete_centers(&mut game_in(cp), centers);
 }
 
-pub(super) fn centers_adopt_in(cp: &Cp<'_>, unit: u64) {
-    let mut h = game_in(cp);
-    let centers = h.centers();
-    lists::adopt_by_all(&mut h, &centers, unit);
+pub(super) fn centers_adopt_in(cp: &Cp<'_>, centers: &[u64], unit: u64) {
+    lists::adopt_by_all(&mut game_in(cp), centers, unit);
 }
 
-pub(super) fn centers_release_in(cp: &Cp<'_>, unit: u64) {
-    let mut h = game_in(cp);
-    let centers = h.centers();
-    lists::release_by_all(&mut h, &centers, unit);
+pub(super) fn centers_release_in(cp: &Cp<'_>, centers: &[u64], unit: u64) {
+    lists::release_by_all(&mut game_in(cp), centers, unit);
 }
 
 pub(super) fn center_load_in(cp: &Cp<'_>, f: &mut SaveFile<'_>, version: (u32, u32)) -> i32 {
@@ -745,11 +732,9 @@ pub(super) fn center_save_at_in(cp: &Cp<'_>, i: usize, f: &mut SaveFile<'_>, ver
     lists::save(&mut h, c, version.0, version.1, f)
 }
 
-/// Centre `i`'s `GetCenter` on a default tile (the next engine's view).
-pub(crate) fn center_get_center_at(cp: &Cp<'_>, i: usize, tile: &mut Tile) {
-    let mut h = game_in(cp);
-    let c = cp.read_fields(|r| r.lists().handle_at(i));
-    lists::get_center(&mut h, c, tile);
+/// `GetCenter` on a default tile (the next engine's view).
+pub(crate) fn center_get_center(cp: &Cp<'_>, center: u64, tile: &mut Tile) {
+    lists::get_center(&mut game_in(cp), center, tile);
 }
 
 // ---- EEComputerPlayer's own bodies (ee_sim::cp::events)

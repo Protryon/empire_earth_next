@@ -298,7 +298,7 @@ pub(crate) fn discard(x: &mut Seltx, t: usize, item: Command) {
 }
 
 /// Process one message per iteration with the editor's floating-point mode.
-pub(crate) fn main(x: &mut Seltx, inbox: Inbox, epoch_title: &dyn Fn(u32) -> i64) {
+pub(crate) fn main(x: &mut Seltx, inbox: Inbox, epoch_titles: &dyn Fn() -> ee_sim::tech::tech_ids::EpochTitles) {
     let t = inbox.id();
     st(x, EE_SCREENS_SELTX_R_FP_SET53, t, 0, 0);
     loop {
@@ -312,7 +312,7 @@ pub(crate) fn main(x: &mut Seltx, inbox: Inbox, epoch_title: &dyn Fn(u32) -> i64
         let mut done = false;
         match item {
             Some(Command::Post { id, first, second }) => {
-                handle_message(x, t, id, first, second, epoch_title);
+                handle_message(x, t, id, first, second, epoch_titles);
                 done = matches!(id, MSG_QUIT | MSG_START_TEST | MSG_START_TEST2);
             }
             Some(Command::Barrier(reply)) => {
@@ -332,13 +332,20 @@ pub(crate) fn main(x: &mut Seltx, inbox: Inbox, epoch_title: &dyn Fn(u32) -> i64
 }
 
 /// `EESELoadThread::HandleMessage`.
-fn handle_message(x: &mut Seltx, t: usize, message: u32, p1: usize, p2: usize, epoch_title: &dyn Fn(u32) -> i64) {
+fn handle_message(
+    x: &mut Seltx,
+    t: usize,
+    message: u32,
+    p1: usize,
+    p2: usize,
+    epoch_titles: &dyn Fn() -> ee_sim::tech::tech_ids::EpochTitles,
+) {
     match message {
         MSG_QUIT => {
             st(x, EE_SCREENS_SELTX_LEAVE_EDITOR, t, 0, 0);
         }
         MSG_GHOST => handle_402(x, t, p1 as u32, p2 as u32),
-        MSG_LOAD_EPOCHS => handle_406(x, t, p1 as u32, p2 as u32, epoch_title),
+        MSG_LOAD_EPOCHS => handle_406(x, t, p1 as u32, p2 as u32, epoch_titles),
         MSG_RELOAD_TECH => handle_403(x, t, p1 as u32, p2 != 0),
         MSG_START_TEST => {
             st(x, EE_SCREENS_SELTX_START_TEST, t, 0, 0);
@@ -374,21 +381,28 @@ fn post_text(x: &mut Seltx, t: usize, text: &[u8]) {
 }
 
 /// `Handle406`: the player's unit media and the first `count` epochs' tech media loaded, "Loading <epoch>" shown.
-fn handle_406(x: &mut Seltx, t: usize, player_index: u32, count: u32, epoch_title: &dyn Fn(u32) -> i64) {
+fn handle_406(
+    x: &mut Seltx,
+    t: usize,
+    player_index: u32,
+    count: u32,
+    epoch_titles: &dyn Fn() -> ee_sim::tech::tech_ids::EpochTitles,
+) {
     let (mut format, mut text, mut name) = (Vec::new(), Vec::new(), Vec::new());
     let player = locked_player(x, t, player_index);
     get_string(EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER, &mut format);
     let line =
         |name: &[u8]| c_format(&format, &[EeScreensSeltArg::Text(name), EeScreensSeltArg::Number(player_index as i64)]);
-    if !format.is_empty() {
-        get_string(epoch_title(0), &mut name);
+    let titles = (!format.is_empty()).then(epoch_titles);
+    if let Some(titles) = &titles {
+        get_string(i64::from(titles.title_id(0)), &mut name);
         text = line(&name);
     }
     post_text(x, t, &text);
     st(x, EE_SCREENS_SELTX_LOAD_ALL_MEDIA, t, player, 0);
     for i in 0..count {
-        if !format.is_empty() {
-            get_string(epoch_title(i), &mut name);
+        if let Some(titles) = &titles {
+            get_string(i64::from(titles.title_id(i as i32)), &mut name);
             text = line(&name);
         }
         post_text(x, t, &text);

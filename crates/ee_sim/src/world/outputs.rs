@@ -101,13 +101,22 @@ pub enum Output {
     ScenarioSound(std::num::NonZeroUsize),
     /// One-shot file request. No sample or device instance is returned.
     ScenarioSoundFile(Vec<u8>),
+    /// Display immediately, including the empty line sent to non-speakers.
+    ScenarioDisplay(Vec<u8>),
+    ScenarioFade {
+        visible: bool,
+        duration_ms: u32,
+    },
+    ScenarioChatLog {
+        text: Vec<u8>,
+        duration_ms: u32,
+    },
     #[cfg(test)]
     UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
     SoundMedia {
         handle: usize,
         load: bool,
-        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
     },
     #[cfg(test)]
     Researched(i32),
@@ -147,6 +156,20 @@ impl MediaRequest {
         Self(Output::UpgradeMedia(request))
     }
 
+    #[cfg(not(test))]
+    pub(crate) fn scenario_display(text: &[u8]) -> Self {
+        Self(Output::ScenarioDisplay(text.to_vec()))
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn scenario_fade(visible: bool, duration_ms: u32) -> Self {
+        Self(Output::ScenarioFade { visible, duration_ms })
+    }
+
+    pub(crate) fn scenario_log(text: &[u8], duration_ms: u32) -> Self {
+        Self(Output::ScenarioChatLog { text: text.to_vec(), duration_ms })
+    }
+
     pub(crate) fn scenario_sound_file(prefix: &[u8], filename: &[u8]) -> Self {
         Self(Output::ScenarioSoundFile([b"Sounds\\".as_slice(), prefix, filename].concat()))
     }
@@ -163,8 +186,8 @@ impl MediaRequest {
         Self(Output::GraphicMedia(request))
     }
 
-    pub(crate) fn sound(handle: usize, load: bool, upgrade: Option<crate::units::upgrade_media::UpgradeSound>) -> Self {
-        Self(Output::SoundMedia { handle, load, upgrade })
+    pub(crate) fn sound(handle: usize, load: bool) -> Self {
+        Self(Output::SoundMedia { handle, load })
     }
 
     #[track_caller]
@@ -207,13 +230,8 @@ impl crate::World {
         MediaRequest::audio(request).queue(self);
     }
 
-    pub(crate) fn sound_media(
-        &mut self,
-        handle: usize,
-        load: bool,
-        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
-    ) {
-        MediaRequest::sound(handle, load, upgrade).queue(self);
+    pub(crate) fn sound_media(&mut self, handle: usize, load: bool) {
+        MediaRequest::sound(handle, load).queue(self);
     }
 
     pub(crate) fn request_llm(&mut self, request: crate::ai::llm::LlmRequest) {

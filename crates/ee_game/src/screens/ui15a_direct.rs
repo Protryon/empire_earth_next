@@ -1257,10 +1257,14 @@ pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead) {
 }
 
 pub(crate) fn mf_population_limit(rec: &FormCallHead) -> i64 {
-    let pl = es_direct::current_player() as *const c_void;
     let owner = rec.owner.or(rec.scope.owner).expect("population query requires world");
-    let refs = ee_sim::units::player::ee_units_player_refs(owner, pl);
-    i64::from(refs.population_limit(owner))
+    owner.update(std::panic::Location::caller(), |world| {
+        let player = ee_sim::world::WorldView::from_world(world)
+            .and_then(|view| view.current_player())
+            .expect("live current player")
+            .handle();
+        i64::from(ee_sim::cp::player_game::production_limit(world, player))
+    })
 }
 
 pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64) {

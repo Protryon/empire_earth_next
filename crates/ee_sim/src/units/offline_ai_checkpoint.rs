@@ -3,7 +3,10 @@
 //! Each ordered player record carries a manifest ID (distinct from the
 //! selected script), a strategy save and the per-unit knowledge layers.
 //! The destination supplies its own modules, client settings and reply tape.
-use super::sections::{put_bytes, Reader};
+use super::{
+    sections::{put_bytes, Reader},
+    OfflineRound,
+};
 use crate::{
     ai::{
         llm::{ClientConfig, ReplyCheckpoint},
@@ -23,7 +26,8 @@ const MAGIC: &[u8] = b"EEAI\x01";
 struct Computer<'a> {
     id: PlayerId,
     engine: &'a [u8],
-    strategy: &'a [u8],
+    strategy: next_save::NextSave,
+    strategy_len: usize,
     units: &'a [u8],
 }
 
@@ -143,7 +147,7 @@ impl<'a> AiCheckpoint<'a> {
                     return Err("invalid AI memory");
                 }
             }
-            players.push(Computer { id, engine, strategy, units });
+            players.push(Computer { id, engine, strategy: saved, strategy_len: strategy.len(), units });
         }
         let replies = ReplyCheckpoint::decode(input.bytes()?)?;
         if !input.0.is_empty() {
@@ -167,6 +171,15 @@ impl<'a> AiCheckpoint<'a> {
     /// The destination must be discarded after errors because terrain-dependent
     /// unit state is validated during installation. None selects a disconnected client.
     pub fn restore(self, store: &WorldStore, config: Option<ClientConfig>) -> Result<(), &'static str> {
+        restore_controllers(store, None, Some(self), config)?;
+        Ok(())
+    }
+
+    fn install_in(
+        self,
+        world: &mut World,
+        config: Option<ClientConfig>,
+    ) -> Result<Vec<next_game::StrategyLoad>, &'static str> {
         let config = config.unwrap_or_else(|| ClientConfig {
             url: String::new(),
             key: String::new(),
@@ -178,26 +191,43 @@ impl<'a> AiCheckpoint<'a> {
             temperature: 80,
             extra: String::new(),
         });
-        let players = store.update(|world| {
-            let installed = fresh_controllers(world)?;
-            if !self.matches_players(installed.iter().map(|(id, _)| *id)) {
-                return Err("AI checkpoint roster mismatch");
-            }
-            schedule::restore_installed_players(world, self.cursor)?;
-            for p in &self.players {
-                if !units_bind::checkpoint::restore(world, p.id, p.units) {
-                    return Err("invalid AI unit state");
-                }
-            }
-            self.replies.restore(world, config)?;
-            Ok(installed)
-        })?;
-        for ((_, cp), p) in players.into_iter().zip(self.players) {
-            next_game::next_state_set_ai(store, cp, p.engine);
-            if !next_game::next_load(store, cp, p.strategy) {
-                return Err("invalid AI strategy");
+        let installed = fresh_controllers(world)?;
+        if !self.matches_players(installed.iter().map(|(id, _)| *id)) {
+            return Err("AI checkpoint roster mismatch");
+        }
+        schedule::restore_installed_players(world, self.cursor)?;
+        for p in &self.players {
+            if !units_bind::checkpoint::restore(world, p.id, p.units) {
+                return Err("invalid AI unit state");
             }
         }
-        Ok(())
+        self.replies.restore(world, config)?;
+        let mut loads = Vec::with_capacity(installed.len());
+        for ((_, cp), p) in installed.into_iter().zip(self.players) {
+            loads.push(next_game::install_strategy(world, cp, p.engine, p.strategy, p.strategy_len));
+        }
+        Ok(loads)
     }
+}
+
+/// Restore the manager before binding computer seats. Do not emit load
+/// traces until all controllers have been installed and the world released.
+pub(super) fn restore_controllers(
+    store: &WorldStore,
+    round: Option<&[u8]>,
+    ai: Option<AiCheckpoint<'_>>,
+    config: Option<ClientConfig>,
+) -> Result<Option<OfflineRound>, &'static str> {
+    if round.is_none() && ai.is_none() {
+        return Ok(None);
+    }
+    let (round, loads) = store.update(|world| -> Result<_, &'static str> {
+        let round = round.map(|bytes| OfflineRound::restore(world, bytes)).transpose()?;
+        let loads = ai.map(|ai| ai.install_in(world, config)).transpose()?.unwrap_or_default();
+        Ok((round, loads))
+    })?;
+    for load in loads {
+        load.report();
+    }
+    Ok(round)
 }

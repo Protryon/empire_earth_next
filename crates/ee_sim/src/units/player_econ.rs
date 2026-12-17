@@ -77,6 +77,7 @@ enum Trace {
     Produce = 1,
     Afford = 2,
     Pay = 6,
+    #[cfg(test)]
     PayImprovement = 7,
     Refund = 8,
     Buy = 10,
@@ -85,6 +86,7 @@ enum Trace {
     Level = 13,
     CountQueued = 14,
     Advance = 15,
+    #[cfg(not(test))]
     Queue = 16,
     #[cfg(not(test))]
     Remove = 17,
@@ -230,11 +232,13 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         };
         s.finish(Trace::Afford, &[id, ty, count], ok)
     }
+    #[cfg(test)]
     pub fn pay(self, node: u64, ty: i32, fraction: f32) {
         let s = Decision::new(self.e);
         self.p.pay(node, ty, fraction);
         s.record(Trace::Pay, &[ty, fraction.to_bits() as i32], 0, None, Some(node));
     }
+    #[cfg(test)]
     pub fn pay_improvement(self, class: u64, index: i32) {
         let s = Decision::new(self.e);
         let ty = if class != 0 { self.p.pay_class_improvement(class, index) as i32 } else { -1 };
@@ -271,11 +275,6 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     pub fn advance(self, ty: u32) -> bool {
         let s = Decision::new(self.e);
         s.finish(Trace::Advance, &[ty as i32], self.p.advance(ty))
-    }
-    pub fn queue(self, owner: &dyn crate::world::game_hooks::GameWorld, ty: u32, index: u32, front: bool) {
-        let s = Decision::new(self.e);
-        self.p.queue_improvement(ty, index, front, Some(owner));
-        s.finish(Trace::Queue, &[ty as i32, index as i32, front as i32, 0], 0);
     }
     pub fn can_repair(self, (unit, other): (u64, u64), amount: u32) -> bool {
         let s = Decision::new(self.e);
@@ -442,8 +441,26 @@ pub mod game {
         Decision::new(&mut host).record(Trace::Refund, &[kind, fraction.to_bits() as i32], 0, None, Some(node));
     }
 
+    /// No economy call or callback occurs inside settlement. Like refund,
+    /// record the technology and final balances after all ledger entries.
+    pub(crate) fn pay_in(world: &mut crate::World, player: u64, node: u64, unit_type: i32, fraction: f32) {
+        if node != 0 {
+            crate::units::player::PlayerEdit { world, player }.pay_technology(node, unit_type, fraction);
+        }
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host).record(Trace::Pay, &[unit_type, fraction.to_bits() as i32], 0, None, Some(node));
+    }
+
+    /// Queue is the outer PLEC decision. The nested payment emits only
+    /// its own computer event, before the new entry is visible.
+    pub(crate) fn queue_in(world: &mut crate::World, player: u64, order: ImprovementOrder) {
+        crate::units::player::PlayerEdit { world, player }.buy_and_queue(order);
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host).finish(Trace::Queue, &[order.unit_type as i32, order.index, 0, 0], 0);
+    }
+
     /// The unit lookup, affordability decision and traced balance all see
-    /// the same owner. A successful order still pays outside this borrow.
+    /// the same owner. The queue rechecks the quote before taking payment.
     pub(crate) fn can_buy_in(
         world: &crate::World,
         player: u64,
@@ -564,11 +581,6 @@ pub mod game {
     impl<'a> EeUnitsPlayerRefs<'a> {
         pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon<'a>>) -> R) -> R {
             self.read(DecisionContext).decide(self, body)
-        }
-        /// The computer player's cap may override the base limit.
-        pub fn population_limit(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
-            use crate::cp::player_game::{population_limit_in, PopulationSeat};
-            population_limit_in(owner, PopulationSeat::Player(self.player as u64))
         }
         pub fn can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
             self.read(Purchase { query: AffordQuery { node, unit_type, count }, base: false })
