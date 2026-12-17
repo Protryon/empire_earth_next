@@ -390,3 +390,65 @@ fn immediate_unload_releases_a_dead_passenger_only_once_from_a_live_enabled_carr
         });
     }
 }
+
+#[test]
+fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() {
+    use ee_data::tables::{upgrade_default, SimulationData};
+    use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
+    use ee_sim::netmsg::bodies::AcceptedImprovement;
+    use ee_sim::world::{unit_class_fields::UpgradeDataHandle, UnitClassUpgrade};
+
+    const HEALTH: usize = 9;
+    let session = Session::new();
+    let [target, _] = session.gates();
+    let new_owner = PlayerId::new(2).unwrap();
+    let mut bytes = [0; EE_NETMSG_RECORD_BYTES];
+    let mut record = Record::new(EEMessageID::kMessageImproveUnit as u8, &mut bytes);
+    record.set_u32(1, FIRST);
+    record.set_i32(2, HEALTH as i32);
+    let input = AcceptedImprovement::decode(&record).unwrap();
+
+    session.store.update(|world| {
+        let mut data = SimulationData::default();
+        let limit = kWorldUnitImprovementPointsMax as usize;
+        data.world_entries.resize(limit + 1, Default::default());
+        data.world_entries[limit].mLongValue = 10;
+        let mut row = upgrade_default();
+        row.mMaxLevel = 3;
+        row.mFactors[HEALTH].mOffset = 0.1;
+        data.upgrades.push(Some((1, row)));
+        world.install_data(data.into());
+
+        let tech = world.tech_mut();
+        let tree = tech.new_tree();
+        let epoch = tech.prepare_epoch(tree, 0);
+        let node = tech.prepare_node(epoch);
+        let fields = &mut tech.node_data_mut(node).unwrap().fields;
+        fields.mID = 120;
+        fields.mCosts[WOOD] = 7;
+        tech.index_database_node(epoch, 0, node);
+
+        let class = ClassId::new(1);
+        let kind = world.class_mut(class).unwrap();
+        kind.fields.mUnitType = 1;
+        kind.fields.mTechnology = 120;
+        kind.fields.mHitPoints = 50;
+        kind.links.mImprovements = UpgradeDataHandle::from_raw(1);
+        let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
+        let player = world.player_mut(new_owner).unwrap();
+        player.objects.mTechnologies = Some(tree);
+        player.objects.upgrades = vec![0, upgrade];
+        player.saved.mResourceCaps[WOOD] = 40;
+        // The saved ID still belongs to player one's lookup bucket.
+        world.units_mut().get_mut(target).unwrap().rts.mPlayer = Some(new_owner);
+    });
+    input.apply(&session.store);
+    session.store.update(|world| world.units_mut().get_mut(target).unwrap().unit.mHitPoints = 0);
+    input.apply(&session.store);
+    assert_eq!(session.wood(), 5);
+    session.store.inspect(|world| {
+        let buyer = world.player(new_owner).unwrap();
+        assert_eq!(buyer.saved.mResourceCaps[WOOD], 33);
+        assert_eq!(buyer.fields.mQueued.map[&1].1, [HEALTH as u32]);
+    });
+}

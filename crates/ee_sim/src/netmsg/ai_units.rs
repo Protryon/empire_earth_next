@@ -2,8 +2,8 @@
 //! cross the callback boundary. Footprint tests only read the current edit.
 
 use super::bodies::{
-    decode_order, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, ReplantOrders, Research,
-    SelectedAction, SelectedOrders, Simulation, View,
+    decode_order, AcceptedImprovement, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, ReplantOrders,
+    Research, SelectedAction, SelectedOrders, View,
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
@@ -79,7 +79,9 @@ impl Orders {
         }
         match kind {
             EEMessageID::kMessageBuildGate => return Some(Action::Gate(record.gate_order())),
-            EEMessageID::kMessageImproveUnit => return View(world).improvement(record).map(Action::Improve),
+            EEMessageID::kMessageImproveUnit => {
+                return AcceptedImprovement::decode(record)?.resolve(world).map(Action::Improve)
+            }
             _ => {}
         }
         let selection = sender.map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.raw() as u64));
@@ -175,7 +177,7 @@ impl Orders {
             }
             Action::Gate(order) => order.apply(owner),
             Action::Improve(order) => {
-                if let Some(reason) = crate::ai::command_improve::improve_unit(owner, order) {
+                if let Some(reason) = order.purchase(owner) {
                     self.resume = Resume::Rejected(reason);
                 }
             }

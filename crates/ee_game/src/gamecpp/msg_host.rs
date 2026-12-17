@@ -246,6 +246,7 @@ impl Network<'_> {
                 }
             }
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
+            Some(AcceptedEdit::Improve(input)) => input.apply(self.owner),
             None => {}
         }
     }

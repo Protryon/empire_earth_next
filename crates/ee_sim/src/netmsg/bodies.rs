@@ -15,7 +15,6 @@ use crate::units::uu_body::Replacement;
 pub enum GameMessage {
     CivUpgradesPurchased,
     CivUpgradesRequested,
-    ImproveUnit(Improvement),
     LoadMainScreen,
     LoadOrSaveGame,
     LoadUnitData,
@@ -511,6 +510,9 @@ pub fn execute<'r>(
         }
         return Some(AcceptedEdit::Selection(input));
     }
+    if let Some(input) = AcceptedImprovement::decode(&b.m) {
+        return Some(AcceptedEdit::Improve(input));
+    }
     if orders(&mut b, message_type) || units_bodies(&mut b, message_type) {
         return None;
     }
@@ -876,15 +878,10 @@ impl SelectionEdit {
 mod accepted;
 pub use accepted::AcceptedCommand;
 
-/// Resolved before entering the economy. The target owner pays, even if
-/// no player sent the message.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Improvement {
-    pub(crate) buyer: u64,
-    pub(crate) ty: u32,
-    pub(crate) kind: i32,
-    pub(crate) local: bool,
-}
+#[path = "improvement.rs"]
+mod improvement;
+pub use improvement::AcceptedImprovement;
+pub(crate) use improvement::Improvement;
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn selection(&mut self) -> (u64, u64) {
@@ -1262,6 +1259,7 @@ pub enum AcceptedEdit<'r> {
     Replant(AcceptedReplant),
     Unload(AcceptedUnload),
     Selection(AcceptedSelection),
+    Improve(AcceptedImprovement),
 }
 
 #[path = "unload.rs"]
@@ -1539,11 +1537,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         // the bodies the C++ keeps
         t::CIV_UPGRADES_PURCHASED => b.body(GameMessage::CivUpgradesPurchased),
         t::CIV_UPGRADES_REQUESTED => b.body(GameMessage::CivUpgradesRequested),
-        t::IMPROVE_UNIT => {
-            if let Some(order) = b.h.inspect(|v| v.improvement(&b.m)) {
-                b.body(GameMessage::ImproveUnit(order));
-            }
-        }
         t::LOAD_MAIN_SCREEN => b.body(GameMessage::LoadMainScreen),
         t::LOAD_OR_SAVE_GAME => b.body(GameMessage::LoadOrSaveGame),
         t::LOAD_UNIT_DATA => b.body(GameMessage::LoadUnitData),
@@ -1578,7 +1571,6 @@ pub struct DeleteRefund {
 /// A message may inspect several facts under one world borrow. Mutation and
 /// command execution are deliberately excluded from the view.
 pub trait Simulation {
-    fn improvement(&mut self, record: &Record<'_>) -> Option<Improvement>;
     fn is_complex(&mut self, unit: u64) -> bool;
     fn can_delete(&mut self, unit: u64) -> bool;
     fn delete_quote(&mut self, unit: u64) -> Option<DeleteRefund>;
@@ -1627,21 +1619,6 @@ pub trait Simulation {
 
 pub struct View<'a>(pub &'a crate::World);
 impl Simulation for View<'_> {
-    fn improvement(&mut self, record: &Record<'_>) -> Option<Improvement> {
-        let handle = self.unit_by_id(record.u32(1));
-        let unit = self.0.units().get_by_handle(handle)?;
-        if unit.unit.mHitPoints <= 0 {
-            return None;
-        }
-        let buyer = self.0.player_handle(unit.rts.mPlayer?);
-        let ty = self.0.class(unit.unit.mUnitClass?)?.fields.mUnitType;
-        Some(Improvement {
-            buyer,
-            ty,
-            kind: record.i32(2),
-            local: crate::units::player_units::Roster::Current.resolve(self.0) == buyer,
-        })
-    }
     fn is_complex(&mut self, unit: u64) -> bool {
         use crate::units::kinds;
         // Casting tests the selected object's kind, not its linked complex unit.
@@ -1915,9 +1892,6 @@ mod tests {
         }
     }
     impl Simulation for Script {
-        fn improvement(&mut self, _record: &Record<'_>) -> Option<Improvement> {
-            None
-        }
         fn is_complex(&mut self, _unit: u64) -> bool {
             true
         }
@@ -2498,10 +2472,14 @@ mod tests {
         header.fields.mCurrentPlayer = 2;
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let mut bytes = record(t::IMPROVE_UNIT, &[(1, &id.to_le_bytes()), (2, &4i32.to_le_bytes())]);
-        let order = Record::new(t::IMPROVE_UNIT, &mut bytes);
-        assert_eq!(View(&world).improvement(&order), Some(Improvement { buyer, ty: 55, kind: 4, local: true }));
+        let mut h = Script::default();
+        let Some(AcceptedEdit::Improve(input)) = execute(&mut h, 1, t::IMPROVE_UNIT, 7, &mut bytes, &[]) else {
+            panic!("expected an accepted improvement");
+        };
+        assert_eq!(h.inspections, 0);
+        assert_eq!(input.resolve(&world), Some(Improvement { buyer, ty: 55, kind: 4, local: true }));
         world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-        assert_eq!(View(&world).improvement(&order), None);
+        assert_eq!(input.resolve(&world), None);
     }
 
     #[test]
