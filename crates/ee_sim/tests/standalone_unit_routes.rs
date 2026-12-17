@@ -386,3 +386,26 @@ fn issued_move_restores_its_contact_and_replaces_the_goal_without_a_leak() {
         assert!(UnitArchive::capture(world).is_err());
     });
 }
+
+#[test]
+fn worker_keeps_cleared_effect_sentinels_but_rejects_live_handles() {
+    for (heal, convert) in [(0, u32::MAX), (u32::MAX, 0), (u32::MAX, u32::MAX)] {
+        let (mut source, key) = actor();
+        worker_content(&mut source, true);
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.mHealEffect.mValue = heal;
+        cx.mConversionEffect.mValue = convert;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let mut dest = prepared();
+        worker_content(&mut dest, true);
+        UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+        let cx = &dest.units().get_by_saved(saved()).unwrap().complex;
+        assert_eq!((cx.mHealEffect.mValue, cx.mConversionEffect.mValue), (heal, convert));
+        source.units_mut().get_mut(key).unwrap().complex.mHealEffect.mValue = 13;
+        assert!(UnitArchive::capture(&source).is_err());
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.mHealEffect.mValue = heal;
+        cx.mConversionEffect.mValue = u32::MAX - 1;
+        assert!(UnitArchive::capture(&source).is_err());
+    }
+}
