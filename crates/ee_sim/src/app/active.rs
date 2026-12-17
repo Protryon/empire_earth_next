@@ -52,6 +52,11 @@ pub struct ActiveLists {
 }
 
 impl ActiveLists {
+    /// StepList omits work that still holds addresses instead of roster IDs.
+    pub(crate) fn has_pending_handles(&self) -> bool {
+        !self.swaps.is_empty() || !self.unborn.is_empty() || !self.placements.is_empty()
+    }
+
     fn activate(&mut self, id: u32) -> bool {
         if self.activate.contains(&id) {
             return false;
