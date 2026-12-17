@@ -1438,9 +1438,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.finish_registration(owner, x);
     }
 
-    /// Roster links and activation are already published. The technology
-    /// change can reenter the unit list before placement accounting.
+    /// Registration, activation and the temporary technology grant are
+    /// complete before placement accounting begins.
     pub(super) fn finish_registration(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
+        #[cfg(test)]
         self.h.unit_technology(owner, x);
         self.h.changes().placed(owner, x);
         self.account_unit(x, CapitolChange::Placed);

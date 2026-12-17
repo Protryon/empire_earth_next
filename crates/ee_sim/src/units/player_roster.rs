@@ -169,6 +169,7 @@ fn remove(w: &mut World, player: u64, unit: u64, id: SavedUnitId) {
 }
 
 use super::cu_records::FinalRelease;
+use super::player::{GrantAction, UnitGrant};
 use super::player_lists::PlayerList::Killed;
 use super::player_units::{PendingCursor, PendingPass};
 use super::unit_calls::LifecycleUnit;
@@ -179,6 +180,7 @@ use super::unit_calls::LifecycleUnit;
 enum Action {
     Pending(PendingCursor),
     PendingSight { cursor: PendingCursor, unit: u64, complex: Option<UnitId> },
+    Grant { cursor: Option<PendingCursor>, unit: u64, phase: UnitGrant },
     PendingAdded { cursor: PendingCursor, unit: u64 },
     PendingRelease { cursor: PendingCursor, release: FinalRelease },
     Register { unit: u64, keep_id: bool },
@@ -217,7 +219,7 @@ impl Action {
         if complex != 0 && super::player_views::unit_info(w, complex).starts_active() {
             crate::app::active_ffi::queue_unit_in(w, complex, true);
         }
-        Self::Done
+        Self::Grant { unit, cursor: None, phase: UnitGrant::Begin }
     }
 
     // Kill can unlink the unit. Capture the successor's generation first,
@@ -245,7 +247,7 @@ impl Action {
                 PendingPass::Add { .. } => {
                     return match Self::register(w, player, unit, cursor.keep_id) {
                         Self::SightOn { complex, .. } => Self::PendingSight { cursor, unit, complex },
-                        Self::Done => Self::PendingAdded { cursor, unit },
+                        Self::Grant { phase, .. } => Self::Grant { cursor: Some(cursor), unit, phase },
                         _ => unreachable!("registration only pauses for sight"),
                     }
                 }
@@ -280,8 +282,9 @@ impl Action {
             Self::Pending(cursor) | Self::PendingAdded { cursor, .. } => Self::pending(w, player, cursor),
             Self::PendingSight { cursor, unit, complex } => {
                 Self::attach(w, player, unit, complex);
-                Self::PendingAdded { cursor, unit }
+                Self::Grant { cursor: Some(cursor), unit, phase: UnitGrant::Begin }
             }
+            Self::Grant { .. } => self,
             Self::PendingRelease { .. } => unreachable!("complete final release before resuming"),
             Self::Register { unit, keep_id } => Self::register(w, player, unit, keep_id),
             Self::SightOn { unit, complex } => Self::attach(w, player, unit, complex),
@@ -379,11 +382,12 @@ pub(crate) struct RosterWalk {
     mode: WalkMode,
     current: Option<(u64, Action)>,
     groups: Option<Box<super::group_obj::GroupRemovals>>,
+    grant: Option<(crate::tech::nodes::BoundTree, GrantAction)>,
 }
 
 impl RosterWalk {
     pub(crate) fn additions(players: usize) -> Self {
-        Self { slots: 0..players, mode: WalkMode::Additions, current: None, groups: None }
+        Self { slots: 0..players, mode: WalkMode::Additions, current: None, groups: None, grant: None }
     }
 
     pub(crate) fn removals(players: usize) -> Self {
@@ -431,6 +435,15 @@ impl RosterWalk {
                 // and after the killed list has been cleared.
                 next = Action::pending(world, player, PendingCursor::new(PendingPass::Release, false));
             }
+            if let Action::Grant { cursor, unit, ref mut phase } = next {
+                // Start with the roster edit that attached the unit. Each
+                // callback can change both the tree and the construction state.
+                let source = super::unit_queries::UnitQueries { unit, class: 0 };
+                self.grant = phase.next(source.resolve(world), player);
+                if self.grant.is_none() {
+                    next = cursor.map_or(Action::Done, |cursor| Action::PendingAdded { cursor, unit });
+                }
+            }
             if matches!(next, Action::RemovalsDone) {
                 self.groups = super::group_obj::GroupRemovals::begin(world, player);
                 self.current = Some((player, next));
@@ -475,6 +488,28 @@ impl RosterWalk {
     pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use super::{uck_dispatch::game as tiles, unit_calls::game};
         let (player, mut action) = self.current.take().expect("pending roster notification");
+        if let Action::Grant { unit, cursor, ref phase } = action {
+            let (tree, grant) = self.grant.take().expect("prepared unit technology");
+            match grant {
+                GrantAction::Enable(tech) => {
+                    tree.walk_in(owner).set_node_available(tech, true);
+                }
+                GrantAction::Research(tech) => {
+                    tree.walk_in(owner).research(tech, None);
+                }
+                GrantAction::Disable(tech) => {
+                    tree.walk_in(owner).set_node_available(tech, false);
+                }
+            }
+            if !matches!(phase, UnitGrant::Done) {
+                self.current = Some((player, action));
+                return;
+            }
+            // Placement follows the last technology callback directly.
+            // A direct AddUnit accounts for placement in its caller.
+            let Some(cursor) = cursor else { return };
+            action = Action::PendingAdded { cursor, unit };
+        }
         match action {
             Action::SightOn { unit, .. } | Action::PendingSight { unit, .. } => game::sight_here_in(owner, unit, true),
             Action::PendingAdded { unit, .. } => {
@@ -517,6 +552,7 @@ impl RosterWalk {
                     .deliver(&mut super::group_host::GameGroups::for_owner(owner));
             }
             Action::Done
+            | Action::Grant { .. }
             | Action::Pending(_)
             | Action::Register { .. }
             | Action::BeginKills
@@ -602,22 +638,71 @@ mod tests {
         });
         w.units_mut().get_mut(a).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(a.to_raw());
         w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending].push(first);
-        let action = Pending(PendingCursor::new(PendingPass::Add { release: true }, false)).advance(&mut w, player);
-        assert!(matches!(action,PendingSight{unit,..} if unit==first));
+        let mut walk =
+            RosterWalk::single(player, Pending(PendingCursor::new(PendingPass::Add { release: true }, false)));
+        assert!(walk.advance(&mut w));
+        assert!(matches!(walk.current, Some((_, PendingSight{unit,..})) if unit==first));
         assert_eq!(w.units().holders(a), Some(1));
         w.units_mut().get_mut(a).unwrap().rts.mUnitID = 0x0200_0042;
-        let action = action.advance(&mut w, player);
-        assert!(matches!(action,PendingAdded{unit,..} if unit==first));
+        assert!(walk.advance(&mut w));
+        assert!(matches!(walk.current, Some((_, PendingAdded{unit,..})) if unit==first));
         assert_eq!(w.units().holders(a), Some(2));
         assert_eq!(w.player_by_handle(player).unwrap().buckets[0x42].first, first as usize);
         w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending].push(second);
-        let action = action.advance(&mut w, player);
-        assert!(matches!(action,PendingAdded{unit,..} if unit==second));
+        assert!(walk.advance(&mut w));
+        assert!(matches!(walk.current,Some((_,PendingAdded{unit,..})) if unit==second));
         assert_eq!(w.units().holders(b), Some(2));
-        assert_eq!(action.advance(&mut w, player), Done);
+        assert!(!walk.advance(&mut w));
         assert_eq!(w.units().holders(a), Some(1));
         assert_eq!(w.units().holders(b), Some(1));
         assert!(w.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Pending].is_empty());
+    }
+
+    #[test]
+    fn pending_placement_waits_for_the_original_technology_to_be_restored() {
+        use super::super::player_lists::PlayerList;
+        let mut world = World::new();
+        let store = world.tech_mut();
+        let global = store.global_tree();
+        store.grow_epochs(global, 1);
+        let tree = store.create_player_tree();
+        store.grow_epochs(tree, 1);
+        let epoch = store.tree_fields(tree).epochs()[0];
+        let node = store.new_node(false);
+        let data = store.new_data();
+        store.data_mut(data).unwrap().fields.mID = 1025;
+        store.fields_mut(node).mData = Some(data);
+        store.fields_mut(node).mIsAvailable = false;
+        store.index_database_node(epoch, 0, node);
+        let class = crate::ids::ClassId::new(2);
+        let mut definition = crate::world::UnitClass::new();
+        definition.fields.mTechnology = 1025;
+        world.unit_classes_mut().insert(class, definition);
+        let mut item = Box::new(crate::world::Unit::new(false));
+        item.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        item.unit.mUnitClass = Some(class);
+        let (key, unit) = world.units_mut().insert(item, false);
+        let mut pl = Box::new(crate::world::Player::new());
+        pl.objects.mTechnologies = Some(tree);
+        pl.rts.mPlayerID = 2;
+        pl.lists = Some(Box::default());
+        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(unit);
+        let player = world.register_unplaced_player(pl);
+        let mut walk =
+            RosterWalk::single(player, Pending(PendingCursor::new(PendingPass::Add { release: true }, false)));
+        assert!(walk.advance(&mut world));
+        assert!(matches!(walk.grant.take(), Some((_, GrantAction::Enable(1025)))));
+        assert_eq!(world.units().holders(key), Some(2));
+        // Changing the class during enable must not redirect the restore.
+        world.units_mut().get_mut(key).unwrap().unit.mUnitClass = None;
+        world.tech_mut().fields_mut(node).mIsAvailable = true;
+        assert!(walk.advance(&mut world));
+        assert!(matches!(walk.grant.take(), Some((_, GrantAction::Disable(1025)))));
+        assert!(walk.advance(&mut world));
+        assert!(matches!(walk.current, Some((_, PendingAdded{unit:added,..})) if added==unit));
+        assert_eq!(world.player_by_handle(player).unwrap().rts.mUnitCount, 1);
+        assert!(!walk.advance(&mut world));
+        assert_eq!(world.units().holders(key), Some(1));
     }
 
     #[test]
@@ -775,7 +860,7 @@ mod tests {
             let record = w.units_mut().get_mut(key).unwrap();
             record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
             record.unit.mUnitClass = Some(class);
-            assert_eq!(Register { unit, keep_id: unit == c }.advance(&mut w, p), Done);
+            assert!(!RosterWalk::single(p, Register { unit, keep_id: unit == c }).advance(&mut w));
             assert_eq!(w.units().holders(key), Some(holders + 1));
             assert_eq!(w.unit_store.object_of(id), Some(unit));
             assert!(w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
@@ -844,7 +929,7 @@ mod tests {
         u.unit.mUnitClass = Some(class);
         u.rts.mTileX = 4;
         u.rts.mUnitID = 0x0200_0009;
-        assert_eq!(next.advance(&mut w, player), Done);
+        assert!(!RosterWalk::single(player, next).advance(&mut w));
         assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate), [0x0200_0009]);
         assert_eq!(w.unit_store.object_of(0x0200_0009), Some(unit));
         assert_eq!(w.unit_store.object_of(0x0200_0007), None);
