@@ -7,7 +7,10 @@
 //! build/repair and pre-boarding transport and garrison orders.
 //! Complete rosters also preserve single-level cargo and off-map passenger records.
 //! Local, network and hot-key groups preserve selection order and formation sharing.
-//! Pending searches, moving groups and attached effects remain unsupported.
+//! Pending and running groups can resume independent location orders before
+//! path submission. Live group paths and attached effects remain unsupported.
+#[path = "offline_units/group_order.rs"]
+mod group_order;
 
 #[path = "offline_units/attacks.rs"]
 mod attacks;
@@ -88,6 +91,8 @@ const TAGGED_GOALS: u32 = u32::from_le_bytes(*b"EEU7");
 const CARGO: u32 = u32::from_le_bytes(*b"EEU8");
 // EEU9 prefixes the existing payload when the fixed selection slots have changed.
 const SELECTIONS: u32 = u32::from_le_bytes(*b"EEU9");
+// EEUA extends the selection section with running and pending orders.
+const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 // Optional tail of a complex record. Space units accumulate recoil after
@@ -357,10 +362,10 @@ impl UnitArchive {
                 },
             );
         }
-        let queued = QueuedGoals::capture(world, ids, &rows, player.is_none())?;
         resources::verify(world, &rows, &mut extra, player.is_none())?;
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
         let selections = Selections::capture(world, ids, player, &mut extra)?;
+        let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
         queued.check_counts(world, ids, extra)?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
         let archive = Self { player, roster_only, rows, placement, activity, queued, cargo, selections };
@@ -447,6 +452,7 @@ impl UnitArchive {
         let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new())?;
         if !self.cargo.accepts(&current.cargo)
             || !self.queued.accepts(&current.queued)
+            || !self.selections.accepts(&current.selections)
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
@@ -508,7 +514,9 @@ impl Row {
                 idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags),
                 std::sync::atomic::Ordering::Relaxed,
             );
+            let group = u.complex.mActiveGroup;
             u.complex = idle.fields(command);
+            u.complex.mActiveGroup = group;
             idle.orders.apply(u);
         }
     }
@@ -601,7 +609,8 @@ impl UnitArchive {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
         if !self.selections.is_empty() {
-            file.write_u32(SELECTIONS).map_err(|_| "cannot write selection header")?;
+            file.write_u32(if self.selections.has_orders() { GROUPS } else { SELECTIONS })
+                .map_err(|_| "cannot write selection header")?;
         }
         if !self.cargo.is_empty() {
             file.write_u32(CARGO).map_err(|_| "cannot write cargo header")?;
@@ -668,7 +677,8 @@ impl UnitArchive {
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
-        let has_selections = first == SELECTIONS;
+        let has_orders = first == GROUPS;
+        let has_selections = first == SELECTIONS || has_orders;
         let first = if has_selections { file.read_u32().map_err(|_| "missing selection payload")? } else { first };
         let has_cargo = first == CARGO;
         let first = if has_cargo { file.read_u32().map_err(|_| "missing cargo payload")? } else { first };
@@ -735,7 +745,7 @@ impl UnitArchive {
             Cargo::default()
         };
         let selections = if has_selections {
-            Selections::read(&mut file, rows.len()).map_err(|_| "invalid selection section")?
+            Selections::read(&mut file, rows.len(), has_orders).map_err(|_| "invalid selection section")?
         } else {
             Selections::default()
         };
