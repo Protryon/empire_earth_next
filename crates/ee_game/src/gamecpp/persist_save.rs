@@ -98,11 +98,7 @@ pub fn build_chunks() -> Vec<P> {
     list.push(environment);
     list.push(super::persist_parts::new_players(Some(ui.owner)));
     let areas = (manager != 0)
-        .then(|| {
-            let effects =
-                *super::records::at_head_mut::<*mut ee_render::gfx::ffi_manager::EeGfxEffectManager>(manager, 0);
-            (!effects.is_null()).then(|| super::records::ref_of(effects).areas())
-        })
+        .then(|| super::fx_world::manager_in(manager).map(|effects| effects.areas()))
         .flatten();
     list.push(super::persistent::new_world(Some((ui.owner, &ui.session.camera)), areas));
     list.push(super::persistent::new_multiplayer());

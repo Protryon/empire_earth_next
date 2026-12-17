@@ -362,7 +362,7 @@ mod imp {
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
     use ee_render::gfx::effect_reads::{model_radius, Gobj};
-    use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
+    use ee_render::gfx::ffi_manager::EeGfxEffectManager;
 
     use crate::screens::area_effect_ffi::ee_screens_ae_radius;
     use crate::screens::civ_whole_ffi::ee_screens_ael_remove;
@@ -441,8 +441,8 @@ mod imp {
     }
 
     /// `gWorld.mEffectManager->mRust`.
-    fn effects() -> *mut EeGfxEffectManager {
-        *rec::at_head_mut::<*mut EeGfxEffectManager>(rec::g_fields().mEffectManager as P, 0)
+    fn effects() -> Option<&'static EeGfxEffectManager> {
+        super::super::fx_world::current()
     }
 
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
@@ -1125,7 +1125,9 @@ mod imp {
         let (a, f) = pad(a, f);
         {
             {
-                ee_gfx_manager_destroy(effects(), a[0] as u32);
+                if let Some(m) = effects() {
+                    m.destroy(a[0] as u32);
+                }
                 0
             }
         }
@@ -1135,7 +1137,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn eff_get(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_gfx_manager_find(effects(), a[0] as u32) as i64
+        effects().map_or(0, |m| m.find(a[0] as u32) as i64)
     }
 
     /// `SoundObjectGet`.

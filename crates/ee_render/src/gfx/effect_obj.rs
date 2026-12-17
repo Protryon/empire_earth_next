@@ -1514,11 +1514,11 @@ pub(super) fn a_tracer_impact(token: EffectScope<'_>, ask: &EeGfxEffectAsk, poin
 pub(crate) fn decal_host(token: EffectScope<'_>) -> crate::gfx::effect_placement::EeGfxDecalHost<'_> {
     use crate::gfx::effect_placement::EeGfxDecalHost;
     fn next(_: *mut c_void, e: *mut c_void) -> *mut c_void {
-        let m = (crate::gfx::ffi_manager::mworld().current)();
+        let Some(m) = crate::gfx::ffi_manager::current() else { return std::ptr::null_mut() };
         if e.is_null() {
-            crate::gfx::ffi_manager::ee_gfx_manager_first(m) as *mut c_void
+            m.first() as *mut c_void
         } else {
-            crate::gfx::ffi_manager::ee_gfx_manager_next(m, e as EffectPtr) as *mut c_void
+            m.next(e as EffectPtr) as *mut c_void
         }
     }
     fn record(_: *mut c_void, e: *mut c_void) -> *mut EeGfxEffectRecord {

@@ -244,8 +244,8 @@ fn delete_object_for_tag(tag: i64, object: P, world_owner: Option<&crate::sim_wo
 pub(super) fn new_effect_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-) -> *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
-    Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new(owner, session)))
+) -> *mut super::fx_world::EffectSlot {
+    super::fx_world::new_slot(EeGfxEffectManager::new(owner, session))
 }
 
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
@@ -343,8 +343,8 @@ fn object(p: *mut c_void) -> *mut c_void {
 }
 
 /// `EEEffectManager::mRust` (its one member, at offset 0: no vtable; EESaveLoad.cpp's static_assert).
-fn effects_rust(m: *mut c_void) -> *mut EeGfxEffectManager {
-    *super::records::at_head_mut::<*mut EeGfxEffectManager>(m as P, 0)
+fn effects_rust(m: *mut c_void) -> Option<&'static EeGfxEffectManager> {
+    super::fx_world::manager_in(m as P)
 }
 
 /// A live (or NULL) saved-game persistent's tag.

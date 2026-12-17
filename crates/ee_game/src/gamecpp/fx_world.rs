@@ -20,10 +20,7 @@ use ee_render::gfx::effect_obj::{
 use ee_render::gfx::effect_reads::{ee_gfx_object_layout_set, EeGfxObjectLayout};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::ffi_effect::{EeGfxEffectFile, EeGfxStormHost};
-use ee_render::gfx::ffi_manager::{
-    ee_gfx_manager_create, ee_gfx_manager_load, ee_gfx_manager_save, ee_gfx_manager_world_set, EeGfxEffectArgs,
-    EeGfxEffectManager, EeGfxManagerWorld,
-};
+use ee_render::gfx::ffi_manager::{ee_gfx_manager_world_set, EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_sim::world::effect_store::EffectEntry;
 
@@ -47,41 +44,6 @@ use super::P;
 // ---- the effects' world (ee_gfx effect_obj.rs EeGfxEffectWorld)
 
 use ee_sim::world::game_hooks::GameWorld;
-
-enum FwCmd<'a> {
-    Init(&'a EeGfxObjectLayout),
-    ManagerIo(*mut EeGfxEffectManager, &'a EeGfxEffectFile, u32, u32, bool),
-    ManagerCreate(*mut EeGfxEffectManager, &'a EeGfxEffectArgs, *mut u32),
-}
-
-fn exec_fw(cmd: FwCmd<'_>) -> i32 {
-    // SAFETY: live GE model and gfx effect manager handles
-    unsafe {
-        match cmd {
-            FwCmd::Init(layout) => {
-                ee_gfx_object_layout_set(layout);
-                ee_gfx_effect_world_set(Box::leak(Box::new(world())));
-                ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
-                0
-            }
-            FwCmd::ManagerIo(m, f, major, minor, save) => {
-                if save {
-                    crate::sim_world::WorldScope::with_current(|scope| {
-                        ee_gfx_manager_save(scope.token(), m, f, major, minor)
-                    }) as i32
-                } else {
-                    crate::sim_world::WorldScope::with_current(|scope| {
-                        ee_gfx_manager_load(scope.token(), m, f, major, minor)
-                    }) as i32
-                }
-            }
-            FwCmd::ManagerCreate(m, a, handle) => {
-                crate::sim_world::WorldScope::with_current(|scope| ee_gfx_manager_create(scope.token(), m, a, handle))
-                    as i32
-            }
-        }
-    }
-}
 
 fn media_load(o: u64) -> i32 {
     super::media_load(o as P, true)
@@ -260,13 +222,42 @@ fn world() -> EeGfxEffectWorld {
 
 // ---- the manager's world (ee_gfx ffi_manager.rs EeGfxManagerWorld)
 
-pub(crate) fn current() -> *mut EeGfxEffectManager {
-    let m = super::records::g_fields().mEffectManager;
-    if m.is_null() {
-        core::ptr::null_mut()
-    } else {
-        *super::records::at_head_mut::<*mut EeGfxEffectManager>(m as P, 0)
+/// An `EEEffectManager` slot's word: its Rust manager (the slot is the C++ shell's one member, `mRust`).
+pub(crate) type EffectSlot = Option<Box<EeGfxEffectManager>>;
+
+/// A new slot holding `manager`.
+pub(crate) fn new_slot(manager: EeGfxEffectManager) -> *mut EffectSlot {
+    Box::into_raw(Box::new(Some(Box::new(manager))))
+}
+
+/// The manager in the slot at `slot` (none: no slot, or an empty one).
+pub(crate) fn manager_in(slot: P) -> Option<&'static EeGfxEffectManager> {
+    if slot == 0 {
+        return None;
     }
+    // SAFETY: a live slot (`new_slot`'s), alive while its manager is used
+    super::records::at_head_mut::<EffectSlot>(slot, 0).as_deref()
+}
+
+/// The slot at `slot` freed, its manager first (`ee_gfx`'s destructor).
+///
+/// # Safety
+/// `slot` is null or a `new_slot` slot, not used again.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) unsafe fn free_slot(world: &ee_sim::world::WorldRead, slot: P) {
+    if slot == 0 {
+        return;
+    }
+    // SAFETY: the function's contract
+    let boxed = unsafe { Box::from_raw(slot as *mut EffectSlot) };
+    if let Some(manager) = *boxed {
+        manager.free(world);
+    }
+}
+
+/// The game's manager (`gWorld.mEffectManager`'s; none between games).
+pub(crate) fn current() -> Option<&'static EeGfxEffectManager> {
+    manager_in(super::records::g_fields().mEffectManager as P)
 }
 fn goal_current_player(owner: &dyn GameWorld) -> u32 {
     owner.inspect(|world| {
@@ -325,7 +316,12 @@ pub(crate) fn register_gfx_layout() {
         complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
         stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
     };
-    exec_fw(FwCmd::Init(&layout));
+    // SAFETY: the layout, effect world and manager world are registered once, before any effect runs
+    unsafe {
+        ee_gfx_object_layout_set(&layout);
+        ee_gfx_effect_world_set(Box::leak(Box::new(world())));
+        ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
+    }
 }
 
 // ---- the effects' file over an FSFile (each the FSFile call of that type)
@@ -381,18 +377,25 @@ fn file(context: *mut c_void) -> EeGfxEffectFile {
     }
 }
 
-fn manager_io(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
+fn manager_io(m: Option<&EeGfxEffectManager>, file_: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
+    let Some(m) = m else { return 0 };
     let f = file(file_);
-    exec_fw(FwCmd::ManagerIo(m, &f, major, minor, save))
+    crate::sim_world::WorldScope::with_current(|scope| {
+        if save {
+            m.save(scope.token(), &f, major, minor)
+        } else {
+            m.load(scope.token(), &f, major, minor)
+        }
+    })
 }
 
 /// EEEffectManager::Load: the manager's effects from the file.
-pub fn ee_gamecpp_fw_load(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32) -> i32 {
+pub fn ee_gamecpp_fw_load(m: Option<&EeGfxEffectManager>, file_: *mut c_void, major: u32, minor: u32) -> i32 {
     manager_io(m, file_, major, minor, false)
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
-pub fn ee_gamecpp_fw_save(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32) -> i32 {
+pub fn ee_gamecpp_fw_save(m: Option<&EeGfxEffectManager>, file_: *mut c_void, major: u32, minor: u32) -> i32 {
     manager_io(m, file_, major, minor, true)
 }
 
@@ -417,8 +420,17 @@ fn args(entry: EffectEntry, effect: *mut c_void) -> EeGfxEffectArgs {
     }
 }
 
-fn create(m: *mut EeGfxEffectManager, a: &EeGfxEffectArgs, handle: *mut u32) -> i32 {
-    exec_fw(FwCmd::ManagerCreate(m, a, handle))
+/// The entry on `m` (none: nothing made, 0); the new effect's handle into `handle` (may be null).
+fn create(m: Option<&EeGfxEffectManager>, a: &EeGfxEffectArgs, handle: *mut u32) -> i32 {
+    let Some(m) = m else { return 0 };
+    let (result, made) = crate::sim_world::WorldScope::with_current(|scope| m.create(scope.token(), a));
+    if let Some(made) = made {
+        // SAFETY: the caller's handle (null: not wanted)
+        if let Some(out) = unsafe { handle.as_mut() } {
+            *out = made;
+        }
+    }
+    result
 }
 
 fn point(at: *const Ge3DPoint) -> Ge3DPoint {
@@ -429,7 +441,7 @@ fn point(at: *const Ge3DPoint) -> Ge3DPoint {
 /// CreateUnitEffect: on a unit (`keeps_unit`: the light glow's; `tag_point`: the emitter's; `goal_index`: the
 /// confirmation's goal queue).
 pub fn ee_gamecpp_fw_unit_effect(
-    m: *mut EeGfxEffectManager,
+    m: Option<&EeGfxEffectManager>,
     unit: *mut c_void,
     effect: *mut c_void,
     handle: *mut u32,
@@ -449,7 +461,7 @@ pub fn ee_gamecpp_fw_unit_effect(
 
 /// CreateEffectBetweenUnits: from a unit to a unit.
 pub fn ee_gamecpp_fw_between_units(
-    m: *mut EeGfxEffectManager,
+    m: Option<&EeGfxEffectManager>,
     from: *mut c_void,
     to: *mut c_void,
     effect: *mut c_void,
@@ -465,7 +477,7 @@ pub fn ee_gamecpp_fw_between_units(
 
 /// CreateEffect: from a unit to a point.
 pub fn ee_gamecpp_fw_unit_to_point(
-    m: *mut EeGfxEffectManager,
+    m: Option<&EeGfxEffectManager>,
     unit: *mut c_void,
     at: *const Ge3DPoint,
     effect: *mut c_void,
@@ -483,7 +495,7 @@ pub fn ee_gamecpp_fw_unit_to_point(
 
 /// CreatePlacedEffect: at a point.
 pub fn ee_gamecpp_fw_placed(
-    m: *mut EeGfxEffectManager,
+    m: Option<&EeGfxEffectManager>,
     at: *const Ge3DPoint,
     effect: *mut c_void,
     handle: *mut u32,
@@ -494,7 +506,7 @@ pub fn ee_gamecpp_fw_placed(
 
 /// CreateEffectBetween: between two points.
 pub fn ee_gamecpp_fw_between(
-    m: *mut EeGfxEffectManager,
+    m: Option<&EeGfxEffectManager>,
     from: *const Ge3DPoint,
     to: *const Ge3DPoint,
     effect: *mut c_void,
@@ -506,7 +518,7 @@ pub fn ee_gamecpp_fw_between(
 
 /// Weather creation copies the tile pairs synchronously.
 pub fn ee_gamecpp_fw_weather(
-    m: *mut EeGfxEffectManager,
+    m: Option<&EeGfxEffectManager>,
     tiles: &[[i32; 2]],
     effect: *mut c_void,
     handle: *mut u32,
