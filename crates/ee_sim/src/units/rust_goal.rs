@@ -307,6 +307,7 @@ pub(super) enum GoalEffect {
     Done,
     Restored(BodySnapshot),
     Detached(crate::world::GoalKind),
+    Final(super::FinalRelease),
     Destroy(u8),
     Reference(u64),
     Release(u64),
@@ -1733,18 +1734,6 @@ impl BuildHost for OpHost<'_> {
     #[cfg(test)]
     fn count_builder(&mut self, unit: u64, change: super::build::BuilderChange) {
         self.owner.update(|world| change.update(world, unit));
-    }
-    #[cfg(not(test))]
-    fn release_building(&mut self, target: u64, counted: bool) {
-        let pending = super::step::UnitStep::for_owner(self.owner, target, |step| {
-            if counted {
-                super::build::BuilderChange::Leave.update(step.world, target);
-            }
-            super::FinalRelease::take(step.world, target)
-        });
-        if let Some(pending) = pending {
-            pending.finish(self.owner);
-        }
     }
     fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::uu_direct::attack_part(self.owner, unit, target)
