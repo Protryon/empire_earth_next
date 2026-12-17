@@ -80,6 +80,28 @@ fn line_of_sight_snapshot_matches_start_and_stop_parameters() {
 }
 
 #[test]
+fn morale_snapshot_preserves_polarity_and_the_signed_effect_delay() {
+    for (positive, present, duration, delay) in [
+        (true, EE_CALAMITY_MEDIA_EFFECT1, 1750, 1750),
+        (false, EE_CALAMITY_MEDIA_EFFECT1, u32::MAX, -1),
+        (false, 0, 1750, 0),
+    ] {
+        let mut row = data(kind::MORALE);
+        row.mBoolParam1 = positive;
+        let media = media(present, [duration, 0, 0, 0]);
+        let mut fields = EeCalamityClassFields::default();
+        initialize_base(&mut fields, &row);
+        fill(&mut fields, &row, &media);
+        let snapshot = ClassSnapshot::read(123, &fields);
+        assert_eq!((snapshot.positive, snapshot.morale_delay), (positive, delay));
+        let update = run(&fields, &media, Phase::Update { elapsed: 0.0 });
+        assert_eq!(snapshot.morale_delay, update.params.morale_delay);
+        let stop = run(&fields, &media, Phase::Stop);
+        assert_eq!(snapshot.positive, stop.params.flags & EE_CALAMITY_POSITIVE != 0);
+    }
+}
+
+#[test]
 fn the_earthquake_fill() {
     let mut d = data(kind::EARTHQUAKE);
     d.mFloatParam1 = 0.25;
@@ -179,6 +201,7 @@ fn the_media_steps_keep_each_class_order() {
     let assets = |kind| snapshot(kind).assets().collect::<Vec<_>>();
     let release = |kind| snapshot(kind).releases().collect::<Vec<_>>();
     assert_eq!(assets(kind::EARTHQUAKE), [Effect(2), Effect(1), Sound(5)]);
+    assert_eq!(assets(kind::MORALE), [Effect(1), Sound(5), Sound(6)]);
     assert_eq!(assets(kind::TELEPORT), [Effect(2), Effect(1), Sound(5), Sound(6)]);
     assert_eq!(assets(kind::HURRICANE), [Effect(2), Effect(3), Sound(5), Unit(7), Buttons(7)]);
     assert_eq!(assets(kind::METEOR_STORM), [Sound(5), Unit(7)]);
