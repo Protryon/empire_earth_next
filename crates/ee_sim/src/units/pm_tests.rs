@@ -722,7 +722,7 @@ fn a_land_unit_without_a_waypoint_stays() {
     w.floor_tiles(0, 20, 0, 20);
     let a = w.add(at(10.5, 10.5, 0.0, 0.0), 0.5);
     let view = w.view_of(a);
-    step0(&mut w.ctx(), Kind::Land, view);
+    step_action(&mut w.ctx(), Kind::Land, view, ModelWork::Advance);
     assert_eq!(w.u(a).transformations, 0);
     assert_eq!(w.u(a).cx.mVelocity, 0.0);
 }
