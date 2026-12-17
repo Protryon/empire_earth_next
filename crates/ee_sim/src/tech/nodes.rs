@@ -255,6 +255,7 @@ pub trait TreeRecords {
     fn node_fields(&self, n: TechNodeId) -> EeTechNodeFields {
         self.read_store(|s, _| *s.fields(n))
     }
+    #[cfg(test)]
     fn update_node<R>(&mut self, n: TechNodeId, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
         self.write_store(|s| f(s.fields_mut(n)))
     }
@@ -321,7 +322,8 @@ pub trait TechHost: TreeRecords {
     /// technology's live delay after any reentrant notifications.
     fn finish_research(&mut self, id: i32, node: Option<TechNodeId>);
     fn progress(&mut self, change: EpochProgress) -> bool;
-    fn unload_obsolete_media(&mut self, node: TechNodeId) -> bool;
+    /// Refresh, then recheck the live media flag. Clear it only after unload.
+    fn finish_obsolete(&mut self, node: TechNodeId, check_media: bool) -> bool;
 }
 
 /// The tree's id in the world's tech store.
@@ -578,10 +580,8 @@ pub fn node_set_obsolete<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, value: 
     });
     if let Some(check_media) = unload {
         action |= 1;
-        h.refresh(TechRefresh::Group);
-        if check_media && h.unload_obsolete_media(n) {
+        if h.finish_obsolete(n, check_media) {
             action |= 2;
-            h.update_node(n, |f| f.mIsUnitMediaLoaded = false);
         }
     }
     h.walk(5, true, Some(n), i32::from(value), i32::from(keep_media), action);
@@ -2058,12 +2058,44 @@ impl TechHost for TreeWalk<'_> {
     fn progress(&mut self, change: EpochProgress) -> bool {
         store::edit_in(self.owner, |edit| edit.tree(self.t.0).progress(change))
     }
-    fn unload_obsolete_media(&mut self, node: TechNodeId) -> bool {
-        let Some(request) = store::edit_in(self.owner, |edit| edit.tree(self.t.0).unload_obsolete_media(node)) else {
-            return false;
-        };
-        request.submit(self.owner);
-        true
+    fn finish_obsolete(&mut self, node: TechNodeId, check_media: bool) -> bool {
+        use std::ops::ControlFlow::{Break, Continue};
+        enum Phase {
+            Refresh,
+            Check,
+            Clear,
+        }
+        let mut phase = Phase::Refresh;
+        loop {
+            let next = store::edit_in(self.owner, |edit| {
+                let tree = edit.tree(self.t.0);
+                match phase {
+                    Phase::Refresh => {
+                        TechRefresh::Group.apply(tree.world, tree.id);
+                        if !check_media {
+                            return Break(false);
+                        }
+                        if tree.world.has_outputs() {
+                            return Continue(None);
+                        }
+                    }
+                    Phase::Check => {}
+                    Phase::Clear => {
+                        tree.world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = false;
+                        return Break(true);
+                    }
+                }
+                tree.unload_obsolete_media(node).map_or(Break(false), |request| Continue(Some(request)))
+            });
+            phase = match next {
+                Break(unloaded) => return unloaded,
+                Continue(None) => Phase::Check,
+                Continue(Some(request)) => {
+                    request.submit(self.owner);
+                    Phase::Clear
+                }
+            }
+        }
     }
 }
 /// The concrete player archive transfers only file primitives through
