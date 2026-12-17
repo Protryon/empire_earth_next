@@ -12,22 +12,20 @@ use crate::tech::area_effect::{
 };
 use crate::units::rec;
 
-/// Bind the variant index to the data installed when the template was selected.
-/// Only building morale effects need a variant row, so other effects can be
-/// constructed before a variant table exists.
+/// Preserve the selected morale bonus across template callbacks. Other
+/// effects can still be constructed before the variant table is installed.
 #[cfg_attr(test, derive(Default))]
 pub struct AreaVariant {
-    data: std::sync::Arc<ee_data::tables::SimulationData>,
-    index: usize,
+    morale: Option<i32>,
 }
 
 impl AreaVariant {
-    pub fn capture(world: &crate::World, index: usize) -> Self {
-        Self { data: world.data.clone(), index }
+    pub fn capture(world: &crate::World) -> Self {
+        Self { morale: crate::world::view::game_variant(world).map(|variant| variant.mMoraleBonus) }
     }
 
     pub(crate) fn morale_bonus(&self) -> i32 {
-        self.data.game_variant(self.index).expect("active world game variant").mMoraleBonus
+        self.morale.expect("active world game variant")
     }
 }
 
@@ -272,8 +270,7 @@ impl ae::AreaEffectHost for Relations<'_> {
 }
 
 fn relation_in(world: &crate::World, player: i32, other: i32) -> i32 {
-    let view = crate::world::WorldView::from_world(world);
-    let at = |i: i32| view.as_ref().and_then(|v| v.player(i as usize));
+    let at = |i: i32| super::area_manager::player_at(world, i as usize);
     let p = at(player);
     let q = at(other);
     let a = p.map_or(0, |v| v.handle());
@@ -735,8 +732,7 @@ impl AreaRecords {
             _ => None,
         };
         let tech_kind4 = e.mKind == ae::EE_AREA_EFFECT_CLOAKING
-            && crate::world::WorldView::from_world(w)
-                .and_then(|world| world.player(player as usize))
+            && super::area_manager::player_at(w, player as usize)
                 .and_then(|p| p.tech_tree_id())
                 .and_then(|tree| w.tech().tree_get(tree, class.map_or(0, |c| c.technology() as i32)))
                 .and_then(|id| w.tech().node_data(id))

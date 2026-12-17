@@ -142,14 +142,23 @@ impl OfflineRound {
         owner: &dyn crate::world::game_hooks::GameWorld,
         inputs: OfflineInputs<'_>,
     ) -> Result<i64, RoundError> {
+        use super::trigger_members::{OfflineCheck, OfflineTrigger, TriggerCall};
+        use std::ops::ControlFlow::{Break, Continue};
+        enum Boundary {
+            Trigger(TriggerCall),
+            Effect(ScenarioElementId, bool),
+        }
         let id = self.victory.manager;
+        let mut check: Option<OfflineCheck> = None;
         let mut state = None;
         let mut rejected = None;
         loop {
             // Conditions, random draws and effects can reenter. Keep the
             // cursor, never a reference to a manager, across those calls.
             let work = owner.update(|world| {
-                world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
+                if check.is_none() {
+                    world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
+                }
                 let (_, schedule) = state.get_or_insert_with(|| {
                     (self.victory.before(world), Schedule::offline(self.speed, world.shared.clock.saved().mTickSeconds))
                 });
@@ -160,14 +169,31 @@ impl OfflineRound {
                 }
                 let source = Roster::Installed { cinematic: self.victory.cinematic };
                 loop {
+                    if let Some(active) = &mut check {
+                        if let Continue(call) = active.advance(world, inputs).map_err(RoundError::Trigger)? {
+                            return Ok(Continue(Boundary::Trigger(call)));
+                        }
+                        check = None;
+                    }
                     match schedule.cursor.select(world, source, id, schedule.tick_ms, schedule.speed) {
-                        Selection::Due(due) => return Ok(std::ops::ControlFlow::Continue(due)),
+                        Selection::Due(Due::Trigger(index)) => {
+                            let trigger = OfflineTrigger {
+                                manager: id,
+                                difficulty: self.difficulty,
+                                time_of_day: self.time_of_day,
+                                cinematic: self.victory.cinematic,
+                            };
+                            check = Some(trigger.start(world, index).map_err(RoundError::Trigger)?);
+                        }
+                        Selection::Due(Due::Effect(effect, cinematic)) => {
+                            return Ok(Continue(Boundary::Effect(effect, cinematic)))
+                        }
                         Selection::Finished(exit) => {
                             if exit {
                                 self.victory.cinematic = false;
                             }
                             let (before, _) = state.take().expect("one result phase");
-                            return Ok(std::ops::ControlFlow::Break(self.victory.resolve(world, before)));
+                            return Ok(Break(self.victory.resolve(world, before)));
                         }
                         Selection::Dialog => unreachable!("standalone dialogs commit locally"),
                         // No presentation callback or capture boundary to wait for.
@@ -176,17 +202,11 @@ impl OfflineRound {
                 }
             })?;
             match work {
-                std::ops::ControlFlow::Break(result) => return Ok(result),
-                std::ops::ControlFlow::Continue(Due::Trigger(index)) => {
-                    let trigger = super::trigger_members::OfflineTrigger {
-                        manager: id,
-                        difficulty: self.difficulty,
-                        time_of_day: self.time_of_day,
-                        cinematic: self.victory.cinematic,
-                    };
-                    trigger.evaluate_with_inputs(owner, index, inputs).map_err(RoundError::Trigger)?;
+                Break(result) => return Ok(result),
+                Continue(Boundary::Trigger(call)) => {
+                    check.as_mut().expect("pending trigger").resume(owner, inputs, call)
                 }
-                std::ops::ControlFlow::Continue(Due::Effect(effect, cinematic)) => {
+                Continue(Boundary::Effect(effect, cinematic)) => {
                     if let Err(error) = super::effect::apply_offline_with_inputs(
                         owner,
                         &mut self.victory,

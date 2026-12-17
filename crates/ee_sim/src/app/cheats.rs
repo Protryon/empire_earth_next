@@ -1,7 +1,7 @@
 //! `EECheatCodes` (src/Empire Earth/Empire Earth/EECheatCodes.cpp): the cheat table built from the string
 //! resources, the chat line's parse ("goto x y", "find [player] id", a code with a trailing number), the lookup,
-//! the code list for the chat log and `ApplyCheatCode`'s dispatch, over a host of the C++ parts (the strings, the
-//! chat log, the camera, the players and the world walks a cheat does).
+//! the code list for the chat log and `ApplyCheatCode` dispatch. The game supplies text and camera commands.
+//! Accepted actions run against the simulation session.
 //!
 //! Texts are the game's UTF-8 bytes (D6); lowering and the character steps are ee_plat_core's `PlatMbs*`, as the
 //! C++ called them.
@@ -9,6 +9,10 @@
 
 use ee_base::plat_core::utf8;
 use std::collections::BTreeMap;
+#[cfg(not(test))]
+mod actions;
+#[cfg(not(test))]
+pub use actions::CheatOutput;
 
 /// The string resources' ids (ee/EEStringIDs.h).
 const IDS_HEADSHOT: u32 = 30622;
@@ -88,7 +92,7 @@ const IRON: i32 = 6;
 /// `all your base`' and `my name is methos`' order.
 const ALL: [i32; 5] = [STONE, GOLD, WOOD, FOOD, IRON];
 
-/// The world walks a cheat does, by the C++ (each for a player below the player count, but `Kill`).
+/// A decoded action for one player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheatAction {
     /// `RevealMap`: every unit of the player killed (`all` false: the local player's selection and viewed unit
@@ -117,7 +121,7 @@ pub enum CheatAction {
     ClearResource(i32),
 }
 
-/// The C++ parts.
+/// Application services used by the cheat decoder.
 pub trait CheatHost {
     /// `gResource->GetString(id)`'s bytes
     fn string(&mut self, id: u32) -> Vec<u8>;

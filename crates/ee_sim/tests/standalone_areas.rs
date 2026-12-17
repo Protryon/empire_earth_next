@@ -40,7 +40,7 @@ fn session() -> (WorldStore, UnitId, [AreaEffectHandle; 2]) {
     let effects = [EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, EE_AREA_EFFECT_HEALING].map(|kind| {
         let index = areas.manager.lock().unwrap().mTemplates.len() as u32;
         areas.append_template(&EeAreaEffectData { mID: 1, mKind: kind, ..Default::default() }, None);
-        let variant = store.inspect(|world| AreaVariant::capture(world, 0));
+        let variant = store.inspect(AreaVariant::capture);
         areas.install_generated(&store, index, handle, variant).unwrap()
     });
     // A repeated generated effect must resolve to its last index.
@@ -121,4 +121,145 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         assert_eq!(world.units().holders(key), Some(1));
         assert_eq!(areas.running(world), EeAreaEffectRunning::default());
     });
+}
+
+struct Match {
+    store: std::sync::Arc<WorldStore>,
+    generator: UnitId,
+    target: UnitId,
+    round: ee_sim::scenario::round::OfflineRound,
+}
+
+impl Match {
+    fn new(radius: f32) -> Self {
+        use ee_sim::{
+            app::unit_sets,
+            ids::StatsHandle,
+            units::{game_over::OfflineVictory, player_kind::EeUnitsPlayerKindTag},
+            world::{Map, UnitClassUpgrade},
+        };
+        let (store, generator, [_, heal]) = session();
+        let (target, manager) = store.update(|world| {
+            let mut row = vec![0u8; unit_sets::ee_unit_sets_record_size()];
+            for _ in 0..4 {
+                unit_sets::load_record_in(world, &row);
+            }
+            row[0x68] = 1;
+            unit_sets::load_record_in(world, &row);
+            unit_sets::link_in(world);
+            let areas = &world.shared.areas;
+            let template = areas.fields(heal.raw()).mTemplate.unwrap();
+            areas.templates.update(template.raw(), |t| {
+                t.fields.mUnitSet = 4;
+                t.fields.mShape = 1;
+                t.fields.mMode = 2;
+                t.fields.mRadius = radius;
+                t.fields.mLevel = 3;
+            });
+            let mut stats = UnitClassUpgrade::new(None);
+            stats.fields.mMaxHitPoints = 100;
+            stats.fields.mAreaEffectScale = 1.;
+            let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+            let slot = PlayerId::new(2).unwrap();
+            let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            let unit = world.units_mut().get_mut(target).unwrap();
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mUnitID = ID + 1;
+            unit.rts.mPlayer = Some(slot);
+            unit.rts.mPrevious = Some(generator);
+            unit.unit.mComplexUnit = Some(target);
+            unit.unit.mStats = stats;
+            unit.unit.mHitPoints = 10;
+            unit.complex.mIsBuilt = true;
+            let unit = world.units_mut().get_mut(generator).unwrap();
+            unit.rts.mNext = Some(target);
+            unit.unit.mStats = stats;
+            unit.unit.mHitPoints = 100;
+            unit.complex.mIsBuilt = true;
+            unit.physical_model.location.m[0][3] = 0.5;
+            let player = world.player_mut(slot).unwrap();
+            player.rts.mUnitCount = 2;
+            player.kind.mKind = EeUnitsPlayerKindTag::Human;
+            player.objects.mLastUnit = UnitPtrHandle::from_raw(handle as usize);
+            player.buckets[8].first = handle as usize;
+            player.buckets[8].count = 1;
+            let mut map = Box::new(Map::new(1.));
+            map.rts.mSize = 1;
+            map.init_unit_regions(1, 1);
+            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            world.install_map(map);
+            (target, world.scenario_mut().new_manager())
+        });
+        store.shared().clock.set_standalone_rate(2, 1.);
+        let victory =
+            OfflineVictory { manager, enabled: false, cinematic: true, scenario: true, local: None, wonders: 0 };
+        let round = ee_sim::scenario::round::OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
+        Self { store: store.into(), generator, target, round }
+    }
+
+    fn interval(&mut self, expected_hp: i32) -> EeAreaEffectRunning {
+        use ee_sim::units::tick_driver::offline::{advance, Inputs};
+        self.store.shared().clock.update(|c| c.mTicksToProcess = 4);
+        for tick in 1..=4 {
+            let input = Inputs { round: Some(&mut self.round), scenario_game: true, ..Default::default() };
+            assert_eq!(advance(&self.store, input).unwrap().unwrap().area_due, tick == 4);
+        }
+        self.store.inspect(|world| {
+            assert_eq!(world.units().get(self.target).unwrap().unit.mHitPoints, expected_hp);
+            world.shared.areas.running(world)
+        })
+    }
+
+    fn retire(&self) {
+        let owned = self.store.update(|world| {
+            std::mem::take(&mut world.units_mut().get_mut(self.generator).unwrap().complex.mAreaEffects.items)
+        });
+        for effect in owned {
+            self.store.shared().areas.release(self.store.as_ref(), effect);
+        }
+    }
+}
+
+#[test]
+fn restored_global_and_local_healing_follow_the_same_placement_and_retirement_ticks() {
+    for radius in [0., 2.] {
+        let mut live = Match::new(radius);
+        // The selection runs during a cinematic. The healing pass waits.
+        let initial = live.interval(10);
+        assert_eq!(initial.units[0].own[0].mX, 0.5);
+        assert_eq!(initial.units[1].affecting.len(), 1);
+        assert_eq!(initial.active.len(), 3);
+        let mut file = encode(&live.store);
+        let mut replay = Match::new(radius);
+        let shared = replay.store.shared();
+        shared.clock.update(|c| *c = live.store.shared().clock.saved());
+        shared.random.set_seed(live.store.shared().random.seed());
+        file.state_mut().rewind();
+        assert_eq!(
+            FileHandle::lend_memory(&mut file, |file| EeAreaEffectRunning::load_queued(
+                &mut FileFieldIo(file),
+                &shared.fixups
+            )),
+            0
+        );
+        assert!(shared.fixups.records_for(replay.store.as_ref()).next().is_none());
+        assert_eq!(replay.store.inspect(|world| world.shared.areas.running(world)), initial);
+
+        for game in [&mut live, &mut replay] {
+            game.round.victory.cinematic = false;
+            game.store.update(|world| {
+                world.units_mut().get_mut(game.generator).unwrap().physical_model.location.m[0][3] = 0.75
+            });
+        }
+        let moved = live.interval(16);
+        assert_eq!(moved.units[0].own[1].mX, 0.75);
+        assert_eq!(replay.interval(16), moved);
+        for game in [&mut live, &mut replay] {
+            game.retire();
+            assert_eq!(game.store.inspect(|w| w.units().holders(game.generator)), Some(3));
+            assert_eq!(game.interval(16), EeAreaEffectRunning::default());
+            assert_eq!(game.store.inspect(|w| w.units().holders(game.generator)), Some(1));
+        }
+        assert_eq!(shared.random.seed(), live.store.shared().random.seed());
+    }
 }
