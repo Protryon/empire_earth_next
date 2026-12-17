@@ -1918,7 +1918,7 @@ impl SavedGraph {
 
 impl PathManager {
     /// `SaveRunningState`
-    pub fn save_running(&self, w: &mut dyn FileOut) {
+    fn running_state(&self) -> RunningState {
         RunningState {
             record: self.record.clone(),
             lcc: self.lcc,
@@ -1926,7 +1926,10 @@ impl PathManager {
             next_region_time: self.next_region_time,
             updating_regions: self.updating_regions,
         }
-        .write(w);
+    }
+
+    pub fn save_running(&self, w: &mut dyn FileOut) {
+        self.running_state().write(w);
     }
 
     /// The loaded running state put back (the first tick).
@@ -1937,25 +1940,6 @@ impl PathManager {
             self.next_request_id = s.next_request_id;
             self.next_region_time = s.next_region_time;
             self.updating_regions = s.updating_regions;
-        }
-    }
-
-    /// `SaveSearches`: the units' own tile searches (no request, not the bounded machine) that the host can save.
-    pub fn save_searches(&self, host: &mut dyn PathHost, w: &mut dyn FileOut) {
-        let mut out = Vec::new();
-        for &n in &self.paths {
-            let node = *self.node(n);
-            if node.unit == EE_PATH_NO_UNIT || node.request != 0 || node.path_machine == 0 {
-                continue;
-            }
-            let mut s = SavedSearch::from_node(&node);
-            if host.save_tile(&node, &mut s.m, &mut s.lists) {
-                out.push(s);
-            }
-        }
-        w.put(Item::U32(out.len() as u32));
-        for s in &out {
-            s.write(w);
         }
     }
 
@@ -1995,25 +1979,6 @@ impl PathManager {
         }
         for n in restored.into_iter().rev() {
             self.paths.push_front(n);
-        }
-    }
-
-    /// `SaveGraphSearches`: the graph searches the host can rebuild.
-    pub fn save_graph_searches(&self, host: &mut dyn PathHost, w: &mut dyn FileOut) {
-        let mut out = Vec::new();
-        for &n in &self.auto_paths {
-            let node = *self.node(n);
-            if node.graph_machine == 0 {
-                continue;
-            }
-            let Some(mut s) = host.save_graph(&node) else { continue };
-            s.node =
-                [node.l04, node.tile.0, node.tile.1, node.l20, node.l24, node.l28, node.l2c, node.passes, node.l34];
-            out.push(s);
-        }
-        w.put(Item::U32(out.len() as u32));
-        for s in &out {
-            s.write(w);
         }
     }
 
@@ -3463,14 +3428,60 @@ pub enum SavedPart {
     GraphSearches,
 }
 
-/// Writes the game's manager's part `part` into the saved game's file.
-pub fn save_part(owner: &dyn crate::world::game_hooks::GameWorld, part: SavedPart, file: FileHandle) {
-    let mut file = CFile(file);
-    with_manager(owner, |m, host| match part {
-        SavedPart::Running => m.save_running(&mut file),
-        SavedPart::Searches => m.save_searches(host, &mut file),
-        SavedPart::GraphSearches => m.save_graph_searches(host, &mut file),
-    });
+/// The file writer sees the queues as busy until the entire part has
+/// been written. The snapshot contains no borrowed machines or requests.
+pub struct PathSave {
+    reservation: Running,
+    records: LoadedPaths,
+    missing: super::pm_host::MissingUnit,
+}
+
+impl SavedPart {
+    /// Resolve every held walker, machine and request against the same
+    /// installation, leaving the world available during file I/O.
+    pub fn capture(self, world: &mut crate::World) -> Option<PathSave> {
+        let installed = world.path_manager.as_mut()?;
+        let reservation = installed.reserve()?;
+        let manager = world.path_manager.as_ref()?.manager.as_ref()?;
+        let mut missing = None;
+        let records = match self {
+            Self::Running => LoadedPaths::Running(manager.running_state()),
+            Self::Searches => LoadedPaths::Searches(
+                manager.paths.iter().filter_map(|&n| SavedSearch::capture(world, manager.node(n))).collect(),
+            ),
+            Self::GraphSearches => LoadedPaths::Graphs(
+                manager
+                    .auto_paths
+                    .iter()
+                    .filter_map(|&n| SavedGraph::capture(world, manager.node(n), &mut missing))
+                    .collect(),
+            ),
+        };
+        let missing = super::pm_host::MissingUnit::record(world, missing);
+        Some(PathSave { reservation, records, missing })
+    }
+}
+
+impl PathSave {
+    pub fn write(self, file: &mut dyn FileOut) {
+        self.missing.emit();
+        match self.records {
+            LoadedPaths::Running(state) => state.write(file),
+            LoadedPaths::Searches(rows) => {
+                file.put(Item::U32(rows.len() as u32));
+                for search in rows {
+                    search.write(file);
+                }
+            }
+            LoadedPaths::Graphs(rows) => {
+                file.put(Item::U32(rows.len() as u32));
+                for graph in rows {
+                    graph.write(file);
+                }
+            }
+        }
+        drop(self.reservation);
+    }
 }
 
 /// Only complete path records reach the destination. A short read must
