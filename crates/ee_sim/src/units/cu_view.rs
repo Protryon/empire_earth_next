@@ -232,9 +232,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn copy_sound(&mut self, unit: u64, other: u64) {
         super::audio::VoiceChange::Copy(other).apply(self.world_owner(), unit);
     }
-    fn set_animation_frame(&mut self, unit: u64, frame: i64) {
-        crate::units::cu_small::set_animation_frame(self, unit, frame as u32 as i64);
-    }
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
         atc::remove_airport(self.world_owner(), unit, traffic_type);
     }

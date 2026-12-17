@@ -246,12 +246,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn holder_release(&mut self, unit: u64) {
         super::cu_world::detach_held(self.world_owner(), None, unit);
     }
-    fn unit_init(&mut self, unit: u64, identity: (u64, i64)) {
-        let (kind, player) = identity;
-        UnitStep::for_owner(self.world_owner(), unit, |step| {
-            eu_more::init_complex(step.world, unit, kind, player as u64)
-        });
-    }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
     }

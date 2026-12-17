@@ -188,6 +188,7 @@ pub trait UnitProperties {
     fn release_heal_effect(&mut self, unit: u64);
     fn release_sound(&mut self, unit: u64);
     fn copy_sound(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn set_animation_frame(&mut self, unit: u64, frame: i64);
     #[cfg(test)]
     fn copy_animation_frame(&mut self, unit: u64, other: u64);
@@ -301,6 +302,7 @@ pub trait UnitServices {
     #[cfg(test)]
     fn unit_container_dereference(&mut self, other: u64);
     fn holder_release(&mut self, unit: u64);
+    #[cfg(test)]
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
     #[cfg(test)]
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
@@ -394,7 +396,9 @@ pub trait UnitActions {
     fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64), frame: u32, paused: bool);
     fn model_sound1(&mut self, graphic: &AnimationModel, part: i64) -> u64;
     fn model_sound2(&mut self, graphic: &AnimationModel, part: i64) -> u64;
+    #[cfg(test)]
     fn set_foundation_model(&mut self, unit: u64);
+    #[cfg(test)]
     fn set_graphic_model(&mut self, unit: u64) -> Option<AnimationModel>;
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
@@ -543,20 +547,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         None
     }
 
-    /// Finish the local edit before invoking any goal destructor. If an earlier
-    /// callback populated excess queues, remove them last-first, one at a time.
-    #[cfg(not(test))]
-    fn update_life(&mut self, unit: u64, change: crate::units::cu_life::LifeUpdate) {
-        let pending = crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let id = step.key?;
-            let u = step.world.units_mut().get_mut(id)?;
-            Some((id, change.apply_to_unit(u)))
-        });
-        if let Some((id, cleanup)) = pending {
-            cleanup.release(self.world_owner(), unit, id, false);
-        }
-    }
-
     #[cfg(test)]
     fn update_life(&mut self, _unit: u64, _change: crate::units::cu_life::LifeUpdate) {}
 
@@ -567,25 +557,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
 
     #[cfg(test)]
     fn copy_step(&mut self, _handles: [u64; 2], _step: crate::units::cu_life::CopyStep) {}
-
-    /// The random draw has completed. Borrow the class and upgrade together,
-    /// then release the world before calling the land-building predicate.
-    #[cfg(not(test))]
-    fn reset_defaults(&mut self, unit: u64, has_stats: bool) -> crate::units::unit_bulk::EeUnitsComplexResetIn {
-        let owner = self.world_owner();
-        crate::units::rec::with_unit_and_class_in(owner, unit, |world, record, class| {
-            let stats =
-                if has_stats { world.upgrade(crate::ids::StatsHandle::opt_u64(record.unit.mStats)) } else { None };
-            crate::units::unit_bulk::EeUnitsComplexResetIn {
-                reload_time: stats.map_or(0, |s| s.fields.mReloadTime),
-                power_regeneration: stats.map_or(0, |s| s.fields.mPowerRegeneration),
-                garrison_count: class.map_or(0, |c| c.fields.mInitialGarrisonCount),
-                cloakable: class.is_some_and(|c| c.fields.mIsCloakable),
-                ..Default::default()
-            }
-        })
-        .unwrap_or_default()
-    }
 
     #[cfg(test)]
     fn reset_defaults(&mut self, _unit: u64, _has_stats: bool) -> crate::units::unit_bulk::EeUnitsComplexResetIn {

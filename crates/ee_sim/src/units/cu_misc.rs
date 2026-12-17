@@ -192,13 +192,18 @@ pub(super) fn finish_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation:
         h.load_buttons(unit);
     }
     h.write_record(unit, Change::Field(Field::Foundation(foundation)));
-    if foundation {
-        h.set_foundation_model(unit);
-        return;
+    #[cfg(not(test))]
+    super::host_fwd::ModelSource::load_media(h.world_owner(), unit, foundation);
+    #[cfg(test)]
+    {
+        if foundation {
+            h.set_foundation_model(unit);
+            return;
+        }
+        let Some(model) = h.set_graphic_model(unit) else { return };
+        let parts = h.graphic_components(&model);
+        h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
     }
-    let Some(model) = h.set_graphic_model(unit) else { return };
-    let parts = h.graphic_components(&model);
-    h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
 }
 
 /// `SetDisabled(away, reason)`: the flag and reason (an air base leaves or rejoins the air traffic), the time warp's
