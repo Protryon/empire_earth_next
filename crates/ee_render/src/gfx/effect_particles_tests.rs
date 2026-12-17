@@ -89,11 +89,11 @@ impl Effect3DHost for Host {
     fn march_ends(&mut self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
         [*from, *to]
     }
-    fn march_set_unit(&mut self, which: u32, id: u32) {
-        self.calls.push(format!("unit {which} {id}"));
+    fn march_set_unit(&mut self, end: LineEnd, id: u32) {
+        self.calls.push(format!("unit {} {id}", end as u32));
     }
-    fn march_unit_id(&mut self, which: u32) -> i32 {
-        self.ids[which as usize]
+    fn march_unit_id(&mut self, end: LineEnd) -> i32 {
+        self.ids[end as usize]
     }
 }
 

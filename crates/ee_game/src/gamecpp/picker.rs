@@ -351,9 +351,11 @@ pub fn pick_ids(rectangle: &GeRectangle, all: bool, player: Option<u64>, kind: i
         let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
         if all {
-            pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), kind as u32);
+            let unit_type = Some(kind as u32).filter(|&t| t != 0);
+            pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), unit_type);
         } else {
-            pick_walk::pick_units(&mut host, &models, entries, Some(sides), player, kind as u32);
+            let unit_type = Some(kind as u32).filter(|&t| t != 0);
+            pick_walk::pick_units(&mut host, &models, entries, Some(sides), player, unit_type);
         }
     }
     host.ids

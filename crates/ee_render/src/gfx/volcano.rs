@@ -36,7 +36,27 @@ pub trait VolcanoTerrain {
     /// `mTerrainMesh.GetIsValidTile(x, y)`.
     fn valid_tile(&mut self, x: u32, y: u32) -> bool;
     /// `EEMap::GetVertexColor(x, y, corner)`.
-    fn light(&mut self, x: i32, y: i32, corner: i32) -> EeGfxColor;
+    fn light(&mut self, x: i32, y: i32, corner: Corner) -> EeGfxColor;
+}
+
+/// A tile's corner as `EEMap::GetVertexColor` numbers them (0 bottom-left, 1 bottom-right, 2 top-left, 3 top-right).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Corner {
+    BottomLeft = 0,
+    BottomRight = 1,
+    TopLeft = 2,
+    TopRight = 3,
+}
+
+impl Corner {
+    /// Its vertex's offset from the tile's own: one step right for the right corners, one step down for the bottom
+    /// ones.
+    pub fn vertex_offset(self) -> (i32, i32) {
+        (
+            i32::from(matches!(self, Corner::BottomRight | Corner::TopRight)),
+            i32::from(matches!(self, Corner::BottomLeft | Corner::BottomRight)),
+        )
+    }
 }
 
 /// A volcano: its area (`mArea`) and centre (`mCenter`).
@@ -187,10 +207,10 @@ pub fn build(
             let c1 = if terrain.valid_tile(xu, y1) { terrain.color(xu, y1) } else { c0 };
             let c2 = if terrain.valid_tile(x1, y1) { terrain.color(x1, y1) } else { c0 };
             let c3 = if terrain.valid_tile(x1, yu) { terrain.color(x1, yu) } else { c0 };
-            let l2 = terrain.light(x, y, 2);
-            let l0 = terrain.light(x, y, 0);
-            let l1 = terrain.light(x, y, 1);
-            let l3 = terrain.light(x, y, 3);
+            let l2 = terrain.light(x, y, Corner::TopLeft);
+            let l0 = terrain.light(x, y, Corner::BottomLeft);
+            let l1 = terrain.light(x, y, Corner::BottomRight);
+            let l3 = terrain.light(x, y, Corner::TopRight);
             let c0 = tinted(c0, l2);
             let c1 = tinted(c1, l0);
             let c2 = tinted(c2, l1);
@@ -254,8 +274,8 @@ pub fn build(
                         }
                         mesh.point(i as i64, p);
                     }
-                    mesh.triangle(polygon as i64, i1 as i64, i2 as i64, i4 as i64);
-                    mesh.triangle(next_polygon as i64, i2 as i64, i3 as i64, i4 as i64);
+                    mesh.triangle(polygon as i64, [i1, i2, i4].map(i64::from));
+                    mesh.triangle(next_polygon as i64, [i2, i3, i4].map(i64::from));
                     mesh.coord(i2 as i64, col_t * 0.5 + tex_u, row_t * 0.5 + tex_v);
                     mesh.coord(i3 as i64, c as f32 * SIXTH + tex_u, row_t * 0.5 + tex_v);
                     mesh.coord(i1 as i64, col_t * 0.5 + tex_u, next_v);
@@ -347,8 +367,8 @@ mod tests {
         fn valid_tile(&mut self, x: u32, _: u32) -> bool {
             x.is_multiple_of(2)
         }
-        fn light(&mut self, _: i32, _: i32, corner: i32) -> EeGfxColor {
-            EeGfxColor { red: 1.0, green: corner as f32 * 0.25, blue: 1.0 }
+        fn light(&mut self, _: i32, _: i32, corner: Corner) -> EeGfxColor {
+            EeGfxColor { red: 1.0, green: corner as i32 as f32 * 0.25, blue: 1.0 }
         }
     }
 

@@ -1487,12 +1487,11 @@ pub(super) fn a_unit_model_media(ask: &EeGfxEffectAsk) -> i32 {
 pub(super) fn a_tracer_saved_target(ask: &EeGfxEffectAsk, id: u32) {
     ask.head().target = EffectUnitSlot::Saved(id);
 }
-pub(super) fn a_march_set_unit(ask: &EeGfxEffectAsk, which: u32, id: u32) {
+pub(super) fn a_march_set_unit(ask: &EeGfxEffectAsk, end: effect_rising::LineEnd, id: u32) {
     let mut h = ask.head();
-    if which == 0 {
-        h.from_unit = EffectUnitSlot::Saved(id);
-    } else {
-        h.to_unit = EffectUnitSlot::Saved(id);
+    match end {
+        effect_rising::LineEnd::From => h.from_unit = EffectUnitSlot::Saved(id),
+        effect_rising::LineEnd::To => h.to_unit = EffectUnitSlot::Saved(id),
     }
 }
 pub(super) fn a_create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGfx2DPlace {

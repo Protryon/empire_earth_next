@@ -179,7 +179,7 @@ fn placeholders(count: i32, polygons: u32) -> (Vec<EeGfxMeshVertex>, Vec<EeGfxMe
     let mut i: i32 = 0;
     while i < count {
         let first = i as i64;
-        mesh.triangle(0, first, first + 1, first + 2);
+        mesh.triangle(0, [first, first + 1, first + 2]);
         for (k, p) in points.iter().enumerate() {
             if i.wrapping_add(k as i32) < count {
                 mesh.point(first + k as i64, *p);

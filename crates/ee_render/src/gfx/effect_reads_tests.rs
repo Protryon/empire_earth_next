@@ -407,7 +407,7 @@ fn the_members_positions_and_ids() {
     assert!(a.volcano_model().is_null());
     assert_eq!(a.effect_duration(), 1500);
     assert_eq!(a.tracer_target_id(), 0xffff_ffff);
-    assert_eq!(a.march_unit_id(0), -1);
+    assert_eq!(a.march_unit_id(crate::gfx::effect_rising::LineEnd::From), -1);
     let (from, to) = (Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 }, Ge3DPoint { x: 2.0, y: 0.0, z: 0.0 });
     assert_eq!(a.march_ends(&from, &to), [from, to]);
     let here = Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 };

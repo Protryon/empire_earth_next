@@ -79,14 +79,17 @@ pub fn tolerances(vp: &GeViewport, free_camera: bool, window_width: u32) -> EeGf
     EeGfxPickTolerances { tolerance, pixel: 1.0 / width }
 }
 
-/// The bounding test's scale of an entry of priority `kind` (`false` priority) whose own scale is `saved`.
-pub fn pick_scale(kind: i32, saved: f32) -> f32 {
-    (if kind != 2 { PICK_SCALE } else { TREE_PICK_SCALE }) * saved
+/// A tree's priority (`priority`'s 2: wood).
+pub const PRIORITY_TREE: i32 = 2;
+
+/// The bounding test's scale of an entry (a tree's own, by its `false` priority) whose own scale is `saved`.
+pub fn pick_scale(tree: bool, saved: f32) -> f32 {
+    (if tree { TREE_PICK_SCALE } else { PICK_SCALE }) * saved
 }
 
 /// A bounding hit (not exact) is "large" when its model covers more than 0.17 of the window, or it is a tree.
-pub fn is_large(pixel_size: f32, pixel: f32, kind: i32) -> bool {
-    pixel_size * pixel > LARGE_HIT_FRACTION || kind == 2
+pub fn is_large(pixel_size: f32, pixel: f32, tree: bool) -> bool {
+    pixel_size * pixel > LARGE_HIT_FRACTION || tree
 }
 
 /// `EEUnitPickerHit` (0x14 bytes).

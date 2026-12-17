@@ -25,7 +25,7 @@ use crate::gfx::effect_manager::{self, ManagerHost, StoreAccess};
 use crate::gfx::effect_obj::{self as obj, EffectId};
 use crate::gfx::effect_reads::EffectUnit;
 use crate::gfx::effect_state::{self, EeGfxDamagedTick, EffectFile};
-use crate::gfx::goal_markers::{EeGfxGoalHost, EeGfxGoalMarkers};
+use crate::gfx::goal_markers::{EeGfxGoalHost, EeGfxGoalMarkers, MarkerType};
 use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::effect_store::{self, EffectStore};
 
@@ -329,12 +329,12 @@ const GOAL_EFFECTS: [u32; 7] = [0x60, 0x62, 0xd2, 0xd4, 0xd5, 0xd6, 0xf5];
 
 /// `EEGraphicalGoal`'s constructor: type 0 a marching line, 1 a waypoint icon, 2..6 the rally flags, at the origin,
 /// shown only to `player` and not saved; its handle (0: none).
-pub(super) fn goal_create(token: EffectScope<'_>, kind: u32, player: u32) -> u32 {
+pub(super) fn goal_create(token: EffectScope<'_>, marker: MarkerType, player: u32) -> u32 {
     let Some(m) = current() else { return 0 };
     let mut handle = 0u32;
-    if kind < 7 {
-        let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(GOAL_EFFECTS[kind as usize]));
-        let entry = if kind == 0 { EffectEntry::Between } else { EffectEntry::Placed };
+    if let Some(&effect) = GOAL_EFFECTS.get(marker.index()) {
+        let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(effect));
+        let entry = if marker == MarkerType::LINE { EffectEntry::Between } else { EffectEntry::Placed };
         let args = EeGfxEffectArgs { entry, graphic_effect: g, ..EeGfxEffectArgs::default() };
         if let (_, Some(made)) = m.create_in(token, &args, None) {
             handle = made;

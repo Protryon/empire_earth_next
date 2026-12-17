@@ -451,8 +451,15 @@ impl Ask<'_> {
         }
     }
     /// A marching line's end unit's id for a save (-1: none)
-    pub fn march_unit_id(&self, which: u32) -> i32 {
-        match self.head(|h| if which == 0 { h.from_unit } else { h.to_unit }.handle()) {
+    pub fn march_unit_id(&self, end: crate::gfx::effect_rising::LineEnd) -> i32 {
+        use crate::gfx::effect_rising::LineEnd;
+        match self.head(|h| {
+            match end {
+                LineEnd::From => h.from_unit,
+                LineEnd::To => h.to_unit,
+            }
+            .handle()
+        }) {
             0 => -1,
             u => self.unit.with_views(|v| v.unit(u).id() as i32),
         }

@@ -132,7 +132,11 @@ static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
 /// Publish all coordinate transforms together before the screen recomputes its bounds.
 pub fn ee_gamecpp_minimap_set_map(map: P) {
     let r = *super::map::rts(map);
-    let t = ee_render::gfx::minimap::transforms(r.mL195610 as i32, r.mL195614 as i32, r.mSize as i32);
+    let t = ee_render::gfx::minimap::transforms(ee_render::gfx::minimap::MapExtent {
+        height: r.mL195610 as i32,
+        width: r.mL195614 as i32,
+        size: r.mSize as i32,
+    });
     with_map_mut(|map, _| {
         map.has_map = true;
         let layers = &mut map.layers;
