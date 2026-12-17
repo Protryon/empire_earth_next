@@ -337,6 +337,8 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             && unit.complex.mIsBuilt
             && unit.complex.mBuildQueue.is_empty()
             && unit.complex.mCitizenBuildQueue.is_empty()
+            // Removing the original locates its town via the continent grid.
+            && crate::astar::world_view::search_terrain(world).is_some()
             // The completion and removal callbacks must see ordinary
             // building nodes on both sides, never a wall or a wonder.
             && [from, player].iter().all(|owner| {

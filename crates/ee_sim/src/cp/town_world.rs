@@ -52,8 +52,7 @@ fn area_tile<'w>(
     world: &'w crate::World,
     unit: crate::world::UnitView<'_>,
 ) -> (&'w crate::astar::cm::EeAStarCmRecord, (i32, i32)) {
-    let manager = crate::astar::world_view::RegisteredManager::in_world(world);
-    let cm = manager.record().expect("the continent manager's record is registered");
+    let cm = search_terrain(world).expect("town units require installed continent terrain");
     let (x, y) = crate::units::eu_body::area_tile_in(world, cm, unit.handle(), true, 1, unit.is_complex());
     (cm, (x as i32, y as i32))
 }
@@ -115,7 +114,7 @@ pub(crate) fn town_tile(world: &crate::World, unit: u64) -> Option<(i32, i32)> {
 }
 
 use super::town::{EeTownFields, EeTownUnit, Point, TownHost};
-use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::RegisteredManager};
+use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::search_terrain};
 use crate::ids::PatrolGroupId;
 use crate::units::patrol_group::{RetainRoute, TownPatrol};
 use crate::units::player::PlayerMutation;
@@ -225,19 +224,13 @@ impl TownHost for TownPhase<'_> {
         (q.x, q.y)
     }
     fn continent_at(&self, (x, y): Point) -> u16 {
-        RegisteredManager::in_world(self.world)
-            .record()
-            .map_or(0, |r| r.continent_id_at_in(self.world, TilePoint { x, y }))
+        search_terrain(self.world).map_or(0, |r| r.continent_id_at_in(self.world, TilePoint { x, y }))
     }
     fn connected(&self, id: u16) -> Vec<u16> {
-        RegisteredManager::in_world(self.world)
-            .record()
-            .map(|r| crate::astar::cm_queries::adjacent_ids(r, id, true))
-            .unwrap_or_default()
+        search_terrain(self.world).map(|r| crate::astar::cm_queries::adjacent_ids(r, id, true)).unwrap_or_default()
     }
     fn category(&self, id: u16) -> i64 {
-        let Some(c) = RegisteredManager::in_world(self.world)
-            .record()
+        let Some(c) = search_terrain(self.world)
             .and_then(|r| {
                 r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied()
             })
@@ -248,9 +241,7 @@ impl TownHost for TownPhase<'_> {
         self.world.areas().continent(c).map_or(0, |o| i64::from(o.rec.category))
     }
     fn closest_points(&mut self, id: u16) -> Option<(Point, Point)> {
-        let c = RegisteredManager::in_world(self.world)
-            .record()?
-            .table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize);
+        let c = search_terrain(self.world)?.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize);
         if c == 0 {
             return None;
         }

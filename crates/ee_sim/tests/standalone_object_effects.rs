@@ -1423,6 +1423,17 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         }
     });
     if building {
+        // The old owner's town lookup needs the session's continent data.
+        assert_eq!(run(&mut s), Err(EffectError::Unsupported { kind: 1, action: 9 }));
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), seed);
+            assert_eq!(world.player(target).unwrap().rts.mNextUniqueID, 15);
+            let mut terrain = ee_sim::astar::cm::EeAStarCmRecord::new();
+            terrain.width = 8;
+            terrain.height = 8;
+            terrain.continent_ids = Some(vec![0; 64].into());
+            ee_sim::astar::pm::install_standalone(world, terrain);
+        });
         // Break only the last tile. The origin is still present and the
         // simulation must reject the entire transfer before consuming an ID.
         let handle = s.owner.update(|world| {
