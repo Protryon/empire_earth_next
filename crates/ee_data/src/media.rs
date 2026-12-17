@@ -12,7 +12,6 @@
 //! - **locked**: waits for a load to end and runs a step under the lock (the setters that swap a loaded medium).
 #![allow(non_snake_case)]
 
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
 /// A use count and its loading flag (the classes' `mMediaCount` and `mIsLoading`: the classes' base).
@@ -45,60 +44,58 @@ impl EeDataMediaUse {
         self.mIsLoading.store(loading, Ordering::Release);
     }
 
-    fn wait(&self, lock: &EeDataMediaLock) {
+    fn wait(&self, lock: &impl MediaLock) {
         while self.is_loading() != 0 {
-            (lock.sleep)();
+            lock.sleep();
         }
     }
 }
 
-/// The unit's lock and the platform's sleep.
-#[derive(Clone, Copy)]
-pub struct EeDataMediaLock {
-    pub lock: *mut c_void,
-    pub enter: fn(lock: *mut c_void),
-    pub leave: fn(lock: *mut c_void),
+/// The unit's lock (reentrant) and the platform's sleep.
+pub trait MediaLock {
+    fn enter(&self);
+    fn leave(&self);
     /// `PlatSleep(1)`.
-    pub sleep: fn(),
+    fn sleep(&self);
 }
 
 /// The first use loads: see the module. Returns the load's status (0 for a later user).
 pub fn acquire(
     usage: &EeDataMediaUse,
-    lock: &EeDataMediaLock,
+    lock: &impl MediaLock,
     load: impl FnOnce() -> i32,
     after: impl FnOnce(),
     reset_on_failure: bool,
 ) -> i32 {
     let mut result = 0;
-    (lock.enter)(lock.lock);
+    lock.enter();
     if usage.count() == 0 {
         usage.set_count(1);
         usage.set_loading(1);
-        (lock.leave)(lock.lock);
+        lock.leave();
         result = load();
         if result != 0 && reset_on_failure {
-            (lock.enter)(lock.lock);
+            lock.enter();
             usage.set_count(0);
-            (lock.leave)(lock.lock);
+            lock.leave();
         }
-        (lock.enter)(lock.lock);
+        lock.enter();
         after();
         usage.set_loading(0);
     } else {
         usage.set_count(usage.count().wrapping_add(1));
-        (lock.leave)(lock.lock);
+        lock.leave();
         usage.wait(lock);
-        (lock.enter)(lock.lock);
+        lock.enter();
     }
-    (lock.leave)(lock.lock);
+    lock.leave();
     result
 }
 
 /// The last use unloads: see the module.
-pub fn release(usage: &EeDataMediaUse, lock: &EeDataMediaLock, unload: impl FnOnce() -> bool) {
+pub fn release(usage: &EeDataMediaUse, lock: &impl MediaLock, unload: impl FnOnce() -> bool) {
     usage.wait(lock);
-    (lock.enter)(lock.lock);
+    lock.enter();
     match usage.count() {
         0 => {}
         1 => {
@@ -108,15 +105,15 @@ pub fn release(usage: &EeDataMediaUse, lock: &EeDataMediaLock, unload: impl FnOn
         }
         n => usage.set_count(n - 1),
     }
-    (lock.leave)(lock.lock);
+    lock.leave();
 }
 
 /// Waits for a load to end and runs `step` under the lock.
-pub fn locked(usage: &EeDataMediaUse, lock: &EeDataMediaLock, step: impl FnOnce()) {
+pub fn locked(usage: &EeDataMediaUse, lock: &impl MediaLock, step: impl FnOnce()) {
     usage.wait(lock);
-    (lock.enter)(lock.lock);
+    lock.enter();
     step();
-    (lock.leave)(lock.lock);
+    lock.leave();
 }
 
 #[cfg(test)]
@@ -128,14 +125,19 @@ mod tests {
     static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
     static GUARD: Mutex<()> = Mutex::new(());
 
-    fn enter(_: *mut c_void) {
-        LOG.lock().unwrap().push("enter".into());
-    }
-    fn leave(_: *mut c_void) {
-        LOG.lock().unwrap().push("leave".into());
-    }
-    fn sleep() {
-        LOG.lock().unwrap().push("sleep".into());
+    /// Records its steps.
+    struct LogLock;
+
+    impl MediaLock for LogLock {
+        fn enter(&self) {
+            LOG.lock().unwrap().push("enter".into());
+        }
+        fn leave(&self) {
+            LOG.lock().unwrap().push("leave".into());
+        }
+        fn sleep(&self) {
+            LOG.lock().unwrap().push("sleep".into());
+        }
     }
     fn ok() -> i32 {
         LOG.lock().unwrap().push("load".into());
@@ -157,8 +159,8 @@ mod tests {
         false
     }
 
-    fn lock() -> EeDataMediaLock {
-        EeDataMediaLock { lock: std::ptr::null_mut(), enter, leave, sleep }
+    fn lock() -> LogLock {
+        LogLock
     }
     fn take() -> String {
         std::mem::take(&mut *LOG.lock().unwrap()).join(" ")
