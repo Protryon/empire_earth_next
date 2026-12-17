@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 169
+## Current implementation through round 173
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -33,9 +33,12 @@ to comparing the selected state and saved bytes with uninterrupted play.
 repairs, reports skipped diagnostic dumps, delivers previously queued daylight
 actions, accepts a remote batch and runs at most one tick. Keep the server
 with its own store. Supply no new batch until the previous tick debt reaches
-zero. Read the ordered outputs even when the tick fails. The two-seat fixture
-still uses the lower-level advance entry point so it can inject reservations
-and exercise first-tick ordering independently. A failed turn can have committed earlier
+zero. Read the ordered outputs even when the tick fails. The two-seat reference
+uses the lower-level advance entry point. The restored child uses Server::step
+and compares every selected field against that reference. Both complete
+first-tick repairs before the fixture queues an active-list change. At tick
+nine a late repair would otherwise overwrite a unit restart and change the
+collision period. A failed turn can have committed earlier
 phases. Restore a checkpoint before retrying. This executable does not load
 arbitrary retail saves. Initial lobby setup and the complete live command
 and effect set remain outside its coverage.
@@ -331,7 +334,7 @@ reader contention and publish only the immutable fields required by each pass
 at a completed tick, using stable IDs. Keep arena pointers and mutable service
 handles out of snapshots. Interpolate and pace frames outside simulation.
 
-### Installed geometry in rounds 166 and 168
+### Installed geometry through round 173
 
 Use [`GraphicGeometry::from_model`](../../crates/ee_sim/src/geom/graphic.rs)
 for a decoded shared model. If animation zero names its own model, supply
@@ -341,14 +344,29 @@ before creating or restoring units. Shared mounts control braking, aiming and
 angle storage. Logic bomb launch and disable heights use the animation radius.
 Neither requires a consumer for `GraphicMedia`.
 
-The [live loader](../../crates/ee_game/src/preload_media.rs) caches each model
-once per table. The GLB-first lookup reads declared radii from the root mesh.
-It decodes external geometry for turret positions or when the importer must
-compute a missing or invalid radius. Declared radii can therefore be available
-before external buffers are checked. Invalid media still follows normal
-verification when loaded. Weapon tags and model handles still depend on
-loaded media. Follow the [output audit](ee-sim-output-audit.md) for comparison
-cases.
+The [live loader](../../crates/ee_game/src/preload_media.rs) builds a table
+of [model definitions](../../crates/ee_render/src/openformats/find.rs).
+The cache key includes the frame map. Standalone setup must supply matching
+animation overrides, weapon chains, turret associations, attack points and
+per-frame bounds. A geometry-only loader must use the corrected vertices
+when computing bounds. The retail timing test checks 861 files. It does
+not prove parity of all model assignments in a running match.
+
+### Standalone checkpoints through round 173
+
+* Restore an identical terrain and roster before resolving saved unit IDs.
+  The [weather checkpoint](../../crates/ee_sim/src/app/storm/checkpoint.rs)
+  carries partial searches in queue order and validates the installed terrain.
+  For a mixed queue, supply stable keys for ordinary graph requests and use
+  the returned handles. Unsupported search types fail explicitly.
+* The [projectile store](../../crates/ee_sim/src/world/effect_store/offline.rs)
+  records deadlines, completed impacts, held units and cancellation order.
+  Restore the unit registry, graphic definitions, clock and random stream
+  separately. Load the projectile checkpoint before advancing the match.
+  Test that an early beam impact cannot repeat after restore.
+* The legacy game still supplies its own effect manager and host presentation.
+  Verify both drivers against the [output audit](ee-sim-output-audit.md).
+  The individual checkpoint sections still need a common complete match loader.
 
 ## Completion criteria
 
