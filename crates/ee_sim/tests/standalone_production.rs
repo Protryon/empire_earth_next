@@ -80,9 +80,15 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
         assert_eq!(cx.mCurrentResearch, 1130);
         cx.mProductionTime = 613;
         assert_eq!(cx.mBuildQueue.len(), 2);
+        cx.mBuildQueue[0].mFlag = 1;
         assert_eq!(world.player(slot).unwrap().saved.mResourceCaps[3], 5);
         assert!(nodes.iter().all(|&n| !world.tech().fields(n).mIsAllowed));
         (Roster::capture(world).unwrap().encode().unwrap(), UnitArchive::capture(world).unwrap().encode().unwrap())
+    });
+    store.update(|world| {
+        let queue = &mut world.units_mut().get_mut(key).unwrap().complex.mBuildQueue;
+        queue.push(queue[0]);
+        assert_eq!(UnitArchive::capture(world), Err("duplicate exclusive research"));
     });
     let roster = Roster::decode(&stock).unwrap();
     let archive = UnitArchive::decode(&bytes).unwrap();
@@ -104,6 +110,7 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     assert_eq!(cx.mProductionTime, 613);
     assert_eq!(cx.mCurrentResearch, 1130);
     assert_eq!(cx.mBuildQueue[0].mTechnology, 1132);
+    assert_eq!(cx.mBuildQueue[0].mFlag, 1);
     assert_eq!(cx.mBuildQueue[1].mTechnology, 1131);
     assert!(nodes.iter().all(|&n| !dest.tech().fields(n).mIsAllowed));
     let handle = dest.units().handle_of(key).unwrap();
