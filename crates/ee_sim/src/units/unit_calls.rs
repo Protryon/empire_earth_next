@@ -114,7 +114,7 @@ impl NodeRelease {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, cu_small, dop_repair, eu_more};
+    use crate::units::{cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, dop_repair, eu_more};
 
     use crate::world::game_hooks::GameWorld;
 
@@ -160,17 +160,7 @@ pub mod game {
         }
     }
     pub fn clear(owner: &dyn GameWorld, unit: u64) {
-        let complex = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-            let record = rec::unit_mut_in(step.world, unit).expect("live unit");
-            if record.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT {
-                return true;
-            }
-            eu_more::clear(record);
-            false
-        });
-        if complex {
-            cu_small::clear(&mut Complex::for_owner(owner), unit);
-        }
+        cu_life::UnitReset::clear(owner, unit);
     }
     pub(in crate::units) enum FreeNode {
         Destructor,

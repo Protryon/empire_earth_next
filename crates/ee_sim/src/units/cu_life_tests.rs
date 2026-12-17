@@ -1220,3 +1220,44 @@ fn only_clear_resets_the_base_after_held_unit_cleanup() {
         assert_eq!(unit.unit.mHitPoints, if clear { 0 } else { 42 });
     }
 }
+
+#[test]
+fn clearing_uses_the_live_kind_once_before_queue_callbacks() {
+    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    for kind in [EE_OBJECT_UNIT, EE_OBJECT_COMPLEX_UNIT] {
+        let mut world = crate::World::new();
+        let mut record = Box::new(crate::world::Unit::new(true));
+        record.rts.mObjectKind.mValue = kind;
+        record.rts.mIsValid = true;
+        record.unit.mHitPoints = 45;
+        record.push_owned_goal_queue(Box::default());
+        let (id, unit) = world.units_mut().insert(record, false);
+        let mut clear = UnitReset::Clear;
+        let first = clear.advance(&mut world, unit, ResetStage::Start { identity: None });
+        if kind == EE_OBJECT_COMPLEX_UNIT {
+            assert!(matches!(first,Some(ResetBoundary::Cleanup(_,QueueCleanup::Removed(queues))) if queues.len()==1));
+            let record = world.units_mut().get_mut(id).unwrap();
+            assert!(record.rts.mIsValid);
+            assert_eq!(record.unit.mHitPoints, 45);
+            record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+            let Some(ResetBoundary::Model(model)) =
+                clear.advance(&mut world, unit, ResetStage::Effects { released: None })
+            else {
+                panic!("complex clear must resume after the queue callback");
+            };
+            assert!(clear
+                .advance(
+                    &mut world,
+                    unit,
+                    ResetStage::Appearance(model, super::super::cu_small::ModelPlacement::cleared())
+                )
+                .is_none());
+        } else {
+            assert!(first.is_none());
+        }
+        let record = world.units().get(id).unwrap();
+        assert!(!record.rts.mIsValid);
+        assert_eq!(record.unit.mHitPoints, 0);
+        assert_eq!(record.goal_queues().len(), 1);
+    }
+}

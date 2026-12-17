@@ -801,6 +801,15 @@ pub(super) enum UnitReset {
 impl UnitReset {
     fn advance(&mut self, world: &mut crate::World, unit: u64, stage: ResetStage) -> Option<ResetBoundary> {
         use super::step::UnitStep;
+        // Resolve the virtual Clear once, immediately before its first
+        // edit. A destructor may change the kind during a later callback.
+        if matches!(self, Self::Clear) && matches!(stage, ResetStage::Start { .. }) {
+            let record = super::rec::unit_mut_in(world, unit).expect("live unit");
+            if record.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+                super::eu_more::clear(record);
+                return None;
+            }
+        }
         let (queues, random) = match self {
             Self::Init(queues) => (*queues, true),
             _ => (1, false),
