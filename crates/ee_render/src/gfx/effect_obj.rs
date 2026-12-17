@@ -1598,25 +1598,23 @@ pub(super) fn a_wind(ask: &EeGfxEffectAsk) -> Ge3DPoint {
 }
 
 // the terrain the particles bounce off (the map's mesh)
-fn g_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
+fn g_valid_tile(x: u32, y: u32) -> bool {
     (world().terrain)().is_valid_tile(x as _, y as _)
 }
-fn g_space_tile(_: *mut c_void, x: u32, y: u32) -> bool {
+fn g_space_tile(x: u32, y: u32) -> bool {
     (world().terrain)().is_space_tile(x as _, y as _)
 }
-fn g_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
+fn g_mesh_z(x: f32, y: f32) -> f32 {
     (world().terrain)().mesh_z(x, y)
 }
-fn g_mesh_normal(_: *mut c_void, x: f32, y: f32, out: *mut Ge3DPoint) {
+fn g_mesh_normal(x: f32, y: f32) -> Ge3DPoint {
     let n = (world().terrain)().mesh_normal(x, y);
-    // SAFETY: the caller's point
-    unsafe { *out = Ge3DPoint { x: n.x, y: n.y, z: n.z } };
+    Ge3DPoint { x: n.x, y: n.y, z: n.z }
 }
 
 /// The terrain mesh as the particles' move asks it (`EEParticleGround`).
 pub fn ee_gfx_particle_ground() -> crate::gfx::effect_common::EeGfxParticleGround {
     crate::gfx::effect_common::EeGfxParticleGround {
-        context: std::ptr::null_mut(),
         is_valid_tile: g_valid_tile,
         is_space_tile: g_space_tile,
         mesh_z: g_mesh_z,

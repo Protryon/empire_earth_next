@@ -77,35 +77,32 @@ fn with_lists<T>(r: &mut EeGfxEffectRecord, f: impl FnOnce(&mut bool, &mut EeGfx
     res
 }
 
-/// The terrain a bouncing particle asks (`gWorld.mMap->mTerrainMesh`; `context`: unused).
+/// The terrain a bouncing particle asks (`gWorld.mMap->mTerrainMesh`).
 pub struct EeGfxParticleGround {
-    pub context: *mut c_void,
-    pub is_valid_tile: fn(context: *mut c_void, x: u32, y: u32) -> bool,
-    pub is_space_tile: fn(context: *mut c_void, x: u32, y: u32) -> bool,
-    pub mesh_z: fn(context: *mut c_void, x: f32, y: f32) -> f32,
-    pub mesh_normal: fn(context: *mut c_void, x: f32, y: f32, normal: *mut Ge3DPoint),
+    pub is_valid_tile: fn(x: u32, y: u32) -> bool,
+    pub is_space_tile: fn(x: u32, y: u32) -> bool,
+    pub mesh_z: fn(x: f32, y: f32) -> f32,
+    pub mesh_normal: fn(x: f32, y: f32) -> Ge3DPoint,
 }
 
 pub(crate) struct Ground<'a>(pub(crate) &'a EeGfxParticleGround);
 
-fn flat_valid(_c: *mut c_void, _x: u32, _y: u32) -> bool {
+fn flat_valid(_x: u32, _y: u32) -> bool {
     true
 }
-fn flat_space(_c: *mut c_void, _x: u32, _y: u32) -> bool {
+fn flat_space(_x: u32, _y: u32) -> bool {
     false
 }
-fn flat_z(_c: *mut c_void, _x: f32, _y: f32) -> f32 {
+fn flat_z(_x: f32, _y: f32) -> f32 {
     0.0
 }
-fn flat_normal(_c: *mut c_void, _x: f32, _y: f32, n: *mut Ge3DPoint) {
-    // SAFETY: the caller's out pointer
-    unsafe { *n = Ge3DPoint { x: 0.0, y: 0.0, z: 1.0 } };
+fn flat_normal(_x: f32, _y: f32) -> Ge3DPoint {
+    Ge3DPoint { x: 0.0, y: 0.0, z: 1.0 }
 }
 
 /// Flat ground at height 0 everywhere (the tests' hosts' particle ground).
 pub(crate) fn flat_ground() -> EeGfxParticleGround {
     EeGfxParticleGround {
-        context: std::ptr::null_mut(),
         is_valid_tile: flat_valid,
         is_space_tile: flat_space,
         mesh_z: flat_z,
@@ -115,18 +112,16 @@ pub(crate) fn flat_ground() -> EeGfxParticleGround {
 
 impl ParticleGround for Ground<'_> {
     fn is_valid_tile(&mut self, x: u32, y: u32) -> bool {
-        (self.0.is_valid_tile)(self.0.context, x, y)
+        (self.0.is_valid_tile)(x, y)
     }
     fn is_space_tile(&mut self, x: u32, y: u32) -> bool {
-        (self.0.is_space_tile)(self.0.context, x, y)
+        (self.0.is_space_tile)(x, y)
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        (self.0.mesh_z)(self.0.context, x, y)
+        (self.0.mesh_z)(x, y)
     }
     fn mesh_normal(&mut self, x: f32, y: f32) -> Ge3DPoint {
-        let mut n = Ge3DPoint::default();
-        (self.0.mesh_normal)(self.0.context, x, y, &mut n);
-        n
+        (self.0.mesh_normal)(x, y)
     }
 }
 

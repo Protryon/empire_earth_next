@@ -75,13 +75,15 @@ pub struct EeGfxEffect2DHost<'a> {
     pub particle_ground: fn(context: *mut c_void) -> EeGfxParticleGround,
 }
 
-fn no_tile(_context: *mut c_void, _x: u32, _y: u32) -> bool {
+fn no_tile(_x: u32, _y: u32) -> bool {
     false
 }
-fn no_z(_context: *mut c_void, _x: f32, _y: f32) -> f32 {
+fn no_z(_x: f32, _y: f32) -> f32 {
     0.0
 }
-fn no_normal(_context: *mut c_void, _x: f32, _y: f32, _normal: *mut Ge3DPoint) {}
+fn no_normal(_x: f32, _y: f32) -> Ge3DPoint {
+    Ge3DPoint::default()
+}
 
 /// The world as the 2D effects ask it.
 pub trait Effect2DHost {
@@ -228,13 +230,7 @@ pub trait Effect2DHost {
         EeGfxParticleTick::default()
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
-        EeGfxParticleGround {
-            context: std::ptr::null_mut(),
-            is_valid_tile: no_tile,
-            is_space_tile: no_tile,
-            mesh_z: no_z,
-            mesh_normal: no_normal,
-        }
+        EeGfxParticleGround { is_valid_tile: no_tile, is_space_tile: no_tile, mesh_z: no_z, mesh_normal: no_normal }
     }
 }
 
