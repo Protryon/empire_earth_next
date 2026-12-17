@@ -62,7 +62,7 @@ pub fn restore(world: &mut World, slot: PlayerId, bytes: &[u8]) -> bool {
     let Some((lost, payload)) = payload.split_at_checked(length) else { return false };
     let Some((influence, units)) = payload.split_at_checked(length) else { return false };
     fn words(layer: &[u8]) -> impl Iterator<Item = i32> + '_ {
-        layer.chunks_exact(4).map(|word| i32::from_le_bytes(word.try_into().unwrap()))
+        layer.as_chunks::<4>().0.iter().copied().map(i32::from_le_bytes)
     }
     if !words(threat).all(|v| (0..=30000).contains(&v))
         || !words(lost).all(|v| (0..=30000).contains(&v))
