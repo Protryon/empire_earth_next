@@ -69,6 +69,11 @@ pub enum Error {
 /// replay at the failing phase. Earlier edits remain committed, so recover
 /// from a checkpoint instead of retrying the input on this session.
 pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
+    store.update(crate::World::start_offline_projectiles);
+    advance_started(store, input)
+}
+
+fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
     // Profiling is disabled during deterministic replay.
     let Some(tick) = TickDriver::begin(store.as_ref(), 0) else { return Ok(None) };
     let (resources, civilization) = store.inspect(|world| {
@@ -89,6 +94,7 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
     let shift_due = players.shift_due;
     let (units, capture) = players.update_units(None);
     capture.map_err(Error::Capture)?;
+    crate::world::effect_store::offline::update(store.as_ref(), units.0.timing.elapsed());
     let log = units.after_effects().after_calamities();
     let (completion, ai) = log.after_log(false, &input.processed);
     if let Some(ai) = ai {

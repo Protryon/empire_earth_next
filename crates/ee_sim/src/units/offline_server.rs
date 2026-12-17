@@ -1,7 +1,9 @@
 //! One standalone server boundary. Transport has already validated packet
 //! fields and resolved their order. No files, network clients or clock
 //! callbacks are needed for a turn.
-use super::{advance, Inputs, OfflineInputs, OfflineRound, Outcome, PlayerId, Scripts, WeatherManager, WorldStore};
+use super::{
+    advance_started, Inputs, OfflineInputs, OfflineRound, Outcome, PlayerId, Scripts, WeatherManager, WorldStore,
+};
 use crate::netmsg::{
     batch::TickHeader,
     bodies::replay::{self, Cursor, Message, Rules},
@@ -58,6 +60,7 @@ impl Server {
     /// Recover from a checkpoint on command or simulation failure. Return
     /// queued outputs even after a partially committed turn.
     pub fn step(&mut self, store: &Arc<WorldStore>, batch: Option<Batch<'_, '_>>, turn: Turn<'_>) -> Step {
+        store.update(crate::World::start_offline_projectiles);
         let shared = store.shared();
         let skipped_dumps = shared.fixups.records_for(store.as_ref()).map(|RestoreRecord::Dump(path)| path).collect();
         let tick = self.run(store, batch, turn);
@@ -110,7 +113,7 @@ impl Server {
             scenario: turn.scenario,
             round: turn.round,
         };
-        let result = advance(store, inputs).map_err(ServerError::Tick)?;
+        let result = advance_started(store, inputs).map_err(ServerError::Tick)?;
         if let Some(outcome) = &result {
             self.weather = self.weather.map(|previous| outcome.next_weather(previous));
             self.time_of_day = outcome.time_of_day;

@@ -154,11 +154,15 @@ impl crate::World {
             return EffectCreated { result: plan.result, handle: EffectHandle::NONE };
         }
         let handle = EffectHandle(self.shared.effect_handles.reserve());
+        #[cfg(not(test))]
+        self.launch_offline(request, Some(handle));
         self.outputs.push(Output::Effect { request, reserved: Some(handle) });
         EffectCreated { result: plan.result, handle }
     }
 
     pub fn destroy_effect(&mut self, handle: EffectHandle) {
+        #[cfg(not(test))]
+        self.cancel_offline(handle);
         self.outputs.push(Output::DestroyEffect(handle));
     }
 
