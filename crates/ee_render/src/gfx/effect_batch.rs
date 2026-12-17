@@ -544,20 +544,12 @@ mod tests {
             opacities: [1.0, 0.5, 0.0, 0.25],
             ..EeGfxEffectQuad::default()
         };
-        let mut array = crate::geval::vertarr::StdColorVertexArray::new(4);
-        for i in 0..4 {
-            let vertex = crate::geval::vertarr::Vertex {
-                point: [quad.points[i].x, quad.points[i].y, quad.points[i].z],
-                normal: [0.0; 3],
-                uv: [quad.coords[i].u, quad.coords[i].v],
-                color: [quad.color.red, quad.color.green, quad.color.blue],
-                opacity: quad.opacities[i],
-            };
-            array.set_vertex(i, vertex);
-        }
         let ours = quad_vertices(&quad);
-        for (v, a) in ours.iter().zip(array.vertices()) {
-            assert_eq!((v.position, v.color, v.uv), ([a.x, a.y, a.z], a.color, [a.tu, a.tv]));
+        // the colour (255, 128, 64: 0.5 and 0.25 times 255 round to even) under each corner's opacity as alpha
+        let colors: Vec<u32> = ours.iter().map(|v| v.color).collect();
+        assert_eq!(colors, [0xffff_8040, 0x80ff_8040, 0x00ff_8040, 0x40ff_8040]);
+        for (i, v) in ours.iter().enumerate() {
+            assert_eq!((v.position, v.uv), ([i as f32, 1.0, 2.0], [i as f32 * 0.5, 1.0]));
         }
         assert_eq!(ours[1].color, 0x80ff_8040, "a corner's opacity is its alpha byte (0.5 * 255 rounds to even)");
         let ground = EffectBatchKind::GroundBlended;

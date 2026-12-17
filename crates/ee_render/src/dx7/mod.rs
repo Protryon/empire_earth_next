@@ -12,7 +12,7 @@ pub mod scrobj;
 pub mod state;
 pub mod surface;
 pub mod surfobj;
-/// the vertex layouts and arrays (ee_ge vertarr.rs since R4.3 part 17)
+/// the vertex colour packing (ee_ge vertarr.rs since R4.3 part 17)
 pub use crate::ge::vertarr as vertex;
 
 #[cfg(not(test))]
@@ -20,4 +20,4 @@ pub mod gx;
 #[cfg(not(test))]
 pub mod rastobj;
 
-pub use vertex::{pack_argb, pack_rgb, round_to_int, StandardVertexArray, StdColorVertexArray};
+pub use vertex::{pack_argb, pack_rgb, round_to_int};
