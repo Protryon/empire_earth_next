@@ -221,3 +221,78 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
     store.update(|world| world.unit_classes_mut().get_mut(ClassId::new(31)).unwrap().fields.mTerrainTypes[0] = false);
     assert!(!find_placement_of_in(&store, &request, &mut matrix));
 }
+
+#[test]
+fn an_installed_training_order_spawns_after_restore_without_another_charge() {
+    use ee_sim::{
+        ids::StatsHandle,
+        units::{
+            player::{refs_of, with_ref},
+            tick_driver::offline::{advance, Inputs},
+        },
+    };
+    use std::sync::Arc;
+    let slot = PlayerId::new(1).unwrap();
+    let id = SavedUnitId::from_parts(slot, 7);
+    let trained = SavedUnitId::from_parts(slot, 8);
+    let (mut source, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
+    training_ground(&mut source);
+    let player = source.player_handle(slot);
+    let owner = source.player_mut(slot).unwrap();
+    owner.saved.mResourceCaps[3] = 20;
+    owner.rts.mNextUniqueID = 8;
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mPlayer = Some(slot);
+    unit.rts.mUnitID = id.raw();
+    unit.rts.mIsValid = true;
+    unit.rts.mTileX = 7;
+    unit.rts.mTileY = 6;
+    unit.unit.mUnitClass = Some(ClassId::new(52));
+    unit.unit.mStats = StatsHandle::from_u64(owner.objects.upgrades[52]);
+    unit.unit.mHitPoints = 100;
+    unit.complex.mIsBuilt = true;
+    unit.complex.mIsCommandable = true;
+    unit.complex.mCurrentResearch = 100000;
+    let (key, handle) = source.units_mut().insert(unit, false);
+    source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let store = Arc::new(WorldStore::new(source));
+    store.shared().clock.set_standalone_rate(10, 1.);
+    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), handle, true));
+    store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));
+    let mut host = Game::for_owner(store.as_ref());
+    queue_research(&mut host, handle, 1130, false);
+    start_production(&mut host, handle);
+    let (stock, bytes) = store.inspect(|world| {
+        let cx = &world.units().get(key).unwrap().complex;
+        assert_eq!(cx.mCurrentResearch, 1130);
+        assert_eq!(cx.mProductionTime, 1);
+        assert_eq!(world.player(slot).unwrap().saved.mResourceCaps[3], 13);
+        (Roster::capture(world).unwrap(), UnitArchive::capture(world).unwrap().encode().unwrap())
+    });
+    let (mut dest, _) = definitions(&stock);
+    training_ground(&mut dest);
+    UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+    let restored = Arc::new(WorldStore::new(dest));
+    restored.shared().clock.set_standalone_rate(10, 1.);
+    let points = [store, restored].map(|session| {
+        session.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        assert!(advance(&session, Inputs::default()).unwrap().is_some());
+        session.inspect(|world| {
+            let building = &world.units().get_by_saved(id).unwrap().complex;
+            assert_eq!(building.mProductionTime, 0);
+            assert_eq!(building.mCurrentResearch, 100000);
+            let seat = world.player(slot).unwrap();
+            assert_eq!(seat.saved.mResourceCaps[3], 13);
+            assert_eq!(seat.rts.mNextUniqueID, 9);
+            let child = world.units().get_by_saved(trained).unwrap();
+            assert_eq!(child.rts.mPlayer, Some(slot));
+            assert_eq!(child.unit.mUnitClass, Some(ClassId::new(31)));
+            assert_eq!(child.unit.mHitPoints, 70);
+            let pos = child.rts.mTile.unwrap();
+            assert!(world.map().unwrap().tile_at_pos(pos).unwrap().unit_snapshot().contains(&child.as_handle()));
+            (pos, world.shared.random.seed())
+        })
+    });
+    assert_eq!(points[0], points[1]);
+}
