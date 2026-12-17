@@ -167,39 +167,6 @@ fn direct_connect_add_sends_the_name_and_address_and_cancel_dismisses() {
 }
 
 #[test]
-fn choose_network_adapter_ordering_unknown_fallback_and_selection() {
-    let dlg = ChooseNetworkAdapterDialog::new(
-        vec![
-            NetworkAdapterEntry { host: 0xC0A8_0105, name: "eth0".into(), ip_text: "192.168.1.5".into() },
-            NetworkAdapterEntry { host: 0x0A00_0002, name: String::new(), ip_text: "10.0.0.2".into() },
-        ],
-        0xC0A8_0105,
-    );
-    // Default (0) is inserted and sorted first
-    assert_eq!(dlg.adapters.len(), 3);
-    assert_eq!(dlg.adapters[0].host, 0);
-    let t = english();
-    assert_eq!(dlg.adapters[0].display_name(&t), "<Default>");
-    // Empty name falls back to the lobby's unknown adapter text
-    let unknown = dlg.adapters.iter().find(|a| a.host == 0x0A00_0002).unwrap();
-    assert_eq!(unknown.display_name(&t), "<Unknown>");
-    assert_eq!(dlg.adapters[1].display_name(&t), "eth0");
-    // Initial selection matches local_host
-    assert_eq!(dlg.selected_address(), 0xC0A8_0105);
-
-    let mut missing = ChooseNetworkAdapterDialog::from_lobby(dlg.adapters.clone(), None);
-    missing.local_host = 7;
-    assert_eq!(missing.selected_address(), 7);
-    let mut unchanged = screen(LobbyDialog::ChooseNetworkAdapter(missing));
-    assert_eq!(unchanged.update(Message::AdapterConfirm), vec![Action::DismissDialog]);
-
-    let mut s = screen(LobbyDialog::ChooseNetworkAdapter(dlg));
-    s.update(Message::AdapterSelect(0));
-    assert_eq!(s.update(Message::AdapterConfirm), vec![Action::SelectNetworkAdapter(0)]);
-    assert_eq!(s.update(Message::AdapterCancel), vec![Action::DismissDialog]);
-}
-
-#[test]
 fn connect_wait_state_transitions_progress_and_host_vs_client_actions() {
     let mut dlg = sample_connect_wait(true);
     assert_eq!(dlg.connected_counts(), (2, 4));
@@ -302,7 +269,6 @@ fn texts_read_every_id_the_old_gui_uses() {
     let t = english();
     assert_eq!(t.ok, "OK");
     assert_eq!(t.direct_connect_title, "Direct Connection Data...");
-    assert_eq!(t.adapter_default, "<Default>");
     assert_eq!(t.state_timed_out, "The operation timed out.");
     for text in t.all() {
         assert!(!text.is_empty() && !text.contains("Ctrl.") && !text.contains("Dialog."), "missing: {text}");
@@ -436,66 +402,6 @@ fn simulator_password_and_add_friend_and_probes() {
 }
 
 #[test]
-fn adapter_scroll_reaches_the_last_interface_without_reordering() {
-    use iced_core::{mouse, Event};
-
-    theme::load_test_fonts();
-    let long_name = "Virtual Ethernet interface ".repeat(8);
-    let mut adapters: Vec<_> = (1..=14)
-        .rev()
-        .map(|n| NetworkAdapterEntry { host: n, name: format!("NIC {n}"), ip_text: format!("10.0.0.{n}") })
-        .collect();
-    adapters[0].name = long_name.clone();
-    let mut s = screen(LobbyDialog::ChooseNetworkAdapter(ChooseNetworkAdapterDialog::from_lobby(adapters, Some(0))));
-    let keys = probe_keys(&s);
-    assert!(keys.contains(&"lobby_adapter_row_0"));
-    assert!(!keys.contains(&"lobby_adapter_row_13"), "offscreen rows cannot be clicked");
-    assert!(keys.contains(&"lobby_adapter_ok"));
-    let mut ui = Simulator::<_, Theme, Cpu>::with_size(Settings::default(), DESIGN, s.view::<Cpu>(DESIGN));
-    let name = ui.find(long_name.as_str()).expect("long first name").bounds();
-    let ip = ui.find("10.0.0.14").expect("first IP").bounds();
-    assert!(name.x + name.width <= ip.x);
-    assert_eq!(name.height, ip.height, "name must stay on one line");
-    assert!(ui.find("NIC 1").unwrap().visible_bounds().is_none());
-    ui.point_at(ip.center());
-    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: -20.0 } })]);
-    assert!(ui.find("NIC 1").unwrap().visible_bounds().is_some());
-    ui.click("NIC 1").expect("last adapter");
-    ui.click("Activate").expect("activate the scrolled selection");
-    let messages: Vec<_> = ui.into_messages().collect();
-    assert_eq!(messages, [Message::AdapterSelect(13), Message::AdapterConfirm]);
-    assert!(s.update(Message::AdapterSelect(13)).is_empty());
-    assert_eq!(s.update(Message::AdapterConfirm), [Action::SelectNetworkAdapter(1)]);
-}
-
-#[test]
-fn simulator_choose_network_adapter_and_probes() {
-    theme::load_test_fonts();
-    let dlg = ChooseNetworkAdapterDialog::new(
-        vec![
-            NetworkAdapterEntry { host: 0xC0A8_0105, name: "Ethernet 1".into(), ip_text: "192.168.1.5".into() },
-            NetworkAdapterEntry { host: 0x0A00_0002, name: String::new(), ip_text: "10.0.0.2".into() },
-        ],
-        0,
-    );
-    let s = screen(LobbyDialog::ChooseNetworkAdapter(dlg));
-    let mut ui = sim(&s);
-    ui.find("Choose Network Adapter...").expect("title");
-    ui.find("<Default>").expect("Default adapter");
-    ui.find("<Unknown>").expect("Unknown fallback");
-    ui.click("Ethernet 1").expect("select adapter");
-    ui.click("Activate").expect("Activate button");
-    ui.click("Cancel").expect("Cancel button");
-    assert_eq!(
-        ui.into_messages().collect::<Vec<_>>(),
-        vec![Message::AdapterSelect(1), Message::AdapterConfirm, Message::AdapterCancel]
-    );
-    let keys = probe_keys(&s);
-    assert!(keys.contains(&"lobby_adapter_row_0"));
-    assert!(keys.contains(&"lobby_adapter_ok"));
-}
-
-#[test]
 fn simulator_connect_wait_host_and_client_and_probes() {
     theme::load_test_fonts();
     let host = screen(LobbyDialog::ConnectWait(sample_connect_wait(true)));
@@ -613,22 +519,6 @@ fn pixels_800x600_golden_hashes() {
         let mut ui = sim(&s);
         check_golden(&mut ui, "lobby_dialog_lobby_file")
     };
-    let choose_adapter = {
-        let s = screen(LobbyDialog::ChooseNetworkAdapter(ChooseNetworkAdapterDialog::from_lobby(
-            vec![
-                NetworkAdapterEntry { host: 0, name: String::new(), ip_text: String::new() },
-                NetworkAdapterEntry { host: 0xC0A8_0105, name: "Ethernet".into(), ip_text: "192.168.1.5".into() },
-                NetworkAdapterEntry {
-                    host: 0x0A0B_0C0D,
-                    name: "Fixture Adapter".into(),
-                    ip_text: "10.11.12.13".into(),
-                },
-            ],
-            Some(1),
-        )));
-        let mut ui = sim(&s);
-        check_golden(&mut ui, "lobby_dialog_choose_adapter")
-    };
     let add_friend = {
         let mut dlg = AddFriendDialog::new();
         dlg.username_input = "Augustus".into();
@@ -642,8 +532,6 @@ fn pixels_800x600_golden_hashes() {
     assert_ne!(connect_wait, lobby_file);
     assert_ne!(add_friend, direct_connect);
     assert_ne!(add_friend, lobby_file);
-    assert_ne!(choose_adapter, lobby_file);
-    assert_ne!(choose_adapter, connect_wait);
 }
 
 /// The lobby's message boxes and prompts the live LAN gate shows (the wrong password's message, the dissolve
