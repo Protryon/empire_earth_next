@@ -588,13 +588,13 @@ fn admit(shared: &Shared, out: &mpsc::UnboundedSender<Outgoing>) {
     if state.listened {
         touched.extend(state.replay(StreamChannel::Transfer, &mut refused));
     }
-    let events: Vec<usize> = touched.iter().filter_map(|id| state.sockets.get(id)?.ready_event()).collect();
+    let events: Vec<Event> = touched.iter().filter_map(|id| state.sockets.get(id)?.ready_event()).collect();
     drop(state);
     for peer in refused {
         let _ = out.send(Outgoing::Frame { channel: StreamChannel::Transfer, peer, bytes: vec![TAG_CLOSE] });
     }
     shared.changed.notify_all();
-    events.into_iter().for_each(|event| signal(Some(event)));
+    signal(events);
 }
 
 /// The writer task: sends the queued frames in order (a client's once the host joined), then closes.
@@ -750,7 +750,7 @@ impl Host for RelayHost {
             drop(state);
             self.refuse(refused);
             self.shared.changed.notify_all();
-            events.into_iter().for_each(|event| signal(Some(event)));
+            signal(events);
             return true;
         }
         true
