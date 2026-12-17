@@ -10,7 +10,7 @@ use crate::tech::{
     calamity_warp as warp,
 };
 
-pub(super) enum UnitOrder {
+enum UnitOrder {
     Timed,
     Morale,
     Teleport,
@@ -21,7 +21,7 @@ pub(super) enum UnitOrder {
 }
 
 impl UnitOrder {
-    pub(super) fn select(class: i32, elapsed: f32) -> Option<Self> {
+    fn select(class: i32, elapsed: f32) -> Option<Self> {
         match class {
             kind::LINE_OF_SIGHT | kind::CLOAKING | kind::DROP_OBJECT => Some(Self::Timed),
             kind::MORALE => Some(Self::Morale),
@@ -55,6 +55,7 @@ enum Phase {
     Jump,
     Disease(disease::Disease),
     Warp(warp::Phase),
+    ResumeWarp,
     Bomb(BombPhase),
     Special(OrderPhase),
 }
@@ -70,6 +71,7 @@ enum BombPhase {
 }
 
 enum Event {
+    Sound,
     ObserveMorale,
     PlaySecondary,
     Hold,
@@ -180,78 +182,36 @@ impl UnitSpell<'_> {
 }
 
 impl<'a> Update<'a> {
-    /// When already inside a sweep, decline before any action that can
-    /// invoke the observer or audio sink. The outer loop will start it.
+    // Updating has been delivered if requested. Read the class afterwards.
+    // Publish age before any audio and resume warp against the live record.
     fn begin(
         db: &'a Calamities,
         owner: &'a dyn GameWorld,
         slot: usize,
         elapsed: f32,
-        mut world: Option<&mut crate::World>,
-        snapshot: OrderSnapshot,
-    ) -> Option<Self> {
-        let borrowed = world.is_some();
-        let (handle, kind, mut fields, links) = snapshot;
-        let order = UnitOrder::select(kind, elapsed)?;
+        world: &mut crate::World,
+        start: Start,
+    ) -> (Self, Option<Event>) {
+        let Start { order, snapshot: (handle, kind, mut fields, links), capture } = start;
         let timed = !matches!(order, UnitOrder::Infection | UnitOrder::Special(_));
         let infection = matches!(order, UnitOrder::Infection);
-        let capture = db.recording.active();
-        if capture {
-            if borrowed {
-                return None;
-            }
-            OrderObservation::Updating { handle, elapsed }.emit(owner);
-        }
         let class = if timed || infection || capture {
             db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class")
         } else {
             ClassSnapshot::default()
         };
         let before = fields.mTimeAlive;
-        let audible = order.audible(&class, before + elapsed);
-        if borrowed && audible {
-            return None;
-        }
         let expired = if timed {
             let age = crate::tech::calamity::update_time_alive(before, elapsed, class.lifetime);
             fields.mTimeAlive = age.time_alive;
-            let publish = |w: &mut crate::World| {
-                w.active_casts.edit_order(slot, handle, |head| head.fields.mTimeAlive = age.time_alive)
-            };
-            match world.as_deref_mut() {
-                Some(w) => publish(w),
-                None => owner.update(publish),
-            }
+            world.active_casts.edit_order(slot, handle, |head| head.fields.mTimeAlive = age.time_alive);
             age.done
         } else {
             false
         };
-        if audible {
-            match order {
-                UnitOrder::Warp => OrderMedia::UpdateWarpSounds { handle }.emit(owner),
-                UnitOrder::Teleport => {
-                    if class.sounds[0] != 0 {
-                        OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
-                    }
-                    if class.sounds[1] != 0 {
-                        OrderMedia::UpdateSecondary { handle }.emit(owner);
-                    }
-                }
-                // Each infection applies its own sound after its helper phase.
-                UnitOrder::Infection => {}
-                _ => {
-                    let secondary = kind == kind::MORALE && fields.mTimeAlive >= class.morale_delay as f32;
-                    OrderMedia::UpdateSound { handle, secondary }.emit(owner);
-                }
-            }
-        }
-        // Warp rereads the live cast after audio. A bomb or a special
-        // order uses the original links sampled before Updating.
-        let mut step = if kind == kind::TIME_WARP || infection {
-            match world.as_deref() {
-                Some(w) => db.unit_spell_in(w, owner, &class, slot),
-                None => db.unit_spell(owner, &class, slot),
-            }
+        let audible = order.audible(&class, fields.mTimeAlive);
+        let mut step = if infection || kind == kind::TIME_WARP && !audible {
+            db.unit_spell_in(world, owner, &class, slot)
         } else {
             UnitSpell {
                 owner,
@@ -268,12 +228,14 @@ impl<'a> Update<'a> {
             UnitOrder::Timed => Phase::Timed,
             UnitOrder::Morale => Phase::Morale,
             UnitOrder::Teleport => Phase::Teleport(None),
-            UnitOrder::Infection => Phase::Disease(disease::Disease::begin(&mut step, elapsed, world)),
+            UnitOrder::Infection if audible => Phase::Timed,
+            UnitOrder::Infection => Phase::Disease(disease::Disease::begin(&mut step, elapsed, Some(world))),
+            UnitOrder::Warp if audible => Phase::ResumeWarp,
             UnitOrder::Warp => Phase::Warp(warp::Phase::Check),
             UnitOrder::Bomb => Phase::Bomb(BombPhase::Begin),
             UnitOrder::Special(phase) => Phase::Special(phase),
         };
-        Some(Self { step, kind, before, capture, expired, phase })
+        (Self { step, kind, before, capture, expired, phase }, audible.then_some(Event::Sound))
     }
 
     fn advance(&mut self, world: &mut crate::World, elapsed: f32) -> Event {
@@ -334,7 +296,14 @@ impl<'a> Update<'a> {
                 self.phase = Phase::Disease(cast);
                 Event::Disease(event)
             }
-            Phase::Warp(mut phase) => {
+            phase @ (Phase::Warp(_) | Phase::ResumeWarp) => {
+                let mut phase = if let Phase::Warp(phase) = phase {
+                    phase
+                } else {
+                    let (db, slot) = step.active.expect("active warp");
+                    *step = db.unit_spell_in(world, step.owner, &step.class, slot);
+                    warp::Phase::Check
+                };
                 let event = phase.advance(world, step, elapsed);
                 self.phase = Phase::Warp(phase);
                 if let Some(event) = event {
@@ -352,6 +321,28 @@ impl<'a> Update<'a> {
         let step = &mut self.step;
         let owner = step.owner;
         match event {
+            Event::Sound => {
+                let handle = step.handle;
+                match self.kind {
+                    kind::TIME_WARP => OrderMedia::UpdateWarpSounds { handle }.emit(owner),
+                    kind::TELEPORT => {
+                        if step.class.sounds[0] != 0 {
+                            OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
+                        }
+                        if step.class.sounds[1] != 0 {
+                            OrderMedia::UpdateSecondary { handle }.emit(owner);
+                        }
+                    }
+                    kind if INFECTIONS.contains(&kind) => {
+                        self.phase = Phase::Disease(disease::Disease::begin(step, elapsed, None));
+                    }
+                    _ => {
+                        let secondary =
+                            self.kind == kind::MORALE && step.fields.mTimeAlive >= step.class.morale_delay as f32;
+                        OrderMedia::UpdateSound { handle, secondary }.emit(owner);
+                    }
+                }
+            }
             Event::ObserveMorale => OrderObservation::Morale.emit(owner),
             Event::PlaySecondary => {
                 OrderMedia::PlaySecondary { handle: step.handle }.emit(owner);
@@ -414,39 +405,68 @@ impl<'a> Update<'a> {
     }
 }
 
+struct Start {
+    snapshot: OrderSnapshot,
+    order: UnitOrder,
+    capture: bool,
+}
+
+pub(super) enum Next {
+    Unit(Completed),
+    Outside(OrderSnapshot, Option<Arc<ee_base::random::RandomStream>>),
+}
+
+enum Boundary {
+    Observe(Start),
+    Outside(OrderSnapshot, Option<Arc<ee_base::random::RandomStream>>),
+    Deliver(Event),
+}
+
 impl CalamityTick {
     #[cfg(test)]
     pub(super) fn update_units(&mut self, owner: &dyn GameWorld) -> Option<Completed> {
-        let snapshot = owner.inspect(|world| world.active_casts.order(self.slot))?;
-        self.update_units_from(owner, snapshot)
+        match self.sweep(owner)? {
+            Next::Unit(completed) => Some(completed),
+            Next::Outside(snapshot, rng) => {
+                panic!("unexpected outside order {} (disaster {})", snapshot.1, rng.is_some())
+            }
+        }
     }
 
-    pub(super) fn update_units_from(&mut self, owner: &dyn GameWorld, snapshot: OrderSnapshot) -> Option<Completed> {
+    /// Read the next live slot under the same edit as its quiet gameplay.
+    /// A capture retains the original snapshot, but looks up the class only
+    /// after the observer returns. Disasters leave with their original RNG.
+    pub(super) fn sweep(&mut self, owner: &dyn GameWorld) -> Option<Next> {
         let db = self.db.clone();
         let elapsed = self.elapsed;
-        // Only casts that can immediately produce an observation or sound
-        // need a detached start. Quiet timers and the unit check share one edit.
-        let (_, kind, _, links) = snapshot;
-        let order = UnitOrder::select(kind, elapsed)?;
-        let detached = db.recording.active()
-            || (!matches!(order, UnitOrder::Special(_))
-                && db
-                    .class(ClassKey::Handle(links.mClass as u64))
-                    .is_some_and(|class| order.audible(&class, snapshot.2.mTimeAlive + elapsed)));
-        let (mut first, mut pending) = if detached {
-            (None, Some(Update::begin(&db, owner, self.slot, elapsed, None, snapshot)?))
-        } else {
-            (Some(snapshot), None)
-        };
+        let mut observed = None;
+        let mut pending: Option<Update<'_>> = None;
         loop {
-            let event = if matches!(pending.as_ref().map(|update| &update.phase), Some(Phase::Disease(cast)) if !cast.needs_world())
+            let boundary = if matches!(pending.as_ref().map(|update| &update.phase), Some(Phase::Disease(cast)) if !cast.needs_world())
             {
-                Event::Disease(disease::Event::Done)
+                Boundary::Deliver(Event::Disease(disease::Event::Done))
             } else {
                 owner.update(|world| loop {
                     if pending.is_none() {
-                        let row = first.take().or_else(|| world.active_casts.order(self.slot))?;
-                        pending = Some(Update::begin(&db, owner, self.slot, elapsed, Some(world), row)?);
+                        let start = if let Some(start) = observed.take() {
+                            start
+                        } else {
+                            let snapshot = world.active_casts.order(self.slot)?;
+                            let Some(order) = UnitOrder::select(snapshot.1, elapsed) else {
+                                let random = DISASTERS.contains(&snapshot.1).then(|| world.shared.random.clone());
+                                return Some(Boundary::Outside(snapshot, random));
+                            };
+                            let start = Start { snapshot, order, capture: db.recording.active() };
+                            if start.capture {
+                                return Some(Boundary::Observe(start));
+                            }
+                            start
+                        };
+                        let (update, event) = Update::begin(&db, owner, self.slot, elapsed, world, start);
+                        pending = Some(update);
+                        if let Some(event) = event {
+                            return Some(Boundary::Deliver(event));
+                        }
                     }
                     let current = pending.as_mut().unwrap();
                     let event = current.advance(world, elapsed);
@@ -456,7 +476,7 @@ impl CalamityTick {
                         || db.recording.active()
                         || world.has_outputs()
                     {
-                        return Some(event);
+                        return Some(Boundary::Deliver(event));
                     }
                     let active = self.current(&world.active_casts).expect("active unit spell");
                     assert_eq!(active.handle, current.step.handle);
@@ -466,9 +486,18 @@ impl CalamityTick {
                     pending = None;
                 })?
             };
+            let event = match boundary {
+                Boundary::Observe(start) => {
+                    OrderObservation::Updating { handle: start.snapshot.0, elapsed }.emit(owner);
+                    observed = Some(start);
+                    continue;
+                }
+                Boundary::Outside(snapshot, random) => return Some(Next::Outside(snapshot, random)),
+                Boundary::Deliver(event) => event,
+            };
             let current = pending.as_mut().expect("a pending spell produced the event");
             if let Some(result) = current.deliver(event, elapsed) {
-                return Some(Completed {
+                return Some(Next::Unit(Completed {
                     handle: current.step.handle,
                     kind: current.kind,
                     before: current.before,
@@ -476,7 +505,7 @@ impl CalamityTick {
                     fields: current.step.fields,
                     lifetime: current.step.class.lifetime,
                     result,
-                });
+                }));
             }
         }
     }
