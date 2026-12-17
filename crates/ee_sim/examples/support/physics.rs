@@ -40,6 +40,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 pub(super) const TICKS: u32 = 66;
+pub(super) const WORKER: SavedUnitId = SavedUnitId::new(0x0100_0067);
 pub(super) const AMBIENT: [u32; 2] = [0x0100_0065, 0x0100_0066];
 pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
 
@@ -106,8 +107,27 @@ fn messages_for(tick: u32, commands: &[CollisionCommand]) -> Vec<Message<'static
         fields: [0; EE_NETMSG_RECORD_BYTES],
         list: &[],
     };
-    if tick == 7 {
-        messages.push(empty);
+    // The worker keeps walking while the network selection is saved,
+    // cleared and recalled. These orders also travel to child processes.
+    match tick {
+        7 => {
+            const ID: [u8; 4] = WORKER.raw().to_le_bytes();
+            messages.push(Message { kind: EEMessageID::kMessageSelectTheseUnits as u8, list: &ID, ..empty });
+        }
+        9 | 14 => {
+            let kind =
+                if tick == 9 { EEMessageID::kMessageSavedGroupCreate } else { EEMessageID::kMessageSavedGroupSelect };
+            let mut order = Message { kind: kind as u8, ..empty };
+            order.fields[ee_sim::netmsg::records::record_member(order.kind, 1).offset as usize] = 3;
+            messages.push(order);
+        }
+        10 => messages.push(Message { fast: 8, ..empty }),
+        15 | 25 => {
+            let mut order = Message { kind: EEMessageID::kMessageChangeFormation as u8, ..empty };
+            Record::new(order.kind, &mut order.fields).set_i32(1, if tick == 15 { 6 } else { 2 });
+            messages.push(order);
+        }
+        _ => {}
     }
     // The server posts these to the next physics boundary. Tick eight
     // saves while the snap is pending.
