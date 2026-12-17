@@ -606,6 +606,32 @@ fn overlapping_morale_casts_apply_once_at_their_delays_and_expire_independently(
 }
 
 #[test]
+fn portable_morale_orders_resume_on_different_units_and_classes_at_the_same_ticks() {
+    use ee_sim::tech::calamity_record::CalamityCheckpoint;
+
+    let source = Session::with_class(0, true, MORALE);
+    let destination = Session::with_class(0, true, MORALE);
+    source.issue_class(POSITIVE, PART, true);
+    source.issue_class(NEGATIVE, PART, true);
+    source.advance_casts(1.);
+    let save = |session: &Session| session.store.inspect(CalamityCheckpoint::capture).unwrap().encode().unwrap();
+    let bytes = save(&source);
+    let pending = CalamityCheckpoint::decode(&bytes).unwrap();
+    destination.store.update(|world| pending.restore(world)).unwrap();
+    let handles = |s: &Session| s.store.inspect(|w| s.ids.map(|id| w.units().handle_of(id).unwrap()));
+    assert!(handles(&source).into_iter().zip(handles(&destination)).all(|(a, b)| a != b));
+    assert_ne!(source._header.spells.as_ptr(), destination._header.spells.as_ptr());
+    assert_eq!(save(&destination), bytes);
+    for (elapsed, morale, active) in [(1., [0, 1], 2), (1., [1, 1], 2), (3., [1, 0], 1), (4., [0, 0], 0)] {
+        for session in [&source, &destination] {
+            session.advance_casts(elapsed);
+            session.check_morale(morale, active);
+        }
+        assert_eq!(save(&source), save(&destination));
+    }
+}
+
+#[test]
 fn morale_expiry_and_teardown_revoke_only_applied_counts() {
     let session = Session::with_class(0, true, MORALE);
     session.issue_class(EXPIRES_BEFORE_DELAY, PART, true);

@@ -53,6 +53,8 @@ pub enum CalamityCheckpointError {
     InvalidHelper(i32),
     PendingRepair,
     HolderOverflow,
+    InvalidBytes,
+    Oversized,
 }
 
 use CalamityCheckpointError as Error;
@@ -245,6 +247,9 @@ impl CalamityCheckpoint {
         Ok(())
     }
 }
+
+#[path = "calamity_checkpoint_bytes.rs"]
+mod bytes;
 
 #[cfg(test)]
 #[path = "calamity_checkpoint_tests.rs"]
