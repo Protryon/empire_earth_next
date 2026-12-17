@@ -417,6 +417,44 @@ mod tests {
     }
 
     #[test]
+    fn installed_sight_wonder_walk_resumes_across_sparse_seats_and_live_stances() {
+        use crate::ids::PlayerId;
+        use crate::units::player_lists::PlayerList;
+        use crate::world::game_hooks::WorldStore;
+        let mut world = crate::World::new();
+        let [owner, first, last] = [1, 4, 16].map(|i| PlayerId::new(i).unwrap());
+        for id in [owner, first, last] {
+            let mut seat = Box::new(Player::new());
+            seat.rts.mPlayerID = u32::from(id.raw());
+            seat.lists = None;
+            world.set_player(id, seat);
+        }
+        let player = world.player_handle(owner);
+        world.player_mut(owner).unwrap().saved.mEnemies.fill(1);
+        let walk = |add| Pending { player, add, walk: Walk::Sight(Enemies::default()), cleanup: None };
+        assert!(walk(true).advance(&mut world).is_none());
+        world.shared.clock.set_standalone_rate(2, 1.);
+        let store = WorldStore::new(world);
+        let first_pause = store.update(|w| walk(true).advance(w)).unwrap();
+        let next = first_pause.resume(&store);
+        store.update(|w| {
+            assert_eq!(w.player(first).unwrap().lists.as_ref().unwrap()[PlayerList::SightSharers], [player]);
+            w.player_mut(owner).unwrap().saved.mEnemies[last.index()] = 0;
+            assert!(next.advance(w).is_none());
+            assert!(w.player(last).unwrap().lists.is_none());
+            w.player_mut(owner).unwrap().saved.mEnemies[last.index()] = 1;
+        });
+        let mut remove = walk(false);
+        while let Some(pause) = store.update(|w| remove.advance(w)) {
+            remove = pause.resume(&store);
+        }
+        store.inspect(|w| {
+            assert!(w.player(first).unwrap().lists.as_ref().unwrap()[PlayerList::SightSharers].is_empty());
+            assert!(w.player(last).unwrap().lists.is_none());
+        });
+    }
+
+    #[test]
     fn sight_walk_removes_only_the_finished_wonders_count() {
         let mut world = crate::World::new();
         let mut p = Box::new(Player::new());
