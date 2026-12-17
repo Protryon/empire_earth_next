@@ -176,7 +176,7 @@ fn replay(bytes: &[u8]) {
 
 fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize) {
     for round in 0..repairs {
-        let time = round as u32 * 100;
+        let time = round as i32 * 100;
         for now in [time, time + 1] {
             for store in [source, target] {
                 store.shared().clock.update(|clock| clock.mGameTime = now);
