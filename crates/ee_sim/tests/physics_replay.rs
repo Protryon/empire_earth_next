@@ -226,6 +226,7 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
     fn session(computer: bool) -> WorldStore {
         let mut world = World::new();
         let mut seat = Box::new(if computer { Player::new_computer() } else { Player::new() });
+        seat.group_lists = Some(Default::default());
         seat.rts.mPlayerID = 1;
         world.set_player(PlayerId::new(1).unwrap(), seat);
         let store = WorldStore::new(world);
