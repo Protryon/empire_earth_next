@@ -83,9 +83,6 @@ impl<'a> Cp<'a> {
     fn id(&self) -> u64 {
         self.ctx.player_id as u64
     }
-    fn experiment(&self, name: &str) -> bool {
-        self.session().switches().experiment(self.id(), name)
-    }
     pub(crate) fn session(&self) -> &std::sync::Arc<crate::ai::Session> {
         &self.ctx.session
     }
@@ -928,60 +925,52 @@ impl DamageTaken {
     }
 }
 
-/// `PayImprovement`: EEPlayer's (the classic's ledger is gone since stage 6).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `class` is 0 or a live class.
-pub fn pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64, improvement: i32) {
-    let target = recipient(owner, pk::Recipient::Player(player), |world, _| {
-        ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32)
-    })
-    .expect("pinned recipient");
-    let _scope = target.computer.map(|(cp, unit_type)| {
-        let s = cp.scope(cpev::PAY_IMPROVEMENT);
-        s.i(unit_type as i64).i(improvement as i64);
-        s
-    });
-    pk::own_pay_improvement(owner, player, class, improvement);
+/// The payment notification closes before the purchased improvement is queued.
+pub(crate) fn improvement_scope(world: &crate::World, player: u64, class: u64, index: i32) -> Option<EeCpPlaceScope> {
+    let buyer = world.player_by_handle(player).filter(|p| p.is_computer())?;
+    let mut scope = pc::event_in(world, &buyer.ai_session().shared.recording, player, cpev::PAY_IMPROVEMENT)?;
+    let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
+    scope.word(unit_type as u32);
+    scope.word(index as u32);
+    Some(scope)
 }
 
-pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u64, unit_type: i32, fraction: f32) {
-    let target =
-        recipient(owner, pk::Recipient::Player(player), |world, p| (is_node_epoch(world, tech), p.saved.mResourceCaps))
-            .expect("pinned recipient");
-    let Some((cp, (epoch, before))) = target.computer else {
-        return pk::own_pay(owner, player, tech, unit_type, fraction);
+/// A payment cannot invoke a controller callback. Resolve the override,
+/// settle the ledger and account for the actual spending in one edit.
+pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type: i32, fraction: f32) {
+    if player == 0 {
+        return;
+    }
+    let trace = if let Some(buyer) = world.player_by_handle(player).filter(|p| p.is_computer()) {
+        let epoch = is_node_epoch(world, tech);
+        let id = buyer.raw_id();
+        let session = buyer.ai_session();
+        if epoch && session.switches().cheat_on(u64::from(id), lobby_difficulty(world), ops::CHEAT_EPOCHS as i32) {
+            return;
+        }
+        (id < 64
+            && crate::ai::personality::trace_on(session)
+            && session.switches().experiment(u64::from(id), "spending"))
+        .then_some((id, epoch, buyer.saved.mResourceCaps))
+    } else {
+        None
     };
-    if epoch && cp.cheat_on(ops::CHEAT_EPOCHS) {
-        return;
-    }
-    if !cp.trace_on() {
-        pk::own_pay(owner, player, tech, unit_type, fraction);
-        return;
-    }
-    pk::own_pay(owner, player, tech, unit_type, fraction);
-    let (cost, facts) = cp
-        .select(super::Owner::Player(player), |world, owner| {
-            let after = owner.saved.mResourceCaps;
-            let cost: [i32; 5] = std::array::from_fn(|r| before[r + 2].wrapping_sub(after[r + 2]));
-            let facts = crate::tech::tree_objects::from_handle(tech as i64)
-                .and_then(|id| world.tech().node_data(id))
-                .map(|data| data.fields.mUnitClass)
-                .filter(|&made| made > 0)
-                .and_then(|made| world.unit_classes().at(made as usize))
-                .map(|class| {
-                    let f = &class.fields;
-                    let military = f.mIsAttackUnit || f.mIsDefenseUnit;
-                    (f.mCategory, super::player_world::building(f.mCategory), military)
-                });
-            (cost, facts)
-        })
-        .expect("ee_sim::cp: null player handle");
-    let kind = ops::pay_kind(epoch, facts);
-    let id = cp.ctx.player_id as u32;
-    if id < 64 && (0..=7).contains(&kind) && cp.experiment("spending") {
-        crate::ai::next_game::trace::trace_spend(cp.session(), id, kind, &cost);
-    }
+    crate::units::player_econ::game::pay_in(world, player, tech, unit_type, fraction);
+    let Some((id, epoch, before)) = trace else { return };
+    let buyer = world.player_by_handle(player).expect("payment owner");
+    let after = buyer.saved.mResourceCaps;
+    let cost = std::array::from_fn(|r| before[r + 2].wrapping_sub(after[r + 2]));
+    let facts = crate::tech::tree_objects::from_handle(tech as i64)
+        .and_then(|id| world.tech().node_data(id))
+        .map(|data| data.fields.mUnitClass)
+        .filter(|&made| made > 0)
+        .and_then(|made| world.unit_classes().at(made as usize))
+        .map(|class| {
+            let f = &class.fields;
+            let military = f.mIsAttackUnit || f.mIsDefenseUnit;
+            (f.mCategory, super::player_world::building(f.mCategory), military)
+        });
+    crate::ai::next_game::trace::trace_spend(buyer.ai_session(), id, ops::pay_kind(epoch, facts), &cost);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

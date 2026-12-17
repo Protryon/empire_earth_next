@@ -296,7 +296,6 @@ impl Work {
                 order.finish(store, |map| map.expect("installed stance").request_redraw())
             }
             Self::Player(PlayerStep::Epoch(epoch)) => epoch.finish(store),
-            Self::Player(PlayerStep::Improve(order)) => order.purchase(store),
             Self::Unit(work) => return work.deliver(store),
             Self::Cheat(mut plan) => while plan.advance(store).is_some() {},
             Self::Grant(seat, choice, grant) => {
