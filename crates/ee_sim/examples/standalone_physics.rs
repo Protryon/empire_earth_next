@@ -8,6 +8,7 @@
 mod physics;
 
 use ee_sim::units::physics_tick::CivNotice;
+use ee_sim::units::tick::CollisionCommand;
 use physics::{Archive, Driver, Event, Frame};
 
 /// A portable trace summary. Compare the complete selected fields separately
@@ -25,6 +26,11 @@ impl Trace {
         for word in Archive::clock(frame).words {
             self.word(word);
         }
+        self.word(frame.checksum);
+        self.word(frame.processed);
+        self.word(frame.collision.unit());
+        self.word(frame.collision.flags());
+        self.word(frame.period);
         self.word(frame.civ.blink.into());
         self.word(match frame.civ.notice {
             None => 0,
@@ -88,6 +94,10 @@ fn compare(tick: u32, expected: &Frame, actual: &Frame) {
     }
     check!(seed);
     check!(clock);
+    check!(processed);
+    check!(collision);
+    check!(period);
+    check!(checksum);
     check!(weather);
     check!(civ);
     check!(stock);
@@ -100,31 +110,65 @@ fn compare(tick: u32, expected: &Frame, actual: &Frame) {
     assert_eq!(expected, actual, "tick {tick}, phase timers and effect state");
 }
 
-fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize) {
+/// Same-tick commands are ordered. The first pair sets the final budget
+/// to one. The following cycle wraps the four flags and the last command
+/// is counted but ignored by the simulation.
+fn inputs(tick: u32) -> &'static [CollisionCommand] {
+    match tick % 128 {
+        3 => &[
+            CollisionCommand { unit: 32, mode: -1 },
+            CollisionCommand { unit: 1, mode: -1 },
+            CollisionCommand { unit: 0, mode: -1 },
+            CollisionCommand { unit: 4, mode: 0 },
+        ],
+        25 => &[CollisionCommand { unit: -1, mode: -2 }],
+        77 => &[CollisionCommand { unit: 8, mode: -1 }],
+        93 => &[CollisionCommand { unit: 1, mode: -1 }],
+        _ => &[],
+    }
+}
+
+fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
     const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     let mut reference = Driver::with_ticks(123, ticks);
     let mut replay = Driver::with_ticks(123, ticks);
     let mut unrelated = Driver::with_ticks(456, ticks);
     let (mut uninterrupted, mut restored) = (Trace(OFFSET), Trace(OFFSET));
     let mut events = 0;
+    let mut checksum = 0;
+    let mut processed = 0;
     let mut draws = ee_base::random::URandom::new(123);
     let mut stock = 0;
     let mut remaining = physics::DECAY_MS[1].max(i32::try_from(ticks * 1000).unwrap());
     for tick in 1..=ticks {
+        let commands = inputs(tick);
+        processed += commands.len() as u32;
         // Alternate scheduling. Only the reference delivers outputs to a
         // connected sink. Neither standalone world has a presentation service.
         let (expected, other, actual) = if tick.is_multiple_of(2) {
-            let expected = reference.step(true);
+            let expected = reference.step_with_commands(true, commands);
             let other = unrelated.step(false);
-            (expected, other, replay.step(false))
+            (expected, other, replay.step_with_commands(false, commands))
         } else {
-            let actual = replay.step(false);
+            let actual = replay.step_with_commands(false, commands);
             let other = unrelated.step(false);
-            (reference.step(true), other, actual)
+            (reference.step_with_commands(true, commands), other, actual)
         };
         assert_ne!(other.seed, expected.seed, "tick {tick}, unrelated RNG stream");
         assert_eq!(expected.clock.mNumTicksDone, tick);
         compare(tick, &expected, &actual);
+        checksum = actual.checksum;
+        assert_eq!(actual.processed, processed, "tick {tick}, input count");
+        assert_eq!(
+            (other.collision.unit(), other.collision.flags(), other.processed),
+            (16, 15, 0),
+            "tick {tick}, unrelated settings"
+        );
+        let expected_period = if actual.collision.unit() == 1 && actual.order.len() == 2 { 2 } else { 1 };
+        assert_eq!(actual.period, expected_period, "tick {tick}, collision period");
+        if tick % 128 == 3 {
+            assert_eq!(actual.collision.unit(), 1, "tick {tick}, ordered budget edits");
+        }
         // Independent draw budget and stock balance. Shared driver regressions
         // can otherwise make both sessions agree on the same wrong result.
         draws.next_in_series(); // tick
@@ -143,16 +187,20 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize) {
             drop(replay);
             replay = Driver::restore(saved);
             assert_eq!(replay.store.shared().clock.saved(), actual.clock, "tick {tick}, clock restore");
+            replay.store.inspect(|world| {
+                assert_eq!(world.collision_settings, actual.collision, "tick {tick}, collision settings restore");
+                assert_eq!(world.collision_period(), actual.period, "tick {tick}, period restore");
+            });
         }
     }
     assert_eq!(events, 2 * ((ticks / 8 + (ticks - 1) / 8) as usize));
-    (restored.0, events)
+    (restored.0, events, checksum)
 }
 
 fn main() {
     let checkpoints = [24, 1027, 3072];
-    let (trace, events) = replay(4096, &checkpoints);
-    println!("standalone physics fixture PASS | 4096 ticks | restores {checkpoints:?} | {events} ordered events | trace {trace:016x}");
+    let (trace, events, checksum) = replay(4096, &checkpoints);
+    println!("standalone physics fixture PASS | 4096 ticks | restores {checkpoints:?} | {events} ordered events | lockstep {checksum:08x} | trace {trace:016x}");
 }
 
 #[test]
