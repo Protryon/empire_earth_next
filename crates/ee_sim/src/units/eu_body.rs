@@ -76,14 +76,22 @@ pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, (x, y): (i64,
     unit.rts.mTileX = x as i32;
 }
 
+/// The live map can be unpublished during setup or teardown. Only a
+/// standalone session may relocate on installed terrain without a header.
+pub(super) fn movement_map_ready(world: &crate::World) -> bool {
+    match crate::world::WorldView::from_world(world) {
+        Some(view) => !view.rts().get().mMap.is_null(),
+        None => super::rec::standalone_orders(world),
+    }
+}
+
 /// The hidden-unit test must observe the new coordinates and the old tile.
 pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
     if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, unit) {
         crate::units::hidden::update_hidden_in(world, unit);
     }
     crate::units::rec::unit_in(world, unit)?;
-    let map = crate::world::WorldView::from_world(world)?.rts().get().mMap;
-    if map.is_null() {
+    if !movement_map_ready(world) {
         return None;
     }
     crate::units::eu_more::record::UnitEdit::Tile(to.0 as u32, to.1 as u32).apply_in(world, unit);
@@ -137,7 +145,8 @@ pub(super) trait Relocation {
 }
 
 pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32) -> bool {
-    (ox as i32).wrapping_div(size) == (x as i32).wrapping_div(size)
+    size > 0
+        && (ox as i32).wrapping_div(size) == (x as i32).wrapping_div(size)
         && (oy as i32).wrapping_div(size) == (y as i32).wrapping_div(size)
 }
 

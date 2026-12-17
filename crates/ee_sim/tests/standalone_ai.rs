@@ -1744,6 +1744,11 @@ fn installed_citizen_walks_after_a_scripted_move() {
         unit.rts.mTile = Some(ee_sim::ids::TilePos::new(5, 1));
         unit.physical_model.location.m[0][3] = 5.5;
         unit.physical_model.location.m[1][3] = 1.5;
+        let key = unit.unit.mComplexUnit.unwrap();
+        unit.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(key.to_raw());
+        unit.tile_node = Some(Default::default());
+        world.units_mut().add_holder(key);
+        world.map_mut().unwrap().tile_mut(5, 1).unwrap().add_unit_raw(worker);
     });
     let mut replies = ReplyReplay::default();
     for tick in 1..=8 {
@@ -1759,6 +1764,11 @@ fn installed_citizen_walks_after_a_scripted_move() {
             unit.waypoints
         );
         assert!(unit.rts.mTileY > 1);
+        let map = world.map().unwrap();
+        let tile = unit.rts.mTile.unwrap();
+        assert_eq!(i32::from(tile.y), unit.rts.mTileY);
+        assert!(map.tile(5, 1).unwrap().unit_snapshot().is_empty());
+        assert_eq!(map.tile_at_pos(tile).unwrap().unit_snapshot(), [worker]);
     });
     retire(&store, player);
 }
