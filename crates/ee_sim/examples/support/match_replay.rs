@@ -113,25 +113,31 @@ fn start_walk(driver: &Driver, guard: Option<SavedUnitId>) {
         world.map_mut().unwrap().terrain.create_flat_mesh(6, 6);
         super::physics::worker_definition(world, WORKER.player().unwrap()).0
     });
-    let worker = citizen(driver, WORKER, [10, 1], class);
+    // Keep the combatants inside the diamond mesh through the full approach.
+    let x = if guard.is_some() { 6 } else { 10 };
+    let worker = citizen(driver, WORKER, [x, 1], class);
     if let Some(id) = guard {
-        citizen(driver, id, [9, 9], class);
+        citizen(driver, id, [5, 9], class);
     }
     let goal = goal_calls::goal_new_location_in(
         owner,
         false,
-        EeUnitsLocationGoal { location: DESTINATION, forced_move: true, ..Default::default() },
+        EeUnitsLocationGoal {
+            location: [f32::from(x) + 0.5, DESTINATION[1], 0.],
+            forced_move: true,
+            ..Default::default()
+        },
     );
     unit_set_goal_in(owner, worker, QueueEntry { index: 0, goal }, false);
     goal_obj::invoke_in(owner, goal, GoalAction::Start, (worker, 0));
 }
 
-fn check_walk(world: &ee_sim::World, tick: u32) {
+fn check_walk(world: &ee_sim::World, tick: u32, x: u16) {
     let actor = world.units().get_by_saved(WORKER).expect("registered worker");
     let tile = actor.rts.mTile.expect("worker on terrain");
     let map = world.map().unwrap();
     assert_eq!(map.tile_at_pos(tile).unwrap().units(), &[actor.as_handle()]);
-    assert_eq!(tile.x, 10);
+    assert_eq!(tile.x, x);
     let y = actor.physical_model.location.m[1][3];
     assert_eq!(tile.y, y.floor() as u16, "worker tile at tick {tick}");
     let route = actor.waypoints.as_ref().unwrap();
@@ -147,7 +153,7 @@ fn check_walk(world: &ee_sim::World, tick: u32) {
         assert_eq!(route.len(), 9 - tick as usize / 4, "worker route at tick {tick}");
         assert_eq!(y, 1.5 + tick as f32 * 0.25, "worker progress at tick {tick}");
         assert_eq!(actor.complex.mVelocity, 0.25);
-        assert!(map.tile(10, 1).unwrap().is_units_empty());
+        assert!(map.tile(i64::from(x), 1).unwrap().is_units_empty());
     }
     if tick >= 40 {
         assert_eq!(tile.y, 9, "worker destination at tick {tick}");
@@ -381,7 +387,7 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
     }
     state.opponent.check_tick(tick);
     driver.store.inspect(|world| {
-        check_walk(world, tick);
+        check_walk(world, tick, 10);
         check_selection(world, tick);
         let terminal = tick == END;
         assert_eq!(world.shared.clock.saved().mGameOver, terminal, "game over at tick {tick}");
@@ -641,7 +647,7 @@ fn battle() -> io::Result<(MatchRun, SavedUnitId)> {
         reference.advance(&bytes)?.tick.unwrap().unwrap();
     }
     reference.driver.store.inspect(|world| {
-        check_walk(world, 40);
+        check_walk(world, 40, 6);
         check_selection(world, 40);
         assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 50);
     });
@@ -656,7 +662,7 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
     let kind = EEMessageID::kMessageAttackGround as u8;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     let mut record = Record::new(kind, &mut fields);
-    record.set_f32(1, 9.5);
+    record.set_f32(1, 5.5);
     record.set_f32(2, 9.5);
     let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
     compare_orders(&mut reference, &mut replay, 41, &mut orders)?;
@@ -674,7 +680,7 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
                 let GoalKind::AttackGround(point) = &world.goals().get_raw(goal).unwrap().state else {
                     panic!("expected ground attack");
                 };
-                assert_eq!(point.target.map(f32::from_bits), [9.5, 9.5, 0.]);
+                assert_eq!(point.target.map(f32::from_bits), [5.5, 9.5, 0.]);
             }
             assert_eq!(
                 ee_sim::units::script::registered_command(world, worker.complex.mCommand),
@@ -736,7 +742,7 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
             let enemy = world.player(opponent()).unwrap();
             assert_eq!(enemy.fields.mDamageFrom[1], 4);
             let cp = enemy.computer().unwrap();
-            assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), [9, 9]);
+            assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), [5, 9]);
             assert!(cp.fields.lists().zones.is_empty(), "home defense should not mark a retreat zone");
         });
     }
