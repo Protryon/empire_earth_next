@@ -55,16 +55,12 @@ impl GeStart for GameStart {
     fn tnl_rasterizer(&mut self) -> &'static RasterizerRecord {
         use crate::ge::rastobj::{EeGeRasterizer, GameRasterizerHost};
         let record = *TNL.get_or_init(|| {
-            let name = ee_base::ustring::UString::from_str_bytes("Direct3D Hardware TnL");
             let record =
                 Box::leak(Box::new(RasterizerRecord { rust: core::ptr::null_mut(), dx7: core::ptr::null_mut() }));
             let owner = core::ptr::from_mut(record);
-            record.rust = Box::into_raw(EeGeRasterizer::new(
-                &GameRasterizerHost,
-                owner as usize,
-                core::ptr::from_ref(&name) as usize,
-            ));
-            // SAFETY: the record just made, its Rust rasterizer live; the rasterizer copied the name (`str_new_copy`)
+            record.rust =
+                Box::into_raw(EeGeRasterizer::new(&GameRasterizerHost, owner as usize, "Direct3D Hardware TnL"));
+            // SAFETY: the record just made, its Rust rasterizer live
             unsafe {
                 record.dx7 = crate::ge::game_hosts::new_dx7_rasterizer(owner.cast(), record.rust, true);
             }
