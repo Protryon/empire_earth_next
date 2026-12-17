@@ -363,7 +363,21 @@ impl crate::units::uc_body::PlacementHost for Mock {
             *height = z;
         }
     }
-    fn created(&mut self, _class: u64, event: CreationEvent) {
+    fn created(&mut self, class: u64, event: CreationEvent) {
+        if let CreationEvent::Settle { complex, orientation, check_player } = event {
+            if complex != 0 {
+                if self.class_profile(class).reaches_planet() {
+                    self.set_land_planet(complex);
+                }
+                if let Some(orientation) = orientation {
+                    self.edit_unit(complex, UnitEdit::Orientation(orientation));
+                }
+            }
+            if let Some(player) = check_player {
+                self.notices.push(CreationEvent::ClassMedia { player, buttons: false });
+            }
+            return;
+        }
         self.notices.push(event);
     }
     fn placement_world(

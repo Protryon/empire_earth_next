@@ -1472,12 +1472,8 @@ pub trait UnitActionHost: UcHost {
         }
     }
 
+    #[cfg(test)]
     fn set_land_planet(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::uu_cloak::game::set_land_planet(self.action_owner(), unit);
-        }
-        #[cfg(test)]
         panic!("unexpected planet assignment for unit {unit}");
     }
 
