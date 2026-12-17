@@ -11,6 +11,9 @@ use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
 use crate::units::uu_body::Replacement;
 
+#[path = "unit_commands.rs"]
+mod unit_commands;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameMessage {
     CivUpgradesPurchased,
@@ -25,8 +28,10 @@ pub enum GameMessage {
     SetDiplomaticStance,
     StartLoading,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum UnitCommand {
+    Kill,
+    Disband { player: u64, fraction: f32 },
     Halt,
     GoFanatic,
     Jit,
@@ -38,7 +43,6 @@ pub enum UnitCommand {
     Pack { class: u64, player_id: i64 },
     Unpack { class: u64, player_id: i64, owner: u64 },
     Sphere { mode: i32, grow: bool },
-    Radius { source: u64 },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerCommand {
@@ -319,13 +323,12 @@ pub trait MsgHost {
     fn player(&mut self, index: i64) -> u64;
     fn current(&mut self) -> u64;
     fn group(&mut self, player: u64) -> u64;
-    fn kill(&mut self, unit: u64);
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
     fn game_message(&mut self, message: u64, body: GameMessage);
-    fn disband(&mut self, player: u64, unit: u64, fraction: f32);
     fn refund(&mut self, quote: DeleteRefund);
+    #[cfg(test)]
     fn unit_command(&mut self, unit: u64, command: UnitCommand);
     fn player_command(&mut self, player: u64, command: PlayerCommand);
     fn world_command(&mut self, message: u64, command: WorldCommand);
@@ -430,6 +433,8 @@ pub fn box_ids(list: &[u8]) -> Vec<i32> {
 
 /// One body's context: the host, the message, its originating slot, and its record.
 struct Body<'h, 'r, H: MsgHost + ?Sized> {
+    #[cfg(not(test))]
+    owner: &'h dyn crate::world::game_hooks::GameWorld,
     h: &'h mut H,
     message: u64,
     slot: u8,
@@ -437,6 +442,13 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
 }
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
+    fn unit_command(&mut self, unit: u64, command: UnitCommand) {
+        #[cfg(not(test))]
+        command.apply(self.owner, unit);
+        #[cfg(test)]
+        self.h.unit_command(unit, command);
+    }
+
     fn sender(&mut self) -> u64 {
         self.h.sender(self.message)
     }
@@ -490,6 +502,7 @@ fn is_aircraft(category: u32) -> bool {
 /// A final simulation-only edit must complete before leaving the message frame.
 #[must_use = "commit the accepted edit before leaving the message frame"]
 pub fn execute<'r>(
+    #[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld,
     h: &mut impl MsgHost,
     message: u64,
     message_type: u8,
@@ -497,7 +510,14 @@ pub fn execute<'r>(
     record: &'r mut [u8],
     list: &[u8],
 ) -> Option<AcceptedEdit<'r>> {
-    let mut b = Body { h, message, slot, m: Record::new(message_type, record) };
+    let mut b = Body {
+        #[cfg(not(test))]
+        owner,
+        h,
+        message,
+        slot,
+        m: Record::new(message_type, record),
+    };
     if message_type == t::REPLANT_FARMS {
         return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, b.m.u32(1))));
     }
@@ -641,7 +661,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                             &[hp, max, can as i64, refund as i64, fraction.to_bits() as i64],
                         );
                         if refund != 0 {
-                            b.h.disband(p, u, fraction);
+                            b.unit_command(u, UnitCommand::Disband { player: p, fraction });
                         }
                     },
                 );
@@ -660,7 +680,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     (v.in_set(u, UNIT_SET_FANATICS) && v.hp(u) > 0).then_some(u)
                 });
                 if let Some(u) = fanatic {
-                    b.h.unit_command(u, UnitCommand::GoFanatic);
+                    b.unit_command(u, UnitCommand::GoFanatic);
                 }
             }
         }
@@ -668,7 +688,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
         t::HALT_SELECTED_GROUP => {
             let p = b.sender();
             let g = b.group(p);
-            b.each_unit(g, false, |b, u| b.h.unit_command(u, UnitCommand::Halt));
+            b.each_unit(g, false, |b, u| b.unit_command(u, UnitCommand::Halt));
         }
         // EEMRemoveImprovement (0x4c45b8): the improvement out of the queue of every living selected building of
         // the clicked unit's type
@@ -719,9 +739,9 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     |v, u| u != 0 && is_aircraft(v.category(u)) && v.flight_time(u) > 0,
                     |b, u, flying| {
                         if flying {
-                            b.h.unit_command(u, UnitCommand::HomeBase { base });
+                            b.unit_command(u, UnitCommand::HomeBase { base });
                             if !keep {
-                                b.h.unit_command(u, UnitCommand::Land);
+                                b.unit_command(u, UnitCommand::Land);
                             }
                             last = u;
                         }
@@ -744,7 +764,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 (a != 0 && is_aircraft(v.category(a))).then_some(a)
             }) {
                 let (x, y) = (b.m.i32(1) as i64, b.m.i32(2) as i64);
-                b.h.unit_command(a, UnitCommand::Scramble { x, y });
+                b.unit_command(a, UnitCommand::Scramble { x, y });
             }
         }
         // EEMSelfDestruct (0x4c626c): the living units with a death-spawn class killed; the first acknowledges
@@ -758,7 +778,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     |v, u| v.hp(u) > 0 && v.death_spawn(u),
                     |b, u, spawn| {
                         if spawn {
-                            b.h.kill(u);
+                            b.unit_command(u, UnitCommand::Kill);
                         }
                     },
                 );
@@ -775,40 +795,15 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             if g == 0 {
                 return true;
             }
-            let (u, sea) = b.h.inspect(|v| {
-                let u = v.group_unit(g, 0);
-                (u, (u != 0 && v.domains(u) & MOVEMENT_SEA != 0).then(|| (v.unit_type(u), v.player_count())))
-            });
+            let u = b.h.inspect(|v| v.group_unit(g, 0));
             if u == 0 {
                 return true;
-            }
-            let mut others = Vec::new();
-            if let Some((kind, count)) = sea {
-                for i in 1..count {
-                    let pl = b.player(i as i64);
-                    if pl == 0 {
-                        continue;
-                    }
-                    b.h.inspect(|v| {
-                        let mut o = v.first_unit(pl);
-                        while o != 0 {
-                            let c = v.complex(o);
-                            if c != 0 && v.unit_type(o) == kind {
-                                others.push(c);
-                            }
-                            o = v.next(o);
-                        }
-                    });
-                }
             }
             let mode = b.h.collision_mode();
             if mode != 9 && mode != 10 {
                 return true;
             }
-            b.h.unit_command(u, UnitCommand::Sphere { mode, grow: b.m.bool(1) });
-            for o in others {
-                b.h.unit_command(o, UnitCommand::Radius { source: u });
-            }
+            b.unit_command(u, UnitCommand::Sphere { mode, grow: b.m.bool(1) });
         }
         _ => return unit_orders(b, message_type),
     }
@@ -1098,25 +1093,25 @@ fn unit_orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -
                 if let Some(quote) = quote {
                     b.h.refund(quote);
                 }
-                b.h.kill(u);
+                b.unit_command(u, UnitCommand::Kill);
             }
             SelectedAction::Replace(Replacement { unit, class, player: player_id }, footprint) => {
                 if let Some(mut check) = footprint {
                     if can_unpack(b, p, &mut check) {
-                        b.h.unit_command(unit, UnitCommand::Unpack { class, player_id, owner: p });
+                        b.unit_command(unit, UnitCommand::Unpack { class, player_id, owner: p });
                     } else {
                         no_room = true;
                     }
                 } else {
-                    b.h.unit_command(unit, UnitCommand::Pack { class, player_id });
+                    b.unit_command(unit, UnitCommand::Pack { class, player_id });
                 }
             }
             SelectedAction::Research(unit, change) => {
                 match change {
-                    Research::Toggle => b.h.unit_command(unit, UnitCommand::JitToggle),
+                    Research::Toggle => b.unit_command(unit, UnitCommand::JitToggle),
                     Research::Remove { technology, count } => {
                         for _ in 0..count {
-                            b.h.unit_command(unit, UnitCommand::RemoveResearch { technology });
+                            b.unit_command(unit, UnitCommand::RemoveResearch { technology });
                         }
                     }
                 }
@@ -1206,7 +1201,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
                 |v, u| (v.complex(u), v.hp(u)),
                 |b, _, (c, hp)| {
                     if hp > 0 && c != 0 {
-                        b.h.unit_command(c, UnitCommand::Jit);
+                        b.unit_command(c, UnitCommand::Jit);
                     }
                 },
             );
@@ -1596,8 +1591,6 @@ pub trait Simulation {
     fn built(&mut self, handle: u64) -> bool;
     fn tile_x(&mut self, handle: u64) -> i32;
     fn tile_y(&mut self, handle: u64) -> i32;
-    fn domains(&mut self, handle: u64) -> u8;
-    fn next(&mut self, handle: u64) -> u64;
     fn observer(&mut self, handle: u64) -> bool;
     fn civ_chosen(&mut self, handle: u64) -> bool;
     fn slot(&mut self, handle: u64) -> u8;
@@ -1605,7 +1598,6 @@ pub trait Simulation {
     fn enemy(&mut self, handle: u64, index: usize) -> u32;
     fn sends_chat(&mut self, handle: u64, index: usize) -> bool;
     fn player_id(&mut self, handle: u64) -> u32;
-    fn first_unit(&mut self, handle: u64) -> u64;
     fn class_type(&mut self, handle: u64) -> u32;
     fn tile_size(&mut self, handle: u64) -> i32;
 
@@ -1756,16 +1748,6 @@ impl Simulation for View<'_> {
     fn tile_y(&mut self, handle: u64) -> i32 {
         self.0.units().get_by_handle(handle).map_or(0, |u| u.rts.mTileY)
     }
-    fn domains(&mut self, handle: u64) -> u8 {
-        self.0
-            .units()
-            .get_by_handle(handle)
-            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mDomains))
-            .unwrap_or_default()
-    }
-    fn next(&mut self, handle: u64) -> u64 {
-        self.0.units().get_by_handle(handle).map_or(0, |u| self.0.units().handle_of_opt(u.rts.mNext))
-    }
     fn observer(&mut self, handle: u64) -> bool {
         self.0.player_by_handle(handle).is_some_and(|p| p.rts.mObserverMode)
     }
@@ -1786,9 +1768,6 @@ impl Simulation for View<'_> {
     }
     fn player_id(&mut self, handle: u64) -> u32 {
         self.0.player_by_handle(handle).map_or(0, |p| p.rts.mPlayerID)
-    }
-    fn first_unit(&mut self, handle: u64) -> u64 {
-        self.0.player_by_handle(handle).map_or(0, |p| p.objects.mFirstUnit.raw() as u64)
     }
     fn class_type(&mut self, handle: u64) -> u32 {
         self.0.unit_classes().by_handle(handle).map_or(0, |c| c.fields.mUnitType)
@@ -1827,8 +1806,6 @@ mod tests {
         Built,
         TileX,
         TileY,
-        Domains,
-        Next,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum PlayerField {
@@ -1839,7 +1816,6 @@ mod tests {
         Enemy,
         SendsChat,
         Id,
-        FirstUnit,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum ClassField {
@@ -1981,12 +1957,6 @@ mod tests {
         fn tile_y(&mut self, _handle: u64) -> i32 {
             self.answer(Question::Unit(UnitField::TileY)) as i32
         }
-        fn domains(&mut self, _handle: u64) -> u8 {
-            self.answer(Question::Unit(UnitField::Domains)) as u8
-        }
-        fn next(&mut self, _handle: u64) -> u64 {
-            self.answer(Question::Unit(UnitField::Next)) as u64
-        }
         fn observer(&mut self, _handle: u64) -> bool {
             self.answer(Question::Player(PlayerField::Observer)) != 0
         }
@@ -2007,9 +1977,6 @@ mod tests {
         }
         fn player_id(&mut self, _handle: u64) -> u32 {
             self.answer(Question::Player(PlayerField::Id)) as u32
-        }
-        fn first_unit(&mut self, _handle: u64) -> u64 {
-            self.answer(Question::Player(PlayerField::FirstUnit)) as u64
         }
         fn class_type(&mut self, _handle: u64) -> u32 {
             self.answer(Question::Class(ClassField::Type)) as u32
@@ -2075,9 +2042,6 @@ mod tests {
         fn group(&mut self, _player: u64) -> u64 {
             self.answer(Question::Group) as u64
         }
-        fn kill(&mut self, unit: u64) {
-            self.killed.push(unit);
-        }
 
         fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
             self.decisions.push((kind, values.to_vec()));
@@ -2087,14 +2051,15 @@ mod tests {
             self.sounds.push(sound);
         }
         fn game_message(&mut self, _message: u64, _body: GameMessage) {}
-        fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
-            self.disbands.push((player, unit, fraction));
-        }
         fn refund(&mut self, quote: DeleteRefund) {
             self.refunds.push((quote.player, self.killed.len()));
         }
         fn unit_command(&mut self, unit: u64, command: UnitCommand) {
-            self.commands.push((unit, command));
+            match command {
+                UnitCommand::Kill => self.killed.push(unit),
+                UnitCommand::Disband { player, fraction } => self.disbands.push((player, unit, fraction)),
+                _ => self.commands.push((unit, command)),
+            }
         }
         fn player_command(&mut self, player: u64, command: PlayerCommand) {
             // Feedback may synchronously reenter simulation code.
