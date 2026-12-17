@@ -708,11 +708,6 @@ pub fn msg_body(
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(owner, m),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m),
         GameMessage::ImmediateCargoUnload => immediate_cargo_unload(owner, m),
-        GameMessage::ImproveUnit(order) => {
-            if let Some(reason) = ee_sim::ai::command_improve::improve_unit(owner, order) {
-                improvement_feedback(&reason);
-            }
-        }
         GameMessage::LoadMainScreen => load_main_screen(owner, m, shared),
         GameMessage::LoadOrSaveGame => load_or_save_game(m),
         GameMessage::LoadUnitData => load_unit_data(m, shared),
