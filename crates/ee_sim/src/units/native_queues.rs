@@ -86,6 +86,20 @@ impl NativeComplex {
     }
 }
 
+/// A primary construction order may have replaced the saved current
+/// research. Check the installed task and queue against the owner's tree.
+pub(super) fn repair_research(world: &mut World, unit: UnitId) -> Result<(), &'static str> {
+    let owner = world.units().get(unit).ok_or("missing native production owner")?;
+    if !owner.is_complex_alloc()
+        || owner.rts.mPlayer.and_then(|id| world.player(id)).is_none()
+        || owner.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
+    {
+        return Err("unbound native producer");
+    }
+    crate::units::dop_repair::repair_research_in(world, unit);
+    Ok(())
+}
+
 /// Match the live walk in queue and goal order. The caller owns a private
 /// candidate and discards it on failure, including any ghosts already made.
 /// The final follow-up flag belongs to the post-effects waypoint trim.
@@ -320,5 +334,67 @@ mod tests {
         orders().stage_queues(&mut world, other).unwrap();
         assert!(repair_queues(&mut world, other, crate::save_versions::CURRENT).is_err());
         assert!(world.units().get(other).unwrap().complex.mGoalState.is_none());
+    }
+
+    #[test]
+    fn production_repair_uses_the_installed_task_and_keeps_ordered_duplicate_flags() {
+        use crate::{
+            ids::{ClassId, PlayerId},
+            units::cu_records::production_entry,
+            world::{Player, UnitClass},
+        };
+        let mut world = World::new();
+        let (key, _) = complex(&mut world, 7);
+        let seat = PlayerId::new(1).unwrap();
+        let tech = world.tech_mut();
+        tech.begin_database();
+        let tree = tech.new_tree();
+        let epoch = tech.prepare_epoch(tree, 0);
+        let node = tech.prepare_node(epoch);
+        let data = &mut tech.node_data_mut(node).unwrap().fields;
+        data.mID = 18;
+        data.mUnitClass = 77;
+        tech.fields_mut(node).mIsAllowed = true;
+        tech.index_database_node(epoch, 0, node);
+        tech.finish_database(tree, 1);
+        let mut player = Box::new(Player::new());
+        player.objects.mTechnologies = Some(tree);
+        world.set_player(seat, player);
+        let class = ClassId::new(2);
+        world.unit_classes_mut().insert(class, UnitClass::new());
+        let producer = world.units_mut().get_mut(key).unwrap();
+        producer.rts.mPlayer = Some(seat);
+        producer.unit.mUnitClass = Some(class);
+        producer.complex.mCurrentResearch = 18;
+        producer.complex.mProductionTime = 61;
+        let first = production_entry(18, 1);
+        let second = production_entry(18, 0);
+        producer.complex.mBuildQueue = vec![production_entry(19, 0), first, production_entry(200000, 1), second];
+        repair_research(&mut world, key).unwrap();
+        let repaired = &world.units().get(key).unwrap().complex;
+        assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (18, 61));
+        assert_eq!(repaired.mBuildQueue, [first, second]);
+        assert!(!world.tech().fields(node).mIsAllowed);
+
+        world.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = 200000;
+        repair_research(&mut world, key).unwrap();
+        let repaired = &world.units().get(key).unwrap().complex;
+        assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (200000, 61));
+
+        world.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = 19;
+        repair_research(&mut world, key).unwrap();
+        let repaired = &world.units().get(key).unwrap().complex;
+        assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (100000, 0));
+        assert_eq!(repaired.mBuildQueue, [first, second]);
+    }
+
+    #[test]
+    fn unbound_native_producer_rejects_before_discarding_its_orders() {
+        let mut world = World::new();
+        let (key, _) = complex(&mut world, 7);
+        let order = crate::units::cu_records::production_entry(42, 1);
+        world.units_mut().get_mut(key).unwrap().complex.mBuildQueue.push(order);
+        assert_eq!(repair_research(&mut world, key), Err("unbound native producer"));
+        assert_eq!(world.units().get(key).unwrap().complex.mBuildQueue, [order]);
     }
 }
