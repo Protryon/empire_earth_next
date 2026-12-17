@@ -2,19 +2,48 @@
 //! runner supply the same explicit owner. Only the outer driver needs it.
 //! Gameplay phases take fresh World borrows around reentrant operations.
 
-use super::physics_tick::PhysicsTick;
+use super::physics_tick::{CivTimer, PhysicsTick, Weather};
 use crate::app::{active, capture::Divergence};
 use crate::astar::pm::{PathPhase, PathUpdate};
-use crate::world::game_hooks::{GameWorld, SharedWorld};
-use crate::world::WorldView;
+use crate::world::game_hooks::GameWorld;
+use crate::world::{Player, WorldView};
+use ee_data::tables::SimulationData;
+use ee_data::world_constants::EEWorldConstant;
+use std::sync::Arc;
 
 /// An admitted tick with the active lists ready for civilization, resource
 /// and weather work. Idle and terminal clocks do not admit the active lists.
 #[must_use]
 pub struct TickDriver<'a> {
     owner: &'a dyn GameWorld,
-    timing: PhysicsTick<'a>,
+    timing: PhysicsTick,
+    data: Arc<SimulationData>,
 }
+
+/// Only the active civilization timer needs role and local slot information.
+/// A spectator may still be the authority for warning and expiry messages.
+#[derive(Default)]
+pub struct CivilizationInputs<'a> {
+    pub server: bool,
+    pub scenario_editor: bool,
+    pub scenario_game: bool,
+    pub local: Option<&'a Player>,
+}
+
+/// A notice can change the clock before the resource timer runs.
+#[must_use]
+pub struct ResourceCheck<'a>(TickDriver<'a>);
+
+/// A resource notification precedes sampling the current weather.
+#[must_use]
+pub struct WeatherStep<'a> {
+    tick: TickDriver<'a>,
+    pub resources_due: bool,
+}
+
+/// Publish daylight and wind, then advance due storms before pathfinding.
+#[must_use]
+pub struct PathStep<'a>(TickDriver<'a>);
 
 /// Run the due area operation before resuming. It can change the shift clock.
 #[must_use]
@@ -35,18 +64,58 @@ pub struct PlayerUpdate<'a> {
 pub struct TickCompletion<'a>(TickDriver<'a>);
 
 impl<'a> TickDriver<'a> {
-    pub fn begin(owner: &'a dyn GameWorld, session: &'a SharedWorld, start_ms: u32) -> Option<Self> {
-        let timing = PhysicsTick::begin(session, start_ms)?;
+    pub fn begin(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
+        // Draw after releasing the arena. The trace sink may reenter the world.
+        let (session, data) = owner.inspect(|world| (world.shared.clone(), world.data().clone()));
+        let timing = PhysicsTick::begin(&session, start_ms)?;
         active::update_active_units(owner);
-        Some(Self { owner, timing })
+        Some(Self { owner, timing, data })
     }
 
-    pub fn timing(&self) -> &PhysicsTick<'a> {
-        &self.timing
+    pub fn clock_ms(&self) -> f32 {
+        self.timing.clock_ms
     }
 
+    pub fn civilization_pending(&self) -> bool {
+        self.timing.civilization_pending()
+    }
+
+    pub fn civilization(self, inputs: CivilizationInputs<'_>) -> (ResourceCheck<'a>, CivTimer) {
+        let can_buy = !inputs.scenario_editor && !inputs.scenario_game;
+        let needs_choice =
+            can_buy && inputs.local.is_some_and(|p| !p.saved.mCivilizationChosen && !p.rts.mObserverMode);
+        let timer = self.timing.civilization(inputs.server, can_buy, needs_choice);
+        (ResourceCheck(self), timer)
+    }
+}
+
+impl<'a> ResourceCheck<'a> {
+    pub fn after_civilization(self) -> WeatherStep<'a> {
+        let delay =
+            self.0.data.world_entry(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as u32).unwrap_or_default();
+        let resources_due = self.0.timing.resource_timer_due(delay.mLongValue);
+        WeatherStep { tick: self.0, resources_due }
+    }
+}
+
+impl<'a> WeatherStep<'a> {
+    pub fn manufacturing_notice(&self, resources: u32, local: Option<&Player>) -> bool {
+        let power = crate::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
+        self.resources_due
+            && resources == 4
+            && local.is_some_and(|p| super::player_civ::has_power(&self.tick.data, p, power))
+    }
+
+    pub fn weather(self, time_of_day: f32, yaw: f32, environment_due: Option<u32>) -> (PathStep<'a>, Weather) {
+        let weather = self.tick.timing.advance_weather(time_of_day, yaw, environment_due);
+        (PathStep(self.tick), weather)
+    }
+}
+
+impl<'a> PathStep<'a> {
     pub fn after_weather(self) -> AreaCheck<'a> {
-        let owner = self.owner;
+        let tick = self.0;
+        let owner = tick.owner;
         if let Some(mut paths) = PathUpdate::begin(owner) {
             while let Some(phase) = paths.run() {
                 match phase {
@@ -62,7 +131,7 @@ impl<'a> TickDriver<'a> {
             }
         }
         // Drop the path guard and publish its queues before the area callback.
-        AreaCheck { area_due: self.timing.area_check_due(), tick: self }
+        AreaCheck { area_due: tick.timing.area_check_due(), tick }
     }
 }
 

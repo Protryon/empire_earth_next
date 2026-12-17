@@ -1380,18 +1380,10 @@ impl PlayerOrder {
     fn apply_in(&self, world: &mut crate::World, record: &Record<'_>) {
         use crate::units::player_kind::{add_resource_in, take_resource_in};
         match *self {
-            // EEMToggleCollisionDetection (0x4c840a). Only a negative mode
-            // changes the budget or steps the four collision bits.
-            Self::Collision => {
-                if record.i32(2) < 0 {
-                    let unit = record.i32(1);
-                    if unit > 0 {
-                        world.collision_settings.set_unit(unit as u32);
-                    } else {
-                        world.collision_settings.cycle_flags();
-                    }
-                }
-            }
+            // EEMToggleCollisionDetection (0x4c840a).
+            Self::Collision => world
+                .collision_settings
+                .apply(crate::units::tick::CollisionCommand { unit: record.i32(1), mode: record.i32(2) }),
             Self::Exchange { sender } => crate::ai::command_trade::exchange_in(world, sender, record),
             Self::Formation { sender } => record.formation().apply_in(world, sender),
             Self::Selection { group, edit } => edit.apply_in(world, group),

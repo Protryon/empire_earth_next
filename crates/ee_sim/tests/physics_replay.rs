@@ -6,7 +6,7 @@ use ee_base::random::RandomStream;
 use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
 use ee_sim::ids::PlayerId;
 use ee_sim::units::physics_tick::CivNotice;
-use ee_sim::units::tick_driver::TickDriver;
+use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
 use ee_sim::world::effects::EffectHandle;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::Player;
@@ -76,7 +76,7 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
             assert_eq!(actual.events, [Event::Finish(EffectHandle(6)), Event::Finish(EffectHandle(5))]);
         }
     }
-    assert!(TickDriver::begin(&standalone.store, &standalone.store.shared(), 99_000).is_none());
+    assert!(TickDriver::begin(&standalone.store, 99_000).is_none());
 }
 
 #[test]
@@ -187,8 +187,10 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
         clock.mAreaEffectsClock = 1800.;
         clock.mShiftModeClock = 0.;
     });
-    let tick = TickDriver::begin(&store, &shared, 1).unwrap();
-    let area = tick.after_weather();
+    let tick = TickDriver::begin(&store, 1).unwrap();
+    let (resources, _) = tick.civilization(CivilizationInputs::default());
+    let (paths, _) = resources.after_civilization().weather(0., 0., None);
+    let area = paths.after_weather();
     assert!(area.area_due);
     assert!(ee_sim::astar::pm::PathUpdate::begin(&store).is_some(), "path queues still held during area check");
     assert_eq!(shared.clock.saved().mAreaEffectsClock, 300.);
@@ -204,7 +206,7 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
     assert_eq!(shared.clock.saved().mNumTicksDone, 0);
     completion.finish(10);
     assert_eq!(shared.clock.saved().mNumTicksDone, 1);
-    assert!(TickDriver::begin(&store, &shared, 11).is_none());
+    assert!(TickDriver::begin(&store, 11).is_none());
 }
 
 #[test]
@@ -219,9 +221,60 @@ fn terminal_tick_consumes_the_draw_without_admitting_active_units() {
         clock.mGameOver = true;
     });
     let seed = shared.random.seed();
-    assert!(TickDriver::begin(&store, &shared, 7).is_none());
+    assert!(TickDriver::begin(&store, 7).is_none());
     assert_ne!(shared.random.seed(), seed);
     assert_eq!(shared.clock.saved().mTicksToProcess, 0);
     assert_eq!(store.inspect(|world| active_list_in(world, StepList::Activate)), AMBIENT);
     assert_eq!(store.inspect(World::tick_count), 0);
+}
+
+#[test]
+fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
+    // Each session has the same immutable 264-second deadline. Delivering
+    // the first server notice moves only its own clock to that deadline.
+    let first = Driver::new(37);
+    let other = Driver::new(37);
+    for driver in [&first, &other] {
+        driver.store.shared().clock.update(|clock| clock.mGameClock = 240_000.);
+    }
+    let shared = first.store.shared();
+    let untouched = other.store.shared();
+    let seed = untouched.random.seed();
+    let tick = TickDriver::begin(&first.store, 5).unwrap();
+    assert_eq!(tick.clock_ms(), 241_000.);
+    assert!(tick.civilization_pending());
+    let mut observer = Player::new();
+    observer.rts.mObserverMode = true;
+    let (resources, notice) =
+        tick.civilization(CivilizationInputs { server: true, local: Some(&observer), ..Default::default() });
+    assert!(!notice.blink);
+    assert_eq!(notice.notice, Some(CivNotice::Warning));
+    assert!(shared.clock.saved().mResourceTimerPending);
+    shared.clock.update(|clock| clock.mGameClock = 264_000.);
+    let weather = resources.after_civilization();
+    assert!(weather.resources_due);
+    assert!(!weather.manufacturing_notice(4, None));
+    assert!(!shared.clock.saved().mResourceTimerPending);
+    shared.clock.update(|clock| clock.mGameTime = 265_000);
+    let (paths, result) = weather.weather(0., 0., Some(265_000));
+    assert_eq!(result.environment_ms, Some(265_000));
+    let (completion, capture) = paths.after_weather().after_area().update_units(None);
+    capture.unwrap();
+    completion.finish(10);
+    assert_eq!(untouched.random.seed(), seed);
+    assert_eq!(untouched.clock.saved().mGameClock, 240_000.);
+    assert!(untouched.clock.saved().mResourceTimerPending);
+
+    let tick = TickDriver::begin(&other.store, 5).unwrap();
+    let (resources, timer) =
+        tick.civilization(CivilizationInputs { server: true, scenario_game: true, ..Default::default() });
+    assert_eq!(timer.notice, None);
+    assert!(!untouched.clock.saved().mCivTimerRuns);
+    let weather = resources.after_civilization();
+    assert!(!weather.resources_due);
+    let (paths, result) = weather.weather(0., 0., Some(265_000));
+    assert_eq!(result.environment_ms, None);
+    let (completion, capture) = paths.after_weather().after_area().update_units(None);
+    capture.unwrap();
+    completion.finish(10);
 }

@@ -15,7 +15,9 @@ use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
 use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
-use ee_sim::units::tick_driver::TickDriver;
+use ee_sim::units::sync_checksum::SyncChecksum;
+use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
+use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
 use ee_sim::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_kind};
 use ee_sim::units::{player, script};
 use ee_sim::world::effect_store::EffectStore;
@@ -35,6 +37,7 @@ pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
 pub(super) struct Driver {
     pub(super) store: WorldStore,
     delivered: Mutex<Vec<Output>>,
+    processed: u32,
     player: u64,
     passengers: [u64; 2],
     ambient: [u64; 2],
@@ -66,6 +69,10 @@ pub(super) enum Event {
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Frame {
+    pub(super) checksum: u32,
+    pub(super) processed: u32,
+    pub(super) collision: CollisionSettings,
+    pub(super) period: u32,
     pub(super) clock: EeUnitsPhysicsSaved,
     pub(super) civ: CivTimer,
     pub(super) weather: Weather,
@@ -94,7 +101,8 @@ impl Driver {
         let mut world = World::new();
         world.collision_settings.set_unit(16);
         let mut world_entries =
-            vec![EeDataWorldEntry::default(); EEWorldConstant::kWorldWonderHealEpochStep as usize + 1];
+            vec![EeDataWorldEntry::default(); EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as usize + 1];
+        world_entries[EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as usize].mLongValue = 264;
         world_entries[EEWorldConstant::kWorldWonderHealEpochStep as usize].mLongValue = 3;
         world_entries[EEWorldConstant::kWorldWonderHealAmount as usize].mLongValue = 10;
         world.install_data(SimulationData { world_entries, ..Default::default() }.into());
@@ -148,6 +156,8 @@ impl Driver {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
             unit.rts.mUnitID = AMBIENT[i];
+            unit.rts.mIsValid = true;
+            unit.tile_node = Some(Default::default());
             unit.rts.mTileX = 1;
             unit.rts.mTileY = 1;
             unit.rts.mPlayer = Some(slot);
@@ -158,7 +168,12 @@ impl Driver {
             unit.complex.mRottingAwayTime =
                 if i == 1 { DECAY_MS[i].max(i32::try_from(ticks * 1000).unwrap()) } else { DECAY_MS[i] };
             let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            let actor = world.units_mut().get_mut(key).unwrap();
+            actor.unit.mComplexUnit = Some(key);
+            actor.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(key.to_raw());
+            // Real tile-chain membership makes both actors contribute to the
+            // normal network checksum once registered in the player roster.
+            ee_sim::units::placement::link_in(&mut world, handle, ee_sim::units::placement::HEAD);
             handle
         });
         let shared = &world.shared;
@@ -189,6 +204,7 @@ impl Driver {
             store,
             ambient,
             delivered: Mutex::default(),
+            processed: 0,
             player,
             passengers,
             technology,
@@ -200,6 +216,20 @@ impl Driver {
     }
 
     pub(super) fn step(&mut self, connected: bool) -> Frame {
+        self.step_with_commands(connected, &[])
+    }
+
+    pub(super) fn step_with_commands(&mut self, connected: bool, commands: &[CollisionCommand]) -> Frame {
+        // Every fixture command is a broadcast input, including ignored modes.
+        // Account for it in the same order as the game's server queue.
+        if !commands.is_empty() {
+            self.store.update(|world| {
+                for &command in commands {
+                    self.processed = self.processed.wrapping_add(1);
+                    world.collision_settings.apply(command);
+                }
+            });
+        }
         let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
         let shared = self.store.shared();
         let n = shared.clock.saved().mNumTicksDone + 1;
@@ -209,15 +239,21 @@ impl Driver {
             owner.update(|world| queue_unit_in(world, self.ambient[0], n == 9));
         }
         let start = n * 1000;
-        let driver = TickDriver::begin(owner, &shared, start).unwrap();
-        let tick = driver.timing();
-        let civ = tick.civilization(true, true, true);
-        let resources_due = tick.resource_timer_due(264);
+        let driver = TickDriver::begin(owner, start).unwrap();
+        let (resources, civ) = owner.inspect(|world| {
+            driver.civilization(CivilizationInputs {
+                server: true,
+                local: world.player_by_handle(self.player),
+                ..Default::default()
+            })
+        });
+        let weather_step = resources.after_civilization();
+        let resources_due = weather_step.resources_due;
         // Enable storms after one overdue step. A fixed seven-second
         // interval puts the following deadline just beyond the checkpoint.
         let deadline = (n > 1).then_some(self.next_environment);
-        let weather = tick.advance_weather(self.time_of_day, self.yaw, deadline);
-        let area = driver.after_weather();
+        let (paths, weather) = weather_step.weather(self.time_of_day, self.yaw, deadline);
+        let area = paths.after_weather();
         let area_due = area.area_due;
         let players = area.after_area();
         let shift_due = players.shift_due;
@@ -275,6 +311,10 @@ impl Driver {
             })
             .collect();
         self.store.inspect(|world| Frame {
+            checksum: SyncChecksum::begin(world, 1).finish_units(world, self.processed).finish(0, 0, 0),
+            processed: self.processed,
+            collision: world.collision_settings,
+            period: world.collision_period(),
             clock: shared.clock.saved(),
             civ,
             weather,
@@ -301,6 +341,10 @@ impl Driver {
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
         assert_eq!(self.store.shared().clock.saved().mNumTicksDone, frame.clock.mNumTicksDone);
         let mut archive = Archive::clock(frame);
+        archive.write_ulong(frame.processed);
+        archive.write_ulong(frame.collision.unit());
+        archive.write_ulong(frame.collision.flags());
+        archive.write_ulong(frame.period);
         assert_eq!(frame.order.len(), self.ambient.len());
         for &id in &frame.order {
             archive.write_ulong(id);
@@ -330,6 +374,13 @@ impl Driver {
         archive.read_long(&mut clock.mTickRandom);
         driver.store.shared().clock.update(|s| *s = clock);
         driver.store.shared().random.set_seed(archive.seed);
+        archive.read_ulong(&mut driver.processed);
+        let (mut budget, mut flags, mut period) = (0, 0, 0);
+        archive.read_ulong(&mut budget);
+        archive.read_ulong(&mut flags);
+        archive.read_ulong(&mut period);
+        let settings = CollisionSettings::from_saved(budget, flags).expect("four collision flags");
+        let period = std::num::NonZeroU32::new(period).expect("positive collision period");
         // Both ambient units are active at this checkpoint. Transfer
         // their registration references before restoring the saved order.
         update_active_units(&driver.store);
@@ -339,6 +390,7 @@ impl Driver {
                 archive.read_ulong(id);
             }
             active_set_list_in(world, StepList::Update, &ids);
+            world.restore_collision(settings, period);
             for handle in driver.ambient {
                 archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
             }

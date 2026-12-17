@@ -20,8 +20,8 @@
 use std::ffi::c_void;
 use std::sync::Mutex;
 
-use ee_sim::units::physics_tick::{CivNotice, PhysicsTick};
-use ee_sim::units::tick_driver::{TickCompletion, TickDriver};
+use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
+use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickCompletion, TickDriver, WeatherStep};
 
 #[cfg(test)]
 use ee_base::math::transform::RotationOrder;
@@ -318,9 +318,6 @@ fn random_seed(p: P) -> u32 {
     object(p).shared.random.seed()
 }
 
-/// `kCivPowerJustInTimeManufacturing`
-const JIT_POWER: i32 = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
-
 pub(crate) fn show_dialog(owner: &crate::sim_world::WorldCell, view: WorldView<'_>) {
     #[cfg(test)]
     let _ = (view, owner);
@@ -331,12 +328,6 @@ pub(crate) fn show_dialog(owner: &crate::sim_world::WorldCell, view: WorldView<'
     #[cfg(test)]
     panic!("no world in the tests");
 }
-/// `gWorld.mGameOptions.CanBuyCivilization()`
-fn can_buy_civilization() -> bool {
-    let options = crate::gamecpp::records::world_options_ptr(crate::gamecpp::records::g_world());
-    crate::gamecpp::options::ee_gamecpp_options_can_buy_civilization(options as *mut c_void)
-}
-
 /// `RTSPhysics::SetSpeed` (rts physics.rs)
 fn set_speed(p: P, speed: f32) {
     sys::physics_set_speed(p, speed)
@@ -489,9 +480,6 @@ const MESSAGE_REMOVE_PLAYER: i64 = 0x2b;
 const SELECTION_MESSAGES: [i64; 11] = [0x48, 0x49, 0x4a, 0x4b, 0x4e, 0x4f, 0x50, 0x76, 0x82, 0x84, 0x96];
 const SLOT_SERVER: i64 = 0xfe;
 const SLOT_NONE: i64 = 0xff;
-/// kWorldDeathmatchJitManufacturingDelay
-const WORLD_JIT_DELAY: i64 = 94;
-
 /// Restore the current batch in file order. Work added during restoration
 /// stays in the queue according to its load phase.
 fn run_after_load(owner: &'static crate::sim_world::WorldCell, queue: &ee_sim::world::game_hooks::LoadQueue) {
@@ -1068,37 +1056,38 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     if get!(r, mTicksToProcess) == 0 {
         return;
     }
-    let Some(step) = TickDriver::begin(frame.owner, &session, time()) else {
+    let Some(step) = TickDriver::begin(frame.owner, time()) else {
         HUD_CLOCK.store(session.clock.saved().mGameClock);
         return;
     };
-    HUD_CLOCK.store(step.timing().clock_ms);
+    HUD_CLOCK.store(step.clock_ms());
     advance_tick(p, frame, step);
 }
 
 // The layout is fixed for the duration of this tick. Each player lookup
 // still reads the current slot after any preceding callback.
 fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
-    let step = tick.timing();
     let view = frame.world;
     let r = p;
-    if get!(r, mCivTimerRuns) {
-        update_civ_timer(step, view);
-    }
-    if get!(r, mResourceTimerPending) {
-        let delay = ee_data::tables::ee_data_world_entry(WORLD_JIT_DELAY as u32).mLongValue as i32;
-        if step.resource_timer_due(delay) {
-            if options().mResources == 4
-                && view.current_player().is_some_and(|player| {
-                    ee_sim::units::player_civ::has_power(&object(p).shared.data(), player.player(), JIT_POWER)
-                })
-            {
-                chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
-            }
+    let inputs = if tick.civilization_pending() {
+        CivilizationInputs {
+            server: gc::net::present() && gc::net::global().is_server(),
+            scenario_editor: crate::screens::ui_objects::in_scenario_editor(),
+            scenario_game: options().mIsScenarioGame,
+            local: view.current_player().map(|p| p.player()),
         }
+    } else {
+        CivilizationInputs::default()
+    };
+    let (resources, timer) = tick.civilization(inputs);
+    deliver_civ_timer(timer);
+    let weather = resources.after_civilization();
+    if weather.resources_due
+        && weather.manufacturing_notice(options().mResources, view.current_player().map(|p| p.player()))
+    {
+        chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
-    update_weather(p, step);
-    let area = tick.after_weather();
+    let area = update_weather(p, weather).after_weather();
     if area.area_due {
         sys::ee_screens_aem_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }
@@ -1447,13 +1436,8 @@ fn update_timing(p: P) {
     object(p).shared.clock.set_rate(rate, speed);
 }
 
-/// Only the host knows the server role, current player and message queue.
-fn update_civ_timer(step: &PhysicsTick<'_>, view: WorldView<'_>) {
-    let server = gc::net::present() && gc::net::global().is_server();
-    let can_buy = can_buy_civilization();
-    let needs_choice = can_buy
-        && view.current_player().is_some_and(|player| !player.player().saved.mCivilizationChosen && !player.observer());
-    let timer = step.civilization(server, can_buy, needs_choice);
+/// Deliver the local presentation and input before the resource timer.
+fn deliver_civ_timer(timer: CivTimer) {
     if timer.blink {
         sys::ee_screens_cb_set_blinking(true);
     }
@@ -1514,7 +1498,7 @@ fn check_shift_mode(p: P, view: WorldView<'_>) {
 }
 
 /// Publish the weather before the environment manager advances its storms.
-fn update_weather(p: P, step: &PhysicsTick<'_>) {
+fn update_weather(p: P, step: WeatherStep<'_>) -> PathStep<'_> {
     let manager = crate::gamecpp::records::g_fields().mEnvironmentManager as P;
     let deadline = {
         let env = crate::gamecpp::records::env_mut(manager);
@@ -1522,7 +1506,7 @@ fn update_weather(p: P, step: &PhysicsTick<'_>) {
     };
     let time_of_day = crate::gamecpp::records::g_fields().mTimeOfDay;
     let yaw = crate::gamecpp::records::world(world()).mWindYaw;
-    let weather = step.advance_weather(time_of_day, yaw, deadline);
+    let (paths, weather) = step.weather(time_of_day, yaw, deadline);
     if let Some(next) = weather.daylight {
         crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, next);
     }
@@ -1532,6 +1516,7 @@ fn update_weather(p: P, step: &PhysicsTick<'_>) {
         let recording = object(p).shared.recording.clone();
         crate::gamecpp::weather::ee_gamecpp_env_step(object(p).owner, manager as *mut c_void, time, &recording);
     }
+    paths
 }
 
 // ---- the C++ class's forwards (EEPhysics.cpp)
