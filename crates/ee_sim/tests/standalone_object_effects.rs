@@ -879,3 +879,60 @@ fn assert_transfer(rebuild: bool) {
         assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
     });
 }
+
+#[test]
+fn chat_validates_tokens_before_drawing_then_publishes_only_local_lines_in_order() {
+    use ee_sim::world::outputs::Output;
+    let mut s = Session::new();
+    let chat = s.schedule(EeScenarioEffectFields {
+        mType: 4,
+        mMediaAction: 3,
+        mMessagePlayer: 5,
+        mDuration: 3,
+        // Chat has no speaker even when its text references an object.
+        mObject: u32::MAX,
+        ..Default::default()
+    });
+    s.owner.update(|world| {
+        let store = world.scenario_mut();
+        let object = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mUnits.items = vec![s.saved];
+        object.mFields.mL64 = 42;
+        object.mFields.mNearCheck = 1;
+        object.mFields.mNearObject = 0;
+        store.element_mut(chat).unwrap().as_effect_mut().unwrap().mMessage.assign_bytes(b"Scouts: /#OC0042.");
+    });
+    let send = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, chat, false, &mut 0.);
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(send(&mut s), Err(EffectError::UnsupportedObject(0)));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    s.owner.update(|world| {
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mFields.mNearCheck = 0;
+    });
+    for (recipient, seconds, text) in
+        [(7, 3, b"Scouts: /#OC0042.".as_slice()), (8, 4, b"Remote only"), (7, 0, b"Enter town")]
+    {
+        s.owner.update(|world| {
+            let e = world.scenario_mut().element_mut(chat).unwrap().as_effect_mut().unwrap();
+            e.mFields.mMessagePlayer = recipient;
+            e.mFields.mDuration = seconds;
+            e.mMessage.assign_bytes(text);
+        });
+        send(&mut s).unwrap();
+    }
+    s.owner.update(|world| {
+        let store = world.scenario_mut();
+        store.element_mut(chat).unwrap().as_effect_mut().unwrap().mMessage.assign_bytes(b"Replaced");
+        let scene = store.manager(s.round.victory.manager).unwrap();
+        assert!(scene.messages.items.is_empty());
+        assert!(scene.data.mLastChatText.bytes().is_empty());
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [
+                Output::ScenarioChatLog { text: b"Scouts: 1.".to_vec(), duration_ms: 3000 },
+                Output::ScenarioDisplay(b"Enter town".to_vec()),
+            ]
+        );
+    });
+}

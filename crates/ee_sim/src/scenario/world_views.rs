@@ -230,6 +230,14 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Self { world, view, offline: None }
     }
 
+    /// Token expansion and player selection can change the live effect.
+    /// Read its duration only when the local line is actually delivered.
+    pub(super) fn chat_log(self, id: crate::ids::ScenarioElementId, text: &[u8]) {
+        let effect = self.world.scenario().element(id).and_then(|e| e.as_effect()).expect("live effect");
+        let duration_ms = effect.mFields.mDuration.wrapping_mul(1000);
+        crate::world::outputs::MediaRequest::scenario_log(text, duration_ms).queue(self.world);
+    }
+
     /// Dialogue speakers are resolved against the currently installed
     /// player roster after the object evaluation returns.
     pub(super) fn dialogue(

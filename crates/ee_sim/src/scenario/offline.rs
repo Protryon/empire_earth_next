@@ -51,8 +51,6 @@ impl ScenarioServices for Offline {
 }
 
 impl EffectBindings for Offline {
-    fn chat_log(_: &[u8], _: u32) {}
-    fn display(_: &[u8]) {}
     fn load_graphic(table: &Arc<GraphicEffects>, index: u32) -> Option<(usize, Arc<GraphicEffects>)> {
         let handle = table.get(index);
         (handle != 0).then(|| (handle, table.clone()))

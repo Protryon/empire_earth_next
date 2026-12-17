@@ -312,11 +312,11 @@ fn check_object(
 /// Speaker evaluation follows token expansion and recipient selection. Verify
 /// the installed inputs before any of those operations can consume a draw.
 #[cfg(not(test))]
-fn check_dialogue(
+fn check_message(
     world: &crate::World,
     trigger: OfflineTrigger,
     inputs: crate::scenario::round::OfflineInputs<'_>,
-    speaker: u32,
+    speaker: Option<u32>,
     text: &[u8],
 ) -> Result<(), EffectError> {
     use crate::scenario::{
@@ -326,9 +326,11 @@ fn check_dialogue(
     let lists = records.current_lists();
     let mut geography = records.geography();
     geography.continents = inputs.continents;
-    lists.object(speaker as usize).ok_or(EffectError::MissingObject(speaker))?;
-    if !supported_object(&lists, &geography, speaker) {
-        return Err(EffectError::UnsupportedObject(speaker));
+    if let Some(speaker) = speaker {
+        lists.object(speaker as usize).ok_or(EffectError::MissingObject(speaker))?;
+        if !supported_object(&lists, &geography, speaker) {
+            return Err(EffectError::UnsupportedObject(speaker));
+        }
     }
     let references = crate::scenario::tokens::references(text);
     if references.as_ref().is_some_and(Vec::is_empty) {
@@ -338,7 +340,7 @@ fn check_dialogue(
     use crate::scenario::tokens::Reference;
     for (index, &id) in lists.list(Kind::Objects).iter().enumerate() {
         let Some(object) = lists.by_id(id) else { continue };
-        if index as u32 != speaker
+        if Some(index as u32) != speaker
             && needed(Reference::Object(object.id() as i32))
             && !supported_object(&lists, &geography, index as u32)
         {
@@ -461,16 +463,16 @@ impl TimedEffect {
         match e.mType {
             #[cfg(not(test))]
             kind if matches!(kind, 1 | 6)
-                || (kind == 4 && e.mMediaAction <= 2)
+                || (kind == 4 && e.mMediaAction <= 3)
                 || (kind == 2 && (e.mPlayerAction == 5 || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
                 || (kind == 5 && e.mGameAction == 6) =>
             {
                 if e.mType == 1 {
                     check_object(world, trigger, &e, inputs)?;
                 } else if e.mType == 4 {
-                    if e.mMediaAction == 2 {
+                    if matches!(e.mMediaAction, 2 | 3) {
                         let text = store.element(id).and_then(|element| element.as_effect()).unwrap().mMessage.bytes();
-                        check_dialogue(world, trigger, inputs, e.mObject, text)?;
+                        check_message(world, trigger, inputs, (e.mMediaAction == 2).then_some(e.mObject), text)?;
                     }
                 } else if e.mType == 5 {
                     if !world.shared.environment.has_manager() {
