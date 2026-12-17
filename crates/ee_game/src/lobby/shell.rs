@@ -6,8 +6,7 @@
 //!   is launched from it.
 //! - The page: the Internet page (its login and rooms, `protocol_live`) or the LAN page (`lan_protocol_live`) with
 //!   its tabs; the Options and Help tabs are the shell's ([`super::prefs`], [`super::help`]).
-//! - Its own dialogs, over either page: the LAN name and port, the network adapter, a message (a game dissolved
-//!   while it was played).
+//! - Its own dialogs, over either page: the LAN name and port, a message (a game dissolved while it was played).
 //! - A run ends at the end of a pump ([`dispatch`]): left (the lobby closes), or launched (a hosted game's start
 //!   posted, the lobby hidden until the game returns: [`return_from_game`]).
 //!
@@ -17,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use super::types::{HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag};
-use super::{help, prefs, strings};
+use super::{help, prefs};
 
 static OPEN: AtomicBool = AtomicBool::new(false);
 static SHOWN: AtomicBool = AtomicBool::new(false);
@@ -32,15 +31,6 @@ pub enum Page {
     Lan,
 }
 
-/// One row of the adapter dialog: its adapter's address (0 the default row), name (empty: unknown; the default row
-/// has none) and address text (none on the default row).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AdapterRow {
-    pub host: u32,
-    pub name: String,
-    pub address: String,
-}
-
 /// The shell's dialogs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dialog {
@@ -50,8 +40,6 @@ pub enum Dialog {
     LanName,
     /// The LAN broadcast port (Options -> Change).
     LanPort,
-    /// The network adapter (Options -> Choose Network Adapter...): its rows and the chosen one.
-    ChooseAdapter { rows: Vec<AdapterRow>, selected: Option<usize> },
 }
 
 impl Dialog {
@@ -61,7 +49,6 @@ impl Dialog {
             Dialog::Message { .. } => "message_box",
             Dialog::LanName => "lan_name",
             Dialog::LanPort => "lan_port",
-            Dialog::ChooseAdapter { .. } => "choose_adapter",
         }
     }
 }
@@ -254,31 +241,6 @@ pub fn submit_lan_port(port: u16) -> bool {
 /// The LAN port dialog's ports: the broadcast port it edits and the game's port it must differ from.
 pub fn lan_port_dialog_ports() -> (u16, u16) {
     (prefs::lan_port(), prefs::game_port())
-}
-
-/// The adapter dialog: the default row first, then this machine's adapters by name, the chosen one selected.
-pub fn ask_adapter() {
-    let unknown = strings::text("ChooseNetworkAdapterDialog", "Unknown");
-    let mut rows = vec![AdapterRow { host: 0, name: String::new(), address: String::new() }];
-    rows.extend(prefs::adapters().into_iter().map(|(name, host)| AdapterRow {
-        host,
-        name,
-        address: std::net::Ipv4Addr::from(host).to_string(),
-    }));
-    let label = |row: &AdapterRow| if row.name.is_empty() { unknown.to_lowercase() } else { row.name.to_lowercase() };
-    rows[1..].sort_by_key(label);
-    let chosen = prefs::adapter();
-    let selected = rows.iter().rposition(|row| row.host == chosen);
-    ask(Dialog::ChooseAdapter { rows, selected });
-}
-
-/// The adapter dialog's Activate on the row of `host`. False when that dialog is not open or has no such row.
-pub fn choose_adapter(host: u32) -> bool {
-    let answered = answer(|d| matches!(d, Dialog::ChooseAdapter { rows, .. } if rows.iter().any(|r| r.host == host)));
-    if answered {
-        prefs::set_adapter(host);
-    }
-    answered
 }
 
 // ---- the Options and Help tabs

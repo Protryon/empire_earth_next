@@ -86,8 +86,6 @@ pub struct LanOptionsLayout {
     pub check_y0: f32,
     pub check_h: f32,
     pub check_step: f32,
-    pub default_tab_combo: [f32; 4],
-    pub default_tab_label: [f32; 4],
     pub speed_combo: [f32; 4],
     pub speed_label: [f32; 4],
     pub username_combo: [f32; 4],
@@ -100,7 +98,6 @@ pub struct LanOptionsLayout {
     pub local_addr: [f32; 4],
     pub broadcast_port: [f32; 4],
     pub btn_change_port: [f32; 4],
-    pub btn_choose_adapter: [f32; 4],
     pub btn_reset_filters: [f32; 4],
     pub btn_restore_defaults: [f32; 4],
 }
@@ -298,8 +295,6 @@ impl LobbyLayout {
             check_y0: 195.0,
             check_h: 20.0,
             check_step: 34.0,
-            default_tab_combo: [524.0, 191.0, 639.0, 214.0],
-            default_tab_label: [644.0, 191.0, 752.0, 214.0],
             speed_combo: [524.0, 219.0, 639.0, 242.0],
             speed_label: [644.0, 219.0, 752.0, 242.0],
             username_combo: [524.0, 247.0, 675.0, 270.0],
@@ -312,7 +307,6 @@ impl LobbyLayout {
             local_addr: [386.0, 496.0, 640.0, 514.0],
             broadcast_port: [386.0, 524.0, 556.0, 544.0],
             btn_change_port: [559.0, 520.0, 637.0, 549.0],
-            btn_choose_adapter: [405.0, 559.0, 618.0, 588.0],
             btn_reset_filters: [742.0, 648.0, 854.0, 677.0],
             btn_restore_defaults: [864.0, 648.0, 1005.0, 677.0],
         };

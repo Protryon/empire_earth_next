@@ -6144,67 +6144,6 @@
      "ui_holes": null,
      "ui_regions": null
     },
-    "host-dialog-adapter": {
-     "a_base": "host-create-dialog",
-     "files": {
-      "a": {
-       "bytes": 520441,
-       "path": "won/host-dialog-adapter.a.png",
-       "sha256": "80e69ac645d969e05d8aa30fa53c6009dc3fc4c69a1880955d3145cdc6e4da4a"
-      },
-      "a_ink": {
-       "bytes": 5873,
-       "path": "won/host-dialog-adapter.a-ink.png",
-       "sha256": "609655fd78d327af0c802092ff3dadeb4d526f172fa553fd69d0c1a0feb5b1eb"
-      },
-      "b_delta": {
-       "bytes": 62978,
-       "path": "won/host-dialog-adapter.b-delta.png",
-       "sha256": "3c2b8c2c1fb921643649c5dcf4ae85431d961d356c3c2d3272048b30eddb12e2"
-      },
-      "b_ink": {
-       "bytes": 6015,
-       "path": "won/host-dialog-adapter.b-ink.png",
-       "sha256": "ea447c4c7468f210f238c16f56effc6e610340f0484424f4bc123a417981052b"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.178,
-      "text_pct": 1.3643,
-      "total_pct": 1.5423,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-151939-s2",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": "choose_adapter",
-      "lobby_dialog": "choose_adapter",
-      "lobby_subview": "lan"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
     "host-dialog-direct-connect": {
      "a_base": "host-create-dialog",
      "files": {

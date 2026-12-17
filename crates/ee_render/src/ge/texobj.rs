@@ -10,10 +10,13 @@
 
 use std::collections::BTreeMap;
 
+use crate::dx7::api::Gx;
 use crate::ge::managers::{self, NOT_FOUND, OK};
 use crate::ge::managers::{dump_line, next_after};
 use crate::ge::texobj_tex::{StageSetting, TextureStage};
-use crate::renderer::texture_files::{texture_stem, with_pack};
+use crate::gestate::{PixelFormatId, SurfaceType};
+use crate::openformats::find::FindError;
+use crate::renderer::texture_files::{texture_stem, TexturePack};
 
 /// The original's buffer for a made texture's name (`char theName[64]`).
 const MADE_NAME_CAPACITY: usize = 64;
@@ -27,8 +30,8 @@ const TEXTURE_DUMP_HEADER: &[u8] = b"\n\n*********Texture Manager - Current Load
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGeSurfaceDescription {
     /// `mType`: 5 texture, 6 texture with a mip chain.
-    pub kind: u32,
-    pub pixel_format: u32,
+    pub kind: SurfaceType,
+    pub pixel_format: PixelFormatId,
     pub surface_volatility: u32,
     pub width: u32,
     pub height: u32,
@@ -107,7 +110,7 @@ pub struct TextureFacts {
 
 /// `GETexture::Load`'s arguments but the texture and the screen.
 #[derive(Debug)]
-pub struct TextureLoad<'a, F> {
+pub struct TextureLoad<'a, F: ?Sized> {
     /// The decoded file.
     pub file: &'a F,
     /// The description `Load` reads and writes.
@@ -141,7 +144,7 @@ pub trait ManagerHost: Sync + 'static {
     /// `fprintf(*(FSFileSpec*)file, "%s", text)`: the dump's heading or one of its lines.
     fn dump_text(&self, file: Self::DumpFile, text: &[u8]);
     /// `GEFindTextureFile(path, name, &file)`: the decoded file, or the lookup's status.
-    fn find_file(&self, path: Option<&Self::Path>, name: &[u8]) -> Result<Self::File, i32>;
+    fn find_file(&self, path: Option<&Self::Path>, name: &[u8]) -> Result<Self::File, FindError>;
     /// The decoded file freed (the original's `Close`).
     fn free_file(&self, file: Self::File);
     /// `new GETexture(manager)`.
@@ -153,11 +156,11 @@ pub trait ManagerHost: Sync + 'static {
     /// `texture->Reference()`.
     fn texture_reference(&self, texture: usize);
     /// `texture->UReferenceCounter::Dereference()`.
-    fn texture_release(&self, texture: usize);
+    fn texture_release(&self, gx: &mut dyn Gx, texture: usize);
     /// `texture->Dereference()` (GETexture's own: it may remove the texture from its manager).
-    fn texture_dereference(&self, texture: usize);
+    fn texture_dereference(&self, gx: &mut dyn Gx, texture: usize);
     /// `texture->Load(load's file, *load's description, screen, ...)`: its status.
-    fn texture_load(&self, texture: usize, load: TextureLoad<'_, Self::File>, screen: usize) -> i32;
+    fn texture_load(&self, gx: &mut dyn Gx, texture: usize, load: TextureLoad<'_, Self::File>, screen: usize) -> i32;
     /// The texture's load facts.
     fn texture_facts(&self, texture: usize) -> TextureFacts;
     /// `SetIsFromTexturePack(from_pack)` and `SetTexturePackMipLevels(levels)`.
@@ -179,7 +182,7 @@ pub trait ManagerHost: Sync + 'static {
     /// The texture's surface's facts into `desc` (`EeGeTexture::surface_description`).
     fn texture_surface_description(&self, texture: usize, desc: &mut EeGeSurfaceDescription);
     /// `texture->Recreate(screen)`: its status.
-    fn texture_recreate(&self, texture: usize, screen: usize) -> i32;
+    fn texture_recreate(&self, gx: &mut dyn Gx, texture: usize, screen: usize) -> i32;
     /// `texture->GetAllocatedSize()`.
     fn texture_allocated_size(&self, texture: usize) -> u32;
     /// The texture pack's log line of a texture named `name` with `dropped` MIP levels dropped.
@@ -206,6 +209,8 @@ pub struct EeGeTextureManager<H: ManagerHost> {
     screen: usize,
     /// `mMemoryFootprint`: the cached textures' `GetAllocatedSize`s.
     footprint: u32,
+    /// The texture pack (`GETextureManager`'s statics `sTexturePackDirectory` and the rest).
+    pack: TexturePack,
 }
 
 /// The name the game's glue knows the manager by: the manager over the game's host.
@@ -259,9 +264,8 @@ mod game_host {
         fn dump_text(&self, file: FileHandle, text: &[u8]) {
             managers::write_dump(file, text)
         }
-        fn find_file(&self, path: Option<&SharedPath>, name: &[u8]) -> Result<PngTexture, i32> {
+        fn find_file(&self, path: Option<&SharedPath>, name: &[u8]) -> Result<PngTexture, FindError> {
             crate::openformats::find::find_texture_in_path(path.map(|path| &**path), name)
-                .map_err(|error| error.status())
         }
         fn free_file(&self, file: PngTexture) {
             drop(file);
@@ -280,21 +284,28 @@ mod game_host {
         fn texture_reference(&self, texture: usize) {
             shell(texture).shared().reference();
         }
-        fn texture_release(&self, texture: usize) {
-            shell(texture).shared().release();
+        fn texture_release(&self, gx: &mut dyn Gx, texture: usize) {
+            shell(texture).shared().release(gx);
         }
-        fn texture_dereference(&self, texture: usize) {
-            shell(texture).dereference();
+        fn texture_dereference(&self, gx: &mut dyn Gx, texture: usize) {
+            shell(texture).dereference(gx);
         }
-        fn texture_load(&self, texture: usize, load: TextureLoad<'_, PngTexture>, screen: usize) -> i32 {
-            match tex(texture).load(
-                load.file,
-                load.description,
-                screen,
-                load.create_mipmaps,
-                load.num_mip_levels_to_drop,
-                load.frame_format,
-            ) {
+        fn texture_load(
+            &self,
+            gx: &mut dyn Gx,
+            texture: usize,
+            load: TextureLoad<'_, PngTexture>,
+            screen: usize,
+        ) -> i32 {
+            let TextureLoad { file, description, create_mipmaps, num_mip_levels_to_drop, frame_format } = load;
+            let load = TextureLoad {
+                file: file as &dyn crate::ge::texobj_tex::TextureFile,
+                description,
+                create_mipmaps,
+                num_mip_levels_to_drop,
+                frame_format,
+            };
+            match tex(texture).load(gx, load, screen) {
                 Ok(()) => OK,
                 Err(e) => e,
             }
@@ -338,8 +349,8 @@ mod game_host {
         fn texture_surface_description(&self, texture: usize, desc: &mut EeGeSurfaceDescription) {
             tex(texture).surface_description(desc);
         }
-        fn texture_recreate(&self, texture: usize, screen: usize) -> i32 {
-            match tex(texture).recreate(screen) {
+        fn texture_recreate(&self, gx: &mut dyn Gx, texture: usize, screen: usize) -> i32 {
+            match tex(texture).recreate(gx, screen) {
                 Ok(()) => OK,
                 Err(e) => e,
             }
@@ -388,11 +399,22 @@ fn status(code: i32) -> Result<(), i32> {
 }
 
 impl<H: ManagerHost> EeGeTextureManager<H> {
-    /// `GETextureManager(path)`: the manager the textures know as `owner`, the path referenced, its lock made.
-    pub fn new(host: &'static H, owner: usize, path: Option<&H::Path>) -> Box<Self> {
+    /// `GETextureManager(path)`: the manager the textures know as `owner`, the path referenced, its lock made,
+    /// loading through `pack`.
+    pub fn new(host: &'static H, owner: usize, path: Option<&H::Path>, pack: TexturePack) -> Box<Self> {
         let path = path.cloned();
         let lock = host.lock_create();
-        Box::new(Self { host, owner, textures: BTreeMap::new(), lock, path, screen: 0, footprint: 0 })
+        Box::new(Self { host, owner, textures: BTreeMap::new(), lock, path, screen: 0, footprint: 0, pack })
+    }
+
+    /// The texture pack the loads use.
+    pub fn pack(&self) -> &TexturePack {
+        &self.pack
+    }
+
+    /// `SetTexturePack`: the texture pack the next loads use.
+    pub fn pack_mut(&mut self) -> &mut TexturePack {
+        &mut self.pack
     }
 
     /// Whether the cache holds a texture loaded as `name` (`LoadTexture` would return it, not load it).
@@ -402,9 +424,9 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
 
     /// `GEFindCachedTextureFile`: a cached texture's files, the pack's first when it was loaded from there (the
     /// original's when the pack's are gone).
-    fn find_cached(&self, name: &[u8], from_pack: bool) -> Result<H::File, i32> {
+    fn find_cached(&self, name: &[u8], from_pack: bool) -> Result<H::File, FindError> {
         if from_pack {
-            if let Some(packed) = with_pack(|k| k.pack_name(name)) {
+            if let Some(packed) = self.pack.pack_name(name) {
                 if let Ok(file) = self.host.find_file(self.path.as_ref(), &buffered(packed, PACK_NAME_CAPACITY)) {
                     return Ok(file);
                 }
@@ -417,34 +439,25 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     fn set_pack_sizes(&self, tex: usize, mips: i32) {
         self.host.set_texture_pack(tex, true, mips);
         let drop = self.host.texture_facts(tex).drop;
-        let (new_drop, shift) = with_pack(|k| k.pack_sizes(drop, mips));
+        let (new_drop, shift) = self.pack.pack_sizes(drop, mips);
         self.host.set_texture_drop(tex, new_drop);
         self.host.set_texture_logical_shift(tex, shift);
     }
 
     /// `GETexture::Load(file, *description, mScreen, ...)`.
-    fn load_texture(
-        &self,
-        tex: usize,
-        file: &H::File,
-        description: &mut EeGeSurfaceDescription,
-        create_mipmaps: bool,
-        num_mip_levels_to_drop: i32,
-        frame_format: u32,
-    ) -> i32 {
-        let load = TextureLoad { file, description, create_mipmaps, num_mip_levels_to_drop, frame_format };
-        self.host.texture_load(tex, load, self.screen)
+    fn load_texture(&self, gx: &mut dyn Gx, tex: usize, load: TextureLoad<'_, H::File>) -> i32 {
+        self.host.texture_load(gx, tex, load, self.screen)
     }
 
     /// The cache's removal of `tex` (named `key`) at its reference count: released and uncached when the cache's
     /// reference is the last.
-    fn remove_entry(&mut self, key: &[u8], tex: usize) -> Result<(), i32> {
+    fn remove_entry(&mut self, gx: &mut dyn Gx, key: &[u8], tex: usize) -> Result<(), i32> {
         let count = self.host.texture_reference_count(tex);
         let (remove, result) = managers::remove_decision(count);
         if remove {
             let size = self.host.texture_allocated_size(tex);
             self.footprint = self.footprint.wrapping_sub(size);
-            self.host.texture_release(tex);
+            self.host.texture_release(gx, tex);
             self.textures.remove(key);
         }
         status(result)
@@ -496,7 +509,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
 
     /// `LoadTexture(name, description)`: the cached texture of `name`'s stem, or one loaded from its file (the
     /// texture pack's first when the description takes it); None without a file or for a failed load.
-    pub fn load(&mut self, name: &[u8], t: &EeGeTextureDescription) -> Option<usize> {
+    pub fn load(&mut self, gx: &mut dyn Gx, name: &[u8], t: &EeGeTextureDescription) -> Option<usize> {
         let host = self.host;
         host.lock_enter(&self.lock);
         let name = text(name);
@@ -506,7 +519,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             let mut file = None;
             let mut from_pack = false;
             if t.use_texture_pack {
-                if let Some(packed) = with_pack(|k| k.enabled_pack_name(&stem)) {
+                if let Some(packed) = self.pack.enabled_pack_name(&stem) {
                     file = host.find_file(self.path.as_ref(), &buffered(packed, PACK_NAME_CAPACITY)).ok();
                     from_pack = file.is_some();
                 }
@@ -519,8 +532,19 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                 surface_description_for(t, &mut description);
                 let made = host.texture_new(self.owner);
                 let (pack_drop, drop, mipmaps) =
-                    with_pack(|k| k.load_plan(t.create_mipmaps, t.num_mip_levels_to_drop, from_pack));
-                if self.load_texture(made, &file, &mut description, mipmaps, drop, t.frame_format) == OK {
+                    self.pack.load_plan(t.create_mipmaps, t.num_mip_levels_to_drop, from_pack);
+                if self.load_texture(
+                    gx,
+                    made,
+                    TextureLoad {
+                        file: &file,
+                        description: &mut description,
+                        create_mipmaps: mipmaps,
+                        num_mip_levels_to_drop: drop,
+                        frame_format: t.frame_format,
+                    },
+                ) == OK
+                {
                     if from_pack {
                         self.set_pack_sizes(made, pack_drop);
                         host.texture_pack_log(made, &stem, drop);
@@ -531,7 +555,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                     host.set_texture_managed(made);
                     tex = Some(made);
                 } else {
-                    host.texture_release(made);
+                    host.texture_release(gx, made);
                 }
                 host.free_file(file);
             }
@@ -571,7 +595,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
 
     /// `RefreshAllTextures`: every cached texture loaded again from its files (the pack's first when it came from
     /// there), its frames' stages kept; one without files made again on the screen. The last status.
-    pub fn refresh_all(&mut self) -> Result<(), i32> {
+    pub fn refresh_all(&mut self, gx: &mut dyn Gx) -> Result<(), i32> {
         let host = self.host;
         let mut result = OK;
         let mut frames: Vec<usize> = Vec::new();
@@ -595,7 +619,17 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                 }
                 let facts = host.texture_facts(tex);
                 let drop = (facts.drop as i32).wrapping_add(facts.pack_mip_levels);
-                if self.load_texture(tex, &file, &mut description, facts.create_mipmaps, drop, facts.frame_format) == OK
+                if self.load_texture(
+                    gx,
+                    tex,
+                    TextureLoad {
+                        file: &file,
+                        description: &mut description,
+                        create_mipmaps: facts.create_mipmaps,
+                        num_mip_levels_to_drop: drop,
+                        frame_format: facts.frame_format,
+                    },
+                ) == OK
                     && facts.from_pack
                 {
                     self.set_pack_sizes(tex, facts.pack_mip_levels);
@@ -616,13 +650,13 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                     ] {
                         host.set_texture_stage(tex, setting);
                     }
-                    host.texture_dereference(frame);
+                    host.texture_dereference(gx, frame);
                 }
                 // the original's file Close result (always kErrorOK for the in-memory file it read)
                 result = OK;
                 host.free_file(file);
             } else {
-                result = host.texture_recreate(tex, self.screen);
+                result = host.texture_recreate(gx, tex, self.screen);
             }
             at = Some(key);
         }
@@ -631,7 +665,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 
     /// `ReloadTexture(name, description)`: the cached texture `name` loaded again from its files.
-    pub fn reload(&mut self, name: &[u8], t: &EeGeTextureDescription) -> Result<(), i32> {
+    pub fn reload(&mut self, gx: &mut dyn Gx, name: &[u8], t: &EeGeTextureDescription) -> Result<(), i32> {
         let host = self.host;
         host.lock_enter(&self.lock);
         let name = text(name).to_vec();
@@ -639,7 +673,11 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             None => Err(NOT_FOUND),
             Some(tex) => {
                 let cached = host.texture_facts(tex);
-                self.find_cached(&name, cached.from_pack).map(|file| {
+                let found = self.find_cached(&name, cached.from_pack).map_err(|error| match error {
+                    FindError::NotFound => ee_base::fs::Error::NotFound.code(),
+                    FindError::Invalid { .. } => ee_base::fs::Error::Failed.code(),
+                });
+                found.map(|file| {
                     let mut description = EeGeSurfaceDescription::default();
                     surface_description_for(t, &mut description);
                     let size = host.texture_allocated_size(tex);
@@ -647,12 +685,15 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                     let facts = host.texture_facts(tex);
                     let mipmaps = t.create_mipmaps || (facts.from_pack && facts.create_mipmaps);
                     let loaded = self.load_texture(
+                        gx,
                         tex,
-                        &file,
-                        &mut description,
-                        mipmaps,
-                        t.num_mip_levels_to_drop.wrapping_add(facts.pack_mip_levels),
-                        t.frame_format,
+                        TextureLoad {
+                            file: &file,
+                            description: &mut description,
+                            create_mipmaps: mipmaps,
+                            num_mip_levels_to_drop: t.num_mip_levels_to_drop.wrapping_add(facts.pack_mip_levels),
+                            frame_format: t.frame_format,
+                        },
                     );
                     if loaded == OK && facts.from_pack {
                         self.set_pack_sizes(tex, facts.pack_mip_levels);
@@ -671,13 +712,13 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 
     /// `RemoveAllTextures`: every texture whose cache reference is its last released; the last refusal.
-    pub fn remove_all(&mut self) -> Result<(), i32> {
+    pub fn remove_all(&mut self, gx: &mut dyn Gx) -> Result<(), i32> {
         let host = self.host;
         let mut result = Ok(());
         host.lock_enter(&self.lock);
         let mut at: Option<Vec<u8>> = None;
         while let Some((key, tex)) = next_after(&self.textures, at.as_deref()) {
-            if let Err(e) = self.remove_entry(&key, tex) {
+            if let Err(e) = self.remove_entry(gx, &key, tex) {
                 result = Err(e);
             }
             at = Some(key);
@@ -687,14 +728,14 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 
     /// `RemoveTexture(texture)`: released when the cache's reference is its last; `NOT_FOUND` when not cached.
-    pub fn remove(&mut self, texture: usize) -> Result<(), i32> {
+    pub fn remove(&mut self, gx: &mut dyn Gx, texture: usize) -> Result<(), i32> {
         let host = self.host;
         let mut result = Err(NOT_FOUND);
         host.lock_enter(&self.lock);
         let mut at: Option<Vec<u8>> = None;
         while let Some((key, cached)) = next_after(&self.textures, at.as_deref()) {
             if cached == texture {
-                result = self.remove_entry(&key, texture);
+                result = self.remove_entry(gx, &key, texture);
                 break;
             }
             at = Some(key);
@@ -724,10 +765,11 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 }
 
-impl<H: ManagerHost> Drop for EeGeTextureManager<H> {
-    /// `~GETextureManager`: every texture it can release released, the path released, the lock destroyed.
-    fn drop(&mut self) {
-        let _ = self.remove_all();
+impl<H: ManagerHost> EeGeTextureManager<H> {
+    /// `~GETextureManager`: every texture it can release released (their surfaces through `gx`), the path
+    /// released, the lock destroyed.
+    pub fn destroy(mut self, gx: &mut dyn Gx) {
+        let _ = self.remove_all(gx);
         drop(self.path.take());
         self.host.lock_destroy(&self.lock);
     }

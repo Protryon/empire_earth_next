@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 104
-- **Covered by live parity milestone**: 92
+- **Total reachable iced views**: 103
+- **Covered by live parity milestone**: 91
 - **Explicitly excluded (with reason)**: 12
-- **Backed by snapshot golden**: 103/104
+- **Backed by snapshot golden**: 102/103
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -100,7 +100,6 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `lobby_dialog_lobby_file` | `lobby_dialogs` | — | Lobby Dialog — Lobby File Picker | — | `lobby_dialog_lobby_file` | `lobby_dialogs_tests::simulator_lobby_file_and_probes` | Opened from the LAN staging room's Game Type -> Saved Game; the WON fixture command that chose it (wongametype) is deleted with the WON LAN room and the iced combo has no fixture key for its rows. |
 | `lobby_dialog_lan_name` | `lobby_dialogs` | — | Lobby Dialog — LAN Name Prompt | `won:host-dialog-lan-name` | `lobby_dialog_lan_name` | `lobby_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `lobby_dialog_lan_port` | `lobby_dialogs` | — | Lobby Dialog — LAN Port Prompt | `won:host-dialog-lan-port` | `lobby_dialog_lan_port` | `lobby_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
-| `lobby_dialog_adapter_select` | `lobby_dialogs` | — | Lobby Dialog — Choose Network Adapter | `won:host-dialog-adapter` | `lobby_dialog_choose_adapter` | `lobby_dialogs_tests::simulator_choose_network_adapter_and_probes` |  |
 | `lobby_dialog_password_friend` | `lobby_dialogs` | — | Lobby Dialog — Password / Add Friend Prompts | — | `lobby_dialog_add_friend` | `lobby_dialogs_tests::simulator_password_and_add_friend_and_probes` | Needs a signed-in account on a lobby server: internet_game.py drives the Internet screens with one; the LAN capture run (lan_game.py --lobby-only) has no server. |
 | `lobby_dialog_startup_error` | `lobby_dialogs` | — | Lobby Dialog — Lobby Initialization Error | — | `lobby_dialog_startup_error_800x600` | `lobby_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets` | The fallback renders before the lobby initializes. The original lobby fixture requires successful initialization and captures only in-lobby errors. |
 | `lobby_dialog_error` | `lobby_dialogs` | — | Lobby Dialog — Error / Message Box (OK) | `won:joiner-dialog-error` | `lobby_dialog_error` | `lobby_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |

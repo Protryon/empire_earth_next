@@ -86,7 +86,6 @@ EXPECTED_VIEWS = {
     'joiner-dialog-error': 'message_box',
     'host-dialog-lan-name': 'lan_name',
     'host-dialog-lan-port': 'lan_port',
-    'host-dialog-adapter': 'choose_adapter',
     'host-dialog-direct-connect': 'direct_connect',
     # the launched LAN game (lan_game.py --launch-holds): both ends' load held at the same frame, then both halted at
     # one tick with the host's pause menu open
@@ -107,7 +106,6 @@ EXPECTED_LOBBY_STATE = {
     'joiner-dialog-error': dict(lobby_subview='lan', lobby_dialog='message_box'),
     'host-dialog-lan-name': dict(lobby_subview='lan', lobby_dialog='lan_name'),
     'host-dialog-lan-port': dict(lobby_subview='lan', lobby_dialog='lan_port'),
-    'host-dialog-adapter': dict(lobby_subview='lan', lobby_dialog='choose_adapter'),
     'host-dialog-direct-connect': dict(lobby_subview='lan', lobby_dialog='direct_connect'),
 }
 
@@ -157,7 +155,7 @@ DISTINCT_MILESTONE_GROUPS = (
     ('chat-input', 'chat-input-observer'),
     ('joiner-lan-list', 'joiner-lan-password', 'joiner-dialog-error'),
     ('host-staging-ready', 'host-staging-team-chat', 'host-dialog-confirm'),
-    ('host-lobby-options', 'host-dialog-lan-name', 'host-dialog-lan-port', 'host-dialog-adapter'),
+    ('host-lobby-options', 'host-dialog-lan-name', 'host-dialog-lan-port'),
     ('host-staging-team-chat', 'host-dialog-file', 'host-dialog-confirm', 'host-connect-wait'),
     ('host-direct-connect', 'host-dialog-direct-connect'),
 )
@@ -332,7 +330,6 @@ EXPECTED_MILESTONES = {
     ),
     'won': (
         'host-create-dialog',
-        'host-dialog-adapter',
         'host-dialog-lan-name',
         'host-dialog-lan-port',
         'host-dialog-direct-connect',

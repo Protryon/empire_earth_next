@@ -21,12 +21,13 @@ use ee_render::gfx::capture;
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, FillHost};
-use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
+use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind, EeGfxRasterOps};
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::DrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
+use ee_render::renderer::Renderer;
 
 use super::map::world_terrain;
 use super::rast::{game_viewport, rast, world_render_terrain, world_render_terrain_mut};
@@ -440,8 +441,10 @@ pub fn restart_frame_clocks(now: u32) {
         e.env.cloud_offset = 0.0;
     });
     super::globals::set!(gU4E9330, 0.0);
-    ee_render::renderer::terrain_state::TerrainRender::restart_water_animation();
-    super::rast::scene(|s| s.restart_water_time());
+    super::rast::scene(|s| {
+        s.restart_terrain_water();
+        s.restart_water_time();
+    });
     // the trees' sway: its clock at 0, its last step now (it steps every period of the frozen clock: never)
     SWAY_CLOCK.store(0, Relaxed);
     SWAY_LAST.store(now, Relaxed);
@@ -513,7 +516,7 @@ pub fn frame_clocks_and_camera(
     });
     super::rast::publish_projection(camera, &game);
     rast().set_viewport(&game);
-    super::rast::scene_viewport(&game);
+    ee_render::renderer::system::with_renderer(|r| super::rast::scene_viewport(r, &game));
     camera.frame.publish(game);
     let direction = camera_direction();
     let wind = super::records::g_fields().mWindDirection;
@@ -559,8 +562,12 @@ pub fn frame_clocks_and_camera(
         with_env(|e| e.env.time_of_day_changed = false);
     }
     if (changed || step.fade_changed) && camera.following() {
-        apply_lighting(EeGfxLighting::Terrain);
-        let lights = super::rast::light_terrain(&world_render_terrain(owner));
+        let ops = lighting_ops(EeGfxLighting::Terrain);
+        let rows = world_render_terrain(owner).visible_rows().len();
+        let lights = ee_render::renderer::system::with_renderer(|r| {
+            apply_lighting(r, &ops);
+            super::rast::light_terrain(r, rows)
+        });
         super::ro_views::te_terrain_lights(lights);
     }
     let hidden = super::global_objects::with_settings(|p| p.mL5BC);
@@ -594,8 +601,12 @@ pub fn terrain_setup(owner: &crate::sim_world::WorldCell, camera: &ee_sim::world
         }
         render.update_visible_terrain(world_terrain(), &viewport, orthographic());
         drop(render);
-        apply_lighting(EeGfxLighting::Terrain);
-        let lights = super::rast::light_terrain(&world_render_terrain(owner));
+        let ops = lighting_ops(EeGfxLighting::Terrain);
+        let rows = world_render_terrain(owner).visible_rows().len();
+        let lights = ee_render::renderer::system::with_renderer(|r| {
+            apply_lighting(r, &ops);
+            super::rast::light_terrain(r, rows)
+        });
         super::ro_views::te_terrain_lights(lights);
     }
     if !camera.following() || elapsed >= 100 {
@@ -618,8 +629,8 @@ fn load_cliff_textures() {
         use_pack: true,
         has_alpha: true,
         mip_maps: true,
-        alpha_mode: StageOperation::Modulate as u32,
-        color_mode: StageOperation::Modulate as u32,
+        alpha_mode: StageOperation::Modulate,
+        color_mode: StageOperation::Modulate,
         min_filter: 0,
         mag_filter: 0,
         mip_filter: 1,
@@ -687,30 +698,38 @@ pub(super) fn lighting_inputs() -> EeGfxLightingInputs {
     })
 }
 
-/// The lighting set-up `kind` applied to the 3D scene's draw state and lights.
-pub(super) fn apply_lighting(kind: EeGfxLighting) {
-    use super::rast::scene;
-    let ops = lighting(kind, &lighting_inputs());
+/// The lighting set-up `kind`'s operations, from the frame's inputs. Read them before taking the renderer: the
+/// inputs' locks (the environment, the settings, the viewport) are not taken inside it.
+pub(super) fn lighting_ops(kind: EeGfxLighting) -> EeGfxRasterOps {
+    lighting(kind, &lighting_inputs())
+}
+
+/// A lighting set-up's operations applied to the 3D scene's draw state and lights.
+pub(super) fn apply_lighting(r: &mut Renderer, ops: &EeGfxRasterOps) {
     for op in ops.as_slice() {
         let (v, f) = (op.value, op.f);
         match op.kind {
-            EeGfxRasterOpKind::Fog => scene(|s| s.fog_state = v),
-            EeGfxRasterOpKind::FogColor => scene(|s| s.set_fog_color(f)),
-            EeGfxRasterOpKind::FogRange => scene(|s| s.set_fog_range(f[0], f[1])),
-            EeGfxRasterOpKind::FogType => scene(|s| s.fog.kind = v),
-            EeGfxRasterOpKind::AmbientColor => scene(|s| s.set_ambient_color(f)),
-            EeGfxRasterOpKind::AmbientIntensity => scene(|s| s.set_ambient_intensity(f[0])),
-            EeGfxRasterOpKind::RemoveLights => {
-                ee_render::gx::ffi::with_renderer(|r| r.scene_lights_mut().clear());
-            }
-            EeGfxRasterOpKind::Lighting => scene(|s| s.lighting = v),
+            EeGfxRasterOpKind::Fog => r.scene_state_mut().fog_state = v,
+            EeGfxRasterOpKind::FogColor => r.scene_state_mut().set_fog_color(f),
+            EeGfxRasterOpKind::FogRange => r.scene_state_mut().set_fog_range(f[0], f[1]),
+            EeGfxRasterOpKind::FogType => r.scene_state_mut().fog.kind = v,
+            EeGfxRasterOpKind::AmbientColor => r.scene_state_mut().set_ambient_color(f),
+            EeGfxRasterOpKind::AmbientIntensity => r.scene_state_mut().set_ambient_intensity(f[0]),
+            EeGfxRasterOpKind::RemoveLights => r.scene_lights_mut().clear(),
+            EeGfxRasterOpKind::Lighting => r.scene_state_mut().lighting = v,
             EeGfxRasterOpKind::LightColor => super::gfxops_direct::light_set_color([f[0], f[1], f[2]]),
             EeGfxRasterOpKind::LightIntensity => super::gfxops_direct::light_set_intensity(f[0]),
             EeGfxRasterOpKind::LightDirection => super::gfxops_direct::light_set_direction([f[0], f[1], f[2]]),
-            EeGfxRasterOpKind::AddLight => super::gfxops_direct::rast_light(false),
-            EeGfxRasterOpKind::UpdateLight => super::gfxops_direct::rast_light(true),
+            EeGfxRasterOpKind::AddLight => super::gfxops_direct::rast_light(r, false),
+            EeGfxRasterOpKind::UpdateLight => super::gfxops_direct::rast_light(r, true),
         };
     }
+}
+
+/// The raster table's `lighting`: the set-up `kind` applied under one renderer lock.
+pub(super) fn apply_lighting_kind(kind: EeGfxLighting) {
+    let ops = lighting_ops(kind);
+    ee_render::renderer::system::with_renderer(|r| apply_lighting(r, &ops));
 }
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
@@ -1401,10 +1420,10 @@ pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::
         return;
     }
     {
-        let (mut clock, mut last) = (SWAY_CLOCK.load(Relaxed), SWAY_LAST.load(Relaxed));
-        capture::sway_tick(&mut clock, &mut last, time as u32);
-        SWAY_CLOCK.store(clock, Relaxed);
-        SWAY_LAST.store(last, Relaxed);
+        let mut sway = capture::SwayClock { clock: SWAY_CLOCK.load(Relaxed), last: SWAY_LAST.load(Relaxed) };
+        sway.tick(time as u32);
+        SWAY_CLOCK.store(sway.clock, Relaxed);
+        SWAY_LAST.store(sway.last, Relaxed);
     }
     let camera = &session.camera;
     terrain_setup(owner, camera);

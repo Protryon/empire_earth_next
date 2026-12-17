@@ -17,7 +17,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_arena as arena;
-use crate::gfx::effect_reads::EffectScope;
+use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -78,7 +78,7 @@ pub struct EeGfxEffectHead {
     /// Typed arena handle for `unit` when live and registered in `Units`.
     pub unit_id: Option<UnitId>,
     /// `mGraphicEffect` (an `EEGraphicEffect*`, referenced and loaded)
-    pub graphic_effect: u64,
+    pub graphic_effect: Option<GraphicEffectId>,
     /// the 2D kinds' shared plane model (built in Rust, referenced)
     pub model: EeGfxModel,
     /// the kept graphic object (an `EEGraphicObject*`, its media loaded) and the additive pass's unit model
@@ -337,7 +337,7 @@ pub(super) fn units_of(fx: &Effect) -> &'static EffectOwner {
 }
 
 /// The effect's graphic effect (`mGraphicEffect`).
-pub(crate) fn graphic_effect_of(e: EffectId) -> u64 {
+pub(crate) fn graphic_effect_of(e: EffectId) -> Option<GraphicEffectId> {
     arena::with(e, |fx| fx.head.graphic_effect)
 }
 
@@ -411,11 +411,18 @@ fn release_model(m: EeGfxModel) {
 impl EffectId {
     /// The original base constructor's part (`EEEffect` 0x10258e: `Init`, both pointers referenced, the kind, the
     /// keeps-unit flag, the media load on demand unless a save is loading), then the kind's class.
-    pub fn attach(self, token: EffectScope<'_>, unit: u64, graphic_effect: u64, kind: i32, keeps_unit: bool) {
+    pub fn attach(
+        self,
+        token: EffectScope<'_>,
+        unit: u64,
+        graphic_effect: Option<GraphicEffectId>,
+        kind: i32,
+        keeps_unit: bool,
+    ) {
         let w = world();
         let units = effect_units(self);
         let unit_id = if unit == 0 { None } else { units.retain_effect_unit(unit) };
-        let media = (graphic_effect != 0).then(|| EffectMedia::retain(token, graphic_effect as usize));
+        let media = graphic_effect.map(|g| EffectMedia::retain(token, g.handle()));
         let replaced = arena::with(self, |fx| {
             fx.record.init();
             fx.head.unit = unit;
@@ -429,10 +436,10 @@ impl EffectId {
             }
         });
         drop(replaced);
-        if graphic_effect != 0 {
+        if let Some(g) = graphic_effect {
             for row in token.session.graphic_effects.media_rows(
                 &token.session.graphics,
-                graphic_effect as usize,
+                g.handle(),
                 true,
                 !(w.loading_saved_game)(),
             ) {
@@ -592,9 +599,9 @@ fn leave_region(e: EffectId, fx: &mut Effect) {
 /// The base's release (`EEEffect`'s destructor 0x102600 and `ReleaseResources` 0x102e61): the graphic effect unloaded
 /// and released, the map region left, the unit released (not a failed load's saved id).
 fn release_base(e: EffectId, fx: &mut Effect) {
-    if fx.head.graphic_effect != 0 {
+    if fx.head.graphic_effect.is_some() {
         drop(fx.media.take());
-        fx.head.graphic_effect = 0;
+        fx.head.graphic_effect = None;
     }
     leave_region(e, fx);
     let h = &mut fx.head;
@@ -633,8 +640,8 @@ impl EffectId {
 
 /// `GetGraphicObject`: the graphic effect's object (`GetMedia`: a random one of its kind without one; 0 without a
 /// graphic effect).
-fn graphic_object_of(token: EffectScope<'_>, graphic_effect: u64) -> u64 {
-    token.session.effect_media(graphic_effect as usize) as u64
+fn graphic_object_of(token: EffectScope<'_>, graphic_effect: Option<GraphicEffectId>) -> u64 {
+    token.session.effect_media(graphic_handle(graphic_effect)) as u64
 }
 
 /// The 3D kinds' tile test (`EEEffect3D` 0x105429: the current player sees the tile at (x, y)); the farm's
@@ -1003,7 +1010,7 @@ impl EffectId {
 /// kept when its media loads.
 struct LoadParts<'a> {
     token: EffectScope<'a>,
-    graphic_effect: u64,
+    graphic_effect: Option<GraphicEffectId>,
     parts: &'a mut Vec<Part>,
 }
 
@@ -1046,15 +1053,15 @@ impl EffectId {
         let mut loaded = EeGfxEffectLoaded::default();
         arena::with(self, |fx| effect_state::load_base(&mut fx.record, &mut File(f), &mut loaded));
         if loaded.has_graphic_effect {
-            let g = token.session.graphic_effects.get(loaded.graphic_effect_id) as u64;
-            let media = (g != 0).then(|| EffectMedia::retain(token, g as usize));
+            let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(loaded.graphic_effect_id));
+            let media = g.map(|g| EffectMedia::retain(token, g.handle()));
             let replaced = arena::with(self, |fx| {
                 fx.head.graphic_effect = g;
                 media.and_then(|m| fx.media.replace(m))
             });
             drop(replaced);
-            if g != 0 {
-                for row in token.session.graphic_effects.media_rows(&token.session.graphics, g as usize, true, false) {
+            if let Some(g) = g {
+                for row in token.session.graphic_effects.media_rows(&token.session.graphics, g.handle(), true, false) {
                     (world().effect_graphic)(&token.session.graphics, row, true);
                 }
             }
@@ -1106,7 +1113,7 @@ impl EffectId {
         let (graphic_effect, has_unit, unit, is_2d) = arena::with(self, |fx| {
             (fx.head.graphic_effect, fx.head.unit != 0, attached_unit(token, &fx.head), fx.head.is_2d)
         });
-        let g = token.graphic(graphic_effect as usize);
+        let g = token.graphic(graphic_effect);
         let unit_id = if has_unit { unit.read(|_, u| u.id()) } else { 0xffff_ffff };
         arena::with(self, |fx| effect_state::save_base(&fx.record, &mut File(f), g.fields().mID as i32, unit_id));
         if !is_2d {
@@ -1119,7 +1126,7 @@ impl EffectId {
         });
         if k == kind::DAMAGED {
             return arena::with(self, |fx| {
-                crate::gfx::effect_common::save_damaged(&mut fx.record, f, g.linked(1) != 0)
+                crate::gfx::effect_common::save_damaged(&mut fx.record, f, g.linked(1).is_some())
             });
         }
         if k == kind::EXPLOSION
@@ -1231,7 +1238,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
             (point, c.as_ref().map_or(0, effect_reads::animation), u.stats().expect("a unit's stats").scale(), physical)
         });
         position = point;
-        let g = token.graphic(graphic_effect as usize);
+        let g = token.graphic(graphic_effect);
         let size = g.fields().mSize;
         let model = Gobj((w.unit_graphic)(ask.owner, unit.handle) as usize);
         let list = model.tag_points(animation, g.fields().mKind);
@@ -1319,7 +1326,7 @@ fn refs(ask: &EeGfxEffectAsk) -> EeGfxEffectRefs<'_> {
 /// The effects' facts: their graphic effect's (the record and its object), the unit's hit points, the tick's.
 fn facts_at(
     token: EffectScope<'_>,
-    g: u64,
+    g: Option<GraphicEffectId>,
     unit: EffectUnit<'_>,
     kind: i32,
     op: EeGfxEffect3DOp,
@@ -1348,8 +1355,8 @@ fn facts_at(
     if unit.handle != 0 && needs_health {
         f.unit_hit_points = unit.read(|_, u| u.hit_points() as i32);
     }
-    if g != 0 {
-        let ge = token.graphic(g as usize);
+    if g.is_some() {
+        let ge = token.graphic(g);
         let r = ge.fields();
         let object = ge.object();
         f.size = r.mSize;
@@ -1370,8 +1377,8 @@ fn facts_at(
         f.int_param1 = r.mIntParam1 as i32;
         f.int_param2 = r.mIntParam2 as i32;
         f.int_param3 = r.mIntParam3 as i32;
-        f.has_linked1 = ge.linked(0) != 0;
-        f.has_linked3 = ge.linked(2) != 0;
+        f.has_linked1 = ge.linked(0).is_some();
+        f.has_linked3 = ge.linked(2).is_some();
         f.alpha = r.mAlpha;
         f.param9 = r.mParam9;
         f.param10 = r.mParam10;
@@ -1396,7 +1403,7 @@ pub(super) fn a_effect_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, r: &m
 /// pushes the effect on render queue `index` under its graphic effect's object's texture for `gScreenIndex`
 pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
     let g = ask.head().graphic_effect;
-    let object = token.graphic(g as usize).object();
+    let object = token.graphic(g).object();
     let texture = object.and_then(|o| o.texture((world().screen)(false) as usize)).map_or(0, |t| t.to_raw());
     ask.pending_queues.borrow_mut().push((index, texture));
 }
@@ -1416,7 +1423,7 @@ pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
 /// the graphic object is the graphic effect's own (not `GetGraphicObject`); its `LoadMedia`
 pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
     let g = ask.head().graphic_effect;
-    let object = token.graphic(g as usize).object().map_or(0, |o| o.0 as u64);
+    let object = token.graphic(g).object().map_or(0, |o| o.0 as u64);
     ask.head().graphic_object = object;
     (world().media_load)(object)
 }
@@ -1495,13 +1502,13 @@ pub(super) fn a_part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index:
     part_follow(token, ask, index)
 }
 
-/// The graphic effect's linked effect `i` (0..2; 0: none).
-fn linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, i: usize) -> u64 {
+/// The graphic effect's linked effect `i` (0..2; none: unset).
+fn linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, i: usize) -> Option<GraphicEffectId> {
     let g = ask.head().graphic_effect;
-    token.graphic(g as usize).linked(i)
+    token.graphic(g).linked(i)
 }
 
-pub(super) fn place(token: EffectScope<'_>, graphic_effect: u64, at: Ge3DPoint) -> i32 {
+pub(super) fn place(token: EffectScope<'_>, graphic_effect: Option<GraphicEffectId>, at: Ge3DPoint) -> i32 {
     use crate::gfx::manager_obj::{create_current, EeGfxEffectArgs};
     let args = EeGfxEffectArgs {
         entry: ee_sim::world::effect_store::EffectEntry::Placed,
@@ -1512,7 +1519,12 @@ pub(super) fn place(token: EffectScope<'_>, graphic_effect: u64, at: Ge3DPoint) 
     create_current(token, &args)
 }
 
-fn line_effect(token: EffectScope<'_>, graphic_effect: u64, start: Ge3DPoint, direction: GeVector) -> i32 {
+fn line_effect(
+    token: EffectScope<'_>,
+    graphic_effect: Option<GraphicEffectId>,
+    start: Ge3DPoint,
+    direction: GeVector,
+) -> i32 {
     use crate::gfx::manager_obj::{create_current, EeGfxEffectArgs};
     let args = EeGfxEffectArgs {
         entry: ee_sim::world::effect_store::EffectEntry::Line,
@@ -1536,8 +1548,7 @@ pub(super) fn a_line(
 }
 /// the linked effect 1 placed at `point`, when there is one
 pub(super) fn a_place_linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, point: &Ge3DPoint) {
-    let g = linked(token, ask, 0);
-    if g != 0 {
+    if let g @ Some(_) = linked(token, ask, 0) {
         place(token, g, *point);
     }
 }
@@ -1621,7 +1632,7 @@ pub(super) fn particle_tick(
 ) -> effect_state::EeGfxParticleTick {
     let tick = ask.tick.unwrap_or_else(world().tick);
     let g = ask.head().graphic_effect;
-    let f = token.graphic(g as usize).fields();
+    let f = token.graphic(g).fields();
     effect_state::EeGfxParticleTick {
         now: tick.game_clock,
         game_over: tick.game_over,
@@ -1666,7 +1677,7 @@ impl crate::gfx::effect_common::EeGfxParticleGround {
 /// the tag point (the identity then); a unit without a complex unit at its tile's centre on the map (0 off it)
 pub(super) fn a_emitter_place(token: EffectScope<'_>, ask: &EeGfxEffectAsk, r: &mut EeGfxEffectRecord) {
     let g = ask.head().graphic_effect;
-    let flag1 = token.graphic(g as usize).fields().mFlag1;
+    let flag1 = token.graphic(g).fields().mFlag1;
     let (location, size, (tx, ty)) = attached_unit(token, &ask.head()).read(|w, u| {
         let size = u.class_in(w).expect("a unit's class").unit_class().fields.mTileSize;
         (u.complex_unit_in(w).map(|c| effect_reads::physical(&c).location), size, u.tile_xy())

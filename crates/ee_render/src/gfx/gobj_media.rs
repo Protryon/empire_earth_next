@@ -12,8 +12,9 @@ use std::collections::BTreeMap;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_data::tables::{graphic_frame_maps, EeDataGraphicObjectFields, GraphicFramePart, EE_DATA_GRAPHIC_STATES};
 
+use crate::gestate::StageOperation;
 use crate::gfx::effect_orbit::is_orbital_name;
-use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT, STAGE_OP_MODULATE};
+use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT};
 use crate::gfx::tags::{CacheModels, EeGfxGraphicTags, ScanPoints};
 use crate::model_cache::cache;
 use crate::renderer::textures::AnimatedTextureId;
@@ -225,8 +226,8 @@ fn texture_load(load: &EeGfxGobjLoad<'_>, has_alpha: bool, mip_maps: bool, drop:
         use_pack: true,
         has_alpha,
         mip_maps,
-        alpha_mode: STAGE_OP_MODULATE,
-        color_mode: STAGE_OP_MODULATE,
+        alpha_mode: StageOperation::Modulate,
+        color_mode: StageOperation::Modulate,
         min_filter: 1,
         mag_filter: 1,
         mip_filter: if load.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_POINT },

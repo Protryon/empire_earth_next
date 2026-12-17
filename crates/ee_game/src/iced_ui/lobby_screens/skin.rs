@@ -293,8 +293,6 @@ pub struct LobbySkinAssets {
     pub skill_icons: [image::Handle; 4],
     /// `GameUserListCtrl.Ready` (Icons/BlueCheck.png), `LobbyGlobal.Searching` (Icons/Flashlight.png) and
     /// `ServerListCtrl.PingFailed` (Icons/Tombstone.png): the connect dialog's lines
-    /// `HeaderButton` (Skin/Header.png, `HeaderButtonBorders` 2,2,2,2): a list control's column headers
-    pub list_header: LobbyButtonFrames,
     pub ready_icon: image::Handle,
     pub searching_icon: image::Handle,
     pub failed_icon: image::Handle,
@@ -518,7 +516,6 @@ impl LobbySkinAssets {
             game_closed_icon: solid_rgba(16, 16, [206, 8, 8, 255]).handle(),
             game_open_icon: solid_rgba(16, 16, [8, 206, 8, 255]).handle(),
             skill_icons: std::array::from_fn(|i| solid_rgba(16, 16, [40 * i as u8, 200, 200, 255]).handle()),
-            list_header: LobbyButtonFrames::cut_strip(&solid_rgba(10, 4, [124, 136, 154, 255]), [2, 2, 2, 2]),
             ready_icon: solid_rgba(16, 16, [60, 110, 230, 255]).handle(),
             searching_icon: solid_rgba(16, 16, [230, 220, 120, 255]).handle(),
             failed_icon: solid_rgba(16, 16, [150, 150, 150, 255]).handle(),
@@ -557,7 +554,6 @@ impl LobbySkinAssets {
             load_lobby_handle("Icons/SkillAdvanced.png")?,
             load_lobby_handle("Icons/SkillExpert.png")?,
         ];
-        let list_header = LobbyButtonFrames::cut_strip(&load_lobby_png("Skin/Header.png")?, [2, 2, 2, 2]);
         let ready_icon = load_lobby_handle("Icons/BlueCheck.png")?;
         let searching_icon = load_lobby_handle("Icons/Flashlight.png")?;
         let failed_icon = load_lobby_handle("Icons/Tombstone.png")?;
@@ -605,7 +601,6 @@ impl LobbySkinAssets {
             game_closed_icon,
             game_open_icon,
             skill_icons,
-            list_header,
             ready_icon,
             searching_icon,
             failed_icon,

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ee_base::plat_ui::window::{NativeKind, NativeWindow};
+use ee_base::plat_winit::{GameWindow, SurfaceWindow};
 use wgpu::{PresentMode, SurfaceTargetUnsafe, TextureFormat};
 
 use crate::gx::gx::PresentHook;
@@ -123,7 +124,7 @@ impl FrameLimiter {
 
 /// A frame for a window.
 pub struct Present<'a> {
-    pub window: NativeWindow,
+    pub window: GameWindow,
     /// the window's client area, in pixels
     pub client: (u32, u32),
     /// the frame and its texture's size
@@ -141,6 +142,8 @@ pub struct Present<'a> {
 struct Swap {
     surface: wgpu::Surface<'static>,
     state: SwapState,
+    /// the window, held open for the surface (dropped after it: fields drop in order)
+    _window: SurfaceWindow,
 }
 
 /// The present's pipeline objects.
@@ -281,7 +284,7 @@ impl CopyPass {
 
 /// The game's presents: one swap chain per window, the capture hook, the frame pacing.
 pub struct Presenter {
-    swaps: HashMap<usize, Swap>,
+    swaps: HashMap<GameWindow, Swap>,
     copy: Option<CopyPass>,
     /// the GPU work of the last presented frames, oldest first
     frames: VecDeque<Arc<AtomicBool>>,
@@ -312,9 +315,9 @@ impl Presenter {
         }
     }
 
-    /// The window ([`NativeWindow::id`]) is gone: its swap chain goes with it.
-    pub fn forget(&mut self, window: &NativeWindow) {
-        self.swaps.remove(&window.id());
+    /// The window is gone: its swap chain goes with it.
+    pub fn forget(&mut self, window: GameWindow) {
+        self.swaps.remove(&window);
     }
 
     /// Shows `present.frame` in its window; false when nothing was shown (no surface for the window, or no image
@@ -322,11 +325,12 @@ impl Presenter {
     pub fn present(&mut self, gpu: &Gpu, present: &Present<'_>) -> bool {
         let no_vsync = *self.no_vsync.get_or_insert_with(|| std::env::var_os("EE_GX_NOVSYNC").is_some());
         let unthrottled = !present.wait || present.frame_limit != 0 || no_vsync;
-        let swap = match self.swaps.entry(present.window.id()) {
+        let swap = match self.swaps.entry(present.window) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
-                let Some(surface) = create_swap_surface(&gpu.instance, &present.window) else { return false };
-                entry.insert(Swap { surface, state: SwapState::default() })
+                let Some(window) = present.window.surface_window() else { return false };
+                let Some(surface) = create_swap_surface(&gpu.instance, &window) else { return false };
+                entry.insert(Swap { surface, state: SwapState::default(), _window: window })
             }
         };
         let surface = &swap.surface;
@@ -452,22 +456,22 @@ impl Presenter {
     }
 }
 
-fn create_swap_surface(instance: &wgpu::Instance, native: &NativeWindow) -> Option<wgpu::Surface<'static>> {
+/// The swap chain's surface over `window`; the swap chain holds the window until it goes ([`Presenter::forget`]).
+fn create_swap_surface(instance: &wgpu::Instance, window: &SurfaceWindow) -> Option<wgpu::Surface<'static>> {
+    let native = window.native();
     if native.kind() == NativeKind::AppKit {
         // wgpu attaches a CAMetalLayer to the NSView. AppKit requires that work on the main thread even when the
-        // first present comes from the graphics thread. The synchronous call completes before the window can be
-        // released.
+        // first present comes from the graphics thread.
         let instance = instance.clone();
-        let native = *native;
         return ee_base::plat_winit::dispatch_main(move || surface_of(&instance, &native)).flatten();
     }
-    surface_of(instance, native)
+    surface_of(instance, &native)
 }
 
 fn surface_of(instance: &wgpu::Instance, native: &NativeWindow) -> Option<wgpu::Surface<'static>> {
     let target = surface_target(native)?;
-    // SAFETY: The platform window owns these handles until its swap chain is forgotten (the primary surface's
-    // release). AppKit callers run on the main thread, where wgpu may access the view.
+    // SAFETY: the handles are a live window's, which the swap chain holds open (`Swap::_window`) for as long as the
+    // surface lives; AppKit callers run on the main thread, where wgpu may access the view
     unsafe { instance.create_surface_unsafe(target) }.ok()
 }
 

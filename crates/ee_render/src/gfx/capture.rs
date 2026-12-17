@@ -31,11 +31,20 @@ pub fn object_scale(id: i32) -> f32 {
     (id as u32 % 11) as f32 * SCALE_STEP + 1.0
 }
 
-/// The sway clock after a frame at `now` (ms): +2 once more than 33 ms passed since `last`, which then moves to `now`.
-pub fn sway_tick(clock: &mut u32, last: &mut u32, now: u32) {
-    if now.wrapping_sub(*last) > SWAY_PERIOD {
-        *clock = clock.wrapping_add(2);
-        *last = now;
+/// The map objects' sway clock (degrees, +2 a tick) and the time (ms) of its last tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SwayClock {
+    pub clock: u32,
+    pub last: u32,
+}
+
+impl SwayClock {
+    /// A frame at `now` (ms): +2 once more than 33 ms passed since `last`, which then moves to `now`.
+    pub fn tick(&mut self, now: u32) {
+        if now.wrapping_sub(self.last) > SWAY_PERIOD {
+            self.clock = self.clock.wrapping_add(2);
+            self.last = now;
+        }
     }
 }
 
@@ -107,14 +116,14 @@ mod tests {
 
     #[test]
     fn the_sway_clock_ticks_past_33_ms() {
-        let (mut clock, mut last) = (0, 100);
-        sway_tick(&mut clock, &mut last, 133);
-        assert_eq!((clock, last), (0, 100));
-        sway_tick(&mut clock, &mut last, 134);
-        assert_eq!((clock, last), (2, 134));
+        let mut sway = SwayClock { clock: 0, last: 100 };
+        sway.tick(133);
+        assert_eq!(sway, SwayClock { clock: 0, last: 100 });
+        sway.tick(134);
+        assert_eq!(sway, SwayClock { clock: 2, last: 134 });
         // a clock that went back wraps past the period
-        sway_tick(&mut clock, &mut last, 10);
-        assert_eq!((clock, last), (4, 10));
+        sway.tick(10);
+        assert_eq!(sway, SwayClock { clock: 4, last: 10 });
         assert_eq!(sway_fraction(180, 0), 0.5);
         assert!(sway_fraction(270, 0) > 0.99);
         assert!(sway_fraction(90, 0) < 0.01);

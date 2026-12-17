@@ -95,8 +95,11 @@ pub fn water_render_scene(owner: &crate::sim_world::WorldCell) {
         s.culling = CULL_NONE;
         alpha_ref
     });
-    apply_lighting(EeGfxLighting::Off);
-    apply_lighting(EeGfxLighting::SceneFog);
+    let (off, fog) = (
+        super::render_object::lighting_ops(EeGfxLighting::Off),
+        super::render_object::lighting_ops(EeGfxLighting::SceneFog),
+    );
+    ee_render::renderer::system::with_renderer(|r| [off, fog].iter().for_each(|ops| apply_lighting(r, ops)));
     let map = snapshot().map;
     if map != 0 {
         draw_water(&owner.terrain_views.read(map));
