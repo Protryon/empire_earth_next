@@ -269,10 +269,7 @@ fn clock(w: &crate::World) -> u32 {
     w.game_time_ms()
 }
 
-/// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
-pub fn is_deathmatch(options: &crate::app::options_fields::EeAppOptionsFields) -> bool {
-    options.mResources == 4 && !options.mIsScenarioGame
-}
+pub use crate::app::options_fields::is_deathmatch;
 
 /// The caller has already credited the stock and the game log. Both AI
 /// counters are local to this player and require no placement context.
