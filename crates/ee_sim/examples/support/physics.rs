@@ -13,8 +13,9 @@ use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctor
 use ee_sim::tech::pricing::PreparedCost;
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
-use ee_sim::units::physics_tick::{CivTimer, PhysicsTick, Weather};
+use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
+use ee_sim::units::tick_driver::TickDriver;
 use ee_sim::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_kind};
 use ee_sim::units::{player, script};
 use ee_sim::world::effect_store::EffectStore;
@@ -91,6 +92,7 @@ impl Driver {
 
     pub(super) fn with_ticks(seed: u32, ticks: u32) -> Self {
         let mut world = World::new();
+        world.collision_settings.set_unit(16);
         let mut world_entries =
             vec![EeDataWorldEntry::default(); EEWorldConstant::kWorldWonderHealEpochStep as usize + 1];
         world_entries[EEWorldConstant::kWorldWonderHealEpochStep as usize].mLongValue = 3;
@@ -207,35 +209,20 @@ impl Driver {
             owner.update(|world| queue_unit_in(world, self.ambient[0], n == 9));
         }
         let start = n * 1000;
-        let tick = PhysicsTick::begin(&shared, start).unwrap();
-        update_active_units(owner);
+        let driver = TickDriver::begin(owner, &shared, start).unwrap();
+        let tick = driver.timing();
         let civ = tick.civilization(true, true, true);
         let resources_due = tick.resource_timer_due(264);
         // Enable storms after one overdue step. A fixed seven-second
         // interval puts the following deadline just beyond the checkpoint.
         let deadline = (n > 1).then_some(self.next_environment);
         let weather = tick.advance_weather(self.time_of_day, self.yaw, deadline);
-        if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(owner) {
-            while let Some(phase) = paths.run() {
-                use ee_sim::astar::pm::PathPhase;
-                match phase {
-                    PathPhase::Read(schedule) => owner.inspect(|world| schedule.prepare(world)),
-                    PathPhase::Stranded(report) => owner.update(|world| report.prepare(world)),
-                    PathPhase::Repair(mut repair) => {
-                        while let Some(next) = owner.update(|world| repair.advance(world)).commit() {
-                            repair = next;
-                        }
-                    }
-                }
-            }
-        }
-        let area_due = tick.area_check_due();
-        let shift_due = tick.shift_check_due();
-        let mut updates = tick.player_tick().update_units(None, 16);
-        while let Some(phase) = updates.run(owner) {
-            owner.update(|world| phase.prepare(world));
-        }
-        updates.finish().unwrap();
+        let area = driver.after_weather();
+        let area_due = area.area_due;
+        let players = area.after_area();
+        let shift_due = players.shift_due;
+        let (completion, capture) = players.update_units(None);
+        capture.unwrap();
         let income = shared.random.generate_int(10, 20);
         owner.update(|world| {
             player_kind::add_resource_in(world, self.player, 2, income);
@@ -259,8 +246,7 @@ impl Driver {
                 fire.cure(owner, unit);
             }
         }
-        ee_sim::app::active::flush_world(owner);
-        tick.finish(start + 9);
+        completion.finish(start + 9);
         self.time_of_day = weather.daylight.unwrap_or(self.time_of_day);
         self.yaw = weather.yaw;
         if let Some(time) = weather.environment_ms {

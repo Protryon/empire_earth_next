@@ -5,7 +5,8 @@ mod physics;
 use ee_base::random::RandomStream;
 use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
 use ee_sim::ids::PlayerId;
-use ee_sim::units::physics_tick::{CivNotice, PhysicsTick};
+use ee_sim::units::physics_tick::CivNotice;
+use ee_sim::units::tick_driver::TickDriver;
 use ee_sim::world::effects::EffectHandle;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::Player;
@@ -75,7 +76,7 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
             assert_eq!(actual.events, [Event::Finish(EffectHandle(6)), Event::Finish(EffectHandle(5))]);
         }
     }
-    assert!(PhysicsTick::begin(&standalone.store.shared(), 99_000).is_none());
+    assert!(TickDriver::begin(&standalone.store, &standalone.store.shared(), 99_000).is_none());
 }
 
 #[test]
@@ -157,11 +158,12 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
 
     let store = WorldStore::new(World::new());
     let shared = store.shared();
+    store.update(|world| world.collision_settings.set_unit(16));
     let tick = PlayerTick { game_time: 0, elapsed: 0.0, tick_ms: 16 };
     for (expected_ticks, ids) in [(1, &[][..]), (2, &AMBIENT[..])] {
         store.update(|world| active_set_list_in(world, StepList::Update, ids));
         shared.stepping_unit.store(42, Ordering::Relaxed);
-        let mut updates = tick.update_units(None, 16);
+        let mut updates = tick.update_units(None);
         let mut phases = 0;
         while let Some(phase) = updates.run(&store) {
             store.update(|world| phase.prepare(world));
@@ -172,4 +174,54 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
         assert_eq!(store.inspect(World::tick_count), expected_ticks);
         assert_eq!(shared.stepping_unit.load(Ordering::Relaxed), 0);
     }
+}
+
+#[test]
+fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
+    let store = WorldStore::new(World::new());
+    store.update(|world| ee_sim::astar::pm::install(world, |_, _| panic!("no queued paths")));
+    let shared = store.shared();
+    shared.clock.set_rate(2, 1.);
+    shared.clock.update(|clock| {
+        clock.mTicksToProcess = 1;
+        clock.mAreaEffectsClock = 1800.;
+        clock.mShiftModeClock = 0.;
+    });
+    let tick = TickDriver::begin(&store, &shared, 1).unwrap();
+    let area = tick.after_weather();
+    assert!(area.area_due);
+    assert!(ee_sim::astar::pm::PathUpdate::begin(&store).is_some(), "path queues still held during area check");
+    assert_eq!(shared.clock.saved().mAreaEffectsClock, 300.);
+    assert_eq!(shared.clock.saved().mShiftModeClock, 0.);
+    shared.clock.update(|clock| clock.mShiftModeClock = 3700.);
+    let players = area.after_area();
+    assert!(players.shift_due);
+    assert_eq!(shared.clock.saved().mShiftModeClock, 200.);
+    assert_eq!(store.inspect(World::tick_count), 0);
+    let (completion, capture) = players.update_units(None);
+    capture.unwrap();
+    assert_eq!(store.inspect(World::tick_count), 1);
+    assert_eq!(shared.clock.saved().mNumTicksDone, 0);
+    completion.finish(10);
+    assert_eq!(shared.clock.saved().mNumTicksDone, 1);
+    assert!(TickDriver::begin(&store, &shared, 11).is_none());
+}
+
+#[test]
+fn terminal_tick_consumes_the_draw_without_admitting_active_units() {
+    use ee_sim::app::active_ffi::active_list_in;
+    let store = WorldStore::new(World::new());
+    store.update(|world| active_set_list_in(world, StepList::Activate, &AMBIENT));
+    let shared = store.shared();
+    shared.clock.set_rate(2, 1.);
+    shared.clock.update(|clock| {
+        clock.mTicksToProcess = 1;
+        clock.mGameOver = true;
+    });
+    let seed = shared.random.seed();
+    assert!(TickDriver::begin(&store, &shared, 7).is_none());
+    assert_ne!(shared.random.seed(), seed);
+    assert_eq!(shared.clock.saved().mTicksToProcess, 0);
+    assert_eq!(store.inspect(|world| active_list_in(world, StepList::Activate)), AMBIENT);
+    assert_eq!(store.inspect(World::tick_count), 0);
 }

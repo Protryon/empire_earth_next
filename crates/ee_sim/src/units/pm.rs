@@ -91,7 +91,7 @@ pub struct EeUnitsPmTick {
     pub tick_time: f32,
     /// `mGameTime`
     pub game_time: i32,
-    /// `gCollisionPeriod`, `gWorld.mCollisionDetectionFlags`
+    /// Session collision interval and flags.
     pub collision_period: u32,
     pub detection_flags: u32,
     /// `gPhysicsModelsF` (world table entry 79: the trample's minimum squared distance), `kHeightEpsilon`
@@ -2178,8 +2178,8 @@ impl EeUnitsPmTick {
                 out.tick_time = p.mTickTime;
                 out.game_time = p.mGameTime;
             }
-            out.detection_flags = view.fields().get().mCollisionDetectionFlags as u32;
         }
+        out.detection_flags = world.collision_settings.flags();
         out.collision_period = world.collision_period;
         out.trample_min = super::pm_flight::trample_min(world);
         out.height_epsilon = 0.01; // kHeightEpsilon
