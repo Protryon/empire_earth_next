@@ -75,6 +75,12 @@ pub enum Error {
     Unsupported { index: u32, kind: u8 },
 }
 
+/// Supplemental fields are indexed by command. Trailing defaults may
+/// be omitted, but every supplied field must have a command on the tape.
+pub(crate) fn valid_counts(header: TickHeader, messages: usize, fields: usize) -> bool {
+    header.inputs as usize == messages && fields <= messages
+}
+
 impl Cursor {
     /// Path destinations and created classes are written back into the
     /// executed messages. Skipped messages retain their original fields.
@@ -101,7 +107,7 @@ impl Cursor {
         messages: &mut [Message<'_>],
         local: LocalInputs<'_>,
     ) -> Result<(), Error> {
-        if header.inputs as usize != messages.len() {
+        if !valid_counts(header, messages.len(), local.fields.len()) {
             return Err(Error::Count);
         }
         let clock = &store.shared().clock;
