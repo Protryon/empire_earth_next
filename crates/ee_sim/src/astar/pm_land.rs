@@ -1,7 +1,7 @@
 //! Between-tick land and surface ship routing. The caller restores the same map, unit roster,
 //! transforms and simulation clock first. Preserve the actual open/closed
 //! frontier rather than rerunning searches against potentially moved units.
-use super::{FileIn, FileOut, Item, Node, PathManager, PathRecord, SavedSearch};
+use super::{FileIn, FileOut, Item, Node, PathManager, PathRecord, RunningState, SavedSearch};
 use crate::app::capture_record::{fnv, Fnv, FNV_BASIS};
 use crate::astar::{path_search::PathSearch, pm_host};
 use crate::ids::UnitId;
@@ -192,6 +192,48 @@ fn supported(manager: &PathManager, graphs: bool) -> bool {
         && (graphs || manager.auto_paths.is_empty())
 }
 
+impl RunningState {
+    /// Consume the current native WorldPart::PathRunning block. Reject
+    /// duplicate history-map keys instead of silently dropping records.
+    pub fn read_native(bytes: &mut &[u8]) -> Result<Self> {
+        let original = *bytes;
+        let mut file = Reader(original);
+        let state = Self::read(&mut file).map_err(|_| Error::Failed)?;
+        let mut canonical = Bytes(Vec::new());
+        state.write(&mut canonical);
+        if state.next_request_id < 0 || canonical.0 != original[..original.len() - file.0.len()] {
+            return Err(Error::Failed);
+        }
+        *bytes = file.0;
+        Ok(state)
+    }
+
+    /// Install native history and the repair clock after the matching
+    /// continent graph. Search owners are restored separately.
+    pub fn restore_native(self, world: &mut World) -> Result<()> {
+        let manager = world.path_manager.as_ref().ok_or(Error::NotFound)?.queues().ok_or(Error::AlreadyExists)?;
+        if !supported(manager, false)
+            || manager.updating_regions
+            || !manager.paths.is_empty()
+            || manager.record != PathRecord::default()
+            || manager.lcc != 0
+            || manager.next_request_id != 0
+        {
+            return Err(Error::AlreadyExists);
+        }
+        if self.next_request_id < 0
+            || terrain(world).is_none()
+            || (self.updating_regions && repair_hash(world).is_none())
+        {
+            return Err(Error::Failed);
+        }
+        let manager = world.path_manager.as_mut().unwrap().queues_mut().unwrap();
+        manager.loaded_running = Some(self);
+        manager.apply_running();
+        Ok(())
+    }
+}
+
 /// Save all pending searches and completed surface waypoints. Reject graph
 /// requests here. Their owners belong in the combined storm checkpoint.
 pub fn checkpoint(world: &World) -> Result<Vec<u8>> {
@@ -218,15 +260,33 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
     if graphs && !m.updating_regions && roster.is_empty() && m.paths.is_empty() && m.record == PathRecord::default() {
         return Ok(None);
     }
-    let magic = if m.updating_regions { b"LR02" } else { b"LR01" };
+    // LR03 stores the complete native manager record, including the
+    // allocator cursor. Keep legacy layouts for ordinary idle counters.
+    if m.next_request_id < 0 {
+        return Err(Error::Failed);
+    }
+    let full = m.lcc != 0 || m.next_request_id != 0;
+    let magic = if full {
+        b"LR03"
+    } else if m.updating_regions {
+        b"LR02"
+    } else {
+        b"LR01"
+    };
     let mut bytes = Bytes(magic.to_vec());
     bytes.0.extend(terrain(world).ok_or(Error::Failed)?.to_le_bytes());
-    if m.updating_regions {
+    if full {
+        m.save_running(&mut bytes);
+    } else if m.updating_regions {
         bytes.put(Item::U32(m.next_region_time));
+    }
+    if m.updating_regions {
         bytes.0.extend(repair_hash(world).ok_or(Error::Failed)?.to_le_bytes());
     }
-    for word in m.record.save_words() {
-        bytes.put(Item::U32(word));
+    if !full {
+        for word in m.record.save_words() {
+            bytes.put(Item::U32(word));
+        }
     }
     bytes.put(Item::U32(roster.len() as u32));
     for (&id, walker) in &roster {
@@ -272,9 +332,8 @@ struct Route {
 }
 
 pub(crate) struct Prepared {
-    repair: Option<u32>,
+    running: RunningState,
     routes: BTreeMap<u32, Route>,
-    record: PathRecord,
     searches: Vec<(Node, PathSearch)>,
 }
 
@@ -289,28 +348,41 @@ impl Prepared {
         if fnv(FNV_BASIS, data) != u64::from_le_bytes(*check) {
             return Err(Error::Failed);
         }
-        Self::decode(world, &mut Reader(data)).map_err(|_| Error::Failed)
+        Self::decode(world, m, &mut Reader(data)).map_err(|_| Error::Failed)
     }
 
-    fn decode(world: &World, file: &mut Reader<'_>) -> std::result::Result<Self, i32> {
-        let scheduled = match &file.take::<4>()? {
-            b"LR01" => false,
-            b"LR02" => true,
-            _ => return Err(-1),
-        };
+    fn decode(world: &World, manager: &PathManager, file: &mut Reader<'_>) -> std::result::Result<Self, i32> {
+        let version = file.take::<4>()?;
         if Some(u64::from_le_bytes(file.take()?)) != terrain(world) {
             return Err(-1);
         }
-        let repair = if scheduled {
-            let deadline = file.u32()?;
-            if Some(u64::from_le_bytes(file.take()?)) != repair_hash(world) {
+        let running = if &version == b"LR03" {
+            let state = RunningState::read_native(&mut file.0).map_err(|_| -1)?;
+            // Graph requests may just have been reissued. Never rewind
+            // past their allocated IDs when publishing the saved cursor.
+            if state.next_request_id < manager.next_request_id
+                || (state.updating_regions && Some(u64::from_le_bytes(file.take()?)) != repair_hash(world))
+            {
                 return Err(-1);
             }
-            Some(deadline)
+            state
         } else {
-            None
+            let mut state =
+                RunningState { lcc: manager.lcc, next_request_id: manager.next_request_id, ..Default::default() };
+            match &version {
+                b"LR01" => {}
+                b"LR02" => {
+                    state.updating_regions = true;
+                    state.next_region_time = file.u32()?;
+                    if Some(u64::from_le_bytes(file.take()?)) != repair_hash(world) {
+                        return Err(-1);
+                    }
+                }
+                _ => return Err(-1),
+            }
+            state.record = PathRecord::load_words(|| file.u32().ok()).ok_or(-1)?;
+            state
         };
-        let record = PathRecord::load_words(|| file.u32().ok()).ok_or(-1)?;
         let mut routes = BTreeMap::new();
         for _ in 0..file.u32()? {
             let id = file.u32()?;
@@ -359,17 +431,14 @@ impl Prepared {
         if !file.0.is_empty() {
             return Err(-1);
         }
-        Ok(Self { repair, routes, record, searches })
+        Ok(Self { running, routes, searches })
     }
 
     pub(crate) fn install(self, world: &mut World) {
         let (units, searches, installed) = world.land_restore_parts();
         let m = installed.queues_mut().unwrap();
-        m.record = self.record;
-        if let Some(deadline) = self.repair {
-            m.next_region_time = deadline;
-            m.updating_regions = true;
-        }
+        m.loaded_running = Some(self.running);
+        m.apply_running();
         for (mut node, machine) in self.searches {
             let key = self.routes[&node.unit].walker.key;
             // Both the queue node and its machine own the walker.
