@@ -1092,6 +1092,15 @@ fn lock_other_civilizations(world: &mut crate::World, local: u64) {
     }
 }
 
+fn tribute_amounts(m: &Record<'_>) -> [u32; 7] {
+    [0, 0, m.u32(1), m.u32(5), m.u32(4), m.u32(2), m.u32(3)]
+}
+
+fn jit_target(view: &mut dyn Simulation, unit: u64) -> Option<u64> {
+    let complex = view.complex(unit);
+    (view.hp(unit) > 0 && complex != 0).then_some(complex)
+}
+
 /// The players', the lobby's and the world's bodies.
 fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Option<PlayerOrder> {
     let order = match message_type {
@@ -1112,16 +1121,11 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
         t::JIT_MANUFACTURING => {
             let p = b.sender();
             let g = b.group(p);
-            b.each_selected(
-                g,
-                false,
-                |v, u| (v.complex(u), v.hp(u)),
-                |b, _, (c, hp)| {
-                    if hp > 0 && c != 0 {
-                        b.unit_command(c, UnitCommand::Jit);
-                    }
-                },
-            );
+            b.each_selected(g, false, jit_target, |b, _, target| {
+                if let Some(c) = target {
+                    b.unit_command(c, UnitCommand::Jit);
+                }
+            });
             PlayerOrder::Jit { sender: p }
         }
         t::CIV_TIMER_EXPIRED => {
@@ -1152,8 +1156,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
         t::PAY_TRIBUTE => {
             let from = b.sender();
             let to = b.player(b.m.u8(6) as i64);
-            let m = &b.m;
-            let amounts = [0, 0, m.u32(1), m.u32(5), m.u32(4), m.u32(2), m.u32(3)];
+            let amounts = tribute_amounts(&b.m);
             let order = tribute_order(b.h, &amounts, false);
             PlayerOrder::Tribute { message: b.message, from, to, amounts, order }
         }

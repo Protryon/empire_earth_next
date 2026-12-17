@@ -645,3 +645,30 @@ fn headerless_path_replay_projects_onto_installed_terrain_and_writes_only_the_de
     mapped.set_f32(3, y);
     assert_eq!(path.fields, expected);
 }
+
+#[test]
+fn replay_tribute_uses_the_recipient_seat_and_preserves_the_senders_paid_stock() {
+    use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
+    let session = Session::new();
+    session.store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().rts.mSlot = 9);
+    let kind = EEMessageID::kMessagePayTribute as u8;
+    let mut pay = Message { slot: 1, fast: 0, target: BROADCAST, kind, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[] };
+    let mut record = Record::new(kind, &mut pay.fields);
+    for (index, amount) in (1..=5).zip([21, 52, 63, 44, 35]) {
+        record.set_u32(index, amount);
+    }
+    pay.fields[record_member(kind, 6).offset as usize] = 2;
+    let jit = Message { kind: EEMessageID::kMessageJITManufacturing as u8, fields: [0; EE_NETMSG_RECORD_BYTES], ..pay };
+    let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
+    Cursor::default()
+        .play(&session.store, rules, TickHeader { inputs: 2, ticks: 1, speed_divisor: 1 }, &mut [pay, jit])
+        .unwrap();
+    session.store.inspect(|world| {
+        let sender = world.player(PlayerId::new(1).unwrap()).unwrap();
+        let receiver = world.player(PlayerId::new(2).unwrap()).unwrap();
+        assert!(!sender.fields.mJITManufacturing);
+        assert_eq!(sender.saved.mResourceCaps[WOOD], 5);
+        assert_eq!(&sender.saved.mTributes[..5], &[21, 35, 44, 52, 63]);
+        assert_eq!(&receiver.saved.mResourceCaps[2..7], &[21, 35, 44, 52, 63]);
+    });
+}

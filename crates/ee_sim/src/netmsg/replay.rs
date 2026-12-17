@@ -3,8 +3,8 @@
 //! Keep the cursor with the save and start each new session with its own.
 #[path = "replay_checkpoint.rs"]
 mod checkpoint;
-use super::DaylightCommand;
 use super::{accepted_edit, command_sender, decode_order, AcceptedCommand, AcceptedEdit, OrderRoute, Record};
+use super::{t, DaylightCommand, PlayerOrder, Simulation, UnitCommand, View};
 use crate::netmsg::{
     batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader},
     records::EE_NETMSG_RECORD_BYTES,
@@ -155,6 +155,13 @@ impl Message<'_> {
                 let Some(victory) = rules.victory else { return false };
                 store.update(|world| order.apply_offline(world, victory.input(world)));
             }
+            None if matches!(
+                self.kind,
+                t::JIT_MANUFACTURING | t::PAY_TRIBUTE | t::SELECT_CUSTOM_PLAYER_FOR_CHAT | t::SELECT_PLAYER_CHAT_TYPE
+            ) =>
+            {
+                apply_player(store, slot, &record);
+            }
             None if super::unit_walk::replay(store, slot, &record) => {}
             None => {
                 if let Some(order) = decode_order(&record, self.kind) {
@@ -191,4 +198,39 @@ impl OrderRoute {
         };
         Some((player.as_handle(), player.objects.mActiveGroup.raw() as u64))
     }
+}
+
+/// Player edits use the current sender. Resolve a tribute recipient by
+/// player index, even when its network slot has changed.
+fn apply_player(store: &WorldStore, slot: u8, record: &Record<'_>) {
+    let Some((sender, group)) = store.inspect(|world| OrderRoute::SenderGroup.resolve(world, slot)) else { return };
+    let order = match record.message_type {
+        t::JIT_MANUFACTURING => {
+            let count = store.inspect(|world| View(world).group_count(group));
+            for i in 0..count {
+                let target = store.inspect(|world| {
+                    let mut v = View(world);
+                    let unit = v.group_unit(group, i);
+                    super::jit_target(&mut v, unit)
+                });
+                if let Some(unit) = target {
+                    UnitCommand::Jit.apply(store, unit);
+                }
+            }
+            PlayerOrder::Jit { sender }
+        }
+        t::PAY_TRIBUTE => {
+            let amounts = super::tribute_amounts(record);
+            let Some((to, _)) = store.inspect(|world| OrderRoute::NamedGroup(record.u8(6).into()).resolve(world, slot))
+            else {
+                return;
+            };
+            let order = crate::netmsg::execute::tribute_order(&amounts, false);
+            PlayerOrder::Tribute { message: 0, from: sender, to, amounts, order }
+        }
+        t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
+        t::SELECT_PLAYER_CHAT_TYPE => PlayerOrder::ChatType { sender },
+        _ => unreachable!(),
+    };
+    let _ = store.update(|world| order.apply_in(world, record));
 }
