@@ -71,8 +71,6 @@ mod k {
     pub(crate) const CAL_C_EFFECT_2D_LIGHTNING: i64 = 0x8;
     pub(crate) const CAL_C_EFFECT_3D_DISEASE: i64 = 0x23;
     pub(crate) const CAL_C_EFFECT_3D_TRACER_BEAM: i64 = 0x40;
-    /// `kCalamityStartSound` (EECalamityStartOp).
-    pub(crate) const CAL_C_START_SOUND: i64 = 2;
 }
 
 /// The CALW events (were ee/EETechCapture.h's `EECalamityCaptureOp`: the helper update 1 .. the destroyed effect 26).
@@ -1304,26 +1302,8 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::StartSound => {
             let sound = ch(host).sounds[0];
-            let mut vol = volume(sound);
-            let mut pan = 0.0f32;
-            let mut pitch = 1.0f32;
-            if call.value != 0 {
-                let at = Ge3DPoint::new(call.x, call.y, call.z);
-                crate::gamecpp::gameops_direct::so_calamity_params(
-                    0,
-                    &[cptr(&at), ptr(&mut vol), ptr(&mut pan), ptr(&mut pitch)],
-                    &[volume(sound)],
-                );
-                crate::gamecpp::calamity_capture::ee_gamecpp_capture_start_event(
-                    k::CAL_C_START_SOUND as i32,
-                    0,
-                    0,
-                    vol,
-                    pan,
-                );
-            }
-            let node = play_node(sound, vol, pan, pitch);
-            keep_sound(c, node, false);
+            let position = (call.value != 0).then_some((r.owner, Ge3DPoint::new(call.x, call.y, call.z)));
+            super::calamity_objects::play_primary(c, sound, position);
         }
         C::SetHeight => cal(c).mHeight = call.x,
         C::KillTarget => {

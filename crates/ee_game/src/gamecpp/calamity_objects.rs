@@ -394,7 +394,8 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
     use ee_sim::tech::calamity_record::OrderMedia::*;
     match request {
         Load { class, player } => load_class_media(owner, class, player, true),
-        StartSound { handle } => play_primary(handle, klass(class_of(handle)).mSound as P),
+        StartSound { handle } => play_primary(handle, klass(class_of(handle)).mSound as P, None),
+        StartAt { handle, at } => play_primary(handle, klass(class_of(handle)).mSound as P, Some((owner, at))),
         UpdateSound { handle, secondary } => {
             let class = klass(class_of(handle));
             let sound = (if secondary { class.mSecondarySound } else { class.mSound }) as P;
@@ -782,14 +783,19 @@ pub fn calamity_class_update_sound(c: P, sound: P, volume: f32, _falloff: f32, p
     crate::gamecpp::gameops_direct::so_set_params(node, &[], &[vol, pan, pitch]);
 }
 
-/// Transfer the sound manager's node reference to the calamity, stopping any prior node.
-fn play_primary(handle: P, sound: P) {
-    let node = if sound == 0 {
-        0
+/// Position a start sound before acquiring its node. Positional starts also
+/// record the projected volume and pan when no sample can be played.
+pub(super) fn play_primary(handle: P, sound: P, position: Option<(&crate::sim_world::WorldCell, Ge3DPoint)>) {
+    let base = if sound == 0 { 0.0 } else { super::gameops_direct::so_volume_f(sound, &[], &[]) as f32 };
+    let params = if let Some((owner, at)) = position {
+        const CAL_C_START_SOUND: i32 = 2;
+        let params = ee_sim::units::uu_ffi::compute_sound_in(owner, base, [at.x, at.y, at.z]);
+        cap::ee_gamecpp_capture_start_event(CAL_C_START_SOUND, 0, 0, params[0], params[1]);
+        params
     } else {
-        let volume = super::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
-        super::gameops_direct::so_play_node(sound, &[], &[volume, 0.0, 1.0]) as P
+        [base, 0.0, 1.0]
     };
+    let node = if sound == 0 { 0 } else { super::gameops_direct::so_play_node(sound, &[], &params) as P };
     calamity_set_sound(handle, node, false);
     let retained = *sound_slot(handle, false);
     if retained != 0 {
@@ -803,7 +809,7 @@ pub fn calamity_class_play_sound(kl: P, c: P) {
     let mode = cc::sound_mode(klass(kl).mClassEnum as i32);
     let sound = klass(kl).mSound as P;
     if mode == cc::Playback::Node {
-        play_primary(c, sound);
+        play_primary(c, sound, None);
     } else if mode == cc::Playback::AtTarget {
         let at = target_location(c);
         let (mut vol, mut pan, mut pitch) = (0f32, 0f32, 0f32);
@@ -887,7 +893,7 @@ mod tests {
     }
 
     #[test]
-    fn morale_without_samples_never_requests_audio_or_releases_a_missing_node() {
+    fn orders_without_samples_never_play_or_release_a_missing_node() {
         use ee_sim::tech::calamity_record::OrderMedia::*;
         let owner = crate::sim_world::WorldCell::isolated();
         let mut fields = Box::<EeCalamityClassFields>::default();
@@ -899,6 +905,7 @@ mod tests {
         for request in [
             Load { class, player: 0 },
             StartSound { handle },
+            StartAt { handle, at: Ge3DPoint::new(4.0, 6.0, 2.0) },
             UpdateSound { handle, secondary: false },
             UpdateSound { handle, secondary: true },
             PlaySecondary { handle },
