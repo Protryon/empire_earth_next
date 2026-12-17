@@ -224,7 +224,13 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         effect: crate::ids::ScenarioElementId,
         object: crate::ids::ScenarioElementId,
     ) -> super::media_effects::DialogueMedia {
-        super::media_effects::DialogueMedia::read(self.world, WorldView::from_world(self.world), effect, object)
+        super::media_effects::DialogueMedia::read(
+            self.world,
+            WorldView::from_world(self.world),
+            self.offline.is_some(),
+            effect,
+            object,
+        )
     }
 
     pub(super) fn manager(self, id: crate::ids::ScenarioManagerId) -> Option<&'a mut super::store::ScenarioManager> {
@@ -814,7 +820,8 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn live_lists(&self) -> super::store::ScenarioLists<'a> {
-        let manager = published_manager(self.view).expect("live manager");
+        let manager =
+            self.offline.map(|input| input.manager).or_else(|| published_manager(self.view)).expect("live manager");
         super::store::ScenarioLists::new(self.world.scenario(), Some(manager))
     }
 
@@ -843,6 +850,9 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn attribute(&self, unit: u32, attribute: u32, percent: bool) -> i32 {
+        if self.offline.is_some() {
+            return self.saved(unit).attribute(attribute, percent);
+        }
         let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), unit);
         super::unit_views::read_attribute(self.world, handle, attribute, percent)
     }
@@ -1492,6 +1502,8 @@ pub(crate) struct ScenarioContext<'w> {
     pub(super) inputs: super::round::OfflineInputs<'w>,
     #[cfg(not(test))]
     pub(super) offline_speed: Option<f32>,
+    #[cfg(not(test))]
+    pub(super) offline_local: Option<crate::ids::PlayerId>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     // Only live triggers and pending effects access the unit arena.
     // Media, text and snapshot contexts can run without a live world.

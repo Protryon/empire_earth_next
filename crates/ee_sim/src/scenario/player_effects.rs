@@ -109,6 +109,9 @@ impl super::world_views::ScenarioContext<'_> {
 #[cfg(not(test))]
 impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHost<'_, G> {
     fn current_player(&mut self) -> i32 {
+        if self.scene.offline.is_some() {
+            return self.scene.offline_local.map_or(-1, |slot| i32::from(slot.raw()));
+        }
         self.scene.view.map_or(0, |view| view.fields().get().mCurrentPlayer)
     }
 
