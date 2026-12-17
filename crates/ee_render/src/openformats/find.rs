@@ -9,6 +9,8 @@ use ee_base::fs::path_obj::{FoundFile, FsPath};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_base::png::{png_to_texture, PngTexture};
 use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
+use ee_sim::geom::graphic::{is_turret_name, GraphicGeometry};
+use ee_sim::geom::model_info::ModelInfo;
 use ee_sim::geom::model_store::{CemModel, SharedFrames};
 use std::sync::Mutex;
 
@@ -84,21 +86,93 @@ fn directory_of(name: &[u8]) -> &[u8] {
 /// A model on the path: `<name>.glb`, else `<name>.gltf` (its external buffers relative to it), decoded with the
 /// frames the model shares.
 pub fn find_model<H: OpenFormatHost>(host: &H, name: &[u8], shared: &[(u32, i32)]) -> Result<CemModel, FindError> {
-    for extension in [&b".glb"[..], b".gltf"] {
-        let mut file = name.to_vec();
-        file.extend_from_slice(extension);
-        let Some(source) = host.read(&file) else { continue };
-        let directory = directory_of(name);
+    ModelSource::find(host, name)?.decode(host, shared)
+}
+
+struct ModelSource {
+    file: Vec<u8>,
+    source: Vec<u8>,
+}
+
+impl ModelSource {
+    fn find(host: &impl OpenFormatHost, name: &[u8]) -> Result<Self, FindError> {
+        for extension in [&b".glb"[..], b".gltf"] {
+            let mut file = name.to_vec();
+            file.extend_from_slice(extension);
+            let Some(source) = host.read(&file) else { continue };
+            return Ok(Self { file, source });
+        }
+        Err(FindError::NotFound)
+    }
+
+    fn decode(self, host: &impl OpenFormatHost, shared: &[(u32, i32)]) -> Result<CemModel, FindError> {
+        let Self { file, source } = self;
+        let directory = directory_of(&file);
         // a glTF's external buffer: its uri relative to the .gltf, with Windows separators
         let mut fetch = |uri: &[u8]| -> Option<Vec<u8>> {
             let mut buffer = directory.to_vec();
             buffer.extend(uri.iter().map(|&b| if b == b'/' { b'\\' } else { b }));
             host.read(&buffer)
         };
-        return gltf_to_model(&source, Some(&mut fetch), SharedFrames(shared))
-            .map_err(|f| FindError::Invalid { file, problem: f.0 });
+        gltf_to_model(&source, Some(&mut fetch), SharedFrames(shared))
+            .map_err(|f| FindError::Invalid { file, problem: f.0 })
     }
-    Err(FindError::NotFound)
+
+    fn geometry(self, host: &impl OpenFormatHost) -> Option<GraphicGeometry> {
+        let doc = super::document::parse(&self.source).ok()?;
+        let root = super::import::root_node(&doc)?;
+        // Most shared models declare radii and have no mounts. These need
+        // neither external geometry buffers nor animation decoding.
+        let has_mounts =
+            doc.nodes.iter().any(|node| node.mesh != 0 && node.name.as_deref().is_some_and(is_turret_name));
+        if !has_mounts {
+            if let Some(radius) = super::import::declared_radius(&doc, root) {
+                return Some(GraphicGeometry { initial_radius: Some(radius), ..Default::default() });
+            }
+        }
+        drop(doc);
+        // Shared frames remap vertices and tags only. The radius and transform
+        // belong to the original frame even when its arrays are shared.
+        let model = self.decode(host, &[]).ok()?;
+        model.result.ok()?;
+        Some(GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[])))
+    }
+}
+
+/// One graphic table's model geometry. Normal media loads retain their
+/// existing error reporting for invalid files if the game requests them.
+pub struct GraphicDefinitions<H> {
+    host: H,
+    models: std::collections::BTreeMap<Vec<u8>, GraphicGeometry>,
+}
+
+impl<H: OpenFormatHost> GraphicDefinitions<H> {
+    pub fn new(host: H) -> Self {
+        Self { host, models: Default::default() }
+    }
+
+    fn model(&mut self, name: &[u8]) -> GraphicGeometry {
+        if name.is_empty() {
+            return GraphicGeometry::default();
+        }
+        if let Some(model) = self.models.get(name) {
+            return model.clone();
+        }
+        let model =
+            ModelSource::find(&self.host, name).ok().and_then(|source| source.geometry(&self.host)).unwrap_or_default();
+        self.models.insert(name.to_vec(), model.clone());
+        model
+    }
+
+    /// Part zero defaults to the shared model only when it has no name.
+    /// Turrets always come from the shared model.
+    pub fn geometry(&mut self, shared: &[u8], part_zero: &[u8]) -> GraphicGeometry {
+        let mut geometry = self.model(shared);
+        if !part_zero.is_empty() && part_zero != shared {
+            geometry.initial_radius = self.model(part_zero).initial_radius;
+        }
+        geometry
+    }
 }
 
 /// A texture on the path: `<name>.png` and its further frames `<name>@1.png`, ... (up to the first missing one),

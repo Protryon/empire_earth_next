@@ -116,8 +116,8 @@ pub struct EffectCreated {
 pub const EFFECT_NOT_MADE: i32 = 10;
 
 impl EffectRequest<'_> {
-    pub(crate) fn admission(&self, world: &crate::World) -> Option<super::effect_store::EffectPlan> {
-        use super::effect_store::{plan, EffectEntry};
+    pub fn admission(&self, world: &crate::World) -> Option<super::effect_store::EffectPlan> {
+        use super::effect_store::{unit_plan, EffectEntry};
         use super::graphic_effects::GraphicKind;
         let (entry, from, to) = match self.place {
             EffectPlace::Unit { unit, .. } => (EffectEntry::Unit, unit, 0),
@@ -132,13 +132,12 @@ impl EffectRequest<'_> {
         };
         let table = &world.shared.graphic_effects;
         let fields = table.read(self.graphic_effect as usize, |row| row.fields).unwrap_or_default();
-        let living = |unit| super::UnitView::from_world_handle(world, unit).and_then(|u| u.complex_unit_id()).is_some();
-        Some(plan(
+        Some(unit_plan(
             entry,
             GraphicKind(fields.mKind),
             fields.mDetailLevel as u32 <= table.detail(),
-            living(from),
-            living(to),
+            super::UnitView::from_world_handle(world, from).as_ref(),
+            super::UnitView::from_world_handle(world, to).as_ref(),
         ))
     }
 }

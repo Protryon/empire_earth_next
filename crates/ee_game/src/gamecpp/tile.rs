@@ -1,9 +1,9 @@
 //! A map tile's game side in Rust (game core lane, round 9; was EETile.cpp): the building images' part of the
-//! checksum, the load, the out-of-sync dump and the save, and the terrain type (deep and shallow
+//! the load, the out-of-sync dump and the save, and the terrain type (deep and shallow
 //! water from the tile's height and its corners). Each C++ call or member is a case of the lane B chain
 //! (EEMiniMap.cpp's `EECore9OpB3`). The map's Rust calls these bodies directly (`ee_gamecpp_tile_*`; EETile's C++
 //! forwards are gone since the scenario/RTS lane's round 4), with image removal handled by the simulation. The RTSTile part of the
-//! checksum, load, dump and save is rts tile.rs', called directly.
+//! load, dump and save is rts tile.rs', called directly.
 //!
 //! Simulation code (RUST_PLAN 2.1): the terrain type's comparisons are the C++'s.
 
@@ -56,15 +56,6 @@ fn image_unit_ids(owner: &dyn GameWorld, tile: P) -> Vec<u32> {
             })
             .collect()
     })
-}
-
-/// EETile::GetChecksum: the tile's base checksum plus the unit ids of its building images.
-pub fn tile_checksum(owner: &dyn GameWorld, t: P, players: u32) -> i32 {
-    let mut sum: i32 = 0;
-    for id in image_unit_ids(owner, t) {
-        sum = sum.wrapping_add(id as i32);
-    }
-    base(|c| rts_tile::checksum(c, t as usize, players)).wrapping_add(sum)
 }
 
 /// EETile::Load: the tile and its building images from the saved game; the image count's read result.

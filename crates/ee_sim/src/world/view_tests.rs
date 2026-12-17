@@ -782,6 +782,25 @@ fn shared_data_uses_each_worlds_selected_variant() {
     standalone.install_data(data);
     assert_eq!(super::view::game_variant(&game).unwrap().mWorkTimeFactor, 2.0);
     assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 1.0);
+    standalone.set_game_variant(1);
+    assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 2.0);
+    standalone.clear();
+    assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 1.0);
+    assert_eq!(super::view::game_variant(&game).unwrap().mWorkTimeFactor, 2.0);
+}
+
+#[test]
+fn published_variant_zero_overrides_an_installed_nonzero_selection() {
+    let record = FakeWorld::default();
+    let mut world = crate::World::new();
+    world.set_game_variant(2);
+    assert_eq!(super::view::game_variant_id(&world), 2);
+    world.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    assert_eq!(super::view::game_variant_id(&world), 0);
+    world.set_game_variant(3);
+    assert_eq!(super::view::game_variant_id(&world), 0);
+    world.published_rts = None;
+    assert_eq!(super::view::game_variant_id(&world), 3);
 }
 
 #[test]
@@ -960,4 +979,19 @@ fn a_concrete_read_token_still_checks_each_leaf_borrow() {
     store.inspect(|_| {
         let _ = UnitView::of(&token, 1_u64);
     });
+}
+
+#[test]
+fn installed_time_is_explicit_and_never_replaces_a_live_header() {
+    let header = FakeWorld::default();
+    let mut world = crate::World::new();
+    world.shared.clock.update(|clock| clock.mGameTime = 37_500);
+    assert_eq!(world.game_time_ms(), 0);
+    world.shared.clock.set_standalone_rate(4, 1.);
+    assert_eq!(world.game_time_ms(), 37_500);
+    world.published_rts = Some(WorldView::fixture(&header).fixture_records());
+    assert_eq!(world.game_time_ms(), 0);
+    world.published_rts = None;
+    world.shared.clock.update(|clock| clock.mGameTime = 37_750);
+    assert_eq!(world.game_time_ms(), 37_750);
 }

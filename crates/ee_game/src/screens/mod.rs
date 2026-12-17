@@ -427,7 +427,6 @@ pub(crate) mod area_effect_capture;
 pub(crate) mod area_effect_ffi;
 pub(crate) mod area_effect_host;
 pub(crate) mod area_effect_obj;
-pub(crate) mod area_effect_running;
 #[cfg(test)]
 mod area_effect_store;
 pub(crate) mod civ_capture;

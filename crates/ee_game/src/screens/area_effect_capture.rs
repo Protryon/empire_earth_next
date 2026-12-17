@@ -200,9 +200,12 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(
         let effect = c.aem_effects_at(manager, i);
         reference(c, &mut r, effect);
     }
-    let bytes = super::area_effect_running::save_bytes(c);
+    let state = world.inspect(std::panic::Location::caller(), |world| c.records().running(world));
+    let mut file = ee_base::fs::field_io::FileFieldIo(ee_base::fs::MemoryBuffer::new(256, true, 1));
+    state.save_to(&mut file);
+    let bytes = file.0.contents();
     r.u32(bytes.len() as u32);
-    r.0.extend_from_slice(&bytes);
+    r.0.extend_from_slice(bytes);
     commit(tag(b"AEFX"), &r.0);
 }
 
@@ -214,7 +217,9 @@ mod tests {
     #[test]
     fn off_it_records_nothing() {
         let mut fake = Fake::default();
-        tick(crate::sim_world::cell(), &mut fake, 2000.0, AreaTick::Inactive, &mut |_, _: &[u8]| panic!("no record"));
+        tick(&crate::sim_world::WorldCell::isolated(), &mut fake, 2000.0, AreaTick::Inactive, &mut |_, _: &[u8]| {
+            panic!("no record")
+        });
         assert_eq!(fake.calls(), "");
     }
 
@@ -224,7 +229,9 @@ mod tests {
         fake.answer("aec_template_count", &[1]);
         let mut records = Vec::new();
         for mode in [AreaTick::WithTemplates, AreaTick::EffectsOnly] {
-            tick(crate::sim_world::cell(), &mut fake, 1.0, mode, &mut |tag, p| records.push((tag, p.to_vec())));
+            tick(&crate::sim_world::WorldCell::isolated(), &mut fake, 1.0, mode, &mut |tag, p| {
+                records.push((tag, p.to_vec()))
+            });
         }
         assert_eq!(records.len(), 3);
         assert_eq!(records[0], (tag(b"AETP"), vec![0; 8]));
@@ -248,14 +255,10 @@ mod tests {
         fake.answer("cbh_num_players", &[2, 0]).answer("civh_first_unit", &[0]);
         fake.answer("aem_manager", &[9, 9]);
         let mut records = Vec::new();
-        tick(crate::sim_world::cell(), &mut fake, 2000.0, AreaTick::EffectsOnly, &mut |t, p: &[u8]| {
+        tick(&crate::sim_world::WorldCell::isolated(), &mut fake, 2000.0, AreaTick::EffectsOnly, &mut |t, p: &[u8]| {
             records.push((t, p.to_vec()))
         });
-        assert_eq!(
-            fake.calls(),
-            "cbh_num_players()\ncivh_first_unit(1)\naem_manager()\naem_effects_count(9)\n\
-             cbh_num_players()\naem_manager()\naem_effects_count(9)"
-        );
+        assert_eq!(fake.calls(), "cbh_num_players()\ncivh_first_unit(1)\naem_manager()\naem_effects_count(9)");
         let mut want = 2000.0f32.to_le_bytes().to_vec();
         want.extend_from_slice(&[0; 8]);
         want.extend_from_slice(&8u32.to_le_bytes());

@@ -339,7 +339,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
     }
 }
 
-/// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: screens civ_whole_ffi.rs); None for
+/// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: ee_sim area_effect_save.rs); None for
 /// another part. A save's result is 0.
 fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: WorldPart) -> Option<i64> {
     if which != WorldPart::AreaEffects {
@@ -347,11 +347,16 @@ fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: World
     }
     #[cfg(not(test))]
     {
+        let mut io = ee_base::fs::field_io::FileFieldIo(file);
         if load {
-            return Some(crate::screens::civ_whole_ffi::ee_screens_aes_load(file, ctx.fixups()) as i64);
+            return Some(i64::from(ee_sim::tech::area_effect_save::EeAreaEffectRunning::load_queued(
+                &mut io,
+                ctx.fixups(),
+            )));
         }
         let areas = ctx.areas.as_ref().expect("live save owner");
-        crate::screens::civ_whole_ffi::ee_screens_aes_save(ctx.owner(), areas, file);
+        let saved = ctx.owner().inspect(std::panic::Location::caller(), |world| areas.running(world));
+        saved.save_to(&mut io);
     }
     #[cfg(test)]
     let _ = (ctx.areas.as_ref(), file, load);

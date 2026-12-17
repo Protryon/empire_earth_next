@@ -270,7 +270,7 @@ impl IgnoreTarget {
             here: tile(unit),
             from: tile(target),
             id: world.units().get_by_handle(target).map_or(0, |u| u.rts.mUnitID),
-            now: crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32),
+            now: world.game_time_ms(),
         }
     }
 

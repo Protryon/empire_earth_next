@@ -152,6 +152,8 @@ pub(crate) struct Effect {
     media: Option<EffectMedia>,
     farm: Option<Box<ee_sim::geom::farm::FarmGeometry>>,
     units: &'static EffectOwner,
+    // Draws retain media but never extend the life of attached simulation units.
+    queued_draws: usize,
     pub regions: Vec<(i64, i64)>,
 }
 
@@ -364,6 +366,7 @@ pub fn with_record<R>(e: EffectId, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) 
 pub fn ee_gfx_effect_new(units: &'static EffectOwner) -> EffectId {
     arena::insert(Effect {
         units,
+        queued_draws: 0,
         head: EeGfxEffectHead { references: 1, ..EeGfxEffectHead::default() },
         record: EeGfxEffectRecord::new(0),
         parts: Vec::new(),
@@ -456,16 +459,57 @@ pub fn ee_gfx_effect_reference(e: EffectId) {
     arena::with(e, |fx| fx.head.references += 1);
 }
 
-/// `EEEffect::Release` (`Dereference`): the effect destroyed on its last reference.
+/// Manager retirement is the last point at which a live effect needs its units.
+/// A queued draw already has its own snapshot. Keep its media until queue clear,
+/// but release unit references in the same order as an unqueued effect.
 pub fn ee_gfx_effect_release(e: EffectId) {
-    let last = arena::with(e, |fx| {
-        fx.head.references -= 1;
-        fx.head.references == 0
-    });
-    if last {
-        let cell = arena::remove(e).expect("a live effect");
-        arena::with_removed(&cell, |fx| destroy(e, fx));
+    enum Retirement {
+        Live,
+        Destroy,
+        Queued(&'static EffectOwner, EeGfxEffectHead),
     }
+    let retirement = arena::with(e, |fx| {
+        fx.head.references -= 1;
+        if fx.head.references != 0 {
+            return Retirement::Live;
+        }
+        if fx.queued_draws == 0 {
+            return Retirement::Destroy;
+        }
+        if fx.record.kind == kind::MARCHING_LINE {
+            remove_regions(e, fx);
+        }
+        leave_region(e, fx);
+        fx.record.tile_x = -1;
+        fx.record.tile_y = -1;
+        let h = &mut fx.head;
+        let links = EeGfxEffectHead {
+            unit: std::mem::take(&mut h.unit),
+            unit_id: h.unit_id.take(),
+            target: std::mem::take(&mut h.target),
+            target_id: h.target_id.take(),
+            from_unit: std::mem::take(&mut h.from_unit),
+            to_unit: std::mem::take(&mut h.to_unit),
+            unit_is_saved_id: std::mem::take(&mut h.unit_is_saved_id),
+            ..Default::default()
+        };
+        Retirement::Queued(fx.units, links)
+    });
+    // A last unit dereference may reenter the manager. Never hold the effect
+    // borrow or the queue lock while invoking those callbacks.
+    match retirement {
+        Retirement::Queued(units, links) => {
+            release_targets(units, &links);
+            release_attachment(units, &links);
+        }
+        Retirement::Destroy => destroy_removed(e),
+        Retirement::Live => {}
+    }
+}
+
+fn destroy_removed(e: EffectId) {
+    let cell = arena::remove(e).expect("a live effect");
+    arena::with_removed(&cell, |fx| destroy(e, fx));
 }
 
 /// The destructor: the leaves' parts (the marching line's regions, the sounds, the rain's sound media, the storms',
@@ -513,17 +557,7 @@ fn destroy(e: EffectId, fx: &mut Effect) {
         }
     }
     let h = &mut fx.head;
-    if h.target != 0 && h.target != NO_TARGET_SAVED {
-        units.release_effect_unit(h.target, h.target_id);
-    }
-    // the marching line's units (not referenced by a repair: as the original); still saved ids after a load that
-    // failed before the repair: no units
-    if h.from_unit != 0 && !h.unit_is_saved_id {
-        release_endpoint(units, h.from_unit);
-    }
-    if h.to_unit != 0 && !h.unit_is_saved_id {
-        release_endpoint(units, h.to_unit);
-    }
+    release_targets(units, h);
     release_model(std::mem::take(&mut h.volcano_model));
     for &m in &models[1..] {
         release_model(m);
@@ -535,6 +569,33 @@ fn destroy(e: EffectId, fx: &mut Effect) {
     release_base(e, fx);
 }
 
+fn release_targets(units: &EffectOwner, h: &EeGfxEffectHead) {
+    if h.target != 0 && h.target != NO_TARGET_SAVED {
+        units.release_effect_unit(h.target, h.target_id);
+    }
+    // the marching line's units (not referenced by a repair: as the original); still saved ids after a load that
+    // failed before the repair: no units
+    if h.from_unit != 0 && !h.unit_is_saved_id {
+        release_endpoint(units, h.from_unit);
+    }
+    if h.to_unit != 0 && !h.unit_is_saved_id {
+        release_endpoint(units, h.to_unit);
+    }
+}
+
+fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead) {
+    if h.unit != 0 && !h.unit_is_saved_id {
+        units.release_effect_unit(h.unit, h.unit_id);
+    }
+}
+
+fn leave_region(e: EffectId, fx: &mut Effect) {
+    let (x, y) = (fx.record.tile_x, fx.record.tile_y);
+    if x != -1 && y != -1 {
+        regions_remove(x as i64, y as i64, e);
+    }
+}
+
 /// The base's release (`EEEffect`'s destructor 0x102600 and `ReleaseResources` 0x102e61): the graphic effect unloaded
 /// and released, the map region left, the unit released (not a failed load's saved id).
 fn release_base(e: EffectId, fx: &mut Effect) {
@@ -542,14 +603,9 @@ fn release_base(e: EffectId, fx: &mut Effect) {
         drop(fx.media.take());
         fx.head.graphic_effect = 0;
     }
-    let (x, y) = (fx.record.tile_x, fx.record.tile_y);
-    if x != -1 && y != -1 {
-        regions_remove(x as i64, y as i64, e);
-    }
+    leave_region(e, fx);
     let h = &mut fx.head;
-    if h.unit != 0 && !h.unit_is_saved_id {
-        fx.units.release_effect_unit(h.unit, h.unit_id);
-    }
+    release_attachment(fx.units, h);
     h.unit = 0;
     h.unit_id = None;
     h.unit_is_saved_id = false;
@@ -1250,6 +1306,7 @@ fn facts_at(
     tick: EeGfxEffectTick,
 ) -> EeGfxGraphicFacts {
     let mut f = EeGfxGraphicFacts {
+        projectile: tick.projectile,
         tick_seconds: tick.tick_seconds,
         tick_time: tick.tick_time,
         game_time_bits: tick.game_time_bits,
@@ -1549,21 +1606,12 @@ fn a_space_tile(_: *mut c_void, x: u32, y: u32) -> bool {
     (world().terrain)().is_space_tile(x as _, y as _)
 }
 
-/// a tracer's end: its linked effect 1 placed at its position, then its unit's hit (`EEE3DTracers::Step`)
+/// Place the linked effect before the simulation settles the hit (`EEE3DTracers::Step`)
 pub(super) fn a_shot_hit(token: EffectScope<'_>, ask: &EeGfxEffectAsk, at: Ge3DPoint) {
     let g = linked(token, ask, 0);
     if g != 0 {
         place(token, g, at);
     }
-    let unit = ask.head().unit;
-    if unit != 0 {
-        ee_sim::units::cls_status::notify_damage(ask.owner, unit);
-    }
-}
-/// the tracer beam's hit on its target
-pub(super) fn a_tracer_hit(ask: &EeGfxEffectAsk) {
-    let target = ask.head().target;
-    ee_sim::units::cls_status::notify_damage(ask.owner, target);
 }
 /// the rain's three sound objects' media (`EEE3DRain::Virtual64`)
 pub(super) fn a_rain_media(sounds: [u32; 3]) {
@@ -1782,7 +1830,10 @@ pub(crate) fn with_ask<R>(
 
 fn call_at(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: EffectArg, tick: EeGfxEffectTick) -> i32 {
     let w = world();
-    arena::with(e, |fx| {
+    let result = arena::try_with(e, |fx| {
+        if op == EeGfxEffect3DOp::Queue && fx.head.references == 0 {
+            return REMOVE;
+        }
         let ask = lend(e, fx, op, arg, Some(tick));
         let (unit, graphic_effect, is_2d) = {
             let h = ask.head();
@@ -1800,14 +1851,17 @@ fn call_at(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: Effect
         let pending = restore(fx, ask);
         if !pending.is_empty() {
             debug_assert_eq!(op, EeGfxEffect3DOp::Queue, "only the queue operation queues its effect");
-            let snapshot = Arc::new(QueuedEffect::snapshot(e, fx, g));
-            let mut queues = QUEUES.lock();
-            for (index, texture) in pending {
-                queues[index as usize].push(texture, Arc::clone(&snapshot));
-            }
+            queue_snapshot(e, fx, g, pending);
         }
         res
-    })
+    });
+    // Queue traversal works on a copy of each region. A concurrent manager
+    // update may already have retired an entry from that copy.
+    if op == EeGfxEffect3DOp::Queue {
+        result.unwrap_or(REMOVE)
+    } else {
+        result.expect("a live effect")
+    }
 }
 
 /// `Load` or `Save` of the kind's class after the base's (`base`: the 3D base's result).
@@ -1953,6 +2007,15 @@ impl RenderQueue {
 /// The effects' render queues, one per pass (the original's `gEffectQueues[5]`), each effect referenced while queued.
 static QUEUES: parking_lot::Mutex<[RenderQueue; 5]> = parking_lot::Mutex::new([const { RenderQueue::new() }; 5]);
 
+fn queue_snapshot(e: EffectId, fx: &mut Effect, g: EeGfxGraphicFacts, pending: Vec<(u32, u64)>) {
+    fx.queued_draws += pending.len();
+    let snapshot = Arc::new(QueuedEffect::snapshot(e, fx, g));
+    let mut queues = QUEUES.lock();
+    for (index, texture) in pending {
+        queues[index as usize].push(texture, Arc::clone(&snapshot));
+    }
+}
+
 /// Every queued snapshot dropped and (when `release`) its effect reference released, the queues emptied.
 pub fn ee_gfx_effect_queues_clear(release: bool) {
     let queued: Vec<EffectId> = {
@@ -1965,14 +2028,20 @@ pub fn ee_gfx_effect_queues_clear(release: bool) {
     };
     if release {
         for e in queued {
-            ee_gfx_effect_release(e);
+            let retired = arena::with(e, |fx| {
+                fx.queued_draws -= 1;
+                fx.queued_draws == 0 && fx.head.references == 0
+            });
+            if retired {
+                destroy_removed(e);
+            }
         }
     }
 }
 
 /// `EERenderObject::QueueEffects`: the queues rebuilt from the effects of every map region under a visible tile row
 /// (`rows`: each row's y and first and last x, in the mesh's order); an effect shown only to another player is
-/// left out, one its queue accepts (0) is referenced.
+/// left out. Each queued entry holds its media until the next clear.
 pub fn ee_gfx_effect_queues_fill(token: EffectScope<'_>, rows: &[[i32; 3]]) {
     // the previous queues hold references until this pass clears them
     ee_gfx_effect_queues_clear(true);
@@ -1989,12 +2058,10 @@ pub fn ee_gfx_effect_queues_fill(token: EffectScope<'_>, rows: &[[i32; 3]]) {
         for x in first..=last {
             let Some(effects) = with_regions(|t| t.region(x, key).map(|l| l.clone())).flatten() else { continue };
             for e in effects {
-                if arena::with(e, |fx| fx.record.local_only && fx.record.player != current) {
+                if arena::try_with(e, |fx| fx.record.local_only && fx.record.player != current).unwrap_or(true) {
                     continue;
                 }
-                if call_op(token, e, EeGfxEffect3DOp::Queue, EffectArg::None) == 0 {
-                    ee_gfx_effect_reference(e);
-                }
+                call_op(token, e, EeGfxEffect3DOp::Queue, EffectArg::None);
             }
         }
     }

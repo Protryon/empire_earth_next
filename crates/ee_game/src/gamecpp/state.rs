@@ -443,18 +443,27 @@ fn create_loaded(
         opts(mine).mDifficulty = opts(opt).mDifficulty;
     } else {
         opts(mine).mIsScenarioGame = true;
-        let mut player_index: u32 = 1;
-        for i in 0..16 as u32 {
+        // the launch's humans and observers, each on one of the scenario's open players
+        let people: Vec<u32> = (0..16 as u32)
+            .filter(|&i| {
+                copy_slot(l.slot.0, opt_slot(opt, i));
+                let kind = slot_fields(l.slot.0).mType;
+                kind == 1 || kind == 2
+            })
+            .collect();
+        let seats =
+            scenario_seats(people.len(), |k| slot_fields(opt_slot(mine, k)).mB36, |index| player_at(st, index) != 0);
+        // Not in the original: more people than the scenario has open players read a null player past them (two
+        // people on an Art of Conquest scenario crashed both ends); refused with the lobby's message instead.
+        let seats = match seats {
+            Ok(seats) => seats,
+            Err(count) => {
+                wstr::assign(err, crate::lobby::game_files::too_many_players_text(count).as_bytes());
+                return false;
+            }
+        };
+        for (&i, &player_index) in people.iter().zip(&seats) {
             copy_slot(l.slot.0, opt_slot(opt, i));
-            let kind = slot_fields(l.slot.0).mType;
-            if kind != 1 && kind != 2 {
-                continue;
-            }
-            let mut k = player_index - 1;
-            while k < 16 && k != 0 && slot_fields(opt_slot(mine, k)).mB36 {
-                k += 1;
-            }
-            player_index = k + 1;
             let pl = player_at(st, player_index);
             if crate::gamecpp::records::player_is_human(owner, pl) {
                 set_player_name_from_slot(pl, l.slot.0);
@@ -466,10 +475,31 @@ fn create_loaded(
             slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;
             super::server_direct::player_name_copy(l.other.0, l.slot.0);
             copy_slot(opt_slot(mine, i), l.other.0);
-            player_index += 1;
         }
     }
     result
+}
+
+/// The game players (by index) of a scenario's `people` humans and observers, in slot order, as `EEGameState::Create`
+/// walks them: from player 1 on, a player whose options slot (`index - 1`, never the first) is `kept` for the computer
+/// (`mB36`) is skipped. `Err` with the count seated when a person would get no player (`present` false: past the
+/// game's players, or a NULL one).
+fn scenario_seats(people: usize, kept: impl Fn(u32) -> bool, present: impl Fn(u32) -> bool) -> Result<Vec<u32>, usize> {
+    let mut seats = Vec::with_capacity(people);
+    let mut player_index: u32 = 1;
+    for _ in 0..people {
+        let mut k = player_index - 1;
+        while k < 16 && k != 0 && kept(k) {
+            k += 1;
+        }
+        player_index = k + 1;
+        if !present(player_index) {
+            return Err(seats.len());
+        }
+        seats.push(player_index);
+        player_index += 1;
+    }
+    Ok(seats)
 }
 
 /// A new game's players, teams, managers and (for a random map) map made from the options (`mLoadType` 0, 3).
@@ -781,5 +811,28 @@ mod tests {
         assert_eq!(offset_of!(EeGameStateTail, mLocalPlayer), 5 * p + 12);
         assert_eq!(offset_of!(EeGameStateTail, mHerdIDCounter), 5 * p + 12 + 6 * l);
         assert_eq!(offset_of!(EeGameStateTail, mRevealMap), 5 * p + 12 + 6 * l + 10);
+    }
+
+    #[test]
+    fn a_scenarios_people_take_its_open_players_in_order() {
+        // World, then four players; the second options slot (player 2) is kept for the computer
+        let present = |index: u32| (1..5).contains(&index);
+        let kept = |k: u32| k == 1;
+        assert_eq!(scenario_seats(0, kept, present), Ok(vec![]));
+        assert_eq!(scenario_seats(3, kept, present), Ok(vec![1, 3, 4]));
+        // the first options slot is never skipped
+        assert_eq!(scenario_seats(1, |_| true, present), Ok(vec![1]));
+    }
+
+    #[test]
+    fn more_people_than_a_scenarios_players_are_refused() {
+        // an Art of Conquest scenario: World and one open player, the rest kept for the computer
+        let present = |index: u32| (1..4).contains(&index);
+        let kept = |k: u32| k >= 1;
+        assert_eq!(scenario_seats(1, kept, present), Ok(vec![1]));
+        assert_eq!(scenario_seats(2, kept, present), Err(1));
+        // past the game's players, or a NULL player between
+        assert_eq!(scenario_seats(4, |_| false, present), Err(3));
+        assert_eq!(scenario_seats(2, |_| false, |index| index == 1), Err(1));
     }
 }

@@ -194,8 +194,7 @@ impl TickData for LiveTick<'_> {
         self.inspect_class(|_, u, _, _| Some(u.stats()?.upgrade().fields.mPower)).unwrap_or_default()
     }
     fn game_time(&self) -> u32 {
-        self.inspect_class(|w, _, _, _| Some(crate::world::WorldView::from_world(w)?.game_time() as u32))
-            .unwrap_or_default()
+        self.inspect_class(|w, _, _, _| Some(w.game_time_ms())).unwrap_or_default()
     }
     fn graze_time(&self) -> u32 {
         self.inspect_class(|_, u, _, _| Some(u.complex_fields().mGrazeTime)).unwrap_or_default()

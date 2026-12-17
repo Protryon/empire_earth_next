@@ -24,8 +24,12 @@ use crate::gamecpp::{cpf, pobj};
 use std::ffi::c_void;
 
 use ee_base::error::checksum::ErrorChecksum;
-use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
+use ee_base::math::types::Ge3DPoint;
+#[cfg(test)]
+use ee_base::math::{
+    transform::RotationOrder,
+    types::{GeTransformation, GeVector},
+};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsRtsPlayerFields};
 
 use crate::app::game_options::EeAppOptionsFields;
@@ -315,10 +319,7 @@ pub fn set_player_game_result(player: P, state: i32) {
 
 pub(crate) fn set_result_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, state: i32) {
     use ee_sim::units::player_rest::ResultChange;
-    let mut change = ResultChange::Request { player, state };
-    while let Some(message) = owner.update(|world| change.advance(world)) {
-        change = message.post();
-    }
+    ResultChange::Request { player, state }.apply(owner);
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
@@ -1339,19 +1340,9 @@ pub(super) fn mark_options_out(id: u32) {
 
 /// EEWorld::SetTimeOfDay: the time of day, the sun's and moon's light directions.
 pub fn ee_gamecpp_world_set_time_of_day(w: *mut c_void, time_of_day: f32) {
-    let w = w as P;
-    let mut t = GeTransformation::IDENTITY;
-    let down = GeVector::new(-1.0, 0.0, 0.0);
-    wf(w).mTimeOfDay = time_of_day;
-    t.set_orientation(RotationOrder::Ypr, 0.0, 0.0, time_of_day * 6.2831855);
-    let sun = t.apply_vector(down);
-    let moon = GeVector::new(sun.x * -1.0, sun.y * -1.0, sun.z * -1.0);
-    t.set_orientation(RotationOrder::Ypr, 0.0, 0.62831855, 0.0);
-    let sun2 = t.apply_vector(sun);
-    let moon2 = t.apply_vector(moon);
-    t.set_orientation(RotationOrder::Ypr, 0.78539819, 0.0, 0.0);
-    wf(w).mSunDirection = t.apply_vector(sun2);
-    wf(w).mMoonDirection = t.apply_vector(moon2);
+    let world = wf(w as P);
+    world.mTimeOfDay = time_of_day;
+    (world.mSunDirection, world.mMoonDirection) = ee_sim::scenario::player_effects::daylight(time_of_day);
 }
 
 /// EEWorld::MovePlayerToSlot: the player to a new lobby slot and name, its old slot and name to the slot's previous

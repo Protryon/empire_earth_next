@@ -104,6 +104,7 @@ impl EeGfxEffect3DOp {
 /// What the effects read of their graphic effect and the tick, gathered by the C++ for each call.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGraphicFacts {
+    pub projectile: Option<ee_sim::world::effect_store::tracer::ProjectileFrame>,
     /// `mSize`
     pub size: f32,
     pub param1: f32,
@@ -374,7 +375,7 @@ pub trait Effect3DHost {
     fn tracer_impact(&mut self, _point: Ge3DPoint) -> i32 {
         0
     }
-    fn tracer_hit(&mut self) {}
+    fn tracer_hit(&mut self, _hit: ee_sim::world::effect_store::tracer::ProjectileHit) {}
     fn tracer_saved_target(&mut self, _id: u32) {}
     fn tracer_target_id(&mut self) -> u32 {
         0xffff_ffff
@@ -649,8 +650,12 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn tracer_impact(&mut self, point: Ge3DPoint) -> i32 {
         crate::gfx::effect_obj::a_tracer_impact(self.unit.token, self.call, point)
     }
-    fn tracer_hit(&mut self) {
-        crate::gfx::effect_obj::a_tracer_hit(self.call)
+    fn tracer_hit(&mut self, hit: ee_sim::world::effect_store::tracer::ProjectileHit) {
+        let (attachment, target) = {
+            let head = self.call.head();
+            (head.unit_id, head.target_id)
+        };
+        hit.settle(self.call.owner, attachment, target);
     }
     fn tracer_saved_target(&mut self, id: u32) {
         crate::gfx::effect_obj::a_tracer_saved_target(self.call, id)
