@@ -572,6 +572,20 @@ fn research_queue() -> (crate::World, crate::ids::UnitId, u64, crate::ids::TechN
 }
 
 #[test]
+fn paid_research_only_closes_the_node_for_a_non_upgrade_without_a_live_class() {
+    let (mut world, _, _, node, _) = research_queue();
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(3), crate::world::UnitClass::new());
+    for (class, kind, closes) in [(3, 1, false), (-1, 3, false), (4, 1, true), (-1, 1, true)] {
+        world.tech_mut().fields_mut(node).mIsAllowed = true;
+        let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
+        fields.mUnitClass = class;
+        fields.mKind = kind;
+        assert_eq!(finish_paid_research(&mut world, node), closes);
+        assert_eq!(world.tech().fields(node).mIsAllowed, !closes);
+    }
+}
+
+#[test]
 fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
     let (mut world, _, unit, epoch, slot) = research_queue();
     let mut class = crate::world::UnitClass::new();

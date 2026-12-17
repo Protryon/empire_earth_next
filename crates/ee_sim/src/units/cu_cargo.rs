@@ -144,24 +144,17 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
     }
 }
 
-/// Re-read the node after payment. Only a technology with no class and
-/// a non-upgrade kind needs to be disabled and announced to the UI.
-#[cfg(not(test))]
-struct PaidResearch(u64);
-
-#[cfg(not(test))]
-impl super::dop_records::RecordUpdate for PaidResearch {
-    type Output = bool;
-    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
-        let node = super::tech_cases::nd(self.0).expect("live node");
-        let data = world.tech().node_data(node).map(|d| &d.fields);
-        let index = data.map_or(0, |d| d.mUnitClass);
-        if (index >= 0 && Query::LookupClass(index).get(world, unit) != 0) || data.is_some_and(|d| d.mKind == 3) {
-            return false;
-        }
-        world.tech_mut().fields_mut(node).mIsAllowed = false;
-        true
+/// Only a technology with no class and a non-upgrade kind needs to
+/// be disabled after payment and announced to the UI.
+fn finish_paid_research(world: &mut crate::World, node: crate::ids::TechNodeId) -> bool {
+    let data = world.tech().node_data(node).map(|d| &d.fields);
+    let index = data.map_or(0, |d| d.mUnitClass);
+    let class = u16::try_from(index).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)));
+    if class.is_some() || data.is_some_and(|d| d.mKind == 3) {
+        return false;
     }
+    world.tech_mut().fields_mut(node).mIsAllowed = false;
+    true
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -712,42 +705,39 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
 /// paid; a technology (no unit class, not kind 3) is no longer allowed.
 pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, front: bool) {
     #[cfg(not(test))]
-    let (node, notice) = {
+    let Some((changed, notice)) = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
         use super::cu_records::RecordQuery;
         use super::player::PlayerQuery;
         use super::player_econ::game::{Heroes, Purchase};
         use super::player_units::HeroTotal;
         use crate::cp::player_game::AffordQuery;
-        let owner = h.world_owner();
-        let Some((offer, notice)) = UnitStep::for_owner(owner, unit, |mut step| {
-            let offer = super::tech_cases::ResearchOffer(technology).resolve(step.world, unit);
-            let query = AffordQuery { node: offer.node, unit_type: offer.kind, count: 1 };
-            let purchase = Purchase { query, base: false };
-            if offer.player == 0 || !purchase.read(step.world, offer.player) {
-                return None;
-            }
-            match ResearchAdmission(offer.node).resolve(step.world, unit) {
-                Eligibility::Disallowed => return None,
-                Eligibility::CheckHeroes(limit) => {
-                    let heroes = Heroes(HeroTotal { living: true, orders: true });
-                    if heroes.read(step.world, offer.player) >= limit {
-                        return None;
-                    }
+        let offer = super::tech_cases::ResearchOffer(technology).resolve(step.world, unit);
+        let query = AffordQuery { node: offer.node, unit_type: offer.kind, count: 1 };
+        let purchase = Purchase { query, base: false };
+        if offer.player == 0 || !purchase.read(step.world, offer.player) {
+            return None;
+        }
+        match ResearchAdmission(offer.node).resolve(step.world, unit) {
+            Eligibility::Disallowed => return None,
+            Eligibility::CheckHeroes(limit) => {
+                let heroes = Heroes(HeroTotal { living: true, orders: true });
+                if heroes.read(step.world, offer.player) >= limit {
+                    return None;
                 }
-                Eligibility::Allowed => {}
             }
-            let flag = Query::JitManufacturing.get(step.world, unit) != 0;
-            let entry = super::cu_records::production_entry(technology, i64::from(flag));
-            let edit = if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) };
-            Change::Field(edit).apply(step.world, unit);
-            let notice = ProductionNotice::for_world(step.world);
-            HeroSlot::Reserve.apply_node(&mut step, offer.node);
-            Some((offer, notice))
-        }) else {
-            return;
-        };
-        super::player_kind::pay(owner, offer.player, offer.node, offer.kind, 1.0);
-        (offer.node, notice)
+            Eligibility::Allowed => {}
+        }
+        let flag = Query::JitManufacturing.get(step.world, unit) != 0;
+        let entry = super::cu_records::production_entry(technology, i64::from(flag));
+        let edit = if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) };
+        Change::Field(edit).apply(step.world, unit);
+        let notice = ProductionNotice::for_world(step.world);
+        HeroSlot::Reserve.apply_node(&mut step, offer.node);
+        crate::cp::player_game::pay_in(step.world, offer.player, offer.node, offer.kind, 1.);
+        let node = super::tech_cases::nd(offer.node).expect("live node");
+        Some((finish_paid_research(step.world, node), notice))
+    }) else {
+        return;
     };
     #[cfg(test)]
     let (node, notice) = {
@@ -769,11 +759,6 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
         HeroSlot::Reserve.apply(h, unit, node);
         h.pay(unit, node);
         (node, notice)
-    };
-    #[cfg(not(test))]
-    let changed = {
-        use super::dop_records::RecordUpdate;
-        PaidResearch(node).commit_in(h.world_owner(), unit)
     };
     #[cfg(test)]
     let changed = {
