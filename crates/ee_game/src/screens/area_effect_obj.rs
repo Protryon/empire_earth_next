@@ -40,9 +40,8 @@ fn template_of<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> EeAreaEffectTem
 
 /// `GetStrength`.
 pub(crate) fn strength<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> i32 {
-    let e = fields(c.records(), effect);
-    let t = template_of(c, effect);
-    ae::strength(&mut Host { c, effect, target: 0 }, &e, &t)
+    let snapshot = c.records().snapshot(effect);
+    ae::strength(&mut Host { c, effect, target: 0 }, &snapshot.fields, &snapshot.template)
 }
 
 /// `GetRadius`.
@@ -58,9 +57,8 @@ pub(crate) fn scale<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> f32 {
 
 /// `Modify(kind, value, out)`: the modified value, None when the kind leaves it.
 pub(crate) fn modify<C: AreaCpp + ?Sized>(c: &mut C, effect: usize, kind: i32, value: i32) -> Option<i32> {
-    let e = fields(c.records(), effect);
-    let t = template_of(c, effect);
-    ae::modify(&mut Host { c, effect, target: 0 }, &e, &t, kind, value)
+    let snapshot = c.records().snapshot(effect);
+    ae::modify(&mut Host { c, effect, target: 0 }, &snapshot.fields, &snapshot.template, kind, value)
 }
 
 #[cfg(test)]

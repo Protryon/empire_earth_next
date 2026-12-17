@@ -70,11 +70,7 @@ impl Healing {
         let records = &world.shared.areas;
         for &effect in target.complex.mAffectingAreaEffects.items.get(self.index..)? {
             self.index += 1;
-            let e = records.fields(effect.raw());
-            if e.mKind != area_effect::EE_AREA_EFFECT_HEALING {
-                continue;
-            }
-            let level = records.template_fields(effect.raw()).mLevel;
+            let Some(level) = records.healing_level(effect) else { continue };
             let max = target
                 .unit
                 .mStats

@@ -72,8 +72,9 @@ fn reference<C: AreaCpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
 
 /// An own effect's state.
 fn own<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, r: &mut Record, effect: usize) {
-    let tf = c.records().template_fields(effect);
-    let e = obj::fields(c.records(), effect);
+    let snapshot = c.records().snapshot(effect);
+    let tf = snapshot.template;
+    let e = snapshot.fields;
     r.i32(tf.mKind as i64);
     r.i32(tf.mID as i64);
     r.i32(e.mPlayer as i64);

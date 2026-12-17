@@ -853,8 +853,8 @@ impl FillHost for GameFill<'_> {
         let list = &self.complex_rec(unit).complex.mAffectingAreaEffects;
         let records = &self.0.shared.areas;
         list.items().iter().find_map(|&effect| {
-            let kind = records.template_fields(effect.raw()).mKind;
-            RO_AE_MORALE.contains(&i64::from(kind)).then(|| records.strength_in(self.0, effect))
+            let snapshot = records.snapshot(effect.raw());
+            RO_AE_MORALE.contains(&i64::from(snapshot.template.mKind)).then(|| snapshot.strength_in(self.0))
         })
     }
     fn scaffolding(&mut self, player: i32, class: u64) -> u64 {

@@ -106,20 +106,17 @@ impl AreaCheckpoint {
                     if let Some(&slot) = slots.get(&handle) {
                         return Ok(slot);
                     }
-                    let f = records.fields(handle.raw());
-                    let owner = ids.saved(world, f.mUnit.ok_or(Error::InvalidReference)?.raw_u64())?;
-                    let (index, template_id) = records
+                    let (f, template) = records
                         .effects
-                        .read(handle.raw(), |e| {
-                            e.template.as_ref()?.read(|template| {
-                                let index = world
-                                    .area_templates
-                                    .iter()
-                                    .position(|slot| slot.as_ref().is_some_and(|t| Arc::ptr_eq(t, template)))?;
-                                Some((index, template.fields.mID))
-                            })
-                        })
+                        .read(handle.raw(), |e| (e.fields, e.template.as_ref().map(|t| t.read(Arc::clone))));
+                    let owner = ids.saved(world, f.mUnit.ok_or(Error::InvalidReference)?.raw_u64())?;
+                    let template = template.ok_or(Error::InvalidTemplate)?;
+                    let index = world
+                        .area_templates
+                        .iter()
+                        .position(|slot| slot.as_ref().is_some_and(|t| Arc::ptr_eq(t, &template)))
                         .ok_or(Error::InvalidTemplate)?;
+                    let template_id = template.fields.mID;
                     let slot = length(checkpoint.effects.len())?;
                     slots.insert(handle, slot);
                     checkpoint.effects.push(Effect {

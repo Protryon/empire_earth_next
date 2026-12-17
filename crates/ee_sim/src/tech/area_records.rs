@@ -74,8 +74,7 @@ impl ModifierPass {
         let records = &world.shared.areas;
         for &effect in unit.complex.mAffectingAreaEffects.items.iter().skip(self.index) {
             self.index += 1;
-            let e = records.fields(effect.raw());
-            let (template, graphic) = records.with_template(effect.raw(), |t| (t.fields, t.links.mGraphicEffect));
+            let AreaSnapshot { fields: e, template, graphic } = records.snapshot(effect.raw());
             let mut source = ModifierOwner { world, owner: e.mUnit };
             if let Some(modified) = ae::modify(&mut source, &e, &template, self.kind, self.original) {
                 self.value = modified;
@@ -95,6 +94,20 @@ impl ModifierPass {
                 .items
                 .iter()
                 .any(|&effect| world.shared.areas.affecting_template(effect).0 == ae::EE_AREA_EFFECT_CLOAKING)
+    }
+}
+
+/// Values used together for one calculation. No table guard or retained
+/// definition survives a media or unit callback.
+pub struct AreaSnapshot {
+    pub fields: EeAreaEffectFields,
+    pub template: EeAreaEffectTemplateFields,
+    graphic: Option<AreaGraphicHandle>,
+}
+
+impl AreaSnapshot {
+    pub fn strength_in(&self, world: &crate::World) -> u32 {
+        ae::strength(&mut ModifierOwner { world, owner: self.fields.mUnit }, &self.fields, &self.template) as u32
     }
 }
 
@@ -481,8 +494,7 @@ impl AreaRecords {
             if excluded.contains(&effect) {
                 continue;
             }
-            let e = self.fields(effect.raw());
-            let t = self.template_fields(effect.raw());
+            let AreaSnapshot { fields: e, template: t, .. } = self.snapshot(effect.raw());
             let mut host = Relations(world);
             let affects = match search {
                 Search::Effect(id) => t.mKind == id && ae::affects_player(&mut host, &t, e.mPlayer, player as i32),
@@ -533,8 +545,7 @@ impl AreaRecords {
 
     #[cfg(not(test))]
     pub fn recount_in(&self, world: &crate::World, effect: AreaEffectHandle) {
-        let mut e = self.fields(effect.raw());
-        let t = self.template_fields(effect.raw());
+        let AreaSnapshot { fields: mut e, template: t, .. } = self.snapshot(effect.raw());
         let (at, player) = (e.mLocation, e.mPlayer);
         ae::recount(&mut ModifierOwner { world, owner: e.mUnit }, &mut e, &t, at, |area| {
             use crate::units::uu_ffi::{collect_matching, RegionFilter};
@@ -640,12 +651,12 @@ impl AreaRecords {
         mut emit: impl FnMut(AreaMedia),
     ) {
         self.effects.release(effect.raw(), || {
-            let template = self
-                .effects
-                .update(effect.raw(), |record| record.template.as_mut().expect("live area template").take());
+            let (template, owner) = self.effects.update(effect.raw(), |record| {
+                (record.template.as_mut().expect("live area template").take(), record.fields.mUnit)
+            });
             let links = template.links;
             drop(template);
-            if let Some(unit) = self.fields(effect.raw()).mUnit {
+            if let Some(unit) = owner {
                 release_owner(unit);
             }
             media(links, false, emit);
@@ -685,11 +696,29 @@ impl AreaRecords {
     pub fn fields(&self, effect: usize) -> EeAreaEffectFields {
         self.effects.read(effect, |e| e.fields)
     }
-    fn with_template<R>(&self, effect: usize, read: impl FnOnce(&AreaEffectTemplateHead) -> R) -> R {
-        self.effects.read(effect, |r| r.template.as_ref().expect("live area template").read(|t| read(t)))
+    fn with_template<R>(
+        &self,
+        effect: usize,
+        read: impl FnOnce(&EeAreaEffectFields, &AreaEffectTemplateHead) -> R,
+    ) -> R {
+        self.effects.read(effect, |r| r.template.as_ref().expect("live area template").read(|t| read(&r.fields, t)))
+    }
+    pub(super) fn healing_level(&self, effect: AreaEffectHandle) -> Option<i32> {
+        self.effects.read(effect.raw(), |record| {
+            (record.fields.mKind == ae::EE_AREA_EFFECT_HEALING)
+                .then(|| record.template.as_ref().expect("live healing template").read(|t| t.fields.mLevel))
+        })
+    }
+
+    pub fn snapshot(&self, effect: usize) -> AreaSnapshot {
+        self.with_template(effect, |fields, t| AreaSnapshot {
+            fields: *fields,
+            template: t.fields,
+            graphic: t.links.mGraphicEffect,
+        })
     }
     pub fn template_fields(&self, effect: usize) -> EeAreaEffectTemplateFields {
-        self.with_template(effect, |t| t.fields)
+        self.with_template(effect, |_, t| t.fields)
     }
 
     /// Copy coverage inputs while the caller has the arena. A missing source
@@ -703,8 +732,7 @@ impl AreaRecords {
         source: Option<(i32, ee_base::math::types::Ge2DPoint)>,
     ) -> Option<CoverageCheck> {
         use crate::world::UnitView;
-        let e = self.fields(effect);
-        let t = self.template_fields(effect);
+        let AreaSnapshot { fields: e, template: t, .. } = self.snapshot(effect);
 
         let (player, point) = match source {
             Some(source) => source,
@@ -755,31 +783,27 @@ impl AreaRecords {
 
     /// Match the kind even if the live template has no graphic.
     pub fn affecting_template(&self, effect: AreaEffectHandle) -> (i32, Option<AreaGraphicHandle>) {
-        self.with_template(effect.raw(), |t| (t.fields.mKind, t.links.mGraphicEffect))
+        self.with_template(effect.raw(), |_, t| (t.fields.mKind, t.links.mGraphicEffect))
     }
 
     /// Same defaults as OwnerScale. A missing owner uses the template radius,
     /// but an owner without stats has scale zero.
     pub(crate) fn radius_in(&self, world: &crate::World, effect: AreaEffectHandle) -> f32 {
-        let fields = self.fields(effect.raw());
-        let scale = owner_scale(world, fields.mUnit).unwrap_or(1.);
-        self.template_fields(effect.raw()).mRadius * scale
-    }
-
-    pub fn strength_in(&self, world: &crate::World, effect: AreaEffectHandle) -> u32 {
-        let e = self.fields(effect.raw());
-        ae::strength(&mut ModifierOwner { world, owner: e.mUnit }, &e, &self.template_fields(effect.raw())) as u32
+        let snapshot = self.snapshot(effect.raw());
+        let scale = owner_scale(world, snapshot.fields.mUnit).unwrap_or(1.);
+        snapshot.template.mRadius * scale
     }
 
     /// Resolve groups using the template kind and strength using the instance
     /// kind. Ties keep the first occurrence. A stronger replacement goes last.
     fn winners_in(&self, world: &crate::World, items: &[AreaEffectHandle]) -> ae::EeAreaEffectList {
-        let mut kept = Vec::new();
+        let mut kept: Vec<AreaEffectHandle> = Vec::new();
         let mut kinds = Vec::new();
         for &effect in items {
-            let kind = self.template_fields(effect.raw()).mKind;
+            let snapshot = self.snapshot(effect.raw());
+            let kind = snapshot.template.mKind;
             if let Some(i) = kinds.iter().position(|&k| ae::same_group(kind, k)) {
-                if self.strength_in(world, effect) <= self.strength_in(world, kept[i]) {
+                if snapshot.strength_in(world) <= self.snapshot(kept[i].raw()).strength_in(world) {
                     continue;
                 }
                 kept.remove(i);
@@ -799,15 +823,15 @@ impl AreaRecords {
     }
 
     pub(crate) fn level_in(&self, world: &crate::World, effect: AreaEffectHandle) -> i32 {
-        let e = self.fields(effect.raw());
-        ae::level(&mut ModifierOwner { world, owner: e.mUnit }, &e, &self.template_fields(effect.raw()))
+        let AreaSnapshot { fields: e, template, .. } = self.snapshot(effect.raw());
+        ae::level(&mut ModifierOwner { world, owner: e.mUnit }, &e, &template)
     }
     pub fn max_level(&self, effect: usize) -> i32 {
         self.effects.read(effect, |e| e.template.as_ref().map_or(0, |t| t.read(|t| t.fields.mMaxLevel)))
     }
     #[cfg(test)]
     pub(crate) fn replace_graphic(&self, effect: AreaEffectHandle, graphic: Option<AreaGraphicHandle>) {
-        let (fields, mut links) = self.with_template(effect.raw(), |t| (t.fields, t.links));
+        let (fields, mut links) = self.with_template(effect.raw(), |_, t| (t.fields, t.links));
         links.mGraphicEffect = graphic;
         let template = self.template_from_parts(fields, links);
         self.effects.update(effect.raw(), |e| e.template = Some(template.into()));
@@ -1208,6 +1232,7 @@ mod tests {
         assert!(records.graphic_effects.read(g.raw(), |_| ()).is_some());
         assert!(world.area_templates.is_empty());
         assert_eq!(records.fields(effect.raw()).mMax, 6);
+        let before_attachment = records.snapshot(effect.raw());
         let owner = AreaOwnerHandle::from_raw(1).unwrap();
         records.effects.update(effect.raw(), |r| r.fields.mUnit = Some(owner));
         records.destroy(
@@ -1221,6 +1246,9 @@ mod tests {
             },
             record,
         );
+        assert_eq!(before_attachment.fields.mUnit, None);
+        assert_eq!(before_attachment.template.mMaxLevel, 4);
+        assert_eq!(before_attachment.template.mKind, ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
         assert_eq!(
             events.into_inner(),
             [
@@ -1531,7 +1559,7 @@ mod tests {
         // The same class ID has distinct garrison bonuses in these two worlds.
         for (owner, areas, effect, expected) in [(&first, areas_a, weak_a, 15), (&second, areas_b, weak_b, 30)] {
             areas.effects.update(effect.raw(), |e| e.fields.mKind = ae::EE_AREA_EFFECT_ECONOMY_FROM_UNITS);
-            let strength = (owner as &dyn GameWorld).inspect(|w| areas.strength_in(w, effect));
+            let strength = (owner as &dyn GameWorld).inspect(|w| areas.snapshot(effect.raw()).strength_in(w));
             assert_eq!(strength, expected);
         }
     }
