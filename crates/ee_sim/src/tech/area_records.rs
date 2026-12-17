@@ -733,16 +733,36 @@ impl AreaRecords {
         items: &[AreaEffectHandle],
         keep: &[AreaEffectHandle],
     ) {
+        enum Pause {
+            Outputs,
+            Destructor(ae::EeAreaEffectTemplateLinks, Option<crate::units::FinalRelease>),
+        }
         let mut cursor = Releases { items, keep, dying: None };
-        while let Some((links, unit)) = owner.update(|world| cursor.advance(&mut world.area_effects.effects)) {
-            if let Some(u) = unit {
+        let mut pending = None;
+        while let Some(pause) = owner.update(|world| loop {
+            // A callback queued by the caller can observe the dying record
+            // after its template is released but before it loses its owner.
+            let (links, unit) = if let Some(pair) = pending.take() {
+                pair
+            } else {
+                let pair = cursor.advance(&mut world.area_effects.effects)?;
+                if world.has_outputs() {
+                    pending = Some(pair);
+                    return Some(Pause::Outputs);
+                }
+                pair
+            };
+            let last = unit.and_then(|u| crate::units::FinalRelease::take(world, u.raw() as u64));
+            if last.is_some() || links != Default::default() || world.has_outputs() {
+                return Some(Pause::Destructor(links, last));
+            }
+        }) {
+            let Pause::Destructor(links, last) = pause else { continue };
+            if let Some(last) = last {
                 #[cfg(not(test))]
-                crate::units::cu_fwd_view::release_unit_ref_in(owner, u.raw() as u64);
+                last.finish(owner);
                 #[cfg(test)]
-                crate::units::step::UnitStep::for_owner(owner, u.raw() as u64, |step| {
-                    let key = step.key.expect("retained fixture unit");
-                    assert!(step.world.units_mut().release_holder(key).unwrap() > 0);
-                });
+                panic!("fixture must retain its own unit holder: {last:?}");
             }
             media(links, false, |asset| asset.apply(owner, self));
         }
@@ -1272,6 +1292,76 @@ mod tests {
         world.area_effects.effects.update(first.raw(), |r| r.fields.mUnit = AreaOwnerHandle::from_raw(unit as usize));
         world.units_mut().remove(id);
         assert!(!world.area_effects.spawn_cloak_in(&world, unit, 0, point).covered_in(&world));
+    }
+
+    #[test]
+    fn silent_areas_release_together_after_any_queued_observer_sees_the_first_owner() {
+        use crate::world::{
+            effects::EffectHandle,
+            game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Probe {
+            store: WorldStore,
+            first: AreaEffectHandle,
+            key: crate::ids::UnitId,
+            edits: AtomicUsize,
+            callbacks: AtomicUsize,
+        }
+        impl GameWorld for Probe {
+            fn access(&self, _: &'static Location<'static>) -> Access<'_> {
+                self.edits.fetch_add(1, Ordering::SeqCst);
+                Access::Connected { store: &self.store, sink: self }
+            }
+        }
+        impl OutputSink for Probe {
+            fn deliver(&self, batch: OutputBatch<'_>) {
+                assert_eq!(batch.into_records().len(), 1);
+                self.callbacks.fetch_add(1, Ordering::SeqCst);
+                self.store.inspect(|w| {
+                    assert_eq!(w.units().holders(self.key), Some(3));
+                    w.area_effects.effects.read(self.first.raw(), |effect| {
+                        assert_eq!(effect.count.mReferenceCount, 0);
+                        assert!(effect.fields.mUnit.is_some());
+                    });
+                });
+            }
+        }
+        for queued in [false, true] {
+            let mut world = crate::World::new();
+            let records = world.shared.areas.clone();
+            let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let items = [(); 2].map(|_| {
+                world.units_mut().add_holder(key).unwrap();
+                let template = records.template_from_parts(
+                    EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_HEALING, ..Default::default() },
+                    Default::default(),
+                );
+                let effect = world.area_effects.construct(Some(template), || 0, |_| panic!()).unwrap();
+                world
+                    .area_effects
+                    .effects
+                    .update(effect.raw(), |r| r.fields.mUnit = AreaOwnerHandle::from_raw(unit as usize));
+                effect
+            });
+            if queued {
+                world.destroy_effect(EffectHandle(1));
+            }
+            let owner = Probe {
+                store: WorldStore::new(world),
+                first: items[0],
+                key,
+                edits: Default::default(),
+                callbacks: Default::default(),
+            };
+            records.release_all(&owner, &items, &[]);
+            assert_eq!(owner.callbacks.load(Ordering::SeqCst), usize::from(queued));
+            assert_eq!(owner.edits.load(Ordering::SeqCst), 1 + usize::from(queued));
+            owner.store.inspect(|w| {
+                assert_eq!(w.units().holders(key), Some(1));
+                assert!(w.area_effects.effects.objects.is_empty());
+            });
+        }
     }
 
     #[test]
