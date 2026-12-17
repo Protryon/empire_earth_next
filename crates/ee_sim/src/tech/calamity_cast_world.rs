@@ -96,7 +96,7 @@ impl<'a> Cast<'a> {
             .map_or(-1, |i| i as i32);
         let direct = rec::unit_in(w, target);
         let ids = [unit, direct].map(|u| u.map_or(u32::MAX, |u| u.rts.mUnitID));
-        let resolved = if lookup { rec::unit_in(w, crate::units::uu_cases::world_unit_in(w, ids[1])) } else { direct };
+        let resolved = if lookup { rec::unit_in(w, super::calamity_record::cast_unit(w, ids[1])) } else { direct };
         let placed = u16::try_from(class.unit_class).ok().and_then(|i| w.class(crate::ids::ClassId::new(i)));
         Self {
             world: w,

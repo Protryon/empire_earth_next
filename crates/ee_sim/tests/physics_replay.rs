@@ -650,6 +650,13 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     assert!(matches!(rejected.tick, Err(ServerError::OutstandingTicks)));
     assert_eq!(shared.clock.saved(), before);
     assert_eq!(server.cursor.pending_daylight, [DaylightCommand::Snap]);
+    // A stray supplement must not consume pending daylight or tick debt.
+    use ee_sim::netmsg::bodies::replay::{Error, Supplement};
+    let stray = || Turn { message_fields: &[Supplement::Chat(b"orphan")], ..Default::default() };
+    assert!(batch(0).checkpoint(&stray()).is_err());
+    assert!(matches!(server.step(store, None, stray()).tick, Err(ServerError::Input(Error::Count))));
+    assert_eq!(shared.clock.saved(), before);
+    assert_eq!(server.cursor.pending_daylight, [DaylightCommand::Snap]);
     let second = server.step(store, None, Turn::default()).tick.unwrap().unwrap();
     assert_eq!(second.time_of_day, 0.35);
     assert_eq!(server.time_of_day, second.time_of_day);
@@ -657,6 +664,9 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     assert_eq!(shared.clock.saved().mTicksToProcess, 0);
     assert_eq!(shared.clock.saved().mNumTicksDone, 2);
     assert_eq!(shared.clock.saved().mCurrentTick, 42);
+    let before = shared.clock.saved();
+    assert!(matches!(server.step(store, Some(batch(1)), stray()).tick, Err(ServerError::Input(Error::Count))));
+    assert_eq!(shared.clock.saved(), before);
     assert!(shared.clock.snapshot().is_none());
     assert!(store.update(World::take_outputs).is_none());
 }

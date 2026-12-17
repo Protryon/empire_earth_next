@@ -211,6 +211,9 @@ pub struct SavedCamera {
 /// One scenario manager (`EEScenarioManager`) owned by [`ScenarioStore`].
 #[derive(Debug)]
 pub struct ScenarioManager {
+    /// The published game saves this in its world header. Standalone
+    /// rounds retain it with their own manager until the final exit.
+    pub(crate) speed_before_cinematic: Option<f32>,
     pub fields: EeScenarioManagerFields,
     pub camera_key: ScenarioCameraKey,
     pub lists: EeScenarioLists,
@@ -233,6 +236,7 @@ impl ScenarioManager {
 
     pub fn new() -> Self {
         Self {
+            speed_before_cinematic: None,
             fields: EeScenarioManagerFields::default(),
             camera_key: ScenarioCameraKey::default(),
             lists: EeScenarioLists::default(),

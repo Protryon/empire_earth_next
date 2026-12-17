@@ -1365,6 +1365,9 @@ pub(crate) fn collect_matching(
         && crate::world::WorldView::from_world(world).is_none()
     {
         world.map()
+    } else if matches!(&filter, RegionFilter::All) {
+        // Contagion spread scans the same map used for spell placement.
+        super::rec::MapSource::Order.select(world)
     } else {
         super::rec::MapSource::Published.select(world)
     };

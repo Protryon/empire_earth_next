@@ -441,7 +441,12 @@ pub(super) struct BaseTile {
 
 /// Bases eligible for SendToNearestBase, in the roster order used for
 /// both the capture and the tie-breaking input to MSVC sort.
-pub(super) fn base_tiles(world: &crate::World, owner: crate::world::PlayerView<'_>, base: i32) -> Vec<BaseTile> {
+pub(super) fn base_tiles(world: &crate::World, slot: usize, base: i32) -> Vec<BaseTile> {
+    // Use an installed player only in standalone simulation. In the game,
+    // loading can stage a replacement before publishing it in the roster.
+    let Some(owner) = crate::ai::MatchRoster::current(world).and_then(|roster| roster.player(slot)) else {
+        return Vec::new();
+    };
     owner
         .units_in(world)
         .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() as u32 == base as u32))
@@ -1207,11 +1212,14 @@ mod tests {
         owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(a as usize);
         w.units_mut().get_mut(first).unwrap().rts.mNext = Some(missing);
         w.units_mut().get_mut(missing).unwrap().rts.mNext = Some(last);
-        let view = crate::world::PlayerView::from_player(&owner);
+        w.set_player(crate::ids::PlayerId::new(2).unwrap(), Box::new(owner));
+        assert!(base_tiles(&w, 2, TYPE_DOCK).is_empty());
+        w.shared.clock.set_standalone_rate(2, 1.);
+        assert!(base_tiles(&w, 1, TYPE_DOCK).is_empty());
         assert_eq!(
-            base_tiles(&w, view, TYPE_DOCK),
+            base_tiles(&w, 2, TYPE_DOCK),
             [BaseTile { handle: a, id: 33, tile: (33, 4) }, BaseTile { handle: b, id: (-7i32) as u32, tile: (-7, 4) }]
         );
-        assert!(base_tiles(&w, view, TYPE_AIRPORT).is_empty());
+        assert!(base_tiles(&w, 2, TYPE_AIRPORT).is_empty());
     }
 }

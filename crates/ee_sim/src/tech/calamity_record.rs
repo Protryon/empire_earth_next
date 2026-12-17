@@ -235,9 +235,18 @@ pub struct ResolvedCast {
     pub target: Destination,
 }
 
+/// Target checks and admission must resolve the same player bucket. An
+/// installed map alone can also be a staged load, before header publication.
+pub(crate) fn cast_unit(world: &crate::World, id: u32) -> u64 {
+    if crate::units::rec::standalone_orders(world) {
+        crate::units::uu_cases::scenario_unit_in(world, id)
+    } else {
+        crate::units::uu_cases::world_unit_in(world, id)
+    }
+}
+
 impl CastOrder {
     fn resolve(self, world: &crate::World, class: ClassSnapshot) -> Option<ResolvedCast> {
-        use crate::units::uu_cases::world_unit_in;
         if class.handle == 0 {
             return None;
         }
@@ -248,12 +257,12 @@ impl CastOrder {
                 Destination::Location(Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, z))
             }
             (CastTarget::Unit(id), cc::EE_CALAMITY_TARGET_UNIT) => {
-                let unit = world_unit_in(world, id);
+                let unit = cast_unit(world, id);
                 Destination::Unit(world.units().id_of_handle(unit)?)
             }
             _ => return None,
         };
-        let caster = world.units().id_of_handle(world_unit_in(world, self.caster));
+        let caster = world.units().id_of_handle(cast_unit(world, self.caster));
         // Scenario and projectile casts can omit the caster, except for global casts.
         if caster.is_none() && (self.caster != u32::MAX || matches!(target, Destination::Global)) {
             return None;
@@ -442,14 +451,7 @@ impl EeCalamityLinks {
     /// Destruction can reenter a cast. Observe the old link before
     /// destroying its effect and let callers clear it after delivery.
     pub(super) fn retire_effect(&mut self, owner: &dyn GameWorld, capture: bool) {
-        let effect = self.mEffectHandle.mValue;
-        if effect == 0 {
-            return;
-        }
-        if capture {
-            OrderObservation::DestroyEffect(effect).emit(owner);
-        }
-        owner.update(|world| world.destroy_effect(crate::world::effects::EffectHandle(effect)));
+        super::calamity_orders::EffectEnd::Visual(self.mEffectHandle.mValue).finish(owner, capture);
         self.mEffectHandle.mValue = 0;
     }
 
@@ -479,13 +481,12 @@ impl EeCalamityLinks {
 enum AssetPhase {
     Cast,
     Restore,
-    Unload,
 }
 
 impl ClassSnapshot {
     /// Follow the original class order. Upgrade loads can change later
     /// player slots, so finish each request before resolving the next.
-    fn change_assets(
+    fn load_assets(
         &self,
         owner: &dyn GameWorld,
         shared: &crate::world::game_hooks::SharedWorld,
@@ -494,30 +495,27 @@ impl ClassSnapshot {
     ) {
         use crate::units::upgrade_media::{Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
         use cc::ClassAsset;
-        let load = phase != AssetPhase::Unload;
         for asset in self.assets() {
             match asset {
                 ClassAsset::Effect(effect) => shared.graphic_effects.load(
                     owner,
                     &shared.graphics,
                     effect as usize,
-                    load,
+                    true,
                     phase == AssetPhase::Cast,
                 ),
-                ClassAsset::Sound(sound) => shared.sounds.load_media(owner, sound as usize, load),
+                ClassAsset::Sound(sound) => shared.sounds.load_media(owner, sound as usize, true),
                 ClassAsset::Unit(index) => {
                     let request = match phase {
                         AssetPhase::Cast => UpgradeRequest::cast_unit(player, index),
                         AssetPhase::Restore => {
                             UpgradeRequest::slot(player, index as u32 as usize, EE_UNITS_UPGRADE_MEDIA_LOAD)
                         }
-                        AssetPhase::Unload => UpgradeRequest::slot(player, index as u32 as usize, Request::Unload),
                     };
                     request.submit(owner);
                 }
                 ClassAsset::Buttons(index) => {
-                    let request = if load { Request::LoadButtons } else { Request::UnloadButtons };
-                    UpgradeRequest::slot(player, index as u32 as usize, request).submit(owner);
+                    UpgradeRequest::slot(player, index as u32 as usize, Request::LoadButtons).submit(owner);
                 }
             }
         }
@@ -525,11 +523,59 @@ impl ClassSnapshot {
 
     /// The caster can change owners between the cast and destruction.
     pub fn unload_assets(&self, owner: &dyn GameWorld, caster: u64) {
-        if self.assets().next().is_none() {
+        use crate::geom::graphic_store::GraphicRequest;
+        use crate::units::upgrade_media::{Request, UpgradeRequest};
+        use crate::world::outputs::MediaRequest;
+        use cc::ClassAsset;
+
+        let mut assets = self.assets().peekable();
+        if assets.peek().is_none() {
             return;
         }
-        let (shared, player) = owner.inspect(|world| (world.shared.clone(), media_player(world, caster)));
-        self.change_assets(owner, &shared, player, AssetPhase::Unload);
+        let shared = owner.tick_session();
+        let needs_player = self.assets().any(|asset| matches!(asset, ClassAsset::Unit(_)));
+        let mut player = None;
+        // A missing row cannot call back. Sample the player only when the
+        // first delivery is committed, before control returns to the game.
+        let deliver = |request: MediaRequest, player: &mut Option<u64>| {
+            let caster = (needs_player && player.is_none()).then_some(caster);
+            if let Some(selected) = request.submit_with_caster(owner, caster) {
+                *player = Some(selected);
+            }
+        };
+        while let Some(asset) = assets.next() {
+            match asset {
+                ClassAsset::Effect(effect) => {
+                    for row in shared.graphic_effects.media_rows(&shared.graphics, effect as usize, false, false) {
+                        deliver(MediaRequest::graphic(GraphicRequest { row, load: false }), &mut player);
+                    }
+                }
+                ClassAsset::Sound(sound) => {
+                    if shared.sounds.record(sound as usize).is_some() {
+                        deliver(MediaRequest::sound(sound as usize, false), &mut player);
+                    }
+                }
+                ClassAsset::Unit(index) => {
+                    // The only remaining asset can be this unit's buttons.
+                    let buttons = match assets.next() {
+                        None => false,
+                        Some(ClassAsset::Buttons(slot)) if slot == index && assets.next().is_none() => true,
+                        _ => unreachable!("unexpected media after a calamity unit"),
+                    };
+                    let index = index as u32 as usize;
+                    if let Some(player) = player {
+                        UpgradeRequest::slot(player, index, Request::Unload).submit(owner);
+                        if buttons {
+                            UpgradeRequest::slot(player, index, Request::UnloadButtons).submit(owner);
+                        }
+                    } else {
+                        UpgradeRequest::unload_cast(caster, index, buttons).submit(owner);
+                    }
+                    return;
+                }
+                ClassAsset::Buttons(_) => unreachable!("calamity buttons always follow a unit"),
+            }
+        }
     }
 }
 
@@ -891,7 +937,7 @@ impl<'a> CastBinding<'a> {
                 Some((shared, assets, Break(ready)))
             })?;
             if let Some((class, player, action)) = assets {
-                class.change_assets(owner, &shared, player, action);
+                class.load_assets(owner, &shared, player, action);
             }
             phase = match next {
                 Break(mut ready) => {
@@ -1334,29 +1380,27 @@ impl Calamities {
             if kind == kind::DROP_OBJECT {
                 let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live drop class");
                 super::calamity_drop::perform(owner, &links, &class);
-            } else if links.mTargetUnit != 0 {
-                super::calamity_bomb::restore(owner, links.mTargetUnit as u64);
+            }
+            let end = super::calamity_orders::EffectEnd::Visual(links.mEffectHandle.mValue);
+            if kind == kind::LOGIC_BOMB && links.mTargetUnit != 0 {
+                super::calamity_bomb::restore(owner, links.mTargetUnit as u64, end, &self.recording);
+            } else {
+                end.finish(owner, self.recording.active());
             }
             if links.mEffectHandle.mValue != 0 {
-                let mut links = links;
-                links.retire_effect(owner, self.recording.active());
-                self.edit_order(slot, handle, |head| head.links.mEffectHandle = links.mEffectHandle);
+                self.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0);
             }
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::MORALE {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live morale class");
             if links.mTargetUnit != 0 {
-                let effect = links.mEffectHandle.mValue;
-                if self.recording.active() && effect != 0 {
-                    OrderObservation::DestroyEffect(effect).emit(owner);
+                super::calamity_orders::EffectEnd::Morale {
+                    target: links.mTargetUnit as u64,
+                    positive: class.positive,
+                    applied: fields.mBoolPlaceHolder1,
+                    effect: links.mEffectHandle.mValue,
                 }
-                super::calamity_orders::stop_morale(
-                    owner,
-                    links.mTargetUnit as u64,
-                    class.positive,
-                    fields.mBoolPlaceHolder1,
-                    effect,
-                );
+                .finish(owner, self.recording.active());
                 self.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0);
             }
             OrderMedia::StopSounds { handle }.emit(owner);

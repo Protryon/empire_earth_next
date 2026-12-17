@@ -118,6 +118,19 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 20 then
+                    local _, why = ai.dropoff({0x01000001}, 0x01000002)
+                    memory.unload_order = why
+                end
+                if memory.width == 18 then
+                    local _, why = ai.gather(ids, 7)
+                    memory.harvest_order = why
+                end
+                if memory.width == 16 then
+                    local site, dist, x, y = ai.drop_site(2, 2, "food")
+                    memory.storage = site == 0x01000002 and dist == 9 and x == 9 and y == 9 and ai.drop_site(2, 2) == nil
+                    memory.gathering = ai.gatherers()[7] or 0
+                end
                 if memory.width == 14 then
                     local x, y, gap = ai.place(33, "adjacent", {x=7, y=7, last=1, units={ids[1], 0x01000002, ids[1]}})
                     memory.adjacent = x == 6 and y == 6 and gap == 3
@@ -167,6 +180,10 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                     memory.attack_reason = reason
                 end
                 if memory.width == 1 then
+                    local tile = ai.tile(0,0)
+                    memory.terrain = tile.terrain or -1
+                    memory.fog = not tile.explored and not tile.visible and tile.continent == nil and tile.sea == nil
+                    memory.edge = ai.tile(-1,0) == nil and ai.tile(0,1) == nil and ai.shore(0,0) == nil
                     local resources = ai.resources({has_room=true})
                     local patch = ai.unit(7)
                     local columns = ai.get({7,8}, {"amount"})
@@ -786,51 +803,66 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     retire(&restored, other);
 }
 
-#[test]
-fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero() {
+fn resource_on_map(world: &mut World) -> u64 {
     use ee_sim::{
         ids::{ClassId, TilePos},
-        units::{kinds::EE_OBJECT_UNIT, player_objects::UnitPtrHandle},
-        world::{Map, Unit, UnitClass},
+        units::kinds::EE_OBJECT_UNIT,
+        world::{Unit, UnitClass},
     };
+    let gaia = PlayerId::new(0).unwrap();
+    let class = ClassId::new(3);
+    let mut row = UnitClass::new();
+    row.fields.mUnitType = 3;
+    world.unit_classes_mut().insert(class, row);
+    let mut resource = Box::new(Unit::new(false));
+    resource.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    resource.rts.mUnitID = 7;
+    resource.rts.mPlayer = Some(gaia);
+    resource.rts.mIsValid = true;
+    let middle = (world.map().unwrap().size() / 2) as u16;
+    resource.rts.mTile = Some(TilePos::new(middle, middle));
+    resource.rts.mTileX = i32::from(middle);
+    resource.rts.mTileY = i32::from(middle);
+    resource.unit.mUnitClass = Some(class);
+    resource.unit.mHitPoints = 1;
+    resource.unit.mResourceType = 3;
+    resource.unit.mResourceAmount = 275;
+    let (_, handle) = world.units_mut().insert(resource, false);
+    let mut neutral = Box::new(Player::new());
+    neutral.lists = Some(Box::default());
+    world.set_player(gaia, neutral);
+    world.initialize_player_groups(gaia);
+    handle
+}
+
+fn install_resource(world: &mut World) -> u64 {
+    use ee_sim::units::player_objects::UnitPtrHandle;
+    let handle = resource_on_map(world);
+    let neutral = world.player_mut(PlayerId::new(0).unwrap()).unwrap();
+    neutral.buckets[7].first = handle as usize;
+    neutral.buckets[7].count = 1;
+    neutral.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    neutral.objects.mLastUnit = neutral.objects.mFirstUnit;
+    handle
+}
+
+#[test]
+fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero() {
+    use ee_sim::world::Map;
     let (store, player, _) = session(None);
     store.update(|world| {
         let me = world.player_mut(PlayerId::new(1).unwrap()).unwrap().computer_mut().unwrap();
         me.fields.mLists = Some(Box::default());
         me.fields.lists_mut().zones.push(Default::default());
-        let gaia = PlayerId::new(0).unwrap();
         let mut map = Box::new(Map::new(1.));
         map.rts.mSize = 1;
         map.reserve_tiles(1);
         map.reset_grid(1);
         let (tile, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(0, 0, Some(tile));
+        map.tile_mut(0, 0).unwrap().set_terrain_type(6);
         world.install_map(map);
-        let class = ClassId::new(3);
-        let mut row = UnitClass::new();
-        row.fields.mUnitType = 3;
-        world.unit_classes_mut().insert(class, row);
-        let mut resource = Box::new(Unit::new(false));
-        resource.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-        resource.rts.mUnitID = 7;
-        resource.rts.mPlayer = Some(gaia);
-        resource.rts.mIsValid = true;
-        resource.rts.mTile = Some(TilePos::new(0, 0));
-        resource.rts.mTileX = 0;
-        resource.rts.mTileY = 0;
-        resource.unit.mUnitClass = Some(class);
-        resource.unit.mHitPoints = 1;
-        resource.unit.mResourceType = 3;
-        resource.unit.mResourceAmount = 275;
-        let (_, handle) = world.units_mut().insert(resource, false);
-        let mut neutral = Box::new(Player::new());
-        neutral.lists = Some(Box::default());
-        neutral.buckets[7].first = handle as usize;
-        neutral.buckets[7].count = 1;
-        neutral.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-        neutral.objects.mLastUnit = neutral.objects.mFirstUnit;
-        world.set_player(gaia, neutral);
-        world.initialize_player_groups(gaia);
+        install_resource(world);
     });
     for tick in 1..=2 {
         store.update(|w| w.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSeesAll = tick == 2);
@@ -839,6 +871,9 @@ fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero()
         let state = next_save::decode(&saved.strategy, 0).unwrap();
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        assert!(values.contains(&(OwnedKey::Str(b"terrain".to_vec()), Value::Int(if tick == 1 { -1 } else { 6 }))));
+        assert!(values.contains(&(OwnedKey::Str(b"fog".to_vec()), Value::Bool(tick == 1))));
+        assert!(values.contains(&(OwnedKey::Str(b"edge".to_vec()), Value::Bool(true))));
         let stock = if tick == 1 { 0 } else { 275 };
         let blocked = if tick == 1 { "unexplored" } else { "danger" };
         for (name, reason) in [("blocked", blocked), ("unsafe", "danger")] {
@@ -1220,6 +1255,169 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
     });
     with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), worker, true));
     (store, player, worker)
+}
+
+#[test]
+fn installed_gather_orders_require_explored_registered_resources() {
+    use ee_sim::units::{
+        gather, group_obj,
+        player::{refs_of, with_ref},
+    };
+    enum Patch {
+        Hidden,
+        Unregistered,
+        OffMesh,
+        Classless,
+        Ready,
+    }
+    for (patch, reason) in [
+        (Patch::Hidden, "unexplored"),
+        (Patch::Unregistered, "bad_argument"),
+        (Patch::OffMesh, "bad_argument"),
+        (Patch::Classless, "bad_argument"),
+        (Patch::Ready, "none"),
+    ] {
+        let visible = !matches!(patch, Patch::Hidden);
+        let registered = !matches!(patch, Patch::Hidden | Patch::Unregistered);
+        let (store, player, worker) = citizen_session(18, false);
+        let (neutral, resource) = store.update(|world| {
+            world.player_by_handle_mut(player).unwrap().rts.mSeesAll = visible;
+            world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
+            // Gaia has no citizen technology in this standalone match.
+            let resource = if registered { resource_on_map(world) } else { install_resource(world) };
+            if matches!(patch, Patch::OffMesh) {
+                let rts = &mut world.units_mut().get_by_handle_mut(resource).unwrap().rts;
+                rts.mTile = Some(ee_sim::ids::TilePos::new(0, 0));
+                rts.mTileX = 0;
+                rts.mTileY = 0;
+            }
+            (world.player_handle(PlayerId::new(0).unwrap()), resource)
+        });
+        if registered {
+            with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| p.add_unit(store.as_ref(), resource, true));
+            if matches!(patch, Patch::Classless) {
+                store.update(|world| world.units_mut().get_by_handle_mut(resource).unwrap().unit.mUnitClass = None);
+            }
+        }
+        let (end, ai) = turn(&store, 500);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(501);
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        assert!(
+            values.contains(&(OwnedKey::Str(b"harvest_order".to_vec()), Value::Str(reason.as_bytes().to_vec()))),
+            "{values:?}"
+        );
+        store.inspect(|world| {
+            let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
+            let mut groups = groups.pending.iter().chain(&groups.running);
+            if reason == "none" {
+                let group = *groups.next().expect("worker order");
+                assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+                let goal = group_obj::goal_of(world, group);
+                assert_eq!(gather::gather_units_in(world, goal), (resource, 0));
+            }
+            assert_eq!(groups.next(), None);
+        });
+        retire(&store, player);
+    }
+}
+
+fn add_granary(store: &WorldStore, player: u64, built: bool) -> u64 {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        units::{
+            kinds::EE_OBJECT_COMPLEX_UNIT,
+            player::{refs_of, with_ref},
+        },
+        world::{Unit, UnitClass},
+    };
+    let granary = store.update(|world| {
+        let class = ClassId::new(52);
+        let mut row = UnitClass::new();
+        row.fields.mUnitType = 52;
+        row.fields.mTileSize = 2;
+        row.fields.mIsComplex = 1;
+        world.unit_classes_mut().insert(class, row);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = PlayerId::new(1);
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = 0x0100_0002;
+        unit.rts.mIsValid = true;
+        unit.rts.mTile = Some(TilePos::new(8, 8));
+        unit.rts.mTileX = 8;
+        unit.rts.mTileY = 8;
+        unit.unit.mHitPoints = 50;
+        unit.unit.mUnitClass = Some(class);
+        unit.complex.mIsBuilt = built;
+        let (key, granary) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        granary
+    });
+    with_ref(&refs_of(store, player).unwrap(), |p| p.add_unit(store, granary, true));
+    granary
+}
+
+#[test]
+fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
+    use ee_sim::units::{gather, group_obj};
+    for built in [false, true] {
+        let (store, player, worker) = citizen_session(20, false);
+        let granary = add_granary(&store, player, built);
+        let (end, ai) = turn(&store, 500);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(501);
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        let reason = if built { "none" } else { "bad_argument" };
+        assert!(
+            values.contains(&(OwnedKey::Str(b"unload_order".to_vec()), Value::Str(reason.as_bytes().to_vec()))),
+            "{values:?}"
+        );
+        store.inspect(|world| {
+            let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
+            let mut groups = groups.pending.iter().chain(&groups.running);
+            if built {
+                let group = *groups.next().expect("dropoff order");
+                assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+                let goal = group_obj::goal_of(world, group);
+                assert_eq!(gather::gather_units_in(world, goal), (0, granary));
+            }
+            assert_eq!(groups.next(), None);
+        });
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food() {
+    use ee_sim::{ids::GoalId, units::goal_calls};
+    let (store, player, worker) = citizen_session(16, false);
+    let resource = store.update(install_resource);
+    let granary = add_granary(&store, player, true);
+    let goal = goal_calls::gather_in(store.as_ref(), false, resource, granary);
+    store.update(|world| {
+        world.units_mut().get_by_handle_mut(worker).unwrap().complex.mGoalState = GoalId::from_raw(goal)
+    });
+    for tick in 1..=2 {
+        if tick == 2 {
+            store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().unit.mHitPoints = 0);
+        }
+        play(&store, tick, &mut ReplyReplay::default());
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        assert!(values.contains(&(OwnedKey::Str(b"storage".to_vec()), Value::Bool(true))), "{values:?}");
+        assert!(
+            values.contains(&(OwnedKey::Str(b"gathering".to_vec()), Value::Int(i64::from(tick == 1)))),
+            "{values:?}"
+        );
+    }
+    retire(&store, player);
 }
 
 #[test]

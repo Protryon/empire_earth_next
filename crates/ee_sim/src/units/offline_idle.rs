@@ -28,6 +28,7 @@ pub(super) struct Idle {
     updates: u32,
     built: bool,
     commandable: bool,
+    pub(super) detached: bool,
     deletable: bool,
     paid: bool,
     research_cleared: bool,
@@ -58,6 +59,7 @@ impl Idle {
             updates: cx.mTimesUpdated,
             built: cx.mIsBuilt,
             commandable: cx.mIsCommandable,
+            detached: cx.mIsDetachedFromAI,
             deletable: cx.mIsDeletable,
             paid: cx.mIsPaidFor,
             research_cleared: cx.mCurrentResearch == TECH_NONE,
@@ -115,6 +117,7 @@ impl Idle {
             mTimesUpdated: self.updates,
             mIsBuilt: self.built,
             mIsCommandable: self.commandable,
+            mIsDetachedFromAI: self.detached,
             mIsDeletable: self.deletable,
             mIsPaidFor: self.paid,
             mCurrentResearch: if self.research_cleared { TECH_NONE } else { 0 },
@@ -171,7 +174,12 @@ impl Idle {
     pub(super) fn has_construction(&self) -> bool {
         self.production != 0 || self.foundation || self.shift
     }
-    pub(super) fn read(file: &mut MemoryBuffer, has_roll: bool, has_construction: bool) -> Result<Self> {
+    pub(super) fn read(
+        file: &mut MemoryBuffer,
+        has_roll: bool,
+        has_construction: bool,
+        detached: bool,
+    ) -> Result<Self> {
         let last_hp = file.read_i32()?;
         let power = file.read_i32()?;
         let regeneration = file.read_i32()?;
@@ -207,6 +215,7 @@ impl Idle {
             updates,
             built: flags & 1 != 0,
             commandable: flags & 2 != 0,
+            detached,
             deletable: flags & 4 != 0,
             paid: flags & 8 != 0,
             research_cleared: flags & 128 != 0,

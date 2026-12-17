@@ -14,6 +14,8 @@ use crate::{
         goal_obj::{goal_base_in, GoalBaseSnapshot},
         load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
+        rust_goal::{Held, GOAL_EXPLORE, GOAL_UNLOAD_TRANSPORT},
+        unload::Unload,
     },
     world::{unit::UnitsById, Goal, GoalKind},
     World,
@@ -23,11 +25,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Body {
+    Explore(crate::units::explore::Explore),
     Location(EeUnitsLocationGoal),
     Attack(Attack),
     Gather(GatherOrder),
     Build(Construction),
     Boarding(Manifest),
+    // These three tiles are the result of the constructor's placement
+    // search. Repeating it after a move could choose a different stop.
+    Unload { carrier: SavedUnitId, tiles: [(i32, i32); 3], range: f32 },
     Ground(GroundGoal),
     Heal { target: SavedUnitId, location: [u32; 3], elapsed: u32 },
 }
@@ -40,7 +46,8 @@ impl Body {
                 passengers = &order.units;
                 [Some(order.container), None]
             }
-            Self::Location(_) | Self::Ground(_) => [None, None],
+            Self::Unload { carrier, .. } => [Some(*carrier), None],
+            Self::Explore(_) | Self::Location(_) | Self::Ground(_) => [None, None],
             Self::Heal { target, .. } => [Some(*target), None],
             Self::Attack(attack) => [Some(attack.target), None],
             Self::Gather(order) => order.links,
@@ -166,6 +173,7 @@ impl QueuedGoals {
                     let key = GoalId::from_raw(raw).ok_or("invalid queued goal")?;
                     let goal = world.goals().get(key).ok_or("missing queued goal")?;
                     let body = match (&goal.state, goal.kind) {
+                        (GoalKind::Explore(search), GOAL_EXPLORE) => Body::Explore(search.clone()),
                         (GoalKind::Location(g), GOAL_LOCATION) if !g.group_movement && g.group_path_state == 0 => {
                             Body::Location(*g)
                         }
@@ -181,6 +189,16 @@ impl QueuedGoals {
                         }
                         (GoalKind::Load(g), kind @ (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON)) => {
                             Body::Boarding(Manifest::capture(world, ids, kind, g)?)
+                        }
+                        (GoalKind::Unload(g), GOAL_UNLOAD_TRANSPORT) => {
+                            let Held::Object(handle) = g.transport else {
+                                return Err("unresolved unload carrier");
+                            };
+                            Body::Unload {
+                                carrier: ids.saved(world, handle).map_err(|_| "missing unload carrier")?,
+                                tiles: [g.unload, g.first, g.destination],
+                                range: g.range,
+                            }
                         }
                         (GoalKind::Gather(g), GOAL_GATHER) => Body::Gather(GatherOrder::capture(world, ids, *g)?),
                         (GoalKind::AttackGround(g), GOAL_ATTACK_GROUND) => Body::Ground(*g),
@@ -249,20 +267,33 @@ impl QueuedGoals {
             for (position, entry) in entries.iter().enumerate() {
                 for target in entry.body.targets().flatten() {
                     let row = archive.rows.get(&target).ok_or("missing order target")?;
-                    // Both the carrier and each passenger may own their own
-                    // copy of the manifest, including a reference to themselves.
-                    if (target == unit && !matches!(entry.body, Body::Boarding(_)))
+                    // Boarding manifests retain every participant and
+                    // unloading retains the carrier itself.
+                    if (target == unit && !matches!(entry.body, Body::Boarding(_) | Body::Unload { .. }))
                         || (!matches!(entry.body, Body::Gather(_)) && row.idle.is_none())
                     {
                         return Err("unsupported goal target");
                     }
                 }
                 let automatic = match entry.body {
+                    Body::Explore(_) => false,
                     Body::Location(goal) => {
                         if !goal.location.into_iter().all(f32::is_finite) || !goal.yaw.is_finite() {
                             return Err("invalid location goal");
                         }
                         goal.auto_waypoint
+                    }
+                    Body::Unload { carrier, range, .. } => {
+                        use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_AIRPLANE, EE_CLASS_KIND_TRANSPORT};
+                        let class = archive.rows[&unit].binding.class.as_ref().ok_or("missing unload class")?;
+                        if carrier != unit
+                            || class_kinds_of(class.category) & (EE_CLASS_KIND_TRANSPORT | EE_CLASS_KIND_AIRPLANE) == 0
+                            || !range.is_finite()
+                            || range < 0.
+                        {
+                            return Err("invalid unload order");
+                        }
+                        false
                     }
                     Body::Boarding(ref order) => {
                         order.validate(unit, entry.base.kind)?;
@@ -335,8 +366,17 @@ impl QueuedGoals {
                     goal
                 };
                 let state = match entry.body {
+                    Body::Explore(ref search) => GoalKind::Explore(search.clone()),
                     Body::Location(g) => GoalKind::Location(g),
                     Body::Ground(g) => GoalKind::AttackGround(g),
+                    Body::Unload { tiles: [unload, first, destination], range, .. } => {
+                        // Validation requires the goal owner to be its carrier.
+                        if prior.is_none() {
+                            world.units_mut().add_holder(key).expect("retained unload carrier");
+                        }
+                        let transport = Held::Object(world.units().handle_of(key).expect("installed unload carrier"));
+                        GoalKind::Unload(Unload { transport, unload, first, destination, range })
+                    }
                     Body::Boarding(ref order) => {
                         GoalKind::Load(order.bind(world, ids, base.kind, prior.is_none()).into())
                     }
@@ -401,6 +441,10 @@ impl QueuedGoals {
                 f.write_u32(b.creation_time)?;
                 f.write_i32(b.path_attempts)?;
                 let flags = match entry.body {
+                    Body::Explore(ref search) => {
+                        search.write_checkpoint(f)?;
+                        0
+                    }
                     Body::Location(g) => {
                         for v in g.location {
                             f.write_f32(v)?;
@@ -411,6 +455,15 @@ impl QueuedGoals {
                     Body::Gather(order) => order.write(f)?,
                     Body::Build(order) => order.write(f)?,
                     Body::Boarding(ref order) => order.write(f)?,
+                    Body::Unload { carrier, tiles, range } => {
+                        f.write_u32(carrier.raw())?;
+                        for (x, y) in tiles {
+                            f.write_i32(x)?;
+                            f.write_i32(y)?;
+                        }
+                        f.write_f32(range)?;
+                        0
+                    }
                     Body::Ground(g) => {
                         for v in g.target {
                             f.write_u32(v)?;
@@ -467,6 +520,7 @@ impl QueuedGoals {
                 let creation_time = f.read_u32()?;
                 let path_attempts = f.read_i32()?;
                 let (body, flags) = match kind {
+                    GOAL_EXPLORE => (Body::Explore(crate::units::explore::Explore::read_checkpoint(f)?), f.read_u8()?),
                     GOAL_LOCATION => {
                         let location = [f.read_f32()?, f.read_f32()?, f.read_f32()?];
                         let yaw = f.read_f32()?;
@@ -486,6 +540,14 @@ impl QueuedGoals {
                     GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON => {
                         let (order, flags) = Manifest::read(f)?;
                         (Body::Boarding(order), flags)
+                    }
+                    GOAL_UNLOAD_TRANSPORT => {
+                        let carrier = SavedUnitId::new(f.read_u32()?);
+                        let mut tiles = [(0, 0); 3];
+                        for tile in &mut tiles {
+                            *tile = (f.read_i32()?, f.read_i32()?);
+                        }
+                        (Body::Unload { carrier, tiles, range: f.read_f32()? }, f.read_u8()?)
                     }
                     GOAL_BUILD_REPAIR => {
                         let (order, flags) = Construction::read(f)?;
@@ -526,7 +588,9 @@ impl QueuedGoals {
                     }
                     _ => return Err(Error::Failed),
                 };
-                if matches!(kind, GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT) && flags & 0x38 != 0 {
+                if matches!(kind, GOAL_EXPLORE | GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT | GOAL_UNLOAD_TRANSPORT)
+                    && flags & 0x38 != 0
+                {
                     return Err(Error::Failed);
                 }
                 let base = GoalBaseSnapshot {

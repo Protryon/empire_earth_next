@@ -22,7 +22,7 @@ impl Batch<'_, '_> {
     /// Save before stepping. Orders can write results back into the records.
     /// Keep the server cursor, world, scripts and scenario round separately.
     pub fn checkpoint(&self, turn: &Turn<'_>) -> Result<Vec<u8>, &'static str> {
-        if self.header.inputs as usize != self.messages.len() || turn.message_fields.len() > self.messages.len() {
+        if !crate::netmsg::bodies::replay::valid_counts(self.header, self.messages.len(), turn.message_fields.len()) {
             return Err("inconsistent command count");
         }
         let mut out = if let Some(dialog) = turn.dialog {

@@ -93,7 +93,9 @@ pub(super) fn installed_area_creation(
     object: &super::elements::EESMObject,
 ) -> bool {
     use crate::unit_ids::{
-        EEUnitCategory as Category, EEUnitFamily::kUnitFamilyAmbient, EEUnitMovementFlag::kMovementLand,
+        EEUnitCategory as Category,
+        EEUnitFamily::kUnitFamilyAmbient,
+        EEUnitMovementFlag::{kMovementAir, kMovementLand, kMovementSea},
     };
 
     let f = &object.mFields;
@@ -125,16 +127,39 @@ pub(super) fn installed_area_creation(
             Category::kUnitCategoryLand,
             Category::kUnitCategoryLandCitizen,
             Category::kUnitCategoryLandPriest,
+            Category::kUnitCategoryLandTransport,
             Category::kUnitCategoryLandMilitaryHero,
         ]
         .iter()
         .any(|category| *category as u32 == c.mCategory);
-    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker) {
+    // Surface ships use the existing water-plane constructor. Submarines
+    // need a separate seabed search and naval buildings need a footprint.
+    let ship = c.mDomains == kMovementSea as u8
+        && (c.mCategory == Category::kUnitCategoryNaval as u32
+            || c.mCategory == Category::kUnitCategoryNavalTransport as u32);
+    // Earth maps assign planet 1. On space maps the aircraft initializer
+    // also needs the continent grid for the destination.
+    let plane = c.mCategory == Category::kUnitCategoryAirplane as u32;
+    let air = c.mDomains == kMovementAir as u8
+        && !map.terrain.is_space_map()
+        && (plane
+            || c.mCategory == Category::kUnitCategoryHelicopter as u32
+            || c.mCategory == Category::kUnitCategoryHelicopterTransport as u32);
+    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker || ship || air) {
         return false;
     }
     let super::condition::PlayerSelector::Seat(slot) = (f.mOwner as i32).into() else { return false };
     let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
     let Some(player) = world.player(id) else { return false };
+    // Landable aircraft debit their owner's matching air traffic controller
+    // during initialization. Reject missing or stale controllers before RNG.
+    if plane {
+        let Some(index) = usize::try_from(c.mAirTrafficType).ok().and_then(|n| n.checked_sub(1)) else { return false };
+        let Some(&Some(control)) = player.objects.mAirTraffic.get(index) else { return false };
+        if world.atcs().get(control).is_none() {
+            return false;
+        }
+    }
     installed_roster(world, id, player, f.mMaxCount) && installed_class(world, player, class)
 }
 
@@ -210,7 +235,9 @@ pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId,
 /// physics flush. Check every selected unit before detaching any groups.
 #[cfg(not(test))]
 pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], selector: u32) -> bool {
-    use crate::unit_ids::{EEUnitCategory::kUnitCategoryLand, EEUnitMovementFlag::kMovementLand};
+    use crate::unit_ids::{
+        EEUnitCategory as Category, EEUnitFamily::kUnitFamilyAmbient, EEUnitMovementFlag::kMovementLand,
+    };
     if !crate::units::rec::standalone_orders(world) {
         return false;
     }
@@ -251,11 +278,18 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         {
             return false;
         }
+        // Campaign flares are stationary decorations with the building
+        // initializer. They can share a tile while the old ID awaits flush.
+        let flare = c.mCategory == Category::kUnitCategoryBuilding as u32
+            && c.mFamily == kUnitFamilyAmbient as u32
+            && c.mDomains == 0
+            && c.mIsDecoration
+            && !c.mBlocksTile;
+        let land = c.mCategory == Category::kUnitCategoryLand as u32 && c.mDomains == kMovementLand as u8;
         // Copy scales health by the two player upgrades. The conversion
         // damage calculation also needs the current unit's linked stats.
-        if c.mCategory != kUnitCategoryLand as u32
+        if !(land || flare)
             || c.mTileSize != 1
-            || c.mDomains != kMovementLand as u8
             || c.mIsComplex != 1
             || class.id().index() != c.mUnitType as usize
             || unit.rts.mTileX != i32::from(tile.x)
