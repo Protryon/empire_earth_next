@@ -1114,3 +1114,102 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
         assert_eq!(*owner.2.lock().unwrap(), ["begin", "point", "effect"]);
     });
 }
+
+#[test]
+fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::{
+        game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        outputs::Output,
+        Unit,
+    };
+    struct Session {
+        store: WorldStore,
+        db: Arc<Calamities>,
+        part: crate::ids::UnitId,
+        next: crate::ids::UnitId,
+        events: std::sync::Mutex<Vec<&'static str>>,
+    }
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for record in batch.into_records() {
+                let (_, _, fields, links) = self.db.order(0).unwrap();
+                let event = match record {
+                    Output::ObserveOrder(OrderObservation::BombMark) => {
+                        assert!(fields.mBoolPlaceHolder1 && !fields.mBoolPlaceHolder2);
+                        "mark"
+                    }
+                    Output::Effect { reserved: None, .. } => {
+                        assert!(!fields.mBoolPlaceHolder2);
+                        "placed"
+                    }
+                    Output::ObserveOrder(OrderObservation::BombDisable) => {
+                        assert!(fields.mBoolPlaceHolder2);
+                        "disable"
+                    }
+                    Output::Effect { reserved: Some(_), .. } => {
+                        assert_eq!(links.mEffectHandle.mValue, 0);
+                        self.store
+                            .update(|w| w.units_mut().get_mut(self.part).unwrap().unit.mComplexUnit = Some(self.next));
+                        "reserved"
+                    }
+                    _ => continue,
+                };
+                self.events.lock().unwrap().push(event);
+            }
+        }
+    }
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.terrain.create_flat_mesh(8, 8);
+    world.install_map(map);
+    let [first, next] = [(); 2].map(|_| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mHitPoints = 3;
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().insert(unit, false).0
+    });
+    let mut unit = Box::new(Unit::new(false));
+    unit.unit.mComplexUnit = Some(first);
+    let (part, target) = world.units_mut().insert(unit, false);
+    let graphic = world
+        .shared
+        .graphic_effects
+        .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() }, 0)
+        as u64;
+    let db = world.shared.environment.calamities.clone();
+    let class = ClassSnapshot {
+        handle: 1,
+        kind: kind::LOGIC_BOMB,
+        effects: [0, graphic, graphic, 0],
+        bomb_time2: 5,
+        bomb_time3: 10,
+        ..Default::default()
+    };
+    let mut head = Box::new(CalamityHead::empty());
+    head.fields.mTimeAlive = 12.;
+    head.links.mTargetUnit = target as usize;
+    head.links.mTargetLocation = Ge3DPoint::new(4., 4., 0.);
+    head.links.mClass = 1;
+    let (handle, _) = db.activate_order(head, &class);
+    let tick = CalamityTick::begin(&db, 12.);
+    let owner = Session { store: WorldStore::new(world), db: db.clone(), part, next, events: Default::default() };
+    recorded_on("bomb tick", db.recording.clone(), |_| {
+        for _ in 0..2 {
+            let (_, _, mut fields, links) = db.order(0).unwrap();
+            assert!(!tick.update_bomb(&owner, handle, &class, &mut fields, &links));
+        }
+    });
+    assert_eq!(*owner.events.lock().unwrap(), ["mark", "placed", "disable", "reserved"]);
+    assert_eq!(db.order(0).unwrap().3.mEffectHandle.mValue, 1);
+    owner.store.inspect(|w| {
+        assert!(!w.units().get(first).unwrap().complex.mIsDisabled);
+        assert!(w.units().get(next).unwrap().complex.mIsDisabled);
+    });
+}

@@ -3,15 +3,9 @@
 use super::{calamity_class::ClassSnapshot, calamity_record::EeCalamityLinks};
 use crate::{
     ids::StatsHandle,
-    units::{
-        kinds::EE_OBJECT_COMPLEX_UNIT,
-        rec,
-        step::{StepUnit, UnitStep},
-        unit_geom, uu_body,
-    },
+    units::{kinds::EE_OBJECT_COMPLEX_UNIT, rec, unit_geom, uu_body},
     world::{
         effects::{EffectPlace, EffectRequest},
-        game_hooks::GameWorld,
         Unit,
     },
     World,
@@ -72,39 +66,34 @@ impl Launch {
     }
 }
 
-pub(super) fn mark(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) {
+pub(super) fn mark(world: &mut World, links: &EeCalamityLinks, class: &ClassSnapshot) {
     let graphic_effect = class.effects[1];
     if graphic_effect == 0 {
         return;
     }
-    owner.update(|world| {
-        // The original replaces the adjusted Z with terrain height.
-        let mut at = links.mTargetLocation;
-        // A standalone session has only the installed map. During editor play
-        // the published RTS map can differ from the last installed one.
-        let Some(map) = rec::MapSource::Published.select(world).or_else(|| world.map()) else { return };
-        at.z = map.terrain.mesh_z(at.x, at.y) + 0.05;
-        world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
-    });
+    // The original replaces the adjusted Z with terrain height.
+    let mut at = links.mTargetLocation;
+    // A standalone session has only the installed map. During editor play
+    // the published RTS map can differ from the last installed one.
+    let Some(map) = rec::MapSource::Published.select(world).or_else(|| world.map()) else { return };
+    at.z = map.terrain.mesh_z(at.x, at.y) + 0.05;
+    world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
 }
 
 /// None preserves the existing handle. A denied request replaces it with zero.
-pub(super) fn disable_effect(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<u32> {
+pub(super) fn disable_effect(world: &mut World, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<u32> {
     let graphic_effect = class.effects[2];
     if graphic_effect == 0 || links.mTargetUnit == 0 {
         return None;
     }
-    UnitStep::for_owner(owner, StepUnit::ComplexOf(links.mTargetUnit as u64), |step| {
-        let world = step.world;
-        let complex = world.units().get(step.key?)?;
-        if complex.unit.mHitPoints <= 0 {
-            return None;
-        }
-        let height = radius(world, complex).unwrap_or_default();
-        let [x, y, z] = unit_geom::position_of_in(world, step.handle);
-        let place = EffectPlace::Placed { at: Ge3DPoint::new(x, y, z + height * 1.5) };
-        Some(world.create_effect(EffectRequest { graphic_effect, place }).handle.0)
-    })
+    let (_, complex) = rec::UnitKey::ComplexOf(links.mTargetUnit as u64).resolve(world)?;
+    if complex.unit.mHitPoints <= 0 {
+        return None;
+    }
+    let height = radius(world, complex).unwrap_or_default();
+    let [x, y, z] = unit_geom::position_of_in(world, complex.as_handle());
+    let place = EffectPlace::Placed { at: Ge3DPoint::new(x, y, z + height * 1.5) };
+    Some(world.create_effect(EffectRequest { graphic_effect, place }).handle.0)
 }
 
 #[cfg(test)]
@@ -112,7 +101,7 @@ mod tests {
     use super::*;
     use crate::world::{
         effects::EffectHandle,
-        game_hooks::{GameSession, TestOwner},
+        game_hooks::{GameSession, GameWorld, TestOwner},
         heads::CalamityHead,
         outputs::Output,
         view_tests::FakeWorld,
@@ -204,14 +193,15 @@ mod tests {
         links.mCasterUnit = caster as usize;
         let raised = Ge3DPoint { z: at.z + height, ..at };
         assert_eq!(launch(owner, &links, &class), Some(raised));
-        mark(owner, &links, &class);
+        owner.update(|world| mark(world, &links, &class));
         owner.update(|world| {
             let m = &mut world.units_mut().get_mut(id).unwrap().physical_model.location.m;
             m[0][3] = 8.;
             m[1][3] = 3.;
             m[2][3] = 1.5;
         });
-        assert_eq!(disable_effect(owner, &links, &class), Some(1));
+        let disable_effect = |class: &ClassSnapshot| owner.update(|world| super::disable_effect(world, &links, class));
+        assert_eq!(disable_effect(&class), Some(1));
         let output = |index: usize, place| Output::Effect {
             request: EffectRequest { graphic_effect: class.effects[index], place },
             reserved: (index == 2).then_some(EffectHandle(1)),
@@ -226,10 +216,10 @@ mod tests {
         );
         let mut denied = class;
         denied.effects[2] = class.effects[0];
-        assert_eq!(disable_effect(owner, &links, &denied), Some(0));
-        assert_eq!(disable_effect(owner, &links, &ClassSnapshot::default()), None);
+        assert_eq!(disable_effect(&denied), Some(0));
+        assert_eq!(disable_effect(&ClassSnapshot::default()), None);
         owner.update(|world| world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0);
-        assert_eq!(disable_effect(owner, &links, &class), None);
+        assert_eq!(disable_effect(&class), None);
         assert_eq!(owner.update(World::take_outputs), None);
     }
 }
