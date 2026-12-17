@@ -218,7 +218,9 @@ pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId,
 /// physics flush. Check every selected unit before detaching any groups.
 #[cfg(not(test))]
 pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], selector: u32) -> bool {
-    use crate::unit_ids::{EEUnitCategory::kUnitCategoryLand, EEUnitMovementFlag::kMovementLand};
+    use crate::unit_ids::{
+        EEUnitCategory as Category, EEUnitFamily::kUnitFamilyAmbient, EEUnitMovementFlag::kMovementLand,
+    };
     if !crate::units::rec::standalone_orders(world) {
         return false;
     }
@@ -259,11 +261,18 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         {
             return false;
         }
+        // Campaign flares are stationary decorations with the building
+        // initializer. They can share a tile while the old ID awaits flush.
+        let flare = c.mCategory == Category::kUnitCategoryBuilding as u32
+            && c.mFamily == kUnitFamilyAmbient as u32
+            && c.mDomains == 0
+            && c.mIsDecoration
+            && !c.mBlocksTile;
+        let land = c.mCategory == Category::kUnitCategoryLand as u32 && c.mDomains == kMovementLand as u8;
         // Copy scales health by the two player upgrades. The conversion
         // damage calculation also needs the current unit's linked stats.
-        if c.mCategory != kUnitCategoryLand as u32
+        if !(land || flare)
             || c.mTileSize != 1
-            || c.mDomains != kMovementLand as u8
             || c.mIsComplex != 1
             || class.id().index() != c.mUnitType as usize
             || unit.rts.mTileX != i32::from(tile.x)
