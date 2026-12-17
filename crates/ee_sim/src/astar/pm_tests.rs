@@ -578,6 +578,68 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
 }
 
 #[test]
+fn quiet_and_captured_graph_passes_rotate_the_same_nodes_before_pmrq() {
+    use crate::astar::search_note::TAG_GRAPH_RUN;
+    const PMRQ: u32 = u32::from_le_bytes(*b"PMRQ");
+    struct Writer {
+        owner: Weak<TestOwner>,
+        tags: Arc<Mutex<Vec<u32>>>,
+    }
+    impl std::io::Write for Writer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let tag = u32::from_le_bytes(bytes[..4].try_into().unwrap());
+            let owner = self.owner.upgrade().unwrap();
+            let world = owner.0.try_lock().expect("capture outside World");
+            let installed = world.path_manager.as_ref().unwrap();
+            if tag == TAG_GRAPH_RUN {
+                let manager = installed.queues().expect("writer can reenter");
+                let node = manager.node(manager.auto_paths[0]);
+                assert!(world.graph_searches.get(node.graph_machine).is_none());
+                assert!(manager.active.contains(&(manager.pool, manager.auto_paths[0])));
+            } else {
+                assert_eq!(tag, PMRQ);
+                assert!(installed.queues().is_none());
+            }
+            self.tags.lock().unwrap().push(tag);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let advance = |capture: bool| {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let machines = owner.update(crate::astar::graph_search::tests::graph_queue);
+        with_manager(owner, |manager, host| {
+            for machine in machines {
+                let n = manager.new_node(host, 0, 0);
+                manager.node_mut(n).graph_machine = machine;
+                manager.auto_paths.push_back(n);
+            }
+        })
+        .unwrap();
+        let tags = Arc::new(Mutex::new(Vec::new()));
+        if capture {
+            let recording = owner.inspect(|w| w.shared.recording.clone());
+            recording.attach(Writer { owner: Arc::downgrade(&cell), tags: tags.clone() }, &[]).unwrap();
+        }
+        assert!(PathUpdate::begin(owner).unwrap().run().is_none());
+        if capture {
+            assert_eq!(*tags.lock().unwrap(), [TAG_GRAPH_RUN, TAG_GRAPH_RUN, TAG_GRAPH_RUN, PMRQ]);
+        }
+        let queue = with_manager(owner, |m, _| m.queued()).unwrap();
+        assert_eq!(
+            queue.iter().map(|q| q.machine).collect::<Vec<_>>(),
+            [machines[3], machines[0], machines[1], machines[2]]
+        );
+        assert_eq!(queue.iter().map(|q| q.passes).collect::<Vec<_>>(), [0, 1, 1, 1]);
+        queue
+    };
+    assert_eq!(advance(false), advance(true));
+}
+
+#[test]
 fn an_idle_tick_keeps_its_own_queues_until_the_guard_returns_them() {
     let first = install_for_test();
     let second = install_for_test();

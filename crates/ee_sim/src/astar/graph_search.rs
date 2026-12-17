@@ -940,7 +940,7 @@ impl<T: GraphWorld> GraphMachines for T {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// A row of sub sectors 1..=n (sector = id, center (10 id, 0)), each a neighbour of the next; kinds land (1).
@@ -1206,6 +1206,26 @@ mod tests {
         assert_eq!(point(&mut world, &mut route), [31.5, 9.5, 0.]);
         assert!(matches!(route.next(&mut world), Some(RouteAction::PrepareMove)));
         assert!(route.next(&mut world).is_none());
+    }
+
+    /// Four independent continuations. Three 15-step runs cross the
+    /// manager budget, leaving the fourth at the front for the next tick.
+    pub(in crate::astar) fn graph_queue(world: &mut crate::World) -> [u64; 4] {
+        let row = row_sectors(world, 64);
+        std::array::from_fn(|_| {
+            let mut search = GraphSearch::new(1, 66);
+            search.notes = Notes::new(world.shared.recording.clone());
+            search.goal.from = row[0];
+            search.goal.to = row[63];
+            search.goal.path_flags[1] = true;
+            search.goal.start = TilePoint { x: 10, y: 0 };
+            search.goal.goal = TilePoint { x: 640, y: 0 };
+            search.goal.start_sector = 64;
+            search.goal.goal_sector = 1;
+            search.goal.rev_limit = 15;
+            search.goal.max_revs = 200;
+            world.graph_searches.insert(search)
+        })
     }
 
     #[test]
