@@ -118,7 +118,7 @@ pub enum AreaTick {
 
 #[derive(Default)]
 pub struct Recording {
-    pub(crate) clock: std::sync::Arc<crate::units::physics_save::SessionClock>,
+    pub(crate) unit_step: crate::units::physics_save::CaptureStep,
     unit_notes: Mutex<crate::units::notes::Notes>,
     pub(crate) utilities: crate::units::uu_note::Utilities,
     astar_events: std::sync::atomic::AtomicBool,

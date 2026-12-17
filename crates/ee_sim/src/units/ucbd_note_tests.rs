@@ -1,34 +1,15 @@
 use super::*;
 
-#[derive(Default)]
-struct World {
-    stream: Option<NoteStream<64>>,
-    tick: u32,
-    records: Vec<(u32, u32, u64)>,
-}
-
-impl UcbdWorld for World {
-    fn ticks(&mut self) -> u32 {
-        self.tick
-    }
-    fn record(&mut self, tick: u32, calls: u32, digest: u64) {
-        self.records.push((tick, calls, digest));
-    }
-    fn counts(&mut self, _tick: u32, _kinds: &[u32; 64]) {}
-}
-
 #[test]
 fn only_the_outermost_note_records_and_a_later_tick_writes_the_record() {
-    let mut w = World { stream: Some(NoteStream::default()), tick: 5, ..Default::default() };
-    let mut outer = Note::begin(w.stream.as_ref(), 1);
-    let inner = Note::begin(w.stream.as_ref(), 9);
+    let stream = NoteStream::default();
+    let mut outer = Note::begin(Some(&stream), 1);
+    let inner = Note::begin(Some(&stream), 9);
     assert!(outer.is_on() && !inner.is_on());
-    inner.end(&mut w);
+    assert!(inner.end(5).is_none());
     outer.i(2);
-    outer.end(&mut w);
-    assert!(w.records.is_empty());
-    w.tick = 6;
-    Note::begin(w.stream.as_ref(), 3).end(&mut w);
+    assert!(outer.end(5).unwrap().record.is_none());
+    let output = Note::begin(Some(&stream), 3).end(6).unwrap();
     // the tick 5 record: one call of words 1, 2
     let mut digest = FNV_OFFSET;
     for word in [1u32, 2] {
@@ -37,16 +18,14 @@ fn only_the_outermost_note_records_and_a_later_tick_writes_the_record() {
             digest = digest.wrapping_mul(FNV_PRIME);
         }
     }
-    assert_eq!(w.records.last(), Some(&(5, 1, digest)));
+    assert_eq!(output.record, Some((5, 1, digest)));
 }
 
 #[test]
 fn nothing_records_without_the_capture() {
-    let mut w = World::default();
-    let note = Note::begin(w.stream.as_ref(), 1);
+    let note = Note::begin(None, 1);
     assert!(!note.is_on());
-    note.end(&mut w);
-    assert!(w.records.is_empty());
+    assert!(note.end(0).is_none());
 }
 
 /// A world of three units (ids 100 + handle), class 7 of type 0x42, a two-waypoint path, a location goal.
@@ -133,17 +112,19 @@ fn an_off_note_reads_nothing_and_keeps_no_words() {
 }
 
 #[test]
-fn note_finishes_on_its_original_clock_and_stream() {
-    use crate::app::capture::tests::recorded_as;
+fn note_finishes_on_its_original_step_source_and_stream() {
+    use crate::app::capture::tests::recorded_on;
     use crate::combat::capture::records;
-    let bytes = recorded_as("class-body", |owner| {
+    let first = crate::World::new();
+    let second = crate::World::new();
+    let bytes = recorded_on("class-body", first.shared.recording.clone(), |owner| {
         let diagnostics = Default::default();
-        let clock = &owner.clock;
+        let clock = &first.shared.clock;
         clock.publish();
         let pending = Note::for_session(1, &diagnostics, owner);
-        let nested = recorded_as("class-body-nested", |other| {
+        let nested = recorded_on("class-body-nested", second.shared.recording.clone(), |other| {
             let other_diagnostics = Default::default();
-            let other_clock = &other.clock;
+            let other_clock = &second.shared.clock;
             other_clock.publish();
             other_clock.update(|s| s.mNumTicksDone = 55);
             Note::for_session(7, &other_diagnostics, other).commit();

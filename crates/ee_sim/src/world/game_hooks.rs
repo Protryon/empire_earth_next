@@ -81,7 +81,9 @@ impl Default for SharedWorld {
             shutdown: Default::default(),
             random: environment.random.clone(),
             recording: environment.calamities.recording.clone(),
-            clock: environment.calamities.recording.clock.clone(),
+            clock: Arc::new(crate::units::physics_save::SessionClock::with_step_observer(
+                &environment.calamities.recording.unit_step,
+            )),
             farm_sway: Default::default(),
             effect_handles: Default::default(),
             effect_random: Default::default(),
