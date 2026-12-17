@@ -1,21 +1,20 @@
-//! The LAN screen's live host on the lobby protocol (`lan.protocol: lobby` in `config.yaml`, the default; `won`
-//! keeps the WON LAN lobby, `lan.rs`): the WON lobby still owns the LAN page (its tabs, Options, Help, the LAN
-//! name), while the game list comes from L3's discovery browser (the WON lobby's own LAN discovery is off),
+//! The LAN screen's live host on the lobby protocol: the lobby's shell owns the LAN page (its tabs, Options, Help, the
+//! LAN name: `crate::lobby`), while the game list comes from L3's discovery browser,
 //! Direct Connect from the saved `lan.direct` list, and Host and Join from the lobby service's LAN mode, whose
 //! staging room is the Internet's staging screen (docs/progress/lan-on-lobby-protocol-plan.md L4). A launch goes to
 //! the game through `lan_launch.rs` to `lobby_launch.rs` (L5); a host's saved game is chosen from the saved-game
 //! list and shared through the pocket lobby. Leaving the LAN page (another lobby page) leaves its game.
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::lobby::types::{GameOption, GameOptions, HelpBrowserState, LanTab, LobbyOptionsState};
+use crate::lobby::{prefs, shell, strings};
 use ee_net::lobby::discovery::{Browser, DiscoveryConfig, Pings};
-use ee_net::lobby::lan::{self, LanProtocol};
+use ee_net::lobby::lan;
 use ee_net::lobby::{LanSetup, LobbyService};
 use ee_net::runtime::NetHandle;
-use ee_won_lobby::lanview::{self, GameOption, GameOptions};
-use ee_won_lobby::lobbystrings;
 
 use super::super::{lan_lobby, won_dialogs, won_staging as ws};
 use super::lan::{map_type_text, starting_epoch_text, LiveLanLobbyHost};
@@ -34,9 +33,6 @@ struct Live {
     pings: Pings,
 }
 
-/// `lan.protocol`, read once at the network start-up.
-static PROTOCOL: OnceLock<LanProtocol> = OnceLock::new();
-
 fn live() -> MutexGuard<'static, Option<Live>> {
     static LIVE: Mutex<Option<Live>> = Mutex::new(None);
     LIVE.lock().unwrap_or_else(|e| e.into_inner())
@@ -47,18 +43,12 @@ fn with<T>(f: impl FnOnce(&mut Live) -> T) -> Option<T> {
 }
 
 fn lookup(resource: &str, name: &str) -> Option<String> {
-    lobbystrings::strings().get(resource, name).map(str::to_owned)
+    strings::strings().get(resource, name).map(str::to_owned)
 }
 
-/// Reads `lan.protocol` and, for `lobby`, makes the LAN mode's lobby service on the game's network runtime (once,
-/// at the network start-up, beside the Internet's).
+/// Makes the LAN mode's lobby service on the game's network runtime (once, at the network start-up, beside the
+/// Internet's).
 pub fn start(handle: &NetHandle, version: &str) {
-    let protocol = *PROTOCOL.get_or_init(lan::read_protocol);
-    if protocol != LanProtocol::Lobby {
-        return;
-    }
-    // the discovery browser listens on the port; the WON LAN lobby's would only find WON games
-    lanview::set_lan_discovery(false);
     super::lan_launch::install(Box::new(super::lobby_launch::DirectLaunches));
     let service = LobbyService::lan(version, handle, LanSetup::game());
     let backend = LanBackend::new(service, Some(crate::gamecpp::entry::lobby_identity()));
@@ -66,9 +56,9 @@ pub fn start(handle: &NetHandle, version: &str) {
     *live() = Some(Live { lobby, net: handle.clone(), browser: None, browser_tried: None, pings: Pings::new(handle) });
 }
 
-/// The LAN page runs on the lobby protocol: `lan.protocol: lobby` and the WON lobby shows its LAN page.
+/// The lobby shows its LAN page.
 pub(in super::super) fn active() -> bool {
-    PROTOCOL.get() == Some(&LanProtocol::Lobby) && lanview::is_open() && lanview::on_lan_screen() && live().is_some()
+    shell::on_lan_page() && live().is_some()
 }
 
 /// This player is in a LAN game's staging room on the lobby protocol.
@@ -119,10 +109,10 @@ static LAUNCHED: AtomicU32 = AtomicU32::new(0);
 /// Once a pump: a LAN game left open behind another lobby page (the player switched pages while in it) is left (a
 /// host's leaving dissolves it), unless it is being launched or played.
 pub(in super::super) fn watch_page() {
-    if PROTOCOL.get() != Some(&LanProtocol::Lobby) || active() || super::lobby_launch::busy() {
+    if live().is_none() || active() || super::lobby_launch::busy() {
         return;
     }
-    if !(crate::won_glue::ee_app_won_lobby_state(1) && lanview::is_open()) {
+    if !(shell::is_shown() && shell::is_open()) {
         return;
     }
     with(|l| {
@@ -168,7 +158,7 @@ fn carry_out(l: &mut Live, command: LanCommand) {
     }
 }
 
-/// The three options the browser's columns show, as the WON lobby's options.
+/// The three options the browser's columns show, as the staging screen's options.
 fn columns(options: &ee_net::lobby::discovery::BrowserOptions) -> (String, String) {
     use ee_lobby_api::game::GameMode;
     let mut o = GameOptions::default();
@@ -192,11 +182,11 @@ impl lan_lobby::LanLobbyHost for LobbyLanHost<'_> {
     fn in_staging(&mut self) -> bool {
         self.0.lobby.in_staging()
     }
-    fn active_tab(&mut self) -> lanview::LanTab {
-        lanview::active_tab()
+    fn active_tab(&mut self) -> LanTab {
+        shell::lan_tab()
     }
     fn player_name(&mut self) -> String {
-        lanview::player_name()
+        prefs::lan_name()
     }
     fn pending_pings(&mut self) -> usize {
         self.0.pings.pending()
@@ -209,11 +199,11 @@ impl lan_lobby::LanLobbyHost for LobbyLanHost<'_> {
         let pings = &self.0.pings;
         direct_rows(self.0.lobby.direct(), |lobby| pings.millis(lobby))
     }
-    fn lobby_options(&mut self) -> lanview::LobbyOptionsState {
-        lanview::lobby_options()
+    fn lobby_options(&mut self) -> LobbyOptionsState {
+        prefs::options_state()
     }
-    fn help_state(&mut self) -> lanview::HelpBrowserState {
-        lanview::help_state()
+    fn help_state(&mut self) -> HelpBrowserState {
+        shell::help_state()
     }
 }
 
@@ -222,9 +212,9 @@ pub(in super::super) fn read_snapshot() -> Option<lan_lobby::Snapshot> {
     with(|l| lan_lobby::Snapshot::read(&mut LobbyLanHost(l)))
 }
 
-/// A LAN screen action: the browser's here, the page's (tabs, Options, Help, the name, Exit) the WON lobby's.
+/// A LAN screen action: the browser's here, the page's (tabs, Options, Help, the name, Exit) the shell's.
 pub(in super::super) fn dispatch(action: lan_lobby::Action) {
-    let name = lanview::player_name();
+    let name = prefs::lan_name();
     let command = with(|l| {
         let command = l.lobby.action(action, &name);
         if matches!(command, LanCommand::Forward(lan_lobby::Action::ExitLobby)) {
@@ -242,7 +232,7 @@ pub(in super::super) fn dispatch(action: lan_lobby::Action) {
         command
     });
     if let Some(LanCommand::Forward(action)) = command {
-        super::lan::dispatch_won_lan_action(action);
+        super::lan::dispatch_page_action(action);
     }
 }
 
@@ -285,13 +275,11 @@ pub(in super::super) fn dialogs_action(action: won_dialogs::Action) {
 /// The fixture's line on the LAN lobby service (tools/harness/README.md, "The LAN game gate"): the switch, the LAN
 /// page shown on the lobby protocol, in a LAN game, hosting, the games found, the saved Direct Connect entries,
 /// the humans in the staging room and how many are ready, the staging room's chat lines, the game's saved game held,
-/// a LAN dialog open, the launches handed to the game. Empty with `lan.protocol: won`.
+/// a LAN dialog open, the launches handed to the game. Empty before the network start-up.
 pub fn lannet_line() -> String {
-    let protocol = PROTOCOL.get().copied().unwrap_or_default();
-    if protocol != LanProtocol::Lobby {
+    if live().is_none() {
         return String::new();
     }
-    let protocol = protocol.as_str();
     let fields = with(|l| {
         use super::backend::LobbyBackend as _;
         let state = l.lobby.backend().state();
@@ -317,5 +305,5 @@ pub fn lannet_line() -> String {
         )
     });
     let page = u8::from(active());
-    format!("lannet protocol {protocol} page {page}{}\n", fields.unwrap_or_default())
+    format!("lannet protocol lobby page {page}{}\n", fields.unwrap_or_default())
 }

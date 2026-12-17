@@ -873,7 +873,7 @@ shims! {
     fn mouse_update() = input_direct::mouse_update;
     fn mouse_input_lock_leave() = tk_direct::mouse_input_lock_leave;
     fn manager_update_ui() = input_direct::manager_update_ui;
-    fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
+    fn lobby_shown() -> bool = crate::lobby::entry::lobby_shown;
     fn ui_resume_graphics(ui: usize) = ui14a_direct::ui_resume_graphics;
     fn player_register_herds(player: u32) = ui14a_direct::player_register_herds;
     fn player_assign_herds(player: u32) = ui14a_direct::player_assign_herds;
@@ -915,7 +915,7 @@ shims! {
     fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
     fn new_editor_quick_load() -> usize = editor_more_direct::new_editor_quick_load;
     fn chat_log_dialog(dialog: usize) = crate::screens::chat_log_ffi::log_dialog;
-    fn set_quit_flag() = crate::won_glue::entry::set_quit_flag;
+    fn set_quit_flag() = crate::lobby::entry::set_quit_flag;
     fn boot_client_host_gone_new() -> usize = ui15a_direct::boot_client_host_gone_new;
     fn client_disconnect() = ui14a_direct::client_disconnect;
     fn conductor() -> usize = uit_globals::conductor;
@@ -927,8 +927,8 @@ shims! {
     fn ui_has_mouse() -> bool = input_direct::ui_has_mouse;
     fn ui_has_window_and_mouse() -> bool = input_direct::ui_has_window_and_mouse;
     fn ui_has_window() -> bool = obj_direct::ui_has_window;
-    fn ui_lobby_open() -> bool = crate::won_glue::entry::lobby_open;
-    fn ui_lobby_shutdown() = crate::won_glue::entry::lobby_shutdown;
+    fn ui_lobby_open() -> bool = crate::lobby::entry::lobby_open;
+    fn ui_lobby_shutdown() = crate::lobby::entry::lobby_shutdown;
     fn ui_set_music_volume(volume: f32) = ui15a_direct::ui_set_music_volume;
     fn ui_set_master_volume(volume: f32) = uit_sound::ui_set_master_volume;
     fn ui_mute(muted: bool) = tk_direct::ui_mute;
@@ -1600,7 +1600,7 @@ shims! {
     fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;
     fn rc_display_rasterizers() -> u32 = es_direct::rc_display_rasterizers;
     fn rc_display_screens(rasterizer: u32) -> u32 = es_direct::rc_display_screens;
-    fn rc_external_lobby() = crate::won_glue::entry::start_external_lobby;
+    fn rc_external_lobby() = crate::lobby::entry::start_external_lobby;
     fn rc_delete_editor(manager: usize) = crate::screens::ui_manager_calls::ffi::ee_screens_um_delete_editor;
     fn rc_create_editor(manager: usize) = crate::screens::ui_manager_calls::ffi::ee_screens_um_create_editor;
     fn rc_start_editor(manager: usize) = crate::screens::ui_manager_ffi::start_editor;
@@ -2001,7 +2001,7 @@ shims! {
     fn ug_is_client() -> bool = uit_globals::ug_is_client;
     fn ug_server_lost_after_loading() -> bool = ui14a_direct::ug_server_lost_after_loading;
     fn ug_unload_media() = crate::gamecpp::startup::ee_gamecpp_startup_unload_media;
-    fn ug_lobby_open() -> bool = crate::won_glue::entry::lobby_open;
+    fn ug_lobby_open() -> bool = crate::lobby::entry::lobby_open;
     fn ug_create_editor() = cpp_direct::ug_create_editor;
     fn ug_load_scendefault() -> i64 = ui15a_direct::ug_load_scendefault;
     fn ug_stop_one_shots() = uit_sound::ug_stop_one_shots;
