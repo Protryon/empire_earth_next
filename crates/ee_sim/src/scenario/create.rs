@@ -340,12 +340,7 @@ fn installed_building(
     const TEMPLE_OF_ZEUS: u32 = 245;
     const IWO_JIMA_HILLTOP: u32 = 830;
     let c = &class.fields;
-    // Blocking construction must invalidate path areas. The standalone
-    // path snapshot is immutable, so only build before that graph is installed.
-    if crate::astar::world_view::search_terrain(world).is_some_and(|grid| {
-        !grid.tables().areas.is_empty()
-            || grid.table(crate::astar::cm::EeAStarCmTable::PathAreas).iter().any(|&a| a != 0)
-    }) {
+    if !crate::astar::cm_unit::supports_blocking_buildings(world) {
         return false;
     }
     let tower = c.mUnitType == kUnitTypeGuardTowerBronze as u32;
@@ -586,6 +581,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             && unit.complex.mCitizenBuildQueue.is_empty()
             // Removing the original locates its town via the continent grid.
             && crate::astar::world_view::search_terrain(world).is_some()
+            && crate::astar::cm_unit::supports_blocking_buildings(world)
             // The completion and removal callbacks must see ordinary
             // building nodes on both sides, never a wall or a wonder.
             && [from, player].iter().all(|owner| {

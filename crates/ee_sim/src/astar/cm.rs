@@ -86,7 +86,7 @@ pub struct SectorTiles {
 }
 
 /// The tables (opaque to C++).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct EeAStarCmTables {
     /// Bound at registration, outside the manager's fixed scalar layout.
     pub(super) recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
@@ -102,7 +102,7 @@ pub struct EeAStarCmTables {
 /// `EEAIContinentManager`'s members ([`EeAStarCmRecord::new`]; dropped with it). The C layout: the game's storage
 /// (`gContinentManager`) exports its scalars by their offsets (`gMapWidth`, `gContinentManagerClearing`, ...).
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct EeAStarCmRecord {
     /// the tables
     tables: Box<EeAStarCmTables>,
