@@ -501,3 +501,104 @@ fn restored_effect_graph_is_complete_before_template_loads() {
     target.retire();
     assert_eq!(target.store.inspect(|world| world.units().holders(target.generator)), Some(1));
 }
+
+#[test]
+fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_tick() {
+    use ee_sim::{
+        units::tick_driver::offline::{Server, Turn},
+        world::{
+            effects::{EffectPlace, EffectRequest},
+            outputs::Output,
+        },
+    };
+
+    fn fixture(media: bool) -> Match {
+        let row = media.then(|| EffectRow { fields: Default::default(), object: 0, linked: [0; 3] });
+        Match::new(2., row)
+    }
+
+    // The turn archive expects the receiver to supply unit state and
+    // scenario inputs. Only the archive may restore effect links or ticks.
+    fn resume(game: &Match, bytes: &[u8], media: bool) -> (Match, Server) {
+        let mut next = fixture(media);
+        next.retire();
+        let (position, hp) = game.store.inspect(|world| {
+            (
+                world.units().get(game.generator).unwrap().physical_model.location,
+                world.units().get(game.target).unwrap().unit.mHitPoints,
+            )
+        });
+        next.store.update(|world| {
+            world.units_mut().get_mut(next.generator).unwrap().physical_model.location = position;
+            world.units_mut().get_mut(next.target).unwrap().unit.mHitPoints = hp;
+        });
+        next.round.victory.cinematic = game.round.victory.cinematic;
+        let driver = Server::restore_turn(&next.store, bytes, None).unwrap();
+        assert_eq!(driver.checkpoint_turn(&next.store).unwrap(), bytes);
+        (next, driver)
+    }
+
+    fn tick(game: &mut Match, server: &mut Server, n: usize, media: bool) -> Vec<u8> {
+        match n {
+            5 => {
+                game.round.victory.cinematic = false;
+                game.store.update(|w| {
+                    w.units_mut().get_mut(game.generator).unwrap().physical_model.location.m[0][3] = 0.75;
+                });
+            }
+            9 => game.retire(),
+            _ => {}
+        }
+        let input = Turn { scenario_game: true, round: Some(&mut game.round), ..Default::default() };
+        let step = server.step(&game.store, None, input);
+        assert_eq!(step.tick.unwrap().unwrap().area_due, n.is_multiple_of(4));
+        let target = game.store.inspect(|w| {
+            let target = w.units().get(game.target).unwrap();
+            assert_eq!(target.unit.mHitPoints, if n < 8 { 10 } else { 16 });
+            assert_eq!(target.complex.mAffectingAreaEffects.items.len(), usize::from((4..12).contains(&n)));
+            assert_eq!(w.units().holders(game.generator), Some(if n < 12 { 3 } else { 1 }));
+            assert_eq!(w.active_area_effects.items.len(), if (4..12).contains(&n) { 3 } else { 0 });
+            if let Some(&effect) = w.active_area_effects.items.first() {
+                let fields = w.area_effects.fields(effect.raw());
+                assert_eq!(fields.mLocation.x, if n < 8 { 0.5 } else { 0.75 });
+                assert_eq!(fields.mUnit.unwrap().raw_u64(), w.units().handle_of(game.generator).unwrap());
+            }
+            target.as_handle()
+        });
+        // Both generated aliases request a graphic, even though only one
+        // healing link wins. Placements must use the receiving session's IDs.
+        let placements = step.outputs.into_iter().filter(|o| matches!(o, Output::Effect { .. })).collect::<Vec<_>>();
+        if media && matches!(n, 4 | 8) {
+            let request = EffectRequest {
+                graphic_effect: game.store.shared().graphic_effects.get(1) as u64,
+                place: EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            };
+            assert_eq!(
+                placements,
+                [Output::Effect { request, reserved: None }, Output::Effect { request, reserved: None }]
+            );
+        } else {
+            assert!(placements.is_empty());
+        }
+        server.checkpoint_turn(&game.store).unwrap()
+    }
+
+    let mut reference = fixture(true);
+    reference.store.update(World::start_offline_projectiles);
+    reference.store.shared().clock.update(|c| c.mTicksToProcess = 13);
+    let mut uninterrupted = Server::default();
+    let bytes = uninterrupted.checkpoint_turn(&reference.store).unwrap();
+    let mut restored = [true, false].map(|media| (media, resume(&reference, &bytes, media)));
+    for n in 1..=13 {
+        let expected = tick(&mut reference, &mut uninterrupted, n, true);
+        for (media, run) in &mut restored {
+            let actual = tick(&mut run.0, &mut run.1, n, *media);
+            assert_eq!(actual, expected, "area replay at tick {n}");
+            // Before first placement, while active, while waiting on the
+            // old active list, and after the final release.
+            if matches!(n, 1 | 5 | 9 | 12) {
+                *run = resume(&run.0, &actual, *media);
+            }
+        }
+    }
+}
