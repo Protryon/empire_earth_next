@@ -12,7 +12,12 @@ use crate::{
     tech::{area_records::AreaCheckpoint, calamity_record::CalamityCheckpoint},
 };
 
-pub(super) const MAGIC: &[u8] = b"EETR\x01";
+const V1: &[u8] = b"EETR\x01";
+const V2: &[u8] = b"EETR\x02";
+
+pub(super) fn has_turn_header(bytes: &[u8]) -> bool {
+    bytes.starts_with(V1) || bytes.starts_with(V2)
+}
 
 impl Server {
     /// Save between steps, after delivering outputs. A batch can still owe ticks.
@@ -25,7 +30,10 @@ impl Server {
         if !self.time_of_day.is_finite() || !self.yaw.is_finite() {
             return Err("nonfinite daylight or wind");
         }
-        let mut out = MAGIC.to_vec();
+        let mut out = V2.to_vec();
+        out.extend(world.collision_settings.unit().to_le_bytes());
+        out.extend(world.collision_settings.flags().to_le_bytes());
+        out.extend(world.collision_period().to_le_bytes());
         out.extend(self.time_of_day.to_le_bytes());
         out.extend(self.yaw.to_le_bytes());
         put_bytes(&mut out, &self.cursor.checkpoint()?)?;
@@ -51,10 +59,14 @@ impl Server {
                 out.extend(deadline.to_le_bytes());
             }
             Some(WeatherManager::Installed { manager, schedule }) => {
-                let weather =
-                    schedule.save_routes_in(world, manager, &[], true).map_err(|_| "unsupported weather queue")?;
+                let weather = schedule
+                    .save_routes_in(world, manager, &[], true, None)
+                    .map_err(|_| "unsupported weather queue")?;
                 put_bytes(&mut out, &weather)?;
-                out.push(2);
+                // The cap controls whether the rain probe draws from the
+                // gameplay RNG. Tag 2 left it to the destination map.
+                out.push(3);
+                out.extend(schedule.max_storms.to_le_bytes());
             }
         }
         Ok(out)
@@ -62,7 +74,8 @@ impl Server {
 
     /// Restore into a fresh, unpublished destination after installing its
     /// roster, units and terrain, before queueing first-tick repairs. For
-    /// installed weather, pass the destination manager key and map storm cap.
+    /// installed weather pass the destination manager key and map storm cap.
+    /// The cap must match the saved setting. Legacy tag 2 uses the supplied cap.
     /// Discard the destination if any subsystem rejects its saved state.
     pub fn restore_turn(store: &WorldStore, bytes: &[u8], weather: Option<(usize, i32)>) -> Result<Self, &'static str> {
         Self::restore_turn_with_placement(store, bytes, weather, None)
@@ -74,7 +87,21 @@ impl Server {
         weather: Option<(usize, i32)>,
         placed: Option<&UnitArchive>,
     ) -> Result<Self, &'static str> {
-        let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown turn checkpoint")?);
+        // V1 callers supplied the settings separately. Keep the installed
+        // values for those saves. The sampled period can differ from the
+        // value implied by the current budget after a command.
+        let (mut input, collision) = if let Some(payload) = bytes.strip_prefix(V2) {
+            let mut input = Reader(payload);
+            let unit = u32::from_le_bytes(input.read()?);
+            let flags = u32::from_le_bytes(input.read()?);
+            let settings =
+                crate::units::tick::CollisionSettings::from_saved(unit, flags).ok_or("invalid collision flags")?;
+            let period =
+                std::num::NonZeroU32::new(u32::from_le_bytes(input.read()?)).ok_or("invalid collision period")?;
+            (input, Some((settings, period)))
+        } else {
+            (Reader(bytes.strip_prefix(V1).ok_or("unknown turn checkpoint")?), None)
+        };
         let time_of_day = f32::from_le_bytes(input.read()?);
         let yaw = f32::from_le_bytes(input.read()?);
         if !time_of_day.is_finite() || !yaw.is_finite() {
@@ -87,31 +114,43 @@ impl Server {
         let areas = AreaCheckpoint::decode(input.bytes()?).map_err(|_| "invalid area archive")?;
         let routes = input.bytes()?;
         let [kind] = input.read()?;
-        let deadline = if kind == 1 { Some(u32::from_le_bytes(input.read()?)) } else { None };
-        if !input.0.is_empty() || kind > 2 || (kind == 2) != weather.is_some() {
+        let deadline = match (kind, weather) {
+            (0, None) => None,
+            (1, None) => Some(u32::from_le_bytes(input.read()?)),
+            (2 | 3, Some((manager, limit))) if manager != 0 && limit >= 0 => {
+                if kind == 3 && i32::from_le_bytes(input.read()?) != limit {
+                    return Err("mismatched storm cap");
+                }
+                None
+            }
+            _ => return Err("invalid weather configuration"),
+        };
+        if !input.0.is_empty() {
             return Err("invalid weather configuration");
         }
-        store.update(|world| {
+        let (phase, loads) = store.update(|world| {
             // A map can already be installed while still missing its unit
             // identities. Reject it before replacing clock or RNG state.
             if let Some(units) = placed {
-                let installed = match units.player() {
-                    Some(id) => UnitArchive::capture_player(world, id)?,
-                    None => UnitArchive::capture(world)?,
-                };
+                let installed = units.recapture(world)?;
                 if &installed != units {
                     return Err("restore placed units before the server turn");
                 }
             }
             world.shared.restore_clock(clock)?;
-            if kind != 2 && !routes.is_empty() {
+            if let Some((settings, period)) = collision {
+                world.restore_collision(settings, period);
+            }
+            if weather.is_none() && !routes.is_empty() {
                 pm::land::restore(world, routes).map_err(|_| "invalid land queue")?;
             }
             world.restore_projectiles(shots).map_err(|_| "invalid projectile archive")?;
-            casts.restore(world).map_err(|_| "invalid cast links")
+            casts.restore(world).map_err(|_| "invalid cast links")?;
+            let phase = world.shared.clock.saved().mAreaEffectsClock.to_bits();
+            let loads = areas.restore(world).map_err(|_| "invalid area links")?;
+            Ok((phase, loads))
         })?;
-        let phase = store.shared().clock.saved().mAreaEffectsClock.to_bits();
-        areas.restore(store).map_err(|_| "invalid area links")?;
+        loads.deliver(store);
         if store.shared().clock.saved().mAreaEffectsClock.to_bits() != phase {
             return Err("inconsistent area clock");
         }

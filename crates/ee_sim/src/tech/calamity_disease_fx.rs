@@ -157,14 +157,32 @@ impl AreaLaunch {
         }
     }
 
-    pub(super) fn finish(self, owner: &dyn GameWorld) -> Option<Placement> {
+    pub(super) fn observation(&self) -> Option<Ge3DPoint> {
+        if let Self::Observed { at, .. } = self {
+            Some(*at)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn after_point(&mut self, world: &mut World) {
+        let Self::Observed { unit, graphic, at } = *self else { unreachable!("area launch already resolved") };
+        *self = Self::Reserved(place(world, graphic, at, Some(unit)));
+    }
+
+    pub(super) fn result(self) -> Option<Placement> {
         match self {
             Self::Missing => None,
             Self::Reserved(result) => Some(result),
-            Self::Observed { unit, graphic, at } => {
-                OrderObservation::StartPoint(at).emit(owner);
-                Some(owner.update(|world| place(world, graphic, at, Some(unit))))
-            }
+            Self::Observed { .. } => unreachable!("point observation must precede admission"),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn observe(&mut self, owner: &dyn GameWorld) {
+        if let Some(at) = self.observation() {
+            OrderObservation::StartPoint(at).emit(owner);
+            owner.update(|world| self.after_point(world));
         }
     }
 }
@@ -209,7 +227,9 @@ mod tests {
     use std::sync::Mutex;
 
     fn launch(step: &InfectionStep<'_>) -> Option<Placement> {
-        step.owner.update(|world| AreaLaunch::prepare(world, step)).finish(step.owner)
+        let mut launch = step.owner.update(|world| AreaLaunch::prepare(world, step));
+        launch.observe(step.owner);
+        launch.result()
     }
 
     fn leprosy(step: &InfectionStep<'_>) {

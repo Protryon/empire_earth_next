@@ -307,7 +307,7 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, othe
 /// Classify the reach test before any continent, attachment or ray query.
 #[derive(Debug, PartialEq)]
 enum TileReach {
-    Melee,
+    Melee(bool),
     Ballistic([f32; 3]),
     Ranged { range: f32, distance_squared: f32 },
 }
@@ -322,19 +322,26 @@ fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
 impl TileReach {
     fn plan(self, continent: impl FnOnce() -> Continent) -> (Self, Continent) {
         let check = match self {
-            Self::Melee => Continent::Different(false),
+            Self::Melee(_) => Continent::Different(false),
             Self::Ranged { range, distance_squared } if distance_squared > range * range => Continent::Different(true),
             _ => continent(),
         };
         (self, check)
     }
 
-    fn read(source: &super::unit_queries::Target<'_>, [x, y]: super::uu_tiles::Tile) -> Self {
+    fn read(source: &super::unit_queries::Target<'_>, [x, y]: [i64; 2]) -> Self {
         let world = source.world;
-        let class = source.unit().and_then(|u| world.class(u.unit.mUnitClass?));
-        if class.is_some_and(|c| c.fields.mIsMelee) {
-            return Self::Melee;
+        let unit = source.unit();
+        let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
+        if let (Some(actor), Some(melee)) = (unit, class.filter(|c| c.fields.mIsMelee)) {
+            return Self::Melee(next_to_tile(
+                world,
+                [actor.rts.mTileX, actor.rts.mTileY],
+                melee.fields.mTileSize,
+                [x, y],
+            ));
         }
+        let (x, y) = (x as i32, y as i32);
         let projectile = class.and_then(|c| world.class(c.links.mProjectileClass?));
         if projectile.is_some_and(|c| matches!(i64::from(c.fields.mCategory), CATEGORY_PROJECTILE | CATEGORY_BOMB)) {
             let point = world
@@ -344,14 +351,14 @@ impl TileReach {
             return Self::Ballistic(point);
         }
         let range = source.stats().map_or(0., |stats| stats.mRange);
-        let from = super::unit_geom::physical_xy(source.unit());
+        let from = super::unit_geom::physical_xy(unit);
         Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x, y) }
     }
     #[cfg(test)]
     fn recorded(h: &mut (impl CuHost + ?Sized), unit: u64, [x, y]: [i64; 2]) -> Self {
         use super::cu_records::Trace;
         if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
-            return Self::Melee;
+            return Self::Melee(is_next_to_tile(h, unit, x, y));
         }
         if ballistic(|q| h.read_record(unit, q)) {
             let mut to = [0.; 4];
@@ -370,7 +377,7 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
     #[cfg(not(test))]
     let (reach, continent) =
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |source| {
-            let reach = TileReach::read(&source, [x as i32, y as i32]);
+            let reach = TileReach::read(&source, [x, y]);
             reach.plan(|| Continent::read(source.world, unit, (x, y)))
         });
     #[cfg(test)]
@@ -384,7 +391,7 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
         return false;
     }
     match reach {
-        TileReach::Melee => is_next_to_tile(h, unit, x, y),
+        TileReach::Melee(adjacent) => adjacent,
         TileReach::Ranged { .. } => true,
         TileReach::Ballistic(to) => {
             h.approach_attach(unit);
@@ -1454,66 +1461,123 @@ pub(super) struct LinkChange {
 
 /// Only final releases yield to a destructor. A callback may retire either
 /// end of the pending link and replace it at the very same address.
-struct PendingLink {
+pub(super) struct PendingLink {
     change: LinkChange,
-    owner: crate::ids::UnitId,
+    owner: Option<crate::ids::UnitId>,
     target: Option<crate::ids::UnitId>,
+    growth: bool,
 }
 
 impl PendingLink {
-    fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, super::cu_records::FinalRelease)> {
+    fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, FinalRelease)> {
         if change.unchanged() {
             return None;
         }
-        let pending = Self { owner: step.key?, target: step.world.units().id_of_handle(change.next), change };
-        if change.previous != 0 {
-            if let Some(last) = super::cu_records::FinalRelease::take(step.world, change.previous) {
-                return Some((pending, last));
+        let pending = Self {
+            owner: Some(step.key?),
+            target: step.world.units().id_of_handle(change.next),
+            change,
+            growth: false,
+        };
+        pending.release(step)
+    }
+
+    /// HoldUnit also retains the child and appends it to its parent's
+    /// growth list, even when SetHolder itself has nothing to change.
+    pub(super) fn hold(mut step: super::step::UnitStep<'_>, parent: u64) -> Option<(Self, FinalRelease)> {
+        let owner = step.retain();
+        let target = step.world.units().id_of_handle(parent);
+        let change = LinkChange {
+            previous: Query::Holder.get(step.world, step.handle) as u64,
+            next: parent,
+            link: Link::Holder,
+        };
+        Self { owner, target, change, growth: true }.release(step)
+    }
+
+    fn release(self, step: super::step::UnitStep<'_>) -> Option<(Self, FinalRelease)> {
+        if self.change.previous != 0 && !self.change.unchanged() {
+            if let Some(last) = FinalRelease::take(step.world, self.change.previous) {
+                return Some((self, last));
             }
         }
-        pending.finish(step);
+        self.finish(step);
         None
     }
 
-    fn finish(self, mut step: super::step::UnitStep<'_>) {
-        if step.key != Some(self.owner) {
+    pub(super) fn finish(self, mut step: super::step::UnitStep<'_>) {
+        if step.key != self.owner {
             return;
         }
-        let next = self.target.and_then(|id| step.world.units().handle_of(id)).unwrap_or(0);
-        let change = LinkChange { next, ..self.change };
-        change.install(
-            &mut step,
-            |step, field, target| {
-                step.change(Change::Link(field, target));
-            },
-            |step, target| {
-                if let Some(id) = step.world.units().id_of_handle(target) {
-                    step.world.units_mut().add_holder(id);
+        // Ordinary assignments clear a lost target. Growth needs both
+        // original endpoints for the reciprocal insertion.
+        if self.growth && self.target != step.world.units().id_of_handle(self.change.next) {
+            return;
+        }
+        if !self.change.unchanged() {
+            let next = self.target.and_then(|id| step.world.units().handle_of(id)).unwrap_or(0);
+            let change = LinkChange { next, ..self.change };
+            change.install(
+                &mut step,
+                |step, field, target| {
+                    step.change(Change::Link(field, target));
+                },
+                |step, target| {
+                    if let Some(id) = step.world.units().id_of_handle(target) {
+                        step.world.units_mut().add_holder(id);
+                    }
+                },
+            );
+        }
+        if self.growth {
+            Change::Link(Link::HoldByGrowth, step.handle).apply(step.world, self.change.next);
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn run(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: impl Into<super::step::StepUnit>,
+        begin: impl FnOnce(super::step::UnitStep<'_>) -> Option<(Self, FinalRelease)>,
+    ) {
+        use super::step::{StepUnit, UnitStep};
+        enum Transfer<F> {
+            Begin(F),
+            Publish(PendingLink),
+        }
+        let mut source = unit.into();
+        let mut transfer = Transfer::Begin(begin);
+        loop {
+            let pending = UnitStep::for_owner(owner, source, |step| match transfer {
+                Transfer::Begin(begin) => {
+                    let handle = step.handle;
+                    begin(step).map(|(link, last)| (handle, link, last))
                 }
-            },
-        );
+                Transfer::Publish(link) => {
+                    link.finish(step);
+                    None
+                }
+            });
+            let Some((unit, link, last)) = pending else { return };
+            last.finish(owner);
+            source = StepUnit::Handle(unit);
+            transfer = Transfer::Publish(link);
+        }
     }
 }
 
 /// Resolve the candidate and start the reference transfer in the same
-/// borrow. No candidate leaves the old link intact. A final release may
-/// reenter the simulation, so resume against the original owner handle.
+/// borrow. No candidate leaves the old link intact.
 #[cfg(not(test))]
 pub(super) fn replace_link(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: impl Into<super::step::StepUnit>,
     read: impl FnOnce(&crate::World, u64) -> Option<LinkChange>,
 ) {
-    use super::step::UnitStep;
-    let pending = UnitStep::for_owner(owner, unit, |step| {
-        let unit = step.handle;
-        let change = read(step.world, unit)?;
-        PendingLink::begin(step, change).map(|(link, last)| (unit, link, last))
+    PendingLink::run(owner, unit, |step| {
+        let change = read(step.world, step.handle)?;
+        PendingLink::begin(step, change)
     });
-    if let Some((unit, link, last)) = pending {
-        last.finish(owner);
-        UnitStep::for_owner(owner, unit, |step| link.finish(step));
-    }
 }
 
 impl LinkChange {

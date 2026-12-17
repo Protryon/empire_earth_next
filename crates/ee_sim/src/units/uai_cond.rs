@@ -249,8 +249,8 @@ trait TargetInput {
 }
 
 impl TargetInput for crate::World {
-    fn allocate_attack(&mut self, _unit: u64, _target: u64) -> u64 {
-        super::goal_obj::GoalSeed::Bare(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT)
+    fn allocate_attack(&mut self, unit: u64, target: u64) -> u64 {
+        super::goal_obj::GoalSeed::Attack { attacker: unit, target, convert: false }
             .insert_in(self, false)
             .expect("attack goals accept a missing target")
     }
@@ -290,26 +290,6 @@ impl super::goal_obj::GoalMutation for NearbyTarget {
     type Pending = TargetDecision;
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         world.decide(self.unit, self.target)
-    }
-}
-
-#[cfg(not(test))]
-impl NearbyTarget {
-    pub(super) fn prepare(self, owner: &dyn crate::world::game_hooks::GameWorld) -> TargetDecision {
-        use super::goal_obj::GoalMutation;
-        let targets = (self.unit, self.target);
-        let decision = self.commit_for(owner);
-        if let TargetDecision::Attack(goal) = decision {
-            super::goal_obj::initialize_for_owner(
-                owner,
-                goal,
-                crate::combat::goal_dispatch::GOAL_ATTACK_UNIT,
-                super::rust_goal::GoalAction::NewAttack { convert: false },
-                targets,
-                &mut Default::default(),
-            );
-        }
-        decision
     }
 }
 

@@ -12,7 +12,10 @@ use super::{calamity_infection as infection, calamity_record::OrderObservation, 
 
 #[cfg(test)]
 pub(super) fn start(step: &mut InfectionStep<'_>) -> bool {
-    let launch = step.owner.update(|world| fx::Launch::prepare(world, step));
+    let mut launch = step.owner.update(|world| fx::Launch::prepare(world, step));
+    if let fx::Launch::Area(area) = &mut launch {
+        area.observe(step.owner);
+    }
     finish_start(step, launch)
 }
 
@@ -32,7 +35,7 @@ pub(super) fn finish_start(step: &mut InfectionStep<'_>, launch: fx::Launch) -> 
             sound.emit(owner);
         }
         fx::Launch::Area(area) => {
-            let placed = area.finish(owner);
+            let placed = area.result();
             if step.class.kind == kind::AREA_EFFECT {
                 let Some((_, effect)) = placed else {
                     return false;

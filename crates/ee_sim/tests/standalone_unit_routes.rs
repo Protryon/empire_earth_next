@@ -123,3 +123,213 @@ fn reject_bad_waypoint_distances_and_truncated_timer_sections() {
     path.push_back(EeUnitsWaypoint { distance: 10., start_distance: 12., ..Default::default() });
     assert!(UnitArchive::capture(&world).is_err());
 }
+
+fn worker_content(world: &mut World, arrival: bool) {
+    use ee_sim::{
+        unit_ids::EEUnitCategory,
+        units::{group::EE_MOVEMENT_LAND, pm, script},
+        world::unit_class_fields::PhysicsModelHandle,
+    };
+    let mut script = Box::<script::Script>::default();
+    let mut transition = |from: &[u8], event: &[u8], to: &[u8]| {
+        let id = script::action_id(from);
+        let mut action = script::Action::new(id as u32);
+        action.triggers.push(script::Trigger {
+            conditions: vec![i64::from(script::trigger_id(event))],
+            any_of: true,
+            true_id: script::action_id(to),
+            ..Default::default()
+        });
+        script.actions.insert(id, Box::new(action));
+    };
+    transition(b"PrepareToMove", b"MovePreparationComplete", b"Advance");
+    if arrival {
+        transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint");
+    }
+    script::link(&mut script);
+    let installed = script.install(world, b"worker");
+    let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+    class.fields.mDomains = EE_MOVEMENT_LAND;
+    class.links.mAIScript = installed;
+    class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+}
+
+#[test]
+fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            hidden::{EE_UNITS_HIDDEN_HIDDEN, EE_UNITS_HIDDEN_MOVED},
+            script,
+        },
+    };
+    use std::sync::atomic::Ordering::Relaxed;
+    for name in [b"PrepareToMove".as_slice(), b"Advance"] {
+        let (mut source, key) = issued_route();
+        worker_content(&mut source, true);
+        let action = script::action_id(name);
+        let handle = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
+        let unit = source.units_mut().get_mut(key).unwrap();
+        let cx = &mut unit.complex;
+        cx.mCommand = ActionHandle::from_u64(handle);
+        cx.mCurrentPhysicsAction = 3;
+        cx.mCurrentPhysicsOrder = 2;
+        cx.mIsCitizen = true;
+        cx.mVelocity = 0.875;
+        cx.mAngularVelocity.yaw = 0.125;
+        cx.mOrientation.yaw = -0.25;
+        cx.mU0DC.x = 3.;
+        cx.mLastMapPosition.y = 4.;
+        cx.mPushVelocityX = 0.125;
+        cx.mUnitVariables = vec![2, -1, 8];
+        unit.hidden_flags.store(EE_UNITS_HIDDEN_MOVED, Relaxed);
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut target = prepared();
+        worker_content(&mut target, true);
+        archive.install(&mut target).unwrap();
+        let unit = target.units().get_by_saved(saved()).unwrap();
+        assert_ne!(unit.complex.mCommand, ActionHandle::from_u64(handle));
+        assert_eq!(script::registered_command(&target, unit.complex.mCommand), Some(action as u32));
+        assert_eq!(unit.hidden_flags.load(Relaxed), EE_UNITS_HIDDEN_MOVED);
+        assert_eq!(unit.complex.mVelocity, 0.875);
+        assert_eq!(unit.complex.mAngularVelocity.yaw, 0.125);
+        assert_eq!(unit.complex.mUnitVariables, [2, -1, 8]);
+        assert_eq!(unit.owned_goal_queue(1).unwrap().time_left(7), 18);
+        assert_eq!(unit.waypoints.as_ref().unwrap().path_start(), Some(([6., 8., 0.], 7.)));
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        unit.hidden_flags.fetch_or(EE_UNITS_HIDDEN_HIDDEN, Relaxed);
+        assert!(UnitArchive::capture(&target).is_err());
+        let (mut changed, dest) = actor();
+        worker_content(&mut changed, false);
+        changed.units_mut().get_mut(dest).unwrap().unit.mHitPoints = 1;
+        assert!(archive.restore(&mut changed).is_err());
+        assert_eq!(changed.units().get(dest).unwrap().unit.mHitPoints, 1);
+        assert!(changed.units().get(dest).unwrap().waypoints.is_none());
+        source.units_mut().get_mut(key).unwrap().complex.mVelocity = f32::INFINITY;
+        assert!(UnitArchive::capture(&source).is_err());
+    }
+}
+
+#[test]
+fn cleared_research_is_distinct_from_zero_and_excludes_active_research() {
+    use ee_sim::tech_tree_ids::EETechTreeTechID;
+    let (mut source, key) = actor();
+    for value in [0, EETechTreeTechID::kTechNone as i32] {
+        source.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = value;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let mut target = prepared();
+        UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        assert_eq!(target.units().get_by_saved(saved()).unwrap().complex.mCurrentResearch, value);
+    }
+    source.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = 17;
+    assert!(UnitArchive::capture(&source).is_err());
+}
+
+fn issued_route() -> (World, UnitId) {
+    use ee_sim::{
+        units::location::{EeUnitsLocationGoal, GOAL_LOCATION},
+        world::GoalKind,
+    };
+    let (mut world, key) = actor();
+    world.goals_mut().set_counter(40);
+    let [auto, order, later] = [1u32, 2, 3].map(|n| {
+        let id = world.goals_mut().alloc(GOAL_LOCATION, n == 2, 100 + n);
+        let goal = world.goals_mut().get_mut(id).unwrap();
+        goal.action = 8000;
+        goal.start_time = 200 + n;
+        goal.path_attempts = 2;
+        goal.b1d = n == 3;
+        goal.state = GoalKind::Location(EeUnitsLocationGoal {
+            location: [6., 8., n as f32],
+            yaw: 0.25,
+            forced_move: n == 2,
+            should_face: true,
+            auto_waypoint: n == 1,
+            ..Default::default()
+        });
+        id
+    });
+    let unit = world.units_mut().get_mut(key).unwrap();
+    route(unit);
+    unit.owned_goal_queue_mut(0).unwrap().goals.extend([auto.to_raw(), order.to_raw()]);
+    unit.owned_goal_queue_mut(1).unwrap().goals.push(later.to_raw());
+    unit.complex.mGoalState = Some(auto);
+    unit.complex.mActiveGoal = Some(order);
+    (world, key)
+}
+
+#[test]
+fn independent_orders_rebind_current_and_active_goals_and_preserve_queue_order() {
+    use ee_sim::{units::goals::clear_queue_in, world::game_hooks::WorldStore};
+    let (source, _) = issued_route();
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEU6");
+    assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    let stale = dest.goals_mut().alloc(1, true, 0);
+    assert!(archive.install(&mut dest).is_err());
+    assert!(dest.units().get_by_saved(saved()).is_none());
+    dest.goals_mut().remove(stale).unwrap();
+    archive.install(&mut dest).unwrap();
+    let actor = dest.units().get_by_saved(saved()).unwrap();
+    let handle = actor.as_handle();
+    let current = actor.complex.mGoalState.unwrap();
+    let active = actor.complex.mActiveGoal.unwrap();
+    assert_ne!(current, source.units().get_by_saved(saved()).unwrap().complex.mGoalState.unwrap());
+    assert_eq!(actor.owned_goal_queue(0).unwrap().goals, [current.to_raw(), active.to_raw()]);
+    let later = actor.owned_goal_queue(1).unwrap();
+    assert_eq!(later.time_left(7), 18);
+    assert_eq!(dest.goals().get(current).unwrap().id, 41);
+    assert_eq!(dest.goals().get(active).unwrap().id, 42);
+    assert_eq!(dest.goals().get_raw(later.goals[0]).unwrap().id, 43);
+    assert_eq!(dest.goal_counter(), 43);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    dest.goals_mut().get_mut(active).unwrap().path_attempts = 9;
+    archive.restore(&mut dest).unwrap();
+    archive.restore(&mut dest).unwrap();
+    assert_eq!(dest.goals().get(active).unwrap().path_attempts, 2);
+    assert_eq!(dest.goals().len(), 3);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let store = WorldStore::new(dest);
+    clear_queue_in(&store, handle, 0);
+    clear_queue_in(&store, handle, 1);
+    store.inspect(|w| assert!(w.goals().is_empty()));
+}
+
+#[test]
+fn refuse_partial_shared_or_grouped_orders_and_changed_goal_identity() {
+    let (mut world, key) = issued_route();
+    let archive = UnitArchive::capture(&world).unwrap();
+    assert!(UnitArchive::capture_player(&world, owner()).is_err());
+    let actor = world.units_mut().get_mut(key).unwrap();
+    actor.unit.mHitPoints = 2;
+    let order = actor.complex.mActiveGoal.unwrap();
+    world.goals_mut().get_mut(order).unwrap().id = 37;
+    assert!(archive.restore(&mut world).is_err());
+    assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 2);
+    let actor = world.units_mut().get_mut(key).unwrap();
+    actor.owned_goal_queue_mut(1).unwrap().goals.push(order.to_raw());
+    assert!(UnitArchive::capture(&world).is_err());
+    let actor = world.units_mut().get_mut(key).unwrap();
+    actor.owned_goal_queue_mut(1).unwrap().goals.pop();
+    let ee_sim::world::GoalKind::Location(body) = &mut world.goals_mut().get_mut(order).unwrap().state else {
+        unreachable!()
+    };
+    body.group_movement = true;
+    assert!(UnitArchive::capture(&world).is_err());
+}
+
+#[test]
+fn retired_goals_preserve_the_next_logical_id_even_without_queues() {
+    let (mut world, _) = actor();
+    let old = world.goals_mut().alloc(1, true, 0);
+    world.goals_mut().remove(old).unwrap();
+    let bytes = UnitArchive::capture(&world).unwrap().encode().unwrap();
+    let mut fresh = prepared();
+    UnitArchive::decode(&bytes).unwrap().install(&mut fresh).unwrap();
+    let next = fresh.goals_mut().alloc(1, true, 0);
+    assert_eq!(fresh.goals().get(next).unwrap().id, 2);
+}

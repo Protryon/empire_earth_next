@@ -145,6 +145,7 @@ pub trait UnitProperties {
     fn cargo_removed(&mut self, unit: u64, cargo: u64);
     #[cfg(test)]
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64);
+    #[cfg(test)]
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     #[cfg(test)]
     fn move_to_tile(&mut self, unit: u64, tile: (i32, i32));
@@ -317,6 +318,7 @@ pub trait UnitServices {
     fn reference_other(&mut self, unit: u64, other: u64);
     #[cfg(test)]
     fn clear_references(&mut self, unit: u64);
+    #[cfg(test)]
     fn reset_complex(&mut self, unit: u64);
     #[cfg(test)]
     fn free_node(&mut self, unit: u64);
@@ -385,6 +387,7 @@ pub trait UnitActions {
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64));
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64));
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]);
+    #[cfg(test)]
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64));
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]);
@@ -438,7 +441,9 @@ pub trait UnitActions {
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     #[cfg(test)]
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
+    #[cfg(test)]
     fn gather_goal(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool;
     #[cfg(test)]
     fn set_unload_transport(&mut self, unit: u64, goal: u64);
@@ -810,8 +815,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     }
 
     /// `square_ring` or `ring_corners` around `unit`'s footprint.
-    #[cfg(not(test))]
-    fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>);
     #[cfg(test)]
     fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>) {
         let op = if corners {
@@ -1478,6 +1481,7 @@ impl super::step::UnitStep<'_> {
 
 #[derive(Clone, Copy)]
 enum PartPhase {
+    ResolveComplex,
     Clear,
     Inspect,
     Build(u64),
@@ -1515,6 +1519,15 @@ impl Completion {
     fn advance(&mut self, mut step: super::step::UnitStep<'_>) -> PartAction {
         loop {
             match self.phase {
+                PartPhase::ResolveComplex => {
+                    let Some(key) = step.key.and_then(|id| step.world.units().get(id)?.unit.mComplexUnit) else {
+                        return PartAction::Done;
+                    };
+                    step = super::step::UnitStep::retained(step.world, key);
+                    self.part = step.handle;
+                    self.phase = PartPhase::Inspect;
+                    continue;
+                }
                 PartPhase::Clear => {
                     step.clear_built_parts();
                     return PartAction::Done;
@@ -1703,9 +1716,28 @@ impl ActionRecipient {
     }
 }
 
+pub(super) enum MovementCommand {
+    Prepare,
+    Displaced,
+}
+
+impl MovementCommand {
+    fn request(self, step: &mut super::step::UnitStep<'_>) -> i32 {
+        match self {
+            Self::Prepare => super::location::ACTION_PREPARE_TO_MOVE as i32,
+            Self::Displaced => {
+                // A unit pushed out of a footprint loses the old path even
+                // when its dying command prevents installation of idle.
+                step.drop_path();
+                super::uc_create::ACTION_IDLE as i32
+            }
+        }
+    }
+}
+
 #[cfg(not(test))]
 pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    CommandChange::PrepareMove { unit }.run(owner);
+    CommandChange::Movement { unit, command: MovementCommand::Prepare }.run(owner);
 }
 
 #[cfg(not(test))]
@@ -1717,7 +1749,7 @@ pub(crate) fn special_order_action(owner: &dyn crate::world::game_hooks::GameWor
 pub(super) enum CommandChange {
     Created { unit: u64, class: u64 },
     Special { unit: u64, attack: bool },
-    PrepareMove { unit: u64 },
+    Movement { unit: u64, command: MovementCommand },
     Start { unit: u64, action: i32 },
     Saved { id: u32, action: i32 },
     Order { id: u32, request: super::uh_body::OrderAction },
@@ -1736,7 +1768,7 @@ impl CommandChange {
             Self::Saved { id, .. } => StepUnit::SavedComplex(id),
             Self::Created { unit, .. }
             | Self::Special { unit, .. }
-            | Self::PrepareMove { unit }
+            | Self::Movement { unit, .. }
             | Self::Start { unit, .. }
             | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
         };
@@ -1782,11 +1814,11 @@ impl CommandChange {
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
-                    Some(Self::PrepareMove { unit }) => {
-                        // A waypoint notifies the original actor even if camouflage
+                    Some(Self::Movement { unit, command }) => {
+                        // Movement notifies the original actor even if camouflage
                         // changes the registration during the minimap callback.
                         recipient = Some(ActionRecipient::Actor(unit));
-                        let action = super::location::ACTION_PREPARE_TO_MOVE as i32;
+                        let action = command.request(&mut step);
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
@@ -2368,25 +2400,6 @@ pub mod game {
         fn line_from_blocked(&mut self, units: [u64; 2]) -> bool {
             crate::units::uu_line::line_blocked_for(self.world_owner(), units[1], units[0])
         }
-
-        fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>) {
-            let (recording, (x, y, size)) = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.world_owner(), |target| {
-                    let bounds = target
-                        .unit()
-                        .and_then(|u| {
-                            let cls = target.world.class(u.unit.mUnitClass?)?;
-                            Some((u.rts.mTileX, u.rts.mTileY, cls.fields.mTileSize))
-                        })
-                        .unwrap_or_default();
-                    (target.world.shared.recording.clone(), bounds)
-                });
-            *out = if corners {
-                crate::units::uu_ffi::ring_corners(self.world_owner(), 0, x, y, size, size, true)
-            } else {
-                crate::units::uu_ffi::square_ring(&recording, x, y, size, size, true)
-            };
-        }
     }
 
     /// Safe typed `UnloadCargoAt(index, location)` entry point.
@@ -2412,6 +2425,13 @@ pub mod game {
     /// Removing the built flag does not update sight, load buttons or send local input.
     pub fn clear_built(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         Completion { part: unit, phase: PartPhase::Clear, update_sight: false, load_buttons: false }.run(owner, None);
+    }
+
+    /// The creation or launch visual can replace the complex link. Resolve
+    /// that link when starting completion, then follow the built parts list.
+    pub(crate) fn complete_spawned(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        Completion { part: unit, phase: PartPhase::ResolveComplex, update_sight: false, load_buttons: true }
+            .run(owner, None);
     }
 
     pub(crate) fn complete_building(

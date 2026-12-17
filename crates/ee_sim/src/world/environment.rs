@@ -200,12 +200,15 @@ impl Environment {
         manager: usize,
         enabled: bool,
         records: Vec<StormRecord>,
+        handles: &super::effect_store::EffectHandles,
+        last: u32,
     ) -> Result<(), Vec<StormRecord>> {
         let mut storms = self.storms.write().unwrap();
         if storms.current != 0 || storms.managers.contains_key(&manager) {
             return Err(records);
         }
         let entries = records.into_iter().map(|r| StormEntry { handle: r.effect as usize, state: r.state }).collect();
+        handles.restore_floor(last);
         storms.managers.insert(manager, entries);
         storms.current = manager;
         storms.enabled = enabled;
@@ -231,6 +234,12 @@ impl Environment {
         mut schedule: Option<&mut StormSchedule>,
     ) -> Vec<StormProjection> {
         use crate::app::storm::{StormAction, StormInput};
+        use std::ops::ControlFlow::{Break, Continue};
+        let start = |index: usize| {
+            let mut entry = self.storms.read().unwrap().managers[&manager][index].clone();
+            let input = entry.state.prepare_step(time, recording);
+            (entry, false, input)
+        };
         let mut remaining = self.storms.read().unwrap().managers.get(&manager).map_or(0, Vec::len);
         let mut projections = Vec::with_capacity(remaining);
         let mut resume = None;
@@ -244,44 +253,50 @@ impl Environment {
             }
             // Fold consecutive ready requests, deadlines and retirements
             // into one edit. Stop before each externally visible operation.
-            let work = owner.update(|world| {
-                while remaining != 0 {
-                    let index = remaining - 1;
-                    let (mut snapshot, moved, input) = resume.take().unwrap_or_else(|| {
-                        let entry = self.storms.read().unwrap().managers[&manager][index].clone();
-                        (entry, false, StormInput::Start)
-                    });
-                    let action = snapshot.state.advance_in(world, time, recording, input);
-                    if let StormAction::Complete(output) = action {
-                        self.publish(manager, index, &snapshot);
-                        let expired = snapshot.state.is_over();
-                        if recording.active() || (expired && snapshot.state.request != 0) {
-                            return Some((snapshot, moved, StormAction::Complete(output)));
+            let next = resume.take().or_else(|| remaining.checked_sub(1).map(start));
+            let work = match next {
+                Some((snapshot, moved, Break(action))) => Some((snapshot, moved, action)),
+                mut next => owner.update(|world| {
+                    while let Some((mut snapshot, moved, input)) = next {
+                        let index = remaining - 1;
+                        let action = match input {
+                            Break(action) => return Some((snapshot, moved, action)),
+                            Continue(input) => snapshot.state.advance_in(world, time, recording, input),
+                        };
+                        if let StormAction::Complete(output) = action {
+                            self.publish(manager, index, &snapshot);
+                            let expired = snapshot.state.is_over();
+                            if recording.active() || (expired && snapshot.state.request != 0) {
+                                return Some((snapshot, moved, StormAction::Complete(output)));
+                            }
+                            if expired {
+                                self.remove_storm(manager, index);
+                            }
+                            survivors += usize::from(!expired);
+                            projections.push(StormProjection {
+                                handle: snapshot.handle,
+                                moved,
+                                state: snapshot.state,
+                                output,
+                                expired,
+                            });
+                            remaining -= 1;
+                            next = remaining.checked_sub(1).map(start);
+                        } else {
+                            return Some((snapshot, moved, action));
                         }
-                        if expired {
-                            self.remove_storm(manager, index);
+                    }
+                    if let Some(clock) = schedule.as_mut() {
+                        // A preceding output delivery can also change game speed.
+                        if (drawn || !world.has_outputs())
+                            && clock.finish_in(world, time, (!drawn).then_some(survivors))
+                        {
+                            schedule = None;
                         }
-                        survivors += usize::from(!expired);
-                        projections.push(StormProjection {
-                            handle: snapshot.handle,
-                            moved,
-                            state: snapshot.state,
-                            output,
-                            expired,
-                        });
-                        remaining -= 1;
-                    } else {
-                        return Some((snapshot, moved, action));
                     }
-                }
-                if let Some(clock) = schedule.as_mut() {
-                    // A preceding output delivery can also change game speed.
-                    if (drawn || !world.has_outputs()) && clock.finish_in(world, time, (!drawn).then_some(survivors)) {
-                        schedule = None;
-                    }
-                }
-                None
-            });
+                    None
+                }),
+            };
             let Some((mut snapshot, mut moved, action)) = work else {
                 continue;
             };
@@ -314,7 +329,7 @@ impl Environment {
                     continue;
                 }
             };
-            resume = Some((snapshot, moved, input));
+            resume = Some((snapshot, moved, Continue(input)));
         }
         projections
     }
@@ -576,4 +591,43 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
     env.random.set_trace(None);
     assert!(changes[0].expired);
     assert_eq!((schedule.wind, schedule.next_step), (1.5, 350));
+}
+
+#[test]
+fn paused_weather_draws_before_the_only_world_edit_and_resamples_the_clock() {
+    use crate::world::game_hooks::TestOwner;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe {
+        owner: TestOwner,
+        writes: AtomicUsize,
+    }
+    impl GameWorld for Probe {
+        fn write(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            self.owner.write(caller, f);
+        }
+    }
+    let world = crate::World::new();
+    world.shared.clock.set_standalone_rate(1, 1.);
+    let env = world.shared.environment.clone();
+    let recording = world.shared.recording.clone();
+    let owner = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), writes: AtomicUsize::new(0) });
+    env.install_manager(1);
+    let mut storm = StormState { fields: crate::app::storm::new_fields(STORM_SNOW), ..Default::default() };
+    storm.fields.mState = 4;
+    env.add_state(1, 1, storm);
+    env.random.set_seed(17);
+    let probe = owner.clone();
+    env.random.set_trace(Some(Arc::new(move |_, _| {
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 0);
+        let world = probe.owner.0.try_lock().unwrap();
+        world.shared.clock.set_standalone_rate(2, 1.5);
+    })));
+    let changes = env.step_storms(owner.as_ref(), 1, 100, &recording, None);
+    env.random.set_trace(None);
+    let mut expected = ee_base::random::URandom::new(17);
+    expected.generate();
+    assert_eq!(env.random.seed(), expected.seed);
+    assert_eq!(owner.writes.load(Ordering::Relaxed), 1);
+    assert_eq!(changes[0].state.fields.mNextMoveTime, 22600);
 }

@@ -100,13 +100,11 @@ pub(super) fn finish_release<R>(
                 pending,
             );
         }
-        Release::Simple => eu_more::last_dereference(&mut Simple::for_owner(owner), unit),
+        Release::Simple => {
+            super::unit_calls::game::FreeNode::LastSimple.run(owner, unit);
+        }
     }
     None
-}
-
-pub(crate) fn is_complex_in(w: &crate::World, unit: u64) -> bool {
-    rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
 }
 
 pub(crate) fn class_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
@@ -246,9 +244,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
     }
-    fn reset_complex(&mut self, unit: u64) {
-        crate::units::cu_life::reset(self, unit, 1, false);
-    }
     fn action_changed(&mut self, unit: u64) {
         crate::units::uck_kinds::game::current_action(self.world_owner(), unit, false);
     }
@@ -338,7 +333,7 @@ impl Relocation for OwnedLiveUnit<'_> {
                 .map_or(0, |r| r.size() as i32);
             Some((
                 within_region(origin.coords, to, size)
-                    && crate::world::WorldView::from_world(w).is_some_and(|v| !v.rts().get().mMap.is_null())
+                    && crate::units::eu_body::movement_map_ready(w)
                     && map.tile(i64::from(to.0 as u32), i64::from(to.1 as u32)).is_some(),
                 class,
             ))
@@ -352,25 +347,13 @@ impl Relocation for OwnedLiveUnit<'_> {
         game::remove_from_tiles(self.owner, unit);
         same_region
     }
-    fn enter(&mut self, to: (i64, i64), same_region: bool) {
-        use crate::units::uck_dispatch::game;
-        let unit = self.unit;
-        let class = UnitStep::for_owner(self.owner, unit, |step| {
-            let class = rec::unit_class_handle_in(step.world, unit);
-            crate::units::uck_dispatch::add_to_tiles(
-                step.world,
-                crate::units::unit_queries::UnitQueries { unit, class },
-            );
-            class
-        });
-        if !same_region {
-            game::region_membership(
-                self.owner,
-                class,
-                unit,
-                crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
-            );
-        }
+    fn enter_region(&mut self, class: u64, to: (i64, i64)) {
+        crate::units::uck_dispatch::game::region_membership(
+            self.owner,
+            class,
+            self.unit,
+            crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
+        );
     }
 }
 
@@ -382,7 +365,9 @@ fn departing_dot(world: &crate::World, record: &crate::world::Unit) -> Option<cr
 }
 
 impl UnitLife for OwnedLiveUnit<'_> {
-    fn mark_dead(&mut self, killed: bool) -> Option<bool> {
+    fn depart(&mut self, cause: Departure) -> bool {
+        use crate::app::minimap::live::{Movement, UnitDot};
+        let killed = matches!(cause, Departure::Death { killed: true });
         use crate::units::dm_body;
         let unit = self.unit;
         use super::player_lists::{move_off_map, OffMapOp};
@@ -407,27 +392,54 @@ impl UnitLife for OwnedLiveUnit<'_> {
             Mark,
             Sound,
             Finish,
+            Minimap(bool),
+            Camera(bool),
         }
         enum Pause {
             Remove(u64, Option<super::cu_records::FinalRelease>),
             Hide(u64, PreparedSight, [u32; 2]),
             Image(dm_body::ShownTile),
             Media(Stage),
-            Ready(bool, Option<(PreparedSight, [u32; 2])>),
+            Restore(bool, PreparedSight, [u32; 2]),
+            Exhausted(Option<UnitDot>),
+            HideDot(bool, UnitDot),
+            Release(bool, CameraRelease),
+            Done(bool),
         }
         let mut stage = Stage::Begin;
+        let mut slots = 0..2;
         loop {
             let pause = UnitStep::for_owner(self.owner, unit, |mut step| {
+                let camera =
+                    |step: UnitStep<'_>, complex, slots: &mut std::ops::Range<u32>| match step.release_camera(slots) {
+                        Some(last) => Pause::Release(complex, last),
+                        None => Pause::Done(complex),
+                    };
+                let leave = |step: UnitStep<'_>, complex, slots: &mut std::ops::Range<u32>| {
+                    if let Some(dot) =
+                        rec::unit_in(step.world, unit).and_then(|record| departing_dot(step.world, record))
+                    {
+                        Pause::HideDot(complex, dot)
+                    } else {
+                        camera(step, complex, slots)
+                    }
+                };
                 let phase = match stage {
-                    Stage::Begin => match step.start_death(killed)? {
-                        DeathStart::OffMap { tile, player } => {
+                    Stage::Camera(complex) => return Some(camera(step, complex, &mut slots)),
+                    Stage::Minimap(complex) => return Some(leave(step, complex, &mut slots)),
+                    Stage::Begin => match cause.begin(&mut step)? {
+                        DepartureStart::Exhausted => {
+                            let record = rec::unit_in(step.world, unit)?;
+                            return Some(Pause::Exhausted(departing_dot(step.world, record)));
+                        }
+                        DepartureStart::OffMap { tile, player } => {
                             let release = move_off_map(step.world, player, OffMapOp::Remove { unit });
                             return Some(Pause::Remove(tile, release));
                         }
-                        DeathStart::Sight { tile, at } => {
+                        DepartureStart::Sight { tile, at } => {
                             return Some(Pause::Hide(tile, PreparedSight::read(step.world, unit), at));
                         }
-                        DeathStart::Marked(phase) => phase,
+                        DepartureStart::Marked(phase) => phase,
                     },
                     Stage::Reveal(tile) => {
                         if let Some(image) = reveal(step.world, tile) {
@@ -439,22 +451,24 @@ impl UnitLife for OwnedLiveUnit<'_> {
                     Stage::Sound => step.death_sound(),
                     Stage::Finish => DeathPhase::Ready { complex: false, sight: step.finish_death() },
                 };
-                let world = step.world;
                 Some(match phase {
                     DeathPhase::Effect(effect) => {
-                        world.emit_effect(crate::units::host_fwd::unit_request(unit, effect, false));
+                        step.world.emit_effect(crate::units::host_fwd::unit_request(unit, effect, false));
                         Pause::Media(Stage::Sound)
                     }
                     DeathPhase::Sound { link, class } => {
+                        let world = step.world;
                         let params = super::uck_dispatch::SoundClass(Some(class), link).resolve(world, unit);
                         super::audio::Cue::new(world, link).queue(world, super::audio::Playback::Spatial(params));
                         Pause::Media(Stage::Finish)
                     }
-                    DeathPhase::Ready { complex, sight } => {
-                        Pause::Ready(complex, sight.map(|(x, y)| (PreparedSight::read(world, unit), [x, y])))
+                    DeathPhase::Ready { complex, sight: Some((x, y)) } => {
+                        Pause::Restore(complex, PreparedSight::read(step.world, unit), [x, y])
                     }
+                    DeathPhase::Ready { complex, sight: None } => leave(step, complex, &mut slots),
                 })
-            })?;
+            });
+            let Some(pause) = pause else { return false };
             stage = match pause {
                 Pause::Remove(tile, release) => {
                     if let Some(release) = release {
@@ -473,44 +487,30 @@ impl UnitLife for OwnedLiveUnit<'_> {
                     Stage::Mark
                 }
                 Pause::Media(next) => next,
-                Pause::Ready(complex, origin) => {
-                    if let Some((prepared, at)) = origin {
-                        prepared.run(self.owner, at, true);
-                    }
-                    return Some(complex);
+                Pause::Restore(complex, prepared, at) => {
+                    prepared.run(self.owner, at, true);
+                    Stage::Minimap(complex)
                 }
+                Pause::Exhausted(dot) => {
+                    if let Some(dot) = dot {
+                        dot.apply(Movement::Hide);
+                    }
+                    return true;
+                }
+                Pause::HideDot(complex, dot) => {
+                    dot.apply(Movement::Hide);
+                    Stage::Camera(complex)
+                }
+                Pause::Release(complex, pending) => {
+                    finish_release(self.owner, pending.unit, pending.release);
+                    pending.session.camera.finish_release(pending.slot, pending.id);
+                    if slots.is_empty() {
+                        return !complex;
+                    }
+                    Stage::Camera(complex)
+                }
+                Pause::Done(complex) => return !complex,
             };
-        }
-    }
-    fn take_and_hide(&mut self, amount: i32) -> bool {
-        use crate::app::minimap::live::Movement;
-        let Some(dot) = UnitStep::for_owner(self.owner, self.unit, |step| {
-            if !take_resource(step.world, step.handle, amount) {
-                return None;
-            }
-            let unit = rec::unit_in(step.world, step.handle)?;
-            Some(departing_dot(step.world, unit))
-        }) else {
-            return false;
-        };
-        if let Some(dot) = dot {
-            dot.apply(Movement::Hide);
-        }
-        true
-    }
-    fn leave_minimap(&mut self) {
-        use crate::app::minimap::live::Movement;
-        if let Some(Some(dot)) =
-            rec::with_world_unit_in(self.owner, self.unit, |world, _, unit| departing_dot(world, unit))
-        {
-            dot.apply(Movement::Hide);
-        }
-    }
-    fn release_camera(&mut self) {
-        let mut slots = 0..2;
-        while let Some(pending) = UnitStep::for_owner(self.owner, self.unit, |step| step.release_camera(&mut slots)) {
-            finish_release(self.owner, pending.unit, pending.release);
-            pending.session.camera.finish_release(pending.slot, pending.id);
         }
     }
     fn taken(&mut self, keep: bool) {

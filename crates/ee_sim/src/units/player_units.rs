@@ -26,7 +26,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 #[path = "player_wonders.rs"]
-pub(super) mod wonders;
+pub(crate) mod wonders;
 
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
@@ -456,6 +456,51 @@ pub(super) fn queue_kill_key(
         world.player_by_handle_mut(player)?.lists.as_deref_mut()?[PlayerList::Killed].push(handle);
     }
     Some(())
+}
+
+/// Kill callbacks may change the live list. The reverse walk keeps its
+/// original upper bound and only releases a unit after queueing deletion.
+pub(super) struct StrandedCleanup {
+    player: u64,
+    walk: super::player_body::ListWalk,
+    killed: Option<u64>,
+}
+
+pub(super) enum StrandedAction {
+    Kill(super::unit_calls::LifecycleUnit),
+    Release(super::cu_records::FinalRelease),
+}
+
+impl StrandedCleanup {
+    pub(super) fn new(player: u64) -> Self {
+        Self { player, walk: super::player_body::ListWalk::Backward(None), killed: None }
+    }
+
+    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<StrandedAction> {
+        use super::player_lists::PlayerList;
+        if let Some(unit) = self.killed.take() {
+            queue_kill_in(world, self.player, unit, false);
+            if let Some(last) = super::cu_records::FinalRelease::take(world, unit) {
+                return Some(StrandedAction::Release(last));
+            }
+        }
+        let lists = world
+            .player_by_handle_mut(self.player)
+            .and_then(|p| p.lists.as_deref_mut())
+            .expect("live player for mLists");
+        while let Some(unit) = self.walk.next(&lists[PlayerList::Stranded]) {
+            if unit != 0 {
+                self.killed = Some(unit);
+                return Some(StrandedAction::Kill(super::unit_calls::LifecycleUnit::read(
+                    unit,
+                    world.units().get_by_handle(unit),
+                )));
+            }
+        }
+        // The individual releases above already consumed the list's holders.
+        lists.clear(&mut Vec::new(), PlayerList::Stranded, false);
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1096,41 +1141,6 @@ fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, 
     Some((u.complex, foundation))
 }
 
-/// Logic bomb removal examines the disabled complex part. Restoration
-/// uses the original target's player and its current complex link.
-#[derive(Clone, Copy)]
-pub enum WonderEffect {
-    Disable(u64),
-    Restore(u64),
-}
-
-impl WonderEffect {
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        use super::player::PlayerQuery;
-        let (Self::Disable(unit) | Self::Restore(unit)) = self;
-        let mut pending: Option<wonders::Pending> = None;
-        loop {
-            let call = super::step::UnitStep::for_owner(owner, unit, |step| {
-                let world = step.world;
-                let change = pending.take().or_else(|| {
-                    let player = Roster::OwnerOf(unit).resolve(world);
-                    match self {
-                        Self::Disable(part) => (player != 0 && super::player::RemovedWonder(part).read(world, player))
-                            .then(|| wonders::Pending::removed(player, part)),
-                        Self::Restore(target) => {
-                            let part = super::rec::complex_handle_in(world, target);
-                            Some(wonders::Pending::added(player, part, false))
-                        }
-                    }
-                })?;
-                change.advance(world)
-            });
-            let Some(call) = call else { return };
-            pending = Some(call.resume(owner));
-        }
-    }
-}
-
 /// Placement skips a foundation. Completion updates gates immediately.
 /// Decide before opening a CNTQ record, on the same view as the footprint.
 pub(crate) enum WallUpdate {
@@ -1393,9 +1403,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.finish_registration(owner, x);
     }
 
-    /// Roster links and activation are already published. The technology
-    /// change can reenter the unit list before placement accounting.
+    /// Registration, activation and the temporary technology grant are
+    /// complete before placement accounting begins.
     pub(super) fn finish_registration(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
+        #[cfg(test)]
         self.h.unit_technology(owner, x);
         self.h.changes().placed(owner, x);
         self.account_unit(x, CapitolChange::Placed);

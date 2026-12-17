@@ -8,8 +8,8 @@ use crate::geom::{collision::CollisionModelId, model_handle::ModelHandle};
 use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
 #[cfg(test)]
-use crate::units::cu_records::Field;
-use crate::units::cu_records::{Change, Link, Query};
+use crate::units::cu_records::{Change, Field, Link, Query};
+use crate::units::cu_world::PendingLink;
 #[cfg(test)]
 use crate::units::eu_more::Game as UnitLifecycle;
 #[cfg(not(test))]
@@ -19,18 +19,12 @@ use crate::units::eu_more::{BaseDestruction, UnitRecords};
 use crate::units::rec;
 
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
-pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+#[cfg(test)]
+fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.reset_complex(unit);
-    #[cfg(test)]
-    {
-        h.reset_unit(unit);
-        h.reset_rts(unit);
-        h.write_record(unit, Change::Field(Field::Invalidate));
-    }
-    #[cfg(not(test))]
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
-        super::eu_more::clear(super::rec::unit_mut_in(step.world, unit).expect("live unit"));
-    });
+    h.reset_unit(unit);
+    h.reset_rts(unit);
+    h.write_record(unit, Change::Field(Field::Invalidate));
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
@@ -42,7 +36,7 @@ pub(super) fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64, pending
         h.clear_references(unit);
     }
     #[cfg(not(test))]
-    if !pending.free(h.world_owner(), unit, true) {
+    if !super::unit_calls::game::FreeNode::LastComplex(pending).run(h.world_owner(), unit) {
         return;
     }
     #[cfg(test)]
@@ -136,7 +130,7 @@ fn destroy_complex(
     // FreeNode runs again at the start of the complex destructor, before
     // releasing the affecting list and then the unit's own effects.
     #[cfg(not(test))]
-    crate::units::unit_calls::game::free_node(lifecycle.owner, unit);
+    super::unit_calls::game::FreeNode::Destructor.run(lifecycle.owner, unit);
     let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
     let mut placement = None;
     let queues = loop {
@@ -198,7 +192,7 @@ fn detach(
         // A goal destructor still sees a complex unit. With no queue there
         // is no callback between clearing contacts and the base transition.
         if queues.is_empty() {
-            return BaseDestruction::begin(units, id).map(Detached::Base);
+            return Some(Detached::Base(BaseDestruction::begin(world, id)));
         }
         return Some(Detached::Queues(queues.into_iter()));
     }
@@ -249,48 +243,7 @@ pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
         h.write_record(unit, Change::Link(Link::HoldByGrowth, other));
     }
     #[cfg(not(test))]
-    if let Some(transfer) =
-        super::step::UnitStep::for_owner(h.world_owner(), other, |step| HoldTransfer::begin(step, unit))
-    {
-        h.dereference(other, transfer.previous);
-        super::step::UnitStep::for_owner(h.world_owner(), other, |step| transfer.finish(step));
-    }
-}
-
-/// The previous holder may run a destructor before the new link is published.
-/// Keep both generations across that callback, including a missing peer.
-struct HoldTransfer {
-    peer: Option<crate::ids::UnitId>,
-    holder: Option<crate::ids::UnitId>,
-    unit: u64,
-    previous: u64,
-}
-
-impl HoldTransfer {
-    fn begin(mut step: super::step::UnitStep<'_>, unit: u64) -> Option<Self> {
-        let peer = step.retain();
-        let holder = step.world.units().id_of_handle(unit);
-        let previous = Query::Holder.get(step.world, step.handle) as u64;
-        let transfer = Self { peer, holder, unit, previous };
-        if previous != 0 && previous != unit {
-            return Some(transfer);
-        }
-        transfer.finish(step);
-        None
-    }
-
-    fn finish(self, step: super::step::UnitStep<'_>) {
-        if self.peer != step.key || self.holder != step.world.units().id_of_handle(self.unit) {
-            return;
-        }
-        if self.previous != self.unit {
-            Change::Link(Link::Holder, self.unit).apply(step.world, step.handle);
-            if let Some(id) = self.holder {
-                step.world.units_mut().add_holder(id);
-            }
-        }
-        Change::Link(Link::HoldByGrowth, step.handle).apply(step.world, self.unit);
-    }
+    PendingLink::run(h.world_owner(), other, |step| PendingLink::hold(step, unit));
 }
 
 /// `ClearAllGoalQueues()`.
@@ -381,14 +334,15 @@ enum Release {
 }
 
 impl ReleaseOrder {
-    fn next(&mut self, units: &mut crate::world::unit::Units) -> Option<Release> {
+    fn next(&mut self, world: &mut crate::World) -> Option<Release> {
+        let units = world.units_mut();
         let ids = self.remaining.get_or_insert_with(|| units.iter().map(|(id, _)| id).collect());
         while let Some(id) = ids.pop() {
             if let Some(unit) = units.get(id) {
                 if unit.is_complex_alloc() {
                     return Some(Release::Complex(id, unit.as_handle()));
                 }
-                return BaseDestruction::begin(units, id).map(Release::Base);
+                return Some(Release::Base(BaseDestruction::begin(world, id)));
             }
         }
         // Reset pool storage and the unit chain only once all entries are gone.
@@ -406,7 +360,7 @@ pub mod game {
     pub fn release_pool(owner: &dyn crate::world::game_hooks::GameWorld) {
         let mut order = ReleaseOrder::default();
         let mut lifecycle = crate::units::eu_more::Game::for_owner(owner);
-        while let Some(release) = lifecycle.records(|world| order.next(world.units_mut())) {
+        while let Some(release) = lifecycle.records(|world| order.next(world)) {
             match release {
                 Release::Complex(id, unit) => destroy_complex(&mut lifecycle, id, unit),
                 Release::Base(base) => base.retire(&mut lifecycle),
@@ -490,21 +444,23 @@ mod tests {
 
     #[test]
     fn pool_release_skips_reused_slots_and_preserves_reverse_order() {
-        use crate::world::unit::{Unit, Units};
-        let mut units = Units::new();
+        use crate::world::unit::Unit;
+        let mut world = crate::World::new();
+        let units = world.units_mut();
         let (first, a) = units.insert(Box::new(Unit::new(false)), false);
         let (middle, _) = units.insert(Box::new(Unit::new(false)), false);
         let (last, b) = units.insert(Box::new(Unit::new(true)), false);
         let mut order = ReleaseOrder::default();
-        assert!(matches!(order.next(&mut units), Some(Release::Complex(id,unit)) if id==last && unit==b));
-        units.remove(middle).unwrap();
-        let (replacement, _) = units.insert(Box::new(Unit::new(false)), false);
-        units.remove(last).unwrap();
-        assert!(matches!(order.next(&mut units), Some(Release::Base(base)) if base.target() == (first, a)));
-        assert_eq!(units.get_by_handle(a).unwrap().rts.mObjectKind.mValue, crate::units::kinds::EE_OBJECT_UNIT);
-        units.remove(first).unwrap();
-        assert!(order.next(&mut units).is_none());
-        assert!(units.contains(replacement));
+        assert!(matches!(order.next(&mut world), Some(Release::Complex(id,unit)) if id==last && unit==b));
+        world.units_mut().remove(middle).unwrap();
+        let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        world.units_mut().remove(last).unwrap();
+        let Some(Release::Base(entry)) = order.next(&mut world) else { panic!("missing base release") };
+        assert!(world.units().get_by_handle(a).is_none());
+        assert!(!world.units().contains(first));
+        entry.retire(&mut world);
+        assert!(order.next(&mut world).is_none());
+        assert!(world.units().contains(replacement));
     }
 
     #[test]
@@ -530,7 +486,7 @@ mod tests {
 
     #[test]
     fn only_units_without_goal_callbacks_enter_the_base_destructor_during_detach() {
-        use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         for queued in [false, true] {
             let mut world = crate::World::new();
             let mut u = Box::new(crate::world::Unit::new(true));
@@ -540,13 +496,12 @@ mod tests {
             }
             let (id, _) = world.units_mut().insert(u, false);
             let step = detach(&mut world, id, &mut std::iter::empty(), Some(ModelPlacement::cleared())).unwrap();
-            let kind = world.units().get(id).unwrap().rts.mObjectKind.mValue;
             if queued {
                 assert!(matches!(step,Detached::Queues(q) if q.len()==1));
-                assert_eq!(kind, EE_OBJECT_COMPLEX_UNIT);
+                assert_eq!(world.units().get(id).unwrap().rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);
             } else {
                 assert!(matches!(step, Detached::Base(_)));
-                assert_eq!(kind, EE_OBJECT_UNIT);
+                assert!(!world.units().contains(id));
             }
         }
     }
@@ -627,22 +582,19 @@ mod tests {
     }
 
     #[test]
-    fn transferring_a_held_unit_keeps_the_old_link_visible_until_its_release() {
+    fn a_surviving_parent_and_both_growth_links_are_updated_in_one_edit() {
         use crate::units::step::UnitStep;
         use crate::world::Unit;
         let mut world = crate::World::new();
         let (child, young) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let (old, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let (parent, next) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        assert!(HoldTransfer::begin(UnitStep::new(&mut world, young, false), first).is_none());
+        assert!(PendingLink::hold(UnitStep::new(&mut world, young, false), first).is_none());
         assert_eq!(world.units().holders(child), Some(2));
         assert_eq!(world.units().holders(old), Some(2));
         assert_eq!(world.units().get(old).unwrap().complex.mHeldUnits, [Some(child)]);
-        let transfer = HoldTransfer::begin(UnitStep::new(&mut world, young, false), next).unwrap();
-        assert_eq!(transfer.previous, first);
-        assert_eq!(world.units().get(child).unwrap().complex.mHolder, Some(old));
-        assert_eq!(world.units_mut().release_holder(old), Some(1));
-        transfer.finish(UnitStep::new(&mut world, young, false));
+        assert!(PendingLink::hold(UnitStep::new(&mut world, young, false), next).is_none());
+        assert_eq!(world.units().holders(old), Some(1));
         assert_eq!(world.units().get(child).unwrap().complex.mHolder, Some(parent));
         assert_eq!(world.units().get(parent).unwrap().complex.mHeldUnits, [Some(child)]);
         assert_eq!(world.units().holders(parent), Some(2));

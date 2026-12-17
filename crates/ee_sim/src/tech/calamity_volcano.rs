@@ -96,9 +96,9 @@ fn clear_area(owner: &dyn GameWorld, class: u64, at: Ge3DPoint) {
 
 #[cfg(not(test))]
 pub(super) fn create(step: &mut DisasterStep<'_>) -> i32 {
-    use super::calamity_storm::{bind_target, set_built, spawn};
+    use super::calamity_storm::{bind_target, spawn};
     let created = spawn(step, step.fields.mHeight - 0.9).map(|(class, unit)| {
-        set_built(step.owner, unit);
+        cu_body::game::complete_spawned(step.owner, unit);
         clear_area(step.owner, class, step.links.mTargetLocation);
         unit
     });

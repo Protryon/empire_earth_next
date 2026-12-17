@@ -136,13 +136,25 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
     reference.cursor.selection[1] = 19;
     reference.cursor.processed = 14;
     reference.cursor.pending_daylight.push(DaylightCommand::Snap);
+    let settings = ee_sim::units::tick::CollisionSettings::from_saved(51, 6).unwrap();
+    live.update(|w| w.restore_collision(settings, std::num::NonZeroU32::new(7).unwrap()));
     let bytes = reference.checkpoint_turn(&live).unwrap();
+    let legacy = [b"EETR\x01".as_slice(), &bytes[17..]].concat();
+    let old = WorldStore::default();
+    Server::restore_turn(&old, &legacy, None).unwrap();
+    old.inspect(|w| assert_eq!(w.collision_settings, Default::default()));
+    for (at, bad) in [(9, 16_u32), (13, 0)] {
+        let mut invalid = bytes.clone();
+        invalid[at..at + 4].copy_from_slice(&bad.to_le_bytes());
+        assert!(Server::restore_turn(&WorldStore::default(), &invalid, None).is_err());
+    }
     let restored = Arc::new(WorldStore::default());
     for cut in 0..bytes.len() {
         assert!(Server::restore_turn(&restored, &bytes[..cut], None).is_err());
     }
     assert!(Server::restore_turn(&restored, &bytes, Some((1, 4))).is_err());
     let mut resumed = Server::restore_turn(&restored, &bytes, None).unwrap();
+    restored.inspect(|w| assert_eq!((w.collision_settings, w.collision_period()), (settings, 7)));
     assert_eq!(resumed.checkpoint_turn(&restored).unwrap(), bytes);
     for (driver, store) in [(&mut reference, &live), (&mut resumed, &restored)] {
         let step = driver.step(store, None, Turn::default());
@@ -153,4 +165,46 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
         assert_eq!(driver.time_of_day, 0.35);
     }
     assert_eq!(reference.checkpoint_turn(&live).unwrap(), resumed.checkpoint_turn(&restored).unwrap());
+}
+
+#[test]
+fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
+    use ee_sim::{
+        ids::PlayerId,
+        units::tick_driver::offline::{advance, Inputs},
+        world::{game_hooks::WorldStore, Player},
+    };
+    let store = std::sync::Arc::new(WorldStore::default());
+    let id = PlayerId::new(1).unwrap();
+    store.update(|world| {
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 1;
+        player.lists = Some(Box::default());
+        world.set_player(id, player);
+        world.initialize_player_groups(id);
+    });
+    let session = store.shared();
+    session.clock.set_standalone_rate(4, 1.);
+    session.clock.update(|s| s.mCivTimerRuns = true);
+    assert!(advance(&store, Inputs::default()).unwrap().is_none());
+    assert!(session.clock.saved().mCivTimerRuns);
+    for (local, chosen, observer, scenario_game, blink) in [
+        (Some(id), false, false, false, true),
+        (None, false, false, false, false),
+        (Some(id), true, false, false, false),
+        (Some(id), false, true, false, false),
+        (Some(id), false, false, true, false),
+    ] {
+        store.update(|world| {
+            let player = world.player_mut(id).unwrap();
+            player.saved.mCivilizationChosen = chosen;
+            player.rts.mObserverMode = observer;
+        });
+        session.clock.update(|s| {
+            s.mCivTimerRuns = true;
+            s.mTicksToProcess = 1;
+        });
+        let outcome = advance(&store, Inputs { local, scenario_game, ..Default::default() }).unwrap().unwrap();
+        assert_eq!(outcome.civilization.blink, blink);
+    }
 }

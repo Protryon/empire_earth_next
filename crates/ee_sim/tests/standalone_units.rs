@@ -210,7 +210,8 @@ fn idle_timers_and_registration_resume_on_new_complex_handles() {
     assert_eq!(heal_countdown(unit.complex.mHealSearchTimer, 125.), Some(0.125));
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     let mut damaged = bytes;
-    *damaged.last_mut().unwrap() |= 0x80;
+    // A unit cannot be both an ambient actor and a land worker.
+    *damaged.last_mut().unwrap() |= 0x60;
     assert!(UnitArchive::decode(&damaged).is_err());
     damaged.pop();
     assert!(UnitArchive::decode(&damaged).is_err());
@@ -462,4 +463,30 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     assert_eq!(target.units().get_by_saved(id).unwrap().as_handle(), live);
     assert!(target.units().get_by_handle(live).unwrap().rts.mInUnitStore);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+}
+
+#[test]
+fn roster_only_excludes_detached_objects_but_never_drops_a_member() {
+    let (mut source, _) = installed(false);
+    let mut external = Box::new(Unit::new(false));
+    external.rts.mUnitID = 99;
+    external.rts.mPlayer = Some(seat());
+    let (key, _) = source.units_mut().insert(external, false);
+    assert!(UnitArchive::capture(&source).is_err());
+    let bytes = UnitArchive::capture_roster(&source).unwrap().encode().unwrap();
+    let (mut target, mut player, _, upgrade) = content(false);
+    player.objects.upgrades.resize(92, 0);
+    player.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    target.set_player(seat(), player);
+    let mut other = Box::new(Unit::new(false));
+    other.rts.mUnitID = 88;
+    let (local, _) = target.units_mut().insert(other, false);
+    UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    assert_eq!(target.units().get(local).unwrap().rts.mUnitID, 88);
+    assert_eq!(UnitArchive::capture_roster(&target).unwrap().encode().unwrap(), bytes);
+    source.units_mut().get_mut(key).unwrap().rts.mIsValid = true;
+    assert!(UnitArchive::capture_roster(&source).is_err());
+    source.units_mut().get_mut(key).unwrap().rts.mIsValid = false;
+    source.player_mut(seat()).unwrap().rts.mUnitCount += 1;
+    assert!(UnitArchive::capture_roster(&source).is_err());
 }

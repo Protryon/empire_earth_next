@@ -383,7 +383,7 @@ impl FootprintNote {
 
 enum TileWork<I> {
     Done,
-    Release { unit: u64, remaining: I, fixed_map: Option<u64> },
+    Release { last: super::cu_records::FinalRelease, remaining: I, fixed_map: Option<u64> },
 }
 
 fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
@@ -397,8 +397,8 @@ fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
     // map after teardown. A base unit's mTile uses the active map (0).
     let map = fixed_map.unwrap_or_else(|| super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle()));
     let step = super::step::UnitStep::for_tick(world, unit);
-    if super::uu_world::link_footprint(step, map, &mut tiles, add) {
-        TileWork::Release { unit, remaining: tiles, fixed_map }
+    if let Some(last) = super::uu_world::link_footprint(step, map, &mut tiles, add) {
+        TileWork::Release { last, remaining: tiles, fixed_map }
     } else {
         TileWork::Done
     }
@@ -465,6 +465,14 @@ pub(super) fn part_left_out_in(world: &crate::World, class: u64, unit: u64) -> b
     true
 }
 
+/// A final tile release can retire the unit, remove its node or change its
+/// class. Region removal follows the placement after those callbacks.
+fn remaining_region(world: &crate::World, unit: u64) -> Option<u64> {
+    let (row, class) = super::rec::unit_and_class_in(world, unit)?;
+    row.rts.mTileNode?;
+    Some(class.map_or(0, crate::world::UnitClass::as_handle))
+}
+
 /// Adding a tile retains the unit, so the caller can continue placing it
 /// without releasing the world. Only removal can trigger final destruction.
 pub(super) fn add_to_tiles(world: &mut crate::World, actor: super::unit_queries::UnitQueries) {
@@ -523,11 +531,11 @@ pub mod game {
 
     use crate::units::uc_body::UcHost;
 
-    pub(crate) fn remove_from_tiles(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    pub(crate) fn remove_from_tiles(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u64> {
         let mut resume = None;
         let mut capture = None;
         loop {
-            let work = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            let result = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
                 let world = step.world;
                 let work = match resume.take() {
                     None => {
@@ -536,19 +544,22 @@ pub mod game {
                     }
                     Some((handle, tiles, fixed_map)) => edit_tiles(world, handle, tiles, false, fixed_map),
                 };
-                if matches!(work, TileWork::Done) {
-                    if let Some(note) = &capture {
-                        note.finish(world);
+                match work {
+                    TileWork::Done => {
+                        if let Some(note) = &capture {
+                            note.finish(world);
+                        }
+                        Ok(remaining_region(world, unit))
+                    }
+                    TileWork::Release { last, remaining, fixed_map } => {
+                        resume = Some((last.unit, remaining, fixed_map));
+                        Err(last)
                     }
                 }
-                work
             });
-            match work {
-                TileWork::Done => return,
-                TileWork::Release { unit, remaining, fixed_map } => {
-                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
-                    resume = Some((unit, remaining, fixed_map));
-                }
+            match result {
+                Ok(region) => return region,
+                Err(last) => last.finish(owner),
             }
         }
     }
@@ -707,6 +718,7 @@ pub mod game {
 
     enum Spawn<'a> {
         Unit(UnitSpawn),
+        Death { class: u64, unit: u64 },
         Drop { links: &'a crate::tech::calamity_record::EeCalamityLinks, index: i32 },
     }
 
@@ -714,6 +726,18 @@ pub mod game {
         fn resolve(self, world: &crate::World) -> Option<(UnitSpawn, Option<DropSite>)> {
             match self {
                 Self::Unit(spawn) => Some((spawn, None)),
+                Self::Death { class, unit } => {
+                    let source = crate::units::unit_queries::UnitQueries { class, unit }.resolve(world);
+                    let (death, owner, tile) = source.dispatch()?.immediate()?;
+                    let spawn = UnitSpawn {
+                        class: death.into(),
+                        creator: 0,
+                        placement: Placement::Exact(Site::Tile(tile)),
+                        player: CreationPlayer::Explicit(i64::from(owner)),
+                        found: 0,
+                    };
+                    Some((spawn, None))
+                }
                 Self::Drop { links, index } => {
                     let drop = links.drop_site(world, index)?;
                     let tile = [drop.at.x, drop.at.y].map(ee_base::math::um::floor);
@@ -728,6 +752,12 @@ pub mod game {
                 }
             }
         }
+    }
+
+    pub(in crate::units) fn create_death_class(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        // Read the dying unit's tile and Gaia slot with the linked class's
+        // placement rules. Creation scripts still run after the borrow.
+        let _ = spawn(owner, Spawn::Death { class, unit });
     }
 
     pub(crate) fn create_drop(

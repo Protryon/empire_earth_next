@@ -216,17 +216,18 @@ fn a_new_helicopter_priest_takes_its_height() {
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
     let origin = ResourceOrigin { storage: 30, range: lrintf(2.5 * 5.), ..Default::default() };
+    let (first, retry) = origin.centers(2, true);
     let mut calls = Vec::new();
-    let found = origin.search(2, true, |center, range| {
-        calls.push((center, range));
+    let found = std::iter::once(first).chain(retry).find_map(|center| {
+        calls.push((center, origin.range));
         if center == 30 {
-            assert_eq!(ResourceOrigin::default().search(9, false, |u, _| u), 9);
-            0
+            assert_eq!(ResourceOrigin::default().centers(9, false), (9, None));
+            None
         } else {
-            44
+            Some(44)
         }
     });
-    assert_eq!(found, 44);
+    assert_eq!(found, Some(44));
     assert_eq!(calls, [(30, 12), (2, 12)]);
 }
 
@@ -267,7 +268,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let origin = ResourceOrigin::read(&world, actor, class);
     assert_eq!((origin.class, origin.category, origin.storage, origin.range), (handle, 17, 0, 0));
-    assert_eq!(origin.search(unit, false, |center, _| center), unit);
+    assert_eq!(origin.centers(unit, false), (unit, None));
 
     use crate::units::{gather::Edit, rust_goal::Held};
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, false, 0);
@@ -276,8 +277,8 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.mGoalState = Some(goal);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let read = || ResourceOrigin::read(&world, actor, class);
-    assert_eq!(read().search(unit, true, |center, _| center), 30);
-    assert_eq!(read().search(unit, false, |center, _| center), unit);
+    assert_eq!(read().centers(unit, true), (30, Some(unit)));
+    assert_eq!(read().centers(unit, false), (unit, None));
 }
 
 #[test]

@@ -1546,12 +1546,12 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn register_herds(&mut self, _player: u64) {
         self.log.push("body register_herds 0x0 0 0".to_owned());
     }
-    fn events_repair(&mut self, _player: u64, version: (u32, u32)) -> i32 {
+    fn repair_events_and_selection(&mut self, player: u64, version: (u32, u32)) -> i32 {
         self.log.push(format!("body events_repair 0x0 {} {}", version.0 as i32, version.1 as i32));
-        self.answer("events_repair") as i32
-    }
-    fn requeue(&mut self, _player: u64) {
+        let result = self.answer("events_repair") as i32;
         self.log.push("body requeue 0x0 0 0".to_owned());
+        copy_player_selection(self, player);
+        result
     }
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
         ((), self.list_len(player, PlayerList::Media))
@@ -1569,12 +1569,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn plan_patrol(&mut self, group: u64) {
         self.log.push(format!("body plan {:#x} 0 0", group));
-    }
-    fn kill_stranded(&mut self, unit: u64) {
-        self.log.push(format!("body kill {:#x} 0 0", unit));
-    }
-    fn kill_unit(&mut self, _player: u64, unit: u64) {
-        self.log.push(format!("body kill_unit {:#x} 0 0", unit));
     }
     fn apply_camouflage(&mut self, player: u64, on: bool) {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
@@ -1945,24 +1939,9 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
 }
 
 #[test]
-fn the_stranded_units_die_and_the_media_unload_last_first() {
+fn the_media_unload_last_first() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_lists.insert(PlayerList::Stranded, vec![0x10, 0, 0x20]);
-    kill_stranded_units(&mut w, PLAYER);
-    assert_eq!(
-        bodies(&w.log),
-        vec![
-            "body kill 0x20 0 0".to_owned(),
-            "body kill_unit 0x20 0 0".to_owned(),
-            "body unit_dereference 0x20 0 0".to_owned(),
-            "body kill 0x10 0 0".to_owned(),
-            "body kill_unit 0x10 0 0".to_owned(),
-            "body unit_dereference 0x10 0 0".to_owned(),
-            format!("list clear {:?} false", PlayerList::Stranded),
-        ]
-    );
-    w.log.clear();
     w.body_lists.insert(PlayerList::Media, vec![0xa, 0xb]);
     unload_all_media(&mut w, PLAYER);
     assert_eq!(
@@ -2454,4 +2433,37 @@ fn validation_refreshes_a_saved_button_once_after_rechecking_the_shifted_member(
     }
     assert!(matches!(validation.advance(&mut world), Some(GroupAction::Button(_, 7))));
     assert!(validation.advance(&mut world).is_none());
+}
+
+#[test]
+fn repair_requeues_before_releasing_selection_and_copies_the_live_active_group() {
+    use crate::units::player_objects::SelectedGroupHandle;
+    use crate::world::{group::Group, unit::Unit};
+
+    let mut world = crate::World::new();
+    let (old_id, old) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    let (kept_id, kept) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    world.units_mut().add_holder(kept_id).unwrap();
+    let mut group = |units| world.groups_mut().alloc(Group { kind: GroupKind::Selected, units, ..Default::default() });
+    let selected = group(vec![kept, old]);
+    let active = group(vec![old]);
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.objects.mSelectedGroup = SelectedGroupHandle::from_raw(selected.to_raw() as usize);
+    pl.objects.mActiveGroup = SelectedGroupHandle::from_raw(active.to_raw() as usize);
+    // An unavailable class must be removed from the saved queue.
+    pl.fields.mQueued.map.insert(3, (7., vec![5]));
+    let player = world.register_unplaced_player(pl);
+
+    let mut copy = super::player::PlayerEdit { world: &mut world, player }.repair_selection();
+    assert_eq!(copy.advance(&mut world).unwrap().unit, old);
+    assert!(world.player_by_handle(player).unwrap().fields.mQueued.map.is_empty());
+    assert_eq!(world.units().holders(kept_id), Some(1));
+    assert_eq!(world.groups().get(selected).unwrap().units, [kept, old]);
+
+    // The last holder callback changes the source while the copy is suspended.
+    world.groups_mut().get_mut(active).unwrap().units = vec![kept];
+    world.units_mut().remove(old_id).unwrap();
+    assert!(copy.advance(&mut world).is_none());
+    assert_eq!(world.groups().get(selected).unwrap().units, [kept]);
+    assert_eq!(world.units().holders(kept_id), Some(2));
 }

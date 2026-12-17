@@ -170,8 +170,13 @@ impl MoveHost for ClsGame<'_> {
     fn goal(&mut self, unit: u64) -> u64 {
         crate::units::cls_host::current_goal(self.owner, unit)
     }
-    fn blocking_unit(&mut self, unit: u64) -> (Option<mv::Obstacle>, crate::units::uu_line::CombatCapture) {
+    fn detour(
+        &mut self,
+        (class, unit): (u64, u64),
+        count: i32,
+    ) -> (i32, Option<mv::Obstacle>, crate::units::uu_line::CombatCapture) {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| {
+            let index = mv::Route::read(world, class, u).bounded_index(count);
             let blocker = u.and_then(|u| world.units().get(u.complex.mBlockingUnit?));
             let obstacle = blocker.map(|b| {
                 let radius =
@@ -182,7 +187,7 @@ impl MoveHost for ClsGame<'_> {
                     mv::Obstacle::One([b.rts.mTileX, b.rts.mTileY])
                 }
             });
-            (obstacle, crate::units::uu_line::CombatCapture::new(&world.shared.recording))
+            (index, obstacle, crate::units::uu_line::CombatCapture::new(&world.shared.recording))
         })
     }
     fn last_attacker(&mut self, unit: u64) -> u64 {
@@ -293,14 +298,6 @@ impl MoveHost for ClsGame<'_> {
     }
     fn install_route(&mut self, unit: u64, route: mv::RouteEdit) {
         RoutePlan::Edit(route).apply(self.owner, unit);
-    }
-    fn clear_bounded_tiles(&mut self, unit: u64) {
-        self.edit_cx(unit, |cx| cx.mBoundedPathTiles.clear());
-    }
-    fn push_bounded_tile(&mut self, unit: u64, tile: Tile) {
-        self.edit_cx(unit, |cx| {
-            cx.mBoundedPathTiles.push(crate::world::unit_fields::EeUnitsTilePoint { mX: tile[0], mY: tile[1] })
-        });
     }
     fn find_bounded_path(&mut self, unit: u64, to: Tile) -> Vec<Ge3DPoint> {
         let (map, kind, from) =

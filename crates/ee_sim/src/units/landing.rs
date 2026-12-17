@@ -137,11 +137,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn landing_point(&mut self, target: &mut [f32; 3]) {
         let unit = self.handle;
         let [x, y, _] = crate::world::UnitView::from_world_handle(self.world, unit).expect("a live unit").location();
-        find_landing_point(
-            &mut |x, y| crate::astar::cm_unit::ReachCheck::in_world(self.world, unit, (x, y)),
-            [x, y],
-            target,
-        );
+        find_landing_point(&mut |x, y| crate::astar::cm_unit::can_get_to_in(self.world, unit, (x, y)), [x, y], target);
     }
 }
 

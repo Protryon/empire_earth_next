@@ -178,6 +178,16 @@ struct Link {
 pub struct EffectHandles(Arc<AtomicU32>);
 
 impl EffectHandles {
+    pub(crate) fn last_reserved(&self) -> u32 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    /// A full turn may have already restored later projectile IDs. Publishing
+    /// a weather checkpoint must neither rewind that sequence nor reserve again.
+    pub(crate) fn restore_floor(&self, last: u32) {
+        self.0.fetch_max(last, Ordering::Relaxed);
+    }
+
     pub(crate) fn reserve(&self) -> u32 {
         self.0.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
     }
@@ -200,7 +210,7 @@ impl EffectStore {
     }
 
     pub fn last_handle(&self) -> u32 {
-        self.handles.0.load(Ordering::Relaxed)
+        self.handles.last_reserved()
     }
 
     pub fn set_last_handle(&mut self, h: u32) {
@@ -676,7 +686,7 @@ mod tests {
             while let Some(action) = update.advance(&mut store) {
                 if let EffectAction::Step(_, tick) = action {
                     if let Some(impact) = tick.linked_impact {
-                        seen.push((pass, impact.graphic, impact.position(&owner).unwrap()));
+                        seen.push((pass, impact.graphic, impact.position_in(&owner.0.lock().unwrap()).unwrap()));
                     }
                     update.finish_step(&owner, None);
                 }

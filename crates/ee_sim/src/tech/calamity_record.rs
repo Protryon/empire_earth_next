@@ -325,8 +325,8 @@ impl CastAdmission {
             }
         }
         let links = &prepared.head.links;
-        let started = match class.kind {
-            kind if DISASTERS.contains(&kind) => {
+        let started = match (class.kind, prepared.launch.take()) {
+            (kind, None) if DISASTERS.contains(&kind) => {
                 let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, db.random.clone());
                 let started = match kind {
                     kind::EARTHQUAKE => super::calamity_quake::start(&mut step),
@@ -336,36 +336,35 @@ impl CastAdmission {
                 step.write(&mut prepared.head);
                 started
             }
-            kind if INFECTIONS.contains(&kind) => {
+            (_, Some(CastLaunch::Infection(launch))) => {
                 let mut step = InfectionStep::read(owner, class, handle, &prepared.head, capture);
-                let started = super::calamity_disease::finish_start(
-                    &mut step,
-                    prepared.launch.take().expect("prepared infection"),
-                );
+                let started = super::calamity_disease::finish_start(&mut step, launch);
                 step.write(&mut prepared.head);
                 started
             }
-            kind::TELEPORT => {
-                let started = super::calamity_teleport::start(owner, links.mCasterUnit as u64, class);
-                if started {
+            (_, Some(CastLaunch::Teleport(launch))) => {
+                if let Some(launch) = launch {
+                    launch.finish(owner);
                     OrderMedia::StartSound { handle }.emit(owner);
+                    true
+                } else {
+                    false
                 }
-                started
             }
-            kind::TIME_WARP => {
+            (kind::TIME_WARP, None) => {
                 let mut step = WarpStep::read(owner, class, handle, &prepared.head, capture);
                 let started = super::calamity_warp::start(&mut step);
                 step.write(&mut prepared.head);
                 started
             }
-            kind::DROP_OBJECT => {
+            (kind::DROP_OBJECT, None) => {
                 let at = links.launch_drop(owner, class.effects[0], capture);
                 if class.sounds[0] != 0 {
                     OrderMedia::StartAt { handle, at }.emit(owner);
                 }
                 true
             }
-            kind::CLOAKING => {
+            (kind::CLOAKING, None) => {
                 let caster = links.mCasterUnit as u64;
                 if let Some((at, area)) = super::calamity_cloak::install(owner, caster) {
                     // The sound and any capitol casts must see the installed position.
@@ -377,33 +376,26 @@ impl CastAdmission {
                     false
                 }
             }
-            kind::LOGIC_BOMB => {
-                if let Some(at) = super::calamity_bomb_fx::launch(owner, links, class) {
-                    OrderMedia::StartAt { handle, at }.emit(owner);
+            (_, Some(CastLaunch::Bomb(launch))) => {
+                if let Some(launch) = launch {
+                    OrderMedia::StartAt { handle, at: launch.at }.emit(owner);
                     true
                 } else {
                     false
                 }
             }
-            kind::MORALE => {
-                let effect = super::calamity_orders::start_morale(
-                    owner,
-                    links.mCasterUnit as u64,
-                    links.mTargetUnit as u64,
-                    class,
-                );
+            (_, Some(CastLaunch::Morale(effect))) => {
                 prepared.head.links.mEffectHandle.mValue = effect;
                 if class.sounds[0] != 0 {
                     OrderMedia::StartSound { handle }.emit(owner);
                 }
                 true
             }
-            kind::LINE_OF_SIGHT => {
+            (kind::LINE_OF_SIGHT, None) => {
                 super::calamity_orders::change_sight(owner, links.mCasterUnit as u64, prepared.class.sight_bonus, true);
                 true
             }
-            kind::CONSCRIPTION => {
-                let order = super::calamity_orders::OrderPhase::Conscript.prepare_for(owner, links);
+            (_, Some(CastLaunch::Conscript(order))) => {
                 let result = order.execute(owner);
                 debug_assert_eq!(result, 1);
                 true
@@ -634,10 +626,10 @@ pub enum OrderObservation {
 }
 
 impl super::calamity_orders::OrderPhase {
-    fn prepare_for(self, owner: &dyn GameWorld, links: &EeCalamityLinks) -> super::calamity_orders::PreparedOrder {
+    fn prepare_for(self, world: &crate::World, links: &EeCalamityLinks) -> super::calamity_orders::PreparedOrder {
         let at = links.mTargetLocation;
         let actors = [links.mCasterUnit as u64, links.mTargetUnit as u64];
-        owner.inspect(|world| self.prepare(world, actors, [at.x, at.y, at.z]))
+        self.prepare(world, actors, [at.x, at.y, at.z])
     }
 }
 
@@ -724,12 +716,41 @@ struct CastMedia<'a> {
     head: Box<CalamityHead>,
 }
 
+/// Prepared after target retention and Begin, never during save repair.
+enum CastLaunch {
+    Infection(super::calamity_disease_fx::Launch),
+    Bomb(Option<super::calamity_bomb_fx::Launch>),
+    Teleport(Option<super::calamity_teleport::Launch>),
+    Morale(u32),
+    Conscript(super::calamity_orders::PreparedOrder),
+}
+
+impl CastLaunch {
+    /// The observer sees the frozen launch point before the effect manager
+    /// checks the live units and assigns the next effect handle.
+    fn observation(&self) -> Option<Ge3DPoint> {
+        match self {
+            Self::Bomb(Some(bomb)) => bomb.observation(),
+            Self::Infection(super::calamity_disease_fx::Launch::Area(area)) => area.observation(),
+            _ => None,
+        }
+    }
+
+    fn after_point(&mut self, world: &mut crate::World) {
+        match self {
+            Self::Bomb(Some(bomb)) => bomb.after_point(world),
+            Self::Infection(super::calamity_disease_fx::Launch::Area(area)) => area.after_point(world),
+            _ => unreachable!("only a pending point resumes launch"),
+        }
+    }
+}
+
 #[must_use]
 struct PreparedCast<'a> {
     class: &'a ClassSnapshot,
     head: Box<CalamityHead>,
     create_helper: bool,
-    launch: Option<super::calamity_disease_fx::Launch>,
+    launch: Option<CastLaunch>,
     missing_link: bool,
 }
 
@@ -763,12 +784,13 @@ impl<'a> CastBinding<'a> {
     fn acquire(self, owner: &dyn GameWorld) -> Option<(Arc<Calamities>, PreparedCast<'a>)> {
         use std::ops::ControlFlow::{Break, Continue};
 
-        use super::{calamity_infection as infection, contagion_store::ActiveHelper};
+        use super::{calamity_infection as infection, calamity_update::kind, contagion_store::ActiveHelper};
         enum Bind<'a> {
             Caster(CastBinding<'a>),
             Target(CastMedia<'a>),
             Infected(PreparedCast<'a>, ActiveHelper),
             Launch(PreparedCast<'a>),
+            AfterPoint(PreparedCast<'a>),
         }
         let player = match &self {
             Self::New(start) => Some(start.order.player),
@@ -804,6 +826,10 @@ impl<'a> CastBinding<'a> {
                         cast.head.fields.mIntPlaceHolder1 = active.finish(&mut world.contagions);
                         cast
                     }
+                    Bind::AfterPoint(mut cast) => {
+                        cast.launch.as_mut().expect("point launch").after_point(world);
+                        return Some((shared, None, Break(cast)));
+                    }
                     Bind::Launch(mut cast) => {
                         cast.prepare_launch(world, owner, capture);
                         return Some((shared, None, Break(cast)));
@@ -811,7 +837,10 @@ impl<'a> CastBinding<'a> {
                 };
                 // Repair never replays Reset or Start. Live fire and plague
                 // infect the held target before assigning the casting player.
-                if let Some(player) = player.filter(|_| INFECTIONS.contains(&ready.class.kind)) {
+                let Some(player) = player else { return Some((shared, assets, Break(ready))) };
+                if INFECTIONS.contains(&ready.class.kind)
+                    || matches!(ready.class.kind, kind::LOGIC_BOMB | kind::MORALE | kind::CONSCRIPTION | kind::TELEPORT)
+                {
                     if ready.create_helper {
                         ready.create_helper = false;
                         let step = ready.infection_step(owner, capture);
@@ -833,7 +862,13 @@ impl<'a> CastBinding<'a> {
                 class.change_assets(owner, &shared, player, action);
             }
             phase = match next {
-                Break(ready) => return Some((shared.environment.calamities.clone(), ready)),
+                Break(ready) => {
+                    let Some(at) = ready.launch.as_ref().and_then(CastLaunch::observation) else {
+                        return Some((shared.environment.calamities.clone(), ready));
+                    };
+                    OrderObservation::StartPoint(at).emit(owner);
+                    Bind::AfterPoint(ready)
+                }
                 Continue(next) => next,
             };
             let capture = shared.environment.calamities.recording.active();
@@ -936,10 +971,29 @@ impl PreparedCast<'_> {
     }
 
     fn prepare_launch(&mut self, world: &mut crate::World, owner: &dyn GameWorld, capture: bool) {
-        let mut step = self.infection_step(owner, capture);
-        let launch = super::calamity_disease_fx::Launch::prepare(world, &mut step);
-        self.head.fields = step.fields;
-        self.launch = Some(launch);
+        use super::{calamity_orders as orders, calamity_update::kind};
+        let links = &self.head.links;
+        self.launch = Some(match self.class.kind {
+            kind::LOGIC_BOMB => CastLaunch::Bomb(super::calamity_bomb_fx::Launch::prepare(world, links, self.class)),
+            kind::TELEPORT => CastLaunch::Teleport(super::calamity_teleport::Launch::prepare(
+                world,
+                links.mCasterUnit as u64,
+                self.class,
+            )),
+            kind::MORALE => CastLaunch::Morale(orders::start_morale(
+                world,
+                links.mCasterUnit as u64,
+                links.mTargetUnit as u64,
+                self.class,
+            )),
+            kind::CONSCRIPTION => CastLaunch::Conscript(orders::OrderPhase::Conscript.prepare_for(world, links)),
+            _ => {
+                let mut step = self.infection_step(owner, capture);
+                let launch = super::calamity_disease_fx::Launch::prepare(world, &mut step);
+                self.head.fields = step.fields;
+                CastLaunch::Infection(launch)
+            }
+        });
     }
 
     fn activate_special(mut self, db: &Calamities, player: u32) -> (usize, u32) {
@@ -1610,7 +1664,7 @@ impl CalamityTick {
                 7
             } else {
                 let phase = OrderPhase::select(kind, cc::Phase::Update { elapsed }).expect("special order");
-                let prepared = phase.prepare_for(owner, &links);
+                let prepared = owner.inspect(|world| phase.prepare_for(world, &links));
                 if capture {
                     match prepared.observation() {
                         Some(Observation::SpecialAttack(id)) => OrderObservation::SpecialAttack(id).emit(owner),

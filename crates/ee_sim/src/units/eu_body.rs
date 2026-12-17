@@ -76,14 +76,22 @@ pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, (x, y): (i64,
     unit.rts.mTileX = x as i32;
 }
 
+/// The live map can be unpublished during setup or teardown. Only a
+/// standalone session may relocate on installed terrain without a header.
+pub(super) fn movement_map_ready(world: &crate::World) -> bool {
+    match crate::world::WorldView::from_world(world) {
+        Some(view) => !view.rts().get().mMap.is_null(),
+        None => super::rec::standalone_orders(world),
+    }
+}
+
 /// The hidden-unit test must observe the new coordinates and the old tile.
 pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
     if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, unit) {
         crate::units::hidden::update_hidden_in(world, unit);
     }
     crate::units::rec::unit_in(world, unit)?;
-    let map = crate::world::WorldView::from_world(world)?.rts().get().mMap;
-    if map.is_null() {
+    if !movement_map_ready(world) {
         return None;
     }
     crate::units::eu_more::record::UnitEdit::Tile(to.0 as u32, to.1 as u32).apply_in(world, unit);
@@ -133,11 +141,12 @@ pub(super) trait Relocation {
     fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
         write_position(world, unit, to)
     }
-    fn enter(&mut self, to: (i64, i64), same_region: bool);
+    fn enter_region(&mut self, class: u64, to: (i64, i64));
 }
 
 pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32) -> bool {
-    (ox as i32).wrapping_div(size) == (x as i32).wrapping_div(size)
+    size > 0
+        && (ox as i32).wrapping_div(size) == (x as i32).wrapping_div(size)
         && (oy as i32).wrapping_div(size) == (y as i32).wrapping_div(size)
 }
 
@@ -151,46 +160,109 @@ fn activate_on_entry(world: &mut crate::World, unit: u64) {
     }
 }
 
+struct AfterMove {
+    activate: bool,
+    resort: bool,
+}
+
+impl AfterMove {
+    fn finish(self, world: &mut crate::World, unit: u64) {
+        if self.activate {
+            activate_on_entry(world, unit);
+        }
+        if self.resort {
+            super::placement::Change::Resort.apply_in(world, unit);
+        }
+    }
+}
+
+enum MoveEdit {
+    Begin { update: bool },
+    Collision(MoveOrigin),
+    Place { same_region: bool, after: AfterMove },
+    Finish(AfterMove),
+}
+
+enum MoveStage {
+    Edit(MoveEdit),
+    Origin(MoveOrigin),
+    Enter { class: u64, after: AfterMove },
+    Done,
+}
+
+impl MoveEdit {
+    fn apply(self, world: &mut crate::World, h: &mut impl Relocation, unit: u64, to: (i64, i64)) -> MoveStage {
+        match self {
+            Self::Begin { update } => {
+                return begin_move(world, unit, to, update).map_or(MoveStage::Done, MoveStage::Origin)
+            }
+            Self::Collision(mut origin) => {
+                origin.visibility = finish_collision(world, unit, origin.complex);
+                return MoveStage::Origin(origin);
+            }
+            Self::Place { same_region, after } => {
+                // Missing maps cancel the move, while an off-map destination
+                // can still change the unit's ordered position.
+                match h.relocate(world, unit, to) {
+                    None => return MoveStage::Done,
+                    Some(false) => {
+                        if after.resort {
+                            super::placement::Change::Resort.apply_in(world, unit);
+                        }
+                        return MoveStage::Done;
+                    }
+                    Some(true) => {}
+                }
+                // Adding tiles only retains references. Within a region
+                // no callback separates that edit from activation and sort.
+                let class = super::rec::unit_class_handle_in(world, unit);
+                super::uck_dispatch::add_to_tiles(world, super::unit_queries::UnitQueries { unit, class });
+                if !same_region {
+                    return MoveStage::Enter { class, after };
+                }
+                after.finish(world, unit);
+            }
+            Self::Finish(after) => after.finish(world, unit),
+        }
+        MoveStage::Done
+    }
+}
+
 fn update_move(
     owner: &mut impl super::eu_more::UnitRecords,
     h: &mut impl Relocation,
     unit: u64,
-    mut origin: MoveOrigin,
+    mut stage: MoveStage,
     to: (i64, i64),
 ) {
-    use super::placement::Change::Resort;
-    if let Some(release) = origin.release.take() {
-        h.release_off_map(release);
-        origin.visibility = owner.records(|world| finish_collision(world, unit, origin.complex));
-    }
-    h.refresh_visibility(origin.visibility, to);
-    let same_region = h.leave(&origin, to);
-    let resort = (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0;
-    let entered = owner.records(|world| {
-        let tile = h.relocate(world, unit, to);
-        // A move outside the map runs no entry callbacks. A missing
-        // map or a removed unit instead cancels the rest of the move.
-        if tile == Some(false) && resort {
-            Resort.apply_in(world, unit);
-        }
-        tile == Some(true)
-    });
-    if !entered {
-        return;
-    }
-    h.enter(to, same_region);
-    let activate = !origin.on_tile && origin.complex;
-    if activate || resort {
-        // Membership and influence callbacks may have moved or removed
-        // the unit. Re-resolve the live complex part for both operations.
-        owner.records(|world| {
-            if activate {
-                activate_on_entry(world, unit);
+    loop {
+        stage = match stage {
+            MoveStage::Edit(edit) => owner.records(|world| edit.apply(world, h, unit, to)),
+            MoveStage::Origin(mut origin) => {
+                if let Some(release) = origin.release.take() {
+                    h.release_off_map(release);
+                    MoveStage::Edit(MoveEdit::Collision(origin))
+                } else {
+                    h.refresh_visibility(origin.visibility, to);
+                    let same_region = h.leave(&origin, to);
+                    let after = AfterMove {
+                        activate: !origin.on_tile && origin.complex,
+                        resort: (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0,
+                    };
+                    MoveStage::Edit(MoveEdit::Place { same_region, after })
+                }
             }
-            if resort {
-                Resort.apply_in(world, unit);
+            MoveStage::Enter { class, after } => {
+                h.enter_region(class, to);
+                // Membership and influence callbacks may move or remove
+                // the unit. Only re-resolve it if there is work left.
+                if !after.activate && !after.resort {
+                    return;
+                }
+                MoveStage::Edit(MoveEdit::Finish(after))
             }
-        });
+            MoveStage::Done => return,
+        };
     }
 }
 
@@ -243,7 +315,8 @@ fn set_points_key(
     selected_owner_in(world, unit, true)
 }
 
-pub(super) enum DeathStart {
+pub(super) enum DepartureStart {
+    Exhausted,
     OffMap { tile: u64, player: u64 },
     Sight { tile: u64, at: [u32; 2] },
     Marked(DeathPhase),
@@ -257,7 +330,7 @@ fn sight_origin(u: &crate::world::Unit) -> Option<(u32, u32)> {
 impl super::step::UnitStep<'_> {
     /// Only off-map removal and sight updates can intervene before marking
     /// the unit. Keep a simple on-map death in the same edit as its HP check.
-    pub(super) fn start_death(&mut self, killed: bool) -> Option<DeathStart> {
+    pub(super) fn start_death(&mut self, killed: bool) -> Option<DepartureStart> {
         let u = super::rec::unit_in(self.world, self.handle)?;
         if u.unit.mHitPoints == 0 {
             return None;
@@ -265,12 +338,12 @@ impl super::step::UnitStep<'_> {
         let tile = u.rts.mTile.and_then(|t| self.world.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64);
         if i64::from(u.rts.mTileX) == OFF_MAP {
             let player = super::rec::player_handle_in(self.world, u.rts.mPlayer);
-            return Some(DeathStart::OffMap { tile, player });
+            return Some(DepartureStart::OffMap { tile, player });
         }
         if let Some((x, y)) = sight_origin(u) {
-            return Some(DeathStart::Sight { tile, at: [x, y] });
+            return Some(DepartureStart::Sight { tile, at: [x, y] });
         }
-        Some(DeathStart::Marked(self.mark_dead(killed)))
+        Some(DepartureStart::Marked(self.mark_dead(killed)))
     }
 }
 
@@ -356,13 +429,29 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Departure {
+    Death { killed: bool },
+    Gather { amount: i32 },
+}
+
+impl Departure {
+    /// Gathering hides an exhausted resource without touching camera targets.
+    /// A death always releases the camera, even when the unit has no dot.
+    pub(super) fn begin(self, step: &mut super::step::UnitStep<'_>) -> Option<DepartureStart> {
+        match self {
+            Self::Death { killed } => step.start_death(killed),
+            Self::Gather { amount } => {
+                take_resource(step.world, step.handle, amount).then_some(DepartureStart::Exhausted)
+            }
+        }
+    }
+}
+
 pub(super) trait UnitLife {
-    /// Return None for a repeated death, otherwise restore sight and report whether the unit is complex.
-    fn mark_dead(&mut self, killed: bool) -> Option<bool>;
-    /// Remove an exhausted resource dot and report whether the unit must be removed.
-    fn take_and_hide(&mut self, amount: i32) -> bool;
-    fn leave_minimap(&mut self);
-    fn release_camera(&mut self);
+    /// Hide the departing unit and finish camera releases. Returns true
+    /// when the owner still needs a UnitTaken notification.
+    fn depart(&mut self, cause: Departure) -> bool;
     fn taken(&mut self, keep: bool);
     fn remove(&mut self);
 }
@@ -372,10 +461,7 @@ pub(super) fn loses_resource(category: i64, unit_type: u32) -> bool {
 }
 
 fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
-    let Some(complex) = h.mark_dead(killed) else { return };
-    h.leave_minimap();
-    h.release_camera();
-    if !complex {
+    if h.depart(Departure::Death { killed }) {
         h.taken(keep_research || other)
     }
 }
@@ -543,7 +629,7 @@ pub(super) fn take_resource(world: &mut crate::World, unit: u64, amount: i32) ->
 }
 
 fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
-    if h.take_and_hide(amount as i32) {
+    if h.depart(Departure::Gather { amount: amount as i32 }) {
         h.taken(false);
         h.remove();
     }
@@ -553,16 +639,26 @@ fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
 pub mod game {
     use super::*;
     use crate::units::cu_fwd_view::OwnedLiveUnit;
-    use crate::units::eu_more::{Game, UnitRecords};
+    use crate::units::eu_more::Game;
     use crate::world::game_hooks::GameWorld;
 
     pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool) {
-        if let Some(origin) = Game::for_owner(owner).records(|world| begin_move(world, unit, to, update)) {
-            finish_move(owner, unit, origin, to);
-        }
+        update_move(
+            &mut Game::for_owner(owner),
+            &mut OwnedLiveUnit { owner, unit },
+            unit,
+            MoveStage::Edit(MoveEdit::Begin { update }),
+            to,
+        )
     }
     pub(crate) fn finish_move(owner: &dyn GameWorld, unit: u64, origin: MoveOrigin, to: (i64, i64)) {
-        update_move(&mut Game::for_owner(owner), &mut OwnedLiveUnit { owner, unit }, unit, origin, to)
+        update_move(
+            &mut Game::for_owner(owner),
+            &mut OwnedLiveUnit { owner, unit },
+            unit,
+            MoveStage::Origin(origin),
+            to,
+        )
     }
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
         let ui =

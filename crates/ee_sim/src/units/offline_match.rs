@@ -23,6 +23,8 @@ const WITH_TERRAIN: &[u8] = b"EEMA\x02";
 pub enum MatchUnits {
     /// Require every unit to be supported by the ordinary unit archive.
     All,
+    /// Save all player lists. The caller supplies detached objects separately.
+    Roster,
     /// Save one complete seat. The caller supplies all other unit state.
     Player(PlayerId),
     /// All units are supplied separately.
@@ -34,7 +36,7 @@ pub struct MatchSections<'a> {
     pub round: Option<&'a OfflineRound>,
     pub ai: bool,
     /// Include a complete generated weather map with its routing grid.
-    /// Occupied maps require [MatchUnits::All] to bind all placement lists.
+    /// Occupied maps require [MatchUnits::All] or [MatchUnits::Roster] to bind all placement lists.
     pub terrain: bool,
 }
 
@@ -60,19 +62,15 @@ impl<'a> MatchArchive<'a> {
                 return Err("missing local player");
             }
             let units = match sections.units {
+                MatchUnits::Roster => Some(UnitArchive::capture_roster(world)?),
                 MatchUnits::All => Some(UnitArchive::capture(world)?),
                 MatchUnits::Player(id) => Some(UnitArchive::capture_player(world, id)?),
                 MatchUnits::External => None,
             };
+            // No mutable access between roster and grid capture. A separate
+            // call to save_with_units would have to walk every unit again.
+            let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
-            let terrain = if sections.terrain {
-                Some(match &units {
-                    Some(units) => TerrainArchive::save_with_units(world, units)?,
-                    None => TerrainArchive::save(world)?,
-                })
-            } else {
-                None
-            };
             let turn = server.checkpoint_turn_in(world)?;
             let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
             Ok((roster, units, round, terrain, turn, controllers))
@@ -109,7 +107,7 @@ impl<'a> MatchArchive<'a> {
         if !input.0.is_empty() {
             return Err("trailing match data");
         }
-        if !turn.starts_with(checkpoint::MAGIC) || (!round.is_empty() && !round.starts_with(checkpoint::ROUND)) {
+        if !checkpoint::has_turn_header(turn) || (!round.is_empty() && !round.starts_with(checkpoint::ROUND)) {
             return Err("invalid match section");
         }
         let roster = Roster::decode(roster)?;

@@ -95,6 +95,11 @@ pub struct GraphicRow {
 }
 
 impl GraphicRow {
+    /// Mounts are immutable for this row even if the active catalog changes.
+    pub(crate) fn turret_mounts(&self) -> &[TurretPart] {
+        self.geometry.layout.mounts()
+    }
+
     pub fn default_point(&self) -> ee_base::math::types::Ge3DPoint {
         self.targets.default
     }
@@ -316,7 +321,7 @@ impl GraphicLibrary {
     }
 
     pub fn turret_count(&self, handle: u64) -> usize {
-        self.lookup(handle as usize).map_or(0, |row| row.geometry.layout.mounts().len())
+        self.lookup(handle as usize).map_or(0, |row| row.turret_mounts().len())
     }
 
     pub fn components(&self, handle: u64) -> crate::units::cu_life::GraphicComponents {
@@ -324,7 +329,7 @@ impl GraphicLibrary {
         let storage = row.storage.lock().unwrap();
         let parts = &storage.parts;
         crate::units::cu_life::GraphicComponents {
-            turrets: row.geometry.layout.mounts().len(),
+            turrets: row.turret_mounts().len(),
             orbitals: parts
                 .orbitals
                 .iter()
@@ -340,7 +345,7 @@ impl GraphicLibrary {
 
     pub fn turret(&self, handle: u64, index: usize) -> Option<TurretPart> {
         let row = self.lookup(handle as usize)?;
-        row.geometry.layout.mounts().get(index).copied()
+        row.turret_mounts().get(index).copied()
     }
 
     pub fn part(&self, handle: u64, animation: usize, tags: Tags) -> GraphicPart {

@@ -63,7 +63,8 @@ pub(super) fn perform(
 ) {
     use crate::units::{
         cu_body::game::Game,
-        goal_calls, goals,
+        goal_obj::GoalSeed,
+        goals,
         step::{StepUnit, UnitStep},
         u12a_small, uck_dispatch,
     };
@@ -81,7 +82,8 @@ pub(super) fn perform(
         return;
     };
     u12a_small::set_owner(&mut Game::for_owner(owner), complex, complex);
-    let Some(goal) = goal_calls::RequiredAttacker(dropped).attack(owner, drop.target) else { return };
+    let attack = GoalSeed::AttackFromPart { part: dropped.0, target: drop.target };
+    let Some(goal) = attack.allocate_for(owner, false) else { return };
     goals::unit_set_goal_in(owner, dropped, goals::QueueEntry { index: 0, goal }, false);
     UnitStep::for_owner(owner, StepUnit::Retained(dropped.0), |step| dropped.launch(step.world, drop.at));
 }
@@ -125,20 +127,22 @@ mod tests {
 
     #[test]
     fn a_retired_complex_link_skips_allocation_but_a_rebound_link_uses_the_current_actor() {
-        use crate::units::{goal_calls::RequiredAttacker, goal_obj::GoalMutation};
+        use crate::units::goal_obj::GoalSeed;
         let mut world = crate::World::new();
         let (part, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (first, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(first);
-        let dropped = Dropped(part);
+        world.goals_mut().enable_fixture_orders();
+        let attack = || GoalSeed::AttackFromPart { part, target: 0 };
         world.units_mut().remove(first);
         let before = world.goals().counter();
-        assert!(RequiredAttacker(dropped).prepare_in(&mut world).is_none());
+        assert!(attack().insert_in(&mut world, false).is_none());
         assert_eq!(world.goals().counter(), before);
         let (second, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(second);
-        let (_, actor) = RequiredAttacker(dropped).prepare_in(&mut world).unwrap();
-        assert_eq!(actor, handle);
+        let goal = attack().insert_in(&mut world, false).unwrap();
+        let state = crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack();
+        assert_eq!(state.attacker, handle);
     }
 
     #[test]

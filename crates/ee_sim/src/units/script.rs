@@ -406,6 +406,49 @@ fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
         .map_or(0, |a| action_addr(a))
 }
 
+/// Bind a moving worker to the destination's linked script. Include the
+/// instruction order and branch targets in the definition fingerprint.
+/// Script addresses are checked locally but never written to the archive.
+#[cfg(not(test))]
+pub(super) fn movement_command(
+    world: &crate::World,
+    class: &crate::world::UnitClass,
+    kind: u32,
+) -> Option<(crate::ids::ActionHandle, u64)> {
+    let handle = class_action(world, class, kind as i32);
+    let (name, id) = world.scripts.by_action.get(&handle)?;
+    let script = world.scripts.by_name.get(name)?;
+    if name.is_empty() || *id != kind as i32 {
+        return None;
+    }
+    let mut hash = crate::app::capture_record::Fnv::default();
+    hash.u32(u32::try_from(name.len()).ok()?);
+    hash.bytes(name);
+    for (&id, action) in &script.actions {
+        if action.kind != id as u32 || action.departure.is_some() {
+            return None;
+        }
+        hash.i32(id);
+        hash.u32(u32::try_from(action.triggers.len()).ok()?);
+        for trigger in &action.triggers {
+            hash.u8(trigger.any_of.into());
+            hash.u8(trigger.all_of.into());
+            hash.u32(u32::try_from(trigger.conditions.len()).ok()?);
+            for condition in &trigger.conditions {
+                hash.bytes(&condition.to_le_bytes());
+            }
+            for (target, link) in [(trigger.true_id, trigger.true_action), (trigger.false_id, trigger.false_action)] {
+                let expected = if target == 0 { 0 } else { action_addr(script.actions.get(&target)?) };
+                if expected != link {
+                    return None;
+                }
+                hash.i32(target);
+            }
+        }
+    }
+    Some((crate::ids::ActionHandle::from_u64(handle)?, hash.0))
+}
+
 /// Match a simple command against its class script. The archive can bind a
 /// leaf action by script name and kind. Actions with linked triggers or a
 /// departure callback require a wider definition than this pair.
