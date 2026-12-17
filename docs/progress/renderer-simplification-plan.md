@@ -2584,3 +2584,8 @@ Base `f56adbbcaf` (round 3 merged), then `origin/idiomatic-render` `0b06b44c33` 
   - The effects themselves are still `EffectPtr` raw pointers with `ee_gfx_effect_*` calls (effect_obj.rs,
     ffi_effect.rs).
   - The gameops `Eff*` entries still pass handles as `*mut u32`.
+- Merged onto rust's effects arena (2026-12-16): rust's `EffectId` arena, `effect_common`/`manager_obj` names,
+  storm ownership and `register_*_world` setters are the base (this lane's `set_world` is dropped). This lane's
+  manager by `&self`, typed manager slot, goal markers by value, `FarmTerrain` object, typed `Gobj` records and the
+  recorder's own test scene state are re-applied on top. The effects area now belongs to another machine; this
+  lane stops working in `gfx/effect_*` and `manager_obj`.
