@@ -441,34 +441,31 @@ fn answer(m: &mut Mock, event: u32) -> i32 {
 #[test]
 fn idle_triggers_share_the_goal_read_and_recheck_only_after_callbacks() {
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
-    let class = *m.classes[&CLASS];
     m.units.get_mut(&UNIT).unwrap().cx.mReloadTimer = 4;
-    assert_eq!(base(&mut m, CLASS, &class, UNIT, TRIGGER_RELOADED), 0);
+    assert_eq!(base(&mut m, CLASS, UNIT, TRIGGER_RELOADED), 0);
     assert_eq!(m.reads, 1);
 
     m.reads = 0;
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.reload_on_callback = Some(0);
-    assert_eq!(base(&mut m, CLASS, &class, UNIT, TRIGGER_RELOADED), 1);
+    assert_eq!(base(&mut m, CLASS, UNIT, TRIGGER_RELOADED), 1);
     assert_eq!(m.reads, 2);
 
     m.reads = 0;
-    assert_eq!(base(&mut m, CLASS, &class, UNIT, TRIGGER_UNIT_HAS_GOAL), 1);
+    assert_eq!(base(&mut m, CLASS, UNIT, TRIGGER_UNIT_HAS_GOAL), 1);
     assert_eq!(m.reads, 1);
 }
 
 #[test]
 fn active_goal_replay_checks_the_current_goal_only_after_a_match() {
-    let mut m = Mock::default();
+    let mut m = with(category(EE_CLASS_KIND_LAND_CITIZEN, 0));
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
-    assert!(
-        matches!(m.evaluate_active(UNIT,4009,Some(&Default::default())), GoalAnswer::Fallback(Some(g)) if g.obj == ACTIVE_OBJ)
-    );
+    assert_eq!(base(&mut m, CLASS, UNIT, 4009), 0);
     assert_eq!(m.log, [(Trace::Goal, 0), (Trace::GoalInfo, 0), (Trace::GoalCondition, 4009)]);
     m.log.clear();
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, 4009, 1);
-    assert_eq!(active_goal_answer(&mut m, UNIT, 4009), Some(2));
+    assert_eq!(answer(&mut m, 4009), 2);
     assert_eq!(m.log, [(Trace::Goal, 0), (Trace::GoalCondition, 4009), (Trace::Goal, 1)]);
 }
 
@@ -666,6 +663,7 @@ fn the_shots_answer_through_combat_and_the_landing_kinds_fall_back() {
     }
     let mut m = with(category(EE_CLASS_KIND_LANDABLE, 0));
     assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 1, "the common answer");
+    assert_eq!(m.reads, 1, "class and idle base answer share a read");
     m.reads = 0;
     m.landing = Some(Landing::Answer(false));
     assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 0, "the landing answer");

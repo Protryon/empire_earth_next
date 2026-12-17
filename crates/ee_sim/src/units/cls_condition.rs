@@ -152,7 +152,7 @@ impl CondUnit {
 pub enum GoalAnswer {
     Resolved(bool),
     Matched(i32),
-    Fallback(Option<Goal>),
+    Fallback(Goal),
     /// No goal body ran, so the first trigger read still describes the unit.
     Inactive {
         last_attacker: u64,
@@ -564,31 +564,6 @@ pub trait CondHost {
     /// Evaluate outside the records borrow. A successful callback can replace
     /// the current goal. A failed one leaves the original flags in effect.
     fn invoke_goal(&mut self, unit: u64, event: u32, active: TriggerState) -> bool;
-    fn evaluate_active(&mut self, unit: u64, event: u32, base: Option<&EeUnitsUnitClassFields>) -> GoalAnswer {
-        use std::ops::ControlFlow::{Break, Continue};
-        let pending = self.assess(|r| {
-            let state = r.active(unit, base.is_some());
-            if let Some(goal) = state.goal {
-                return Continue((goal, state));
-            }
-            if let Some(answer) = base.and_then(|class| read_base(r, unit, event, class, None, Some(&state))) {
-                return Break(GoalAnswer::Resolved(answer));
-            }
-            Break(GoalAnswer::Inactive { last_attacker: state.last_attacker })
-        });
-        match pending {
-            Break(answer) => answer,
-            Continue((goal, state)) => {
-                if self.invoke_goal(unit, event, state) {
-                    // Only sample the current goal after the callback returned.
-                    let state = self.assess(|r| r.state(unit, Focus::Unit).state_goal);
-                    GoalAnswer::Matched(if goal.obj != state { 2 } else { 1 })
-                } else {
-                    GoalAnswer::Fallback(base.map(|_| goal))
-                }
-            }
-        }
-    }
     fn auto_waypoint(&mut self, unit: u64) -> bool;
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
@@ -826,12 +801,78 @@ pub fn can_attack_move(kinds: u64) -> bool {
 
 /// `EEUnitClass::EvaluateCondition`: the kinds tested deepest first, as the vtables resolved an override.
 pub fn condition<H: CondHost + ?Sized>(h: &mut H, class: u64, unit: u64, event: u32) -> Answer {
-    let (x, check) = h.assess(|r| {
+    evaluate(h, super::unit_queries::UnitQueries { unit, class }, event, Dispatch::Specialized)
+}
+
+enum Dispatch {
+    Base,
+    Specialized,
+}
+
+/// Run the base condition even when a specialized class overrides this trigger.
+pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, unit: u64, event: u32) -> i32 {
+    let source = super::unit_queries::UnitQueries { unit, class };
+    let Answer::Value(answer) = evaluate(h, source, event, Dispatch::Base) else {
+        unreachable!("base never dispatches combat")
+    };
+    answer
+}
+
+fn evaluate<H: CondHost + ?Sized>(
+    h: &mut H,
+    source: super::unit_queries::UnitQueries,
+    event: u32,
+    dispatch: Dispatch,
+) -> Answer {
+    let super::unit_queries::UnitQueries { unit, class } = source;
+    let (x, check, pending) = h.assess(|r| {
         let x = Condition { class, cls: r.class_fields(class), unit, event };
-        let check = specialized(r, &x);
-        (x, check)
+        let check = match dispatch {
+            Dispatch::Specialized => specialized(r, &x),
+            Dispatch::Base => Check::Base,
+        };
+        // Only classes that delegate to a goal may touch it. A citizen's
+        // work trigger asks for a match without reading the common flags.
+        let pending = match check {
+            Check::Base | Check::TempleConversion => Some(prepare_goal(r, &x, true)),
+            Check::CitizenGoal => Some(prepare_goal(r, &x, false)),
+            _ => None,
+        };
+        (x, check, pending)
     });
-    check.finish(h, &x)
+    check.finish(h, &x, pending)
+}
+
+type PendingGoal = std::ops::ControlFlow<GoalAnswer, (Goal, TriggerState)>;
+
+fn prepare_goal(r: &mut impl TriggerRecords, x: &Condition, base: bool) -> PendingGoal {
+    use std::ops::ControlFlow::{Break, Continue};
+    let state = r.active(x.unit, base);
+    if let Some(goal) = state.goal {
+        return Continue((goal, state));
+    }
+    if base {
+        if let Some(answer) = read_base(r, x.unit, x.event, &x.cls, None, Some(&state)) {
+            return Break(GoalAnswer::Resolved(answer));
+        }
+    }
+    Break(GoalAnswer::Inactive { last_attacker: state.last_attacker })
+}
+
+fn finish_goal<H: CondHost + ?Sized>(h: &mut H, x: &Condition, pending: PendingGoal) -> GoalAnswer {
+    use std::ops::ControlFlow::{Break, Continue};
+    match pending {
+        Break(answer) => answer,
+        Continue((goal, state)) => {
+            if h.invoke_goal(x.unit, x.event, state) {
+                // Only sample the current goal after the callback returned.
+                let current = h.assess(|r| r.state(x.unit, Focus::Unit).state_goal);
+                GoalAnswer::Matched(if goal.obj != current { 2 } else { 1 })
+            } else {
+                GoalAnswer::Fallback(goal)
+            }
+        }
+    }
 }
 
 /// Pure predicates finish alongside the class lookup. Only owned arguments
@@ -854,24 +895,34 @@ enum Check {
 }
 
 impl Check {
-    fn finish<H: CondHost + ?Sized>(self, h: &mut H, x: &Condition) -> Answer {
+    fn finish<H: CondHost + ?Sized>(self, h: &mut H, x: &Condition, pending: Option<PendingGoal>) -> Answer {
+        let goal = |h: &mut H| finish_goal(h, x, pending.expect("prepared goal branch"));
         let u = x.unit;
         let flag = match self {
             Self::Known(flag) => flag,
             Self::Combat(kind) => return Answer::Combat(kind),
-            Self::Base => return Answer::Value(base_of(h, x)),
+            Self::Base => {
+                let result = goal(h);
+                return Answer::Value(base_of(h, x, result));
+            }
             Self::BombOnTarget => h.bomb_on_target(x.class, u),
             Self::AwayFromGoal => h.away_from_goal(x.class, u),
             Self::Sunk => sunk(h, u),
             Self::StartBuild => h.start_next_build(u),
-            Self::CitizenGoal => return Answer::Value(active_goal_answer(h, u, x.event).unwrap_or(0)),
+            Self::CitizenGoal => {
+                return Answer::Value(match goal(h) {
+                    GoalAnswer::Matched(v) => v,
+                    _ => 0,
+                })
+            }
             Self::Convert(attacker) => h.can_convert(u, attacker),
             Self::Mana(power) => power >= h.conversion_cost(u),
             Self::TempleConversion => {
                 // Building inherits the base response to these triggers. Its
                 // active goal must run before reading the priest's state.
-                base_of(h, x);
-                return h.assess(|r| priest(r, x)).finish(h, x);
+                let result = goal(h);
+                base_of(h, x, result);
+                return h.assess(|r| priest(r, x)).finish(h, x, None);
             }
             Self::Member(which) => h.member(u, x.class, which),
             Self::NotMember(which) => !h.member(u, x.class, which),
@@ -937,10 +988,6 @@ fn specialized<T: TriggerRecords>(r: &mut T, x: &Condition) -> Check {
     } else {
         Check::Base
     }
-}
-
-fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition) -> i32 {
-    base(h, x.class, &x.cls, x.unit, x.event)
 }
 
 /// `FortressEvaluateCondition`: sunk below -2 when dying.
@@ -1030,12 +1077,6 @@ fn citizen(r: &mut impl TriggerRecords, x: &Condition) -> Check {
         _ => return Check::Base,
     };
     Check::Known(flag)
-}
-
-/// The active goal's answer: 1, or 2 when it is not the current goal; None when it has none or answers false.
-fn active_goal_answer<H: CondHost + ?Sized>(h: &mut H, unit: u64, event: u32) -> Option<i32> {
-    let GoalAnswer::Matched(answer) = h.evaluate_active(unit, event, None) else { return None };
-    Some(answer)
 }
 
 /// `BasicPriestEvaluateCondition`: the conversion triggers.
@@ -1223,13 +1264,13 @@ fn read_base<T: TriggerRecords>(
     })
 }
 
-/// `EEUnitClass::BaseEvaluateCondition` (`class`, `cls`: the class it ran on): the active goal answers first (2
-/// when it is not the current goal), then the unit's triggers.
-pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClassFields, unit: u64, event: u32) -> i32 {
-    let u = unit;
-    let (g, idle) = match h.evaluate_active(u, event, Some(this)) {
+/// Answer using flags from the evaluated goal, even if the callback replaced it.
+fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer) -> i32 {
+    let Condition { unit: u, class, ref cls, event } = *x;
+    let this = cls;
+    let (g, idle) = match result {
         GoalAnswer::Matched(answer) => return answer,
-        GoalAnswer::Fallback(info) => (info, None),
+        GoalAnswer::Fallback(info) => (Some(info), None),
         GoalAnswer::Inactive { last_attacker } => (None, Some(last_attacker)),
         GoalAnswer::Resolved(answer) => return i32::from(answer),
     };
@@ -1325,7 +1366,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
                 && h.condition_target(u) != 0
                 && !b1c
         }
-        // Idle units already tried the pure cases in evaluate_active.
+        // Idle units already tried the pure cases in prepare_goal.
         _ => g.is_some() && h.assess(|r| read_base(r, u, event, this, g, None).unwrap_or(false)),
     };
     i32::from(flag)
