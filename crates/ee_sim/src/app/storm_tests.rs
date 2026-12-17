@@ -9,7 +9,6 @@ struct Mock {
     to_back: i32,
     to_goal: i32,
     tiles: u32,
-    randoms: Vec<f32>,
     log: Vec<String>,
     intensity: f32,
 }
@@ -54,13 +53,6 @@ impl StormHost for Mock {
     fn game_speed(&mut self) -> f32 {
         2.0
     }
-    fn random_range(&mut self, min: f32, max: f32) -> f32 {
-        self.log.push(format!("range {min} {max}"));
-        20000.0
-    }
-    fn random(&mut self) -> f32 {
-        self.randoms.remove(0)
-    }
     fn reset_color(&mut self) {
         self.log.push("color".into());
     }
@@ -99,49 +91,54 @@ fn the_fades_step_toward_the_target() {
 
 #[test]
 fn the_step_routes_moves_lingers_and_ends() {
+    let random = ee_base::random::RandomStream::default();
+    random.set_seed(6000);
+    let mut expected = ee_base::random::URandom::new(6000);
     let mut h = Mock { request: Some(false), tiles: 100, ..Default::default() };
     let mut s = storm::new_fields(STORM_RAIN);
     s.mState = 2;
-    storm::step(&mut s, &mut h, 0);
+    storm::step(&mut s, &mut h, 0, &random);
     assert_eq!(s.mState, 2);
     // the intensity fades toward 0.4
     assert_eq!(s.mTargetIntensity, 0.4);
     assert_eq!(s.mIntensity, 1.0 - 0.02 * 1.0);
     h.request = Some(true);
-    storm::step(&mut s, &mut h, 0);
+    storm::step(&mut s, &mut h, 0, &random);
     assert_eq!(s.mState, 3);
     // moving: near the path's end it pops, moves to the next; the goal far; a draw above 0.25 keeps moving
     h.to_back = 4;
     h.to_goal = 100;
-    h.randoms = vec![0.5];
-    storm::step(&mut s, &mut h, 10);
+    assert!(expected.generate() > 0.25);
+    storm::step(&mut s, &mut h, 10, &random);
     assert_eq!(h.log, vec!["take", "pop", "move false"]);
     assert_eq!((s.mState, s.mNextMoveTime), (3, 30010));
     // not yet time: nothing moves; a small storm dies
     h.tiles = 10;
-    storm::step(&mut s, &mut h, 20);
+    storm::step(&mut s, &mut h, 20, &random);
     assert_eq!(s.mState, 5);
-    storm::step(&mut s, &mut h, 20);
+    storm::step(&mut s, &mut h, 20, &random);
     assert_eq!(s.mState, 6);
-    storm::step(&mut s, &mut h, 20);
+    storm::step(&mut s, &mut h, 20, &random);
     assert_eq!(h.log.last().unwrap(), "end");
     // at the goal: linger for the drawn stay
     let mut s = storm::new_fields(STORM_SNOW);
     s.mState = 3;
     let mut h = Mock { tiles: 100, to_goal: 9, ..Default::default() };
-    storm::step(&mut s, &mut h, 5);
-    assert_eq!((s.mState, s.mNextMoveTime), (7, 40005));
-    assert_eq!(h.log, vec!["range 15000 45000"]);
+    storm::step(&mut s, &mut h, 5, &random);
+    let stay = expected.generate_range(15000., 45000.);
+    assert_eq!((s.mState, s.mNextMoveTime), (7, ee_base::math::um::lrintf(stay * 2.) as u32 + 5));
+    assert_eq!(random.seed(), expected.seed());
+    assert!(h.log.is_empty());
     // route again; the end time
     s.mState = 8;
     s.mEndTime = 0;
     let mut h = Mock::default();
-    storm::step(&mut s, &mut h, 5);
+    storm::step(&mut s, &mut h, 5, &random);
     assert_eq!(s.mState, 5);
     assert_eq!(h.log, vec!["route"]);
     let mut r = storm::new_fields(STORM_RAIN);
     r.mEndTime = 0;
-    storm::step(&mut r, &mut h, 5);
+    storm::step(&mut r, &mut h, 5, &random);
     assert_eq!(h.log.last().unwrap(), "color");
 }
 
@@ -160,4 +157,29 @@ fn the_route_costs() {
     assert_eq!(storm::rain_cost(true, false, 0xf), 514);
     assert_eq!(storm::rain_cost(true, false, 10), 1);
     assert_eq!(storm::rain_cost(false, false, 1), 101);
+}
+
+#[test]
+fn storm_roll_and_wind_share_the_ordered_stream() {
+    use storm::{advance_wind, roll_for_rain, WindChange};
+    let random = ee_base::random::RandomStream::default();
+    random.set_seed(17);
+    let mut expected = ee_base::random::URandom::new(17);
+    assert!(!roll_for_rain(&random, 3, 3));
+    assert!(matches!(advance_wind(&random,0.,3.,1.),WindChange::Step(value) if value==1.));
+    assert_eq!(random.seed(), 17);
+    assert!(roll_for_rain(&random, 2, 3));
+    expected.generate();
+    expected.generate();
+    assert_eq!(random.seed(), expected.seed);
+    let target = expected.generate_range(1.25e-06, 1.4285714e-06);
+    let WindChange::Target { target: actual, rate } = advance_wind(&random, 1.25e-06, 1.25e-06, 1e-08) else {
+        panic!("new wind target")
+    };
+    assert_eq!(actual, target);
+    assert!(rate.is_some());
+    assert_eq!(random.seed(), expected.seed);
+    random.set_seed(6000);
+    assert!(!roll_for_rain(&random, 1, 3));
+    assert_eq!(random.seed(), ee_base::random::URandom::new(6000).next_in_series());
 }
