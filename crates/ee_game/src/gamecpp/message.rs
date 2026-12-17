@@ -105,10 +105,6 @@ pub(crate) fn group_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P,
     group_member(owner, g, i as usize).unwrap_or(0)
 }
 
-pub(crate) fn group_contains(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, unit: P) -> bool {
-    with_members(owner, g, |members| members.contains(&(unit as u64)))
-}
-
 /// `EEEffect::SetLocalTo(player)` on effect `e` (`EffGet`'s).
 fn set_local(e: P, player: i32) {
     super::fx_world::ee_gamecpp_fw_set_local(e, player);
