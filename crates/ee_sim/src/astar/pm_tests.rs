@@ -1947,7 +1947,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
     }
 }
 impl crate::astar::path_search::TileMachines for Fake {
-    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec) -> u64 {
+    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec, _: Option<TileLoad<'_>>) -> (u64, bool) {
         self.calls += 1;
         let h = match spare {
             Some(h) if spec.map == 0x77 => h,
@@ -1958,7 +1958,7 @@ impl crate::astar::path_search::TileMachines for Fake {
             None => self.machine(false),
         };
         self.machines.get_mut(&h).unwrap().kind = spec.kind;
-        h
+        (h, true)
     }
     fn delete_tile(&mut self, h: u64) {
         self.calls += 1;
@@ -1996,13 +1996,9 @@ impl crate::astar::path_search::TileMachines for Fake {
         self.calls += 1;
         false
     }
-    fn load_tile(&mut self, _: u64, _: u64, _: &EePathSavedMachine, _: &EePathSavedLists) -> bool {
-        self.calls += 1;
-        true
-    }
 }
 impl crate::astar::graph_search::GraphMachines for Fake {
-    fn claim_graph(&mut self, spares: &mut VecDeque<u64>, spec: GraphSpec) -> u64 {
+    fn claim_graph(&mut self, spares: &mut VecDeque<u64>, spec: GraphSpec, load: Option<GraphLoad<'_>>) -> (u64, bool) {
         self.calls += 1;
         let h = loop {
             let Some(h) = spares.pop_back() else {
@@ -2015,7 +2011,7 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         };
         self.machines.get_mut(&h).unwrap().graph_size = spec.count;
         self.machines.get_mut(&h).unwrap().kind = spec.kind.into();
-        h
+        (h, load.is_none() || self.load_graph_ok)
     }
     fn delete_graph(&mut self, h: u64) {
         self.calls += 1;
@@ -2069,17 +2065,6 @@ impl crate::astar::graph_search::GraphMachines for Fake {
     fn save_graph(&mut self, _: &Node) -> Option<SavedGraph> {
         self.calls += 1;
         None
-    }
-    fn load_graph(
-        &mut self,
-        _: u64,
-        _: Option<crate::astar::modifier_obj::GraphPlanner>,
-        _: u64,
-        _: &EePathSavedGraph,
-        _: &[u8],
-    ) -> bool {
-        self.calls += 1;
-        self.load_graph_ok
     }
 }
 
