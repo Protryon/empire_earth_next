@@ -327,10 +327,17 @@ impl crate::World {
 
     /// A validated replay header already contains the complete batch.
     /// No host timer callbacks separate its debt and rate changes.
-    pub(crate) fn admit_replay_batch(&mut self, header: crate::netmsg::batch::TickHeader, ticks_per_second: u32) {
+    pub(crate) fn admit_replay_batch(
+        &mut self,
+        header: crate::netmsg::batch::TickHeader,
+        ticks_per_second: u32,
+        game_speed: Option<f32>,
+    ) {
         self.update_timing(|state| {
             let batch = header.admit(&mut state.saved);
-            state.configure_rate(ticks_per_second, batch.speed, true);
+            // A native timer interval determines the base frequency. Its
+            // independent multiplier is carried by the running scenario.
+            state.configure_rate(ticks_per_second, game_speed.unwrap_or(batch.speed), true);
         })
     }
 
@@ -694,11 +701,21 @@ mod tests {
     }
 
     #[test]
+    fn native_timer_interval_and_game_speed_are_independent() {
+        let mut world = crate::World::new();
+        let header = crate::netmsg::batch::TickHeader { inputs: 0, ticks: 14, speed_divisor: 40 };
+        world.admit_replay_batch(header, 40, Some(2.5));
+        let saved = world.standalone_physics().unwrap();
+        assert_eq!((saved.mTicksToProcess, saved.mTickTime), (14, 62.5));
+        assert_eq!(world.standalone_speed(), Some(2.5));
+    }
+
+    #[test]
     fn empty_replay_batch_installs_wrapping_debt_and_speed_together() {
         let mut world = crate::World::new();
         world.update_physics(|saved| saved.mCurrentTick = u32::MAX);
         let header = crate::netmsg::batch::TickHeader { inputs: 0, ticks: 3, speed_divisor: 2 };
-        world.admit_replay_batch(header, 16);
+        world.admit_replay_batch(header, 16, None);
         let saved = world.standalone_physics().unwrap();
         assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (2, 3));
         assert_eq!(saved.mTickTime, 31.25);

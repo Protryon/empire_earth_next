@@ -4,7 +4,7 @@
 use super::{NativeSetup, Phase};
 use crate::{
     scenario::round::{OfflineInputs, OfflineRound},
-    units::tick_driver::offline::Server,
+    units::tick_driver::offline::{Batch, Scripts, Server, Step, Turn},
     world::game_hooks::WorldStore,
 };
 use std::sync::Arc;
@@ -17,6 +17,29 @@ pub struct NativeSession {
 }
 
 impl NativeSession {
+    /// Admit one ordered batch or drain one outstanding tick. The session
+    /// owns its local seat, scenario state, clock, weather and AI roster.
+    pub fn step<'a>(
+        &mut self,
+        batch: Option<Batch<'_, '_>>,
+        scripts: Scripts<'a>,
+        scenario: OfflineInputs<'a>,
+        message_fields: &'a [crate::netmsg::bodies::replay::Supplement<'a>],
+        dialog: Option<crate::scenario::round::DialogCompletion>,
+    ) -> Step {
+        let speed = self.round.speed;
+        let turn = Turn {
+            local: self.round.victory.local,
+            scenario_game: self.round.victory.scenario,
+            dialog,
+            message_fields,
+            scripts: Some(scripts),
+            scenario,
+            round: Some(&mut self.round),
+        };
+        self.server.step_at_speed(&self.store, batch, turn, Some(speed))
+    }
+
     /// The saved transport counters are independent of the server's input
     /// message count, which starts at zero on a native load.
     pub fn transport_counters(&self) -> [u32; 8] {
