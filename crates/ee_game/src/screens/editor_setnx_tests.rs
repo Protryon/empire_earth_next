@@ -7,7 +7,7 @@ fn row(id: i32, colour_type: i32) -> Terrain {
 #[test]
 fn colour_set_uses_database_index_even_with_hidden_entries_and_unrelated_ids() {
     let tables = Tables {
-        colours: vec![Colour { index: 0, table: 10, id: 12 }, Colour { index: 4, table: 11, id: 7 }],
+        colours: vec![Colour { index: 0, id: 12 }, Colour { index: 4, id: 7 }],
         terrains: vec![row(0, 4), row(1, 7), row(2, -1), row(3, 1)],
     };
     assert_eq!(tables.colour_rows(), [1, 0, 0, 0]);

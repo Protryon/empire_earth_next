@@ -221,11 +221,6 @@ pub(crate) fn is_loaded(tree: P) -> bool {
     with_tree(tree, |t| t.mIsLoaded)
 }
 
-/// The node data's `mKind`.
-pub(crate) fn data_kind(node: TechNodeId) -> i64 {
-    nd(node).mKind as i64
-}
-
 /// The node's `mIsAllowed`.
 pub(crate) fn allowed(node: TechNodeId) -> bool {
     nf(node).mIsAllowed

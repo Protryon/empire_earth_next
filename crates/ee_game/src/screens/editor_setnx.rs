@@ -11,7 +11,6 @@ pub(crate) struct Terrain {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Colour {
     pub index: usize,
-    pub table: usize,
     pub id: i32,
 }
 
@@ -60,15 +59,11 @@ pub(crate) fn terrain(index: usize) -> Option<Terrain> {
 
 #[cfg(not(test))]
 pub(crate) fn load() -> Tables {
-    use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList};
+    use ee_data::tables::{ee_data_list_count, terrain_type, EeDataList};
     let colours = (0..ee_data_list_count(EeDataList::TerrainTypes))
         .filter_map(|index| {
-            let table = ee_data_list_get(EeDataList::TerrainTypes, index) as usize;
-            if table == 0 {
-                return None;
-            }
-            let c = crate::gamecpp::records::terrain_type(table);
-            c.mIsInEditor.then_some(Colour { index, table, id: c.mID })
+            let c = terrain_type(index)?;
+            c.mIsInEditor.then_some(Colour { index, id: c.mID })
         })
         .collect();
     let rows = (0..ee_data::db_tables::terrains().len())

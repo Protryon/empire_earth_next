@@ -31,7 +31,7 @@ impl SeplHost for Rec {
 fn tables() -> Tables {
     use super::super::editor_setnx::Colour;
     Tables {
-        colours: (1..=3).map(|index| Colour { index, table: index * 0x10, id: index as i32 }).collect(),
+        colours: (1..=3).map(|index| Colour { index, id: index as i32 }).collect(),
         terrains: [2, 9, 1]
             .into_iter()
             .enumerate()
@@ -72,7 +72,7 @@ fn palette_rows_keep_the_canvas_and_script_positions() {
 fn palette_publishes_tinted_selection_and_keeps_the_preview_on_leave() {
     let mut h = Rec::new();
     let mut tab = tab(&mut h);
-    tab.load_palette(|_| Default::default(), |id| vec![[id as f32 / 48.; 3]; 8]);
+    tab.load_palette(|_| Default::default(), |index| vec![[(index * 16) as f32 / 48.; 3]; 8]);
     tab.load_previews(|_| Some(ee_iced::Rgba { width: 1, height: 1, pixels: vec![255; 4] }));
     assert!(tab.model.lock().terrain_preview.is_none());
     tab.enter(&mut h);
@@ -166,7 +166,7 @@ fn model_picks_publish_terrain_and_colour_without_reading_controls() {
 #[test]
 fn palette_follows_the_paint_tables_instead_of_control_handles() {
     let mut t = tab(&mut Rec::new());
-    t.load_palette(|table| (format!("{table:x}"), String::new()), |table| vec![[table as f32; 3]]);
+    t.load_palette(|table| (format!("{table:x}"), String::new()), |index| vec![[(index * 16) as f32; 3]]);
     assert_eq!(t.entries.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["100", "200", "300"]);
     assert_eq!(t.ramps, [vec![[16.0; 3]], vec![[32.0; 3]], vec![[48.0; 3]]]);
     t.pick_type(&mut Rec::new(), 0);

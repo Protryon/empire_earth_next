@@ -210,7 +210,10 @@ pub fn ee_gamecpp_fx_animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: 
     let e = ask;
     let cx = complex_of_in(ask.owner, head(e).unit as P);
     let at = position(&cx_location(cx));
-    let (object, sound) = (head(e).graphic_object as P, head(e).sound);
+    let (object, sound) = {
+        let effect = head(e);
+        (effect.graphic_object as P, effect.sound)
+    };
     let node = play_animation_sound(&at, object, sound, frame, changed);
     keep_sound(e, node);
 }

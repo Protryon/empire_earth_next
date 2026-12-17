@@ -332,7 +332,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
     let db = world.shared.environment.calamities.clone();
     let other = Calamities::default();
     let order = CastOrder { class: 2, caster: u32::MAX, player: 5, target: CastTarget::Location(0, 0) };
-    assert!(!order.issue(&mut world));
+    assert!(!order.issue(&mut world).accepted());
     assert!(world.take_outputs().is_none());
     for index in [&*db, &other] {
         let row = |handle| Some(ClassSnapshot { handle, kind: kind::VOLCANO, ..Default::default() });
@@ -342,8 +342,8 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
     let started = u32::from_le_bytes(*b"CALT");
     let status = u32::from_le_bytes(*b"CALS");
     let bytes = recorded_on("cast", db.recording.clone(), |recording| {
-        assert!(!CastOrder { class: 1, ..order }.issue(&mut world));
-        assert!(order.issue(&mut world));
+        assert!(!CastOrder { class: 1, ..order }.issue(&mut world).accepted());
+        assert!(order.issue(&mut world).accepted());
         let mut events = world.take_outputs().unwrap().into_iter();
         let Some(Output::ObserveCalamity(denied)) = events.next() else { panic!("missing rejected order") };
         assert!(denied.active(&db).is_none());
@@ -404,7 +404,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     let db = w.shared.environment.calamities.clone();
     db.replace_classes(vec![Some(ClassSnapshot { handle: 17, kind: kind::TIME_WARP, ..Default::default() })]);
     let order = CastOrder { class: 0, caster: 0x0100_0001, target: CastTarget::Unit(0x0100_0002), player: 4 };
-    assert!(order.issue(&mut w));
+    assert!(order.issue(&mut w).accepted());
     let Some(Output::StartCalamity(start)) = w.take_outputs().unwrap().into_iter().next() else {
         panic!("missing cast")
     };
@@ -465,9 +465,22 @@ fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
     use crate::tech::calamity_update::kind;
     for version in [(0, 29), (0, 30), (1, 0)] {
         let db = Calamities::default();
-        for (handle, kind) in [(1, kind::FIRE), (2, kind::VOLCANO), (3, kind::PLAGUE), (4, kind::LEPROSY)] {
-            db.restore(handle, kind, version);
-        }
+        let rows = [kind::FIRE, kind::VOLCANO, kind::PLAGUE, kind::LEPROSY];
+        db.replace_classes(
+            rows.into_iter()
+                .enumerate()
+                .map(|(i, kind)| Some(ClassSnapshot { handle: i as u64 + 1, kind, ..Default::default() }))
+                .collect(),
+        );
+        let slots = [1, 2, 3, 4].map(|handle| {
+            let mut record = CalamityHead::empty();
+            record.links.mClass = handle;
+            let Some(saved) = db.stage_restore(record, version) else { return 0 };
+            let restored = saved.links.mClass;
+            db.add_active(restored, rows[restored - 1]);
+            restored
+        });
+        assert_eq!(slots, if version == (0, 29) { [0, 2, 0, 0] } else { [1, 2, 3, 4] });
         let expected = if version == (0, 29) { vec![2] } else { vec![1, 2, 3, 4] };
         assert_eq!(db.active_handles(), expected);
     }
@@ -493,26 +506,83 @@ fn update_capture_uses_the_live_slot_and_post_update_time() {
 fn destruction_preserves_links_during_release_and_skips_unloaded_saved_media() {
     let mut head = CalamityHead::empty();
     head.fields.mOriginatingUnitID = 37;
-    head.links.mClass = std::ptr::with_exposed_provenance_mut(77);
+    head.links.mClass = 77;
     let mut release = Destruction::default();
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
-    assert!(head.links.mClass.is_null());
+    assert_eq!(head.links.mClass, 0);
     assert_eq!(release.advance(&head.fields, &mut head.links), None);
-    head.links.mClass = std::ptr::with_exposed_provenance_mut(77);
-    head.links.mTargetUnit = std::ptr::with_exposed_provenance_mut(31);
-    head.links.mCasterUnit = std::ptr::with_exposed_provenance_mut(41);
+    head.links.mClass = 77;
+    head.links.mTargetUnit = 31;
+    head.links.mCasterUnit = 41;
     let mut release = Destruction::default();
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Media { class: 77, caster: 41 }));
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(31)));
-    assert_eq!(head.links.mTargetUnit.addr(), 31);
-    assert!(head.links.mClass.is_null());
+    assert_eq!(head.links.mTargetUnit, 31);
+    assert_eq!(head.links.mClass, 0);
     // A final release can replace the caster before its own release.
-    head.links.mCasterUnit = std::ptr::with_exposed_provenance_mut(42);
+    head.links.mCasterUnit = 42;
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(42)));
-    assert!(head.links.mTargetUnit.is_null());
+    assert_eq!(head.links.mTargetUnit, 0);
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
-    assert!(head.links.mCasterUnit.is_null());
+    assert_eq!(head.links.mCasterUnit, 0);
     assert_eq!(release.advance(&head.fields, &mut head.links), None);
+}
+
+#[test]
+fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
+    use crate::tech::calamity_update::kind;
+    let db = Calamities::default();
+    let class = ClassSnapshot { kind: kind::SPECIAL_ATTACK, handle: 92, ..Default::default() };
+    let make = || {
+        let mut head = Box::new(CalamityHead::empty());
+        head.links.mClass = 92;
+        head.links.mTargetUnit = 103;
+        head.fields.mPlayerNumber = 4;
+        head
+    };
+    db.add_active(17, kind::HURRICANE);
+    let (address, slot) = db.activate_order(make(), &class);
+    assert_eq!(slot, 1);
+    for _ in 0..64 {
+        db.activate_order(make(), &class);
+    }
+    assert_eq!(db.active_handle(1), Some(address));
+    assert!(db.order(0).is_none());
+    db.remove_active(0);
+    let (handle, kind, fields, links) = db.order(0).unwrap();
+    assert_eq!((handle, kind), (address, kind::SPECIAL_ATTACK));
+    assert_eq!((fields.mPlayerNumber, links.mTargetUnit), (4, 103));
+    let active = db.active.read().unwrap();
+    assert_eq!(std::ptr::from_ref(active[0].owned.as_deref().unwrap()).addr(), address);
+    drop(active);
+    db.clear_active();
+    assert_eq!(db.active_count(), 0);
+}
+
+#[test]
+fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::outputs::Output;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    map.set_grid_slot(0, 0, Some(0));
+    world.install_map(map);
+    let db = world.shared.environment.calamities.clone();
+    db.replace_classes(vec![Some(ClassSnapshot { handle: 53, kind: kind::SPECIAL_LOCATION, ..Default::default() })]);
+    recorded_on("queued special", db.recording.clone(), |_| {
+        let order = CastOrder { class: 0, caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
+        assert!(order.issue(&mut world).accepted());
+        let Some(Output::ObserveCalamity(observation)) = world.take_outputs().unwrap().pop() else {
+            panic!("missing special observation")
+        };
+        assert_eq!(observation.active(&db), Some((db.active_handle(0).unwrap(), 0)));
+        world.clear();
+        assert!(observation.active(&db).is_none());
+    });
 }

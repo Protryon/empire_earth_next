@@ -948,9 +948,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     let helper = super::persist_parts::pch(crate::gamecpp::records::world_fields().mCalamityHelper as P);
     helper.owner = Some(environment.clone());
     if let Some(list) = helper.calamities() {
-        let v = super::records::state_mut(st);
-        let (major, minor) = (v.mMajorVersion as u32, v.mMinorVersion as u32);
-        super::calamity_objects::calamity_restore(owner, environment, major, minor, list);
+        super::calamity_objects::calamity_restore(owner, environment, list);
     }
     progress(26);
     super::ts_lock(sf(st).mLock as P).read_unlock();

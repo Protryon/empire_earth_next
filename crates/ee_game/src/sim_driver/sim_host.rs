@@ -298,7 +298,8 @@ pub fn volcano(player: u32) -> EeSimDriverSpot {
     }) else {
         return EeSimDriverSpot::default();
     };
-    let cast = owner.update(std::panic::Location::caller(), |world| order.issue(world));
+    let admission = owner.update(std::panic::Location::caller(), |world| order.issue(world));
+    let cast = admission.finish(owner);
     EeSimDriverSpot { found: true, x, y, count: if cast { 1 } else { 0 } }
 }
 
