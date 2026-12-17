@@ -287,12 +287,12 @@ frame-zero transforms. An explicitly empty layout means a known turretless
 model. The simulation uses these mounts for braking, aiming and sizing the
 angle arrays even if no consumer handles `GraphicMedia`.
 
-The [live table loader](../../crates/ee_game/src/preload_media.rs) still
-calls `push` with model names. Its rows discover mounts during media load
-and lose them on unload. The table has no turret field. Supply decoded
-geometry through match content before removing that fallback. Avoid adding
-file reads to simulation ticks or a second decode of every model at startup.
-Weapon tags and model handles still depend on loaded media. Follow the
+The [live table loader](../../crates/ee_game/src/preload_media.rs) now
+installs these layouts once per graphic table. The shared model search keeps
+GLB priority and reads external geometry buffers only for models with
+candidate turret nodes. Missing or refused models have zero mounts. Invalid
+media still follows normal verification when loaded. Weapon tags and model
+handles still depend on loaded media. Follow the
 [output audit](ee-sim-output-audit.md) for comparison cases.
 
 ## Completion criteria

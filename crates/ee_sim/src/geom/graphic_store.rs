@@ -85,9 +85,8 @@ impl Default for EeGameGraphicObject {
 }
 
 pub struct GraphicRow {
-    /// A known empty layout is distinct from a legacy row that still
-    /// discovers its mounts on demand during media loading.
-    layout: Option<TurretLayout>,
+    /// Fixed for the lifetime of this row, independent of renderer residency.
+    layout: TurretLayout,
     /// The model registry belongs to the session that published this row.
     pub collision: super::collision::CollisionStore,
     pub usage: MediaUse,
@@ -126,27 +125,27 @@ pub struct GraphicTable {
 }
 
 impl GraphicTable {
+    /// Snapshot a definition supplied with its parts already populated.
     pub fn push(&mut self, owner: GraphicAllocation, collision: &super::collision::CollisionStore) -> usize {
-        self.insert(owner, collision, None)
+        let mounts = owner
+            .parts
+            .turrets
+            .iter()
+            .map(|part| {
+                let p = part.mPosition;
+                TurretPart { position: [p.x, p.y, p.z], transform: part.mTransformation.m }
+            })
+            .collect();
+        self.push_with_layout(owner, collision, TurretLayout(mounts))
     }
 
     /// Install geometry alongside the graphic definition, before any output
-    /// consumer runs. Legacy game tables still provide only model names and
-    /// use `push` until the asset loader supplies these definitions.
+    /// consumer runs.
     pub fn push_with_layout(
         &mut self,
         owner: GraphicAllocation,
         collision: &super::collision::CollisionStore,
         layout: TurretLayout,
-    ) -> usize {
-        self.insert(owner, collision, Some(layout))
-    }
-
-    fn insert(
-        &mut self,
-        owner: GraphicAllocation,
-        collision: &super::collision::CollisionStore,
-        layout: Option<TurretLayout>,
     ) -> usize {
         if owner.record.fields.mMediaIndex == 0 {
             self.rows.push(None);
@@ -255,12 +254,7 @@ impl GraphicLibrary {
     }
 
     pub fn turret_count(&self, handle: u64) -> usize {
-        let Some(row) = self.lookup(handle as usize) else { return 0 };
-        if let Some(layout) = &row.layout {
-            return layout.mounts().len();
-        }
-        let storage = row.storage.lock().unwrap();
-        storage.parts.turrets.len()
+        self.lookup(handle as usize).map_or(0, |row| row.layout.mounts().len())
     }
 
     pub fn components(&self, handle: u64) -> crate::units::cu_life::GraphicComponents {
@@ -268,7 +262,7 @@ impl GraphicLibrary {
         let storage = row.storage.lock().unwrap();
         let parts = &storage.parts;
         crate::units::cu_life::GraphicComponents {
-            turrets: row.layout.as_ref().map_or(parts.turrets.len(), |layout| layout.mounts().len()),
+            turrets: row.layout.mounts().len(),
             orbitals: parts
                 .orbitals
                 .iter()
@@ -284,28 +278,17 @@ impl GraphicLibrary {
 
     pub fn turret(&self, handle: u64, index: usize) -> Option<TurretPart> {
         let row = self.lookup(handle as usize)?;
-        if let Some(layout) = &row.layout {
-            return layout.mounts().get(index).copied();
-        }
-        let storage = row.storage.lock().unwrap();
-        let part = storage.parts.turrets.get(index)?;
-        let p = part.mPosition;
-        Some(TurretPart { position: [p.x, p.y, p.z], transform: part.mTransformation.m })
+        row.layout.mounts().get(index).copied()
     }
 
     pub fn part(&self, handle: u64, animation: usize, tags: Tags) -> GraphicPart {
         let Some(row) = self.lookup(handle as usize) else { return GraphicPart::default() };
         let storage = row.storage.lock().unwrap();
-        let mut part = part_snapshot(&storage, animation, tags);
-        if let Some(layout) = &row.layout {
-            part.turrets = layout.mounts().len();
-            part.turret_models.truncate(part.turrets);
-        }
-        part
+        part_snapshot(&storage, animation, tags, row.layout.mounts().len())
     }
 }
 
-pub fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags) -> GraphicPart {
+fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags, turrets: usize) -> GraphicPart {
     let r = &storage.record;
     let model = r.mModels.get(animation).copied().flatten();
     let list = r.mTags.as_ref().and_then(|lists| match tags {
@@ -323,10 +306,10 @@ pub fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags) 
         sounds: [&r.mSounds1, &r.mSounds2].map(|v| v.get(animation).copied().unwrap_or_default() as u64),
         top: point(r.mTopPoint),
         default_point: point(r.mDefaultPoint),
-        turrets: storage.parts.turrets.len(),
+        turrets,
         tag_count: list.map(|v| v.len()),
         turret_models: if matches!(tags, Tags::WeaponWithTurrets) {
-            storage.parts.turrets.iter().map(|p| p.mModel).collect()
+            storage.parts.turrets.iter().take(turrets).map(|p| p.mModel).collect()
         } else {
             Vec::new()
         },
