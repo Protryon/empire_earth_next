@@ -325,7 +325,7 @@ impl SaveHost for OptionsFile {
         wstr::save(name, &mut { self.file })
     }
     fn variant_known(&mut self, index: u32) -> bool {
-        !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, index as usize).is_null()
+        ee_data::tables::game_variant(index as usize).is_some()
     }
 }
 fn slots_in(o: P) -> Vec<EeAppOptionsPlayerFields> {

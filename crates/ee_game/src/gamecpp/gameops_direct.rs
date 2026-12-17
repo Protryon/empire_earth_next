@@ -1142,10 +1142,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn variant_quake_factor_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        let variant = rec::at_head_mut::<ee_data::tables::EeDataGameVariantFields>(
-            ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, l(a[0]) as usize) as P,
-            0,
-        );
+        let variant = ee_data::tables::game_variant(l(a[0]) as usize).expect("a game variant");
         f64::from(variant.mEarthquakeDamageFactor)
     }
 }

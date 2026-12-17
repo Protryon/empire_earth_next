@@ -41,7 +41,6 @@ pub fn ee_screens_setn_new(form: *mut c_void, index: &mut u32) -> Arc<TerrainTab
 }
 
 fn terrain_entry(table: usize) -> (String, String) {
-    use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList::TerrainTypes};
     let resource = |id: i32| {
         ee_base::util::strings::resource_string_for_get(id as u16)
             .map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_owned())
@@ -49,16 +48,12 @@ fn terrain_entry(table: usize) -> (String, String) {
     let terrain = crate::gamecpp::records::terrain(table);
     let Some(name) = resource(terrain.mNameID) else { return Default::default() };
     let index = terrain.mTerrainType as usize;
-    let category = (index < ee_data_list_count(TerrainTypes))
-        .then(|| ee_data_list_get(TerrainTypes, index))
-        .filter(|p| !p.is_null())
-        .and_then(|p| resource(crate::gamecpp::records::terrain_type(p as usize).mNameID))
-        .unwrap_or_default();
+    let category = ee_data::tables::terrain_type(index).and_then(|t| resource(t.mNameID)).unwrap_or_default();
     (name, category)
 }
 
-fn colour_ramp(table: usize) -> Vec<[f32; 3]> {
-    let ty = crate::gamecpp::records::terrain_type(table);
+fn colour_ramp(index: usize) -> Vec<[f32; 3]> {
+    let Some(ty) = ee_data::tables::terrain_type(index) else { return Vec::new() };
     (ty.mFirstColor..=ty.mLastColor).map(|i| crate::gamecpp::db_media::terrain_color_at(i as u32)).collect()
 }
 
