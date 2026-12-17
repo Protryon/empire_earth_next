@@ -308,3 +308,48 @@ fn a_gate_requires_a_static_pass_mask_while_the_search_is_pending() {
         assert_eq!(StormSchedule::default().checkpoint_with_requests(&store, 1, &[(8, request)]).is_ok(), permit);
     }
 }
+
+#[test]
+fn native_world_prefix_stops_before_effects_and_retains_ordered_repairs() {
+    use world_save::{NativeStart, Pending, SavedSchedule};
+    let mut bytes = Vec::new();
+    for word in [2u32, 2, 1, 3, 1, 2] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.extend(3u32.to_le_bytes());
+    bytes.extend(0.625f32.to_le_bytes());
+    bytes.push(0);
+    bytes.extend(1f32.to_le_bytes());
+    bytes.extend(1200u32.to_le_bytes());
+    bytes.extend(2.5f32.to_le_bytes());
+    bytes.extend([1, 0, 1, 0]);
+    bytes.extend(19u32.to_le_bytes());
+    bytes.extend(8u16.to_le_bytes());
+    bytes.push(0);
+    for word in [
+        2i32, 7, 5, 1, 5, 1, 7, 0, // chain and three step lists
+        1, 300, 2, 5, 4, 8, 1, // forest renewal
+        2, 500, // computer player index and time
+        0, 0, 61, 86, 0, 113, 925, // path record and running values
+    ] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.push(1);
+    for cut in 0..bytes.len() {
+        let mut input = &bytes[..cut];
+        assert!(NativeStart::read(&mut input).is_err());
+        assert_eq!(input.len(), cut);
+    }
+    bytes.extend([0xaa, 0x11, 0x22]);
+    let mut input = &bytes[..];
+    let header = NativeStart::read(&mut input).unwrap();
+    assert_eq!(input, &[0xaa, 0x11, 0x22]);
+    assert_eq!(header.teams, [vec![1, 3], vec![2]]);
+    assert_eq!((header.time_of_day, header.population_limit, header.speed), (0.625, 1200, 2.5));
+    assert_eq!(header.units, Pending::UnitOrder(vec![7, 5], [vec![5], vec![7], vec![]]));
+    assert_eq!(header.forests, [(300, vec![(5, 4), (8, 1)])]);
+    assert_eq!(header.schedule, SavedSchedule { next_player: 2, next_time: 500 });
+    assert_eq!(header.paths.next_request_id, 113);
+    assert!(header.paths.updating_regions);
+    assert_eq!(header.paths.next_region_time, 925);
+}
