@@ -224,9 +224,8 @@ pub struct EeGfxEffectWorld {
     pub sound_object_load: fn(id: u32),
     /// `gLoadingSavedGame`
     pub loading_saved_game: fn() -> bool,
-    /// the map's effect regions (`gWorld.mMap->mEffectRegions`: their [`ee_gfx_effect_regions_new`] handle; 0
-    /// without a map)
-    pub regions: fn() -> usize,
+    /// the map's effect regions (`gWorld.mMap->mEffectRegions`, [`EffectRegions::create`]'s; none without a map)
+    pub regions: fn() -> Option<EffectRegionsId>,
     /// the map tile at (x, y): -1 none, else whether the current player sees it (`IsSeenBy`)
     pub tile_seen: fn(x: i64, y: i64) -> i32,
     /// `gDoppelgangerManager.HasDoppelganger(the tile at (x, y), unit or its complex unit, the current player)`
@@ -682,39 +681,47 @@ impl EeGfxEffectRegions {
     }
 }
 
-/// The maps' region tables under their handles (handle n: the (n - 1)th; a freed one's slot is reused).
+pub use ee_sim::world::map::EffectRegionsId;
+
+/// The maps' region tables by id (id n: the (n - 1)th slot; a freed one's slot is reused).
 static REGION_TABLES: parking_lot::Mutex<Vec<Option<EeGfxEffectRegions>>> = parking_lot::Mutex::new(Vec::new());
 
-/// The map's effect regions: `count` regions per side of `size` tiles (`EEMap`'s `new EEEffectsTable(this, 10)`);
-/// their handle (never 0).
-pub fn ee_gfx_effect_regions_new(count: u32, size: i32) -> usize {
-    let n = u64::from(count);
-    let table = EeGfxEffectRegions { size, count: n, cells: vec![Vec::new(); (n * n) as usize] };
-    let mut tables = REGION_TABLES.lock();
-    match tables.iter().position(Option::is_none) {
-        Some(i) => {
-            tables[i] = Some(table);
-            i + 1
-        }
-        None => {
-            tables.push(Some(table));
-            tables.len()
-        }
-    }
-}
+/// The maps' effect region tables.
+pub struct EffectRegions;
 
-/// Frees the regions under the handle (0 or a freed handle: nothing).
-pub fn ee_gfx_effect_regions_free(handle: usize) {
-    if let Some(slot) = handle.checked_sub(1).and_then(|i| REGION_TABLES.lock().get_mut(i).map(Option::take)) {
+impl EffectRegions {
+    /// A map's effect regions: `count` regions per side of `size` tiles (`EEMap`'s `new EEEffectsTable(this, 10)`).
+    pub fn create(count: u32, size: i32) -> EffectRegionsId {
+        let n = u64::from(count);
+        let table = EeGfxEffectRegions { size, count: n, cells: vec![Vec::new(); (n * n) as usize] };
+        let mut tables = REGION_TABLES.lock();
+        let index = match tables.iter().position(Option::is_none) {
+            Some(i) => {
+                tables[i] = Some(table);
+                i
+            }
+            None => {
+                tables.push(Some(table));
+                tables.len() - 1
+            }
+        };
+        let raw = u32::try_from(index + 1).expect("region tables fit in u32");
+        EffectRegionsId(std::num::NonZeroU32::new(raw).expect("one-based"))
+    }
+
+    /// The regions freed (none or a freed id: nothing).
+    pub fn free(id: Option<EffectRegionsId>) {
+        let Some(id) = id else { return };
+        let slot = REGION_TABLES.lock().get_mut(id.0.get() as usize - 1).map(Option::take);
         drop(slot);
     }
 }
 
 /// `f` over the current map's regions (`None`: no map); no callback runs under the lock.
 fn with_regions<R>(f: impl FnOnce(&mut EeGfxEffectRegions) -> R) -> Option<R> {
-    let handle = (world().regions)();
+    let id = (world().regions)()?;
     let mut tables = REGION_TABLES.lock();
-    tables.get_mut(handle.checked_sub(1)?)?.as_mut().map(f)
+    tables.get_mut(id.0.get() as usize - 1)?.as_mut().map(f)
 }
 
 fn regions_remove(x: i64, y: i64, e: EffectId) {

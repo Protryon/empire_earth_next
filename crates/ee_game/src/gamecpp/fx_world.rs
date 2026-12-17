@@ -54,12 +54,12 @@ fn media_unload(o: u64) {
 fn loading_saved_game() -> bool {
     super::records::g_fields().mLoadingSavedGame
 }
-fn regions() -> usize {
+fn regions() -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
     let map = super::map::world_map();
     if map == 0 {
-        return 0;
+        return None;
     }
-    crate::rts::map::map(map).effect_regions_handle()
+    crate::rts::map::map(map).effect_regions()
 }
 fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     let vp = super::rast::game_viewport();
