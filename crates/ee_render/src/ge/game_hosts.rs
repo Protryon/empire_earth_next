@@ -4,18 +4,12 @@
 //! [`GameManagerHost`]: crate::ge::texobj::GameManagerHost
 
 /// The game's texture manager (`GETextureManager`), boxed, owned here: the textures and the screen reach it by its
-/// [`ManagerShell`](crate::ge::cppobj::ManagerShell). Given back with [`OwnedManager::destroy`].
+/// [`ManagerShell`](crate::ge::cppobj::ManagerShell). Given back with [`OwnedManager::destroy`]. Its owner reaches
+/// it from several threads (the box's address is published once, before the owner is), but only inside its
+/// serialized section (`gamecpp::texture_manager`'s `access` lock and `Held`), never re-entered.
 #[cfg(not(test))]
 #[derive(Debug)]
-pub struct OwnedManager(crate::ge::cppobj::ManagerShell);
-
-// SAFETY: the owner reaches the manager from several threads through `&self`, but only inside its serialized
-// section (`gamecpp::texture_manager`'s `access` lock and `Held`), never re-entered: one borrow at a time.
-#[cfg(not(test))]
-unsafe impl Send for OwnedManager {}
-// SAFETY: as for `Send`.
-#[cfg(not(test))]
-unsafe impl Sync for OwnedManager {}
+pub struct OwnedManager(std::sync::atomic::AtomicPtr<crate::ge::texobj::TextureManager>);
 
 #[cfg(not(test))]
 impl OwnedManager {
@@ -28,23 +22,24 @@ impl OwnedManager {
         let boxed = std::ptr::NonNull::from(Box::leak(TextureManager::new(&GameManagerHost, None, path, pack)));
         let shell = crate::ge::cppobj::ManagerShell::of(boxed);
         shell.get().set_owner(shell);
-        Self(shell)
+        Self(std::sync::atomic::AtomicPtr::new(shell.as_ptr()))
     }
 
     /// The `GETextureManager*` the textures and the screen hold.
     pub fn shell(&self) -> crate::ge::cppobj::ManagerShell {
-        self.0
+        let boxed = self.0.load(std::sync::atomic::Ordering::Acquire);
+        crate::ge::cppobj::ManagerShell::of(std::ptr::NonNull::new(boxed).expect("the owner's box"))
     }
 
     /// `f` on the manager. Its owner calls it only with the manager's calls serialized, and never from inside one.
     pub fn with<R>(&self, f: impl FnOnce(&mut crate::ge::texobj::TextureManager) -> R) -> R {
-        f(self.0.get())
+        f(self.shell().get())
     }
 
     /// `delete manager`: every texture it can release released (their surfaces through `gx`), then the box freed.
     pub fn destroy(self, gx: &mut dyn crate::dx7::api::Gx) {
         // SAFETY: the box `new` leaked, freed once here (the owner is consumed)
-        unsafe { Box::from_raw(self.0.as_ptr()) }.destroy(gx);
+        unsafe { Box::from_raw(self.0.into_inner()) }.destroy(gx);
     }
 }
 
@@ -87,28 +82,23 @@ pub fn create_probe_window() -> Option<Box<crate::ge::smallobj::GameWindow>> {
 }
 
 /// The game window (`GEWindow`), boxed, owned here: the screen and the game reach it by its
-/// [`WindowShell`](crate::ge::cppobj::WindowShell). Dropping it deletes the window.
+/// [`WindowShell`](crate::ge::cppobj::WindowShell). Dropping it deletes the window. The owner makes and drops it
+/// on the game's app thread (`app_direct_ops`); the readers on other threads copy its shell (the box's address,
+/// published once).
 #[cfg(not(test))]
 #[derive(Debug)]
-pub struct OwnedWindow(crate::ge::cppobj::WindowShell);
-
-// SAFETY: the owner only makes and drops the window, on the game's app thread (`app_direct_ops`); the readers on
-// other threads copy its shell, as they read the `GEWindow*` before.
-#[cfg(not(test))]
-unsafe impl Send for OwnedWindow {}
-// SAFETY: as for `Send`: `&OwnedWindow` only gives the shell.
-#[cfg(not(test))]
-unsafe impl Sync for OwnedWindow {}
+pub struct OwnedWindow(std::sync::atomic::AtomicPtr<crate::ge::smallobj::GameWindow>);
 
 #[cfg(not(test))]
 impl OwnedWindow {
     fn new(window: Box<crate::ge::smallobj::GameWindow>) -> Self {
-        Self(crate::ge::cppobj::WindowShell::of(std::ptr::NonNull::from(Box::leak(window))))
+        Self(std::sync::atomic::AtomicPtr::new(Box::into_raw(window)))
     }
 
     /// The window's shell (the `GEWindow*`).
     pub fn shell(&self) -> crate::ge::cppobj::WindowShell {
-        self.0
+        let boxed = self.0.load(std::sync::atomic::Ordering::Acquire);
+        crate::ge::cppobj::WindowShell::of(std::ptr::NonNull::new(boxed).expect("the owner's box"))
     }
 }
 
@@ -116,6 +106,6 @@ impl OwnedWindow {
 impl Drop for OwnedWindow {
     fn drop(&mut self) {
         // SAFETY: the box `new` leaked, given back once: the owner is the only one to drop it
-        drop(unsafe { Box::from_raw(self.0.as_ptr()) });
+        drop(unsafe { Box::from_raw(*self.0.get_mut()) });
     }
 }
