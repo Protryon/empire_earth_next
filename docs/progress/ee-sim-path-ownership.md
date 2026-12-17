@@ -42,35 +42,35 @@ for four direct production edits across the three files.
 
 | File and line | Purpose |
 |---|---|
-| `astar/pm.rs:2965` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
-| `astar/pm.rs:2427` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/pm.rs:2995` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
+| `astar/pm.rs:2457` | Complete the command, release a walker, or publish queues for nested work |
 | `astar/search_pool.rs:102` | Borrow a machine or return detached storage, including after an ASRN or ASGR writer |
 | `astar/request.rs:137` | Release requests after capture or restore and apply the post-writer consumer |
 
 **Installed managers have zero unconditional suspensions.** Five production
 calls to `during_callback` remain, down from 27. They handle uninstalled
 managers that have no live queues to publish. Synthetic hosts also use these
-fallbacks. The extra graph start at line 1023 is test-only.
+fallbacks. The extra graph start at line 1026 is test-only.
 
 | Lines in `astar/pm.rs` | Calls | Uninstalled fallback |
 |---|---:|---|
-| 760 | 1 | Release or discard a search |
-| 955, 972 | 2 | Deliver tile and graph results |
-| 1062, 1089 | 2 | Start short and full tile searches |
+| 763 | 1 | Release or discard a search |
+| 958, 975 | 2 | Deliver tile and graph results |
+| 1065, 1092 | 2 | Start short and full tile searches |
 
 Eleven sites can publish the installed queues if work in a World edit
-requires reentry. Each can finish without a suspension. Line 2449
+requires reentry. Each can finish without a suspension. Line 2479
 implements the common suspension used by the fallbacks above.
 
 | Lines in `astar/pm.rs` | Calls | Conditional publication |
 |---|---:|---|
-| 564, 647, 738 | 3 | A final walker release for a node, pool or machine |
-| 962, 980 | 2 | Tile path delivery or a pending graph goal |
-| 1030 | 1 | The first ASGR writer |
-| 1069, 1094 | 2 | Short and full tile starts |
-| 1271 | 1 | Forced or resumed expansion |
-| 1330 | 1 | Bounded walker destruction |
-| 1996 | 1 | Destruction of a waiting group |
+| 567, 650, 741 | 3 | A final walker release for a node, pool or machine |
+| 965, 983 | 2 | Tile path delivery or a pending graph goal |
+| 1033 | 1 | The first ASGR writer |
+| 1072, 1097 | 2 | Short and full tile starts |
+| 1274 | 1 | Forced or resumed expansion |
+| 1333 | 1 | Bounded walker destruction |
+| 2025 | 1 | Destruction of a waiting group |
 
 ## Starting and restoring searches
 
@@ -111,6 +111,11 @@ taking a spare, in the same edit that decodes storage and restores the
 goal. A missing walker, missing goal unit or invalid topology leaves
 the spare queue untouched. A valid walker can retry after a rejected
 graph. Invalid storage returns an unbound handle for retirement.
+After successful decoding the same edit exchanges the free node's
+request and retains its walker independently of the machine. A pending
+view release or a live walker on the old node still runs first. Failed
+decodes leave the free node and both requests untouched.
+
 Request owners receive their paths in file order.
 Restored searches go to the front in original order before unmatched
 owners are processed in key order. Only destruction on a final group release
@@ -172,11 +177,7 @@ because the outer release validates the pool epoch before resuming.
    budget after revalidating the installation, pool and current queue.
    Keep ASRN and ASGR outside the borrow and preserve their order relative
    to PMRQ.
-2. **Restore queued nodes alongside their machines.** A successful machine
-   claim still precedes a separate edit to retain the node's walker and
-   request. Preserve the order of request releases and waiter notifications,
-   including registrations made by a callback for the next tick.
-3. **Remove the detached host driver** once the last such call is gone. Keep
+2. **Remove the detached host driver** once the last such call is gone. Keep
    the reservation through PMRQ emission and retire its references before
    consuming a reply. Continue sampling the clock after search callbacks and
    resolving a stranded unit's controller after cancellation.
