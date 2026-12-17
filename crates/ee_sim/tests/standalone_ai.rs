@@ -1296,11 +1296,11 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
     }
     let bytes = original.save().unwrap();
     let seats = live.inspect(Roster::capture).unwrap().encode().unwrap();
-    assert!(Opponent::install(&roster(Some(&seats)), Some(&bytes[..bytes.len() - 1])).is_err());
+    assert!(offline::AiCheckpoint::decode(&bytes[..bytes.len() - 1]).is_err());
     let resumed = roster(Some(&seats));
     resumed.shared().clock.update(|clock| *clock = live.shared().clock.saved());
     resumed.shared().random.set_seed(live.shared().random.seed());
-    let mut restored = Opponent::install(&resumed, Some(&bytes)).unwrap();
+    let mut restored = Opponent::install(&resumed, Some(offline::AiCheckpoint::decode(&bytes).unwrap())).unwrap();
     for tick in 25..=275 {
         assert_eq!(step(&live, &mut original, tick), step(&resumed, &mut restored, tick), "opponent on tick {tick}");
     }

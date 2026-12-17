@@ -2,7 +2,9 @@
 //! supplies the map, class definitions, unit layout and AI script.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
-use ee_sim::units::tick_driver::offline::{ComputerSeat, Inputs, Roster, Seat, Server, UnitArchive};
+use ee_sim::units::tick_driver::offline::{
+    ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, UnitArchive,
+};
 pub(super) const END: u32 = 4096;
 
 pub(super) struct Match {
@@ -44,25 +46,20 @@ fn opponent() -> PlayerId {
     PlayerId::new(2).unwrap()
 }
 
-pub(super) fn setup(driver: &Driver, saved: Option<(&[u8], Server)>) -> io::Result<Match> {
-    fn section(bytes: &[u8]) -> io::Result<(&[u8], &[u8])> {
-        let (len, rest) = bytes.split_first_chunk::<4>().ok_or(io::ErrorKind::InvalidData)?;
-        rest.split_at_checked(u32::from_le_bytes(*len) as usize).ok_or(io::ErrorKind::InvalidData.into())
-    }
-    let (saved, ai, restored) = if let Some((bytes, server)) = saved {
-        let (scenario, ai) = section(bytes)?;
+pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) -> io::Result<Match> {
+    let (saved, restored) = if let Some((archive, server)) = saved {
         if driver.time_of_day.to_bits() != server.time_of_day.to_bits() || driver.yaw.to_bits() != server.yaw.to_bits()
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        (Some(scenario), Some(ai), Some(server))
+        (Some(archive), Some(server))
     } else {
         driver.store.shared().clock.retire();
-        (None, None, None)
+        (None, None)
     };
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
-        if let Some(bytes) = saved {
-            return OfflineRound::restore(world, bytes).map_err(io::Error::other);
+        if let Some(archive) = &saved {
+            return archive.restore_round(world).map_err(io::Error::other)?.ok_or(io::ErrorKind::InvalidData.into());
         }
         let id = PlayerId::new(1).unwrap();
         let mut first = Seat::human(id);
@@ -134,37 +131,20 @@ pub(super) fn setup(driver: &Driver, saved: Option<(&[u8], Server)>) -> io::Resu
     } else {
         (Climate::install(&driver.store, None)?, Cursor::default())
     };
+    let ai = saved.map(|archive| archive.ai.ok_or(io::ErrorKind::InvalidData)).transpose()?;
     let opponent = Opponent::install(&driver.store, ai)?;
     Ok(Match { round, opponent, climate, cursor })
 }
 
 pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
-    let round = &state.round;
-    let (roster, scenario) = driver
-        .store
-        .update(|world| Ok::<_, &'static str>((Roster::capture(world)?.encode()?, round.checkpoint(world)?)))
-        .map_err(io::Error::other)?;
     let server = Server {
         cursor: state.cursor.clone(),
         weather: Some(state.climate.manager()),
         time_of_day: driver.time_of_day,
         yaw: driver.yaw,
     };
-    let turn = server.checkpoint_turn(&driver.store).map_err(io::Error::other)?;
-    let mut payload = (roster.len() as u32).to_le_bytes().to_vec();
-    payload.extend(roster);
-    let units = driver
-        .store
-        .inspect(|world| UnitArchive::capture_player(world, opponent())?.encode())
-        .map_err(io::Error::other)?;
-    payload.extend((units.len() as u32).to_le_bytes());
-    payload.extend(units);
-    payload.extend((turn.len() as u32).to_le_bytes());
-    payload.extend(turn);
-    payload.extend((scenario.len() as u32).to_le_bytes());
-    payload.extend(scenario);
-    payload.extend(state.opponent.save()?);
-    Ok(payload)
+    let sections = MatchSections { units: MatchUnits::Player(opponent()), round: Some(&state.round), ai: true };
+    MatchArchive::save(&driver.store, &server, sections).map_err(io::Error::other)
 }
 
 pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'static str, u32)) {

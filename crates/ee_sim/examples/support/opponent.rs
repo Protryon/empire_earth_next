@@ -69,8 +69,7 @@ pub(super) fn install_unit(world: &mut ee_sim::World) {
 }
 
 impl Opponent {
-    pub(super) fn install(store: &Arc<WorldStore>, bytes: Option<&[u8]>) -> io::Result<Self> {
-        let saved = bytes.map(offline::AiCheckpoint::decode).transpose().map_err(invalid)?;
+    pub(super) fn install(store: &Arc<WorldStore>, saved: Option<offline::AiCheckpoint<'_>>) -> io::Result<Self> {
         if saved.as_ref().is_some_and(|ai| ai.engine(slot()) != Some(b"merchant".as_slice())) {
             return Err(invalid("unexpected opponent engine"));
         }

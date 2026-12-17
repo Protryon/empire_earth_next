@@ -1,0 +1,143 @@
+//! Fixed definitions and the external unit skeleton belong to the caller.
+//! The archive restores simulation state in a different, unpublished world.
+use ee_sim::{
+    ids::{PlayerId, SavedUnitId, UnitId},
+    scenario::{round::OfflineRound, stream::new_offline_manager},
+    units::{
+        game_over::OfflineVictory,
+        kinds::EE_OBJECT_UNIT,
+        player_objects::UnitPtrHandle,
+        tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
+    },
+    world::{game_hooks::WorldStore, Unit},
+    World,
+};
+
+fn human() -> PlayerId {
+    PlayerId::new(1).unwrap()
+}
+
+fn install_unit(world: &mut World) -> UnitId {
+    let mut unit = Box::new(Unit::new(false));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    unit.rts.mUnitID = SavedUnitId::from_parts(human(), 1).raw();
+    unit.rts.mPlayer = Some(human());
+    unit.unit.mHitPoints = 50;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    let player = world.player_mut(human()).unwrap();
+    player.rts.mUnitCount = 1;
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    player.objects.mLastUnit = player.objects.mFirstUnit;
+    player.buckets[1].first = handle as usize;
+    player.buckets[1].count = 1;
+    key
+}
+
+fn source() -> (WorldStore, Server, OfflineRound) {
+    let mut world = World::new();
+    let mut seat = Seat::human(human());
+    seat.saved.mResourceCaps[3] = 712;
+    Roster { seats: vec![seat], teams: vec![vec![human()]] }.install(&mut world).unwrap();
+    let key = install_unit(&mut world);
+    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 37;
+    world.shared.clock.set_standalone_rate(4, 1.);
+    world.shared.clock.update(|clock| {
+        clock.mCurrentTick = 17;
+        clock.mNumTicksDone = 16;
+        clock.mTicksToProcess = 1;
+    });
+    world.shared.random.set_seed(741);
+    world.start_offline_projectiles();
+    let manager = new_offline_manager(world.scenario_mut());
+    let round = OfflineRound {
+        victory: OfflineVictory {
+            manager,
+            enabled: false,
+            cinematic: false,
+            scenario: true,
+            local: Some(human()),
+            wonders: 0,
+        },
+        difficulty: 4,
+        speed: 1.,
+        time_of_day: 0.25,
+    };
+    let mut server = Server { time_of_day: round.time_of_day, yaw: 0.75, ..Default::default() };
+    server.cursor.selection[1] = 9;
+    drop(world.take_outputs());
+    (WorldStore::new(world), server, round)
+}
+
+#[test]
+fn restored_sections_rebind_before_turn_and_scenario_replay() {
+    let (source, server, round) = source();
+    let sections = MatchSections { units: MatchUnits::Player(human()), round: Some(&round), ai: false };
+    let bytes = MatchArchive::save(&source, &server, sections).unwrap();
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    assert!(archive.ai.is_none());
+    let units = archive.units.as_ref().unwrap();
+    assert_eq!(units.player(), Some(human()));
+    let mut world = World::new();
+    archive.roster.install(&mut world).unwrap();
+    assert_eq!(world.player(human()).unwrap().saved.mResourceCaps[3], 712);
+    assert!(units.restore(&mut world).is_err());
+    let key = install_unit(&mut world);
+    units.restore(&mut world).unwrap();
+    assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 37);
+    let destination = WorldStore::new(world);
+    let resumed = archive.restore_turn(&destination, None).unwrap();
+    let scenario = destination.update(|world| {
+        let existing = new_offline_manager(world.scenario_mut());
+        let restored = archive.restore_round(world).unwrap().unwrap();
+        assert_ne!(existing, restored.victory.manager);
+        restored
+    });
+    assert_eq!(resumed.cursor.selection[1], 9);
+    assert_eq!(destination.shared().random.seed(), 741);
+    assert_eq!(destination.shared().clock.saved().mTicksToProcess, 1);
+    let sections = MatchSections { units: MatchUnits::Player(human()), round: Some(&scenario), ai: false };
+    assert_eq!(MatchArchive::save(&destination, &resumed, sections).unwrap(), bytes);
+}
+
+#[test]
+fn optional_sections_are_explicit_and_failed_capture_cannot_drop_a_requested_part() {
+    let (source, server, _) = source();
+    let save = |units, ai| MatchArchive::save(&source, &server, MatchSections { units, round: None, ai });
+    assert!(save(MatchUnits::Player(PlayerId::new(2).unwrap()), false).is_err());
+    assert!(save(MatchUnits::All, true).is_err());
+    let complete = save(MatchUnits::All, false).unwrap();
+    let full = MatchArchive::decode(&complete).unwrap();
+    assert!(full.units.unwrap().player().is_none());
+    let bytes = save(MatchUnits::External, false).unwrap();
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    assert!(archive.units.is_none() && archive.ai.is_none());
+    assert!(archive.restore_round(&mut World::new()).unwrap().is_none());
+}
+
+#[test]
+fn truncated_misplaced_and_mismatched_sections_are_rejected() {
+    let (source, server, round) = source();
+    let sections = MatchSections { units: MatchUnits::Player(human()), round: Some(&round), ai: false };
+    let bytes = MatchArchive::save(&source, &server, sections).unwrap();
+    for end in 0..bytes.len() {
+        assert!(MatchArchive::decode(&bytes[..end]).is_err());
+    }
+    let mut bad = bytes.clone();
+    bad.push(0);
+    assert!(MatchArchive::decode(&bad).is_err());
+    bad.clone_from(&bytes);
+    bad[5..9].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(MatchArchive::decode(&bad).is_err());
+    let two = PlayerId::new(2).unwrap();
+    let other = Roster { seats: vec![Seat::human(two)], teams: vec![vec![two]] }.encode().unwrap();
+    bad.clone_from(&bytes);
+    assert_eq!(u32::from_le_bytes(bytes[5..9].try_into().unwrap()) as usize, other.len());
+    bad[9..9 + other.len()].copy_from_slice(&other);
+    assert_eq!(MatchArchive::decode(&bad).err(), Some("ordinary unit seat missing from roster"));
+    for section in [b"EEMA", b"EERS", b"EEU1", b"EETR", b"EERN"] {
+        bad.clone_from(&bytes);
+        let start = bytes.windows(4).position(|p| p == section).unwrap();
+        bad[start] = 0;
+        assert!(MatchArchive::decode(&bad).is_err());
+    }
+}
