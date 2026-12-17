@@ -80,6 +80,15 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                     memory.built = report.list[1].built
                     memory.wx = report.list[1].x or -1
                 end
+                if seats[2] and seats[2].id == 5 then
+                    local n, hp, attack = ai.enemy_force(5, 0, 0, 5)
+                    local file = ai.player_file(5)
+                    memory.force = n or -1
+                    memory.hp = hp or -1
+                    memory.attack = attack or -1
+                    memory.strength = file and file.strength.land or -1
+                    memory.gap = ai.player_file(3) == nil and ai.enemy_force(3, 0, 0, 5) == nil
+                end
                 local ids = ai.units({})
                 memory.units = #ids
                 if #ids == 1 then
@@ -1025,6 +1034,65 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
                     "{name} published={published} explored={explored} values={values:?}"
                 );
             }
+        }
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_roster() {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle},
+        units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+        world::{Unit, UnitClass, UnitClassUpgrade},
+    };
+    for sees_all in [false, true] {
+        let (store, player, _) = session(None);
+        let (end, ai) = turn(&store, 0);
+        store.update(|world| {
+            let slot = PlayerId::new(5).unwrap();
+            world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.mEnemies[5] = 1;
+            let class = ClassId::new(1);
+            let mut kind = UnitClass::new();
+            kind.fields.mUnitType = 1;
+            kind.fields.mCategory = 5;
+            kind.fields.mAttack = 4;
+            kind.fields.mInfluence = 11;
+            world.unit_classes_mut().insert(class, kind);
+            let mut stats = UnitClassUpgrade::new(Some(class));
+            stats.fields.mAttack = 7.;
+            let mut unit = Box::new(Unit::new(true));
+            unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mPlayer = Some(slot);
+            unit.rts.mUnitID = 0x0500_0001;
+            unit.rts.mIsValid = true;
+            unit.rts.mTileX = 3;
+            unit.rts.mTileY = 4;
+            unit.unit.mHitPoints = 42;
+            unit.unit.mUnitClass = Some(class);
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            let mut enemy = Box::new(Player::new());
+            enemy.rts.mPlayerID = 5;
+            enemy.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            enemy.objects.mLastUnit = enemy.objects.mFirstUnit;
+            world.set_player(slot, enemy);
+        });
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), sees_all, ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(0);
+        let saved = script_save(&store, player);
+        let state = next_save::decode(&saved.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        assert!(values.contains(&(OwnedKey::Str(b"gap".to_vec()), Value::Bool(true))));
+        for (name, value) in [("force", 1), ("hp", 42), ("attack", 7), ("strength", 11)] {
+            let expected = Value::Int(if sees_all { value } else { -1 });
+            assert!(
+                values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), expected)),
+                "{name} sees_all={sees_all} values={values:?}"
+            );
         }
         retire(&store, player);
     }
