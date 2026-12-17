@@ -5,6 +5,8 @@
 use super::physics_tick::{CivTimer, PhysicsTick, Weather};
 use crate::app::{active, capture::Divergence};
 use crate::astar::pm::{PathPhase, PathUpdate};
+use crate::tech::calamity_record::{ActiveCast, CalamityTick};
+use crate::world::environment::Environment;
 use crate::world::game_hooks::GameWorld;
 use crate::world::{Player, WorldView};
 use ee_data::tables::SimulationData;
@@ -22,6 +24,7 @@ pub struct TickDriver<'a> {
     owner: &'a dyn GameWorld,
     timing: PhysicsTick,
     data: Arc<SimulationData>,
+    environment: Arc<Environment>,
 }
 
 /// Only the active civilization timer needs role and local slot information.
@@ -63,7 +66,27 @@ pub struct PlayerUpdate<'a> {
     pub shift_due: bool,
 }
 
-/// The remaining effects, AI, scenario and result work precedes the flush.
+/// Delivery of queued unit outputs and presentation work can reenter
+/// before the active cast list and its elapsed time are sampled.
+#[must_use]
+pub struct AfterUnits<'a>(TickDriver<'a>);
+
+#[must_use]
+pub struct CalamityPhase<'a> {
+    tick: TickDriver<'a>,
+    casts: CalamityTick,
+    elapsed: f32,
+}
+
+/// Use one game time for the log and subsequent AI work, even if advancing
+/// the log changes the published clock.
+#[must_use]
+pub struct TickLog<'a> {
+    tick: TickDriver<'a>,
+    time: u32,
+}
+
+/// Commit the tick after AI, scenario and result work.
 #[must_use]
 pub struct TickCompletion<'a>(TickDriver<'a>);
 
@@ -73,7 +96,7 @@ impl<'a> TickDriver<'a> {
         let (session, data) = owner.inspect(|world| (world.shared.clone(), world.data().clone()));
         let timing = PhysicsTick::begin(&session, start_ms)?;
         active::update_active_units(owner);
-        Some(Self { owner, timing, data })
+        Some(Self { owner, timing, data, environment: session.environment.clone() })
     }
 
     pub fn clock_ms(&self) -> f32 {
@@ -148,14 +171,40 @@ impl<'a> AreaCheck<'a> {
 impl<'a> PlayerUpdate<'a> {
     /// Sample the sweep clock inside the caller's output scope. Return the
     /// capture result separately so delivery finishes before error handling.
-    pub fn update_units(self, roster: Option<WorldView<'_>>) -> (TickCompletion<'a>, Result<(), Divergence>) {
+    pub fn update_units(self, roster: Option<WorldView<'_>>) -> (AfterUnits<'a>, Result<(), Divergence>) {
         let owner = self.tick.owner;
         let mut updates = self.tick.timing.player_tick().update_units(roster);
         while let Some(phase) = updates.run(owner) {
             owner.update(|world| phase.prepare(world));
         }
         let result = updates.finish();
-        (TickCompletion(self.tick), result)
+        (AfterUnits(self.tick), result)
+    }
+}
+
+impl<'a> AfterUnits<'a> {
+    pub fn after_effects(self) -> CalamityPhase<'a> {
+        let elapsed = self.0.timing.elapsed();
+        let casts = CalamityTick::begin(&self.0.environment.calamities, elapsed);
+        CalamityPhase { tick: self.0, casts, elapsed }
+    }
+}
+
+impl<'a> CalamityPhase<'a> {
+    /// Each class callback can append a cast or retire the current slot.
+    pub fn current(&mut self) -> Option<(ActiveCast<'_>, &Environment, f32)> {
+        Some((self.casts.current()?, &self.tick.environment, self.elapsed))
+    }
+
+    pub fn after_calamities(mut self) -> TickLog<'a> {
+        assert!(self.casts.current().is_none(), "calamity sweep incomplete");
+        TickLog { time: self.tick.timing.game_time(), tick: self.tick }
+    }
+}
+
+impl TickLog<'_> {
+    pub fn time(&self) -> u32 {
+        self.time
     }
 }
 

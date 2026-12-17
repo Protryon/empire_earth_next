@@ -2,7 +2,7 @@
 //! micro scan and strategy decisions. Every call into Lua, capture or file
 //! selection happens after the preceding arena edit has released its borrow.
 
-use super::{GameWorld, TickCompletion};
+use super::{GameWorld, TickCompletion, TickLog};
 use crate::ai::llm::LlmResponse;
 pub use crate::ai::next_game::schedule::Request;
 use crate::ai::next_game::{
@@ -16,13 +16,15 @@ pub struct AiTick<'w> {
     tick: Tick,
 }
 
-impl TickCompletion<'_> {
+impl<'w> TickLog<'w> {
     /// Sample the log after it advances. Collect the checksum under a read
     /// before the game loads scripts or samples a language model response.
-    pub fn after_log(&self, time: u32, log_open: bool, inputs: &i32) -> Option<AiTick<'_>> {
-        let owner = self.0.owner;
-        let tick = owner.inspect(|world| Tick::begin_in(world, time, log_open, inputs))?;
-        Some(AiTick { owner, tick })
+    pub fn after_log(self, log_open: bool, inputs: &i32) -> (TickCompletion<'w>, Option<AiTick<'w>>) {
+        let owner = self.tick.owner;
+        let ai = owner
+            .inspect(|world| Tick::begin_in(world, self.time, log_open, inputs))
+            .map(|tick| AiTick { owner, tick });
+        (TickCompletion(self.tick), ai)
     }
 }
 

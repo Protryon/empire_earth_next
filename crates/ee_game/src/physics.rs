@@ -22,7 +22,7 @@ use std::sync::Mutex;
 
 use ee_sim::units::game_over::{BeforeScenario, VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
-use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickCompletion, TickDriver, WeatherStep};
+use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherStep};
 
 #[cfg(test)]
 use ee_base::math::transform::RotationOrder;
@@ -1030,7 +1030,6 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
 // still reads the current slot after any preceding callback.
 fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     let view = frame.world;
-    let r = p;
     let inputs = if tick.civilization_pending() {
         CivilizationInputs {
             server: gc::net::present() && gc::net::global().is_server(),
@@ -1058,7 +1057,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
         check_shift_mode(p, view);
     }
     let shared = object(p).shared.clone();
-    let (completion, result) = frame.owner.defer_outputs(|| players.update_units(Some(view)));
+    let (units, result) = frame.owner.defer_outputs(|| players.update_units(Some(view)));
     crate::sim_world::check_capture(&shared.recording, result);
     crate::sim_world::WorldScope::with_current(|scope| {
         ee_render::gfx::ffi_manager::ee_gfx_manager_update(
@@ -1067,31 +1066,21 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
             crate::gamecpp::fx_world::tick(),
         )
     });
-    {
-        let owner = object(p).owner;
-        crate::gamecpp::calamity_objects::calamity_update_all(
-            owner,
-            &object(p).shared.environment.clone(),
-            get!(r, mTickTime),
-        );
-    }
-    finish_tick(p, frame, completion);
+    let log = crate::gamecpp::calamity_objects::calamity_update_all(object(p).owner, units.after_effects());
+    finish_tick(p, frame, log);
 }
 
 /// The published World record stays in place throughout the physics write
 /// scope. Read its current fields again after AI and scenario callbacks.
-fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
+fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     let view = frame.world;
     let r = p;
     // The log can open on this tick. Sample its state after advancing it.
-    let ai_time = get!(r, mGameTime) as u32;
     let game_log = object(p).shared.log.clone();
-    crate::game_log::ee_game_log_tick(frame.owner, &game_log, ai_time, &view);
-    #[cfg(not(test))]
-    let ai_tick = {
-        let log = game_log.is_open();
-        completion.after_log(ai_time, log, &object(p).members.mInputMessagesProcessed)
-    };
+    crate::game_log::ee_game_log_tick(frame.owner, &game_log, tick_log.time(), &view);
+    let (completion, ai_tick) = tick_log.after_log(game_log.is_open(), &object(p).members.mInputMessagesProcessed);
+    #[cfg(test)]
+    let _ = ai_tick;
     #[cfg(not(test))]
     if let Some(tick) = ai_tick {
         if let Some(line) = tick.trace_line() {
@@ -1105,7 +1094,8 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
                 crate::cp_engine::ais(),
             );
             use ee_sim::units::tick_driver::ai::Request;
-            let Some(mut decisions) = tick.start(frame.owner.llm.take_response()) else { return };
+            let reply = frame.owner.llm.take_response(tick.input_tick());
+            let Some(mut decisions) = tick.start(reply) else { return };
             let mut profile = None;
             while let Some(request) = decisions.run(scripts) {
                 match request {

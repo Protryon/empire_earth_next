@@ -296,8 +296,9 @@ impl Driver {
         let area_due = area.area_due;
         let players = area.after_area();
         let shift_due = players.shift_due;
-        let (completion, capture) = players.update_units(None);
+        let (units, capture) = players.update_units(None);
         capture.unwrap();
+        let calamities = units.after_effects();
         // A scripted ignition targets the first passenger. The second
         // passenger is exposed to the same spread test as a live helper.
         let fire = ContagionFunctor {
@@ -340,6 +341,9 @@ impl Driver {
                 }
             }
         }
+        let log = calamities.after_calamities();
+        let (completion, ai) = log.after_log(false, &(self.processed as i32));
+        assert!(ai.is_none(), "fixture has no computer seats");
         completion.finish(start + 9);
         self.time_of_day = weather.daylight.unwrap_or(self.time_of_day);
         self.yaw = weather.yaw;
