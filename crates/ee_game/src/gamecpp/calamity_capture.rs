@@ -15,7 +15,6 @@
     clippy::too_many_arguments
 )]
 
-use ee_base::fs::ResultCode as _;
 use std::ffi::c_void;
 
 use ee_base::fs::FileHandle;
@@ -311,8 +310,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
 
 /// The file's bytes so far: their length and the bytes.
 fn file_bytes(r: &mut Record, file: FileHandle) {
-    let mut length: i32 = 0; // GetPosition's out value
-    file.position().store_in(&mut length);
+    let length = file.position().unwrap_or(0);
     super::with_mem_bytes(file, |bytes| {
         let end = (length.max(0) as usize).min(bytes.len());
         r.u32(end as u32);
