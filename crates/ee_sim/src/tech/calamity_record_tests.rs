@@ -36,11 +36,7 @@ struct MockIo {
 impl MockIo {
     fn record(&mut self, op: Field) -> i32 {
         self.ops.push(op);
-        if self.fail_at == Some(self.ops.len() - 1) {
-            9
-        } else {
-            0
-        }
+        if self.fail_at == Some(self.ops.len() - 1) { 9 } else { 0 }
     }
 }
 
@@ -383,7 +379,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
 #[test]
 fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     use crate::tech::calamity_update::kind;
-    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit, WorldView};
+    use crate::world::{Player, Unit, WorldView, game_hooks::GameSession, view_tests::FakeWorld};
     let mut w = crate::World::new();
     let mut header = FakeWorld::default();
     let mut player = Box::new(Player::new());
@@ -704,10 +700,10 @@ fn teleport_does_not_require_a_hold_before_an_early_jump() {
 #[test]
 fn drop_launch_uses_the_original_target_position_without_reserving_a_handle() {
     use crate::world::{
+        Unit,
         effects::{EffectPlace, EffectRequest},
         game_hooks::TestOwner,
         outputs::Output,
-        Unit,
     };
     let mut world = crate::World::new();
     let (_, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);

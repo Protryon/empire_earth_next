@@ -839,14 +839,17 @@ const MEDIA_ORDERS: &[i32] = {
     &[kind::CLOAKING, kind::MORALE, kind::LOGIC_BOMB, kind::DROP_OBJECT, kind::TELEPORT, kind::TIME_WARP]
 };
 
-fn owns_media(kind: i32) -> bool {
-    INFECTIONS.contains(&kind) || MEDIA_ORDERS.contains(&kind)
+impl ClassSnapshot {
+    fn owns_media(&self) -> bool {
+        let kind = self.kind;
+        INFECTIONS.contains(&kind) || MEDIA_ORDERS.contains(&kind)
+    }
 }
 
 impl ClassSnapshot {
     pub fn is_simulation_order(&self) -> bool {
         use super::calamity_update::kind;
-        owns_media(self.kind)
+        self.owns_media()
             || matches!(
                 self.kind,
                 kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION | kind::CONSCRIPTION | kind::LINE_OF_SIGHT
@@ -859,7 +862,7 @@ impl Calamities {
     /// They never own this record, including when restoring a saved order.
     pub fn activate_order(&self, mut head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
         assert!(class.is_simulation_order());
-        debug_assert!(owns_media(class.kind) || class.assets().next().is_none());
+        debug_assert!(class.owns_media() || class.assets().next().is_none());
         assert_eq!(head.links.mClass as u64, class.handle);
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
         let mut active = self.active.write().unwrap();
@@ -984,7 +987,7 @@ impl Calamities {
     #[cfg(not(test))]
     pub fn release_order(&self, owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) -> bool {
         let Some((handle, kind, _, _)) = self.order(slot) else { return false };
-        let media = owns_media(kind);
+        let media = [INFECTIONS, MEDIA_ORDERS].iter().any(|orders| orders.contains(&kind));
         let mut destruction = Destruction::default();
         loop {
             let step = {
@@ -1258,11 +1261,7 @@ impl CalamityTick {
                     kind::LOGIC_BOMB => self.update_bomb(owner, handle, class, &mut fields, &links),
                     _ => false,
                 };
-                if age.done || dead {
-                    7
-                } else {
-                    0
-                }
+                if age.done || dead { 7 } else { 0 }
             } else if kind == kind::CONSCRIPTION {
                 // The spell was paid and applied during Start.
                 7
@@ -1571,11 +1570,7 @@ pub(crate) fn write_bool<H: CalamityIo>(h: &mut H, value: bool) -> i32 {
 }
 
 fn check(result: i32) -> Result<(), i32> {
-    if result == 0 {
-        Ok(())
-    } else {
-        Err(result)
-    }
+    if result == 0 { Ok(()) } else { Err(result) }
 }
 
 fn header(file: &mut impl CalamityFile) -> Result<(), i32> {
