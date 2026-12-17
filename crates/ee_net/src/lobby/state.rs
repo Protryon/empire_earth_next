@@ -399,6 +399,20 @@ mod tests {
                                        "relay": "wss://lobby.example.org/v1/games/game_0001/relay", "peer": 1}})));
         let launch = state.launch.as_ref().unwrap();
         assert_eq!((launch.game_id.as_str(), launch.peer), ("game_0001", 1));
+        assert!(launch.relay().is_some());
+    }
+
+    #[test]
+    fn a_direct_launch_carries_the_hosts_address() {
+        let mut state = signed_in();
+        state.apply_event(event(json!({"type": "staging", "staging": staging("game_0001", 1)})));
+        state.apply_event(event(json!({"type": "launch", "launch": {"gameId": "game_0001", "peer": 1,
+            "direct": {"host": "192.168.1.20", "gamePort": 33334, "transferPort": 33335}}})));
+        let direct = state.launch.as_ref().and_then(|launch| launch.direct()).expect("a direct launch");
+        assert_eq!(
+            (direct.host.to_string().as_str(), direct.game_port, direct.transfer_port),
+            ("192.168.1.20", 33334, 33335)
+        );
     }
 
     #[test]

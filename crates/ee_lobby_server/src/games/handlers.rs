@@ -8,7 +8,8 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use ee_lobby_api::game::{GameListQuery, KickQuery};
 use ee_lobby_api::{
-    CreateGame, GameChatText, GameSummary, Id, JoinGame, Launch, ProblemCode, SetReady, SlotPatch, Staging, Validate,
+    CreateGame, GameChatText, GameSummary, Id, JoinGame, Launch, LaunchRoute, ProblemCode, SetReady, SlotPatch,
+    Staging, Validate,
 };
 use ee_lobby_rooms::{slot_index, Member};
 use time::OffsetDateTime;
@@ -204,7 +205,7 @@ async fn launch_game(State(state): State<AppState>, caller: Caller, Path(game): 
     state.games.update(&state, |games, out| {
         games.launch(&game, &caller.account, file.as_ref(), file_stored, out, |account, peer| {
             let ticket = state.relay.issue_ticket(TicketGrant { game: game.clone(), account: account.clone(), peer });
-            Launch { game_id: game.clone(), ticket, relay: relay.clone(), peer }
+            Launch { game_id: game.clone(), peer, route: LaunchRoute::Relay { ticket, relay: relay.clone() } }
         })
     })?;
     Ok(StatusCode::ACCEPTED)

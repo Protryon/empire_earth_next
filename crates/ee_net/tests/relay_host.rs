@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ee_lobby_api::game::Launch;
+use ee_lobby_api::game::{Launch, LaunchRoute};
 use ee_lobby_api::Id;
 use ee_lobby_client::relay::{RelayOptions, HOST_PEER};
 use ee_lobby_server::relay::{RelayHub, TicketGrant};
@@ -46,7 +46,7 @@ impl Relay {
     fn launch(&self, game: &Id, peer: u16) -> Launch {
         let ticket = self.hub.issue_ticket(TicketGrant { game: game.clone(), account: ids::new_id(), peer });
         let relay = Url::parse(&format!("{}/v1/games/{game}/relay", self.base)).unwrap();
-        Launch { game_id: game.clone(), ticket, relay, peer }
+        Launch { game_id: game.clone(), peer, route: LaunchRoute::Relay { ticket, relay } }
     }
 
     fn plugin(&self, rt: &NetRuntime, game: &Id, peer: u16) -> Arc<Tcp<RelayHost>> {

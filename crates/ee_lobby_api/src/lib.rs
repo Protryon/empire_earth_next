@@ -29,8 +29,8 @@ pub use account::{
 pub use config::{ConfigError, LobbyConfig, LobbySettings};
 pub use event::Event;
 pub use game::{
-    CreateGame, GameChatText, GameMode, GameSettings, GameStatus, GameSummary, Identity, JoinGame, Launch, SetReady,
-    SkillLevel, Slot, SlotKind, SlotPatch, Staging,
+    CreateGame, DirectRoute, GameChatText, GameMode, GameSettings, GameStatus, GameSummary, Identity, JoinGame, Launch,
+    LaunchRoute, SetReady, SkillLevel, Slot, SlotKind, SlotPatch, Staging,
 };
 pub use id::{Id, Sha256};
 pub use info::{NewsItem, ServerInfo};

@@ -4,8 +4,8 @@
 use ee_lobby_api::event::RemovalReason;
 use ee_lobby_api::game::GameListQuery;
 use ee_lobby_api::{
-    CreateGame, Event, GameChatText, GameSettings, GameStatus, Id, Identity, JoinGame, Launch, ProblemCode, Sha256,
-    SlotKind, SlotPatch,
+    CreateGame, Event, GameChatText, GameSettings, GameStatus, Id, Identity, JoinGame, Launch, LaunchRoute,
+    ProblemCode, Sha256, SlotKind, SlotPatch,
 };
 use ee_lobby_rooms::{slot_index, Audience, GamePlace, Games, Member, Outbox, PlaceChange, RoomError, SharedGames};
 use time::OffsetDateTime;
@@ -378,9 +378,11 @@ fn chat_reaches_the_game_or_the_senders_team() {
 fn launch_of(game: &Id) -> impl FnMut(&Id, u16) -> Launch + '_ {
     move |member, peer| Launch {
         game_id: game.clone(),
-        ticket: format!("{member}-{peer}"),
-        relay: url::Url::parse("ws://relay.invalid/").unwrap(),
         peer,
+        route: LaunchRoute::Relay {
+            ticket: format!("{member}-{peer}"),
+            relay: url::Url::parse("ws://relay.invalid/").unwrap(),
+        },
     }
 }
 
@@ -423,7 +425,9 @@ fn launch_waits_for_ready_players_and_files() {
         .events
         .iter()
         .filter_map(|(to, event)| match event {
-            Event::Launch(launch) => Some((to.clone(), launch.launch.peer, launch.launch.ticket.clone())),
+            Event::Launch(launch) => {
+                Some((to.clone(), launch.launch.peer, launch.launch.relay().unwrap().1.to_owned()))
+            }
             _ => None,
         })
         .collect();

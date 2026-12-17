@@ -1155,18 +1155,57 @@ components:
         ready: { type: boolean }
 
     Launch:
+      description: |-
+        The launch: this player's peer number and how it reaches the game's traffic (`LaunchRoute`).
+
+        On the wire the route's fields sit beside `gameId` and `peer`: `ticket` and `relay` for the relay (the lobby
+        server), `direct` for direct sockets (a LAN host's pocket lobby).
+      allOf:
+        - $ref: "#/components/schemas/LaunchRoute"
+        - type: object
+          required: [gameId, peer]
+          properties:
+            gameId: { $ref: "#/components/schemas/Id" }
+            peer:
+              type: integer
+              format: int32
+              minimum: 0
+              description: This player's peer number (0 = the host).
+
+    LaunchRoute:
+      description: How a launched player reaches the game's traffic.
+      oneOf:
+        - type: object
+          description: Through the lobby server's relay.
+          required: [ticket, relay]
+          properties:
+            ticket: { type: string, description: "Single use, short-lived." }
+            relay: { type: string, format: uri, description: The relay's wss:// URL. }
+        - type: object
+          description: Straight to the host's sockets (LAN and Direct Connect).
+          required: [direct]
+          properties:
+            direct: { $ref: "#/components/schemas/DirectRoute" }
+
+    DirectRoute:
       type: object
-      description: "The launch: how this player reaches the game's relay."
-      required: [gameId, ticket, relay, peer]
+      description: The host's game sockets, as a LAN player reaches them.
+      required: [host, gamePort, transferPort]
       properties:
-        gameId: { $ref: "#/components/schemas/Id" }
-        ticket: { type: string, description: "Single use, short-lived." }
-        relay: { type: string, format: uri, description: The relay's wss:// URL. }
-        peer:
+        host:
+          type: string
+          example: 192.168.1.20
+          description: The host's address (IPv4 or IPv6) as this player reaches it.
+        gamePort:
           type: integer
           format: int32
           minimum: 0
-          description: This player's peer number on the relay (0 = the host).
+          description: The game's datagram port (33334 plus the port offset).
+        transferPort:
+          type: integer
+          format: int32
+          minimum: 0
+          description: The transfer stream's port (33335 plus the port offset).
 
     RelayControl:
       description: |-
@@ -1315,3 +1354,4 @@ components:
       properties:
         type: { type: string, enum: [session_ended] }
         reason: { $ref: "#/components/schemas/SessionEndReason" }
+
