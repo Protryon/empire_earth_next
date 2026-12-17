@@ -1,11 +1,13 @@
-//! Portable subset of an unplaced complex unit. The production complex save
+//! Portable subset of a complex unit. The production complex save
 //! also walks orders and linked objects and defers repairs to FinishLoad.
 //! Keep only independent idle state here, in the simulation's native units.
+use super::orders::Orders;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Idle {
+    pub(super) orders: Orders,
     last_hp: i32,
     power: i32,
     regeneration: i32,
@@ -24,8 +26,10 @@ pub(super) struct Idle {
 }
 
 impl Idle {
-    pub(super) fn capture(cx: &EeUnitsComplexUnitFields) -> std::result::Result<Self, &'static str> {
+    pub(super) fn capture(unit: &crate::world::Unit) -> std::result::Result<Self, &'static str> {
+        let cx = &unit.complex;
         let idle = Self {
+            orders: Orders::capture(unit)?,
             last_hp: cx.mLastHitPoints,
             power: cx.mPower,
             regeneration: cx.mRegenerationTimer,
@@ -52,6 +56,8 @@ impl Idle {
 
     pub(super) fn fields(&self) -> EeUnitsComplexUnitFields {
         EeUnitsComplexUnitFields {
+            mIsPathDone: self.orders.path_done,
+            mHasArrived: self.orders.arrived,
             mLastHitPoints: self.last_hp,
             mPower: self.power,
             mRegenerationTimer: self.regeneration,
@@ -83,12 +89,18 @@ impl Idle {
         file.write_i32(self.work)?;
         file.write_u32(self.next_trigger)?;
         file.write_u32(self.updates)?;
+        let has_orders = self.orders != Orders::default();
         file.write_u8(
             u8::from(self.built)
                 | u8::from(self.commandable) << 1
                 | u8::from(self.deletable) << 2
-                | u8::from(self.paid) << 3,
-        )
+                | u8::from(self.paid) << 3
+                | u8::from(has_orders) << 4,
+        )?;
+        if has_orders {
+            self.orders.write(file)?;
+        }
+        Ok(())
     }
 
     pub(super) fn read(file: &mut MemoryBuffer) -> Result<Self> {
@@ -104,10 +116,11 @@ impl Idle {
         let next_trigger = file.read_u32()?;
         let updates = file.read_u32()?;
         let flags = file.read_u8()?;
-        if flags > 15 || !heal_search.is_finite() {
+        if flags > 31 || !heal_search.is_finite() {
             return Err(Error::Failed);
         }
         Ok(Self {
+            orders: if flags & 16 != 0 { Orders::read(file)? } else { Orders::default() },
             last_hp,
             power,
             regeneration,

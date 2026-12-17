@@ -1,10 +1,14 @@
 //! Mutable properties of ordinary and idle complex units in an installed match.
 //! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
-//! classed and idle, without queued orders, paths or attached effects.
+//! classed and idle. Completed routes and owned queue timers are portable.
+//! Pending path requests, live goal bodies and attached effects are not.
 
 #[path = "offline_units/install.rs"]
 mod install;
+
+#[path = "offline_units/orders.rs"]
+mod orders;
 
 #[path = "offline_idle.rs"]
 mod idle;
@@ -156,18 +160,23 @@ impl UnitArchive {
                 || r.mIsEditorSelected
                 || r.mInUnitStore
                 || u.pending_load_refs.is_some()
-                || u.waypoints.is_some()
                 || !u.contacts().is_empty()
-                || !u.goal_queues().is_empty()
             {
                 return Err("unsupported unit state");
             }
             let idle = match (r.mObjectKind.mValue, u.is_complex_alloc(), u.unit.mComplexUnit) {
-                (EE_OBJECT_UNIT, false, None) if u.complex == Default::default() => None,
+                (EE_OBJECT_UNIT, false, None)
+                    if u.complex == Default::default()
+                        && u.waypoints.is_none()
+                        && u.goal_queues().is_empty()
+                        && u.owned_goal_queue(0).is_none() =>
+                {
+                    None
+                }
                 (EE_OBJECT_COMPLEX_UNIT, true, Some(root))
                     if root == key && u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) == 0 =>
                 {
-                    Some(Idle::capture(&u.complex)?)
+                    Some(Idle::capture(u)?)
                 }
                 _ => return Err("unsupported unit allocation or links"),
             };
@@ -283,10 +292,14 @@ impl UnitArchive {
         let current = Self::capture_scope(world, self.player, &ids)?;
         if current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
-                current
-                    .rows
-                    .get(id)
-                    .is_none_or(|other| other.binding != row.binding || other.idle.is_some() != row.idle.is_some())
+                current.rows.get(id).is_none_or(|other| {
+                    other.binding != row.binding
+                        || match (&row.idle, &other.idle) {
+                            (Some(saved), Some(current)) => !saved.orders.accepts(&current.orders),
+                            (None, None) => false,
+                            _ => true,
+                        }
+                })
             })
         {
             return Err("unit roster mismatch");
@@ -320,6 +333,7 @@ impl Row {
         u.physical_model.frame = self.frame;
         if let Some(idle) = &self.idle {
             u.complex = idle.fields();
+            idle.orders.apply(u);
         }
     }
 
