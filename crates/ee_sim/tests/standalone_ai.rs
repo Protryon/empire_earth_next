@@ -3335,7 +3335,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
             let map = world.map().unwrap();
             if !ship.complex.mCargo.is_empty() {
                 loaded.get_or_insert(tick);
-                assert_eq!(ship.complex.mCargo, [passenger.unit.mComplexUnit.unwrap()]);
+                assert_eq!(ship.complex.mCargo, [passenger.unit.mComplexUnit]);
                 assert_eq!(ship.complex.mCargoRoom, 7);
                 assert_eq!(passenger.complex.mContainer, ship.unit.mComplexUnit);
                 assert!(passenger.rts.mTile.is_none() && passenger.rts.mTileNode.is_none());
