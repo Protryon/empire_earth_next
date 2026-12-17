@@ -387,11 +387,9 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                     (unit.complex.mGatheredResource, cx.refs.gathered_resource),
                     (unit.complex.mLastResource, cx.refs.last_resource),
                 ] {
-                    let zero = target == 0
-                        && linked
-                            .unit(ee_sim::ids::SavedUnitId::new(target))
-                            .is_some_and(|r| r.unit.mResourceType == 0);
-                    assert_eq!(live.map(saved), (target != u32::MAX && !zero).then_some(target));
+                    let target = ee_sim::ids::SavedUnitId::new(target);
+                    let expected = linked.unit(target).filter(|r| target.raw() != 0 || r.unit.mResourceType != 0);
+                    assert_eq!(live.map(saved), expected.map(|r| r.rts.mUnitID));
                 }
                 assert_eq!(unit.complex.mContainer.is_some(), cx.refs.container != u32::MAX);
                 assert_eq!(unit.complex.mHolder.is_some(), cx.refs.holder != u32::MAX);
