@@ -474,6 +474,7 @@ fn roster_only_excludes_detached_objects_but_never_drops_a_member() {
     assert!(UnitArchive::capture(&source).is_err());
     let bytes = UnitArchive::capture_roster(&source).unwrap().encode().unwrap();
     let (mut target, mut player, _, upgrade) = content(false);
+    player.objects.upgrades.resize(92, 0);
     player.objects.upgrades[91] = upgrade.unwrap().raw_u64();
     target.set_player(seat(), player);
     let mut other = Box::new(Unit::new(false));
