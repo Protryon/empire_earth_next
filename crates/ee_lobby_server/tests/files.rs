@@ -120,10 +120,22 @@ async fn the_launch_needs_the_file_everywhere_and_it_goes_with_the_game() {
     let staging: Staging = response.json().await.unwrap();
     assert!(staging.slots[0].has_files, "the host has its own file");
     assert!(!staging.slots[1].has_files);
-    let ready = server.as_user(&bob, Method::PUT, &format!("/v1/games/{game}/ready")).json(&json!({"ready": true}));
-    assert_eq!(ready.send().await.unwrap().status(), 204);
+    let ready = || server.as_user(&bob, Method::PUT, &format!("/v1/games/{game}/ready")).json(&json!({"ready": true}));
+    assert_eq!(refusal(ready().send().await.unwrap()).await, ProblemCode::FilesMissing, "ready needs the file");
 
     let launch = || server.as_user(&alice, Method::POST, &format!("/v1/games/{game}/launch")).send();
+    assert_eq!(refusal(launch().await.unwrap()).await, ProblemCode::NotReady, "bob is not ready");
+    // bob watches instead: an observer needs no ready, only the file
+    let response = server.as_user(&bob, Method::DELETE, &format!("/v1/games/{game}/players/me")).send().await.unwrap();
+    assert_eq!(response.status(), 204);
+    let response = server
+        .as_user(&bob, Method::POST, &format!("/v1/games/{game}/players"))
+        .json(&json!({"identity": identity(), "observer": true}))
+        .send()
+        .await
+        .unwrap();
+    let staging: Staging = response.json().await.unwrap();
+    let bob_slot = staging.slots.iter().position(|slot| slot.user.as_ref().is_some_and(|u| u.id == bob.id)).unwrap();
     assert_eq!(refusal(launch().await.unwrap()).await, ProblemCode::FilesMissing, "not on the server");
     assert_eq!(upload(&server, &alice, hash.as_str(), &game, content.clone()).await.status(), 201);
     assert_eq!(refusal(launch().await.unwrap()).await, ProblemCode::FilesMissing, "bob lacks it");
@@ -134,10 +146,11 @@ async fn the_launch_needs_the_file_everywhere_and_it_goes_with_the_game() {
     let mut has_files = false;
     while let Ok(envelope) = bob_events.try_recv() {
         if let ee_lobby_api::Event::Staging(event) = &envelope.event {
-            has_files = event.staging.slots[1].has_files;
+            has_files = event.staging.slots[bob_slot].has_files;
         }
     }
     assert!(has_files, "the download marks bob's slot");
+    assert_eq!(ready().send().await.unwrap().status(), 204, "ready with the file");
     assert_eq!(launch().await.unwrap().status(), 202);
 
     // The game ends: its file goes, from the database and the disk.

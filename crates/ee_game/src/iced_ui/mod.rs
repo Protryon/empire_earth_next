@@ -1712,6 +1712,13 @@ pub fn fixture_modal_dialog_mode() -> Option<modal_dialog::DialogMode> {
     mailbox(|m| m.nav.modal().map(|model| model.snapshot.mode))
 }
 
+/// The foremost modal dialog's message (the fixture's `modal_dialog text` line), so a run can tell which message
+/// interrupted it.
+#[cfg(not(test))]
+pub fn fixture_modal_dialog_text() -> Option<String> {
+    mailbox(|m| m.nav.modal().map(|model| model.snapshot.message.clone()))
+}
+
 /// The loading screen (`FORM_SPLASH`, model-backed), read from its model as the iced screen reads it: the fixture's
 /// `splash` line ([`splash::fixture_line`]).
 #[cfg(not(test))]

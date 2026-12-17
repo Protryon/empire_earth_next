@@ -142,6 +142,8 @@ pub enum LobbyAction {
         mode: GameMode,
         name: String,
         data: FileData,
+        /// The slot patches applied after the settings name the file (a saved game's seats, by slot index).
+        seats: Vec<(u8, SlotPatch)>,
     },
     /// Says a line in the staging room, to all or to the team.
     GameChat {

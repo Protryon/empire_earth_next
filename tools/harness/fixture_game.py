@@ -115,6 +115,21 @@ def data_tree(a):
     return exe_boot.data_tree()
 
 
+def second_stage(name):
+    """build/fixture_game/<STAGE>-<name>: a second install staged from the run's STAGE (hard links, the folders the
+    game writes into copied), for an instance that must not share the first one's writable folders (two players
+    saving one multiplayer game each write Saved Games/<name>.ees: in one folder the second create fails)."""
+    import exe_boot
+    d = STAGE.parent / f'{STAGE.name}-{name}'
+    if d.resolve().parent != (ROOT / 'build' / 'fixture_game').resolve():
+        raise ValueError('the stage must stay inside build/fixture_game')
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir(parents=True)
+    exe_boot.stage_tree(STAGE, d)   # the exe and config.yaml with the root's files
+    return d
+
+
 def stage(a, tree):
     """build/fixture_game/stage: the exe and the data tree (exe_boot.stage_tree: hard links, the folders the game
     writes into copied) and a fresh config.yaml with the run's pins."""
@@ -163,7 +178,9 @@ def stage(a, tree):
 class Game(fixture_driver.Game):
     """The staged exe under the fixture; captures are window captures on Windows (fixture_driver.capture_frame)."""
 
-    def __init__(self, a, out, label=None):
+    def __init__(self, a, out, label=None, stage=None):
+        # stage: another staged tree for this instance (second_stage), else the run's STAGE
+        root = stage or STAGE
         env = harness_slot.game_env(os.environ, getattr(a, 'slot', None), label)
         for name in ('EE_TEST_TIME_FACTOR', 'EE_TEST_SEED', 'EE_TEST_NO_HUMAN_DEFEAT', 'EE_GX_NULL3D', 'EE_SIM_CAPTURE', 'EE_CONFIG',
                      'EE_DATA_ROOT', 'EE_RENDER_STATS', 'EE_TEST_FAKE_ADAPTER'):
@@ -182,8 +199,8 @@ class Game(fixture_driver.Game):
             # (renderer/terrain_state.rs: set but empty, EE_SIM_CAPTURE opens no capture file)
             env['EE_SIM_CAPTURE'] = ''
         if not WINDOWS:
-            env['EE_DATA_ROOT'] = str(STAGE)
-        super().__init__(out, [str(STAGE / EXE)], env, cwd=str(STAGE), deadline=time.monotonic() + a.timeout)
+            env['EE_DATA_ROOT'] = str(root)
+        super().__init__(out, [str(root / EXE)], env, cwd=str(root), deadline=time.monotonic() + a.timeout)
 
     def capture(self, name):
         return fixture_driver.capture_frame(self, name)

@@ -18,7 +18,6 @@ struct FakeLan {
     fake: FakeBackend,
     hosted: Vec<LanHostForm>,
     joined: Vec<(String, String, String)>,
-    shared: Vec<(String, Vec<u8>)>,
     password_needed: Option<(ee_net::lobby::lan::Url, String)>,
 }
 
@@ -40,9 +39,6 @@ impl LanSession for FakeLan {
     }
     fn join(&mut self, lobby: ee_net::lobby::lan::Url, player_name: &str, password: &str) {
         self.joined.push((lobby.to_string(), player_name.to_owned(), password.to_owned()));
-    }
-    fn share_saved_game(&mut self, name: &str, bytes: Vec<u8>) {
-        self.shared.push((name.to_owned(), bytes));
     }
     fn password_needed(&mut self) -> Option<(ee_net::lobby::lan::Url, String)> {
         self.password_needed.take()
@@ -236,17 +232,17 @@ fn a_bad_address_says_so_in_the_lobby_strings() {
 }
 
 #[test]
-fn the_hosts_saved_game_is_chosen_from_the_list() {
+fn the_hosts_saved_game_is_chosen_from_the_staging_rooms_list() {
     let mut lan = lan(Vec::new());
     // Game Type -> Saved Game lists the saved games first; the other staging actions are the room's
     let saved = ws::Action::SetGameMode(ws::GameMode::SavedGame);
-    assert_eq!(lan.staging_action(saved), LanCommand::ListSavedGames);
+    assert_eq!(lan.staging_action(saved), StagingCommand::ListFiles(GameMode::SavedGame));
     assert!(lan.backend().fake.sent.is_empty(), "the game type changes with the shared file");
-    assert_eq!(lan.staging_action(ws::Action::SetReady(true)), LanCommand::None);
+    assert_eq!(lan.staging_action(ws::Action::SetReady(true)), StagingCommand::None);
     assert_eq!(lan.backend().fake.sent, [LobbyAction::SetReady(true)]);
     assert!(!lan.has_dialog());
 
-    lan.show_saved_games(vec!["Friday.ees".into(), "Monday.EES".into(), "notes".into()]);
+    lan.lobby().show_game_files(GameMode::SavedGame, vec!["Friday.ees".into(), "Monday.EES".into(), "notes".into()]);
     let shown = lan.dialogs_snapshot(lobby_dialogs::Texts::default()).unwrap();
     let lobby_dialogs::LobbyDialog::LobbyFile(list) = shown.dialog else { panic!("the saved-game list") };
     assert_eq!(list.files, ["Friday", "Monday", "notes"], "shown without .ees");
@@ -256,14 +252,14 @@ fn the_hosts_saved_game_is_chosen_from_the_list() {
     assert_eq!(lan.dialogs_action(lobby_dialogs::Action::DeleteSavedGame { index: Some(1) }), DialogCommand::None);
     assert!(lan.has_dialog());
     let chosen = lan.dialogs_action(lobby_dialogs::Action::LoadSavedGame { index: None });
-    assert_eq!(chosen, DialogCommand::ShareSavedGame("Monday.EES".into()), "the selection Delete made");
+    let monday = DialogCommand::ShareFile { mode: GameMode::SavedGame, name: "Monday.EES".into() };
+    assert_eq!(chosen, monday, "the selection Delete made");
     assert!(!lan.has_dialog());
 
     // Cancel closes it without a choice
-    lan.show_saved_games(vec!["Friday.ees".into()]);
+    lan.lobby().show_game_files(GameMode::SavedGame, vec!["Friday.ees".into()]);
     assert_eq!(lan.dialogs_action(lobby_dialogs::Action::DismissDialog), DialogCommand::None);
     assert!(!lan.has_dialog());
-    assert_eq!((saved_game_name("a.ees"), saved_game_name(".ees"), saved_game_name("\u{e9}")), ("a", "", "\u{e9}"));
 }
 
 #[test]

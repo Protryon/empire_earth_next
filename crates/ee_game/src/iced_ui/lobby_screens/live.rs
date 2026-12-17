@@ -177,7 +177,10 @@ pub(in super::super) fn dispatch_lobby_dialogs_action(action: lobby_dialogs::Act
         return shell_dialog_action(action);
     }
     if super::protocol_live::active() {
-        return super::protocol_live::with(|l| l.dialogs_action(action));
+        return super::protocol_live::with(|l| {
+            let command = l.dialogs_action(action);
+            super::protocol_live::carry_out_dialog(l, command);
+        });
     }
     if super::lan_protocol_live::active() && super::lan_protocol_live::has_dialog() {
         super::lan_protocol_live::dialogs_action(action);

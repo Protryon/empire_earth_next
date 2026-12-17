@@ -2692,3 +2692,40 @@ Census over the lane's files, origin/rust bcb3b103fa -> this round:
 | `repr(C)` | 10 | 8 |
 
 `unsafe_census.py --ratchet origin/rust`: PASS.
+
+### R4 lane r4-ge, round 4: GE's `unsafe fn`s (2026-12-17)
+
+Base: r4-ge round 3 (8b64240dc2), merged with origin/rust d217ddc91e. The `CppScreen` alias was already gone on rust.
+
+Done:
+- The rasterizer owns its name as a `UString`. Before, its host copied and freed a `UString*` (`name_new`/`name_delete`).
+  With that gone, `gamecpp`'s `ustring_bytes` and every cppobj string helper had no caller left, and are deleted:
+  `owned::*`, `str_*`, `wstr_*`, `USTRING_SIZE` and the tests' string makers.
+- Textures:
+  - `EeGeTexture::destroy` takes the texture by value.
+  - `Promote` and `Dereference` run on `TextureHandles`, the handles and flags copied out of the texture
+    (`EeGeTexture::handles`). The manager may write or free the texture, so no borrow of it is held across the call.
+- `CppCounted::make(kind, rust)` builds the `Arc`, hands its handle to the Rust object's maker, and returns a `Shared`.
+  `adopt` is gone. The texture maker keeps its typed shell, so `texture_make_on_surface` (now taking a `SurfaceShell`)
+  needs no `from_handle`.
+- Two makers and a wrapper:
+  - `create_game_window` takes its out slot by reference and is safe.
+  - `probe_new_window` is a safe fn; it coerces to the DX7 screen's `unsafe fn` callback type.
+  - `game_hosts::new_dx7_rasterizer` is gone: the T&L record calls `EeDx7Rasterizer::create`.
+
+Left, with reasons:
+- The five `from_handle`s (`Shared`, `TextureShell`, `SurfaceShell`, `Slot`, `ScreenShell`) are the audited entry
+  from an address.
+- `made::screen_free` and `game_hosts::delete_game_window` free an object named by a copyable handle.
+- `dx7_window_error` reads a C string. It would go if dx7's `EeDx7WindowErrorFn` took a `&str` (r4-dx7's file).
+
+Census over the lane's files, round 3's tip -> this round:
+
+| Form | Before | After |
+|---|---|---|
+| `unsafe` blocks | 64 | 56 |
+| `unsafe fn` | 31 | 8 |
+| raw-pointer uses | 159 | 144 |
+| lines | 10530 | 10199 |
+
+`unsafe_census.py --ratchet origin/rust`: PASS.

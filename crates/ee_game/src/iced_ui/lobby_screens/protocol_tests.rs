@@ -378,6 +378,7 @@ fn staging(b: &mut FakeBackend, host: &UserSummary) {
         civilization: None,
         ready,
         has_files: true,
+        reserved_name: None,
     };
     let other = |index, kind| Slot { kind, user: None, ready: false, team: 0, ..human(index, &me, 0, false) };
     let mut settings = ApiSettings { map_type: Some(3), unit_limit: Some(600), ..Default::default() };
@@ -581,7 +582,8 @@ fn a_settings_change_keeps_the_rooms_file_unless_the_game_type_changes() {
     let held = settings.clone();
     let mut l = lobby(b);
     l.staging_action(ws::Action::SetMapSize(2));
-    l.staging_action(ws::Action::SetGameMode(ws::GameMode::Scenario));
+    let listed = l.staging_action(ws::Action::SetGameMode(ws::GameMode::Scenario));
+    assert_eq!(listed, StagingCommand::ListFiles(ApiMode::Scenario), "a file's game type lists its files");
     l.staging_action(ws::Action::SetGameMode(ws::GameMode::RandomMap));
     let patches: Vec<_> = l
         .backend()
@@ -592,8 +594,94 @@ fn a_settings_change_keeps_the_rooms_file_unless_the_game_type_changes() {
             _ => None,
         })
         .collect();
-    assert_eq!(patches.len(), 3);
+    assert_eq!(patches.len(), 2);
     assert_eq!((&patches[0].file, &patches[0].file_name), (&held.file, &held.file_name), "an option keeps it");
-    assert_eq!(patches[1].file, held.file, "the same game type keeps it");
-    assert_eq!((&patches[2].file, &patches[2].file_name), (&None, &None), "another game type clears it");
+    assert_eq!((&patches[1].file, &patches[1].file_name), (&None, &None), "another game type clears it");
+}
+
+#[test]
+fn the_host_picks_a_scenario_or_saved_game_and_shares_it() {
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let mut l = lobby(b);
+    // Game Type -> Scenario or Saved Game lists the files first: the game type changes with the shared file
+    let scenario = l.staging_action(ws::Action::SetGameMode(ws::GameMode::Scenario));
+    assert_eq!(scenario, StagingCommand::ListFiles(ApiMode::Scenario));
+    assert!(l.backend().sent.is_empty());
+    l.show_game_files(ApiMode::Scenario, vec!["Island.scn".into(), "Coast.SCN".into()]);
+    let shown = l.dialogs_snapshot(lobby_dialogs::Texts::default()).unwrap();
+    let lobby_dialogs::LobbyDialog::LobbyFile(list) = shown.dialog else { panic!("the file list") };
+    assert_eq!(list.files, ["Island", "Coast"]);
+    let chosen = l.dialogs_action(lobby_dialogs::Action::LoadSavedGame { index: Some(1) });
+    assert_eq!(chosen, DialogCommand::ShareFile { mode: ApiMode::Scenario, name: "Coast.SCN".into() });
+    assert!(l.dialog().is_none());
+    // until a file is shared the combo shows the type being picked, so it cycles on from it
+    let snap = l.staging_snapshot(ws::Texts::default(), Vec::new(), Vec::new()).unwrap();
+    assert_eq!(snap.settings.game_mode, ws::GameMode::Scenario);
+
+    // a scenario for one player refuses the room's two people (the original's start check), one for two takes them
+    use crate::lobby::game_files::FileSeats;
+    l.share_file(ApiMode::Scenario, "Coast.SCN", b"map".to_vec(), Some(&FileSeats::Scenario(1)));
+    assert!(l.backend().sent.is_empty());
+    assert!(matches!(l.dialog(), Some(Dialog::Message { text, .. }) if text == "too many players: 1"));
+    l.dialogs_action(lobby_dialogs::Action::DismissDialog);
+    l.share_file(ApiMode::Scenario, "Coast.SCN", b"map".to_vec(), Some(&FileSeats::Scenario(2)));
+    let shared = LobbyAction::ShareFile {
+        mode: ApiMode::Scenario,
+        name: "Coast.SCN".into(),
+        bytes: b"map".to_vec(),
+        seats: Vec::new(),
+    };
+    assert_eq!(l.backend().sent, [shared]);
+    let snap = l.staging_snapshot(ws::Texts::default(), Vec::new(), Vec::new()).unwrap();
+    assert_eq!(snap.settings.game_mode, ws::GameMode::RandomMap, "the room's own once shared (here: not yet)");
+
+    // the room plays it, then an observer joins: three people for two players, the start refused
+    let staged = l.backend_mut().state.staging.as_mut().unwrap();
+    staged.settings.mode = Some(ApiMode::Scenario);
+    staged.settings.file_name = Some("Coast.SCN".into());
+    staged.slots[4].user = Some(user("Obs"));
+    l.backend_mut().sent.clear();
+    l.staging_action(ws::Action::LaunchGame);
+    assert!(l.backend().sent.is_empty(), "no launch");
+    assert!(matches!(l.dialog(), Some(Dialog::Message { text, .. }) if text == "too many players: 2"));
+    l.dialogs_action(lobby_dialogs::Action::DismissDialog);
+    l.backend_mut().state.staging.as_mut().unwrap().slots[4].user = None;
+    l.staging_action(ws::Action::LaunchGame);
+    assert_eq!(l.backend().sent, [LobbyAction::Launch]);
+    l.backend_mut().sent.clear();
+
+    // a saved game without a player seated in the room is refused with the lobby's message, nothing shared
+    use crate::lobby::game_files::SavedPlayer;
+    let saved = FileSeats::Saved(vec![SavedPlayer { kind: 1, name: "Max".into(), team: 1, color: 0 }]);
+    l.share_file(ApiMode::SavedGame, "Old.ees", b"save".to_vec(), Some(&saved));
+    assert!(l.backend().sent.is_empty());
+    assert!(matches!(l.dialog(), Some(Dialog::Message { text, .. }) if text.contains("PlayerNotInGame")));
+}
+
+#[test]
+fn a_joiner_sees_the_file_and_its_fetch_and_readies_once_it_holds_it() {
+    let mut b = signed_in();
+    staging(&mut b, &user("Ann"));
+    let staged = b.state.staging.as_mut().unwrap();
+    staged.settings.mode = Some(ApiMode::SavedGame);
+    staged.settings.file = Some("a".repeat(64).parse().unwrap());
+    staged.settings.file_name = Some("Old.ees".into());
+    staged.slots[1].has_files = false;
+    b.state.download =
+        Some(ee_net::lobby::Download { file: "a".repeat(64).parse().unwrap(), received: 300, total: Some(1000) });
+    let mut l = lobby(b);
+    let snap = l.staging_snapshot(ws::Texts::default(), Vec::new(), Vec::new()).unwrap();
+    let ft = snap.file_transfer.as_ref().expect("the room's file");
+    assert_eq!(ft.file_name, "Old.ees");
+    let me = snap.local_player_id;
+    assert_eq!(ft.player_percent(me), 30);
+    assert!(!snap.local_can_ready(), "no ready before the file is here");
+    assert!(!snap.all_transfers_complete());
+
+    let staged = l.backend.state.staging.as_mut().unwrap();
+    staged.slots[1].has_files = true;
+    l.backend.state.download = None;
+    let snap = l.staging_snapshot(ws::Texts::default(), Vec::new(), Vec::new()).unwrap();
+    assert!(snap.local_can_ready() && snap.all_transfers_complete());
 }
