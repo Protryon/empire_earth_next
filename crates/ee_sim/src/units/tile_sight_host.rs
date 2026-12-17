@@ -514,6 +514,35 @@ mod tests {
     }
 
     #[test]
+    fn installed_footprint_images_are_found_and_retired_through_their_viewer_slot() {
+        let (owner, a) = build_sight_world(150);
+        let session = &owner as &dyn GameWorld;
+        let held = session.update(|w| {
+            w.shared.clock.set_standalone_rate(2, 1.);
+            w.units_mut().add_holder(a.unit_id).unwrap()
+        });
+        for on in [true, false] {
+            with_player_in(session, a.player, |g| {
+                g.installed_footprint(
+                    Footprint { origin: [0, 0], size: 1, on },
+                    Recipients::Owner { player: a.player, visible: false },
+                )
+            });
+        }
+        let sweep = session.inspect(|w| {
+            assert!(dm_body::has_doppelganger_of(w, a.tile, a.unit, 1));
+            assert!(!dm_body::has_doppelganger_of(w, a.tile, a.unit, 0));
+            assert_eq!(w.units().holders(a.unit_id), Some(held + 1));
+            dm_body::ImageSweep::prepare(w, a.player)
+        });
+        sweep.apply(&mut dm_body::game::Game::for_owner(session));
+        session.inspect(|w| {
+            assert!(!has_doppelganger(w, a.tile, a.unit));
+            assert_eq!(w.units().holders(a.unit_id), Some(held));
+        });
+    }
+
+    #[test]
     fn circle_skips_empty_cells_without_reopening_the_world() {
         let (owner, a) = build_sight_world(150);
         with_player_in(&owner, a.player, |g| g.sweep(a.player, Sweep::circle(true, [0.5, 0.5], 2.0)));
