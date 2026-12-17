@@ -186,6 +186,19 @@ fn wonder_timer(version: Version, kind: Option<i32>, hp: i32, built: bool) -> Op
     (kind == Some(NODE_KIND_WONDER) && hp > 0 && built).then_some(!(version.major == 0 && version.minor < 0xe2))
 }
 
+#[cfg(not(test))]
+pub(super) fn restored_behavior(
+    world: &crate::World,
+    unit: &Unit,
+    class: Option<&crate::world::UnitClass>,
+    (major, minor): (u32, u32),
+) -> Option<BehaviorId> {
+    let index = unit.pending_load_refs().map_or(0, |p| p.behavior);
+    behavior(Version { major, minor }, index, unit.complex.mBehavior, class.and_then(|c| c.links.mBehavior), |i| {
+        crate::world::unit_fields::behavior_id_from_index(world, i)
+    })
+}
+
 fn behavior(
     version: Version,
     index: u32,

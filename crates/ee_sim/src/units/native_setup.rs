@@ -57,10 +57,16 @@ impl NativeSetup {
                     self.pending_trim.push(saved);
                 }
                 links::stage_parts(&mut self.world, key)?;
+                super::native_queues::repair_research(&mut self.world, key)?;
                 links::Resource::Gathered.stage(&mut self.world, key)?;
                 super::native_contacts::repair_contacts(&mut self.world, key, record)?;
                 links::stage_owner_and_mine(&mut self.world, key)?;
                 links::stage_held(&mut self.world, key)?;
+                let unit = self.world.units().get(key).ok_or("missing native behavior owner")?;
+                let class = unit.unit.mUnitClass.and_then(|class| self.world.class(class));
+                let behavior = crate::units::dop_repair::restored_behavior(&self.world, unit, class, self.version)
+                    .ok_or("missing native unit behavior")?;
+                self.world.units_mut().get_mut(key).unwrap().complex.mBehavior = Some(behavior);
                 links::Resource::Last.stage(&mut self.world, key)?;
             }
             state.stage_patrols(&mut self.world)?;
