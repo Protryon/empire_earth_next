@@ -482,6 +482,20 @@ impl GraphSearch {
         out
     }
 
+    fn claim(world: &mut crate::World, spares: &mut std::collections::VecDeque<u64>, spec: GraphSpec) -> (u64, Self) {
+        while let Some(h) = spares.pop_back() {
+            let Some((h, mut machine)) = world.graph_searches.take(h) else { continue };
+            // Only unbound machines enter the spare pool.
+            debug_assert_eq!(machine.goal.unit, 0);
+            if machine.st.count == spec.count {
+                machine.machine_type = spec.kind;
+                return (h, machine);
+            }
+        }
+        let mut machine = GraphSearch::new(spec.kind, spec.count);
+        (machine.reserve_handle(world), machine)
+    }
+
     fn initialize(
         &mut self,
         world: &mut crate::World,
@@ -497,6 +511,38 @@ impl GraphSearch {
         (tiles, budget)
     }
 
+    fn set_start_budget(
+        &mut self,
+        world: &mut crate::World,
+        args: GraphStart,
+        requested: i64,
+        history: &PathRecord,
+    ) -> Tile {
+        let ends = super::pm_host::graph_ends(world, args.tiles);
+        let ([_, to], budget) = self.initialize(world, args, ends, requested);
+        self.goal_mut().max_revs = budget.limit(to, history);
+        to
+    }
+
+    /// Group requests have no previous unit path to cancel. Claim and
+    /// expand inside admission unless an ASGR writer needs queue access.
+    pub(super) fn quiet_group(
+        world: &mut crate::World,
+        spares: &mut std::collections::VecDeque<u64>,
+        spec: GraphSpec,
+        args: GraphStart,
+        requested: i64,
+        history: &PathRecord,
+    ) -> Option<(u64, Tile, bool)> {
+        debug_assert_eq!(args.target.unit, 0);
+        let mut capture = CaptureRun::without_writer(Some(&world.shared.recording))?;
+        let (machine, mut search) = Self::claim(world, spares, spec);
+        let to = search.set_start_budget(world, args, requested, history);
+        let running = search.expand(world, &mut capture);
+        world.graph_searches.restore(machine, search);
+        Some((machine, to, running))
+    }
+
     /// The initial expansion has a fixed limit. Unlike a queued resume it
     /// does not grow the budget until the next pass. A writer must see
     /// the search out of the pool until the queues are reclaimed.
@@ -508,9 +554,7 @@ impl GraphSearch {
         history: &PathRecord,
     ) -> Option<FirstRun> {
         let (_, mut search) = world.graph_searches.take(h)?;
-        let ends = super::pm_host::graph_ends(world, args.tiles);
-        let ([_, to], budget) = search.initialize(world, args, ends, requested);
-        search.goal_mut().max_revs = budget.limit(to, history);
+        let to = search.set_start_budget(world, args, requested, history);
         let mut capture = CaptureRun::begin(&search.notes);
         let running = search.expand(world, &mut capture);
         let trace = if capture.on() {
@@ -874,19 +918,7 @@ impl<T: GraphWorld> GraphMachines for T {
     ) -> (u64, bool) {
         GraphSearch::phase(
             self.session(),
-            |world| {
-                while let Some(h) = spares.pop_back() {
-                    let Some((h, mut machine)) = world.graph_searches.take(h) else { continue };
-                    // Only unbound machines enter the spare pool.
-                    debug_assert_eq!(machine.goal.unit, 0);
-                    if machine.st.count == spec.count {
-                        machine.machine_type = spec.kind;
-                        return Some((h, machine));
-                    }
-                }
-                let mut machine = GraphSearch::new(spec.kind, spec.count);
-                Some((machine.reserve_handle(world), machine))
-            },
+            |world| Some(GraphSearch::claim(world, spares, spec)),
             |world, h, mut machine| {
                 let loaded = load.is_none_or(|input| {
                     // The spare pool never holds a walker. Reset cannot
