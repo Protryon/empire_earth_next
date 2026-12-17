@@ -34,11 +34,15 @@ impl ObjectEdit<'_> {
         world: &mut crate::World,
         view: Option<crate::world::WorldView<'_>>,
         id: crate::ids::ScenarioElementId,
+        manager: Option<crate::ids::ScenarioManagerId>,
     ) {
         use crate::world::unit_arrays::VecMember;
         let source = match self {
             Self::CopyParent(index) => {
-                let lists = super::store::ScenarioLists::new(world.scenario(), super::entry::current_manager_in(world));
+                let lists = super::store::ScenarioLists::new(
+                    world.scenario(),
+                    manager.or_else(|| super::entry::current_manager_in(world)),
+                );
                 lists.object(index).map_or_else(Vec::new, |obj| obj.mUnits.items.clone())
             }
             Self::FilterParent(owners) => {
