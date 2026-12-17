@@ -94,6 +94,19 @@ impl UnitArchive {
         self.player
     }
 
+    pub(super) fn check_roster(&self, roster: &super::Roster) -> Result<(), &'static str> {
+        let mut seats = [false; PlayerId::MAX_SLOTS];
+        for seat in &roster.seats {
+            seats[seat.id.index()] = true;
+        }
+        if self.player.is_some_and(|id| !seats[id.index()])
+            || self.rows.values().any(|r| !seats[r.binding.owner.index()])
+        {
+            return Err("ordinary unit seat missing from roster");
+        }
+        Ok(())
+    }
+
     fn capture_scope(world: &World, player: Option<PlayerId>, ids: &UnitsById) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");

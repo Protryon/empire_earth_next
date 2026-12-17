@@ -64,7 +64,6 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     } else {
         let mut state =
             ee_sim::units::tick_driver::offline::MatchArchive::decode(&snapshot).map_err(io::Error::other)?;
-        let terrain = state.terrain.take().ok_or_else(invalid)?;
         let units = state.units.as_ref().ok_or_else(invalid)?;
         let opponent = ee_sim::ids::PlayerId::new(2).unwrap();
         if units.player() != Some(opponent) {
@@ -77,8 +76,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
             .store
             .update(|world| {
                 state.roster.install_with_human(world, ee_sim::ids::PlayerId::new(1).unwrap())?;
-                terrain.install(world)?;
-                units.install(world)?;
+                state.install_terrain_and_units(world)?;
                 if world.player(opponent).is_none_or(|seat| seat.rts.mUnitCount != 1) {
                     return Err("expected the replay opponent's unit");
                 }
