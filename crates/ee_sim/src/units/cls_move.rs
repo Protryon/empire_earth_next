@@ -583,7 +583,7 @@ pub(super) fn base_has_arrived(world: &crate::World, unit: &crate::world::Unit, 
 }
 
 /// Check the installed tile first. Only an off-map point with snapping
-/// enabled needs the published terrain's nearest-tile calculation.
+/// enabled needs the order map's nearest-tile calculation.
 pub(super) fn waypoint_height_in(world: &crate::World, p: Ge3DPoint, snap: bool) -> Option<f32> {
     if let Some((_, tile)) = super::uc_body::placement_tile(world, floor_tile(p)) {
         return Some(tile.height());
@@ -591,7 +591,7 @@ pub(super) fn waypoint_height_in(world: &crate::World, p: Ge3DPoint, snap: bool)
     if !snap {
         return None;
     }
-    let map = super::rec::MapSource::Published.select(world).expect("terrain map");
+    let map = super::rec::MapSource::Order.select(world).expect("terrain map");
     let (x, y) = map.terrain.closest_tile_to_point(p);
     map.tile(i64::from(x as u32), i64::from(y as u32)).map(|tile| tile.height())
 }

@@ -541,10 +541,7 @@ impl Query {
                 });
                 // The published map may differ from the active map during load.
                 return i64::from(
-                    crate::world::WorldView::from_world(world)
-                        .and_then(|w| w.map())
-                        .and_then(|map| map.tile(x, y))
-                        .is_some_and(|t| t.terrain_type() == 12),
+                    rec::order_map(world).and_then(|map| map.tile(x, y)).is_some_and(|t| t.terrain_type() == 12),
                 );
             }
             Self::AtcCargoRoom(other) => {

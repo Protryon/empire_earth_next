@@ -83,7 +83,7 @@ impl MapCheck {
         match self {
             Self::OffMap => {
                 let [x, y] = Self::tile(source.map(position).unwrap_or_default());
-                MapSource::Published.select(world).is_none_or(|map| !map.terrain.is_valid_tile(x, y))
+                MapSource::Order.select(world).is_none_or(|map| !map.terrain.is_valid_tile(x, y))
             }
             Self::Space => {
                 super::cu_records::Query::InSpace.get(world, source.map_or(0, crate::world::Unit::as_handle)) != 0
@@ -101,7 +101,7 @@ impl MapCheck {
                     .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
                     .map(position)
                     .unwrap_or_default();
-                let map = MapSource::Published.select(world).expect("terrain map");
+                let map = MapSource::Order.select(world).expect("terrain map");
                 z < crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
             }
         }
