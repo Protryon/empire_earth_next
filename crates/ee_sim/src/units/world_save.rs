@@ -41,6 +41,12 @@ pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBa
 #[path = "native_classes.rs"]
 mod native_classes;
 
+#[cfg(not(test))]
+#[path = "native_setup.rs"]
+mod native_setup;
+#[cfg(not(test))]
+pub use native_setup::NativeSetup;
+
 #[path = "native_technology.rs"]
 mod native_technology;
 pub use native_technology::{NativeResearch, NativeTechnologies};
