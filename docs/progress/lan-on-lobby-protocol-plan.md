@@ -109,6 +109,11 @@ set of tests. The staging rules are already in memory and free of the database (
   - `internet_game.py --share-file saved`: the host saves the first game, the second is played from it through
     the picker (README "The Internet game gate"). Not carried: a saved player's starting citizens and a saved
     observer's being one (a reserved seat is a player's).
+  - Follow-ups (2026-12-17, branch `lobby-share-followups`): the owner approved the reserved seats (decision 7);
+    `EEGameState::Create` refuses a scenario load with more people than open players (the lobby's message, no NULL
+    player read); the share carries the file's seats and the service plans them from the room it changes
+    (`ee_net::lobby::seats`), planning once more when someone joined meanwhile, so the stale-view refusal is gone;
+    each share refusal has its own title and text (`LobbyNotice::ShareRefused`).
 ## Phases
 
 - **L1. The staging rules in a shared crate** (`ee_lobby_rooms`): `ee_lobby_server/src/games/store.rs` and the

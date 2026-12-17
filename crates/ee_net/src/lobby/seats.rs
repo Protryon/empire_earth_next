@@ -1,5 +1,7 @@
 //! The room's seats for a shared scenario or saved game (the game's file picker, `ee_game::lobby::game_files`): the
 //! slot patches the host sends after the settings name the file ([`LobbyAction::ShareFile`](super::LobbyAction)).
+//! The service plans them from the staging the settings change returns, and again from a fresh read when a patch is
+//! refused (a player joined between the host's view and the share).
 //!
 //! A saved game's seats follow the original lobby's `EELobbySetupSavedGame`: every player seated in the room keeps
 //! their slot and takes the saved player of their name's team and colour (a seated player who is not in the saved
@@ -11,7 +13,10 @@
 //! A scenario gives each of the room's humans and observers one of its open players (`EEGameState::Create`); more
 //! people refuse it.
 
-use ee_lobby_api::{SlotKind, SlotPatch, Staging};
+use ee_lobby_api::{Id, ProblemCode, SlotKind, SlotPatch, Staging};
+use ee_lobby_client::client::{ClientError, LobbyClient};
+
+use super::LobbyProblem;
 
 /// The room's player slots a launch maps to game players (the original lobby's eight).
 pub const ROOM_PLAYERS: usize = 8;
@@ -42,6 +47,58 @@ pub enum SeatError {
     NotInGame(String),
     /// More people in the room than the scenario has players for (its count).
     TooMany(usize),
+}
+
+/// Seats the room for a shared file: the slot patches planned from `staging` (the room the settings change returned)
+/// and sent in order. A patch refused as invalid while the room's slots changed under the plan (a player joined the
+/// slot it changes since) is planned once more from the room read again; refused again,
+/// [`LobbyProblem::SeatsChanged`](super::LobbyProblem::SeatsChanged). A refusal with the room unchanged is the server's own.
+pub async fn seat_room(
+    client: &LobbyClient,
+    game: &Id,
+    seats: &FileSeats,
+    mut staging: Staging,
+) -> Result<Staging, LobbyProblem> {
+    for attempt in 0..2 {
+        let plan = seat_plan(seats, &staging).map_err(LobbyProblem::Seats)?;
+        let planned = staging.slots.clone();
+        match send_patches(client, game, &plan, staging).await {
+            Ok(seated) => return Ok(seated),
+            Err(ClientError::Problem(problem)) if problem.code == ProblemCode::Invalid => {
+                if attempt > 0 {
+                    return Err(LobbyProblem::SeatsChanged);
+                }
+                staging = client.staging(game).await?;
+                if !seats_changed(&planned, &staging) {
+                    return Err(ClientError::Problem(problem).into());
+                }
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(LobbyProblem::SeatsChanged)
+}
+
+/// Whether someone took or left a slot since `planned` (the patches the plan sent change only kinds, names,
+/// teams and colours of slots nobody holds, or a holder's team and colour).
+fn seats_changed(planned: &[ee_lobby_api::Slot], now: &Staging) -> bool {
+    let people = |slots: &mut dyn Iterator<Item = &ee_lobby_api::Slot>| {
+        slots.filter_map(|slot| slot.user.as_ref().map(|user| (slot.index, user.id.clone()))).collect::<Vec<_>>()
+    };
+    people(&mut planned.iter()) != people(&mut now.slots.iter())
+}
+
+/// The slot patches of a seat plan in order; the room after the last (`staging` with none).
+async fn send_patches(
+    client: &LobbyClient,
+    game: &Id,
+    plan: &[(u8, SlotPatch)],
+    mut staging: Staging,
+) -> Result<Staging, ClientError> {
+    for (slot, patch) in plan {
+        staging = client.update_slot(game, *slot, patch).await?;
+    }
+    Ok(staging)
 }
 
 /// The slot patches that seat the room's people for `seats` ([`seat_patches`], [`scenario_patches`]).

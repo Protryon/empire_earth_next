@@ -178,6 +178,22 @@ fn notices() {
         refused(ActionKind::Chat, LobbyProblem::Network("down".into())),
         Some(LobbyNotice::Problem { code: ProblemCode::Invalid, detail: Some(_) })
     ));
+    // a share's refusals keep what they are about
+    use super::super::backend::ShareRefusal;
+    use ee_net::lobby::seats::SeatError;
+    assert_eq!(
+        refused(ActionKind::ShareFile, LobbyProblem::Seats(SeatError::TooMany(1))),
+        Some(LobbyNotice::ShareRefused(ShareRefusal::Seats(SeatError::TooMany(1))))
+    );
+    assert_eq!(
+        refused(ActionKind::ShareFile, LobbyProblem::SeatsChanged),
+        Some(LobbyNotice::ShareRefused(ShareRefusal::RoomChanged))
+    );
+    assert_eq!(
+        refused(ActionKind::ShareFile, LobbyProblem::Refused { code: ProblemCode::TooLarge, detail: None }),
+        Some(LobbyNotice::ShareRefused(ShareRefusal::Problem { code: ProblemCode::TooLarge, detail: None }))
+    );
+    assert_eq!(refused(ActionKind::ShareFile, LobbyProblem::NotConfigured), None);
     let removed = |reason| map_notice(service::LobbyNotice::RemovedFromGame { game: id("game_0001"), reason });
     assert_eq!(removed(RemovalReason::Banned), Some(LobbyNotice::RemovedFromGame { banned: true }));
     assert_eq!(removed(RemovalReason::Kicked), Some(LobbyNotice::RemovedFromGame { banned: false }));

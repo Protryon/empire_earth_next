@@ -48111,6 +48111,19 @@ service had seen the joiner, and the patch that made the joiner's slot (still Op
 seat was refused as `a player's slot changes by kicking`. The test now waits until the host sees the joiner; a
 player who joins between the host's view and the share gets the same message.
 
+(lobby-share-followups) The fix is to plan where the room is: the share carries the file's seats
+(`FileSeats`, the planning moved to `ee_net::lobby::seats`), and the service plans the patches from the staging the
+settings change returns. A patch still refused as invalid with the room's people changed since the plan (someone
+joined in between) is planned once more from `GET staging`; a second refusal is `LobbyProblem::SeatsChanged` ("A
+player joined while the file was shared; share it again."). A refusal with the room's people unchanged is the
+server's own and passes through: retrying any `invalid` would turn real refusals into a misleading "a player
+joined". The LAN loopback test no longer waits for the host to see the joiner. A share's refusals reach the screens
+as `LobbyNotice::ShareRefused` (seats, room changed, or the server's code), each with its own title: the original's
+`LoadGameError` pairs stay for a file that cannot be read and a seated player missing from the save, the Start check
+uses `EELobbyGame.StartGameError`, and the port's own titles ("Too Many Players", "File Not Shared", English and
+German, `lobby::strings::PortText`) the rest. The upload's refusal now shows its code's text (e.g. "The file is too
+large for the server.") instead of a generic one.
+
 The original's two readings of a saved player's `mType`: the lobby's `EELobbySetSlot` takes 0 a computer, 1 a
 human, 2 an observer, 3 open, 4 closed (what the seats map), while `EECheckSavedGameOptions` counts a scenario's
 type-0 players that are not kept for the computer (`mB36`) as its open players. `EEGameState::Create` gives every
