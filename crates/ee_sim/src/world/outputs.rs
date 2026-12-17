@@ -207,10 +207,6 @@ impl crate::World {
         }
     }
 
-    pub(crate) fn observe_order(&mut self, order: crate::tech::calamity_record::OrderObservation) {
-        self.outputs.push(Output::ObserveOrder(order));
-    }
-
     pub(crate) fn observe_calamity(&mut self, cast: crate::tech::calamity_record::CastObservation) {
         self.outputs.push(Output::ObserveCalamity(cast));
     }

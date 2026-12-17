@@ -450,7 +450,7 @@ pub fn calamity_restore(
             continue;
         }
         let class = index.class(cc::ClassKey::Handle(class_of(c) as u64)).expect("repaired calamity class");
-        if Calamities::owns_order(class.kind) {
+        if class.is_simulation_order() {
             // The repaired record already owns both references. Transfer the
             // box without moving the address used by restored links.
             index.activate_order(super::take_boxed(c), &class);

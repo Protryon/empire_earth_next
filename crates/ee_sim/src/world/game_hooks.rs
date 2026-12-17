@@ -154,6 +154,17 @@ pub struct OutputBatch<'a> {
     records: Vec<super::outputs::Output>,
 }
 
+impl crate::tech::calamity_record::OrderObservation {
+    /// Observations between edits refer to live compatibility records. Send
+    /// under the usual delivery guard without opening a new world edit or
+    /// draining unrelated outputs. Standalone sessions have no recorder here.
+    pub(crate) fn emit(self, owner: &dyn GameWorld) {
+        if let Access::Connected { store, sink } = owner.access(Location::caller()) {
+            sink.deliver(OutputBatch { _guard: store.arena.lock(), records: vec![Output::ObserveOrder(self)] });
+        }
+    }
+}
+
 impl OutputBatch<'_> {
     pub fn records(&self) -> &[super::outputs::Output] {
         &self.records

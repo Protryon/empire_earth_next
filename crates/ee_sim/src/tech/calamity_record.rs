@@ -250,7 +250,7 @@ impl CastOrder {
         // CALT/CALS/CALK/CALC, after the caller finishes paying for the cast.
         if let Some((row, _, _)) = start.request(&db) {
             let class = start.classes[row as usize].unwrap();
-            if class.kind == kind::CONSCRIPTION {
+            if matches!(class.kind, kind::CONSCRIPTION | kind::LINE_OF_SIGHT) {
                 return CastAdmission { accepted: true, pending: Some(start) };
             }
             if matches!(class.kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION) {
@@ -270,10 +270,10 @@ impl CastOrder {
     }
 }
 
-use crate::world::game_hooks::{Access, GameWorld};
+use crate::world::game_hooks::GameWorld;
 
-/// Finish immediately after the issuing borrow ends. Conscription can pay
-/// and apply effects that themselves need the world.
+/// Finish immediately after the issuing borrow ends. Payment, effects
+/// and visibility changes can all need the world again.
 #[must_use]
 #[derive(Debug, PartialEq)]
 pub struct CastAdmission {
@@ -303,11 +303,13 @@ impl CastAdmission {
             OrderObservation::Begin { handle }.emit(owner);
         }
         let links = &prepared.head.links;
-        let actors = [links.mCasterUnit as u64, links.mTargetUnit as u64];
-        let order =
-            owner.inspect(|world| super::calamity_orders::OrderPhase::Conscript.prepare(world, actors, [0.; 3]));
-        let result = order.execute(owner);
-        debug_assert_eq!(result, 1);
+        if prepared.class.kind == super::calamity_update::kind::LINE_OF_SIGHT {
+            super::calamity_orders::change_sight(owner, links.mCasterUnit as u64, prepared.class.sight_bonus, true);
+        } else {
+            let order = super::calamity_orders::OrderPhase::Conscript.prepare_for(owner, links);
+            let result = order.execute(owner);
+            debug_assert_eq!(result, 1);
+        }
         if capture {
             OrderObservation::Started { handle }.emit(owner);
         }
@@ -333,14 +335,15 @@ pub enum OrderObservation {
     SpecialLocation,
     Updated { handle: usize, result: i32 },
     Aged { handle: usize, slot: u32, before: f32 },
+    Stopping { handle: usize },
     Stopped { handle: usize },
 }
 
-impl OrderObservation {
-    fn emit(self, owner: &dyn GameWorld) {
-        if matches!(owner.access(std::panic::Location::caller()), Access::Connected { .. }) {
-            owner.update(|world| world.observe_order(self));
-        }
+impl super::calamity_orders::OrderPhase {
+    fn prepare_for(self, owner: &dyn GameWorld, links: &EeCalamityLinks) -> super::calamity_orders::PreparedOrder {
+        let at = links.mTargetLocation;
+        let actors = [links.mCasterUnit as u64, links.mTargetUnit as u64];
+        owner.inspect(|world| self.prepare(world, actors, [at.x, at.y, at.z]))
     }
 }
 
@@ -547,7 +550,7 @@ impl Calamities {
     fn activate(&self, handle: usize, class: &ClassSnapshot) -> u32 {
         let mut active = self.active.write().unwrap();
         let slot = active.len();
-        active.push(ActiveRecord::legacy(handle, class.kind));
+        active.push(ActiveRecord { handle, kind: class.kind, owned: None });
         slot as u32
     }
 }
@@ -572,22 +575,18 @@ struct ActiveRecord {
     owned: Option<Box<CalamityHead>>,
 }
 
-impl ActiveRecord {
-    fn legacy(handle: usize, kind: i32) -> Self {
-        Self { handle, kind, owned: None }
+impl ClassSnapshot {
+    pub fn is_simulation_order(&self) -> bool {
+        use super::calamity_update::kind;
+        matches!(self.kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION | kind::CONSCRIPTION | kind::LINE_OF_SIGHT)
     }
 }
 
 impl Calamities {
-    pub fn owns_order(kind: i32) -> bool {
-        use super::calamity_update::kind;
-        matches!(kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION | kind::CONSCRIPTION)
-    }
-
     /// The compatibility save and capture readers need a stable address.
     /// They never own this record, including when restoring a saved order.
     pub fn activate_order(&self, mut head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
-        assert!(Self::owns_order(class.kind));
+        assert!(class.is_simulation_order());
         assert_eq!(head.links.mClass as u64, class.handle);
         debug_assert!(class.assets().next().is_none());
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
@@ -597,6 +596,7 @@ impl Calamities {
         (handle, slot)
     }
 
+    #[cfg(not(test))]
     fn order(&self, slot: usize) -> Option<(usize, i32, EeCalamityFields, EeCalamityLinks)> {
         let list = self.active.read().unwrap();
         let record = list.get(slot)?;
@@ -605,10 +605,17 @@ impl Calamities {
     }
 
     /// Teardown first stops the entire list, then releases each cast in
-    /// insertion order. No gameplay runs for an order's Stop.
+    /// insertion order. Sight removal runs while the caster is still retained.
     #[cfg(not(test))]
     pub fn stop_order(&self, owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) -> bool {
-        let Some((handle, ..)) = self.order(slot) else { return false };
+        let Some((handle, kind, _, links)) = self.order(slot) else { return false };
+        if self.recording.active() {
+            OrderObservation::Stopping { handle }.emit(owner);
+        }
+        if kind == super::calamity_update::kind::LINE_OF_SIGHT {
+            let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live sight class");
+            super::calamity_orders::change_sight(owner, links.mCasterUnit as u64, class.sight_bonus, false);
+        }
         if self.recording.active() {
             OrderObservation::Stopped { handle }.emit(owner);
         }
@@ -686,7 +693,7 @@ impl CalamityTick {
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<ActiveCast<'_>> {
         use super::calamity_orders::{Observation, OrderPhase};
         use super::calamity_update::kind;
-        while let Some((handle, kind, fields, links)) = self.db.order(self.slot) {
+        while let Some((handle, kind, mut fields, links)) = self.db.order(self.slot) {
             let slot = self.slot;
             let elapsed = self.elapsed;
             let capture = self.db.recording.active();
@@ -694,14 +701,29 @@ impl CalamityTick {
             if capture {
                 OrderObservation::Updating { handle, elapsed }.emit(owner);
             }
-            let result = if kind == kind::CONSCRIPTION {
+            let lifetime = if capture || kind == kind::LINE_OF_SIGHT {
+                self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class").lifetime
+            } else {
+                0.
+            };
+            let result = if kind == kind::LINE_OF_SIGHT {
+                let age = super::calamity::update_time_alive(before, elapsed, lifetime);
+                fields.mTimeAlive = age.time_alive;
+                let mut list = self.db.active.write().unwrap();
+                let current = &mut list[slot];
+                assert_eq!(current.handle, handle);
+                current.owned.as_mut().unwrap().fields.mTimeAlive = age.time_alive;
+                if age.done {
+                    7
+                } else {
+                    0
+                }
+            } else if kind == kind::CONSCRIPTION {
                 // The spell was paid and applied during Start.
                 7
             } else {
                 let phase = OrderPhase::select(kind, cc::Phase::Update { elapsed }).expect("special order");
-                let at = links.mTargetLocation;
-                let units = [links.mCasterUnit as u64, links.mTargetUnit as u64];
-                let prepared = owner.inspect(|world| phase.prepare(world, units, [at.x, at.y, at.z]));
+                let prepared = phase.prepare_for(owner, &links);
                 if capture {
                     match prepared.observation() {
                         Some(Observation::SpecialAttack(id)) => OrderObservation::SpecialAttack(id).emit(owner),
@@ -714,17 +736,13 @@ impl CalamityTick {
             if capture {
                 OrderObservation::Updated { handle, result }.emit(owner);
             }
-            let lifetime = if capture {
-                self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class").lifetime
-            } else {
-                0.
-            };
             let active = self.current().expect("active order");
             assert_eq!(active.handle, handle);
-            let retire = active.updated(before, &fields, lifetime, result).expect("order expires on first update");
+            let retire = active.updated(before, &fields, lifetime, result);
             if capture {
                 OrderObservation::Aged { handle, slot: slot as u32, before }.emit(owner);
             }
+            let Some(retire) = retire else { continue };
             let db = &retire.tick.db;
             assert!(db.stop_order(owner, slot));
             assert!(db.release_order(owner, slot));
@@ -846,7 +864,7 @@ impl Calamities {
     }
 
     pub fn add_active(&self, handle: usize, class_enum: i32) {
-        self.active.write().unwrap().push(ActiveRecord::legacy(handle, class_enum));
+        self.active.write().unwrap().push(ActiveRecord { handle, kind: class_enum, owned: None });
     }
 
     pub fn remove_active(&self, index: usize) {
