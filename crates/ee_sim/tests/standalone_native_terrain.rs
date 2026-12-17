@@ -4,7 +4,7 @@
 //! request uses all saved terrain kinds. Texture rules, building images,
 //! unit publication and town installation are outside this fixture.
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
-//! and stage neutral and human players from the oracle saves.
+//! and stage neutral, human and first computer player units from the oracle saves.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
 use ee_sim::{
     app::storm::StormSchedule,
@@ -99,9 +99,11 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
     assert!(!tail.is_empty());
     if let Some(database) = catalog {
         let catalog = &database.objects;
-        // The oracle saves have two full base players before the first
-        // computer. No computer-specific state is skipped to reach either.
-        for index in 0..=seats.local.index() {
+        // Stop after the first computer's base record. Its AI extension
+        // must be restored separately before reading any other computers.
+        let computer = seats.local.index() + 1;
+        assert!(computer < seats.count);
+        for index in 0..=computer {
             let before = players;
             let owner = ee_sim::ids::PlayerId::from_index(index).unwrap();
             let state = world_save::NativePlayerState::read(
@@ -117,7 +119,16 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
             let research = state.research.as_ref().unwrap();
             assert_eq!(research.saved.sols.len(), database.tech.epochs() as usize);
             let player = &staged.player;
-            assert!(!player.computer);
+            assert_eq!(player.computer, index == computer);
+            if player.computer {
+                assert!(staged
+                    .units
+                    .iter()
+                    .filter_map(|(_, unit)| unit.as_ref())
+                    .flat_map(|unit| &unit.queues)
+                    .flat_map(|queue| &queue.goals)
+                    .any(|(_, order)| matches!(order, world_save::NativeOrder::Gather(_))));
+            }
             assert_eq!(player.upgrades.len(), catalog.class_count());
             assert_eq!(staged.units.len(), player.unit_count as usize);
             let mut complex = 0;
@@ -156,14 +167,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
             .is_err());
             assert_eq!(short.len(), len);
         }
-        // Confirm the next boundary independently from its controller,
-        // catalog, ID and the roster size in the other chunk.
-        if seats.local.index() + 1 < seats.count {
-            let next = world_save::NativePlayer::read(&mut players, catalog).unwrap();
-            assert!(next.computer);
-            assert_eq!(next.player.index(), seats.local.index() + 1);
-            next.units(&roster.players[next.player.index()], catalog).unwrap();
-        }
+        assert!(!players.is_empty());
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
