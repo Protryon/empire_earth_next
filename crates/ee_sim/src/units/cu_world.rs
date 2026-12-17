@@ -521,7 +521,7 @@ pub(super) struct ContactMove {
 }
 impl ContactMove {
     fn start(
-        step: super::step::UnitStep<'_>,
+        step: &mut super::step::UnitStep<'_>,
         to: (i64, i64),
         update: bool,
     ) -> (Self, Option<super::eu_body::MoveOrigin>) {
@@ -568,16 +568,6 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
     let tx = h.floor_coordinate(unit, x);
     let ty = h.floor_coordinate(unit, y);
     let to = (i64::from(tx), i64::from(ty));
-    #[cfg(not(test))]
-    let movement = {
-        let owner = h.world_owner();
-        let (movement, origin) =
-            super::step::UnitStep::for_owner(owner, unit, |step| ContactMove::start(step, to, update));
-        if let Some(origin) = origin {
-            super::eu_body::game::finish_move(owner, unit, origin, to);
-        }
-        movement
-    };
     #[cfg(test)]
     let movement = {
         let moved = h.read_record(unit, Query::Collidable) != 0
@@ -591,7 +581,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
         super::cu_body::find_contacts(h, unit);
     }
     #[cfg(not(test))]
-    let animation = ContactChange::Move(movement).run(h.world_owner(), unit, None);
+    let animation = ContactChange::Move { to, update }.run(h.world_owner(), unit, None);
     #[cfg(test)]
     let animation = {
         h.follow_waypoint(unit, movement.old_tile);
@@ -807,10 +797,12 @@ pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) 
 
 /// `PopBuildTarget()`: the citizen's build queue popped until a still-valid unit comes out (0 when it runs out).
 pub fn pop_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
+    #[cfg(not(test))]
+    {
+        drain_build_targets(h.world_owner(), super::step::StepUnit::Handle(unit), TargetDrain::Pop)
+    }
+    #[cfg(test)]
     loop {
-        #[cfg(not(test))]
-        let next = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.pop_target());
-        #[cfg(test)]
         let next = (h.read_record(unit, Query::TargetCount) > 0).then(|| {
             let target = h.read_record(unit, Query::BuildTarget(0)) as u64;
             h.write_record(unit, Change::Field(Field::RemoveTarget(0)));
@@ -829,7 +821,7 @@ pub fn pop_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
 impl super::step::UnitStep<'_> {
     /// Remove the entry before releasing its holder. Even a stale link must
     /// leave the queue, and popping the last entry keeps the shift flag.
-    fn pop_target(self) -> Option<(u64, bool)> {
+    fn pop_target(&mut self) -> Option<(u64, bool)> {
         let queue = &mut self.world.units_mut().get_mut(self.key?)?.complex.mCitizenBuildQueue;
         if queue.is_empty() {
             return None;
@@ -1041,27 +1033,69 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
-/// Keep the front linked through its destructor and resume only on the
-/// original builder, even if the address is reused by the callback.
+impl super::step::UnitStep<'_> {
+    /// A pop unlinks first and preserves the shift flag. Release ordinary
+    /// holders in place. A destructor can still mutate the remaining queue.
+    fn pop_valid_target(mut self) -> (u64, Option<FinalRelease>) {
+        while let Some((target, valid)) = self.pop_target() {
+            let release = FinalRelease::take(self.world, target);
+            if valid || release.is_some() {
+                return (if valid { target } else { 0 }, release);
+            }
+        }
+        (0, None)
+    }
+}
+
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+pub(super) enum TargetDrain {
+    Clear(BuildQueueStep),
+    Pop,
+}
+
+#[cfg(not(test))]
+impl From<BuildQueueStep> for TargetDrain {
+    fn from(action: BuildQueueStep) -> Self {
+        Self::Clear(action)
+    }
+}
+
+/// A clear retains the front through its destructor and returns the builder.
+/// A pop releases the detached front and returns the first valid target.
 #[cfg(not(test))]
 pub(super) fn drain_build_targets(
     owner: &dyn crate::world::game_hooks::GameWorld,
     mut builder: super::step::StepUnit,
-    mut action: BuildQueueStep,
+    action: impl Into<TargetDrain>,
 ) -> u64 {
     use super::step::{StepUnit, UnitStep};
+    let mut action = action.into();
     let mut original = None;
     loop {
-        let (unit, pending) = UnitStep::for_owner(owner, builder, |step| {
-            let handle = step.handle;
-            let pending = step.key.and_then(|id| step.drain_targets(action).map(|last| (id, last)));
-            (handle, pending)
+        let (key, (result, pending)) = UnitStep::for_owner(owner, builder, |step| {
+            let unit = *original.get_or_insert(step.handle);
+            (
+                step.key,
+                match action {
+                    TargetDrain::Pop => step.pop_valid_target(),
+                    TargetDrain::Clear(phase) => {
+                        let release = step.drain_targets(phase);
+                        (unit, release)
+                    }
+                },
+            )
         });
-        let handle = *original.get_or_insert(unit);
-        let Some((id, last)) = pending else { return handle };
-        builder = StepUnit::Retained(id);
+        let Some(last) = pending else { return result };
         last.finish(owner);
-        action = BuildQueueStep::RemoveFront;
+        match action {
+            TargetDrain::Pop if result != 0 => return result,
+            TargetDrain::Pop => builder = StepUnit::Handle(original.unwrap()),
+            TargetDrain::Clear(_) => {
+                builder = StepUnit::Retained(key.expect("released target of a live builder"));
+                action = TargetDrain::Clear(BuildQueueStep::RemoveFront);
+            }
+        }
     }
 }
 
@@ -1150,7 +1184,7 @@ impl ContactDrain {
 pub(super) enum ContactChange {
     Clear,
     Load(u32),
-    Move(ContactMove),
+    Move { to: (i64, i64), update: bool },
     Place,
 }
 
@@ -1163,25 +1197,41 @@ impl ContactChange {
         mut drain: Option<ContactDrain>,
     ) -> Option<(bool, i64)> {
         use std::ops::ControlFlow;
+        enum Boundary {
+            Move(super::eu_body::MoveOrigin, (i64, i64)),
+            Release(FinalRelease),
+        }
+        let mut movement = None;
         loop {
             let result = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+                // A same-tile or position-only move needs no collision callback.
+                // Keep the old tile across visibility and final-release callbacks.
+                if let Self::Move { to, update } = self {
+                    if movement.is_none() {
+                        let (change, origin) = ContactMove::start(&mut step, to, update);
+                        movement = Some(change);
+                        if let Some(origin) = origin {
+                            return ControlFlow::Continue(Boundary::Move(origin, to));
+                        }
+                    }
+                }
                 if drain.is_none() {
+                    if let Some(change) = movement.filter(|change| !change.moved) {
+                        return ControlFlow::Break(change.after_contacts(step));
+                    }
                     match self {
                         Self::Load(id) => {
                             drain = step.detach_loaded_contacts(id);
-                        }
-                        Self::Move(movement) if !movement.moved => {
-                            return ControlFlow::Break(movement.after_contacts(step))
                         }
                         Self::Place => return ControlFlow::Break(None),
                         _ => drain = step.detach_contacts(),
                     }
                 }
                 if let Some(last) = drain.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
-                    return ControlFlow::Continue(last);
+                    return ControlFlow::Continue(Boundary::Release(last));
                 }
                 let animation = match self {
-                    Self::Move(movement) => movement.after_contacts(step),
+                    Self::Move { .. } => movement.expect("started movement").after_contacts(step),
                     Self::Place => {
                         super::cu_body::find_contacts_in(step.world, unit);
                         None
@@ -1191,7 +1241,10 @@ impl ContactChange {
                 ControlFlow::Break(animation)
             });
             match result {
-                ControlFlow::Continue(last) => last.finish(owner),
+                ControlFlow::Continue(Boundary::Move(origin, to)) => {
+                    super::eu_body::game::finish_move(owner, unit, origin, to)
+                }
+                ControlFlow::Continue(Boundary::Release(last)) => last.finish(owner),
                 ControlFlow::Break(animation) => return animation,
             }
         }

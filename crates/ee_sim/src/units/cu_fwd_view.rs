@@ -274,21 +274,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         let (player, kind) = owner_and_type(self.world_owner(), unit);
         crate::units::player_kind::can_produce(self.world_owner(), player, (technology as i32, kind, 1), false, 2, None)
     }
-    fn pay(&mut self, unit: u64, node: u64) {
-        let (player, kind) = owner_and_type(self.world_owner(), unit);
-        crate::units::player_kind::pay(self.world_owner(), player, node, kind, 1.0);
-    }
-    fn hero_count(&mut self, unit: u64) -> i32 {
-        use super::player::PlayerQuery;
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.world_owner(), |target| {
-            let player = super::cu_view::LocalOwnership.resolve(target.world, unit).owner;
-            if player == 0 {
-                return 0;
-            }
-            super::player_econ::game::Heroes(super::player_units::HeroTotal { living: true, orders: true })
-                .read(target.world, player)
-        })
-    }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),

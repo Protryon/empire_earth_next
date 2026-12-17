@@ -331,9 +331,11 @@ pub trait UnitServices {
     fn unit_taken(&mut self, unit: u64, suppress: bool);
     fn update_free_unit_power(&mut self, unit: u64, player: u64);
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool;
+    #[cfg(test)]
     fn pay(&mut self, unit: u64, node: u64);
     #[cfg(test)]
     fn can_afford(&mut self, unit: u64, node: u64) -> bool;
+    #[cfg(test)]
     fn hero_count(&mut self, unit: u64) -> i32;
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
