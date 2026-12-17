@@ -210,8 +210,9 @@ pub fn ee_gamecpp_minimap_redraw_all() {
     redraw_pixels([0, 128, 0, 128]);
 }
 
-pub fn ee_gamecpp_minimap_redraw_rect(left: i32, right: i32, bottom: i32, top: i32) {
-    if let Some(rect) = with_map(|map| map.layers.pixel_rect([left, right, bottom, top])) {
+/// The tiles' rectangle `[left, right, bottom, top]` redrawn.
+pub fn ee_gamecpp_minimap_redraw_rect(tiles: [i32; 4]) {
+    if let Some(rect) = with_map(|map| map.layers.pixel_rect(tiles)) {
         redraw_pixels(rect);
     }
 }
