@@ -4,6 +4,7 @@
 //! - [`wire`]: the versioned datagram ([`Message`]: announce, removed, query) and its bounds.
 //! - [`Advertiser`] (the host): broadcasts the game's [`Announce`] on start, on every change, on every query and
 //!   every [`REPEAT`]; withdraws it when stopped or dropped.
+//! - [`Pings`]: the round trip to each found game's pocket lobby (`GET /healthz`).
 //! - [`Browser`] (a joiner): queries on start and on refresh, keeps the games heard ([`GameList`], keyed by the
 //!   sender's IP and the advertised lobby port), drops one after [`EXPIRY`] unseen or when it is withdrawn. The UI
 //!   thread polls it like `LobbyService`.
@@ -17,6 +18,7 @@
 mod advertiser;
 mod browser;
 mod list;
+mod ping;
 pub mod wire;
 
 use std::io;
@@ -30,6 +32,7 @@ use tokio::runtime::Handle;
 pub use advertiser::Advertiser;
 pub use browser::Browser;
 pub use list::{FoundGame, GameList};
+pub use ping::{Pings, PING_EVERY, PING_TIMEOUT};
 pub use wire::{Announce, BrowserOptions, Message, WireError, MAX_DATAGRAM};
 
 /// The discovery port (WON's `LanBroadcastPort`).

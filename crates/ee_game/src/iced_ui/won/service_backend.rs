@@ -44,6 +44,8 @@ pub fn map_connection(state: &service::LobbyState, local: &Local) -> Connection 
         service::Connection::SignedIn { .. } | service::Connection::Reconnecting { .. } => Connection::SignedIn,
         service::Connection::Failed(LobbyProblem::Network(_)) => Connection::Unreachable,
         service::Connection::Failed(_) => Connection::SignedOut,
+        // a LAN game's session (the LAN mode's, `lan_backend.rs`)
+        service::Connection::InLan { .. } => Connection::SignedIn,
     }
 }
 
@@ -126,6 +128,7 @@ pub fn map_state(state: &service::LobbyState, local: &Local) -> LobbyState {
         staging_chat,
         identity: local.identity.clone(),
         game_file: state.game_file().map(|(name, data)| (name.to_owned(), data.clone())),
+        lan_member: state.connection.lan_member().cloned(),
     }
 }
 

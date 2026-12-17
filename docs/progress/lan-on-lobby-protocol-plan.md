@@ -70,6 +70,9 @@ set of tests. The staging rules are already in memory and free of the database (
 - **L2** (2026-12-17, done): `crates/ee_lobby_pocket`, the pocket lobby; the LAN join and the direct launch in
   `ee_lobby_api` and `ee_lobby_client` (details under L2 below). L4 starts it and signs the host in with
   `host_session`; L5 launches from `Launch::direct`.
+- **L4** (2026-12-17, done): `LobbyService::lan` (host a pocket lobby, join one by LAN name, `Connection::InLan`)
+  and the game's LAN page on it behind `lan.protocol: lobby` (default `won`); the launch is handed to
+  `iced_ui::lan_launch::DirectLauncher`, which L5 implements (details and "For L5" under L4 below).
 
 ## Phases
 
@@ -105,6 +108,38 @@ set of tests. The staging rules are already in memory and free of the database (
   - the LAN browser screen (`lan_lobby.rs`) fed by L3, and Direct Connect by a typed address and the saved list;
   - the staging screen is the Internet one;
   - hosting starts the pocket lobby in-process.
+  - Status (2026-12-17): done behind `lan.protocol: lobby|won` in `config.yaml` (default `won`: the WON LAN lobby
+    and its harness are unchanged).
+    - `ee_net`: `LobbyService::lan(version, &NetHandle, LanSetup)` (`LanSetup::game()`: the pocket lobby on
+      `0.0.0.0:lan_port(8888)`, the game ports `lan_port(33334/33335)`, discovery `DiscoveryConfig::lan()`).
+      `LobbyAction::HostLan(LanHost)` starts the pocket lobby, signs the host's client in with `host_session` and
+      announces `summary`/`staging().settings`/`port` (again on `changes()` and on every staging revision);
+      `LobbyAction::JoinLan(LanJoinRequest)` is `for_lan` + `lan_join` + `join_game` (a refused game join signs out
+      again) on `found_lobby_url(FoundGame.lobby)` or `lobby_url("host[:port]")` (8888 plus the offset by default).
+      The session is `Connection::InLan { member }` (no account: `account()` is `None`, `lan_member()` is set);
+      leaving (the host's leave dissolves), a kick, the session's or stream's end, or 15 s of a lost stream end it
+      (`SignedOut`, the pocket lobby shut down). Account and room actions are refused in LAN mode
+      (`NotConfigured`), the LAN ones outside it. `discovery::Pings`: `GET /healthz` round trips every 10 s.
+      `lobby::lan` also reads `lan.protocol` and the saved Direct Connect list `lan.direct`
+      (`address name; address name`: WON's own list lives in its binary prefs). Tests: `tests/lan_service.rs`.
+    - `ee_game`: `won/lan_backend.rs` (`LanBackend`: the `LobbyBackend` over the LAN-mode service; the screens'
+      "me" is `LobbyState::lan_member`), `won/lan_protocol.rs` (`LanLobby`: the browser's rows from the L3
+      `Browser` and the saved list, Join/Host by the WON LAN name, the Direct Connect Add dialog, Remove; the
+      tabs, Options, Help and Exit still go to `lanview`), `won/lan_protocol_live.rs` (the live host: the browser
+      and pings, the staging screen is `ProtocolLobby`'s with the LAN chrome, `lannet_line()` for the fixture),
+      `won/lan_launch.rs` (the launch hook).
+  - For L5:
+    - Implement `lan_launch::DirectLauncher` in `won_glue/internet.rs` and `lan_launch::install` it at start-up
+      (the `TODO(L5)` lines): `DirectLaunch` carries the `Launch`, the host's address and game ports as this player
+      reached the pocket lobby, the staging room and this player's id. Until then a launch is only logged.
+    - The fixture: `lan_protocol_live::lannet_line()` (`lannet protocol lobby ingame hosting found direct staging
+      ready`) is not yet printed by `EETestFixture`; the screen keys are the WON LAN screen's (`lan_game_row_N`,
+      the create form, the Direct Connect dialog).
+    - While `lan.protocol: lobby`, the WON lobby's own LAN discovery still runs on the LAN page (its 8585 socket
+      beside the browser's; a failed browser bind is retried every 5 s) and the WON lobby still owns the page's
+      tabs, Options, Help and the LAN name: stop its discovery when switching over.
+    - Saved games are not uploaded to the pocket lobby yet (the staging screen's file choice is the Internet's).
+    - Flip the default (`lan::LanProtocol::default`) to `Lobby` once the gate passes on it.
 - **L5. Launch**: `internet.rs`'s session becomes the one launch for both paths, with a route: the relay (Internet)
   or an address (LAN, Direct Connect). The connect wait is `internet_launch.rs`'s. Saved games come from
   `/v1/files`.

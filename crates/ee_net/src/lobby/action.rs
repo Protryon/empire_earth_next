@@ -11,6 +11,8 @@ use ee_lobby_api::{
 };
 use ee_lobby_client::client::ClientError;
 
+use super::lan::{LanHost, LanJoinRequest};
+
 /// A password, never printed (`Debug` shows `***`).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
@@ -148,6 +150,10 @@ pub enum LobbyAction {
     },
     /// The host starts the game; the launch arrives as `LobbyState::launch`.
     Launch,
+    /// LAN mode: hosts a LAN game (starts the pocket lobby, signs in to it, announces it on discovery).
+    HostLan(LanHost),
+    /// LAN mode: joins a found or typed LAN game by LAN name.
+    JoinLan(LanJoinRequest),
 }
 
 /// Which action (or which of the service's own calls) a result belongs to.
@@ -186,6 +192,8 @@ pub enum ActionKind {
     FetchFile,
     GameChat,
     Launch,
+    HostLan,
+    JoinLan,
 }
 
 impl LobbyAction {
@@ -219,6 +227,8 @@ impl LobbyAction {
             Self::ShareFile { .. } => ActionKind::ShareFile,
             Self::GameChat { .. } => ActionKind::GameChat,
             Self::Launch => ActionKind::Launch,
+            Self::HostLan(_) => ActionKind::HostLan,
+            Self::JoinLan(_) => ActionKind::JoinLan,
         }
     }
 }
@@ -236,7 +246,8 @@ pub enum LobbyProblem {
     Server(String),
     /// The action needs a session.
     NotSignedIn,
-    /// No lobby server is configured (LAN only).
+    /// No lobby server is configured (LAN only), or the action is not one of the service's mode (an account's in
+    /// LAN mode, a LAN game's outside it).
     NotConfigured,
     /// The `lobby` settings are refused (or the extra CA cannot be read).
     Config(String),

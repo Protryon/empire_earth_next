@@ -107,12 +107,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         }
     }
 
-    #[cfg(test)]
     pub fn backend(&self) -> &B {
         &self.backend
     }
 
-    #[cfg(test)]
+    /// The backend, for what only it offers (the LAN lobby's host and join, `lan_protocol.rs`).
     pub fn backend_mut(&mut self) -> &mut B {
         &mut self.backend
     }
@@ -632,7 +631,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             map_types,
             colors,
             local_player_id: me_number,
-            local_player_name: state.account.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
+            local_player_name: state.my_name().unwrap_or_default().to_owned(),
             is_host: me.as_ref() == Some(&host),
             slots,
             observers,

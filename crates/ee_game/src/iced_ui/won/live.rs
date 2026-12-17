@@ -31,10 +31,17 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) -> bool {
     if protocol {
         super::protocol_live::poll();
     }
+    // the LAN page on the lobby protocol (`lan.protocol: lobby`)
+    let lan = super::lan_protocol_live::active();
+    if lan {
+        super::lan_protocol_live::poll();
+    }
     super::internet_launch::pump();
     // the service's screens own their dialogs; WON's (its start-up failure) stay out of the way
     let (dialog, owner) = if protocol {
         (super::protocol_live::with(|l| l.dialog().is_some()), ScreenId::WonDialogs)
+    } else if lan && super::lan_protocol_live::has_dialog() {
+        (true, ScreenId::WonDialogs)
     } else {
         let dialog = ee_won_lobby::lanview::active_dialog_kind();
         let owner = match dialog {
@@ -79,6 +86,15 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
     if super::protocol_live::active() && crate::won_glue::ee_app_won_lobby_state(1) {
         let (dialog, in_game) = super::protocol_live::with(|l| (l.dialog().is_some(), l.in_staging()));
         let state = LobbyState { iced_dialog: dialog, in_game, internet: true, ..Default::default() };
+        return super::choose_stack(Some(state));
+    }
+    // the LAN page on the lobby protocol: its staging room is the service's; the page's dialogs its own or WON's
+    if super::lan_protocol_live::active() && crate::won_glue::ee_app_won_lobby_state(1) {
+        let won_dialog =
+            ee_won_lobby::lanview::active_dialog_kind().is_some_and(|d| !matches!(d, LobbyDialogKind::TermsOfUse));
+        let dialog = super::lan_protocol_live::has_dialog() || won_dialog;
+        let in_game = super::lan_protocol_live::in_staging();
+        let state = LobbyState { iced_dialog: dialog, in_game, lan: true, ..Default::default() };
         return super::choose_stack(Some(state));
     }
     // A failed initialization has no lobby singleton or base screen.
@@ -254,12 +270,18 @@ pub(in super::super) fn read_won_dialogs_snapshot() -> Option<won_dialogs::Snaps
         let texts = super::protocol_live::dialogs_texts();
         return super::protocol_live::with(|l| l.dialogs_snapshot(texts));
     }
+    if super::lan_protocol_live::active() && super::lan_protocol_live::has_dialog() {
+        return super::lan_protocol_live::dialogs_snapshot();
+    }
     won_dialogs::Snapshot::read(&mut LiveWonDialogsHost)
 }
 
 pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action) {
     if super::protocol_live::active() {
         return super::protocol_live::with(|l| l.dialogs_action(action));
+    }
+    if super::lan_protocol_live::active() && super::lan_protocol_live::has_dialog() {
+        return super::lan_protocol_live::dialogs_action(action);
     }
     match action {
         // the lobby's LAN name dialog takes it (its OK saves it); without one, the name is set directly
