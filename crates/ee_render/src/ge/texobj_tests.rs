@@ -547,12 +547,13 @@ impl ManagerHost for Mock {
     fn dump_text(&self, file: usize, text: &[u8]) {
         replay().world.dumps.entry(file).or_default().extend_from_slice(text);
     }
-    fn find_file(&self, path: Option<&MockPath>, name: &[u8]) -> Result<usize, i32> {
+    fn find_file(&self, path: Option<&MockPath>, name: &[u8]) -> Result<usize, FindError> {
         let path = path.map_or(0, |path| path.id);
         let r = replay().expect_answer(&cat(&[b"TexFindFile ", &tok(path), b" [", name, b"]"]));
+        // The golden's statuses: 0, else a missing file.
         match num(&r[0]) as i32 {
             OK => Ok(id(&r[1])),
-            e => Err(e),
+            _ => Err(FindError::NotFound),
         }
     }
     fn free_file(&self, file: usize) {
