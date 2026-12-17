@@ -738,6 +738,13 @@ pub(crate) struct Searches {
 }
 
 impl Searches {
+    /// Spare machines have already run Reset and hold no walker.
+    pub(super) fn retire_spare(&mut self, h: u64) {
+        if let Some((_, machine)) = self.machines.take(h) {
+            debug_assert!(!machine.bounded);
+            debug_assert_eq!(machine.goal().unit, 0);
+        }
+    }
     pub(super) fn insert(&mut self, machine: PathSearch) -> u64 {
         let bounded = machine.bounded;
         let h = self.machines.insert(machine);
