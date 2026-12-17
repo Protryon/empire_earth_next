@@ -21,7 +21,7 @@ pub(super) struct TriggerRound {
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Due {
-    Trigger(ScenarioElementId, f32),
+    Trigger(usize),
     Effect(ScenarioElementId, bool),
 }
 
@@ -34,15 +34,9 @@ impl TriggerRound {
     /// Consume only the work before the next callback. No arena reference
     /// escapes. Finishing the scan commits the cleanup before capture.
     pub(super) fn next(&mut self, manager: &mut ScenarioManager, cinematic: bool) -> Option<Due> {
-        let time = manager.fields.mTime;
         if let Some(index) = self.triggers.next() {
-            let trigger = manager.lists.list(ScenarioElementKind::Triggers)[index];
-            return Some(Due::Trigger(trigger, time));
+            return Some(Due::Trigger(index));
         }
-        self.next_timed(manager, cinematic).map(|(id, flag)| Due::Effect(id, flag))
-    }
-
-    fn next_timed(&mut self, manager: &mut ScenarioManager, cinematic: bool) -> Option<(ScenarioElementId, bool)> {
         let time = manager.fields.mTime;
         let effects = manager.lists.list(ScenarioElementKind::Effects);
         while let Some(entry) = manager.timed.entries.get_mut(self.next_effect) {
@@ -51,7 +45,7 @@ impl TriggerRound {
             if entry.mTime as f32 <= time && !entry.mHasRun && (!cinematic || entry.mIsInCinematic) {
                 if let Some(&effect) = effects.get(entry.mEffectIndex as usize) {
                     entry.mHasRun = true;
-                    return Some((effect, entry.mIsInCinematic));
+                    return Some(Due::Effect(effect, entry.mIsInCinematic));
                 }
             }
         }
@@ -99,77 +93,80 @@ pub enum RoundError {
     Effect(super::effect::EffectError),
 }
 
-#[cfg(not(test))]
 impl OfflineRound {
+    /// A paused session consumes the completion but waits to show another
+    /// message. Ignore stale IDs, including messages from a replaced manager.
+    pub fn complete_dialog(&self, world: &mut crate::World, dialog: DialogId, paused: bool) -> bool {
+        if !dialog.complete(world, self.victory.manager) {
+            return false;
+        }
+        if !paused {
+            offline_dialog(world, self.victory.manager, self.victory.cinematic);
+        }
+        true
+    }
+
+    /// Request an immediate end. Move timers and drop cinematic messages
+    /// once now. The update still runs in cinematic mode until its final step.
+    pub fn end_cinematic(&self, world: &mut crate::World) -> Result<bool, RoundError> {
+        let manager = world.scenario().manager(self.victory.manager).ok_or(RoundError::MissingManager)?;
+        if !self.victory.cinematic || manager.fields.mIsEndingCinematic {
+            return Ok(false);
+        }
+        super::cinematic::end_offline(world, self.victory.manager);
+        Ok(true)
+    }
+
     /// Run one unpaused tick without a published world header. Earlier work
     /// stays committed on failure. A rejected effect remains queued and the
     /// match result is not resolved on that tick.
+    #[cfg(not(test))]
     pub fn run(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> Result<i64, RoundError> {
-        enum Work {
-            Triggers(std::ops::Range<usize>),
-            Effect(ScenarioElementId, bool),
-            Finished(i64),
-        }
         let id = self.victory.manager;
-        let mut before = None;
-        let mut scan = None;
+        let mut state = None;
         let mut rejected = None;
         loop {
             // Conditions, random draws and effects can reenter. Keep the
             // cursor, never a reference to a manager, across those calls.
             let work = owner.update(|world| {
-                if before.is_none() {
-                    world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
-                    before = Some(self.victory.before(world));
-                    let tick_ms = world.shared.clock.saved().mTickSeconds * 1000.;
-                    offline_dialog(world, id, self.victory.cinematic);
-                    let human = world.players().any(|(_, player)| player.is_human() && !player.rts.mObserverMode);
+                world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
+                let (_, schedule) = state.get_or_insert_with(|| {
+                    (self.victory.before(world), Schedule::offline(self.speed, world.shared.clock.saved().mTickSeconds))
+                });
+                if let Some((error, effect)) = rejected.take() {
                     let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
-                    scan = match advance(manager, tick_ms, self.speed, self.victory.cinematic, human) {
-                        Tick::Idle => None,
-                        Tick::Ready(scan) => Some(scan),
-                        // No camera presenter can change the timer in this session.
-                        Tick::MoveCamera => TriggerRound::start(manager),
-                    };
+                    schedule.cursor.reject(manager, effect);
+                    return Err(RoundError::Effect(error));
                 }
-                let manager = world.scenario_mut().manager_mut(id).ok_or(RoundError::MissingManager)?;
-                if let Some(cursor) = &mut scan {
-                    if !cursor.triggers.is_empty() {
-                        return Ok(Work::Triggers(std::mem::take(&mut cursor.triggers)));
-                    }
-                    if let Some((error, effect)) = rejected.take() {
-                        let effects = manager.lists.list(ScenarioElementKind::Effects);
-                        if let Some(entry) = manager.timed.entries.get_mut(cursor.next_effect - 1) {
-                            if effects.get(entry.mEffectIndex as usize) == Some(&effect) {
-                                entry.mHasRun = false;
+                let source = Roster::Installed { cinematic: self.victory.cinematic };
+                loop {
+                    match schedule.cursor.select(world, source, id, schedule.tick_ms, schedule.speed) {
+                        Selection::Due(due) => return Ok(std::ops::ControlFlow::Continue(due)),
+                        Selection::Finished(exit) => {
+                            if exit {
+                                self.victory.cinematic = false;
                             }
+                            let (before, _) = state.take().expect("one result phase");
+                            return Ok(std::ops::ControlFlow::Break(self.victory.resolve(world, before)));
                         }
-                        return Err(RoundError::Effect(error));
-                    }
-                    if let Some((effect, cinematic)) = cursor.next_timed(manager, self.victory.cinematic) {
-                        return Ok(Work::Effect(effect, cinematic));
+                        Selection::Dialog => unreachable!("standalone dialogs commit locally"),
+                        // No presentation callback or capture boundary to wait for.
+                        Selection::Idle | Selection::CompletedRound | Selection::Camera => {}
                     }
                 }
-                if std::mem::take(&mut manager.fields.mIsEndingCinematic) {
-                    self.victory.cinematic = false;
-                }
-                let result = self.victory.resolve(world, before.take().expect("one result phase"));
-                Ok(Work::Finished(result))
             })?;
             match work {
-                Work::Finished(result) => return Ok(result),
-                Work::Triggers(indices) => {
+                std::ops::ControlFlow::Break(result) => return Ok(result),
+                std::ops::ControlFlow::Continue(Due::Trigger(index)) => {
                     let trigger = super::trigger_members::OfflineTrigger {
                         manager: id,
                         difficulty: self.difficulty,
                         time_of_day: self.time_of_day,
                         cinematic: self.victory.cinematic,
                     };
-                    for index in indices {
-                        trigger.evaluate(owner, index).map_err(RoundError::Trigger)?;
-                    }
+                    trigger.evaluate(owner, index).map_err(RoundError::Trigger)?;
                 }
-                Work::Effect(effect, cinematic) => {
+                std::ops::ControlFlow::Continue(Due::Effect(effect, cinematic)) => {
                     if let Err(error) =
                         super::effect::apply_offline(owner, &mut self.victory, effect, cinematic, &mut self.time_of_day)
                     {
@@ -270,56 +267,125 @@ pub(super) enum Work {
     Finished { exit_cinematic: bool },
 }
 
+#[derive(Clone, Copy)]
+enum Roster<'a> {
+    Published(crate::world::WorldView<'a>),
+    Installed { cinematic: bool },
+}
+
+enum Selection {
+    Dialog,
+    Camera,
+    Due(Due),
+    CompletedRound,
+    Idle,
+    Finished(bool),
+}
+
 impl Update {
-    pub(super) fn resume(
+    #[cfg(not(test))]
+    fn reject(&self, manager: &mut ScenarioManager, effect: ScenarioElementId) {
+        let Self::Scanning(cursor) = self else { unreachable!("only a scan can dispatch an effect") };
+        let effects = manager.lists.list(ScenarioElementKind::Effects);
+        if let Some(entry) = manager.timed.entries.get_mut(cursor.next_effect - 1) {
+            if effects.get(entry.mEffectIndex as usize) == Some(&effect) {
+                entry.mHasRun = false;
+            }
+        }
+    }
+
+    /// The same cursor drives both roster sources. A live update publishes
+    /// capture records before resuming CheckEnding. Offline it resumes at once.
+    fn select(
         &mut self,
         world: &mut crate::World,
-        view: crate::world::WorldView<'_>,
+        roster: Roster<'_>,
         id: crate::ids::ScenarioManagerId,
         tick_ms: f32,
         speed: f32,
-        capture: bool,
-    ) -> Work {
+    ) -> Selection {
+        if matches!(self, Self::CheckEnding) {
+            *self = Self::Done;
+            let fields = &mut world.scenario_mut().manager_mut(id).expect("live manager").fields;
+            return Selection::Finished(std::mem::take(&mut fields.mIsEndingCinematic));
+        }
+        let cinematic = match roster {
+            Roster::Published(view) => view.in_cinematic(),
+            Roster::Installed { cinematic } => cinematic,
+        };
         if matches!(self, Self::OfflineStart) {
-            offline_dialog(world, id, view.in_cinematic());
+            offline_dialog(world, id, cinematic);
             *self = Self::AfterDialog;
         }
         if matches!(self, Self::Start) {
             let manager = world.scenario().manager(id).expect("live manager");
             if !manager.messages.items.is_empty() && manager.fields.mShowingDialog.is_none() {
                 *self = Self::AfterDialog;
-                return Work::Dialog;
+                return Selection::Dialog;
             }
         }
         if matches!(self, Self::Start | Self::AfterDialog) {
             // A dialog may change the roster and cinematic mode. The tick
             // duration and game speed were sampled before presenting it.
-            let human = super::cinematic::human_playing(world, view);
+            let human = match roster {
+                Roster::Published(view) => super::cinematic::human_playing(world, view),
+                Roster::Installed { .. } => world.players().any(|(_, p)| p.is_human() && !p.rts.mObserverMode),
+            };
             let manager = world.scenario_mut().manager_mut(id).expect("live manager");
-            *self = match advance(manager, tick_ms, speed, view.in_cinematic(), human) {
-                Tick::Idle => return Work::Idle,
+            *self = match advance(manager, tick_ms, speed, cinematic, human) {
+                Tick::Idle => {
+                    *self = Self::CheckEnding;
+                    return Selection::Idle;
+                }
                 Tick::MoveCamera => {
                     *self = Self::AfterCamera;
-                    return Work::Camera;
+                    return Selection::Camera;
                 }
                 Tick::Ready(round) => Self::Scanning(round),
             };
         }
         let manager = world.scenario_mut().manager_mut(id).expect("live manager");
         if matches!(self, Self::AfterCamera) {
-            let Some(round) = TriggerRound::start(manager) else { return Work::Idle };
+            let Some(round) = TriggerRound::start(manager) else {
+                *self = Self::CheckEnding;
+                return Selection::Idle;
+            };
             *self = Self::Scanning(round);
         }
         let Self::Scanning(cursor) = self else { unreachable!("only active rounds scan triggers") };
-        match cursor.next(manager, view.in_cinematic()) {
-            None => Work::CompletedRound,
-            Some(Due::Trigger(id, time)) => Work::Trigger(Trigger {
-                id,
-                time,
-                before: capture.then(|| super::sm_capture::trigger_before_in(world.scenario(), id)),
-                input: Evaluation::read(world.scenario(), id),
-            }),
-            Some(Due::Effect(id, cinematic)) => {
+        if let Some(due) = cursor.next(manager, cinematic) {
+            return Selection::Due(due);
+        }
+        *self = Self::CheckEnding;
+        Selection::CompletedRound
+    }
+
+    fn resume(
+        &mut self,
+        world: &mut crate::World,
+        roster: Roster<'_>,
+        id: crate::ids::ScenarioManagerId,
+        tick_ms: f32,
+        speed: f32,
+        capture: bool,
+    ) -> Work {
+        match self.select(world, roster, id, tick_ms, speed) {
+            Selection::Dialog => Work::Dialog,
+            Selection::Camera => Work::Camera,
+            Selection::Idle => Work::Idle,
+            Selection::CompletedRound => Work::CompletedRound,
+            Selection::Finished(exit_cinematic) => Work::Finished { exit_cinematic },
+            Selection::Due(Due::Trigger(index)) => {
+                let manager = world.scenario().manager(id).expect("live manager");
+                let id = manager.lists.list(ScenarioElementKind::Triggers)[index];
+                Work::Trigger(Trigger {
+                    id,
+                    time: manager.fields.mTime,
+                    before: capture.then(|| super::sm_capture::trigger_before_in(world.scenario(), id)),
+                    input: Evaluation::read(world.scenario(), id),
+                })
+            }
+            Selection::Due(Due::Effect(id, cinematic)) => {
                 Work::Timed(super::manager_compose::ScheduledEffect::read(world.scenario(), id), cinematic)
             }
         }
@@ -503,26 +569,15 @@ impl<'w, G> EeScenarioRoundHost<'w, G> {
         world: &mut crate::World,
         schedule: &mut Schedule,
     ) -> (Work, Option<crate::app::capture_record::Record>) {
-        // Capture must see the pending bit. Check again after publication,
-        // before any later tick or render frame can run.
-        if matches!(schedule.cursor, Update::CheckEnding) {
-            schedule.cursor = Update::Done;
-            let fields = &mut world.scenario_mut().manager_mut(self.manager).expect("live manager").fields;
-            let exit_cinematic = std::mem::take(&mut fields.mIsEndingCinematic);
-            return (Work::Finished { exit_cinematic }, None);
-        }
         let trigger = schedule.commit_trigger(world, self.scene);
         let work = schedule.cursor.resume(
             world,
-            self.world(),
+            self.scene.view.map_or_else(|| Roster::Installed { cinematic: self.scene.cinematic() }, Roster::Published),
             self.manager,
             schedule.tick_ms,
             schedule.speed,
             self.scene.capturing(),
         );
-        if matches!(work, Work::Idle | Work::CompletedRound) {
-            schedule.cursor = Update::CheckEnding;
-        }
         (work, trigger)
     }
 
@@ -653,7 +708,7 @@ mod tests {
             id
         });
         let mut update = Update::Start;
-        let mut next = || write_world(|w| update.resume(w, view, id, 100., 1., false));
+        let mut next = || write_world(|w| update.resume(w, Roster::Published(view), id, 100., 1., false));
         assert_eq!(next(), Work::Dialog);
         write_world(|w| {
             assert_eq!(w.scenario().manager(id).unwrap().fields.mTime, 0.);
@@ -668,15 +723,29 @@ mod tests {
             let m = store.manager_mut(id).unwrap();
             assert_eq!(m.fields.mTime, 100.);
             m.fields.mTriggerTimer = TRIGGER_INTERVAL;
-            m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
+            m.lists.list_mut(ScenarioElementKind::Triggers).extend([trigger, trigger]);
             trigger
         });
         let Work::Trigger(selected) = next() else { panic!("scheduled trigger") };
         assert_eq!((selected.id, selected.time, selected.before), (trigger, 100., None));
+        // Resolve each position afresh after a callback, but do not expand
+        // the original range when the callback inserts another trigger.
+        let replacement = write_world(|w| {
+            let store = w.scenario_mut();
+            let replacement = store.new_element(ScenarioElementKind::Triggers);
+            let m = store.manager_mut(id).unwrap();
+            m.fields.mTime = 105.;
+            let list = m.lists.list_mut(ScenarioElementKind::Triggers);
+            list[1] = replacement;
+            list.push(trigger);
+            replacement
+        });
+        let Work::Trigger(selected) = next() else { panic!("replacement trigger") };
+        assert_eq!((selected.id, selected.time), (replacement, 105.));
         assert_eq!(next(), Work::CompletedRound);
         write_world(|w| {
             let m = w.scenario().manager(id).unwrap();
-            assert_eq!((m.fields.mTime, m.fields.mTriggerTimer), (100., 0.));
+            assert_eq!((m.fields.mTime, m.fields.mTriggerTimer), (105., 0.));
             w.scenario_mut().remove_manager(id);
         });
     }
@@ -725,7 +794,7 @@ mod tests {
         schedule.cursor = Update::Scanning(cursor);
         let selected = owner.update(|world| {
             GameSession::publish(world, view.fixture_records());
-            schedule.cursor.resume(world, view, manager, 100., 1., true)
+            schedule.cursor.resume(world, Roster::Published(view), manager, 100., 1., true)
         });
         let Work::Trigger(selected) = selected else { panic!("trigger") };
         schedule.evaluate(selected, &mut Condition(&owner, trigger), scene);
@@ -763,14 +832,18 @@ mod tests {
         m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
         m.timed.add(0, 100, false);
         let mut update = Update::Scanning(TriggerRound::start(m).unwrap());
-        let Work::Trigger(selected) = update.resume(&mut world, view, id, 1., 1., true) else { panic!() };
+        let Work::Trigger(selected) = update.resume(&mut world, Roster::Published(view), id, 1., 1., true) else {
+            panic!()
+        };
         world.scenario_mut().element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mConditionStartTime = 99;
         assert_eq!(selected.before.unwrap().mStart, 33);
         world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap().mFields.mPlayer = 7;
-        let Work::Timed(snapshot, false) = update.resume(&mut world, view, id, 1., 1., true) else { panic!() };
+        let Work::Timed(snapshot, false) = update.resume(&mut world, Roster::Published(view), id, 1., 1., true) else {
+            panic!()
+        };
         assert_eq!(snapshot.id, effect);
         assert!(matches!(snapshot.action, crate::scenario::effect::Action::Gameplay(f) if f.mPlayer == 7));
-        assert_eq!(update.resume(&mut world, view, id, 1., 1., true), Work::CompletedRound);
+        assert_eq!(update.resume(&mut world, Roster::Published(view), id, 1., 1., true), Work::CompletedRound);
     }
 
     #[test]
@@ -782,12 +855,12 @@ mod tests {
         }
         assert_eq!(m.fields.mTime, 400.);
         let Tick::Ready(mut round) = advance(&mut m, 100., 1., false, true) else { panic!() };
-        assert_eq!(round.next(&mut m, false), Some(Due::Trigger(element(7), 500.)));
+        assert_eq!(round.next(&mut m, false), Some(Due::Trigger(0)));
         // A callback can replace a trigger and move the clock. An appended trigger waits for the next round.
         m.fields.mTime = 505.;
         m.lists.list_mut(ScenarioElementKind::Triggers)[1] = element(9);
         m.lists.list_mut(ScenarioElementKind::Triggers).push(element(10));
-        assert_eq!(round.next(&mut m, false), Some(Due::Trigger(element(9), 505.)));
+        assert_eq!(round.next(&mut m, false), Some(Due::Trigger(1)));
         m.data.mLastChatText.assign_bytes(b"trigger");
         assert_eq!(round.next(&mut m, false), None);
         assert_eq!(m.fields.mTriggerTimer, 0.);

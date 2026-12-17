@@ -576,7 +576,11 @@ pub mod game {
 
     /// The scheduler selected the ID and fields together. Execute outside
     /// its borrow and resolve the live element again during capture.
-    fn execute_effect<G: ScenarioGame>(scene: v::ScenarioContext<'_>, effect: mc::ScheduledEffect, cinematic: bool) {
+    pub(crate) fn execute_effect<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        effect: mc::ScheduledEffect,
+        cinematic: bool,
+    ) {
         let e = elem_ptr(effect.id);
         let mut run = || with_run::<G>(e, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic));
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
