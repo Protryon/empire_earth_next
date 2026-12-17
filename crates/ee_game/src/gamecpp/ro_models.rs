@@ -371,7 +371,8 @@ mod live {
 
     /// [`super::load_animated`].
     pub(super) fn load_animated(name: &str, load: &EeGfxTextureLoad) -> Option<AnimatedTextureId> {
-        let stage = TextureStage::from_ge(load.color_mode, load.alpha_mode, load.addressing, load.mip_bias);
+        let stage =
+            TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let cache_name = &name[..texture_files::texture_stem(name.as_bytes())];
         with_renderer(|r| {
             let id = r.animated_textures_mut().use_loaded(cache_name)?;
