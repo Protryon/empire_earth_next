@@ -193,7 +193,7 @@ pub fn enumerate_display_devices() {
     display_clear();
     for i in 0..list::count() as i64 {
         let rasterizer = list::get(i as usize);
-        if super::rast::rast_of(rasterizer, 0).activate() != 0 {
+        if crate::rts::graphics::with_lent_gx(|gx| super::rast::rast_of(rasterizer, 0).activate(gx)) != 0 {
             continue;
         }
         let name = super::rast::rast_of(rasterizer, 0).name();
@@ -216,7 +216,7 @@ pub fn enumerate_display_devices() {
             screens.push(screen);
         }
         display_list(|d| d.push(DisplayRasterizer { name, screens, index: i as u32 }));
-        super::rast::rast_of(rasterizer, 0).deactivate();
+        crate::rts::graphics::with_lent_gx(|gx| super::rast::rast_of(rasterizer, 0).deactivate(gx));
     }
 }
 

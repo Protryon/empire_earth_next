@@ -196,6 +196,9 @@ impl<A: SystemAccess> Gx for A {
     fn release_device(&mut self, d: GxDevice) {
         self.system(|g| g.display.device_release(device(d)));
     }
+    fn remove_all_lights(&mut self, _d: GxDevice) {
+        self.system(|g| g.renderer.scene_lights_mut().clear());
+    }
     fn begin_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
         GxError::check(self.system(|g| g.device_begin_scene()))
     }
@@ -280,7 +283,7 @@ impl<A: SystemAccess> Gx for A {
     }
     fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
         self.system(|g| g.display.surface_lock(id(s), None, 0))
-            .map(|locked| SurfaceLock { memory: locked.memory.cast(), pitch: locked.pitch })
+            .map(|locked| SurfaceLock { memory: locked.memory, pitch: locked.pitch })
             .map_err(GxError)
     }
     fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {

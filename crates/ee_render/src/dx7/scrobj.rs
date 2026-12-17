@@ -123,8 +123,8 @@ impl<D: DxObjects> ScreenHost for Probe<'_, D> {
     fn surface_gx(&mut self, surface: D::Surface) -> Option<GxSurface> {
         self.screen.objects.surface_gx(surface)
     }
-    fn surface_dereference(&mut self, surface: D::Surface) {
-        self.screen.objects.surface_dereference(surface);
+    fn surface_dereference(&mut self, gx: &mut dyn Gx, surface: D::Surface) {
+        self.screen.objects.surface_dereference(gx, surface);
     }
     fn set_filter_caps(&mut self, min_filter: bool, mag_filter: bool) {
         self.screen.can_min_filter = min_filter;

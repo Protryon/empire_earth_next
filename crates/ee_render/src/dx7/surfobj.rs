@@ -7,7 +7,6 @@
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
 
 use core::cell::Cell;
-use core::ffi::c_void;
 use ee_base::math::types::GeRectangle;
 
 use crate::ge::pixel;
@@ -35,8 +34,8 @@ pub trait DxObjects: 'static {
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: Self::Screen) -> Self::Surface;
     /// `surface->Reference()`.
     fn surface_reference(&self, surface: Self::Surface);
-    /// `surface->Dereference()`: the last reference deletes the surface ([`EeDx7Surface::delete`]).
-    fn surface_dereference(&self, surface: Self::Surface);
+    /// `surface->Dereference()`: the last reference deletes the surface ([`EeDx7Surface::delete`]) on `gx`.
+    fn surface_dereference(&self, gx: &mut dyn Gx, surface: Self::Surface);
     /// The surface's GX surface (`mSurface`). The surface is not borrowed by the caller.
     fn surface_gx(&self, surface: Self::Surface) -> Option<GxSurface>;
     /// `surface->GetAllocatedSize()`: its bytes and its attached surfaces'. The surface is not borrowed by the caller.
@@ -81,8 +80,8 @@ impl DxObjects for GameObjects {
     fn surface_reference(&self, surface: SurfaceShell) {
         surface.shared().reference();
     }
-    fn surface_dereference(&self, surface: SurfaceShell) {
-        surface.shared().release(&mut crate::ge::cppobj::outer_gx());
+    fn surface_dereference(&self, gx: &mut dyn Gx, surface: SurfaceShell) {
+        surface.shared().release(gx);
     }
     fn surface_gx(&self, surface: SurfaceShell) -> Option<GxSurface> {
         surface.surface().gx
@@ -176,7 +175,7 @@ pub struct EeDx7Surface<D: DxObjects = GameObjects> {
     /// `mParentScreen`.
     pub parent: D::Screen,
     /// `mMemoryAddress` (`Lock`).
-    pub memory: *mut c_void,
+    pub memory: *mut u8,
     /// `mBytesPerRow` (`Lock`).
     pub bytes_per_row: u32,
     /// `mIsLocked`.
@@ -276,7 +275,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
             transparency: [1.0; 3], // GEColor(): white
             gx,
             parent,
-            memory: NULL,
+            memory: core::ptr::null_mut(),
             bytes_per_row: 0,
             locked: false,
             text_locked: false,
@@ -285,11 +284,11 @@ impl<D: DxObjects> EeDx7Surface<D> {
 
     /// `~DX7Surface`: ends any text lock, dereferences the attached surfaces, releases the GX surface (not a back
     /// buffer's: the flip chain owns it), then frees the object.
-    pub fn delete<G: Gx + ?Sized>(mut self, gx: &mut G) {
+    pub fn delete(mut self, gx: &mut dyn Gx) {
         self.text_unlock();
         for &surface in &self.attached {
             // this surface holds a reference to each attached surface (a chain never contains itself), and gives it up
-            self.objects.surface_dereference(surface);
+            self.objects.surface_dereference(gx, surface);
         }
         if self.desc.mType != SurfaceType::BackBuffer {
             gx.release_surface(self.surface());
@@ -315,7 +314,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
         let result = surface::detach(gx, host, self.surface(), other);
         if result == K_OK {
             self.attached.remove(index);
-            self.objects.surface_dereference(child);
+            self.objects.surface_dereference(gx, child);
         }
         result
     }
@@ -448,7 +447,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
         let length = self.bytes_per_row as usize * self.desc.mHeight as usize;
         // SAFETY: a locked surface's `memory` is the start of its GX pixel buffer of `bytes_per_row` x height bytes,
         // which stays allocated and in place until `unlock`; `&mut self` keeps this the only view of it
-        unsafe { std::slice::from_raw_parts_mut(self.memory.cast::<u8>(), length) }
+        unsafe { std::slice::from_raw_parts_mut(self.memory, length) }
     }
 
     /// The locked image's bytes as cells, so that a copy within one surface may read and write it at once.
