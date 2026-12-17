@@ -84,13 +84,15 @@ impl Manager {
             }
             Update::Reload(name, desc) => code(manager.reload(name.to_bytes(), desc)),
             Update::Find(name, spec) => {
-                let path = manager.texture_path();
-                if path.is_null() {
+                // SAFETY: the manager's path, which it holds a reference to through this call
+                let path = unsafe {
+                    ee_base::fs::path_obj::PathHandle::from_handle(manager.texture_path().expose_provenance())
+                };
+                let Some(path) = path else {
                     return status::NOT_FOUND;
-                }
-                // SAFETY: the manager holds its reference to the path through this call
-                let path = unsafe { ee_base::fs::path_obj::from_handle(path.expose_provenance()) };
-                let found = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
+                };
+                let found =
+                    path.path().lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
                 match found {
                     Ok(found) => {
                         *spec = found.into_handle();

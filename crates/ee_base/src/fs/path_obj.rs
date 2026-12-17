@@ -2,6 +2,7 @@
 //! removing, and every search ([`path_find`], [`path_list_directories`]).
 
 use std::ffi::{CStr, CString};
+use std::ptr::NonNull;
 use std::sync::{Arc, Mutex};
 
 use crate::fs::archive_obj::EeFsArchiveObj;
@@ -82,36 +83,43 @@ pub type SharedPath = Arc<Mutex<FsPath>>;
 
 /// The borrowed address of a shared path, for a resource manager that keeps it as an opaque handle (the texture
 /// manager's host operations). The handle stays valid while the caller's `Arc` (or a reference taken with
-/// [`retain_handle`]) lives.
+/// [`PathHandle::retain`]) lives.
 pub fn shared_handle(path: &SharedPath) -> usize {
     Arc::as_ptr(path).expose_provenance()
 }
 
-/// Takes one more reference to the path behind `handle` (`Arc::increment_strong_count`).
-///
-/// # Safety
-/// `handle` is from [`shared_handle`] and its path is still alive.
-pub unsafe fn retain_handle(handle: usize) {
-    // SAFETY: the caller's contract
-    unsafe { Arc::increment_strong_count(std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle)) }
-}
+/// A shared path a resource manager holds by its address ([`shared_handle`]) and counts its own references to
+/// (the texture manager's `Reference()`/`Dereference()` of its `FSPath`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathHandle(NonNull<Mutex<FsPath>>);
 
-/// Gives back a reference taken with [`retain_handle`]; the last one frees the path.
-///
-/// # Safety
-/// The caller owns a reference taken with [`retain_handle`] on `handle` and does not use it again.
-pub unsafe fn release_handle(handle: usize) {
-    // SAFETY: the caller's contract
-    unsafe { Arc::decrement_strong_count(std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle)) }
-}
+impl PathHandle {
+    /// The path at `handle` (None for 0).
+    ///
+    /// # Safety
+    /// `handle` is 0 or from [`shared_handle`], its path alive while the value (or a copy) is used, and every
+    /// [`Self::release`] gives back a reference taken with [`Self::retain`].
+    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
+        NonNull::new(std::ptr::with_exposed_provenance_mut::<Mutex<FsPath>>(handle)).map(Self)
+    }
 
-/// The shared path behind a handle.
-///
-/// # Safety
-/// `handle` is from [`shared_handle`] and a reference to it is held for `'a`.
-pub unsafe fn from_handle<'a>(handle: usize) -> &'a Mutex<FsPath> {
-    // SAFETY: the caller's contract
-    unsafe { &*std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle) }
+    /// Takes one more reference to the path (`Arc::increment_strong_count`).
+    pub fn retain(self) {
+        // SAFETY: an `Arc`'s live data pointer (`from_handle`'s contract)
+        unsafe { Arc::increment_strong_count(self.0.as_ptr()) }
+    }
+
+    /// Gives back a reference taken with [`Self::retain`]; the last one frees the path.
+    pub fn release(self) {
+        // SAFETY: a reference this handle's holder took (`from_handle`'s contract)
+        unsafe { Arc::decrement_strong_count(self.0.as_ptr()) }
+    }
+
+    /// The shared path, borrowed while a reference to it is held.
+    pub fn path<'a>(self) -> &'a Mutex<FsPath> {
+        // SAFETY: live while used (`from_handle`'s contract)
+        unsafe { self.0.as_ref() }
+    }
 }
 
 impl FsPath {

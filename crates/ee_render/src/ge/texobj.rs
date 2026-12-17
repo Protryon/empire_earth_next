@@ -218,6 +218,7 @@ mod game_host {
     use super::*;
     use crate::ge::cppobj::{self, TextureShell};
     use crate::ge::texobj_tex::EeGeTexture;
+    use ee_base::fs::path_obj::PathHandle;
     use ee_base::png::PngTexture;
     use ee_base::ts::ReentrantMutex;
 
@@ -233,6 +234,16 @@ mod game_host {
         shell(texture).get()
     }
 
+    fn path_handle(path: usize) -> Option<PathHandle> {
+        // SAFETY: 0 or the manager's path, which it holds referenced (the trait's contract)
+        unsafe { PathHandle::from_handle(path) }
+    }
+
+    fn lock<'a>(lock: usize) -> &'a ReentrantMutex {
+        // SAFETY: a lock `lock_create` made and `lock_destroy` has not freed (the trait's contract)
+        unsafe { &*(lock as *const ReentrantMutex) }
+    }
+
     impl ManagerHost for GameManagerHost {
         fn lock_create(&self) -> usize {
             Box::into_raw(Box::new(ReentrantMutex::new())) as usize
@@ -243,22 +254,22 @@ mod game_host {
             }
         }
         fn lock_enter(&self, lock: usize) {
-            unsafe { (*(lock as *const ReentrantMutex)).enter() }
+            self::lock(lock).enter()
         }
         fn lock_leave(&self, lock: usize) {
-            unsafe { (*(lock as *const ReentrantMutex)).leave() }
+            self::lock(lock).leave()
         }
         fn path_reference(&self, path: usize) {
-            unsafe { ee_base::fs::path_obj::retain_handle(path) }
+            path_handle(path).expect("a path").retain();
         }
         fn path_release(&self, path: usize) {
-            unsafe { ee_base::fs::path_obj::release_handle(path) }
+            path_handle(path).expect("a path").release();
         }
         fn dump_text(&self, file: usize, text: &[u8]) {
             managers::write_dump(ee_base::fs::FileHandle::from_raw(file), text)
         }
         fn find_file(&self, path: usize, name: &[u8]) -> Result<usize, i32> {
-            let path = (path != 0).then(|| unsafe { ee_base::fs::path_obj::from_handle(path) });
+            let path = path_handle(path).map(PathHandle::path);
             crate::openformats::find::find_texture_in_path(path, name)
                 .map(|file| Box::into_raw(Box::new(file)) as usize)
                 .map_err(|error| error.status())
