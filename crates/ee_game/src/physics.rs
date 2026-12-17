@@ -458,13 +458,6 @@ macro_rules! get {
     };
 }
 
-macro_rules! set {
-    ($p:expr, $f:ident, $v:expr) => {{
-        let value = $v;
-        object($p).shared.clock.update(|s| s.$f = value)
-    }};
-}
-
 fn time() -> u32 {
     current_time()
 }
@@ -1087,7 +1080,6 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
 /// scope. Read its current fields again after AI and scenario callbacks.
 fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     let view = frame.world;
-    let r = p;
     // The log can open on this tick. Sample its state after advancing it.
     let game_log = object(p).shared.log.clone();
     crate::game_log::ee_game_log_tick(frame.owner, &game_log, tick_log.time(), &view);
@@ -1137,8 +1129,9 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     present_outcome(frame, check);
     let end_ms = time();
     completion.finish(end_ms);
-    if get!(r, mGameStarted) {
-        set!(r, mGameStarted, false);
+    let shared = object(p).shared.clone();
+    let clock = &shared.clock;
+    if clock.update(|saved| std::mem::take(&mut saved.mGameStarted)) {
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
             if view.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0) {
                 sys::ee_screens_cb_set_blinking(true);
@@ -1148,12 +1141,12 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     if !crate::gamecpp::net::global().is_server() || !(settings().mAutoSaveInMilliseconds > 0) {
         return;
     }
-    set!(
-        r,
-        mAutoSaveClock,
-        get!(r, mAutoSaveClock).wrapping_add((crate::gamecpp::records::physics_rts(p).mTimerInterval as i64) as i32)
-    );
-    if !(get!(r, mAutoSaveClock) as u32 > settings().mAutoSaveInMilliseconds)
+    let interval = crate::gamecpp::records::physics_rts(p).mTimerInterval as i32;
+    let elapsed = clock.update(|saved| {
+        saved.mAutoSaveClock = saved.mAutoSaveClock.wrapping_add(interval);
+        saved.mAutoSaveClock as u32
+    });
+    if elapsed <= settings().mAutoSaveInMilliseconds
         || view.in_cinematic()
         || frame.owner.inspect(std::panic::Location::caller(), |world| {
             world.scenario().manager(scenario_id(view)).expect("live scenario manager").fields.mShowingDialog.is_some()
@@ -1161,7 +1154,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     {
         return;
     }
-    set!(r, mAutoSaveClock, 0);
+    clock.update(|saved| saved.mAutoSaveClock = 0);
     h(O::ThreadPost, p, &[0x50a]);
     gc::net::global().current_ct();
     gc::net::global().current_ct();
