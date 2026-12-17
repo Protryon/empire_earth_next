@@ -467,7 +467,7 @@ impl RestoreAttack {
     }
 }
 
-enum RepairResult {
+pub(crate) enum RepairResult {
     Done(i32),
     Create(crate::units::world_save::GhostInit, EeCombatAttackGoal),
 }
