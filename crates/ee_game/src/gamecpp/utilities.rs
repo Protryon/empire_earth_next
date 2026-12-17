@@ -25,7 +25,6 @@ const SERVER_PAUSED: i64 = 4;
 const VIDEO_MEMORY_MINIMUM: u32 = 0x3e8000;
 
 /// `GEVideoMode`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGamecppVideoMode {
     pub width: u32,

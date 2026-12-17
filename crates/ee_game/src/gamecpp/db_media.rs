@@ -57,7 +57,6 @@ const DB_TEXTURE_NAME_ROOM: usize = 256;
 // ee/EETerrainColorTable.h, derive from these records and are never constructed in C++)
 
 /// `EETerrainTable`'s members after its records.
-#[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGameTerrainMembers {
     pub mName: UString,
@@ -77,7 +76,6 @@ pub struct EeGameTerrainMembers {
 }
 
 /// An `EETerrainTable` (db\dbterrain.dat's row): the record, the use count, the members.
-#[repr(C)]
 pub struct EeGameTerrain {
     pub fields: EeDataTerrainFields,
     pub usage: EeDataMediaUse,
@@ -85,14 +83,12 @@ pub struct EeGameTerrain {
 }
 
 /// `EECliffTerrainTable`'s members after its record.
-#[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGameCliffMembers {
     pub mName: UString,
 }
 
 /// An `EECliffTerrainTable` (db\dbcliffterrain.dat's row).
-#[repr(C)]
 pub struct EeGameCliff {
     pub fields: EeDataCliffTerrainFields,
     pub members: EeGameCliffMembers,
@@ -107,7 +103,6 @@ pub struct EeGameButton {
 }
 
 /// An `EETerrainColorTable` (one colour of the terrain palette).
-#[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGameTerrainColor {
     pub mColor: GeColor,
