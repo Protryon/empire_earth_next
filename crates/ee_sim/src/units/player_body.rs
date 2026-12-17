@@ -1821,10 +1821,18 @@ pub mod game {
             else {
                 return Err("unexpected native registration phase");
             };
-            let next = Self { phase: ResetPhase::Records(handle), kind, named };
-            match next.advance_at(world, Some(difficulty)) {
-                Break(done) => Ok(done.player),
-                Continue(_) => Err("native registration requires external delivery"),
+            let mut next = Self { phase: ResetPhase::Records(handle), kind, named };
+            loop {
+                match next.advance_at(world, Some(difficulty)) {
+                    Break(done) => return Ok(done.player),
+                    Continue(ConstructionPause { callback: ResetCallback::Load(player, mut effects, _), .. }) => {
+                        // The native catalog supplies effect metadata for timing. No
+                        // renderer acquired media, so never record an unload obligation.
+                        effects.loaded = None;
+                        next = Self { phase: ResetPhase::Effects(player, effects), kind, named };
+                    }
+                    Continue(_) => return Err("native registration requires external delivery"),
+                }
             }
         }
 

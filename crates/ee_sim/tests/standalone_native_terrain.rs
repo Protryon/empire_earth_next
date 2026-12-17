@@ -302,6 +302,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             let id = input.player;
             let player = setup.player(id).unwrap();
             assert_eq!(player.player_id(), Some(id));
+            assert!(player.lists.as_deref().unwrap()[ee_sim::units::player_lists::PlayerList::Media].is_empty());
             assert_eq!(player.is_computer(), controller.is_some());
             if let Some(ai) = controller {
                 let cp = player.computer().unwrap();
