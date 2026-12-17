@@ -1461,66 +1461,123 @@ pub(super) struct LinkChange {
 
 /// Only final releases yield to a destructor. A callback may retire either
 /// end of the pending link and replace it at the very same address.
-struct PendingLink {
+pub(super) struct PendingLink {
     change: LinkChange,
-    owner: crate::ids::UnitId,
+    owner: Option<crate::ids::UnitId>,
     target: Option<crate::ids::UnitId>,
+    growth: bool,
 }
 
 impl PendingLink {
-    fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, super::cu_records::FinalRelease)> {
+    fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, FinalRelease)> {
         if change.unchanged() {
             return None;
         }
-        let pending = Self { owner: step.key?, target: step.world.units().id_of_handle(change.next), change };
-        if change.previous != 0 {
-            if let Some(last) = super::cu_records::FinalRelease::take(step.world, change.previous) {
-                return Some((pending, last));
+        let pending = Self {
+            owner: Some(step.key?),
+            target: step.world.units().id_of_handle(change.next),
+            change,
+            growth: false,
+        };
+        pending.release(step)
+    }
+
+    /// HoldUnit also retains the child and appends it to its parent's
+    /// growth list, even when SetHolder itself has nothing to change.
+    pub(super) fn hold(mut step: super::step::UnitStep<'_>, parent: u64) -> Option<(Self, FinalRelease)> {
+        let owner = step.retain();
+        let target = step.world.units().id_of_handle(parent);
+        let change = LinkChange {
+            previous: Query::Holder.get(step.world, step.handle) as u64,
+            next: parent,
+            link: Link::Holder,
+        };
+        Self { owner, target, change, growth: true }.release(step)
+    }
+
+    fn release(self, step: super::step::UnitStep<'_>) -> Option<(Self, FinalRelease)> {
+        if self.change.previous != 0 && !self.change.unchanged() {
+            if let Some(last) = FinalRelease::take(step.world, self.change.previous) {
+                return Some((self, last));
             }
         }
-        pending.finish(step);
+        self.finish(step);
         None
     }
 
-    fn finish(self, mut step: super::step::UnitStep<'_>) {
-        if step.key != Some(self.owner) {
+    pub(super) fn finish(self, mut step: super::step::UnitStep<'_>) {
+        if step.key != self.owner {
             return;
         }
-        let next = self.target.and_then(|id| step.world.units().handle_of(id)).unwrap_or(0);
-        let change = LinkChange { next, ..self.change };
-        change.install(
-            &mut step,
-            |step, field, target| {
-                step.change(Change::Link(field, target));
-            },
-            |step, target| {
-                if let Some(id) = step.world.units().id_of_handle(target) {
-                    step.world.units_mut().add_holder(id);
+        // Ordinary assignments clear a lost target. Growth needs both
+        // original endpoints for the reciprocal insertion.
+        if self.growth && self.target != step.world.units().id_of_handle(self.change.next) {
+            return;
+        }
+        if !self.change.unchanged() {
+            let next = self.target.and_then(|id| step.world.units().handle_of(id)).unwrap_or(0);
+            let change = LinkChange { next, ..self.change };
+            change.install(
+                &mut step,
+                |step, field, target| {
+                    step.change(Change::Link(field, target));
+                },
+                |step, target| {
+                    if let Some(id) = step.world.units().id_of_handle(target) {
+                        step.world.units_mut().add_holder(id);
+                    }
+                },
+            );
+        }
+        if self.growth {
+            Change::Link(Link::HoldByGrowth, step.handle).apply(step.world, self.change.next);
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn run(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: impl Into<super::step::StepUnit>,
+        begin: impl FnOnce(super::step::UnitStep<'_>) -> Option<(Self, FinalRelease)>,
+    ) {
+        use super::step::{StepUnit, UnitStep};
+        enum Transfer<F> {
+            Begin(F),
+            Publish(PendingLink),
+        }
+        let mut source = unit.into();
+        let mut transfer = Transfer::Begin(begin);
+        loop {
+            let pending = UnitStep::for_owner(owner, source, |step| match transfer {
+                Transfer::Begin(begin) => {
+                    let handle = step.handle;
+                    begin(step).map(|(link, last)| (handle, link, last))
                 }
-            },
-        );
+                Transfer::Publish(link) => {
+                    link.finish(step);
+                    None
+                }
+            });
+            let Some((unit, link, last)) = pending else { return };
+            last.finish(owner);
+            source = StepUnit::Handle(unit);
+            transfer = Transfer::Publish(link);
+        }
     }
 }
 
 /// Resolve the candidate and start the reference transfer in the same
-/// borrow. No candidate leaves the old link intact. A final release may
-/// reenter the simulation, so resume against the original owner handle.
+/// borrow. No candidate leaves the old link intact.
 #[cfg(not(test))]
 pub(super) fn replace_link(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: impl Into<super::step::StepUnit>,
     read: impl FnOnce(&crate::World, u64) -> Option<LinkChange>,
 ) {
-    use super::step::UnitStep;
-    let pending = UnitStep::for_owner(owner, unit, |step| {
-        let unit = step.handle;
-        let change = read(step.world, unit)?;
-        PendingLink::begin(step, change).map(|(link, last)| (unit, link, last))
+    PendingLink::run(owner, unit, |step| {
+        let change = read(step.world, step.handle)?;
+        PendingLink::begin(step, change)
     });
-    if let Some((unit, link, last)) = pending {
-        last.finish(owner);
-        UnitStep::for_owner(owner, unit, |step| link.finish(step));
-    }
 }
 
 impl LinkChange {
