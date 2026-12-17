@@ -405,3 +405,94 @@ fn dynamic_child_uses_the_installed_parent_for_members_and_empty_name_fallback()
         assert_eq!(world.upgrade(stats).unwrap().name().bytes_vec(), b"Parent guard");
     });
 }
+
+#[test]
+fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once() {
+    use ee_sim::{
+        scenario::lists::ScenarioElementKind::{Areas, Pending},
+        units::player_objects::UnitPtrHandle,
+    };
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    let slot = PlayerId::new(1).unwrap();
+    s.owner.update(|world| {
+        let first = world.units().handle_of(s.key).unwrap();
+        let p = world.player_mut(slot).unwrap();
+        p.rts.mUnitCount = 1;
+        p.objects.mFirstUnit = UnitPtrHandle::from_raw(first as usize);
+        p.objects.mLastUnit = p.objects.mFirstUnit;
+        p.objects.upgrades.clear();
+        let unit = world.units_mut().get_mut(s.key).unwrap();
+        unit.rts.mTileX = 3;
+        unit.rts.mTileY = 4;
+        let store = world.scenario_mut();
+        let area = store.new_element(Areas);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(area);
+        let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        region.mAnchor.mX = 3;
+        region.mAnchor.mY = 4;
+        region.mRect.mLeft = 3.;
+        region.mRect.mRight = 3.;
+        region.mRect.mBottom = 4.;
+        region.mRect.mTop = 4.;
+        let object = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+        let f = &mut object.mFields;
+        f.mIsSelectOnMap = false;
+        f.mIsDynamic = true;
+        f.mOwner = 7;
+        f.mClass = 3;
+        f.mHasAttributeCheck = 1;
+        f.mAttribute = 0;
+        f.mAttributeMin = 40;
+        f.mAttributeMax = 50;
+        f.mInAreaCheck = 1;
+        f.mArea = 0;
+        // Every eligible unit runs this random observer choice, even when
+        // the preceding hit-point or state comparison has already failed.
+        f.mSelectedByCheck = 2;
+        f.mSelectedByPlayer = 5;
+    });
+    let change = EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 12,
+        mAttributeUnit: u32::MAX,
+        mAttribute: 27,
+        mAttributeAmount: 3,
+        ..Default::default()
+    };
+    let id = s.schedule(change);
+    let apply =
+        |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut s.round.time_of_day);
+    s.owner.shared().random.set_seed(123);
+    let mut rng = ee_base::random::URandom::new(123);
+    for (hp, x) in [(39, 3), (42, 2)] {
+        s.owner.update(|world| {
+            let u = world.units_mut().get_mut(s.key).unwrap();
+            u.unit.mHitPoints = hp;
+            u.rts.mTileX = x;
+        });
+        assert_eq!(apply(&mut s, id), Ok(()));
+        rng.generate_int(0, 1);
+        s.owner.inspect(|world| {
+            assert_eq!(world.shared.random.seed(), rng.seed);
+            assert!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items.is_empty());
+            assert!(world.scenario().manager(s.round.victory.manager).unwrap().lists.list(Pending).is_empty());
+            assert_eq!(world.upgrade(stats).unwrap().fields.mAttack, 15.);
+        });
+    }
+    s.owner.update(|world| world.units_mut().get_mut(s.key).unwrap().rts.mTileX = 3);
+    assert_eq!(apply(&mut s, id), Err(EffectError::Unsupported { kind: 1, action: 12 }));
+    assert_eq!(s.owner.shared().random.seed(), rng.seed);
+    // A guaranteed nonempty rename takes the member's stats directly.
+    let name = s.schedule(EeScenarioEffectFields { mObjectAction: 10, ..change });
+    s.owner.update(|world| {
+        world.scenario_mut().element_mut(name).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Shield")
+    });
+    assert_eq!(apply(&mut s, name), Ok(()));
+    rng.generate_int(0, 1);
+    s.owner.inspect(|world| {
+        assert_eq!(world.shared.random.seed(), rng.seed);
+        assert_eq!(world.upgrade(stats).unwrap().name().bytes_vec(), b"Shield");
+        assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [s.saved]);
+    });
+}

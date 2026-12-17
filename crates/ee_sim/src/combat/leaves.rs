@@ -576,12 +576,37 @@ pub(crate) fn seen_by_in(world: &crate::World, unit: u64, player: Option<u64>, e
     sight_in(world, unit, player, explored).resolve(world, unit, explored)
 }
 
+/// Scenario admission is a query, before the actual visibility test.
+#[cfg(not(test))]
+pub(crate) fn preview_visibility(world: &crate::World, unit: u64, player: u64) -> bool {
+    sight_in(world, unit, Some(player), false).resolve_in(
+        world,
+        unit,
+        false,
+        crate::astar::area_ops::GeometryCapture::Suppressed,
+    )
+}
+
 impl Sight {
     pub(super) fn resolve(self, world: &crate::World, unit: u64, explored: bool) -> bool {
+        self.resolve_in(world, unit, explored, crate::astar::area_ops::GeometryCapture::TopLevel)
+    }
+
+    fn resolve_in(
+        self,
+        world: &crate::World,
+        unit: u64,
+        explored: bool,
+        capture: crate::astar::area_ops::GeometryCapture,
+    ) -> bool {
+        use crate::astar::area_ops::GeometryCapture;
         match self {
             Sight::Visible(seen) => seen,
             Sight::Footprint(viewer) => {
-                let tiles = crate::units::uu_direct::footprint_in(world, unit);
+                let tiles = match capture {
+                    GeometryCapture::TopLevel => crate::units::uu_direct::footprint_in(world, unit),
+                    GeometryCapture::Suppressed => crate::units::uu_direct::footprint_unrecorded(world, unit),
+                };
                 footprint_seen(world, viewer, tiles, explored)
             }
         }

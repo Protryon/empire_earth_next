@@ -21,6 +21,7 @@ pub(super) trait AreaMap {
 pub(super) struct Geography<'a, 'view> {
     world: &'a crate::World,
     view: Option<crate::world::WorldView<'view>>,
+    pub(super) capture: crate::astar::area_ops::GeometryCapture,
     pub(super) continents: Option<&'a crate::astar::cm::EeAStarCmRecord>,
 }
 
@@ -38,7 +39,7 @@ pub(super) fn area_id(world: &crate::World, index: u32) -> Option<crate::ids::Sc
 
 impl<'a, 'view> Geography<'a, 'view> {
     pub(super) fn new(world: &'a crate::World, view: Option<crate::world::WorldView<'view>>) -> Self {
-        Self { world, view, continents: None }
+        Self { world, view, continents: None, capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
 
     fn manager(&self) -> Option<&crate::astar::cm::EeAStarCmRecord> {
@@ -131,10 +132,11 @@ impl AreaMap for Geography<'_, '_> {
     }
     fn contains(&self, player: i32, town: i32, (x, y): (i32, i32)) -> bool {
         self.town(player, town).is_some_and(|area| {
-            crate::astar::area_ops::hull_contains(
+            crate::astar::area_ops::hull_contains_with_capture(
                 &self.world.shared.recording,
                 area,
                 crate::astar::hull::EeHullPoint { x, y },
+                self.capture,
             )
         })
     }
