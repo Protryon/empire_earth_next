@@ -36,7 +36,7 @@ impl<'a, 'view> Transition<'a, 'view> {
             }
         }
         let f = &self.manager().fields;
-        Some((f.mTime - f.mCinematicStartTime, f.mCinematicExitTime.is_some()))
+        Some((f.mTime - f.mCinematicStartTime, f.mIsEndingCinematic))
     }
 
     fn finish_messages(&mut self, elapsed: i32) {
@@ -81,7 +81,7 @@ pub trait Cinematic {
     fn letterbox_in(&mut self);
 }
 /// Original duration shared by the trigger shift and the two visual transitions.
-/// The scenario clock already compensates for game speed during a cinematic.
+/// The gameplay exit itself is consumed at the end of the requesting update.
 pub const LETTERBOX_MS: i32 = 3000;
 
 /// `EESMDropMessages`: the dialog messages of a cinematic (`cinematic`) or the others dropped, the last first.
@@ -130,13 +130,10 @@ fn end<H: Cinematic>(h: &mut H, request: EndRequest) {
     h.post_hide();
     h.transition(|state| state.finish_messages(ftol(elapsed)));
     h.letterbox_out();
-    h.transition(|state| {
-        let f = &mut state.manager().fields;
-        f.mCinematicExitTime = Some(f.mTime + LETTERBOX_MS as f32);
-    });
+    h.transition(|state| state.manager().fields.mIsEndingCinematic = true);
     h.restore_camera();
 }
-/// `EEScenarioManager::ExitCinematic`: once the transition duration elapses, the game speed, the main game form and the
+/// `EEScenarioManager::ExitCinematic`: after processing the request, the game speed, the main game form and the
 /// mouse back, faded in, the one-shot sounds stopped.
 pub fn exit_cinematic<H: Cinematic>(h: &mut H) {
     h.set_in_cinematic(false);
