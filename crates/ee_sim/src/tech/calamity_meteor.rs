@@ -60,6 +60,44 @@ pub(super) fn launch(
     spawn(owner, class.unit_class, links.mCasterUnit as u64, start, goal);
 }
 
+/// Only a creation effect or another pending notification separates
+/// creation from launcher assignment. Resume on the original generation
+/// even if the creation observer reassigns the part's complex link.
+fn attach_launcher(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    part: u64,
+    class: u64,
+) -> Option<(crate::ids::UnitId, u64)> {
+    use crate::{
+        units::step::StepUnit,
+        world::effects::{EffectPlace, EffectRequest},
+    };
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut retained = None;
+    loop {
+        let source = retained.map_or(StepUnit::ComplexOf(part), StepUnit::Retained);
+        match UnitStep::for_owner(owner, source, |step| {
+            let id = step.key?;
+            if retained.is_none() {
+                let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;
+                if graphic_effect != 0 {
+                    let place = EffectPlace::Unit { unit: step.handle, keeps_unit: false, tag_point: 0, goal_index: 0 };
+                    step.world.emit_effect(EffectRequest { graphic_effect, place });
+                }
+                if step.world.has_outputs() {
+                    return Some(Continue(id));
+                }
+            }
+            let launcher = step.world.unit_classes().id_of_handle(class);
+            step.world.units_mut().get_mut(id)?.complex.mLauncherClass = launcher;
+            Some(Break((id, step.handle)))
+        })? {
+            Continue(id) => retained = Some(id),
+            Break(meteor) => return Some(meteor),
+        }
+    }
+}
+
 #[cfg(not(test))]
 fn spawn(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -68,37 +106,14 @@ fn spawn(
     start: Ge3DPoint,
     goal_at: Ge3DPoint,
 ) {
-    use crate::{
-        units::{cu_body::game::Game, goal_calls, goals, step::StepUnit, u12a_small, uck_dispatch, uu_body},
-        world::effects::{EffectPlace, EffectRequest},
-    };
+    use crate::units::{cu_body::game::Game, goal_calls, goals, step::StepUnit, u12a_small, uck_dispatch, uu_body};
     use ee_base::math::um::floor;
 
     let Some(created) = uck_dispatch::game::create_for_gaia(owner, index, caster, [floor(start.x), floor(start.y)])
     else {
         return;
     };
-    let (class, part) = (created.class, created.unit);
-    let Some(id) = UnitStep::for_owner(owner, StepUnit::ComplexOf(part), |step| {
-        let id = step.key?;
-        let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;
-        if graphic_effect != 0 {
-            let place = EffectPlace::Unit { unit: step.handle, keeps_unit: false, tag_point: 0, goal_index: 0 };
-            step.world.emit_effect(EffectRequest { graphic_effect, place });
-        }
-        Some(id)
-    }) else {
-        return;
-    };
-    // Creation effects must run before installing the launcher and owner.
-    let Some(meteor) = UnitStep::for_owner(owner, StepUnit::Retained(id), |step| {
-        let launcher = step.world.unit_classes().id_of_handle(class);
-        let unit = step.world.units_mut().get_mut(step.key?)?;
-        unit.complex.mLauncherClass = launcher;
-        Some(step.handle)
-    }) else {
-        return;
-    };
+    let Some((id, meteor)) = attach_launcher(owner, created.unit, created.class) else { return };
     let mut game = Game::for_owner(owner);
     u12a_small::set_owner(&mut game, meteor, meteor);
     let goal = goal_calls::attack_ground_in(owner, false, [goal_at.x, goal_at.y, goal_at.z]);
@@ -128,6 +143,67 @@ mod tests {
         assert_eq!(start, Ge3DPoint::new(25.476072, 9.951909, 9.));
         assert_eq!(goal, Ge3DPoint::new(start.x, 2.9519095, 2.));
         assert_ne!(start.y, goal.y + 7.);
+    }
+
+    #[test]
+    fn creation_callback_precedes_launcher_assignment_and_cannot_redirect_it() {
+        use crate::{
+            ids::{ClassId, UnitId},
+            world::{
+                game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore},
+                unit_class_fields::GraphicEffectHandle,
+                Unit, UnitClass,
+            },
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Probe {
+            store: WorldStore,
+            part: UnitId,
+            parent: UnitId,
+            replacement: UnitId,
+            edits: AtomicUsize,
+        }
+        impl GameWorld for Probe {
+            fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+                self.edits.fetch_add(1, Ordering::SeqCst);
+                Access::Connected { store: &self.store, sink: self }
+            }
+        }
+        impl OutputSink for Probe {
+            fn deliver(&self, batch: OutputBatch<'_>) {
+                assert_eq!(batch.into_records().len(), 1);
+                self.store.update(|world| {
+                    assert!(world.units().get(self.parent).unwrap().complex.mLauncherClass.is_none());
+                    world.units_mut().get_mut(self.part).unwrap().unit.mComplexUnit = Some(self.replacement);
+                });
+            }
+        }
+        for visual in [false, true] {
+            let mut world = crate::World::new();
+            let id = ClassId::new(1);
+            let mut template = UnitClass::new();
+            if visual {
+                template.links.mCreationEffect =
+                    GraphicEffectHandle::from_raw(world.shared.graphic_effects.fixture(Default::default(), 0));
+            }
+            let class = world.unit_classes_mut().insert(id, template);
+            let (parent, meteor) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            let mut unit = Box::new(Unit::new(false));
+            unit.unit.mComplexUnit = Some(parent);
+            let (part, handle) = world.units_mut().insert(unit, false);
+            let probe = Probe { store: WorldStore::new(world), part, parent, replacement, edits: Default::default() };
+            assert_eq!(attach_launcher(&probe, handle, class), Some((parent, meteor)));
+            assert_eq!(probe.edits.load(Ordering::SeqCst), 1 + usize::from(visual));
+            probe.store.inspect(|world| {
+                assert_eq!(world.units().get(parent).unwrap().complex.mLauncherClass, Some(id));
+                assert!(world.units().get(replacement).unwrap().complex.mLauncherClass.is_none());
+                assert_eq!(
+                    world.units().get(part).unwrap().unit.mComplexUnit,
+                    Some(if visual { replacement } else { parent })
+                );
+            });
+        }
     }
 
     #[test]
