@@ -101,6 +101,19 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
     #[cfg(not(test))]
+    pub(super) fn population_limit(self, slot: i32, rules: Option<crate::units::player_econ::PopulationRules>) -> i32 {
+        use crate::cp::player_game::PopulationSeat;
+        let seat = if self.offline.is_some() {
+            let Some(slot) = crate::ids::PlayerId::from_index(slot as usize) else { return 0 };
+            PopulationSeat::Installed { slot, rules: rules.expect("validated population condition") }
+        } else {
+            let Some(player) = self.view.and_then(|view| view.player(slot as usize)) else { return 0 };
+            PopulationSeat::Player(player.handle())
+        };
+        seat.limit(self.world)
+    }
+
+    #[cfg(not(test))]
     pub(super) fn activate_computer(&mut self, computer: u64, active: bool) {
         crate::cp::player_ops::set_active_in(self.world, computer, active);
     }

@@ -627,6 +627,30 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
 }
 
 #[test]
+fn population_limit_uses_the_staged_players_current_kind_and_accepts_an_active_zero_cap() {
+    use ee_sim::cp::player_game::production_limit;
+    use ee_sim::scenario::round::PopulationRules;
+
+    let mut world = World::new();
+    world.population_rules =
+        Some(PopulationRules { player_limit: 100, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 0 });
+    let mut staged = Box::new(Player::new_computer());
+    staged.kind.mKind = EeUnitsPlayerKindTag::Human;
+    staged.fields.mShareBonus = 2;
+    staged.fields.mPopulationLimitBonus = 6;
+    let fields = &mut staged.computer_mut().unwrap().fields;
+    fields.mIgnoreOthers = false;
+    fields.mActive = true;
+    fields.mPopulationCap = 0;
+    let handle = world.register_unplaced_player(staged);
+    assert_eq!(production_limit(&mut world, handle), 108);
+    world.player_by_handle_mut(handle).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
+    assert_eq!(production_limit(&mut world, handle), 0);
+    world.player_by_handle_mut(handle).unwrap().computer_mut().unwrap().fields.mPopulationCap = 70;
+    assert_eq!(production_limit(&mut world, handle), 70);
+}
+
+#[test]
 fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer() {
     use ee_sim::scenario::{
         condition::EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE,

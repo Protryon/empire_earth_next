@@ -565,11 +565,6 @@ pub mod game {
         pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon<'a>>) -> R) -> R {
             self.read(DecisionContext).decide(self, body)
         }
-        /// The computer player's cap may override the base limit.
-        pub fn population_limit(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
-            use crate::cp::player_game::{population_limit_in, PopulationSeat};
-            population_limit_in(owner, PopulationSeat::Player(self.player as u64))
-        }
         pub fn can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
             self.read(Purchase { query: AffordQuery { node, unit_type, count }, base: false })
         }
