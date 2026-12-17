@@ -354,12 +354,28 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             }
         }
         let linked = setup.stage_links().unwrap();
+        let mut clock = World::new();
+        clock.restore_native_clock(physics.as_deref().unwrap(), header.speed).unwrap();
+        let now = clock.saved_physics().mGameTime as u32;
         for (state, controller) in &linked.pending().players {
             if let Some(ai) = controller {
                 let player = linked.player(state.staged.player.player).unwrap();
                 let objects = &player.computer().unwrap().objects;
                 assert_eq!(objects.mNextState.is_null(), ai.engine.is_none() && ai.strategy.is_none());
                 assert_eq!(objects.mUnitsState.is_some(), ai.units.is_some());
+                let fields = &player.computer().unwrap().fields;
+                assert_eq!(fields.mNextAttackTime, ai.fields.mNextAttackTime.wrapping_add(now));
+                assert_eq!(fields.mNextExpansionTime, ai.fields.mNextExpansionTime.wrapping_add(now));
+                assert!(fields.mRegroupPending);
+                assert_eq!(fields.mSeed, i32::from(state.staged.player.player.raw() % 10));
+                assert_eq!(fields.lists().centers.len(), ai.centers.len());
+                let sites = &objects.placement.as_ref().unwrap().rust;
+                for tiles in [&sites.water_sites, &sites.space_sites] {
+                    assert!(tiles.windows(2).all(|pair| pair[0] != pair[1]));
+                    for &[x, y] in tiles {
+                        assert!(linked.map().unwrap().tile(i64::from(x), i64::from(y)).is_some());
+                    }
+                }
             }
         }
         for (state, _) in &linked.pending().players {
