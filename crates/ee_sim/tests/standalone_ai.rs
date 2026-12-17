@@ -119,6 +119,9 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
                 if memory.width == 12 then
+                    local _, invalid_formation = ai.formation(ids, 17)
+                    local status, why, count = ai.formation(ids, 5)
+                    memory.formed = invalid_formation == "bad_argument" and status == "ok" and why == "none" and count == 1
                     local _, invalid = ai.move(ids, 12, 3)
                     local result, reason, n = ai.move(ids, 5, 3, {forced=true})
                     memory.moved = invalid == "bad_argument" and result == "ok" and reason == "none" and n == 1
@@ -1077,6 +1080,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     let state = next_save::decode(&saved.strategy, 0).unwrap();
     let mut at = 13;
     let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    assert!(values.contains(&(OwnedKey::Str(b"formed".to_vec()), Value::Bool(true))), "{values:?}");
     assert!(values.contains(&(OwnedKey::Str(b"moved".to_vec()), Value::Bool(true))), "{values:?}");
     store.inspect(|world| {
         let p = world.player(PlayerId::new(1).unwrap()).unwrap();
@@ -1086,6 +1090,9 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         assert_eq!(groups.running.len(), 1);
         let group = world.groups().get_raw(groups.running[0]).unwrap();
         assert_eq!(group.units, [worker]);
+        let formation = ee_sim::formations::units::formation_fields_in(world, group.formation);
+        assert_eq!(formation.mType, 5);
+        assert!(formation.mB5C);
         let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(group.goal).unwrap().state else {
             panic!("missing location order")
         };

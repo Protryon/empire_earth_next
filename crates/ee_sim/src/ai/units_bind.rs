@@ -2066,6 +2066,20 @@ fn done(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, verb: &str, a: i32, b: i32) ->
     result(l, OK, n, 0)
 }
 
+fn begin_selection<'a, 't>(
+    l: LuaCtx<'a>,
+    input: BindingWorld<'t>,
+    test: Test,
+    verb: &str,
+) -> Result<(Seat<'t>, StateRef<'a>), i32> {
+    let Some(g) = input.command_seat(l) else {
+        StateRef::of(l, input.player);
+        return Err(result(l, BAD_ARGUMENT, 0, 0));
+    };
+    let state = begin(l, &g, false, test, verb)?;
+    Ok((g, state))
+}
+
 fn order_tiles(g: &Seat<'_>, s: StateRef<'_>, tiles: &[(i32, i32)]) -> bool {
     s.read(|world, _| {
         let map = match g.t.view() {
@@ -2078,12 +2092,8 @@ fn order_tiles(g: &Seat<'_>, s: StateRef<'_>, tiles: &[(i32, i32)]) -> bool {
 
 /// `ai.move(ids, x, y, {queue, forced, formation})`
 fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let Some(g) = input.command_seat(l) else {
-        StateRef::of(l, input.player);
-        return result(l, BAD_ARGUMENT, 0, 0);
-    };
-    let s = match begin(l, &g, false, Test::Mobile, "move") {
-        Ok(state) => state,
+    let (g, s) = match begin_selection(l, input, Test::Mobile, "move") {
+        Ok(pair) => pair,
         Err(n) => return n,
     };
     if !is_int(l, 2) || !is_int(l, 3) {
@@ -2115,12 +2125,8 @@ fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.attack(ids, target, {queue})`: the target seen now, or a building the player remembers
 fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let Some(g) = input.command_seat(l) else {
-        StateRef::of(l, input.player);
-        return result(l, BAD_ARGUMENT, 0, 0);
-    };
-    let s = match begin(l, &g, false, Test::CanAttack, "attack") {
-        Ok(state) => state,
+    let (g, s) = match begin_selection(l, input, Test::CanAttack, "attack") {
+        Ok(pair) => pair,
         Err(n) => return n,
     };
     let id = forwarded_arg(l, s, 2);
@@ -2203,15 +2209,6 @@ fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     done(l, &g, s, "gather", id, 0)
 }
 
-fn builders<'a, 't>(l: LuaCtx<'a>, input: BindingWorld<'t>, verb: &str) -> Result<(Seat<'t>, StateRef<'a>), i32> {
-    let Some(g) = input.command_seat(l) else {
-        StateRef::of(l, input.player);
-        return Err(result(l, BAD_ARGUMENT, 0, 0));
-    };
-    let state = begin(l, &g, false, Test::Builder, verb)?;
-    Ok((g, state))
-}
-
 /// `EECPUnitsNewBuilding`: the newest own building of a class whose tile is (x, y), else the first such pending
 /// foundation (0: none)
 fn new_building(g: &Seat<'_>, state: StateRef, unit_type: i32, x: i32, y: i32, above: i32) -> i32 {
@@ -2250,7 +2247,7 @@ fn class_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
 
 /// `ai.build(ids, type, x, y, {queue})` -> ..., the foundation's id: the citizens build it (it is the script's)
 fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match builders(l, input, "build") {
+    let (g, s) = match begin_selection(l, input, Test::Builder, "build") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
@@ -2550,7 +2547,10 @@ fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.formation(ids, kind)`
 fn lua_formation(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Mobile, "formation");
+    let (g, s) = match begin_selection(l, input, Test::Mobile, "formation") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     if !is_int(l, 2) || !(0..=16).contains(&l.to_integer(2)) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
@@ -2718,7 +2718,7 @@ const NOT_IN_EPOCH: i32 = 10;
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
 fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match builders(l, input, "wall") {
+    let (g, s) = match begin_selection(l, input, Test::Builder, "wall") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
