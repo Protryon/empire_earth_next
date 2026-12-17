@@ -501,6 +501,7 @@ impl super::store::ScenarioStore {
         &mut self,
         payload: &[u8],
         [serial, active]: [u64; 2],
+        timer_flags: Option<&[u8]>,
     ) -> Result<crate::ids::ScenarioManagerId, &'static str> {
         // Reusing a serial in a running session could acknowledge a different
         // message. Reject a conflicting sequence before allocating any slots.
@@ -509,7 +510,17 @@ impl super::store::ScenarioStore {
         }
         let manager = super::stream::manager_load_bytes(self, payload, crate::save_versions::LoadSource::SavedGame)
             .map_err(|_| "invalid round manager")?;
-        self.manager_mut(manager).expect("restored manager").fields.mShowingDialog = DialogId::from_serial(active);
+        let state = self.manager_mut(manager).expect("restored manager");
+        if let Some(flags) = timer_flags {
+            if flags.len() != state.timed.entries.len() {
+                self.remove_manager(manager);
+                return Err("invalid round timer count");
+            }
+            for (entry, &flag) in state.timed.entries.iter_mut().zip(flags) {
+                entry.mHasRun = flag != 0;
+            }
+        }
+        state.fields.mShowingDialog = DialogId::from_serial(active);
         self.dialog_serial = serial;
         Ok(manager)
     }

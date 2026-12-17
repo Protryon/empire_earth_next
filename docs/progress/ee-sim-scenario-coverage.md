@@ -177,8 +177,11 @@ The existing end path delays non-cinematic timers by elapsed scene time
 plus three seconds. The round restores speed when it consumes the exit,
 after processing the last cinematic tick. Standalone checkpoints with
 a saved speed use EERN version 3 to retain that speed, the start time
-and any pending exit alongside the dialog sequence. Other rounds retain
-the prior version 1 or 2 encoding. The game manager save format is unchanged.
+and any pending exit alongside the dialog sequence. When a timer has
+already run or been canceled and awaits removal at the next trigger scan,
+EERN version 4 records the consumed flags in queue order. This preserves
+an interrupted scene without replaying canceled effects. Other rounds
+retain the prior version 1 or 2 encoding. The game save format is unchanged.
 
 ## Dispatch snapshot at `21fd7d6a66`
 
