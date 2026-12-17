@@ -576,84 +576,147 @@ fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: Playe
     });
 }
 
-#[test]
-fn task_orders_validate_before_drawing_then_move_the_installed_group() {
-    use ee_sim::{ids::TilePos, scenario::lists::ScenarioElementKind::Areas, world::GoalKind};
+fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) {
+    use ee_sim::{ids::TilePos, scenario::lists::ScenarioElementKind::Areas};
     let slot = PlayerId::new(1).unwrap();
-    for (action, task) in [(5, 2), (6, 0), (6, 1), (6, 2), (7, 0)] {
-        let mut s = Session::new();
-        let stats = install_upgrades(&s);
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    let second = s.owner.update(|world| {
+        install_task_map(world);
+        world.upgrade_mut(stats).unwrap().fields.mMaxVelocity = 1.;
+        let mover = world.units_mut().get_mut(s.key).unwrap();
+        mover.complex.mIsCommandable = true;
+        mover.rts.mIsValid = true;
+        mover.rts.mTile = Some(TilePos::new(1, 1));
+        mover.rts.mTileX = 1;
+        mover.rts.mTileY = 1;
+        let class = mover.unit.mUnitClass.unwrap();
+        let fields = &mut world.unit_classes_mut().get_mut(class).unwrap().fields;
+        fields.mMaxVelocity = 1.;
+        fields.mDomains = 2;
+        fields.mIsDeletable = true;
+        let target = SavedUnitId::from_parts(slot, 6).raw();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mPlayer = Some(slot);
+        unit.rts.mUnitID = target;
+        unit.rts.mTileX = 3;
+        unit.rts.mTileY = 4;
+        unit.rts.mTile = Some(TilePos::new(3, 4));
+        unit.unit.mHitPoints = 1;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
+        bucket.count = 1;
+        bucket.first = handle as usize;
+        let store = world.scenario_mut();
+        let object = store.new_element(Objects);
+        let area = store.new_element(Areas);
+        let lists = &mut store.manager_mut(s.round.victory.manager).unwrap().lists;
+        lists.list_mut(Objects).push(object);
+        lists.list_mut(Areas).push(area);
+        let dest = store.element_mut(object).unwrap().as_object_mut().unwrap();
+        dest.mFields.mIsSelectOnMap = true;
+        dest.mUnits.items.push(target);
+        let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        region.set_anchor(3, 4);
+        region.mRect.mLeft = 3.;
+        region.mRect.mRight = 3.;
+        region.mRect.mTop = 4.;
+        region.mRect.mBottom = 4.;
+        key
+    });
+    let effect = s.schedule(EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: action,
+        mTaskAction: task,
+        mTaskObject: 1,
+        ..Default::default()
+    });
+    s.owner.shared().random.set_seed(37);
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 1, action })
+    );
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), 37);
+        assert!(!world.units().get(s.key).unwrap().complex.mIsDetachedFromAI);
+        world.initialize_player_groups(slot);
+    });
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 1, action })
+    );
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), 37);
+        let source = world.units_mut().get_mut(s.key).unwrap();
+        assert!(!source.complex.mIsDetachedFromAI);
+        ee_sim::units::goals::grow_unit_goal_queues(source, 1);
+    });
+    (s, effect, second)
+}
+
+#[test]
+fn unload_orders_distinguish_connected_land_from_forced_movement() {
+    use ee_sim::{
+        astar::{cm::EeAStarCmRecord, pm},
+        ids::TilePos,
+        unit_ids::EEUnitCategory,
+        world::GoalKind,
+    };
+    for connected in [true, false] {
+        let (mut s, effect, cargo) = prepare_task(6, 4);
+        s.owner.shared().clock.set_standalone_rate(2, 1.);
         s.owner.update(|world| {
-            install_task_map(world);
-            world.upgrade_mut(stats).unwrap().fields.mMaxVelocity = 1.;
             let mover = world.units_mut().get_mut(s.key).unwrap();
-            mover.complex.mIsCommandable = true;
-            mover.rts.mIsValid = true;
-            mover.rts.mTile = Some(TilePos::new(1, 1));
-            mover.rts.mTileX = 1;
-            mover.rts.mTileY = 1;
+            mover.rts.mTile = Some(TilePos::new(3, 2));
+            mover.rts.mTileX = 3;
+            mover.rts.mTileY = 2;
+            mover.complex.mCargo.push(Some(cargo));
             let class = mover.unit.mUnitClass.unwrap();
-            let fields = &mut world.unit_classes_mut().get_mut(class).unwrap().fields;
-            fields.mMaxVelocity = 1.;
-            fields.mDomains = 2;
-            fields.mIsDeletable = true;
-            let target = SavedUnitId::from_parts(slot, 6).raw();
-            let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mPlayer = Some(slot);
-            unit.rts.mUnitID = target;
-            unit.rts.mTileX = 3;
-            unit.rts.mTileY = 4;
-            unit.rts.mTile = Some(TilePos::new(3, 4));
-            unit.unit.mHitPoints = 1;
-            let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-            let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
-            bucket.count = 1;
-            bucket.first = handle as usize;
-            let store = world.scenario_mut();
-            let object = store.new_element(Objects);
-            let area = store.new_element(Areas);
-            let lists = &mut store.manager_mut(s.round.victory.manager).unwrap().lists;
-            lists.list_mut(Objects).push(object);
-            lists.list_mut(Areas).push(area);
-            let dest = store.element_mut(object).unwrap().as_object_mut().unwrap();
-            dest.mFields.mIsSelectOnMap = true;
-            dest.mUnits.items.push(target);
-            let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
-            region.set_anchor(3, 4);
-            region.mRect.mLeft = 3.;
-            region.mRect.mRight = 3.;
-            region.mRect.mTop = 4.;
-            region.mRect.mBottom = 4.;
+            world.unit_classes_mut().get_mut(class).unwrap().fields.mCategory =
+                EEUnitCategory::kUnitCategoryLandTransport as u32;
         });
-        let effect = s.schedule(EeScenarioEffectFields {
-            mType: 1,
-            mObjectAction: action,
-            mTaskAction: task,
-            mTaskObject: 1,
-            ..Default::default()
-        });
-        s.owner.shared().random.set_seed(37);
         assert_eq!(
             apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
-            Err(EffectError::Unsupported { kind: 1, action })
+            Err(EffectError::Unsupported { kind: 1, action: 6 })
         );
         s.owner.update(|world| {
             assert_eq!(world.shared.random.seed(), 37);
             assert!(!world.units().get(s.key).unwrap().complex.mIsDetachedFromAI);
-            world.initialize_player_groups(slot);
+            let mut terrain = EeAStarCmRecord::new();
+            terrain.width = 8;
+            terrain.height = 8;
+            let mut ids = vec![1; 64];
+            if !connected {
+                ids[3 * 8 + 4] = 2;
+            }
+            terrain.continent_ids = Some(ids.into());
+            pm::install_standalone(world, terrain);
         });
-        assert_eq!(
-            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
-            Err(EffectError::Unsupported { kind: 1, action })
-        );
-        s.owner.update(|world| {
-            assert_eq!(world.shared.random.seed(), 37);
-            let source = world.units_mut().get_mut(s.key).unwrap();
-            assert!(!source.complex.mIsDetachedFromAI);
-            ee_sim::units::goals::grow_unit_goal_queues(source, 1);
+        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+        s.owner.inspect(|world| {
+            let source = world.units().get(s.key).unwrap();
+            assert_eq!(source.complex.mCargo, [Some(cargo)]);
+            let goal = source.owned_goal_queue(0).unwrap().goal(0).expect("unload or fallback");
+            let order = &world.goals().get_raw(goal).unwrap().state;
+            if connected {
+                assert!(matches!(order, GoalKind::Unload(_)));
+            } else {
+                let GoalKind::Location(goal) = order else { panic!("forced move") };
+                assert!(goal.forced_move);
+                assert_eq!(goal.location, [3., 4., 0.]);
+            }
         });
+    }
+}
+
+#[test]
+fn task_orders_validate_before_drawing_then_move_the_installed_group() {
+    use ee_sim::world::GoalKind;
+    let slot = PlayerId::new(1).unwrap();
+    for (action, task) in [(5, 2), (6, 0), (6, 1), (6, 2), (7, 0)] {
+        let (mut s, effect, _) = prepare_task(action, task);
         if task == 1 {
             prepare_patrol_points(&mut s, effect, slot);
         }
