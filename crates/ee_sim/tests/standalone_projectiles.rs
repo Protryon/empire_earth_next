@@ -3,6 +3,7 @@
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::random::RandomStream;
 use ee_data::tables::EeDataGraphicEffectFields;
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     geom::graphic_store::{GraphicAllocation, GraphicTable},
     ids::{ClassId, SavedUnitId, StatsHandle, UnitId},
@@ -18,6 +19,10 @@ use ee_sim::{
     World,
 };
 use std::sync::Arc;
+
+fn queue_two_ticks(world: &mut World) {
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 2, ..world.shared.clock.saved() });
+}
 
 fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
     let mut world = World::new();
@@ -116,7 +121,7 @@ fn idle_cancellation_and_impact_retain_the_right_endpoints_without_rendering() {
     assert_eq!(holders(), [2, 3]);
     let beam = store.update(|world| world.create_effect(request(2)).handle);
     assert_eq!(holders(), [3, 4]);
-    store.shared().clock.update(|s| s.mTicksToProcess = 2);
+    store.update(queue_two_ticks);
     let first = server.step(&store, None, Turn::default());
     assert!(first.tick.unwrap().is_some());
     assert!(first.outputs.contains(&Output::Effect { request: request(2), reserved: Some(beam) }));
@@ -161,7 +166,7 @@ fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() 
     launch(&mut world, 2);
     let canceled = launch(&mut world, 2);
     assert!(world.checkpoint_projectiles().is_err()); // outputs still queued
-    world.shared.clock.update(|s| s.mTicksToProcess = 2);
+    queue_two_ticks(&mut world);
     let live = Arc::new(WorldStore::new(world));
     let mut server = Server::default();
     assert!(server.step(&live, None, Turn::default()).tick.unwrap().is_some());
@@ -173,8 +178,7 @@ fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() 
     let (mut other, [(c, _), (d, _)]) = fixture(true);
     assert_ne!(a, c);
     assert_ne!(b, d);
-    let clock = live.shared().clock.saved();
-    other.shared.clock.update(|s| *s = clock);
+    other.install_legacy_physics(live.shared().clock.saved());
     other.shared.random.set_seed(live.shared().random.seed());
 
     // A late parse failure must not transfer even the first holder.
@@ -266,7 +270,7 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
         graphic_effect: src.shared.graphic_effects.get(1) as u64,
         place: EffectPlace::UnitToPoint { unit, at: Ge3DPoint::new(4., 5., 6.), goal_index: 0 },
     });
-    src.shared.clock.update(|s| s.mTicksToProcess = 2);
+    queue_two_ticks(&mut src);
     let store = Arc::new(WorldStore::new(src));
     let first = Server::default().step(&store, None, Turn::default());
     assert!(first.tick.unwrap().is_some());
@@ -277,7 +281,7 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
     assert!(other.restore_projectiles(&bytes).is_err());
     assert_eq!(other.units().holders(id), Some(1));
     install(&other, 1500);
-    other.shared.clock.update(|s| *s = store.shared().clock.saved());
+    other.install_legacy_physics(store.shared().clock.saved());
     other.shared.random.set_seed(store.shared().random.seed());
     other.restore_projectiles(&bytes).unwrap();
     assert_eq!(other.units().holders(id), Some(2));
@@ -310,7 +314,7 @@ fn startup_replays_completed_swaps_in_launch_order() {
         // This beam is newer than the swap. It keeps its original target.
         store.update(|w| w.create_effect(launch(2)));
         let mut server = Server::default();
-        store.shared().clock.update(|s| s.mTicksToProcess = 2);
+        store.update(queue_two_ticks);
         let first = server.step(&store, None, Turn::default());
         assert!(first.tick.unwrap().is_some());
         assert!(first.outputs.windows(2).any(|events| events == [Output::SwapCamera(swap), Output::SwapEffects(swap)]));
@@ -351,7 +355,7 @@ fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
         assert_ne!(other, victim);
         world.units_mut().get_mut(other).unwrap().unit.mComplexUnit = Some(other);
         assert!(!world.queue_unit_swap(UnitSwap { old: source, new: victim }));
-        world.shared.clock.update(|s| s.mTicksToProcess = 2);
+        queue_two_ticks(&mut world);
         let store = Arc::new(WorldStore::new(world));
         let mut server = Server::default();
         let draws = RandomStream::default();
@@ -422,7 +426,7 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
             place: EffectPlace::BetweenUnits { from, to },
         });
     }
-    world.shared.clock.update(|s| s.mTicksToProcess = 2);
+    queue_two_ticks(&mut world);
     let live = Arc::new(WorldStore::new(world));
     let mut server = Server::default();
     assert!(server.step(&live, None, Turn::default()).tick.unwrap().is_some());
@@ -513,7 +517,9 @@ fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
         }
         assert_eq!(world.units().holders(id), Some(7));
     });
-    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+    });
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
     store.inspect(|world| {
         assert_eq!(world.units().holders(id), Some(1));

@@ -1,5 +1,6 @@
 //! Actual timed object actions with an installed player, no published header
 //! and no game-side handler for effect evaluation or unit mutations.
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{PlayerId, SavedUnitId, ScenarioElementId, UnitId},
     scenario::{
@@ -41,7 +42,7 @@ impl Session {
         player.buckets[5].first = handle as usize;
         player.buckets[5].count = 1;
         world.set_player(slot, player);
-        world.shared.clock.update(|clock| clock.mTickSeconds = 0.5);
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.shared.clock.saved() });
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let object = store.new_element(Objects);
@@ -1091,7 +1092,7 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
                 obj.mFields.mAttributeMin = 10;
                 obj.mFields.mAttributeMax = 11;
             }
-            world.shared.clock.update(|clock| clock.mCurrentTick = 4000);
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.shared.clock.saved() });
         });
         let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
         assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 0 }));
@@ -1245,7 +1246,7 @@ fn stored_land_copies_keep_their_selection_and_skip_expired_and_dead_members() {
         obj.mFields.mIsSelectOnMap = true;
         obj.mFields.mClass = 0;
         obj.mUnits.items = vec![saved(4), saved(5), saved(6), saved(7)];
-        world.shared.clock.update(|clock| clock.mCurrentTick = 4000);
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.shared.clock.saved() });
     });
     let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
     // An unissued ID could otherwise resolve to the copy created just before it.
@@ -1425,7 +1426,7 @@ fn continent_creation_requires_the_installed_sparse_area_before_drawing() {
         f.set_anchor(4, 5);
         f.mSelectMode = 1;
         store.element_mut(s.object).unwrap().as_object_mut().unwrap().mUnits.items.clear();
-        world.shared.clock.update(|clock| clock.mCurrentTick = 4000);
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.shared.clock.saved() });
         world.areas_mut().alloc(EeAStarCmTable::Continents).1
     });
     let apply = |s: &mut Session, continents: Option<&EeAStarCmRecord>| {
@@ -1757,7 +1758,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             let mut sets = vec![DbUnitSet::default(); 55];
             sets[54].mID = 54;
             ReplaceSets(&sets).apply_in(world);
-            world.shared.clock.update(|clock| clock.mGameTime = 12345);
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12345, ..world.shared.clock.saved() });
         });
     }
     if span == 2 {
@@ -2356,8 +2357,10 @@ fn area_graphics_use_the_same_draws_and_cache_with_or_without_presentation() {
     assert_eq!(fire(&mut s, place), missing);
     fire(&mut s, gap).unwrap();
     assert_eq!(s.owner.shared().random.seed(), 91);
-    s.owner.update(install_task_map);
-    s.owner.shared().clock.update(|clock| clock.mCurrentTick = 123);
+    s.owner.update(|world| {
+        install_task_map(world);
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 123, ..world.shared.clock.saved() })
+    });
     fire(&mut s, weather).unwrap();
     assert_eq!(s.owner.shared().random.seed(), 91);
     fire(&mut s, place).unwrap();
@@ -2414,7 +2417,9 @@ fn continent_graphics_refresh_the_area_from_the_explicit_round_input() {
         id
     });
     let weather = s.schedule(graphic_effect(2, true));
-    s.owner.shared().clock.update(|clock| clock.mCurrentTick = 42);
+    s.owner.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 42, ..world.shared.clock.saved() })
+    });
     assert_eq!(
         apply_offline(&s.owner, &mut s.round.victory, weather, false, &mut 0.),
         Err(EffectError::Unsupported { kind: 5, action: 3 })
@@ -3032,7 +3037,9 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
         target: u32,
     }
     let tick = |store: &Arc<WorldStore>| {
-        store.shared().clock.update(|c| c.mTicksToProcess = 1);
+        store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+        });
         assert!(advance(store, Inputs::default()).unwrap().is_some());
         let goal = store.inspect(|w| {
             w.units().get_by_saved(mover).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("live patrol")
