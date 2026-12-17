@@ -228,7 +228,7 @@ use crate::units::goal_calls;
 /// Plan each model change from a single snapshot. Resolving a graphic against
 /// the shared graphics catalog and releasing the old model happen afterwards.
 #[derive(Clone, Copy)]
-enum ModelSource {
+pub(super) enum ModelSource {
     Farm,
     Scaled(u64),
     Animation,
@@ -242,7 +242,7 @@ enum ModelAsset {
     Main(u64),
 }
 
-struct ModelTarget {
+pub(super) struct ModelTarget {
     id: crate::ids::UnitId,
     handle: u64,
     current: Option<crate::geom::model_handle::ModelHandle>,
@@ -286,16 +286,21 @@ impl ModelSource {
 }
 impl ModelTarget {
     fn install(self, owner: &dyn crate::world::game_hooks::GameWorld, change: ModelChange) {
-        let Self { id, handle, current, asset, assets } = self;
+        let handle = self.handle;
+        let (id, placement) = self.replace();
+        UnitStep::for_owner(owner, handle, |mut step| change.install(&mut step, id, placement));
+    }
+
+    /// Resolve graphics and release the previous model outside the arena.
+    /// The next edit rechecks the generation before publishing placement.
+    pub(super) fn replace(self) -> (crate::ids::UnitId, super::cu_small::ModelPlacement) {
+        let Self { id, current, asset, assets, .. } = self;
         let model = match asset {
             ModelAsset::Main(graphic) => assets.graphics.main(graphic),
             ModelAsset::Part(graphic, part) => assets.graphics.model(graphic, part),
             ModelAsset::Direct(raw) => crate::geom::model_handle::ModelHandle::from_raw(raw),
         };
-        // Revalidate the generation after collision cleanup and publish the
-        // model together with its frame or scale.
-        let placement = crate::units::cu_small::ModelPlacement::replace(&assets.models, current, model);
-        UnitStep::for_owner(owner, handle, |step| change.install(step, id, placement));
+        (id, super::cu_small::ModelPlacement::replace(&assets.models, current, model))
     }
 }
 /// Read the complex owner and its old model together. Releasing that model
@@ -591,14 +596,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn set_animation_model(&mut self, unit: u64, frame: u32) {
         ModelSource::Animation.place(self.world_owner(), unit, ModelChange::Frame(frame));
-    }
-    fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64), frame: u32, paused: bool) {
-        let (graphic, part) = graphic_part;
-        ModelSource::Part(graphic, part as usize).place(
-            self.world_owner(),
-            unit,
-            ModelChange::Animation { frame, paused },
-        );
     }
     fn model_sound1(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
         graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64

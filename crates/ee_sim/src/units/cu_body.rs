@@ -128,7 +128,9 @@ pub trait UnitProperties {
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
     #[cfg(test)]
     fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<AreaTemplate>;
+    #[cfg(test)]
     fn model_start_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
+    #[cfg(test)]
     fn model_last_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
     fn model_sound1_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
     fn model_sound2_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
@@ -166,6 +168,7 @@ pub trait UnitProperties {
     fn release_conversion_effect(&mut self, unit: u64);
     #[cfg(test)]
     fn update_camouflage(&mut self, unit: u64, action: i64);
+    #[cfg(test)]
     fn update_camouflage_command(&mut self, unit: u64);
     fn relink_inactive_part(&mut self, unit: u64, part: u64);
     fn add_build_target_unit(&mut self, unit: u64, target: u64);
@@ -178,6 +181,7 @@ pub trait UnitProperties {
     fn clear_gathered_resource(&mut self, unit: u64);
     fn clear_goal_queue(&mut self, unit: u64, index: usize);
     fn pay_insurance(&mut self, unit: u64, amount: f32);
+    #[cfg(test)]
     fn copy_animation(&mut self, unit: u64, other: u64);
     fn clear_holder(&mut self, unit: u64);
     fn set_owner(&mut self, unit: u64, owner: u64);
@@ -185,6 +189,7 @@ pub trait UnitProperties {
     fn release_sound(&mut self, unit: u64);
     fn copy_sound(&mut self, unit: u64, other: u64);
     fn set_animation_frame(&mut self, unit: u64, frame: i64);
+    #[cfg(test)]
     fn copy_animation_frame(&mut self, unit: u64, other: u64);
     #[cfg(test)]
     fn patrol_remove(&mut self, unit: u64, group: u64);
@@ -384,6 +389,7 @@ pub trait UnitActions {
     fn unload_buttons(&mut self, unit: u64);
     fn load_buttons(&mut self, unit: u64);
     fn set_animation_model(&mut self, unit: u64, frame: u32);
+    #[cfg(test)]
     fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64), frame: u32, paused: bool);
     fn model_sound1(&mut self, graphic: &AnimationModel, part: i64) -> u64;
     fn model_sound2(&mut self, graphic: &AnimationModel, part: i64) -> u64;
@@ -553,28 +559,9 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     #[cfg(test)]
     fn update_life(&mut self, _unit: u64, _change: crate::units::cu_life::LifeUpdate) {}
 
-    #[cfg(not(test))]
-    fn begin_copy(&mut self, unit: u64, source: u64) -> Option<u64> {
-        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| step.begin_copy(source))
-    }
-
     #[cfg(test)]
     fn begin_copy(&mut self, _unit: u64, _source: u64) -> Option<u64> {
         panic!("unexpected complex unit copy")
-    }
-
-    fn copy_movement(&mut self, handles: [u64; 2]) -> crate::units::cu_life::PassengerTransfer {
-        #[cfg(not(test))]
-        {
-            crate::units::step::UnitStep::for_owner(self.world_owner(), handles[0], |step| {
-                step.copy_movement(handles[1])
-            })
-        }
-        #[cfg(test)]
-        {
-            self.copy_step(handles, crate::units::cu_life::CopyStep::Movement);
-            Default::default()
-        }
     }
 
     #[cfg(test)]
@@ -1902,7 +1889,7 @@ impl super::step::UnitStep<'_> {
         }
     }
 
-    fn switch_part(self, part: i64, paused: bool) -> Option<bool> {
+    fn switch_part(&mut self, part: i64, paused: bool) -> Option<bool> {
         let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return Some(false) };
         let cx = &mut unit.complex;
         if matches!(part, 2 | 0xd) && i64::from(cx.mAnimation) == part {
@@ -1916,10 +1903,70 @@ impl super::step::UnitStep<'_> {
         Some(cx.mIsFoundation)
     }
 
-    fn advance_animation(self, frame: i32) -> bool {
+    fn advance_animation(&mut self, frame: i32) -> bool {
         let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return false };
         unit.complex.mNextFrame = frame;
         unit.complex.mSound.is_some()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AnimationChange {
+    part: i64,
+    requested: i64,
+    paused: bool,
+}
+
+impl AnimationChange {
+    fn next_frame(self, frame: i64, fields: Option<&ee_data::tables::EeDataGraphicObjectFields>) -> i32 {
+        let last = fields.map_or(0, |g| i64::from(g.mLastFrames[self.part as usize] as i32));
+        if frame == last {
+            fields.map_or(0, |g| g.mStartFrames[self.part as usize] as i32)
+        } else {
+            frame.wrapping_add(1) as i32
+        }
+    }
+
+    /// Release the old collision model outside the world. Both the foundation
+    /// shortcut and the installed-model path publish the next frame before
+    /// stopping the old voice. Its release can change the frame again.
+    #[cfg(not(test))]
+    fn switch(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(AnimationModel, bool)> {
+        let Self { part, requested, paused } = self;
+        use super::{cu_small::ModelChange, host_fwd::ModelSource, step::UnitStep};
+        use std::ops::ControlFlow;
+        let mut pending = None;
+        loop {
+            let change = UnitStep::for_owner(owner, unit, |mut step| {
+                let (model, frame) = if let Some((model, frame, (id, placement))) = pending.take() {
+                    ModelChange::Animation { frame: frame as u32, paused }.install(&mut step, id, placement);
+                    (model, frame)
+                } else {
+                    let model = AnimationModel::read(step.world, unit);
+                    let frame = if requested == -1 {
+                        model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
+                    } else {
+                        requested
+                    };
+                    if !step.switch_part(part, paused)? {
+                        if let Some(target) = ModelSource::Part(model.handle, part as usize).resolve(step.world, unit) {
+                            return Some(ControlFlow::Continue((model, frame, target)));
+                        }
+                    }
+                    (model, frame)
+                };
+                let next = self.next_frame(frame, model.fields().as_ref());
+                let has_sound = step.advance_animation(next);
+                if has_sound {
+                    step.stop_sound(true);
+                }
+                Some(ControlFlow::Break((model, has_sound)))
+            })?;
+            match change {
+                ControlFlow::Continue((model, frame, target)) => pending = Some((model, frame, target.replace())),
+                ControlFlow::Break(done) => return Some(done),
+            }
+        }
     }
 }
 
@@ -1927,7 +1974,7 @@ impl super::step::UnitStep<'_> {
 /// sound stopped, the new frame's sound played.
 pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame: i64, paused: bool) {
     #[cfg(test)]
-    let (model, frame, foundation) = {
+    let (model, has_sound) = {
         let model = h.model(unit);
         let frame = if frame == -1 { i64::from(h.model_start_frame(&model, part)) } else { frame };
         let animation = h.read_record(unit, Query::Animation);
@@ -1939,37 +1986,25 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
         if foundation {
             h.write_record(unit, Change::Field(Field::ClearAnimationTime));
             h.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
+        } else {
+            h.set_part_model(unit, (model.handle, part), frame as u32, paused);
         }
-        (model, frame, foundation)
+        let next = if frame == i64::from(h.model_last_frame(&model, part)) {
+            i64::from(h.model_start_frame(&model, part))
+        } else {
+            frame.wrapping_add(1)
+        };
+        h.edit_unit(unit, crate::units::uc_body::UnitEdit::NextFrame(next as i32));
+        (model, h.read_record(unit, Query::Sound) != 0)
     };
     #[cfg(not(test))]
-    let Some((model, frame, foundation)) = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
-        let model = AnimationModel::read(step.world, step.handle);
-        let frame = if frame == -1 {
-            model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
-        } else {
-            frame
-        };
-        Some((model, frame, step.switch_part(part, paused)?))
-    }) else {
+    let request = AnimationChange { part, requested: frame, paused };
+    #[cfg(not(test))]
+    let Some((model, has_sound)) = request.switch(h.world_owner(), unit) else {
         return;
     };
-    if !foundation {
-        h.set_part_model(unit, (model.handle, part), frame as u32, paused);
-    }
-    let next = if frame == i64::from(h.model_last_frame(&model, part)) {
-        i64::from(h.model_start_frame(&model, part))
-    } else {
-        frame.wrapping_add(1)
-    };
-    #[cfg(test)]
-    let has_sound = {
-        h.edit_unit(unit, crate::units::uc_body::UnitEdit::NextFrame(next as i32));
-        h.read_record(unit, Query::Sound) != 0
-    };
-    #[cfg(not(test))]
-    let has_sound = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.advance_animation(next as i32));
     if has_sound {
+        #[cfg(test)]
         h.stop_sound(unit, true);
         h.release_sound(unit);
     }

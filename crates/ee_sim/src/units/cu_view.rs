@@ -15,10 +15,6 @@ fn p(h: u64) -> *mut std::ffi::c_void {
     pm(h)
 }
 
-fn ulong(v: u32) -> i64 {
-    v as u64 as i64
-}
-
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 /// Keep the distinction between a missing viewer and an unowned unit.
@@ -126,12 +122,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool {
         goals::queue_position(self.world_owner(), unit, slot).is_some_and(|p| p.goal != Some(goal))
     }
-    fn model_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
-        graphic.fields().map(|g| g.mStartFrames[part as usize] as i32).unwrap_or(0)
-    }
-    fn model_last_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
-        graphic.fields().map(|g| g.mLastFrames[part as usize] as i32).unwrap_or(0)
-    }
     fn model_sound1_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
         graphic.fields().map(|g| g.mSound1Frames[part as usize]).unwrap_or(0)
     }
@@ -196,9 +186,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn release_conversion_effect(&mut self, unit: u64) {
         crate::units::cu_world::release_conversion_effect(self, unit);
     }
-    fn update_camouflage_command(&mut self, unit: u64) {
-        crate::units::cu_misc::update_camouflage(self, unit, crate::units::cu_misc::CamouflageCommand::Current);
-    }
     fn relink_inactive_part(&mut self, unit: u64, part: u64) {
         crate::units::cu_misc::unlink_previous(self, unit);
         crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
@@ -230,10 +217,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn pay_insurance(&mut self, unit: u64, amount: f32) {
         crate::units::cu_body::pay_insurance(self, unit, amount);
     }
-    fn copy_animation(&mut self, unit: u64, other: u64) {
-        let anim = rec::with_unit_in(self.world_owner(), other, |x| x.complex.mAnimation as i32 as i64).unwrap_or(0);
-        crate::units::cu_body::set_animation(self, unit, anim, -1, false);
-    }
     fn clear_holder(&mut self, unit: u64) {
         crate::units::u12a_small::clear_holder(self, unit);
     }
@@ -251,10 +234,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn set_animation_frame(&mut self, unit: u64, frame: i64) {
         crate::units::cu_small::set_animation_frame(self, unit, frame as u32 as i64);
-    }
-    fn copy_animation_frame(&mut self, unit: u64, other: u64) {
-        let frame = crate::units::host_fwd::unit_frame(self.world_owner(), other);
-        crate::units::cu_small::set_animation_frame(self, unit, ulong(frame));
     }
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
         atc::remove_airport(self.world_owner(), unit, traffic_type);

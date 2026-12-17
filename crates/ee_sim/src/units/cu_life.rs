@@ -238,7 +238,7 @@ pub struct PassengerTransfer {
 impl super::step::UnitStep<'_> {
     /// Check the live object kinds and copy the first field before the animation
     /// callbacks. A simple source still reaches the base copy via its RTS handle.
-    pub(super) fn begin_copy(self, source: u64) -> Option<u64> {
+    pub(super) fn begin_copy(&mut self, source: u64) -> Option<u64> {
         use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let dst = self.world.units().get(self.key?)?;
         if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
@@ -256,7 +256,7 @@ impl super::step::UnitStep<'_> {
         Some(source)
     }
 
-    pub(super) fn copy_movement(self, other: u64) -> PassengerTransfer {
+    pub(super) fn copy_movement(&mut self, other: u64) -> PassengerTransfer {
         if self.handle != other && other != 0 && self.key.is_some() {
             CopyStep::Movement.apply_in(self.world, [self.handle, other]);
         }
@@ -277,6 +277,28 @@ struct CopyPair<'a> {
 }
 
 impl CopyPair<'_> {
+    fn begin_frame(&mut self) -> Option<(u64, u32)> {
+        let other = self.destination.begin_copy(self.source)?;
+        let frame = super::rec::unit_in(self.destination.world, other).map_or(0, |u| u.physical_model.frame);
+        Some((other, frame))
+    }
+
+    fn install_frame(
+        &mut self,
+        frame: u32,
+        generation: crate::ids::UnitId,
+        placement: super::cu_small::ModelPlacement,
+    ) -> i64 {
+        super::cu_small::ModelChange::Frame(frame).install(&mut self.destination, generation, placement);
+        // Model replacement may have changed the source animation.
+        super::rec::unit_in(self.destination.world, self.source).map_or(0, |u| i64::from(u.complex.mAnimation as i32))
+    }
+
+    fn camouflage(&self) -> u64 {
+        use super::cu_records::RecordQuery;
+        CamouflageSet.resolve(self.destination.world, self.destination.handle)
+    }
+
     fn read(&self, query: Query) -> i64 {
         query.get(self.destination.world, self.destination.handle)
     }
@@ -406,6 +428,9 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
     fn parts(&mut self, unit: u64) -> usize {
         self.host.unit_model_parts(self.pair[0], unit)
     }
+    fn camouflage(&mut self) -> u64 {
+        self.host.read_record(self.pair[0], CamouflageSet)
+    }
     fn upgrades(&mut self) -> [u64; 2] {
         self.pair.map(|target| self.host.unit_upgrade(self.pair[0], target))
     }
@@ -427,13 +452,30 @@ pub fn copy_from<H: CuHost + ?Sized>(
     rts: u64,
     transfer_passengers: impl FnOnce(&mut H, u64, PassengerTransfer),
 ) -> bool {
-    let Some(other) = h.begin_copy(unit, rts) else {
-        return false;
+    #[cfg(not(test))]
+    let other = {
+        use super::{cu_records::RecordQuery, host_fwd::ModelSource};
+        let Some((other, frame, model)) = copy_records(h, [unit, rts], |records| {
+            let (other, frame) = records.begin_frame()?;
+            let model = ModelSource::Animation.resolve(records.destination.world, unit)?;
+            Some((other, frame, model))
+        }) else {
+            return false;
+        };
+        let (id, placement) = model.replace();
+        let part = copy_records(h, [unit, other], |records| records.install_frame(frame, id, placement));
+        set_animation(h, unit, part, -1, false);
+        other
+    };
+    #[cfg(test)]
+    let other = {
+        let Some(other) = h.begin_copy(unit, rts) else { return false };
+        h.copy_animation_frame(unit, other);
+        h.copy_animation(unit, other);
+        other
     };
     let s = &mut S { h, unit };
     let pair = [unit, other];
-    s.h.copy_animation_frame(s.unit, other);
-    s.h.copy_animation(s.unit, other);
     let owner = copy_records(s.h, pair, |records| {
         let same_size = records.read(Query::SameTileSize(other)) != 0;
         if same_size {
@@ -460,16 +502,39 @@ pub fn copy_from<H: CuHost + ?Sized>(
     }
     s.h.copy_sound(s.unit, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
-    let [stats, other_stats] = copy_records(s.h, pair, |records| records.upgrades());
-    let camouflage = s.h.read_record(s.unit, CamouflageSet);
-    copy_records(s.h, pair, |records| {
+    let movement = copy_records(s.h, pair, |records| {
+        let [stats, other_stats] = records.upgrades();
+        let camouflage = records.camouflage();
         let copy_cloakable = camouflage != 0
             && records.source(Query::SetHasType(camouflage)) != 0
             && records.read(Query::SetHasType(camouflage)) != 0;
         records.copy(CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
+        #[cfg(not(test))]
+        {
+            let step = &mut records.destination;
+            match step.adjust_camouflage(super::cu_misc::CamouflageCommand::Current) {
+                Some(dot) => Err(dot),
+                None => Ok(step.copy_movement(other)),
+            }
+        }
+        #[cfg(test)]
+        {
+            records.host.update_camouflage_command(unit);
+            records.copy(CopyStep::Movement);
+            PassengerTransfer::default()
+        }
     });
-    s.h.update_camouflage_command(s.unit);
-    let owners = s.h.copy_movement(pair);
+    #[cfg(test)]
+    let owners = movement;
+    #[cfg(not(test))]
+    let owners = movement.unwrap_or_else(|dot| {
+        dot.apply(crate::app::minimap::live::Movement::Show);
+        // The minimap callback can replace either unit or change its player.
+        copy_records(s.h, pair, |records| {
+            records.destination.clear_camouflage();
+            records.destination.copy_movement(other)
+        })
+    });
     transfer_passengers(s.h, other, owners);
     let mut i = 0;
     while copy_records(s.h, pair, |records| {
