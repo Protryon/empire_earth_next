@@ -145,6 +145,33 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     assert_eq!(finish(&mut VictoryCheck::new(VictoryInput { scenario: true, ..input() }), &mut world), (0, vec![]));
     assert_eq!(finish(&mut VictoryCheck::new(input()), &mut world), (0, vec![1, 2]));
 }
+
+#[test]
+fn recovery_uses_the_citizen_price_without_spending_the_players_resources() {
+    let mut world = game();
+    let tech = world.tech_mut();
+    let global = tech.global_tree();
+    tech.grow_epochs(global, 1);
+    let tree = tech.create_player_tree();
+    tech.grow_epochs(tree, 1);
+    let epoch = tech.tree_fields(tree).epochs()[0];
+    let node = tech.new_node(false);
+    let data = tech.new_data();
+    tech.fields_mut(node).mTree = Some(tree);
+    tech.fields_mut(node).mData = Some(data);
+    let row = tech.data_mut(data).unwrap();
+    row.fields.mID = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    row.fields.mCosts = [0, 0, 0, 15, 0, 0, 0];
+    tech.index_database_node(epoch, 0, node);
+    let p = seat(&mut world, 1);
+    p.objects.mTechnologies = Some(tree);
+    p.saved.mResourceCaps[3] = 14;
+    assert!(!can_train(&world, player(&world, 1).unwrap()));
+    seat(&mut world, 1).saved.mResourceCaps[3] = 15;
+    assert!(can_train(&world, player(&world, 1).unwrap()));
+    assert_eq!(seat(&mut world, 1).saved.mResourceCaps[3], 15);
+}
+
 #[test]
 fn the_winning_wonder_is_the_counts_by_time_then_player() {
     let entries = vec![(5000, 3), (1000, 2), (1000, 1), (9000, 2)];
