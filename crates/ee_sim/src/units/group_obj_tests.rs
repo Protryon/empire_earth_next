@@ -862,7 +862,9 @@ fn live_group_finishes_requests_even_without_a_path_manager() {
     let owner = TestOwner::default();
     let mut host = OwnedGroups::for_owner(&owner);
     let (group, request, path) = host.update_world(|world| {
-        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let mut member = Box::new(crate::world::Unit::new(true));
+        member.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (_, unit) = world.units_mut().insert(member, true);
         let group = detached(world, &[unit]);
         let cluster = Cluster { units: vec![unit], flags: [2; 17], ..Default::default() };
         let request = ClusterRequest::prepare(world, world, group, &cluster);
