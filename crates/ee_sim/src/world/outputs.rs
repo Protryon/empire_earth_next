@@ -74,11 +74,7 @@ pub enum Output {
     GroupMarker(GroupMarker),
     ImprovementRejected(Vec<u8>),
     ShowEpochName,
-    TechMedia {
-        kind: crate::tech::node_media::Media,
-        id: i32,
-        load: bool,
-    },
+    TechMedia(crate::tech::node_media::Media),
     ScenarioSound(std::num::NonZeroUsize),
     UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
@@ -217,8 +213,8 @@ impl crate::World {
         self.outputs.push(Output::ObserveCalamity(cast));
     }
 
-    pub(crate) fn tech_media(&mut self, kind: crate::tech::node_media::Media, id: i32, load: bool) {
-        self.outputs.push(Output::TechMedia { kind, id, load });
+    pub(crate) fn tech_media(&mut self, request: crate::tech::node_media::Media) {
+        self.outputs.push(Output::TechMedia(request));
     }
 
     pub(crate) fn scenario_sound(&mut self, sound: std::num::NonZeroUsize) {

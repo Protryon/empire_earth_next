@@ -713,9 +713,10 @@ impl WorldCell {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
-                Output::TechMedia { kind, id, load } => {
-                    crate::tech_tree::host::media(self, kind, id, load);
+                Output::TechMedia(ee_sim::tech::node_media::Media::Button { handle, load }) => {
+                    handle.load_media(&self.shared().data(), load);
                 }
+                Output::TechMedia(ee_sim::tech::node_media::Media::Sleep) => ee_base::plat_core::time::sleep(1),
                 Output::RefreshGroup => {
                     if crate::screens::ui_objects::main_game_form() as usize != 0 {
                         crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
