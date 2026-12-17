@@ -137,7 +137,9 @@ mod imp {
     }
 
     fn game_window_rust() -> *mut ee_render::ge::smallobj::GameWindow {
-        super::super::cppobj_plain(g::get!(gGameWindow) as usize)
+        // SAFETY: `gGameWindow` is a live GE window or null
+        let window = unsafe { ee_render::ge::cppobj::WindowShell::from_handle(g::get!(gGameWindow) as usize) };
+        window.map_or(core::ptr::null_mut(), ee_render::ge::cppobj::Slot::object)
     }
 
     enum AppCmd<'a> {

@@ -282,7 +282,6 @@ enum HostCmd<'a> {
     #[cfg(not(test))]
     UiEditorClearSelection,
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
-    CppObjPlain(usize),
 }
 
 fn exec_host(cmd: HostCmd<'_>) -> isize {
@@ -330,7 +329,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_base::plat_core::message::show_message(title, text, flags);
                 0
             }
-            HostCmd::CppObjPlain(p) => ee_render::ge::cppobj::plain::<std::ffi::c_void>(p) as isize,
         }
     }
 }
@@ -863,12 +861,6 @@ pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::ReadWriteLock {
 pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
     // SAFETY: `p` was created by `Box::into_raw::<T>` and is uniquely owned here
     unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(p)) }
-}
-
-/// Returns the inner Rust object of a plain `cppobj` handle.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn cppobj_plain<T>(p: usize) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(exec_host(HostCmd::CppObjPlain(p)) as usize)
 }
 
 /// Draws queued graphic effects of `kind` (`ee_gfx_effect_queues_draw`).

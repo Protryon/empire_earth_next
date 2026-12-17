@@ -62,8 +62,10 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
 }
 
 fn window_size(win: usize, height: bool) -> u32 {
+    use ee_render::ge::cppobj::{Slot, WindowShell};
     // SAFETY: the game owns the live window during the size query.
-    unsafe { (*super::cppobj_plain::<ee_render::ge::smallobj::GameWindow>(win)).size(height) }
+    let window = unsafe { WindowShell::from_handle(win) };
+    window.and_then(Slot::get).expect("the game window").size(height)
 }
 
 use ee_sim::scenario::entry::ScenarioSession;

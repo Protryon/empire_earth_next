@@ -232,7 +232,7 @@ mod game_host {
 
     fn manager<'a>(m: usize) -> &'a mut EeGeTextureManager {
         // SAFETY: the texture's live manager (the trait's contract)
-        unsafe { &mut *cppobj::plain::<EeGeTextureManager>(m) }
+        unsafe { cppobj::ManagerShell::from_handle(m) }.and_then(cppobj::Slot::get).expect("a texture manager")
     }
 
     impl EeOfTextureInfo {

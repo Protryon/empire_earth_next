@@ -5,7 +5,7 @@
 //! `Reference()` and `Dereference()` its strong count, and the last reference destroys the Rust object by its kind
 //! ([`CppCounted`]). A host holds such a shell as a typed handle ([`Shared`], [`TextureShell`], [`SurfaceShell`]),
 //! made once from the address its trait hands it; each handle has one audited dereference. A screen is a plain Rust
-//! record ([`GameScreen`]); a window or a texture manager is its Rust object behind one pointer ([`plain`]).
+//! record ([`GameScreen`]); a window or a texture manager is its Rust object behind one pointer ([`Slot`]).
 //!
 //! Each `UString` and `UWideString` holds a pointer to a Rust-owned record. String operations borrow the handle
 //! for the duration of the call. The text pointers remain valid only until the string changes or is freed.
@@ -251,16 +251,47 @@ impl SurfaceShell {
     }
 }
 
-/// The Rust object of a shell that is its Rust object alone (`GEWindow*`, `GETextureManager*`).
+/// A GE object that is one pointer to its Rust object: the slot the game hands around by its address (a
+/// `GEWindow*` is the slot its [`GameWindow`] was made with; a `GETextureManager*` the game's manager slot).
 ///
-/// # Safety
-/// `cpp` is NULL or a live object of one of those classes.
-pub unsafe fn plain<T>(cpp: usize) -> *mut T {
-    if cpp == 0 {
-        return std::ptr::null_mut();
+/// [`GameWindow`]: crate::ge::smallobj::GameWindow
+pub struct Slot<T>(NonNull<*mut T>);
+
+impl<T> Clone for Slot<T> {
+    fn clone(&self) -> Self {
+        *self
     }
-    *(cpp as *const *mut T)
 }
+
+impl<T> Copy for Slot<T> {}
+
+impl<T> Slot<T> {
+    /// The slot at `handle` (None for 0).
+    ///
+    /// # Safety
+    /// `handle` is 0 or a live slot holding null or a live object, both live while the value is used.
+    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
+        NonNull::new(std::ptr::with_exposed_provenance_mut::<*mut T>(handle)).map(Self)
+    }
+
+    /// The object's address (null before it is made).
+    pub fn object(self) -> *mut T {
+        // SAFETY: a live slot (`from_handle`'s contract)
+        unsafe { *self.0.as_ptr() }
+    }
+
+    /// The object, borrowed for the caller's statement (None before it is made).
+    pub fn get<'a>(self) -> Option<&'a mut T> {
+        // SAFETY: the slot's object is null or live (`from_handle`'s contract)
+        unsafe { self.object().as_mut() }
+    }
+}
+
+/// A `GEWindow*`.
+pub type WindowShell = Slot<crate::ge::smallobj::GameWindow>;
+
+/// A `GETextureManager*`.
+pub type ManagerShell = Slot<crate::ge::texobj::EeGeTextureManager>;
 
 /// A `GEScreen`: its texture manager, its rasterizer index and its Rust screen (`mDX7`; dx7 scrobj.rs), reached by
 /// its address (`GEScreen*`).
@@ -678,19 +709,6 @@ pub mod testing {
     pub unsafe fn delete_counted(cpp: usize) {
         Shared::from_handle(cpp).expect("a counted object").release();
     }
-
-    /// A C++-layout plain object (its Rust object alone).
-    pub fn new_plain(rust: *mut c_void) -> usize {
-        Box::into_raw(Box::new(rust)) as usize
-    }
-
-    /// Frees an object from [`new_plain`].
-    ///
-    /// # Safety
-    /// `cpp` is from [`new_plain`] and not used again.
-    pub unsafe fn delete_plain(cpp: usize) {
-        drop(Box::from_raw(cpp as *mut *mut c_void));
-    }
 }
 
 #[cfg(test)]
@@ -754,11 +772,11 @@ mod tests {
             assert!(Shared::from_handle(0).is_none());
             delete_counted(cpp);
         }
-        let p = new_plain(std::ptr::from_mut(&mut target).cast());
+        let mut slot = std::ptr::from_mut(&mut target);
+        let handle = std::ptr::from_mut(&mut slot).expose_provenance();
         unsafe {
-            assert_eq!(*plain::<u32>(p), 7);
-            assert!(plain::<u32>(0).is_null());
-            delete_plain(p);
+            assert_eq!(Slot::<u32>::from_handle(handle).unwrap().get(), Some(&mut 7));
+            assert!(Slot::<u32>::from_handle(0).is_none());
         }
     }
 }
