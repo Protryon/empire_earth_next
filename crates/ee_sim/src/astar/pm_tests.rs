@@ -614,7 +614,9 @@ fn loaded_searches_go_first() {
     m.pending.push(Pending { unit: 2, x: 7, y: 7 });
     m.pending.push(Pending { unit: 3, x: 1, y: 1 });
     let mut r: VecDeque<Item> = w.into_iter().collect();
-    assert_eq!(m.load_searches(&mut r), 0);
+    let mut queue = crate::world::game_hooks::LoadQueue::default();
+    LoadedPaths::decode(SavedPart::Searches, &mut r).unwrap().stage(&mut m, &mut queue);
+    assert!(!queue.is_empty());
     assert_eq!(m.pending, [Pending { unit: 3, x: 1, y: 1 }]);
     // the fake's map is there and its machines load: the loaded search goes first
     m.restore_searches(&mut host);
@@ -654,10 +656,14 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
         search.g.machine[7] = count;
         search.write(&mut file);
     }
-    assert_eq!(manager.load_graph_searches(&mut VecDeque::from(file.clone())), 0);
+    let mut queue = crate::world::game_hooks::LoadQueue::default();
+    LoadedPaths::decode(SavedPart::GraphSearches, &mut VecDeque::from(file.clone()))
+        .unwrap()
+        .stage(&mut manager, &mut queue);
+    assert!(!queue.is_empty());
     let staged = manager.loaded_graphs.clone();
     file.pop();
-    assert_ne!(manager.load_graph_searches(&mut VecDeque::from(file)), 0);
+    assert!(LoadedPaths::decode(SavedPart::GraphSearches, &mut VecDeque::from(file)).is_err());
     assert_eq!(manager.loaded_graphs, staged);
     let batch = host.session().update(|world| GraphRestore::take(world, &mut manager));
     assert!(manager.loaded_graphs.is_empty());

@@ -17,7 +17,7 @@ use ee_base::fs::FileHandle;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
-use ee_sim::astar::pm::{load_part, save_part, SavedPart};
+use ee_sim::astar::pm::{save_part, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
@@ -341,6 +341,7 @@ fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: World
 /// Groups, areas, ghosts and regions decode before borrowing. Timers
 /// and claims use the live computer-player state for their stream format.
 enum WorldBlock {
+    Paths(LoadedPaths),
     Groups(Vec<Vec<ee_sim::units::group_obj::SavedGroup>>),
     #[cfg(not(test))]
     Areas(ee_sim::tech::area_effect_save::EeAreaEffectRunning),
@@ -359,6 +360,7 @@ impl WorldBlock {
     fn transfer(self, ctx: &PwCtx<'_>) -> i32 {
         ctx.owner().update(std::panic::Location::caller(), |world| {
             let (status, loaded) = match self {
+                Self::Paths(paths) => return paths.install(world),
                 Self::Groups(lists) => {
                     world.fixups.restore_groups(lists);
                     return 0;
@@ -395,7 +397,9 @@ impl WorldBlock {
 fn rust_part(ctx: &PwCtx<'_>, mut file: FileHandle, load: bool, which: WorldPart) -> Option<i64> {
     let path = |part: SavedPart| {
         if load {
-            i64::from(load_part(ctx.owner(), part, file).err().unwrap_or(0))
+            i64::from(
+                LoadedPaths::read(part, file).map_or_else(|code| code, |paths| WorldBlock::Paths(paths).transfer(ctx)),
+            )
         } else {
             save_part(ctx.owner(), part, file);
             0

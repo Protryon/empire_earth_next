@@ -1404,17 +1404,6 @@ impl PathManager {
         .write(w);
     }
 
-    /// `LoadRunningState`: read now, put back at the loaded game's first tick ([`Self::apply_running`]).
-    pub fn load_running(&mut self, r: &mut dyn FileIn) -> i32 {
-        match RunningState::read(r) {
-            Ok(s) => {
-                self.loaded_running = Some(s);
-                0
-            }
-            Err(e) => e,
-        }
-    }
-
     /// The loaded running state put back (the first tick).
     pub fn apply_running(&mut self) {
         if let Some(s) = self.loaded_running.take() {
@@ -1454,24 +1443,6 @@ impl PathManager {
                 }
             }
         }
-    }
-
-    /// `LoadSearches`: read now, back in `mPaths` at the first tick ([`Self::restore_searches`]).
-    pub fn load_searches(&mut self, r: &mut dyn FileIn) -> i32 {
-        let count = match r.u32() {
-            Ok(c) => c,
-            Err(e) => return e,
-        };
-        let mut searches = Vec::new();
-        for _ in 0..count {
-            match SavedSearch::read(r) {
-                Ok(s) => searches.push(s),
-                Err(e) => return e,
-            }
-        }
-        self.drop_pending(searches.iter().map(|s| s.unit).collect::<Vec<_>>().into_iter());
-        self.loaded_searches.extend(searches);
-        0
     }
 
     /// The loaded tile searches back at the queue's front (the loaded game's first tick).
@@ -1517,25 +1488,6 @@ impl PathManager {
         for s in &out {
             s.write(w);
         }
-    }
-
-    /// Stage plain records only. A truncated file leaves the previous
-    /// generation intact, with no transient handles or queue changes.
-    pub fn load_graph_searches(&mut self, r: &mut dyn FileIn) -> i32 {
-        let count = match r.u32() {
-            Ok(n) => n,
-            Err(e) => return e,
-        };
-        let mut searches = Vec::new();
-        for _ in 0..count {
-            match SavedGraph::read(r) {
-                Ok(s) => searches.push(s),
-                Err(e) => return e,
-            }
-        }
-        self.drop_pending(searches.iter().filter(|s| s.unit != -1).map(|s| s.unit as u32));
-        self.loaded_graphs = searches;
-        0
     }
 
     /// The loaded game's first tick (after the owners' own fix-ups): each loaded graph search back at the queue's
@@ -2554,32 +2506,64 @@ pub fn save_part(owner: &dyn crate::world::game_hooks::GameWorld, part: SavedPar
     });
 }
 
-/// Reads the game's manager's part `part` from the C++ file; the file's error when it fails. A loaded running
-/// state and tile searches go back at the loaded game's first tick.
-pub fn load_part(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    part: SavedPart,
-    file: FileHandle,
-) -> Result<(), i32> {
-    let mut file = CFile(file);
-    let r = with_manager(owner, |m, _| match part {
-        SavedPart::Running => m.load_running(&mut file),
-        SavedPart::Searches => m.load_searches(&mut file),
-        SavedPart::GraphSearches => m.load_graph_searches(&mut file),
-    })
-    .unwrap_or(-1);
-    if r != 0 {
-        return Err(r);
+/// Only complete path records reach the destination. A short read must
+/// leave pending requests and the previous generation of searches intact.
+pub enum LoadedPaths {
+    Running(RunningState),
+    Searches(Vec<SavedSearch>),
+    Graphs(Vec<SavedGraph>),
+}
+
+impl LoadedPaths {
+    pub fn read(part: SavedPart, file: FileHandle) -> Result<Self, i32> {
+        Self::decode(part, &mut CFile(file))
     }
-    use crate::world::game_hooks::WorldFixup;
-    // File reads and the path manager's checkout must finish before
-    // reacquiring the destination to publish first-tick work.
-    owner.update(|world| match part {
-        SavedPart::Running => world.fixups.queue(WorldFixup::PathRunning),
-        SavedPart::Searches => world.fixups.queue(WorldFixup::PathSearches),
-        SavedPart::GraphSearches => world.fixups.queue_graphs(),
-    });
-    Ok(())
+
+    fn decode(part: SavedPart, file: &mut dyn FileIn) -> Result<Self, i32> {
+        fn records<T>(file: &mut dyn FileIn, read: fn(&mut dyn FileIn) -> Result<T, i32>) -> Result<Vec<T>, i32> {
+            let mut rows = Vec::new();
+            for _ in 0..file.u32()? {
+                rows.push(read(file)?);
+            }
+            Ok(rows)
+        }
+        match part {
+            SavedPart::Running => RunningState::read(file).map(Self::Running),
+            SavedPart::Searches => records(file, SavedSearch::read).map(Self::Searches),
+            SavedPart::GraphSearches => records(file, SavedGraph::read).map(Self::Graphs),
+        }
+    }
+
+    /// Stage searches and their repair in the same destination edit. No
+    /// file I/O, callbacks or path request resolution while holding the slot.
+    pub fn install(self, world: &mut crate::World) -> i32 {
+        let Some(installed) = &world.path_manager else { return -1 };
+        let mut slot = installed.slot.lock().unwrap();
+        let Some(manager) = slot.as_mut() else { return -1 };
+        self.stage(manager, &mut world.fixups);
+        0
+    }
+
+    fn stage(self, manager: &mut PathManager, queue: &mut crate::world::game_hooks::LoadQueue) {
+        use crate::world::game_hooks::WorldFixup;
+        match self {
+            Self::Running(state) => {
+                manager.loaded_running = Some(state);
+                queue.queue(WorldFixup::PathRunning);
+            }
+            Self::Searches(searches) => {
+                manager.drop_pending(searches.iter().map(|search| search.unit));
+                manager.loaded_searches.extend(searches);
+                queue.queue(WorldFixup::PathSearches);
+            }
+            Self::Graphs(searches) => {
+                manager
+                    .drop_pending(searches.iter().filter(|search| search.unit != -1).map(|search| search.unit as u32));
+                manager.loaded_graphs = searches;
+                queue.queue_graphs();
+            }
+        }
+    }
 }
 
 /// Snapshot the queues and bounded machine alongside the game's roster.
