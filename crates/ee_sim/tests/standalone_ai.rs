@@ -3448,7 +3448,9 @@ fn installed_gather_spot_needs_routes_and_uses_the_neighbor_tile_height() {
     store.update(install_order_routes);
     let [x, y, height] = gather_spot::game_find_spot(store.as_ref(), worker, resource).expect("free gathering spot");
     assert_eq!(height, 2.);
-    assert!((5.0..8.0).contains(&x) && (5.0..8.0).contains(&y));
+    // Resource spots surround a footprint padded by one tile on every side.
+    let [dx, dy] = [x, y].map(|v| (v.floor() as i32 - 6).abs());
+    assert_eq!(dx.max(dy), 2, "gather location {x},{y}");
     assert!(gather_spot::game_accessible(store.as_ref(), worker, resource));
     retire(&store, player);
 }
