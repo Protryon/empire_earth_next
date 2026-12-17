@@ -110,9 +110,14 @@ impl ConstructionHost for Mock {
         panic!("unexpected wall restore")
     }
 
-    fn shuffle(&mut self, upgrades: &mut [u32], _: &ee_base::random::RandomStream) {
-        self.shuffled.push(upgrades.to_vec());
-        upgrades.reverse();
+    fn begin_conversion(&mut self, unit: u64, player_index: i64, conversion: bool) -> Conversion {
+        let plan = self.read_site(|site| ConversionPlan::read(site, unit, player_index));
+        let needs_draw = plan.needs_draw();
+        plan.begin(player_index, conversion, |upgrades| {
+            assert_eq!(needs_draw, upgrades.len() > 1);
+            self.shuffled.push(upgrades.to_vec());
+            upgrades.reverse();
+        })
     }
     fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
         self.acquired.push(kind);
@@ -174,12 +179,7 @@ impl SiteData for Mock {
         }
     }
     fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
-        Some(AdaptationSource {
-            purchases: self.purchases(self.placement(unit).player),
-            power_count: 3,
-            category: 5,
-            random: Default::default(),
-        })
+        Some(AdaptationSource { purchases: self.purchases(self.placement(unit).player), power_count: 3, category: 5 })
     }
     fn utility_input(&self, unit: u64) -> UtilityInput {
         UtilityInput {
@@ -409,6 +409,23 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
     // the conversion's statistics: the new owner's series 5, then the building series of the old owner
     assert_eq!(h.stats[0], (PLAYER, 5));
     assert_eq!(h.stats[1].1, 4);
+}
+
+#[test]
+fn adaptation_draws_only_for_multiple_upgrade_candidates_without_a_power() {
+    let mut h = Mock::default()
+        .player(1, PLAYER)
+        .with_unit_class(UNIT, CLASS)
+        .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_SETTLEMENT, ..Default::default() })
+        .with_health(UNIT, |v| v.built = true);
+    h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
+    assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
+    h.source.upgrades.push(1);
+    assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
+    h.source.upgrades.push(2);
+    assert!(ConversionPlan::read(&h, UNIT, 1).needs_draw());
+    h.source.powers.push(crate::tech::civ::POWER_FIRST);
+    assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
 }
 
 #[test]
