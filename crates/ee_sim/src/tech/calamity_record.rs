@@ -536,6 +536,7 @@ impl ClassSnapshot {
         };
         let (effects, graphics, sounds) = match owner.access(std::panic::Location::caller()) {
             Access::Standalone(store) | Access::Connected { store, .. } => catalogs(&store.shared()),
+            Access::ScriptCommand(command) => catalogs(command.resources()),
             Access::StandaloneVm(weak) => catalogs(&weak.upgrade().expect("closed Lua session").shared()),
             #[cfg(any(test, feature = "test-world"))]
             Access::Fixture => owner.inspect(|world| catalogs(&world.shared)),

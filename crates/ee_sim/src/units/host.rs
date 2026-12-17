@@ -594,7 +594,7 @@ pub mod game {
             goal_from_u64(finish(self.owner, prepared))
         }
         fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: GroupRead<'_>) -> Option<u32> {
-            let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+            let installed = self.owner.group_random();
             let pinned = GameGroups::for_owner(self.owner).inspect(|world, _| {
                 member_ids(world, group, out);
                 (request.needs_draw(out) && installed.is_none()).then(|| world.shared.random.clone())
@@ -656,7 +656,7 @@ pub mod game {
                 &mut GameGroups::for_owner(self.owner),
                 player.0 as u64,
                 group.0 as u64,
-                self.owner.tick_session().map(|s| s.random.as_ref()),
+                self.owner.group_random(),
             );
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host

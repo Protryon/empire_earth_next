@@ -416,7 +416,7 @@ impl AgHost for AgGame<'_> {
             &mut GameGroups::for_owner(self.owner),
             player,
             ng,
-            self.owner.tick_session().map(|s| s.random.as_ref()),
+            self.owner.group_random(),
         );
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32) {
