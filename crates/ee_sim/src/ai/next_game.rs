@@ -398,8 +398,9 @@ impl<'t> std::ops::Deref for G<'t> {
 impl<'t> Seat<'t> {
     /// The caller already holds this player's read context. Sample caps and
     /// the current trace manager again for every line, as callbacks can run.
-    pub(super) fn trace_line(&self, manager: Option<&str>, event: &str, text: &[u8]) {
-        super::trace_line::TraceSample::from_player(self.game_time(), Some(self.me)).write(
+    pub(super) fn trace_line(&self, installed_time: u32, manager: Option<&str>, event: &str, text: &[u8]) {
+        let time = self.t.view().map_or(installed_time, |v| v.game_time() as u32);
+        super::trace_line::TraceSample::from_player(time, Some(self.me)).write(
             manager,
             cstr(event.as_bytes()).as_bytes(),
             cstr(text).as_bytes(),
@@ -476,11 +477,8 @@ impl<'t> Seat<'t> {
     fn players(&self) -> u64 {
         self.t.view().map_or(crate::ids::PlayerId::MAX_SLOTS as u64, |v| v.num_players())
     }
-    pub(super) fn game_time(&self) -> u32 {
-        self.t.view().map_or_else(
-            || self.me.player().ai_session().shared.clock.saved().mGameTime as u32,
-            |v| v.game_time() as u32,
-        )
+    pub(super) fn game_time_in(&self, world: &crate::World) -> u32 {
+        self.t.view().map_or_else(|| world.saved_physics().mGameTime as u32, |v| v.game_time() as u32)
     }
     fn player_in<'w>(&self, world: &'w crate::World, slot: u64) -> Option<PlayerView<'w>>
     where
@@ -1476,7 +1474,7 @@ impl ViewInputs {
             }
         }
         if let (Some(town), Some(map)) = (town, g.map_in(world)) {
-            let first = forest_target(world, map, g.game_time(), town, s);
+            let first = forest_target(world, map, g.game_time_in(world), town, s);
             v.wood_ready = wood_target(world, map, g.me, s, town, first).is_some() as i32;
             if let Some(t) = first {
                 if t.tile_in(world).is_some() {
@@ -1612,14 +1610,14 @@ impl<'t> Strategy<'t> {
                 return Continue(Step::Done);
             }
             if std::mem::take(&mut self.begin) {
-                let zones = me.begin_strategy(world, s, time, g.game_time());
+                let zones = me.begin_strategy(world, s, time, g.game_time_in(world));
                 if let Some(flight) = reflex::flight_in(world, g, zones) {
                     return Continue(Step::Flee(flight));
                 }
             }
             let saved = scope(session, "next");
             let tree = g.tree();
-            let now = g.game_time();
+            let now = g.game_time_in(world);
             let town = g.town_tile();
             v.time = now as i32;
             (v.town_x, v.town_y) = town.unwrap_or((-1, -1));
@@ -1914,7 +1912,7 @@ pub(crate) fn trace_hit_in(
     if u.class().map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || xy(&u).0 == NO_TILE {
         return;
     }
-    let now = g.game_time() as i32;
+    let now = t.view().expect("published trace").game_time() as i32;
     let (x, y) = xy(&u);
     let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
@@ -1979,7 +1977,7 @@ fn trace_death_in(
         return;
     }
     let boat = category == CAT_NAVAL_CITIZEN;
-    let now = g.game_time() as i32;
+    let now = t.view().expect("published trace").game_time() as i32;
     trace::with_losses(&g.session, id as usize, now, |_| ());
     let (x, y) = xy(&u);
     let killer = g.unit(c.last_attacker_handle());
@@ -2031,6 +2029,7 @@ fn trace_death_in(
     let kname =
         if kc >= 0 { String::from_utf8_lossy(&class_name(&g.session, kc)).into_owned() } else { "-".to_string() };
     g.trace_line(
+        now as u32,
         NEXT,
         "next.death",
         format!(

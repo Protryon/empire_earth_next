@@ -2392,14 +2392,15 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         let state = units_save::UnitsSave { reflex_naval_flee: true, ..Default::default() };
         assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
     });
-    for (time, expected) in [(1100, 1), (1200, 1), (5100, 2)] {
+    for (time, expected) in [(1100, &[1100][..]), (1200, &[1100][..]), (5100, &[1100, 5100][..])] {
         store.update(|world| {
             world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.shared.clock.saved() })
         });
         run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2);
         store.inspect(|world| {
             let owner = world.player_by_handle(player).unwrap();
-            assert_eq!(owner.computer().unwrap().fields.lists().zones.len(), expected);
+            let zones = &owner.computer().unwrap().fields.lists().zones;
+            assert_eq!(zones.iter().map(|zone| zone.time).collect::<Vec<_>>(), expected);
             let queue = world.units().get_by_handle(worker).unwrap().owned_goal_queue(0).unwrap();
             assert!(queue.goals.iter().any(|&key| matches!(
                 &world.goals().get_raw(key).unwrap().state,

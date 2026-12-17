@@ -1728,7 +1728,7 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Seat<'_>, s: StateRef) -> Option<[i3
                 Some(view) => (host_ops::map_size(world, true), view.num_players()),
                 None => (installed_danger_size(world), crate::ids::PlayerId::MAX_SLOTS as u64),
             };
-            danger_build(world, players, &g.me, st, size, g.game_time() as i32);
+            danger_build(world, players, &g.me, st, size, g.game_time_in(world) as i32);
         }
         Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
     })
@@ -1962,7 +1962,7 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
         if st.ids2.is_empty() {
             return Err(if reason == OK { BAD_ARGUMENT } else { reason });
         }
-        if !st.within_limits(st.ids2.len() as i32, g.game_time() as i32) {
+        if !st.within_limits(st.ids2.len() as i32, g.game_time_in(world) as i32) {
             return Err(LIMIT);
         }
         if g.t.view().is_none() {
@@ -1981,12 +1981,13 @@ fn trace_cmd(g: &Seat<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
     if !crate::ai::personality::trace_on(g.me.player().ai_session()) {
         return;
     }
-    let (hash, first) = s.with(|st| {
+    let (hash, first, now) = s.read(|world, st| {
         let mut hash: u32 = 2166136261;
         for &id in &st.ids2 {
             hash = (hash ^ id as u32).wrapping_mul(16777619);
         }
-        (hash, st.ids2.first().copied().unwrap_or(0))
+        let now = if g.t.view().is_none() { world.saved_physics().mGameTime as u32 } else { 0 };
+        (hash, st.ids2.first().copied().unwrap_or(0), now)
     });
     let text = format!(
         "{verb} n={count} a={a} b={b} ids={:08x} first={} result={} reason={}",
@@ -1995,7 +1996,7 @@ fn trace_cmd(g: &Seat<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
         if reason == OK { "ok" } else { "refused" },
         REASON_TEXT[reason as usize]
     );
-    g.trace_line(Some("next"), "next.cmd", text.as_bytes());
+    g.trace_line(now, Some("next"), "next.cmd", text.as_bytes());
 }
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
@@ -2830,7 +2831,7 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         st.ids2.clear();
         st.ids2.push(id);
-        Some((id, st.within_limits(1, g.game_time() as i32)))
+        Some((id, st.within_limits(1, g.game_time_in(world) as i32)))
     }) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
