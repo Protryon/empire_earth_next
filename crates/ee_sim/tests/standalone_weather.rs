@@ -521,3 +521,207 @@ fn weather_load_preserves_partial_records_and_stops_at_the_first_failed_manager_
     assert_eq!(tiles, [[5, 6]]);
     assert_eq!([x, y], [3, 4]);
 }
+
+mod offline_weather {
+    use super::*;
+    use ee_sim::ids::PlayerId;
+    use ee_sim::units::tick_driver::{
+        offline::{advance, Inputs, Outcome},
+        WeatherManager,
+    };
+    use ee_sim::world::effect_store::EffectStore;
+    use std::sync::Arc;
+
+    struct Replay {
+        store: Arc<WorldStore>,
+        manager: WeatherManager,
+        handles: EffectStore,
+        time_of_day: f32,
+        yaw: f32,
+    }
+
+    impl Replay {
+        fn start() -> Self {
+            let store = Arc::new(Session::new().store);
+            let terrain = install_terrain(&store);
+            let shared = store.shared();
+            let mut handles = EffectStore::new();
+            handles.activate(&shared.effect_handles);
+            shared.random.set_seed(27);
+            shared.clock.update(|clock| {
+                clock.mTicksToProcess = 100;
+                clock.mTimeOfDayRuns = true;
+            });
+            shared.environment.install_manager(1);
+            for kind in [STORM_RAIN, STORM_SNOW] {
+                let route = StormRoute::choose_standalone(
+                    store.as_ref(),
+                    kind.into(),
+                    &shared.random,
+                    PlayerId::new(1).unwrap(),
+                    &terrain,
+                );
+                let footprint = route.footprint(store.as_ref(), kind.into(), &shared.random);
+                let mut state = StormState { fields: new_fields(kind), route, ..Default::default() };
+                state.begin(store.as_ref(), footprint.tiles);
+                shared.environment.add_state(1, footprint.handle as usize, state);
+            }
+            let schedule = StormSchedule { next_step: 1000, interval: 1000, max_storms: 3, ..Default::default() };
+            Self {
+                store,
+                handles,
+                manager: WeatherManager::Installed { manager: 1, schedule },
+                time_of_day: 0.25,
+                yaw: 0.125,
+            }
+        }
+
+        fn tick(&mut self) -> Option<Outcome> {
+            let input = Inputs {
+                weather: Some(self.manager),
+                time_of_day: self.time_of_day,
+                yaw: self.yaw,
+                ..Default::default()
+            };
+            let result = advance(&self.store, input).unwrap()?;
+            self.manager = result.next_weather(self.manager);
+            self.time_of_day = result.time_of_day;
+            self.yaw = result.weather.yaw;
+            Some(result)
+        }
+
+        fn schedule(&self) -> StormSchedule {
+            let WeatherManager::Installed { schedule, .. } = self.manager else { unreachable!() };
+            schedule
+        }
+
+        fn checkpoint(&self, manager: usize) -> Self {
+            use std::collections::BTreeMap;
+            let shared = self.store.shared();
+            let schedule = self.schedule();
+            let mut fields = EeEnvironmentFields {
+                environment: shared.environment.clone(),
+                mInterval: schedule.interval,
+                ..Default::default()
+            };
+            schedule.publish(&mut fields);
+            let mut weather = MemoryBuffer::new(128, true, 1);
+            let mut effects = BTreeMap::new();
+            let records = shared.environment.active_storm_states().into_iter().map(|(key, state)| {
+                assert_eq!(state.request, 0);
+                let effect = key as u32;
+                let mut geometry = MemoryBuffer::new(128, true, 1);
+                assert_eq!(save_footprint(&mut FileFieldIo(&mut geometry), &state.tiles, state.center), 0);
+                geometry.rewind();
+                effects.insert(effect, geometry);
+                StormRecord { state, effect }
+            });
+            save_storms(&mut weather, records).unwrap();
+            fields.save_weather_fields(&mut weather).unwrap();
+            weather.rewind();
+
+            let store = Arc::new(Session::new().store);
+            install_terrain(&store);
+            let target = store.shared();
+            let saved = shared.clock.saved();
+            target.clock.update(|clock| *clock = saved);
+            target.random.set_seed(shared.random.seed());
+            let mut restored = EeEnvironmentFields {
+                environment: target.environment.clone(),
+                mMaxStorms: schedule.max_storms,
+                ..Default::default()
+            };
+            for record in load_storms(&mut weather).unwrap() {
+                let key = record.effect as usize;
+                let mut geometry = effects.remove(&record.effect).unwrap();
+                let mut tiles = Vec::new();
+                let (mut x, mut y) = (0, 0);
+                assert_eq!(load_footprint(&mut FileFieldIo(&mut geometry), &mut tiles, &mut x, &mut y), 0);
+                target.environment.add_state(manager, key, record.state);
+                target.environment.restore_storm(manager, key, [x, y], &tiles);
+            }
+            assert!(effects.is_empty());
+            restored.load_weather_fields(&mut weather).unwrap();
+            target.environment.install_manager(manager);
+            let mut handles = EffectStore::new();
+            handles.set_last_handle(self.handles.last_handle());
+            handles.activate(&target.effect_handles);
+            let manager = WeatherManager::Installed { manager, schedule: StormSchedule::from(&restored) };
+            Self { store, handles, manager, time_of_day: self.time_of_day, yaw: self.yaw }
+        }
+    }
+
+    #[test]
+    fn disabled_weather_keeps_its_deadline_until_the_first_enabled_tick() {
+        let mut replay = Replay::start();
+        let env = replay.store.shared().environment.clone();
+        let schedule = replay.schedule();
+        let retired = env.set_weather(replay.store.as_ref(), false).unwrap();
+        assert_eq!(retired.removed, [2, 1]);
+        for _ in 0..3 {
+            let result = replay.tick().unwrap();
+            assert!(result.storms.is_none());
+            assert_eq!(result.weather.environment_ms, None);
+            assert_eq!(replay.schedule(), schedule);
+        }
+        env.set_weather(replay.store.as_ref(), true).unwrap();
+        let result = replay.tick().unwrap();
+        assert_eq!(result.weather.environment_ms, Some(2000));
+        assert!(result.storms.unwrap().changes.is_empty());
+        assert_eq!(replay.schedule().next_step, 3500);
+    }
+
+    #[test]
+    fn admitted_ticks_resume_rain_and_snow_across_two_weather_checkpoints() {
+        let mut live = Replay::start();
+        let mut replay = Replay::start();
+        for tick in 1..=100 {
+            let left = live.tick().unwrap();
+            let right = replay.tick().unwrap();
+            let time = tick * 500;
+            let due = tick % 3 == 2;
+            assert_eq!(left.weather.environment_ms, due.then_some(time));
+            assert_eq!(left.weather, right.weather);
+            assert_eq!(live.time_of_day, replay.time_of_day);
+            assert_eq!(live.schedule(), replay.schedule());
+            let other = WeatherManager::Installed { manager: 55, schedule: StormSchedule::default() };
+            assert_eq!(left.next_weather(other), other);
+            assert_eq!(left.storms.is_some(), due);
+            assert_eq!(right.storms.is_some(), due);
+            if let (Some(a), Some(b)) = (left.storms, right.storms) {
+                assert_eq!(a.schedule.next_step, time + 1500);
+                assert_eq!(a.changes.len(), b.changes.len());
+                if tick <= 5 {
+                    assert_eq!(
+                        a.changes.iter().map(|p| p.state.fields.mType).collect::<Vec<_>>(),
+                        [STORM_SNOW, STORM_RAIN]
+                    );
+                    assert!(a.changes.iter().all(|p| p.moved == (tick == 5)));
+                }
+                for (a, b) in a.changes.iter().zip(&b.changes) {
+                    assert_eq!((a.handle, a.moved, a.expired), (b.handle, b.moved, b.expired));
+                    assert_eq!(a.state.fields, b.state.fields);
+                    assert_eq!(a.state.tiles, b.state.tiles);
+                    assert_eq!(a.state.center, b.state.center);
+                    assert_eq!(a.state.area.bounds(), b.state.area.bounds());
+                    assert_eq!(a.state.path, b.state.path);
+                    assert_eq!(a.output.intensity, b.output.intensity);
+                }
+            }
+            let a = live.store.shared();
+            let b = replay.store.shared();
+            assert_eq!(a.clock.saved(), b.clock.saved());
+            assert_eq!(a.random.seed(), b.random.seed());
+            assert_eq!(live.store.update(World::take_outputs), replay.store.update(World::take_outputs));
+            // First after request completion, then after a move on a non-due tick.
+            if tick == 2 || tick == 6 {
+                replay = replay.checkpoint(tick as usize);
+                assert_eq!(live.schedule(), replay.schedule());
+            }
+        }
+        assert_eq!(live.store.shared().clock.saved().mNumTicksDone, 100);
+        assert_eq!(live.handles.last_handle(), replay.handles.last_handle());
+        assert!(live.tick().is_none());
+        assert!(replay.tick().is_none());
+    }
+}
