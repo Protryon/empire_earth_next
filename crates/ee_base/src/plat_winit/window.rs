@@ -1,13 +1,13 @@
-//! One game window. Only the event loop owns the OS window. The render thread
-//! reads its client extent and native handles without waiting on the UI pump.
+//! One game window. The event loop owns the OS window. The render thread reads
+//! its client extent without waiting on the UI pump, and borrows the window
+//! itself ([`SurfaceWindow`]) for its swap chain.
 
 use std::fmt;
 use std::num::NonZeroUsize;
-use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, WindowHandle};
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize};
 #[cfg(target_os = "macos")]
 use winit::platform::macos::WindowExtMacOS;
@@ -16,7 +16,6 @@ use winit::window::Fullscreen;
 use winit::window::{Icon, Window, WindowAttributes, WindowLevel};
 
 use super::{on_main, services};
-use crate::plat_ui::window::{NativeKind, NativeWindow};
 
 /// Why a window operation failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,7 +57,8 @@ pub struct GameWindow(NonZeroUsize);
 struct Snapshot {
     id: NonZeroUsize,
     size: PhysicalSize<u32>,
-    native: Option<Native>,
+    /// The OS window (none in the simulation); weak, so the snapshot never keeps it open.
+    window: Weak<Window>,
     fullscreen: bool,
     fixed: bool,
     restore_x11_topmost: bool,
@@ -87,50 +87,6 @@ pub(super) fn resized(size: PhysicalSize<u32>) {
 
 fn simulated() -> bool {
     crate::plat_core::sim::sim_display_size().is_some()
-}
-
-// Capture on the event thread, including Win32 and AppKit, which restrict access
-// to the window's owning thread. These addresses are borrowed until window teardown.
-#[derive(Clone, Copy)]
-struct Native {
-    kind: NativeKind,
-    display: usize,
-    window: usize,
-}
-
-impl Native {
-    fn read(window: &Window) -> Option<Self> {
-        let display = window.display_handle().ok()?.as_raw();
-        let handle = window.window_handle().ok()?.as_raw();
-        Self::from_handles(display, handle)
-    }
-
-    fn from_handles(display: RawDisplayHandle, handle: RawWindowHandle) -> Option<Self> {
-        let (kind, display, window) = match (display, handle) {
-            (RawDisplayHandle::Windows(_), RawWindowHandle::Win32(w)) => {
-                (NativeKind::Win32, w.hinstance.map_or(0, |value| value.get() as usize), w.hwnd.get() as usize)
-            }
-            (RawDisplayHandle::Xlib(d), RawWindowHandle::Xlib(w)) if w.window != 0 => {
-                (NativeKind::X11, d.display?.as_ptr().expose_provenance(), w.window as usize)
-            }
-            (RawDisplayHandle::Wayland(d), RawWindowHandle::Wayland(w)) => {
-                (NativeKind::Wayland, d.display.as_ptr().expose_provenance(), w.surface.as_ptr().expose_provenance())
-            }
-            (RawDisplayHandle::AppKit(_), RawWindowHandle::AppKit(w)) => {
-                (NativeKind::AppKit, 0, w.ns_view.as_ptr().expose_provenance())
-            }
-            _ => return None,
-        };
-        Some(Self { kind, display, window })
-    }
-
-    fn export(self) -> NativeWindow {
-        NativeWindow {
-            kind: self.kind,
-            display: ptr::with_exposed_provenance_mut(self.display),
-            window: ptr::with_exposed_provenance_mut(self.window),
-        }
-    }
 }
 
 #[cfg(not(windows))]
@@ -244,7 +200,7 @@ impl GameWindow {
             *snapshot() = Some(Snapshot {
                 id,
                 size: size.to_physical(1.0),
-                native: None,
+                window: Weak::new(),
                 fullscreen: options.fullscreen,
                 fixed: false,
                 restore_x11_topmost: false,
@@ -265,14 +221,14 @@ impl GameWindow {
             }
             #[cfg(windows)]
             super::native::attach(&window);
-            let native = Native::read(&window);
+            let x11 = matches!(window.window_handle().map(|h| h.as_raw()), Ok(RawWindowHandle::Xlib(_)));
             *snapshot() = Some(Snapshot {
                 id,
                 size: window.inner_size(),
-                native,
+                window: Arc::downgrade(&window),
                 fullscreen: options.fullscreen,
                 fixed: false,
-                restore_x11_topmost: options.topmost && native.is_some_and(|handle| handle.kind == NativeKind::X11),
+                restore_x11_topmost: options.topmost && x11,
             });
             state.window = Some(window);
             Ok(Self(id))
@@ -423,21 +379,32 @@ impl GameWindow {
         display_size(false, true)
     }
 
-    /// The renderer borrows these handles for the lifetime of the window (None for a stale handle).
-    pub fn native(self) -> Option<NativeWindow> {
-        snapshot().as_ref().filter(|info| info.id == self.0).and_then(|info| info.native).map(Native::export)
+    /// The window for a graphics surface (None for a stale handle or the simulation's window). The surface keeps
+    /// the OS window open while it holds it: drop it before [`destroy`](Self::destroy) for the window to close then.
+    pub fn surface_window(self) -> Option<SurfaceWindow> {
+        snapshot().as_ref().filter(|info| info.id == self.0).and_then(|info| info.window.upgrade()).map(SurfaceWindow)
+    }
+}
+
+/// The game window as a graphics surface's target: its window and display handles, valid while this lives.
+#[derive(Clone)]
+pub struct SurfaceWindow(Arc<Window>);
+
+impl HasWindowHandle for SurfaceWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        self.0.window_handle()
+    }
+}
+
+impl HasDisplayHandle for SurfaceWindow {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        self.0.display_handle()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use raw_window_handle::{
-        AppKitDisplayHandle, AppKitWindowHandle, WaylandDisplayHandle, WaylandWindowHandle, Win32WindowHandle,
-        WindowsDisplayHandle, XlibDisplayHandle, XlibWindowHandle,
-    };
-    use std::num::NonZeroIsize;
-    use std::ptr::NonNull;
 
     #[test]
     fn desktop_modes_preserve_logical_bounds_visibility_and_window_level() {
@@ -465,39 +432,6 @@ mod tests {
             attributes("Game".into(), None, size, WindowOptions { fullscreen: true, ..Default::default() }).fullscreen,
             Some(Fullscreen::Borderless(None))
         ));
-    }
-
-    #[test]
-    fn native_handles_keep_the_display_and_surface_distinct() {
-        let (mut a, mut b) = (0u8, 0u8);
-        let display = NonNull::from(&mut a).cast();
-        let surface = NonNull::from(&mut b).cast();
-        let export = |d, w| Native::from_handles(d, w).unwrap().export();
-        let wayland = export(WaylandDisplayHandle::new(display).into(), WaylandWindowHandle::new(surface).into());
-        assert_eq!(wayland.kind, NativeKind::Wayland);
-        assert_eq!(wayland.display, display.as_ptr());
-        assert_eq!(wayland.window, surface.as_ptr());
-
-        let x11 = export(XlibDisplayHandle::new(Some(display), 0).into(), XlibWindowHandle::new(42).into());
-        assert_eq!(x11.kind, NativeKind::X11);
-        assert_eq!(x11.display, display.as_ptr());
-        assert_eq!(x11.window.addr(), 42);
-        assert!(
-            Native::from_handles(XlibDisplayHandle::new(None, 0).into(), XlibWindowHandle::new(42).into()).is_none()
-        );
-        assert!(
-            Native::from_handles(WaylandDisplayHandle::new(display).into(), XlibWindowHandle::new(42).into()).is_none()
-        );
-
-        let mut handle = Win32WindowHandle::new(NonZeroIsize::new(99).unwrap());
-        handle.hinstance = NonZeroIsize::new(37);
-        let win32 = export(WindowsDisplayHandle::new().into(), handle.into());
-        assert_eq!((win32.kind, win32.display.addr(), win32.window.addr()), (NativeKind::Win32, 37, 99));
-
-        let apple = export(AppKitDisplayHandle::new().into(), AppKitWindowHandle::new(surface).into());
-        assert_eq!(apple.kind, NativeKind::AppKit);
-        assert!(apple.display.is_null());
-        assert_eq!(apple.window, surface.as_ptr());
     }
 
     #[test]
@@ -533,7 +467,7 @@ mod tests {
         assert_eq!(GameWindow::current(), Some(next));
         // ... nor answer for it.
         assert_eq!((window.client_size(), next.client_size()), ((0, 0), (640, 480)));
-        assert!(window.native().is_none());
+        assert!(window.surface_window().is_none());
         next.destroy();
         assert!(GameWindow::current().is_none());
         SIM_MODE.set(0);
