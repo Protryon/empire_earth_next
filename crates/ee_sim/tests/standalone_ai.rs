@@ -1927,7 +1927,7 @@ fn install_sight_spell(world: &mut World, player: u64, worker: u64, installed: b
     if installed {
         // A global sight spell permits both forms of the order.
         let fields =
-            EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1., mSightBonus: 3., ..Default::default() };
+            EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1000., mSightBonus: 3., ..Default::default() };
         world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
     }
     world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
@@ -3338,7 +3338,8 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
                 assert_eq!(ship.complex.mCargo, [passenger.unit.mComplexUnit]);
                 assert_eq!(ship.complex.mCargoRoom, 7);
                 assert_eq!(passenger.complex.mContainer, ship.unit.mComplexUnit);
-                assert!(passenger.rts.mTile.is_none() && passenger.rts.mTileNode.is_none());
+                assert!(passenger.rts.mTile.is_none());
+                assert_eq!([passenger.rts.mTileX, passenger.rts.mTileY], [-10000, -10000]);
                 assert!(!map.tile(7, 8).unwrap().has_unit(worker));
                 return false;
             }
