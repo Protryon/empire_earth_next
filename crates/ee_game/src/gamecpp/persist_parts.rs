@@ -882,7 +882,11 @@ pub fn pch_load(
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
 /// media loaded (those whose units are gone deleted); then the contagions reconnected.
-pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -> i32 {
+pub fn pch_repair(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    helper: P,
+) -> i32 {
     let Some(staged) = pch(helper).staged.take() else {
         return 0;
     };
@@ -903,6 +907,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
             if caster_id as u32 == u32::MAX {
                 crate::gamecpp::calamity_objects::restore_class_media(
                     owner,
+                    shared,
                     class,
                     crate::gamecpp::records::g_player(0),
                 );
@@ -912,6 +917,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
         } else {
             crate::gamecpp::calamity_objects::restore_class_media(
                 owner,
+                shared,
                 class,
                 crate::gamecpp::gameops_direct::un_player(caster, &[], &[]) as usize,
             );
@@ -1254,10 +1260,10 @@ mod tests {
         let db = &shared.environment.calamities;
         pch(helper).staged =
             Some(vec![db.stage_restore(missing, (0, 30)), db.stage_restore(missing_with_caster, (0, 30))]);
-        assert_eq!(pch_repair(&owner, helper), 0);
+        assert_eq!(pch_repair(&owner, &owner.shared(), helper), 0);
         assert!(pch(helper).staged.is_none());
         assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
-        assert_eq!(pch_repair(&owner, helper), 0);
+        assert_eq!(pch_repair(&owner, &owner.shared(), helper), 0);
         assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
         delete_calamities(helper);
     }
@@ -1287,7 +1293,7 @@ mod tests {
         assert_eq!(pch_load(&owner, &db, helper, 0, 29, file), 0);
         assert!(matches!(pch(helper).staged.as_deref(), Some([None])));
         assert!(pch(helper).contagion_manager().helper_mut(5).is_some());
-        assert_eq!(pch_repair(&owner, helper), 0);
+        assert_eq!(pch_repair(&owner, &owner.shared(), helper), 0);
         assert_eq!(pch(helper).calamities.as_deref(), Some(&[0][..]));
         assert!(pch(helper).contagion_manager().helpers().next().is_none());
         delete_calamities(helper);

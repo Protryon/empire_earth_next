@@ -520,9 +520,8 @@ impl ClassSnapshot {
     }
 
     /// The save loader has repaired the caster but not the target.
-    pub fn restore_assets(&self, owner: &dyn GameWorld, player: u64) {
-        let shared = owner.inspect(|world| world.shared.clone());
-        self.change_assets(owner, &shared, player, AssetPhase::Restore);
+    pub fn restore_assets(&self, owner: &dyn GameWorld, shared: &crate::world::game_hooks::SharedWorld, player: u64) {
+        self.change_assets(owner, shared, player, AssetPhase::Restore);
     }
 
     /// The caster can change owners between the cast and destruction.
