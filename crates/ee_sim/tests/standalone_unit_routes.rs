@@ -445,7 +445,7 @@ fn add_enemy_seat(world: &mut World) {
     world.set_player(victim_id().player().unwrap(), seat);
 }
 
-fn attack_order() -> ee_sim::world::game_hooks::WorldStore {
+fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldStore {
     use ee_sim::{
         ids::TileNodeHandle,
         units::{
@@ -457,6 +457,7 @@ fn attack_order() -> ee_sim::world::game_hooks::WorldStore {
     };
     let (mut source, key) = actor();
     add_enemy_seat(&mut source);
+    configure(&mut source);
     let attacker = source.units_mut().get_mut(key).unwrap();
     grow_unit_goal_queues(attacker, 1);
     let actor = attacker.as_handle();
@@ -493,7 +494,7 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
         units::{sweep_game::UnitSweepHost, unit_sweep::Order},
         world::{game_hooks::WorldStore, GoalKind},
     };
-    let source = attack_order();
+    let source = attack_order(|_| {});
     let (bytes, old_target) = source.update(|w| {
         let attacker = w.units().get_by_saved(saved()).unwrap();
         let goal = attacker.complex.mGoalState.unwrap();
@@ -542,7 +543,7 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
 
 #[test]
 fn missing_or_unaccounted_attack_links_fail_before_installation() {
-    let source = attack_order();
+    let source = attack_order(|_| {});
     let mut bytes = source.update(|w| {
         let bytes = UnitArchive::capture(w).unwrap().encode().unwrap();
         let key = w.units().id_by_saved(victim_id()).unwrap();
@@ -565,4 +566,44 @@ fn missing_or_unaccounted_attack_links_fail_before_installation() {
     assert_eq!(&bytes[start..start + 4], &victim_id().raw().to_le_bytes());
     bytes[start..start + 4].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(UnitArchive::decode(&bytes).is_err());
+}
+
+#[test]
+fn human_attack_on_an_animal_retains_the_target_without_incrementing_either_counter() {
+    use ee_sim::units::{
+        goal_calls::goal_new_location_in,
+        goals::{unit_queue_goal_in, QueueEntry},
+        location::EeUnitsLocationGoal,
+        player_kind::EeUnitsPlayerKindTag,
+    };
+    fn configure(world: &mut World) {
+        world.player_mut(owner()).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
+        // kUnitFamilyAnimal
+        world.class_mut(ClassId::new(18)).unwrap().fields.mFamily = 0x11;
+    }
+    let source = attack_order(configure);
+    let actor = source.inspect(|w| w.units().get_by_saved(saved()).unwrap().as_handle());
+    let next =
+        goal_new_location_in(&source, false, EeUnitsLocationGoal { location: [4., 8., 0.], ..Default::default() });
+    unit_queue_goal_in(&source, actor, QueueEntry { index: 0, goal: next });
+    let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    assert!(archive.install(&mut dest).is_err());
+    assert!(dest.goals().is_empty());
+    assert!(dest.units().get_by_saved(saved()).is_none());
+    configure(&mut dest);
+    archive.install(&mut dest).unwrap();
+    archive.restore(&mut dest).unwrap();
+    let actor = dest.units().get_by_saved(saved()).unwrap();
+    let q = actor.owned_goal_queue(0).unwrap();
+    assert_eq!(q.goals.len(), 2);
+    assert_eq!(actor.complex.mActiveGoal.unwrap().to_raw(), q.goals[0]);
+    assert_eq!(ee_sim::units::location::get_in(&dest, q.goals[1]).location, [4., 8., 0.]);
+    let target = dest.units().get_by_saved(victim_id()).unwrap();
+    assert_eq!(target.reference_count, 2);
+    assert_eq!(target.complex.mNumAttackers, 0);
+    assert_eq!(dest.player(owner()).unwrap().fields.mNumAttacks, 0);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
 }
