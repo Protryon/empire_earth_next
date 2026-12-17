@@ -868,7 +868,9 @@ pub fn ee_gamecpp_capture_cast_calamities(
         return;
     }
     let mut orders = ee_sim::tech::calamity_cast_world::CastSweep::new(call);
-    while owner.update(|world| orders.advance(world, db)) {}
+    while let Some(admission) = owner.update(|world| orders.advance(world, db)) {
+        let _ = admission.finish(owner);
+    }
 }
 
 #[cfg(test)]
