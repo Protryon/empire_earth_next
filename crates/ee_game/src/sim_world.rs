@@ -661,7 +661,11 @@ impl WorldCell {
                     // when another session has a matching unit ID.
                     self.check_access(Location::caller());
                     let world = ee_sim::world::WorldRead::from_store(&self.world, &self.publication());
-                    RenderEffects::create(EffectScope { world: &world, session: &self.shared }, &request, reserved);
+                    RenderEffects::create(
+                        EffectScope { world: &world, session: self.shared.effect_resources() },
+                        &request,
+                        reserved,
+                    );
                 }
                 Output::Contagion(event) => {
                     use ee_sim::world::outputs::ContagionEvent;

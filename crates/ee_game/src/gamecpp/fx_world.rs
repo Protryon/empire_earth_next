@@ -67,7 +67,7 @@ fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
 // Creation and queue construction run outside the admitted update. Read
 // the manager's own session here, including while loading a staged game.
 fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>) -> EeGfxEffectTick {
-    with_display(scope.session.clock.saved().into())
+    scope.session.clock.effect_tick().map(with_display).unwrap_or_default()
 }
 
 pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {

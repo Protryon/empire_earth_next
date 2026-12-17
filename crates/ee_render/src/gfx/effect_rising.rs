@@ -401,7 +401,10 @@ pub trait Effect3DHost {
     }
     fn with_farm<R>(
         &mut self,
-        _f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::SharedWorld) -> R,
+        _f: impl FnOnce(
+            &mut Option<Box<ee_sim::geom::farm::FarmGeometry>>,
+            &ee_sim::world::game_hooks::EffectResources,
+        ) -> R,
     ) -> R
     where
         Self: Sized,
@@ -673,7 +676,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     }
     fn with_farm<R>(
         &mut self,
-        f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::SharedWorld) -> R,
+        f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::EffectResources) -> R,
     ) -> R {
         f(&mut self.call.farm.borrow_mut(), self.unit.token.session)
     }

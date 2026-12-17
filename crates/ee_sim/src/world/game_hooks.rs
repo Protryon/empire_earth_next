@@ -26,7 +26,7 @@ pub struct SharedWorld {
     pub preload: super::preload::PreloadQueue,
     pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
-    pub farm_sway: std::sync::OnceLock<crate::geom::farm::SwayCircle>,
+    pub(super) effect_resources: std::sync::OnceLock<Arc<EffectResources>>,
     pub effect_handles: super::effect_store::EffectHandles,
     pub effect_random: Arc<super::effects::EffectRandom>,
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
@@ -43,7 +43,46 @@ pub struct SharedWorld {
     pub sounds: Arc<crate::units::audio::Sounds>,
 }
 
+/// A manager can outlive the worker while releasing media. Its resources
+/// keep the original catalogs and collision registry alive, but only observe
+/// the clock and never retain the session or an editable physics record.
+#[derive(Debug)]
+pub struct EffectResources {
+    pub clock: crate::units::physics_save::ClockObservation,
+    pub recording: Arc<Recording>,
+    pub farm_sway: std::sync::OnceLock<crate::geom::farm::SwayCircle>,
+    pub effect_handles: super::effect_store::EffectHandles,
+    pub effect_random: Arc<super::effects::EffectRandom>,
+    pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
+    pub graphics: Arc<crate::geom::graphic_store::GraphicLibrary>,
+    pub collision: crate::geom::collision::CollisionStore,
+    pub environment: Arc<super::environment::Environment>,
+    pub camera: Arc<super::camera_targets::CameraTargets>,
+    // Legacy fallback media selection consumes a physics draw.
+    pub(super) random: Arc<ee_base::random::RandomStream>,
+}
+
 impl SharedWorld {
+    /// Share one set of handles across effect creation, stepping, rendering
+    /// and staged managers. No catalog data or clock state is copied.
+    pub fn effect_resources(&self) -> &Arc<EffectResources> {
+        self.effect_resources.get_or_init(|| {
+            Arc::new(EffectResources {
+                clock: crate::units::physics_save::ClockObservation::new(&self.clock),
+                recording: self.recording.clone(),
+                farm_sway: Default::default(),
+                effect_handles: self.effect_handles.clone(),
+                effect_random: self.effect_random.clone(),
+                graphic_effects: self.graphic_effects.clone(),
+                graphics: self.graphics.clone(),
+                collision: self.collision.shared(),
+                environment: self.environment.clone(),
+                camera: self.camera.clone(),
+                random: self.random.clone(),
+            })
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn with_recording(recording: Arc<Recording>) -> Self {
         Self { recording, ..Default::default() }
@@ -84,7 +123,7 @@ impl Default for SharedWorld {
             clock: Arc::new(crate::units::physics_save::SessionClock::with_step_observer(
                 &environment.calamities.recording.unit_step,
             )),
-            farm_sway: Default::default(),
+            effect_resources: Default::default(),
             effect_handles: Default::default(),
             effect_random: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
