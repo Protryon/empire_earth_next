@@ -681,6 +681,17 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
             assert!(cp.fields.lists().zones.is_empty(), "home defense should not mark a retreat zone");
         });
     }
+    // A second order must replace the restored goal and use the existing
+    // last-attacker link without another hold or a second replay of hit one.
+    compare_orders(&mut reference, &mut replay, 45, &mut orders)?;
+    for line in [&reference, &replay] {
+        line.driver.store.inspect(|world| {
+            let target = world.units().get_by_saved(guard).unwrap();
+            assert_eq!(target.unit.mHitPoints, 42);
+            assert_eq!(world.player(opponent()).unwrap().fields.mDamageFrom[1], 8);
+            assert_eq!(target.complex.mLastAttacker, world.units().id_by_saved(WORKER));
+        });
+    }
     Ok(())
 }
 
