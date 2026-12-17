@@ -144,9 +144,13 @@ impl EePhysicsObject {
         });
     }
 
-    fn reset_clock(&self, world: &mut ee_sim::World, start: i32, previous: i32) {
+    fn reset_clock(&self, world: &mut ee_sim::World, start: i32, previous: i32) -> bool {
+        if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
+            return false;
+        }
         self.members.restart.discard();
         world.reset_physics(start, previous);
+        true
     }
 
     /// The worker has finished and the global has been cleared. Release the save
@@ -393,7 +397,7 @@ fn program_rate(_: usize, _: f32) -> (u32, f32) {
     panic!("no engine in the tests")
 }
 
-/// Both the batch driver and RecordFrames hold the receiving world's
+/// Init, the batch driver and RecordFrames hold the receiving world's
 /// frame guard. Admit a rate even for an idle batch or unchanged interval.
 pub(crate) fn set_frame_rate(
     p: usize,
@@ -676,12 +680,15 @@ pub fn physics_save(p: usize, file: ee_base::fs::FileHandle) -> i32 {
 
 /// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
 fn init(p: P) {
-    {
-        let _guard = gc::WorldReadGuard::acquire();
-        let start = time() as i32;
-        let previous = time() as i32;
-        let owner = object(p).owner;
-        owner.update(std::panic::Location::caller(), |world| object(p).reset_clock(world, start, previous));
+    // Keep Init's existing frame guard until the rate is committed. As
+    // in the tick driver, take queue locks inside the frame, never inside
+    // the simulation edit. Both locks are released before the timer runs.
+    let _guard = gc::WorldReadGuard::acquire();
+    let start = time() as i32;
+    let previous = time() as i32;
+    let owner = object(p).owner;
+    if !owner.update(std::panic::Location::caller(), |world| object(p).reset_clock(world, start, previous)) {
+        return;
     }
     HUD_CLOCK.store(0.0);
     clear_server_messages(p);
@@ -694,9 +701,8 @@ fn init(p: P) {
     h(O::LoadSaveClear, p, &[]);
     drop(save);
     h(O::SetInputMessages, p, &[0]);
-    // Unlike gameplay commands, queued Init can run before the frame.
-    let (frequency, speed) = program_rate(p, object(p).rts.mSpeed);
-    object(p).shared.clock.set_rate(frequency, speed);
+    let receiver = object(p).shared.clone();
+    set_frame_rate(p, owner, &receiver, object(p).rts.mSpeed);
 }
 
 /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
@@ -1700,7 +1706,14 @@ mod tests {
         input.submit(93);
         assert_eq!(physics.timing_snapshot().mTickStartTime, 93);
         input.submit(94);
-        physics.reset_clock(&mut world, 111, 112);
+        let mut other = ee_sim::World::new();
+        other.set_loaded_seed(Some(17));
+        assert!(!physics.reset_clock(&mut other, 111, 112));
+        assert!(input.pending());
+        assert_eq!(other.shared.clock.saved(), Default::default());
+        other.restore_loaded_seed();
+        assert_eq!(other.shared.random.seed(), 17);
+        assert!(physics.reset_clock(&mut world, 111, 112));
         let reset = physics.timing_snapshot();
         assert_eq!((reset.mTickStartTime, reset.mPreviousTickStartTime), (111, 112));
     }

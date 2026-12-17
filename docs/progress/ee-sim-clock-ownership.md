@@ -119,10 +119,22 @@ frame edits in `ee_gamecpp_world_start_game`. Network inputs have the
 same frame scopes as RecordFrames. Neither operation retains a writable
 clock handle.
 
-Init still refreshes the rate after releasing the queue locks. Queued
-Init can run outside a frame and still needs the receiving worker's
-clock. Preserve synchronous ordering with save and checksum through
-the final cutover. Neither stop nor start needs this route.
+Init keeps its existing `WorldReadGuard` through the rate edit. A
+queued Init starts outside the tick but already takes this guard for
+the saved-state reset. The reset rejects a stale worker before clearing
+its restart or any replacement seed. The simulation edit ends before
+clearing the input and save queues. Both queue locks drop before timer
+programming and the final edit. This adds no frame wait or new lock
+order. Live `drain_input` and `serve_load_save_requests` already take the
+frame before their respective queue locks. The reverse direction is
+absent. In sim `netmsg/session.rs::communications_tick`, queue producers
+release the physics queue before any lobby dispatch. Game `queue_message`
+only pushes and references a message while holding the save lock.
+
+There are no direct `clock.set_rate` calls left under `ee_game/src`.
+The three timer callers admit through one borrowed simulation operation.
+The saved record itself remains inside the simulation's shared clock.
+Neither stop nor start waits on this operation.
 
 ## Cutover status at round 222
 
@@ -149,7 +161,7 @@ step unchanged.
   session without keeping a clock alive. RNG tracing still observes the
   weak millisecond publication.
 * The former RTS timing callback has been removed. See the ordered
-  rate input update above for the remaining off-frame path.
+  rate input update above for frame ownership across all callers.
 * PhysicsTick keeps only HUD time. Its driver remains bound to the
   admitting session. Forest regrowth samples the borrowed World again
   after the last creation. The saved-state writers in the driver, game,
