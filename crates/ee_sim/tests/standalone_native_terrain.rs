@@ -269,7 +269,6 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         assert_eq!(&installed, chain);
         assert_eq!(&active, steps);
         assert_eq!(setup.map().unwrap().size(), i64::from(side));
-        let setup = setup.stage_scenario(&chunks.scenario).unwrap();
         let scenario = setup.scenario_round().unwrap();
         assert_eq!(scenario.victory.enabled, header.victory_enabled);
         assert_eq!(scenario.victory.scenario, directory.options.mIsScenarioGame);
