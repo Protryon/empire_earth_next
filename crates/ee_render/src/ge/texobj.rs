@@ -24,9 +24,8 @@ const PACK_NAME_CAPACITY: usize = 1024;
 /// The texture manager's dump heading.
 const TEXTURE_DUMP_HEADER: &[u8] = b"\n\n*********Texture Manager - Current Loaded Files In Memory*********\n\n";
 
-/// `GESurfaceDescription`. The DX7 plug-in's `dx7::api::SurfaceDescription` mirrors it field for field (and pins
-/// the layout); the two convert by value.
-#[repr(C)]
+/// `GESurfaceDescription`. The DX7 plug-in's `dx7::api::SurfaceDescription` mirrors it field for field; the two
+/// convert by value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGeSurfaceDescription {
     /// `mType`: 5 texture, 6 texture with a mip chain.
