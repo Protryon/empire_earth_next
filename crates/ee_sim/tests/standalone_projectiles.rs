@@ -71,6 +71,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         Some(EffectRow {
             fields: EeDataGraphicEffectFields {
                 mKind: kind,
+                mDetailLevel: if matches!(kind, 0xf | 0x10) { 2 } else { 0 },
                 mDuration: duration,
                 mParam5: 0.75,
                 mParam7: 0.75,
@@ -97,6 +98,31 @@ fn icon(world: &World, index: u32, unit: u64) -> EffectRequest<'static> {
         graphic_effect: world.shared.graphic_effects.get(index) as u64,
         place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
     }
+}
+
+#[test]
+fn area_icons_without_a_manager_preserve_the_same_checkpoint_at_low_and_high_detail() {
+    let run = |detail| {
+        let (mut world, [(key, source), _]) = fixture(false);
+        world.shared.graphic_effects.set_detail(detail);
+        world.start_offline_projectiles();
+        world.units_mut().get_mut(key).unwrap().complex.mNumAreaEffects = 1;
+        for index in [4, 5] {
+            assert!(!world.create_effect(icon(&world, index, source)).handle.is_none());
+        }
+        // Discard all projections, even before the first physics tick.
+        drop(world.take_outputs());
+        let bytes = world.checkpoint_projectiles().unwrap();
+        queue_two_ticks(&mut world);
+        let store = Arc::new(WorldStore::new(world));
+        assert!(Server::default().step(&store, None, Turn::default()).tick.unwrap().is_some());
+        store.inspect(|w| {
+            assert_eq!(w.units().holders(key), Some(2));
+            assert_eq!(w.units().get(key).unwrap().complex.mNumAreaEffects, 0);
+            (bytes, w.checkpoint_projectiles().unwrap(), w.shared.random.seed())
+        })
+    };
+    assert_eq!(run(0), run(2));
 }
 
 #[test]
@@ -478,6 +504,8 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     let player = PlayerId::new(1).unwrap();
     let content = |recycle, roster: &Roster| {
         let (mut w, units) = fixture(recycle);
+        // Restore the same active icon under a different display preference.
+        w.shared.graphic_effects.set_detail(if recycle { 2 } else { 0 });
         w.retire_clock();
         roster.install(&mut w).unwrap();
         let class = ClassId::new(1);
