@@ -876,18 +876,28 @@ fn linked_rot_time_and_class_loadout_use_live_records() {
 #[test]
 fn health_restoration_reads_the_units_current_upgrade() {
     let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mHealDelay = 4.5;
+    class.fields.mAmmunition = 17;
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let mut record = Box::new(crate::world::Unit::new(true));
     record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     record.unit.mHitPoints = 3;
     let (id, unit) = world.units_mut().insert(record, false);
-    assert!(restore_health_in(&mut world, unit).is_none());
+    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(class).is_none());
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 3);
     let mut stats = crate::world::unit_class_upgrade::UnitClassUpgrade::new(None);
     stats.fields.mMaxHitPoints = 71;
     let stats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
     world.units_mut().get_mut(id).unwrap().unit.mStats = stats;
-    assert!(restore_health_in(&mut world, unit).is_none());
-    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 71);
+    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(class).is_none());
+    let row = world.units().get(id).unwrap();
+    assert_eq!(row.unit.mHitPoints, 71);
+    assert_eq!(row.complex.mHealSearchTimer, 4.5);
+    assert_ne!(row.complex.mAmmunition, 17);
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mAmmunition = 31;
+    crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_loadout(class);
+    assert_eq!(world.units().get(id).unwrap().complex.mAmmunition, 31);
 }
 
 #[test]
