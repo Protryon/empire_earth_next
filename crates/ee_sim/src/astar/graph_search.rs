@@ -827,8 +827,15 @@ impl<T: GraphWorld> GraphMachines for T {
                         let path = search.path();
                         if target.unit != 0 {
                             route = super::pm_apply::UnitRoute::begin(world, target.unit, path);
-                        } else if target.request != 0 {
-                            super::pm_apply::finish_request_in(world, target.request, &path, search.goal.from as u64);
+                        } else if target.request != 0
+                            && !super::pm_apply::finish_request_in(
+                                world,
+                                target.request,
+                                &path,
+                                search.goal.from as u64,
+                            )
+                        {
+                            return (Some(search), (false, None));
                         }
                     }
                     if let Some(action) = route.as_mut().and_then(|r| r.next(world)) {
