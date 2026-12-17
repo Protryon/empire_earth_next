@@ -143,6 +143,14 @@ pub struct Removal {
     pub booted: bool,
 }
 
+impl Removal {
+    /// Replay a departure accepted for the shared world. Local connection
+    /// loss, migration, chat and unregistering peers remain session work.
+    pub fn apply_in(self, world: &mut crate::World) -> bool {
+        crate::units::player_diplomacy::Departure::disconnect_in(world, u32::from(self.player))
+    }
+}
+
 impl From<[u8; 4]> for Removal {
     fn from([player, out_of_sync, exiting, booted]: [u8; 4]) -> Self {
         Self { player, out_of_sync: out_of_sync != 0, exiting: exiting != 0, booted: booted != 0 }
@@ -196,6 +204,36 @@ mod tests {
         }
         assert_eq!(selections, [0x48, 0x49, 0x4a, 0x4b, 0x4e, 0x4f, 0x50, 0x76, 0x82, 0x84, 0x96]);
         assert_eq!(input.steps(0x2b).collect::<Vec<_>>(), [RemovePlayer]);
+    }
+
+    #[test]
+    fn admitted_removals_use_roster_seats_and_leave_results_untouched() {
+        use crate::{app::teams_ffi, ids::PlayerId, world::Player, World};
+        for observer in [false, true] {
+            let mut world = World::new();
+            let id = PlayerId::new(2).unwrap();
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = 2;
+            player.rts.mSlot = 9;
+            player.rts.mObserverMode = observer;
+            player.rts.mSeesAll = false;
+            player.statistics.mEndTime = 91;
+            world.set_player(id, player);
+            teams_ffi::append_in(&mut world, vec![vec![2]]);
+            for absent in [0, 9, 0xfe, 0xff] {
+                assert!(!Removal::from([absent, 0, 0, 0]).apply_in(&mut world));
+            }
+            assert!(teams_ffi::contains_in(&world, 0, 2));
+            assert!(Removal::from([2, 1, 0, 1]).apply_in(&mut world));
+            let player = world.player(id).unwrap();
+            assert_eq!(player.saved.mDisconnected, !observer);
+            assert!(player.rts.mObserverMode);
+            assert_eq!(player.rts.mSlot, u8::MAX);
+            assert!(!player.rts.mSeesAll);
+            assert_eq!(player.statistics.mEndTime, 91);
+            assert!(!teams_ffi::contains_in(&world, 0, 2));
+            assert!(world.take_outputs().is_none());
+        }
     }
 
     #[test]

@@ -121,12 +121,27 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         slot: usize,
         state: i32,
         posted: Option<crate::units::player_rest::ResultChange>,
-    ) -> Option<crate::units::player_rest::GameResult> {
+    ) -> std::ops::ControlFlow<Option<u64>, crate::units::player_rest::GameResult> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let view = self.view.expect("active scenario");
         let change = posted.unwrap_or_else(|| crate::units::player_rest::ResultChange::Request {
-            player: self.view.and_then(|view| view.player(slot)).map_or(0, |pl| pl.handle()),
+            player: view.player(slot).map_or(0, |pl| pl.handle()),
             state,
         });
-        change.advance(self.world)
+        if let Some(message) = change.advance(self.world) {
+            return Continue(message);
+        }
+        // Announcement delivery may change the roster and clock. Re-read both
+        // when committing the departure, before ending the cinematic.
+        let Some(player) = view.player(slot) else { return Break(None) };
+        let departure = crate::units::player_diplomacy::Departure::Finished {
+            won: state == 1,
+            local: view.current_player_index() == slot as i64,
+            scenario: view.game_options().get().mIsScenarioGame,
+            time: view.game_time() as u32,
+        };
+        let handle = player.handle();
+        Break(departure.record(self.world, handle, slot as u32).then_some(handle))
     }
 
     #[cfg(not(test))]

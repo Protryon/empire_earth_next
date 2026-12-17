@@ -93,29 +93,63 @@ impl PlayerMutation for Reconcile {
     }
 }
 
-/// A disconnect sets the flag before removing the seat. A completed game
-/// records the player's end time after removal, before cinematic callbacks.
+/// The transport decides whether to disconnect a seat. Local cancellation
+/// and server migration have no player-record transition.
+#[derive(Clone, Copy)]
 pub enum Departure {
     Disconnected,
-    Finished { reveal: bool, time: u32 },
+    Finished { won: bool, scenario: bool, local: bool, time: u32 },
 }
 
 impl Departure {
-    pub fn record(self, world: &mut crate::World, handle: u64, slot: u32) {
-        if matches!(self, Departure::Disconnected) {
-            let player = world.player_by_handle_mut(handle).expect("live disconnected player");
-            if !player.rts.mObserverMode {
-                player.saved.mDisconnected = true;
+    /// An accepted removal addresses the seat by its world index.
+    /// Use the published roster while a loaded player is still staged.
+    pub fn disconnect_in(world: &mut crate::World, slot: u32) -> bool {
+        use crate::world::{PlayerView, WorldView};
+        if slot == 0 {
+            return false;
+        }
+        let player = if let Some(view) = WorldView::from_world(world) {
+            view.player(slot as usize)
+        } else {
+            crate::ids::PlayerId::from_index(slot as usize).and_then(|id| PlayerView::from_slot_in(world, id))
+        };
+        let Some(handle) = player.map(|p| p.handle()) else { return false };
+        Self::Disconnected.record(world, handle, slot)
+    }
+
+    /// Finish marks the player as observing before team changes. Disconnect
+    /// checks the old observer state and releases the slot after team changes.
+    pub fn record(self, world: &mut crate::World, handle: u64, slot: u32) -> bool {
+        if matches!(self, Self::Finished { won: false, local: true, .. })
+            && world.shared.defeat_guard.prevent_local_defeat()
+        {
+            return false;
+        }
+        let Some(player) = world.player_by_handle_mut(handle) else { return false };
+        match self {
+            Self::Disconnected => {
+                if !player.rts.mObserverMode {
+                    player.saved.mDisconnected = true;
+                }
             }
+            Self::Finished { .. } => player.rts.mObserverMode = true,
         }
         crate::app::teams_ffi::remove_player_in(world, slot);
-        if let Departure::Finished { reveal, time } = self {
-            let player = world.player_by_handle_mut(handle).expect("live departing player");
-            if reveal {
-                player.rts.mSeesAll = true;
+        let player = world.player_by_handle_mut(handle).expect("departing player");
+        match self {
+            Self::Disconnected => {
+                player.rts.mObserverMode = true;
+                player.rts.mSlot = u8::MAX;
             }
-            player.statistics.mEndTime = time;
+            Self::Finished { won, scenario, time, .. } => {
+                if !scenario || won {
+                    player.rts.mSeesAll = true;
+                }
+                player.statistics.mEndTime = time;
+            }
         }
+        true
     }
 }
 

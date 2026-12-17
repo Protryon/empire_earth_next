@@ -6,12 +6,10 @@ use ee_base::math::types::Ge3DPoint;
 /// Presentation and game services for effects. The caller supplies the game
 /// type, leaving the scenario run and its mutable state in the simulation.
 pub trait ScenarioServices {
-    fn remove_player(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        view: crate::world::WorldView<'_>,
-        won: bool,
-        player: u32,
-    );
+    /// Mirror an already completed seat in the game's saved options.
+    fn mark_options_out(slot: u32);
+    /// Refresh the local UI after the cinematic has ended.
+    fn local_player_out();
     /// Source clock frequency before the scenario changes the speed.
     fn tick_rate(clock: &crate::units::physics_save::SessionClock, previous_speed: f32) -> u32;
     fn redraw_minimap();
