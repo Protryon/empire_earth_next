@@ -7,6 +7,7 @@
 //! surface creation, lock, copy or promotion) and a frame that does not fit its surface are read from the golden.
 
 use super::*;
+use crate::gestate::{PixelFormatId, SurfaceType};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -100,8 +101,8 @@ fn bits(f: f32) -> String {
 fn desc_text(d: &EeGeSurfaceDescription) -> String {
     format!(
         "{{{} {} {} {}x{} {} ml{} d{} {}{}{}}}",
-        d.kind,
-        d.pixel_format,
+        d.kind as u32,
+        d.pixel_format as u32,
         d.surface_volatility,
         d.width,
         d.height,
@@ -120,8 +121,8 @@ fn parse_desc(t: &str) -> EeGeSurfaceDescription {
     let (w, h) = f[3].split_once('x').unwrap();
     let flags = f[7].as_bytes();
     EeGeSurfaceDescription {
-        kind: f[0].parse().unwrap(),
-        pixel_format: f[1].parse().unwrap(),
+        kind: SurfaceType::from_u32(f[0].parse().unwrap()).unwrap(),
+        pixel_format: PixelFormatId::from_u32(f[1].parse().unwrap()).unwrap(),
         surface_volatility: f[2].parse().unwrap(),
         width: w.parse().unwrap(),
         height: h.parse().unwrap(),
@@ -342,7 +343,7 @@ impl TextureHost for Fake {
             emit(format!("CreateSurface W{screen} {} = 8", desc_text(d)));
             return Err(8);
         }
-        let levels = if d.kind == 6 { d.mip_level_count.min(12) } else { 1 };
+        let levels = if d.kind == SurfaceType::MipMappedTexture { d.mip_level_count.min(12) } else { 1 };
         let s = new_surface(*d, screen, levels);
         emit(format!("CreateSurface W{screen} {} = 0 {}", desc_text(d), name(s)));
         Ok(s)
@@ -444,7 +445,7 @@ fn state_line(t: usize) -> String {
         if fs != 0 {
             let s = surf(fs);
             let (w, h) = ((s.desc.width >> s.shift) as f32, (s.desc.height >> s.shift) as f32);
-            l += &format!(" fw{} fh{} pf{}", bits(w * uv), bits(h * uv), s.desc.pixel_format);
+            l += &format!(" fw{} fh{} pf{}", bits(w * uv), bits(h * uv), s.desc.pixel_format as u32);
         }
     }
     if surface != 0 {
@@ -772,7 +773,13 @@ fn a_stage_setter_marks_only_the_frames_it_changes() {
 #[test]
 fn a_texture_pack_texture_keeps_mip_filtering_only_with_mip_levels() {
     quiet_world();
-    let d = EeGeSurfaceDescription { kind: 5, width: 8, height: 8, pixel_depth: 32, ..Default::default() };
+    let d = EeGeSurfaceDescription {
+        kind: SurfaceType::Texture,
+        width: 8,
+        height: 8,
+        pixel_depth: 32,
+        ..Default::default()
+    };
     let s = new_surface(d, 1, 1);
     with(|w| w.objects.get_mut(&s).unwrap().surf.as_mut().unwrap().shift = 1);
     let t = new_texture(MANAGER_BASE + 1);
@@ -799,7 +806,7 @@ fn the_renderers_frame_loads_are_the_loaded_textures_facts() {
         let t = new_texture(MANAGER_BASE + 1);
         with(|w| w.file = [8, 8, 3]);
         let (_, _, no_alpha) = crate::ge::managers::surface_format(pixel_depth, has_alpha);
-        let mut d = EeGeSurfaceDescription { kind: 5, pixel_depth, no_alpha, ..Default::default() };
+        let mut d = EeGeSurfaceDescription { kind: SurfaceType::Texture, pixel_depth, no_alpha, ..Default::default() };
         let _ =
             change(t, |x| x.load(&mut crate::ge::cppobj::outer_gx(), file_load(&mut d, mip_maps, drop, 0), usize::MAX));
         // as the renderer read them (the GE texture's facts, before R4.5b step 5)

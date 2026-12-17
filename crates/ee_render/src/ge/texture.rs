@@ -9,9 +9,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong differ per target
 
-/// `GESurfaceDescription::mType` of a plain texture and of one with a MIP chain.
-pub const SURFACE_TEXTURE: u32 = 5;
-pub const SURFACE_MIP_MAPPED_TEXTURE: u32 = 6;
+use crate::gestate::SurfaceType;
 
 /// `kMipFilterNone` and `kMipFilterPoint`.
 pub const MIP_FILTER_NONE: u32 = 0;
@@ -26,11 +24,11 @@ pub struct FramePlan {
     pub mip_levels: i32,
     /// The levels to drop, clamped to `mip_levels - 1`.
     pub drop: i32,
-    pub surface_type: u32,
+    pub surface_type: SurfaceType,
     pub mip_level_count: i32,
     /// `drop > 0`: the reduced surface's description replaces the caller's, and its level count is the texture's.
     pub has_drop: bool,
-    pub drop_type: u32,
+    pub drop_type: SurfaceType,
     pub drop_mip_level_count: i32,
     pub drop_width: u32,
     pub drop_height: u32,
@@ -49,13 +47,13 @@ pub fn frame_plan(width: u32, height: u32, create_mipmaps: bool, drop: i32) -> F
     }
     plan.drop = if plan.mip_levels - 1 < drop { plan.mip_levels - 1 } else { drop };
     if create_mipmaps {
-        plan.surface_type = SURFACE_MIP_MAPPED_TEXTURE;
+        plan.surface_type = SurfaceType::MipMappedTexture;
         plan.mip_level_count = plan.mip_levels;
     } else if plan.drop > 0 {
-        plan.surface_type = SURFACE_MIP_MAPPED_TEXTURE;
+        plan.surface_type = SurfaceType::MipMappedTexture;
         plan.mip_level_count = plan.drop + 1;
     } else {
-        plan.surface_type = SURFACE_TEXTURE;
+        plan.surface_type = SurfaceType::Texture;
         plan.mip_level_count = 1;
     }
     if plan.drop > 0 {
@@ -63,15 +61,15 @@ pub fn frame_plan(width: u32, height: u32, create_mipmaps: bool, drop: i32) -> F
         if plan.drop == plan.mip_levels - 1 {
             plan.drop_width = 1;
             plan.drop_height = 1;
-            plan.drop_type = SURFACE_TEXTURE;
+            plan.drop_type = SurfaceType::Texture;
             plan.drop_mip_level_count = 1;
         } else if create_mipmaps {
-            plan.drop_type = SURFACE_MIP_MAPPED_TEXTURE;
+            plan.drop_type = SurfaceType::MipMappedTexture;
             plan.drop_width = (width >> plan.drop) as u32;
             plan.drop_height = (height >> plan.drop) as u32;
             plan.drop_mip_level_count = plan.mip_levels - plan.drop;
         } else {
-            plan.drop_type = SURFACE_TEXTURE;
+            plan.drop_type = SurfaceType::Texture;
             plan.drop_mip_level_count = 1;
             plan.drop_width = (width >> plan.drop) as u32;
             plan.drop_height = (height >> plan.drop) as u32;
@@ -162,7 +160,7 @@ mod tests {
     #[test]
     fn no_mipmaps_and_no_drop_is_a_plain_texture() {
         let p = frame_plan(64, 32, false, 0);
-        assert_eq!(p.surface_type, SURFACE_TEXTURE);
+        assert_eq!(p.surface_type, SurfaceType::Texture);
         assert_eq!(p.mip_level_count, 1);
         assert!(!p.has_drop);
         assert_eq!(p.drop, 0);
@@ -171,7 +169,7 @@ mod tests {
     #[test]
     fn mipmaps_give_the_whole_chain() {
         let p = frame_plan(64, 32, true, 0);
-        assert_eq!(p.surface_type, SURFACE_MIP_MAPPED_TEXTURE);
+        assert_eq!(p.surface_type, SurfaceType::MipMappedTexture);
         assert_eq!(p.mip_level_count, 7);
         assert!(!p.has_drop);
     }
@@ -179,10 +177,10 @@ mod tests {
     #[test]
     fn a_drop_without_mipmaps_builds_just_enough_levels_and_keeps_one() {
         let p = frame_plan(64, 32, false, 2);
-        assert_eq!(p.surface_type, SURFACE_MIP_MAPPED_TEXTURE);
+        assert_eq!(p.surface_type, SurfaceType::MipMappedTexture);
         assert_eq!(p.mip_level_count, 3);
         assert!(p.has_drop);
-        assert_eq!(p.drop_type, SURFACE_TEXTURE);
+        assert_eq!(p.drop_type, SurfaceType::Texture);
         assert_eq!(p.drop_mip_level_count, 1);
         assert_eq!((p.drop_width, p.drop_height), (16, 8));
     }
@@ -192,7 +190,7 @@ mod tests {
         let p = frame_plan(64, 32, true, 2);
         assert_eq!(p.mip_level_count, 7);
         assert!(p.has_drop);
-        assert_eq!(p.drop_type, SURFACE_MIP_MAPPED_TEXTURE);
+        assert_eq!(p.drop_type, SurfaceType::MipMappedTexture);
         assert_eq!(p.drop_mip_level_count, 5);
         assert_eq!((p.drop_width, p.drop_height), (16, 8));
     }
@@ -205,11 +203,11 @@ mod tests {
         assert_eq!(p.mip_level_count, 5);
         assert!(p.has_drop);
         assert_eq!((p.drop_width, p.drop_height), (1, 1));
-        assert_eq!(p.drop_type, SURFACE_TEXTURE);
+        assert_eq!(p.drop_type, SurfaceType::Texture);
         assert_eq!(p.drop_mip_level_count, 1);
         // the same with MIP maps asked for: still one plain pixel
         let q = frame_plan(16, 16, true, 4);
-        assert_eq!(q.drop_type, SURFACE_TEXTURE);
+        assert_eq!(q.drop_type, SurfaceType::Texture);
         assert_eq!(q.drop_mip_level_count, 1);
         // a negative drop is no drop
         assert!(!frame_plan(16, 16, false, -1).has_drop);
