@@ -982,10 +982,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
             ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64);
         }
     }
-    session.clock.update(|physics| {
-        physics.mGameStarted = true;
-        physics.mAutoSaveClock = 0;
-    });
+    owner.update(std::panic::Location::caller(), |world| world.mark_game_started(&session));
     if sf(st).mMajorVersion == 0 && sf(st).mMinorVersion <= 0x98 {
         for i in 1..num_players(w) {
             let pl = super::records::g_player(i as usize);
