@@ -266,7 +266,7 @@ impl<'a> CastMedia<'a> {
         fields.mIntPlaceHolder1 = state.int1;
         fields.mIntPlaceHolder2 = state.int2;
         PreparedCast {
-            start: self,
+            start: self.start,
             kind,
             target,
             at,
