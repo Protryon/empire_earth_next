@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn open_create_account_tou_credits_emit_live_actions_and_survive_refresh() {
+    fn open_create_account_and_tou_emit_live_actions_and_survive_refresh() {
         use super::super::won_internet;
 
         let snap = |sv| won_internet::WonInternetSnapshot {
@@ -191,9 +191,5 @@ mod tests {
         // AccountLogic opens the terms dialog after a valid form is submitted.
         screen.refresh_snapshot(snap(won_internet::WonSubView::TermsOfUse));
         assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::TermsOfUse);
-
-        assert_eq!(screen.update(won_internet::Message::OpenCredits), vec![won_internet::Action::OpenCredits]);
-        screen.refresh_snapshot(snap(won_internet::WonSubView::Credits));
-        assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::Credits);
     }
 }

@@ -38,7 +38,7 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) -> bool {
     } else {
         let dialog = ee_won_lobby::lanview::active_dialog_kind();
         let owner = match dialog {
-            Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits) => ScreenId::WonInternet,
+            Some(LobbyDialogKind::TermsOfUse) => ScreenId::WonInternet,
             _ => ScreenId::WonDialogs,
         };
         (dialog.is_some(), owner)
@@ -88,7 +88,7 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
     let shown = crate::won_glue::ee_app_won_lobby_state(1) && ee_won_lobby::lanview::is_open();
     let state = shown.then(|| {
         let dlg = ee_won_lobby::lanview::active_dialog_kind();
-        let internet_dialog = matches!(dlg, Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
+        let internet_dialog = matches!(dlg, Some(LobbyDialogKind::TermsOfUse));
         LobbyState {
             iced_dialog: dlg.is_some() && !internet_dialog,
             internet_dialog,
@@ -220,7 +220,7 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
             ee_won_lobby::lanview::LobbyDialogKind::DirectConnect => {
                 won_dialogs::WonDialog::DirectConnect(won_dialogs::DirectConnectDialog::new())
             }
-            ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse | ee_won_lobby::lanview::LobbyDialogKind::Credits => {
+            ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse => {
                 return None;
             }
         })

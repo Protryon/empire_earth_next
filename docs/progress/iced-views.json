@@ -1163,51 +1163,6 @@
       ]
     },
     {
-      "id": "won_internet_login_help",
-      "screen": "won_internet",
-      "form_id": 31,
-      "view": "WON Internet — Login Help",
-      "fixture_reach": "lan_game.py --internet-smoke, login screen → Help (host-internet-login-help)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_login_help_1024x768",
-      "simulator_test": "won_internet_tests::login_help_opens_the_local_page_without_requesting_terms",
-      "exclusion_reason": "The frozen original login capture shows announcements. No original Login Help page was captured before the legacy renderer was removed.",
-      "code": [
-        "won_sub_view:LoginHelp"
-      ]
-    },
-    {
-      "id": "won_internet_lost_username",
-      "screen": "won_internet",
-      "form_id": 31,
-      "view": "WON Internet — Lost Username",
-      "fixture_reach": "lan_game.py --internet-smoke, login screen → Lost Username (host-internet-lost-username)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_login_lost_username_1024x768",
-      "simulator_test": "won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel",
-      "exclusion_reason": "The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed.",
-      "code": [
-        "won_sub_view:AccountHelp"
-      ]
-    },
-    {
-      "id": "won_internet_lost_password",
-      "screen": "won_internet",
-      "form_id": 31,
-      "view": "WON Internet — Lost Password",
-      "fixture_reach": "lan_game.py --internet-smoke, login screen → Lost Password (host-internet-lost-password)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_login_lost_password_1024x768",
-      "simulator_test": "won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel",
-      "exclusion_reason": "The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed.",
-      "code": [
-        "won_sub_view:AccountHelp"
-      ]
-    },
-    {
       "id": "won_internet_create_account",
       "screen": "won_internet",
       "form_id": 36,
@@ -1238,21 +1193,6 @@
       ]
     },
     {
-      "id": "won_internet_credits",
-      "screen": "won_internet",
-      "form_id": 31,
-      "view": "WON Internet — Credits Screen",
-      "fixture_reach": "lan_game.py --lobby-only: WON LoginScreen -> Credits modal dialog (woninternet 4)",
-      "milestone": "host-internet-credits",
-      "exercise": "won",
-      "golden": "won_internet_credits_1024x768",
-      "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null,
-      "code": [
-        "won_sub_view:Credits"
-      ]
-    },
-    {
       "id": "won_internet_lobby",
       "screen": "won_internet",
       "form_id": 32,
@@ -1265,66 +1205,6 @@
       "exclusion_reason": null,
       "code": [
         "won_sub_view:InternetLobby"
-      ]
-    },
-    {
-      "id": "won_internet_quick_play_novice",
-      "screen": "won_internet",
-      "form_id": 32,
-      "view": "WON Internet — Quick Play (Novice)",
-      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → Quick Play → Novice (host-internet-quick-play-novice)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_internet_quick_play_800x600",
-      "simulator_test": "won_internet_tests::quick_play_preference_keyboard_and_pixels",
-      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed.",
-      "code": [
-        "won_sub_view:InternetLobby"
-      ]
-    },
-    {
-      "id": "won_internet_quick_play_expert",
-      "screen": "won_internet",
-      "form_id": 32,
-      "view": "WON Internet — Quick Play (Expert)",
-      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → Quick Play → Expert (host-internet-quick-play-expert)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_internet_quick_play_expert_1024x768",
-      "simulator_test": "won_internet_tests::quick_play_preference_keyboard_and_pixels",
-      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed.",
-      "code": [
-        "won_sub_view:InternetLobby"
-      ]
-    },
-    {
-      "id": "won_internet_news",
-      "screen": "won_internet",
-      "form_id": 32,
-      "view": "WON Internet — News",
-      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → News (host-internet-news)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_internet_news_1024x768",
-      "simulator_test": "won_internet_tests::news_and_help_route_and_search_independently",
-      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet News tab was captured before the legacy renderer was removed.",
-      "code": [
-        "won_browser_page:News"
-      ]
-    },
-    {
-      "id": "won_internet_help",
-      "screen": "won_internet",
-      "form_id": 32,
-      "view": "WON Internet — Help",
-      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → Help (host-internet-help)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "won_internet_help_1024x768",
-      "simulator_test": "won_internet_tests::news_and_help_route_and_search_independently",
-      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet Help tab was captured before the legacy renderer was removed.",
-      "code": [
-        "won_browser_page:Help"
       ]
     },
     {
