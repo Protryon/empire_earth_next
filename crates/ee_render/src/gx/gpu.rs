@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use wgpu::*;
 
-use crate::gx::gx::{self, BlitDraw, ReadBack};
+use crate::gx::gx::{self, BlitDraw, ReadBack, TexSize, TextureDesc, TextureKind};
 use crate::gx::gx::{UNIFORM_BINDING, UNIFORM_RING_SIZE};
 use crate::gx::keys::{self, BlitFilter, BlitMode};
 use crate::gx::plat::gx_log;
@@ -340,21 +340,21 @@ impl crate::gx::gx::Backend for WgpuBackend {
         Ok(info)
     }
 
-    fn create_texture(&mut self, id: SurfaceId, width: u32, height: u32, mip_levels: u32, is_z: bool) -> bool {
-        let (format, usage) = if is_z {
-            (TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT)
-        } else {
-            (
+    fn create_texture(&mut self, id: SurfaceId, desc: TextureDesc) -> bool {
+        let (format, usage, mip_levels) = match desc.kind {
+            TextureKind::Depth => (TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT, 1),
+            TextureKind::Color { mip_levels } => (
                 TextureFormat::Bgra8Unorm,
                 TextureUsages::TEXTURE_BINDING
                     | TextureUsages::COPY_DST
                     | TextureUsages::COPY_SRC
                     | TextureUsages::RENDER_ATTACHMENT,
-            )
+                mip_levels,
+            ),
         };
         let texture = self.core().gpu.device.create_texture(&TextureDescriptor {
             label: None,
-            size: Extent3d { width, height, depth_or_array_layers: 1 },
+            size: desc.size.extent(),
             mip_level_count: mip_levels,
             sample_count: 1,
             dimension: TextureDimension::D2,
@@ -392,7 +392,7 @@ impl crate::gx::gx::Backend for WgpuBackend {
         core.gpu.queue.write_buffer(&core.uniform_ring, offset, data);
     }
 
-    fn upload_level(&mut self, top: SurfaceId, mip: u32, width: u32, height: u32, bgra: &[u8]) {
+    fn upload_level(&mut self, top: SurfaceId, mip: u32, size: TexSize, bgra: &[u8]) {
         let Some(texture) = self.slot(top).texture.clone() else { return };
         self.core().gpu.queue.write_texture(
             TexelCopyTextureInfo {
@@ -402,12 +402,13 @@ impl crate::gx::gx::Backend for WgpuBackend {
                 aspect: TextureAspect::All,
             },
             bgra,
-            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
-            Extent3d { width, height, depth_or_array_layers: 1 },
+            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.width * 4), rows_per_image: Some(size.height) },
+            size.extent(),
         );
     }
 
-    fn read_texture(&mut self, id: SurfaceId, width: u32, height: u32) -> ReadBack {
+    fn read_texture(&mut self, id: SurfaceId, size: TexSize) -> ReadBack {
+        let TexSize { width, height } = size;
         let Some(texture) = self.slot(id).texture.clone() else { return ReadBack::Failed };
         let core = self.core();
         let row = (width * 4 + 255) & !255;
@@ -515,8 +516,8 @@ impl crate::gx::gx::Backend for WgpuBackend {
         let group = self.group(draw.source, draw.filter);
         self.set_pipeline(PipelineId::Blit(draw.mode, format, draw.depth));
         let pass = self.pass.as_mut().expect("an open pass");
-        pass.set_viewport(0.0, 0.0, draw.width as f32, draw.height as f32, 0.0, 1.0);
-        pass.set_scissor_rect(0, 0, draw.width, draw.height);
+        pass.set_viewport(0.0, 0.0, draw.size.width as f32, draw.size.height as f32, 0.0, 1.0);
+        pass.set_scissor_rect(0, 0, draw.size.width, draw.size.height);
         pass.set_bind_group(0, &group, &[draw.uniform_offset]);
         pass.draw(0..6, 0..1);
     }

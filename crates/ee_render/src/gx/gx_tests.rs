@@ -99,8 +99,11 @@ fn unlock_marks_the_gpu_copy_stale_and_the_next_gpu_use_uploads() {
     assert!(!g.s(s).gpu_valid);
     g.for_gpu_read(s);
     let calls = drained(&mut g);
-    assert!(calls.contains(&Call::CreateTexture(s, 4, 4, 1, false)));
-    assert!(calls.contains(&Call::UploadLevel(s, 0, 4, 4)));
+    assert!(calls.contains(&Call::CreateTexture(
+        s,
+        TextureDesc { size: TexSize::new(4, 4), kind: TextureKind::Color { mip_levels: 1 } }
+    )));
+    assert!(calls.contains(&Call::UploadLevel(s, 0, TexSize::new(4, 4))));
     assert!(g.s(s).gpu_valid);
     // nothing changed since: no second upload
     g.for_gpu_read(s);
@@ -183,7 +186,7 @@ fn an_upload_after_use_in_the_open_encoder_submits_first() {
     g.unlock(texture);
     g.for_gpu_read(texture);
     let calls = drained(&mut g);
-    assert_eq!(calls, vec![Call::EndPass, Call::Submit, Call::UploadLevel(texture, 0, 2, 2)]);
+    assert_eq!(calls, vec![Call::EndPass, Call::Submit, Call::UploadLevel(texture, 0, TexSize::new(2, 2))]);
 }
 
 #[test]
@@ -208,8 +211,8 @@ fn a_mip_level_write_uploads_only_dirty_levels() {
     assert!(g.s(top).levels_dirty);
     g.for_gpu_read(top);
     let calls = drained(&mut g);
-    assert!(calls.contains(&Call::UploadLevel(top, 1, 4, 4)));
-    assert!(calls.contains(&Call::UploadLevel(top, 2, 2, 2)));
+    assert!(calls.contains(&Call::UploadLevel(top, 1, TexSize::new(4, 4))));
+    assert!(calls.contains(&Call::UploadLevel(top, 2, TexSize::new(2, 2))));
     assert!(!g.s(top).levels_dirty);
     assert!(g.s(level1).gpu_valid && g.s(level2).gpu_valid);
 }
@@ -241,10 +244,11 @@ fn a_scaled_surface_uploads_through_a_temporary() {
     g.for_gpu_read(t);
     let calls = drained(&mut g);
     // the CPU pixels go up at the logical size, then stretch onto the scaled texture
-    assert!(calls.iter().any(|c| matches!(c, Call::UploadLevel(_, 0, 1024, 768))));
-    assert!(calls
-        .iter()
-        .any(|c| matches!(c, Call::DrawBlit(BlitDraw { mode: BlitMode::Copy, width: 1536, height: 1152, .. }))));
+    assert!(calls.iter().any(|c| matches!(c, Call::UploadLevel(_, 0, TexSize { width: 1024, height: 768 }))));
+    assert!(calls.iter().any(|c| matches!(
+        c,
+        Call::DrawBlit(BlitDraw { mode: BlitMode::Copy, size: TexSize { width: 1536, height: 1152 }, .. })
+    )));
     assert_eq!(g.live_surfaces(), live, "the temporary is gone");
     assert!(g.s(t).cpu_valid, "the blit did not stale the CPU copy it came from");
     assert!(g.s(t).gpu_valid);
@@ -260,7 +264,7 @@ fn a_scaled_surface_reads_back_at_its_logical_size() {
     let live = g.live_surfaces();
     g.for_cpu_read(t);
     let calls = drained(&mut g);
-    assert!(calls.iter().any(|c| matches!(c, Call::ReadTexture(_, 1024, 768))));
+    assert!(calls.iter().any(|c| matches!(c, Call::ReadTexture(_, TexSize { width: 1024, height: 768 }))));
     assert_eq!(g.live_surfaces(), live);
     assert!(g.s(t).cpu_valid);
     assert_eq!(g.s(t).read_pixel(0, 0), 0xabababab);
@@ -771,7 +775,7 @@ fn text_on_a_gpu_surface_blends_premultiplied_coverage() {
     let live = g.live_surfaces();
     assert_eq!(g.draw_text_finish(job, true), GX_OK);
     let calls = drained(&mut g);
-    assert!(calls.iter().any(|c| matches!(c, Call::UploadLevel(_, 0, 4, 2))));
+    assert!(calls.iter().any(|c| matches!(c, Call::UploadLevel(_, 0, TexSize { width: 4, height: 2 }))));
     assert!(calls.iter().any(|c| matches!(c, Call::DrawBlit(BlitDraw { mode: BlitMode::Premultiplied, .. }))));
     assert_eq!(g.live_surfaces(), live, "the text surface is gone");
 }
@@ -802,7 +806,7 @@ fn text_on_a_scaled_target_is_rendered_at_its_scale_onto_the_logical_bounds() {
     drained(&mut g);
     g.draw_text_finish(job, true);
     let draw = g.backend.calls.iter().find_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).unwrap();
-    assert_eq!((draw.width, draw.height), (1536, 1152));
+    assert_eq!(draw.size, TexSize::new(1536, 1152));
 }
 
 #[test]

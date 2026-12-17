@@ -80,11 +80,11 @@ impl Platform for PlatformBase {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     Start,
-    CreateTexture(SurfaceId, u32, u32, u32, bool),
+    CreateTexture(SurfaceId, TextureDesc),
     Release(SurfaceId),
     WriteUniforms(u64, usize),
-    UploadLevel(SurfaceId, u32, u32, u32),
-    ReadTexture(SurfaceId, u32, u32),
+    UploadLevel(SurfaceId, u32, TexSize),
+    ReadTexture(SurfaceId, TexSize),
     BeginPass(SurfaceId, Option<SurfaceId>),
     EndPass,
     Submit,
@@ -117,8 +117,8 @@ impl Backend for FakeBackend {
             None => Ok(self.info.clone()),
         }
     }
-    fn create_texture(&mut self, id: SurfaceId, w: u32, h: u32, mips: u32, is_z: bool) -> bool {
-        self.calls.push(Call::CreateTexture(id, w, h, mips, is_z));
+    fn create_texture(&mut self, id: SurfaceId, desc: TextureDesc) -> bool {
+        self.calls.push(Call::CreateTexture(id, desc));
         !self.refuse_texture
     }
     fn release_surface(&mut self, id: SurfaceId) {
@@ -128,13 +128,14 @@ impl Backend for FakeBackend {
         self.calls.push(Call::WriteUniforms(offset, data.len()));
         self.uniforms.insert(offset, data.to_vec());
     }
-    fn upload_level(&mut self, top: SurfaceId, mip: u32, w: u32, h: u32, bgra: &[u8]) {
-        self.calls.push(Call::UploadLevel(top, mip, w, h));
+    fn upload_level(&mut self, top: SurfaceId, mip: u32, size: TexSize, bgra: &[u8]) {
+        self.calls.push(Call::UploadLevel(top, mip, size));
         self.uploads.insert((top, mip), bgra.to_vec());
     }
-    fn read_texture(&mut self, id: SurfaceId, w: u32, h: u32) -> ReadBack {
-        self.calls.push(Call::ReadTexture(id, w, h));
-        self.readback.remove(&id).unwrap_or(ReadBack::Pixels(vec![0xab; w as usize * h as usize * 4]))
+    fn read_texture(&mut self, id: SurfaceId, size: TexSize) -> ReadBack {
+        self.calls.push(Call::ReadTexture(id, size));
+        let bytes = size.width as usize * size.height as usize * 4;
+        self.readback.remove(&id).unwrap_or(ReadBack::Pixels(vec![0xab; bytes]))
     }
     fn begin_pass(&mut self, target: SurfaceId, depth: Option<SurfaceId>) {
         self.calls.push(Call::BeginPass(target, depth));
