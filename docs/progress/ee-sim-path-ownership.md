@@ -1,6 +1,6 @@
 # Path manager ownership
 
-Inventory at `475e293ea1`. All counts are static Rust call sites. File paths
+Inventory at `b0597627be`. All counts are static Rust call sites. File paths
 below are relative to `crates/ee_sim/src`.
 
 ## Current ownership
@@ -37,39 +37,40 @@ restores them on success or unwind. No reservation destructor borrows World.
 ## Remaining World access
 
 The first slot-free implementation had five direct World edits in
-`astar/pm.rs`. Two remain. The separate search pool also has one edit
-for ownership of machine storage.
+`astar/pm.rs`. Two remain. Machine storage and request release each have one more,
+for four direct production edits across the three files.
 
 | File and line | Purpose |
 |---|---|
-| `astar/pm.rs:3016` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
-| `astar/pm.rs:2478` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/pm.rs:2986` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
+| `astar/pm.rs:2448` | Complete the command, release a walker, or publish queues for nested work |
 | `astar/search_pool.rs:102` | Borrow a machine or return detached storage, including after an ASRN or ASGR writer |
+| `astar/request.rs:137` | Release requests after capture or restore and apply the post-writer consumer |
 
 **Installed managers have zero unconditional suspensions.** Five production
 calls to `during_callback` remain, down from 27. They handle uninstalled
 managers that have no live queues to publish. Synthetic hosts also use these
-fallbacks. The extra graph start at line 1017 is test-only.
+fallbacks. The extra graph start at line 1024 is test-only.
 
 | Lines in `astar/pm.rs` | Calls | Uninstalled fallback |
 |---|---:|---|
-| 754 | 1 | Release or discard a search |
-| 949, 966 | 2 | Deliver tile and graph results |
-| 1056, 1082 | 2 | Start short and full tile searches |
+| 761 | 1 | Release or discard a search |
+| 956, 973 | 2 | Deliver tile and graph results |
+| 1063, 1090 | 2 | Start short and full tile searches |
 
-Ten sites can publish the installed queues if work in a World edit
-requires reentry. Each can finish without a suspension. Line 2500
+Eleven sites can publish the installed queues if work in a World edit
+requires reentry. Each can finish without a suspension. Line 2470
 implements the common suspension used by the fallbacks above.
 
 | Lines in `astar/pm.rs` | Calls | Conditional publication |
 |---|---:|---|
-| 589, 732 | 2 | A final walker release for a node or machine |
-| 956, 974 | 2 | Tile path delivery or a pending graph goal |
-| 1024 | 1 | The first ASGR writer |
-| 1061, 1087 | 2 | Short and full tile starts |
-| 1264 | 1 | Forced or resumed expansion |
-| 1323 | 1 | Bounded walker destruction |
-| 2028 | 1 | Destruction of a waiting group |
+| 565, 648, 739 | 3 | A final walker release for a node, pool or machine |
+| 963, 981 | 2 | Tile path delivery or a pending graph goal |
+| 1031 | 1 | The first ASGR writer |
+| 1070, 1095 | 2 | Short and full tile starts |
+| 1272 | 1 | Forced or resumed expansion |
+| 1331 | 1 | Bounded walker destruction |
+| 2001 | 1 | Destruction of a waiting group |
 
 ## Starting and restoring searches
 
@@ -83,9 +84,9 @@ ASGR writer causes publication. The writer sees the live queues without
 the machine. The edit reclaiming the queues checks the installation before
 returning that machine, even if a replacement reused the same handle.
 
-Full starts at `astar/path_search.rs:1080` share grid preparation,
+Full starts at `astar/path_search.rs:1086` share grid preparation,
 walker binding, contact footprints and expansion in one edit when capture
-is inactive. Short starts at line 1380 also keep a request without a unit
+is inactive. Short starts at line 1382 also keep a request without a unit
 borrowed through result handling and reset. A live unit needs delivery
 after expansion. An incompatible bounded machine or old walker still goes
 through the release driver. The recording path at `astar/pm_bounded.rs:267`
@@ -95,10 +96,15 @@ preserves PMSP before ASRN and the unit footprint records in between.
 in `astar/search_pool.rs:138`. Reset and clear preserve the installation
 but remove its bounded slot, so outstanding short callbacks also observe
 a weak reference to a lazily allocated, data-free token at
-`astar/path_search.rs:817`. A reset during PMSP releases the goal's
+`astar/path_search.rs:818`. A reset during PMSP releases the goal's
 walker. A reset during ASRN finds the machine detached, so the returning
 callback discards that machine first. In both cases the implicit node
 holder is released last, leaving a nested bounded replacement untouched.
+
+`SavedPart::capture` snapshots each complete section in the game driver's
+World edit. Tile and graph records resolve the walker, machine and request
+together in queue order. The writer runs outside the borrow while
+`PathSave` keeps a reservation so a nested save cannot reuse the queues.
 
 Claiming a saved graph or tile machine now decodes its storage, restores
 the goal and retains the walker in the same edit. Only unbound machines
@@ -152,7 +158,10 @@ when the installation and pool epoch still match. An expansion invalidated
 by a reset discards its old search without touching the reused node or
 adding a spare to the new pool. Reset and clear empty the bounded
 slot before releasing its walker and preserve a nested replacement. They
-retire already-released spares with the first batch of request references.
+retire the original spares, then drain the nodes in reverse order in
+one borrow until a final walker release. A destructor sees the current
+node's request still held. A nested reset can reuse node zero safely
+because the outer release validates the pool epoch before resuming.
 
 ## Next steps
 
