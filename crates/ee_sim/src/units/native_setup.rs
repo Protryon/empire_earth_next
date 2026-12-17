@@ -42,6 +42,7 @@ enum Phase {
     Linked,
     Finished,
     Overrides,
+    Repaired,
 }
 
 pub struct NativeSetup {
@@ -125,6 +126,35 @@ impl NativeSetup {
     }
 
     /// Staging without terrain defers these counts until a map is available.
+    /// Run restore then resolve with the saved seed, before the first input
+    /// batch. The candidate remains private even after these phases succeed.
+    pub fn apply_first_tick_repairs(mut self) -> Result<Self, &'static str> {
+        use crate::world::game_hooks::{LoadQueue, WorldStore};
+
+        if self.phase != Phase::Overrides || self.terrain.is_none() {
+            return Err("native repairs require terrain and unit overrides");
+        }
+        let store = WorldStore::new(std::mem::take(&mut self.world));
+        let diagnostic = LoadQueue::records_for(&store).next();
+        self.world = store.into_world();
+        if diagnostic.is_some() {
+            return Err("unexpected host record during native repairs");
+        }
+        if self.world.loaded_seed.is_some() || !self.world.fixups.is_empty() || !self.world.restorables.is_empty() {
+            return Err("incomplete native load repairs");
+        }
+        self.phase = Phase::Repaired;
+        Ok(self)
+    }
+
+    pub fn physics_tick(&self) -> u32 {
+        self.world.saved_physics().mCurrentTick
+    }
+
+    pub fn gameplay_seed(&self) -> u32 {
+        self.world.shared.random.seed()
+    }
+
     pub fn pending_event_sight(&self) -> &[(PlayerId, [i32; 2])] {
         &self.pending_event_sight
     }

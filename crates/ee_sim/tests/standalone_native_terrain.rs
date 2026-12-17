@@ -507,7 +507,13 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 assert_eq!(unit.complex.mTurretAngles, cx.fields.mTurretAngles);
             }
         }
-        assert_eq!(restored.stage_links().err(), Some("native links require fresh installed units"));
+        let repaired = restored.apply_first_tick_repairs().unwrap();
+        assert_eq!(repaired.physics_tick(), clock.saved_physics().mCurrentTick);
+        assert_eq!(repaired.gameplay_seed(), clock.shared.random.seed());
+        assert_eq!(
+            repaired.apply_first_tick_repairs().err(),
+            Some("native repairs require terrain and unit overrides")
+        );
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
