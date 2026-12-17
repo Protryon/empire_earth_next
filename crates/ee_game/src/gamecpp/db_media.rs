@@ -28,6 +28,7 @@ use ee_data::tables::{
 };
 use ee_render::ge::cppobj::{SurfaceShell, TextureShell};
 use ee_render::ge::texobj::EeGeTextureDescription;
+use ee_render::gestate::StageOperation;
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_render::renderer::textures::AnimatedTextureId;
@@ -42,7 +43,6 @@ const DB_OK: i64 = 0;
 /// LoadTexture's status for a missing button texture.
 const DB_NO_TEXTURE: i32 = 3;
 /// The texture stages' values (rust/render/gestate.h).
-const DB_STAGE_MODULATE: i64 = 2;
 const DB_ADDRESSING_CLAMP: i64 = 0;
 const DB_MIP_NONE: u32 = 0;
 const DB_MIP_POINT: i64 = 1;
@@ -568,8 +568,8 @@ pub fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: &str) -> Option
         use_pack: true,
         has_alpha: terrain_fields(terrain as P).mHasAlpha,
         mip_maps: true,
-        alpha_mode: DB_STAGE_MODULATE as u32,
-        color_mode: DB_STAGE_MODULATE as u32,
+        alpha_mode: StageOperation::Modulate as u32,
+        color_mode: StageOperation::Modulate as u32,
         min_filter: 1,
         mag_filter: 1,
         mip_filter: mip as u32,

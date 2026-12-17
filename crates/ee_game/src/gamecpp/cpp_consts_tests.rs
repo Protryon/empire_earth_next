@@ -61,7 +61,6 @@ fn render_object_rs_constants() {
         ("kAreaEffectMorale", 2),
         ("kAreaEffectMoraleFromBuildings", 5),
         ("kAreaEffectMoraleFromMilitaryHeroes", 6),
-        ("kStageOpModulate", 2),
     ]);
     assert_eq!(ee_render::gfx::lighting::EeGfxLighting::DimUnit as i32, 10);
 }

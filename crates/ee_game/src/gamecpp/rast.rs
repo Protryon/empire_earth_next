@@ -13,27 +13,27 @@ use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer};
 pub(crate) use ee_render::ge::texobj_tex::StageSetting;
-use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
+use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
 
 /// `kZBufferDisabled`.
 #[cfg(test)]
-pub(crate) const Z_BUFFER_DISABLED: u32 = GEZBufferMode::kZBufferDisabled as u32;
+pub(crate) const Z_BUFFER_DISABLED: u32 = ZBufferMode::Disabled as u32;
 /// `kZBufferTestOnly`.
-pub(crate) const Z_BUFFER_TEST_ONLY: u32 = GEZBufferMode::kZBufferTestOnly as u32;
+pub(crate) const Z_BUFFER_TEST_ONLY: u32 = ZBufferMode::TestOnly as u32;
 /// `kCompareLess`.
 #[cfg_attr(test, allow(dead_code))] // (the command units' arrow, screens cu_direct.rs, not built for the tests)
-pub(crate) const COMPARE_LESS: u32 = GECompareFunction::kCompareLess as u32;
+pub(crate) const COMPARE_LESS: u32 = CompareFunction::Less as u32;
 /// `kCompareLessEqual`.
-pub(crate) const COMPARE_LESS_EQUAL: u32 = GECompareFunction::kCompareLessEqual as u32;
+pub(crate) const COMPARE_LESS_EQUAL: u32 = CompareFunction::LessEqual as u32;
 /// `kCullNone`.
-pub(crate) const CULL_NONE: u32 = GECullMode::kCullNone as u32;
+pub(crate) const CULL_NONE: u32 = CullMode::None as u32;
 /// `kBlendSrcAlpha`.
-pub(crate) const BLEND_SRC_ALPHA: u32 = GEBlendFactor::kBlendSrcAlpha as u32;
+pub(crate) const BLEND_SRC_ALPHA: u32 = BlendFactor::SrcAlpha as u32;
 /// `kBlendInvSrcAlpha`.
-pub(crate) const BLEND_INV_SRC_ALPHA: u32 = GEBlendFactor::kBlendInvSrcAlpha as u32;
+pub(crate) const BLEND_INV_SRC_ALPHA: u32 = BlendFactor::InvSrcAlpha as u32;
 
 /// The current rasterizer's Rust objects (`mDX7`, `mRust`) and the current screen.
 #[derive(Clone, Copy)]

@@ -16,6 +16,7 @@ use std::sync::Mutex;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
+use ee_render::gestate::StageOperation;
 use ee_render::gfx::capture;
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
@@ -87,8 +88,6 @@ const RO_TYPE_ORBITAL_STATION: i64 = 0x31f;
 /// `kAreaEffectMorale`, `kAreaEffectMoraleFromBuildings`, `kAreaEffectMoraleFromMilitaryHeroes`.
 #[cfg_attr(test, allow(dead_code))]
 const RO_AE_MORALE: [i64; 3] = [2, 5, 6];
-/// `kStageOpModulate`.
-const RO_STAGE_MODULATE: i64 = 2;
 /// The render pools' sizes (`EERenderLists::mRenderUnits`, `mRenderShadows`).
 const RO_UNIT_POOL: u32 = 0x200;
 const RO_OBJECT_POOL: u32 = 0x600;
@@ -622,8 +621,8 @@ fn load_cliff_textures() {
         use_pack: true,
         has_alpha: true,
         mip_maps: true,
-        alpha_mode: RO_STAGE_MODULATE as u32,
-        color_mode: RO_STAGE_MODULATE as u32,
+        alpha_mode: StageOperation::Modulate as u32,
+        color_mode: StageOperation::Modulate as u32,
         min_filter: 0,
         mag_filter: 0,
         mip_filter: 1,

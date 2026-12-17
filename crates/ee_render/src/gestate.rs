@@ -7,70 +7,73 @@
 
 /// GERasterizer::SetBlending source / destination factors: DX7Rasterizer::SetBlending 0x1000b4ea maps each to the
 /// Direct3D 7 D3DBLEND_* value (the SDK names).
+/// The variants are the original's `kBlend...` names without the prefix.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GEBlendFactor {
+pub enum BlendFactor {
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 0 -> D3DBLEND_ZERO
-    kBlendZero = 0,
+    Zero = 0,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 1 -> D3DBLEND_ONE
-    kBlendOne = 1,
+    One = 1,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 2 -> D3DBLEND_SRCCOLOR
-    kBlendSrcColor = 2,
+    SrcColor = 2,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 3 -> D3DBLEND_INVSRCCOLOR
-    kBlendInvSrcColor = 3,
+    InvSrcColor = 3,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 4 -> D3DBLEND_SRCALPHA
-    kBlendSrcAlpha = 4,
+    SrcAlpha = 4,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 5 -> D3DBLEND_INVSRCALPHA
-    kBlendInvSrcAlpha = 5,
+    InvSrcAlpha = 5,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 6 -> D3DBLEND_DESTALPHA
-    kBlendDestAlpha = 6,
+    DestAlpha = 6,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 7 -> D3DBLEND_INVDESTALPHA
-    kBlendInvDestAlpha = 7,
+    InvDestAlpha = 7,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 8 -> D3DBLEND_DESTCOLOR
-    kBlendDestColor = 8,
+    DestColor = 8,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 9 -> D3DBLEND_INVDESTCOLOR
-    kBlendInvDestColor = 9,
+    InvDestColor = 9,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 10 -> D3DBLEND_SRCALPHASAT
-    kBlendSrcAlphaSat = 10,
+    SrcAlphaSat = 10,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 11 -> D3DBLEND_BOTHSRCALPHA
-    kBlendBothSrcAlpha = 11,
+    BothSrcAlpha = 11,
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 12 -> D3DBLEND_BOTHINVSRCALPHA
-    kBlendBothInvSrcAlpha = 12,
+    BothInvSrcAlpha = 12,
 }
 
 /// GERasterizer::SetZCompare / SetAlphaTestingCompareState functions: DX7Rasterizer::SetZCompare 0x1000c910 and
 /// SetAlphaTestingCompareState 0x1000b26c map each to D3DCMP_* (the SDK names).
+/// The variants are the original's `kCompare...` names without the prefix.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GECompareFunction {
+pub enum CompareFunction {
     /// DX7Rasterizer::SetZCompare 0x1000c910: 0 -> D3DCMP_NEVER
-    kCompareNever = 0,
+    Never = 0,
     /// DX7Rasterizer::SetZCompare 0x1000c910: 1 -> D3DCMP_LESS
-    kCompareLess = 1,
+    Less = 1,
     /// DX7Rasterizer::SetZCompare 0x1000c910: 2 -> D3DCMP_LESSEQUAL
-    kCompareLessEqual = 2,
+    LessEqual = 2,
     /// DX7Rasterizer::SetZCompare 0x1000c910: 3 -> D3DCMP_EQUAL
-    kCompareEqual = 3,
+    Equal = 3,
     /// DX7Rasterizer::SetZCompare 0x1000c910: 4 -> D3DCMP_NOTEQUAL
-    kCompareNotEqual = 4,
+    NotEqual = 4,
     /// DX7Rasterizer::SetZCompare 0x1000c910: 5 -> D3DCMP_GREATEREQUAL
-    kCompareGreaterEqual = 5,
+    GreaterEqual = 5,
     /// DX7Rasterizer::SetZCompare 0x1000c910: 6 -> D3DCMP_GREATER
-    kCompareGreater = 6,
+    Greater = 6,
     /// DX7Rasterizer::SetZCompare 0x1000c910: 7 -> D3DCMP_ALWAYS
-    kCompareAlways = 7,
+    Always = 7,
 }
 
 /// GERasterizer::SetCulling / mCulling: DX7Rasterizer::SetCulling 0x1000b7e7 maps 1 -> D3DCULL_CW, 2 -> D3DCULL_CCW, anything else -> D3DCULL_NONE.
+/// The variants are the original's `kCull...` names without the prefix.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GECullMode {
+pub enum CullMode {
     /// DX7Rasterizer::SetCulling 0x1000b7e7: default -> D3DCULL_NONE
-    kCullNone = 0,
+    None = 0,
     /// DX7Rasterizer::SetCulling 0x1000b7e7: 1 -> D3DCULL_CW
-    kCullCW = 1,
+    Cw = 1,
     /// DX7Rasterizer::SetCulling 0x1000b7e7: 2 -> D3DCULL_CCW
-    kCullCCW = 2,
+    Ccw = 2,
 }
 
 #[repr(i32)]
@@ -110,17 +113,18 @@ pub enum GEPixelFormatID {
 
 /// GETStage::mColorMode / mAlphaMode (GETexture::SetStageColorMode / SetStageAlphaMode): DX7Rasterizer::SetTexture
 /// 0x1000bec0 sets the stage-0 D3DTSS_COLOROP/ALPHAOP and arguments per mode. Names are provisional from the D3D setup.
+/// The variants are the original's `kStageOp...` names without the prefix.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GEStageOperation {
+pub enum StageOperation {
     /// DX7Rasterizer::SetTexture: 0 -> D3DTOP_SELECTARG2, arg2 D3DTA_DIFFUSE (provisional name)
-    kStageOpDiffuse = 0,
+    Diffuse = 0,
     /// DX7Rasterizer::SetTexture: 1 -> D3DTOP_SELECTARG1, arg1 D3DTA_TEXTURE (provisional name)
-    kStageOpTexture = 1,
+    Texture = 1,
     /// DX7Rasterizer::SetTexture: 2 -> D3DTOP_MODULATE texture x D3DTA_DIFFUSE (provisional name)
-    kStageOpModulate = 2,
+    Modulate = 2,
     /// DX7Rasterizer::SetTexture: 3 -> D3DTOP_MODULATE texture x D3DTA_CURRENT (provisional name)
-    kStageOpModulateCurrent = 3,
+    ModulateCurrent = 3,
 }
 
 #[repr(i32)]
@@ -146,17 +150,18 @@ pub enum GESurfaceType {
 
 /// GERasterizer::SetZBuffer state bits: DX7Rasterizer::SetZBuffer 0x1000c84a writes D3DRENDERSTATE_ZWRITEENABLE = bit 0,
 /// D3DRENDERSTATE_ZENABLE = bit 1 or bit 0. Names are provisional.
+/// The variants are the original's `kZBuffer...` names without the prefix.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GEZBufferMode {
+pub enum ZBufferMode {
     /// DX7Rasterizer::SetZBuffer 0: ZENABLE 0, ZWRITEENABLE 0 (provisional name)
-    kZBufferDisabled = 0,
+    Disabled = 0,
     /// DX7Rasterizer::SetZBuffer bit 0: ZWRITEENABLE (and ZENABLE) (provisional name)
-    kZBufferWriteOnly = 1,
+    WriteOnly = 1,
     /// DX7Rasterizer::SetZBuffer bit 1: ZENABLE without ZWRITEENABLE (provisional name)
-    kZBufferTestOnly = 2,
+    TestOnly = 2,
     /// DX7Rasterizer::SetZBuffer bits 0+1 (provisional name)
-    kZBufferTestAndWrite = 3,
+    TestAndWrite = 3,
 }
 
 /// GEText / UITextLabel horizontal text alignment
@@ -178,15 +183,15 @@ mod tests {
     #[test]
     fn the_values_are_the_originals() {
         for (value, original) in [
-            (GEBlendFactor::kBlendBothInvSrcAlpha as u32, 12),
-            (GECompareFunction::kCompareAlways as u32, 7),
+            (BlendFactor::BothInvSrcAlpha as u32, 12),
+            (CompareFunction::Always as u32, 7),
             (GEPixelFormatID::kPixelFormatUnknown as u32, 14),
             (GESurfaceType::kSurfaceBackBuffer as u32, 7),
-            (GEZBufferMode::kZBufferTestAndWrite as u32, 3),
+            (ZBufferMode::TestAndWrite as u32, 3),
             (GETextAlignment::kTextAlignRight as u32, 2),
         ] {
             assert_eq!(value, original);
         }
-        assert_eq!(std::mem::size_of::<GEBlendFactor>(), 4);
+        assert_eq!(std::mem::size_of::<BlendFactor>(), 4);
     }
 }

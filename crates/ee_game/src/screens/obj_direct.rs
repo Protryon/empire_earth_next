@@ -149,7 +149,7 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
 
 /// `kStageOpTexture`, `kMipFilterPoint`, `kAddressingClamp` (gestate.h).
-const STAGE_OP_TEXTURE: u32 = 1;
+const STAGE_OP_TEXTURE: u32 = ee_render::gestate::StageOperation::Texture as u32;
 const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
 
