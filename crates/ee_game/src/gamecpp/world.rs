@@ -634,11 +634,7 @@ pub fn ee_gamecpp_world_remove_player(owner: &crate::sim_world::WorldCell, w: *m
             won,
             local: id as i32 == current(w),
             scenario: options(w).mIsScenarioGame,
-            time: if super::globals::get!(gPhysics).is_null() {
-                0
-            } else {
-                arena.shared.clock.saved().mGameTime as u32
-            },
+            time: if super::globals::get!(gPhysics).is_null() { 0 } else { arena.saved_physics().mGameTime as u32 },
         };
         departure.record(arena, pl as u64, id).then_some(pl)
     });
