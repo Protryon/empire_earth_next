@@ -91,6 +91,9 @@ impl LiveUpdate<'_> {
 }
 
 impl TickData for LiveTick<'_> {
+    fn calamity_camouflage(&self) -> bool {
+        self.world.active_casts.is_active(crate::tech::calamity_update::kind::CLOAKING)
+    }
     type Heal = super::goal_obj::GoalCall;
     fn prepare_heal(&mut self) -> Self::Heal {
         let step = super::step::UnitStep::for_tick(self.world, self.queries.unit);
@@ -323,9 +326,6 @@ impl TickData for LiveTick<'_> {
 
 impl UpdateSteps for LiveUpdate<'_> {
     type Heal = super::goal_obj::GoalCall;
-    fn calamity_camouflage(&self) -> bool {
-        self.owner.inspect(|world| world.active_casts.is_active(0x17))
-    }
     fn goal_queues(&mut self) {
         self.note(51, 0, 0);
         crate::units::goals::tick(self.owner, &self.queries);

@@ -1307,6 +1307,8 @@ impl ActiveRecord {
     }
 }
 
+type OrderSnapshot = (usize, i32, EeCalamityFields, EeCalamityLinks);
+
 impl ActiveCasts {
     /// The compatibility save and capture readers need a stable address.
     /// They never own this record, including when restoring a saved order.
@@ -1322,7 +1324,7 @@ impl ActiveCasts {
         (handle, slot)
     }
 
-    pub(crate) fn order(&self, slot: usize) -> Option<(usize, i32, EeCalamityFields, EeCalamityLinks)> {
+    pub(crate) fn order(&self, slot: usize) -> Option<OrderSnapshot> {
         let record = self.active.get(slot)?;
         let head = record.owned.as_ref();
         Some((record.handle, record.kind, head.fields, head.links))
@@ -1640,9 +1642,10 @@ impl CalamityTick {
     #[cfg(not(test))]
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use super::calamity_update::kind;
-        while let Some((handle, kind, mut fields, links)) = owner.inspect(|world| world.active_casts.order(self.slot)) {
+        while let Some(snapshot) = owner.inspect(|world| world.active_casts.order(self.slot)) {
+            let (handle, kind, mut fields, links) = snapshot;
             if unit_tick::UnitOrder::select(kind, self.elapsed).is_some() {
-                if let Some(completed) = self.update_units(owner) {
+                if let Some(completed) = self.update_units_from(owner, snapshot) {
                     self.finish_order(owner, completed);
                 }
                 continue;

@@ -113,12 +113,10 @@ impl<'a> Update<'a> {
         slot: usize,
         elapsed: f32,
         mut world: Option<&mut crate::World>,
+        snapshot: OrderSnapshot,
     ) -> Option<Self> {
         let borrowed = world.is_some();
-        let (handle, kind, mut fields, links) = match world.as_deref() {
-            Some(w) => w.active_casts.order(slot)?,
-            None => owner.inspect(|w| w.active_casts.order(slot))?,
-        };
+        let (handle, kind, mut fields, links) = snapshot;
         let order = UnitOrder::select(kind, elapsed)?;
         let timed = matches!(order, UnitOrder::Bomb | UnitOrder::Warp);
         let infection = matches!(order, UnitOrder::Infection);
@@ -261,23 +259,32 @@ impl<'a> Update<'a> {
 }
 
 impl CalamityTick {
+    #[cfg(test)]
     pub(super) fn update_units(&mut self, owner: &dyn GameWorld) -> Option<Completed> {
+        let snapshot = owner.inspect(|world| world.active_casts.order(self.slot))?;
+        self.update_units_from(owner, snapshot)
+    }
+
+    pub(super) fn update_units_from(&mut self, owner: &dyn GameWorld, snapshot: OrderSnapshot) -> Option<Completed> {
         let db = self.db.clone();
         let elapsed = self.elapsed;
         // Only casts that can immediately produce an observation or sound
         // need a detached start. Quiet timers and the unit check share one edit.
+        let (_, kind, _, links) = snapshot;
+        let channel = match UnitOrder::select(kind, elapsed)? {
+            UnitOrder::Bomb | UnitOrder::Infection => Some(0),
+            UnitOrder::Warp => Some(1),
+            UnitOrder::Special(_) => None,
+        };
         let detached = db.recording.active()
-            || owner.inspect(|world| {
-                let Some((_, kind, _, links)) = world.active_casts.order(self.slot) else { return false };
-                let Some(order) = UnitOrder::select(kind, elapsed) else { return false };
-                let channel = match order {
-                    UnitOrder::Bomb | UnitOrder::Infection => 0,
-                    UnitOrder::Warp => 1,
-                    UnitOrder::Special(_) => return false,
-                };
+            || channel.is_some_and(|channel| {
                 db.class(ClassKey::Handle(links.mClass as u64)).is_some_and(|c| c.sounds[channel] != 0)
             });
-        let mut pending = if detached { Some(Update::begin(&db, owner, self.slot, elapsed, None)?) } else { None };
+        let (mut first, mut pending) = if detached {
+            (None, Some(Update::begin(&db, owner, self.slot, elapsed, None, snapshot)?))
+        } else {
+            (Some(snapshot), None)
+        };
         loop {
             let event = if matches!(pending.as_ref().map(|update| &update.phase), Some(Phase::Disease(cast)) if !cast.needs_world())
             {
@@ -285,7 +292,8 @@ impl CalamityTick {
             } else {
                 owner.update(|world| loop {
                     if pending.is_none() {
-                        pending = Some(Update::begin(&db, owner, self.slot, elapsed, Some(world))?);
+                        let row = first.take().or_else(|| world.active_casts.order(self.slot))?;
+                        pending = Some(Update::begin(&db, owner, self.slot, elapsed, Some(world), row)?);
                     }
                     let current = pending.as_mut().unwrap();
                     let event = current.advance(world, elapsed);
