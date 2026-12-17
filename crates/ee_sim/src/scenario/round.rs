@@ -39,6 +39,11 @@ impl TriggerRound {
             let trigger = manager.lists.list(ScenarioElementKind::Triggers)[index];
             return Some(Due::Trigger(trigger, time));
         }
+        self.next_timed(manager, cinematic).map(|(id, flag)| Due::Effect(id, flag))
+    }
+
+    fn next_timed(&mut self, manager: &mut ScenarioManager, cinematic: bool) -> Option<(ScenarioElementId, bool)> {
+        let time = manager.fields.mTime;
         let effects = manager.lists.list(ScenarioElementKind::Effects);
         while let Some(entry) = manager.timed.entries.get_mut(self.next_effect) {
             self.next_effect += 1;
@@ -46,7 +51,7 @@ impl TriggerRound {
             if entry.mTime as f32 <= time && !entry.mHasRun && (!cinematic || entry.mIsInCinematic) {
                 if let Some(&effect) = effects.get(entry.mEffectIndex as usize) {
                     entry.mHasRun = true;
-                    return Some(Due::Effect(effect, entry.mIsInCinematic));
+                    return Some((effect, entry.mIsInCinematic));
                 }
             }
         }
@@ -75,6 +80,103 @@ pub(super) fn advance(manager: &mut ScenarioManager, tick_ms: f32, speed: f32, c
         Tick::MoveCamera
     } else {
         TriggerRound::start(manager).map_or(Tick::Idle, Tick::Ready)
+    }
+}
+
+/// Standalone inputs for the manager update. The caller advances the physics
+/// clock first and retains this state between ticks for daylight and cinematics.
+pub struct OfflineRound {
+    pub victory: crate::units::game_over::OfflineVictory,
+    pub difficulty: i32,
+    pub time_of_day: f32,
+    pub speed: f32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RoundError {
+    MissingManager,
+    Trigger(super::trigger_members::TriggerError),
+    Effect(super::effect::EffectError),
+}
+
+impl OfflineRound {
+    /// Run one unpaused tick without a published world header. Earlier work
+    /// stays committed on failure. A rejected effect remains queued and the
+    /// match result is not resolved on that tick.
+    pub fn run(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> Result<i64, RoundError> {
+        enum Work {
+            Triggers(std::ops::Range<usize>),
+            Effect(ScenarioElementId, bool),
+            Finished(i64),
+        }
+        let id = self.victory.manager;
+        let mut before = None;
+        let mut scan = None;
+        let mut rejected = None;
+        loop {
+            // Conditions, random draws and effects can reenter. Keep the
+            // cursor, never a reference to a manager, across those calls.
+            let work = owner.update(|world| {
+                if before.is_none() {
+                    world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
+                    before = Some(self.victory.before(world));
+                    let tick_ms = world.shared.clock.saved().mTickSeconds * 1000.;
+                    offline_dialog(world, id, self.victory.cinematic);
+                    let human = world.players().any(|(_, player)| player.is_human() && !player.rts.mObserverMode);
+                    let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
+                    scan = match advance(manager, tick_ms, self.speed, self.victory.cinematic, human) {
+                        Tick::Idle => None,
+                        Tick::Ready(scan) => Some(scan),
+                        // No camera presenter can change the timer in this session.
+                        Tick::MoveCamera => TriggerRound::start(manager),
+                    };
+                }
+                let manager = world.scenario_mut().manager_mut(id).ok_or(RoundError::MissingManager)?;
+                if let Some(cursor) = &mut scan {
+                    if !cursor.triggers.is_empty() {
+                        return Ok(Work::Triggers(std::mem::take(&mut cursor.triggers)));
+                    }
+                    if let Some((error, effect)) = rejected.take() {
+                        let effects = manager.lists.list(ScenarioElementKind::Effects);
+                        if let Some(entry) = manager.timed.entries.get_mut(cursor.next_effect - 1) {
+                            if effects.get(entry.mEffectIndex as usize) == Some(&effect) {
+                                entry.mHasRun = false;
+                            }
+                        }
+                        return Err(RoundError::Effect(error));
+                    }
+                    if let Some((effect, cinematic)) = cursor.next_timed(manager, self.victory.cinematic) {
+                        return Ok(Work::Effect(effect, cinematic));
+                    }
+                }
+                if std::mem::take(&mut manager.fields.mIsEndingCinematic) {
+                    self.victory.cinematic = false;
+                }
+                let result = self.victory.resolve(world, before.take().expect("one result phase"));
+                Ok(Work::Finished(result))
+            })?;
+            match work {
+                Work::Finished(result) => return Ok(result),
+                Work::Triggers(indices) => {
+                    let trigger = super::trigger_members::OfflineTrigger {
+                        manager: id,
+                        difficulty: self.difficulty,
+                        time_of_day: self.time_of_day,
+                        cinematic: self.victory.cinematic,
+                    };
+                    for index in indices {
+                        trigger.evaluate(owner, index).map_err(RoundError::Trigger)?;
+                    }
+                }
+                Work::Effect(effect, cinematic) => {
+                    if let Err(error) =
+                        super::effect::apply_offline(owner, &mut self.victory, effect, cinematic, &mut self.time_of_day)
+                    {
+                        rejected = Some((error, effect));
+                    }
+                }
+            }
+        }
     }
 }
 
