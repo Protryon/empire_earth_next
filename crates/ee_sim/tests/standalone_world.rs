@@ -131,10 +131,10 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
         restore_simulation(owner);
         owner.update(|world| {
             world.note_tick();
-            world.shared.clock.update(|clock| {
-                clock.mCurrentTick += 1;
-                clock.mGameTime += elapsed;
-            });
+            let mut saved = world.physics_snapshot(None);
+            saved.mCurrentTick += 1;
+            saved.mGameTime += elapsed;
+            world.install_legacy_physics(saved);
             let clock = world.shared.clock.snapshot().unwrap();
             let draw = world.shared.random.generate_int(0, 1000);
             (world.tick_count(), clock.mCurrentTick, clock.mGameTime, draw, world.shared.random.seed())
@@ -670,7 +670,9 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
         let shared = owner.inspect(|w| w.shared.clone());
         restore_simulation(owner);
         owner.update(|w| {
-            shared.clock.update(|clock| clock.mCurrentTick += 1);
+            let mut saved = w.physics_snapshot(None);
+            saved.mCurrentTick += 1;
+            w.install_legacy_physics(saved);
             w.request_replant(unit);
             let draw = shared.random.generate_int(0, 1000);
             w.improvement_rejected(draw.to_le_bytes().to_vec());
@@ -721,7 +723,12 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
     let live = WorldStore::default();
     let shared = live.shared();
     shared.clock.set_rate(16, 1.0);
-    shared.clock.update(|s| s.mTicksToProcess = 9);
+    live.update(|world| {
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mTicksToProcess: 9,
+            ..world.shared.clock.saved()
+        })
+    });
     shared.random.set_seed(755);
     let first = run(&live, 0.0, 5);
     assert_eq!(first.1, 62);
@@ -730,7 +737,7 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
     let replay = WorldStore::default();
     let mut yaw = f32::from_bits(first.4[0]);
     let expected = run(&live, yaw, 55);
-    replay.shared().clock.update(|s| *s = checkpoint);
+    replay.update(|world| world.install_legacy_physics(checkpoint));
     replay.shared().random.set_seed(seed);
     assert_eq!(run(&replay, yaw, u32::MAX - 4), expected);
     assert_eq!(expected.1, 125);

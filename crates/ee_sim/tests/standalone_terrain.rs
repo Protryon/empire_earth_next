@@ -29,14 +29,19 @@ fn tick(store: &Arc<WorldStore>, climate: &mut Climate) -> Vec<u32> {
 fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     let source = Arc::new(WorldStore::new(World::new()));
     source.shared().random.set_seed(27);
-    source.shared().clock.update(|c| c.mTicksToProcess = 10);
+    source.update(|world| {
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mTicksToProcess: 10,
+            ..world.shared.clock.saved()
+        })
+    });
     let mut weather = Climate::install(&source, None).unwrap();
     let terrain = source.inspect(TerrainArchive::save).unwrap();
     let storms = weather.save(&source).unwrap();
 
     let target = Arc::new(WorldStore::new(World::new()));
     target.shared().clock.set_standalone_rate(1, 1.);
-    target.shared().clock.update(|c| *c = source.shared().clock.saved());
+    target.update(|world| world.install_legacy_physics(source.shared().clock.saved()));
     target.shared().random.set_seed(source.shared().random.seed());
     let archive = TerrainArchive::decode(&terrain).unwrap();
     target.update(|world| archive.install(world)).unwrap();

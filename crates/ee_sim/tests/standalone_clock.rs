@@ -11,25 +11,26 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     live.shared.random.set_seed(0);
     live.shared.effect_random.set_random_seed(987);
     live.shared.effect_random.jitter().seed = 456;
-    live.shared.clock.update(|s| {
-        s.mCurrentTick = 52;
-        s.mNumTicksDone = 50;
-        s.mTicksToProcess = 2;
-        s.mTickRandom = -37;
-        s.mF84 = -0.;
-        s.mGameClock = 18200.625;
-        s.mGameTime = 18200;
-        s.mShiftModeClock = 3700.;
-        s.mAreaEffectsClock = 1450.;
-        s.mTimeOfDayStep = -0.002;
-        s.mLD4 = -90;
-        s.mAutoSaveClock = 781;
-        s.mGameStarted = true;
-        s.mBE2 = true;
-        s.mBE7 = true;
-        s.mCivTimerRuns = true;
-        s.mCivTimerFirstWarning = true;
-        s.mResourceTimerPending = true;
+    live.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+        mCurrentTick: 52,
+        mNumTicksDone: 50,
+        mTicksToProcess: 2,
+        mTickRandom: -37,
+        mF84: -0.,
+        mGameClock: 18200.625,
+        mGameTime: 18200,
+        mShiftModeClock: 3700.,
+        mAreaEffectsClock: 1450.,
+        mTimeOfDayStep: -0.002,
+        mLD4: -90,
+        mAutoSaveClock: 781,
+        mGameStarted: true,
+        mBE2: true,
+        mBE7: true,
+        mCivTimerRuns: true,
+        mCivTimerFirstWarning: true,
+        mResourceTimerPending: true,
+        ..live.shared.clock.saved()
     });
     let image = live.checkpoint_clock().unwrap();
     other.shared.clock.set_presentation_ms(100);
@@ -43,12 +44,11 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     assert_eq!(image[image.len() - 8], 1);
     for (shift_due, game_started) in [(true, true), (false, false)] {
         let tick = |world: &mut World| {
-            let session = &world.shared;
-            assert!(PhysicsTick::begin(session, 3).is_some());
-            session.clock.update(|saved| {
-                assert_eq!(saved.shift_check_due(), shift_due);
-                assert_eq!(saved.area_check_due(), !shift_due);
-            });
+            assert!(PhysicsTick::begin(&world.shared, 3).is_some());
+            let mut saved = world.physics_snapshot(None);
+            assert_eq!(saved.shift_check_due(), shift_due);
+            assert_eq!(saved.area_check_due(), !shift_due);
+            world.install_legacy_physics(saved);
             assert_eq!(world.finish_physics_tick(9), game_started);
             (world.shared.effect_random.random(), world.shared.effect_random.jitter().generate())
         };
@@ -58,7 +58,10 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
         assert_eq!(restored, live.checkpoint_clock().unwrap());
     }
     assert!(PhysicsTick::begin(&other.shared, 0).is_none());
-    live.shared.clock.update(|s| s.mGameOver = true);
+    live.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+        mGameOver: true,
+        ..live.shared.clock.saved()
+    });
     assert!(!other.shared.clock.saved().mGameOver);
     other.restore_clock(&live.checkpoint_clock().unwrap()).unwrap();
     assert!(other.shared.clock.saved().mGameOver);
@@ -130,11 +133,14 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
     let session = live.shared();
     session.clock.set_standalone_rate(4, 1.);
     session.random.set_seed(42);
-    session.clock.update(|s| {
-        s.mCurrentTick = 17;
-        s.mNumTicksDone = 16;
-        s.mTicksToProcess = 1;
-        s.mAreaEffectsClock = 350.;
+    live.update(|world| {
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mCurrentTick: 17,
+            mNumTicksDone: 16,
+            mTicksToProcess: 1,
+            mAreaEffectsClock: 350.,
+            ..world.shared.clock.saved()
+        })
     });
     live.update(ee_sim::World::start_offline_projectiles);
     let mut reference = Server {
@@ -195,7 +201,12 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
     });
     let session = store.shared();
     session.clock.set_standalone_rate(4, 1.);
-    session.clock.update(|s| s.mCivTimerRuns = true);
+    store.update(|world| {
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mCivTimerRuns: true,
+            ..world.shared.clock.saved()
+        })
+    });
     assert!(advance(&store, Inputs::default()).unwrap().is_none());
     assert!(session.clock.saved().mCivTimerRuns);
     for (local, chosen, observer, scenario_game, blink) in [
@@ -209,10 +220,11 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
             let player = world.player_mut(id).unwrap();
             player.saved.mCivilizationChosen = chosen;
             player.rts.mObserverMode = observer;
-        });
-        session.clock.update(|s| {
-            s.mCivTimerRuns = true;
-            s.mTicksToProcess = 1;
+            world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+                mCivTimerRuns: true,
+                mTicksToProcess: 1,
+                ..world.shared.clock.saved()
+            });
         });
         let outcome = advance(&store, Inputs { local, scenario_game, ..Default::default() }).unwrap().unwrap();
         assert_eq!(outcome.civilization.blink, blink);
@@ -223,9 +235,10 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
 fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
     let mut world = World::new();
     world.shared.clock.set_standalone_rate(8, 1.);
-    world.shared.clock.update(|s| {
-        s.mShiftModeClock = 14.;
-        s.mGameStarted = true;
+    world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+        mShiftModeClock: 14.,
+        mGameStarted: true,
+        ..world.shared.clock.saved()
     });
     world.shared.random.set_seed(27);
     let before = world.checkpoint_clock().unwrap();
