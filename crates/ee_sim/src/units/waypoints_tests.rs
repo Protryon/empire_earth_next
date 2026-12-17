@@ -494,3 +494,21 @@ fn found_path_finishes_before_the_location_callback_and_detours_wait_for_reset()
         Snap::Ready(Some(_))
     ));
 }
+
+#[test]
+fn standalone_path_delivery_filters_the_installed_maps_edge() {
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mL195608 = 6;
+    map.rts.mL19560C = 10;
+    map.rts.mL195610 = 8;
+    world.install_map(map);
+    world.shared.clock.set_standalone_rate(2, 1.);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.waypoints = Some(Box::default());
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut step = UnitStep::for_tick(&mut world, handle);
+    step.edit_path(PathEdit::AppendReversed(&[[4., 4., 0.], [6., 0., 0.]]));
+    let list = world.units().get(id).unwrap().waypoints.as_ref().unwrap();
+    assert_eq!(list.locations(), [[4., 4., 0.]]);
+}

@@ -507,13 +507,12 @@ pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_
 /// The manager's inline `GetContinentID(x, y)`.
 fn continent_id(v: &SearchView<'_>, x: i32, y: i32) -> u16 {
     let world = v.world;
-    let manager = RegisteredManager::in_world(world);
-    manager.record().map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
+    search_terrain(world).map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
 }
 
 /// The continent manager's tile flag is independent of the search's map flag.
 pub fn ee_astar_tile_flag(world: &crate::World, x: i32, y: i32) -> i32 {
-    published_map(world).and_then(|map| TileFacts::at(map, x, y)).map_or(0, |tile| tile.ai)
+    crate::units::rec::MapSource::Order.select(world).and_then(|map| TileFacts::at(map, x, y)).map_or(0, |tile| tile.ai)
 }
 
 fn path_area_info_in(world: &crate::World, h: u64) -> EeAStarPathAreaInfo {
@@ -741,15 +740,11 @@ impl PathView for SearchView<'_> {
 
     fn rank_probe_blocked(&mut self, walker: Unit, continent: u16, x: i32, y: i32) -> bool {
         let world = self.world;
-        let manager = RegisteredManager::in_world(world);
         let unit = UnitView::from_world_handle(world, walker as u64);
         let blocked = world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).is_some_and(|tile| {
             tile.ai_value() != 0
                 || !unit.as_ref().is_some_and(|w| can_move_on_terrain(world, w, tile.terrain_type()))
-                || continent
-                    != manager
-                        .record()
-                        .map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
+                || continent != continent_id(self, x, y)
         });
         let id = unit.map_or(0, |w| w.id() as i32);
         note_bool(self, Q_RANK_PROBE, x, y, blocked, id, i32::from(continent))
@@ -779,8 +774,7 @@ impl AreaView for SearchView<'_> {
 
     fn continent_at(&mut self, x: i32, y: i32) -> EeAStarContinentInfo {
         let world = self.world;
-        let info = RegisteredManager::in_world(world)
-            .record()
+        let info = search_terrain(world)
             .and_then(|r| {
                 let c = r.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
                 world.areas().continent(c).map(|o| EeAStarContinentInfo { id: o.rec.id, category: o.rec.category })
@@ -792,7 +786,7 @@ impl AreaView for SearchView<'_> {
 
     fn tile_value(&mut self, x: i32, y: i32) -> i32 {
         let w = self.world;
-        let a = match RegisteredManager::in_world(w).record() {
+        let a = match search_terrain(w) {
             Some(r) if r.tile_values.is_some() => {
                 let at = (r.width as i32).wrapping_mul(x).wrapping_add(y);
                 // the manager's value grid, as the C++ indexed it
@@ -815,9 +809,7 @@ impl AreaView for SearchView<'_> {
     fn path_area(&mut self, id: u16) -> EeAStarPathAreaInfo {
         let world = self.world;
         let info = {
-            let manager = RegisteredManager::in_world(world);
-            let h = manager
-                .record()
+            let h = search_terrain(world)
                 .and_then(|r| {
                     r.tables().tables[crate::astar::cm::EeAStarCmTable::PathAreas as usize]
                         .get(usize::from(id))

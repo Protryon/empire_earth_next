@@ -323,7 +323,7 @@ impl UnitStep<'_> {
         // The published map may differ from a newly allocated editor map.
         let border = match edit {
             PathEdit::Add { snap: false, .. } | PathEdit::AppendReversed(_) | PathEdit::SnapLast(_) => {
-                crate::world::WorldView::from_world(self.world).and_then(|view| view.map()).map(|map| {
+                super::rec::order_map(self.world).map(|map| {
                     let f = &map.as_map().rts;
                     (f.mL195608, f.mL19560C, f.mL195610)
                 })

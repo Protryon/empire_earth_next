@@ -678,13 +678,8 @@ fn install_order_terrain(store: &WorldStore) {
     });
 }
 
-#[test]
-fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
-    use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
+fn register_citizen(store: &WorldStore) -> u64 {
     use ee_sim::units::player::{refs_of, with_ref};
-    let session = Session::new();
-    let store = &session.store;
-    install_order_terrain(store);
     let player_id = PlayerId::new(1).unwrap();
     let (player, worker) = store.update(|world| {
         // Roster registration checks the citizen node before updating
@@ -714,6 +709,17 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
         (world.player(player_id).unwrap().as_handle(), worker)
     });
     with_ref(&refs_of(store, player).unwrap(), |p| p.add_unit(store, worker, true));
+    worker
+}
+
+#[test]
+fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
+    use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
+    let session = Session::new();
+    let store = &session.store;
+    install_order_terrain(store);
+    let player_id = PlayerId::new(1).unwrap();
+    let worker = register_citizen(store);
     let id = FIRST.to_le_bytes();
     let select =
         Message { slot: 1, target: BROADCAST, kind: SELECT, fast: 3, fields: [0; EE_NETMSG_RECORD_BYTES], list: &id };
@@ -737,5 +743,100 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
         let group = world.groups().get_raw(*pending.last().expect("pending construction")).unwrap();
         assert_eq!(group.units, [worker]);
         assert_eq!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units, [worker]);
+    });
+}
+
+#[test]
+fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
+    use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
+    use ee_sim::astar::{
+        cm::EeAStarCmRecord,
+        pm::{call, install_standalone, PathCall, PathReply},
+    };
+    use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
+
+    let session = Session::new();
+    let store = &session.store;
+    store.shared().clock.set_standalone_rate(2, 1.);
+    store.update(|world| {
+        let mut map = Box::new(ee_sim::world::Map::new(1.));
+        map.rts.mSize = 64;
+        map.rts.mL195608 = 32;
+        map.rts.mL19560C = 94;
+        map.rts.mL195610 = 31;
+        map.rts.mF1955F4 = 1.;
+        map.terrain.create_flat_mesh(32, 32);
+        map.reserve_tiles(4096);
+        map.reset_grid(4096);
+        for y in 0..64 {
+            for x in 0..64 {
+                let (index, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(x, y, Some(index));
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+            }
+        }
+        world.install_map(map);
+        let mut terrain = EeAStarCmRecord::new();
+        terrain.width = 64;
+        terrain.height = 64;
+        terrain.continent_ids = Some(vec![1; 4096].into_boxed_slice());
+        install_standalone(world, terrain);
+    });
+    let unit = register_citizen(store);
+    let from = (8, 32);
+    let to = (54, 32);
+    let holders = store.update(|world| {
+        // Keep the unit out of the class/AI sweep so only path delivery
+        // can change its waypoint deque during this test.
+        active_set_list_in(world, StepList::Activate, &[]);
+        let walker = world.units_mut().get_by_handle_mut(unit).unwrap();
+        walker.rts.mTileX = from.0;
+        walker.rts.mTileY = from.1;
+        walker.physical_model.location.m[0][3] = from.0 as f32 + 0.5;
+        walker.physical_model.location.m[1][3] = from.1 as f32 + 0.5;
+        walker.waypoints = Some(Box::default());
+        let class = walker.unit.mUnitClass.unwrap();
+        let row = world.unit_classes_mut().get_mut(class).unwrap();
+        row.fields.mTerrainTypes[0] = true;
+        row.fields.mDomains = 2;
+        world.units().holders(world.units().id_of_handle(unit).unwrap())
+    });
+    call(
+        store,
+        PathCall::RequestUnitPath {
+            unit,
+            from,
+            to,
+            unlimited: false,
+            revs: 1024,
+            graph: false,
+            modifier: None,
+            arg8: false,
+        },
+    );
+    assert_eq!(call(store, PathCall::PathGoal { unit }), PathReply::Goal(Some(to)));
+    store.shared().clock.update(|clock| clock.mTicksToProcess = 8);
+    for n in 0..8 {
+        let tick = TickDriver::begin(store, n).unwrap();
+        let (resources, _) = tick.civilization(CivilizationInputs::default());
+        let (storms, _) = resources.after_civilization().weather(0., 0., None);
+        let (paths, update) = storms.advance_storms();
+        assert!(update.is_none());
+        let (units, capture) = paths.after_weather().after_area().update_units(None);
+        capture.unwrap();
+        let (completion, _) = units.after_effects().after_calamities().after_log(false, &0);
+        completion.finish(n + 1);
+        if call(store, PathCall::IsPathDone { unit }).flag() {
+            break;
+        }
+    }
+    assert!(call(store, PathCall::IsPathDone { unit }).flag());
+    store.inspect(|world| {
+        let walker = world.units().get_by_handle(unit).unwrap();
+        assert_eq!(world.units().holders(world.units().id_of_handle(unit).unwrap()), holders);
+        assert_eq!(walker.complex.mNumPathRequests, 1);
+        assert!(walker.complex.mIsPathDone);
+        let last = walker.waypoints.as_ref().unwrap().back().expect("delivered route");
+        assert_eq!((last.location[0] as i32, last.location[1] as i32), to);
     });
 }

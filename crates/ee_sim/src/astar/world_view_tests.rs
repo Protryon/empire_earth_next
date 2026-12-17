@@ -178,3 +178,29 @@ fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
         ]
     );
 }
+
+#[test]
+fn standalone_search_reads_session_continents_and_signed_tile_flags() {
+    let mut world = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (index, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(1, 0, Some(index));
+    map.tile_mut(1, 0).unwrap().set_ai_value(-17);
+    let handle = world.install_map(map);
+    assert_eq!(ee_astar_tile_flag(&world, 1, 0), 0);
+    world.shared.clock.set_standalone_rate(2, 1.);
+    let mut terrain = EeAStarCmRecord::new();
+    terrain.width = 2;
+    terrain.height = 2;
+    terrain.continent_ids = Some(Box::new([0, 4, 7, 0]));
+    terrain.tile_values = Some(Box::new([0, 14, 21, 0]));
+    crate::astar::pm::install_standalone(&mut world, terrain);
+    let view = EeAStarWorldView { map: handle, ..Default::default() };
+    let mut search = view.bind(&world);
+    assert_eq!(search.continent_id(1, 0), 7);
+    assert_eq!(search.tile_value(1, 0), 21);
+    assert_eq!(search.tile_flag(1, 0), -17);
+}
