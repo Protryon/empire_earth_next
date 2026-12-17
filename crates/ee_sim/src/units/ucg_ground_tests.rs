@@ -131,3 +131,25 @@ fn a_fish_rots_by_its_command() {
     assert_eq!(h.ticks, [TickCall::Orbitals(2), TickCall::Resources(2)]);
     assert_eq!(h.command_reads, [(2, 0)]);
 }
+
+#[test]
+fn land_creation_takes_resources_and_current_radio_power_from_distinct_classes() {
+    use crate::ids::ClassId;
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mut resource = UnitClass::new();
+    resource.fields.mResourceType = 2;
+    resource.fields.mResourceAmount = 7;
+    let creator = world.unit_classes_mut().insert(ClassId::new(1), resource);
+    let id = ClassId::new(2);
+    let mut radio = UnitClass::new();
+    radio.fields.mUnitType = UNIT_TYPE_RADIO_MAN;
+    radio.fields.mPower = 31;
+    world.unit_classes_mut().insert(id, radio);
+    let mut row = Box::new(Unit::new(true));
+    row.unit.mUnitClass = Some(id);
+    let (key, unit) = world.units_mut().insert(row, false);
+    UnitEdit::LandResources(creator).apply_in(&mut world, unit).unwrap();
+    let row = world.units().get(key).unwrap();
+    assert_eq!((row.unit.mResourceType, row.unit.mResourceAmount, row.complex.mPower), (2, 7, 31));
+}

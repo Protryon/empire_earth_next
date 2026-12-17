@@ -234,3 +234,26 @@ fn dispatch_uses_the_supplied_class_even_when_the_unit_has_no_launcher() {
     assert!(h.edited(unit, UnitEdit::Velocity(0.)));
     assert!(plan(1).is_none());
 }
+
+#[test]
+fn flight_contact_speed_and_hold_use_the_current_model_and_class() {
+    use crate::ids::{ClassId, StatsHandle};
+    use crate::world::{Unit, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let id = ClassId::new(7);
+    let mut class = UnitClass::new();
+    class.fields.mUnitType = UNIT_TYPE_CP_ICBM;
+    world.unit_classes_mut().insert(id, class);
+    let mut stats = UnitClassUpgrade::new(Some(id));
+    stats.fields.mMaxVelocity = 1.25;
+    let mut row = Box::new(Unit::new(true));
+    row.unit.mUnitClass = Some(id);
+    row.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    row.physical_model.location.m[1][3] = 3.25;
+    let (key, unit) = world.units_mut().insert(row, false);
+    assert!(initialize_flight_in(&mut world, unit, false));
+    assert_eq!(world.units().get(key).unwrap().complex.mVelocity, 1.25);
+    assert!(!initialize_flight_in(&mut world, unit, true));
+    let fields = &world.units().get(key).unwrap().complex;
+    assert_eq!((fields.mInitialContactLocation.y, fields.mVelocity), (3.25, 0.0));
+}

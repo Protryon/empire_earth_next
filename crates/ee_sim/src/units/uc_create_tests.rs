@@ -695,3 +695,64 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     assert_eq!(c.mProjectileStart, Ge3DPoint::new(1., 2., 0.3));
     assert_eq!(c.mActiveGoal.unwrap().to_raw(), goal);
 }
+
+#[test]
+fn bomber_transfer_keeps_projectile_but_refreshes_effect_and_recipient() {
+    use crate::ids::ClassId;
+    use crate::world::{unit_class_fields::GraphicEffectHandle, Unit, UnitClass};
+
+    let mut world = crate::World::new();
+    let bomber = ClassId::new(3);
+    let projectile_id = ClassId::new(5);
+    let projectile = world.unit_classes_mut().insert(projectile_id, UnitClass::new());
+    let mut launcher = UnitClass::new();
+    launcher.fields.mIsParatrooperBomber = true;
+    launcher.links.mProjectileClass = Some(projectile_id);
+    let class = world.unit_classes_mut().insert(bomber, launcher);
+    let mut actor = Box::new(Unit::new(true));
+    actor.unit.mUnitClass = Some(bomber);
+    let (_, unit) = world.units_mut().insert(actor, false);
+    let source = UnitQueries { unit, class };
+    let (id, shot) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let mut t = GeTransformation::IDENTITY;
+    t.m[0][3] = 37.5;
+    let ShotPlacement::Transfer { recipient, projectile: retained } =
+        position_shot_in(&mut world, source, shot, None, t, None)
+    else {
+        panic!("expected passenger handoff")
+    };
+    assert_eq!((recipient, retained), (shot, projectile));
+    assert_ne!(world.units().get(id).unwrap().physical_model.location.m[0][3], 37.5);
+
+    let links = &mut world.unit_classes_mut().by_handle_mut(class).unwrap().links;
+    links.mProjectileClass = None;
+    links.mCreationEffect = GraphicEffectHandle::from_raw(9);
+    let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(new);
+    let ShotPlacement::Ready { projectile: actual, effect } =
+        position_shot_in(&mut world, source, shot, None, t, Some(retained))
+    else {
+        panic!("second passenger handoff")
+    };
+    assert_eq!((actual, effect), (projectile, 9));
+    assert_eq!(world.units().get(new).unwrap().physical_model.location.m, t.m);
+    assert_ne!(world.units().get(id).unwrap().physical_model.location.m[0][3], 37.5);
+}
+
+#[test]
+fn farm_rotation_updates_the_linked_piece_without_moving_it() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let (part, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let mut wall = Box::new(Unit::new(true));
+    wall.unit.mComplexUnit = Some(part);
+    let (_, wall) = world.units_mut().insert(wall, false);
+    let mut t = GeTransformation::IDENTITY;
+    t.m[0][3] = 37.5;
+    world.units_mut().get_mut(part).unwrap().physical_model.location = t;
+    UnitEdit::TurnFarmPiece(PI).apply_in(&mut world, wall).unwrap();
+    let rotated = world.units().get(part).unwrap().physical_model.location;
+    assert_eq!(position(&rotated), position(&t));
+    assert_ne!(rotated.m, t.m);
+}
