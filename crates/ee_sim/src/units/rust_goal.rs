@@ -2765,7 +2765,9 @@ mod work_site_tests {
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (key, worker) = world.units_mut().insert(worker, false);
-        let (_, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let mut resource = Box::new(crate::world::Unit::new(false));
+        resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        let (_, resource) = world.units_mut().insert(resource, false);
         let random = world.shared.random.clone();
         random.set_seed(8000);
         let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
