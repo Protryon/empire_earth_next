@@ -186,11 +186,9 @@ fn installed_roster(world: &crate::World, id: crate::ids::PlayerId, player: &cra
 /// A conversion builds a replacement, then swaps its references during
 /// physics flush. Check every selected unit before detaching any groups.
 #[cfg(not(test))]
-pub(super) fn installed_conversion(world: &crate::World, object: &super::elements::EESMObject, selector: u32) -> bool {
+pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], selector: u32) -> bool {
     use crate::unit_ids::{EEUnitCategory::kUnitCategoryLand, EEUnitMovementFlag::kMovementLand};
-    if !(object.mFields.mIsSelectOnMap || (!object.mFields.mIsDynamic && !object.mUnits.items.is_empty()))
-        || !crate::units::rec::standalone_orders(world)
-    {
+    if !crate::units::rec::standalone_orders(world) {
         return false;
     }
     let super::condition::PlayerSelector::Seat(slot) = (selector as i32).into() else { return false };
@@ -202,7 +200,7 @@ pub(super) fn installed_conversion(world: &crate::World, object: &super::element
         return false;
     }
     let mut seen = std::collections::BTreeSet::new();
-    for &saved in &object.mUnits.items {
+    for &saved in candidates {
         let source = super::unit_views::SavedUnit::resolve(world, saved);
         let Some(unit) = world.units().get_by_handle(source.handle) else { continue };
         if unit.unit.mHitPoints <= 0 {

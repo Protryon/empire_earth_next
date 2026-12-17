@@ -216,11 +216,6 @@ fn check_object(
             .then_some(())
             .ok_or(unsupported);
     }
-    if e.mObjectAction == 9 {
-        return crate::scenario::create::installed_conversion(world, object, e.mNewOwner)
-            .then_some(())
-            .ok_or(unsupported);
-    }
     // Freeze and kill use an existing map selection without re-evaluating
     // the predicate, even when an area is unavailable after a load.
     if matches!(e.mObjectAction, 1..=4)
@@ -233,6 +228,15 @@ fn check_object(
     geography.capture = crate::astar::area_ops::GeometryCapture::Suppressed;
     if !supported_object(&lists, &geography, e.mObject) {
         return Err(EffectError::UnsupportedObject(e.mObject));
+    }
+    // A transfer evaluates even stored selections. Validate dependency
+    // cycles first and cover every candidate before the live shuffle.
+    if e.mObjectAction == 9 {
+        let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
+        let candidates = records.rebuild_candidates(e.mObject, &mut geography).ok_or(unsupported)?;
+        return crate::scenario::create::installed_conversion(world, &candidates.members, e.mNewOwner)
+            .then_some(())
+            .ok_or(unsupported);
     }
     let stance_order = e.mObjectAction == 7 && matches!(e.mStance, 0 | 1 | 4);
     if stance_order || matches!(e.mObjectAction, 5 | 6 | 11) {
